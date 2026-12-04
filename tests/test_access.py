@@ -77,9 +77,9 @@ class TestPublishedAccess(unittest.TestCase):
         value = report()
         value["meta"]["sources"] = []
         value["meta"]["region"]["name"] = "Example __DATA__ <script>"
-        for lang, tab, target, api_path in (
-            ("fr", "Vue d’ensemble", "index.en.html", "api.html"),
-            ("en", "Overview", "index.html", "api.en.html"),
+        for lang, tab, target, api_path, mcp_label in (
+            ("fr", "Vue d’ensemble", "index.en.html", "api.html", "Installer le MCP"),
+            ("en", "Overview", "index.html", "api.en.html", "Install MCP"),
         ):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
@@ -87,7 +87,8 @@ class TestPublishedAccess(unittest.TestCase):
             self.assertIn(f'<html lang="{lang}">', page)
             self.assertIn(f'>{tab}</button>', page)
             self.assertIn(f'href="{target}"', page)
-            self.assertIn(f'href="{api_path}"', page)
+            self.assertIn(f'href="{api_path}">API</a>', page)
+            self.assertIn(f'href="{api_path}#mcp">{mcp_label}</a>', page)
             self.assertIn('rel="manifest"', page)
             self.assertIn('rel="icon" type="image/svg+xml"', page)
             self.assertIn("Example __DATA__ &lt;script&gt;", page)

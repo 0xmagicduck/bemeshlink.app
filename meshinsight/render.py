@@ -39,7 +39,10 @@ TEMPLATE = """<!DOCTYPE html>
       <div class="freshness"><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
       <button class="btn" type="button" id="install" hidden>Install</button>
       <button class="btn" type="button" id="alerts" aria-pressed="false" hidden>Alerts</button>
-      <a class="btn locale" href="__API_PAGE__" aria-label="API and MCP">API</a>
+      <nav class="dashboard-access" aria-label="API and MCP">
+        <a class="btn locale" href="__API_PAGE__">API</a>
+        <a class="btn locale dashboard-mcp" href="__API_PAGE__#mcp">Install MCP</a>
+      </nav>
       <a class="btn locale" id="language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
       <button class="btn" id="theme" aria-label="Dark theme" title="Toggle light and dark theme"><svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg></button>
     </div>
