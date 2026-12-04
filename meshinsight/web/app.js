@@ -24,6 +24,20 @@
     return source.map((part, i) => markup(part) + (i < values.length ? String(values[i]) : "")).join("");
   }
   const NODES = new Map(D.nodes.map((n) => [n.pk, n]));
+  const CLOCKS = new Map(((D.clock && D.clock.nodes) || []).map((c) => [c.pk, c]));
+  const clockOf = (pk) => CLOCKS.get(pk) || null;
+  // neighbours of every node, rebuilt from the undirected edge list (out = from that node)
+  const NEIGH = new Map();
+  D.edges.forEach((e) => {
+    const add = (pk, other, out, inn, pOut, pIn) => {
+      if (!NEIGH.has(pk)) NEIGH.set(pk, []);
+      NEIGH.get(pk).push({ pk: other, w: e.w, d: e.d, snr_out: out, snr_in: inn, pred_out: pOut, pred_in: pIn });
+    };
+    add(e.a, e.b, e.snr_ab, e.snr_ba, e.pred_ab, e.pred_ba);
+    add(e.b, e.a, e.snr_ba, e.snr_ab, e.pred_ba, e.pred_ab);
+  });
+  const LIVE_EDGES = D.edges.filter((e) => e.live).map((e) => [e.a, e.b]);
+  const weakest = (e) => (e.pred_ab === null && e.pred_ba === null ? null : Math.min(e.pred_ab ?? Infinity, e.pred_ba ?? Infinity));
   const OBS = new Map(D.observers.map((o) => [o.id, o]));
   const nameOf = (pk) => (NODES.get(pk) || {}).name || (OBS.get(pk) || {}).name ||
     (pk?.startsWith("__plan") ? tr`Planned repeater ${pk.match(/\d+/)?.[0]}` : pk?.slice(0, 8) || "?");
@@ -312,6 +326,7 @@
     });
   }
   function sparkline(vals, w = 90, h = 22) {
+    if (!vals || !vals.length) return "";
     const max = Math.max(...vals, 1);
     const pts = vals.map((v, i) => `${(i / (vals.length - 1 || 1)) * (w - 4) + 2},${h - 2 - (v / max) * (h - 4)}`).join(" ");
     return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--s1)" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
@@ -467,13 +482,13 @@
       { key: "relays_24h", name: tr("Relays 24 h"), html: (r) => `<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">${sparkline(r.spark)}<span style="min-width:44px;text-align:right">${compact(r.relays_24h)}</span></div>`, num: true },
       { key: "relays_1h", name: "1 h", num: true, html: (r) => fmt(r.relays_1h, 0) },
       { key: "observers", name: tr("Seen by"), num: true, title: tr("Distinct observers that captured its relays") },
-      { key: "ref_margin", name: tr("Margin @5 km"), num: true, html: (r) => (r.ref_margin === null ? "—" : fmt(r.ref_margin, 1) + " dB"), title: tr("Debiased expected SNR margin over the demod floor for an average receiver 5 km away") },
+      { key: "radio_margin_db", name: tr("Margin @5 km"), num: true, html: (r) => (r.radio_margin_db === null ? "—" : fmtS(r.radio_margin_db, 1) + " dB"), title: tr("Debiased expected SNR margin over the demod floor for an average receiver 5 km away") },
       { key: "range50_km", name: tr("Range 50%"), num: true, html: (r) => (r.range50_km === null || r.range50_km === undefined ? "—" : fmt(r.range50_km, 1) + " km"), title: tr("Distance at which a link to an average node works with probability 50% (censored radio model)") },
       { key: "naive_snr", name: tr("Observer SNR"), num: true, html: (r) => (r.naive_snr === null ? "—" : fmt(r.naive_snr, 1) + " dB"), title: tr("Median SNR at the observers that heard it directly — what an analyzer shows") },
       { key: "degree", name: tr("Links"), num: true },
       { key: "betweenness", name: tr("Centrality"), num: true, html: (r) => fmt(r.betweenness * 100, 1) },
       { key: "duty_1h", name: tr("TX duty 1 h"), num: true, html: (r) => pct(r.duty_1h, 2), title: tr("Observed lower bound of transmit airtime share") },
-      { key: "clock", name: tr("Clock"), html: (r) => clockCell(r.clock), sortv: (r) => (r.clock ? ["ok", "drift", "reset", "wrong", "unset"].indexOf(r.clock.category) * 1e10 + Math.abs(r.clock.offset_s) : -1), title: tr("From the time signed in its adverts over the last 7 days (observer clocks calibrated). Hover for the detail.") },
+      { key: "clock", name: tr("Clock"), html: (r) => clockCell(clockOf(r.pk)), sortv: (r) => { const c = clockOf(r.pk); return c ? ["ok", "drift", "reset", "wrong", "unset"].indexOf(c.category) * 1e10 + Math.abs(c.offset_s) : -1; }, title: tr("From the time signed in its adverts over the last 7 days (observer clocks calibrated). Hover for the detail.") },
     ];
     const statuses = ["up", "uncertain", "idle", "likely-down", "down", "retired"];
     const active = new Set(statuses);
@@ -573,7 +588,7 @@
       const a = pos.get(e.a), b = pos.get(e.b);
       if (!a || !b) continue;
       const line = L.polyline([a, b], { color: e.bridge ? cssv("--s2") : cssv("--ink-2"), weight: 0.8 + 3 * Math.log1p(e.w) / Math.log1p(maxW), opacity: e.bridge ? 0.95 : 0.4 }).addTo(map);
-      line.bindTooltip(`<b>${esc(nameOf(e.a))} ↔ ${esc(nameOf(e.b))}</b>${row(tr("Packets over link"), fmt(e.w, 0))}${row(tr("Distance"), fmt(e.d, 1) + " km")}${row(tr("Measured SNR →"), e.snr_ab === null ? "—" : fmt(e.snr_ab, 1) + " dB")}${row(tr("Measured SNR ←"), e.snr_ba === null ? "—" : fmt(e.snr_ba, 1) + " dB")}${row(tr("Model, weakest way"), e.pred_min === null ? "—" : fmt(e.pred_min, 1) + " dB")}${e.bridge ? row(tr("Bridge"), tr("only link holding a part of the mesh")) : ""}${row(tr("Last used"), ago(e.last_h))}`, { sticky: true, className: "mi-tip" });
+      line.bindTooltip(`<b>${esc(nameOf(e.a))} ↔ ${esc(nameOf(e.b))}</b>${row(tr("Packets over link"), fmt(e.w, 0))}${row(tr("Distance"), fmt(e.d, 1) + " km")}${row(tr("Measured SNR →"), e.snr_ab === null ? "—" : fmt(e.snr_ab, 1) + " dB")}${row(tr("Measured SNR ←"), e.snr_ba === null ? "—" : fmt(e.snr_ba, 1) + " dB")}${row(tr("Model, weakest way"), weakest(e) === null ? "—" : fmt(weakest(e), 1) + " dB")}${e.bridge ? row(tr("Bridge"), tr("only link holding a part of the mesh")) : ""}${row(tr("Last used"), ago(e.last_h))}`, { sticky: true, className: "mi-tip" });
       line.on("mouseover", () => line.setStyle({ opacity: 1, color: e.bridge ? cssv("--s2") : cssv("--s1") }));
       line.on("mouseout", () => line.setStyle({ opacity: e.bridge ? 0.95 : 0.4, color: e.bridge ? cssv("--s2") : cssv("--ink-2") }));
       fit.push(a, b);
@@ -626,8 +641,8 @@
     ].map(([a, b, n]) => `<div class="card kpi"><div class="k">${esc(a)}</div><div class="v">${esc(b)}</div><div class="n">${esc(n)}</div></div>`).join("");
     const reg = D.nodes.filter((n) => n.region);
     const fl = D.meta.radio.snr_floor;
-    const db = reg.filter((n) => n.naive_snr !== null && n.ref_margin !== null && n.naive_n >= 3)
-      .map((n) => ({ pk: n.pk, label: n.name, a: n.naive_snr - fl, b: n.ref_margin, tip: row(tr("Observer bias"), fmtS(n.observer_bias, 1) + " dB") + row(tr("Samples"), n.naive_n) }))
+    const db = reg.filter((n) => n.naive_snr !== null && n.radio_margin_db !== null && n.naive_n >= 3)
+      .map((n) => ({ pk: n.pk, label: n.name, a: n.naive_snr - fl, b: n.radio_margin_db, tip: row(tr("Observer bias"), fmtS(n.observer_bias, 1) + " dB") + row(tr("Samples"), n.naive_n) }))
       .sort((x, y) => y.b - x.b);
     if (db.length) dumbbell($("#sig-dumbbell"), db, { aName: tr("Margin at observers (naive)"), bName: tr("Debiased margin @5 km") });
     else $("#sig-dumbbell").innerHTML = tr('<p class="muted">Not enough data.</p>');
@@ -883,7 +898,8 @@
     const drawScatter = () => plScatter($("#ra-scatter"), R.scatter, M, D.signal.model, showSilent.checked);
     showSilent.onchange = drawScatter;
     drawScatter();
-    const best = Math.max(0, ...R.transmitters.map((t) => t.tx_index));
+    const transmitters = D.nodes.filter((n) => n.region && n.tx_links > 0 && n.tx_index !== null).map((n) => ({ ...n, links: n.tx_links }));
+    const best = Math.max(0, ...transmitters.map((t) => t.tx_index));
     const lds = []; for (let k = 0; k <= 60; k++) lds.push(-0.6 + (k * 2.4) / 60);
     const plSeries = [
         { name: tr("Best regional repeater ↔ average node"), values: lds.map((x) => RM.link(M, Math.pow(10, x), best, 0)), color: "var(--s3)" },
@@ -931,7 +947,7 @@
       { key: "range50_km", name: tr("Range, 50%"), num: true, html: (r) => fmt(r.range50_km, 1) + " km", title: tr("Distance at which a link to an average node works with probability 50%") },
       { key: "range90_km", name: tr("Range, 90%"), num: true, html: (r) => fmt(r.range90_km, 1) + " km", title: tr("Short: even at 1 km a building or hill is in the way of about one path in ten") },
       { key: "handheld50_km", name: tr("Handheld, 50%"), num: true, html: (r) => fmt(r.handheld50_km, 1) + " km", title: tr`Same for a handheld at street level (${fmtS(comp, 0)} dB)` },
-    ], R.transmitters, { sort: "range50_km", onClick: openNode });
+    ], transmitters, { sort: "range50_km", onClick: openNode });
   }
   // ================================================================= planner
   let PMAP = null;
@@ -996,7 +1012,7 @@
     const region = new Set(P.region_alive);
     const adj = new Map();
     const link = (u, v) => { if (!adj.has(u)) adj.set(u, new Set()); if (!adj.has(v)) adj.set(v, new Set()); adj.get(u).add(v); adj.get(v).add(u); };
-    P.adj.forEach(([u, v]) => link(u, v));
+    LIVE_EDGES.forEach(([u, v]) => link(u, v));
     region.forEach((r) => { if (!adj.has(r)) adj.set(r, new Set()); });
     const xy = (lat, lon) => [(lon - gr.lon0) * gr.kx, (lat - gr.lat0) * gr.ky];
     const nodes = Object.entries(P.nodes).map(([pk, n]) => ({ pk, lat: n[0], lon: n[1], tx: n[2], rx: n[3], region: !!n[4], xy: xy(n[0], n[1]) }));
@@ -1028,7 +1044,7 @@
     });
     L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), weight: 1.2, dashArray: "4 4", fill: false, interactive: false }).addTo(map);
     const pos = new Map(nodes.map((n) => [n.pk, [n.lat, n.lon]]));
-    P.adj.forEach(([u, v]) => { if (pos.has(u) && pos.has(v)) L.polyline([pos.get(u), pos.get(v)], { color: cssv("--ink-2"), weight: 1, opacity: 0.35, interactive: false }).addTo(map); });
+    LIVE_EDGES.forEach(([u, v]) => { if (pos.has(u) && pos.has(v)) L.polyline([pos.get(u), pos.get(v)], { color: cssv("--ink-2"), weight: 1, opacity: 0.35, interactive: false }).addTo(map); });
     for (const n of nodes) {
       const col = !n.region ? cssv("--ink-2") : !base.main.has(n.pk) ? cssv("--critical") : base.exposed.has(n.pk) ? cssv("--warning") : cssv("--good");
       L.circleMarker([n.lat, n.lon], { radius: n.region ? 4.5 : 3, color: cssv("--surface"), weight: 1, fillColor: col, fillOpacity: n.region ? 0.95 : 0.6 })
@@ -1183,33 +1199,31 @@
         <div class="kv">
           <div><span>Relays 1 h / 24 h</span>${fmt(n.relays_1h, 0)} / ${compact(n.relays_24h)}</div>
           <div><span>Observers capturing it</span>${n.observers}</div>
-          <div><span>Debiased margin @5 km</span>${n.ref_margin === null ? "—" : fmt(n.ref_margin, 1) + " dB"}</div>
           <div><span>Transmit index</span>${n.tx_index === null ? "—" : `${fmtS(n.tx_index, 1)} ±${fmt(1.96 * n.tx_se, 1)} dB (${tr`${n.tx_links} links`})`}</div>
           <div><span>Observer SNR (naive)</span>${n.naive_snr === null ? "—" : fmt(n.naive_snr, 1) + " dB"} ${n.observer_bias !== null ? `<span class="muted">(${tr("Observer bias")} ${fmtS(n.observer_bias, 1)} dB)</span>` : ""}</div>
           <div><span>Receive index (repeater-measured)</span>${n.rx_index === null ? "—" : `${fmtS(n.rx_index, 1)} dB (${tr`${n.rx_links} links`})`}</div>
-          <div><span>Transmit effect (censored model)</span>${n.radio_tx === null || n.radio_tx === undefined ? "—" : `${fmtS(n.radio_tx, 1)} ±${fmt(1.96 * n.radio_tx_se, 1)} dB`}</div>
           <div><span>Open-path RF margin at 5 km</span>${n.radio_margin_db == null ? "—" : fmtS(n.radio_margin_db, 1) + " dB"}</div>
           <div><span>Range 50% / 90% · handheld 50%</span>${n.range50_km === null || n.range50_km === undefined ? "—" : `${fmt(n.range50_km, 1)} / ${fmt(n.range90_km, 1)} · ${fmt(n.handheld50_km, 1)} km`}</div>
           <div><span>Links / centrality / k-core</span>${n.degree} / ${fmt(n.betweenness * 100, 1)} / ${n.core}</div>
           <div><span>TX duty 1 h / 24 h</span>${pct(n.duty_1h, 2)} / ${pct(n.duty_24h, 2)}</div>
           <div><span>Last advert</span>${ago(n.last_advert_h)}</div>
-          <div><span>Clock</span>${clockCell(n.clock)}${n.clock ? `<div class="muted" style="font-size:0.8rem">${esc(clockTitle(n.clock))}</div>` : ""}</div>
+          <div><span>Clock</span>${clockCell(clockOf(pk))}${clockOf(pk) ? `<div class="muted" style="font-size:0.8rem">${esc(clockTitle(clockOf(pk)))}</div>` : ""}</div>
           <div><span>Identity</span>${esc(n.id_source || "—")}</div>
           <div><span>Type</span>${esc(n.type)}</div>
         </div>
-        <h3 style="font-size:0.95rem;margin:14px 0 4px">Relays per hour (24 h)</h3><div id="d-spark"></div>
+        ${n.spark ? tr`<h3 style="font-size:0.95rem;margin:14px 0 4px">Relays per hour (24 h)</h3><div id="d-spark"></div>` : ""}
         ${n.articulation ? tr`<div class="note" style="margin-top:12px"><h3>Single point of failure</h3>${esc(tr`If it fails, ${n.cuts_off.length} nodes are cut off: ${n.cuts_off.map(nameOf).join(", ")}`)}</div>` : ""}
         <h3 style="font-size:0.95rem;margin:14px 0 4px">Neighbours (from packet paths)</h3><div id="d-neigh"></div>
         ${link ? tr`<p style="margin-top:14px"><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in the analyzer ↗</a></p>` : ""}`;
       const now = D.meta.generated;
-      lineChart($("#d-spark"), { x: n.spark.map((_, i) => now - (23 - i) * 3600), series: [{ name: tr("Relays"), values: n.spark, color: "var(--s1)", area: true }], fmtX: (t) => new Date(t * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }), height: 140 });
+      if (n.spark) lineChart($("#d-spark"), { x: n.spark.map((_, i) => now - (23 - i) * 3600), series: [{ name: tr("Relays"), values: n.spark, color: "var(--s1)", area: true }], fmtX: (t) => new Date(t * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }), height: 140 });
       table($("#d-neigh"), [
         { key: "pk", name: tr("Neighbour"), html: (r) => esc(nameOf(r.pk)), sortv: (r) => nameOf(r.pk) },
         { key: "w", name: tr("Packets"), num: true, html: (r) => compact(r.w) },
         { key: "d", name: "km", num: true, html: (r) => fmt(r.d, 1) },
         { key: "snr_out", name: "SNR →", num: true, html: (r) => (r.snr_out === null ? (r.pred_out === null ? "—" : `<span class="muted">~${fmt(r.pred_out, 0)}</span>`) : fmt(r.snr_out, 1)), title: tr("measured median (model estimate in grey)") },
         { key: "snr_in", name: "SNR ←", num: true, html: (r) => (r.snr_in === null ? (r.pred_in === null ? "—" : `<span class="muted">~${fmt(r.pred_in, 0)}</span>`) : fmt(r.snr_in, 1)) },
-      ], n.neighbors, { sort: "w", onClick: (k) => NODES.has(k) && openNode(k) });
+      ], (NEIGH.get(pk) || []).slice().sort((x, y) => y.w - x.w).slice(0, 25), { sort: "w", onClick: (k) => NODES.has(k) && openNode(k) });
     }
     $("#dclose").onclick = () => dr.close();
     $("#dclose").focus();

@@ -64,6 +64,8 @@ class Analyzer:
         self.floor = SNR_FLOOR.get(self.sf, -10.0)
         self._toa_cache: dict[int, float] = {}
         self._distances: dict[tuple[str, str], float | None] = {}
+        self.persist_out: dict = {}      # learned state for persist(): the analysis itself never writes
+        self.timings: dict[str, float] = {}
 
     def toa(self, nbytes: int) -> float:
         v = self._toa_cache.get(nbytes)
@@ -118,6 +120,7 @@ class Analyzer:
                LEFT JOIN adverts a ON a.hash = p.hash
                WHERE o.ts >= ? AND o.ts <= ? ORDER BY o.ts""", (self.t0, self.now + 300)).fetchall()
         self.band, self.off_band = self._filter_radio(rows)
+        self.preset = self._exact_preset(rows)
         if self.band:
             self.bw, self.sf, self.cr = self.band["bw_khz"], self.band["sf"], self.band["cr"]
             self.floor = SNR_FLOOR.get(self.sf, -10.0)
@@ -156,6 +159,39 @@ class Analyzer:
         band = dict(zip(("mhz", "bw_khz", "sf", "cr"), target)) if target else None
         off = {oid for oid, preset in self._observer_presets.items() if self._off_preset(preset)}
         return band, off
+
+    def _exact_preset(self, rows):
+        """The radio profile as people configure it: the median raw frequency of receptions on the
+        selected profile (to the kHz, where the band filter rounds to 100 kHz) and the share of
+        them on the dominant coding rate."""
+        if not self.band:
+            return None
+        freqs, crs, cache = Counter(), Counter(), {}
+
+        def parsed(radio):
+            if radio not in cache:
+                p = parse_radio(radio)
+                cache[radio] = p if p and all(math.isfinite(v) for v in p) else None
+            return cache[radio]
+
+        for r in rows:
+            if r["direction"] == "tx":
+                continue
+            p = parsed(r["radio"]) or parsed(self.observers.get(r["observer"], {}).get("radio"))
+            if p and abs(p[0] - self.band["mhz"]) <= 0.1 and p[1:3] == (self.band["bw_khz"], self.band["sf"]):
+                freqs[p[0]] += 1
+                crs[p[3]] += 1
+        if not freqs:
+            return {**self.band, "cr_share": None}
+        cr, n = crs.most_common(1)[0]
+        half, acc, mhz = sum(freqs.values()) / 2.0, 0, None
+        for f in sorted(freqs):
+            acc += freqs[f]
+            if acc >= half:
+                mhz = f
+                break
+        return {"mhz": round(mhz, 3), "bw_khz": self.band["bw_khz"], "sf": self.band["sf"],
+                "cr": cr, "cr_share": round(n / sum(crs.values()), 3)}
 
     def _preset(self, radio):
         if radio not in self._presets:
@@ -674,6 +710,19 @@ class Analyzer:
                 return v
         return vals[-1][0]
 
+    def _rf_inputs(self, fit: dict | None = None):
+        """(margins, fading) of the RF pillar: per regional repeater with measured links, the mean
+        open-path SNR at 5 km over the decode threshold for an average receiver, from the radio
+        model or a refit of it. ({}, None) when the radio model is unavailable."""
+        radio = self.radio["model"]
+        if not radio.get("ok"):
+            return {}, None
+        fit = fit or radio
+        measured = fit.get("tx_measured", {})
+        margins = {pk: RM.mean_snr(fit, self.REF_KM, fit["tx"][pk]) - fit["c"]
+                   for pk in self.region_relays if measured.get(pk, 0) and pk in fit["tx"]}
+        return margins, (radio["omega"] if margins else None)
+
     def rf_score(self, margins: dict[str, float], importance: dict[str, float], fading_db: float | None = None):
         m = self._wmedian([(v, importance.get(pk, 0.2)) for pk, v in margins.items()])
         if m is None:
@@ -682,6 +731,7 @@ class Analyzer:
 
     # ----------------------------------------------------------- radio model
     DUP_SHARE = 0.05      # observers with more duplicate receptions than this log every copy they hear
+    SCATTER_MAX = 2500    # links drawn in the radio-model scatter
 
     def radio_model(self):
         """Receiver calibration + censored hierarchical link model (radio.py).
@@ -794,7 +844,9 @@ class Analyzer:
                 rx_height = OBSERVER_HEIGHT_M if link["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
                 link["terrain_loss_db"] = self.terrain.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
                                                             hb=rx_height)
-        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30)
+        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
+                       init=self.store.get_state("radio_fit"), keep_state=True)
+        self.persist_out["radio_fit"] = RM.export_state(model)
         self.radio = {"model": model, "links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
                       "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
 
@@ -815,13 +867,33 @@ class Analyzer:
         return PL.plan(model, nodes, topo["live_adj"], topo["region_alive"], self.region_center, self.region_radius,
                        self.cfg.get("planner", {}), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain)
 
+    def _terrain_loss(self, a, b, d):
+        """Diffraction loss between two located relays (repeater height at both ends), or 0."""
+        if not self.terrain or d is None:
+            return 0.0
+        return self.terrain.loss(self.loc_of(a), self.loc_of(b), d) or 0.0
+
+    def _tx_ranges(self) -> dict[str, dict]:
+        """Per regional repeater with measured links: distance at which a link to an average node
+        works with probability 50 % / 90 %, and to a handheld at street level (radio model)."""
+        m = self.radio["model"]
+        if not m.get("ok"):
+            return {}
+        comp = float({**PL.DEFAULTS, **self.cfg.get("planner", {})}["companion_offset_db"])
+        out = {}
+        for pk in self.region_relays:
+            if not m.get("tx_measured", {}).get(pk):
+                continue
+            e = m["tx"][pk]
+            out[pk] = {"range50_km": round(RM.range_km(m, e, 0.0, 0.5), 1), "range90_km": round(RM.range_km(m, e, 0.0, 0.9), 1),
+                       "handheld50_km": round(RM.range_km(m, e, comp, 0.5), 1)}
+        return out
+
     def radio_report(self, naive_model) -> dict:
         R = self.radio
         m = R["model"]
-        pcfg = {**PL.DEFAULTS, **self.cfg.get("planner", {})}
-        comp = float(pcfg["companion_offset_db"])
         keep = ("ok", "reason", "mu", "beta", "xbar", "c", "tau", "omega", "sigma_tx", "sigma_rx", "path_loss_exponent",
-                "exponent_ci", "r2", "iterations", "converged", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
+                "exponent_ci", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
                 "n_never_decoded", "blocked_expected", "attempts", "failures", "downweighted", "block_a0", "block_a1",
                 "n_excluded_no_distance", "n_terrain_links", "n_terrain_obstructed")
         mo = {k: (_r(m.get(k), 3) if isinstance(m.get(k), float) else m.get(k)) for k in keep if k in m}
@@ -837,7 +909,7 @@ class Analyzer:
                 "id": o, "name": ob.get("name") or o[:8], "region": o in self.region_observers, "model": ob.get("model"),
                 "n": cl["n"], "rssi_semantics": cl["semantics"], "semantics_basis": cl["semantics_basis"], "slope": _r(cl["slope"], 2),
                 "noise_dbm": _r(cl["noise_dbm"], 1), "noise_basis": cl["noise_basis"], "desense_db": _r(cl["desense_db"], 1),
-                "noise_swing_db": _r(cl["noise_swing_db"], 1), "hourly_noise": cl["hourly_noise"],
+                "noise_swing_db": _r(cl["noise_swing_db"], 1),
                 "sat_share": _r(cl["sat_share"], 3), "snr_p99": _r(cl["snr_p99"], 2),
                 "rx_index": _r(rx_i, 2), "rx_se": _r(m.get("rx_se", {}).get(o) if m.get("ok") else None, 2), "gain_index": _r(gain, 2),
                 "dup_share": _r(R["dup"].get(o), 3), "counts_attempts": o in R["counting"],
@@ -851,17 +923,6 @@ class Analyzer:
                   if cl["noise_basis"] == "rssi" and cl["hourly_noise"][h] is not None]
             prof.append(_r(_median(xs), 2) if len(xs) >= 3 else None)
         hist = Counter(math.floor(s * 2) / 2 for s in R["all_snr"])
-        txs = []
-        if m.get("ok"):
-            for pk in sorted(self.region_relays):
-                if pk not in m["tx"]:
-                    continue
-                e = m["tx"][pk]
-                txs.append({"pk": pk, "name": (self.nodes[pk].name if pk in self.nodes else None) or pk[:8],
-                            "tx_index": round(e, 2), "tx_se": round(m["tx_se"][pk], 2), "links": m["tx_n"][pk],
-                            "range50_km": round(RM.range_km(m, e, 0.0, 0.5), 1), "range90_km": round(RM.range_km(m, e, 0.0, 0.9), 1),
-                            "handheld50_km": round(RM.range_km(m, e, comp, 0.5), 1)})
-            txs.sort(key=lambda t: -t["range50_km"])
         scatter = []
         if m.get("ok"):
             for L in R["links"]:
@@ -874,7 +935,12 @@ class Analyzer:
                 code = 2 if not (L["y"] or L["rc"] or L["succ"]) else (1 if ("trace" in L["kinds"] or "discover" in L["kinds"]) else 0)
                 scatter.append([round(L["d"], 2), round(eta, 1), round(sd, 1), code, len(L["y"]) + len(L["rc"]),
                                 L["att"] if L["att"] is not None else -1, L["succ"] if L["succ"] is not None else -1, round(blk, 2), _r(L.get("terrain_loss_db"), 1)])
-            scatter.sort(key=lambda r: r[3] == 2)
+            # every measured link, then never-decoded pairs thinned evenly to the display budget
+            heard = [r for r in scatter if r[3] != 2]
+            silent = sorted((r for r in scatter if r[3] == 2), key=lambda r: r[0])
+            room = max(0, self.SCATTER_MAX - len(heard))
+            step = len(silent) / room if room and len(silent) > room else 1.0
+            scatter = heard[:self.SCATTER_MAX] + ([silent[int(k * step)] for k in range(min(room, len(silent)))] if room else [])
         naive_exp = naive_model.get("path_loss_exponent") if naive_model.get("ok") else None
         return {
             "model": mo, "naive_exponent": _r(naive_exp, 3), "naive_beta": _r(naive_model.get("beta") if naive_model.get("ok") else None, 2),
@@ -884,7 +950,7 @@ class Analyzer:
                          for o in sorted(R["off"])],
             "noise_median_dbm": _r(noise_med, 1), "receivers": recv, "diurnal": prof,
             "snr_hist": [[k, hist[k]] for k in sorted(hist)],
-            "transmitters": txs, "scatter": scatter[:4000],
+            "scatter": scatter,
             "calibration": RM.calibration(m, R["links"]),
             "counting_observers": len(R["counting"]),
             "terrain": {"status": self.terrain_status, "source": self.terrain.data["source"],
@@ -893,18 +959,25 @@ class Analyzer:
         }
 
     # ------------------------------------------------------------------- run
+    def _timed(self, name, fn, *args):
+        t = time.time()
+        out = fn(*args)
+        self.timings[name] = round(time.time() - t, 2)
+        return out
+
     def run(self) -> dict:
         t_start = time.time()
-        self.load()
-        self.resolve_all()
-        self.evidence()
-        live = self.liveness()
-        topo = self.topology(live)
-        model, links = self.signal_model()
-        self.radio_model()
-        self.plan = self.planner(live, topo)
-        report = self.build_report(live, topo, model, links)
+        self._timed("load", self.load)
+        self._timed("resolve", self.resolve_all)
+        self._timed("evidence", self.evidence)
+        live = self._timed("liveness", self.liveness)
+        topo = self._timed("topology", self.topology, live)
+        model, links = self._timed("signal", self.signal_model)
+        self._timed("radio", self.radio_model)
+        self.plan = self._timed("planner", self.planner, live, topo)
+        report = self._timed("report", self.build_report, live, topo, model, links)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
+        report["meta"]["timings"] = dict(self.timings)
         return report
 
     # --------------------------------------------------------------- report
@@ -926,8 +999,9 @@ class Analyzer:
         meas = {(lk["tx"], lk["rx"]): lk for lk in links}
         self.clock_state = self.clock_assess()
         radio = self.radio_report(model)
-        rtx = {t["pk"]: t for t in radio["transmitters"]}
         radio_fit = self.radio["model"]
+        ranges = self._tx_ranges()
+        rx_eff = radio_fit.get("rx", {}) if radio_fit.get("ok") else {}
         samples_by_tx = defaultdict(list)
         for (tx, rx), samples in self.links.samples.items():
             if "obs" in self.links.kinds[tx, rx]:
@@ -942,34 +1016,25 @@ class Analyzer:
             evs = self.relay_events.get(pk, {})
             r1 = sum(cf for (t, cf, _o) in evs.values() if t >= h1)
             r24 = sum(cf for (_t, cf, _o) in evs.values())
-            spark = [0.0] * spark_hours
-            for (t, cf, _o) in evs.values():
-                k = int((now - t) // 3600)
-                if 0 <= k < spark_hours:
-                    spark[spark_hours - 1 - k] += cf
+            spark = None
+            if in_reg:
+                spark = [0.0] * spark_hours
+                for (t, cf, _o) in evs.values():
+                    k = int((now - t) // 3600)
+                    if 0 <= k < spark_hours:
+                        spark[spark_hours - 1 - k] += cf
+                spark = [round(x) for x in spark]
             at = self.airtime.get(pk, [])
             air1 = sum(s for (t, s) in at if t >= h1)
             air24 = sum(s for (_t, s) in at)
-            neigh = []
-            for v in topo["adj"].get(pk, ()):
-                e = self.edges[(pk, v) if pk < v else (v, pk)]
-                d = self.dist(pk, v)
-                m_out, m_in = meas.get((pk, v)), meas.get((v, pk))
-                neigh.append({
-                    "pk": v, "w": round(e["w"], 1), "d": round(d, 1) if d is not None else None,
-                    "snr_out": round(m_out["median"], 1) if m_out else None,
-                    "snr_in": round(m_in["median"], 1) if m_in else None,
-                    "pred_out": _r(S.predict(model, pk, v, d)), "pred_in": _r(S.predict(model, v, pk, d)),
-                })
-            neigh.sort(key=lambda x: -x["w"])
-            ck = self.clock_state.get(pk)
             naive_x, bias_w = [], []
             for rx, samples in samples_by_tx[pk]:
                 naive_x.extend(samples)
-                if model.get("ok"):
-                    bias_w.append((model["rx"].get(rx, 0.0), len(samples)))
+                if rx in rx_eff:
+                    bias_w.append((rx_eff[rx], len(samples)))
             obs_bias = (sum(b * n_ for b, n_ in bias_w) / sum(n_ for _, n_ in bias_w)) if bias_w else None
-            ref_m = (min(S.predict(model, pk, None, self.REF_KM), 15.0) - self.floor) if model.get("ok") and model["tx_n"].get(pk) else None
+            measured = radio_fit.get("tx_measured", {}).get(pk, 0) if radio_fit.get("ok") else 0
+            rng = ranges.get(pk, {})
             nodes_out.append({
                 "pk": pk, "name": (n.name if n else None) or pk[:8], "type": ADV_TYPES.get(n.adv_type if n else None, "?"),
                 "lat": n.lat if n else None, "lon": n.lon if n else None, "region": in_reg,
@@ -979,31 +1044,24 @@ class Analyzer:
                 "own_tx_24h": len(self.own_tx.get(pk, [])),
                 "last_advert_h": _r((now - meta["last_advert"]) / 3600, 1) if meta.get("last_advert") else None,
                 "adverts_seen": meta.get("advert_count"),
-                "clock": ({"category": ck["category"], "offset_s": round(ck["offset_s"]), "last_offset_s": round(ck["last_offset_s"]),
-                           "reboots": ck["reboots"], "drift_s_day": _r(ck["drift_s_per_day"], 1),
-                           "uptime_h": _r(ck["uptime_s"] / 3600, 2) if ck["uptime_s"] is not None else None,
-                           "good_before": round(ck["last_good"]["offset_s"]) if ck["last_good"] else None} if ck else None),
                 "sig_bad": meta.get("sig_bad") or 0,
-                "tx_index": _r(model.get("tx", {}).get(pk) if model.get("ok") else None, 2),
-                "tx_se": _r(model.get("tx_se", {}).get(pk) if model.get("ok") else None, 2),
-                "tx_links": model.get("tx_n", {}).get(pk, 0) if model.get("ok") else 0,
-                "rx_index": _r(model.get("rx", {}).get(pk) if model.get("ok") else None, 2),
-                "rx_links": model.get("rx_n", {}).get(pk, 0) if model.get("ok") else 0,
+                # node radio effects: censored radio model (radio.py) only, one source of truth
+                "tx_index": _r(radio_fit["tx"].get(pk) if measured else None, 2),
+                "tx_se": _r(radio_fit["tx_se"].get(pk) if measured else None, 2),
+                "tx_links": measured,
+                "rx_index": _r(rx_eff.get(pk), 2),
+                "rx_links": radio_fit.get("rx_measured", {}).get(pk, 0) if radio_fit.get("ok") else 0,
                 "naive_snr": _r(_median(naive_x), 1), "naive_n": len(naive_x), "observer_bias": _r(obs_bias, 2),
-                "ref_margin": _r(ref_m, 2),
+                "radio_margin_db": _r(RM.mean_snr(radio_fit, self.REF_KM, radio_fit["tx"][pk]) - radio_fit["c"], 2) if measured else None,
                 "expected_missing": _r(lv.get("expected_missing"), 2),
                 "betweenness": round(bc.get(pk, 0.0), 4), "core": topo["core"].get(pk, 0),
                 "degree": len(topo["adj"].get(pk, ())), "articulation": pk in topo["aps"],
                 "cuts_off": [x for x in topo["impact"].get(pk, [])][:20],
                 "importance": round(importance.get(pk, 0.0), 3),
-                "airtime_1h_s": round(air1, 2), "airtime_24h_s": round(air24, 1),
                 "duty_1h": round(air1 / 3600.0, 4), "duty_24h": round(air24 / (self.W * 3600.0), 4),
-                "neighbors": neigh[:25], "spark": [round(x, 1) for x in spark],
-                "radio_tx": rtx[pk]["tx_index"] if pk in rtx else None, "radio_tx_se": rtx[pk]["tx_se"] if pk in rtx else None,
-                "radio_margin_db": _r(RM.mean_snr(radio_fit, self.REF_KM, radio_fit["tx"][pk]) - radio_fit["c"], 2)
-                if radio_fit.get("tx_measured", {}).get(pk, 0) else None,
-                "range50_km": rtx[pk]["range50_km"] if pk in rtx else None, "range90_km": rtx[pk]["range90_km"] if pk in rtx else None,
-                "handheld50_km": rtx[pk]["handheld50_km"] if pk in rtx else None,
+                "spark": spark,
+                "range50_km": rng.get("range50_km"), "range90_km": rng.get("range90_km"),
+                "handheld50_km": rng.get("handheld50_km"),
             })
         # ---------------- collisions among relay-capable nodes near the region
         collisions = self.collisions()
@@ -1026,17 +1084,21 @@ class Analyzer:
         insights = self.insights(nodes_out, topo, collisions, clock, traffic, signal, obs_report, pillars)
         insights = self.radio_insights(insights, radio, self.plan)
         edges_out = []
+        live_adj = topo["live_adj"]
         for u, vs in topo["adj"].items():
             for v in vs:
                 if u < v:
                     e = self.edges[(u, v)]
                     d = self.dist(u, v)
                     mu_, mv_ = meas.get((u, v)), meas.get((v, u))
-                    pr = [x for x in (S.predict(model, u, v, d), S.predict(model, v, u, d)) if x is not None]
+                    loss = self._terrain_loss(u, v, d)
                     edges_out.append({
                         "a": u, "b": v, "w": round(e["w"], 1), "d": _r(d, 1),
                         "snr_ab": _r(mu_["median"] if mu_ else None, 1), "snr_ba": _r(mv_["median"] if mv_ else None, 1),
-                        "pred_min": _r(min(pr) if pr else None, 1), "bridge": tuple(sorted((u, v))) in topo["bridges"],
+                        "pred_ab": _r(RM.predict_link(radio_fit, u, v, d, loss), 1),
+                        "pred_ba": _r(RM.predict_link(radio_fit, v, u, d, loss), 1),
+                        "bridge": tuple(sorted((u, v))) in topo["bridges"],
+                        "live": v in live_adj.get(u, ()),
                         "last_h": round((now - e["last"]) / 3600, 1),
                     })
         q = dict(self.resolution_quality)
@@ -1047,10 +1109,11 @@ class Analyzer:
         return {
             "meta": {
                 "generated": now, "last_reception": self.last_reception,
-                "computed_at": self.now, "window_h": self.W, "version": __version__,
+                "computed_at": self.now, "window_h": self.W, "version": __version__, "schema_version": 2,
                 "region": {"name": cfg["region"]["name"], "lat": self.region_center[0], "lon": self.region_center[1],
                            "radius_km": self.region_radius},
-                "radio": {"sf": self.sf, "bw_khz": self.bw, "cr": self.cr, "snr_floor": self.floor},
+                "radio": {"sf": self.sf, "bw_khz": self.bw, "cr": self.cr, "snr_floor": self.floor,
+                          "preset": getattr(self, "preset", None)},
                 "counts": {
                     "packets": len(self.packets), "observations": self.n_obs,
                     "observers": len({o for p in self.packets.values() for (o, *_r2) in p["obs"]}),
@@ -1275,8 +1338,13 @@ class Analyzer:
             if len(s) == 1:
                 uniq[next(iter(s))] += 1
         base_live = self._liveness_pillar(live, importance)[0]
-        base_rf = self.rf_score(self.ref_margins(model), importance)
-        base_rf_db = self._wmedian([(v, importance.get(k, 0.2)) for k, v in self.ref_margins(model).items()])
+        base_m, fading = self._rf_inputs()
+        use_radio = bool(base_m)
+        if not use_radio:
+            base_m = self.ref_margins(model)
+        wmed = lambda ms: self._wmedian([(v, importance.get(k, 0.2)) for k, v in ms.items()])
+        base_rf = self.rf_score(base_m, importance, fading)
+        base_rf_db = wmed(base_m)
         naive_by_obs = self._naive_samples()
         naive_base = _median([x for xs in naive_by_obs.values() for x in xs])
         ranked = sorted(per.items(), key=lambda kv: -kv[1]["region_ev"])
@@ -1286,16 +1354,20 @@ class Analyzer:
                 continue
             lv2 = self.liveness(exclude_observer=oid)
             s_live = self._liveness_pillar(lv2, importance)[0]
-            m2, _ = self.signal_model(exclude_rx=oid)
-            s_rf = self.rf_score(self.ref_margins(m2), importance) if m2.get("ok") else None
+            if use_radio:
+                refit = RM.refit_without_rx(self.radio["model"], oid)
+                m2 = self._rf_inputs(refit)[0] if refit else {}
+            else:
+                legacy, _ = self.signal_model(exclude_rx=oid)
+                m2 = self.ref_margins(legacy) if legacy.get("ok") else {}
+            s_rf = self.rf_score(m2, importance, fading) if m2 else None
             naive2 = _median([x for o, xs in naive_by_obs.items() if o != oid for x in xs])
             degraded = sum(1 for pk in self.region_relays if live[pk]["status"] == "up" and lv2[pk]["status"] != "up")
             loo.append({
                 "observer": oid, "name": self.observers.get(oid, {}).get("name"),
                 "liveness_delta": _r(s_live - base_live, 2), "rf_delta": _r((s_rf - base_rf) if (s_rf is not None and base_rf is not None) else None, 2),
                 "naive_snr_delta": _r((naive2 - naive_base) if (naive2 is not None and naive_base is not None) else None, 2),
-                "rf_delta_db": _r((self._wmedian([(v, importance.get(k, 0.2)) for k, v in self.ref_margins(m2).items()]) - base_rf_db)
-                                  if (m2.get("ok") and base_rf_db is not None and self.ref_margins(m2)) else None, 2),
+                "rf_delta_db": _r((wmed(m2) - base_rf_db) if (m2 and base_rf_db is not None) else None, 2),
                 "repeaters_degraded": degraded,
             })
         out = []
@@ -1355,11 +1427,9 @@ class Analyzer:
             s_res = None
         # Standardized margin on open links. Keep the legacy estimator as a sparse-data fallback.
         radio = self.radio["model"]
-        refm = {pk: RM.mean_snr(radio, self.REF_KM, radio["tx"][pk]) - radio["c"]
-                for pk in self.region_relays if radio.get("tx_measured", {}).get(pk, 0)}
+        refm, fading = self._rf_inputs()
         method = ("terrain-radio" if radio.get("n_terrain_links") else "censored-radio") if refm else "legacy-signal"
         floor = radio["c"] if refm else self.floor
-        fading = radio["omega"] if refm else None
         tx_se = radio["tx_se"] if refm else model.get("tx_se", {})
         if not refm:
             refm = self.ref_margins(model)
@@ -1571,12 +1641,12 @@ class Analyzer:
         if weak:
             weak.sort(key=lambda n: n["tx_index"])
             out.append({"severity": "info", "title": f"{len(weak)} repeater(s) heard ≥5 dB below expectation",
-                        "detail": "; ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{n['tx_se']:.1f})" for n in weak[:5]) +
-                                  ". Debiased for distance and for who is listening: look at antenna, cable, height or TX power.",
+                        "detail": "; ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{1.96 * n['tx_se']:.1f})" for n in weak[:5]) +
+                                  ". Radio-model transmit effect, corrected for distance, terrain and who is listening: look at antenna, cable, height or TX power.",
                         "nodes": [n["pk"] for n in weak]})
             out[-1].update(
                 title_fr=f"{len(weak)} répéteur(s) reçus au moins 5 dB sous la valeur attendue",
-                detail_fr=" · ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{n['tx_se']:.1f})" for n in weak[:5]) + ". Indice corrigé pour la distance et les récepteurs.",
+                detail_fr=" · ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{1.96 * n['tx_se']:.1f})" for n in weak[:5]) + ". Effet d’émission du modèle radio, corrigé de la distance, du relief et des récepteurs : vérifiez l’antenne, le câble, la hauteur ou la puissance.",
             )
         strong = sorted([n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] >= 2
                          and n["tx_index"] - 1.96 * (n["tx_se"] or 99) > 0], key=lambda n: -n["tx_index"])[:4]
@@ -1764,6 +1834,9 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
     for pk in analyzer.region_relays:
         for hr in range(first_full, cur_hour):
             c.execute("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", (hr, pk, "events", per_node[pk].get(hr, 0.0)))
+    # learned model state (warm starts): the analysis computes it, only this function writes it
+    for name, value in analyzer.persist_out.items():
+        store.put_state(name, value)
     c.commit()
     hist = c.execute("SELECT ts, score, pillars_json, summary_json FROM runs ORDER BY ts DESC, id DESC LIMIT 400").fetchall()
     report["score"]["history"] = [

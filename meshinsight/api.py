@@ -11,6 +11,8 @@ from os import fstat
 from threading import Event, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import __version__
+
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
 OPENAPI_PATH = f"{PREFIX}/openapi.json"
@@ -120,6 +122,30 @@ def _page(section, rows, params):
             "next_offset": end if end < len(rows) else None}
 
 
+def neighbours(report, pk, limit=25):
+    """Links of one node from the undirected edge list, oriented from that node (report v2
+    keeps neighbours only once, in ``edges``)."""
+    out = []
+    for e in report.get("edges") or ():
+        if pk not in (e.get("a"), e.get("b")):
+            continue
+        fwd = e["a"] == pk
+        get = lambda ab, ba: e.get(ab if fwd else ba)
+        out.append({"pk": e["b"] if fwd else e["a"], "w": e.get("w"), "d": e.get("d"),
+                    "snr_out": get("snr_ab", "snr_ba"), "snr_in": get("snr_ba", "snr_ab"),
+                    "pred_out": get("pred_ab", "pred_ba"), "pred_in": get("pred_ba", "pred_ab"),
+                    "live": e.get("live"), "bridge": e.get("bridge"), "last_h": e.get("last_h")})
+    out.sort(key=lambda x: -(x["w"] or 0))
+    return out[:limit]
+
+
+def node_detail(report, item):
+    """One repeater with its neighbours and clock state joined back in."""
+    pk = item["pk"]
+    clock = next((c for c in (report.get("clock") or {}).get("nodes", ()) if c.get("pk") == pk), None)
+    return {**item, "neighbors": neighbours(report, pk), "clock": clock}
+
+
 def section_data(snapshot, section, params=None, key=None):
     if section not in SECTIONS and section != "report":
         raise APIError(404, "Unknown analysis section")
@@ -138,7 +164,7 @@ def section_data(snapshot, section, params=None, key=None):
         item = next((r for r in data if r.get(IDENTIFIERS[section]) == key), None)
         if item is None:
             raise APIError(404, "Unknown identifier")
-        data = item
+        data = node_detail(report, item) if section == "nodes" else item
     elif section in COLLECTIONS:
         data = _page(section, data, params)
     elif params:
@@ -205,7 +231,7 @@ def openapi(origin="/"):
                 [parameter("id", "Exact public key" if section == "nodes" else "Exact observer ID",
                            {"type": "string", "minLength": 1}, "path")],
             )
-    return {"openapi": "3.1.0", "info": {"title": "BruMesh Insight", "version": "1.0.0",
+    return {"openapi": "3.1.0", "info": {"title": "BruMesh Insight", "version": __version__,
             "description": "Read-only access to the latest published MeshCore analysis snapshot."},
             "servers": [{"url": origin}], "paths": paths}
 

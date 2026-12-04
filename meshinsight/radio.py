@@ -346,8 +346,57 @@ def _logistic(z):
     return 1.0 / (1.0 + math.exp(-z)) if z > -40 else 0.0
 
 
-def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int = 120, boot: int = 40,
-        seed: int = 7, quad_max_n: int = 30, mixture: bool = True, sigma_tx: float = 4.0, sigma_rx: float = 6.0) -> dict:
+class _Design:
+    """Fixed design of the link regression: who transmits / receives on each link, its centred
+    log-distance and terrain loss, and the node-effect priors. The ridge M-step lives here so a
+    fitted model can be refit on a subset of links (leave one receiver out) without a new EM."""
+
+    def __init__(self, tx, rx, xc, losses, s2e, s2b):
+        self.tx, self.rx, self.xc, self.losses = tx, rx, xc, losses
+        self.n = len(tx)
+        self.s2e, self.s2b = s2e, s2b
+        self.tx_idx, self.rx_idx = self.index(range(self.n))
+
+    def index(self, idx):
+        tl, rl = defaultdict(list), defaultdict(list)
+        for i in idx:
+            tl[self.tx[i]].append(i)
+            rl[self.rx[i]].append(i)
+        return tl, rl
+
+    def mstep(self, eta_, w_, sweeps, tau_, mu_, beta_, e_, b_, idx=None):
+        """Weighted ridge least squares of the link means on mu + e[tx] + b[rx] + beta x, by block
+        coordinate descent (``sweeps`` passes). Updates ``e_`` / ``b_`` in place."""
+        tx, rx, xc = self.tx, self.rx, self.xc
+        ii_all = range(self.n) if idx is None else idx
+        tl, rl = (self.tx_idx, self.rx_idx) if idx is None else self.index(idx)
+        le, lb = tau_ * tau_ / self.s2e, tau_ * tau_ / self.s2b
+        adjusted = [y + loss for y, loss in zip(eta_, self.losses)]
+        for _ in range(sweeps):
+            sw = sum(w_[i] for i in ii_all) or 1.0
+            mu_ = sum(w_[i] * (adjusted[i] - e_[tx[i]] - b_[rx[i]] - beta_ * xc[i]) for i in ii_all) / sw
+            for t_, ii in tl.items():
+                e_[t_] = sum(w_[i] * (adjusted[i] - mu_ - b_[rx[i]] - beta_ * xc[i]) for i in ii) / (sum(w_[i] for i in ii) + le)
+            for r_, ii in rl.items():
+                b_[r_] = sum(w_[i] * (adjusted[i] - mu_ - e_[tx[i]] - beta_ * xc[i]) for i in ii) / (sum(w_[i] for i in ii) + lb)
+            den = sum(w_[i] * xc[i] ** 2 for i in ii_all)
+            if den > 1e-9:
+                beta_ = sum(w_[i] * xc[i] * (adjusted[i] - mu_ - e_[tx[i]] - b_[rx[i]]) for i in ii_all) / den
+                beta_ = _clip(beta_, -60.0, 0.0)
+        return mu_, beta_
+
+
+# scale of a negligible change per parameter: one EM cycle moving every parameter by less than its
+# scale, twice in a row, is convergence (mu, slope and node effects in dB; tau relative; blockage
+# logits). The slope and the blockage share trade off along a flat ridge where EM creeps: looser
+# scales stop it early, part-way along the ridge (0.08 of exponent on the Brussels data). A warm
+# start from the previous run then continues from where that run stopped.
+CONVERGENCE_SCALE = {"mu": 0.006, "beta": 0.015, "log_tau": 0.0015, "a0": 0.006, "a1": 0.006, "effects": 0.015}
+
+
+def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int = 400, boot: int = 40,
+        seed: int = 7, quad_max_n: int = 30, mixture: bool = True, sigma_tx: float = 4.0, sigma_rx: float = 6.0,
+        init: dict | None = None, keep_state: bool = False) -> dict:
     """EM fit of the censored hierarchical model (see the module docstring).
 
     With counted attempts most candidate pairs never decode: a building or a hill is in the way.
@@ -355,7 +404,12 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     so links are a two-part mixture, as in LOS / NLOS channel models: *blocked* with probability
     pi(d) = logistic(a0 + a1 (log10 d - xbar)), never decoding, or *open* with the Gaussian
     model. A pair that decoded even once is open; a silent pair is blocked with responsibility
-    pi Z_blocked / (pi + (1 - pi) Z_open), and only the open share of it weighs on the fit."""
+    pi Z_blocked / (pi + (1 - pi) Z_open), and only the open share of it weighs on the fit.
+
+    ``init`` (from :func:`export_state` of an earlier fit) starts EM from those parameters instead
+    of a fixed-effects cold start: consecutive 24 h windows share most of their links, so a warm
+    start converges in a few cycles. ``keep_state`` keeps the design and link posteriors in
+    ``model["_state"]`` (not serialisable) for :func:`refit_without_rx`."""
     links = [L for L in links if L["y"] or L["rc"] or (L["att"] or 0) > 0]
     n_all = len(links)
     # a distance is required: path loss is the point, and co-located pairs (own repeater on the
@@ -374,10 +428,10 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     rx = [L["rx"] for L in links]
     silent = [not (L["y"] or L["rc"] or L["succ"]) for L in links]
     counted = [i for i, L in enumerate(links) if L["att"] is not None]
-    tx_idx, rx_idx = defaultdict(list), defaultdict(list)
-    for i in range(n):
-        tx_idx[tx[i]].append(i)
-        rx_idx[rx[i]].append(i)
+    s2e, s2b = sigma_tx * sigma_tx, sigma_rx * sigma_rx
+    design = _Design(tx, rx, xc, losses, s2e, s2b)
+    tx_idx, rx_idx = design.tx_idx, design.rx_idx
+    mstep = design.mstep
 
     def pooled(cands):
         ss = dof = 0.0
@@ -396,7 +450,6 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     v = [omega * omega] * n
     mode_ = list(eta)
     resp = [0.0] * n                          # P(blocked | data)
-    s2e, s2b = sigma_tx * sigma_tx, sigma_rx * sigma_rx
     share_silent = sum(silent[i] for i in counted) / len(counted) if counted else 0.0
     use_mix = mixture and share_silent > 0.02
     if use_mix:
@@ -406,31 +459,6 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     lam = [1.0] * n                           # Student-t latent precision of each link's shadowing
     tx_keys, rx_keys = sorted(tx_idx), sorted(rx_idx)
     nt = len(tx_keys)
-
-    def _index(idx):
-        tl, rl = defaultdict(list), defaultdict(list)
-        for i in idx:
-            tl[tx[i]].append(i)
-            rl[rx[i]].append(i)
-        return tl, rl
-
-    def mstep(eta_, w_, sweeps, tau_, mu_, beta_, e_, b_, idx=None):
-        ii_all = range(n) if idx is None else idx
-        tl, rl = (tx_idx, rx_idx) if idx is None else _index(idx)
-        le, lb = tau_ * tau_ / s2e, tau_ * tau_ / s2b
-        adjusted = [y + loss for y, loss in zip(eta_, losses)]
-        for _ in range(sweeps):
-            sw = sum(w_[i] for i in ii_all) or 1.0
-            mu_ = sum(w_[i] * (adjusted[i] - e_[tx[i]] - b_[rx[i]] - beta_ * xc[i]) for i in ii_all) / sw
-            for t_, ii in tl.items():
-                e_[t_] = sum(w_[i] * (adjusted[i] - mu_ - b_[rx[i]] - beta_ * xc[i]) for i in ii) / (sum(w_[i] for i in ii) + le)
-            for r_, ii in rl.items():
-                b_[r_] = sum(w_[i] * (adjusted[i] - mu_ - e_[tx[i]] - beta_ * xc[i]) for i in ii) / (sum(w_[i] for i in ii) + lb)
-            den = sum(w_[i] * xc[i] ** 2 for i in ii_all)
-            if den > 1e-9:
-                beta_ = sum(w_[i] * xc[i] * (adjusted[i] - mu_ - e_[tx[i]] - b_[rx[i]]) for i in ii_all) / den
-                beta_ = _clip(beta_, -60.0, 0.0)
-        return mu_, beta_
 
     def em(P, warm=True):
         """One EM iteration: E-step at P (link posteriors, blockage responsibilities, t weights),
@@ -514,16 +542,32 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     def head(P):
         return (P["mu"], P["beta"], P["tau"], P["a0"], P["a1"])
 
-    # start: plain fixed effects on the starting link means
-    e0, b0 = defaultdict(float), defaultdict(float)
-    mu0, beta0 = mstep(eta, w, 8, 6.0, statistics.fmean(eta), -20.0, e0, b0)
-    a00 = math.log(max(share_silent, 0.01) / max(1 - share_silent, 0.01)) if use_mix else -40.0
-    P = em({"mu": mu0, "beta": beta0, "tau": 6.0, "a0": a00, "a1": 0.0, "e": dict(e0), "b": dict(b0),
-            "rho": {r: 0.8 for r in rx_idx}}, warm=False)
+    S = CONVERGENCE_SCALE
+
+    def change(P, Q):
+        """Largest parameter move between two parameter sets, in units of its negligible scale."""
+        moves = [abs(P["mu"] - Q["mu"]) / S["mu"], abs(P["beta"] - Q["beta"]) / S["beta"],
+                 abs(math.log(P["tau"] / Q["tau"])) / S["log_tau"]]
+        if use_mix:
+            moves += [abs(P["a0"] - Q["a0"]) / S["a0"], abs(P["a1"] - Q["a1"]) / S["a1"]]
+        moves.append(max((abs(P["e"].get(k, 0.0) - Q["e"].get(k, 0.0)) for k in tx_keys), default=0.0) / S["effects"])
+        moves.append(max((abs(P["b"].get(k, 0.0) - Q["b"].get(k, 0.0)) for k in rx_keys), default=0.0) / S["effects"])
+        return max(moves)
+
+    start = _start_from(init, tx_keys, rx_keys, use_mix)
+    warm = start is not None
+    if start is None:
+        # cold start: plain fixed effects on the starting link means
+        e0, b0 = defaultdict(float), defaultdict(float)
+        mu0, beta0 = mstep(eta, w, 8, 6.0, statistics.fmean(eta), -20.0, e0, b0)
+        a00 = math.log(max(share_silent, 0.01) / max(1 - share_silent, 0.01)) if use_mix else -40.0
+        start = {"mu": mu0, "beta": beta0, "tau": 6.0, "a0": a00, "a1": 0.0, "e": dict(e0), "b": dict(b0),
+                 "rho": {r: 0.8 for r in rx_idx}}
+    P = em(start, warm=False)
     # SQUAREM (Varadhan & Roland 2008): EM creeps along the ridge between blockage and a steep
     # slope; two EM steps give a direction and a curvature, one extrapolated jump follows, and one
     # EM step from there keeps the result a fixed point of EM
-    evals, converged, stepmax = 1, False, 4.0
+    evals, converged, stepmax, calm, last_change = 1, False, 4.0, 0, None
     while evals < max_evals:
         P1 = em(P)
         P2 = em(P1)
@@ -543,10 +587,11 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
                 P3 = P2
         else:
             P3 = P2
-        # over a whole cycle (three EM steps and a jump), not just its last step
-        done = max(abs(x - y) for x, y in zip(head(P3), head(P))) < 5e-3
+        # over a whole cycle (three EM steps and a jump), not just its last step, twice in a row
+        last_change = change(P, P3)
+        calm = calm + 1 if last_change < 1.0 else 0
         P = P3
-        if done:
+        if calm >= 2:
             converged = True
             break
     P = em(P)                                  # leave the E-step caches and parameters consistent
@@ -571,13 +616,14 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     eff_n = lambda ii: sum(1.0 - resp[i] for i in ii)
     e_se = {t_: 1.0 / math.sqrt(eff_n(ii) / tau ** 2 + 1.0 / s2e) for t_, ii in tx_idx.items()}
     b_se = {r_: 1.0 / math.sqrt(eff_n(ii) / tau ** 2 + 1.0 / s2b) for r_, ii in rx_idx.items()}
-    return {
+    model = {
         "ok": True, "mu": mu, "beta": beta, "xbar": xbar, "c": c, "tau": tau, "omega": omega,
         "sigma_tx": math.sqrt(s2e), "sigma_rx": math.sqrt(s2b),
         "block_a0": a0 if use_mix else None, "block_a1": a1 if use_mix else None,
         "path_loss_exponent": -beta / 10.0,
         "exponent_ci": [-_q(betas, 0.95) / 10.0, -_q(betas, 0.05) / 10.0] if betas else None,
-        "r2": r2, "iterations": it, "converged": converged,
+        "r2": r2, "iterations": it, "converged": converged, "warm_start": warm,
+        "last_change": last_change,
         "n_terrain_links": sum(L.get("terrain_loss_db") is not None for L in links),
         "n_terrain_obstructed": sum(loss > 0 for loss in losses),
         "n_links": n, "n_excluded_no_distance": n_all - n, "n_samples": sum(len(L["y"]) for L in links),
@@ -588,9 +634,82 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
         "tx": dict(e), "rx": dict(b), "tx_se": e_se, "rx_se": b_se,
         "tx_n": {t_: len(ii) for t_, ii in tx_idx.items()}, "rx_n": {r_: len(ii) for r_, ii in rx_idx.items()},
         "tx_measured": {t_: sum(not silent[i] for i in ii) for t_, ii in tx_idx.items()},
+        "rx_measured": {r_: sum(not silent[i] for i in ii) for r_, ii in rx_idx.items()},
         "rho": rho_rx, "eta": {(tx[i], rx[i]): (eta[i], math.sqrt(v[i]), resp[i]) for i in range(n)},
         "downweighted": sum(1 for x in lam if x < 0.5), "nu": NU,
     }
+    if keep_state:
+        model["_state"] = {"design": design, "eta": list(eta), "w": list(w), "measured": [not x for x in silent]}
+    return model
+
+
+def _start_from(init, tx_keys, rx_keys, use_mix):
+    """Parameters of an earlier fit, restricted to the links of this one, or None when unusable."""
+    if not isinstance(init, dict):
+        return None
+    try:
+        mu, beta, tau = float(init["mu"]), float(init["beta"]), float(init["tau"])
+        a0 = float(init.get("a0") if init.get("a0") is not None else -40.0)
+        a1 = float(init.get("a1") or 0.0)
+        e_in, b_in, rho_in = init.get("e") or {}, init.get("b") or {}, init.get("rho") or {}
+        e = {k: float(e_in.get(k, 0.0)) for k in tx_keys}
+        b = {k: float(b_in.get(k, 0.0)) for k in rx_keys}
+        rho = {k: _clip(float(rho_in.get(k, 0.8)), 0.2, 0.98) for k in rx_keys}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    head = [mu, beta, tau, a0, a1, *e.values(), *b.values()]
+    if not all(math.isfinite(x) for x in head) or not 1.0 <= tau <= 15.0:
+        return None
+    if not use_mix:
+        a0, a1 = -40.0, 0.0
+    return {"mu": mu, "beta": _clip(beta, -60.0, 0.0), "tau": tau, "a0": _clip(a0, -30.0, 30.0) if use_mix else a0,
+            "a1": _clip(a1, 0.0, 30.0), "e": e, "b": b, "rho": rho}
+
+
+def export_state(model: dict) -> dict | None:
+    """Compact, JSON-safe parameters of a fit, to warm-start the next one."""
+    if not model.get("ok"):
+        return None
+    r = lambda x, nd=4: None if x is None else round(float(x), nd)
+    return {"mu": r(model["mu"]), "beta": r(model["beta"]), "tau": r(model["tau"]),
+            "a0": r(model.get("block_a0")), "a1": r(model.get("block_a1")),
+            "e": {k: r(v, 3) for k, v in model["tx"].items()}, "b": {k: r(v, 3) for k, v in model["rx"].items()},
+            "rho": {k: r(v, 3) for k, v in model["rho"].items()}}
+
+
+def refit_without_rx(model: dict, rx: str, sweeps: int = 4) -> dict | None:
+    """Transmit effects (and mu, slope) refit without the links received by ``rx``, the other links'
+    posterior means held fixed: the leave-one-observer-out check of the score, at a few ridge
+    sweeps instead of a full EM. A transmitter heard by nobody else drops out (``tx_measured``
+    counts the decoded links left). None when the model kept no state."""
+    st = model.get("_state")
+    if not st:
+        return None
+    design = st["design"]
+    idx = [i for i in range(design.n) if design.rx[i] != rx]
+    if not idx:
+        return None
+    e, b = defaultdict(float, model["tx"]), defaultdict(float, model["rx"])
+    mu, beta = design.mstep(st["eta"], st["w"], sweeps, model["tau"], model["mu"], model["beta"], e, b, idx=idx)
+    left = defaultdict(int)
+    for i in idx:
+        left[design.tx[i]] += st["measured"][i]
+    return {**{k: model[k] for k in ("xbar", "c", "tau", "omega", "block_a0", "block_a1")},
+            "ok": True, "mu": mu, "beta": beta, "rx": {k: v for k, v in b.items() if k != rx},
+            "tx": {k: v for k, v in e.items() if left.get(k)}, "tx_measured": {k: n for k, n in left.items() if n}}
+
+
+def predict_link(model: dict, tx: str, rx: str, d_km: float | None, terrain_loss_db: float = 0.0) -> float | None:
+    """Expected SNR on the directed link tx -> rx: the link's posterior mean when the fit saw it,
+    otherwise the distance law with both nodes' effects, minus the terrain loss."""
+    if not model.get("ok"):
+        return None
+    post = model.get("eta", {}).get((tx, rx))
+    if post is not None:
+        return post[0]
+    if d_km is None:
+        return None
+    return mean_snr(model, d_km, model["tx"].get(tx, 0.0), model["rx"].get(rx, 0.0)) - (terrain_loss_db or 0.0)
 
 
 # -------------------------------------------------------------------- predictions

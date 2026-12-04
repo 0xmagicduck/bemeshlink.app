@@ -1,0 +1,205 @@
+"""Report schema v2 and the single radio model behind every node effect: shape and size of the
+report, EM convergence, warm starts and the leave-one-receiver-out refit."""
+import json
+import math
+import os
+import random
+import tempfile
+import unittest
+
+from meshinsight import radio as R
+from meshinsight.analysis import Analyzer, persist
+from meshinsight.api import node_detail
+from tests.test_scenarios import PK, T_END, cfg, make_store
+
+
+def simulated_links(seed=37, n_tx=14, n_rx=12, attempts=45):
+    rng = random.Random(seed)
+    links = R.RadioLinks()
+    for j in range(n_rx):
+        links.censor_rx.add(f'r{j}')
+    truth = {f't{i}': rng.gauss(0, 3) for i in range(n_tx)}
+    for i in range(n_tx):
+        for j in range(n_rx):
+            tx, rx = f't{i}', f'r{j}'
+            d = 10 ** rng.uniform(0, 1.65)
+            eta = 18 + truth[tx] - 30 * math.log10(d) + rng.gauss(0, 2)
+            blocked = rng.random() < 0.18
+            successes = 0
+            for _ in range(attempts):
+                value = rng.gauss(eta, 2.5)
+                if not blocked and value >= -11:
+                    successes += 1
+                    links.add(tx, rx, min(15, value), value >= 15, 'obs', d)
+            links.attempt(tx, rx, True, d, count=successes)
+            links.attempt(tx, rx, False, d, count=attempts - successes)
+    return links.links(), truth
+
+
+class TestRadioFit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pairs, cls.truth = simulated_links()
+        cls.cold = R.fit([dict(L) for L in cls.pairs], -11, boot=4, keep_state=True)
+
+    def test_converges_and_recovers_transmit_effects(self):
+        m = self.cold
+        self.assertTrue(m['ok'])
+        self.assertTrue(m['converged'])
+        self.assertFalse(m['warm_start'])
+        self.assertLess(m['last_change'], 1.0)
+        self.assertLess(m['iterations'], 400)
+        # effects are identified up to the shared intercept: compare centred values
+        est = {k: m['tx'][k] for k in self.truth}
+        mt, me = sum(self.truth.values()) / len(est), sum(est.values()) / len(est)
+        err = [abs((est[k] - me) - (self.truth[k] - mt)) for k in est]
+        self.assertLess(sum(err) / len(err), 1.5)
+
+    def test_warm_start_is_faster_and_consistent(self):
+        state = R.export_state(self.cold)
+        json.dumps(state, allow_nan=False)                 # stored in model_state as JSON
+        warm = R.fit([dict(L) for L in self.pairs], -11, boot=4, init=state)
+        self.assertTrue(warm['warm_start'])
+        self.assertTrue(warm['converged'])
+        self.assertLess(warm['iterations'], self.cold['iterations'])
+        self.assertAlmostEqual(warm['path_loss_exponent'], self.cold['path_loss_exponent'], delta=0.05)
+        for k in self.truth:
+            self.assertAlmostEqual(warm['tx'][k], self.cold['tx'][k], delta=0.3)
+
+    def test_unusable_state_falls_back_to_cold_start(self):
+        for bad in ({'mu': float('nan'), 'beta': -20, 'tau': 5}, {'mu': 1}, {'mu': 0, 'beta': -20, 'tau': 99}, 'x'):
+            m = R.fit([dict(L) for L in self.pairs], -11, boot=2, init=bad, max_evals=12)
+            self.assertTrue(m['ok'])
+            self.assertFalse(m['warm_start'])
+
+    def test_state_is_never_serialised(self):
+        self.assertIn('_state', self.cold)
+        self.assertNotIn('_state', R.fit([dict(L) for L in self.pairs], -11, boot=2, max_evals=12))
+
+    def test_refit_without_receiver(self):
+        same = R.refit_without_rx(self.cold, 'nobody')
+        for k in self.truth:
+            self.assertAlmostEqual(same['tx'][k], self.cold['tx'][k], delta=0.05)
+        loo = R.refit_without_rx(self.cold, 'r0')
+        self.assertNotIn('r0', loo['rx'])
+        moved = max(abs(loo['tx'][k] - self.cold['tx'][k]) for k in self.truth)
+        self.assertGreater(moved, 0.0)
+        self.assertLess(moved, 3.0)
+        self.assertIsNone(R.refit_without_rx({'ok': True}, 'r0'))
+
+    def test_transmitter_heard_by_one_receiver_drops_out(self):
+        pairs = [dict(L) for L in self.pairs]
+        for j in range(12):
+            pairs.append({**pairs[0], 'tx': 'lonely', 'rx': f'r{j}', 'y': [-3.0, -2.0] if j == 0 else [],
+                          'rc': [], 'succ': 2 if j == 0 else 0, 'att': 45, 'd': 3.0})
+        m = R.fit(pairs, -11, boot=2, keep_state=True)
+        self.assertEqual(m['tx_measured']['lonely'], 1)
+        loo = R.refit_without_rx(m, 'r0')
+        self.assertNotIn('lonely', loo['tx'])
+        self.assertNotIn('lonely', loo['tx_measured'])
+
+    def test_predict_link_prefers_the_link_posterior(self):
+        (tx, rx), (eta, _sd, _blocked) = next(iter(self.cold['eta'].items()))
+        self.assertAlmostEqual(R.predict_link(self.cold, tx, rx, 5.0), eta)
+        unseen = R.predict_link(self.cold, 't0', 'nobody', 5.0)
+        self.assertAlmostEqual(unseen, R.mean_snr(self.cold, 5.0, self.cold['tx']['t0'], 0.0))
+        self.assertAlmostEqual(R.predict_link(self.cold, 't0', 'nobody', 5.0, 4.0), unseen - 4.0)
+        self.assertIsNone(R.predict_link(self.cold, 't0', 'nobody', None))
+        self.assertIsNone(R.predict_link({'ok': False}, 't0', 'r0', 5.0))
+
+
+class TestReportV2(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fd, cls.path = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
+        cls.store = make_store(cls.path)
+        cls.an = Analyzer(cls.store, cfg(), now=T_END)
+        cls.rep = cls.an.run()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.store.close()
+        for p in (cls.path, cls.path + '-wal', cls.path + '-shm'):
+            if os.path.exists(p):
+                os.remove(p)
+
+    def test_meta(self):
+        meta = self.rep['meta']
+        self.assertEqual(meta['schema_version'], 2)
+        self.assertEqual(set(meta['timings']), {'load', 'resolve', 'evidence', 'liveness', 'topology', 'signal',
+                                                'radio', 'planner', 'report'})
+        self.assertIn('preset', meta['radio'])
+
+    def test_no_duplicated_or_retired_fields(self):
+        gone = {'neighbors', 'ref_margin', 'clock', 'airtime_1h_s', 'airtime_24h_s', 'radio_tx', 'radio_tx_se'}
+        for n in self.rep['nodes']:
+            self.assertFalse(gone & set(n), n['name'])
+            if not n['region']:
+                self.assertIsNone(n['spark'])
+            else:
+                self.assertTrue(all(isinstance(x, int) for x in n['spark']))
+        self.assertNotIn('transmitters', self.rep['radio'])
+        self.assertLessEqual(len(self.rep['radio'].get('scatter') or []), Analyzer.SCATTER_MAX)
+        for r in self.rep['radio'].get('receivers') or []:
+            self.assertNotIn('hourly_noise', r)
+        planner = self.rep['planner']
+        self.assertNotIn('adj', planner)
+        if planner.get('terrain'):
+            self.assertTrue(all(isinstance(z, int) for z in planner['terrain']['elevation_m']))
+
+    def test_edges_carry_directed_predictions_and_liveness(self):
+        self.assertTrue(self.rep['edges'])
+        for e in self.rep['edges']:
+            self.assertTrue({'pred_ab', 'pred_ba', 'live', 'snr_ab', 'snr_ba'} <= set(e))
+            self.assertNotIn('pred_min', e)
+        status = {n['pk']: n['status'] for n in self.rep['nodes']}
+        relays = set(PK.values())
+        for e in self.rep['edges']:
+            if {e['a'], e['b']} <= relays:                                  # healthy relays: every link usable
+                self.assertTrue(e['live'], e)
+            elif 'retired' in (status.get(e['a']), status.get(e['b'])):
+                self.assertFalse(e['live'], e)
+
+    def test_compact_nodes(self):
+        for n in self.rep['nodes']:
+            self.assertLess(len(json.dumps(n, separators=(',', ':'))), 1200, n['name'])
+        json.dumps(self.rep, allow_nan=False, default=list)
+
+    def test_node_effects_come_from_the_radio_model(self):
+        radio = self.an.radio['model']
+        for n in self.rep['nodes']:
+            if radio.get('ok') and radio['tx_measured'].get(n['pk']):
+                self.assertAlmostEqual(n['tx_index'], round(radio['tx'][n['pk']], 2))
+                self.assertIsNotNone(n['radio_margin_db'])
+            else:
+                self.assertIsNone(n['tx_index'])
+
+    def test_api_rebuilds_neighbours_and_clock(self):
+        node = next(n for n in self.rep['nodes'] if n['pk'] == PK['C'])
+        detail = node_detail(self.rep, node)
+        others = {x['pk'] for x in detail['neighbors']}
+        self.assertTrue({PK['B'], PK['D']} <= others)
+        self.assertEqual(len(detail['neighbors']), node['degree'])
+        self.assertIn('clock', detail)
+        for x in detail['neighbors']:
+            e = next(e for e in self.rep['edges'] if {e['a'], e['b']} == {PK['C'], x['pk']})
+            self.assertEqual(x['pred_out'], e['pred_ab'] if e['a'] == PK['C'] else e['pred_ba'])
+
+    def test_persist_saves_the_radio_state_for_a_warm_start(self):
+        fd, path = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
+        self.addCleanup(lambda: [os.path.exists(p) and os.remove(p) for p in (path, path + '-wal', path + '-shm')])
+        st = make_store(path, seed=11)
+        self.addCleanup(st.close)
+        an = Analyzer(st, cfg(), now=T_END)
+        rep = an.run()
+        self.assertIsNone(st.get_state('radio_fit'))         # the analysis itself never writes
+        persist(st, an, rep)
+        self.assertEqual(st.get_state('radio_fit'), an.persist_out.get('radio_fit'))
+        st.put_state('radio_fit', None)
+        self.assertIsNone(st.get_state('radio_fit'))
+
+
+if __name__ == '__main__':
+    unittest.main()

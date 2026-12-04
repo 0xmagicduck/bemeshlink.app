@@ -375,7 +375,8 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
     share = lambda t: sum(1 for ci in region_cells if base[ci] >= t) / len(region_cells) if region_cells else None
     return {
         "ok": True, "assumptions": o,
-        "terrain": {**terrain.data, "mhz": terrain.mhz} if terrain else None,
+        # whole metres: the grid's centimetres are noise next to the 30 m EU-DEM accuracy, and halve the report
+        "terrain": {**terrain.data, "elevation_m": [round(z) for z in terrain.values], "mhz": terrain.mhz} if terrain else None,
         "model": {k: model[k] for k in ("mu", "beta", "xbar", "c", "tau", "block_a0", "block_a1", "nu")},
         "blind": {pk: c for pk, c in blind.items()},
         "grid": {"step_km": step, "lat0": P.lat0, "lon0": P.lon0, "kx": P.kx, "ky": P.ky},
@@ -388,7 +389,6 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         "base": {"exposed": len(ex0), "in_main": len(main0), "two_neighbours": len(deg0), "region_alive": len(region_alive)},
         "sites": sites, "greedy": greedy, "upgrades": upgrades[:15], "observer_sites": obs_sites,
         "nodes": {pk: [round(n["lat"], 5), round(n["lon"], 5), round(n["tx"], 2), round(n["rx"], 2), int(bool(n.get("region")))] for pk, n in nodes.items()},
-        "adj": sorted([u, v] for u, vs in adj.items() for v in vs if u < v),
         "region_alive": sorted(region_alive),
         "reach_km": round(reach, 1),
     }

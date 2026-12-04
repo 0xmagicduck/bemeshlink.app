@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS ingest_stats (
     source TEXT NOT NULL, ts REAL NOT NULL, packets INTEGER, observations INTEGER,
     new_packets INTEGER, decode_errors INTEGER, hash_mismatch INTEGER
 );
+CREATE TABLE IF NOT EXISTS model_state (
+    name TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_node_history_pk ON node_history(pubkey, run_id);
+CREATE INDEX IF NOT EXISTS ix_runs_ts ON runs(ts);
+CREATE INDEX IF NOT EXISTS ix_hourly_scope ON hourly(scope, metric, hour);
 """
 
 
@@ -113,6 +119,24 @@ class Store:
 
     def set_cursor(self, source: str, value: str):
         self.conn.execute("INSERT OR REPLACE INTO cursors(source, value) VALUES (?, ?)", (source, value))
+
+    # -------------------------------------------------------------- model state
+    def get_state(self, name: str):
+        """Learned model parameters saved by an earlier run (warm starts), or None."""
+        row = self.conn.execute("SELECT value_json FROM model_state WHERE name=?", (name,)).fetchone()
+        if row is None:
+            return None
+        try:
+            return json.loads(row[0])
+        except ValueError:
+            return None
+
+    def put_state(self, name: str, value):
+        if value is None:
+            self.conn.execute("DELETE FROM model_state WHERE name=?", (name,))
+            return
+        self.conn.execute("INSERT OR REPLACE INTO model_state(name, value_json, updated) VALUES (?, ?, ?)",
+                          (name, json.dumps(value, separators=(",", ":"), allow_nan=False), time.time()))
 
     # ---------------------------------------------------------------- observers
     def upsert_observer(self, obs: dict, source: str):
