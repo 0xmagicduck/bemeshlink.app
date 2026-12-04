@@ -58,7 +58,9 @@ meshinsight/
   clock.py        horloges des nœuds : série complète des annonces signées, calibrage des observateurs, redémarrages
   analysis.py     vivacité, topologie, RF, trafic, temps d'antenne, horloges, collisions, piliers, constats
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
-  web/            app.js (graphiques SVG sans dépendance), style.css (thèmes clair et sombre)
+  web/            index.html (gabarit de la page), js/NN-*.js (modules assemblés dans l'ordre par render.py :
+                  graphiques SVG, routeur #vue?k=v et #node=<clé>, recherche Ctrl+K), style.css (clair et sombre),
+                  fr.json (traductions, vérifiées par tests/test_i18n.py)
 tests/            décodeur sur paquets réels, RFC 8032, temps d'antenne Semtech, résolveur, graphes,
                   modèle de signal, scénarios de bout en bout (vraie panne vs panne d'observateur)
 scripts/          run.sh (cron), compare_original.py (rejoue l'heuristique d'origine)

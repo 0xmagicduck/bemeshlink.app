@@ -1,0 +1,76 @@
+<h2>Method</h2>
+<h3>1. Raw packets, decoded locally</h3>
+<p>Collectors only bring raw evidence: packet bytes, who heard them, when, the per-observation path, SNR and RSSI. Sources: any CoreScope analyzer (only <code>raw_hex</code> and observations are used), a meshcoretomqtt broker, your own companion radio or a JSONL log. Each packet is decoded from its header (route, type, version, transport codes, path length with 1/2/3-byte hashes) and its hash is recomputed (<code>sha256(type ‖ payload)</code>, as in the firmware) and compared with the server's. Node identities come from adverts whose Ed25519 signature is verified here. A directory import is only used as a seed for nodes not heard yet, and is flagged <em>seed</em>.</p>
+<h3>2. Who relayed what: probabilistic hop resolution</h3>
+<p>A hop is a 1–3 byte prefix of the relay's key. All observations of a packet form a propagation tree: each distinct path prefix is one physical transmission. Hidden states are the candidate nodes for each transmission plus "unknown node". Link plausibility comes from the distance between candidates (mostly local, long tail for tower sites) and, in a second pass, from links already seen unambiguously. The origin (adverts and discovery responses carry the full key) and the observers that heard each transmission anchor the tree. Sum-product belief propagation gives each hop's posterior. Every downstream count is weighted by that posterior, and only ≥0.6 counts as "this node relayed".</p>
+<h3>3. Liveness: is the repeater up?</h3>
+<p>Fixed thresholds ("silent &gt; 2 h") ignore that a busy repeater relays every few seconds while a quiet one relays a few times a day. Two choices replace them:</p>
+<ul>
+  <li><b>Time is measured in observer exposure.</b> A silence counts as the packets captured, since the last evidence, by the observers that normally capture this repeater, weighted by how much each one sees it. An observer outage or collector lag therefore never looks like a repeater outage.</li>
+  <li><b>Each repeater is compared with its own bursty rhythm.</b> The probability that a silence of length x happens while it works is the length-biased residual of its own inter-evidence gaps: Σ max(g−x,0) / Σ g, with a smooth tail.</li>
+  <li><b>A failure has to happen during the silence.</b> The prior probability of being down is 1 − exp(−λ·t) for a silence of t hours of wall-clock time (λ = one outage per repeater per month). A 20-minute lull of a busy repeater is then not an alarm, while hours of silence from a node that usually relays every few minutes is. Bayes gives P(alive): ≥0.9 up, ≥0.5 uncertain, ≥0.1 likely down, otherwise down.</li>
+</ul>
+<p>The last 5 minutes are not judged, because late observations are still arriving.</p>
+<h3>4. Signal without the observer bias</h3>
+<p>An analyzer's SNR is always measured at an observer, so it mixes the transmitter's quality with the observer's antenna, height and distance. Here every directed link tx→rx contributes its median SNR to the model <code>snr = μ + a[tx] + b[rx] + β·log10(distance) + ε</code>, fitted with ridge shrinkage (empirical-Bayes random effects). <code>a</code> is the transmit index (observer-independent), <code>b</code> the receiver bias, which is exactly what pollutes naive SNR. Samples come from three kinds of measurement:</p>
+<ul>
+  <li>last hop → observer;</li>
+  <li><b>DISCOVER_RESP</b>, which carries the SNR at which the <em>repeater</em> heard the request. The requester is inferred: when no observer logged the request, the requester is the observer that collected the most responses;</li>
+  <li><b>TRACE</b>, where each repeater writes the SNR of the previous hop.</li>
+</ul>
+<p>Limit: only links that decode are ever seen (survivorship), which flattens the distance slope. This fixed-effects fit is therefore kept only as a comparison of slopes. Every node effect shown (transmit and receive index, 5 km margin, ranges, link predictions both ways) and the RF component of the score come from the censored radio model of section 9, which corrects for it.</p>
+<h3>5. Topology and resilience</h3>
+<p>Consecutive resolved hops are radio links. Links carrying ≥2 expected packets form the relay graph. The analysis computes:</p>
+<ul>
+  <li>betweenness centrality (Brandes);</li>
+  <li>k-core;</li>
+  <li>cut vertices and bridges (Tarjan);</li>
+  <li>for each cut vertex, the nodes it would isolate from the main component.</li>
+</ul>
+<h3>6. Traffic and airtime</h3>
+<p>Each distinct transmission gets a LoRa time-on-air (Semtech formula; MeshCore preamble of 32 symbols at SF≤8) at the length it had on air, since the path grows by one hash per hop. Summed per repeater, this gives an observed lower bound of its TX duty cycle, to compare with the 10% limit of the 869.4–869.65 MHz band. Flood fan-out is the number of distinct transmissions seen per packet.</p>
+<h3>7. Repeater clocks</h3>
+<p>Every advert carries the sender's clock, signed. Its offset is the signed time minus the moment the advert went on air: the median reception time among the observers that heard it with the fewest hops, each observer's own clock offset removed. Those offsets are calibrated on transmissions heard by several observers at once. Three readings are kept apart:</p>
+<ul>
+  <li><b>Reboot</b>: without a battery-backed RTC, the clock restarts at a firmware epoch on every boot (MeshCore's volatile clock starts at 2024-05-15 10:52:31 UTC, newer builds at their build date). The advert sent at boot then lags by years. When the clock was right before, the node is shown as <em>reset at reboot</em>, not as broken. Every such reset counts as a reboot, which reveals power problems.</li>
+  <li><b>Never set</b>: the clock lags by more than a day and was never right in the last week. For the volatile epoch, the lag gives the uptime.</li>
+  <li><b>Wrong / drift</b>: the clock runs but is off. ≤5 min is ok and ≤1 h is drift, as in CoreScope.</li>
+</ul>
+<p>The series is cut wherever the clock jumps by more than an hour. Only the current stretch is summarised, by the median of its last 5 adverts, so a clock that was just set is not averaged with what it was before.</p>
+<h3>8. Composite score</h3>
+<p>The score is the weighted mean of the available pillars, each on a 0–100 scale.</p>
+<ul>
+  <li><b>Liveness (30)</b>: importance-weighted mean P(alive). Importance = centrality + traffic + isolation impact. Retired repeaters, with no evidence for 72 h, are excluded.</li>
+  <li><b>Resilience (20)</b>: share of live repeaters with ≥2 live neighbours, share not hanging on a single cut vertex, share in the main component.</li>
+  <li><b>RF margin (20)</b> is the importance-weighted median of the probability of decoding a packet at 5 km on a typical open path, using the estimated decoding threshold and packet fading. Sparse radio data fall back to the historical margin estimator.</li>
+  <li><b>Traffic continuity (15)</b>: the last 3 h of regional relays against the median of the same hours on previous days (the window mean until history exists), plus the share of floods relayed at least once.</li>
+  <li><b>Airtime &amp; congestion (15)</b>: p90 repeater duty cycle against the legal limit, and the median flood path length.</li>
+</ul>
+<p>Intervals are 90% bootstrap intervals, over repeaters for liveness and RF. The other pillars are taken as fixed.</p>
+<h3>9. Radio model: what the decoded packets do not show</h3>
+<p>Three things bend every signal statistic built on decoded packets alone. Nothing below the decode threshold is ever logged (truncation). The SX126x SNR estimate stops climbing in the low teens (saturation). Pairs that never decode do not appear at all. On this mesh the naive distance slope comes out near an exponent of 0.7, where free space is 2. The radio model repairs each of them:</p>
+<ul>
+  <li><b>Receiver calibration.</b> For every observer, the slope of RSSI on SNR at low SNR tells whether its RSSI is the packet's own power (slope ≈ 1) or the whole channel's. Its noise floor is the median of RSSI − SNR on weak receptions, and its desense is that floor minus kTB + a 6 dB noise figure. The hourly floor gives the daily profile.</li>
+  <li><b>Saturation.</b> Above an SNR of 10 dB the reading is replaced by RSSI − noise floor. Without a usable RSSI, or when the front end compresses (RSSI above −45 dBm), the reading is only a lower bound (right-censored).</li>
+  <li><b>Failed attempts.</b> Some observers log every copy of a flood they hear. Every transmission that another receiver heard and that such an observer, online and within 60 km, did not log is a failed attempt. Those failures enter the likelihood as censored readings below the threshold (Tobit), discounted by the observer's availability, since a busy repeater-observer misses copies while it transmits. Decoded readings from the other observers are truncated at the threshold.</li>
+  <li><b>The model.</b> <code>y = μ + e[tx] + b[rx] + β·(log10 d − x̄) + u + ε</code>. Link shadowing <code>u</code> is Student-t (ν = 4), so a line-of-sight link 30 dB above the law, or a hop put at the wrong distance, does not drag the slope. Packet fading <code>ε</code> is Gaussian. The node effects are shrunk towards zero. A pair is blocked, and then never decodes, with probability <code>π(d) = logistic(a0 + a1·log10 d)</code>, as in line-of-sight / non-line-of-sight channel models.</li>
+  <li><b>Fit.</b> EM accelerated by SQUAREM. Each link's mean gets its posterior moments under its own censored likelihood: quadrature for links with few packets, a closed probit-normal form for silent pairs. Then come the Student-t weights and blockage responsibilities, and a weighted ridge refit of the fixed effects. Each link counts once, whatever its packet count. A bootstrap over links gives the interval of the exponent. The effective decode threshold is the 0.3% quantile of all reported SNR, kept within 4 dB of the datasheet value.</li>
+  <li><b>Convergence and warm start.</b> EM stops once two cycles in a row move every parameter by less than a negligible amount: 0.006 dB for the intercept, 0.015 dB per decade for the slope, 0.015 dB for each node effect. Blockage and a steep slope trade off along a flat ridge where EM creeps, so a looser rule stops part-way. Every run starts from the parameters of the previous one, saved in the store: a few dozen iterations then suffice instead of several hundred. The leave-one-observer-out check refits the transmit effects without that observer's links, starting from the full fit.</li>
+</ul>
+<p>Link predictions integrate blockage and shadowing through <code>P(link) = (1 − π(d))·T4((m − c)/τ)</code>. Packet predictions also integrate fading. The calibration chart compares predicted reception with counted attempts, with an empirical correction cross-fitted by transmitter in the same time window.</p>
+<h3>10. Node planner</h3>
+<p>A grid of candidate sites, 1.5 km apart, covers the region plus 3 km. For each site, a hypothetical repeater of average quality gets its predicted links: every live node it would reach both ways with P ≥ 50%. Three objectives are scored:</p>
+<ul>
+  <li><b>Resilience</b> is recomputed on the live relay graph with the new links: 3 × regional repeaters taken off a single point of failure + 4 × repeaters joined to the main mesh + 1 × repeaters given a second neighbour.</li>
+  <li><b>Coverage</b> is the expected km² of the region where a handheld at street level (−10 dB) gains a working link, times the chance that the new repeater reaches the main mesh at all.</li>
+  <li><b>Observation</b> counts the repeaters seen by 2 observers or fewer that an observer placed there would hear: these are the liveness blind spots.</li>
+</ul>
+<p>The plan takes the best balanced site, adds it with its links, re-scores the rest, and repeats three times. Each live regional repeater is also scored as if it gained 6 dB. Clicking the map runs the same computation in the page. When a terrain grid is available, the model uses its elevation profile to estimate diffraction. Buildings and exact antenna heights are not modelled. A site the planner likes is a place to look for a high, clear roof.</p>
+<h3>Known limits</h3>
+<ul>
+  <li>Everything rests on packets that someone captured. The leave-one-out tables show how much each observer matters.</li>
+  <li>Airtime and fan-out are lower bounds.</li>
+  <li>Encrypted payloads are never decrypted.</li>
+  <li>Positions are the ones nodes advertise.</li>
+  <li>The radio model and planner use measured radio effects and the terrain grid where available. Receivers that do not log every copy only contribute truncated readings.</li>
+</ul>

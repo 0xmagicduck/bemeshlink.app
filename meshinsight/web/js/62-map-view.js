@@ -1,0 +1,65 @@
+  // ------------------------------------------------------------------ map view
+  let LMAP = null;
+  function mapView() {
+    const host = $("#mapview");
+    if (LMAP) { LMAP.remove(); LMAP = null; }
+    host.innerHTML = "";
+    if (!window.L) { host.innerHTML = tr('<p class="cap map-missing">The map library did not load.</p>'); return; }
+    const located = D.nodes.filter((n) => n.lat !== null && n.lon !== null && Math.abs(n.lat) > 0.01);
+    const pos = new Map(located.map((n) => [n.pk, [n.lat, n.lon]]));
+    const map = newMap(host);   // integer zooms keep OSM tiles crisp
+    LMAP = map;
+    // tiles are muted by a CSS filter, inverted in dark mode. OpenStreetMap's tile servers require a
+    // Referer: they work once the page is served over http(s), not from a file on disk.
+    addTiles(map, host);
+    const reg = D.meta.region;
+    L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), weight: 1.2, dashArray: "4 4", fillColor: cssv("--s1"), fillOpacity: 0.05, interactive: false }).addTo(map);
+    // links: thin, weighted by packets; bridges on top in the accent colour
+    const maxW = Math.max(...D.edges.map((e) => e.w), 1);
+    const edges = [...D.edges].sort((x, y) => (x.bridge === y.bridge ? 0 : x.bridge ? 1 : -1));
+    const fit = [];
+    for (const e of edges) {
+      const a = pos.get(e.a), b = pos.get(e.b);
+      if (!a || !b) continue;
+      const line = L.polyline([a, b], { color: e.bridge ? cssv("--s2") : cssv("--ink-2"), weight: 0.8 + 3 * Math.log1p(e.w) / Math.log1p(maxW), opacity: e.bridge ? 0.95 : 0.4 }).addTo(map);
+      line.bindTooltip(`<b>${esc(nameOf(e.a))} ↔ ${esc(nameOf(e.b))}</b>${row(tr("Packets over link"), fmt(e.w, 0))}${row(tr("Distance"), fmt(e.d, 1) + " km")}${row(tr("Measured SNR →"), e.snr_ab === null ? "—" : fmt(e.snr_ab, 1) + " dB")}${row(tr("Measured SNR ←"), e.snr_ba === null ? "—" : fmt(e.snr_ba, 1) + " dB")}${row(tr("Model, weakest way"), weakest(e) === null ? "—" : fmt(weakest(e), 1) + " dB")}${e.bridge ? row(tr("Bridge"), tr("only link holding a part of the mesh")) : ""}${row(tr("Last used"), ago(e.last_h))}`, { sticky: true, className: "mi-tip" });
+      line.on("mouseover", () => line.setStyle({ opacity: 1, color: e.bridge ? cssv("--s2") : cssv("--s1") }));
+      line.on("mouseout", () => line.setStyle({ opacity: e.bridge ? 0.95 : 0.4, color: e.bridge ? cssv("--s2") : cssv("--ink-2") }));
+      fit.push(a, b);
+    }
+    // nodes: regional ones by status shape, the rest as small rings
+    for (const n of [...located].sort((x, y) => Number(x.region) - Number(y.region))) {
+      const big = n.region;
+      const shape = big ? st(n.status).shape : "small";
+      const col = big ? cssv(st(n.status).color) : cssv("--ink-2");
+      const icon = L.divIcon({ className: "mi-node", html: shapeSvg(shape, col, n.articulation && big), iconSize: [16, 16], iconAnchor: [8, 8] });
+      const mk = L.marker(pos.get(n.pk), { icon, keyboard: false, riseOnHover: true, zIndexOffset: big ? 1000 : 0 }).addTo(map);
+      mk.bindTooltip(`<b>${esc(n.name)}</b>${row(tr("Status"), esc(st(n.status).label))}${row(tr("P(alive)"), fmt(n.p_alive, 2))}${row(tr("Last evidence"), ago(n.gap_h))}${row(tr("Relays 24 h"), compact(n.relays_24h))}${row(tr("Links"), n.degree)}${n.articulation ? row(tr("Cut vertex"), n.cuts_off.length + tr(" node(s) depend on it")) : ""}`, { className: "mi-tip", direction: "top", offset: [0, -8] });
+      mk.on("click", () => openNode(n.pk));
+      if (big) fit.push(pos.get(n.pk));
+    }
+    for (const o of D.observers) {
+      if (o.lat === null || o.lon === null || NODES.has(o.id)) continue;
+      const icon = L.divIcon({ className: "mi-node", html: `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="${cssv("--surface")}" stroke="${cssv("--s3")}" stroke-width="2"/></svg>`, iconSize: [12, 12], iconAnchor: [6, 6] });
+      L.marker([o.lat, o.lon], { icon, keyboard: false }).addTo(map)
+        .bindTooltip(`<b>${esc(o.name)}</b>${row(tr("Observer"), esc(o.iata || ""))}${row(tr("Observations"), compact(o.observations))}`, { className: "mi-tip", direction: "top", offset: [0, -6] });
+    }
+    // initial view: the region and every link that touches it
+    const home = fit.length ? L.latLngBounds(fit) : L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2600);
+    const goHome = () => map.fitBounds(home, { padding: [24, 24], maxZoom: 13 });
+    const goRegion = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2300), { padding: [10, 10] });
+    goRegion();   // the dashboard is about the region: start there, "Whole graph" shows where its links go
+    $("#map-reset").onclick = goHome;
+    $("#map-region").onclick = goRegion;
+    // resilience list
+    const imp = Object.entries(D.resilience.impact).sort((a, b) => b[1].length - a[1].length);
+    $("#cuts").innerHTML = imp.length ? imp.map(([a, cut]) => {
+      const names = cut.slice(0, 10).map(nameOf).join(", ") + (cut.length > 10 ? "…" : "");
+      const detail = tr`If it fails, ${cut.length} nodes are cut off: ${names}`;
+      return `<li><span class="ic warning" aria-hidden="true">!</span><div><b><button type="button" class="nlink tag" data-pk="${esc(a)}">${esc(nameOf(a))}</button></b><span>${esc(detail)}</span></div></li>`;
+    }).join("") : tr("<li>No single point of failure among live regional repeaters.</li>");
+    $("#cuts").onclick = (ev) => {
+      const button = ev.target.closest("button[data-pk]");
+      if (button) openNode(button.dataset.pk);
+    };
+  }

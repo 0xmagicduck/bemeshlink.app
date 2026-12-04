@@ -19,9 +19,9 @@ brumesh.arborisis.com {
 		header Cache-Control no-cache
 		reverse_proxy 127.0.0.1:8081
 	}
-	@public path / /index.html /index.en.html /report.json /alerts.json /manifest.webmanifest /sw.js /app-192.png /app-512.png
+	@public path / /index.html /index.en.html /report.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png
 	handle @public {
-		@manifest path /manifest.webmanifest
+		@manifest path /manifest.webmanifest /manifest.en.webmanifest
 		header @manifest Content-Type "application/manifest+json"
 		file_server
 	}

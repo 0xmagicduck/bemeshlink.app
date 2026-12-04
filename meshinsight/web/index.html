@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="icon" type="image/svg+xml" href="__ICON__">
+<link rel="manifest" href="__MANIFEST__">
+<link rel="apple-touch-icon" href="app-192.png">
+<meta name="theme-color" content="#103b3b">
+<meta name="color-scheme" content="light dark">
+<script>(function () { var d = document.documentElement, t = null; try { t = localStorage.getItem("mi-theme"); } catch (e) {} d.dataset.theme = t === "dark" || t === "light" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; })();</script>
+<link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
+<meta name="description" content="Packet-level, observer-debiased health analysis of the __REGION__ MeshCore mesh">
+<style>__LEAFLET_CSS__</style>
+<style>__CSS__</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#overview">
+      <img class="brand-mark" src="__ICON__" alt="" width="44" height="44">
+      <div><h1>BruMesh <span>Insight</span></h1><p class="sub">__REGION__ · MeshCore network health</p></div>
+    </a>
+    <div class="header-tools">
+      <div class="freshness"><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
+      <button class="btn icon" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K /"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <a class="btn icon locale" id="language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
+      <button class="btn icon" type="button" id="theme" aria-label="Dark theme" title="Toggle light and dark theme"><svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg></button>
+      <div class="menu">
+        <button class="btn icon" type="button" id="menu-button" aria-expanded="false" aria-controls="menu-list" aria-label="More"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.6" fill="currentColor"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/><circle cx="13" cy="8" r="1.6" fill="currentColor"/></svg></button>
+        <div class="menu-list" id="menu-list" hidden>
+          <button type="button" id="install" hidden>Install the app</button>
+          <button type="button" id="alerts" aria-pressed="false" hidden>Alerts</button>
+          <button type="button" data-action="search">Search</button>
+          <a href="#method">Method</a>
+          <hr>
+          <a class="menu-api" href="__API_PAGE__">API</a>
+          <a class="menu-mcp" href="__API_PAGE__#mcp">Install MCP</a>
+          <a href="report.json" download>Download report JSON</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Dashboard views">
+    <button data-tab="overview" role="tab">Overview</button>
+    <button data-tab="repeaters" role="tab">Repeaters</button>
+    <button data-tab="map" role="tab">Map &amp; topology</button>
+    <button data-tab="signal" role="tab">Signal (debiased)</button>
+    <button data-tab="radio" role="tab">Radio model</button>
+    <button data-tab="planner" role="tab">Planner</button>
+    <button data-tab="traffic" role="tab">Traffic &amp; airtime</button>
+    <button data-tab="observers" role="tab">Observers</button>
+    <button data-tab="quality" role="tab">Data quality</button>
+    <button data-tab="method" role="tab">Method</button>
+  </nav>
+  <p class="notification-status" id="alert-status" role="status" hidden></p>
+  <div class="stale-banner" id="stale" role="status" hidden></div>
+
+  <main id="content">
+  <noscript><p class="card">Enable JavaScript to view the dashboard. <a href="report.json">Download report JSON</a></p></noscript>
+  <section class="panel" id="tab-overview">
+    <div class="hero">
+      <div class="card score-tile" id="score"></div>
+      <div class="card"><h2>What drives the score</h2><div class="pillars" id="pillars"></div></div>
+    </div>
+    <section class="kpis" id="kpis" aria-label="Network indicators"></section>
+    <div class="overview-grid">
+      <div class="card">
+        <h2>Network findings</h2><ul class="insights" id="insights"></ul>
+        <details class="findings-more" id="findings-more" hidden><summary>More findings</summary><ul class="insights" id="other-insights"></ul></details>
+      </div>
+      <div class="stack">
+        <div class="card"><div class="card-heading"><h2>Repeater status</h2><button class="btn" data-view="repeaters">View repeaters</button></div><div id="status-bar"></div></div>
+        <div class="card"><h2>Composite score over time</h2><div class="legend" id="history-legend"></div><div id="history"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-repeaters">
+    <div class="card">
+      <h2>Repeater directory</h2>
+      <div class="toolbar">
+        <input type="search" id="rep-q" placeholder="Filter by name or key prefix…" aria-label="Filter repeaters">
+        <select id="rep-scope" class="btn" aria-label="Scope"><option value="region">Region only</option><option value="all">Region + neighbours</option></select>
+        <span id="rep-chips" class="chips"></span>
+      </div>
+      <p id="rep-count" class="muted" role="status"></p><div id="rep-table"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-map">
+    <div class="card mapbox">
+      <h2>Relay graph inferred from packet paths</h2>
+      <p class="cap">Links are consecutive hops seen in paths, weighted by packets that crossed them. The orange lines are bridges (a single link holding part of the mesh). Ringed nodes are cut vertices. The dashed circle is the analysed region. Hover for details, click a node to open it.</p>
+      <div class="legend">
+        <span><i class="lg-up"></i>Up</span><span><i class="lg-uncertain"></i>Uncertain</span>
+        <span><i class="lg-likely-down"></i>Likely down</span><span><i class="lg-down"></i>Down</span>
+        <span><i class="lg-idle"></i>Advert only</span>
+        <span><i class="lg-outside"></i>Outside the region</span>
+        <span><i class="lg-bridge"></i>Bridge link</span><span><i class="lg-observer"></i>Observer (not a node)</span>
+      </div>
+      <div class="mapctl"><button class="btn" id="map-region">Region</button><button class="btn" id="map-reset">Whole graph</button></div>
+      <div id="mapview"></div>
+    </div>
+    <div class="card"><h2>Single points of failure</h2><p class="cap">Cut vertices among live repeaters: removing one disconnects these nodes from the main mesh.</p><ul class="insights" id="cuts"></ul></div>
+  </section>
+
+  <section class="panel" id="tab-signal">
+    <section class="kpis" id="sig-kpis"></section>
+    <div class="grid2">
+      <div class="card"><h2>What the observers show vs what the repeater is worth</h2>
+        <p class="cap">Orange: median margin over the demod floor at the observers that heard it, which is what an analyzer displays. Blue: the debiased margin for an average receiver 5 km away. A long bar means the displayed signal was mostly the observer's placement or distance.</p>
+        <div class="legend"><span><i class="sw-s2"></i>At observers (naive)</span><span><i class="sw-s1"></i>Debiased @5 km</span></div>
+        <div id="sig-dumbbell"></div></div>
+      <div class="card"><h2>Receiver bias of each observer</h2>
+        <p class="cap">How many dB an observer adds to (or removes from) every signal it reports, compared with an average receiver at the same distance. ● marks observers in the region. Whiskers: 95% interval.</p>
+        <div id="sig-obs"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Transmit index of regional repeaters</h2>
+        <p class="cap">dB above or below an average node at the same distance, heard by the same receivers. Negative values point to the antenna, cable, height or TX power. Click a row for the detail.</p>
+        <div id="sig-tx"></div></div>
+      <div class="stack">
+        <div class="card"><h2>Link SNR vs distance</h2>
+          <p class="cap">Median SNR per link touching the region. Blue: measured at observers. Orange: measured by repeaters (discovery/trace). Line: fitted distance trend.</p>
+          <div class="legend"><span><i class="sw-s1"></i>Observer-measured</span><span><i class="sw-s2"></i>Repeater-measured</span></div>
+          <div id="sig-scatter"></div></div>
+        <div class="card"><h2>Sensitivity to one observer (leave-one-out)</h2>
+          <p class="cap">|shift| when the observer is removed and everything recomputed. Orange: naive median SNR at observers. Blue: debiased margin. Hover for the liveness impact.</p>
+          <div class="legend"><span><i class="sw-s2"></i>Naive observer SNR</span><span><i class="sw-s1"></i>Debiased margin</span></div>
+          <div id="sig-loo"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-radio">
+    <div id="ra-body">
+    <p class="card data-note" id="ra-terrain"></p>
+    <section class="kpis" id="ra-kpis"></section>
+    <div class="grid2">
+      <div class="card"><h2>Path loss once the missing links are modelled</h2>
+        <p class="cap">One dot per directed link touching the region: its mean SNR, estimated from what was decoded <em>and</em> what was not (failed attempts, saturated readings, pairs that never decoded). Black: fitted distance law. Dashed orange: the naive fit on decoded links only, flattened because weak links are never seen.</p>
+        <div class="legend"><span><i class="sw-s1"></i>Observer-measured</span><span><i class="sw-s2"></i>Repeater-measured</span><span><i class="sw-ink-2"></i>Never decoded</span>
+          <label class="push"><input type="checkbox" id="ra-silent" checked> show never-decoded pairs</label></div>
+        <div id="ra-scatter"></div></div>
+      <div class="card"><h2>Chance that a link works, by distance</h2>
+        <p class="cap">For a pair never measured: the chance that nothing blocks the path, times the chance that its signal clears the decode threshold over the unknown shadowing. The grey line is the blockage part alone; even short paths in a city meet a building now and then.</p>
+        <div class="legend" id="ra-plink-legend"></div><div id="ra-plink"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>SNR as the radios report it</h2>
+        <p class="cap">Every reception in the window. Nothing is logged below the decode threshold (truncation), and the estimate stops climbing in the low teens (saturation): above the orange line the model reads the signal from the RSSI and the receiver's noise floor instead.</p>
+        <div id="ra-hist"></div></div>
+      <div class="card"><h2>Does the model predict what gets decoded?</h2>
+        <p class="cap">Compare fitted and calibrated packet probabilities with observed reception. The calibration for each transmitter is learned from other transmitter groups in this window.</p>
+        <div id="ra-calib"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Receiver noise above the thermal floor</h2>
+        <p class="cap">Estimated receiver noise above the thermal floor and assumed noise figure. ● marks observers in the region.</p>
+        <div id="ra-noise"></div></div>
+      <div class="stack">
+        <div class="card"><h2>Daily noise profile</h2><p class="cap">Median over observers of the hourly noise floor minus their own median floor.</p><div id="ra-diurnal"></div><p class="muted" id="ra-offband"></p></div>
+      </div>
+    </div>
+    <div class="card"><h2>Receivers</h2><p class="cap">Calibration of every observer from its SNR and RSSI, and its part in the censored model.</p><div id="ra-recv"></div></div>
+    <div class="card"><h2>Range of regional repeaters</h2><p class="cap">From the transmit effect of each repeater in the censored model, toward an average node and toward a handheld at street level. Click a row for the detail.</p><div id="ra-tx"></div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-planner">
+    <div id="pl-body">
+    <section class="kpis" id="pl-kpis"></section>
+    <div class="plan-grid">
+      <div class="card mapbox">
+        <h2>Where a new repeater or observer would help most</h2>
+        <p class="cap">Green wash: chance that a handheld at street level reaches some repeater today. Dot colours: <span class="c-good">●</span> well connected, <span class="c-warning">●</span> hangs on a single repeater, <span class="c-critical">●</span> outside the main mesh. Numbered pins: the sites ranked for the chosen objective. <b>Click anywhere on the map</b> to test a repeater there.</p>
+        <div class="toolbar" id="pl-obj">
+          <button class="btn" data-o="greedy">Deployment plan</button><button class="btn" data-o="balanced">Balanced</button><button class="btn" data-o="resilience">Resilience</button><button class="btn" data-o="coverage">Coverage</button><button class="btn" data-o="observer">Observer sites</button>
+          <label class="muted push">Site tested on click <select id="pl-off" class="btn"><option value="-10">Window / street level (−10 dB)</option><option value="0">Average rooftop (0 dB)</option><option value="6">High roof, good antenna (+6 dB)</option><option value="12">Tower or hilltop (+12 dB)</option></select></label>
+        </div>
+        <div id="planmap"></div>
+        <form class="toolbar coordinates" id="pl-coordinates">
+          <label>Latitude <input name="lat" type="number" step="any" min="-90" max="90" required></label>
+          <label>Longitude <input name="lon" type="number" step="any" min="-180" max="180" required></label>
+          <button class="btn" type="submit">Test site</button>
+        </form>
+      </div>
+      <div class="card" id="pl-side" aria-live="polite"></div>
+    </div>
+    <div class="card"><h2>Repeater deployment sequence</h2><p class="cap">Each step adds a site with predicted links, then reevaluates the remaining candidates. The resilience figures show freed dependencies, joins to the main mesh and second neighbours.</p><div id="pl-greedy"></div></div>
+    <div class="card"><h2>Upgrades that pay off</h2><p class="cap">Each live regional repeater scored as if it gained the upgrade (better antenna, low-loss cable, more height): new links it would make, repeaters it would secure, handheld coverage it would add. Click a row for the repeater.</p><div id="pl-upg"></div></div>
+    <p class="muted" id="pl-terrain"></p>
+    <p class="muted" id="pl-assume"></p>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-traffic">
+    <div class="card"><h2>Relays by regional repeaters per hour</h2><p class="cap">Distinct packets relayed by a regional repeater (posterior-weighted).</p><div class="legend" id="tr-relays-legend"></div><div id="tr-relays"></div></div>
+    <div class="grid2">
+      <div class="card"><h2>Regional transmit airtime per hour</h2><p class="cap">LoRa time-on-air of every observed regional transmission (SF/BW/CR of the selected profile). Lower bound: unseen relays are missing.</p><div id="tr-air"></div></div>
+      <div class="card"><h2>Unique packets per hour, whole feed</h2><p class="cap">All packets in the store, for context.</p><div id="tr-net"></div></div>
+    </div>
+    <div class="grid3">
+      <div class="card"><h2>Packet types</h2><p class="cap">Packets touching the region.</p><div id="tr-types"></div></div>
+      <div class="card"><h2>Flood path length</h2><p class="cap">Longest observed path per regional flood.</p><div id="tr-hops"></div></div>
+      <div class="card"><h2>Flood fan-out</h2><p class="cap">Distinct transmissions observed per flood (cost of one message).</p><div id="tr-fan"></div></div>
+    </div>
+    <div class="card"><h2>Path hash size in regional floods</h2><p class="cap">1-byte hashes are ambiguous (about 7 candidate nodes per hop in this mesh).</p><div id="tr-hash"></div><p class="muted" id="tr-notes"></p></div>
+  </section>
+
+  <section class="panel" id="tab-observers">
+    <div class="card"><h2>Observers</h2><p class="cap">What each observer contributes and how much the analysis leans on it. "Repeaters relying on it" = repeaters that would lose their 'up' status if it disappeared (top contributors only).</p><div id="obs-table"></div></div>
+  </section>
+
+  <section class="panel" id="tab-quality">
+    <section class="kpis" id="q-kpis"></section>
+    <div class="grid2">
+      <div class="card"><h2>Hop ambiguity by hash size</h2><p class="cap">Share of transmissions whose hash matches several relay-capable nodes.</p><div id="q-amb"></div></div>
+      <div class="card"><h2>Sources</h2><p class="cap">Every packet is re-decoded and its hash recomputed; mismatches are rejected.</p><div id="q-sources"></div></div>
+    </div>
+    <div class="card"><h2>Hash collisions near the region</h2><p class="cap" id="q-coll-cap"></p><div id="q-coll"></div></div>
+    <div class="card"><h2>Repeater clocks</h2><p class="cap">Offset between the time signed in each advert and when it was received, observer clocks calibrated against each other. The series is split wherever the clock jumps by more than an hour, and the current stretch is summarised by the median of its last adverts. One advert sent at boot with a reset clock therefore reads as a reboot, not as a broken clock. Thresholds match CoreScope (ON8AR): ≤5 min ok, ≤1 h drift. <span id="q-clock-cap"></span></p><div id="q-clock"></div></div>
+  </section>
+
+  <section class="panel method" id="tab-method">
+    <div class="card">
+__METHOD__
+    </div>
+  </section>
+
+  </main>
+  <footer><span>BruMesh Insight · __WINDOW__ h window · __SOURCES__ · computed in __COMPUTE__ s</span><a href="report.json">Download report JSON</a></footer>
+</div>
+<div id="tip" role="tooltip" hidden></div>
+<dialog class="search" id="search" aria-label="Search">
+  <form method="dialog" class="search-box">
+    <input type="search" id="search-q" autocomplete="off" spellcheck="false" placeholder="Repeater name, key prefix or view…" aria-label="Search" aria-controls="search-results" aria-autocomplete="list">
+    <ul id="search-results" role="listbox" aria-label="Results"></ul>
+    <p class="muted search-help">↑ ↓ to choose · Enter to open · Esc to close</p>
+  </form>
+</dialog>
+<dialog class="drawer" id="drawer" aria-label="Repeater detail"></dialog>
+<script id="report" type="application/json">__DATA__</script>
+<script>__LEAFLET_JS__</script>
+<script id="translations" type="application/json">__TRANSLATIONS__</script>
+<script>__JS__</script>
+</body>
+</html>
