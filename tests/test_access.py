@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 from meshinsight.alerts import Push, active_alerts, alert_snapshot
-from meshinsight.api import APIError, Snapshot, openapi, section_data
+from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, Snapshot, openapi, section_data
 from meshinsight.mcp import serve_stdio
-from meshinsight.render import render
+from meshinsight.render import render, render_api
 
 
 def report():
@@ -77,16 +77,37 @@ class TestPublishedAccess(unittest.TestCase):
         value = report()
         value["meta"]["sources"] = []
         value["meta"]["region"]["name"] = "Example __DATA__ <script>"
-        for lang, tab, target in (("fr", "Vue d’ensemble", "index.en.html"), ("en", "Overview", "index.html")):
+        for lang, tab, target, api_path in (
+            ("fr", "Vue d’ensemble", "index.en.html", "api.html"),
+            ("en", "Overview", "index.html", "api.en.html"),
+        ):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
             self.assertIn(f'<html lang="{lang}">', page)
             self.assertIn(f'>{tab}</button>', page)
             self.assertIn(f'href="{target}"', page)
+            self.assertIn(f'href="{api_path}"', page)
             self.assertIn('rel="manifest"', page)
             self.assertIn('rel="icon" type="image/svg+xml"', page)
             self.assertIn("Example __DATA__ &lt;script&gt;", page)
+
+    def test_api_reference_uses_openapi_paths_and_published_origin(self):
+        english = render_api("en")
+        french = render_api("fr", PUBLIC_ORIGIN)
+        published = openapi(PUBLIC_ORIGIN)
+        self.assertEqual(openapi()["servers"], [{"url": "/"}])
+        self.assertEqual(published["servers"], [{"url": PUBLIC_ORIGIN}])
+        for path, methods in published["paths"].items():
+            self.assertIn(f'data-endpoint="{path}"', english)
+            self.assertIn(f'data-endpoint="{PUBLIC_ORIGIN}{path}"', french)
+            self.assertIn("application/json", methods["get"]["responses"]["200"]["content"])
+        self.assertIn(f'value="{PUBLIC_ORIGIN}{MCP_PATH}"', french)
+        self.assertIn('href="openapi.json"', french)
+        self.assertIn("Ajouter à Claude", french)
+        self.assertIn("Copier le prompt", french)
+        self.assertIn("Set up in ChatGPT", english)
+        self.assertNotRegex(french, r"__[A-Z_]+__")
 
     def test_alert_transitions_and_expired_subscription(self):
         state = alert_snapshot(report())

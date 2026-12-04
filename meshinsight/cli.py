@@ -13,7 +13,7 @@ from pathlib import Path
 from .analysis import Analyzer, persist
 from .archive import restore, snapshot
 from .config import load_config
-from .render import WEB, render
+from .render import WEB, render, render_api
 from .store import Store
 
 
@@ -69,17 +69,22 @@ def cmd_analyze(args, cfg):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
+    from .api import PUBLIC_ORIGIN, openapi
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp)
         (stage / "report.json").write_text(
             json.dumps(report, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
         render(report, stage / "index.html")
         render(report, stage / "index.en.html", lang="en")
+        (stage / "api.html").write_text(render_api("fr", PUBLIC_ORIGIN), encoding="utf-8")
+        (stage / "api.en.html").write_text(render_api("en", PUBLIC_ORIGIN), encoding="utf-8")
+        (stage / "openapi.json").write_text(json.dumps(openapi(PUBLIC_ORIGIN), indent=2) + "\n", encoding="utf-8")
         (stage / "alerts.json").write_text(json.dumps(alert_snapshot(report), ensure_ascii=False), encoding="utf-8")
         pwa = ("manifest.webmanifest", "app-192.png", "app-512.png", "sw.js")
         for name in pwa:
             shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, "alerts.json", "report.json", "index.en.html", "index.html"):
+        for name in (*pwa, "alerts.json", "report.json", "openapi.json", "api.en.html", "api.html",
+                     "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]
     print(f"Health {s['value']}/100 (90% CI {s['ci'][0]}–{s['ci'][1]}) · "

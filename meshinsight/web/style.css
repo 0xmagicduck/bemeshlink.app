@@ -40,6 +40,7 @@ a { color: var(--s1); }
 .wrap { max-width: 1440px; margin: auto; padding: 0 clamp(14px, 3.2vw, 48px) 32px; }
 header.top { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 0; }
 .brand, .header-tools { display: flex; align-items: center; gap: 13px; }
+.dashboard-tools { flex-wrap: wrap; justify-content: flex-end; }
 .brand h1 { margin: 0; font-size: clamp(1.35rem, 3vw, 1.8rem); line-height: 1.1; font-weight: 720; letter-spacing: -.05em; }
 .brand h1 span { color: var(--s1); }
 .brand .sub { margin: 5px 0 0; }

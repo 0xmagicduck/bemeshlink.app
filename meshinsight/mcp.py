@@ -5,7 +5,10 @@ import json
 import sys
 
 from . import __version__
-from .api import APIError, COLLECTIONS, IDENTIFIERS, SECTIONS, json_bytes, section_data
+from .api import (
+    APIError, COLLECTIONS, DEFAULT_LIMIT, IDENTIFIERS, MAX_LIMIT, MAX_OFFSET, NODE_STATUSES, SECTIONS,
+    json_bytes, section_data,
+)
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 RESOURCES = {
@@ -23,11 +26,11 @@ TOOLS = {
         "description": "List repeaters, links, observers or findings. Name and region filters apply to repeaters and observers. Status applies to repeaters.",
         "inputSchema": {"type": "object", "required": ["section"], "additionalProperties": False,
                         "properties": {"section": {"type": "string", "enum": sorted(COLLECTIONS)},
-                                       "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 25},
-                                       "offset": {"type": "integer", "minimum": 0, "default": 0},
+                                       "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT},
+                                       "offset": {"type": "integer", "minimum": 0, "maximum": MAX_OFFSET, "default": 0},
                                        "q": {"type": "string", "maxLength": 256},
                                        "region": {"type": "boolean"},
-                                       "status": {"enum": ["up", "uncertain", "likely-down", "down", "idle", "retired"]}}},
+                                       "status": {"type": "string", "enum": list(NODE_STATUSES)}}},
     },
     "get_mesh_item": {
         "description": "Get a repeater or observer by its exact identifier.",

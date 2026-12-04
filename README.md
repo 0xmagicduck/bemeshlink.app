@@ -246,13 +246,15 @@ python3 -m meshinsight analyze --out site
 python3 -m meshinsight serve
 ```
 
-Ouvrez `http://127.0.0.1:8081/`. L’API en lecture seule expose l’instantané intégral sous `/api/v1/report` et sa description OpenAPI sous `/api/v1/openapi.json`. L’index `/api/v1` liste les sections, dont le score, le graphe, les horloges, la radio et le planificateur. Les collections se paginent avec `limit` et `offset`, et leur résultat fournit `next_offset`. Exemple de recherche de répéteurs régionaux en service.
+Ouvrez `http://127.0.0.1:8081/` et cliquez sur **API**. La page `/api.html` permet d’explorer les paramètres et d’ouvrir les réponses JSON. La spécification OpenAPI 3.1 est disponible sous `/api/v1/openapi.json`. L’index `/api/v1` liste les sections, dont le score, le graphe, les horloges, la radio et le planificateur. Les collections se paginent avec `limit` et `offset`, et leur résultat fournit `next_offset`. Exemple de recherche de répéteurs régionaux en service.
 
 ```bash
 curl 'http://127.0.0.1:8081/api/v1/nodes?region=true&status=up&limit=10'
 ```
 
-Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. GitHub Pages sert le rapport statique `report.json`. Le serveur Python fournit les filtres et les réponses HTTP conditionnelles.
+Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. Sur GitHub Pages, la page API et la spécification `openapi.json` pointent vers l’API publique de BruMesh. Le rapport `report.json` reste disponible sur l’hébergement statique.
+
+La section **Installer le MCP** propose un lien prérempli pour Claude, des liens d’installation pour VS Code et Cursor, et un accès à la configuration de ChatGPT. L’URL du serveur et un prompt de configuration sont copiables depuis la page. Pour le serveur public, sélectionnez **Aucune authentification** dans ChatGPT. ChatGPT et Claude ont besoin d’une URL HTTPS publique.
 
 Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste et de recherche ainsi que des ressources `brumesh://report/…`.
 

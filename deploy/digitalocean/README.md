@@ -77,7 +77,8 @@ Conservez l'état Terraform dans un emplacement privé. Il contient la clé du s
 [Tarifs des Droplets](https://www.digitalocean.com/pricing/droplets) · [Volumes](https://docs.digitalocean.com/products/volumes/details/pricing/) · [Spaces](https://docs.digitalocean.com/products/spaces/details/pricing/) · [Sauvegardes](https://docs.digitalocean.com/products/backups/details/pricing/)
 
 Le service `brumesh-api.service` écoute sur `127.0.0.1:8081`. Caddy publie les
-routes `/api/v1/` et les fichiers de la PWA. Pour activer Web Push, installez
+routes `/api/v1/`, la documentation `/api.html` et `/api.en.html`, la
+spécification `/openapi.json` et les fichiers de la PWA. Pour activer Web Push, installez
 `pywebpush` dans l’interpréteur du service et configurez
 `/etc/brumesh/push.env` avec les variables VAPID du README principal et
 `BRUMESH_PUSH_ARGS=--push-origin https://brumesh.arborisis.com`. Le service lit

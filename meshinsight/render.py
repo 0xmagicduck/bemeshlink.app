@@ -8,6 +8,8 @@ from urllib.parse import quote
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .api import MCP_PATH, PREFIX, openapi
+
 WEB = Path(__file__).with_name("web")
 
 TEMPLATE = """<!DOCTYPE html>
@@ -33,10 +35,11 @@ TEMPLATE = """<!DOCTYPE html>
       <img class="brand-mark" src="__ICON__" alt="" width="44" height="44">
       <div><h1>BruMesh <span>Insight</span></h1><p class="sub">__REGION__ · MeshCore network health</p></div>
     </div>
-    <div class="header-tools">
+    <div class="header-tools dashboard-tools">
       <div class="freshness"><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
       <button class="btn" type="button" id="install" hidden>Install</button>
       <button class="btn" type="button" id="alerts" aria-pressed="false" hidden>Alerts</button>
+      <a class="btn locale" href="__API_PAGE__" aria-label="API and MCP">API</a>
       <a class="btn locale" id="language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
       <button class="btn" id="theme" aria-label="Dark theme" title="Toggle light and dark theme"><svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg></button>
     </div>
@@ -341,7 +344,7 @@ def _localize_template(template, messages):
         return match.group()[:start - offset] + left + html.escape(messages[key]) + right + match.group()[end - offset:]
 
     return re.sub(r'(>)(?P<text>[^<>]+)(<)', translated, re.sub(
-        r'\b(?:aria-label|title|placeholder|content)="(?P<text>[^"]+)"', translated, template))
+        r'\b(?:aria-label|title|placeholder|content|data-copied|data-failed)="(?P<text>[^"]+)"', translated, template))
 
 
 def render(report: dict, path: str | Path, lang: str = "fr"):
@@ -367,6 +370,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__OTHER_LANG_SHORT__": other.upper(),
         "__OTHER_LABEL__": "English" if french else "Français",
         "__OTHER_PAGE__": "index.en.html" if french else "index.html",
+        "__API_PAGE__": "api.html" if french else "api.en.html",
         "__ICON__": icon,
         "__GENERATED_ISO__": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "__GENERATED__": gen if m.get("last_reception", m["generated"]) is not None else "—",
@@ -384,3 +388,60 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
     out = re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
     Path(path).write_text(out, encoding="utf-8")
+
+
+def _api_field(parameter, messages):
+    name = parameter["name"]
+    description = parameter["description"]
+    description = html.escape(messages.get(description, description))
+    schema = parameter["schema"]
+    if schema["type"] == "boolean" or "enum" in schema:
+        choices = schema.get("enum", ("true", "false"))
+        any_value = html.escape(messages.get("Any", "Any"))
+        options = [f'<option value="">{any_value}</option>']
+        options += [f'<option value="{value}">{html.escape(messages.get(value, value))}</option>' for value in choices]
+        control = f'<select name="{name}">{"".join(options)}</select>'
+    elif schema["type"] == "integer":
+        control = (f'<input type="number" name="{name}" min="{schema["minimum"]}" '
+                   f'max="{schema["maximum"]}" placeholder="{schema["default"]}">')
+    elif parameter["required"]:
+        control = f'<input type="text" name="{name}" required pattern="(?!\\.{{1,2}}$).+">'
+    else:
+        control = f'<input type="text" name="{name}" maxlength="{schema["maxLength"]}">'
+    return f'<label><code>{name}</code><span class="sub">{description}</span>{control}</label>'
+
+
+def render_api(lang="fr", origin=""):
+    french = lang == "fr"
+    messages = json.loads((WEB / "api.fr.json").read_text(encoding="utf-8")) if french else {}
+    template = _localize_template((WEB / "api.html").read_text(encoding="utf-8"), messages)
+    routes = []
+    open_response = html.escape(messages.get("Open JSON response", "Open JSON response"))
+    for path, methods in openapi()["paths"].items():
+        operation = methods["get"]
+        title = operation["summary"]
+        title = html.escape(messages.get(title, title))
+        fields = "".join(_api_field(parameter, messages) for parameter in operation["parameters"])
+        routes.append(
+            '<details class="api-route">'
+            f'<summary><span class="verb">GET</span><code class="route-path">{path}</code>'
+            f'<span class="route-title">{title}</span></summary>'
+            f'<form data-endpoint="{html.escape(origin + path, quote=True)}">'
+            f'<div class="api-fields">{fields}</div>'
+            f'<button type="submit" class="btn" hidden>{open_response}</button></form></details>'
+        )
+    assets = {
+        "__LANG__": lang,
+        "__OTHER_LANG__": "en" if french else "fr",
+        "__OTHER_LANG_SHORT__": "EN" if french else "FR",
+        "__OTHER_LABEL__": "English" if french else "Français",
+        "__OTHER_PAGE__": "api.en.html" if french else "api.html",
+        "__DASHBOARD__": "index.html" if french else "index.en.html",
+        "__NODES_URL__": html.escape(f"{origin}{PREFIX}/nodes", quote=True),
+        "__MCP_URL__": html.escape(origin + MCP_PATH, quote=True),
+        "__ROUTES__": "\n".join(routes),
+        "__CSS__": (WEB / "style.css").read_text(encoding="utf-8"),
+        "__API_CSS__": (WEB / "api.css").read_text(encoding="utf-8"),
+        "__API_JS__": (WEB / "api.js").read_text(encoding="utf-8"),
+    }
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)

@@ -13,6 +13,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
+OPENAPI_PATH = f"{PREFIX}/openapi.json"
+PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
     "meta": "Analysis window, data freshness and packet counts",
     "score": "Health score, component weights and history",
@@ -31,6 +33,10 @@ SECTIONS = {
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
 IDENTIFIERS = {"nodes": "pk", "observers": "id"}
+NODE_STATUSES = ("up", "uncertain", "likely-down", "down", "idle", "retired")
+DEFAULT_LIMIT = 25
+MAX_LIMIT = 200
+MAX_OFFSET = 2**31 - 1
 
 
 class APIError(Exception):
@@ -88,8 +94,8 @@ def _page(section, rows, params):
         allowed.add("status")
     if set(params) - allowed:
         raise APIError(400, "Unknown filter")
-    limit = _integer(params, "limit", 25, 1, 200)
-    offset = _integer(params, "offset", 0, 0, 2**31 - 1)
+    limit = _integer(params, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)
+    offset = _integer(params, "offset", 0, 0, MAX_OFFSET)
     if "region" in params:
         scope = params["region"]
         if scope is True or scope == "true":
@@ -99,7 +105,7 @@ def _page(section, rows, params):
         else:
             raise APIError(400, "region must be true or false")
     if "status" in params:
-        if params["status"] not in ("up", "uncertain", "likely-down", "down", "idle", "retired"):
+        if params["status"] not in NODE_STATUSES:
             raise APIError(400, "Unknown repeater status")
         rows = [r for r in rows if r.get("status") == params["status"]]
     if "q" in params:
@@ -141,26 +147,67 @@ def section_data(snapshot, section, params=None, key=None):
     return {"generated": meta.get("generated"), "computed_at": meta.get("computed_at"), "data": data}
 
 
-def openapi():
-    response = {"200": {"description": "Successful response"}, "400": {"description": "Invalid filter"},
-                "404": {"description": "Section or item unavailable"}, "503": {"description": "No snapshot available"}}
-    def parameter(name, schema, location="query"):
-        return {"name": name, "in": location, "required": location == "path", "schema": schema}
-    paths = {f"{PREFIX}/report": {"get": {"summary": "Complete analysis snapshot", "responses": response}}}
+def openapi(origin="/"):
+    def parameter(name, description, schema, location="query"):
+        return {"name": name, "description": description, "in": location,
+                "required": location == "path", "schema": schema}
+
+    def response(description, schema):
+        return {"description": description, "content": {"application/json": {"schema": schema}}}
+
+    def operation(summary, schema, parameters=()):
+        return {"get": {"summary": summary, "parameters": list(parameters), "responses": {
+            "200": response("Successful response", schema),
+            "400": response("Invalid parameters", error),
+            "404": response("Section or item unavailable", error),
+            "503": response("No snapshot available", error),
+        }}}
+
+    def envelope(data):
+        return {"type": "object", "required": ["generated", "computed_at", "data"], "properties": {
+            "generated": {"type": ["number", "null"], "description": "Snapshot timestamp in Unix seconds"},
+            "computed_at": {"type": ["number", "null"], "description": "Computation time in Unix seconds"},
+            "data": data,
+        }}
+
+    obj = {"type": "object"}
+    integer = {"type": "integer"}
+    error = {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}}}
+    page_fields = {
+        "items": {"type": "array", "items": obj}, "total": integer, "limit": integer, "offset": integer,
+        "next_offset": {"type": ["integer", "null"], "description": "Offset of the next page, or null"},
+    }
+    page = {"type": "object", "required": list(page_fields), "properties": page_fields}
+    paths = {f"{PREFIX}/report": operation("Complete analysis snapshot", {"type": "object", "properties": {
+        name: {"type": "array", "items": obj} if name in COLLECTIONS else obj for name in SECTIONS
+    }})}
     for section, title in SECTIONS.items():
         parameters = []
         if section in COLLECTIONS:
-            parameters += [parameter("limit", {"type": "integer", "minimum": 1, "maximum": 200, "default": 25}),
-                           parameter("offset", {"type": "integer", "minimum": 0, "default": 0})]
+            parameters += [
+                parameter("limit", "Maximum items to return",
+                          {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT}),
+                parameter("offset", "Items to skip",
+                          {"type": "integer", "minimum": 0, "maximum": MAX_OFFSET, "default": 0}),
+            ]
         if section in IDENTIFIERS:
-            parameters += [parameter("q", {"type": "string", "maxLength": 256}), parameter("region", {"type": "boolean"})]
+            parameters += [
+                parameter("q", "Name fragment or identifier prefix", {"type": "string", "maxLength": 256}),
+                parameter("region", "Filter by membership in the analysed region", {"type": "boolean"}),
+            ]
         if section == "nodes":
-            parameters.append(parameter("status", {"type": "string", "enum": ["up", "uncertain", "likely-down", "down", "idle", "retired"]}))
-        paths[f"{PREFIX}/{section}"] = {"get": {"summary": title, "responses": response, "parameters": parameters}}
+            parameters.append(parameter("status", "Repeater status", {"type": "string", "enum": list(NODE_STATUSES)}))
+        paths[f"{PREFIX}/{section}"] = operation(title, envelope(page if section in COLLECTIONS else obj), parameters)
         if section in IDENTIFIERS:
-            paths[f"{PREFIX}/{section}/{{id}}"] = {"get": {"summary": "Item by exact identifier",
-                "parameters": [parameter("id", {"type": "string"}, "path")], "responses": response}}
-    return {"openapi": "3.1.0", "info": {"title": "BruMesh Insight", "version": "1.0.0"}, "paths": paths}
+            item_title = "Repeater by exact identifier" if section == "nodes" else "Observer by exact identifier"
+            paths[f"{PREFIX}/{section}/{{id}}"] = operation(
+                item_title, envelope(obj),
+                [parameter("id", "Exact public key" if section == "nodes" else "Exact observer ID",
+                           {"type": "string", "minLength": 1}, "path")],
+            )
+    return {"openapi": "3.1.0", "info": {"title": "BruMesh Insight", "version": "1.0.0",
+            "description": "Read-only access to the latest published MeshCore analysis snapshot."},
+            "servers": [{"url": origin}], "paths": paths}
 
 
 PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text/html; charset=utf-8",
@@ -171,6 +218,9 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
     from .mcp import PROTOCOLS, process_request
+    from .render import render_api
+
+    docs = {"api.html": render_api("fr").encode("utf-8"), "api.en.html": render_api("en").encode("utf-8")}
     stopped = Event()
 
     def publish():
@@ -271,14 +321,17 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
                     raise APIError(400, "Filters cannot be repeated")
                 if path == MCP_PATH:
                     self._mcp(head)
+                elif path.removeprefix("/") in docs:
+                    self._send(200, docs[path.removeprefix("/")], "text/html; charset=utf-8", head)
                 elif not path or path.removeprefix("/") in PUBLIC_FILES:
                     self._static(path.removeprefix("/") or "index.html", head)
                 elif path == f"{PREFIX}/push" and not query:
                     self._respond(200, {"public_key": push.public_key if push else None}, head)
                 elif path == PREFIX and not query:
                     self._respond(200, {"version": "v1", "report": f"{PREFIX}/report",
-                                       "openapi": f"{PREFIX}/openapi.json", "mcp": MCP_PATH, "sections": SECTIONS}, head)
-                elif path == f"{PREFIX}/openapi.json" and not query:
+                                       "openapi": OPENAPI_PATH, "documentation": "/api.html",
+                                       "mcp": MCP_PATH, "sections": SECTIONS}, head)
+                elif path in (OPENAPI_PATH, "/openapi.json") and not query:
                     self._respond(200, openapi(), head)
                 elif path.startswith(PREFIX + "/"):
                     section, _, key = path[len(PREFIX) + 1:].partition("/")

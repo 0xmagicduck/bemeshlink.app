@@ -28,3 +28,7 @@ Follow Git history with descriptive subjects that name the affected area and beh
 ## Local Configuration
 
 Start from `config.example.json` and pass local overrides with `--config config.json` before the subcommand. Keep credentials, the generated `site/` directory, and the local `data/` store out of commits.
+
+## Push & Deployment
+
+Finish every repository change by committing and pushing it to GitHub, deploying it to production, and verifying the live site. Follow `deploy/digitalocean/README.md` for the DigitalOcean release and check the GitHub Pages workflow triggered by the push to `main`.

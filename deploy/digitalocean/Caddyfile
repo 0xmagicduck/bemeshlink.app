@@ -14,7 +14,7 @@ brumesh.arborisis.com {
 		try_files /health.json =503
 		file_server
 	}
-	@api path /api/v1 /api/v1/*
+	@api path /api/v1 /api/v1/* /api.html /api.en.html /openapi.json
 	handle @api {
 		header Cache-Control no-cache
 		reverse_proxy 127.0.0.1:8081

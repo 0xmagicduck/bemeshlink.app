@@ -1,0 +1,39 @@
+.api-wrap { max-width: 1160px; }
+.api-brand { color: var(--ink); text-decoration: none; font-size: 1.35rem; letter-spacing: -.04em; }
+.api-brand img { border-radius: 12px; }
+.api-brand span { color: var(--s1); }
+.api-intro { margin-bottom: 16px; }
+.api-intro h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.4rem); line-height: 1.1; letter-spacing: -.045em; }
+.api-intro p { margin: 10px 0 16px; color: var(--ink-2); }
+.api-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.api-actions a { display: inline-flex; align-items: center; text-decoration: none; }
+.api-actions a[hidden] { display: none; }
+.api-actions .api-primary { background: var(--s1-wash); border-color: var(--s1); color: var(--s1); font-weight: 650; }
+.api-actions .api-primary:hover { background: var(--surface-2); }
+.api-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.api-example { display: inline-block; margin-bottom: 14px; }
+.api-routes { border-top: 1px solid var(--ring); }
+.api-route, .mcp-help { border-bottom: 1px solid var(--ring); }
+.api-route summary, .mcp-help summary { padding: 10px 4px; cursor: pointer; }
+.api-route summary:hover, .mcp-help summary:hover { background: var(--surface-2); }
+.api-route .verb { margin: 0 6px; color: var(--s1); font-weight: 720; font-size: .73rem; }
+.api-route .route-path { overflow-wrap: anywhere; }
+.api-route .route-title { display: block; margin: 3px 0 0 20px; color: var(--ink-2); font-size: .82rem; }
+.api-route form { padding: 0 4px 12px 24px; }
+.api-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.api-fields:not(:empty) { margin: 0 0 12px; }
+.api-fields label, .mcp-address { display: grid; gap: 4px; align-content: end; }
+.api-fields input, .api-fields select, .mcp-address input, .mcp-help textarea {
+  width: 100%; padding: 7px 8px; border: 1px solid var(--ring); border-radius: 8px;
+  background: var(--surface-2); color: var(--ink); font-size: .85rem;
+}
+.api-fields .sub { font-size: .76rem; }
+.mcp-address { margin: 16px 0 8px; font-size: .84rem; }
+.api-mcp .mcp-note { margin: 10px 0; }
+.mcp-help p { margin: 0 0 8px; }
+.mcp-help :is(a, button) { margin-bottom: 8px; }
+.mcp-help textarea { display: block; margin-bottom: 8px; resize: vertical; font: inherit; }
+#copy-status { margin-bottom: 0; }
+#copy-status:empty { margin: 0; }
+@media (max-width: 760px) { .api-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 380px) { .api-brand { gap: 7px; font-size: 1.1rem; } .api-brand img { width: 34px; height: 34px; } }
