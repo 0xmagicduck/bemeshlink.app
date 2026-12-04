@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS observations (
     hops INTEGER NOT NULL DEFAULT 0,
     hash_size INTEGER NOT NULL DEFAULT 1,
     radio TEXT,
+    direction TEXT,
     source TEXT NOT NULL,
     ext_id TEXT NOT NULL,
     UNIQUE(source, ext_id)
@@ -93,6 +94,11 @@ class Store:
         self.conn = sqlite3.connect(str(self.path), timeout=60)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        if "direction" not in {row["name"] for row in self.conn.execute("PRAGMA table_info(observations)")}:
+            self.conn.execute("BEGIN IMMEDIATE")
+            if "direction" not in {row["name"] for row in self.conn.execute("PRAGMA table_info(observations)")}:
+                self.conn.execute("ALTER TABLE observations ADD COLUMN direction TEXT")
+            self.conn.commit()
         self.verify_signatures = verify_signatures
         self._pending = 0
 
@@ -198,7 +204,7 @@ class Store:
     # ----------------------------------------------------------------- ingest
     def ingest(self, raw_hex: str, observer: str, ts: float, snr, rssi, source: str,
                ext_id: str | None = None, path: list[str] | None = None, radio: str | None = None,
-               expected_hash: str | None = None) -> tuple[bool, bool]:
+               expected_hash: str | None = None, direction: str | None = None) -> tuple[bool, bool]:
         """Store one observation. ``raw_hex`` may be the transmission as first heard
         (CoreScope) with ``path`` overriding the per-observation path, or the exact
         bytes this observer received (MQTT / local radio). Returns (new_packet, new_obs).
@@ -227,16 +233,23 @@ class Store:
             self._record_advert(pkt, ts, zero_hop=(len(obs_path) == 0 and pkt.is_flood) or pkt.route_type in (2, 3))
         eid = ext_id or f"{pkt.hash}|{observer.lower()}|{int(ts)}|{_path_to_text(obs_path)}"
         cur = self.conn.execute(
-            """INSERT OR IGNORE INTO observations(hash, observer, ts, snr, rssi, path, hops, hash_size, radio, source, ext_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """INSERT OR IGNORE INTO observations(hash, observer, ts, snr, rssi, path, hops, hash_size, radio, direction, source, ext_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (pkt.hash, observer.lower(), ts, snr, rssi, _path_to_text(obs_path), len(obs_path), hash_size,
-             radio, source, eid),
+             radio, direction, source, eid),
         )
+        new_observation = cur.rowcount > 0
+        if not new_observation and (direction or radio):
+            self.conn.execute(
+                """UPDATE observations SET direction=COALESCE(direction, ?), radio=COALESCE(radio, ?)
+                   WHERE source=? AND ext_id=? AND ((direction IS NULL AND ? IS NOT NULL) OR (radio IS NULL AND ? IS NOT NULL))""",
+                (direction, radio, source, eid, direction, radio),
+            )
         self._pending += 1
         if self._pending >= 5000:
             self.conn.commit()
             self._pending = 0
-        return new_packet, cur.rowcount > 0
+        return new_packet, new_observation
 
     def log_ingest(self, source: str, packets: int, observations: int, new_packets: int, errors: int, mismatches: int):
         self.conn.execute(

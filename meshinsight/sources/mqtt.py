@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from queue import Empty, SimpleQueue
 
 from ..store import Store
 from .common import ingest_record
@@ -22,7 +23,8 @@ def run_mqtt(store: Store, host: str, port: int = 1883, topics: list[str] | None
     except ImportError:
         raise SystemExit("paho-mqtt is not installed: pip install paho-mqtt")
     topics = topics or ["meshcore/+/+/packets"]
-    count = {"n": 0}
+    pending = SimpleQueue()
+    count = 0
 
     def on_connect(client, userdata, flags, rc, *args):
         for t in topics:
@@ -39,10 +41,15 @@ def run_mqtt(store: Store, host: str, port: int = 1883, topics: list[str] | None
         if isinstance(rec, dict):
             if len(parts) >= 4 and "iata" not in {k.lower() for k in rec}:
                 rec["iata"] = parts[1]
-            if ingest_record(store, rec, f"mqtt:{host}", default_obs):
-                count["n"] += 1
-                if count["n"] % 200 == 0:
-                    store.commit()
+            pending.put((rec, default_obs))
+
+    def consume(item):
+        nonlocal count
+        rec, observer = item
+        if ingest_record(store, rec, f"mqtt:{host}", observer):
+            count += 1
+            if count % 200 == 0:
+                store.commit()
 
     try:
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)  # paho >= 2
@@ -55,15 +62,25 @@ def run_mqtt(store: Store, host: str, port: int = 1883, topics: list[str] | None
     client.on_connect = on_connect
     client.on_message = on_message
     client.connect(host, port, keepalive=60)
-    start = time.time()
+    deadline = None if duration_s is None else time.monotonic() + duration_s
+    next_commit = time.monotonic() + 5
     client.loop_start()
     try:
-        while duration_s is None or time.time() - start < duration_s:
-            time.sleep(5)
-            store.commit()
+        while deadline is None or time.monotonic() < deadline:
+            wake = next_commit if deadline is None else min(next_commit, deadline)
+            try:
+                consume(pending.get(timeout=max(0, wake - time.monotonic())))
+            except Empty:
+                pass
+            if time.monotonic() >= next_commit:
+                store.commit()
+                next_commit = time.monotonic() + 5
     except KeyboardInterrupt:
         pass
     finally:
+        client.disconnect()
         client.loop_stop()
+        while not pending.empty():
+            consume(pending.get_nowait())
         store.commit()
-    return count["n"]
+    return count

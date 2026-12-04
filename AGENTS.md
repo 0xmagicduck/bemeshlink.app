@@ -1,0 +1,30 @@
+# Repository Guidelines
+
+## Project Structure & Module Organization
+
+`meshinsight/` collects raw MeshCore packets and turns them into a health dashboard for the Brussels mesh. Source adapters live in `meshinsight/sources/`, packet decoding in `decoder.py`, SQLite persistence in `store.py`, and report generation in `analysis.py` and `render.py`. Edit dashboard JavaScript and CSS in `meshinsight/web/`, which also contains vendored Leaflet assets. Tests and packet fixtures live in `tests/` and `tests/fixtures/`. Look in `scripts/` for local automation, `deploy/` for deployment files, and `.github/workflows/pages.yml` for GitHub Pages publishing.
+
+## Build, Test, and Development Commands
+
+Run these commands from the repository root with Python 3.10 or later. The core uses the standard library.
+
+- `python3 -m meshinsight run --out site` collects packets and builds `site/index.html` and `site/report.json`.
+- `python3 -m meshinsight analyze --out site` rebuilds the dashboard from the local SQLite store.
+- `python3 -m http.server -d site 8000` serves the dashboard locally so the map can load its tiles.
+- `python3 -m unittest discover -s tests` runs the full suite, as in the Pages workflow.
+
+## Coding Style & Naming Conventions
+
+Use four spaces and `snake_case` for Python functions, variables, and modules. Use two spaces in dashboard JavaScript and CSS, and `camelCase` for JavaScript functions. Keep the dashboard compatible with the Python renderer, which embeds its assets directly in the HTML.
+
+## Testing Guidelines
+
+Use `unittest.TestCase` with `test_*.py` files and descriptive `test_*` methods. Use packet fixtures or seeded synthetic data so tests run without live feeds. Add focused regression cases for changes to decoding, liveness, topology, or rendering. The Pages workflow requires the suite to pass before publishing.
+
+## Commit & Pull Request Guidelines
+
+Follow Git history with descriptive subjects that name the affected area and behavior. Use the commit body to explain the motivation and impact of broader changes. In pull requests, summarize behavior changes, report checks run, link related issues when available, and include screenshots for visible dashboard changes.
+
+## Local Configuration
+
+Start from `config.example.json` and pass local overrides with `--config config.json` before the subcommand. Keep credentials, the generated `site/` directory, and the local `data/` store out of commits.

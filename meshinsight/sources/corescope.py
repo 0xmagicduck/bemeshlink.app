@@ -11,7 +11,9 @@ advert ourselves; our own decoded adverts always take precedence.
 """
 from __future__ import annotations
 
+import gzip
 import json
+import math
 import sys
 import time
 import urllib.error
@@ -31,15 +33,16 @@ def iso_to_epoch(s) -> float | None:
     if s is None:
         return None
     if isinstance(s, (int, float)):
-        return s / 1000.0 if s > 1e12 else float(s)
+        return (s / 1000.0 if s > 1e12 else float(s)) if math.isfinite(s) else None
     try:
-        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+        dt = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+        return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
     except ValueError:
         return None
 
 
 def epoch_to_iso(t: float) -> str:
-    return datetime.fromtimestamp(t, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(t, tz=timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 class CoreScopeSource:
@@ -59,15 +62,26 @@ class CoreScopeSource:
     def _get(self, endpoint: str, params: dict | None = None):
         url = self.base + endpoint + ("?" + urllib.parse.urlencode(params) if params else "")
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json",
-                                                   "Accept-Encoding": "identity"})
+                                                   "Accept-Encoding": "gzip"})
         last = None
         for attempt in range(3):
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    return json.loads(resp.read().decode("utf-8"))
+                    if resp.headers.get("Content-Encoding") == "gzip":
+                        with gzip.GzipFile(fileobj=resp) as decoded:
+                            return json.load(decoded)
+                    return json.load(resp)
+            except urllib.error.HTTPError as exc:
+                last = exc
+                if 400 <= exc.code < 500 and exc.code not in (408, 429):
+                    break
+                retry = exc.headers.get("Retry-After", "")
+                if attempt < 2:
+                    time.sleep(min(60, int(retry)) if retry.isdecimal() else 2 + attempt * 3)
             except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
                 last = exc
-                time.sleep(2 + attempt * 3)
+                if attempt < 2:
+                    time.sleep(2 + attempt * 3)
         raise RuntimeError(f"GET {url} failed: {last}")
 
     # ------------------------------------------------------------ observers
@@ -113,7 +127,9 @@ class CoreScopeSource:
             if not raw:
                 continue
             stats["packets"] += 1
-            observations = p.get("observations") or [p]
+            observations = p.get("observations")
+            representative = not observations
+            observations = observations or [p]
             for o in observations:
                 path = None
                 pj = o.get("path_json")
@@ -133,8 +149,8 @@ class CoreScopeSource:
                 try:
                     new_pkt, new_obs = store.ingest(
                         raw, obs_id, ts, o.get("snr"), o.get("rssi"), self.name,
-                        ext_id=str(o.get("id")) if o.get("id") is not None else None,
-                        path=path, radio=o.get("radio"), expected_hash=p.get("hash"),
+                        ext_id=str(o["id"]) if not representative and o.get("id") is not None else None,
+                        path=path, radio=o.get("radio"), expected_hash=p.get("hash"), direction=o.get("direction"),
                     )
                 except DecodeError as exc:
                     if "mismatch" in str(exc):
@@ -147,33 +163,41 @@ class CoreScopeSource:
 
     def fetch_window(self, store: Store, since: float, until: float | None = None, ptype: int | None = None,
                      cursor_key: str | None = None) -> dict:
-        """Page through ``/api/packets`` from ``since`` (ascending)."""
-        stats = {"packets": 0, "observations": 0, "new_packets": 0, "errors": 0, "mismatch": 0}
-        cur = since
-        seen_last: set[str] = set()
+        """Walk a bounded time slice in ingest-ID order. Retry the slice after interruption."""
+        stats = {"packets": 0, "observations": 0, "new_packets": 0, "errors": 0, "mismatch": 0,
+                 "incomplete": 0}
+        end = time.time() if until is None else until
+        offset, previous_page = 0, None
         while True:
-            params = {"limit": self.page_size, "grouped": "false", "expand": "observations",
-                      "order": "asc", "since": epoch_to_iso(cur)}
+            params = {"limit": self.page_size, "groupByHash": "false", "expand": "observations",
+                      "order": "asc", "since": epoch_to_iso(since), "until": epoch_to_iso(end),
+                      "offset": offset}
             if ptype is not None:
                 params["type"] = ptype
             data = self._get("/api/packets", params)
-            pkts = data.get("packets", []) if isinstance(data, dict) else []
-            fresh = [p for p in pkts if p.get("hash") not in seen_last]
-            if until is not None:
-                fresh = [p for p in fresh if (iso_to_epoch(p.get("first_seen")) or 0) <= until]
-            self._ingest_page(store, fresh, stats)
-            store.commit()
+            if not isinstance(data, dict) or not isinstance(data.get("packets"), list):
+                raise RuntimeError(f"{self.name}: unexpected packet page at offset {offset}")
+            pkts = data["packets"]
             if not pkts:
                 break
-            last = max(iso_to_epoch(p.get("first_seen")) or cur for p in pkts)
-            self.log(f"page {epoch_to_iso(cur)} → {epoch_to_iso(last)}: {len(pkts)} tx, total obs {stats['observations']}")
-            if cursor_key:
-                store.set_cursor(cursor_key, str(last))
-            if len(pkts) < self.page_size or (until is not None and last >= until):
+            page = tuple((p.get("id"), p.get("hash"), p.get("first_seen")) for p in pkts)
+            if page == previous_page:
+                raise RuntimeError(f"{self.name}: source repeated a page at offset {offset}")
+            previous_page = page
+            for p in pkts:
+                if p.get("observation_count", 1) > len(p.get("observations") or []):
+                    stats["incomplete"] += 1
+            self._ingest_page(store, pkts, stats)
+            store.commit()
+            offset += len(pkts)
+            self.log(f"{offset} transmissions in slice, {stats['observations']} new observations")
+            limit = data.get("limit", self.page_size)
+            total = data.get("total")
+            if (isinstance(total, int) and offset >= total) or (total is None and len(pkts) < limit):
                 break
-            seen_last = {p.get("hash") for p in pkts if iso_to_epoch(p.get("first_seen")) == last}
-            cur = last if last > cur else cur + 1
             time.sleep(self.delay)
+        if cursor_key:
+            store.set_cursor(cursor_key, str(end))
         store.log_ingest(self.name, stats["packets"], stats["observations"], stats["new_packets"],
                          stats["errors"], stats["mismatch"])
         return stats
@@ -185,7 +209,6 @@ class CoreScopeSource:
         c = store.get_cursor(key)
         now = time.time()
         since = (float(c) - overlap_min * 60) if c else now - backfill_hours * 3600
-        since = max(since, now - 7 * 86400)
         return self.fetch_window(store, since, cursor_key=key)
 
     def backfill_adverts(self, store: Store, hours: float = 72.0) -> dict:

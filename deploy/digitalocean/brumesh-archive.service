@@ -1,0 +1,23 @@
+[Unit]
+Description=Verify and archive the complete BruMesh SQLite database to Spaces
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/brumesh
+
+[Service]
+Type=oneshot
+User=brumesh
+Group=caddy
+WorkingDirectory=/opt/brumesh/current
+EnvironmentFile=/etc/brumesh/spaces.env
+Environment=PYTHONPATH=/opt/brumesh/current
+Environment=AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+ExecStart=/usr/bin/python3 deploy/digitalocean/spaces.py backup /srv/brumesh/data/mesh.db
+TimeoutStartSec=45min
+Nice=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/brumesh/data

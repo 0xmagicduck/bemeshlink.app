@@ -4,13 +4,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 from .analysis import Analyzer, persist
+from .archive import restore, snapshot
 from .config import load_config
-from .render import render
+from .render import WEB, render
 from .store import Store
 
 
@@ -26,33 +29,58 @@ def cmd_collect(args, cfg):
     for src in cfg["sources"]:
         if src.get("type") != "corescope" or src.get("enabled", True) is False:
             continue
-        cs = CoreScopeSource(src["url"], verbose=not args.quiet)
-        try:
-            cs.sync_observers(st)
-            if src.get("seed_nodes", True) and not args.no_seed:
-                cs.seed_nodes(st)
-            cs.backfill_adverts(st, args.advert_backfill_hours)
-            total[cs.name] = cs.collect(st, backfill_hours=args.backfill_hours)
-        except RuntimeError as exc:   # one feed down must not stop the others
-            print(f"[collect] {cs.name} failed: {exc}", file=sys.stderr)
-            total[cs.name] = {"error": str(exc)}
-    st.prune(float(cfg.get("retention_days", 7)))
+        cs = CoreScopeSource(src["url"], name=src.get("name"), page_size=src.get("page_size", 1000),
+                             verbose=not args.quiet)
+        tasks = [("observers", lambda: cs.sync_observers(st))]
+        if src.get("seed_nodes", True) and not args.no_seed:
+            tasks.append(("nodes", lambda: cs.seed_nodes(st)))
+        if args.advert_backfill_hours > 0:
+            tasks.append(("adverts", lambda: cs.backfill_adverts(st, args.advert_backfill_hours)))
+        tasks.append(("packets", lambda: cs.collect(st, backfill_hours=args.backfill_hours)))
+        total[cs.name] = results = {}
+        for label, fn in tasks:
+            try:
+                results[label] = fn()
+            except RuntimeError as exc:
+                print(f"[collect] {cs.name} {label}: {exc}", file=sys.stderr)
+                results[label] = {"error": str(exc)}
+    retention = cfg.get("retention_days", 7)
+    if retention is not None:
+        st.prune(float(retention))
     st.close()
     print(json.dumps(total))
+    return not total or any("error" not in results["packets"] for results in total.values())
 
 
 def cmd_analyze(args, cfg):
     st = _store(args)
     if args.window_hours:
         cfg["window_hours"] = args.window_hours
+    local_grid = Path(args.db).with_name("terrain.json")
+    default_grid = local_grid if local_grid.exists() else None
+    region = cfg["region"]
+    if default_grid is None and (region["lat"], region["lon"]) == (50.8503, 4.3517) and region["radius_km"] <= 18:
+        default_grid = Path(__file__).with_name("brussels-eudem.json")
+    cfg["terrain_file"] = args.terrain or cfg.get("terrain_file") or default_grid
     an = Analyzer(st, cfg)
     report = an.run()
     persist(st, an, report)
     st.close()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "report.json").write_text(json.dumps(report, default=list, separators=(",", ":")), encoding="utf-8")
-    render(report, out / "index.html")
+    from .alerts import alert_snapshot
+    with tempfile.TemporaryDirectory(dir=out) as temp:
+        stage = Path(temp)
+        (stage / "report.json").write_text(
+            json.dumps(report, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+        render(report, stage / "index.html")
+        render(report, stage / "index.en.html", lang="en")
+        (stage / "alerts.json").write_text(json.dumps(alert_snapshot(report), ensure_ascii=False), encoding="utf-8")
+        pwa = ("manifest.webmanifest", "app-192.png", "app-512.png", "sw.js")
+        for name in pwa:
+            shutil.copyfile(WEB / name, stage / name)
+        for name in (*pwa, "alerts.json", "report.json", "index.en.html", "index.html"):
+            (stage / name).replace(out / name)
     s = report["score"]
     print(f"Health {s['value']}/100 (90% CI {s['ci'][0]}–{s['ci'][1]}) · "
           f"{report['meta']['counts']['packets']} packets / {report['meta']['counts']['observations']} observations · "
@@ -60,8 +88,27 @@ def cmd_analyze(args, cfg):
 
 
 def cmd_run(args, cfg):
-    cmd_collect(args, cfg)
+    if not cmd_collect(args, cfg):
+        sys.exit("All enabled packet feeds failed")
     cmd_analyze(args, cfg)
+
+
+def cmd_backfill(args, cfg):
+    from .sources.corescope import CoreScopeSource, iso_to_epoch
+    start, end = iso_to_epoch(args.since), iso_to_epoch(args.until)
+    if start is None or end is None or start >= end:
+        sys.exit("Backfill requires ordered ISO timestamps (--since and --until)")
+    cs = CoreScopeSource(args.url, page_size=args.page_size, verbose=not args.quiet)
+    key = f"{cs.name}:backfill:{start}:{end}"
+    st = _store(args)
+    try:
+        cur = float(st.get_cursor(key) or start)
+        while cur < end:
+            stop = min(cur + 6 * 3600, end)
+            print(json.dumps(cs.fetch_window(st, cur - 1, stop, cursor_key=key)), flush=True)
+            cur = stop
+    finally:
+        st.close()
 
 
 def cmd_mqtt(args, cfg):
@@ -107,6 +154,55 @@ def cmd_status(args, cfg):
     st.close()
 
 
+def cmd_terrain(args, cfg):
+    from urllib.error import URLError
+    from .terrain import fetch
+    region = cfg["region"]
+    path = args.out or Path(args.db).with_name("terrain.json")
+    radius = args.radius_km if args.radius_km is not None else float(region["radius_km"]) + 6
+    try:
+        data = fetch(path, (region["lat"], region["lon"]), radius, args.step_km, args.provider)
+    except (OSError, ValueError, URLError) as exc:
+        sys.exit(f"Elevation grid unavailable: {exc}")
+    print(f"{data['size'][0]} × {data['size'][1]} elevation points → {path}")
+
+
+def cmd_push_keys(args, cfg):
+    from .alerts import generate_vapid
+    try:
+        public = generate_vapid(args.private_key)
+    except (ImportError, OSError) as exc:
+        sys.exit(f"Could not generate VAPID keys: {exc}")
+    print(f"MESHINSIGHT_VAPID_PUBLIC={public}")
+
+
+def cmd_api(args, cfg):
+    from .api import Snapshot, serve
+    snapshot = Snapshot(args.report)
+    push = None
+    if args.push_origin:
+        from .alerts import Push, web_push_sender
+        public_key = os.environ.get("MESHINSIGHT_VAPID_PUBLIC")
+        private_key = os.environ.get("MESHINSIGHT_VAPID_PRIVATE")
+        subject = os.environ.get("MESHINSIGHT_VAPID_SUBJECT")
+        if not public_key or not private_key or not subject:
+            sys.exit("Set MESHINSIGHT_VAPID_PUBLIC, MESHINSIGHT_VAPID_PRIVATE and MESHINSIGHT_VAPID_SUBJECT")
+        try:
+            push = Push(args.push_db, args.push_origin, public_key, web_push_sender(private_key, subject))
+        except (ImportError, ValueError) as exc:
+            sys.exit(f"Web Push setup failed: {exc}")
+    try:
+        serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"))
+    except KeyboardInterrupt:
+        pass
+
+
+def cmd_mcp(args, cfg):
+    from .api import Snapshot
+    from .mcp import serve_stdio
+    serve_stdio(Snapshot(args.report))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="meshinsight", description="Packet-level MeshCore mesh health analytics")
     ap.add_argument("--config", default=None, help="JSON config overriding the defaults (region, sources, weights…)")
@@ -121,12 +217,19 @@ def main(argv=None):
         p.add_argument("--no-verify", action="store_true", help="skip Ed25519 advert signature checks")
 
     def ana(p):
-        p.add_argument("--out", default="site", help="output folder (index.html + report.json)")
+        p.add_argument("--out", default="site", help="output folder (French and English dashboard + report.json)")
         p.add_argument("--window-hours", type=float, default=None)
+        p.add_argument("--terrain", type=Path, help="cached elevation grid (default: terrain.json beside the database)")
 
     p = sub.add_parser("collect", help="fetch raw packets from the configured CoreScope feeds")
     coll(p)
-    p.set_defaults(fn=cmd_collect)
+    p.set_defaults(fn=lambda args, cfg: cmd_collect(args, cfg) or sys.exit("All enabled packet feeds failed"))
+    p = sub.add_parser("backfill", help="fetch historical CoreScope data in resumable six-hour slices")
+    p.add_argument("--url", default="https://analyzer.on8ar.eu")
+    p.add_argument("--since", required=True)
+    p.add_argument("--until", required=True)
+    p.add_argument("--page-size", type=int, default=1000)
+    p.set_defaults(fn=cmd_backfill)
     p = sub.add_parser("analyze", help="analyse the local store and render the dashboard")
     ana(p)
     p.set_defaults(fn=cmd_analyze)
@@ -160,6 +263,32 @@ def main(argv=None):
     p.set_defaults(fn=cmd_import)
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
+    p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")
+    p.add_argument("folder", type=Path)
+    p.set_defaults(fn=lambda args, cfg: print(json.dumps(snapshot(Path(args.db), args.folder))))
+    p = sub.add_parser("restore", help="verify an archive and restore it to a new database path")
+    p.add_argument("folder", type=Path)
+    p.set_defaults(fn=lambda args, cfg: print(json.dumps(restore(args.folder, Path(args.db)))))
+    p = sub.add_parser("terrain", help="cache regional elevations from a public API")
+    p.add_argument("--out", type=Path)
+    p.add_argument("--step-km", type=float, default=1.0)
+    p.add_argument("--provider", choices=("open-meteo", "opentopodata"), default="open-meteo")
+    p.add_argument("--radius-km", type=float)
+    p.set_defaults(fn=cmd_terrain)
+    p = sub.add_parser("serve", help="serve the JSON API for a published analysis snapshot")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8081)
+    p.add_argument("--report", type=Path, default=Path("site/report.json"))
+    p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
+    p.add_argument("--push-origin", help="enable Web Push for this public HTTPS origin")
+    p.add_argument("--push-db", type=Path, default=Path("data/push.db"))
+    p.set_defaults(fn=cmd_api)
+    p = sub.add_parser("push-keys", help="generate a new VAPID pair for optional Web Push")
+    p.add_argument("private_key", type=Path, help="new path for the private PEM key")
+    p.set_defaults(fn=cmd_push_keys)
+    p = sub.add_parser("mcp", help="expose a published analysis snapshot over MCP stdio")
+    p.add_argument("--report", type=Path, default=Path("site/report.json"))
+    p.set_defaults(fn=cmd_mcp)
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     args.fn(args, cfg)

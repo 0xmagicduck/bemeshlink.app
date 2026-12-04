@@ -128,6 +128,16 @@ Le modèle est ajusté en ridge par descente de coordonnées par blocs.
 
 `a[émetteur]` est l'indice d'émission d'un répéteur, c'est-à-dire ce qu'il vaut une fois retirés la distance et la qualité de celui qui écoute. Le pilier RF utilise la **marge au plancher SF8 (−10 dB) à 5 km** pour un récepteur moyen, en médiane pondérée par l'importance des répéteurs.
 
+### 4 bis. Modèle radio censuré
+
+L'onglet **Radio model** exploite le RSSI pour étalonner le bruit de chaque récepteur. Les lectures qui plafonnent restent des bornes inférieures quand le RSSI manque. Les réceptions en dessous du seuil de décodage sont estimées à partir de transmissions attestées par un autre observateur, pendant les créneaux actifs des observateurs qui journalisent plusieurs copies.
+
+Le modèle combine atténuation selon la distance, effets d'émission et de réception, ombrage et probabilité de blocage. Les paires qui n'ont jamais réussi à décoder apportent de l'information sur le blocage. Le graphique d'étalonnage compare les fréquences observées aux probabilités du modèle et à celles d'une correction monotone apprise sur d'autres groupes d'émetteurs. Le modèle physique utilise toute la fenêtre. Une validation temporelle reste nécessaire pour estimer sa précision à une date future.
+
+Les paramètres `radio_model` règlent le facteur de bruit (`noise_figure_db`), le début du plafonnement (`sat_snr`), la distance maximale des tentatives inférées (`max_pair_km`) et les écarts-types a priori des effets d'émission et de réception (`sigma_tx_db`, `sigma_rx_db`). L'onglet **Signal (debiased)** conserve l'estimateur sur les seules liaisons décodées et son diagnostic de sensibilité à chaque observateur.
+
+L'analyse utilise le profil radio compatible le plus observé, à partir de la fréquence, de la largeur de bande, du SF et du codage. Le profil de chaque réception prime sur celui déclaré par l'observateur. Les réceptions de profil inconnu restent utilisables. Les émissions locales et les autres profils restent dans l'archive et leurs exclusions sont comptées dans **Data quality**.
+
 ### 5. Topologie
 
 Le graphe des liaisons est construit à partir des sauts consécutifs fiables (poids ≥ 2). La carte l'affiche sur un fond OpenStreetMap ; la forme de chaque nœud indique aussi son statut, pour rester lisible sans les couleurs. On en tire :
@@ -136,17 +146,25 @@ Le graphe des liaisons est construit à partir des sauts consécutifs fiables (p
 - l'**impact d'isolement**, c'est-à-dire qui perd le maillage principal si tel nœud tombe ;
 - la centralité de Brandes, le k-core et la part des nœuds ayant au moins 2 voisins.
 
+### 5 bis. Planifier les répéteurs et les observateurs
+
+L'onglet **Planner** classe les sites par gain de couverture, de résilience ou par un équilibre des deux. La carte et le formulaire de coordonnées permettent de simuler un emplacement et un gain d'antenne. Après chaque placement, le plan recalcule les liens et la couverture, y compris les liens entre sites proposés. La couverture supplémentaire est pondérée par la probabilité de rejoindre le maillage principal. Les listes d'améliorations et de sites d'observation ciblent respectivement les répéteurs existants et les zones faiblement observées.
+
+`grid_km`, `margin_km` et `spacing_km` règlent le maillage des candidats et leur espacement. `p_link` fixe le seuil des liaisons dans les deux sens. `companion_offset_db`, `new_node_offset_db` et `upgrade_db` règlent les scénarios radio. `picks` et `top` limitent les listes. `blind_observers` fixe le nombre maximal d'observateurs d'un répéteur considéré comme insuffisamment observé.
+
+Le planificateur utilise la distance, les effets radio estimés et le profil d’altitude disponible. Les résultats restent des hypothèses à vérifier sur place pour l'altitude, le relief, les obstacles et le montage d'antenne.
+
 ### 6. Score composite
 
 | Pilier | Poids | Mesure |
 |---|---|---|
 | Vivacité | 30 | P(vivant) moyenne pondérée par l'importance (centralité, relais, impact d'isolement) |
 | Résilience | 20 | ≥ 2 voisins vivants, nœuds suspendus à un point de coupure, taille du composant principal |
-| RF | 20 | Marge débiaisée à 5 km au-dessus du plancher de démodulation |
+| RF | 20 | Probabilité de décodage à 5 km sur une liaison ouverte avec un récepteur typique, pondérée par l'importance des répéteurs mesurés |
 | Flux | 15 | Relais régionaux des 3 dernières heures par rapport à la référence horaire (historique persistant) ; part des floods relayés |
 | Congestion | 15 | p90 du taux d'occupation radio par répéteur sur la dernière heure (formule Semtech) par rapport à la limite légale de 10 % |
 
-Les intervalles à 90 % viennent d'un bootstrap sur les répéteurs et sur les liaisons. Les poids se règlent dans la configuration.
+Les intervalles à 90 % viennent d'un bootstrap sur les répéteurs et sur les liaisons. Les poids se règlent dans la configuration. Si le modèle censuré manque de mesures, le calcul revient à l'estimateur historique. Le graphique distingue les méthodes et présente la variation par rapport à la dernière exécution calculée avec la même méthode.
 
 ## Utilisation
 
@@ -191,12 +209,14 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
+- **DigitalOcean**. Le site de production est disponible sur [brumesh.arborisis.com](https://brumesh.arborisis.com). Le Droplet conserve SQLite sur un volume distinct et sauvegarde la base complète dans un Space privé versionné. Voir [déploiement et restauration](deploy/digitalocean/README.md).
+
 - **GitHub Actions + Pages (par défaut)** : `.github/workflows/pages.yml` collecte, analyse et publie `site/` sur GitHub Pages toutes les 15 minutes, sans aucune machine allumée de votre côté. Un push qui modifie le code republie aussitôt, et l'onglet *Actions → meshinsight → Run workflow* lance une exécution à la main. Le magasin `data/mesh.db` passe d'une exécution à l'autre par le cache Actions, ce qui donne une vraie référence horaire. Le planificateur de GitHub fonctionne « au mieux » : une planification neuve peut mettre quelques heures à démarrer, et des créneaux sont parfois retardés ou sautés. La page affiche donc son âge.
 - **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de GitHub.
 
-## Constats sur le maillage bruxellois (4 décembre 2026, 18 h)
+## Constats historiques sur le maillage bruxellois (4 décembre 2026, 18 h)
 
-- **Score 80,5 / 100** (IC à 90 % : 77,3 à 83,0). Vivacité 96, résilience 82, RF 54, flux 100, congestion 64.
+- **Score historique 80,5 / 100** (IC à 90 % : 77,3 à 83,0), calculé avec l'ancien pilier RF. Vivacité 96, résilience 82, RF 54, flux 100, congestion 64.
 - **64 répéteurs régionaux sur 70 en service sont « up »**. BE-JET-C7 est réellement silencieux depuis plus de 20 h ; ON8AR ne lui attribue plus de relais certain depuis la même heure.
 - **6 points de défaillance uniques** : un relais dont la perte coupe des nœuds régionaux du maillage principal (par exemple les nœuds 3090 d'Overijse).
 - **38 % des floods régionaux utilisent encore des hachages d'un octet.** 28 des 75 répéteurs régionaux partagent leur octet avec un autre relais proche. Configurer les nœuds pour des hachages de chemin de 2 ou 3 octets lèverait l'ambiguïté pour tous les analyseurs.
@@ -209,10 +229,73 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ## Limites connues
 
-- **La pente distance est aplatie par la survie** : une liaison sous le plancher n'est jamais décodée, donc jamais vue. Les marges absolues sont optimistes, mais les comparaisons entre répéteurs restent valides.
+- **Les tentatives radio sont inférées**. Si aucun observateur n'entend la transmission, elle échappe au modèle. Une interruption de collecte ou l'émission d'un répéteur pendant une écoute peut ressembler à un échec de réception. La couverture, le blocage et le seuil restent des estimations.
 - **Le temps d'antenne est une borne inférieure** : une transmission qu'aucun observateur n'entend n'est pas comptée.
 - **La référence du pilier flux** est la médiane par heure de la journée sur les 28 derniers jours. Tant qu'il n'y a pas au moins deux jours d'historique pour une même heure, la moyenne de la fenêtre la remplace.
 - **Les répéteurs sans position** ne sont résolus que par élimination, avec un a priori plus faible.
 - **Les contenus chiffrés ne sont jamais déchiffrés** : seuls l'en-tête, le chemin et les champs publics (annonces, TRACE, découverte) sont exploités.
 - **La page est un instantané.** Son âge s'affiche dans l'en-tête, et un bandeau apparaît au-delà de 2 h sans collecte. Un analyseur en direct montrera alors des annonces plus récentes : comparez d'abord l'heure de génération.
 - **Les compteurs de relais d'un analyseur ne sont pas comparables** : ceux d'ON8AR attribuent un saut à chaque nœud dont la clé commence par le préfixe. Un nœud bruxellois qui partage un octet avec un relais allemand très actif y affiche ainsi des centaines de relais qui ne sont pas les siens.
+
+## Tableau de bord, API et MCP
+
+Le tableau de bord est en français par défaut. Le bouton **EN** ouvre la version anglaise sur le même onglet. Après la génération, le serveur local sert le tableau de bord et l’API avec la même URL.
+
+```bash
+python3 -m meshinsight analyze --out site
+python3 -m meshinsight serve
+```
+
+Ouvrez `http://127.0.0.1:8081/`. L’API en lecture seule expose l’instantané intégral sous `/api/v1/report` et sa description OpenAPI sous `/api/v1/openapi.json`. L’index `/api/v1` liste les sections, dont le score, le graphe, les horloges, la radio et le planificateur. Les collections se paginent avec `limit` et `offset`, et leur résultat fournit `next_offset`. Exemple de recherche de répéteurs régionaux en service.
+
+```bash
+curl 'http://127.0.0.1:8081/api/v1/nodes?region=true&status=up&limit=10'
+```
+
+Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. GitHub Pages sert le rapport statique `report.json`. Le serveur Python fournit les filtres et les réponses HTTP conditionnelles.
+
+Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste et de recherche ainsi que des ressources `brumesh://report/…`.
+
+```json
+{
+  "mcpServers": {
+    "brumesh": {
+      "command": "python3",
+      "args": ["-m", "meshinsight", "mcp", "--report", "/chemin/absolu/site/report.json"]
+    }
+  }
+}
+```
+
+Le module `meshinsight` doit être installé dans cet interpréteur ou importable depuis le répertoire de travail du client. L’API et le serveur MCP relisent le rapport lorsque le collecteur remplace le fichier.
+
+Les clients distants peuvent utiliser `https://<hôte>/api/v1/mcp` en transport **Streamable HTTP** sur une instance servie par Python. Si `MESHINSIGHT_MCP_TOKEN` est défini, le client doit envoyer `Authorization: Bearer <jeton>`. Pour un client qui envoie un en-tête `Origin`, configurez son origine avec `serve --mcp-origin https://client.example.org`.
+
+## PWA et alertes
+
+Installez BruMesh depuis un navigateur compatible sous HTTPS ou sur localhost. Après la première visite, le dernier tableau de bord reste accessible hors ligne, avec les données et le relief mis en cache. Les tuiles OpenStreetMap se chargent avec une connexion.
+
+Le bouton **Alertes** demande l’autorisation d’afficher des notifications. Les alertes signalent les pannes possibles de répéteurs, un score inférieur à 55 ou deux heures sans réception. Sur un hébergement statique, les vérifications s’exécutent pendant que le tableau de bord est ouvert.
+
+Pour recevoir les alertes quand l’application est fermée, installez l’option `push`, configurez une paire de clés VAPID et servez le tableau de bord et l’API sur la même origine HTTPS.
+
+```bash
+python3 -m pip install '.[push]'
+python3 -m meshinsight push-keys data/vapid.pem
+python3 -m meshinsight serve --push-origin https://mesh.example.org
+```
+
+Exportez les trois variables avant de démarrer le serveur. Il lit `MESHINSIGHT_VAPID_PUBLIC` (clé publique P-256 non compressée en base64url), `MESHINSIGHT_VAPID_PRIVATE` (chemin du fichier PEM ou clé encodée), et `MESHINSIGHT_VAPID_SUBJECT` (adresse `mailto:` de contact). Conservez la clé privée côté serveur. Un proxy HTTPS peut transmettre les requêtes à `127.0.0.1:8081`. Les abonnements sont enregistrés dans `data/push.db`, indépendamment du rapport publié.
+
+## Relief et prédictions radio
+
+La configuration bruxelloise utilise une grille de 49 × 49 points à 1 km. Elle a été obtenue à partir de **Copernicus EU-DEM v1.1**, fourni par le programme Copernicus et distribué via [Open Topo Data](https://www.opentopodata.org/datasets/eudem/). Le modèle et la simulation restent utilisables hors ligne. La planification propose un calque d’altitude et indique l’altitude du site simulé.
+
+Pour une autre zone, un pas plus fin ou une grille plus large, générez un cache à côté de la base de paquets. Le service d’élévation est interrogé par lots et le cache est ensuite réutilisé à chaque analyse. Le fournisseur par défaut est l’[API d’élévation Open-Meteo](https://open-meteo.com/en/docs/elevation-api), qui distribue les données Copernicus DEM GLO-90. Le fournisseur `opentopodata` utilise EU-DEM pour l’Europe.
+
+```bash
+python3 -m meshinsight --config config.json terrain --provider opentopodata --step-km 1
+python3 -m meshinsight --config config.json analyze --out site
+```
+
+Le modèle calcule une perte de diffraction à partir du profil d’altitude, de la fréquence et de hauteurs d’antenne supposées. La correction est plafonnée à 18 dB et s’applique aux trajets couverts par la grille. Hors de la grille, la prédiction utilise la distance et les effets radio estimés. Les portées génériques et la marge de référence du score décrivent un trajet ouvert.

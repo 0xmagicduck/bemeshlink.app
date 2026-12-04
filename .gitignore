@@ -5,3 +5,10 @@ site/
 config.json
 build/
 *.egg-info/
+.env
+.env.*
+!.env.example
+.terraform/
+*.tfstate*
+*.tfplan
+*.auto.tfvars

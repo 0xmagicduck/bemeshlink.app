@@ -1,0 +1,84 @@
+# BruMesh Insight sur DigitalOcean
+
+Le site public est [brumesh.arborisis.com](https://brumesh.arborisis.com). Le fichier Terraform décrit un Droplet Ubuntu 24.04 à Amsterdam avec 2 vCPU et 4 Gio de mémoire, une IP réservée, un pare-feu, un volume ext4 de 50 Gio et le Space privé versionné `brumesh-arborisis-history`. Caddy gère le certificat HTTPS. Le pare-feu ouvre HTTP et HTTPS et limite SSH au CIDR d'administration fourni à Terraform.
+
+## Collecte et historique
+
+| Emplacement | Contenu |
+|---|---|
+| `/srv/brumesh/data/mesh.db` | Base SQLite persistante, observations brutes, paquets, annonces, identités, curseurs, scores et séries horaires |
+| `/srv/brumesh/site/` | Instantané HTML et rapport JSON public calculés toutes les 15 minutes |
+| `s3://brumesh-arborisis-history/imports/local-20261204/` | Base locale d'origine et manifeste SHA-256 |
+| `s3://brumesh-arborisis-history/imports/github/` | Les trois caches GitHub Actions disponibles à la migration, chacun avec son propre manifeste |
+| `s3://brumesh-arborisis-history/snapshots/` | Base complète toutes les six heures, rétention opérationnelle de sept jours |
+| `s3://brumesh-arborisis-history/current/mesh.sqlite3.gz` | Dernière sauvegarde complète avec manifeste attaché et conservation sans expiration |
+
+La migration du 4 décembre 2026 a restauré depuis Spaces une base contenant 249 827 paquets et 2 763 288 observations, du 20 novembre au 4 décembre. Le rattrapage CoreScope a ajouté 2 484 912 observations sur 44 tranches, avec 5 paquets écartés au contrôle d'intégrité et zéro transmission partielle signalée.
+
+Le réglage de production `retention_days: null` conserve toutes les données collectées. Chaque sauvegarde inclut cet historique. Le Space expire les anciennes copies opérationnelles et conserve les imports et la sauvegarde courante. La sauvegarde hebdomadaire DigitalOcean couvre le disque système. La copie SQLite cohérente comprend les transactions validées du journal WAL et couvre les données du volume. Le Droplet reste un point de panne unique, avec une cible de perte de données maximale de six heures entre deux sauvegardes réussies.
+
+`/healthz` répond 200 quand les réceptions ont moins d'une heure et la dernière sauvegarde moins de sept heures. Le contrôle s'exécute toutes les cinq minutes. Caddy répond 503 à cette URL quand le contrôle échoue et continue de servir l'instantané du tableau de bord.
+
+## Exploiter le serveur
+
+```sh
+systemctl list-timers --all 'brumesh-*'
+journalctl -u brumesh-collect -u brumesh-archive -u brumesh-check --since today
+systemctl start brumesh-collect.service
+systemctl start brumesh-archive.service
+```
+
+Une nouvelle source CoreScope se configure dans `/etc/brumesh/config.json`. Les journaux MQTT, compagnon et JSONL peuvent alimenter la même base. Le collecteur garde son curseur par source et relit une fenêtre de 20 minutes pour intégrer les observations tardives. Les fenêtres historiques avancent par tranches de six heures, avec un curseur distinct de la collecte courante. Sur la base active, lancez le rattrapage sous le compte `brumesh`, avec le groupe `caddy`, depuis `/opt/brumesh/current`.
+
+```sh
+python3 -m meshinsight --db /srv/brumesh/data/mesh.db backfill \
+  --since 2026-11-20T18:09:49Z --until 2026-12-01T14:48:44Z --page-size 1500
+```
+
+Chaque tranche publie le nombre d'observations nouvellement insérées et les erreurs de décodage, de hachage ou d'expansion. Un retour `incomplete` signale des transmissions dont la source a fourni moins d'observations que son propre compteur. La limite d'historique accessible dépend de l'instance CoreScope et de sa rétention.
+
+## Mettre à jour l'application
+
+Depuis le dépôt, construisez une archive contenant `meshinsight/` ainsi que `Caddyfile`, `install.sh`, les scripts Python et les unités systemd de ce répertoire. Transférez et décompressez l'archive dans un dossier privé sur le Droplet, puis exécutez `sh deploy/digitalocean/install.sh` depuis ce dossier. Le script installe un répertoire horodaté sous `/opt/brumesh/releases` et bascule `/opt/brumesh/current` atomiquement. Il faut relancer la collecte après l'installation.
+
+```sh
+systemctl reload caddy
+systemctl start brumesh-collect.service
+systemctl start brumesh-check.service
+```
+
+Le script réutilise `/etc/brumesh/config.json` lors des mises à jour. Pour une première installation, ou pour changer les réglages de production, joignez un fichier local `deploy/digitalocean/config.json` à l’archive. Pour revenir à une version précédente, repointez `/opt/brumesh/current` vers son répertoire sous `releases`, puis relancez la collecte.
+
+## Restaurer et vérifier
+
+Sur le Droplet, sélectionnez dans le Space un préfixe contenant `manifest.json` et `mesh.sqlite3.gz`. La présence du manifeste indique la fin de l'envoi. Le script contrôle la taille, l'empreinte, l'intégrité SQLite et l'inventaire des tables avant d'écrire une nouvelle base. La commande refuse un chemin de destination occupé.
+
+```sh
+cd /opt/brumesh/current
+set -a
+. /etc/brumesh/spaces.env
+set +a
+export PYTHONPATH=$PWD
+python3 deploy/digitalocean/spaces.py restore /srv/brumesh/data/mesh.restored.db \
+  --prefix current
+python3 -m meshinsight --db /srv/brumesh/data/mesh.restored.db status
+```
+
+Pour une bascule, arrêtez les timers et les services de collecte et de sauvegarde ainsi que les écritures MQTT ou de rattrapage. Conservez une copie cohérente de la base en place, vérifiez l'inventaire de la base restaurée, puis installez cette dernière sous `/srv/brumesh/data/mesh.db` avec le propriétaire `brumesh:caddy`. Redémarrez la collecte, la sauvegarde et le contrôle de santé. Les fichiers `-wal` et `-shm` d'une autre base doivent être déplacés avec leur base avant la bascule.
+
+## Reprovisionner l'infrastructure
+
+La zone `arborisis.com` est gérée par DigitalOcean. Le sous-domaine reçoit une entrée A spécifique. Les variables `admin_cidrs` et `admin_public_key` sont requises. Pour un premier démarrage avant publication, passez `-var=publish_dns=false`. Une fois le serveur prêt, faites un nouveau plan avec `publish_dns=true`.
+
+Utilisez un jeton DigitalOcean et une clé Spaces de provisionnement via les variables d'environnement `DIGITALOCEAN_TOKEN`, `SPACES_ACCESS_KEY_ID` et `SPACES_SECRET_ACCESS_KEY`. Exécutez `terraform init`, `terraform plan`, puis appliquez le plan vérifié. Révoquez la clé de provisionnement après usage. Le service de sauvegarde utilise uniquement une clé distincte limitée à ce Space. Installez cette clé sur le Droplet dans `/etc/brumesh/spaces.env`, fichier `root:root` de mode `0600`, avec `SPACES_ENDPOINT`, `SPACES_BUCKET`, `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY`. Le processus de collecte utilise un environnement séparé.
+
+Conservez l'état Terraform dans un emplacement privé. Il contient la clé du service de sauvegarde. Les accès de cette installation sont dans `data/bootstrap/` et l'état se trouve dans ce répertoire de déploiement. Ces fichiers restent exclus de Git. Conservez également une copie protégée de la clé SSH de déploiement. Si l'adresse d'administration change, mettez à jour `admin_cidrs` avec Terraform.
+
+[Tarifs des Droplets](https://www.digitalocean.com/pricing/droplets) · [Volumes](https://docs.digitalocean.com/products/volumes/details/pricing/) · [Spaces](https://docs.digitalocean.com/products/spaces/details/pricing/) · [Sauvegardes](https://docs.digitalocean.com/products/backups/details/pricing/)
+
+Le service `brumesh-api.service` écoute sur `127.0.0.1:8081`. Caddy publie les
+routes `/api/v1/` et les fichiers de la PWA. Pour activer Web Push, installez
+`pywebpush` dans l’interpréteur du service et configurez
+`/etc/brumesh/push.env` avec les variables VAPID du README principal et
+`BRUMESH_PUSH_ARGS=--push-origin https://brumesh.arborisis.com`. Le service lit
+les rapports publiés et conserve les abonnements dans `/srv/brumesh/data/push.db`.

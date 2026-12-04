@@ -24,6 +24,11 @@ DEFAULT_CONFIG = {
     "radio": {"sf": 8, "bw_khz": 62.5, "cr": 8},
     "duty_cycle_limit": 0.10,
     "liveness": {"failures_per_day": 1 / 30},   # prior outage rate per repeater (see analysis.liveness)
+    # censored radio model (radio.py): receiver noise figure, SNR above which RSSI replaces it,
+    # farthest never-decoded pair modelled, prior spread of transmitter / receiver effects
+    "radio_model": {"noise_figure_db": 6.0, "sat_snr": 10.0, "max_pair_km": 60.0, "sigma_tx_db": 4.0, "sigma_rx_db": 6.0},
+    # node planner (planner.py): see planner.DEFAULTS for every key
+    "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -10.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0},
     "sources": [
         {"type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": True},
     ],

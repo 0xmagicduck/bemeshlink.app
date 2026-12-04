@@ -121,6 +121,37 @@ class TestScenarios(unittest.TestCase):
         self.assertNotIn(n["G"]["status"], ("down", "likely-down"))
         self.assertGreater(n["G"]["gap_h"], 2.5)   # wall-clock thresholds would have flagged it
 
+    def test_empty_window_has_no_composite_score_or_hourly_history(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        an = Analyzer(store, cfg(), now=T_END + 1800)
+        rep = an.run()
+        self.assertIsNone(rep["meta"]["last_reception"])
+        self.assertIsNone(rep["score"]["value"])
+        self.assertEqual(rep["score"]["ci"], [None, None])
+        persist(store, an, rep)
+        self.assertEqual(store.conn.execute("SELECT COUNT(*) FROM hourly").fetchone()[0], 0)
+
+    def test_traffic_uses_utc_boundaries_and_skips_partial_hours(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        window = cfg()
+        window["window_hours"] = 5
+        now = T_END + 1800
+        an = Analyzer(store, window, now=now)
+        an.data_now = now
+        an.pkt_stats = []
+        for offset in (-3601, -3599, -1, 1, 1600):
+            an.pkt_stats.append({"ts": T_END + offset, "region": True, "region_relays": 1,
+                                 "type": 5, "route": 1, "hops": 1, "fanout": 1, "hash_size": 1})
+        an.airtime = {}
+        an.region_relays = set()
+        traffic = an.traffic()
+        self.assertEqual(traffic["hours"][-1], T_END)
+        self.assertEqual(traffic["series"]["region_relays"][-3:], [1, 2, 2])
+        self.assertEqual(traffic["last3h_region_relays"], 3)
+        self.assertEqual(traffic["recent_hours"], 3)
+
     def test_topology_and_render(self):
         st, an, rep, n = self.run_case()
         self.assertGreaterEqual(n["C"]["degree"], 2)

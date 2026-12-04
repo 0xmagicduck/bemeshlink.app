@@ -1,0 +1,19 @@
+[Unit]
+Description=Collect and publish the BruMesh Insight dashboard
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/brumesh
+
+[Service]
+Type=oneshot
+User=brumesh
+Group=caddy
+WorkingDirectory=/opt/brumesh/current
+ExecStart=/usr/bin/python3 -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db --quiet run --out /srv/brumesh/site
+TimeoutStartSec=14min
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/brumesh/data /srv/brumesh/site

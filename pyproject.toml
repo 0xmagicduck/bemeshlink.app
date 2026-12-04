@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meshinsight"
-version = "1.1.0"
+version = "1.2.0"
 description = "Packet-level MeshCore mesh health analytics (decoder, hop resolution, debiased signal, liveness, topology)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,6 +13,7 @@ dependencies = []
 [project.optional-dependencies]
 mqtt = ["paho-mqtt>=1.6"]
 companion = ["meshcore"]
+push = ["pywebpush>=2"]
 
 [project.scripts]
 meshinsight = "meshinsight.cli:main"
@@ -21,4 +22,4 @@ meshinsight = "meshinsight.cli:main"
 include = ["meshinsight*"]
 
 [tool.setuptools.package-data]
-meshinsight = ["web/*.js", "web/*.css", "web/vendor/*"]
+meshinsight = ["brussels-eudem.json", "web/*.js", "web/*.css", "web/*.json", "web/*.html", "web/*.svg", "web/*.png", "web/*.webmanifest", "web/vendor/*"]

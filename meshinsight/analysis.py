@@ -13,10 +13,13 @@ from collections import Counter, defaultdict
 from . import __version__
 from . import clock as CK
 from . import graph as G
+from . import planner as PL
+from . import radio as RM
 from . import signal as S
-from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE
+from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, parse_radio
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
 from .resolve import NodeInfo, Resolver
+from .terrain import OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
 from .store import Store, text_to_path
 
 STANDALONE_BRU = re.compile(r"(?<![A-Z0-9])BRU(?![A-Z0-9])")
@@ -51,13 +54,16 @@ class Analyzer:
     def __init__(self, store: Store, cfg: dict, now: float | None = None):
         self.store = store
         self.cfg = cfg
-        self.now = now or time.time()
+        self.now = time.time() if now is None else now
         self.W = float(cfg.get("window_hours", 24.0))
+        if not math.isfinite(self.W) or self.W <= 0:
+            raise ValueError("window_hours must be a positive finite number")
         self.t0 = self.now - self.W * 3600
         r = cfg["radio"]
         self.sf, self.bw, self.cr = int(r["sf"]), float(r["bw_khz"]), int(r["cr"])
         self.floor = SNR_FLOOR.get(self.sf, -10.0)
         self._toa_cache: dict[int, float] = {}
+        self._distances: dict[tuple[str, str], float | None] = {}
 
     def toa(self, nbytes: int) -> float:
         v = self._toa_cache.get(nbytes)
@@ -68,6 +74,7 @@ class Analyzer:
     # ------------------------------------------------------------------ load
     def load(self):
         c = self.store.conn
+        self._distances.clear()
         self.nodes: dict[str, NodeInfo] = {}
         self.node_meta: dict[str, dict] = {}
         for row in c.execute("SELECT * FROM nodes"):
@@ -89,17 +96,41 @@ class Analyzer:
         reg = self.cfg["region"]
         self.region_center = (reg["lat"], reg["lon"])
         self.region_radius = float(reg["radius_km"])
+        self.terrain = None
+        self.terrain_status = "no-grid"
+        if path := self.cfg.get("terrain_file"):
+            try:
+                self.terrain = Terrain.load(path, self.region_center)
+                self.terrain_status = "available"
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, KeyError, TypeError):
+                self.terrain_status = "invalid-grid"
         self.region_nodes = {pk for pk, n in self.nodes.items() if self._in_region(n.name, n.loc)}
         self.region_relays = {pk for pk in self.region_nodes if self.nodes[pk].adv_type in (2, 3, None)}
         self.region_observers = {oid for oid, o in self.observers.items()
                                  if self._in_region(o.get("name"), (o["lat"], o["lon"]) if o.get("lat") is not None else None)}
         rows = c.execute(
-            """SELECT o.hash, o.observer, o.ts, o.snr, o.rssi, o.path, o.hops, o.hash_size,
-                      p.route_type, p.payload_type, p.payload_len, p.transport, p.origin, p.fields_json, p.first_seen
+            """SELECT o.hash, o.observer, o.ts, o.snr, o.rssi, o.path, o.radio, o.direction,
+                      p.route_type, p.payload_type, p.payload_len, p.transport,
+                      CASE WHEN a.sig_ok = 0 THEN NULL ELSE p.origin END AS origin, p.fields_json, p.first_seen
                FROM observations o JOIN packets p ON p.hash = o.hash
+               LEFT JOIN adverts a ON a.hash = p.hash
                WHERE o.ts >= ? AND o.ts <= ? ORDER BY o.ts""", (self.t0, self.now + 300)).fetchall()
+        self.band, self.off_band = self._filter_radio(rows)
+        if self.band:
+            self.bw, self.sf, self.cr = self.band["bw_khz"], self.band["sf"], self.band["cr"]
+            self.floor = SNR_FLOOR.get(self.sf, -10.0)
+            self._toa_cache.clear()
+            if self.terrain:
+                self.terrain.mhz = self.band["mhz"]
+        self.n_excluded = {"off_preset": 0, "tx": 0}
         self.packets: dict[str, dict] = {}
         for r in rows:
+            reason = self._excluded_radio(r)
+            if reason:
+                self.n_excluded[reason] += 1
+                continue
             p = self.packets.get(r["hash"])
             if p is None:
                 p = self.packets[r["hash"]] = {
@@ -108,7 +139,40 @@ class Analyzer:
                     "fields": json.loads(r["fields_json"] or "{}"), "first_seen": r["first_seen"], "obs": [],
                 }
             p["obs"].append((r["observer"], r["ts"], r["snr"], r["rssi"], text_to_path(r["path"])))
-        self.n_obs = len(rows)
+        self.n_obs = sum(len(p["obs"]) for p in self.packets.values())
+
+    def _filter_radio(self, rows):
+        self._presets = {}
+        self._observer_presets = {oid: self._preset(o.get("radio")) for oid, o in self.observers.items()}
+        votes = Counter()
+        for r in rows:
+            if r["direction"] != "tx":
+                preset = self._preset(r["radio"]) or self._observer_presets.get(r["observer"])
+                if preset:
+                    votes[preset] += 1
+        matching = {p: n for p, n in votes.items() if p[1:] == (self.bw, self.sf, self.cr)}
+        self._target_preset = max(matching or votes, key=(matching or votes).get) if votes else None
+        target = self._target_preset
+        band = dict(zip(("mhz", "bw_khz", "sf", "cr"), target)) if target else None
+        off = {oid for oid, preset in self._observer_presets.items() if self._off_preset(preset)}
+        return band, off
+
+    def _preset(self, radio):
+        if radio not in self._presets:
+            p = parse_radio(radio)
+            self._presets[radio] = (round(p[0], 1), *p[1:]) if p and all(math.isfinite(v) for v in p) else None
+        return self._presets[radio]
+
+    def _off_preset(self, preset):
+        target = self._target_preset
+        return bool(target and preset and (abs(target[0] - preset[0]) > 0.1 or target[1:] != preset[1:]))
+
+    def _excluded_radio(self, row):
+        if row["direction"] == "tx":
+            return "tx"
+        if self._off_preset(self._preset(row["radio"]) or self._observer_presets.get(row["observer"])):
+            return "off_preset"
+        return None
 
     def _in_region(self, name: str | None, loc) -> bool:
         nm = (name or "").upper().strip()
@@ -131,10 +195,13 @@ class Analyzer:
         return None
 
     def dist(self, a: str | None, b: str | None):
-        la, lb = self.loc_of(a), self.loc_of(b)
-        if not la or not lb:
+        if not a or not b:
             return None
-        return haversine_km(la[0], la[1], lb[0], lb[1])
+        key = (a, b) if a <= b else (b, a)
+        if key not in self._distances:
+            la, lb = self.loc_of(a), self.loc_of(b)
+            self._distances[key] = haversine_km(*la, *lb) if la and lb else None
+        return self._distances[key]
 
     # --------------------------------------------------------------- resolve
     def _origin(self, p):
@@ -277,6 +344,7 @@ class Analyzer:
         self.airtime: dict[str, list[tuple[float, float]]] = defaultdict(list)  # node -> (ts, seconds)
         self.edges: dict[tuple[str, str], dict] = {}
         self.links = S.LinkSamples()
+        self.rep_samples: list[tuple] = []   # (tx, rx, snr, kind): SNR measured by repeaters (radio model)
         self.pkt_stats = []
         region = self.region_nodes
         requesters = self._discover_requesters()
@@ -288,11 +356,12 @@ class Analyzer:
                 rq = requesters.get(f_.get("tag"))
                 if rq and rq != origin and f_.get("inbound_snr") is not None:
                     self.links.add(rq, origin, f_["inbound_snr"], "discover", self.dist(rq, origin))
+                    self.rep_samples.append((rq, origin, f_["inbound_snr"], "discover"))
                     self.discover_links += 1
             ptype, route = p["type"], p["route"]
             first_ts = min(o[1] for o in p["obs"])
             touched_region = origin in region if origin else False
-            region_relays: set[str] = set()
+            region_relays: dict[str, float] = {}
             transmitters: dict[tuple, tuple[str | None, float, int]] = {}
             hop_counts = []
             fields = p["fields"]
@@ -312,11 +381,14 @@ class Analyzer:
                         self._relay(pk, p["hash"], first_ts, cf, None)
                         if pk in region:
                             touched_region = True
-                            region_relays.add(pk)
+                            if pk in self.region_relays:
+                                region_relays[pk] = max(cf, region_relays.get(pk, 0.0))
                     if i >= 1:
                         u, cu, _ = res[i - 1]
                         if u and pk and cu >= CONF_CERTAIN and cf >= CONF_CERTAIN:
                             self.links.add(u, pk, snrs[i], "trace", self.dist(u, pk))
+                            if cu >= 0.9 and cf >= 0.9:
+                                self.rep_samples.append((u, pk, snrs[i], "trace"))
                             self._edge(u, pk, cu * cf, p["hash"], first_ts)
                 hop_counts.append(len(snrs))
             elif route in (0, 1):
@@ -337,7 +409,8 @@ class Analyzer:
                             self._relay(pk, p["hash"], ts, cf, obs)
                             if pk in region and cf >= 0.5:
                                 touched_region = True
-                                region_relays.add(pk)
+                                if pk in self.region_relays:
+                                    region_relays[pk] = max(cf, region_relays.get(pk, 0.0))
                         transmitters.setdefault(tuple(path[:k + 1]), (pk, cf, k + 1))
                         if prev and pk and prev_c * cf >= 0.5:
                             self._edge(prev, pk, prev_c * cf, p["hash"], ts)
@@ -367,7 +440,8 @@ class Analyzer:
                                 self._relay(pk, p["hash"], ts, cf, obs)
                                 if pk in region and cf >= 0.5:
                                     touched_region = True
-                                    region_relays.add(pk)
+                                    if pk in self.region_relays:
+                                        region_relays[pk] = max(cf, region_relays.get(pk, 0.0))
                         tx, tcf, _ = res[k - 1]
                         transmitters.setdefault(tuple(path) + ("#d",), (tx, tcf, len(path)))
                         if tx and tcf >= 0.7 and snr is not None and tx != obs:
@@ -387,13 +461,14 @@ class Analyzer:
             self.pkt_stats.append({
                 "hash": p["hash"], "ts": first_ts, "type": ptype, "route": route,
                 "hops": max(hop_counts) if hop_counts else 0, "region": touched_region,
-                "region_relays": len(region_relays), "fanout": fan, "n_obs": len(p["obs"]),
+                "region_relays": sum(region_relays.values()), "fanout": fan, "n_obs": len(p["obs"]),
                 "hash_size": self._hash_size_of(p, None), "origin_region": bool(origin and origin in region),
                 "observers": {o[0] for o in p["obs"]}, "transport": p["transport"],
             })
 
         self.obs_clock = {o: sorted(d.values()) for o, d in obs_first.items()}
-        self.data_now = max((t for ts in self.obs_clock.values() for t in ts[-1:]), default=self.now)
+        self.last_reception = max((ob[1] for p in self.packets.values() for ob in p["obs"]), default=None)
+        self.data_now = min(self.now, self.last_reception) if self.last_reception is not None else self.now
 
     def _obs_count(self, o: str, t_from: float, t_to: float | None = None) -> int:
         ts = self.obs_clock.get(o)
@@ -482,7 +557,8 @@ class Analyzer:
                     n_eff = max(1.0, min(n, 10.0))
                     p_quiet = (1.0 + expected / n_eff) ** (-n_eff)
                 q = self._p_failed(self.data_now - last)
-                p = (1 - q) * p_quiet / ((1 - q) * p_quiet + q)
+                alive = (1 - q) * p_quiet
+                p = alive / (alive + q) if q else 1.0
                 if self.data_now - last < MIN_SILENCE_S:
                     p = max(p, 0.9)
                 basis = "packets"
@@ -563,6 +639,7 @@ class Analyzer:
             "deg2_share": deg2 / len(region_alive) if region_alive else 0.0,
             "exposed_share": len(exposed) / len(region_alive) if region_alive else 0.0,
             "exposed": exposed, "n_region_alive": len(region_alive), "wide": wide,
+            "live_adj": live_adj, "alive": alive, "region_alive": region_alive, "main": main,
         }
 
     # ---------------------------------------------------------------- signal
@@ -597,9 +674,223 @@ class Analyzer:
                 return v
         return vals[-1][0]
 
-    def rf_score(self, margins: dict[str, float], importance: dict[str, float]):
+    def rf_score(self, margins: dict[str, float], importance: dict[str, float], fading_db: float | None = None):
         m = self._wmedian([(v, importance.get(pk, 0.2)) for pk, v in margins.items()])
-        return None if m is None else 100.0 * _clip((m - 3.0) / 12.0)
+        if m is None:
+            return None
+        return 100.0 * (RM.Phi(m / fading_db) if fading_db else _clip((m - 3.0) / 12.0))
+
+    # ----------------------------------------------------------- radio model
+    DUP_SHARE = 0.05      # observers with more duplicate receptions than this log every copy they hear
+
+    def radio_model(self):
+        """Receiver calibration + censored hierarchical link model (radio.py).
+
+        Samples: every flood reception whose transmitter is resolved with posterior >= 0.9 (or is
+        the signed origin), de-saturated with RSSI, plus SNR measured by repeaters (TRACE,
+        DISCOVER_RESP). Attempts: for observers that log every copy they hear, each transmission
+        of a located node within ``max_pair_km`` that some *other* receiver witnessed (directly or
+        through a later hop) while the observer was online is an attempt; not logging it is a
+        failure. Pairs that never decoded enter the fit with their failures only."""
+        rc = self.cfg.get("radio_model", {})
+        nf = float(rc.get("noise_figure_db", RM.NOISE_FIGURE_DB))
+        sat = float(rc.get("sat_snr", RM.SAT_SNR))
+        pair_km = float(rc.get("max_pair_km", RM.MAX_PAIR_KM))
+        thermal = RM.thermal_floor_dbm(self.bw, nf)
+        band, off = self.band, self.off_band
+        per_rx: dict[str, list] = defaultdict(list)
+        pairs, multi = Counter(), Counter()
+        online: dict[str, set] = defaultdict(set)
+        for p in self.packets.values():
+            seen = Counter()
+            for (o, ts, snr, rssi, path) in p["obs"]:
+                online[o].add(int(ts // 600))
+                if RM.valid_snr(snr):
+                    per_rx[o].append((ts, snr, rssi))
+                seen[o] += 1
+            if p["route"] in (0, 1) and p["type"] != PT_TRACE:
+                for o, k in seen.items():
+                    pairs[o] += 1
+                    multi[o] += k > 1
+        cal = {o: RM.calibrate_receiver(xs, thermal, self.observers.get(o, {}).get("noise_floor"), sat) for o, xs in per_rx.items()}
+        all_snr = [s for xs in per_rx.values() for _, s, _ in xs]
+        c = RM.decode_threshold(all_snr, self.floor)
+        dup = {o: multi[o] / n for o, n in pairs.items() if n}
+        counting = {o for o, sh in dup.items() if sh >= self.DUP_SHARE and pairs[o] >= 300 and self.loc_of(o)}
+        RL = RM.RadioLinks()
+        RL.censor_rx = set(counting)
+        cache: dict[str, dict] = {}
+
+        def cands(tx):
+            v = cache.get(tx)
+            if v is None:
+                v = cache[tx] = {}
+                if self.loc_of(tx):
+                    for o in counting:
+                        if o != tx:
+                            d = self.dist(tx, o)
+                            if d is not None and d <= pair_km:
+                                v[o] = d
+            return v
+
+        active = defaultdict(set)
+        for o in counting:
+            for b in online[o]:
+                for interval in (b - 1, b, b + 1):
+                    active[interval].add(o)
+        # Aggregate identical opportunities before updating the per-link counts.
+        opportunities = Counter()
+
+        for p in self.packets.values():
+            if p["route"] not in (0, 1) or p["type"] == PT_TRACE or "res_tree" not in p:
+                continue
+            origin, tree = self._origin(p), p["res_tree"]
+            exact, wit = defaultdict(list), defaultdict(set)
+            for ob in p["obs"]:
+                tp = tuple(ob[4])
+                exact[tp].append(ob)
+                for k in range(len(tp) + 1):
+                    wit[tp[:k]].add(ob[0])
+            if not wit:
+                continue
+            interval = int(p["obs"][0][1] // 600)
+            for key, ws in wit.items():
+                if key:
+                    pk, cf, _ = tree.get(key, (None, 0.0, 0))
+                    if not pk or cf < 0.9:
+                        continue
+                else:
+                    pk = origin
+                    if not pk:
+                        continue
+                heard = set()
+                for (o, ts, snr, rssi, path) in exact.get(key, ()):
+                    if o == pk or o in heard:
+                        continue
+                    heard.add(o)
+                    if RM.valid_snr(snr):
+                        v, cens = RM.true_snr(snr, rssi, cal.get(o), sat)
+                        RL.add(pk, o, v, cens, "obs", self.dist(pk, o))
+                eligible = active.get(interval)
+                candidates = cands(pk)
+                if eligible and candidates:
+                    sole = next(iter(ws)) if len(ws) == 1 else None
+                    opportunities[pk, interval, sole] += 1
+                    for o in heard & eligible:
+                        if o != sole and o in candidates:
+                            RL.succ[pk, o] += 1
+        for (pk, interval, sole), n in opportunities.items():
+            eligible = active[interval]
+            for o, d in cands(pk).items():
+                if o != sole and o in eligible:
+                    RL.attempt(pk, o, False, d, count=n)
+        for tx, rx, snr, kind in self.rep_samples:
+            if RM.valid_snr(snr):
+                v, cens = RM.true_snr(snr, None, None, sat)
+                RL.add(tx, rx, v, cens, kind, self.dist(tx, rx))
+        links = RL.links()
+        if self.terrain:
+            for link in links:
+                rx_height = OBSERVER_HEIGHT_M if link["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
+                link["terrain_loss_db"] = self.terrain.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
+                                                            hb=rx_height)
+        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30)
+        self.radio = {"model": model, "links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
+                      "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
+
+    def planner(self, live, topo):
+        model = self.radio["model"]
+        if not model.get("ok"):
+            return {"ok": False, "reason": model.get("reason", "radio model unavailable")}
+        nodes = {}
+        for pk in set(topo["live_adj"]) | topo["region_alive"]:
+            loc = self.loc_of(pk)
+            if not loc:
+                continue
+            n = self.nodes.get(pk)
+            nodes[pk] = {"lat": loc[0], "lon": loc[1], "name": (n.name if n else None) or self.observers.get(pk, {}).get("name") or pk[:8],
+                         "region": pk in self.region_relays, "tx": model["tx"].get(pk, 0.0), "rx": model["rx"].get(pk, 0.0)}
+        obs_rx = _median([model["rx"][o] for o in self.radio["cal"] if o in model["rx"]], 0.0)
+        obs_count = {pk: live[pk]["observers"] for pk in topo["region_alive"] if pk in live}
+        return PL.plan(model, nodes, topo["live_adj"], topo["region_alive"], self.region_center, self.region_radius,
+                       self.cfg.get("planner", {}), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain)
+
+    def radio_report(self, naive_model) -> dict:
+        R = self.radio
+        m = R["model"]
+        pcfg = {**PL.DEFAULTS, **self.cfg.get("planner", {})}
+        comp = float(pcfg["companion_offset_db"])
+        keep = ("ok", "reason", "mu", "beta", "xbar", "c", "tau", "omega", "sigma_tx", "sigma_rx", "path_loss_exponent",
+                "exponent_ci", "r2", "iterations", "converged", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
+                "n_never_decoded", "blocked_expected", "attempts", "failures", "downweighted", "block_a0", "block_a1",
+                "n_excluded_no_distance", "n_terrain_links", "n_terrain_obstructed")
+        mo = {k: (_r(m.get(k), 3) if isinstance(m.get(k), float) else m.get(k)) for k in keep if k in m}
+        if mo.get("exponent_ci"):
+            mo["exponent_ci"] = [_r(x, 2) for x in mo["exponent_ci"]]
+        noise_med = _median([cl["noise_dbm"] for cl in R["cal"].values() if cl["noise_basis"] == "rssi"])
+        recv = []
+        for o, cl in R["cal"].items():
+            ob = self.observers.get(o, {})
+            rx_i = m.get("rx", {}).get(o) if m.get("ok") else None
+            gain = (rx_i + (cl["noise_dbm"] - noise_med)) if (rx_i is not None and cl["noise_basis"] == "rssi" and noise_med is not None) else None
+            recv.append({
+                "id": o, "name": ob.get("name") or o[:8], "region": o in self.region_observers, "model": ob.get("model"),
+                "n": cl["n"], "rssi_semantics": cl["semantics"], "semantics_basis": cl["semantics_basis"], "slope": _r(cl["slope"], 2),
+                "noise_dbm": _r(cl["noise_dbm"], 1), "noise_basis": cl["noise_basis"], "desense_db": _r(cl["desense_db"], 1),
+                "noise_swing_db": _r(cl["noise_swing_db"], 1), "hourly_noise": cl["hourly_noise"],
+                "sat_share": _r(cl["sat_share"], 3), "snr_p99": _r(cl["snr_p99"], 2),
+                "rx_index": _r(rx_i, 2), "rx_se": _r(m.get("rx_se", {}).get(o) if m.get("ok") else None, 2), "gain_index": _r(gain, 2),
+                "dup_share": _r(R["dup"].get(o), 3), "counts_attempts": o in R["counting"],
+                "availability": _r(m.get("rho", {}).get(o) if (m.get("ok") and o in R["counting"]) else None, 3),
+            })
+        recv.sort(key=lambda r: -r["n"])
+        # region-wide daily noise profile: each observer's hourly noise relative to its own floor
+        prof = []
+        for h in range(24):
+            xs = [cl["hourly_noise"][h] - cl["noise_dbm"] for cl in R["cal"].values()
+                  if cl["noise_basis"] == "rssi" and cl["hourly_noise"][h] is not None]
+            prof.append(_r(_median(xs), 2) if len(xs) >= 3 else None)
+        hist = Counter(math.floor(s * 2) / 2 for s in R["all_snr"])
+        txs = []
+        if m.get("ok"):
+            for pk in sorted(self.region_relays):
+                if pk not in m["tx"]:
+                    continue
+                e = m["tx"][pk]
+                txs.append({"pk": pk, "name": (self.nodes[pk].name if pk in self.nodes else None) or pk[:8],
+                            "tx_index": round(e, 2), "tx_se": round(m["tx_se"][pk], 2), "links": m["tx_n"][pk],
+                            "range50_km": round(RM.range_km(m, e, 0.0, 0.5), 1), "range90_km": round(RM.range_km(m, e, 0.0, 0.9), 1),
+                            "handheld50_km": round(RM.range_km(m, e, comp, 0.5), 1)})
+            txs.sort(key=lambda t: -t["range50_km"])
+        scatter = []
+        if m.get("ok"):
+            for L in R["links"]:
+                if L.get("d") is None or not (L["tx"] in self.region_nodes or L["rx"] in self.region_nodes):
+                    continue
+                posterior = m["eta"].get((L["tx"], L["rx"]))
+                if posterior is None:
+                    continue
+                eta, sd, blk = posterior
+                code = 2 if not (L["y"] or L["rc"] or L["succ"]) else (1 if ("trace" in L["kinds"] or "discover" in L["kinds"]) else 0)
+                scatter.append([round(L["d"], 2), round(eta, 1), round(sd, 1), code, len(L["y"]) + len(L["rc"]),
+                                L["att"] if L["att"] is not None else -1, L["succ"] if L["succ"] is not None else -1, round(blk, 2), _r(L.get("terrain_loss_db"), 1)])
+            scatter.sort(key=lambda r: r[3] == 2)
+        naive_exp = naive_model.get("path_loss_exponent") if naive_model.get("ok") else None
+        return {
+            "model": mo, "naive_exponent": _r(naive_exp, 3), "naive_beta": _r(naive_model.get("beta") if naive_model.get("ok") else None, 2),
+            "thermal_dbm": round(R["thermal"], 1), "noise_figure_db": R["nf"], "datasheet_floor": self.floor,
+            "decode_threshold": round(R["c"], 2), "sat_snr": R["sat"], "band": R["band"],
+            "off_band": [{"id": o, "name": self.observers.get(o, {}).get("name") or o[:8], "radio": self.observers.get(o, {}).get("radio")}
+                         for o in sorted(R["off"])],
+            "noise_median_dbm": _r(noise_med, 1), "receivers": recv, "diurnal": prof,
+            "snr_hist": [[k, hist[k]] for k in sorted(hist)],
+            "transmitters": txs, "scatter": scatter[:4000],
+            "calibration": RM.calibration(m, R["links"]),
+            "counting_observers": len(R["counting"]),
+            "terrain": {"status": self.terrain_status, "source": self.terrain.data["source"],
+                        "dataset": self.terrain.data["dataset"], "step_km": self.terrain.data["step_km"]}
+            if self.terrain else {"status": self.terrain_status},
+        }
 
     # ------------------------------------------------------------------- run
     def run(self) -> dict:
@@ -610,6 +901,8 @@ class Analyzer:
         live = self.liveness()
         topo = self.topology(live)
         model, links = self.signal_model()
+        self.radio_model()
+        self.plan = self.planner(live, topo)
         report = self.build_report(live, topo, model, links)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
         return report
@@ -632,6 +925,13 @@ class Analyzer:
             importance[pk] = 0.2 + 0.4 * bc.get(pk, 0) / bc_max + 0.3 * math.sqrt(relays24[pk] / r_max) + 0.1 * min(cut, 5) / 5
         meas = {(lk["tx"], lk["rx"]): lk for lk in links}
         self.clock_state = self.clock_assess()
+        radio = self.radio_report(model)
+        rtx = {t["pk"]: t for t in radio["transmitters"]}
+        radio_fit = self.radio["model"]
+        samples_by_tx = defaultdict(list)
+        for (tx, rx), samples in self.links.samples.items():
+            if "obs" in self.links.kinds[tx, rx]:
+                samples_by_tx[tx].append((rx, samples))
         nodes_out = []
         spark_hours = 24
         for pk in sorted(self.region_relays | (topo["wide"] & set(self.nodes))):
@@ -664,11 +964,10 @@ class Analyzer:
             neigh.sort(key=lambda x: -x["w"])
             ck = self.clock_state.get(pk)
             naive_x, bias_w = [], []
-            for (tx_, rx_), xs in self.links.samples.items():
-                if tx_ == pk and "obs" in self.links.kinds[(tx_, rx_)]:
-                    naive_x.extend(xs)
-                    if model.get("ok"):
-                        bias_w.append((model["rx"].get(rx_, 0.0), len(xs)))
+            for rx, samples in samples_by_tx[pk]:
+                naive_x.extend(samples)
+                if model.get("ok"):
+                    bias_w.append((model["rx"].get(rx, 0.0), len(samples)))
             obs_bias = (sum(b * n_ for b, n_ in bias_w) / sum(n_ for _, n_ in bias_w)) if bias_w else None
             ref_m = (min(S.predict(model, pk, None, self.REF_KM), 15.0) - self.floor) if model.get("ok") and model["tx_n"].get(pk) else None
             nodes_out.append({
@@ -700,6 +999,11 @@ class Analyzer:
                 "airtime_1h_s": round(air1, 2), "airtime_24h_s": round(air24, 1),
                 "duty_1h": round(air1 / 3600.0, 4), "duty_24h": round(air24 / (self.W * 3600.0), 4),
                 "neighbors": neigh[:25], "spark": [round(x, 1) for x in spark],
+                "radio_tx": rtx[pk]["tx_index"] if pk in rtx else None, "radio_tx_se": rtx[pk]["tx_se"] if pk in rtx else None,
+                "radio_margin_db": _r(RM.mean_snr(radio_fit, self.REF_KM, radio_fit["tx"][pk]) - radio_fit["c"], 2)
+                if radio_fit.get("tx_measured", {}).get(pk, 0) else None,
+                "range50_km": rtx[pk]["range50_km"] if pk in rtx else None, "range90_km": rtx[pk]["range90_km"] if pk in rtx else None,
+                "handheld50_km": rtx[pk]["handheld50_km"] if pk in rtx else None,
             })
         # ---------------- collisions among relay-capable nodes near the region
         collisions = self.collisions()
@@ -711,12 +1015,16 @@ class Analyzer:
         obs_report, loo = self.observer_analysis(live, topo, model, importance)
         # ---------------- pillars
         pillars = self.pillars(live, topo, model, traffic, importance, nodes_out)
-        total_w = sum(weights.values())
-        score = sum(p["value"] * weights[p["key"]] for p in pillars if p["value"] is not None) / total_w
-        lo = sum((p["ci"][0] if p.get("ci") else p["value"]) * weights[p["key"]] for p in pillars) / total_w
-        hi = sum((p["ci"][1] if p.get("ci") else p["value"]) * weights[p["key"]] for p in pillars) / total_w
+        available = [p for p in pillars if p["value"] is not None]
+        total_w = sum(weights[p["key"]] for p in available)
+        score = sum(p["value"] * weights[p["key"]] for p in available) / total_w if total_w else None
+        interval = [
+            sum((p["ci"] or [p["value"]] * 2)[bound] * weights[p["key"]] for p in available) / total_w
+            if total_w else None for bound in (0, 1)
+        ]
         signal = self.signal_report(model, links, loo)
         insights = self.insights(nodes_out, topo, collisions, clock, traffic, signal, obs_report, pillars)
+        insights = self.radio_insights(insights, radio, self.plan)
         edges_out = []
         for u, vs in topo["adj"].items():
             for v in vs:
@@ -738,7 +1046,8 @@ class Analyzer:
         id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in self.region_relays)
         return {
             "meta": {
-                "generated": now, "window_h": self.W, "version": __version__,
+                "generated": now, "last_reception": self.last_reception,
+                "computed_at": self.now, "window_h": self.W, "version": __version__,
                 "region": {"name": cfg["region"]["name"], "lat": self.region_center[0], "lon": self.region_center[1],
                            "radius_km": self.region_radius},
                 "radio": {"sf": self.sf, "bw_khz": self.bw, "cr": self.cr, "snr_floor": self.floor},
@@ -749,10 +1058,11 @@ class Analyzer:
                     "region_relays": len(self.region_relays),
                     "region_relays_identity": dict(id_src),
                 },
-                "sources": sources, "node_link_template": cfg.get("node_link_template"),
+                "sources": sources, "receptions_excluded": self.n_excluded, "node_link_template": cfg.get("node_link_template"),
                 "weights": weights,
             },
-            "score": {"value": round(score, 1), "ci": [round(lo, 1), round(hi, 1)], "pillars": pillars},
+            "score": {"value": _r(score, 1), "ci": [_r(x, 1) for x in interval], "pillars": pillars,
+                      "method": next(p["inputs"]["method"] for p in pillars if p["key"] == "rf")},
             "insights": insights,
             "nodes": nodes_out,
             "edges": edges_out,
@@ -769,6 +1079,8 @@ class Analyzer:
             "collisions": collisions,
             "clock": clock,
             "quality": q,
+            "radio": radio,
+            "planner": self.plan,
         }
 
     # ------------------------------------------------------------ collisions
@@ -807,14 +1119,17 @@ class Analyzer:
     # --------------------------------------------------------------- traffic
     def traffic(self):
         now = self.data_now
-        H = int(math.ceil(self.W))
+        first_hour = int(self.t0 // 3600)
+        current_hour = int(now // 3600)
+        hours = [h * 3600 for h in range(first_hour, current_hour + 1)]
+        H = len(hours)
         bins = lambda: [0.0] * H
         series = {"network_packets": bins(), "region_packets": bins(), "region_relays": bins(),
                   "region_airtime_s": bins(), "region_floods": bins()}
         type_mix, route_mix, hops_hist, hs_mix, fan_hist = Counter(), Counter(), Counter(), Counter(), Counter()
         relayed_once = total_floods = 0
         for ps in self.pkt_stats:
-            k = H - 1 - int((now - ps["ts"]) // 3600)
+            k = int(ps["ts"] // 3600) - first_hour
             if not 0 <= k < H:
                 continue
             series["network_packets"][k] += 1
@@ -833,17 +1148,20 @@ class Analyzer:
                 relayed_once += ps["hops"] >= 1
         for pk in self.region_relays:
             for (t, s) in self.airtime.get(pk, ()):
-                k = H - 1 - int((now - t) // 3600)
+                k = int(t // 3600) - first_hour
                 if 0 <= k < H:
                     series["region_airtime_s"][k] += s
-        hours = [int((now // 3600 - (H - 1 - i)) * 3600) for i in range(H)]
         # baseline from stored hourly history (same hour of day, previous days)
-        base = self._baseline(hours, "region_relays")
-        last3 = sum(series["region_relays"][-4:-1]) if H >= 4 else sum(series["region_relays"])
-        base3 = sum(b for b in base[-4:-1] if b is not None) if base and all(b is not None for b in base[-4:-1]) else None
+        base = self._baseline(hours, "region_relays_utc")
+        recent = [i for i in range(max(0, H - 4), H - 1) if hours[i] >= self.t0]
+        last3 = sum(series["region_relays"][i] for i in recent)
+        base3 = sum(base[i] for i in recent) if base and recent and all(base[i] is not None for i in recent) else None
         if base3 is None:
-            full = [x for x in series["region_relays"][:-1] if x > 0]
-            base3 = (statistics.fmean(full) * 3) if full else None
+            # Compare with earlier complete hours. Including the same hours leaks the
+            # activity being scored into its own reference and masks a slowdown.
+            full = [x for i, x in enumerate(series["region_relays"][:-1])
+                    if hours[i] >= self.t0 and i not in recent]
+            base3 = statistics.fmean(full) * len(recent) if full and recent else None
             base_kind = "window-mean"
         else:
             base_kind = "same-hours-previous-days"
@@ -853,6 +1171,7 @@ class Analyzer:
             "hours": hours, "series": {k: [round(x, 2) for x in v] for k, v in series.items()},
             "baseline_region_relays": base, "baseline_kind": base_kind,
             "last3h_region_relays": round(last3, 1), "baseline3h": _r(base3, 1), "flow_ratio": _r(ratio, 3),
+            "recent_hours": len(recent),
             "type_mix": dict(type_mix.most_common()), "route_mix": dict(route_mix),
             "hops_hist": {str(k): v for k, v in sorted(hops_hist.items())},
             "hash_size_mix": {str(k): v for k, v in sorted(hs_mix.items())},
@@ -868,9 +1187,9 @@ class Analyzer:
             "SELECT hour, value FROM hourly WHERE scope='region' AND metric=? AND hour >= ?",
             (metric, int(hours[0] // 3600) - 28 * 24)).fetchall()
         by_hod = defaultdict(list)
-        cur = {int(h // 3600) for h in hours}
+        first = hours[0] // 3600
         for h, v in rows:
-            if h not in cur:
+            if h < first:
                 by_hod[h % 24].append(v)
         if not by_hod:
             return None
@@ -941,10 +1260,6 @@ class Analyzer:
                 d["packets"].add(p["hash"])
                 if snr is not None:
                     d["snr"].append(snr)
-        pkt_obs = Counter()
-        for p in self.packets.values():
-            for o in {x[0] for x in p["obs"]}:
-                pkt_obs[o] += 0
         for pk in self.region_relays:
             for (_t, cf, obss) in self.relay_events.get(pk, {}).values():
                 for o in obss:
@@ -1029,22 +1344,35 @@ class Analyzer:
         boots = []
         for _ in range(300):
             idx = [rng.randrange(len(keys)) for _ in keys] if keys else []
-            boots.append(self._liveness_pillar(live, importance, idx)[0] if keys else 0.0)
+            if keys:
+                boots.append(self._liveness_pillar(live, importance, idx)[0])
         ci_live = [_pct(boots, 0.05), _pct(boots, 0.95)] if boots else None
         retired = sum(1 for pk in self.region_relays if live[pk]["basis"] == "none")
         st = Counter(live[pk]["status"] for pk in keys)
         # Resilience
         s_res = 100.0 * (0.4 * topo["deg2_share"] + 0.3 * (1 - topo["exposed_share"]) + 0.3 * topo["main_share"])
-        # RF (debiased)
-        refm = self.ref_margins(model)
-        s_rf = self.rf_score(refm, importance)
+        if not topo["n_region_alive"]:
+            s_res = None
+        # Standardized margin on open links. Keep the legacy estimator as a sparse-data fallback.
+        radio = self.radio["model"]
+        refm = {pk: RM.mean_snr(radio, self.REF_KM, radio["tx"][pk]) - radio["c"]
+                for pk in self.region_relays if radio.get("tx_measured", {}).get(pk, 0)}
+        method = ("terrain-radio" if radio.get("n_terrain_links") else "censored-radio") if refm else "legacy-signal"
+        floor = radio["c"] if refm else self.floor
+        fading = radio["omega"] if refm else None
+        tx_se = radio["tx_se"] if refm else model.get("tx_se", {})
+        if not refm:
+            refm = self.ref_margins(model)
+        s_rf = self.rf_score(refm, importance, fading)
         ci_rf = None
         if refm:
-            items = list(refm.items())
+            items = sorted(refm.items())
             bs = []
             for _ in range(300):
                 smp = [items[rng.randrange(len(items))] for _ in items]
-                bs.append(100.0 * _clip(((self._wmedian([(v, importance.get(k, 0.2)) for k, v in smp]) or 0) - 3.0) / 12.0))
+                sampled = [(rng.gauss(v, tx_se.get(k, 0)), importance.get(k, 0.2)) for k, v in smp]
+                margin = self._wmedian(sampled)
+                bs.append(100.0 * (RM.Phi(margin / fading) if fading else _clip((margin - 3.0) / 12.0)))
             ci_rf = [_pct(bs, 0.05), _pct(bs, 0.95)]
         margins = list(refm.values())
         # Flow
@@ -1053,34 +1381,56 @@ class Analyzer:
         s_flow = 100.0 * (0.7 * _clip((ratio or 0) / 0.8) + 0.3 * _clip((relayed or 0) / 0.9)) if ratio is not None else None
         # Congestion
         duties = sorted(n["duty_1h"] for n in nodes_out if n["region"] and n["status"] in ("up", "uncertain"))
-        p90_dc = _pct(duties, 0.9) or 0.0
-        med_hops = traffic["median_hops"] or 0
+        p90_dc = _pct(duties, 0.9)
+        med_hops = traffic["median_hops"]
         limit = float(self.cfg.get("duty_cycle_limit", 0.10))
-        s_cong = 100.0 * (0.6 * (1 - _clip((p90_dc - 0.02) / (limit - 0.02))) + 0.4 * (1 - _clip((med_hops - 4) / 8)))
-        def P(key, name, val, ci, detail, inputs):
+        duty_start = min(0.02, limit * 0.2)
+        s_cong = None
+        if p90_dc is not None and med_hops is not None and limit > 0:
+            s_cong = 100.0 * (0.6 * (1 - _clip((p90_dc - duty_start) / (limit - duty_start)))
+                              + 0.4 * (1 - _clip((med_hops - 4) / 8)))
+        def P(key, name, val, ci, detail, inputs, detail_fr):
+            if not self.n_obs:
+                val, ci = None, None
             return {"key": key, "name": name, "weight": w[key], "value": _r(val, 1), "ci": [_r(ci[0], 1), _r(ci[1], 1)] if ci and ci[0] is not None else None,
-                    "detail": detail, "inputs": inputs}
+                    "detail": detail, "detail_fr": detail_fr, "inputs": inputs}
         return [
             P("liveness", "Repeater liveness", s_live, ci_live,
               f"Importance-weighted P(alive) over {len(keys)} in-service repeaters ({st.get('up', 0)} up, {st.get('uncertain', 0)} uncertain, "
               f"{st.get('likely-down', 0) + st.get('down', 0)} likely down or down, {st.get('idle', 0)} advert-only); {retired} retired (no evidence ≥72 h) excluded.",
-              {"in_service": len(keys), "status": dict(st), "retired": retired}),
+              {"in_service": len(keys), "status": dict(st), "retired": retired},
+              f"Probabilité moyenne pondérée par l’importance de {len(keys)} répéteurs. Parmi eux, {st['up']} sont en service, "
+              f"{st['uncertain']} sont incertains et {st['likely-down'] + st['down']} présentent une panne possible. "
+              f"{retired} répéteurs inactifs depuis au moins 72 h sont exclus."),
             P("resilience", "Topology resilience", s_res, None,
               f"{topo['deg2_share'] * 100:.0f}% of live repeaters have ≥2 live neighbours; {topo['exposed_share'] * 100:.0f}% hang on a single cut vertex; "
               f"{topo['main_share'] * 100:.0f}% in the main component.",
-              {"deg2_share": topo["deg2_share"], "exposed_share": topo["exposed_share"], "main_share": topo["main_share"]}),
-            P("rf", "RF link margin (observer-debiased)", s_rf, ci_rf,
-              (f"Importance-weighted median of the debiased margin at {self.REF_KM:.0f} km: "
-               f"{(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]) or 0):.1f} dB over the SF{self.sf} floor ({self.floor:.1f} dB), "
-               f"{len(margins)} repeaters with ≥1 measured link (ridge-shrunk toward typical). Receiver (observer) bias and distance are removed by the model.") if margins else "Not enough links.",
-              {"repeaters": len(margins), "median_margin_db": _r(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]), 2)}),
+              {"deg2_share": topo["deg2_share"], "exposed_share": topo["exposed_share"], "main_share": topo["main_share"]},
+              f"{topo['deg2_share'] * 100:.0f} % des répéteurs en service ont au moins deux voisins en service. "
+              f"{topo['exposed_share'] * 100:.0f} % dépendent d’un point d’articulation et {topo['main_share'] * 100:.0f} % "
+              "appartiennent au maillage principal."),
+            P("rf", "RF link margin", s_rf, ci_rf,
+              (f"Importance-weighted packet reception probability at {self.REF_KM:.0f} km for a typical open path and receiver. "
+               f"Based on {len(margins)} repeaters with measured links and a {floor:.1f} dB threshold.") if fading else
+              ("Legacy fixed-effects radio margin while counted links are sparse." if margins else "RF margin pending more measurements."),
+              {"method": method, "threshold_db": floor, "repeaters": len(margins),
+               "median_margin_db": _r(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]), 2)},
+              (f"Probabilité de décodage à {self.REF_KM:.0f} km sur un trajet ouvert pour un récepteur moyen. "
+               f"Le seuil estimé est de {floor:.1f} dB à partir des liaisons de {len(margins)} répéteurs.") if fading else
+              "Marge estimée avec le modèle de signal ajusté sur les liaisons décodées."),
             P("flow", "Traffic continuity", s_flow, None,
-              (f"Last 3 h region relays = {traffic['last3h_region_relays']:.0f} vs baseline {traffic['baseline3h'] or 0:.0f} ({traffic['baseline_kind']}); "
+              (f"Regional relays over {traffic['recent_hours']} complete hours: {traffic['last3h_region_relays']:.0f} vs baseline {traffic['baseline3h'] or 0:.0f} ({traffic['baseline_kind']}). "
                f"{(relayed or 0) * 100:.0f}% of region floods relayed at least once.") if ratio is not None else "Baseline not available yet.",
-              {"ratio": ratio, "relayed_share": relayed}),
+              {"ratio": ratio, "relayed_share": relayed},
+              f"{traffic['last3h_region_relays']:.0f} relais régionaux sur {traffic['recent_hours']} h complètes, contre "
+              f"{traffic['baseline3h'] or 0:.0f} attendus. {(relayed or 0) * 100:.0f} % des diffusions ont été relayées."),
             P("congestion", "Airtime & congestion", s_cong, None,
-              f"p90 repeater TX duty cycle (last hour, observed lower bound) {p90_dc * 100:.2f}% vs {limit * 100:.0f}% legal limit; median flood hops {med_hops}.",
-              {"p90_duty": p90_dc, "median_hops": med_hops}),
+              (f"p90 repeater TX duty cycle (last hour, observed lower bound) {p90_dc * 100:.2f}% vs configured limit {limit * 100:.0f}%. "
+               f"Median flood hops: {med_hops}.") if s_cong is not None else "Insufficient data on regional transmissions and floods.",
+              {"p90_duty": p90_dc, "median_hops": med_hops, "duty_limit": limit},
+              (f"Le 90e centile du temps en émission observé sur la dernière heure est de {p90_dc * 100:.2f} %, "
+               f"pour une limite configurée de {limit * 100:.0f} %. Un chemin de diffusion compte {med_hops:g} sauts en médiane.")
+              if s_cong is not None else "Données insuffisantes sur les émissions et les diffusions régionales."),
         ]
 
     # ---------------------------------------------------------------- signal
@@ -1114,11 +1464,19 @@ class Analyzer:
             out.append({"severity": "critical", "title": f"{len(down)} important repeater(s) probably down",
                         "detail": "; ".join(f"{n['name']} (P(alive)={n['p_alive']:.2f}, silent {n['gap_h']:.1f} h vs {n['rate_h']:.1f} relays/h usual)" for n in down[:5]),
                         "nodes": [n["pk"] for n in down]})
+            out[-1].update(
+                title_fr=f"{len(down)} répéteur(s) important(s) probablement en panne",
+                detail_fr=" · ".join(f"{n['name']} (P(en service) {n['p_alive']:.2f}, silence de {n['gap_h']:.1f} h, rythme habituel {n['rate_h']:.1f} relais/h)" for n in down[:5]),
+            )
         unc = [n for n in reg if n["status"] == "uncertain" and n["importance"] >= imp_cut]
         if unc:
             out.append({"severity": "warning", "title": f"{len(unc)} key repeater(s) unusually quiet",
                         "detail": "; ".join(f"{n['name']} (silent {n['gap_h']:.1f} h, usual {n['rate_h']:.1f}/h)" for n in unc[:5]),
                         "nodes": [n["pk"] for n in unc]})
+            out[-1].update(
+                title_fr=f"{len(unc)} répéteur(s) important(s) inhabituellement silencieux",
+                detail_fr=" · ".join(f"{n['name']} (silence de {n['gap_h']:.1f} h, rythme habituel {n['rate_h']:.1f} relais/h)" for n in unc[:5]),
+            )
         cuts = list(self._spof(topo).items())
         if cuts:
             a, c = cuts[0]
@@ -1126,6 +1484,10 @@ class Analyzer:
             out.append({"severity": "warning", "title": f"{len(cuts)} single point(s) of failure in the relay graph",
                         "detail": f"Worst: if {nm(a)} fails, {len(c)} node(s) lose their only path to the main mesh ({', '.join(nm(x) for x in c[:6])}{'…' if len(c) > 6 else ''}).",
                         "nodes": [a] + list(c)})
+            out[-1].update(
+                title_fr=f"{len(cuts)} point(s) unique(s) de défaillance dans le graphe",
+                detail_fr=f"La perte de {nm(a)} isolerait {len(c)} nœud(s) du maillage principal, dont {', '.join(nm(x) for x in c[:6])}.",
+            )
         hs = traffic.get("hash_size_mix", {})
         tot = sum(hs.values())
         if tot and hs.get("1", 0) / tot > 0.3:
@@ -1134,12 +1496,20 @@ class Analyzer:
                         "detail": f"{collisions['region_relays_sharing_1byte']}/{collisions['region_relays']} regional repeaters share their 1-byte hash with another relay nearby "
                                   f"({len(hi)} pairs closer than 15 km). Ambiguous hops are resolved probabilistically here, but analyzers that match prefixes merge these nodes. "
                                   f"2- or 3-byte path hashes remove the ambiguity.", "nodes": []})
+            out[-1].update(
+                title_fr=f"{hs.get('1', 0) / tot * 100:.0f} % des diffusions régionales utilisent un préfixe d’un octet",
+                detail_fr=f"{collisions['region_relays_sharing_1byte']} répéteurs régionaux sur {collisions['region_relays']} partagent leur préfixe. {len(hi)} paires se trouvent à moins de 15 km. Des préfixes de deux ou trois octets réduisent les collisions.",
+            )
         two = [p for p in collisions["pairs"] if p["bytes"] == 2]
         if two:
             nm2 = lambda pk: (self.nodes.get(pk).name if pk in self.nodes else None) or pk[:8]
             out.append({"severity": "info", "title": f"{len(two)} pair(s) collide even on 2-byte hashes",
                         "detail": "; ".join(f"{nm2(p['a'])} / {nm2(p['b'])} share {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) +
                                   ". Only 3-byte path hashes separate them.", "nodes": [x for p in two[:4] for x in (p["a"], p["b"])]})
+            out[-1].update(
+                title_fr=f"{len(two)} paire(s) partagent un préfixe même sur deux octets",
+                detail_fr=" · ".join(f"{nm2(p['a'])} et {nm2(p['b'])} partagent {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) + ". Leurs préfixes diffèrent à trois octets.",
+            )
         ck = defaultdict(list)
         for r in clock["nodes"]:
             ck[r["category"]].append(r)
@@ -1156,6 +1526,10 @@ class Analyzer:
                                   "are dated earlier than the ones companions already stored, so these ignore them as replays, and time-based features break. "
                                   "Sync the clock from the companion app after each reboot, or fit an RTC/GPS.",
                         "nodes": [r["pk"] for r in rs]})
+            out[-1].update(
+                title_fr=f"{len(rs)} répéteur(s) régional(aux) dont l’horloge est restée à la date du micrologiciel",
+                detail_fr=", ".join(r['name'] for r in rs[:6]) + ". Après un redémarrage, des annonces datées avant celles déjà enregistrées peuvent être ignorées par les compagnons.",
+            )
         if ck["wrong"]:
             rs = ck["wrong"]
             ahead = [r for r in rs if r["offset_s"] > 0]
@@ -1165,6 +1539,10 @@ class Analyzer:
                                    f"new adverts until real time catches up (up to {CK.fmt_offset(max(r['offset_s'] for r in ahead)).rsplit(' ', 1)[0]})."
                                    if ahead else ""),
                         "nodes": [r["pk"] for r in rs]})
+            out[-1].update(
+                title_fr=f"{len(rs)} répéteur(s) régional(aux) avec plus d’une heure d’écart d’horloge",
+                detail_fr=", ".join(r['name'] for r in rs[:6]) + ". Une annonce datée dans le futur peut retarder la prise en compte des annonces suivantes, même après correction de l’horloge.",
+            )
         if ck["reset"]:
             rs = ck["reset"]
             out.append({"severity": "info", "title": f"{len(rs)} regional repeater(s) rebooted and lost the time",
@@ -1173,6 +1551,10 @@ class Analyzer:
                                   ". Not a broken clock: the advert sent at boot carries the firmware's default date. It is usually set again "
                                   "soon; the next advert will tell. Until then, companions that already know it ignore its adverts as replays.",
                         "nodes": [r["pk"] for r in rs]})
+            out[-1].update(
+                title_fr=f"{len(rs)} répéteur(s) régional(aux) ont perdu l’heure au redémarrage",
+                detail_fr=", ".join(r['name'] for r in rs[:6]) + ". L’annonce de démarrage utilise la date du micrologiciel. Une nouvelle annonce permettra de vérifier si l’heure a été réglée.",
+            )
         flaky = sorted([r for r in clock["nodes"] if r["reboots"] >= 2], key=lambda r: -r["reboots"])
         if flaky:
             out.append({"severity": "warning", "title": f"{len(flaky)} regional repeater(s) rebooted several times this week",
@@ -1180,6 +1562,10 @@ class Analyzer:
                                   ". Seen through clock resets in their signed adverts. Repeated reboots usually point to power "
                                   "(solar or battery brown-outs) or a crashing firmware.",
                         "nodes": [r["pk"] for r in flaky]})
+            out[-1].update(
+                title_fr=f"{len(flaky)} répéteur(s) régional(aux) ont redémarré plusieurs fois cette semaine",
+                detail_fr=" · ".join(f"{r['name']} ({r['reboots']}×)" for r in flaky[:6]) + ". Les remises à zéro de l’horloge signée peuvent signaler une alimentation instable ou un problème de micrologiciel.",
+            )
         weak = [n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] <= -5
                 and n["tx_index"] + 1.96 * (n["tx_se"] or 99) < 0]
         if weak:
@@ -1188,17 +1574,29 @@ class Analyzer:
                         "detail": "; ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{n['tx_se']:.1f})" for n in weak[:5]) +
                                   ". Debiased for distance and for who is listening: look at antenna, cable, height or TX power.",
                         "nodes": [n["pk"] for n in weak]})
+            out[-1].update(
+                title_fr=f"{len(weak)} répéteur(s) reçus au moins 5 dB sous la valeur attendue",
+                detail_fr=" · ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{n['tx_se']:.1f})" for n in weak[:5]) + ". Indice corrigé pour la distance et les récepteurs.",
+            )
         strong = sorted([n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] >= 2
                          and n["tx_index"] - 1.96 * (n["tx_se"] or 99) > 0], key=lambda n: -n["tx_index"])[:4]
         if strong:
             out.append({"severity": "good", "title": "Best-heard repeaters once observer bias is removed",
                         "detail": "; ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{1.96 * n['tx_se']:.1f})" for n in strong) +
                                   " above an average node at the same distance.", "nodes": [n["pk"] for n in strong]})
+            out[-1].update(
+                title_fr="Répéteurs les mieux reçus après correction du biais des observateurs",
+                detail_fr=" · ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{1.96 * n['tx_se']:.1f})" for n in strong) + " par rapport à un nœud moyen à la même distance.",
+            )
         hot = sorted([n for n in reg if n["duty_1h"] >= 0.05], key=lambda n: -n["duty_1h"])
         if hot:
             out.append({"severity": "warning", "title": f"{len(hot)} repeater(s) above 5% TX duty cycle",
                         "detail": "; ".join(f"{n['name']} {n['duty_1h'] * 100:.1f}%" for n in hot[:5]) + " (observed lower bound; legal limit 10%).",
                         "nodes": [n["pk"] for n in hot]})
+            out[-1].update(
+                title_fr=f"{len(hot)} répéteur(s) en émission plus de 5 % du temps",
+                detail_fr=" · ".join(f"{n['name']} ({n['duty_1h'] * 100:.1f} %)" for n in hot[:5]) + ". Borne inférieure calculée sur la dernière heure.",
+            )
         loo = signal.get("loo", {}).get("items", [])
         if loo:
             wn = max(loo, key=lambda x: abs(x["naive_snr_delta"] or 0))
@@ -1206,15 +1604,101 @@ class Analyzer:
             out.append({"severity": "info", "title": "Signal metric sensitivity to single observers (leave-one-out)",
                         "detail": f"Removing one observer shifts the naive 'SNR at observers' median by up to {abs(wn['naive_snr_delta'] or 0):.1f} dB ({wn['name']}) "
                                   f"and the debiased per-repeater margin by up to {abs(wo['rf_delta_db'] or 0):.1f} dB ({wo['name']}). See the Signal tab.", "nodes": []})
+            out[-1].update(
+                title_fr="Sensibilité des mesures au retrait d’un observateur",
+                detail_fr=f"Le retrait d’un observateur déplace le SNR brut médian de {abs(wn['naive_snr_delta'] or 0):.1f} dB au maximum ({wn['name']}) et la marge corrigée de {abs(wo['rf_delta_db'] or 0):.1f} dB ({wo['name']}).",
+            )
             dep = max(loo, key=lambda x: x["repeaters_degraded"])
             if dep["repeaters_degraded"] > 0:
                 out.append({"severity": "info", "title": f"Most relied-upon observer: {dep['name']}",
                             "detail": f"Without it, {dep['repeaters_degraded']} repeater(s) would lose their 'up' status (liveness Δ {dep['liveness_delta']:+.1f} pts). "
                                       f"A second observer near those repeaters would remove this blind spot.", "nodes": []})
+                out[-1].update(
+                    title_fr=f"Observateur dont dépend le plus le réseau · {dep['name']}",
+                    detail_fr=f"Sans lui, {dep['repeaters_degraded']} répéteur(s) perdraient le statut « En service ». Variation du score de disponibilité de {dep['liveness_delta']:+.1f} points.",
+                )
         fl = traffic.get("flow_ratio")
         if fl is not None and fl < 0.6:
             out.append({"severity": "warning", "title": f"Regional relaying at {fl * 100:.0f}% of baseline",
-                        "detail": f"{traffic['last3h_region_relays']:.0f} relays in the last 3 h vs {traffic['baseline3h']:.0f} expected ({traffic['baseline_kind']}).", "nodes": []})
+                        "detail": f"{traffic['last3h_region_relays']:.0f} relays over {traffic['recent_hours']} complete hours vs {traffic['baseline3h']:.0f} expected ({traffic['baseline_kind']}).", "nodes": []})
+            out[-1].update(
+                title_fr=f"Relais régionaux à {fl * 100:.0f} % du niveau de référence",
+                detail_fr=f"{traffic['last3h_region_relays']:.0f} relais en {traffic['recent_hours']} h complètes, contre {traffic['baseline3h']:.0f} attendus.",
+            )
+        rank = {"critical": 0, "warning": 1, "info": 2, "good": 3}
+        out.sort(key=lambda x: rank[x["severity"]])
+        return out
+
+
+    def radio_insights(self, out, radio, plan):
+        m = radio["model"]
+        nm = lambda pk: (self.nodes[pk].name if pk in self.nodes and self.nodes[pk].name else None) or \
+            self.observers.get(pk, {}).get("name") or pk[:8]
+        if m.get("ok") and radio.get("naive_exponent") is not None:
+            ci = m.get("exponent_ci") or [None, None]
+            out.append({"severity": "info", "title": f"Distance slope: path-loss exponent {m['path_loss_exponent']:.1f} once censoring is modelled "
+                                                     f"(naive fit {radio['naive_exponent']:.1f})",
+                        "detail": f"Saturated SNR readings were replaced by RSSI minus each receiver's noise floor, "
+                                  f"{m['failures']:,} failed receptions over {m['attempts']:,} counted attempts and {m['n_never_decoded']} pairs "
+                                  f"that never decoded entered the fit. 90% interval {ci[0]}–{ci[1]}; shadowing σ {m['tau']:.1f} dB, "
+                                  f"packet-to-packet fading σ {m['omega']:.1f} dB, decoding stops near {radio['decode_threshold']:.1f} dB SNR. "
+                                  f"See the Radio model tab.", "nodes": []})
+            out[-1].update(
+                title_fr=f"Exposant d’atténuation de {m['path_loss_exponent']:.1f} après prise en compte des mesures censurées",
+                detail_fr=f"Le modèle brut donne {radio['naive_exponent']:.1f}. Le modèle censuré considère {m['failures']} échecs sur {m['attempts']} tentatives et {m['n_never_decoded']} paires jamais décodées. Intervalle à 90 % de {ci[0]} à {ci[1]}.",
+            )
+        deaf = sorted([r for r in radio["receivers"] if r["noise_basis"] == "rssi" and (r["desense_db"] or 0) >= 10 and r["n"] >= 200],
+                      key=lambda r: -r["desense_db"])
+        if deaf:
+            out.append({"severity": "info", "title": f"{len(deaf)} observer(s) listening through ≥10 dB of local noise",
+                        "detail": "; ".join(f"{r['name']} (noise {r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB over thermal)" for r in deaf[:5]) +
+                                  f". Thermal floor for {self.bw:g} kHz is {radio['thermal_dbm']:.0f} dBm. Noise from a computer, power supply or "
+                                  f"nearby transmitter costs range dB for dB; a filter, another spot or a feed-line choke usually helps. "
+                                  f"RSSI calibration varies by a few dB between boards.", "nodes": []})
+            out[-1].update(
+                title_fr=f"{len(deaf)} observateur(s) avec un bruit local supérieur d’au moins 10 dB au plancher thermique",
+                detail_fr=" · ".join(f"{r['name']} ({r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB)" for r in deaf[:5]) + ". L’étalonnage du RSSI varie selon le matériel.",
+            )
+        if radio["off_band"]:
+            out.append({"severity": "info", "title": f"{len(radio['off_band'])} observer(s) tuned to another band or preset",
+                        "detail": "; ".join(f"{o['name']} ({o['radio']})" for o in radio["off_band"][:4]) +
+                                  ". Kept out of the radio model; their paths come from a different network.", "nodes": []})
+            out[-1].update(
+                title_fr=f"{len(radio['off_band'])} observateur(s) déclarent un autre profil radio",
+                detail_fr=" · ".join(f"{o['name']} ({o['radio']})" for o in radio['off_band'][:4]) + ". Le filtrage utilise en priorité le profil déclaré par chaque réception.",
+            )
+        if plan.get("ok"):
+            g = plan.get("greedy") or []
+            if g:
+                s0 = g[0]
+                near = s0.get("near") or {}
+                parts = []
+                if s0["exposed_fixed"]:
+                    parts.append(f"takes {s0['exposed_fixed']} repeater(s) off a single point of failure")
+                if s0["joined_main"]:
+                    parts.append(f"joins {s0['joined_main']} to the main mesh")
+                if s0["second_neighbour"]:
+                    parts.append(f"gives {s0['second_neighbour']} a second neighbour")
+                parts.append(f"adds ~{s0['coverage_km2']:.0f} km² of expected handheld coverage")
+                out.append({"severity": "good", "title": f"Best spot for a new repeater: {near.get('km', '?')} km {near.get('dir', '')} of {near.get('name') or '?'}",
+                            "detail": f"At {s0['lat']:.4f}, {s0['lon']:.4f} a repeater of average quality would link to {s0['n_links']} live node(s) and "
+                                      + ", ".join(parts) + ". See the Planner tab for the predicted links and assumptions.",
+                            "nodes": [x[0] for x in s0["links"][:6]]})
+                out[-1].update(
+                    title_fr=f"Site le mieux classé pour un répéteur · à {near.get('km', '?')} km de {near.get('name') or '?'}",
+                    detail_fr=f"À {s0['lat']:.4f}, {s0['lon']:.4f}, un nouveau répéteur pourrait relier {s0['n_links']} nœud(s) et ajouter environ {s0['coverage_km2']:.0f} km² de couverture portative. Voir la planification pour le détail.",
+                )
+            ups = [u for u in plan.get("upgrades", []) if u["score"] > 0]
+            if ups:
+                u = ups[0]
+                out.append({"severity": "info", "title": f"Most useful upgrade: {u['name']} (+{plan['assumptions']['upgrade_db']:g} dB)",
+                            "detail": f"Better antenna, cable or height there would add {len(u['new_links'])} predicted link(s)"
+                                      + (f", take {u['exposed_fixed']} repeater(s) off a single point of failure" if u["exposed_fixed"] else "")
+                                      + f" and ~{u['coverage_km2']:.0f} km² of handheld coverage.", "nodes": [u["pk"]] + [x[0] for x in u["new_links"][:5]]})
+                out[-1].update(
+                    title_fr=f"Répéteur le mieux classé pour une amélioration · {u['name']}",
+                    detail_fr=f"Un gain de {plan['assumptions']['upgrade_db']:g} dB ajouterait {len(u['new_links'])} liaison(s) et environ {u['coverage_km2']:.0f} km² de couverture portative.",
+                )
         rank = {"critical": 0, "warning": 1, "info": 2, "good": 3}
         out.sort(key=lambda x: rank[x["severity"]])
         return out
@@ -1251,7 +1735,8 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
     cur = c.execute("INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,?,?,?)",
                     (report["meta"]["generated"], report["score"]["value"],
                      json.dumps(report["score"]["pillars"]),
-                     json.dumps({"counts": report["meta"]["counts"], "ci": report["score"]["ci"]})))
+                     json.dumps({"counts": report["meta"]["counts"], "ci": report["score"]["ci"],
+                                 "score_method": report["score"].get("method")})))
     run_id = cur.lastrowid
     for n in report["nodes"]:
         if n["region"]:
@@ -1259,29 +1744,36 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
                       (run_id, n["pk"], n["p_alive"], n["relays_1h"], n["relays_24h"], n["tx_index"], n["status"], n["importance"]))
     # hourly aggregates for complete hours inside the window
     t = report["traffic"]
-    cur_hour = int(analyzer.now // 3600)
+    cur_hour = int(analyzer.data_now // 3600)
     for i, h in enumerate(t["hours"]):
         hr = h // 3600
-        if hr >= cur_hour or h < analyzer.t0 + 3600:
+        if hr >= cur_hour or h < analyzer.t0 or not analyzer.n_obs:
             continue
-        for metric in ("network_packets", "region_packets", "region_relays", "region_airtime_s"):
-            c.execute("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", (hr, "region" if metric != "network_packets" else "network",
-                                                                        metric if metric != "network_packets" else "packets", t["series"][metric][i]))
+        for metric, scope, key in (
+            ("network_packets", "network", "packets"), ("region_packets", "region", "region_packets"),
+            ("region_relays", "region", "region_relays_utc"), ("region_airtime_s", "region", "region_airtime_s"),
+        ):
+            c.execute("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", (hr, scope, key, t["series"][metric][i]))
     per_node = defaultdict(lambda: defaultdict(float))
-    for pk in analyzer.region_relays:
+    for pk in analyzer.region_relays if analyzer.n_obs else ():
         for (ts, cf, _o) in analyzer.relay_events.get(pk, {}).values():
             per_node[pk][int(ts // 3600)] += cf
         for (ts, _o) in analyzer.own_tx.get(pk, ()):
             per_node[pk][int(ts // 3600)] += 1
-    first_full = int(analyzer.t0 // 3600) + 1
+    first_full = math.ceil(analyzer.t0 / 3600)
     for pk in analyzer.region_relays:
         for hr in range(first_full, cur_hour):
             c.execute("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", (hr, pk, "events", per_node[pk].get(hr, 0.0)))
     c.commit()
-    hist = c.execute("SELECT ts, score, pillars_json FROM runs ORDER BY ts DESC LIMIT 400").fetchall()
+    hist = c.execute("SELECT ts, score, pillars_json, summary_json FROM runs ORDER BY ts DESC, id DESC LIMIT 400").fetchall()
     report["score"]["history"] = [
-        {"ts": r[0], "score": r[1], "pillars": {p["key"]: p["value"] for p in json.loads(r[2] or "[]")}} for r in reversed(hist)
+        {"ts": r[0], "score": r[1], "pillars": {p["key"]: p["value"] for p in json.loads(r[2] or "[]")},
+         "method": json.loads(r[3] or "{}").get("score_method", "legacy-signal")} for r in reversed(hist)
     ]
-    prev = hist[1] if len(hist) > 1 else None
-    report["score"]["prev"] = prev[1] if prev else None
+    series = report["score"]["history"]
+    report["score"]["prev"] = next(
+        (r["score"] for r in reversed(series[:-1])
+         if r["ts"] < series[-1]["ts"] and r["method"] == series[-1]["method"] and r["score"] is not None),
+        None,
+    )
     return run_id

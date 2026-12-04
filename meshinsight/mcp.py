@@ -1,0 +1,137 @@
+"""Read-only MCP server using newline-delimited JSON-RPC over stdio."""
+from __future__ import annotations
+
+import json
+import sys
+
+from . import __version__
+from .api import APIError, COLLECTIONS, IDENTIFIERS, SECTIONS, json_bytes, section_data
+
+PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+RESOURCES = {
+    f"brumesh://report/{section}": {"name": section, "description": description, "mimeType": "application/json"}
+    for section, description in {**SECTIONS, "report": "Complete analysis snapshot"}.items()
+    if section not in COLLECTIONS
+}
+TOOLS = {
+    "get_mesh_section": {
+        "description": "Read a section of the latest BruMesh Insight analysis. Use meta and score for a network summary.",
+        "inputSchema": {"type": "object", "required": ["section"], "additionalProperties": False,
+                        "properties": {"section": {"type": "string", "enum": sorted(set(SECTIONS) - COLLECTIONS)}}},
+    },
+    "list_mesh_items": {
+        "description": "List repeaters, links, observers or findings. Name and region filters apply to repeaters and observers. Status applies to repeaters.",
+        "inputSchema": {"type": "object", "required": ["section"], "additionalProperties": False,
+                        "properties": {"section": {"type": "string", "enum": sorted(COLLECTIONS)},
+                                       "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 25},
+                                       "offset": {"type": "integer", "minimum": 0, "default": 0},
+                                       "q": {"type": "string", "maxLength": 256},
+                                       "region": {"type": "boolean"},
+                                       "status": {"enum": ["up", "uncertain", "likely-down", "down", "idle", "retired"]}}},
+    },
+    "get_mesh_item": {
+        "description": "Get a repeater or observer by its exact identifier.",
+        "inputSchema": {"type": "object", "required": ["section", "id"], "additionalProperties": False,
+                        "properties": {"section": {"type": "string", "enum": sorted(IDENTIFIERS)},
+                                       "id": {"type": "string", "minLength": 1}}},
+    },
+}
+
+
+class RpcError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _call(snapshot, params, protocol):
+    name = params.get("name")
+    if not isinstance(name, str) or name not in TOOLS:
+        raise RpcError(-32602, "Unknown tool")
+    schema = TOOLS[name]["inputSchema"]
+    args = params.get("arguments", {})
+    try:
+        if not isinstance(args, dict) or not set(schema["required"]) <= args.keys() or args.keys() - schema["properties"].keys():
+            raise APIError(400, "Invalid tool arguments")
+        section = args["section"]
+        if section not in schema["properties"]["section"]["enum"]:
+            raise APIError(400, "Invalid section for this tool")
+        key = args.get("id")
+        if "id" in args and (not isinstance(key, str) or not key):
+            raise APIError(400, "id must be a non-empty string")
+        filters = {k: v for k, v in args.items() if k not in ("section", "id")}
+        data = section_data(snapshot, section, filters, key)
+    except APIError as exc:
+        return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+    result = {"content": [{"type": "text", "text": json_bytes(data).decode()}]}
+    if protocol >= "2025-06-18":
+        result["structuredContent"] = data
+    return result
+
+
+def _dispatch(snapshot, method, params, protocol):
+    if method == "initialize":
+        requested = params.get("protocolVersion")
+        version = requested if requested in PROTOCOLS else PROTOCOLS[0]
+        return {"protocolVersion": version,
+                "serverInfo": {"name": "brumesh-insight", "version": __version__},
+                "capabilities": {"tools": {}, "resources": {}}}
+    if method == "ping":
+        return {}
+    if protocol is None:
+        raise RpcError(-32002, "Server has not been initialized")
+    if method == "tools/list":
+        return {"tools": [{"name": name, **spec, "annotations": {"readOnlyHint": True, "openWorldHint": False}}
+                          for name, spec in TOOLS.items()]}
+    if method == "tools/call":
+        return _call(snapshot, params, protocol)
+    if method == "resources/list":
+        return {"resources": [{"uri": uri, **r} for uri, r in RESOURCES.items()]}
+    if method == "resources/templates/list":
+        return {"resourceTemplates": []}
+    if method == "resources/read":
+        uri = params.get("uri")
+        if not isinstance(uri, str) or uri not in RESOURCES:
+            raise RpcError(-32002, "Unknown resource")
+        data = section_data(snapshot, RESOURCES[uri]["name"])
+        return {"contents": [{"uri": uri, "mimeType": "application/json", "text": json_bytes(data).decode()}]}
+    raise RpcError(-32601, "Method not found")
+
+
+def process_request(snapshot, raw, protocol=None):
+    """Return one JSON-RPC response and the negotiated protocol, or no response for a notification."""
+    request_id = None
+    try:
+        try:
+            request = json.loads(raw)
+        except ValueError:
+            raise RpcError(-32700, "Parse error") from None
+        if not isinstance(request, dict) or request.get("jsonrpc") != "2.0" or not isinstance(request.get("method"), str):
+            raise RpcError(-32600, "Invalid request")
+        if "id" not in request:
+            return None, protocol
+        request_id = request["id"]
+        if isinstance(request_id, bool) or not isinstance(request_id, (int, str)):
+            request_id = None
+            raise RpcError(-32600, "Invalid request id")
+        params = request.get("params", {})
+        if not isinstance(params, dict):
+            raise RpcError(-32602, "Invalid params")
+        method = request["method"]
+        result = _dispatch(snapshot, method, params, protocol)
+        if method == "initialize":
+            protocol = result["protocolVersion"]
+        payload = {"result": result}
+    except (RpcError, APIError) as exc:
+        payload = {"error": {"code": exc.code if isinstance(exc, RpcError) else -32000, "message": str(exc)}}
+    return {"jsonrpc": "2.0", "id": request_id, **payload}, protocol
+
+
+def serve_stdio(snapshot, stdin=None, stdout=None):
+    stdin = sys.stdin if stdin is None else stdin
+    stdout = sys.stdout if stdout is None else stdout
+    protocol = None
+    for line in stdin:
+        response, protocol = process_request(snapshot, line, protocol)
+        if response is not None:
+            print(json_bytes(response).decode(), file=stdout, flush=True)
