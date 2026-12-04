@@ -15,6 +15,7 @@ TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <meta name="description" content="Packet-level, observer-debiased health analysis of the __REGION__ MeshCore mesh">
+<style>__LEAFLET_CSS__</style>
 <style>__CSS__</style>
 </head>
 <body>
@@ -70,15 +71,15 @@ TEMPLATE = """<!DOCTYPE html>
   <section class="panel" id="tab-map">
     <div class="card mapbox">
       <h2>Relay graph inferred from packet paths</h2>
-      <p class="cap">Links are consecutive hops seen in paths, weighted by packets that crossed them. The orange lines are bridges (a single link holding part of the mesh). Ringed nodes are cut vertices. Wheel to zoom, drag to pan.</p>
+      <p class="cap">Links are consecutive hops seen in paths, weighted by packets that crossed them. The orange lines are bridges (a single link holding part of the mesh). Ringed nodes are cut vertices. The dashed circle is the analysed region. Hover for details, click a node to open it.</p>
       <div class="legend">
         <span><i style="background:var(--good);border-radius:50%"></i>Up</span><span><i style="background:var(--warning);transform:rotate(45deg)"></i>Uncertain</span>
-        <span><i style="background:var(--serious)"></i>▼ Likely down</span><span><i style="background:var(--critical)"></i>✕ Down</span>
+        <span><i style="background:var(--serious);clip-path:polygon(0 0,100% 0,50% 100%)"></i>Likely down</span><span><i style="background:var(--critical);clip-path:polygon(20% 0,50% 30%,80% 0,100% 20%,70% 50%,100% 80%,80% 100%,50% 70%,20% 100%,0 80%,30% 50%,0 20%)"></i>Down</span>
         <span><i style="border:2px solid var(--idle);background:transparent;border-radius:50%"></i>Advert only</span>
         <span><i style="border:1px solid var(--ink-2);background:transparent;border-radius:50%"></i>Outside the region</span>
         <span><i style="background:var(--s2);height:3px"></i>Bridge link</span><span><i style="border:1px solid var(--s3);background:transparent"></i>Observer (not a node)</span>
       </div>
-      <div class="mapctl"><button class="btn" id="map-zoomout">−</button><button class="btn" id="map-reset">Reset</button></div>
+      <div class="mapctl"><button class="btn" id="map-region">Region</button><button class="btn" id="map-reset">Whole graph</button></div>
       <div id="map"></div>
     </div>
     <div class="card" style="margin-top:16px"><h2>Single points of failure</h2><p class="cap">Cut vertices among live repeaters: removing one disconnects these nodes from the main mesh.</p><ul class="insights" id="cuts"></ul></div>
@@ -153,6 +154,7 @@ __METHOD__
 <div id="tip" role="tooltip"></div>
 <aside class="drawer" id="drawer" aria-label="Repeater detail"></aside>
 <script id="report" type="application/json">__DATA__</script>
+<script>__LEAFLET_JS__</script>
 <script>__JS__</script>
 </body>
 </html>
@@ -230,6 +232,11 @@ def render(report: dict, path: str | Path):
     }.items():
         out = out.replace(k, v)
     # script first, data strictly last: node names are user-controlled and must not hit a placeholder
+    # Leaflet 1.9.4 (BSD-2-Clause) is inlined so the page stays a single file; only map tiles are fetched
+    leaflet_js = (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8")
+    leaflet_css = (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8")
+    out = out.replace("__LEAFLET_CSS__", leaflet_css, 1)
+    out = out.replace("__LEAFLET_JS__", leaflet_js.replace("</script", "<\\/script"), 1)
     out = out.replace("__JS__", js.replace("</script", "<\\/script"), 1)
     head, tail = out.split("__DATA__", 1)
     out = head + data + tail

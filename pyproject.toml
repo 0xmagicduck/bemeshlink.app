@@ -21,4 +21,4 @@ meshinsight = "meshinsight.cli:main"
 include = ["meshinsight*"]
 
 [tool.setuptools.package-data]
-meshinsight = ["web/*.js", "web/*.css"]
+meshinsight = ["web/*.js", "web/*.css", "web/vendor/*"]

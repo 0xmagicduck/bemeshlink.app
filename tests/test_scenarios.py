@@ -136,7 +136,18 @@ class TestScenarios(unittest.TestCase):
         self.assertNotIn("__DATA__", html)
         self.assertNotIn("__JS__", html)
         self.assertIn('id="report"', html)
+        self.assertIn("Leaflet 1.9.4", html)              # map library inlined, no external script
+        self.assertNotIn("<script src=", html)
         self.assertEqual(len(rep["score"]["history"]), 1)
+
+    def test_vendored_leaflet_matches_official_sri(self):
+        import base64, hashlib
+        from meshinsight.render import WEB
+        sri = {"leaflet.js": "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=",
+               "leaflet.css": "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="}
+        for f, want in sri.items():
+            got = base64.b64encode(hashlib.sha256((WEB / "vendor" / f).read_bytes()).digest()).decode()
+            self.assertEqual(got, want, f)
 
     def test_hash_mismatch_rejected(self):
         fd, path = tempfile.mkstemp(suffix=".db")

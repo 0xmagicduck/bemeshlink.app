@@ -22,6 +22,8 @@ CONF_CERTAIN = 0.6        # posterior needed to call a hop "this node"
 EDGE_MIN_W = 2.0          # expected packets for a link to count in topology
 P_PRIOR_ALIVE = 0.97
 SETTLE_S = 300.0          # late observations keep arriving: judge silences up to 5 min before data end
+MIN_SILENCE_S = 900.0     # never downgrade a repeater on a silence shorter than this: the dashboard refreshes
+                          # every 15-30 min, and very regular busy nodes otherwise flap on a few quiet minutes
 
 
 def _clip(x, lo=0.0, hi=1.0):
@@ -472,6 +474,8 @@ class Analyzer:
                     n_eff = max(1.0, min(n, 10.0))
                     p_quiet = (1.0 + expected / n_eff) ** (-n_eff)
                 p = P_PRIOR_ALIVE * p_quiet / (P_PRIOR_ALIVE * p_quiet + (1 - P_PRIOR_ALIVE))
+                if self.data_now - last < MIN_SILENCE_S:
+                    p = max(p, 0.9)
                 basis = "packets"
             elif last is not None:
                 expected, p, basis = None, 0.8, "packets"
@@ -1081,7 +1085,7 @@ class Analyzer:
             out.append({"severity": "warning", "title": f"{hs.get('1', 0) / tot * 100:.0f}% of regional floods still use 1-byte path hashes",
                         "detail": f"{collisions['region_relays_sharing_1byte']}/{collisions['region_relays']} regional repeaters share their 1-byte hash with another relay nearby "
                                   f"({len(hi)} pairs closer than 15 km). Ambiguous hops are resolved probabilistically here, but analyzers that match prefixes merge these nodes. "
-                                  f"2- or 3-byte path hashes (MeshCore ≥ 1.11) remove the ambiguity.", "nodes": []})
+                                  f"2- or 3-byte path hashes remove the ambiguity.", "nodes": []})
         two = [p for p in collisions["pairs"] if p["bytes"] == 2]
         if two:
             nm2 = lambda pk: (self.nodes.get(pk).name if pk in self.nodes else None) or pk[:8]

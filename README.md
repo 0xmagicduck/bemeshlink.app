@@ -15,10 +15,12 @@ L'audit chiffré de l'original se trouve dans [`docs/audit-brumeshhealth.md`](do
 
 ```
 python3 -m meshinsight run --out site      # collecte incrémentale + analyse + rendu
-xdg-open site/index.html
+python3 -m http.server -d site 8000        # puis http://localhost:8000
 ```
 
-Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10) : pas de NumPy, pas de framework JS, aucun CDN.
+Les tuiles OpenStreetMap exigent une page servie en http(s). Ouverte directement depuis le disque (`file://`), la page fonctionne, mais la carte n'a pas de fond.
+
+Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. La page embarque tout, y compris Leaflet 1.9.4 (vérifié par empreinte SRI) : la seule ressource externe est le fond de carte OpenStreetMap.
 
 ---
 
@@ -110,7 +112,7 @@ Le modèle est ajusté en ridge par descente de coordonnées par blocs.
 
 ### 5. Topologie
 
-Le graphe des liaisons est construit à partir des sauts consécutifs fiables (poids ≥ 2). On en tire :
+Le graphe des liaisons est construit à partir des sauts consécutifs fiables (poids ≥ 2). La carte l'affiche sur un fond OpenStreetMap ; la forme de chaque nœud indique aussi son statut, pour rester lisible sans les couleurs. On en tire :
 
 - les points d'articulation et les ponts (Tarjan itératif) ;
 - l'**impact d'isolement**, c'est-à-dire qui perd le maillage principal si tel nœud tombe ;
@@ -140,7 +142,7 @@ python3 -m meshinsight run --out site
 python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # 25 tests
+python3 -m unittest discover -s tests            # 26 tests
 ```
 
 ### Dépendre moins d'ON8AR
