@@ -1,0 +1,12 @@
+[Unit]
+Description=meshinsight: collect MeshCore packets and rebuild the health dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# adapt to where the project lives
+WorkingDirectory=%h/Work/brumesh-insight
+ExecStart=%h/Work/brumesh-insight/scripts/run.sh
+Nice=10
+TimeoutStartSec=15min

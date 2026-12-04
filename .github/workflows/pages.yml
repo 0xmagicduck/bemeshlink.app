@@ -1,0 +1,70 @@
+# Collect raw MeshCore packets every 30 minutes, analyse them and publish the dashboard
+# on GitHub Pages (Settings -> Pages -> Source: GitHub Actions).
+# The SQLite packet store is carried between runs in the Actions cache, so liveness
+# history and hourly baselines accumulate just like on a local machine.
+name: meshinsight
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write          # prune old store caches
+
+concurrency:
+  group: meshinsight
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore packet store
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: meshdb-${{ github.run_id }}
+          restore-keys: meshdb-
+      - name: Tests
+        run: python -m unittest discover -s tests
+      - name: Collect + analyse
+        run: |
+          CONFIG=""
+          [ -f config.json ] && CONFIG="--config config.json"
+          python -m meshinsight $CONFIG --quiet run --out site
+          python -m meshinsight status
+      - name: Save packet store
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: meshdb-${{ github.run_id }}
+      - name: Prune older stores (keep the 3 newest)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --key meshdb- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' \
+            | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY" || true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

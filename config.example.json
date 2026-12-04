@@ -1,0 +1,18 @@
+{
+  "region": {
+    "name": "Brussels",
+    "lat": 50.8503,
+    "lon": 4.3517,
+    "radius_km": 18.0
+  },
+  "window_hours": 24,
+  "retention_days": 7,
+  "radio": { "sf": 8, "bw_khz": 62.5, "cr": 8 },
+  "duty_cycle_limit": 0.10,
+  "sources": [
+    { "type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": true },
+    { "type": "corescope", "url": "https://corescope.example.org", "enabled": false }
+  ],
+  "node_link_template": "https://analyzer.on8ar.eu/#/nodes/{pubkey}",
+  "weights": { "liveness": 30, "resilience": 20, "rf": 20, "flow": 15, "congestion": 15 }
+}

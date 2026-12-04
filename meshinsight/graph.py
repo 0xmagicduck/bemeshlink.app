@@ -1,0 +1,146 @@
+"""Topology metrics on the relay graph inferred from packet paths."""
+from __future__ import annotations
+
+from collections import deque
+
+
+def components(adj: dict[str, set[str]], nodes=None) -> list[set[str]]:
+    nodes = set(adj) if nodes is None else set(nodes)
+    seen: set[str] = set()
+    comps = []
+    for s in nodes:
+        if s in seen:
+            continue
+        comp = {s}
+        seen.add(s)
+        dq = deque([s])
+        while dq:
+            u = dq.popleft()
+            for v in adj.get(u, ()):
+                if v in nodes and v not in seen:
+                    seen.add(v)
+                    comp.add(v)
+                    dq.append(v)
+        comps.append(comp)
+    comps.sort(key=len, reverse=True)
+    return comps
+
+
+def articulation_points(adj: dict[str, set[str]]) -> tuple[set[str], set[tuple[str, str]]]:
+    """Iterative Tarjan: cut vertices and bridges of an undirected graph."""
+    disc: dict[str, int] = {}
+    low: dict[str, int] = {}
+    aps: set[str] = set()
+    bridges: set[tuple[str, str]] = set()
+    t = 0
+    for root in adj:
+        if root in disc:
+            continue
+        disc[root] = low[root] = t
+        t += 1
+        children = 0
+        stack = [(root, None, iter(sorted(adj[root])))]
+        while stack:
+            u, parent, it = stack[-1]
+            advanced = False
+            for v in it:
+                if v == parent:
+                    continue
+                if v not in disc:
+                    disc[v] = low[v] = t
+                    t += 1
+                    if u == root:
+                        children += 1
+                    stack.append((v, u, iter(sorted(adj[v]))))
+                    advanced = True
+                    break
+                low[u] = min(low[u], disc[v])
+            if advanced:
+                continue
+            stack.pop()
+            if parent is not None:
+                low[parent] = min(low[parent], low[u])
+                if low[u] > disc[parent]:
+                    bridges.add(tuple(sorted((parent, u))))
+                if parent != root and low[u] >= disc[parent]:
+                    aps.add(parent)
+        if children > 1:
+            aps.add(root)
+    return aps, bridges
+
+
+def betweenness(adj: dict[str, set[str]]) -> dict[str, float]:
+    """Brandes (unweighted), normalised to [0, 1]."""
+    bc = dict.fromkeys(adj, 0.0)
+    for s in adj:
+        stack = []
+        pred: dict[str, list[str]] = {v: [] for v in adj}
+        sigma = dict.fromkeys(adj, 0.0)
+        sigma[s] = 1.0
+        dist = dict.fromkeys(adj, -1)
+        dist[s] = 0
+        dq = deque([s])
+        while dq:
+            v = dq.popleft()
+            stack.append(v)
+            for w in adj[v]:
+                if dist[w] < 0:
+                    dist[w] = dist[v] + 1
+                    dq.append(w)
+                if dist[w] == dist[v] + 1:
+                    sigma[w] += sigma[v]
+                    pred[w].append(v)
+        delta = dict.fromkeys(adj, 0.0)
+        while stack:
+            w = stack.pop()
+            for v in pred[w]:
+                delta[v] += sigma[v] / sigma[w] * (1 + delta[w])
+            if w != s:
+                bc[w] += delta[w]
+    n = len(adj)
+    norm = (n - 1) * (n - 2) if n > 2 else 1
+    return {k: v / norm for k, v in bc.items()}
+
+
+def isolation_impact(adj: dict[str, set[str]], aps: set[str], focus: set[str] | None = None) -> dict[str, list[str]]:
+    """For each cut vertex: which (focus) nodes lose their path to the main component."""
+    out = {}
+    base = components(adj)
+    if not base:
+        return out
+    main = base[0]
+    for a in aps:
+        sub = {k: {v for v in vs if v != a} for k, vs in adj.items() if k != a}
+        comps = components(sub)
+        if not comps:
+            continue
+        # the surviving "main" component is the one overlapping most with the original main;
+        # ties (symmetric splits) go to the side with more links, then a stable key, so the
+        # result never depends on set iteration order / PYTHONHASHSEED
+        best = max(comps, key=lambda c: (len(c & main), sum(len(adj[v]) for v in c), [-ord(ch) for ch in min(c)]))
+        cut = sorted(n for c in comps if c is not best for n in c if focus is None or n in focus)
+        if cut:
+            out[a] = cut
+    return out
+
+
+def core_number(adj: dict[str, set[str]]) -> dict[str, int]:
+    deg = {v: len(adj[v]) for v in adj}
+    core = {}
+    remaining = set(adj)
+    k = 0
+    while remaining:
+        k = max(k, min(deg[v] for v in remaining))
+        peel = [v for v in remaining if deg[v] <= k]
+        while peel:
+            v = peel.pop()
+            if v not in remaining:
+                continue
+            remaining.discard(v)
+            core[v] = k
+            for w in adj[v]:
+                if w in remaining:
+                    deg[w] -= 1
+                    if deg[w] <= k:
+                        peel.append(w)
+    return core

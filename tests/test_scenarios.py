@@ -1,0 +1,153 @@
+"""End-to-end scenarios on a synthetic mesh: the liveness model must catch a real
+outage and must NOT turn an observer outage into repeater outages."""
+import copy
+import os
+import random
+import struct
+import tempfile
+import unittest
+
+from meshinsight.analysis import Analyzer, persist
+from meshinsight.config import DEFAULT_CONFIG
+from meshinsight.render import render
+from meshinsight.store import Store
+
+T_END = 1_800_000_000.0
+LON = {"A": 4.30, "B": 4.34, "C": 4.38, "D": 4.42, "E": 4.46, "F": 4.50, "G": 4.54}
+PK = {k: f"{p}{k * 0}" + (p * 31) for k, p in zip(LON, ["a1", "b2", "c3", "d4", "e5", "f6", "07"])}
+OBS = {"O1": 4.29, "O2": 4.51, "O3": 4.385}
+OBS_ID = {k: (str(i + 1) * 64)[:64] for i, k in enumerate(OBS)}
+
+
+def flood(path_keys, rng):
+    payload = bytes([0x11]) + rng.randbytes(2) + rng.randbytes(16)   # GRP_TXT: channel, mac, cipher
+    hops = [PK[k][:2] for k in path_keys]
+    return payload, hops
+
+
+def raw(payload, hops):
+    return (bytes([0x01 | (5 << 2), len(hops)]) + b"".join(bytes.fromhex(h) for h in hops) + payload).hex()
+
+
+def make_store(path, dead_from=None, dead_node=None, obs_off_from=None, obs_off=None, seed=7):
+    st = Store(path, verify_signatures=False)
+    for k, lon in LON.items():
+        st.seed_node(PK[k], f"BE-BRU-{k}", 2, 50.85, lon, T_END - 86400, "seed:test")
+    for k, lon in OBS.items():
+        st.upsert_observer({"id": OBS_ID[k], "name": k, "lat": 50.851, "lon": lon, "last_seen": T_END}, "test")
+    rng = random.Random(seed)
+    t = T_END - 26 * 3600
+    while t < T_END:
+        t += rng.expovariate(1 / 90.0)
+        alive = lambda n: not (dead_node == n and dead_from is not None and t >= dead_from)
+        hears = lambda o: not (obs_off == o and obs_off_from is not None and t >= obs_off_from)
+        # westward-origin flood A -> F
+        chain = []
+        for n in "ABCDEF":
+            if not alive(n):
+                break
+            chain.append(n)
+        payload, _ = flood(chain, rng)
+        obs = []
+        if chain:
+            obs.append(("O1", chain[:1]))
+        if len(chain) >= 2:
+            obs.append(("O1", chain[:2]))
+        if len(chain) >= 3:
+            obs.append(("O3", chain[:3]))
+        if len(chain) == 6:
+            obs.append(("O2", chain))
+        for o, keys in obs:
+            if hears(o):
+                hops = [PK[k][:2] for k in keys]
+                st.ingest(raw(payload, hops), OBS_ID[o], t + len(keys) * 0.8, rng.uniform(-5, 10), -100, "test", path=hops)
+        # eastward-origin flood F -> A, G hangs off F and is only heard by O2
+        chain = []
+        for n in "FEDCBA":
+            if not alive(n):
+                break
+            chain.append(n)
+        payload, _ = flood(chain, rng)
+        obs = [("O2", chain[:1]), ("O2", chain[:2])] if len(chain) >= 2 else [("O2", chain[:1])] if chain else []
+        if len(chain) >= 3:
+            obs.append(("O3", chain[:3]))
+        if len(chain) == 6:
+            obs.append(("O1", chain))
+        if chain and alive("G"):
+            obs.append(("O2", [chain[0], "G"]))
+        for o, keys in obs:
+            if hears(o) and keys:
+                hops = [PK[k][:2] for k in keys]
+                st.ingest(raw(payload, hops), OBS_ID[o], t + 30 + len(keys) * 0.8, rng.uniform(-5, 10), -100, "test", path=hops)
+    st.commit()
+    return st
+
+
+def cfg():
+    c = copy.deepcopy(DEFAULT_CONFIG)
+    c["region"].update({"lat": 50.85, "lon": 4.42, "radius_km": 18.0})
+    return c
+
+
+class TestScenarios(unittest.TestCase):
+    def run_case(self, **kw):
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.addCleanup(lambda: [os.path.exists(p) and os.remove(p) for p in (path, path + "-wal", path + "-shm")])
+        st = make_store(path, **kw)
+        self.addCleanup(st.close)
+        an = Analyzer(st, cfg(), now=T_END)
+        rep = an.run()
+        return st, an, rep, {n["name"][-1]: n for n in rep["nodes"] if n["name"].startswith("BE-BRU-")}
+
+    def test_healthy(self):
+        st, an, rep, n = self.run_case()
+        for k in "ABCDEFG":
+            self.assertEqual(n[k]["status"], "up", (k, n[k]))
+        self.assertGreater(rep["quality"]["share_confident"], 0.95)
+
+    def test_real_outage_is_detected(self):
+        st, an, rep, n = self.run_case(dead_node="D", dead_from=T_END - 3 * 3600)
+        self.assertIn(n["D"]["status"], ("down", "likely-down"), n["D"])
+        self.assertLess(n["D"]["p_alive"], 0.2)
+        for k in "ABC":
+            self.assertEqual(n[k]["status"], "up", (k, n[k]))
+        self.assertTrue(any("probably down" in i["title"] or "quiet" in i["title"] for i in rep["insights"]))
+
+    def test_observer_outage_is_not_a_repeater_outage(self):
+        # O2 is the only observer that can hear G; it goes offline for the last 3 hours
+        st, an, rep, n = self.run_case(obs_off="O2", obs_off_from=T_END - 3 * 3600)
+        self.assertGreaterEqual(n["G"]["p_alive"], 0.5, n["G"])
+        self.assertNotIn(n["G"]["status"], ("down", "likely-down"))
+        self.assertGreater(n["G"]["gap_h"], 2.5)   # wall-clock thresholds would have flagged it
+
+    def test_topology_and_render(self):
+        st, an, rep, n = self.run_case()
+        self.assertGreaterEqual(n["C"]["degree"], 2)
+        self.assertTrue(n["F"]["articulation"])           # G hangs off F only
+        self.assertIn(PK["G"], n["F"]["cuts_off"])
+        persist(st, an, rep)
+        fd, out = tempfile.mkstemp(suffix=".html")
+        os.close(fd)
+        self.addCleanup(os.remove, out)
+        render(rep, out)
+        with open(out, encoding="utf-8") as fh:
+            html = fh.read()
+        self.assertNotIn("__DATA__", html)
+        self.assertNotIn("__JS__", html)
+        self.assertIn('id="report"', html)
+        self.assertEqual(len(rep["score"]["history"]), 1)
+
+    def test_hash_mismatch_rejected(self):
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.addCleanup(lambda: [os.path.exists(p) and os.remove(p) for p in (path, path + "-wal", path + "-shm")])
+        st = Store(path)
+        self.addCleanup(st.close)
+        from meshinsight.decoder import DecodeError
+        with self.assertRaises(DecodeError):
+            st.ingest(raw(b"\x11" + bytes(18), ["a1"]), OBS_ID["O1"], T_END, 1, -90, "t", expected_hash="00" * 8)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,258 @@
+"""Local SQLite packet store: our own copy of the raw radio evidence.
+
+Every collector (CoreScope/ON8AR, MQTT, local companion radio, JSONL import)
+normalises to the same three things: a raw packet (decoded locally), an
+observation (who heard it, when, with which path/SNR/RSSI) and observer
+metadata. Analyzers only ever read this store, never an analyzer's derived
+fields, so ON8AR becomes one interchangeable feed among others.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from pathlib import Path
+
+from . import decoder
+from .ed25519 import verify as ed_verify
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS packets (
+    hash TEXT PRIMARY KEY,
+    first_seen REAL NOT NULL,
+    route_type INTEGER, payload_type INTEGER, payload_ver INTEGER,
+    hash_size INTEGER, transport INTEGER,
+    payload_len INTEGER, raw_hex TEXT NOT NULL,
+    origin TEXT, fields_json TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_packets_seen ON packets(first_seen);
+CREATE TABLE IF NOT EXISTS observations (
+    id INTEGER PRIMARY KEY,
+    hash TEXT NOT NULL,
+    observer TEXT NOT NULL,
+    ts REAL NOT NULL,
+    snr REAL, rssi REAL,
+    path TEXT NOT NULL DEFAULT '',
+    hops INTEGER NOT NULL DEFAULT 0,
+    hash_size INTEGER NOT NULL DEFAULT 1,
+    radio TEXT,
+    source TEXT NOT NULL,
+    ext_id TEXT NOT NULL,
+    UNIQUE(source, ext_id)
+);
+CREATE INDEX IF NOT EXISTS ix_obs_ts ON observations(ts);
+CREATE INDEX IF NOT EXISTS ix_obs_hash ON observations(hash);
+CREATE TABLE IF NOT EXISTS observers (
+    id TEXT PRIMARY KEY, name TEXT, iata TEXT, lat REAL, lon REAL,
+    last_seen REAL, noise_floor REAL, model TEXT, firmware TEXT, radio TEXT,
+    source TEXT, updated REAL
+);
+CREATE TABLE IF NOT EXISTS nodes (
+    pubkey TEXT PRIMARY KEY, name TEXT, adv_type INTEGER, lat REAL, lon REAL,
+    first_seen REAL, last_advert REAL, advert_count INTEGER DEFAULT 0,
+    last_claimed_ts INTEGER, clock_skew_s REAL, sig_ok INTEGER, sig_bad INTEGER DEFAULT 0,
+    source TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS adverts (
+    hash TEXT PRIMARY KEY, pubkey TEXT NOT NULL, first_seen REAL NOT NULL,
+    claimed_ts INTEGER, sig_ok INTEGER, zero_hop INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_adverts_pk ON adverts(pubkey, first_seen);
+CREATE TABLE IF NOT EXISTS cursors (source TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY, ts REAL NOT NULL, score REAL, pillars_json TEXT, summary_json TEXT
+);
+CREATE TABLE IF NOT EXISTS node_history (
+    run_id INTEGER NOT NULL, pubkey TEXT NOT NULL, p_alive REAL, relays_1h REAL,
+    relays_24h REAL, tx_index REAL, status TEXT, importance REAL,
+    PRIMARY KEY (run_id, pubkey)
+);
+CREATE TABLE IF NOT EXISTS hourly (
+    hour INTEGER NOT NULL, scope TEXT NOT NULL, metric TEXT NOT NULL, value REAL,
+    PRIMARY KEY (hour, scope, metric)
+);
+CREATE TABLE IF NOT EXISTS ingest_stats (
+    source TEXT NOT NULL, ts REAL NOT NULL, packets INTEGER, observations INTEGER,
+    new_packets INTEGER, decode_errors INTEGER, hash_mismatch INTEGER
+);
+"""
+
+
+def _path_to_text(path: list[str]) -> str:
+    return ",".join(path)
+
+
+def text_to_path(text: str) -> list[str]:
+    return [h for h in text.split(",") if h] if text else []
+
+
+class Store:
+    def __init__(self, path: str | Path, verify_signatures: bool = True):
+        self.path = Path(path)
+        self.conn = sqlite3.connect(str(self.path), timeout=60)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+        self.verify_signatures = verify_signatures
+        self._pending = 0
+
+    def close(self):
+        self.conn.commit()
+        self.conn.close()
+
+    # ------------------------------------------------------------------ cursors
+    def get_cursor(self, source: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM cursors WHERE source=?", (source,)).fetchone()
+        return row[0] if row else None
+
+    def set_cursor(self, source: str, value: str):
+        self.conn.execute("INSERT OR REPLACE INTO cursors(source, value) VALUES (?, ?)", (source, value))
+
+    # ---------------------------------------------------------------- observers
+    def upsert_observer(self, obs: dict, source: str):
+        self.conn.execute(
+            """INSERT INTO observers(id, name, iata, lat, lon, last_seen, noise_floor, model, firmware, radio, source, updated)
+               VALUES (:id, :name, :iata, :lat, :lon, :last_seen, :noise_floor, :model, :firmware, :radio, :source, :updated)
+               ON CONFLICT(id) DO UPDATE SET
+                 name=COALESCE(excluded.name, name), iata=COALESCE(excluded.iata, iata),
+                 lat=COALESCE(excluded.lat, lat), lon=COALESCE(excluded.lon, lon),
+                 last_seen=MAX(COALESCE(excluded.last_seen, 0), COALESCE(last_seen, 0)),
+                 noise_floor=COALESCE(excluded.noise_floor, noise_floor),
+                 model=COALESCE(excluded.model, model), firmware=COALESCE(excluded.firmware, firmware),
+                 radio=COALESCE(excluded.radio, radio), source=excluded.source, updated=excluded.updated""",
+            {
+                "id": obs["id"].lower(), "name": obs.get("name"), "iata": obs.get("iata"),
+                "lat": obs.get("lat"), "lon": obs.get("lon"), "last_seen": obs.get("last_seen"),
+                "noise_floor": obs.get("noise_floor"), "model": obs.get("model"),
+                "firmware": obs.get("firmware"), "radio": obs.get("radio"),
+                "source": source, "updated": time.time(),
+            },
+        )
+
+    # ------------------------------------------------------------------- nodes
+    def seed_node(self, pubkey: str, name: str | None, adv_type: int | None, lat, lon, last_seen: float | None, source: str):
+        """Insert identity hints from an external directory, never overriding our own advert decodes."""
+        pk = pubkey.lower()
+        row = self.conn.execute("SELECT source FROM nodes WHERE pubkey=?", (pk,)).fetchone()
+        if row and row[0] == "advert":
+            return
+        self.conn.execute(
+            """INSERT INTO nodes(pubkey, name, adv_type, lat, lon, first_seen, source)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(pubkey) DO UPDATE SET name=excluded.name, adv_type=excluded.adv_type,
+                  lat=excluded.lat, lon=excluded.lon, source=excluded.source""",
+            (pk, name, adv_type, lat, lon, last_seen, source),
+        )
+
+    def _record_advert(self, pkt: decoder.Packet, seen: float, zero_hop: bool):
+        f = pkt.fields
+        if "pubkey" not in f or "error" in f:
+            return
+        known = self.conn.execute("SELECT sig_ok FROM adverts WHERE hash=?", (pkt.hash,)).fetchone()
+        if known is not None:
+            if zero_hop:
+                self.conn.execute("UPDATE adverts SET zero_hop=1 WHERE hash=?", (pkt.hash,))
+            return
+        sig_ok = None
+        if self.verify_signatures:
+            sig_ok = int(ed_verify(bytes.fromhex(f["pubkey"]), decoder.advert_signed_message(f), bytes.fromhex(f["signature"])))
+        self.conn.execute(
+            "INSERT INTO adverts(hash, pubkey, first_seen, claimed_ts, sig_ok, zero_hop) VALUES (?,?,?,?,?,?)",
+            (pkt.hash, f["pubkey"], seen, f["timestamp"], sig_ok, int(zero_hop)),
+        )
+        if sig_ok == 0:
+            self.conn.execute(
+                "UPDATE nodes SET sig_bad = COALESCE(sig_bad,0) + 1 WHERE pubkey=?", (f["pubkey"],))
+            return  # never let a forged/corrupt advert rename or move a node
+        lat, lon = f.get("lat"), f.get("lon")
+        if lat is not None and abs(lat) < 1e-6 and abs(lon) < 1e-6:
+            lat = lon = None
+        skew = seen - f["timestamp"]
+        row = self.conn.execute("SELECT last_advert, source FROM nodes WHERE pubkey=?", (f["pubkey"],)).fetchone()
+        if row is None or row["source"] != "advert":
+            self.conn.execute(
+                """INSERT OR REPLACE INTO nodes(pubkey, name, adv_type, lat, lon, first_seen, last_advert, advert_count,
+                       last_claimed_ts, clock_skew_s, sig_ok, sig_bad, source)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, 'advert')""",
+                (f["pubkey"], f.get("name"), f.get("adv_type"), lat, lon, seen, seen, f["timestamp"], skew, sig_ok),
+            )
+        else:
+            newer = seen >= (row["last_advert"] or 0)
+            self.conn.execute(
+                """UPDATE nodes SET advert_count = advert_count + 1,
+                       first_seen = MIN(first_seen, ?),
+                       name = CASE WHEN ? THEN COALESCE(?, name) ELSE name END,
+                       adv_type = CASE WHEN ? THEN COALESCE(?, adv_type) ELSE adv_type END,
+                       lat = CASE WHEN ? AND ? IS NOT NULL THEN ? ELSE lat END,
+                       lon = CASE WHEN ? AND ? IS NOT NULL THEN ? ELSE lon END,
+                       last_advert = MAX(last_advert, ?),
+                       last_claimed_ts = CASE WHEN ? THEN ? ELSE last_claimed_ts END,
+                       clock_skew_s = CASE WHEN ? THEN ? ELSE clock_skew_s END,
+                       sig_ok = COALESCE(?, sig_ok)
+                   WHERE pubkey = ?""",
+                (seen, newer, f.get("name"), newer, f.get("adv_type"), newer, lat, lat, newer, lon, lon,
+                 seen, newer, f["timestamp"], newer, skew, sig_ok, f["pubkey"]),
+            )
+
+    # ----------------------------------------------------------------- ingest
+    def ingest(self, raw_hex: str, observer: str, ts: float, snr, rssi, source: str,
+               ext_id: str | None = None, path: list[str] | None = None, radio: str | None = None,
+               expected_hash: str | None = None) -> tuple[bool, bool]:
+        """Store one observation. ``raw_hex`` may be the transmission as first heard
+        (CoreScope) with ``path`` overriding the per-observation path, or the exact
+        bytes this observer received (MQTT / local radio). Returns (new_packet, new_obs).
+        """
+        pkt = decoder.decode(raw_hex)
+        if expected_hash and expected_hash.lower() != pkt.hash:
+            raise decoder.DecodeError(f"hash mismatch {expected_hash} != {pkt.hash}")
+        obs_path = pkt.path if path is None else [h.lower() for h in path]
+        if pkt.payload_type == decoder.PT_TRACE:
+            obs_path = []
+        hash_size = pkt.hash_size
+        if obs_path:
+            hash_size = max(1, len(obs_path[0]) // 2)
+        cur = self.conn.execute(
+            """INSERT OR IGNORE INTO packets(hash, first_seen, route_type, payload_type, payload_ver, hash_size,
+                   transport, payload_len, raw_hex, origin, fields_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (pkt.hash, ts, pkt.route_type, pkt.payload_type, pkt.payload_ver, pkt.hash_size,
+             int(pkt.transport_codes is not None), len(pkt.payload), pkt.raw.hex(), pkt.origin_pubkey,
+             json.dumps({k: v for k, v in pkt.fields.items() if k not in ("signature", "appdata")}, separators=(",", ":"))),
+        )
+        new_packet = cur.rowcount > 0
+        if not new_packet:
+            self.conn.execute("UPDATE packets SET first_seen = MIN(first_seen, ?) WHERE hash = ?", (ts, pkt.hash))
+        if pkt.payload_type == decoder.PT_ADVERT:
+            self._record_advert(pkt, ts, zero_hop=(len(obs_path) == 0 and pkt.is_flood) or pkt.route_type in (2, 3))
+        eid = ext_id or f"{pkt.hash}|{observer.lower()}|{int(ts)}|{_path_to_text(obs_path)}"
+        cur = self.conn.execute(
+            """INSERT OR IGNORE INTO observations(hash, observer, ts, snr, rssi, path, hops, hash_size, radio, source, ext_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (pkt.hash, observer.lower(), ts, snr, rssi, _path_to_text(obs_path), len(obs_path), hash_size,
+             radio, source, eid),
+        )
+        self._pending += 1
+        if self._pending >= 5000:
+            self.conn.commit()
+            self._pending = 0
+        return new_packet, cur.rowcount > 0
+
+    def log_ingest(self, source: str, packets: int, observations: int, new_packets: int, errors: int, mismatches: int):
+        self.conn.execute(
+            "INSERT INTO ingest_stats(source, ts, packets, observations, new_packets, decode_errors, hash_mismatch) VALUES (?,?,?,?,?,?,?)",
+            (source, time.time(), packets, observations, new_packets, errors, mismatches),
+        )
+        self.conn.commit()
+
+    # --------------------------------------------------------------- retention
+    def prune(self, keep_days: float):
+        cutoff = time.time() - keep_days * 86400
+        self.conn.execute("DELETE FROM observations WHERE ts < ?", (cutoff,))
+        self.conn.execute(
+            "DELETE FROM packets WHERE first_seen < ? AND payload_type != 4 AND hash NOT IN (SELECT hash FROM observations)",
+            (cutoff,))
+        self.conn.execute("DELETE FROM adverts WHERE first_seen < ?", (time.time() - 60 * 86400,))
+        self.conn.commit()
+
+    def commit(self):
+        self.conn.commit()
