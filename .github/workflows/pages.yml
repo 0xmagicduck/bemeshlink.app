@@ -1,12 +1,25 @@
-# Collect raw MeshCore packets every 30 minutes, analyse them and publish the dashboard
-# on GitHub Pages (Settings -> Pages -> Source: GitHub Actions).
+# Collect raw MeshCore packets every 15 minutes, analyse them and publish the dashboard
+# on GitHub Pages (Settings -> Pages -> Source: GitHub Actions). Everything runs on GitHub:
+# no machine of yours needs to stay on.
 # The SQLite packet store is carried between runs in the Actions cache, so liveness
 # history and hourly baselines accumulate just like on a local machine.
+#
+# GitHub's scheduler is best effort: a new schedule can take a few hours to start, and
+# runs may be delayed or skipped when Actions is busy (worst at the top of the hour, hence
+# the odd minutes). Four slots an hour keep the page fresh even when some are dropped; the
+# page shows its own age. A push that changes the code republishes right away.
 name: meshinsight
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "4,19,34,49 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - "meshinsight/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:

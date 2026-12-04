@@ -36,6 +36,10 @@ a { color: var(--s1); }
 header.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 header.top h1 { margin: 0 0 4px; font-size: 1.45rem; font-weight: 650; letter-spacing: -0.01em; }
 .sub { color: var(--ink-2); font-size: 0.86rem; }
+.age.warn { color: var(--warning); font-weight: 600; }
+.age.bad { color: var(--critical); font-weight: 600; }
+.stale-banner { margin: -6px 0 16px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--critical);
+  background: color-mix(in srgb, var(--critical) 10%, var(--surface)); font-size: 0.88rem; }
 .btn { background: var(--surface); color: var(--ink); border: 1px solid var(--ring); border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 0.85rem; }
 .btn:hover { background: var(--surface-2); }
 .btn[aria-pressed="true"] { border-color: var(--s1); }

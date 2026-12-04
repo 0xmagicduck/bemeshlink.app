@@ -150,8 +150,9 @@ class Store:
             return
         known = self.conn.execute("SELECT sig_ok FROM adverts WHERE hash=?", (pkt.hash,)).fetchone()
         if known is not None:
-            if zero_hop:
-                self.conn.execute("UPDATE adverts SET zero_hop=1 WHERE hash=?", (pkt.hash,))
+            # observations arrive in any order: keep the earliest reception (clock offsets use it)
+            self.conn.execute("UPDATE adverts SET first_seen = MIN(first_seen, ?), zero_hop = MAX(zero_hop, ?) WHERE hash=?",
+                              (seen, int(zero_hop), pkt.hash))
             return
         sig_ok = None
         if self.verify_signatures:

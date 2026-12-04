@@ -23,10 +23,11 @@ TEMPLATE = """<!DOCTYPE html>
   <header class="top">
     <div>
       <h1>__REGION__ MeshCore health · packet-level analysis</h1>
-      <div class="sub">Generated __GENERATED__ · window __WINDOW__ h · __PACKETS__ packets, __OBS__ observations from __SOURCES__ · computed locally from raw packets</div>
+      <div class="sub">Generated <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time> <span id="age"></span> · window __WINDOW__ h · __PACKETS__ packets, __OBS__ observations from __SOURCES__ · computed locally from raw packets</div>
     </div>
     <button class="btn" id="theme" title="Toggle light/dark"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="vertical-align:-1px"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg> Theme</button>
   </header>
+  <div class="stale-banner" id="stale" hidden></div>
 
   <section class="hero">
     <div class="card score-tile" id="score"></div>
@@ -137,10 +138,8 @@ TEMPLATE = """<!DOCTYPE html>
       <div class="card"><h2>Hop ambiguity by hash size</h2><p class="cap">Share of transmissions whose hash matches several relay-capable nodes.</p><div id="q-amb"></div></div>
       <div class="card"><h2>Sources</h2><p class="cap">Every packet is re-decoded and its hash recomputed; mismatches are rejected.</p><div id="q-sources"></div></div>
     </div>
-    <div class="grid2" style="margin-top:16px">
-      <div class="card"><h2>Hash collisions near the region</h2><p class="cap" id="q-coll-cap"></p><div id="q-coll"></div></div>
-      <div class="card"><h2>Repeater clocks</h2><p class="cap">Offset between the timestamp signed in the last advert and when it was received.</p><div id="q-clock"></div></div>
-    </div>
+    <div class="card" style="margin-top:16px"><h2>Hash collisions near the region</h2><p class="cap" id="q-coll-cap"></p><div id="q-coll"></div></div>
+    <div class="card" style="margin-top:16px"><h2>Repeater clocks</h2><p class="cap">Offset between the time signed in each advert and when it was received, observer clocks calibrated against each other. The series is split wherever the clock jumps by more than an hour, and the current stretch is summarised by the median of its last adverts. One advert sent at boot with a reset clock therefore reads as a reboot, not as a broken clock. Thresholds match CoreScope (ON8AR): ≤5 min ok, ≤1 h drift. <span id="q-clock-cap"></span></p><div id="q-clock"></div></div>
   </section>
 
   <section class="panel method" id="tab-method">
@@ -170,7 +169,8 @@ METHOD = """
 <p>Fixed thresholds ("silent &gt; 2 h") ignore that a busy repeater relays every few seconds while a quiet one relays a few times a day. Two choices replace them:</p>
 <ul>
   <li><b>Time is measured in observer exposure.</b> A silence counts as the packets captured, since the last evidence, by the observers that normally capture this repeater, weighted by how much each one sees it. An observer outage or collector lag therefore never looks like a repeater outage.</li>
-  <li><b>Each repeater is compared with its own bursty rhythm.</b> The probability that a silence of length x happens while it works is the length-biased residual of its own inter-evidence gaps: Σ max(g−x,0) / Σ g, with a smooth tail. Bayes with a 0.97 prior gives P(alive): ≥0.9 up, ≥0.5 uncertain, ≥0.1 likely down, otherwise down.</li>
+  <li><b>Each repeater is compared with its own bursty rhythm.</b> The probability that a silence of length x happens while it works is the length-biased residual of its own inter-evidence gaps: Σ max(g−x,0) / Σ g, with a smooth tail.</li>
+  <li><b>A failure has to happen during the silence.</b> The prior probability of being down is 1 − exp(−λ·t) for a silence of t hours of wall-clock time (λ = one outage per repeater per month). A 20-minute lull of a busy repeater is then not an alarm, while hours of silence from a node that usually relays every few minutes is. Bayes gives P(alive): ≥0.9 up, ≥0.5 uncertain, ≥0.1 likely down, otherwise down.</li>
 </ul>
 <p>The last 5 minutes are not judged, because late observations are still arriving.</p>
 <h3>4. Signal without the observer bias</h3>
@@ -192,7 +192,15 @@ METHOD = """
 </ul>
 <h3>6. Traffic and airtime</h3>
 <p>Each distinct transmission gets a LoRa time-on-air (Semtech formula; MeshCore preamble of 32 symbols at SF≤8) at the length it had on air, since the path grows by one hash per hop. Summed per repeater, this gives an observed lower bound of its TX duty cycle, to compare with the 10% limit of the 869.4–869.65 MHz band. Flood fan-out is the number of distinct transmissions seen per packet.</p>
-<h3>7. Composite score</h3>
+<h3>7. Repeater clocks</h3>
+<p>Every advert carries the sender's clock, signed. Its offset is the signed time minus the moment the advert went on air: the median reception time among the observers that heard it with the fewest hops, each observer's own clock offset removed. Those offsets are calibrated on transmissions heard by several observers at once. Three readings are kept apart:</p>
+<ul>
+  <li><b>Reboot</b>: without a battery-backed RTC, the clock restarts at a firmware epoch on every boot (MeshCore's volatile clock starts at 2024-05-15 10:52:31 UTC, newer builds at their build date). The advert sent at boot then lags by years. When the clock was right before, the node is shown as <em>reset at reboot</em>, not as broken. Every such reset counts as a reboot, which reveals power problems.</li>
+  <li><b>Never set</b>: the clock lags by more than a day and was never right in the last week. For the volatile epoch, the lag gives the uptime.</li>
+  <li><b>Wrong / drift</b>: the clock runs but is off. ≤5 min is ok and ≤1 h is drift, as in CoreScope.</li>
+</ul>
+<p>The series is cut wherever the clock jumps by more than an hour. Only the current stretch is summarised, by the median of its last 5 adverts, so a clock that was just set is not averaged with what it was before.</p>
+<h3>8. Composite score</h3>
 <p>The score is the weighted sum of five pillars, each on a 0–100 scale:</p>
 <ul>
   <li><b>Liveness (30)</b>: importance-weighted mean P(alive). Importance = centrality + traffic + isolation impact. Retired repeaters, with no evidence for 72 h, are excluded.</li>
@@ -218,13 +226,14 @@ def render(report: dict, path: str | Path):
     data = json.dumps(report, default=list, separators=(",", ":"), ensure_ascii=False)
     data = data.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     m = report["meta"]
-    gen = datetime.fromtimestamp(m["generated"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    gen_dt = datetime.fromtimestamp(m["generated"], tz=timezone.utc)
+    gen = gen_dt.strftime("%Y-%m-%d %H:%M UTC")
     sources = ", ".join(sorted({s["source"].split(":")[0] + ":" + s["source"].split(":")[-1] for s in m["sources"]})) or "local store"
     out = TEMPLATE
     for k, v in {
         "__TITLE__": html.escape(f"{m['region']['name']} MeshCore health · packet-level"),
         "__REGION__": html.escape(m["region"]["name"]),
-        "__GENERATED__": gen, "__WINDOW__": f"{m['window_h']:g}",
+        "__GENERATED_ISO__": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "__GENERATED__": gen, "__WINDOW__": f"{m['window_h']:g}",
         "__PACKETS__": f"{m['counts']['packets']:,}", "__OBS__": f"{m['counts']['observations']:,}",
         "__SOURCES__": html.escape(sources), "__VERSION__": html.escape(m["version"]),
         "__COMPUTE__": str(m.get("compute_s", "")), "__METHOD__": METHOD,

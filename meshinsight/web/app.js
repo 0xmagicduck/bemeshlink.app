@@ -401,7 +401,7 @@
       { key: "degree", name: "Links", num: true },
       { key: "betweenness", name: "Centrality", num: true, html: (r) => fmt(r.betweenness * 100, 1) },
       { key: "duty_1h", name: "TX duty 1 h", num: true, html: (r) => pct(r.duty_1h, 2), title: "Observed lower bound of transmit airtime share" },
-      { key: "clock_skew_s", name: "Clock", html: (r) => clockCell(r.clock_skew_s), sortv: (r) => Math.abs(r.clock_skew_s ?? 0) },
+      { key: "clock", name: "Clock", html: (r) => clockCell(r.clock), sortv: (r) => (r.clock ? ["ok", "drift", "reset", "wrong", "unset"].indexOf(r.clock.category) * 1e10 + Math.abs(r.clock.offset_s) : -1), title: "From the time signed in its adverts over the last 7 days (observer clocks calibrated). Hover for the detail." },
     ];
     const statuses = ["up", "uncertain", "idle", "likely-down", "down", "retired"];
     const active = new Set(statuses);
@@ -415,13 +415,32 @@
     $("#rep-q").oninput = ((e) => { q = e.target.value.trim().toLowerCase(); repTable.setRows(rows()); });
     $("#rep-scope").onchange = ((e) => { scope = e.target.value; repTable.setRows(rows()); });
   }
-  function clockCell(s) {
-    if (s === null || s === undefined) return '<span class="muted">—</span>';
-    const a = Math.abs(s);
-    if (a > 90 * 86400) return '<span class="pill"><span class="dot" style="background:var(--serious)"></span>not set</span>';
-    if (a > 3600) return `<span class="pill"><span class="dot" style="background:var(--warning)"></span>${fmt(a / 3600, 0)} h off</span>`;
-    if (a > 120) return `<span class="muted">${fmt(a / 60, 0)} min</span>`;
-    return '<span class="muted">ok</span>';
+  // clock: category from the whole advert series (clock.py), offset = signed time − reception (+ = ahead)
+  const CLOCK = {
+    ok: { label: "ok", color: "--good" }, drift: { label: "drift", color: "--warning" }, wrong: { label: "wrong", color: "--serious" },
+    reset: { label: "reset at reboot", color: "--idle" }, unset: { label: "never set", color: "--critical" },
+  };
+  function fmtOffset(s) {
+    if (s === null || s === undefined) return "—";
+    const a = Math.abs(s), side = s > 0 ? "ahead" : "behind";
+    if (a >= 365 * 86400) return `${fmt(a / 86400 / 365, 1)} y ${side}`;
+    if (a >= 2 * 86400) return `${fmt(a / 86400, 0)} d ${side}`;
+    if (a >= 3600) return `${fmt(a / 3600, 0)} h ${side}`;
+    if (a >= 60) return `${fmt(a / 60, 0)} min ${side}`;
+    return `${fmt(a, 0)} s ${side}`;
+  }
+  function clockTitle(c) {
+    if (c.category === "reset") return `Rebooted and the clock restarted at the firmware's default date; it was ${fmtOffset(c.good_before)} before the reboot. Usually set again soon.`;
+    if (c.category === "unset") return `Clock never set since boot (${fmtOffset(c.offset_s)})${c.uptime_h !== null && c.uptime_h !== undefined ? `; up ${ago(c.uptime_h)} at its last advert` : ""}.`;
+    return `Median of its last adverts: ${fmtOffset(c.offset_s)}${c.drift_s_day !== null && c.drift_s_day !== undefined ? ` · drift ${fmtS(c.drift_s_day, 1)} s/day` : ""}`;
+  }
+  function clockCell(c) {
+    if (!c) return '<span class="muted" title="No signed advert in the last 7 days">—</span>';
+    const k = CLOCK[c.category] || { label: c.category, color: "--idle" };
+    const txt = c.category === "ok" ? "ok" : c.category === "drift" || c.category === "wrong" ? fmtOffset(c.offset_s) : k.label;
+    const reb = c.reboots >= 2 ? ` <span class="tag" title="reboots seen this week through clock resets">${c.reboots}× reboot</span>` : "";
+    if (c.category === "ok") return `<span class="muted" title="${esc(clockTitle(c))}">ok</span>${reb}`;
+    return `<span class="pill" title="${esc(clockTitle(c))}"><span class="dot" style="background:var(${k.color})"></span>${esc(txt)}</span>${reb}`;
   }
   // ===================================================================== map
   let LMAP = null;
@@ -587,10 +606,18 @@
       { key: "d", name: "Distance", num: true, html: (r) => (r.d === null ? "—" : fmt(r.d, 1) + " km") },
       { key: "risk", name: "Risk", html: (r) => `<span class="pill"><span class="dot" style="background:var(${r.risk === "high" ? "--serious" : r.risk === "medium" ? "--warning" : "--idle"})"></span>${esc(r.risk)}</span>` },
     ], C.pairs.map((p, i) => ({ ...p, k: i })), { sort: "bytes", key: "a", onClick: openNode });
+    const CK = D.clock, cs = CK.summary || {};
+    $("#q-clock-cap").textContent = `${cs.ok || 0} ok · ${cs.drift || 0} drifting · ${cs.wrong || 0} wrong · ${cs.reset || 0} reset at a reboot · ${cs.unset || 0} never set, over the regional repeaters that sent a signed advert in the last ${fmt(CK.days, 0)} days.`;
     table($("#q-clock"), [
-      { key: "name", name: "Repeater", html: (r) => esc(r.name) }, { key: "category", name: "Clock", html: (r) => clockCell(r.skew_s) },
-      { key: "skew_s", name: "Offset", num: true, html: (r) => (Math.abs(r.skew_s) > 86400 ? fmt(r.skew_s / 86400, 0) + " d" : fmt(r.skew_s / 60, 1) + " min"), sortv: (r) => Math.abs(r.skew_s) },
-    ], D.clock.nodes, { sort: "skew_s", onClick: openNode });
+      { key: "name", name: "Repeater", html: (r) => esc(r.name), sortv: (r) => r.name.toLowerCase() },
+      { key: "category", name: "Clock", html: (r) => clockCell(r), sortv: (r) => ["ok", "drift", "reset", "wrong", "unset"].indexOf(r.category) },
+      { key: "offset_s", name: "Offset now", num: true, html: (r) => esc(fmtOffset(r.offset_s)), sortv: (r) => Math.abs(r.offset_s), title: "Median of the last adverts since the clock last changed (+ = ahead)" },
+      { key: "last_advert_h", name: "Last advert", num: true, html: (r) => ago(r.last_advert_h) },
+      { key: "drift_s_day", name: "Drift", num: true, html: (r) => (r.drift_s_day === null ? "—" : fmtS(r.drift_s_day, 1) + " s/d"), sortv: (r) => (r.drift_s_day === null ? null : Math.abs(r.drift_s_day)) },
+      { key: "reboots", name: "Reboots 7 d", num: true, html: (r) => (r.reboots ? `${r.reboots} <span class="muted">(${ago(r.last_reboot_h)} ago)</span>` : "0"), title: "Clock resets seen in its adverts: only nodes without a battery-backed RTC show them" },
+      { key: "uptime_h", name: "Uptime", num: true, html: (r) => (r.uptime_h === null ? "—" : ago(r.uptime_h)), title: "Clocks that were never set count from the firmware epoch: the offset gives the uptime at the last advert" },
+      { key: "adverts", name: "Adverts", num: true },
+    ], CK.nodes, { sort: "category", onClick: openNode });
   }
   // ================================================================= drawer
   function openNode(pk) {
@@ -616,7 +643,7 @@
           <div><span>Links / centrality / k-core</span>${n.degree} / ${fmt(n.betweenness * 100, 1)} / ${n.core}</div>
           <div><span>TX duty 1 h / 24 h</span>${pct(n.duty_1h, 2)} / ${pct(n.duty_24h, 2)}</div>
           <div><span>Last advert</span>${ago(n.last_advert_h)}</div>
-          <div><span>Clock</span>${clockCell(n.clock_skew_s)}</div>
+          <div><span>Clock</span>${clockCell(n.clock)}${n.clock ? `<div class="muted" style="font-size:0.8rem">${esc(clockTitle(n.clock))}</div>` : ""}</div>
           <div><span>Identity</span>${esc(n.id_source || "—")}</div>
           <div><span>Type</span>${esc(n.type)}</div>
         </div>
@@ -659,8 +686,26 @@
   });
   let rt;
   addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { const cur = (location.hash || "#overview").slice(1); Object.keys(drawn).forEach((k) => delete drawn[k]); hero(); show(views[cur] ? cur : "overview"); }, 250); });
+  // ---------------------------------------------------------------- freshness
+  // the page is a snapshot: say how old it is, in the reader's time zone, and warn when the
+  // collector has stopped (a live analyzer will then show newer adverts and relays than this page)
+  function freshness() {
+    const gen = D.meta.generated, el = $("#age"), ban = $("#stale"), t = $("#gen");
+    t.textContent = new Date(gen * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    t.title = new Date(gen * 1000).toISOString();
+    const tick = () => {
+      const h = Math.max(0, (Date.now() / 1000 - gen) / 3600);
+      el.textContent = `(${ago(h)} ago)`;
+      el.className = h > 2 ? "age bad" : h > 0.75 ? "age warn" : "age";
+      ban.hidden = h <= 2;
+      if (!ban.hidden) ban.textContent = `This snapshot is ${ago(h)} old: the collector has not run since. Repeaters, adverts and clocks may have changed; a live analyzer will show newer data.`;
+    };
+    tick();
+    setInterval(tick, 60000);
+  }
   hero();
   kpis();
+  freshness();
   const start = (location.hash || "#overview").slice(1);
   show(views[start] ? start : "overview");
 })();

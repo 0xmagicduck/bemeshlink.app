@@ -19,10 +19,11 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from .. import __version__
 from ..decoder import DecodeError
 from ..store import Store
 
-USER_AGENT = "meshinsight/1.0 (+https://github.com/; packet-level mesh health analysis)"
+USER_AGENT = f"meshinsight/{__version__} (+https://github.com/; packet-level mesh health analysis)"
 ROLE_TO_ADV = {"companion": 1, "chat": 1, "repeater": 2, "room": 3, "sensor": 4}
 
 

@@ -10,6 +10,8 @@ import statistics
 import time
 from collections import Counter, defaultdict
 
+from . import __version__
+from . import clock as CK
 from . import graph as G
 from . import signal as S
 from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE
@@ -20,7 +22,8 @@ from .store import Store, text_to_path
 STANDALONE_BRU = re.compile(r"(?<![A-Z0-9])BRU(?![A-Z0-9])")
 CONF_CERTAIN = 0.6        # posterior needed to call a hop "this node"
 EDGE_MIN_W = 2.0          # expected packets for a link to count in topology
-P_PRIOR_ALIVE = 0.97
+FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must have happened *during* the silence,
+                             # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
 SETTLE_S = 300.0          # late observations keep arriving: judge silences up to 5 min before data end
 MIN_SILENCE_S = 900.0     # never downgrade a repeater on a silence shorter than this: the dashboard refreshes
                           # every 15-30 min, and very regular busy nodes otherwise flap on a few quiet minutes
@@ -429,6 +432,11 @@ class Analyzer:
         e["dir"][(u, v)] += 1
 
     # -------------------------------------------------------------- liveness
+    def _p_failed(self, silence_s: float) -> float:
+        """Prior probability that the repeater failed at some point during a silence of this length."""
+        rate = float(self.cfg.get("liveness", {}).get("failures_per_day", FAILURES_PER_DAY))
+        return 1.0 - math.exp(-rate * max(silence_s, 0.0) / 86400.0)
+
     def liveness(self, exclude_observer: str | None = None, nodes=None) -> dict[str, dict]:
         """P(alive) from the silence since the last evidence, measured in *observer exposure*
         rather than wall-clock time: a silence only counts against a node if the observers that
@@ -473,7 +481,8 @@ class Analyzer:
                     expected = rate * x
                     n_eff = max(1.0, min(n, 10.0))
                     p_quiet = (1.0 + expected / n_eff) ** (-n_eff)
-                p = P_PRIOR_ALIVE * p_quiet / (P_PRIOR_ALIVE * p_quiet + (1 - P_PRIOR_ALIVE))
+                q = self._p_failed(self.data_now - last)
+                p = (1 - q) * p_quiet / ((1 - q) * p_quiet + q)
                 if self.data_now - last < MIN_SILENCE_S:
                     p = max(p, 0.9)
                 basis = "packets"
@@ -622,6 +631,7 @@ class Analyzer:
             cut = len(topo["impact"].get(pk, []))
             importance[pk] = 0.2 + 0.4 * bc.get(pk, 0) / bc_max + 0.3 * math.sqrt(relays24[pk] / r_max) + 0.1 * min(cut, 5) / 5
         meas = {(lk["tx"], lk["rx"]): lk for lk in links}
+        self.clock_state = self.clock_assess()
         nodes_out = []
         spark_hours = 24
         for pk in sorted(self.region_relays | (topo["wide"] & set(self.nodes))):
@@ -652,7 +662,7 @@ class Analyzer:
                     "pred_out": _r(S.predict(model, pk, v, d)), "pred_in": _r(S.predict(model, v, pk, d)),
                 })
             neigh.sort(key=lambda x: -x["w"])
-            skew = meta.get("clock_skew_s")
+            ck = self.clock_state.get(pk)
             naive_x, bias_w = [], []
             for (tx_, rx_), xs in self.links.samples.items():
                 if tx_ == pk and "obs" in self.links.kinds[(tx_, rx_)]:
@@ -670,7 +680,11 @@ class Analyzer:
                 "own_tx_24h": len(self.own_tx.get(pk, [])),
                 "last_advert_h": _r((now - meta["last_advert"]) / 3600, 1) if meta.get("last_advert") else None,
                 "adverts_seen": meta.get("advert_count"),
-                "clock_skew_s": _r(skew, 0), "sig_bad": meta.get("sig_bad") or 0,
+                "clock": ({"category": ck["category"], "offset_s": round(ck["offset_s"]), "last_offset_s": round(ck["last_offset_s"]),
+                           "reboots": ck["reboots"], "drift_s_day": _r(ck["drift_s_per_day"], 1),
+                           "uptime_h": _r(ck["uptime_s"] / 3600, 2) if ck["uptime_s"] is not None else None,
+                           "good_before": round(ck["last_good"]["offset_s"]) if ck["last_good"] else None} if ck else None),
+                "sig_bad": meta.get("sig_bad") or 0,
                 "tx_index": _r(model.get("tx", {}).get(pk) if model.get("ok") else None, 2),
                 "tx_se": _r(model.get("tx_se", {}).get(pk) if model.get("ok") else None, 2),
                 "tx_links": model.get("tx_n", {}).get(pk, 0) if model.get("ok") else 0,
@@ -724,7 +738,7 @@ class Analyzer:
         id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in self.region_relays)
         return {
             "meta": {
-                "generated": now, "window_h": self.W, "version": "1.0.0",
+                "generated": now, "window_h": self.W, "version": __version__,
                 "region": {"name": cfg["region"]["name"], "lat": self.region_center[0], "lon": self.region_center[1],
                            "radius_km": self.region_radius},
                 "radio": {"sf": self.sf, "bw_khz": self.bw, "cr": self.cr, "snr_floor": self.floor},
@@ -863,25 +877,59 @@ class Analyzer:
         return [(_median(by_hod.get(int(h // 3600) % 24, [])) if len(by_hod.get(int(h // 3600) % 24, [])) >= 2 else None) for h in hours]
 
     # ----------------------------------------------------------------- clock
+    CLOCK_DAYS = 7.0
+
+    def clock_assess(self) -> dict[str, dict]:
+        """Clock state of every node with signed adverts in the last week (see clock.py):
+        the whole advert series, receive times corrected for observer clock offsets,
+        regimes split at clock changes, so a single advert sent at boot reads as a reboot."""
+        c = self.store.conn
+        groups: dict[tuple, list] = defaultdict(list)
+        for p in self.packets.values():
+            for (o, ts, _snr, _rssi, path) in p["obs"]:
+                groups[(p["hash"], tuple(path))].append((o, ts))
+        self.observer_clock = CK.observer_offsets(groups.values())
+        since, until = self.data_now - self.CLOCK_DAYS * 86400, self.now + 300
+        adverts = {}
+        for h, pk, seen, claimed in c.execute(
+                "SELECT hash, pubkey, first_seen, claimed_ts FROM adverts WHERE first_seen >= ? AND first_seen <= ? "
+                "AND claimed_ts IS NOT NULL AND (sig_ok IS NULL OR sig_ok = 1)", (since, until)):
+            adverts[h] = [pk, seen, claimed, []]
+        for h, o, ts, hops in c.execute(
+                "SELECT o.hash, o.observer, o.ts, o.hops FROM observations o JOIN adverts a ON a.hash = o.hash "
+                "WHERE a.first_seen >= ? AND a.first_seen <= ?", (since, until)):
+            if h in adverts:
+                adverts[h][3].append((o, ts, hops))
+        series: dict[str, list] = defaultdict(list)
+        for pk, seen, claimed, rec in adverts.values():
+            series[pk].append((CK.receive_time(rec, self.observer_clock) if rec else seen, claimed))
+        return {pk: a for pk, s in series.items() if (a := CK.assess(s, self.data_now))}
+
     def clock(self):
         rows = []
         for pk in self.region_relays:
-            m = self.node_meta.get(pk, {})
-            s = m.get("clock_skew_s")
-            if s is None or m.get("source") != "advert":
+            a = self.clock_state.get(pk)
+            if not a:
                 continue
-            claimed = m.get("last_claimed_ts") or 0
-            if claimed < 1704067200 or abs(s) > 90 * 86400:   # firmware default / never synced
-                cat = "unset"
-            elif abs(s) <= 120:
-                cat = "ok"
-            elif abs(s) <= 3600:
-                cat = "drift"
-            else:
-                cat = "wrong"
-            rows.append({"pk": pk, "name": m.get("name"), "skew_s": round(s), "category": cat})
-        rows.sort(key=lambda r: -abs(r["skew_s"]))
-        return {"nodes": rows, "summary": dict(Counter(r["category"] for r in rows))}
+            m = self.node_meta.get(pk, {})
+            now = self.data_now
+            rows.append({
+                "pk": pk, "name": m.get("name") or pk[:8], "category": a["category"],
+                "offset_s": round(a["offset_s"]), "last_offset_s": round(a["last_offset_s"]),
+                "last_advert_h": round((now - a["last_seen"]) / 3600, 1), "adverts": a["n"],
+                "drift_s_day": _r(a["drift_s_per_day"], 1), "reboots": a["reboots"],
+                "last_reboot_h": _r((now - a["last_reboot"]) / 3600, 1) if a["last_reboot"] else None,
+                "uptime_h": _r(a["uptime_s"] / 3600, 2) if a["uptime_s"] is not None else None,
+                "good_before": round(a["last_good"]["offset_s"]) if a["last_good"] else None,
+                "good_before_h": round((now - a["last_good"]["seen"]) / 3600, 1) if a["last_good"] else None,
+            })
+        order = {k: i for i, k in enumerate(("unset", "wrong", "reset", "drift", "ok"))}
+        rows.sort(key=lambda r: (order[r["category"]], -abs(r["offset_s"])))
+        offs = sorted(self.observer_clock.items(), key=lambda kv: -abs(kv[1]))
+        return {"nodes": rows, "summary": dict(Counter(r["category"] for r in rows)),
+                "days": self.CLOCK_DAYS, "thresholds_s": {"ok": CK.OK_S, "drift": CK.DRIFT_S, "unset": CK.UNSET_S},
+                "observer_offsets": [{"id": o, "name": self.observers.get(o, {}).get("name") or o[:8], "offset_s": round(v, 1)}
+                                     for o, v in offs[:20]]}
 
     # ------------------------------------------------------------ observers
     def observer_analysis(self, live, topo, model, importance):
@@ -1092,12 +1140,46 @@ class Analyzer:
             out.append({"severity": "info", "title": f"{len(two)} pair(s) collide even on 2-byte hashes",
                         "detail": "; ".join(f"{nm2(p['a'])} / {nm2(p['b'])} share {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) +
                                   ". Only 3-byte path hashes separate them.", "nodes": [x for p in two[:4] for x in (p["a"], p["b"])]})
-        bad_clock = [r for r in clock["nodes"] if r["category"] in ("wrong", "unset")]
-        if bad_clock:
-            out.append({"severity": "info", "title": f"{len(bad_clock)} regional repeater(s) with a wrong clock",
-                        "detail": "; ".join(f"{r['name']} ({'clock never set' if r['category'] == 'unset' else _fmt_skew(r['skew_s'])})" for r in bad_clock[:6]) +
-                                  ". Adverts carry the sender's clock: a wrong clock makes newer adverts look older (nodes may ignore them) and breaks time-based features.",
-                        "nodes": [r["pk"] for r in bad_clock]})
+        ck = defaultdict(list)
+        for r in clock["nodes"]:
+            ck[r["category"]].append(r)
+        def unset_label(r):
+            up = "" if r["uptime_h"] is None else (", last advert sent right at boot" if r["uptime_h"] < 1 / 6
+                                                    else f", up {_ago_h(r['uptime_h'])} at its last advert")
+            return f"{r['name']} ({CK.fmt_offset(r['offset_s'])}{up})"
+
+        if ck["unset"]:
+            rs = ck["unset"]
+            out.append({"severity": "info", "title": f"{len(rs)} regional repeater(s) running on a clock never set since boot",
+                        "detail": "; ".join(unset_label(r) for r in rs[:6]) +
+                                  ". Without a battery-backed RTC the clock restarts at a firmware date on every boot. After each reboot their adverts "
+                                  "are dated earlier than the ones companions already stored, so these ignore them as replays, and time-based features break. "
+                                  "Sync the clock from the companion app after each reboot, or fit an RTC/GPS.",
+                        "nodes": [r["pk"] for r in rs]})
+        if ck["wrong"]:
+            rs = ck["wrong"]
+            ahead = [r for r in rs if r["offset_s"] > 0]
+            out.append({"severity": "info", "title": f"{len(rs)} regional repeater(s) with a clock off by more than an hour",
+                        "detail": "; ".join(f"{r['name']} ({CK.fmt_offset(r['offset_s'])})" for r in rs[:6]) + "." +
+                                  (f" A clock set in the future is sticky: once corrected, nodes that stored its future-dated advert ignore its "
+                                   f"new adverts until real time catches up (up to {CK.fmt_offset(max(r['offset_s'] for r in ahead)).rsplit(' ', 1)[0]})."
+                                   if ahead else ""),
+                        "nodes": [r["pk"] for r in rs]})
+        if ck["reset"]:
+            rs = ck["reset"]
+            out.append({"severity": "info", "title": f"{len(rs)} regional repeater(s) rebooted and lost the time",
+                        "detail": "; ".join(f"{r['name']} (rebooted {_ago_h(r['last_reboot_h'])} ago, clock was {CK.fmt_offset(r['good_before'])} before)"
+                                            for r in rs[:6]) +
+                                  ". Not a broken clock: the advert sent at boot carries the firmware's default date. It is usually set again "
+                                  "soon; the next advert will tell. Until then, companions that already know it ignore its adverts as replays.",
+                        "nodes": [r["pk"] for r in rs]})
+        flaky = sorted([r for r in clock["nodes"] if r["reboots"] >= 2], key=lambda r: -r["reboots"])
+        if flaky:
+            out.append({"severity": "warning", "title": f"{len(flaky)} regional repeater(s) rebooted several times this week",
+                        "detail": "; ".join(f"{r['name']} ({r['reboots']}×)" for r in flaky[:6]) +
+                                  ". Seen through clock resets in their signed adverts. Repeated reboots usually point to power "
+                                  "(solar or battery brown-outs) or a crashing firmware.",
+                        "nodes": [r["pk"] for r in flaky]})
         weak = [n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] <= -5
                 and n["tx_index"] + 1.96 * (n["tx_se"] or 99) < 0]
         if weak:
@@ -1153,16 +1235,14 @@ def _r(v, nd=1):
     return None if v is None else round(v, nd)
 
 
-def _fmt_skew(s):
-    a = abs(s)
-    sign = "ahead" if s < 0 else "behind"
-    if a >= 86400 * 365:
-        return f"{a / 86400 / 365:.0f} y {sign}"
-    if a >= 86400:
-        return f"{a / 86400:.0f} d {sign}"
-    if a >= 3600:
-        return f"{a / 3600:.1f} h {sign}"
-    return f"{a / 60:.0f} min {sign}"
+def _ago_h(h):
+    if h is None:
+        return "?"
+    if h < 1:
+        return f"{h * 60:.0f} min"
+    if h < 48:
+        return f"{h:.0f} h"
+    return f"{h / 24:.0f} d"
 
 
 def persist(store: Store, analyzer: Analyzer, report: dict):

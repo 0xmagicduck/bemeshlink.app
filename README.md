@@ -55,6 +55,7 @@ meshinsight/
   resolve.py      résolution probabiliste des sauts (propagation de croyance sur l'arbre)
   signal.py       modèle SNR à effets fixes (ridge, descente par blocs)
   graph.py        Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement
+  clock.py        horloges des nœuds : série complète des annonces signées, calibrage des observateurs, redémarrages
   analysis.py     vivacité, topologie, RF, trafic, temps d'antenne, horloges, collisions, piliers, constats
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
   web/            app.js (graphiques SVG sans dépendance), style.css (thèmes clair et sombre)
@@ -91,9 +92,26 @@ Un relais est crédité de sa probabilité, jamais d'un comptage de préfixe. Da
 
 L'horloge ne compte pas en heures murales mais en **exposition**, c'est-à-dire le volume de paquets que captaient les observateurs qui entendent habituellement ce nœud. Si ces observateurs se taisent, le temps s'arrête pour le nœud.
 
-La probabilité d'un silence aussi long chez un nœud en marche se calcule à partir de **ses propres intervalles** (résidu empirique pondéré par la longueur, avec une queue lissée). Elle est combinée par Bayes avec un a priori de 0,97.
+La probabilité d'un silence aussi long chez un nœud en marche se calcule à partir de **ses propres intervalles** (résidu empirique pondéré par la longueur, avec une queue lissée).
+
+Pour qu'un nœud soit tombé, une panne doit s'être produite **pendant** le silence. L'a priori de panne vaut donc 1 − exp(−λ·t), où t est la durée murale du silence et λ une panne par répéteur et par mois (réglable : `"liveness": {"failures_per_day": …}`). Une accalmie de 20 minutes chez un répéteur très actif n'est plus une alerte ; des heures de silence chez un nœud qui relaie toutes les trois minutes en restent une.
 
 Statuts : up, uncertain, likely-down, down, advert-only, retired (≥ 72 h sans preuve).
+
+### 3 bis. Horloges des répéteurs
+
+Chaque annonce porte l'heure du nœud, signée. Son décalage est l'heure signée moins l'instant d'émission : c'est la médiane des réceptions les plus directes, une fois retiré le décalage d'horloge propre à chaque observateur. Ces décalages sont calibrés sur les transmissions captées simultanément par plusieurs observateurs.
+
+Lire la **dernière** annonce seule trompe. Un nœud sans RTC sauvegardée repart d'une date de firmware à chaque redémarrage : le 15 mai 2024 pour l'horloge volatile de MeshCore, la date de compilation pour les versions récentes. Il émet souvent une annonce dès le boot, avant que l'heure soit réglée de nouveau. La série est donc découpée à chaque saut de plus d'une heure, et seul le dernier tronçon est résumé, par la médiane de ses 5 dernières annonces. Les seuils sont ceux de CoreScope (ON8AR) : ≤ 5 min ok, ≤ 1 h dérive.
+
+| Catégorie | Signification |
+|---|---|
+| ok / drift | ≤ 5 min / ≤ 1 h d'écart |
+| wrong | horloge qui tourne mais décalée de plus d'une heure (souvent en avance) |
+| reset | redémarré, horloge repartie à la date par défaut, alors qu'elle était juste avant : ce n'est pas une horloge cassée |
+| unset | plus d'un jour de retard, jamais juste sur la semaine ; avec l'époque volatile, ce retard donne l'uptime |
+
+Chaque remise à zéro compte comme un redémarrage. Plusieurs redémarrages dans la semaine trahissent souvent un problème d'alimentation (solaire, batterie).
 
 ### 4. Signal débiaisé
 
@@ -142,7 +160,7 @@ python3 -m meshinsight run --out site
 python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # 26 tests
+python3 -m unittest discover -s tests            # 40 tests
 ```
 
 ### Dépendre moins d'ON8AR
@@ -173,20 +191,21 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
-- **cron** : `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`).
-- **systemd** : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`.
-- **GitHub Pages** : `.github/workflows/pages.yml` exécute la collecte toutes les 30 minutes, conserve `data/mesh.db` dans le cache Actions et publie `site/`. Le magasin persiste entre deux exécutions, ce qui donne une vraie référence horaire.
+- **GitHub Actions + Pages (par défaut)** : `.github/workflows/pages.yml` collecte, analyse et publie `site/` sur GitHub Pages toutes les 15 minutes, sans aucune machine allumée de votre côté. Un push qui modifie le code republie aussitôt, et l'onglet *Actions → meshinsight → Run workflow* lance une exécution à la main. Le magasin `data/mesh.db` passe d'une exécution à l'autre par le cache Actions, ce qui donne une vraie référence horaire. Le planificateur de GitHub fonctionne « au mieux » : une planification neuve peut mettre quelques heures à démarrer, et des créneaux sont parfois retardés ou sautés. La page affiche donc son âge.
+- **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de GitHub.
 
-## Constats sur le maillage bruxellois (4 décembre 2026)
+## Constats sur le maillage bruxellois (4 décembre 2026, 18 h)
 
-- **Score 79,3 / 100** (IC à 90 % : 76,7 à 84,0). Vivacité 91, résilience 81, RF 52, flux 100, congestion 70.
-- **9 points de défaillance uniques** : un relais dont la perte coupe des nœuds régionaux du maillage principal (par exemple les deux nœuds 3090 d'Overijse).
-- **38 à 39 % des floods régionaux utilisent encore des hachages d'un octet.** 28 des 75 répéteurs régionaux partagent leur octet avec un autre relais proche. Configurer les nœuds pour des hachages de chemin de 2 ou 3 octets lèverait l'ambiguïté pour tous les analyseurs.
+- **Score 80,5 / 100** (IC à 90 % : 77,3 à 83,0). Vivacité 96, résilience 82, RF 54, flux 100, congestion 64.
+- **64 répéteurs régionaux sur 70 en service sont « up »**. BE-JET-C7 est réellement silencieux depuis plus de 20 h ; ON8AR ne lui attribue plus de relais certain depuis la même heure.
+- **6 points de défaillance uniques** : un relais dont la perte coupe des nœuds régionaux du maillage principal (par exemple les nœuds 3090 d'Overijse).
+- **38 % des floods régionaux utilisent encore des hachages d'un octet.** 28 des 75 répéteurs régionaux partagent leur octet avec un autre relais proche. Configurer les nœuds pour des hachages de chemin de 2 ou 3 octets lèverait l'ambiguïté pour tous les analyseurs.
 - **ARB01 et ARB02 collisionnent même sur 2 octets** (`A2B0`), et seuls des chemins à 3 octets les distinguent.
-- **25 répéteurs régionaux n'ont jamais eu leur horloge réglée** : horodatages signés en retard de 260 à 930 jours.
-- **BE-BRU-Moris** est l'observateur dont tout dépend. Sans lui, 9 répéteurs perdraient le statut « up ».
+- **Horloges** : 36 répéteurs ok, 1 en dérive, 14 jamais réglés depuis leur dernier démarrage (uptime lisible pour ceux qui partent de l'époque 2024 : de quelques minutes à 168 jours), 9 en avance, et 1 qui vient de redémarrer (be-bru-deheyn, dont l'horloge était juste avant le reboot). Les 9 horloges en avance le sont presque exactement de 1, 2, 3 ou 4 × 28 h : une telle régularité suggère une cause commune à chercher. Sur les 61 répéteurs comparables, ces catégories concordent avec la sévérité affichée par ON8AR.
+- **BE SCA M a redémarré 2 fois en un jour** : on le voit aux remises à zéro de l'horloge dans ses annonces signées.
+- **BE-BRU-Moris** est l'observateur dont tout dépend. Sans lui, 4 répéteurs perdraient le statut « up ».
 - Seuls **3 observateurs sur 47** sont dans le rayon de 18 km : la couverture d'observation de Bruxelles est mince.
-- Une fois les biais retirés, les répéteurs les mieux entendus sont BE-BRU-Belgica (+7,5 dB), Ribaucourt (+6,7 dB) et Jacqmain (+5,3 dB). BE-BRU-1060-test est en dessous des attentes (−8,0 ± 1,2 dB) : antenne, câble, hauteur ou puissance à vérifier.
+- Une fois les biais retirés, les répéteurs les mieux entendus sont BE-BRU-Belgica (+7,7 dB), Ribaucourt (+7,0 dB) et Jacqmain (+5,5 dB). BE-BRU-1060-test est en dessous des attentes (−7,8 ± 1,2 dB) : antenne, câble, hauteur ou puissance à vérifier.
 
 ## Limites connues
 
@@ -195,3 +214,5 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 - **La référence du pilier flux** est la médiane par heure de la journée sur les 28 derniers jours. Tant qu'il n'y a pas au moins deux jours d'historique pour une même heure, la moyenne de la fenêtre la remplace.
 - **Les répéteurs sans position** ne sont résolus que par élimination, avec un a priori plus faible.
 - **Les contenus chiffrés ne sont jamais déchiffrés** : seuls l'en-tête, le chemin et les champs publics (annonces, TRACE, découverte) sont exploités.
+- **La page est un instantané.** Son âge s'affiche dans l'en-tête, et un bandeau apparaît au-delà de 2 h sans collecte. Un analyseur en direct montrera alors des annonces plus récentes : comparez d'abord l'heure de génération.
+- **Les compteurs de relais d'un analyseur ne sont pas comparables** : ceux d'ON8AR attribuent un saut à chaque nœud dont la clé commence par le préfixe. Un nœud bruxellois qui partage un octet avec un relais allemand très actif y affiche ainsi des centaines de relais qui ne sont pas les siens.

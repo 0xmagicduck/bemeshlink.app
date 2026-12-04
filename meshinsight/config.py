@@ -23,6 +23,7 @@ DEFAULT_CONFIG = {
     "retention_days": 7.0,
     "radio": {"sf": 8, "bw_khz": 62.5, "cr": 8},
     "duty_cycle_limit": 0.10,
+    "liveness": {"failures_per_day": 1 / 30},   # prior outage rate per repeater (see analysis.liveness)
     "sources": [
         {"type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": True},
     ],
