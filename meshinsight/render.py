@@ -80,7 +80,7 @@ TEMPLATE = """<!DOCTYPE html>
         <span><i style="background:var(--s2);height:3px"></i>Bridge link</span><span><i style="border:1px solid var(--s3);background:transparent"></i>Observer (not a node)</span>
       </div>
       <div class="mapctl"><button class="btn" id="map-region">Region</button><button class="btn" id="map-reset">Whole graph</button></div>
-      <div id="map"></div>
+      <div id="mapview"></div>
     </div>
     <div class="card" style="margin-top:16px"><h2>Single points of failure</h2><p class="cap">Cut vertices among live repeaters: removing one disconnects these nodes from the main mesh.</p><ul class="insights" id="cuts"></ul></div>
   </section>

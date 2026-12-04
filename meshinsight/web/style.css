@@ -111,21 +111,21 @@ svg text.title { fill: var(--ink); font-size: 12px; font-weight: 600; }
 .kv { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; margin: 12px 0; }
 .kv div { font-size: 0.84rem; } .kv div span { display: block; color: var(--ink-2); font-size: 0.75rem; }
 .mapbox { position: relative; }
-#map { height: min(680px, 75vh); min-height: 360px; border-radius: 10px; background: var(--surface-2); position: relative; z-index: 0; isolation: isolate; }
+#mapview { height: min(680px, 75vh); min-height: 360px; border-radius: 10px; background: var(--surface-2); position: relative; z-index: 0; isolation: isolate; }
 .mapctl { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
 .mi-node { background: none; border: 0; }
 .mi-node svg { display: block; overflow: visible; }
 .leaflet-container { font: inherit; }
-#map .leaflet-tile-pane { filter: grayscale(0.9) contrast(0.85) brightness(1.04); }
-#map.dark .leaflet-tile-pane { filter: grayscale(0.9) invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.85); }
+#mapview .leaflet-tile-pane { filter: grayscale(0.9) contrast(0.85) brightness(1.04); }
+#mapview.dark .leaflet-tile-pane { filter: grayscale(0.9) invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.85); }
 .mi-filenote { background: var(--surface); color: var(--ink-2); border: 1px solid var(--ring); border-radius: 8px; padding: 6px 10px; font-size: 0.78rem; max-width: 360px; }
 .leaflet-tooltip.mi-tip { background: var(--surface); color: var(--ink); border: 1px solid var(--ring); box-shadow: 0 6px 24px rgba(0,0,0,0.18); border-radius: 8px; padding: 8px 10px; font-size: 0.8rem; min-width: 200px; white-space: normal; }
 .leaflet-tooltip.mi-tip b { font-weight: 650; } .leaflet-tooltip.mi-tip .r { display: flex; justify-content: space-between; gap: 14px; }
 .leaflet-tooltip.mi-tip::before { display: none; }
-#map .leaflet-bar a { background: var(--surface); color: var(--ink); border-bottom-color: var(--grid); }
-#map .leaflet-bar { border-color: var(--ring); }
-#map .leaflet-control-attribution { background: var(--surface); color: var(--ink-2); opacity: 0.9; }
-#map .leaflet-control-attribution a { color: var(--s1); }
+#mapview .leaflet-bar a { background: var(--surface); color: var(--ink); border-bottom-color: var(--grid); }
+#mapview .leaflet-bar { border-color: var(--ring); }
+#mapview .leaflet-control-attribution { background: var(--surface); color: var(--ink-2); opacity: 0.9; }
+#mapview .leaflet-control-attribution a { color: var(--s1); }
 .note { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; font-size: 0.86rem; }
 .note h3 { margin: 0 0 6px; font-size: 0.92rem; }
 .method h3 { margin: 18px 0 6px; font-size: 1rem; }

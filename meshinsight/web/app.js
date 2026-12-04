@@ -441,7 +441,7 @@
     return `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${r}${m}</svg>`;
   }
   function mapView() {
-    const host = $("#map");
+    const host = $("#mapview");
     if (LMAP) { LMAP.remove(); LMAP = null; }
     host.innerHTML = "";
     if (!window.L) { host.innerHTML = '<p class="cap" style="padding:16px">The map library did not load.</p>'; return; }
@@ -496,9 +496,10 @@
     // initial view: the region and every link that touches it
     const home = fit.length ? L.latLngBounds(fit) : L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2600);
     const goHome = () => map.fitBounds(home, { padding: [24, 24], maxZoom: 13 });
-    goHome();
+    const goRegion = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2300), { padding: [10, 10] });
+    goRegion();   // the dashboard is about the region: start there, "Whole graph" shows where its links go
     $("#map-reset").onclick = goHome;
-    $("#map-region").onclick = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2200), { padding: [10, 10] });
+    $("#map-region").onclick = goRegion;
     // resilience list
     const imp = Object.entries(D.resilience.impact).sort((a, b) => b[1].length - a[1].length);
     $("#cuts").innerHTML = imp.length ? imp.map(([a, cut]) => `<li><span class="ic warning" style="background:var(--warning)">!</span><div><b><a class="nlink" data-pk="${esc(a)}">${esc(nameOf(a))}</a></b><span>If it fails, ${cut.length} node(s) are cut off: ${cut.slice(0, 10).map((pk) => esc(nameOf(pk))).join(", ")}${cut.length > 10 ? "…" : ""}</span></div></li>`).join("") : "<li>No single point of failure among live regional repeaters.</li>";
