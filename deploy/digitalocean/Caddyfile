@@ -9,7 +9,6 @@
 		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; base-uri 'none'; worker-src 'self'; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'"
 		Cache-Control "public, max-age=60, must-revalidate"
 	}
-	import {args[2]} {args[1]}
 	@api path /api/v1 /api/v1/* /api.html /api.en.html /openapi.json
 	handle @api {
 		header Cache-Control no-cache
@@ -41,12 +40,7 @@
 	}
 }
 
-(mesh-regular) {
-	import mesh-regional-health {args[0]}
-}
-
 (mesh-national) {
-	import mesh-regional-health {args[0]}
 	@portal_fr path /
 	handle @portal_fr {
 		rewrite * /belgium.html
@@ -65,7 +59,8 @@
 }
 
 brumesh.arborisis.com {
-	import mesh-dashboard /srv/brumesh/site 8081 mesh-brussels
+	import mesh-dashboard /srv/brumesh/site 8081
+	import mesh-brussels
 }
 
 import /etc/caddy/brumesh-regions/*.caddy

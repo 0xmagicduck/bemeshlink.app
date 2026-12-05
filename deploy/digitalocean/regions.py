@@ -39,8 +39,9 @@ def setup():
             os.chown(directory, uid, gid)
             directory.chmod(mode)
         host = REGIONS[code]["host"]
-        snippet = "mesh-national" if code == "be" else "mesh-regular"
-        sites.append(f"{host}.{DOMAIN} {{\n\timport mesh-dashboard {site} {port} {snippet}\n}}\n")
+        portal = "\timport mesh-national\n" if code == "be" else ""
+        sites.append(f"{host}.{DOMAIN} {{\n\timport mesh-dashboard {site} {port}\n"
+                     f"\timport mesh-regional-health {port}\n{portal}}}\n")
         brand = shlex.quote(REGIONS[code]["brand"])
         (env / f"{code}.env").write_text(
             f"MESH_PORT={port}\nMESH_ORIGIN={origin(code)}\nMESH_BRAND={brand}\n", encoding="utf-8"
