@@ -230,7 +230,7 @@
     <div class="plan-grid">
       <div class="card mapbox">
         <h2>Where a new repeater or observer would help most</h2>
-        <p class="cap">Green wash: chance that a handheld at street level reaches some repeater today. Dot colours: <span class="c-good">●</span> well connected, <span class="c-warning">●</span> hangs on a single repeater, <span class="c-critical">●</span> outside the main mesh. Numbered pins: the sites ranked for the chosen objective. <b>Click anywhere on the map</b> to test a repeater there.</p>
+        <p class="cap">Green wash: chance that a handheld at street level reaches the main mesh today. Dot colours: <span class="c-good">●</span> well connected, <span class="c-warning">●</span> hangs on a single repeater, <span class="c-critical">●</span> outside the main mesh. Numbered pins: the sites ranked for the chosen objective. <b>Click anywhere on the map</b> to test a repeater there.</p>
         <div class="toolbar" id="pl-obj">
           <button class="btn" data-o="greedy">Deployment plan</button><button class="btn" data-o="balanced">Balanced</button><button class="btn" data-o="resilience">Resilience</button><button class="btn" data-o="coverage">Coverage</button><button class="btn" data-o="observer">Observer sites</button>
           <label class="muted push">Site tested on click <select id="pl-off" class="btn"><option value="-10">Window / street level (−10 dB)</option><option value="0">Average rooftop (0 dB)</option><option value="6">High roof, good antenna (+6 dB)</option><option value="12">Tower or hilltop (+12 dB)</option></select></label>
@@ -244,7 +244,7 @@
       </div>
       <div class="card" id="pl-side" aria-live="polite"></div>
     </div>
-    <div class="card"><h2>Repeater deployment sequence</h2><p class="cap">Each step adds a site with predicted links, then reevaluates the remaining candidates. The resilience figures show freed dependencies, joins to the main mesh and second neighbours.</p><div id="pl-greedy"></div></div>
+    <div class="card"><h2>Repeater deployment sequence</h2><p class="cap">Each step adds the best balanced site (resilience and residents newly reached), then re-scores the remaining candidates. A site is proposed when it joins the main mesh more likely than not, even with no single strong link. Resilience figures are expected values: freed dependencies, joins to the main mesh and second neighbours.</p><div id="pl-greedy"></div></div>
     <div class="card"><h2>Upgrades that pay off</h2><p class="cap">Each live regional repeater scored as if it gained the upgrade (better antenna, low-loss cable, more height): new links it would make, repeaters it would secure, handheld coverage it would add. Click a row for the repeater.</p><div id="pl-upg"></div></div>
     <p class="muted" id="pl-terrain"></p>
     <p class="muted" id="pl-assume"></p>

@@ -4,28 +4,45 @@ Everything rests on the censored radio model (radio.py): for two points d km apa
 transmit / receive effects of the nodes involved, P(link) = (1 - pi(d)) T4((m(d) - c - L) / tau)
 (radio.p_link) is the chance that a link never measured is open and clears the decode threshold
 over the unknown Student-t shadowing of the path, L the terrain diffraction loss when an
-elevation grid is loaded.
-A link counts when it works both ways with P >= ``p_link`` (0.5: more likely than not).
+elevation grid is loaded. A link works when it works both ways.
 
-For every point of a grid over the region (plus a margin) the planner places a hypothetical
-repeater of average quality (or better, with ``new_node_offset_db`` for a high site) and scores:
+A new repeater is never "average" for sure: its site (height, clutter, antenna) shifts all of its
+links by the same unknown delta ~ N(new_node_offset_db, sigma^2), sigma the radio model's spread
+of transmit effects. As in coverage.py, links leaving a point in the same 45-degree sector cross
+the same nearby obstacles and count as one chance (fully dependent), and sectors are independent
+given delta. Every probability below is integrated over delta by 3-point Gauss-Hermite quadrature.
 
-* resilience: regional repeaters it takes off a single point of failure (x3), regional repeaters
-  it joins to the main mesh (x4), regional repeaters it gives a second neighbour (x1), all
-  recomputed on the live relay graph with its predicted links added;
-* coverage: expected km^2 of the region where a handheld at street level
-  (``companion_offset_db`` below an average node) gains a working link to some repeater, times
-  the probability that the new repeater reaches the main mesh at all (an island serves no one);
+For every point of a grid over the region (plus a margin) the planner scores:
+
+* joining: P(the repeater reaches the main mesh) = E_delta[1 - prod_sectors(1 - best p)] over
+  the repeaters of the main mesh (the largest connected group of live repeaters). A site needs
+  P >= ``p_join`` (more likely than not) to be proposed as a repeater: it no longer needs one
+  link above 50 % on its own, which ruled out every site in a gap between repeaters;
+* resilience, in expectation over its links: the links are drawn, sector by sector, from a fixed
+  rank-1 lattice (``draws`` points) at each quadrature node, and every draw is scored on the
+  relay graph: 3 x regional repeaters taken off a single point of failure + 4 x regional repeaters
+  joined to the main mesh + 1 x regional repeaters given a second neighbour;
+* coverage: residents (and km^2) of the region where a handheld at street level
+  (``companion_offset_db`` below an average node) gains a link to the main mesh. A cell's chance
+  today is 1 - prod_sectors(1 - best p) over the main mesh; the new repeater replaces the best
+  link of its sector when it does better, and only when it joins the main mesh itself (an island
+  serves no one). Handheld links under ``coverage_floor`` (5 %) are long shots of the heavy-tailed
+  shadowing, not coverage, and are left out. Residents come from the Kontur population grid
+  (population.py); without it the planner counts km^2;
 * observation: repeaters seen by at most ``blind_observers`` observers that an observer placed
   there would hear (the liveness blind spots).
 
-A repeater site must have at least one predicted link (balanced and resilience rankings, greedy
-sequence): a site that joins the mesh only through several long shots is listed under coverage,
-with its chance of joining, but not proposed as the next repeater.
+The relay graph is the live one plus "evidence" links: hops seen fewer times than the topology
+needs (EDGE_MIN_W) but that the radio model finds plausible. A repeater that relays a few packets
+a day otherwise looks like an island, and the plan wasted its first repeater on "joining" it.
+A repeater is exposed when it is in the main mesh and a single failure would cut it off; a
+repeater outside the main mesh is counted as such, not also as exposed.
 
 Sites are ranked per objective with a minimum spacing, and a greedy sequence picks the best
-balanced site, adds it to the mesh, and re-scores the rest. Each regional repeater is also
-scored for an upgrade of ``upgrade_db`` (antenna, cable, height).
+balanced site (resilience / best resilience + residents / best residents), adds it to the mesh,
+and re-scores the rest. Each listed site also tells which site quality it needs to join with
+50 % and 90 % probability. Each regional repeater is also scored for an upgrade of ``upgrade_db``
+(antenna, cable, height).
 
 Terrain enters only where an elevation grid is loaded (the Brussels instance): elsewhere the
 predictions know distance and each existing node's measured quality, not what stands between two
@@ -35,17 +52,18 @@ clear roof.
 from __future__ import annotations
 
 import math
-
-from . import graph as G
+from collections import defaultdict
 from functools import lru_cache
 
-from .radio import p_link, range_km
+from . import graph as G
+from .radio import mean_snr, p_link, p_open, range_km, t4_cdf
 from .terrain import HANDHELD_HEIGHT_M, OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
 
 DEFAULTS = {
     "grid_km": 1.5,              # spacing of candidate sites and coverage cells
     "margin_km": 3.0,            # candidate sites up to this far outside the region
-    "p_link": 0.5,               # P(link) needed both ways to count a predicted link (more likely than not)
+    "p_link": 0.5,               # a link this likely (both ways) is listed as a likely link
+    "p_join": 0.5,               # P(joins the main mesh) needed to propose a repeater site
     "companion_offset_db": -10.0,  # handheld at street level vs an average (mostly rooftop) node
     "new_node_offset_db": 0.0,   # quality of a new node vs an average one (+ for a tall site)
     "upgrade_db": 6.0,           # gain of an upgraded repeater (antenna, cable, height)
@@ -53,9 +71,18 @@ DEFAULTS = {
     "top": 8,                    # sites listed per objective
     "spacing_km": 3.0,           # minimum distance between listed sites
     "blind_observers": 2,        # a repeater seen by at most this many observers is a liveness blind spot
+    "coverage_floor": 0.05,      # handheld links less likely than this are not counted as coverage
+    "max_link_km": 60.0,         # longer repeater links are not considered (radio.MAX_PAIR_KM)
+    "draws": 31,                 # lattice points per quadrature node for the expected resilience
 }
 W_EXPOSED, W_MAIN, W_DEG2 = 3.0, 4.0, 1.0
 P_FLOOR = 0.002                  # below this a predicted link or coverage is ignored
+LINK_FLOOR = 0.01                # a new repeater's links less likely than this, even at its best site, are left out
+SECTORS = 8
+# probabilists' Gauss-Hermite nodes and weights (as coverage.GH[3])
+GH3 = ((-math.sqrt(3), 1 / 6), (0.0, 2 / 3), (math.sqrt(3), 1 / 6))
+LATTICE_A = 3                    # primitive root of the default 31 draws: Korobov generator 3^s
+OFFSETS_DB = tuple(range(-10, 21))  # site qualities searched for the 50 % / 90 % joining offsets
 
 
 class Proj:
@@ -73,60 +100,199 @@ class Proj:
         return (self.lat0 + y / self.ky, self.lon0 + x / self.kx)
 
 
-def resilience(adj: dict[str, set], region_alive: set[str]):
-    """(exposed, in_main, with_2_neighbours) among live regional repeaters."""
-    g = {u: set(vs) for u, vs in adj.items()}
-    for r in region_alive:
-        g.setdefault(r, set())
-    aps, _ = G.articulation_points(g)
-    impact = G.isolation_impact(g, aps, focus=region_alive)
-    exposed = set()
-    for cut in impact.values():
-        exposed |= set(cut)
-    comps = G.components(g)
-    main = comps[0] if comps else set()
-    return exposed & region_alive, main & region_alive, {u for u in region_alive if len(g[u]) >= 2}
-
-
-def main_mesh(adj: dict[str, set], region_alive: set[str]) -> set[str]:
-    """The largest connected group of live repeaters (regional ones count even without a link)."""
-    g = {u: set(vs) for u, vs in adj.items()}
-    for r in region_alive:
-        g.setdefault(r, set())
-    comps = G.components(g)
-    return comps[0] if comps else set()
-
-
 def _bearing(dx, dy):
     a = (math.degrees(math.atan2(dx, dy)) + 360) % 360
     return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][int((a + 22.5) // 45) % 8]
 
 
+def sector_of(dx: float, dy: float) -> int:
+    """Compass sector (0 = north, clockwise) of the direction (dx east, dy north)."""
+    a = (math.degrees(math.atan2(dx, dy)) + 360) % 360
+    return int((a + 180 / SECTORS) // (360 / SECTORS)) % SECTORS
+
+
+def lattice(n: int) -> list[list[float]]:
+    """n points of a rank-1 (Korobov) lattice in [0, 1)^8, one coordinate per sector: the same
+    deterministic draws for every site, so rankings never depend on a random seed (the
+    dashboard's what-if uses the same points)."""
+    gen = [pow(LATTICE_A, s, n) or 1 for s in range(SECTORS)]
+    return [[((m * g) % n + 0.5) / n for g in gen] for m in range(n)]
+
+
+class Mesh:
+    """The relay graph with what the planner scores on it: the main mesh (largest component), the
+    regional repeaters in it that a single failure cuts off (exposed), and those with two or more
+    neighbours. ``gain`` scores a new repeater linked to a set of nodes without recomputing."""
+
+    def __init__(self, adj: dict[str, set], region: set[str]):
+        g = {u: set(vs) for u, vs in adj.items()}
+        for u, vs in list(g.items()):
+            for v in vs:
+                g.setdefault(v, set()).add(u)
+        for r in region:
+            g.setdefault(r, set())
+        self.g, self.region = g, set(region)
+        # the main mesh: the largest group, then the one with more regional repeaters, then the
+        # smallest key (the dashboard's port breaks ties the same way)
+        comps = sorted(G.components(g), key=lambda c: (-len(c), -len(c & self.region), min(c)))
+        self.comps = comps
+        self.comp_of = {v: i for i, c in enumerate(comps) for v in c}
+        self.n_region = [len(c & self.region) for c in comps]
+        self.main = comps[0] if comps else set()
+        self.deg = {u: len(vs) for u, vs in g.items()}
+        sub = {u: g[u] for u in self.main}
+        aps, _ = G.articulation_points(sub) if sub else (set(), set())
+        self.piece, self.psize, self.best, self.tied = {}, {}, {}, False
+        expo = defaultdict(list)
+        for a in sorted(aps):
+            pieces = G.components({u: vs - {a} for u, vs in sub.items() if u != a})
+            # the surviving piece: the largest, then the better linked, then the smallest key
+            best = min(range(len(pieces)), key=lambda i: (-len(pieces[i]), -sum(self.deg[v] for v in pieces[i]), min(pieces[i])))
+            self.piece[a] = {v: i for i, c in enumerate(pieces) for v in c}
+            self.psize[a] = [len(c) for c in pieces]
+            self.best[a] = best
+            # equal pieces: the tie-break (links, key) can flip with any new link
+            self.tied |= sum(1 for c in pieces if len(c) == len(pieces[best])) > 1
+            for i, c in enumerate(pieces):
+                if i != best:
+                    for v in c & self.region:
+                        expo[v].append((a, i))
+        self.expo = dict(expo)
+        self.exposed = set(expo)
+        self.in_main = self.main & self.region
+        self.two = {u for u in self.region if self.deg[u] >= 2}
+
+    def counts(self) -> dict:
+        return {"exposed": len(self.exposed), "in_main": len(self.in_main), "two_neighbours": len(self.two)}
+
+    def gain(self, links, anchor: str | None = None) -> tuple[int, int, int]:
+        """(fixed, joined, second neighbour) for a new vertex adjacent to ``links``, or, with
+        ``anchor``, for new links between the existing vertex ``anchor`` and ``links``. Adding
+        links never cuts anything: a regional repeater exposed through cut vertex a is no longer
+        exposed when the new links reach both its piece of the main mesh without a and the
+        largest one, for every such a (a link from a itself vanishes with a)."""
+        L = {v for v in links if v in self.g and v != anchor}
+        if len(L) < (1 if anchor else 2):
+            return 0, 0, 0
+        ends = L | {anchor} if anchor else L
+        deg_add = sum(1 for v in L if v in self.region and self.deg[v] == 1)
+        if anchor in self.region and self.deg[anchor] < 2 <= self.deg[anchor] + len(L - self.g[anchor]):
+            deg_add += 1
+        touched = {self.comp_of[v] for v in ends}
+        if 0 not in touched:
+            if sum(len(self.comps[i]) for i in touched) + (0 if anchor else 1) >= len(self.main):
+                return self.recompute(L, anchor)   # the merged group could become the main mesh
+            return 0, 0, deg_add
+        if self.tied:
+            return self.recompute(L, anchor)
+        joined = sum(self.n_region[i] for i in touched if i)
+        seen = {a: {pc.get(v) for v in ends} - {None} for a, pc in self.piece.items() if a != anchor}
+        grow = sum(len(self.comps[i]) for i in touched if i) + (0 if anchor else 1)
+        if grow >= len(self.main):
+            return self.recompute(L, anchor)   # what joins could outweigh a piece of the main mesh
+        # where the joining part hangs: on the anchor when it is in the main mesh, else on the
+        # links into the main mesh
+        hold = {anchor} if anchor and self.comp_of[anchor] == 0 else {v for v in L if self.comp_of[v] == 0}
+        if grow and len(hold) == 1:
+            # what joins hangs on one repeater h: without h it could be the largest piece
+            h = next(iter(hold))
+            if grow >= (self.psize[h][self.best[h]] if h in self.piece else len(self.main) - 1):
+                return self.recompute(L, anchor)
+        for a, ids in seen.items():
+            # pieces merged away from the largest one could outgrow it: it is no longer "the" piece
+            if self.best[a] not in ids and sum(self.psize[a][i] for i in ids) + grow >= self.psize[a][self.best[a]]:
+                return self.recompute(L, anchor)
+        fixed = sum(1 for lst in self.expo.values()
+                    if all(a in seen and pid in seen[a] and self.best[a] in seen[a] for a, pid in lst))
+        return fixed, joined, deg_add
+
+    def recompute(self, links, anchor: str | None = None) -> tuple[int, int, int]:
+        """``gain`` by rebuilding the graph (the reference the incremental version must match)."""
+        m2 = self.with_edges(anchor or "__new__", links)
+        return len(self.exposed - m2.exposed), len(m2.in_main - self.in_main), len(m2.two - self.two)
+
+    def with_edges(self, u, vs) -> "Mesh":
+        g2 = {k: set(x) for k, x in self.g.items()}
+        g2.setdefault(u, set()).update(vs)
+        for v in vs:
+            g2.setdefault(v, set()).add(u)
+        return Mesh(g2, self.region)
+
+
+def resilience(adj: dict[str, set], region_alive: set[str]):
+    """(exposed, in_main, with_2_neighbours) among live regional repeaters."""
+    m = Mesh(adj, region_alive)
+    return m.exposed, m.in_main, m.two
+
+
+def main_mesh(adj: dict[str, set], region_alive: set[str]) -> set[str]:
+    """The largest connected group of live repeaters (regional ones count even without a link)."""
+    return set(Mesh(adj, region_alive).main)
+
+
+def score_of(parts) -> float:
+    return W_EXPOSED * parts[0] + W_MAIN * parts[1] + W_DEG2 * parts[2]
+
+
 def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive: set[str],
          center: tuple[float, float], radius_km: float, cfg: dict | None = None,
-         obs_count: dict[str, int] | None = None, observer_rx: float = 0.0, terrain: Terrain | None = None) -> dict:
+         obs_count: dict[str, int] | None = None, observer_rx: float = 0.0, terrain: Terrain | None = None,
+         population=None, evidence=None) -> dict:
     """``nodes``: live, located nodes {pk: {lat, lon, name, region, tx, rx}} (tx / rx: radio-model
     effects in dB). ``adj``: live relay graph. ``obs_count``: observers capturing each regional
-    repeater. ``observer_rx``: receive effect of a typical observer."""
+    repeater. ``observer_rx``: receive effect of a typical observer. ``population``: a
+    population.Population, or None. ``evidence``: extra (u, v) relay links seen too rarely for
+    the topology but plausible."""
     if not model.get("ok"):
         return {"ok": False, "reason": "radio model unavailable"}
     o = {**DEFAULTS, **(cfg or {})}
     P = Proj(*center)
-    step, pl = float(o["grid_km"]), float(o["p_link"])
+    step, pl, pj = float(o["grid_km"]), float(o["p_link"]), float(o["p_join"])
     comp, new = float(o["companion_offset_db"]), float(o["new_node_offset_db"])
-    xy = {pk: P.xy(n["lat"], n["lon"]) for pk, n in nodes.items()}
-    reach = max(range_km(model, max(n["tx"] for n in nodes.values()) if nodes else 0.0, new + 6.0, P_FLOOR), step)
-
-    # grid: candidate sites within radius + margin, coverage cells within the radius
+    floor_c, max_km = float(o["coverage_floor"]), float(o["max_link_km"])
     M = radius_km + float(o["margin_km"])
-    if not math.isfinite(step) or step <= 0 or not 0 < pl <= 1 or not math.isfinite(M) or M < radius_km:
-        raise ValueError("planner needs a positive grid distance, a nonnegative margin and p_link in (0, 1]")
+    if not math.isfinite(step) or step <= 0 or not 0 < pl <= 1 or not 0 < pj <= 1 or not math.isfinite(M) or M < radius_km:
+        raise ValueError("planner needs a positive grid distance, a nonnegative margin and p_link, p_join in (0, 1]")
     if (2 * int(M // step) + 1) ** 2 > 50000:
         raise ValueError("planner grid exceeds 50,000 cells; increase grid_km or reduce the radius")
-    k = int(M // step)
+    draws = max(1, int(o["draws"]))
+    tau, c0 = model["tau"], model["c"]
+    sigma = max(0.0, float(model.get("sigma_tx") or 0.0))
+    quad = GH3 if sigma > 0 else ((0.0, 1.0),)
+    deltas = [new + z * sigma for z, _ in quad]
+    wq = [w for _, w in quad]
+    K = len(quad)
+    U = lattice(draws)
+    u_min = 0.5 / draws
+
+    def m0(d, loss=0.0):
+        """Open-path SNR margin over the threshold of two average nodes, before any effect."""
+        return mean_snr(model, d) - c0 - loss
+
+    def pz(po, z):
+        return po * t4_cdf(z / tau)
+
+    # ------------------------------------------------------------------ the graph and the nodes
+    g0 = {u: set(vs) for u, vs in adj.items()}
+    ev = []
+    for u, v in evidence or ():
+        if u != v and v not in g0.get(u, ()):
+            g0.setdefault(u, set()).add(v)
+            g0.setdefault(v, set()).add(u)
+            ev.append(sorted((u, v)))
+    mesh0 = Mesh(g0, region_alive)
+    keys = list(nodes)
+    X = [P.xy(nodes[k]["lat"], nodes[k]["lon"])[0] for k in keys]
+    Y = [P.xy(nodes[k]["lat"], nodes[k]["lon"])[1] for k in keys]
+    TX = [float(nodes[k]["tx"]) for k in keys]
+    RX = [float(nodes[k]["rx"]) for k in keys]
+    xy = {k: (X[i], Y[i]) for i, k in enumerate(keys)}
+
+    # ------------------------------------------------------------------ grid
+    k_ = int(M // step)
     cells, cell_at = [], {}
-    for i in range(-k, k + 1):
-        for j in range(-k, k + 1):
+    for i in range(-k_, k_ + 1):
+        for j in range(-k_, k_ + 1):
             x, y = i * step, j * step
             r = math.hypot(x, y)
             if r <= M:
@@ -134,100 +300,179 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                 cells.append((i, j, x, y, r <= radius_km))
     region_cells = [ci for ci, c in enumerate(cells) if c[4]]
     area = step * step
+    people = None
+    if population is not None:
+        per = population.per_cell(P, step, [cells[ci][:2] for ci in region_cells])
+        if sum(per.values()) > 0:
+            people = [0.0] * len(cells)
+            for ci in region_cells:
+                people[ci] = per[cells[ci][:2]]
+    weight = people if people is not None else [area if c[4] else 0.0 for c in cells]
+    unit = "people" if people is not None else "km2"
 
-    @lru_cache(maxsize=120_000)
+    @lru_cache(maxsize=400_000)
     def loss(a, b, d, ha=REPEATER_HEIGHT_M, hb=REPEATER_HEIGHT_M):
         return (terrain.loss(P.ll(*a), P.ll(*b), d, ha, hb) or 0.0) if terrain else 0.0
 
-    def psym(d, ea, ba, eb, bb, loss_db=0.0):
-        return min(p_link(model, d, ea, bb, terrain_loss_db=loss_db),
-                   p_link(model, d, eb, ba, terrain_loss_db=loss_db))
+    # ------------------------------------------------------------------ coverage today
+    # per region cell and sector: the best handheld link to a repeater of the main mesh
+    max_eff = max([min(t, r) for t, r in zip(TX, RX)] + [0.0])
+    cut_h = min(max_km, range_km(model, comp + max_eff, 0.0, P_FLOOR))
+    top0 = [None] * len(cells)
 
-    # coverage now: best working link from a handheld in each region cell to a live node
-    cut_c = {pk: range_km(model, n["tx"], comp, P_FLOOR) for pk, n in nodes.items()}
-    base = [0.0] * len(cells)
-    serve = [None] * len(cells)
-    for ci in region_cells:
+    def add_cover(ci, kx, ky, eff, tab):
         _, _, x, y, _ = cells[ci]
-        best, who = 0.0, None
-        for pk, n in nodes.items():
-            d = max(math.hypot(x - xy[pk][0], y - xy[pk][1]), step / 3)
-            if d > cut_c[pk]:
-                continue
-            p = psym(d, comp, comp, n["tx"], n["rx"], loss((x, y), xy[pk], d, HANDHELD_HEIGHT_M))
-            if p > best:
-                best, who = p, pk
-        base[ci], serve[ci] = best, who
+        d0 = math.hypot(kx - x, ky - y)
+        if d0 > cut_h:
+            return
+        d = max(d0, step / 3)
+        p = pz(p_open(model, d), m0(d, loss((x, y), (kx, ky), d, HANDHELD_HEIGHT_M)) + comp + eff)
+        s = sector_of(kx - x, ky - y)
+        if p > tab[s]:
+            tab[s] = p
 
-    # a new node's handheld coverage depends only on the grid offset
-    def offset_table(e_, b_):
+    for ci in region_cells:
+        tab = [0.0] * SECTORS
+        for n, k in enumerate(keys):
+            if k in mesh0.main:
+                add_cover(ci, X[n], Y[n], min(TX[n], RX[n]), tab)
+        top0[ci] = tab
+
+    def p_cell(tab):
+        return 1.0 - math.prod(1.0 - q for q in tab)
+
+    base = [p_cell(top0[ci]) if top0[ci] else 0.0 for ci in range(len(cells))]
+
+    # ------------------------------------------------------------------ a new repeater's links
+    # per site: (node index, sector, P(open), margin with the node's weaker effect), integrated
+    # over the site's own delta later; computed once and reused by every round
+    def link_row(x, y, n):
+        dx, dy = X[n] - x, Y[n] - y
+        d = math.hypot(dx, dy)
+        if d > max_km:
+            return None
+        po = p_open(model, d)
+        z = m0(d) + min(TX[n], RX[n])
+        if pz(po, z + deltas[-1]) < LINK_FLOOR:      # even at the best site and with no obstruction
+            return None
+        z -= loss((x, y), (X[n], Y[n]), d)
+        return (n, sector_of(dx, dy), po, z, d)
+
+    site_links = [[r for n in range(len(keys)) if (r := link_row(c[2], c[3], n))] for c in cells]
+
+    # handheld coverage of a new repeater depends on the grid offset (terrain added per pair)
+    def offset_table():
         tab = []
-        kk = int(range_km(model, e_, comp, P_FLOOR) // step) + 1
+        reach = range_km(model, comp + deltas[-1], 0.0, floor_c)
+        kk = int(reach // step) + 1
         for di in range(-kk, kk + 1):
             for dj in range(-kk, kk + 1):
-                d = step * math.hypot(di, dj)
-                p = psym(max(d, step / 3), comp, comp, e_, b_)
-                if p > P_FLOOR:
-                    tab.append((di, dj, p))
+                d = max(step * math.hypot(di, dj), step / 3)
+                if d > reach + step:
+                    continue
+                po = p_open(model, d)
+                z = m0(d) + comp
+                qs = [pz(po, z + dk) for dk in deltas]
+                if qs[-1] >= floor_c:
+                    tab.append((di, dj, d, po, z, qs, sector_of(-di, -dj)))
         return tab
 
-    new_tab = offset_table(new, new)
+    otab = offset_table()
 
-    def new_coverage(i, j, cov):
-        for di, dj, p in new_tab:
-            ci = cell_at.get((i + di, j + dj))
-            if ci is None or not cells[ci][4] or p <= cov[ci]:
-                continue
-            if terrain:
-                d = max(step * math.hypot(di, dj), step / 3)
-                obstruction = loss(((i + di) * step, (j + dj) * step), (i * step, j * step), d, HANDHELD_HEIGHT_M)
-                p = psym(d, comp, comp, new, new, obstruction)
-            if p > cov[ci]:
-                yield ci, p - cov[ci]
+    # ------------------------------------------------------------------ evaluation of one site
+    def evaluate(ci, mesh, extra, tops, detail=False):
+        """Everything the planner knows about a new repeater at grid cell ci, against the relay
+        graph ``mesh``, the planned repeaters ``extra`` [(key, x, y)] and the coverage ``tops``."""
+        i, j, x, y, _ = cells[ci]
+        rows = [(keys[n], s, po, z, d) for n, s, po, z, d in site_links[ci]]
+        for key, px, py in extra:
+            d = math.hypot(px - x, py - y)
+            if d <= max_km:
+                rows.append((key, sector_of(px - x, py - y), p_open(model, d), m0(d, loss((x, y), (px, py), d)) + new, d))
+        main = mesh.main
+        pk_ = [[pz(po, z + dk) for dk in deltas] for _, _, po, z, _ in rows]
+        # joining the main mesh, per quadrature node
+        pconn = []
+        for k in range(K):
+            best = [0.0] * SECTORS
+            for (key, s, *_), ps in zip(rows, pk_):
+                if key in main and ps[k] > best[s]:
+                    best[s] = ps[k]
+            pconn.append(p_cell(best))
+        p_conn = sum(w * p for w, p in zip(wq, pconn))
+        # coverage: residents and km^2 gained
+        gain_w, gain_a = [0.0] * K, [0.0] * K
+        cell_gain = {}
+        if p_conn > 0:
+            for di, dj, d, po, z, qs, s in otab:
+                cj = cell_at.get((i + di, j + dj))
+                if cj is None or not cells[cj][4]:
+                    continue
+                tab = tops[cj]
+                if qs[-1] <= tab[s]:
+                    continue
+                if terrain:
+                    lo = loss((cells[cj][2], cells[cj][3]), (x, y), d, HANDHELD_HEIGHT_M)
+                    if lo:
+                        qs = [pz(po, z - lo + dk) for dk in deltas]
+                rest = math.prod(1.0 - q for t, q in enumerate(tab) if t != s)
+                acc = 0.0
+                for k in range(K):
+                    q = qs[k]
+                    if q < floor_c or q <= tab[s]:
+                        continue
+                    gk = rest * (q - tab[s])
+                    gain_w[k] += gk * weight[cj]
+                    gain_a[k] += gk * area
+                    acc += wq[k] * pconn[k] * gk
+                if detail and acc > 0:
+                    cell_gain[cj] = acc
+        cov_w = sum(wq[k] * pconn[k] * gain_w[k] for k in range(K))
+        cov_a = sum(wq[k] * pconn[k] * gain_a[k] for k in range(K))
+        # expected resilience over the lattice draws
+        parts = [0.0, 0.0, 0.0]
+        ub_links = [key for (key, *_), ps in zip(rows, pk_) if ps[-1] >= u_min]
+        if len(ub_links) >= 2 and score_of(mesh.gain(ub_links)) > 0:   # the score only grows with links
+            memo = {}
+            for k in range(K):
+                cand = [(key, s, ps[k]) for (key, s, *_), ps in zip(rows, pk_) if ps[k] >= u_min]
+                if len(cand) < 2:
+                    continue
+                for u in U:
+                    L = frozenset(key for key, s, p in cand if u[s] < p)
+                    g = memo.get(L)
+                    if g is None:
+                        g = memo[L] = mesh.gain(L)
+                    for t in range(3):
+                        parts[t] += wq[k] * g[t] / draws
+        pbar = [(key, sum(w * p for w, p in zip(wq, ps)), d) for (key, _, _, _, d), ps in zip(rows, pk_)]
+        pbar.sort(key=lambda t: -t[1])
+        out = {"ci": ci, "x": x, "y": y, "res": score_of(parts), "parts": parts, "cov": cov_w, "cov_a": cov_a,
+               "p_conn": p_conn, "pconn_k": pconn, "links": [t for t in pbar if t[1] >= 0.05],
+               "n_likely": sum(1 for t in pbar if t[1] >= pl), "exp_links": sum(t[1] for t in pbar)}
+        if detail:
+            out["cell_gain"] = cell_gain
+            out["rows"] = [(key, s, po, z) for key, s, po, z, _ in rows if key in main]
+        return out
 
-    # predicted links of a new node: d <= range both ways (closed form per node), and the chance
-    # that at least one link into the main mesh works
-    def link_cut(e_new, b_new, p):
-        return {pk: min(range_km(model, e_new, n["rx"], p), range_km(model, n["tx"], b_new, p)) for pk, n in nodes.items()}
-
-    cut_new, cut_any = link_cut(new, new, pl), link_cut(new, new, P_FLOOR)
-
-    def links_at(x, y, cut, cut_lo, e_new, b_new, main_all, skip=()):
-        out, miss = [], 1.0
-        for pk, n in nodes.items():
-            if pk in skip:
-                continue
-            d = math.hypot(x - xy[pk][0], y - xy[pk][1])
-            if d > cut_lo[pk]:
-                continue
-            p = psym(d, e_new, b_new, n["tx"], n["rx"], loss((x, y), xy[pk], d))
-            if pk in main_all:
-                miss *= 1.0 - p
-            if d <= cut[pk] and p >= pl:
-                out.append((pk, p, d))
-        out.sort(key=lambda t: -t[1])
-        return out, 1.0 - miss
-
-    def main_of(g_adj):
-        return main_mesh(g_adj, region_alive)
-
-    ex0, main0, deg0 = resilience(adj, region_alive)
-
-    def res_gain(g_adj, new_id, links, ref):
-        """Score of adding new_id with these links to g_adj, against reference sets ``ref``."""
-        if len(links) < 2:
-            return 0.0, (0, 0, 0)
-        ex_r, main_r, deg_r = ref
-        lk = {pk for pk, _, _ in links}
-        if not (lk & (ex_r | (region_alive - main_r) | (region_alive - deg_r))):
-            return 0.0, (0, 0, 0)
-        g2 = {u: set(vs) for u, vs in g_adj.items()}
-        g2[new_id] = set(lk)
-        for pk in lk:
-            g2.setdefault(pk, set()).add(new_id)
-        ex, main, deg = resilience(g2, region_alive)
-        fixed, joined, deg_add = len(ex_r - ex), len(main - main_r), len(deg - deg_r)
-        return W_EXPOSED * fixed + W_MAIN * joined + W_DEG2 * deg_add, (fixed, joined, deg_add)
+    def join_offsets(rows):
+        """Smallest site quality (dB vs an average node) that joins with 50 % and 90 % probability."""
+        found = {}
+        for off in OFFSETS_DB:
+            p = 0.0
+            for zq, w in quad:
+                best = [0.0] * SECTORS
+                for _, s, po, z in rows:
+                    q = pz(po, z + off + zq * sigma)
+                    if q > best[s]:
+                        best[s] = q
+                p += w * p_cell(best)
+            for t in (0.5, 0.9):
+                if t not in found and p >= t:
+                    found[t] = off
+            if 0.9 in found:
+                break
+        return found.get(0.5), found.get(0.9)
 
     named = [(pk, n) for pk, n in nodes.items() if n.get("region")] or list(nodes.items())
 
@@ -238,129 +483,142 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         dx, dy = x - xy[best[0]][0], y - xy[best[0]][1]
         return {"pk": best[0], "name": best[1].get("name"), "km": round(math.hypot(dx, dy), 1), "dir": _bearing(dx, dy)}
 
-    planned = {}
-
-    def evaluate(g_adj, cov, ref, skip_xy=()):
-        out = []
-        main_all = main_of(g_adj)
-        for ci, (i, j, x, y, _) in enumerate(cells):
-            if any(math.hypot(x - sx, y - sy) < float(o["spacing_km"]) for sx, sy in skip_xy):
-                continue
-            lk, pc = links_at(x, y, cut_new, cut_any, new, new, main_all)
-            for pk, (px, py) in planned.items():
-                d = math.hypot(x - px, y - py)
-                p = psym(d, new, new, new, new, loss((x, y), (px, py), d))
-                if pk in main_all and p > P_FLOOR:
-                    pc += (1 - pc) * p
-                if p >= pl:
-                    lk.append((pk, p, d))
-            lk.sort(key=lambda t: -t[1])
-            rg, parts = res_gain(g_adj, "__new__", lk, ref)
-            cg = sum(g for _, g in new_coverage(i, j, cov)) * area * pc
-            out.append({"ci": ci, "x": x, "y": y, "res": rg, "parts": parts, "cov": cg, "links": lk, "p_conn": pc})
-        return out
-
-    def entry(c, score=None):
+    def entry(c, score, mesh, extra, tops, p_now):
+        d = evaluate(c["ci"], mesh, extra, tops, detail=True)
         lat, lon = P.ll(c["x"], c["y"])
         fixed, joined, deg_add = c["parts"]
+        o50, o90 = join_offsets(d["rows"])
+        people_50 = None
+        if people is not None:
+            people_50 = round(sum(people[cj] for cj, gn in d["cell_gain"].items() if p_now[cj] < 0.5 <= p_now[cj] + gn))
         return {"lat": round(lat, 5), "lon": round(lon, 5), "score": None if score is None else round(score, 3),
-                "resilience": round(c["res"], 1), "exposed_fixed": fixed, "joined_main": joined, "second_neighbour": deg_add,
-                "coverage_km2": round(c["cov"], 1), "p_connected": round(c["p_conn"], 3), "n_links": len(c["links"]),
-                "links": [[pk, round(p, 2), round(d, 1)] for pk, p, d in c["links"][:10]], "near": where(c["x"], c["y"])}
+                "resilience": round(c["res"], 1), "exposed_fixed": round(fixed, 1), "joined_main": round(joined, 1),
+                "second_neighbour": round(deg_add, 1),
+                "coverage_km2": round(c["cov_a"], 1), "coverage_people": None if people is None else round(c["cov"]),
+                "people_50": people_50, "p_connected": round(c["p_conn"], 3),
+                "n_links": c["n_likely"], "expected_links": round(c["exp_links"], 1),
+                "links": [[pk, round(p, 2), round(dd, 1)] for pk, p, dd in c["links"][:10]],
+                "offset_p50_db": o50, "offset_p90_db": o90, "near": where(c["x"], c["y"])}
 
-    def ranked(cands, key, top):
+    def ranked(cands, key, top_n):
         out, kept = [], []
-        for c in sorted(cands, key=key, reverse=True):
+        for c in sorted(cands, key=lambda c: (key(c), -c["ci"]), reverse=True):
             if key(c) <= 0:
                 break
             if any(math.hypot(c["x"] - kx, c["y"] - ky) < float(o["spacing_km"]) for kx, ky in kept):
                 continue
             kept.append((c["x"], c["y"]))
             out.append(c)
-            if len(out) >= top:
+            if len(out) >= top_n:
                 break
         return out
 
-    ref0 = (ex0, main0, deg0)
-    cands = evaluate(adj, base, ref0)
-    rmax = max((c["res"] for c in cands), default=0.0) or 1.0
-    cmax = max((c["cov"] for c in cands), default=0.0) or 1.0
-    bal = lambda c: (c["res"] / rmax + c["cov"] / cmax) if c["links"] else 0.0
-    top = int(o["top"])
+    cands = [evaluate(ci, mesh0, [], top0) for ci in range(len(cells))]
+    joins = lambda c: c["p_conn"] >= pj
+    rmax = max((c["res"] for c in cands if joins(c)), default=0.0) or 1.0
+    cmax = max((c["cov"] for c in cands if joins(c)), default=0.0) or 1.0
+    bal = lambda c: (c["res"] / rmax + c["cov"] / cmax) if joins(c) else 0.0
+    top_n = int(o["top"])
     sites = {
-        "balanced": [entry(c, bal(c)) for c in ranked(cands, bal, top)],
-        "resilience": [entry(c, c["res"]) for c in ranked(cands, lambda c: c["res"] + 1e-6 * c["cov"] * bool(c["links"]), top)],
-        "coverage": [entry(c, c["cov"]) for c in ranked(cands, lambda c: c["cov"], top)],
+        "balanced": [entry(c, bal(c), mesh0, [], top0, base) for c in ranked(cands, bal, top_n)],
+        "resilience": [entry(c, c["res"], mesh0, [], top0, base)
+                       for c in ranked(cands, lambda c: (c["res"] + 1e-9 * c["cov"]) * joins(c), top_n)],
+        "coverage": [entry(c, c["cov"], mesh0, [], top0, base) for c in ranked(cands, lambda c: c["cov"], top_n)],
     }
 
-    # greedy sequence: pick, add to the mesh and to the coverage, re-score
+    # ------------------------------------------------------------------ greedy sequence
     greedy = []
-    g_adj = {u: set(vs) for u, vs in adj.items()}
-    cov = list(base)
-    ref = ref0
-    picked = []
-    cur = cands
+    mesh, extra, picked, cur = mesh0, [], [], cands
+    tops = [list(t) if t else t for t in top0]
+    p_now = list(base)
+    spacing = float(o["spacing_km"])
     for step_k in range(int(o["picks"])):
         if step_k:
-            cur = evaluate(g_adj, cov, ref, picked)
-        if not cur:
+            cur = [evaluate(ci, mesh, extra, tops) for ci, c in enumerate(cells)
+                   if not any(math.hypot(c[2] - px, c[3] - py) < spacing for px, py in picked)]
+        best = max(cur, key=lambda c: (bal(c), -c["ci"]), default=None)
+        if best is None or bal(best) <= 0:
             break
-        best = max(cur, key=bal)
-        if bal(best) <= 0:
-            break
+        e = entry(best, bal(best), mesh, extra, tops, p_now)
         nid = f"__plan{step_k + 1}__"
-        lk = {pk for pk, _, _ in best["links"]}
-        g_adj[nid] = set(lk)
-        for pk in lk:
-            g_adj.setdefault(pk, set()).add(nid)
-        planned[nid] = (best["x"], best["y"])
-        i, j = cells[best["ci"]][:2]
-        for ci, gain in new_coverage(i, j, cov):
-            cov[ci] += gain * best["p_conn"]
-        ref = resilience(g_adj, region_alive)
+        likely = [pk for pk, p, _ in best["links"] if p >= pl]
+        if not any(pk in mesh.main for pk in likely):     # joins through long shots: its likeliest main link
+            likely += [pk for pk, _, _ in best["links"] if pk in mesh.main][:1]
+        mesh = mesh.with_edges(nid, likely)
+        extra.append((nid, best["x"], best["y"]))
         picked.append((best["x"], best["y"]))
-        e = entry(best, bal(best))
-        e["after"] = {"exposed": len(ref[0]), "in_main": len(ref[1]), "two_neighbours": len(ref[2]),
-                      "expected_coverage_km2": round(sum(cov[ci] for ci in region_cells) * area, 1)}
+        # the repeater placed: each cell's best link of its sector, integrated over the site
+        i, j = cells[best["ci"]][:2]
+        for di, dj, d, po, z, qs, s in otab:
+            cj = cell_at.get((i + di, j + dj))
+            if cj is None or not cells[cj][4]:
+                continue
+            lo = loss((cells[cj][2], cells[cj][3]), (best["x"], best["y"]), d, HANDHELD_HEIGHT_M) if terrain else 0.0
+            q = sum(wq[k] * best["pconn_k"][k] * pz(po, z - lo + deltas[k]) for k in range(K))
+            if q >= floor_c and q > tops[cj][s]:
+                tops[cj][s] = q
+                p_now[cj] = p_cell(tops[cj])
+        e["after"] = {**mesh.counts(), "expected_coverage_km2": round(sum(p_now[ci] for ci in region_cells) * area, 1),
+                      "expected_people": None if people is None else round(sum(p_now[ci] * people[ci] for ci in region_cells))}
         greedy.append(e)
 
-    # upgrades of existing regional repeaters
+    # ------------------------------------------------------------------ upgrades
     up = float(o["upgrade_db"])
     upgrades = []
+    idx = {k: n for n, k in enumerate(keys)}
     for pk in sorted(region_alive):
-        n = nodes.get(pk)
-        if not n:
+        n = idx.get(pk)
+        if n is None:
             continue
-        x0, y0 = xy[pk]
-        e2, b2 = n["tx"] + up, n["rx"] + up
-        lk_all, _ = links_at(x0, y0, link_cut(e2, b2, pl), link_cut(e2, b2, P_FLOOR), e2, b2, set(), skip={pk})
-        lk = [t for t in lk_all if t[0] not in adj.get(pk, ())]
-        g2 = {u: set(vs) for u, vs in adj.items()}
-        g2.setdefault(pk, set())
-        for v, _, _ in lk:
-            g2[pk].add(v)
-            g2.setdefault(v, set()).add(pk)
-        if lk:
-            ex, main, deg = resilience(g2, region_alive)
-            parts = (len(ex0 - ex), len(main - main0), len(deg - deg0))
-        else:
-            parts = (0, 0, 0)
-        rg = W_EXPOSED * parts[0] + W_MAIN * parts[1] + W_DEG2 * parts[2]
-        cg = 0.0
-        cut_cu = range_km(model, e2, comp, P_FLOOR)
-        for ci in region_cells:
-            _, _, x, y, _ = cells[ci]
-            d = math.hypot(x - x0, y - y0)
-            if d <= cut_cu:
-                p = psym(max(d, step / 3), comp, comp, e2, b2, loss((x, y), (x0, y0), d, HANDHELD_HEIGHT_M))
-                if p > base[ci]:
-                    cg += (p - base[ci]) * area
-        upgrades.append({"pk": pk, "name": n.get("name"), "tx": round(n["tx"], 1), "score": round(rg / rmax + cg / cmax, 3),
-                         "resilience": round(rg, 1), "exposed_fixed": parts[0], "joined_main": parts[1], "second_neighbour": parts[2],
-                         "coverage_km2": round(cg, 1), "new_links": [[v, round(p, 2), round(d, 1)] for v, p, d in lk[:8]]})
-    upgrades.sort(key=lambda u: -u["score"])
+        x0, y0 = X[n], Y[n]
+        e2, b2 = TX[n] + up, RX[n] + up
+        cand = []
+        for v in range(len(keys)):
+            if v == n or keys[v] in mesh0.g.get(pk, ()):
+                continue
+            dx, dy = X[v] - x0, Y[v] - y0
+            d = math.hypot(dx, dy)
+            if d > max_km:
+                continue
+            p = pz(p_open(model, d), m0(d, loss((x0, y0), (X[v], Y[v]), d)) + min(e2 + RX[v], TX[v] + b2))
+            if p >= u_min:
+                cand.append((keys[v], sector_of(dx, dy), p, d))
+        parts, in_main, memo = [0.0, 0.0, 0.0], 0.0, {}
+        for u in U:
+            L = frozenset(v for v, s, p, _ in cand if u[s] < p)
+            g = memo.get(L)
+            if g is None:
+                g = memo[L] = (*mesh0.gain(L, anchor=pk), pk in mesh0.main or any(v in mesh0.main for v in L))
+            for t in range(3):
+                parts[t] += g[t] / draws
+            in_main += g[3] / draws
+        rg = score_of(parts)
+        cw = ca = 0.0
+        eff = min(e2, b2)
+        if in_main > 0:
+            for ci in region_cells:
+                _, _, x, y, _ = cells[ci]
+                d0 = math.hypot(x0 - x, y0 - y)
+                if d0 > cut_h:
+                    continue
+                d = max(d0, step / 3)
+                q = pz(p_open(model, d), m0(d, loss((x, y), (x0, y0), d, HANDHELD_HEIGHT_M)) + comp + eff)
+                s = sector_of(x0 - x, y0 - y)
+                tab = top0[ci]
+                if q < floor_c or q <= tab[s]:
+                    continue
+                gk = in_main * math.prod(1.0 - t for t2, t in enumerate(tab) if t2 != s) * (q - tab[s])
+                cw += gk * weight[ci]
+                ca += gk * area
+        cand.sort(key=lambda t: -t[2])
+        upgrades.append({"pk": pk, "name": nodes[pk].get("name"), "tx": round(TX[n], 1), "score": round(rg / rmax + cw / cmax, 3),
+                         "resilience": round(rg, 1), "exposed_fixed": round(parts[0], 1), "joined_main": round(parts[1], 1),
+                         "second_neighbour": round(parts[2], 1), "coverage_km2": round(ca, 1),
+                         "coverage_people": None if people is None else round(cw),
+                         "new_links": [[v, round(p, 2), round(d, 1)] for v, _, p, d in cand if p >= 0.05][:8]})
+    upgrades.sort(key=lambda u: (-u["score"], u["pk"]))
 
-    # observer sites: blind spots of the liveness model
+    # ------------------------------------------------------------------ observer sites
     blind_max = int(o["blind_observers"])
     blind = {pk: c for pk, c in (obs_count or {}).items() if c <= blind_max and pk in nodes and pk in region_alive}
     obs_sites = []
@@ -375,29 +633,41 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                         terrain_loss_db=loss(xy[pk], (x, y), d, hb=OBSERVER_HEIGHT_M)) >= pl):
                     hits.append(pk)
             if hits:
-                oc.append({"x": x, "y": y, "hits": hits, "w": sum(blind_max + 1 - blind[pk] for pk in hits)})
+                oc.append({"ci": cell_at[(i, j)], "x": x, "y": y, "hits": sorted(hits),
+                           "w": sum(blind_max + 1 - blind[pk] for pk in hits)})
         for c in ranked(oc, lambda c: c["w"] + 1e-3 * len(c["hits"]), 5):
             lat, lon = P.ll(c["x"], c["y"])
             obs_sites.append({"lat": round(lat, 5), "lon": round(lon, 5), "repeaters": c["hits"],
                               "unobserved": sum(1 for pk in c["hits"] if blind[pk] == 0), "near": where(c["x"], c["y"])})
 
     share = lambda t: sum(1 for ci in region_cells if base[ci] >= t) / len(region_cells) if region_cells else None
+    coverage = {
+        "cells": [[round(P.ll(cells[ci][2], cells[ci][3])[0], 5), round(P.ll(cells[ci][2], cells[ci][3])[1], 5), round(base[ci], 3),
+                   round(people[ci]) if people is not None else None] for ci in region_cells],
+        # each cell's best handheld link per sector (in 1/10000), for the dashboard's what-if
+        "tops": [[round(10000 * q) for q in top0[ci]] for ci in region_cells],
+        "share_50": share(0.5), "share_90": share(0.9),
+        "expected_km2": round(sum(base[ci] for ci in region_cells) * area, 1), "area_km2": round(len(region_cells) * area, 1),
+    }
+    if people is not None:
+        tot = sum(people[ci] for ci in region_cells)
+        coverage.update(people_total=round(tot), people_expected=round(sum(base[ci] * people[ci] for ci in region_cells)),
+                        people_share_50=round(sum(people[ci] for ci in region_cells if base[ci] >= 0.5) / tot, 3) if tot else None)
     return {
-        "ok": True, "assumptions": o,
+        "ok": True, "assumptions": o, "version": 3,
         # whole metres: the grid's centimetres are noise next to the 30 m EU-DEM accuracy, and halve the report
         "terrain": {**terrain.data, "elevation_m": [round(z) for z in terrain.values], "mhz": terrain.mhz} if terrain else None,
         "model": {k: model[k] for k in ("mu", "beta", "xbar", "c", "tau", "block_a0", "block_a1", "nu")},
+        "sigma_db": sigma, "unit": unit, "weights": {"exposed": W_EXPOSED, "main": W_MAIN, "second": W_DEG2},
+        "population": population.meta() if people is not None else None,
         "blind": {pk: c for pk, c in blind.items()},
         "grid": {"step_km": step, "lat0": P.lat0, "lon0": P.lon0, "kx": P.kx, "ky": P.ky},
-        "coverage": {
-            "cells": [[round(P.ll(cells[ci][2], cells[ci][3])[0], 5), round(P.ll(cells[ci][2], cells[ci][3])[1], 5), round(base[ci], 3)]
-                      for ci in region_cells],
-            "share_50": share(0.5), "share_90": share(0.9),
-            "expected_km2": round(sum(base[ci] for ci in region_cells) * area, 1), "area_km2": round(len(region_cells) * area, 1),
-        },
-        "base": {"exposed": len(ex0), "in_main": len(main0), "two_neighbours": len(deg0), "region_alive": len(region_alive)},
+        "coverage": coverage,
+        "base": {**mesh0.counts(), "region_alive": len(region_alive), "evidence_links": len(ev)},
+        "evidence_edges": sorted(ev),
         "sites": sites, "greedy": greedy, "upgrades": upgrades[:15], "observer_sites": obs_sites,
         "nodes": {pk: [round(n["lat"], 5), round(n["lon"], 5), round(n["tx"], 2), round(n["rx"], 2), int(bool(n.get("region")))] for pk, n in nodes.items()},
         "region_alive": sorted(region_alive),
-        "reach_km": round(reach, 1),
+        "main": sorted(mesh0.main),
+        "normalizers": {"resilience": rmax, "coverage": cmax},
     }

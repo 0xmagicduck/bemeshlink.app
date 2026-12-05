@@ -1,7 +1,38 @@
 import json
+import math
+import random
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from meshinsight import planner as P
+from meshinsight.population import DEFAULT, Population
+from meshinsight.terrain import Terrain
+
+
+class FakePopulation:
+    """Residents per grid cell from a function of the cell index."""
+
+    def __init__(self, fn):
+        self.fn = fn
+
+    def per_cell(self, proj, step, keys):
+        return {k: self.fn(*k) for k in keys}
+
+    def meta(self):
+        return {"source": "test", "dataset": "test", "license": "test"}
+
+
+def ring(projection, radius, n=8):
+    nodes = {}
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        lat, lon = projection.ll(radius * math.sin(a), radius * math.cos(a))
+        nodes[f"r{k}"] = dict(lat=lat, lon=lon, name=f"r{k}", tx=0, rx=0, region=True)
+    adj = {f"r{k}": {f"r{(k - 1) % n}", f"r{(k + 1) % n}"} for k in range(n)}
+    return nodes, adj
 
 
 class TestPlanner(unittest.TestCase):
@@ -19,7 +50,36 @@ class TestPlanner(unittest.TestCase):
         exposed, main, two = P.resilience(self.graph, set(self.graph))
         self.assertEqual(main, set(self.graph))
         self.assertEqual(two, {'b'})
-        self.assertTrue(exposed)
+        self.assertEqual(exposed, {'c'})          # a symmetric split keeps the smaller key
+
+    def test_an_island_is_outside_the_main_mesh_not_exposed(self):
+        graph = {**self.graph, 'x': set()}
+        exposed, main, _ = P.resilience(graph, set(graph))
+        self.assertEqual(exposed, {'c'})
+        self.assertNotIn('x', main)
+
+    def test_incremental_gain_matches_a_rebuild(self):
+        rnd = random.Random(7)
+        checked = 0
+        for _ in range(2000):
+            n = rnd.randint(3, 14)
+            names = [f"n{i}" for i in range(n)]
+            adj = {u: set() for u in names}
+            for u in names:
+                for v in names:
+                    if u < v and rnd.random() < 0.22:
+                        adj[u].add(v)
+                        adj[v].add(u)
+            region = {u for u in names if rnd.random() < 0.7}
+            mesh = P.Mesh(adj, region)
+            links = set(rnd.sample(names, rnd.randint(1, min(5, n))))
+            self.assertEqual(mesh.gain(links), mesh.recompute(links) if len(links) >= 2 else (0, 0, 0))
+            anchor = rnd.choice(names)
+            new = links - {anchor} - adj[anchor]
+            if new:
+                self.assertEqual(mesh.gain(new, anchor=anchor), mesh.recompute(new, anchor=anchor))
+                checked += 1
+        self.assertGreater(checked, 800)
 
     def test_plan_proposes_connected_sites_and_never_reduces_coverage(self):
         projection = P.Proj(*self.center)
@@ -33,12 +93,153 @@ class TestPlanner(unittest.TestCase):
         self.assertTrue(res['greedy'])
         self.assertTrue(res['observer_sites'])
         self.assertEqual(res['base']['two_neighbours'], 1)
+        self.assertEqual(res['unit'], 'km2')
         coverage = [res['coverage']['expected_km2']] + [s['after']['expected_coverage_km2'] for s in res['greedy']]
         self.assertEqual(coverage, sorted(coverage))
-        self.assertTrue(all(s['n_links'] and 0 <= s['p_connected'] <= 1 for s in res['greedy']))
+        self.assertTrue(all(0.5 <= s['p_connected'] <= 1 for s in res['greedy']))
+        # the first repeater takes both ends off their single point of failure
+        self.assertGreater(res['greedy'][0]['exposed_fixed'], 0)
         json.dumps(res, allow_nan=False)
+        again = P.plan(self.model.copy(), nodes, self.graph, set(self.graph), self.center, 4,
+                       {'grid_km': 1, 'margin_km': 0, 'spacing_km': 2}, obs_count={'a': 0, 'c': 1})
+        self.assertEqual(json.dumps(res, sort_keys=True), json.dumps(again, sort_keys=True))
+
+    def test_a_gap_is_planned_without_any_single_likely_link(self):
+        """Regression: a populated gap ringed by repeaters 4.5 km away, each link about 30 %.
+        No link is more likely than not, yet the repeater joins the mesh with P ~ 0.94; the
+        planner used to propose nothing there."""
+        projection = P.Proj(*self.center)
+        nodes, adj = ring(projection, 4.5)
+        crowd = FakePopulation(lambda i, j: 5000 if abs(i) <= 1 and abs(j) <= 1 else 10)
+        res = P.plan(self.model.copy(), nodes, adj, set(nodes), self.center, 6,
+                     {'grid_km': 1, 'margin_km': 0, 'spacing_km': 2, 'picks': 1}, population=crowd)
+        first = res['greedy'][0]
+        self.assertEqual(res['unit'], 'people')
+        self.assertLessEqual(math.hypot(*projection.xy(first['lat'], first['lon'])), 1.5)
+        self.assertEqual(first['n_links'], 0)
+        self.assertGreater(first['p_connected'], 0.8)
+        self.assertGreater(first['coverage_people'], 10000)
+        self.assertGreater(first['people_50'], 0)
+        self.assertIsNotNone(first['offset_p90_db'])
+        self.assertEqual(res['sites']['coverage'][0]['lat'], first['lat'])
+
+    def test_residents_steer_the_plan(self):
+        projection = P.Proj(*self.center)
+        nodes = {}
+        for key, x in (('w', -1.0), ('e', 1.0)):
+            lat, lon = projection.ll(x, 0)
+            nodes[key] = dict(lat=lat, lon=lon, name=key, tx=0, rx=0, region=True)
+        adj = {'w': {'e'}, 'e': {'w'}}
+        cfg = {'grid_km': 1, 'margin_km': 0, 'spacing_km': 2, 'picks': 1}
+        for side in (-1, 1):
+            crowd = FakePopulation(lambda i, j, side=side: 3000 if i * side >= 3 else 0)
+            res = P.plan(self.model.copy(), nodes, adj, set(nodes), self.center, 6, cfg, population=crowd)
+            x, _ = projection.xy(res['greedy'][0]['lat'], res['greedy'][0]['lon'])
+            self.assertGreater(x * side, 1.5)
+
+    def test_evidence_links_join_rare_relays(self):
+        projection = P.Proj(*self.center)
+        nodes = {}
+        for key, x in zip(('a', 'b', 'q'), (-1, 0, 1)):
+            lat, lon = projection.ll(x, 0)
+            nodes[key] = dict(lat=lat, lon=lon, name=key, tx=0, rx=0, region=True)
+        adj = {'a': {'b'}, 'b': {'a'}}
+        cfg = {'grid_km': 1, 'margin_km': 0}
+        alone = P.plan(self.model.copy(), nodes, adj, set(nodes), self.center, 3, cfg)
+        joined = P.plan(self.model.copy(), nodes, adj, set(nodes), self.center, 3, cfg, evidence=[('q', 'b')])
+        self.assertEqual(alone['base']['in_main'], 2)
+        self.assertEqual(joined['base']['in_main'], 3)
+        self.assertEqual(joined['evidence_edges'], [['b', 'q']])
+        self.assertIn('q', joined['main'])
+
+    def test_lattice_is_stratified_per_sector(self):
+        pts = P.lattice(31)
+        for s in range(P.SECTORS):
+            col = sorted(p[s] for p in pts)
+            self.assertTrue(all(abs(v - (k + 0.5) / 31) < 1e-12 for k, v in enumerate(col)))
 
     def test_unavailable_model_and_invalid_grid(self):
         self.assertFalse(P.plan({'ok': False}, {}, {}, set(), self.center, 4)['ok'])
         with self.assertRaises(ValueError):
             P.plan(self.model.copy(), {}, {}, set(), self.center, 4, {'grid_km': 0})
+
+
+class TestPopulation(unittest.TestCase):
+    def test_cells_receive_the_nearest_hexagons(self):
+        projection = P.Proj(50.85, 4.35)
+        pop = Population({"scale": 1e-4, "points": [
+            [round(lat * 1e4), round(lon * 1e4), n] for lat, lon, n in (
+                (*projection.ll(0.2, 0.1), 100), (*projection.ll(1.1, -0.2), 40), (*projection.ll(30, 30), 7))]})
+        cells = pop.per_cell(projection, 1.0, [(0, 0), (1, 0), (2, 0)])
+        self.assertEqual(cells, {(0, 0): 100, (1, 0): 40, (2, 0): 0})
+
+    def test_packaged_belgian_grid(self):
+        pop = Population.load(DEFAULT)
+        total = sum(n for *_, n in pop.points)
+        self.assertGreater(total, 11_000_000)
+        self.assertLess(total, 12_500_000)
+        projection = P.Proj(50.8503, 4.3517)
+        brussels = pop.per_cell(projection, 1.0, [(i, j) for i in range(-6, 7) for j in range(-6, 7)])
+        self.assertGreater(sum(brussels.values()), 500_000)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TestJavaScriptParity(unittest.TestCase):
+    def test_what_if_matches_the_planner(self):
+        """The dashboard's click-to-test (planSite) scores the published sites as planner.py does."""
+        center = (50.8503, 4.3517)
+        projection = P.Proj(*center)
+        rng = random.Random(5)
+        nodes, adj = {}, {}
+        for k in range(22):
+            x, y = rng.uniform(-9, 9), rng.uniform(-9, 9)
+            lat, lon = projection.ll(x, y)
+            # as published: positions to 5 decimals, effects to 2
+            nodes[f"n{k:02d}"] = dict(lat=round(lat, 5), lon=round(lon, 5), name=f"n{k}", tx=round(rng.gauss(0, 2), 2),
+                                      rx=round(rng.gauss(0, 3), 2), region=k % 7 != 0)
+        keys = sorted(nodes)
+        for u in keys:
+            for v in keys:
+                if u < v:
+                    d = math.hypot(*(a - b for a, b in zip(projection.xy(nodes[u]["lat"], nodes[u]["lon"]),
+                                                           projection.xy(nodes[v]["lat"], nodes[v]["lon"]))))
+                    if d < 3.2 and rng.random() < 0.6:
+                        adj.setdefault(u, set()).add(v)
+                        adj.setdefault(v, set()).add(u)
+        region = {k for k in keys if nodes[k]["region"]}
+        model = {'ok': True, 'mu': -38.5, 'beta': -28.3, 'xbar': 1.456, 'c': -12.8, 'tau': 8.07, 'sigma_tx': 4.0,
+                 'omega': 2, 'block_a0': -2.48, 'block_a1': 1.0, 'nu': 4}
+        crowd = FakePopulation(lambda i, j: 400 + 300 * ((i * 7 + j * 3) % 5))
+        grid = json.loads((Path(__file__).resolve().parent.parent / "meshinsight" / "brussels-eudem.json").read_text())
+        terrain = Terrain({**grid, "elevation_m": [round(z) for z in grid["elevation_m"]]})   # as published
+        res = P.plan(model, nodes, adj, region, center, 10, {'grid_km': 1.5, 'margin_km': 1.5, 'picks': 1, 'top': 4},
+                     terrain=terrain, population=crowd, evidence=[("n03", "n11")])
+        sites = res['sites']['balanced'] + res['sites']['coverage'] + res['sites']['resilience']
+        self.assertTrue(sites)
+        harness = (Path(__file__).resolve().parent.parent / "meshinsight" / "web" / "js" / "30-models.js").read_text(encoding="utf-8") + """
+  const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+  const C = planContext(input.planner, input.edges);
+  console.log(JSON.stringify(input.sites.map(([lat, lon]) => planSite(C, lat, lon, input.off))));
+"""
+        edges = sorted({tuple(sorted((u, v))) for u, vs in adj.items() for v in vs})
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "in.json").write_text(json.dumps({"planner": json.loads(json.dumps(res)), "edges": edges,
+                                                         "sites": [[s['lat'], s['lon']] for s in sites], "off": 0.0}))
+            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+        for js, py in zip(json.loads(out.stdout), sites):
+            self.assertAlmostEqual(js["p_connected"], py["p_connected"], delta=2e-3)
+            # published positions are rounded to about a metre, which moves a street-level knife-edge
+            # loss near its onset by a few tenths of a dB: a percent or two of a site's coverage
+            self.assertAlmostEqual(js["coverage_people"], py["coverage_people"], delta=max(3, 0.025 * py["coverage_people"]))
+            self.assertAlmostEqual(js["coverage_km2"], py["coverage_km2"], delta=max(0.06, 0.025 * py["coverage_km2"]))
+            for key in ("resilience", "exposed_fixed", "joined_main", "second_neighbour"):
+                self.assertAlmostEqual(js[key], py[key], delta=0.06, msg=key)
+            self.assertEqual(js["offset_p50_db"], py["offset_p50_db"])
+            self.assertEqual(js["offset_p90_db"], py["offset_p90_db"])
+            self.assertEqual(js["n_links"], py["n_links"])
+            self.assertEqual([l[0] for l in js["links"][:3]], [l[0] for l in py["links"][:3]])

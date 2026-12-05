@@ -17,6 +17,7 @@ from . import coverage as COV
 from . import graph as G
 from . import history as HI
 from . import planner as PL
+from . import population as POP
 from . import packets as PK
 from . import prefixes as PX
 from . import radio as RM
@@ -34,6 +35,7 @@ MEMORY_HALF_LIFE_S = 7 * 86400.0   # link memory: a confident link counts half a
 MEMORY_MIN_JOINT = 0.9    # pair posterior a link needs (memory-free pass) to enter the memory
 VALIDATION_MAX = 400      # packets of the built-in validation (2-3 byte hops truncated to 1 byte)
 EDGE_MIN_W = 2.0          # expected packets for a link to count in topology
+EVIDENCE_MIN_P = 0.2      # a rarer link still joins the planner's relay graph when the radio model gives it this much
 FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must have happened *during* the silence,
                              # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
 SETTLE_S = 300.0          # late observations keep arriving: judge silences up to 5 min before data end
@@ -1084,8 +1086,35 @@ class Analyzer:
                          "region": pk in self.region_relays, "tx": model["tx"].get(pk, 0.0), "rx": model["rx"].get(pk, 0.0)}
         obs_rx = _median([model["rx"][o] for o in self.radio["cal"] if o in model["rx"]], 0.0)
         obs_count = {pk: live[pk]["observers"] for pk in topo["region_alive"] if pk in live}
+        pop_file = self.cfg.get("population_file", POP.DEFAULT)
+        population = POP.cached(str(pop_file)) if pop_file else None
         return PL.plan(model, nodes, topo["live_adj"], topo["region_alive"], self.region_center, self.region_radius,
-                       self.cfg.get("planner", {}), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain)
+                       self.cfg.get("planner", {}), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain,
+                       population=population, evidence=self._evidence_links(topo))
+
+    def _evidence_links(self, topo) -> list[tuple[str, str]]:
+        """Relay links seen too rarely for the topology (EDGE_MIN_W) but that the radio model finds
+        plausible (P >= EVIDENCE_MIN_P both ways), with a live regional repeater at one end. A
+        repeater that relays a few packets a day has only such links and otherwise looks like an
+        island: the planner then spends a repeater on joining what is already joined."""
+        m = self.radio["model"]
+        live = topo["live_adj"]
+        region, alive = topo["region_alive"], topo["alive"]
+        out = []
+        for (u, v), e in self.edges.items():
+            if e["w"] >= EDGE_MIN_W or not (u in region or v in region):
+                continue
+            if any(x in self.region_relays and x not in alive for x in (u, v)) or v in live.get(u, ()):
+                continue
+            d = self.dist(u, v)
+            if d is None:
+                continue
+            loss = self._terrain_loss(u, v, d)
+            p = min(RM.p_link(m, d, m["tx"].get(u, 0.0), m["rx"].get(v, 0.0), terrain_loss_db=loss),
+                    RM.p_link(m, d, m["tx"].get(v, 0.0), m["rx"].get(u, 0.0), terrain_loss_db=loss))
+            if p >= EVIDENCE_MIN_P:
+                out.append((u, v))
+        return sorted(out)
 
     def coverage_section(self, topo):
         """"Can I connect here?": P(reach the main mesh) on a grid over the region (coverage.py)."""

@@ -63,20 +63,33 @@
     for (const u of adj.keys()) if (!disc.has(u)) dfs(u, null);
     return aps;
   }
-  // (exposed, main, two neighbours) among live regional repeaters, as planner.resilience
+  const minKey = (c) => { let m = null; for (const v of c) if (m === null || v < m) m = v; return m; };
+  // (exposed, main, two neighbours) among live regional repeaters, as planner.Mesh: the main mesh
+  // is the largest group (then more regional repeaters, then the smallest key); a regional
+  // repeater is exposed when it is in the main mesh and a single failure cuts it off
   function resilience(adj, region) {
-    const main = components(adj, region)[0] || new Set();
+    const g = new Map();
+    const touch = (u) => { if (!g.has(u)) g.set(u, new Set()); return g.get(u); };
+    for (const [u, vs] of adj) { touch(u); for (const v of vs) { touch(u).add(v); touch(v).add(u); } }
+    region.forEach(touch);
+    const nReg = (c) => { let k = 0; for (const v of c) if (region.has(v)) k++; return k; };
+    const comps = components(g).map((c) => [c, c.size, nReg(c), minKey(c)])
+      .sort((a, b) => b[1] - a[1] || b[2] - a[2] || (a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : 0));
+    const main = comps.length ? comps[0][0] : new Set();
+    const sub = new Map([...main].map((u) => [u, g.get(u)]));
     const exposed = new Set();
-    for (const a of cutVertices(adj)) {
-      const sub = new Map();
-      for (const [k, vs] of adj) if (k !== a) sub.set(k, new Set([...vs].filter((v) => v !== a)));
-      const comps = components(sub, [...region].filter((r) => r !== a));
-      let best = null, bk = -1;
-      for (const c of comps) { let k = 0; for (const v of c) if (main.has(v)) k++; if (k > bk) { bk = k; best = c; } }
-      for (const c of comps) if (c !== best) for (const v of c) if (region.has(v)) exposed.add(v);
+    for (const a of [...cutVertices(sub)].sort()) {
+      const rest = new Map();
+      for (const [k, vs] of sub) if (k !== a) rest.set(k, new Set([...vs].filter((v) => v !== a)));
+      const pieces = components(rest).map((c) => {
+        let deg = 0;
+        for (const v of c) deg += g.get(v).size;
+        return [c, c.size, deg, minKey(c)];
+      }).sort((x, y) => y[1] - x[1] || y[2] - x[2] || (x[3] < y[3] ? -1 : x[3] > y[3] ? 1 : 0));
+      pieces.slice(1).forEach(([c]) => { for (const v of c) if (region.has(v)) exposed.add(v); });
     }
-    const two = new Set([...region].filter((u) => (adj.get(u) || new Set()).size >= 2));
-    return { exposed, main: new Set([...main].filter((u) => region.has(u))), mainAll: main, two };
+    const two = new Set([...region].filter((u) => g.get(u).size >= 2));
+    return { exposed, main: new Set([...main].filter((u) => region.has(u))), mainAll: main, two, g };
   }
   // "Can I connect here?": the same computation as coverage.py, so the position never leaves the
   // browser. P(reach the main mesh) for a device at a point: Gauss-Hermite quadrature over the
@@ -150,6 +163,127 @@
     const advice = byDevice.street >= 0.8 ? "street_good" : byDevice.street >= 0.5 ? "street_likely"
       : byDevice.window >= 0.5 ? "window" : byDevice.roof >= 0.5 ? "roof" : "repeater";
     return { p: byDevice[device], byDevice, advice, best, km: Math.hypot((lon - R.gr.lon0) * R.gr.kx, (lat - R.gr.lat0) * R.gr.ky) };
+  }
+  // ------------------------------------------------------- planner what-if
+  // The planner's evaluation of one site (planner.py), so clicking the map scores a repeater
+  // exactly as the published lists do: the site's own effect delta ~ N(offset, sigma^2) by 3-point
+  // Gauss-Hermite quadrature, one chance per 45° sector, the expected resilience over the same
+  // rank-1 lattice draws, and the residents gained against each cell's best link per sector.
+  function planLattice(n) {
+    const gen = [];
+    for (let s = 0; s < 8; s++) { let g = 1; for (let k = 0; k < s; k++) g = (g * 3) % n; gen.push(g || 1); }
+    return Array.from({ length: n }, (_, m) => gen.map((g) => (((m * g) % n) + 0.5) / n));
+  }
+  function planContext(P, liveEdges) {
+    if (!P?.ok) return null;
+    const gr = P.grid, adj = new Map();
+    const link = (u, v) => { if (!adj.has(u)) adj.set(u, new Set()); if (!adj.has(v)) adj.set(v, new Set()); adj.get(u).add(v); adj.get(v).add(u); };
+    liveEdges.forEach(([u, v]) => link(u, v));
+    (P.evidence_edges || []).forEach(([u, v]) => link(u, v));
+    const region = new Set(P.region_alive);
+    const xy = (lat, lon) => [(lon - gr.lon0) * gr.kx, (lat - gr.lat0) * gr.ky];
+    const nodes = Object.entries(P.nodes).map(([pk, n]) => ({ pk, lat: n[0], lon: n[1], tx: n[2], rx: n[3], region: !!n[4], xy: xy(n[0], n[1]) }));
+    const tops = P.coverage.tops || [];
+    const cells = P.coverage.cells.map(([lat, lon, p, people], k) => ({ lat, lon, p, people: people || 0, xy: xy(lat, lon),
+      top: (tops[k] || [0, 0, 0, 0, 0, 0, 0, 0]).map((q) => q / 10000) }));
+    return { P, M: P.model, A: P.assumptions, gr, terrain: P.terrain, sigma: Math.max(0, P.sigma_db || 0), adj, region,
+      base: resilience(adj, region), nodes, cells, xy, U: planLattice(Math.max(1, P.assumptions.draws || 31)), people: P.unit === "people" };
+  }
+  function planGain(C, links) {
+    const L = links.filter((v) => C.base.g.has(v));
+    if (L.length < 2) return [0, 0, 0];
+    const g2 = new Map([...C.base.g].map(([k, vs]) => [k, new Set(vs)]));
+    g2.set("__new__", new Set(L));
+    L.forEach((v) => g2.get(v).add("__new__"));
+    const r = resilience(g2, C.region), b = C.base;
+    const count = (A, B) => { let k = 0; for (const v of A) if (!B.has(v)) k++; return k; };
+    return [count(b.exposed, r.exposed), count(r.main, b.main), count(r.two, b.two)];
+  }
+  function planSite(C, lat, lon, off) {
+    const { A, M } = C, W = C.P.weights || { exposed: 3, main: 4, second: 1 };
+    const quad = C.sigma > 0 ? GH[3] : GH[1], K = quad.length;
+    const deltas = quad.map(([z]) => off + z * C.sigma), wq = quad.map(([, w]) => w);
+    const [x, y] = C.xy(lat, lon), site = [lat, lon], step = C.gr.step_km;
+    const m0 = (d) => RM.mean(M, d) - M.c;
+    const pz = (po, z) => po * t4(z / M.tau);
+    const cellP = (tab) => 1 - tab.reduce((a, q) => a * (1 - q), 1);
+    const rows = [];
+    for (const n of C.nodes) {
+      const dx = n.xy[0] - x, dy = n.xy[1] - y, d = Math.hypot(dx, dy);
+      if (d > A.max_link_km) continue;
+      const po = RM.open(M, d);
+      let z = m0(d) + Math.min(n.tx, n.rx);
+      if (pz(po, z + deltas[K - 1]) < 0.01) continue;      // planner.LINK_FLOOR
+      if (C.terrain) z -= terrainLoss(C.terrain, site, [n.lat, n.lon], d);
+      rows.push({ pk: n.pk, s: sectorOf(dx, dy), po, z, d, ps: deltas.map((dk) => pz(po, z + dk)) });
+    }
+    const inMain = rows.filter((r) => C.base.mainAll.has(r.pk));
+    const pconn = deltas.map((_, k) => {
+      const best = new Float64Array(8);
+      inMain.forEach((r) => { if (r.ps[k] > best[r.s]) best[r.s] = r.ps[k]; });
+      return cellP(best);
+    });
+    const pConn = pconn.reduce((a, p, k) => a + wq[k] * p, 0);
+    // residents and km² gained
+    let covW = 0, covA = 0, people50 = 0;
+    const area = step * step, comp = A.companion_offset_db, floor = A.coverage_floor;
+    for (const c of C.cells) {
+      const d = Math.max(Math.hypot(x - c.xy[0], y - c.xy[1]), step / 3);
+      const po = RM.open(M, d), z = m0(d) + comp;
+      let qs = deltas.map((dk) => pz(po, z + dk));
+      const s = sectorOf(x - c.xy[0], y - c.xy[1]), tab = c.top;
+      if (qs[K - 1] < floor || qs[K - 1] <= tab[s]) continue;
+      if (C.terrain) {
+        const lo = terrainLoss(C.terrain, [c.lat, c.lon], site, d, 1.5, 15);
+        if (lo) qs = deltas.map((dk) => pz(po, z - lo + dk));
+      }
+      let rest = 1;
+      tab.forEach((q, t) => { if (t !== s) rest *= 1 - q; });
+      let acc = 0;
+      qs.forEach((q, k) => {
+        if (q < floor || q <= tab[s]) return;
+        const gk = rest * (q - tab[s]) * wq[k] * pconn[k];
+        covW += gk * (C.people ? c.people : area);
+        covA += gk * area;
+        acc += gk;
+      });
+      if (C.people && c.p < 0.5 && c.p + acc >= 0.5) people50 += c.people;
+    }
+    // expected resilience over the lattice draws
+    const parts = [0, 0, 0], umin = 0.5 / C.U.length;
+    const ub = rows.filter((r) => r.ps[K - 1] >= umin).map((r) => r.pk);
+    const ubg = ub.length >= 2 ? planGain(C, ub) : [0, 0, 0];
+    if (W.exposed * ubg[0] + W.main * ubg[1] + W.second * ubg[2] > 0) {
+      const memo = new Map();
+      for (let k = 0; k < K; k++) {
+        const cand = rows.filter((r) => r.ps[k] >= umin);
+        if (cand.length < 2) continue;
+        for (const u of C.U) {
+          const L = cand.filter((r) => u[r.s] < r.ps[k]).map((r) => r.pk).sort();
+          const key = L.join(",");
+          if (!memo.has(key)) memo.set(key, planGain(C, L));
+          memo.get(key).forEach((v, t) => { parts[t] += (wq[k] * v) / C.U.length; });
+        }
+      }
+    }
+    // the site quality that joins with 50 % and 90 % probability
+    let off50 = null, off90 = null;
+    for (let o = -10; o <= 20 && off90 === null; o++) {
+      let p = 0;
+      quad.forEach(([zq, w]) => {
+        const best = new Float64Array(8);
+        inMain.forEach((r) => { const q = pz(r.po, r.z + o + zq * C.sigma); if (q > best[r.s]) best[r.s] = q; });
+        p += w * cellP(best);
+      });
+      if (off50 === null && p >= 0.5) off50 = o;
+      if (p >= 0.9) off90 = o;
+    }
+    const pbar = rows.map((r) => [r.pk, r.ps.reduce((a, p, k) => a + wq[k] * p, 0), r.d]).sort((a, b) => b[1] - a[1]);
+    return { lat, lon, near: null, p_connected: pConn, coverage_people: C.people ? covW : null, coverage_km2: covA,
+      people_50: C.people ? people50 : null, exposed_fixed: parts[0], joined_main: parts[1], second_neighbour: parts[2],
+      resilience: W.exposed * parts[0] + W.main * parts[1] + W.second * parts[2],
+      links: pbar.filter((t) => t[1] >= 0.05).slice(0, 10), n_links: pbar.filter((t) => t[1] >= A.p_link).length,
+      expected_links: pbar.reduce((a, t) => a + t[1], 0), offset_p50_db: off50, offset_p90_db: off90 };
   }
   // ------------------------------------------------------------ free prefixes
   // Port of prefixes.py: risk that a path-hash prefix is already held by an active relay in reach
