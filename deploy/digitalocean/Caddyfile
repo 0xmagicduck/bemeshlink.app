@@ -1,5 +1,5 @@
-brumesh.arborisis.com {
-	root * /srv/brumesh/site
+(mesh-dashboard) {
+	root * {args[0]}
 	encode zstd gzip
 	header {
 		X-Content-Type-Options nosniff
@@ -9,15 +9,11 @@ brumesh.arborisis.com {
 		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; base-uri 'none'; worker-src 'self'; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'"
 		Cache-Control "public, max-age=60, must-revalidate"
 	}
-	handle /healthz {
-		header Cache-Control no-store
-		try_files /health.json =503
-		file_server
-	}
+	import {args[2]} {args[1]}
 	@api path /api/v1 /api/v1/* /api.html /api.en.html /openapi.json
 	handle @api {
 		header Cache-Control no-cache
-		reverse_proxy 127.0.0.1:8081
+		reverse_proxy 127.0.0.1:{args[1]}
 	}
 	@public path / /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png
 	handle @public {
@@ -29,3 +25,47 @@ brumesh.arborisis.com {
 		respond 404
 	}
 }
+
+(mesh-brussels) {
+	handle /healthz {
+		header Cache-Control no-store
+		try_files /health.json =503
+		file_server
+	}
+}
+
+(mesh-regional-health) {
+	handle /healthz {
+		header Cache-Control no-store
+		reverse_proxy 127.0.0.1:{args[0]}
+	}
+}
+
+(mesh-regular) {
+	import mesh-regional-health {args[0]}
+}
+
+(mesh-national) {
+	import mesh-regional-health {args[0]}
+	@portal_fr path /
+	handle @portal_fr {
+		rewrite * /belgium.html
+		file_server
+	}
+	@portal_nl path /nl
+	handle @portal_nl {
+		rewrite * /belgium.nl.html
+		file_server
+	}
+	@portal_en path /en
+	handle @portal_en {
+		rewrite * /belgium.en.html
+		file_server
+	}
+}
+
+brumesh.arborisis.com {
+	import mesh-dashboard /srv/brumesh/site 8081 mesh-brussels
+}
+
+import /etc/caddy/brumesh-regions/*.caddy

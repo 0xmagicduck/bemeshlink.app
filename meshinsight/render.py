@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .api import MCP_PATH, PREFIX, openapi
+from .belgium import PORTAL
 
 WEB = Path(__file__).with_name("web")
 
@@ -54,14 +55,20 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
     gen_dt = datetime.fromtimestamp(m["generated"], tz=timezone.utc)
     gen = gen_dt.strftime("%Y-%m-%d %H:%M UTC")
     sources = ", ".join(sorted({s["source"].split(":")[0] for s in m["sources"]}))
-    region = "Bruxelles" if french and m["region"]["name"] == "Brussels" else m["region"]["name"]
-    title = f"BruMesh Insight · Réseau MeshCore de {region}" if french else f"BruMesh Insight · {region} MeshCore health"
+    region_meta = m["region"]
+    region = region_meta["name"]
+    if french:
+        region = region_meta.get("name_fr", "Bruxelles" if region == "Brussels" else region)
+    brand = region_meta.get("brand", "BruMesh")
+    title = f"{brand} Insight · MeshCore · {region}" if french else f"{brand} Insight · {region} MeshCore health"
     other = "en" if french else "fr"
     template = (WEB / "index.html").read_text(encoding="utf-8")
     out = _localize_template(template, messages) if french else template
     assets = {
         "__TITLE__": html.escape(title),
         "__REGION__": html.escape(region),
+        "__BRAND__": html.escape(brand),
+        "__PORTAL__": PORTAL,
         "__LANG__": lang,
         "__OTHER_LANG__": other,
         "__OTHER_LANG_SHORT__": other.upper(),
@@ -112,7 +119,7 @@ def _api_field(parameter, messages):
     return f'<label><code>{name}</code><span class="sub">{description}</span>{control}</label>'
 
 
-def render_api(lang="fr", origin=""):
+def render_api(lang="fr", origin="", brand="BruMesh"):
     french = lang == "fr"
     messages = json.loads((WEB / "api.fr.json").read_text(encoding="utf-8")) if french else {}
     template = _localize_template((WEB / "api.html").read_text(encoding="utf-8"), messages)
@@ -132,6 +139,7 @@ def render_api(lang="fr", origin=""):
             f'<button type="submit" class="btn" hidden>{open_response}</button></form></details>'
         )
     assets = {
+        "__BRAND__": html.escape(brand),
         "__LANG__": lang,
         "__OTHER_LANG__": "en" if french else "fr",
         "__OTHER_LANG_SHORT__": "EN" if french else "FR",

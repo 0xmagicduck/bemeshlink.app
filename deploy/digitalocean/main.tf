@@ -33,6 +33,10 @@ locals {
   domain = "arborisis.com"
   host   = "brumesh"
   bucket = "brumesh-arborisis-history"
+  mesh_hosts = toset([
+    for region in values(jsondecode(file("${path.module}/../../meshinsight/belgium-regions.json"))) :
+    region.host if region.host != local.host
+  ])
 }
 
 resource "digitalocean_ssh_key" "admin" {
@@ -127,6 +131,15 @@ resource "digitalocean_record" "app" {
   name   = local.host
   value  = digitalocean_reserved_ip.public.ip_address
   ttl    = 300
+}
+
+resource "digitalocean_record" "regions" {
+  for_each = var.publish_dns ? local.mesh_hosts : toset([])
+  domain   = local.domain
+  type     = "A"
+  name     = each.key
+  value    = digitalocean_reserved_ip.public.ip_address
+  ttl      = 300
 }
 
 resource "digitalocean_spaces_bucket" "history" {

@@ -1,4 +1,5 @@
 {
+  "Belgian networks": "Réseaux belges",
   " d": " j",
   " dB/decade": " dB par décade",
   " node(s) depend on it": " nœud(s) en dépendent",
@@ -39,7 +40,7 @@
   "Best regional repeater ↔ average node": "Meilleur répéteur régional ↔ nœud moyen",
   "Bridge": "Liaison critique",
   "Bridge link": "Liaison critique",
-  "BruMesh Insight · __WINDOW__ h window · __SOURCES__ · computed in __COMPUTE__ s": "BruMesh Insight · Fenêtre de __WINDOW__ h · __SOURCES__ · Calcul en __COMPUTE__ s",
+  "__BRAND__ Insight · __WINDOW__ h window · __SOURCES__ · computed in __COMPUTE__ s": "__BRAND__ Insight · Fenêtre de __WINDOW__ h · __SOURCES__ · Calcul en __COMPUTE__ s",
   "Calibrated": "Étalonné",
   "Calibration of every observer from its SNR and RSSI, and its part in the censored model.": "Étalonnage de chaque observateur à partir de son SNR et de son RSSI, et paramètres estimés par le modèle censuré.",
   "Censored radio": "Radio censurée",
@@ -536,7 +537,7 @@
   "No summary in this report.": "Ce rapport ne contient pas de synthèse.",
   "Nothing needs attention": "Rien à signaler",
   "Observer-corrected signal": "Signal corrigé des observateurs",
-  "One jump of a message from one radio to the next. Crossing Brussels often takes several hops.": "Le passage d’un message d’une radio à la suivante. Traverser Bruxelles demande souvent plusieurs sauts.",
+  "One jump of a message from one radio to the next. Crossing a region often takes several hops.": "Le passage d’un message d’une radio à la suivante. Traverser une région demande souvent plusieurs sauts.",
   "Open the map": "Ouvrir la carte",
   "Path hash": "Hash de chemin",
   "Path hashes": "Hash de chemin",

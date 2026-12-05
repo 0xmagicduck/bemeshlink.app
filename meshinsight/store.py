@@ -101,7 +101,7 @@ def text_to_path(text: str) -> list[str]:
 class Store:
     def __init__(self, path: str | Path, verify_signatures: bool = True):
         self.path = Path(path)
-        self.conn = sqlite3.connect(str(self.path), timeout=60)
+        self.conn = sqlite3.connect(str(self.path), timeout=60, uri=True)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         if "direction" not in {row["name"] for row in self.conn.execute("PRAGMA table_info(observations)")}:
@@ -111,6 +111,13 @@ class Store:
             self.conn.commit()
         self.verify_signatures = verify_signatures
         self._pending = 0
+
+    def attach_observations(self, path: str | Path):
+        """Read the collector's raw data while keeping derived state in this store."""
+        source = Path(path).resolve(strict=True).as_uri() + "?mode=ro"
+        self.conn.execute("ATTACH DATABASE ? AS feed", (source,))
+        for table in ("nodes", "observers", "packets", "observations", "adverts", "ingest_stats"):
+            self.conn.execute(f"CREATE TEMP VIEW {table} AS SELECT * FROM feed.{table}")
 
     def close(self):
         self.conn.commit()

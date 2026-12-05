@@ -22,4 +22,4 @@ meshinsight = "meshinsight.cli:main"
 include = ["meshinsight*"]
 
 [tool.setuptools.package-data]
-meshinsight = ["brussels-eudem.json", "web/*.js", "web/js/*.js", "web/*.css", "web/*.json", "web/*.html", "web/*.svg", "web/*.png", "web/*.webmanifest", "web/vendor/*"]
+meshinsight = ["brussels-eudem.json", "belgium-*.json", "web/*.js", "web/js/*.js", "web/*.css", "web/*.json", "web/*.html", "web/*.svg", "web/*.png", "web/*.webmanifest", "web/vendor/*"]

@@ -1,0 +1,16 @@
+{
+  "be": {"host":"mesh","brand":"Mesh Belgique","fr":"Belgique","nl":"België","en":"Belgium"},
+  "be-bru": {"host":"brumesh","brand":"BruMesh","fr":"Bruxelles","nl":"Brussel","en":"Brussels","aliases":["BRU"]},
+  "be-vlg": {"host":"vlgmesh","brand":"VlgMesh","fr":"Flandre","nl":"Vlaanderen","en":"Flanders","children":["be-van","be-vbr","be-vov","be-vwv","be-vli"]},
+  "be-wal": {"host":"walmesh","brand":"WalMesh","fr":"Wallonie","nl":"Wallonië","en":"Wallonia","children":["be-wbr","be-wht","be-wlg","be-wlx","be-wna"]},
+  "be-van": {"host":"anrmesh","brand":"AnrMesh","fr":"Anvers","nl":"Antwerpen","en":"Antwerp","aliases":["ANR"]},
+  "be-vbr": {"host":"vbrmesh","brand":"VbrMesh","fr":"Brabant flamand","nl":"Vlaams-Brabant","en":"Flemish Brabant","aliases":["VBR","LEU"]},
+  "be-vov": {"host":"vovmesh","brand":"VovMesh","fr":"Flandre orientale","nl":"Oost-Vlaanderen","en":"East Flanders","aliases":["VOV","GNE"]},
+  "be-vwv": {"host":"vwvmesh","brand":"VwvMesh","fr":"Flandre occidentale","nl":"West-Vlaanderen","en":"West Flanders","aliases":["VWV","OST","KJK"]},
+  "be-vli": {"host":"vlimesh","brand":"VliMesh","fr":"Limbourg","nl":"Limburg","en":"Limburg","aliases":["VLI","HAS"]},
+  "be-wbr": {"host":"wbrmesh","brand":"WbrMesh","fr":"Brabant wallon","nl":"Waals-Brabant","en":"Walloon Brabant","aliases":["WBR"]},
+  "be-wht": {"host":"crlmesh","brand":"CrlMesh","fr":"Hainaut","nl":"Henegouwen","en":"Hainaut","aliases":["WHT","CRL","MON"]},
+  "be-wlg": {"host":"lggmesh","brand":"LggMesh","fr":"Liège","nl":"Luik","en":"Liège","aliases":["WLG","LGG"]},
+  "be-wlx": {"host":"wlxmesh","brand":"WlxMesh","fr":"Luxembourg (province)","nl":"Luxemburg (provincie)","en":"Luxembourg (province)","aliases":["WLX"]},
+  "be-wna": {"host":"wnamesh","brand":"WnaMesh","fr":"Namur","nl":"Namen","en":"Namur","aliases":["WNA","NAM"]}
+}

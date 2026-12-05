@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .analysis import Analyzer, persist, rebuild_link_memory
 from .archive import restore, snapshot
+from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import load_config
 from .render import WEB, render, render_api
 from .store import Store
@@ -53,7 +54,12 @@ def cmd_collect(args, cfg):
 
 
 def cmd_analyze(args, cfg):
+    code = getattr(args, "region_code", None)
+    if code:
+        cfg = configure_region(cfg, code)
     st = _store(args)
+    if observations_db := getattr(args, "observations_db", None):
+        st.attach_observations(observations_db)
     if args.window_hours:
         cfg["window_hours"] = args.window_hours
     local_grid = Path(args.db).with_name("terrain.json")
@@ -70,15 +76,17 @@ def cmd_analyze(args, cfg):
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
     from .api import PUBLIC_ORIGIN, openapi
+    origin = region_origin(code) if code else PUBLIC_ORIGIN
+    brand = report["meta"]["region"].get("brand", "BruMesh")
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp)
         (stage / "report.json").write_text(
             json.dumps(report, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
         render(report, stage / "index.html")
         render(report, stage / "index.en.html", lang="en")
-        (stage / "api.html").write_text(render_api("fr", PUBLIC_ORIGIN), encoding="utf-8")
-        (stage / "api.en.html").write_text(render_api("en", PUBLIC_ORIGIN), encoding="utf-8")
-        (stage / "openapi.json").write_text(json.dumps(openapi(PUBLIC_ORIGIN), indent=2) + "\n", encoding="utf-8")
+        (stage / "api.html").write_text(render_api("fr", origin, brand), encoding="utf-8")
+        (stage / "api.en.html").write_text(render_api("en", origin, brand), encoding="utf-8")
+        (stage / "openapi.json").write_text(json.dumps(openapi(origin, brand), indent=2) + "\n", encoding="utf-8")
         (stage / "alerts.json").write_text(json.dumps(alert_snapshot(report), ensure_ascii=False), encoding="utf-8")
         (stage / "history.json").write_text(
             json.dumps(getattr(an, "history_file", None) or {"nodes": {}}, separators=(",", ":"), allow_nan=False), encoding="utf-8")
@@ -87,7 +95,15 @@ def cmd_analyze(args, cfg):
                        separators=(",", ":"), ensure_ascii=False, allow_nan=False), encoding="utf-8")
         pwa = ("manifest.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "sw.js")
         for name in pwa:
-            shutil.copyfile(WEB / name, stage / name)
+            if code and name.endswith(".webmanifest"):
+                manifest = json.loads((WEB / name).read_text(encoding="utf-8"))
+                region_name = cfg["region"]["name_fr" if manifest["lang"] == "fr" else "name"]
+                manifest.update(name=f"{brand} Insight", short_name=brand, description=f"MeshCore · {region_name}")
+                if code == "be" and manifest["lang"] == "fr":
+                    manifest["start_url"] = "index.html"
+                (stage / name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            else:
+                shutil.copyfile(WEB / name, stage / name)
         for name in (*pwa, "alerts.json", "history.json", "packets.json", "report.json", "openapi.json", "api.en.html", "api.html",
                      "index.en.html", "index.html"):
             (stage / name).replace(out / name)
@@ -202,7 +218,8 @@ def cmd_api(args, cfg):
         except (ImportError, ValueError) as exc:
             sys.exit(f"Web Push setup failed: {exc}")
     try:
-        serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"))
+        serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
+              public_origin=args.public_origin, brand=args.brand)
     except KeyboardInterrupt:
         pass
 
@@ -242,6 +259,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_backfill)
     p = sub.add_parser("analyze", help="analyse the local store and render the dashboard")
     ana(p)
+    p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area")
+    p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")
     p.set_defaults(fn=cmd_analyze)
     p = sub.add_parser("run", help="collect + analyze (cron / CI entry point)")
     coll(p)
@@ -291,6 +310,8 @@ def main(argv=None):
     p = sub.add_parser("serve", help="serve the JSON API for a published analysis snapshot")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8081)
+    p.add_argument("--public-origin", help="public URL advertised by OpenAPI")
+    p.add_argument("--brand", default="BruMesh", help="dashboard name used in API documentation")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
     p.add_argument("--push-origin", help="enable Web Push for this public HTTPS origin")

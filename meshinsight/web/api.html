@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#103b3b">
-<title>BruMesh Insight · API &amp; MCP</title>
+<title>__BRAND__ Insight · API &amp; MCP</title>
 <link rel="icon" href="app-192.png">
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
 <style>__CSS__</style>
 <style>__API_CSS__</style>
 </head>
-<body>
+<body data-brand="__BRAND__">
 <a class="skip" href="#content">Skip to content</a>
 <div class="wrap api-wrap">
   <header class="top">
-    <a class="brand api-brand" href="__DASHBOARD__"><img src="app-192.png" alt="" width="43" height="43"><strong>BruMesh <span>Insight</span></strong></a>
+    <a class="brand api-brand" href="__DASHBOARD__"><img src="app-192.png" alt="" width="43" height="43"><strong>__BRAND__ <span>Insight</span></strong></a>
     <nav class="header-tools" aria-label="Page links">
       <a href="__DASHBOARD__">Dashboard</a>
       <a class="btn locale" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
@@ -23,7 +23,7 @@
   <main id="content">
     <section class="card api-intro" aria-labelledby="api-title">
       <h1 id="api-title">API &amp; MCP</h1>
-      <p>Query the latest public snapshot of the Brussels MeshCore network.</p>
+      <p>Query the latest public snapshot of this MeshCore network.</p>
       <div class="api-actions">
         <a class="btn" href="openapi.json">OpenAPI 3.1 (JSON)</a>
         <a class="btn" href="report.json">Download report JSON</a>
@@ -40,7 +40,7 @@ __ROUTES__
         </div>
       </section>
       <section class="card api-mcp" id="mcp" aria-labelledby="mcp-title">
-        <h2 id="mcp-title">Connect BruMesh via MCP</h2>
+        <h2 id="mcp-title">Connect __BRAND__ via MCP</h2>
         <p class="cap">Read-only tools for the score, repeaters and network observations via Streamable HTTP.</p>
         <div class="api-actions">
           <a class="btn api-primary" id="install-claude" href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Add to Claude</a>
@@ -56,17 +56,17 @@ __ROUTES__
         <p class="cap mcp-note">ChatGPT and Claude need a public HTTPS URL.</p>
         <details class="mcp-help">
           <summary>ChatGPT setup</summary>
-          <p>In Plugins, select + and choose Add custom MCP server. Name it BruMesh Insight, paste the MCP URL and choose No authentication for the public server. Create and install the plugin. Availability depends on your plan and workspace permissions.</p>
+          <p>In Plugins, select + and choose Add custom MCP server. Name it __BRAND__ Insight, paste the MCP URL and choose No authentication for the public server. Create and install the plugin. Availability depends on your plan and workspace permissions.</p>
           <a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt" target="_blank" rel="noopener">ChatGPT guide</a>
         </details>
         <details class="mcp-help">
           <summary>Manual Claude setup</summary>
-          <p>Go to Customize → Connectors → Add custom connector. Enter BruMesh Insight as the name and paste the MCP URL.</p>
+          <p>Go to Customize → Connectors → Add custom connector. Enter __BRAND__ Insight as the name and paste the MCP URL.</p>
           <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener">Claude guide</a>
         </details>
         <details class="mcp-help">
           <summary>Setup prompt</summary>
-          <textarea id="mcp-prompt" rows="5" aria-label="Setup prompt" readonly>Help me connect the BruMesh Insight MCP server in this client. Use the Streamable HTTP endpoint __MCP_URL__ and the name BruMesh Insight. Show me where to add the server and how to verify the connection by reading the latest mesh health score.</textarea>
+          <textarea id="mcp-prompt" rows="5" aria-label="Setup prompt" readonly>Help me connect the __BRAND__ Insight MCP server in this client. Use the Streamable HTTP endpoint __MCP_URL__ and the name __BRAND__ Insight. Show me where to add the server and how to verify the connection by reading the latest mesh health score.</textarea>
           <button class="btn" type="button" data-copy="mcp-prompt" hidden>Copy prompt</button>
         </details>
         <p id="copy-status" class="sub" role="status" data-copied="Copied." data-failed="Selected. Copy the text manually."></p>

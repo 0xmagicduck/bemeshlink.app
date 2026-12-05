@@ -35,6 +35,8 @@ if [ -r "$DEPLOY/config.json" ]; then
     install -m 0644 "$DEPLOY/config.json" /etc/brumesh/config.json
 fi
 install -m 0644 "$DEPLOY"/brumesh-*.service "$DEPLOY"/brumesh-*.timer /etc/systemd/system/
+apis=$(PYTHONPATH="$next" /usr/bin/python3 "$next/$DEPLOY/regions.py" setup)
+runuser -u brumesh -- env PYTHONPATH="$next" /usr/bin/python3 "$next/$DEPLOY/regions.py" directory
 caddy validate --config "$DEPLOY/Caddyfile" --adapter caddyfile
 install -m 0644 "$DEPLOY/Caddyfile" /etc/caddy/Caddyfile
 ln -s "$next" "$APP/.current-$release"
@@ -42,3 +44,7 @@ mv -Tf "$APP/.current-$release" "$APP/current"
 systemctl daemon-reload
 systemctl enable brumesh-api.service
 systemctl restart brumesh-api.service
+# The generated list contains only systemd unit names.
+systemctl enable $apis
+systemctl restart $apis
+systemctl enable --now brumesh-regions.timer

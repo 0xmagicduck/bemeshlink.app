@@ -5,7 +5,7 @@
     repeater: [tr("Repeater"), tr("A fixed radio, usually on a roof, that passes messages on. The more repeaters hear each other, the further messages travel.")],
     companion: [tr("Companion"), tr("The radio you carry, paired with the MeshCore app on your phone. It sends and receives your messages but does not relay other people’s.")],
     observer: [tr("Observer"), tr("A receiver that forwards every packet it hears to the internet so this dashboard can analyse the mesh. It does not relay anything itself.")],
-    hop: [tr("Hop"), tr("One jump of a message from one radio to the next. Crossing Brussels often takes several hops.")],
+    hop: [tr("Hop"), tr("One jump of a message from one radio to the next. Crossing a region often takes several hops.")],
     flood: [tr("Flood"), tr("How MeshCore sends a message when no route is known yet: every repeater that hears it relays it once.")],
     advert: [tr("Advert"), tr("A signed message a node sends now and then to announce its name, position and key.")],
     path_hash: [tr("Path hash"), tr("The short address of each repeater a message went through, written into the message (1, 2 or 3 bytes). With 1 byte, many repeaters share the same address.")],

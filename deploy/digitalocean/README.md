@@ -89,3 +89,19 @@ spécification `/openapi.json` et les fichiers de la PWA. Pour activer Web Push,
 `/etc/brumesh/push.env` avec les variables VAPID du README principal et
 `BRUMESH_PUSH_ARGS=--push-origin https://brumesh.arborisis.com`. Le service lit
 les rapports publiés et conserve les abonnements dans `/srv/brumesh/data/push.db`.
+
+## Belgique et instances régionales
+
+[mesh.arborisis.com](https://mesh.arborisis.com/) sert l’annuaire national en français, néerlandais et anglais. Le tableau de bord belge est à `/index.html`. La liste des domaines et des noms se trouve dans `meshinsight/belgium-regions.json`. Elle couvre Bruxelles, la Flandre, la Wallonie et les dix provinces. Elle suit les [codes ON8AR](https://on8ar.eu/regios/) et inclut le Limbourg (`be-vli`).
+
+Les nouveaux tableaux de bord attribuent les coordonnées aux provinces à partir des [limites Statbel publiées en TopoJSON](https://github.com/bmesuere/belgium-topojson) (CC0). Les préfixes connus des noms servent pour les équipements sans coordonnées. Les réceptions d’un observateur local et les paquets dont l’origine connue est locale alimentent l’analyse. Les périmètres se recouvrent entre les provinces, les régions et le pays. Le tableau de bord historique de Bruxelles conserve son périmètre radio de 18 km.
+
+Le collecteur ON8AR et sa sauvegarde restent communs. Chaque nouvelle instance lit la base d’observations en lecture seule et conserve son historique de scores, ses séries et ses modèles dans `/srv/brumesh/regions/<code>/data/state.db`, sur le volume. Ces historiques dérivés commencent au déploiement. L’archive Spaces couvre la base du collecteur. Le service `brumesh-regions.service` calcule les tableaux de bord toutes les 30 minutes. Chaque instance a sa propre API et sa propre route `/healthz`, qui renvoie 503 si le rapport manque ou date de plus d’une heure.
+
+Après installation, rechargez Caddy et lancez la première analyse. Terraform crée les entrées A à partir de la liste des instances. Vérifiez le plan avant de l’appliquer, puis contrôlez `/healthz` et `/api/v1/meta` sur chaque domaine.
+
+```sh
+systemctl reload caddy
+systemctl start --no-block brumesh-regions.service
+journalctl -fu brumesh-regions.service
+```

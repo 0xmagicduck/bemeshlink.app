@@ -10,6 +10,7 @@ import statistics
 import time
 from collections import Counter, defaultdict
 
+from .belgium import contains as belgian_region_contains
 from . import __version__
 from . import clock as CK
 from . import coverage as COV
@@ -127,6 +128,8 @@ class Analyzer:
                FROM observations o JOIN packets p ON p.hash = o.hash
                LEFT JOIN adverts a ON a.hash = p.hash
                WHERE o.ts >= ? AND o.ts <= ? ORDER BY o.ts""", (self.t0, self.now + 300)).fetchall()
+        if reg.get("code"):
+            rows = [r for r in rows if r["observer"] in self.region_observers or r["origin"] in self.region_nodes]
         self.band, self.off_band = self._filter_radio(rows)
         self.preset = self._exact_preset(rows)
         if self.band:
@@ -221,6 +224,8 @@ class Analyzer:
     def _in_region(self, name: str | None, loc) -> bool:
         nm = (name or "").upper().strip()
         reg = self.cfg["region"]
+        if code := reg.get("code"):
+            return belgian_region_contains(code, nm, loc)
         if any(nm.startswith(x) for x in reg["exclude_prefixes"]):
             return False
         if loc and loc[0] is not None and (abs(loc[0]) > 1e-6 or abs(loc[1]) > 1e-6):
@@ -1346,7 +1351,8 @@ class Analyzer:
                 "generated": now, "last_reception": self.last_reception,
                 "computed_at": self.now, "window_h": self.W, "version": __version__, "schema_version": 2,
                 "region": {"name": cfg["region"]["name"], "lat": self.region_center[0], "lon": self.region_center[1],
-                           "radius_km": self.region_radius},
+                           "radius_km": self.region_radius,
+                           **{key: cfg["region"][key] for key in ("code", "name_fr", "brand") if key in cfg["region"]}},
                 "radio": {"sf": self.sf, "bw_khz": self.bw, "cr": self.cr, "snr_floor": self.floor,
                           "preset": getattr(self, "preset", None)},
                 "counts": {

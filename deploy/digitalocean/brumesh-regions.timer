@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the Belgian MeshCore dashboards every 30 minutes
+
+[Timer]
+OnCalendar=*-*-* *:08,38:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

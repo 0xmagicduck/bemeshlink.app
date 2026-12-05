@@ -24,7 +24,7 @@
   });
   if (endpoint.protocol === "https:" && !endpoint.port) {
     claude.href = "https://claude.ai/customize/connectors?" + new URLSearchParams({
-      modal: "add-custom-connector", connectorName: "BruMesh Insight", connectorUrl: endpoint.href,
+      modal: "add-custom-connector", connectorName: document.body.dataset.brand + " Insight", connectorUrl: endpoint.href,
     });
   }
   vscode.hidden = cursor.hidden = false;

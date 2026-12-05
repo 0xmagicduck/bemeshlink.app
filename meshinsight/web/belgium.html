@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshCore · __COUNTRY__</title>
+<meta name="description" content="__INTRO__">
+<link rel="icon" href="/app-192.png">
+<style>__LEAFLET_CSS__</style>
+<style>__CSS__</style>
+</head>
+<body>
+<div class="directory">
+  <header class="masthead">
+    <a class="wordmark" href="__SELF__">MeshCore <span>__COUNTRY__</span></a>
+    <nav aria-label="Language"><a href="/" lang="fr" __FR_CURRENT__>FR</a><a href="/nl" lang="nl" __NL_CURRENT__>NL</a><a href="/en" lang="en" __EN_CURRENT__>EN</a></nav>
+  </header>
+  <main>
+    <section class="summary">
+      <div>
+        <h1>__TITLE__</h1>
+        <p>__INTRO__</p>
+        <a class="primary" href="__NATIONAL_URL__">__NATIONAL__ <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="map-frame">
+        <div id="map" aria-label="__MAP_LABEL__"></div>
+        <span class="map-credit">Statbel</span>
+      </div>
+    </section>
+    <section aria-labelledby="networks">
+      <h2 id="networks">__NETWORKS__</h2>
+      <div class="network-grid">__DIRECTORY__</div>
+    </section>
+  </main>
+  <footer>
+    <a href="https://on8ar.eu/regios/">__SOURCE__</a>
+    <a href="https://github.com/bmesuere/belgium-topojson">__BOUNDARY_SOURCE__</a>
+  </footer>
+</div>
+<script id="areas" type="application/json">__AREAS__</script>
+<script>__LEAFLET_JS__</script>
+<script>__JS__</script>
+</body>
+</html>

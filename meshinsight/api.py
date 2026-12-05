@@ -7,6 +7,7 @@ import json
 import math
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from time import time
 from pathlib import Path
 from os import fstat
 from threading import Event, Thread
@@ -343,7 +344,7 @@ def history_data(snapshot, pk, params=None):
                      "day0": history.get("day0"), "tz": history.get("tz"), **item}}
 
 
-def openapi(origin="/"):
+def openapi(origin="/", brand="BruMesh"):
     def parameter(name, description, schema, location="query"):
         return {"name": name, "description": description, "in": location,
                 "required": location == "path", "schema": schema}
@@ -428,7 +429,7 @@ def openapi(origin="/"):
                 [parameter("id", "Exact public key" if section == "nodes" else "Exact observer ID",
                            {"type": "string", "minLength": 1}, "path")],
             )
-    return {"openapi": "3.1.0", "info": {"title": "BruMesh Insight", "version": __version__,
+    return {"openapi": "3.1.0", "info": {"title": f"{brand} Insight", "version": __version__,
             "description": "Read-only access to the latest published MeshCore analysis snapshot."},
             "servers": [{"url": origin}], "paths": paths}
 
@@ -441,11 +442,12 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
                 "packets.json": "application/json"}
 
 
-def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
+def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BruMesh"):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api
 
-    docs = {"api.html": render_api("fr").encode("utf-8"), "api.en.html": render_api("en").encode("utf-8")}
+    docs = {"api.html": render_api("fr", brand=brand).encode("utf-8"),
+            "api.en.html": render_api("en", brand=brand).encode("utf-8")}
     stopped = Event()
 
     def publish():
@@ -544,7 +546,14 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
                 query = parse_qs(url.query, keep_blank_values=True, max_num_fields=12)
                 if any(len(v) != 1 for v in query.values()):
                     raise APIError(400, "Filters cannot be repeated")
-                if path == MCP_PATH:
+                if path == "/healthz" and public_origin:
+                    meta = snapshot.read()["meta"]
+                    age = max(0, round(time() - meta["computed_at"]))
+                    self._respond(200 if age < 3600 else 503, {
+                        "status": "ok" if age < 3600 else "stale", "region": meta["region"]["code"],
+                        "analysis_age_seconds": age, "last_reception": meta["last_reception"],
+                    }, head)
+                elif path == MCP_PATH:
                     self._mcp(head)
                 elif path.removeprefix("/") in docs:
                     self._send(200, docs[path.removeprefix("/")], "text/html; charset=utf-8", head)
@@ -569,7 +578,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
                                        "openapi": OPENAPI_PATH, "documentation": "/api.html",
                                        "mcp": MCP_PATH, "sections": SECTIONS}, head)
                 elif path in (OPENAPI_PATH, "/openapi.json") and not query:
-                    self._respond(200, openapi(), head)
+                    self._respond(200, openapi(public_origin or "/", brand), head)
                 elif path.startswith(PREFIX + "/"):
                     section, _, key = path[len(PREFIX) + 1:].partition("/")
                     data = section_data(snapshot, section, {k: v[0] for k, v in query.items()}, unquote(key) if key else None)

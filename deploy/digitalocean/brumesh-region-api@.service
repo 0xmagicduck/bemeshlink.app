@@ -1,0 +1,19 @@
+[Unit]
+Description=MeshCore Insight API for %i
+RequiresMountsFor=/srv/brumesh
+
+[Service]
+User=brumesh
+Group=caddy
+WorkingDirectory=/opt/brumesh/current
+EnvironmentFile=/etc/brumesh/regions/%i.env
+ExecStart=/usr/bin/python3 -m meshinsight serve --report /srv/brumesh/regions/%i/site/report.json --port ${MESH_PORT} --public-origin ${MESH_ORIGIN} --mcp-origin ${MESH_ORIGIN} --brand ${MESH_BRAND}
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
