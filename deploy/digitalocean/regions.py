@@ -64,8 +64,9 @@ def render_region(code):
 
 def render_regions(codes):
     workers = min(3, max(1, (os.cpu_count() or 1) - 1))
+    ordered = sorted(codes, key=lambda code: (paths(code)[1] / "report.json").is_file())
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        failures = [code for code, result in zip(codes, pool.map(render_region, codes)) if result]
+        failures = [code for code, result in zip(ordered, pool.map(render_region, ordered)) if result]
     if failures:
         sys.exit("Regional analyses failed: " + ", ".join(failures))
 

@@ -17,4 +17,5 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/brumesh/regions
+# The read-only SQLite attachment may have to create WAL sidecars after reboot.
+ReadWritePaths=/srv/brumesh/data /srv/brumesh/regions
