@@ -66,6 +66,9 @@
   <li><b>Observation</b> counts the repeaters seen by 2 observers or fewer that an observer placed there would hear: these are the liveness blind spots.</li>
 </ul>
 <p>The plan takes the best balanced site, adds it with its links, re-scores the rest, and repeats three times. Each live regional repeater is also scored as if it gained 6 dB. Clicking the map runs the same computation in the page. When a terrain grid is available, the model uses its elevation profile to estimate diffraction. Buildings and exact antenna heights are not modelled. A site the planner likes is a place to look for a high, clear roof.</p>
+<h3>11. Simple mode and summary</h3>
+<p>Simple mode, the default, sums the analysis up in one sentence and a traffic light. The status is <em>badly disrupted</em> when no regional repeater is in service, fewer than 60% are up, regional relaying falls under 30% of its usual level, the score drops under 35 or no packet has arrived for more than 6 h. It is <em>working, with some problems</em> when fewer than 85% are up, an important repeater is probably down, relaying falls under 60% of its usual level, the score drops under 55 or no packet has arrived for more than 2 h. Otherwise the mesh is <em>working well</em>.</p>
+<p>Every finding says who it is for (everyone, or the people who tune the network), with a plain title and a suggested action. The home page shows at most three problems that concern everyone. Expert mode keeps every measurement and model.</p>
 <h3>Known limits</h3>
 <ul>
   <li>Everything rests on packets that someone captured. The leave-one-out tables show how much each observer matters.</li>

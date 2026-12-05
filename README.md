@@ -57,6 +57,7 @@ meshinsight/
   graph.py        Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement
   clock.py        horloges des nœuds : série complète des annonces signées, calibrage des observateurs, redémarrages
   analysis.py     vivacité, topologie, RF, trafic, temps d'antenne, horloges, collisions, piliers, constats
+  summary.py      synthèse en langage clair (niveau ok/warn/bad, phrase, chiffres clés) et action suggérée par constat
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
   web/            index.html (gabarit de la page), js/NN-*.js (modules assemblés dans l'ordre par render.py :
                   graphiques SVG, routeur #vue?k=v et #node=<clé>, recherche Ctrl+K), style.css (clair et sombre),

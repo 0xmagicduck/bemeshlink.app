@@ -19,6 +19,7 @@ OPENAPI_PATH = f"{PREFIX}/openapi.json"
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
     "meta": "Analysis window, data freshness and packet counts",
+    "summary": "Plain-language status: level, sentence, key numbers and current problems",
     "score": "Health score, component weights and history",
     "insights": "Network findings",
     "nodes": "Repeater status, measurements and neighbours",

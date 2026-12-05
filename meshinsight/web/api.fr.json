@@ -32,6 +32,7 @@
   "Open JSON response": "Ouvrir la réponse JSON",
   "Complete analysis snapshot": "Instantané complet de l’analyse",
   "Analysis window, data freshness and packet counts": "Fenêtre d’analyse, fraîcheur et nombre de paquets",
+  "Plain-language status: level, sentence, key numbers and current problems": "État en langage clair : niveau, phrase de synthèse, chiffres clés et problèmes en cours",
   "Health score, component weights and history": "Score de santé, poids des piliers et historique",
   "Network findings": "Constats sur le réseau",
   "Repeater status, measurements and neighbours": "État, mesures et voisins des répéteurs",

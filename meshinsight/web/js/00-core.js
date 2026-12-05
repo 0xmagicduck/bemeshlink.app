@@ -110,7 +110,7 @@
       pinned = el;
     });
   }
-  document.addEventListener("pointerup", (ev) => { if (pinned && !tip.contains(ev.target)) hideTip(); });
+  document.addEventListener("pointerup", (ev) => { if (pinned && !tip.contains(ev.target) && !pinned.contains?.(ev.target)) hideTip(); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !tip.hidden) hideTip(); });
   addEventListener("scroll", () => { if (pinned) hideTip(); }, { passive: true });
   const row = (k, v) => `<div class="r"><span>${esc(k)}</span><span>${v}</span></div>`;

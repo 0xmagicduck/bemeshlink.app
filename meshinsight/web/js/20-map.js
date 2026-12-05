@@ -1,5 +1,5 @@
   // --------------------------------------------------------------- map helpers
-  function shapeSvg(shape, col, ring) {
+  function shapeSvg(shape, col, ring, size = 16) {
     // status is carried by shape as well as colour (colour-blind safe), drawn in a 16 px box
     const c = 8;
     let m;
@@ -10,7 +10,7 @@
     else if (shape === "small") m = `<circle cx="${c}" cy="${c}" r="3" fill="${cssv("--surface")}" stroke="${col}" stroke-width="1.4"/>`;
     else m = `<circle cx="${c}" cy="${c}" r="5" fill="${col}" stroke="${cssv("--surface")}" stroke-width="1.5"/>`;
     const r = ring ? `<circle cx="${c}" cy="${c}" r="7.2" fill="none" stroke="${cssv("--ink")}" stroke-width="1.2"/>` : "";
-    return `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${r}${m}</svg>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true">${r}${m}</svg>`;
   }
   function terrainLayer(grid) {
     const [cols, rows] = grid.size;
@@ -36,7 +36,7 @@
   }
   // A Leaflet map inside a scrolling page: on touch screens one finger scrolls the page and two
   // fingers pan and zoom the map (a hint says so); the mouse wheel zooms once the map is clicked.
-  function newMap(host, options = {}) {
+  function newMap(host, { hint = true, ...options } = {}) {
     const touch = matchMedia("(pointer: coarse)").matches;
     const map = L.map(host, { zoomSnap: 1, scrollWheelZoom: false, dragging: !touch, ...options });
     if (location.protocol === "file:") {
@@ -46,18 +46,18 @@
     }
     map.on("click", () => map.scrollWheelZoom.enable());
     host.addEventListener("mouseleave", () => map.scrollWheelZoom.disable());
-    if (touch) {
-      const hint = document.createElement("div");
-      hint.className = "map-hint";
-      hint.setAttribute("aria-hidden", "true");
-      hint.textContent = tr("Use two fingers to move the map");
-      host.appendChild(hint);
+    if (touch && hint) {
+      const tipBox = document.createElement("div");
+      tipBox.className = "map-hint";
+      tipBox.setAttribute("aria-hidden", "true");
+      tipBox.textContent = tr("Use two fingers to move the map");
+      host.appendChild(tipBox);
       let timer;
       host.addEventListener("touchmove", (ev) => {
-        if (ev.touches.length !== 1) { hint.classList.remove("show"); return; }
-        hint.classList.add("show");
+        if (ev.touches.length !== 1) { tipBox.classList.remove("show"); return; }
+        tipBox.classList.add("show");
         clearTimeout(timer);
-        timer = setTimeout(() => hint.classList.remove("show"), 1400);
+        timer = setTimeout(() => tipBox.classList.remove("show"), 1400);
       }, { passive: true });
     }
     return map;

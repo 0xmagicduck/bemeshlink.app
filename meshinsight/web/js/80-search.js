@@ -3,14 +3,16 @@
   const searchBox = $("#search"), searchInput = $("#search-q"), searchList = $("#search-results");
   let searchHits = [], searchIndex = 0;
   function searchEntries() {
-    const views = tabs.map((b) => ({ kind: "view", id: b.dataset.tab, name: b.textContent.trim(), sub: tr("View") }));
+    // views of the current mode first; Expert views stay findable from Simple mode
+    const seen = new Set();
+    const views = [...visibleTabs(), ...allTabs.filter((b) => b.dataset.for !== mode)].filter((b) => !seen.has(b.dataset.tab) && seen.add(b.dataset.tab))
+      .map((b) => ({ kind: "view", id: b.dataset.tab, name: b.textContent.trim(), sub: b.dataset.for === mode ? tr("View") : tr("View · Expert mode") }));
     const nodes = D.nodes.map((n) => ({ kind: "node", id: n.pk, name: n.name, sub: `${st(n.status).label} · ${n.pk.slice(0, 8)}${n.region ? "" : " · " + tr("outside the region")}`, rank: (n.region ? 2 : 1) + n.importance }));
     const observers = D.observers.filter((o) => !NODES.has(o.id)).map((o) => ({ kind: "observer", id: o.id, name: o.name, sub: tr("Observer") + " · " + o.id.slice(0, 8), rank: 0.5 }));
     return [...views, ...nodes, ...observers];
   }
-  let entries = null;
   function runSearch() {
-    entries ??= searchEntries();
+    const entries = searchEntries();
     const q = searchKey(searchInput.value.trim());
     const score = (e) => {
       if (!q) return e.kind === "view" ? 1 : 0;

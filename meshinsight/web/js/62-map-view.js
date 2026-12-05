@@ -14,14 +14,19 @@
     addTiles(map, host);
     const reg = D.meta.region;
     L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), weight: 1.2, dashArray: "4 4", fillColor: cssv("--s1"), fillOpacity: 0.05, interactive: false }).addTo(map);
-    // links: thin, weighted by packets; bridges on top in the accent colour
+    // links: thin, weighted by packets; bridges on top in the accent colour. Simple mode starts
+    // without them (the layer switch adds them); the choice is kept in the URL (links=1/0, obs=1/0).
+    const simple = mode === "simple";
+    const linkLayer = L.layerGroup(), obsLayer = L.layerGroup();
+    const showLinks = route.params.links ? route.params.links === "1" : !simple;
+    const showObs = route.params.obs ? route.params.obs === "1" : !simple;
     const maxW = Math.max(...D.edges.map((e) => e.w), 1);
     const edges = [...D.edges].sort((x, y) => (x.bridge === y.bridge ? 0 : x.bridge ? 1 : -1));
     const fit = [];
     for (const e of edges) {
       const a = pos.get(e.a), b = pos.get(e.b);
       if (!a || !b) continue;
-      const line = L.polyline([a, b], { color: e.bridge ? cssv("--s2") : cssv("--ink-2"), weight: 0.8 + 3 * Math.log1p(e.w) / Math.log1p(maxW), opacity: e.bridge ? 0.95 : 0.4 }).addTo(map);
+      const line = L.polyline([a, b], { color: e.bridge ? cssv("--s2") : cssv("--ink-2"), weight: 0.8 + 3 * Math.log1p(e.w) / Math.log1p(maxW), opacity: e.bridge ? 0.95 : 0.4 }).addTo(linkLayer);
       line.bindTooltip(`<b>${esc(nameOf(e.a))} ↔ ${esc(nameOf(e.b))}</b>${row(tr("Packets over link"), fmt(e.w, 0))}${row(tr("Distance"), fmt(e.d, 1) + " km")}${row(tr("Measured SNR →"), e.snr_ab === null ? "—" : fmt(e.snr_ab, 1) + " dB")}${row(tr("Measured SNR ←"), e.snr_ba === null ? "—" : fmt(e.snr_ba, 1) + " dB")}${row(tr("Model, weakest way"), weakest(e) === null ? "—" : fmt(weakest(e), 1) + " dB")}${e.bridge ? row(tr("Bridge"), tr("only link holding a part of the mesh")) : ""}${row(tr("Last used"), ago(e.last_h))}`, { sticky: true, className: "mi-tip" });
       line.on("mouseover", () => line.setStyle({ opacity: 1, color: e.bridge ? cssv("--s2") : cssv("--s1") }));
       line.on("mouseout", () => line.setStyle({ opacity: e.bridge ? 0.95 : 0.4, color: e.bridge ? cssv("--s2") : cssv("--ink-2") }));
@@ -32,7 +37,8 @@
       const big = n.region;
       const shape = big ? st(n.status).shape : "small";
       const col = big ? cssv(st(n.status).color) : cssv("--ink-2");
-      const icon = L.divIcon({ className: "mi-node", html: shapeSvg(shape, col, n.articulation && big), iconSize: [16, 16], iconAnchor: [8, 8] });
+      const size = big && simple ? 24 : 16;
+      const icon = L.divIcon({ className: "mi-node", html: shapeSvg(shape, col, n.articulation && big, size), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
       const mk = L.marker(pos.get(n.pk), { icon, keyboard: false, riseOnHover: true, zIndexOffset: big ? 1000 : 0 }).addTo(map);
       mk.bindTooltip(`<b>${esc(n.name)}</b>${row(tr("Status"), esc(st(n.status).label))}${row(tr("P(alive)"), fmt(n.p_alive, 2))}${row(tr("Last evidence"), ago(n.gap_h))}${row(tr("Relays 24 h"), compact(n.relays_24h))}${row(tr("Links"), n.degree)}${n.articulation ? row(tr("Cut vertex"), n.cuts_off.length + tr(" node(s) depend on it")) : ""}`, { className: "mi-tip", direction: "top", offset: [0, -8] });
       mk.on("click", () => openNode(n.pk));
@@ -41,9 +47,16 @@
     for (const o of D.observers) {
       if (o.lat === null || o.lon === null || NODES.has(o.id)) continue;
       const icon = L.divIcon({ className: "mi-node", html: `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="${cssv("--surface")}" stroke="${cssv("--s3")}" stroke-width="2"/></svg>`, iconSize: [12, 12], iconAnchor: [6, 6] });
-      L.marker([o.lat, o.lon], { icon, keyboard: false }).addTo(map)
+      L.marker([o.lat, o.lon], { icon, keyboard: false }).addTo(obsLayer)
         .bindTooltip(`<b>${esc(o.name)}</b>${row(tr("Observer"), esc(o.iata || ""))}${row(tr("Observations"), compact(o.observations))}`, { className: "mi-tip", direction: "top", offset: [0, -6] });
     }
+    if (showLinks) linkLayer.addTo(map);
+    if (showObs) obsLayer.addTo(map);
+    L.control.layers(null, { [tr("Links between repeaters")]: linkLayer, [tr("Observers")]: obsLayer }, { collapsed: false, position: "topright" }).addTo(map);
+    map.on("overlayadd overlayremove", (ev) => {
+      const on = ev.type === "overlayadd", def = !simple;   // both layers start on in Expert, off in Simple
+      setParams({ [ev.layer === linkLayer ? "links" : "obs"]: on === def ? "" : on ? "1" : "0" });
+    });
     // initial view: the region and every link that touches it
     const home = fit.length ? L.latLngBounds(fit) : L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2600);
     const goHome = () => map.fitBounds(home, { padding: [24, 24], maxZoom: 13 });

@@ -4,8 +4,8 @@
     document.documentElement.dataset.theme = theme;
     themeBtn.setAttribute("aria-pressed", theme === "dark");
     // maps take their marker and tile colours from the theme when drawn
-    invalidate("map", "planner");
-    if ((route.view === "map" || route.view === "planner") && !route.node) show(route.view, route.params);
+    invalidate("map", "planner", "home");
+    if (["map", "planner", "overview"].includes(route.view) && !route.node) show(route.view, route.params);
   }
   themeBtn.setAttribute("aria-pressed", isDark());
   themeBtn.addEventListener("click", () => {
@@ -37,3 +37,8 @@
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !menuList.hidden) { closeMenu(); menuButton.focus(); }
   });
+  // Simple / Expert switch
+  for (const b of document.querySelectorAll(".mode-switch button")) {
+    b.setAttribute("aria-pressed", b.dataset.mode === mode);
+    b.addEventListener("click", () => switchMode(b.dataset.mode));
+  }

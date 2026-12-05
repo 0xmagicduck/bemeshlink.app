@@ -16,6 +16,7 @@ from . import graph as G
 from . import planner as PL
 from . import radio as RM
 from . import signal as S
+from . import summary as SUM
 from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, parse_radio
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
 from .resolve import NodeInfo, Resolver
@@ -976,6 +977,7 @@ class Analyzer:
         self._timed("radio", self.radio_model)
         self.plan = self._timed("planner", self.planner, live, topo)
         report = self._timed("report", self.build_report, live, topo, model, links)
+        report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)
         return report
@@ -1082,7 +1084,7 @@ class Analyzer:
         ]
         signal = self.signal_report(model, links, loo)
         insights = self.insights(nodes_out, topo, collisions, clock, traffic, signal, obs_report, pillars)
-        insights = self.radio_insights(insights, radio, self.plan)
+        insights = SUM.annotate(self.radio_insights(insights, radio, self.plan))
         edges_out = []
         live_adj = topo["live_adj"]
         for u, vs in topo["adj"].items():
@@ -1531,7 +1533,7 @@ class Analyzer:
         imp_cut = _pct([n["importance"] for n in reg], 0.75) or 0
         down = [n for n in reg if n["status"] in ("down", "likely-down") and n["importance"] >= imp_cut and n["basis"] == "packets"]
         if down:
-            out.append({"severity": "critical", "title": f"{len(down)} important repeater(s) probably down",
+            out.append({"kind": "repeaters_down", "n": len(down), "severity": "critical", "title": f"{len(down)} important repeater(s) probably down",
                         "detail": "; ".join(f"{n['name']} (P(alive)={n['p_alive']:.2f}, silent {n['gap_h']:.1f} h vs {n['rate_h']:.1f} relays/h usual)" for n in down[:5]),
                         "nodes": [n["pk"] for n in down]})
             out[-1].update(
@@ -1540,7 +1542,7 @@ class Analyzer:
             )
         unc = [n for n in reg if n["status"] == "uncertain" and n["importance"] >= imp_cut]
         if unc:
-            out.append({"severity": "warning", "title": f"{len(unc)} key repeater(s) unusually quiet",
+            out.append({"kind": "repeaters_quiet", "n": len(unc), "severity": "warning", "title": f"{len(unc)} key repeater(s) unusually quiet",
                         "detail": "; ".join(f"{n['name']} (silent {n['gap_h']:.1f} h, usual {n['rate_h']:.1f}/h)" for n in unc[:5]),
                         "nodes": [n["pk"] for n in unc]})
             out[-1].update(
@@ -1551,7 +1553,7 @@ class Analyzer:
         if cuts:
             a, c = cuts[0]
             nm = lambda pk: (byk.get(pk) or {}).get("name") or (self.nodes.get(pk).name if pk in self.nodes else pk[:8]) or pk[:8]
-            out.append({"severity": "warning", "title": f"{len(cuts)} single point(s) of failure in the relay graph",
+            out.append({"kind": "single_points", "n": len(cuts), "severity": "warning", "title": f"{len(cuts)} single point(s) of failure in the relay graph",
                         "detail": f"Worst: if {nm(a)} fails, {len(c)} node(s) lose their only path to the main mesh ({', '.join(nm(x) for x in c[:6])}{'…' if len(c) > 6 else ''}).",
                         "nodes": [a] + list(c)})
             out[-1].update(
@@ -1562,7 +1564,7 @@ class Analyzer:
         tot = sum(hs.values())
         if tot and hs.get("1", 0) / tot > 0.3:
             hi = [p for p in collisions["pairs"] if p["bytes"] == 1 and p["risk"] == "high"]
-            out.append({"severity": "warning", "title": f"{hs.get('1', 0) / tot * 100:.0f}% of regional floods still use 1-byte path hashes",
+            out.append({"kind": "one_byte_hashes", "n": round(hs.get('1', 0) / tot * 100), "severity": "warning", "title": f"{hs.get('1', 0) / tot * 100:.0f}% of regional floods still use 1-byte path hashes",
                         "detail": f"{collisions['region_relays_sharing_1byte']}/{collisions['region_relays']} regional repeaters share their 1-byte hash with another relay nearby "
                                   f"({len(hi)} pairs closer than 15 km). Ambiguous hops are resolved probabilistically here, but analyzers that match prefixes merge these nodes. "
                                   f"2- or 3-byte path hashes remove the ambiguity.", "nodes": []})
@@ -1573,7 +1575,7 @@ class Analyzer:
         two = [p for p in collisions["pairs"] if p["bytes"] == 2]
         if two:
             nm2 = lambda pk: (self.nodes.get(pk).name if pk in self.nodes else None) or pk[:8]
-            out.append({"severity": "info", "title": f"{len(two)} pair(s) collide even on 2-byte hashes",
+            out.append({"kind": "two_byte_collisions", "n": len(two), "severity": "info", "title": f"{len(two)} pair(s) collide even on 2-byte hashes",
                         "detail": "; ".join(f"{nm2(p['a'])} / {nm2(p['b'])} share {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) +
                                   ". Only 3-byte path hashes separate them.", "nodes": [x for p in two[:4] for x in (p["a"], p["b"])]})
             out[-1].update(
@@ -1590,7 +1592,7 @@ class Analyzer:
 
         if ck["unset"]:
             rs = ck["unset"]
-            out.append({"severity": "info", "title": f"{len(rs)} regional repeater(s) running on a clock never set since boot",
+            out.append({"kind": "clock_unset", "n": len(rs), "severity": "info", "title": f"{len(rs)} regional repeater(s) running on a clock never set since boot",
                         "detail": "; ".join(unset_label(r) for r in rs[:6]) +
                                   ". Without a battery-backed RTC the clock restarts at a firmware date on every boot. After each reboot their adverts "
                                   "are dated earlier than the ones companions already stored, so these ignore them as replays, and time-based features break. "
@@ -1603,7 +1605,7 @@ class Analyzer:
         if ck["wrong"]:
             rs = ck["wrong"]
             ahead = [r for r in rs if r["offset_s"] > 0]
-            out.append({"severity": "info", "title": f"{len(rs)} regional repeater(s) with a clock off by more than an hour",
+            out.append({"kind": "clock_wrong", "n": len(rs), "severity": "info", "title": f"{len(rs)} regional repeater(s) with a clock off by more than an hour",
                         "detail": "; ".join(f"{r['name']} ({CK.fmt_offset(r['offset_s'])})" for r in rs[:6]) + "." +
                                   (f" A clock set in the future is sticky: once corrected, nodes that stored its future-dated advert ignore its "
                                    f"new adverts until real time catches up (up to {CK.fmt_offset(max(r['offset_s'] for r in ahead)).rsplit(' ', 1)[0]})."
@@ -1615,7 +1617,7 @@ class Analyzer:
             )
         if ck["reset"]:
             rs = ck["reset"]
-            out.append({"severity": "info", "title": f"{len(rs)} regional repeater(s) rebooted and lost the time",
+            out.append({"kind": "clock_reset", "n": len(rs), "severity": "info", "title": f"{len(rs)} regional repeater(s) rebooted and lost the time",
                         "detail": "; ".join(f"{r['name']} (rebooted {_ago_h(r['last_reboot_h'])} ago, clock was {CK.fmt_offset(r['good_before'])} before)"
                                             for r in rs[:6]) +
                                   ". Not a broken clock: the advert sent at boot carries the firmware's default date. It is usually set again "
@@ -1627,7 +1629,7 @@ class Analyzer:
             )
         flaky = sorted([r for r in clock["nodes"] if r["reboots"] >= 2], key=lambda r: -r["reboots"])
         if flaky:
-            out.append({"severity": "warning", "title": f"{len(flaky)} regional repeater(s) rebooted several times this week",
+            out.append({"kind": "reboots", "n": len(flaky), "severity": "warning", "title": f"{len(flaky)} regional repeater(s) rebooted several times this week",
                         "detail": "; ".join(f"{r['name']} ({r['reboots']}×)" for r in flaky[:6]) +
                                   ". Seen through clock resets in their signed adverts. Repeated reboots usually point to power "
                                   "(solar or battery brown-outs) or a crashing firmware.",
@@ -1640,7 +1642,7 @@ class Analyzer:
                 and n["tx_index"] + 1.96 * (n["tx_se"] or 99) < 0]
         if weak:
             weak.sort(key=lambda n: n["tx_index"])
-            out.append({"severity": "info", "title": f"{len(weak)} repeater(s) heard ≥5 dB below expectation",
+            out.append({"kind": "weak_transmitters", "n": len(weak), "severity": "info", "title": f"{len(weak)} repeater(s) heard ≥5 dB below expectation",
                         "detail": "; ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{1.96 * n['tx_se']:.1f})" for n in weak[:5]) +
                                   ". Radio-model transmit effect, corrected for distance, terrain and who is listening: look at antenna, cable, height or TX power.",
                         "nodes": [n["pk"] for n in weak]})
@@ -1651,7 +1653,7 @@ class Analyzer:
         strong = sorted([n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] >= 2
                          and n["tx_index"] - 1.96 * (n["tx_se"] or 99) > 0], key=lambda n: -n["tx_index"])[:4]
         if strong:
-            out.append({"severity": "good", "title": "Best-heard repeaters once observer bias is removed",
+            out.append({"kind": "strong_transmitters", "n": len(strong), "severity": "good", "title": "Best-heard repeaters once observer bias is removed",
                         "detail": "; ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{1.96 * n['tx_se']:.1f})" for n in strong) +
                                   " above an average node at the same distance.", "nodes": [n["pk"] for n in strong]})
             out[-1].update(
@@ -1660,7 +1662,7 @@ class Analyzer:
             )
         hot = sorted([n for n in reg if n["duty_1h"] >= 0.05], key=lambda n: -n["duty_1h"])
         if hot:
-            out.append({"severity": "warning", "title": f"{len(hot)} repeater(s) above 5% TX duty cycle",
+            out.append({"kind": "busy_airtime", "n": len(hot), "severity": "warning", "title": f"{len(hot)} repeater(s) above 5% TX duty cycle",
                         "detail": "; ".join(f"{n['name']} {n['duty_1h'] * 100:.1f}%" for n in hot[:5]) + " (observed lower bound; legal limit 10%).",
                         "nodes": [n["pk"] for n in hot]})
             out[-1].update(
@@ -1671,7 +1673,7 @@ class Analyzer:
         if loo:
             wn = max(loo, key=lambda x: abs(x["naive_snr_delta"] or 0))
             wo = max(loo, key=lambda x: abs(x["rf_delta_db"] or 0))
-            out.append({"severity": "info", "title": "Signal metric sensitivity to single observers (leave-one-out)",
+            out.append({"kind": "observer_sensitivity", "severity": "info", "title": "Signal metric sensitivity to single observers (leave-one-out)",
                         "detail": f"Removing one observer shifts the naive 'SNR at observers' median by up to {abs(wn['naive_snr_delta'] or 0):.1f} dB ({wn['name']}) "
                                   f"and the debiased per-repeater margin by up to {abs(wo['rf_delta_db'] or 0):.1f} dB ({wo['name']}). See the Signal tab.", "nodes": []})
             out[-1].update(
@@ -1680,7 +1682,7 @@ class Analyzer:
             )
             dep = max(loo, key=lambda x: x["repeaters_degraded"])
             if dep["repeaters_degraded"] > 0:
-                out.append({"severity": "info", "title": f"Most relied-upon observer: {dep['name']}",
+                out.append({"kind": "observer_dependency", "n": dep['repeaters_degraded'], "severity": "info", "title": f"Most relied-upon observer: {dep['name']}",
                             "detail": f"Without it, {dep['repeaters_degraded']} repeater(s) would lose their 'up' status (liveness Δ {dep['liveness_delta']:+.1f} pts). "
                                       f"A second observer near those repeaters would remove this blind spot.", "nodes": []})
                 out[-1].update(
@@ -1689,7 +1691,7 @@ class Analyzer:
                 )
         fl = traffic.get("flow_ratio")
         if fl is not None and fl < 0.6:
-            out.append({"severity": "warning", "title": f"Regional relaying at {fl * 100:.0f}% of baseline",
+            out.append({"kind": "traffic_low", "n": round(fl * 100), "severity": "warning", "title": f"Regional relaying at {fl * 100:.0f}% of baseline",
                         "detail": f"{traffic['last3h_region_relays']:.0f} relays over {traffic['recent_hours']} complete hours vs {traffic['baseline3h']:.0f} expected ({traffic['baseline_kind']}).", "nodes": []})
             out[-1].update(
                 title_fr=f"Relais régionaux à {fl * 100:.0f} % du niveau de référence",
@@ -1706,7 +1708,7 @@ class Analyzer:
             self.observers.get(pk, {}).get("name") or pk[:8]
         if m.get("ok") and radio.get("naive_exponent") is not None:
             ci = m.get("exponent_ci") or [None, None]
-            out.append({"severity": "info", "title": f"Distance slope: path-loss exponent {m['path_loss_exponent']:.1f} once censoring is modelled "
+            out.append({"kind": "radio_exponent", "severity": "info", "title": f"Distance slope: path-loss exponent {m['path_loss_exponent']:.1f} once censoring is modelled "
                                                      f"(naive fit {radio['naive_exponent']:.1f})",
                         "detail": f"Saturated SNR readings were replaced by RSSI minus each receiver's noise floor, "
                                   f"{m['failures']:,} failed receptions over {m['attempts']:,} counted attempts and {m['n_never_decoded']} pairs "
@@ -1720,7 +1722,7 @@ class Analyzer:
         deaf = sorted([r for r in radio["receivers"] if r["noise_basis"] == "rssi" and (r["desense_db"] or 0) >= 10 and r["n"] >= 200],
                       key=lambda r: -r["desense_db"])
         if deaf:
-            out.append({"severity": "info", "title": f"{len(deaf)} observer(s) listening through ≥10 dB of local noise",
+            out.append({"kind": "noisy_observers", "n": len(deaf), "severity": "info", "title": f"{len(deaf)} observer(s) listening through ≥10 dB of local noise",
                         "detail": "; ".join(f"{r['name']} (noise {r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB over thermal)" for r in deaf[:5]) +
                                   f". Thermal floor for {self.bw:g} kHz is {radio['thermal_dbm']:.0f} dBm. Noise from a computer, power supply or "
                                   f"nearby transmitter costs range dB for dB; a filter, another spot or a feed-line choke usually helps. "
@@ -1730,7 +1732,7 @@ class Analyzer:
                 detail_fr=" · ".join(f"{r['name']} ({r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB)" for r in deaf[:5]) + ". L’étalonnage du RSSI varie selon le matériel.",
             )
         if radio["off_band"]:
-            out.append({"severity": "info", "title": f"{len(radio['off_band'])} observer(s) tuned to another band or preset",
+            out.append({"kind": "off_band", "n": len(radio['off_band']), "severity": "info", "title": f"{len(radio['off_band'])} observer(s) tuned to another band or preset",
                         "detail": "; ".join(f"{o['name']} ({o['radio']})" for o in radio["off_band"][:4]) +
                                   ". Kept out of the radio model; their paths come from a different network.", "nodes": []})
             out[-1].update(
@@ -1750,7 +1752,7 @@ class Analyzer:
                 if s0["second_neighbour"]:
                     parts.append(f"gives {s0['second_neighbour']} a second neighbour")
                 parts.append(f"adds ~{s0['coverage_km2']:.0f} km² of expected handheld coverage")
-                out.append({"severity": "good", "title": f"Best spot for a new repeater: {near.get('km', '?')} km {near.get('dir', '')} of {near.get('name') or '?'}",
+                out.append({"kind": "best_site", "severity": "good", "title": f"Best spot for a new repeater: {near.get('km', '?')} km {near.get('dir', '')} of {near.get('name') or '?'}",
                             "detail": f"At {s0['lat']:.4f}, {s0['lon']:.4f} a repeater of average quality would link to {s0['n_links']} live node(s) and "
                                       + ", ".join(parts) + ". See the Planner tab for the predicted links and assumptions.",
                             "nodes": [x[0] for x in s0["links"][:6]]})
@@ -1761,7 +1763,7 @@ class Analyzer:
             ups = [u for u in plan.get("upgrades", []) if u["score"] > 0]
             if ups:
                 u = ups[0]
-                out.append({"severity": "info", "title": f"Most useful upgrade: {u['name']} (+{plan['assumptions']['upgrade_db']:g} dB)",
+                out.append({"kind": "best_upgrade", "severity": "info", "title": f"Most useful upgrade: {u['name']} (+{plan['assumptions']['upgrade_db']:g} dB)",
                             "detail": f"Better antenna, cable or height there would add {len(u['new_links'])} predicted link(s)"
                                       + (f", take {u['exposed_fixed']} repeater(s) off a single point of failure" if u["exposed_fixed"] else "")
                                       + f" and ~{u['coverage_km2']:.0f} km² of handheld coverage.", "nodes": [u["pk"]] + [x[0] for x in u["new_links"][:5]]})

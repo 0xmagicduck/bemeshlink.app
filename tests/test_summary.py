@@ -1,0 +1,119 @@
+"""Plain-language summary and Simple mode: status rules, a suggested action for every finding, and a
+page that opens in Simple mode unless the reader chose Expert."""
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from meshinsight import summary as SUM
+from meshinsight.analysis import Analyzer
+from meshinsight.render import render
+from tests.test_scenarios import T_END, cfg, make_store
+
+ANALYSIS = Path(__file__).resolve().parent.parent / "meshinsight" / "analysis.py"
+
+
+class TestLevel(unittest.TestCase):
+    def test_healthy_network_is_ok(self):
+        self.assertEqual(SUM.level(0.95, 60, 1.0, 80, 0.2, False), ("ok", []))
+
+    def test_warning_rules(self):
+        for args, reason in [((0.8, 60, 1.0, 80, 0.2, False), "some_down"),
+                             ((0.95, 60, 1.0, 80, 0.2, True), "important_down"),
+                             ((0.95, 60, 0.5, 80, 0.2, False), "traffic_low"),
+                             ((0.95, 60, 1.0, 50, 0.2, False), "low_score"),
+                             ((0.95, 60, 1.0, 80, 3.0, False), "stale")]:
+            lvl, reasons = SUM.level(*args)
+            self.assertEqual(lvl, "warn", args)
+            self.assertIn(reason, reasons)
+
+    def test_bad_rules_win_over_warnings(self):
+        for args, reason in [((0.5, 60, 1.0, 80, 0.2, True), "few_up"),
+                             ((0.0, 0, None, None, None, False), "no_repeaters"),
+                             ((0.95, 60, 0.2, 80, 0.2, False), "traffic_low"),
+                             ((0.95, 60, 1.0, 30, 0.2, False), "low_score"),
+                             ((0.95, 60, 1.0, 80, 8.0, True), "stale")]:
+            lvl, reasons = SUM.level(*args)
+            self.assertEqual(lvl, "bad", args)
+            self.assertIn(reason, reasons)
+
+    def test_unknown_inputs_do_not_raise_the_level(self):
+        self.assertEqual(SUM.level(0.9, 10, None, None, None, False)[0], "ok")
+
+    def test_plural_titles(self):
+        one = SUM.annotate([{"kind": "repeaters_down", "n": 1, "title": "t", "severity": "critical"}])[0]
+        many = SUM.annotate([{"kind": "repeaters_down", "n": 3, "title": "t", "severity": "critical"}])[0]
+        self.assertEqual(one["simple_title"], "1 important repeater seems to be down")
+        self.assertEqual(many["simple_title_fr"], "3 répéteurs importants semblent en panne")
+
+
+class TestGuide(unittest.TestCase):
+    def test_every_kind_emitted_by_the_analysis_has_guidance(self):
+        kinds = set(re.findall(r'"kind": "(\w+)"', ANALYSIS.read_text(encoding="utf-8")))
+        self.assertEqual(len(kinds), 20)
+        self.assertEqual(kinds, set(SUM.GUIDE))
+
+    def test_every_guide_entry_is_complete(self):
+        for kind, (audience, en, fr, action, action_fr) in SUM.GUIDE.items():
+            self.assertIn(audience, ("simple", "expert"), kind)
+            self.assertTrue(action and action_fr, kind)
+            self.assertEqual(en is None, fr is None, kind)
+            for pair in filter(None, (en, fr)):
+                self.assertEqual(len(pair), 2, kind)
+
+
+class TestReportSummary(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fd, cls.path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        cls.store = make_store(cls.path)
+        cls.rep = Analyzer(cls.store, cfg(), now=T_END).run()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.store.close()
+        for p in (cls.path, cls.path + "-wal", cls.path + "-shm"):
+            if os.path.exists(p):
+                os.remove(p)
+
+    def test_every_insight_says_who_it_is_for_and_what_to_do(self):
+        self.assertTrue(self.rep["insights"])
+        for i in self.rep["insights"]:
+            self.assertIn(i["audience"], ("simple", "expert"), i["kind"])
+            for key in ("simple_title", "simple_title_fr", "action", "action_fr"):
+                self.assertTrue(i[key], (i["kind"], key))
+                self.assertNotIn("{", i[key])
+
+    def test_summary_section(self):
+        s = self.rep["summary"]
+        self.assertIn(s["level"], SUM.LEVELS)
+        self.assertLessEqual(s["repeaters_up"], s["repeaters_in_service"])
+        self.assertIn(f"{s['repeaters_up']} of {s['repeaters_in_service']}", s["sentence"])
+        self.assertIn(f"{s['repeaters_up']} répéteur", s["sentence_fr"])
+        self.assertIn(f" sur {s['repeaters_in_service']} ", s["sentence_fr"])
+        self.assertLessEqual(len(s["problems"]), SUM.MAX_PROBLEMS)
+        simple = {i["kind"] for i in self.rep["insights"] if i["audience"] == "simple" and i["severity"] in ("critical", "warning")}
+        for p in s["problems"]:
+            self.assertIn(p["kind"], simple)
+            self.assertTrue(p["action"] and p["action_fr"])
+        self.assertEqual(s["level"] == "ok", not s["reasons"])
+
+    def test_page_opens_in_simple_mode_by_default(self):
+        with tempfile.TemporaryDirectory() as d:
+            for lang, home in (("fr", "Accueil"), ("en", "Home")):
+                path = Path(d) / f"{lang}.html"
+                render(self.rep, path, lang)
+                page = path.read_text(encoding="utf-8")
+                script = re.search(r"<script>\(function \(\) \{ var d = document.documentElement.*?</script>", page).group()
+                self.assertIn('d.dataset.mode = m === "expert" ? "expert" : "simple"', script)
+                self.assertIn(f'data-for="simple" role="tab">', page)
+                self.assertIn(f"<span>{home}</span></button>", page)
+                self.assertEqual(len(re.findall(r'data-for="simple" role="tab"', page)), 5)
+                self.assertIn('id="tab-home"', page)
+                self.assertNotIn('id="tab-signal"', page)
+
+
+if __name__ == "__main__":
+    unittest.main()

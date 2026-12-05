@@ -106,7 +106,7 @@ def needed(kind, key, parts):
     """The keys one call needs: the whole key, or (for markup) each of its translated pieces."""
     if not re.search(r"[A-Za-z]", key) or key in MESSAGES:
         return []
-    if "<" in key:
+    if re.search(r"</?[a-z][^<>]*>", key):          # real markup: translated piece by piece
         return [k for part in parts for k in markup_keys(part) if k not in MESSAGES]
     return [key]
 
