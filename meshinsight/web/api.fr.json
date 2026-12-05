@@ -65,5 +65,7 @@
   "Handheld in the street, at a window, or antenna on the roof": "Portable dans la rue, à la fenêtre, ou antenne sur le toit",
   "street": "rue",
   "window": "fenêtre",
-  "roof": "toit"
+  "roof": "toit",
+  "Availability record: history depth, collector coverage, mean availability, incidents, MTBF and MTTR": "Historique de disponibilité : profondeur, couverture du collecteur, disponibilité moyenne, incidents, MTBF et MTTR",
+  "Availability record of a repeater: days, hours, incidents and heatmap": "Historique de disponibilité d’un répéteur : jours, heures, incidents et carte de chaleur"
 }

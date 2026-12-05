@@ -36,6 +36,7 @@
         const cards = items.map((n) => `<li><button type="button" class="relay-card" data-pk="${esc(n.pk)}">
           <span class="relay-head"><b>${esc(n.name)}</b>${pill(n.status)}</span>
           <span class="relay-story">${esc(relayStory(n))}</span>
+          ${n.up7 === null || n.up7 === undefined ? "" : `<span class="relay-up muted">${esc(tr`In service ${pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0)} of the last 7 days`)}</span>`}
           ${n.articulation ? `<span class="tag">${esc(tr("links part of the mesh alone"))}</span>` : ""}</button></li>`).join("");
         const head = `${esc(g.title)} <span class="muted">${fmt(items.length, 0)}</span>`;
         return g.folded && !q ? `<details class="relay-group"><summary><h3>${head}</h3></summary><ul class="relay-cards">${cards}</ul></details>`

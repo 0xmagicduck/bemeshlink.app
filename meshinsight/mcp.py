@@ -7,7 +7,7 @@ import sys
 from . import __version__
 from .api import (
     APIError, COLLECTIONS, DEFAULT_LIMIT, IDENTIFIERS, MAX_LIMIT, MAX_OFFSET, NODE_STATUSES, SECTIONS,
-    json_bytes, reach_data, section_data,
+    history_data, json_bytes, reach_data, section_data,
 )
 from .coverage import DEVICES
 
@@ -39,6 +39,12 @@ TOOLS = {
                         "properties": {"section": {"type": "string", "enum": sorted(IDENTIFIERS)},
                                        "id": {"type": "string", "minLength": 1}}},
     },
+    "get_node_history": {
+        "description": "Availability record of a regional repeater by exact public key: availability over 7 and 30 days, "
+                       "one value per day, one status per hour over a week, incidents and a weekday x hour heatmap of outages.",
+        "inputSchema": {"type": "object", "required": ["id"], "additionalProperties": False,
+                        "properties": {"id": {"type": "string", "minLength": 1}}},
+    },
     "check_reach": {
         "description": "Can a MeshCore radio at this point reach the Brussels main mesh? Returns the probability for a handheld "
                        "in the street, at a window and with a roof antenna, the repeaters most likely to answer, and advice.",
@@ -65,6 +71,10 @@ def _call(snapshot, params, protocol):
     try:
         if not isinstance(args, dict) or not set(schema["required"]) <= args.keys() or args.keys() - schema["properties"].keys():
             raise APIError(400, "Invalid tool arguments")
+        if name == "get_node_history":
+            if not isinstance(args["id"], str) or not args["id"]:
+                raise APIError(400, "id must be a non-empty string")
+            return _result(history_data(snapshot, args["id"]), protocol)
         if name == "check_reach":
             if any(isinstance(args[k], bool) or not isinstance(args[k], (int, float)) for k in ("lat", "lon")):
                 raise APIError(400, "lat and lon must be numbers")

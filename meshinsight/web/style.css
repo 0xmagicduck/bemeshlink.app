@@ -180,6 +180,7 @@ button.nlink { background: var(--surface); color: var(--s1); font-family: inheri
 .relay-card:hover { background: var(--surface-2); }
 .relay-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .relay-head b { overflow-wrap: anywhere; }
+.relay-up { font-size: .76rem; }
 .relay-story { color: var(--ink-2); font-size: .86rem; }
 .relay-card .tag { justify-self: start; margin: 0; }
 .preset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 10px; margin: 0; }
@@ -250,7 +251,7 @@ svg .clickable { cursor: pointer; }
 #tip b { font-weight: 650; } #tip .r { display: flex; justify-content: space-between; gap: 14px; } #tip .r span:last-child { font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- dialogs */
-.drawer { position: fixed; inset: 0 0 0 auto; width: min(560px, 100vw); max-width: 100%; max-height: 100%; height: 100%; margin: 0 0 0 auto;
+.drawer { position: fixed; inset: 0 0 0 auto; width: min(640px, 100vw); max-width: 100%; max-height: 100%; height: 100%; margin: 0 0 0 auto;
   background: var(--surface); color: var(--ink); border: 0; border-left: 1px solid var(--ring); box-shadow: -12px 0 40px rgba(0,0,0,.25);
   overflow-y: auto; padding: 18px 20px 40px; }
 .drawer::backdrop, .search::backdrop { background: var(--backdrop); }
@@ -258,6 +259,30 @@ svg .clickable { cursor: pointer; }
 .drawer h3 { font-size: .95rem; margin: 16px 0 4px; }
 .drawer .close { position: sticky; top: 0; float: right; }
 .drawer .note { margin-top: 12px; }
+.node-story { font-size: .95rem; margin: 10px 0 12px; }
+.node-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0 4px; }
+.node-facts div { background: var(--surface-2); border-radius: 9px; padding: 8px 10px; display: grid; gap: 2px; align-content: start; }
+.node-facts span { font-size: .72rem; color: var(--ink-2); }
+.node-facts b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+#d-hist h4 { font-size: .8rem; margin: 14px 0 6px; color: var(--ink-2); font-weight: 650; }
+.days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; }
+.day { aspect-ratio: 1 / 1.6; border-radius: 3px; background: var(--surface-2); }
+.day.d-ok, .legend i.d-ok { background: var(--good); }
+.day.d-mostly, .legend i.d-mostly { background: var(--good); opacity: .5; }
+.day.d-part, .legend i.d-part { background: var(--warning); }
+.day.d-bad, .legend i.d-bad { background: var(--critical); }
+.day.d-none, .legend i.d-none { background: repeating-linear-gradient(45deg, var(--surface-2) 0 3px, var(--grid) 3px 6px); }
+.axis-row { display: flex; justify-content: space-between; font-size: .72rem; color: var(--ink-2); margin: 3px 0 2px; }
+.hours { display: grid; gap: 2px; }
+.hrow { display: grid; grid-template-columns: 3.6em repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.hrow span { font-size: .7rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; }
+.hrow i { height: 12px; border-radius: 2px; background: var(--surface-2); }
+.hrow i.heat { background: var(--critical); }
+.hrow.axis b { grid-row: 1; font-size: .66rem; color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+.node-more > summary { cursor: pointer; font-weight: 650; font-size: .9rem; margin: 16px 0 6px; }
+.incident-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: .84rem; }
+.incident-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 5px 0; border-bottom: 1px solid var(--grid); }
+.incident-list .dot { align-self: center; }
 .node-state { margin-top: 8px; }
 .node-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
 .kv { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; margin: 12px 0; }
@@ -369,6 +394,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-b
   .kv { grid-template-columns: minmax(0, 1fr); }
   .toolbar input[type=search] { min-width: 0; flex: 1 1 100%; }
   .drawer { padding: 14px 14px 32px; }
+  .node-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .glossary div { grid-template-columns: minmax(0, 1fr); }
   .home-status { align-items: flex-start; }
   .light { gap: 4px; padding: 6px; } .light i { width: 16px; height: 16px; }

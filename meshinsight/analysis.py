@@ -14,6 +14,7 @@ from . import __version__
 from . import clock as CK
 from . import coverage as COV
 from . import graph as G
+from . import history as HI
 from . import planner as PL
 from . import radio as RM
 from . import signal as S
@@ -990,10 +991,23 @@ class Analyzer:
         self.plan = self._timed("planner", self.planner, live, topo)
         self.coverage = self._timed("coverage", self.coverage_section, topo)
         report = self._timed("report", self.build_report, live, topo, model, links)
+        self._timed("history", self.history_section, report)
         report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)
         return report
+
+    def history_section(self, report):
+        """Availability per regional repeater from the stored runs plus this one (history.py):
+        summary fields on each node, report.uptime, and the history.json payload."""
+        region = {n["pk"]: n["name"] for n in report["nodes"] if n["region"]}
+        current = {n["pk"]: n["status"] for n in report["nodes"] if n["region"]}
+        h = HI.build(self.store.conn, region, report["meta"]["generated"], current=current,
+                     tz_name=self.cfg.get("timezone", HI.TZ))
+        for n in report["nodes"]:
+            n.update(h["report"].get(n["pk"], {}))
+        report["uptime"] = h["uptime"]
+        self.history_file = h["file"]
 
     # --------------------------------------------------------------- report
     def build_report(self, live, topo, model, links) -> dict:

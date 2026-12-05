@@ -57,6 +57,7 @@ meshinsight/
   graph.py        Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement
   clock.py        horloges des nœuds : série complète des annonces signées, calibrage des observateurs, redémarrages
   analysis.py     vivacité, topologie, RF, trafic, temps d'antenne, horloges, collisions, piliers, constats
+  history.py      disponibilité par répéteur (7 et 30 jours, jours, heures, pannes, grille jour × heure), MTBF et MTTR
   coverage.py     « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal par appareil, grille de couverture
   summary.py      synthèse en langage clair (niveau ok/warn/bad, phrase, chiffres clés) et action suggérée par constat
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
@@ -256,13 +257,15 @@ Ouvrez `http://127.0.0.1:8081/` et cliquez sur **API**. La page `/api.html` perm
 curl 'http://127.0.0.1:8081/api/v1/nodes?region=true&status=up&limit=10'
 ```
 
+La route `/api/v1/history/<clé>` renvoie l’historique de disponibilité d’un répéteur (30 jours, 168 heures, pannes et grille jour × heure), publié aussi dans `history.json`. L’historique vient de la base du collecteur : GitHub Pages et DigitalOcean tiennent chacun le leur.
+
 La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `window` ou `roof`) indique la probabilité qu’une radio à cet endroit joigne le maillage principal, les répéteurs les plus susceptibles de répondre et un conseil. Le serveur ne journalise jamais les paramètres de requête. Le tableau de bord fait le même calcul dans le navigateur, sans envoyer la position.
 
 Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. Sur GitHub Pages, la page API et la spécification `openapi.json` pointent vers l’API publique de BruMesh. Le rapport `report.json` reste disponible sur l’hébergement statique.
 
 La section **Installer le MCP** propose un lien prérempli pour Claude, des liens d’installation pour VS Code et Cursor, et un accès à la configuration de ChatGPT. L’URL du serveur et un prompt de configuration sont copiables depuis la page. Pour le serveur public, sélectionnez **Aucune authentification** dans ChatGPT. ChatGPT et Claude ont besoin d’une URL HTTPS publique.
 
-Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste, de recherche et de vérification de couverture (`check_reach`) ainsi que des ressources `brumesh://report/…`.
+Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste, de recherche, d’historique (`get_node_history`) et de vérification de couverture (`check_reach`) ainsi que des ressources `brumesh://report/…`.
 
 ```json
 {

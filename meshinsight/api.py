@@ -19,6 +19,7 @@ PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
 OPENAPI_PATH = f"{PREFIX}/openapi.json"
 REACH_PATH = f"{PREFIX}/reach"
+HISTORY_PATH = f"{PREFIX}/history"
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
     "meta": "Analysis window, data freshness and packet counts",
@@ -37,6 +38,7 @@ SECTIONS = {
     "radio": "Censored radio model, receiver estimates and calibration",
     "planner": "Coverage, candidate sites and planned upgrades",
     "coverage": "Probability of reaching the main mesh: grid over the region, devices and the repeaters it counts",
+    "uptime": "Availability record: history depth, collector coverage, mean availability, incidents, MTBF and MTTR",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
 IDENTIFIERS = {"nodes": "pk", "observers": "id"}
@@ -60,7 +62,26 @@ class Snapshot:
     def __init__(self, path: Path):
         self.path = path
         self._cached = None
+        self._history = None
         self._terrain = (None, None)
+
+    def history(self):
+        """history.json next to the report (availability per repeater), re-read when replaced."""
+        path = self.path.parent / "history.json"
+        try:
+            with path.open("rb") as stream:
+                info = fstat(stream.fileno())
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                cached = self._history
+                if cached is not None and cached[0] == stamp:
+                    return cached[1]
+                data = json.load(stream)
+                if not isinstance(data, dict) or not isinstance(data.get("nodes"), dict):
+                    raise ValueError("missing history nodes")
+                self._history = stamp, data
+                return data
+        except (OSError, ValueError) as exc:
+            raise APIError(404, "History unavailable") from exc
 
     def terrain(self, report):
         """The report's terrain grid, parsed once per snapshot."""
@@ -210,6 +231,21 @@ def reach_data(snapshot, params):
     return {"generated": meta.get("generated"), "computed_at": meta.get("computed_at"), "data": data}
 
 
+def history_data(snapshot, pk, params=None):
+    """A repeater's availability record: 30 days, 168 hours, incidents and a weekday x hour heatmap."""
+    if params:
+        raise APIError(400, "History takes no filters")
+    history = snapshot.history()
+    item = history["nodes"].get(pk)
+    if item is None:
+        raise APIError(404, "Unknown identifier")
+    report = snapshot.read()
+    node = next((n for n in report.get("nodes", ()) if n.get("pk") == pk), {})
+    return {"generated": history.get("generated"), "computed_at": report["meta"].get("computed_at"),
+            "data": {"pk": pk, "name": node.get("name"), "status": node.get("status"), "since": history.get("since"),
+                     "day0": history.get("day0"), "tz": history.get("tz"), **item}}
+
+
 def openapi(origin="/"):
     def parameter(name, description, schema, location="query"):
         return {"name": name, "description": description, "in": location,
@@ -244,6 +280,9 @@ def openapi(origin="/"):
     paths = {f"{PREFIX}/report": operation("Complete analysis snapshot", {"type": "object", "properties": {
         name: {"type": "array", "items": obj} if name in COLLECTIONS else obj for name in SECTIONS
     }})}
+    paths[f"{HISTORY_PATH}/{{id}}"] = operation(
+        "Availability record of a repeater: days, hours, incidents and heatmap", envelope(obj),
+        [parameter("id", "Exact public key", {"type": "string", "minLength": 1}, "path")])
     paths[REACH_PATH] = operation(
         "Can a radio at this point reach the main mesh? Probability per device, best repeaters and advice",
         envelope(obj),
@@ -284,7 +323,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
                 "manifest.webmanifest": "application/manifest+json",
                 "manifest.en.webmanifest": "application/manifest+json", "sw.js": "text/javascript; charset=utf-8",
                 "app-192.png": "image/png", "app-512.png": "image/png",
-                "alerts.json": "application/json", "report.json": "application/json"}
+                "alerts.json": "application/json", "report.json": "application/json", "history.json": "application/json"}
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
@@ -396,6 +435,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
                     self._send(200, docs[path.removeprefix("/")], "text/html; charset=utf-8", head)
                 elif not path or path.removeprefix("/") in PUBLIC_FILES:
                     self._static(path.removeprefix("/") or "index.html", head)
+                elif path.startswith(HISTORY_PATH + "/"):
+                    key = unquote(path[len(HISTORY_PATH) + 1:])
+                    self._respond(200, history_data(snapshot, key, {k: v[0] for k, v in query.items()}), head)
                 elif path == REACH_PATH:
                     self._respond(200, reach_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path == f"{PREFIX}/push" and not query:

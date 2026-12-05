@@ -4,6 +4,94 @@
   function closeNodePanel() {
     if (drawer.open) drawer.close();
   }
+  // ------------------------------------------------------ availability record
+  // history.json is fetched once, the first time a repeater is opened (about 50 KB).
+  let HISTORY = null;
+  const loadHistory = () => (HISTORY ||= fetch("history.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const dayClass = (v) => (v === null || v === undefined ? "d-none" : v >= 0.99 ? "d-ok" : v >= 0.9 ? "d-mostly" : v >= 0.5 ? "d-part" : "d-bad");
+  const HOUR_STATUS = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
+  function span(seconds) {
+    if (seconds < 3600) return tr`${fmt(seconds / 60, 0)} min`;
+    if (seconds < 2 * 86400) return tr`${fmt(seconds / 3600, 1)} h`;
+    return tr`${fmt(seconds / 86400, 1)} days`;
+  }
+  // parts of a time in the record's own time zone (Brussels), whatever the reader's
+  function zoned(t, tz) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23", weekday: "short" })
+      .formatToParts(new Date(t * 1000)).map((x) => [x.type, x.value]));
+    return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+  }
+  const dayLabel = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) => new Date(`${iso}T12:00:00`).toLocaleDateString(locale, opts);
+  function daysHtml(days, day0) {
+    const base = new Date(`${day0}T12:00:00`);
+    const iso = (i) => { const d = new Date(base); d.setDate(base.getDate() + i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const cells = days.map((v, i) => {
+      const text = `${dayLabel(iso(i))}: ${v === null ? tr("no record") : pct(v, v > 0.99 && v < 1 ? 1 : 0)}`;
+      return `<li class="day ${dayClass(v)}" title="${esc(text)}"><span class="sr">${esc(text)}</span></li>`;
+    }).join("");
+    return `<ol class="days" aria-label="${esc(tr("Availability per day over 30 days"))}">${cells}</ol>
+      <div class="axis-row"><span>${esc(dayLabel(iso(0), { day: "numeric", month: "short" }))}</span><span>${esc(tr("today"))}</span></div>
+      <div class="legend"><span><i class="d-ok"></i>${esc(tr("99% or more"))}</span><span><i class="d-mostly"></i>${esc(tr("90 to 99%"))}</span><span><i class="d-part"></i>${esc(tr("50 to 90%"))}</span><span><i class="d-bad"></i>${esc(tr("under 50%"))}</span><span><i class="d-none"></i>${esc(tr("no record"))}</span></div>`;
+  }
+  function hoursHtml(hours, generated, tz) {
+    const last = Math.floor(generated / 3600), first = last - hours.length + 1;
+    const rows = new Map();
+    for (let i = 0; i < hours.length; i++) {
+      const z = zoned((first + i) * 3600, tz);
+      if (!rows.has(z.day)) rows.set(z.day, Array(24).fill("."));
+      rows.get(z.day)[z.hour] = hours[i];
+    }
+    const counts = {};
+    for (const c of hours) counts[c] = (counts[c] || 0) + 1;
+    const summary = Object.entries(HOUR_STATUS).filter(([c]) => counts[c]).map(([c, s]) => `${st(s).label}: ${counts[c]} h`).join(", ");
+    const body = [...rows.entries()].slice(-7).map(([day, cells]) => `<div class="hrow"><span>${esc(dayLabel(day, { weekday: "short", day: "numeric" }))}</span>${cells.map((c) =>
+      `<i${HOUR_STATUS[c] ? ` style="background:var(${st(HOUR_STATUS[c]).color})"` : ""}></i>`).join("")}</div>`).join("");
+    return `<div class="hours" role="img" aria-label="${esc(tr`Hour by hour over 7 days. ${summary || tr("no record")}`)}">${body}
+      <div class="hrow axis"><span></span>${[0, 6, 12, 18].map((h) => `<b style="grid-column:${h + 2}">${h} h</b>`).join("")}</div></div>`;
+  }
+  function heatHtml(heat) {
+    const monday = new Date("2026-01-05T12:00:00");
+    const name = (k) => { const d = new Date(monday); d.setDate(monday.getDate() + k); return d.toLocaleDateString(locale, { weekday: "short" }); };
+    const rows = Array.from({ length: 7 }, (_, k) => `<div class="hrow"><span>${esc(name(k))}</span>${[...heat.slice(k * 24, k * 24 + 24)].map((c) =>
+      (c === "." ? "<i></i>" : `<i class="heat" style="opacity:${(0.12 + 0.88 * Number(c) / 9).toFixed(2)}"></i>`)).join("")}</div>`).join("");
+    return `<div class="hours" role="img" aria-label="${esc(tr("Share of time down by weekday and hour, last 28 days"))}">${rows}
+      <div class="hrow axis"><span></span>${[0, 6, 12, 18].map((h) => `<b style="grid-column:${h + 2}">${h} h</b>`).join("")}</div></div>`;
+  }
+  // a repeater that drops at night and holds by day: often a solar node whose battery runs out
+  function nightPattern(heat) {
+    const mean = (hours) => { const v = []; for (let d = 0; d < 7; d++) for (const h of hours) { const c = heat[d * 24 + h]; if (c !== ".") v.push(Number(c)); } return v.length >= 7 ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const night = mean([0, 1, 2, 3, 4, 5]), day = mean([9, 10, 11, 12, 13, 14, 15, 16]);
+    return night !== null && day !== null && night >= 3 && day <= 1;
+  }
+  async function drawHistory(pk) {
+    const host = $("#d-hist");
+    if (!host) return;
+    const H = await loadHistory();
+    if ($("#d-hist") !== host) return;                // another repeater was opened meanwhile
+    const h = H?.nodes?.[pk];
+    if (!h) {
+      host.innerHTML = `<p class="muted">${esc(H ? tr("No availability record for this repeater yet.") : tr("The availability record is served with the dashboard over http(s)."))}</p>`;
+      return;
+    }
+    const sinceH = (H.generated - H.since) / 3600;
+    const young = sinceH < 30 * 24;
+    const inc = h.incidents.slice().reverse();
+    const item = (i) => {
+      const len = (i.end ?? H.generated) - i.start;
+      return `<li>${dot(st(i.worst).color)}<b>${esc(new Date(i.start * 1000).toLocaleString(locale, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</b>
+        <span class="muted">${esc(i.end === null ? tr`ongoing for ${span(len)}` : tr`lasted ${span(len)}`)} · ${esc(st(i.worst).label)}</span></li>`;
+    };
+    const incList = !inc.length ? `<p class="muted">${esc(tr("No outage of 30 minutes or more in 30 days."))}</p>`
+      : `<ol class="incident-list">${inc.slice(0, 5).map(item).join("")}</ol>${inc.length > 5 ? `<details class="node-more"><summary>${esc(tr`${inc.length - 5} earlier outages`)}</summary><ol class="incident-list">${inc.slice(5).map(item).join("")}</ol></details>` : ""}`;
+    host.innerHTML = `
+      ${young ? `<p class="note">${esc(tr`The record started ${dayLabel(zoned(H.since, H.tz).day, { day: "numeric", month: "long" })} (${span(H.generated - H.since)} ago) and fills in over time.`)}</p>` : ""}
+      ${nightPattern(h.heatmap) ? `<p class="note">${esc(tr("Outages mostly happen at night. If this repeater runs on solar power, its battery may not last until morning."))}</p>` : ""}
+      <h4>${esc(tr("Day by day"))}</h4>${daysHtml(h.days, H.day0)}
+      <h4>${esc(tr("Hour by hour, last 7 days"))}</h4>${hoursHtml(h.hours, H.generated, H.tz)}
+      <h4>${esc(tr("Outages in 30 days"))}</h4>${incList}
+      <details class="node-more"${mode === "expert" ? " open" : ""}><summary>${esc(tr("When outages happen (weekday and hour)"))}</summary>${heatHtml(h.heatmap)}
+        <p class="cap">${esc(tr("Darker: down more often at that time over the last 28 days. Times in Brussels."))}</p></details>`;
+  }
   function renderNode(pk) {
     const n = NODES.get(pk);
     const dr = drawer;
@@ -14,9 +102,19 @@
     } else {
       const link = D.meta.node_link_template ? D.meta.node_link_template.replace("{pubkey}", encodeURIComponent(pk)) : null;
       const why = n.basis === "packets" ? tr`Last relay ${ago(n.gap_h)} ago; that silence spans ${fmt(n.expected_missing, 1)} of its typical gaps (measured in packets captured by the observers that usually hear it).` : n.basis === "advert-only" ? tr("No relay seen in the window, but a recent advert.") : tr("No evidence in the window.");
+      const avail = (v) => (v === null || v === undefined ? "—" : pct(v, v > 0.99 && v < 1 ? 1 : 0));
       dr.innerHTML = tr`<button class="btn close" id="dclose">Close</button>
         <h2>${esc(n.name)}</h2><div class="mono">${esc(pk)}</div>
-        <div class="node-state">${pill(n.status)} <span class="muted">${tr("P(alive)")} ${fmt(n.p_alive, 3)}</span></div>
+        <div class="node-state">${pill(n.status)} <span class="muted" data-for="expert">${tr("P(alive)")} ${fmt(n.p_alive, 3)}</span></div>
+        <p class="node-story">${esc(relayStory(n))}</p>
+        <div class="node-facts">
+          <div><span>Available, last 7 days</span><b>${avail(n.up7)}</b></div>
+          <div><span>Last 30 days</span><b>${avail(n.up30)}</b></div>
+          <div><span>Outages in 30 days</span><b>${n.incidents30 ?? "—"}</b></div>
+          <div><span>Last relay</span><b>${ago(n.gap_h)}</b></div>
+        </div>
+        <section class="node-section"><h3>Availability</h3><div id="d-hist"><p class="muted">${tr("Loading the availability record…")}</p></div></section>
+        <details class="node-more"${mode === "expert" ? " open" : ""}><summary>${tr("All measurements")}</summary>
         <p class="muted small">${esc(why)}</p>
         <div class="kv">
           <div><span>Relays 1 h / 24 h</span>${fmt(n.relays_1h, 0)} / ${compact(n.relays_24h)}</div>
@@ -32,13 +130,14 @@
           <div><span>Clock</span>${clockCell(clockOf(pk))}${clockOf(pk) ? `<div class="muted small">${esc(clockTitle(clockOf(pk)))}</div>` : ""}</div>
           <div><span>Identity</span>${esc(n.id_source || "—")}</div>
           <div><span>Type</span>${esc(n.type)}</div>
-        </div>
+        </div></details>
         ${n.spark ? tr`<h3>Relays per hour (24 h)</h3><div id="d-spark"></div>` : ""}
         ${n.articulation ? tr`<div class="note"><h3>Single point of failure</h3>${esc(tr`If it fails, ${n.cuts_off.length} nodes are cut off: ${n.cuts_off.map(nameOf).join(", ")}`)}</div>` : ""}
         <h3>Neighbours (from packet paths)</h3><div id="d-neigh"></div>
         <p class="node-links"><button type="button" class="btn" id="dcopy">Copy link</button>${link ? tr` <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in the analyzer ↗</a>` : ""}</p>`;
       const now = D.meta.generated;
       if (n.spark) lineChart($("#d-spark"), { x: n.spark.map((_, i) => now - (23 - i) * 3600), series: [{ name: tr("Relays"), values: n.spark, color: "var(--s1)", area: true }], fmtX: (t) => new Date(t * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }), height: 140, table: false });
+      drawHistory(pk);
       table($("#d-neigh"), [
         { key: "pk", name: tr("Neighbour"), html: (r) => esc(nameOf(r.pk)), sortv: (r) => nameOf(r.pk) },
         { key: "w", name: tr("Packets"), num: true, html: (r) => compact(r.w) },

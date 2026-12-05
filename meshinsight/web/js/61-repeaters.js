@@ -6,6 +6,7 @@
       { key: "status", name: tr("Status"), html: (r) => pill(r.status), sortv: (r) => r.p_alive },
       { key: "p_alive", name: tr("P(alive)"), num: true, html: (r) => fmt(r.p_alive, 2), title: tr("Posterior probability the repeater is working, from its own burstiness and the activity of the observers that usually hear it") },
       { key: "gap_h", name: tr("Last evidence"), num: true, html: (r) => ago(r.gap_h) },
+      { key: "up7", name: tr("Up 7 d"), num: true, html: (r) => (r.up7 === null || r.up7 === undefined ? "—" : pct(r.up7, r.up7 > 0.99 && r.up7 < 1 ? 1 : 0)), sortv: (r) => r.up7 ?? -1, title: tr("Share of the last 7 days the repeater was in service; collector gaps are left out") },
       { key: "relays_24h", name: tr("Relays 24 h"), html: (r) => `<div class="spark-cell">${sparkline(r.spark)}<span>${compact(r.relays_24h)}</span></div>`, num: true },
       { key: "relays_1h", name: "1 h", num: true, html: (r) => fmt(r.relays_1h, 0) },
       { key: "observers", name: tr("Seen by"), num: true, title: tr("Distinct observers that captured its relays") },

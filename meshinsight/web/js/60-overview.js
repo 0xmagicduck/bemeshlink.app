@@ -52,6 +52,9 @@
       [tr("Observers"), `${c.observers}`, tr`${c.region_observers} inside the region`],
       [tr("Identities from own adverts"), pct((c.region_relays_identity.advert || 0) / Math.max(1, c.region_relays)), tr("Ed25519-verified locally")],
     ];
+    const U = D.uptime;
+    if (U) k.push(U.mean_up7 === null ? [tr("Availability, 7 days"), "—", tr`record started ${ago(U.history_h)} ago`]
+      : [tr("Availability, 7 days"), pct(U.mean_up7, 1), U.mtbf_h === null ? tr`no outage in 7 days · ${U.measured} repeaters` : tr`one outage every ${fmt(U.mtbf_h / 24, 1)} days per repeater · repaired in ${fmt(U.mttr_h ?? 0, 1)} h on average`]);
     $("#kpis").innerHTML = k.map(([a, b, n]) => `<div class="card kpi"><div class="k">${esc(a)}</div><div class="v">${esc(b)}</div><div class="n">${esc(n)}</div></div>`).join("");
   }
   // ------------------------------------------------------------------ overview

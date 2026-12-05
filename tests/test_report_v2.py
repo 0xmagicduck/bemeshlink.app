@@ -128,7 +128,7 @@ class TestReportV2(unittest.TestCase):
         meta = self.rep['meta']
         self.assertEqual(meta['schema_version'], 2)
         self.assertEqual(set(meta['timings']), {'load', 'resolve', 'evidence', 'liveness', 'topology', 'signal',
-                                                'radio', 'planner', 'coverage', 'report'})
+                                                'radio', 'planner', 'coverage', 'report', 'history'})
         self.assertIn('preset', meta['radio'])
 
     def test_no_duplicated_or_retired_fields(self):
