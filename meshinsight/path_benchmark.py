@@ -279,7 +279,7 @@ def evaluate(history, directory, cfg, as_of, packets, labels, overlap, listening
     return report
 
 
-def _synthetic(cfg, seed, terrain, threshold, predictions):
+def synthetic_inputs(cfg, seed):
     rng = random.Random(seed)
     calibration_from = utc_day("2026-01-03")
     test_from = utc_day("2026-01-04")
@@ -338,8 +338,13 @@ def _synthetic(cfg, seed, terrain, threshold, predictions):
         else:
             packets[h] = p
             labels[h] = [Label(h, final, t + 2, (path_a, path_b), (a, b), t + 10)]
-    return evaluate(history, (nodes, observers), cfg, as_of, packets, labels, set(), listening,
-                    calibration_from, test_from, frozenset({"north"}), terrain, threshold, predictions)
+    return history, (nodes, observers), as_of, packets, labels, listening, calibration_from, test_from
+
+
+def _synthetic(cfg, seed, terrain, threshold, predictions):
+    history, directory, as_of, packets, labels, listening, calibration_from, test_from = synthetic_inputs(cfg, seed)
+    return evaluate(history, directory, cfg, as_of, packets, labels, set(), listening, calibration_from,
+                    test_from, frozenset({"north"}), terrain, threshold, predictions)
 
 
 def run_command(args, cfg):
@@ -392,15 +397,7 @@ def _real(args, cfg, archive, terrain):
     calibration_from, test_from = utc_day(args.calibration_from), utc_day(args.test_from)
     if not as_of < calibration_from < test_from:
         raise ValueError("history snapshot must precede the UTC calibration and test days")
-    with open_snapshot(args.history_db) as snapshot:
-        latest_rx = snapshot.execute("SELECT max(ts) FROM observations").fetchone()[0]
-        if latest_rx is not None and latest_rx >= as_of:
-            raise ValueError("history snapshot contains receptions at or after --history-as-of")
-        if snapshot.execute("SELECT 1 FROM observers WHERE updated >= ? LIMIT 1", (as_of,)).fetchone():
-            raise ValueError("history snapshot contains an observer profile updated at or after --history-as-of")
-        directory = read_directory(snapshot)
-        history = read_history(snapshot, as_of - args.history_days * 86400, as_of)
-        overlap = history_overlap(snapshot, labels)
+    history, directory, overlap = load_history(args.history_db, args.history_days, as_of, labels)
     packets = read_label_groups(archive, labels)
     present = {r["observer"] for p in packets.values() for r in p["rows"]} | directory[1].keys()
     if holdouts - present:
@@ -412,3 +409,18 @@ def _real(args, cfg, archive, terrain):
                       calibration_from, test_from, holdouts, terrain, args.threshold, args.predictions)
     return {**report, "verified_paths": sum(map(len, labels.values())), "inputs": inputs,
             "history_days": args.history_days}
+
+
+def load_history(path, days, as_of, hashes):
+    with open_snapshot(path) as snapshot:
+        latest_rx = snapshot.execute("SELECT max(ts) FROM observations").fetchone()[0]
+        if latest_rx is not None and latest_rx >= as_of:
+            raise ValueError("history snapshot contains receptions at or after --history-as-of")
+        if snapshot.execute("SELECT 1 FROM observers WHERE updated >= ? LIMIT 1", (as_of,)).fetchone():
+            raise ValueError("history snapshot contains an observer profile updated at or after --history-as-of")
+        if snapshot.execute("SELECT 1 FROM nodes WHERE first_seen >= ? OR last_advert >= ? LIMIT 1",
+                            (as_of, as_of)).fetchone():
+            raise ValueError("history snapshot contains a node record at or after --history-as-of")
+        directory = read_directory(snapshot)
+        history = read_history(snapshot, as_of - days * 86400, as_of)
+        return history, directory, history_overlap(snapshot, hashes)

@@ -219,6 +219,12 @@ def cmd_path_benchmark(args, cfg):
     run_command(args, cfg)
 
 
+def cmd_path_ranker(args, cfg):
+    from .path_rank_experiment import run_command
+
+    run_command(args, cfg)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="meshinsight", description="Packet-level MeshCore mesh health analytics")
     ap.add_argument("--config", default=None, help="JSON config overriding the defaults (region, sources, weights…)")
@@ -297,6 +303,38 @@ def main(argv=None):
     p.add_argument("--threshold", type=float, default=0.8, help="minimum calibrated confidence to resolve a path")
     p.add_argument("--predictions", action="store_true", help="include ranked paths for each test label")
     p.set_defaults(fn=cmd_path_benchmark)
+    p = sub.add_parser("path-ranker", help="train, evaluate or run the experimental path ranker")
+    ranker = p.add_subparsers(dest="action", required=True)
+    for action, help_text in (("train", "fit and freeze models using development labels"),
+                              ("evaluate", "score the frozen models on test labels"),
+                              ("resolve", "display up to three routes per observed path for one packet")):
+        p = ranker.add_parser(action, help=help_text)
+        p.set_defaults(fn=cmd_path_ranker, labels=None, holdout=None, calibration_from=None,
+                       validation_from=None, confidence_from=None, test_from=None)
+        p.add_argument("--synthetic", action="store_true", help="reuse the seeded path benchmark")
+        p.add_argument("--seed", type=int, default=26)
+        p.add_argument("--history-db", type=Path, help="frozen pre-resolution SQLite snapshot")
+        p.add_argument("--history-as-of", help="pre-resolution snapshot cutoff (ISO timestamp with offset)")
+        p.add_argument("--history-days", type=float, default=7)
+        p.add_argument("--listening", type=Path, help="verified listening intervals in benchmark JSONL format")
+        terrain = p.add_mutually_exclusive_group()
+        terrain.add_argument("--terrain", type=Path, help="elevation grid (default: bundled Brussels grid)")
+        terrain.add_argument("--no-terrain", action="store_true")
+        p.add_argument("--model", type=Path, required=action != "resolve", help="frozen JSON artifact")
+        if action == "resolve":
+            p.add_argument("--packet", type=str.lower, required=True, help="packet hash")
+            p.add_argument("--at", help="replay clock (ISO timestamp with offset)")
+            p.add_argument("--experimental", action="store_true", help="opt in to the learned ranking")
+        else:
+            p.add_argument("--labels", type=Path, help="development JSONL for train, frozen test JSONL for evaluate")
+            p.add_argument("--holdout", action="append", help="observer unseen in the held-out fit (repeatable)")
+            p.add_argument("--calibration-from", help="start of previously reserved development periods")
+            p.add_argument("--validation-from", help="start of tuning (ISO timestamp with offset)")
+            p.add_argument("--confidence-from", help="start of confidence validation (ISO timestamp with offset)")
+            p.add_argument("--test-from", help="start of the frozen test (ISO timestamp with offset)")
+            if action == "train":
+                p.add_argument("--max-error", type=float, default=0.2, help="target selective error on validation")
+                p.add_argument("--test-labels-sha256", help="commit to the test JSONL before training")
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")

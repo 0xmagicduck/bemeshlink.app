@@ -55,6 +55,8 @@ def _observer(value):
 
 
 def label_from_row(row):
+    if row.get("complete", True) is not True:
+        raise ValueError("the relay path must be completely verified")
     evidence = row["evidence"]
     if (evidence["method"] not in ("relay_tx_capture", "controlled_relay_capture")
             or not isinstance(evidence["reference"], str) or not evidence["reference"].strip()):
@@ -77,15 +79,27 @@ def _jsonl(path, parse):
         for line_no, line in enumerate(capture, 1):
             if line.strip():
                 try:
-                    yield parse(json.loads(line))
+                    row = json.loads(line)
+                    if not isinstance(row, dict):
+                        raise ValueError("expected a JSON object")
+                    yield parse(row)
                 except (KeyError, TypeError, ValueError, OverflowError) as error:
                     raise ValueError(f"{path}:{line_no}: {error}") from error
 
 
-def read_labels(path):
+def read_labels(path, rejected=None):
     labels = defaultdict(list)
     seen = set()
-    for label in _jsonl(path, label_from_row):
+
+    def parse(row):
+        if rejected is not None and row.get("complete") is False:
+            rejected["partial_label"] += 1
+            return None
+        return label_from_row(row)
+
+    for label in _jsonl(path, parse):
+        if label is None:
+            continue
         key = label.packet_hash, label.observer, label.received_at, label.prefixes
         if key in seen:
             raise ValueError(f"duplicate label for {label.packet_hash} at {label.received_at:g} ({label.observer})")
@@ -101,6 +115,7 @@ class ListeningInterval:
     state: str
     preset: tuple | None
     complete: bool
+    available_at: float | None = None
 
 
 def _interval(row):
@@ -108,10 +123,11 @@ def _interval(row):
     state = row["state"]
     preset = parse_radio(row.get("radio"))
     complete = row.get("complete", False)
+    available_at = timestamp(row["available_at"]) if "available_at" in row else None
     if (start >= end or state not in ("online", "offline") or type(complete) is not bool
             or (state == "online" and complete and (not preset or not all(map(math.isfinite, preset))))):
         raise ValueError("invalid listening interval or missing radio preset for an exhaustive capture")
-    return _observer(row["observer"]), ListeningInterval(start, end, state, preset, complete)
+    return _observer(row["observer"]), ListeningInterval(start, end, state, preset, complete, available_at)
 
 
 def read_listening(path):
@@ -126,13 +142,13 @@ def read_listening(path):
     return intervals
 
 
-def listening_at(intervals, start, end, preset):
+def listening_at(intervals, start, end, preset, *, as_of=None):
     status = {}
     for oid, windows in intervals.items():
         for window in windows:
             if window.start > start:
                 break
-            if window.end >= end:
+            if window.end >= end and (as_of is None or window.available_at is None or window.available_at <= as_of):
                 if window.state == "offline":
                     status[oid] = "offline"
                 elif window.complete and preset is not None and window.preset == preset:

@@ -19,23 +19,28 @@ class RankedPath:
     score: float
 
 
-def _best(paths):
-    return nsmallest(3, paths, key=lambda item: (-item[0], item[1]))
+def _best(paths, limit):
+    return nsmallest(limit, paths, key=lambda item: (-item[0], item[1]))
 
 
-def rank_path(resolver: Resolver, job, target: int, reception=None) -> tuple[list[RankedPath], list[list]]:
-    """Top three distinct assignments on the target path, maximizing over the other branches.
+def route_indices(parents, target):
+    route = []
+    while target >= 0:
+        route.append(target)
+        target = parents[target]
+    return route[::-1]
 
+
+def rank_path(resolver: Resolver, job, target: int, reception=None, *,
+              enumerate_up_to=0) -> tuple[list[RankedPath], list[list]]:
+    """Rank distinct assignments on the target path, maximizing over the other branches.
+
+    Return all assignments if the complete space fits enumerate_up_to, otherwise the top three.
     The reference uses the factors of Resolver.solve. Keeping three prefixes per current
     state suffices: every continuation of that state adds the same factor to those prefixes.
     """
     kind, parents, prefixes, anchors, root, excluded, _, heard = job
-    route = []
-    i = target
-    while i >= 0:
-        route.append(i)
-        i = parents[i]
-    route.reverse()
+    route = route_indices(parents, target)
     on_path = set(route)
     states, unary, matrices = {}, {}, {}
     origin = excluded if kind == "tree" else None
@@ -79,16 +84,19 @@ def rank_path(resolver: Resolver, job, target: int, reception=None) -> tuple[lis
         unary[parent] = [score + max(edge + child for edge, child in zip(row, unary[i]))
                          for score, row in zip(unary[parent], matrices[i])]
 
+    route_states = [states[i] for i in route]
+    size = math.prod(map(len, route_states))
+    limit = size if size <= enumerate_up_to else 3
     partial = [[(value, (j,))] for j, value in enumerate(unary[route[0]])]
     for i in route[1:]:
         partial = [
-            _best((score + matrices[i][k][j] + value, path + (j,))
-                  for k, options in enumerate(partial) for score, path in options)
+            _best(((score + matrices[i][k][j] + value, path + (j,))
+                   for k, options in enumerate(partial) for score, path in options), limit)
             for j, value in enumerate(unary[i])
         ]
     paths = [RankedPath(tuple(states[i][j] for i, j in zip(route, path)), score)
-             for score, path in _best(option for options in partial for option in options)]
-    return paths, [states[i] for i in route]
+             for score, path in _best((option for options in partial for option in options), limit)]
+    return paths, route_states
 
 
 def observer_state(heard: bool, interval: str | None) -> str:

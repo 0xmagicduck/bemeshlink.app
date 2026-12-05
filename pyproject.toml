@@ -14,6 +14,7 @@ dependencies = []
 mqtt = ["paho-mqtt>=1.6"]
 companion = ["meshcore"]
 push = ["pywebpush>=2"]
+path-ranker = ["xgboost>=2.1,<4"]
 
 [project.scripts]
 meshinsight = "meshinsight.cli:main"

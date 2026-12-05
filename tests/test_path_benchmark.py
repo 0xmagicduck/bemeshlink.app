@@ -51,6 +51,11 @@ class TestPathRanking(unittest.TestCase):
             projected[path] = max(probability, projected.get(path, 0))
         best = sorted(projected, key=lambda p: (-projected[p], p))[:3]
         ranked, shared = rank_path(resolver, job, 3)
+        all_ranked, all_states = rank_path(resolver, job, 3, enumerate_up_to=len(projected))
+        self.assertEqual(all_states, shared)
+        self.assertEqual(all_ranked[:3], ranked)
+        self.assertEqual({path.relays for path in all_ranked}, {tuple(states[i][j] for i, j in zip(route, p))
+                                                             for p in projected})
         self.assertEqual(shared, [states[i] for i in route])
         self.assertEqual([p.relays for p in ranked], [tuple(states[i][j] for i, j in zip(route, p)) for p in best])
         for rank, assignment in zip(ranked, best):

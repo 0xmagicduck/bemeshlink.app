@@ -259,6 +259,8 @@ La commande conserve toutes les copies d’un hachage dans le même lot. Elle é
 
 `candidate_recall` mesure la présence du trajet entier dans l’espace commun des candidats. `top_1` et `top_3` comptent aussi les trajets absents des candidats comme des échecs. Chaque paquet pèse autant, même si plusieurs de ses copies sont vérifiées. Une calibration monotone relie l’écart de score entre les deux premiers au taux de succès du premier, y compris ses erreurs quand le vrai trajet manque. Elle est ajustée séparément par modèle et relecture, avec au moins 30 paquets et au moins cinq paquets pour chaque résultat, correct et incorrect. Une tranche jamais vue, un premier choix incomplet ou une confiance inférieure à `--threshold` (0,8 par défaut) donne `indeterminate`. `risk_coverage` donne l’erreur parmi les réponses et leur couverture par seuil. `packets_with_answer_share` indique la part des paquets avec au moins un trajet déterminé. La confiance concerne le premier choix entier. Les écarts de score du top 3 servent à ordonner les autres choix.
 
+Le [classement appris des trajets](docs/classement-trajets.md) réutilise ce banc d’essai et les candidats du 2.6. Le rapport décrit les commandes d’entraînement, d’évaluation et de résolution expérimentale.
+
 ### Automatisation
 
 - **DigitalOcean**. Le site de production est disponible sur [brumesh.arborisis.com](https://brumesh.arborisis.com). Le Droplet conserve SQLite sur un volume distinct et sauvegarde la base complète dans un Space privé versionné. Voir [déploiement et restauration](deploy/digitalocean/README.md).
