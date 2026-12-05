@@ -14,7 +14,7 @@
 		header Cache-Control no-cache
 		reverse_proxy 127.0.0.1:{args.1}
 	}
-	@public path / /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png
+	@public path /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png
 	handle @public {
 		@manifest path /manifest.webmanifest /manifest.en.webmanifest
 		header @manifest Content-Type "application/manifest+json"
@@ -40,12 +40,14 @@
 	}
 }
 
-(mesh-national) {
-	@portal_fr path /
-	handle @portal_fr {
-		rewrite * /belgium.html
+(mesh-home) {
+	handle / {
+		rewrite * /{args.0}
 		file_server
 	}
+}
+
+(mesh-national) {
 	@portal_nl path /nl
 	handle @portal_nl {
 		rewrite * /belgium.nl.html
@@ -61,6 +63,7 @@
 brumesh.arborisis.com {
 	import mesh-dashboard /srv/brumesh/site 8081
 	import mesh-brussels
+	import mesh-home index.html
 }
 
 import /etc/caddy/brumesh-regions/*.caddy

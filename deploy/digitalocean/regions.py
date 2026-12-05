@@ -40,8 +40,9 @@ def setup():
             directory.chmod(mode)
         host = REGIONS[code]["host"]
         portal = "\timport mesh-national\n" if code == "be" else ""
+        home = "belgium.html" if code == "be" else "index.html"
         sites.append(f"{host}.{DOMAIN} {{\n\timport mesh-dashboard {site} {port}\n"
-                     f"\timport mesh-regional-health {port}\n{portal}}}\n")
+                     f"\timport mesh-regional-health {port}\n\timport mesh-home {home}\n{portal}}}\n")
         brand = shlex.quote(REGIONS[code]["brand"])
         (env / f"{code}.env").write_text(
             f"MESH_PORT={port}\nMESH_ORIGIN={origin(code)}\nMESH_BRAND={brand}\n", encoding="utf-8"
