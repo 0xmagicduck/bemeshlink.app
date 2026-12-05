@@ -100,6 +100,21 @@ class TestRfPillar(unittest.TestCase):
         self.assertTrue(0.0 <= rf["value"] <= 100.0)
 
 
+class TestEmptyRegion(unittest.TestCase):
+    def test_a_region_without_repeaters_in_service_has_no_liveness_score(self):
+        """Regional instances now see every reception: a province whose only repeater is retired
+        got a liveness of 0 and a score of 0 instead of an unavailable score."""
+        path = temp_db(self)
+        st = make_store(path)
+        self.addCleanup(st.close)
+        c = cfg()
+        c["region"].update({"lat": 49.68, "lon": 5.81, "radius_km": 5.0})   # far from every node
+        rep = Analyzer(st, c, now=T_END).run()
+        liveness = next(p for p in rep["score"]["pillars"] if p["key"] == "liveness")
+        self.assertIsNone(liveness["value"])
+        self.assertIsNone(rep["score"]["value"])
+
+
 class TestRadioAnchor(unittest.TestCase):
     """Warm starts come from the day's cold fit, not from the previous run."""
 

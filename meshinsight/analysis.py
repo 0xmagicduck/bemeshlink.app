@@ -1693,6 +1693,8 @@ class Analyzer:
         w = self.cfg["weights"]
         # Liveness
         s_live, keys = self._liveness_pillar(live, importance)
+        if not keys:
+            s_live = None       # no repeater in service: nothing to measure, not a dead network
         boots = []
         for _ in range(300):
             idx = [rng.randrange(len(keys)) for _ in keys] if keys else []
