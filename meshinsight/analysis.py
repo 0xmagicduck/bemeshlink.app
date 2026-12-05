@@ -2100,7 +2100,14 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
         store.add_link_evidence(links["counts"], analyzer.now, MEMORY_HALF_LIFE_S)
         store.set_cursor("analysis:memory", repr(float(links["cursor"])))
     c.commit()
-    hist = c.execute("SELECT ts, score, pillars_json, summary_json FROM runs ORDER BY ts DESC, id DESC LIMIT 400").fetchall()
+    # Re-analysing unchanged data stores a new run at the same snapshot time.
+    # Limit the chart to distinct timestamps, retaining the latest run for each.
+    hist = c.execute("""
+        SELECT ts, score, pillars_json, summary_json
+        FROM runs
+        WHERE id IN (SELECT MAX(id) FROM runs GROUP BY ts ORDER BY ts DESC LIMIT 400)
+        ORDER BY ts DESC
+    """).fetchall()
     report["score"]["history"] = [
         {"ts": r[0], "score": r[1], "pillars": {p["key"]: p["value"] for p in json.loads(r[2] or "[]")},
          "method": json.loads(r[3] or "{}").get("score_method", "legacy-signal")} for r in reversed(hist)
