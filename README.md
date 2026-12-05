@@ -261,6 +261,18 @@ La commande conserve toutes les copies d’un hachage dans le même lot. Elle é
 
 Le [classement appris des trajets](docs/classement-trajets.md) réutilise ce banc d’essai et les candidats du 2.6. Le rapport décrit les commandes d’entraînement, d’évaluation et de résolution expérimentale.
 
+#### Recherche de preuves dans ON8AR
+
+```bash
+python3 -m meshinsight path-evidence
+python3 -m meshinsight path-evidence --since 2026-12-05T13:20:00Z --until 2026-12-05T13:35:00Z
+python3 -m meshinsight path-evidence --capture data/on8ar-page-1.json --capture data/on8ar-page-2.json
+```
+
+La commande interroge la dernière heure par défaut. Elle peut aussi relire une ou plusieurs réponses JSON de `/api/packets` en mode `groupByHash=false&expand=observations`. Elle rapproche, pour chaque flood, les RX et les TX du même paquet d’après les préfixes, la clé complète du relais, le profil radio et l’ordre des événements. `--max-gap` fixe le délai maximal entre deux événements consécutifs, cinq secondes par défaut. Le rapport compte aussi les observations dépourvues de direction et les réponses dont les observations sont incomplètes. [API ON8AR](https://analyzer.on8ar.eu/api/spec)
+
+Une chaîne complète dans les observations publiques apparaît dans `matched_for_review`, avec les identifiants des événements et des transmissions qui permettent de retrouver les preuves. Les journaux publics peuvent manquer des branches concurrentes ou des informations sur les horloges. Chaque chaîne reste donc une proposition de vérification (`complete: false`). Le rapport indique les sauts manquants et les appariements concurrents. Un lot de trois pages publiques du 5 décembre 2026 contenait 30 450 observations, dont 23 TX. Quatre étaient compatibles avec une retransmission et aucune n’avait de RX concordant dans ces pages.
+
 ### Automatisation
 
 - **DigitalOcean**. Le site de production est disponible sur [brumesh.arborisis.com](https://brumesh.arborisis.com). Le Droplet conserve SQLite sur un volume distinct et sauvegarde la base complète dans un Space privé versionné. Voir [déploiement et restauration](deploy/digitalocean/README.md).

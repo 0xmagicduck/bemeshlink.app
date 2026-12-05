@@ -161,16 +161,12 @@ class CoreScopeSource:
                 stats["new_packets"] += int(new_pkt)
                 stats["observations"] += int(new_obs)
 
-    def fetch_window(self, store: Store, since: float, until: float | None = None, ptype: int | None = None,
-                     cursor_key: str | None = None) -> dict:
-        """Walk a bounded time slice in ingest-ID order. Retry the slice after interruption."""
-        stats = {"packets": 0, "observations": 0, "new_packets": 0, "errors": 0, "mismatch": 0,
-                 "incomplete": 0}
-        end = time.time() if until is None else until
+    def packet_pages(self, since: float, until: float, ptype: int | None = None):
+        """Yield ungrouped transmissions with their observations in ingest-ID order."""
         offset, previous_page = 0, None
         while True:
             params = {"limit": self.page_size, "groupByHash": "false", "expand": "observations",
-                      "order": "asc", "since": epoch_to_iso(since), "until": epoch_to_iso(end),
+                      "order": "asc", "since": epoch_to_iso(since), "until": epoch_to_iso(until),
                       "offset": offset}
             if ptype is not None:
                 params["type"] = ptype
@@ -184,6 +180,22 @@ class CoreScopeSource:
             if page == previous_page:
                 raise RuntimeError(f"{self.name}: source repeated a page at offset {offset}")
             previous_page = page
+            yield pkts
+            offset += len(pkts)
+            limit = data.get("limit", self.page_size)
+            total = data.get("total")
+            if (isinstance(total, int) and offset >= total) or (total is None and len(pkts) < limit):
+                break
+            time.sleep(self.delay)
+
+    def fetch_window(self, store: Store, since: float, until: float | None = None, ptype: int | None = None,
+                     cursor_key: str | None = None) -> dict:
+        """Walk a bounded time slice in ingest-ID order. Retry the slice after interruption."""
+        stats = {"packets": 0, "observations": 0, "new_packets": 0, "errors": 0, "mismatch": 0,
+                 "incomplete": 0}
+        end = time.time() if until is None else until
+        offset = 0
+        for pkts in self.packet_pages(since, end, ptype):
             for p in pkts:
                 if p.get("observation_count", 1) > len(p.get("observations") or []):
                     stats["incomplete"] += 1
@@ -191,11 +203,6 @@ class CoreScopeSource:
             store.commit()
             offset += len(pkts)
             self.log(f"{offset} transmissions in slice, {stats['observations']} new observations")
-            limit = data.get("limit", self.page_size)
-            total = data.get("total")
-            if (isinstance(total, int) and offset >= total) or (total is None and len(pkts) < limit):
-                break
-            time.sleep(self.delay)
         if cursor_key:
             store.set_cursor(cursor_key, str(end))
         store.log_ingest(self.name, stats["packets"], stats["observations"], stats["new_packets"],

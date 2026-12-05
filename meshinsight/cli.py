@@ -225,6 +225,12 @@ def cmd_path_ranker(args, cfg):
     run_command(args, cfg)
 
 
+def cmd_path_evidence(args, cfg):
+    from .path_evidence import run_command
+
+    run_command(args)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="meshinsight", description="Packet-level MeshCore mesh health analytics")
     ap.add_argument("--config", default=None, help="JSON config overriding the defaults (region, sources, weights…)")
@@ -303,6 +309,12 @@ def main(argv=None):
     p.add_argument("--threshold", type=float, default=0.8, help="minimum calibrated confidence to resolve a path")
     p.add_argument("--predictions", action="store_true", help="include ranked paths for each test label")
     p.set_defaults(fn=cmd_path_benchmark)
+    p = sub.add_parser("path-evidence", help="find flood RX/TX chains in the public ON8AR observations")
+    p.add_argument("--since", help="start of the ON8AR query (default: one hour before --until)")
+    p.add_argument("--until", help="end of the ON8AR query (default: now)")
+    p.add_argument("--capture", type=Path, action="append", help="replay a saved ON8AR /api/packets page (repeatable)")
+    p.add_argument("--max-gap", type=float, default=5.0, help="maximum seconds between adjacent RX/TX events")
+    p.set_defaults(fn=cmd_path_evidence)
     p = sub.add_parser("path-ranker", help="train, evaluate or run the experimental path ranker")
     ranker = p.add_subparsers(dest="action", required=True)
     for action, help_text in (("train", "fit and freeze models using development labels"),
