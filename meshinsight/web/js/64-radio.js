@@ -110,7 +110,8 @@
       [tr("Path-loss exponent"), fmt(M.path_loss_exponent, 2), tr`90% interval ${fmt(ci[0], 2)}–${fmt(ci[1], 2)} · naive fit ${fmt(R.naive_exponent, 2)}`],
       [tr("Effective decode threshold"), fmt(R.decode_threshold, 1) + " dB", tr`datasheet ${fmt(R.datasheet_floor, 1)} dB at SF${D.meta.radio.sf}`],
       [tr("Shadowing / fading"), `${fmt(M.tau, 1)} / ${fmt(M.omega, 1)} dB`, tr("from link to link / from packet to packet")],
-      [tr("Pairs never decoded"), compact(M.n_never_decoded), tr`${pct(M.blocked_expected / Math.max(1, M.n_never_decoded))} put down to blockage · ${compact(M.n_links)} links in all`],
+      [tr("Pairs never decoded"), compact(M.n_never_decoded), tr`${pct(M.blocked_expected / Math.max(1, M.n_never_decoded))} put down to blockage · ${compact(M.n_links)} links in all` +
+        (M.n_implausible ? " · " + tr`${M.n_implausible} left out, stronger than free space allows: ${(M.implausible || []).slice(0, 3).map((x) => `${x.tx_name} → ${x.rx_name} (${tr`${fmt(x.snr_median, 0)} dB at ${fmt(x.d_km, 0)} km`})`).join(", ")}` : "")],
       [tr("Counted attempts"), compact(M.attempts), tr`${R.counting_observers} observers log every copy · ${pct(1 - M.failures / Math.max(1, M.attempts), 1)} decoded, most pairs being out of reach`],
       [tr("Median receiver noise"), fmt(R.noise_median_dbm, 0) + " dBm", tr`kTB + ${fmt(R.noise_figure_db, 0)} dB noise figure = ${fmt(R.thermal_dbm, 0)} dBm`],
     ]);

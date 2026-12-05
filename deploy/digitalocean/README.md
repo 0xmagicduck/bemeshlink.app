@@ -7,7 +7,7 @@ Le site public est [brumesh.arborisis.com](https://brumesh.arborisis.com). Le fi
 | Emplacement | Contenu |
 |---|---|
 | `/srv/brumesh/data/mesh.db` | Base SQLite persistante, observations brutes, paquets, annonces, identités, curseurs, scores et séries horaires |
-| `/srv/brumesh/site/` | Instantané HTML, rapport JSON et historique de disponibilité (`history.json`) publics, calculés toutes les 15 minutes |
+| `/srv/brumesh/site/` | Instantané HTML, rapport JSON, historique de disponibilité (`history.json`) et derniers paquets (`packets.json`) publics, calculés toutes les 15 minutes |
 | `s3://brumesh-arborisis-history/imports/local-20261204/` | Base locale d'origine et manifeste SHA-256 |
 | `s3://brumesh-arborisis-history/imports/github/` | Les trois caches GitHub Actions disponibles à la migration, chacun avec son propre manifeste |
 | `s3://brumesh-arborisis-history/snapshots/` | Base complète toutes les six heures, rétention opérationnelle de sept jours |

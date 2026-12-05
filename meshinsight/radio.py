@@ -54,6 +54,10 @@ SQRT2 = math.sqrt(2.0)
 INV_SQRT2PI = 1.0 / math.sqrt(2.0 * math.pi)
 ND = statistics.NormalDist()
 
+BAND_MHZ = 869.618
+EIRP_MAX_DBM = 29.2             # 500 mW ERP (+2.15 dB from ERP to EIRP)
+RX_GAIN_MAX_DBI = 8.0
+PLAUSIBLE_MARGIN_DB = 6.0       # a link's median SNR this far above snr_ceiling is left out
 SAT_SNR = 10.0                  # above this the SNR estimate may be pinned: use RSSI - noise floor
 VALID_SNR = (-25.0, 25.0)
 VALID_RSSI = (-150.0, -5.0)     # 0 and positive values are "unknown" in several feeds
@@ -61,6 +65,11 @@ RSSI_COMPRESS = -45.0           # above this the front end compresses: the RSSI 
 NOISE_PLAUSIBLE = (-130.0, -80.0)
 MIN_LINK_KM = 0.1               # closer pairs share a mast or carry a placeholder position
 NU = 4.0                        # Student-t degrees of freedom of the link shadowing
+BETA_RANGE = (-60.0, -15.0)     # distance slope, dB per decade: path-loss exponent 1.5 to 6. No
+                                # outdoor 868 MHz link loses less than 15 dB per decade; on a
+                                # handful of links the fit could otherwise land on a flat law
+BLOCK_PRIOR_VAR = 2.5 ** 2       # prior variance of the blockage logits a0, a1
+T_ROUNDS = 2                    # link posterior / t weight rounds per E-step
 NOISE_FIGURE_DB = 6.0           # SX126x / SX127x receiver noise figure, roughly
 MAX_PAIR_KM = 60.0              # never-decoded pairs farther apart than this are not modelled
 Z90 = ND.inv_cdf(0.9)
@@ -99,6 +108,15 @@ def _q(sorted_xs, q):
 def thermal_floor_dbm(bw_khz: float, nf_db: float = NOISE_FIGURE_DB) -> float:
     """Receiver noise floor with no interference: kTB + noise figure."""
     return -174.0 + 10.0 * math.log10(bw_khz * 1000.0) + nf_db
+
+
+def snr_ceiling(d_km: float, bw_khz: float, mhz: float = BAND_MHZ) -> float:
+    """Highest SNR a link at ``d_km`` can show: the most the 869.4-869.65 MHz sub-band allows
+    (500 mW ERP), a high-gain receive antenna and free-space loss, over the thermal floor of a
+    perfect receiver. A link well above it was not sent from that distance: a hop resolved to a
+    far node with the same prefix as a close one, or a wrong position."""
+    fspl = 32.45 + 20.0 * math.log10(mhz) + 20.0 * math.log10(max(d_km, 1e-3))
+    return EIRP_MAX_DBM + RX_GAIN_MAX_DBI - fspl - thermal_floor_dbm(bw_khz, 0.0)
 
 
 def valid_snr(s) -> bool:
@@ -382,7 +400,7 @@ class _Design:
             den = sum(w_[i] * xc[i] ** 2 for i in ii_all)
             if den > 1e-9:
                 beta_ = sum(w_[i] * xc[i] * (adjusted[i] - mu_ - e_[tx[i]] - b_[rx[i]]) for i in ii_all) / den
-                beta_ = _clip(beta_, -60.0, 0.0)
+                beta_ = _clip(beta_, *BETA_RANGE)
         return mu_, beta_
 
 
@@ -394,9 +412,9 @@ class _Design:
 CONVERGENCE_SCALE = {"mu": 0.006, "beta": 0.015, "log_tau": 0.0015, "a0": 0.006, "a1": 0.006, "effects": 0.015}
 
 
-def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int = 400, boot: int = 40,
+def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int = 800, boot: int = 40,
         seed: int = 7, quad_max_n: int = 30, mixture: bool = True, sigma_tx: float = 4.0, sigma_rx: float = 6.0,
-        init: dict | None = None, keep_state: bool = False) -> dict:
+        init: dict | None = None, keep_state: bool = False, bw_khz: float | None = None) -> dict:
     """EM fit of the censored hierarchical model (see the module docstring).
 
     With counted attempts most candidate pairs never decode: a building or a hill is in the way.
@@ -409,12 +427,27 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     ``init`` (from :func:`export_state` of an earlier fit) starts EM from those parameters instead
     of a fixed-effects cold start: consecutive 24 h windows share most of their links, so a warm
     start converges in a few cycles. ``keep_state`` keeps the design and link posteriors in
-    ``model["_state"]`` (not serialisable) for :func:`refit_without_rx`."""
+    ``model["_state"]`` (not serialisable) for :func:`refit_without_rx`. With ``bw_khz``, links
+    whose median SNR is above what free space allows at their distance (:func:`snr_ceiling`) are
+    left out and listed: two such links (66 dB at 22 and 63 km) moved the exponent from 2.8 to 3.3."""
     links = [L for L in links if L["y"] or L["rc"] or (L["att"] or 0) > 0]
     n_all = len(links)
     # a distance is required: path loss is the point, and co-located pairs (own repeater on the
     # same mast, placeholder positions) read 60-90 dB SNR that no distance law describes
     links = [L for L in links if L.get("d") is not None and MIN_LINK_KM <= L["d"] <= max_d_km]
+    implausible = []
+    if bw_khz:
+        for L in links:
+            if L["y"]:
+                med = statistics.median(L["y"])
+                ceiling = snr_ceiling(L["d"], bw_khz)
+                if med > ceiling + PLAUSIBLE_MARGIN_DB:
+                    implausible.append({"tx": L["tx"], "rx": L["rx"], "d_km": round(L["d"], 2), "snr_median": round(med, 1),
+                                        "ceiling": round(ceiling, 1), "n": len(L["y"])})
+        if implausible:
+            out = {(r["tx"], r["rx"]) for r in implausible}
+            links = [L for L in links if (L["tx"], L["rx"]) not in out]
+            implausible.sort(key=lambda r: r["ceiling"] - r["snr_median"])
     if len(links) < 8 or sum(1 for L in links if L["y"]) < 5:
         return {"ok": False, "reason": "not enough links", "n_links": len(links)}
     xs = [math.log10(max(L["d"], 0.3)) for L in links]
@@ -468,31 +501,35 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
         m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(n)]
         for i, L in enumerate(links):
             rho_i = rho_rx.get(rx[i], 0.8)
-            tau_i = tau / math.sqrt(lam[i])
             if silent[i]:
-                got = _silent_moments(L["att"], m[i], tau_i, omega, c, rho_i)
+                got = _silent_moments(L["att"], m[i], tau, omega, c, rho_i)
                 if got is None:
-                    eta[i], v[i], Z = _link_moments(L, m[i], tau_i, omega, c, rho_i, m[i], tau_i * tau_i)
+                    eta[i], v[i], Z = _link_moments(L, m[i], tau, omega, c, rho_i, m[i], tau * tau)
                 else:
                     Z, eta[i], v[i] = got
                 if use_mix:
                     pi = _logistic(a0 + a1 * xc[i])
                     resp[i] = pi / (pi + (1.0 - pi) * Z) if pi > 0 else 0.0
                 continue
-            mode, var = _link_posterior(L, m[i], tau_i, omega, c, rho_i, mode_[i] if warm else None)
-            mode_[i] = mode
-            if len(L["y"]) <= quad_max_n:
-                eta[i], v[i], _ = _link_moments(L, m[i], tau_i, omega, c, rho_i, mode, var)
-            else:
-                eta[i], v[i] = mode, var
-        # Student-t shadowing (ECM): a LOS link 40 dB above the distance law, or a mis-resolved hop
-        # put at the wrong distance, gets a small precision weight instead of dragging the slope.
-        # Silent pairs keep a Gaussian prior: their lower tail is the blocked component already,
-        # and a heavy tail there would trade off against it along a flat ridge.
+            # Student-t shadowing (ECM): a LOS link 40 dB above the distance law, or a mis-resolved
+            # hop put at the wrong distance, gets a small precision weight instead of dragging the
+            # slope. The weight and the link posterior are solved together from P alone (two
+            # rounds from lam = 1): a weight carried over from the previous call made the EM map
+            # depend on its path, single-link node effects oscillated and SQUAREM never jumped.
+            # Silent pairs keep a Gaussian prior: their lower tail is the blocked component already,
+            # and a heavy tail there would trade off against it along a flat ridge.
+            lam_i = 1.0
+            for _ in range(T_ROUNDS):
+                tau_i = tau / math.sqrt(lam_i)
+                mode, var = _link_posterior(L, m[i], tau_i, omega, c, rho_i, mode_[i] if warm else None)
+                mode_[i] = mode
+                if len(L["y"]) <= quad_max_n:
+                    eta[i], v[i], _ = _link_moments(L, m[i], tau_i, omega, c, rho_i, mode, var)
+                else:
+                    eta[i], v[i] = mode, var
+                lam_i = (NU + 1.0) / (NU + ((eta[i] - m[i]) ** 2 + v[i]) / (tau * tau))
+            lam[i] = lam_i
         for i in range(n):
-            if not silent[i]:
-                q_ = (eta[i] - m[i]) ** 2 + v[i]
-                lam[i] = (NU + 1.0) / (NU + q_ / (tau * tau))
             w[i] = lam[i] * (1.0 - resp[i])
         mu, beta = mstep(eta, w, 3, tau, mu, beta, e, b)
         m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(n)]
@@ -511,8 +548,15 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
                     h00 += wv
                     h01 += wv * xc[i]
                     h11 += wv * xc[i] * xc[i]
-                h00 += 1e-6
-                h11 += 1e-3                    # mild ridge on the slope
+                # weakly informative N(0, 2.5^2) on both logits (Gelman et al. 2008). Silent pairs
+                # are explained either by blockage with a gentle slope or by open links far below
+                # the floor with a steep one; unregularised, the fit picked one or the other from
+                # one window to the next (exponent 2.6 or 3.4) and could run into complete
+                # separation (a0 -> -inf, a1 -> +inf)
+                g0 -= a0 / BLOCK_PRIOR_VAR
+                g1 -= a1 / BLOCK_PRIOR_VAR
+                h00 += 1.0 / BLOCK_PRIOR_VAR
+                h11 += 1.0 / BLOCK_PRIOR_VAR
                 det = h00 * h11 - h01 * h01
                 if det <= 1e-12:
                     break
@@ -523,9 +567,12 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
         for i, L in enumerate(links):
             if L["att"] and not silent[i]:
                 pr = Phi((eta[i] - c) / omega)
-                if pr >= 0.8:
-                    num[rx[i]] += L["succ"]
-                    den[rx[i]] += L["att"] * pr
+                # weight ramps from 0 at pr = 0.7 to 1 at pr = 0.9: a hard cut made the EM map
+                # jump whenever a link crossed it, and SQUAREM stalls on a discontinuous map
+                g_ = _clip((pr - 0.7) / 0.2, 0.0, 1.0)
+                if g_ > 0.0:
+                    num[rx[i]] += g_ * L["succ"]
+                    den[rx[i]] += g_ * L["att"] * pr
         fb = _clip(statistics.median([num[r] / den[r] for r in den if den[r] >= 20] or [0.8]), 0.2, 0.98)
         rho_rx = {r: _clip(num[r] / den[r], 0.2, 0.98) if den.get(r, 0) >= 20 else fb for r in rx_idx}
         return {"mu": mu, "beta": beta, "tau": tau, "a0": a0, "a1": a1, "e": dict(e), "b": dict(b), "rho": rho_rx}
@@ -535,7 +582,7 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
                 + [P["e"].get(k, 0.0) for k in tx_keys] + [P["b"].get(k, 0.0) for k in rx_keys])
 
     def unpack(vec, rho):
-        return {"mu": vec[0], "beta": _clip(vec[1], -60.0, 0.0), "tau": _clip(math.exp(_clip(vec[2], -5, 5)), 1.0, 15.0),
+        return {"mu": vec[0], "beta": _clip(vec[1], *BETA_RANGE), "tau": _clip(math.exp(_clip(vec[2], -5, 5)), 1.0, 15.0),
                 "a0": _clip(vec[3], -30.0, 30.0), "a1": _clip(vec[4], 0.0, 30.0),
                 "e": dict(zip(tx_keys, vec[5:5 + nt])), "b": dict(zip(rx_keys, vec[5 + nt:])), "rho": rho}
 
@@ -626,7 +673,8 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
         "last_change": last_change,
         "n_terrain_links": sum(L.get("terrain_loss_db") is not None for L in links),
         "n_terrain_obstructed": sum(loss > 0 for loss in losses),
-        "n_links": n, "n_excluded_no_distance": n_all - n, "n_samples": sum(len(L["y"]) for L in links),
+        "n_links": n, "n_excluded_no_distance": n_all - n - len(implausible), "n_samples": sum(len(L["y"]) for L in links),
+        "implausible": implausible[:10], "n_implausible": len(implausible),
         "n_right_censored": sum(len(L["rc"]) for L in links),
         "n_attempt_links": len(counted), "n_never_decoded": sum(silent),
         "blocked_expected": sum(resp), "attempts": sum(L["att"] or 0 for L in links),
@@ -662,7 +710,7 @@ def _start_from(init, tx_keys, rx_keys, use_mix):
         return None
     if not use_mix:
         a0, a1 = -40.0, 0.0
-    return {"mu": mu, "beta": _clip(beta, -60.0, 0.0), "tau": tau, "a0": _clip(a0, -30.0, 30.0) if use_mix else a0,
+    return {"mu": mu, "beta": _clip(beta, *BETA_RANGE), "tau": tau, "a0": _clip(a0, -30.0, 30.0) if use_mix else a0,
             "a1": _clip(a1, 0.0, 30.0), "e": e, "b": b, "rho": rho}
 
 

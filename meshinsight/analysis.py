@@ -16,6 +16,7 @@ from . import coverage as COV
 from . import graph as G
 from . import history as HI
 from . import planner as PL
+from . import packets as PK
 from . import prefixes as PX
 from . import radio as RM
 from . import signal as S
@@ -1025,7 +1026,7 @@ class Analyzer:
                 link["terrain_loss_db"] = self.terrain.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
                                                             hb=rx_height)
         model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
-                       init=self.store.get_state("radio_fit"), keep_state=True)
+                       init=self.store.get_state("radio_fit"), keep_state=True, bw_khz=self.bw)
         self.persist_out["radio_fit"] = RM.export_state(model)
         self.radio = {"model": model, "links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
                       "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
@@ -1086,8 +1087,11 @@ class Analyzer:
         keep = ("ok", "reason", "mu", "beta", "xbar", "c", "tau", "omega", "sigma_tx", "sigma_rx", "path_loss_exponent",
                 "exponent_ci", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
                 "n_never_decoded", "blocked_expected", "attempts", "failures", "downweighted", "block_a0", "block_a1",
-                "n_excluded_no_distance", "n_terrain_links", "n_terrain_obstructed")
+                "n_excluded_no_distance", "n_terrain_links", "n_terrain_obstructed", "n_implausible")
         mo = {k: (_r(m.get(k), 3) if isinstance(m.get(k), float) else m.get(k)) for k in keep if k in m}
+        if m.get("implausible"):
+            name = lambda k: (self.nodes[k].name if k in self.nodes and self.nodes[k].name else None) or self.observers.get(k, {}).get("name") or k[:8]
+            mo["implausible"] = [{**r, "tx_name": name(r["tx"]), "rx_name": name(r["rx"])} for r in m["implausible"]]
         if mo.get("exponent_ci"):
             mo["exponent_ci"] = [_r(x, 2) for x in mo["exponent_ci"]]
         noise_med = _median([cl["noise_dbm"] for cl in R["cal"].values() if cl["noise_basis"] == "rssi"])
@@ -1170,6 +1174,7 @@ class Analyzer:
         report = self._timed("report", self.build_report, live, topo, model, links)
         self._timed("history", self.history_section, report)
         report["prefixes"] = self._timed("prefixes", self.prefixes_section, report)
+        self.packets_file = self._timed("packets", PK.export, self)
         report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)

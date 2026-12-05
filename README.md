@@ -59,6 +59,7 @@ meshinsight/
   clock.py        horloges des nœuds : série complète des annonces signées, calibrage des observateurs, redémarrages
   analysis.py     vivacité, topologie, RF, trafic, temps d'antenne, horloges, collisions, piliers, constats
   prefixes.py     préfixes libres pour un nouveau répéteur (détenteurs pondérés par activité et distance)
+  packets.py      explorateur de paquets : 250 derniers paquets régionaux et leur arbre résolu (packets.json)
   history.py      disponibilité par répéteur (7 et 30 jours, jours, heures, pannes, grille jour × heure), MTBF et MTTR
   coverage.py     « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal par appareil, grille de couverture
   summary.py      synthèse en langage clair (niveau ok/warn/bad, phrase, chiffres clés) et action suggérée par constat
@@ -186,7 +187,7 @@ python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
 python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des liens du résolveur
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # 146 tests
+python3 -m unittest discover -s tests            # 160 tests
 ```
 
 ### Dépendre moins d'ON8AR
@@ -262,6 +263,8 @@ curl 'http://127.0.0.1:8081/api/v1/nodes?region=true&status=up&limit=10'
 
 La route `/api/v1/prefixes/suggest?lat=50.84&lon=4.36&prefix=a1b2` propose des préfixes libres pour un nouveau répéteur à cet endroit (le centre de la région par défaut) et évalue un préfixe ou une clé donnés.
 
+Les routes `/api/v1/packets?node=<clé ou préfixe>&type=ADVERT` et `/api/v1/packets/<hash>` listent les derniers paquets passés par la région et détaillent chacun : transmissions avec le répéteur retenu, sa confiance et le second candidat, réceptions avec délai, SNR et RSSI. Les mêmes données sont publiées dans `packets.json`.
+
 La route `/api/v1/history/<clé>` renvoie l’historique de disponibilité d’un répéteur (30 jours, 168 heures, pannes et grille jour × heure), publié aussi dans `history.json`. L’historique vient de la base du collecteur : GitHub Pages et DigitalOcean tiennent chacun le leur.
 
 La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `window` ou `roof`) indique la probabilité qu’une radio à cet endroit joigne le maillage principal, les répéteurs les plus susceptibles de répondre et un conseil. Le serveur ne journalise jamais les paramètres de requête. Le tableau de bord fait le même calcul dans le navigateur, sans envoyer la position.
@@ -270,7 +273,7 @@ Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière 
 
 La section **Installer le MCP** propose un lien prérempli pour Claude, des liens d’installation pour VS Code et Cursor, et un accès à la configuration de ChatGPT. L’URL du serveur et un prompt de configuration sont copiables depuis la page. Pour le serveur public, sélectionnez **Aucune authentification** dans ChatGPT. ChatGPT et Claude ont besoin d’une URL HTTPS publique.
 
-Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste, de recherche, d’historique (`get_node_history`), de vérification de couverture (`check_reach`) et de choix de préfixe (`suggest_prefixes`) ainsi que des ressources `brumesh://report/…`.
+Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste, de recherche, d’historique (`get_node_history`), de vérification de couverture (`check_reach`), de choix de préfixe (`suggest_prefixes`) et d’exploration des paquets (`list_packets`, `get_packet`) ainsi que des ressources `brumesh://report/…`.
 
 ```json
 {

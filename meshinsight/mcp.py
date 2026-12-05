@@ -7,7 +7,7 @@ import sys
 from . import __version__
 from .api import (
     APIError, COLLECTIONS, DEFAULT_LIMIT, IDENTIFIERS, MAX_LIMIT, MAX_OFFSET, NODE_STATUSES, SECTIONS,
-    history_data, json_bytes, prefixes_data, reach_data, section_data,
+    PACKET_TYPES, history_data, json_bytes, packet_data, packets_data, prefixes_data, reach_data, section_data,
 )
 from .coverage import DEVICES
 
@@ -53,6 +53,21 @@ TOOLS = {
                                        "lon": {"type": "number", "minimum": -180, "maximum": 180},
                                        "device": {"type": "string", "enum": list(DEVICES), "default": "street"}}},
     },
+    "list_packets": {
+        "description": "Latest MeshCore packets that touched the Brussels region, newest first: type, route, origin, hops and "
+                       "receptions. Filter by a node (public key or its first bytes) or a payload type.",
+        "inputSchema": {"type": "object", "required": [], "additionalProperties": False,
+                        "properties": {"node": {"type": "string", "pattern": "^[0-9a-fA-F]{2,64}$"},
+                                       "type": {"type": "string", "enum": list(PACKET_TYPES)},
+                                       "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT},
+                                       "offset": {"type": "integer", "minimum": 0, "maximum": MAX_OFFSET, "default": 0}}},
+    },
+    "get_packet": {
+        "description": "One packet by hash: each transmission with the repeater the resolver chose, its confidence and the "
+                       "runner-up, and each reception with its delay, SNR and RSSI.",
+        "inputSchema": {"type": "object", "required": ["hash"], "additionalProperties": False,
+                        "properties": {"hash": {"type": "string", "minLength": 1}}},
+    },
     "suggest_prefixes": {
         "description": "Free path-hash prefixes for a new MeshCore repeater near Brussels: the first bytes of its public key that no "
                        "active relay in reach uses, ranked by risk, with a free 2-byte prefix under each. Optionally checks a given "
@@ -85,6 +100,12 @@ def _call(snapshot, params, protocol):
             if not isinstance(args["id"], str) or not args["id"]:
                 raise APIError(400, "id must be a non-empty string")
             return _result(history_data(snapshot, args["id"]), protocol)
+        if name == "list_packets":
+            return _result(packets_data(snapshot, args), protocol)
+        if name == "get_packet":
+            if not isinstance(args["hash"], str) or not args["hash"]:
+                raise APIError(400, "hash must be a non-empty string")
+            return _result(packet_data(snapshot, args["hash"]), protocol)
         if name == "suggest_prefixes":
             if any(isinstance(args[k], bool) or not isinstance(args[k], (int, float)) for k in ("lat", "lon") if k in args):
                 raise APIError(400, "lat and lon must be numbers")

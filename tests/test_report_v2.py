@@ -108,6 +108,37 @@ class TestRadioFit(unittest.TestCase):
         self.assertIsNone(R.predict_link({'ok': False}, 't0', 'r0', 5.0))
 
 
+    def test_snr_ceiling_follows_free_space(self):
+        self.assertAlmostEqual(R.snr_ceiling(10, 62.5) - R.snr_ceiling(100, 62.5), 20.0, places=6)
+        self.assertGreater(R.snr_ceiling(1, 62.5), 60)
+        self.assertLess(R.snr_ceiling(60, 62.5), 40)
+
+    def test_impossible_link_is_left_out(self):
+        # a 1-byte hop resolved to a far node sharing the prefix of the observer's neighbour:
+        # hundreds of de-saturated 66 dB readings "from" 60 km (free space allows about 37 dB)
+        pairs = [dict(L) for L in self.pairs]
+        bad = {"tx": "t0", "rx": "r0", "d": 60.0, "y": [66.0] * 600, "rc": [], "att": None, "succ": None, "kinds": ["obs"]}
+        clean = R.fit([dict(L) for L in pairs], -11, boot=0, bw_khz=62.5)
+        m = R.fit([dict(L) for L in pairs if (L["tx"], L["rx"]) != ("t0", "r0")] + [bad], -11, boot=0, bw_khz=62.5)
+        self.assertEqual(clean["n_implausible"], 0)
+        self.assertEqual(m["n_implausible"], 1)
+        self.assertEqual((m["implausible"][0]["tx"], m["implausible"][0]["rx"]), ("t0", "r0"))
+        self.assertTrue(m["converged"])
+        self.assertAlmostEqual(m["path_loss_exponent"], clean["path_loss_exponent"], delta=0.15)
+        unchecked = R.fit([dict(L) for L in pairs if (L["tx"], L["rx"]) != ("t0", "r0")] + [bad], -11, boot=0)
+        self.assertNotIn(("t0", "r0"), {(r["tx"], r["rx"]) for r in unchecked["implausible"]})
+
+    def test_single_link_node_with_contradicting_counts_converges(self):
+        # a transmitter heard on one link only, 17 decodes logged but none of 4 counted attempts
+        # succeeded: its effect used to oscillate from one EM cycle to the next and stall SQUAREM
+        pairs = [dict(L) for L in self.pairs]
+        pairs.append({"tx": "lonely", "rx": "r1", "d": 7.5, "y": [-10.5 + 0.1 * k for k in range(17)], "rc": [], "att": 4, "succ": 0, "kinds": ["obs"]})
+        m = R.fit(pairs, -11, boot=0)
+        self.assertTrue(m["converged"])
+        self.assertLess(m["iterations"], 400)
+        self.assertAlmostEqual(m["path_loss_exponent"], self.cold["path_loss_exponent"], delta=0.15)
+
+
 class TestReportV2(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -128,7 +159,7 @@ class TestReportV2(unittest.TestCase):
         meta = self.rep['meta']
         self.assertEqual(meta['schema_version'], 2)
         self.assertEqual(set(meta['timings']), {'load', 'resolve', 'evidence', 'liveness', 'topology', 'signal',
-                                                'radio', 'planner', 'coverage', 'report', 'history', 'prefixes'})
+                                                'radio', 'planner', 'coverage', 'report', 'history', 'prefixes', 'packets'})
         self.assertIn('preset', meta['radio'])
 
     def test_no_duplicated_or_retired_fields(self):

@@ -67,7 +67,7 @@ class TestPublishedAccess(unittest.TestCase):
         replies = [json.loads(x) for x in output.getvalue().splitlines()]
         self.assertEqual([x["id"] for x in replies], [1, 2, 3, 4, 5, None])
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-11-25")
-        self.assertEqual(len(replies[1]["result"]["tools"]), 6)
+        self.assertEqual(len(replies[1]["result"]["tools"]), 8)
         self.assertEqual(replies[2]["result"]["structuredContent"]["data"]["items"][0]["pk"], "a1")
         self.assertEqual(json.loads(replies[3]["result"]["contents"][0]["text"])["data"]["value"], 44)
         self.assertTrue(replies[4]["result"]["isError"])
@@ -109,6 +109,15 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertIn("Copier le prompt", french)
         self.assertIn("Set up in ChatGPT", english)
         self.assertNotRegex(french, r"__[A-Z_]+__")
+
+    def test_api_reference_is_fully_translated(self):
+        messages = json.loads((Path(__file__).parent.parent / "meshinsight" / "web" / "api.fr.json").read_text(encoding="utf-8"))
+        missing = set()
+        for methods in openapi()["paths"].values():
+            for op in methods.values():
+                texts = [op.get("summary"), op.get("description"), *(p.get("description") for p in op.get("parameters", []))]
+                missing |= {t for t in texts if t and t not in messages}
+        self.assertEqual(sorted(missing), [], "add these to web/api.fr.json")
 
     def test_alert_transitions_and_expired_subscription(self):
         state = alert_snapshot(report())

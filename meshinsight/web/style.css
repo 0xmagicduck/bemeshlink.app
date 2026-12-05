@@ -195,6 +195,19 @@ button.nlink { background: var(--surface); color: var(--s1); font-family: inheri
 button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--s1); text-decoration: underline; cursor: pointer; }
 .px-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; margin: 8px 0; }
 .px-map { height: 300px; border-radius: 10px; }
+.pk-map { height: 360px; border-radius: 10px; }
+.pk-grid { align-items: start; }
+.pk-legend { font-size: .8rem; margin-top: 8px; }
+.pk-legend .btn { margin-right: 8px; }
+.pk-tree { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
+.pk-tree li { padding: 6px 0 6px calc(14px * var(--depth, 0)); border-bottom: 1px solid var(--ring); font-size: .86rem; }
+.pk-tree li > .muted { font-size: .78rem; }
+.pk-hash { display: inline-block; min-width: 3.2em; color: var(--ink-2); }
+.pk-conf { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: .76rem; font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--s1) 28%, transparent) var(--p), transparent var(--p)); }
+.pk-obs { background: var(--ink-2); border: 2px solid var(--surface); border-radius: 2px; box-sizing: border-box; }
+.pk-mini { list-style: none; margin: 0; padding: 0; font-size: .86rem; }
+.pk-mini li { padding: 3px 0; }
 .px-chips { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .px-chip { width: 100%; text-align: left; display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--grid); background: var(--surface-2); color: var(--ink); cursor: pointer; font: inherit; }
 .px-chip b { font-size: 1.35rem; letter-spacing: .06em; }
@@ -422,6 +435,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-b
   .node-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .px-layout { grid-template-columns: 1fr; }
   .px-map { height: 240px; }
+  .pk-map { height: 280px; }
   .px-cell { font-size: .56rem; padding: 5px 0; }
   .glossary div { grid-template-columns: minmax(0, 1fr); }
   .home-status { align-items: flex-start; }

@@ -1,5 +1,5 @@
   // -------------------------------------------------------------------- search
-  // Ctrl+K, "/" or the header button: repeaters by name or key prefix, observers, views.
+  // Ctrl+K, "/" or the header button: repeaters by name or key prefix, observers, views, packets by hash.
   const searchBox = $("#search"), searchInput = $("#search-q"), searchList = $("#search-results");
   let searchHits = [], searchIndex = 0;
   function searchEntries() {
@@ -9,11 +9,14 @@
       .map((b) => ({ kind: "view", id: b.dataset.tab, name: b.textContent.trim(), sub: b.dataset.for === mode ? tr("View") : tr("View · Expert mode") }));
     const nodes = D.nodes.map((n) => ({ kind: "node", id: n.pk, name: n.name, sub: `${st(n.status).label} · ${n.pk.slice(0, 8)}${n.region ? "" : " · " + tr("outside the region")}`, rank: (n.region ? 2 : 1) + n.importance }));
     const observers = D.observers.filter((o) => !NODES.has(o.id)).map((o) => ({ kind: "observer", id: o.id, name: o.name, sub: tr("Observer") + " · " + o.id.slice(0, 8), rank: 0.5 }));
-    return [...views, ...nodes, ...observers];
+    const packets = packetsLoaded && packetsLoaded.packets ? packetsLoaded.packets.map((p) => ({ kind: "packet", id: p.h, name: `${packetType(p.type)} · ${clockTime(p.t)}`, sub: tr("Packet") + " · " + p.h.slice(0, 12), rank: 0 })) : [];
+    return [...views, ...nodes, ...observers, ...packets];
   }
   function runSearch() {
     const entries = searchEntries();
     const q = searchKey(searchInput.value.trim());
+    // a packet hash: the packet list is fetched on demand, then the search runs again
+    if (!packetsLoaded && /^[0-9a-f]{6,}$/.test(q)) loadPackets().then((P) => { if (P && searchBox.open) runSearch(); });
     const score = (e) => {
       if (!q) return e.kind === "view" ? 1 : 0;
       const name = searchKey(e.name);
@@ -35,6 +38,7 @@
     if (!e) return;
     searchBox.close();
     if (e.kind === "view") navigate(e.id);
+    else if (e.kind === "packet") navigate("packets", { h: e.id });
     else openNode(e.id);
   }
   function openSearch() {

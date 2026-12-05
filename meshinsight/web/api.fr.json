@@ -74,5 +74,10 @@
   "Longitude in degrees, with lat": "Longitude en degrés, avec lat",
   "Suggestions to return": "Nombre de suggestions",
   "A public key or its first bytes, to check at this point": "Une clé publique ou ses premiers octets, à vérifier à cet endroit",
-  "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory": "Paramètres appris des modèles : a priori de distance du résolveur de sauts, taux de nœuds inconnus, poids des rôles et mémoire des liens"
+  "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory": "Paramètres appris des modèles : a priori de distance du résolveur de sauts, taux de nœuds inconnus, poids des rôles et mémoire des liens",
+  "A public key or its first bytes: packets this node originated or relayed": "Une clé publique ou ses premiers octets : paquets que ce nœud a émis ou relayés",
+  "Latest packets that touched the region, newest first": "Derniers paquets passés par la région, du plus récent au plus ancien",
+  "One packet: transmissions with the chosen repeater, confidence and runner-up, and receptions": "Un paquet : ses transmissions avec le répéteur retenu, sa confiance et le second candidat, et ses réceptions",
+  "Packet hash": "Hash du paquet",
+  "Payload type": "Type de contenu"
 }

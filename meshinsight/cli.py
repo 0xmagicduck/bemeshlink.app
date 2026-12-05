@@ -82,10 +82,13 @@ def cmd_analyze(args, cfg):
         (stage / "alerts.json").write_text(json.dumps(alert_snapshot(report), ensure_ascii=False), encoding="utf-8")
         (stage / "history.json").write_text(
             json.dumps(getattr(an, "history_file", None) or {"nodes": {}}, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+        (stage / "packets.json").write_text(
+            json.dumps(getattr(an, "packets_file", None) or {"nodes": [], "observers": [], "packets": []},
+                       separators=(",", ":"), ensure_ascii=False, allow_nan=False), encoding="utf-8")
         pwa = ("manifest.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "sw.js")
         for name in pwa:
             shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, "alerts.json", "history.json", "report.json", "openapi.json", "api.en.html", "api.html",
+        for name in (*pwa, "alerts.json", "history.json", "packets.json", "report.json", "openapi.json", "api.en.html", "api.html",
                      "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]

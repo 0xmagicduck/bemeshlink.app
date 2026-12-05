@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__
 from . import coverage as COV
+from . import packets as PK
 from . import prefixes as PX
 
 PREFIX = "/api/v1"
@@ -22,6 +23,8 @@ OPENAPI_PATH = f"{PREFIX}/openapi.json"
 REACH_PATH = f"{PREFIX}/reach"
 HISTORY_PATH = f"{PREFIX}/history"
 PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
+PACKETS_PATH = f"{PREFIX}/packets"
+PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH", "TRACE", "MULTIPART", "CONTROL", "RAW_CUSTOM")
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
     "meta": "Analysis window, data freshness and packet counts",
@@ -67,6 +70,7 @@ class Snapshot:
         self.path = path
         self._cached = None
         self._history = None
+        self._packets = None
         self._terrain = (None, None)
 
     def history(self):
@@ -86,6 +90,25 @@ class Snapshot:
                 return data
         except (OSError, ValueError) as exc:
             raise APIError(404, "History unavailable") from exc
+
+    def packets(self):
+        """packets.json next to the report (packet explorer), re-read when replaced."""
+        path = self.path.parent / "packets.json"
+        try:
+            with path.open("rb") as stream:
+                info = fstat(stream.fileno())
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                cached = self._packets
+                if cached is not None and cached[0] == stamp:
+                    return cached[1]
+                data = json.load(stream)
+                if not isinstance(data, dict) or not isinstance(data.get("packets"), list):
+                    raise ValueError("missing packets")
+                index = {p["h"]: p for p in data["packets"]}
+                self._packets = stamp, (data, index)
+                return data, index
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise APIError(404, "Packets unavailable") from exc
 
     def terrain(self, report):
         """The report's terrain grid, parsed once per snapshot."""
@@ -272,6 +295,39 @@ def prefixes_data(snapshot, params):
     return {"generated": meta.get("generated"), "computed_at": meta.get("computed_at"), "data": data}
 
 
+def packets_data(snapshot, params):
+    """Latest packets that touched the region, newest first, optionally those a node took part in
+    (exact key or prefix) or of one payload type."""
+    if params.keys() - {"node", "type", "limit", "offset"}:
+        raise APIError(400, "packets take node, type, limit and offset")
+    node = params.get("node")
+    if node is not None and (not isinstance(node, str) or not 2 <= len(node) <= 64 or any(c not in "0123456789abcdefABCDEF" for c in node)):
+        raise APIError(400, "node must be 2 to 64 hexadecimal characters")
+    kind = params.get("type")
+    if kind is not None and kind not in PACKET_TYPES:
+        raise APIError(400, "Unknown packet type")
+    limit = _integer(params, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)
+    offset = _integer(params, "offset", 0, 0, MAX_OFFSET)
+    doc, _index = snapshot.packets()
+    items = [p for p in doc["packets"] if (kind is None or p["type"] == kind) and (node is None or PK.involves(doc, p, node))]
+    page = items[offset:offset + limit]
+    return {"generated": doc.get("generated"), "computed_at": snapshot.read()["meta"].get("computed_at"),
+            "data": {"items": [PK.summary(doc, p) for p in page], "total": len(items), "limit": limit, "offset": offset,
+                     "next_offset": offset + limit if offset + limit < len(items) else None}}
+
+
+def packet_data(snapshot, key, params=None):
+    """One packet: every transmission kept with the repeater the joint path chose, its confidence and
+    the runner-up, and every reception with its delay, SNR and RSSI."""
+    if params:
+        raise APIError(400, "A packet takes no filters")
+    doc, index = snapshot.packets()
+    packet = index.get(key.lower())
+    if packet is None:
+        raise APIError(404, "Unknown packet (only the latest ones that touched the region are kept)")
+    return {"generated": doc.get("generated"), "computed_at": snapshot.read()["meta"].get("computed_at"), "data": PK.expand(doc, packet)}
+
+
 def history_data(snapshot, pk, params=None):
     """A repeater's availability record: 30 days, 168 hours, incidents and a weekday x hour heatmap."""
     if params:
@@ -331,6 +387,16 @@ def openapi(origin="/"):
          {**parameter("lon", "Longitude in degrees", {"type": "number", "minimum": -180, "maximum": 180}), "required": True},
          parameter("device", "Handheld in the street, at a window, or antenna on the roof",
                    {"type": "string", "enum": list(COV.DEVICES), "default": "street"})])
+    paths[PACKETS_PATH] = operation(
+        "Latest packets that touched the region, newest first", envelope(page),
+        [parameter("node", "A public key or its first bytes: packets this node originated or relayed",
+                   {"type": "string", "maxLength": 64, "pattern": "^[0-9a-fA-F]{2,64}$"}),
+         parameter("type", "Payload type", {"type": "string", "enum": list(PACKET_TYPES)}),
+         parameter("limit", "Maximum items to return", {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT}),
+         parameter("offset", "Items to skip", {"type": "integer", "minimum": 0, "maximum": MAX_OFFSET, "default": 0})])
+    paths[f"{PACKETS_PATH}/{{hash}}"] = operation(
+        "One packet: transmissions with the chosen repeater, confidence and runner-up, and receptions", envelope(obj),
+        [parameter("hash", "Packet hash", {"type": "string", "minLength": 1}, "path")])
     paths[PREFIXES_PATH] = operation(
         "Free path-hash prefixes for a new repeater at this point, and the risk of a given prefix there",
         envelope(obj),
@@ -371,7 +437,8 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
                 "manifest.webmanifest": "application/manifest+json",
                 "manifest.en.webmanifest": "application/manifest+json", "sw.js": "text/javascript; charset=utf-8",
                 "app-192.png": "image/png", "app-512.png": "image/png",
-                "alerts.json": "application/json", "report.json": "application/json", "history.json": "application/json"}
+                "alerts.json": "application/json", "report.json": "application/json", "history.json": "application/json",
+                "packets.json": "application/json"}
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
@@ -486,6 +553,11 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
                 elif path.startswith(HISTORY_PATH + "/"):
                     key = unquote(path[len(HISTORY_PATH) + 1:])
                     self._respond(200, history_data(snapshot, key, {k: v[0] for k, v in query.items()}), head)
+                elif path == PACKETS_PATH:
+                    self._respond(200, packets_data(snapshot, {k: v[0] for k, v in query.items()}), head)
+                elif path.startswith(PACKETS_PATH + "/"):
+                    key = unquote(path[len(PACKETS_PATH) + 1:])
+                    self._respond(200, packet_data(snapshot, key, {k: v[0] for k, v in query.items()}), head)
                 elif path == PREFIXES_PATH:
                     self._respond(200, prefixes_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path == REACH_PATH:

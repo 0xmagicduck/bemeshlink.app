@@ -1,7 +1,7 @@
 /* Each installation has its own cache, including on hosted project subpaths. */
 const root = new URL(self.registration.scope);
 const prefix = `brumesh:${root.pathname}:`;
-const cacheName = prefix + "v3";
+const cacheName = prefix + "v4";
 const shell = ["index.html", "index.en.html", "manifest.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
 const asset = (path) => new URL(path, root).href;
 
@@ -22,7 +22,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) return;
   const path = url.pathname.slice(root.pathname.length);
   const page = request.mode === "navigate" && ["", "index.html", "index.en.html"].includes(path);
-  if (!page && !shell.includes(path) && path !== "report.json" && path !== "history.json") return;
+  if (!page && !shell.includes(path) && !["report.json", "history.json", "packets.json"].includes(path)) return;
   const key = asset(path || "index.html");
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);

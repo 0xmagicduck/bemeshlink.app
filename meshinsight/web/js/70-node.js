@@ -138,6 +138,8 @@
       const now = D.meta.generated;
       if (n.spark) lineChart($("#d-spark"), { x: n.spark.map((_, i) => now - (23 - i) * 3600), series: [{ name: tr("Relays"), values: n.spark, color: "var(--s1)", area: true }], fmtX: (t) => new Date(t * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }), height: 140, table: false });
       drawHistory(pk);
+      $("#d-neigh").insertAdjacentHTML("afterend", `<section class="node-section" data-for="expert"><h3>${esc(tr("Latest packets"))}</h3><div id="d-packets"><p class="muted">${esc(tr("Loading the packet list…"))}</p></div></section>`);
+      if (mode === "expert") nodePackets(pk, $("#d-packets"));
       table($("#d-neigh"), [
         { key: "pk", name: tr("Neighbour"), html: (r) => esc(nameOf(r.pk)), sortv: (r) => nameOf(r.pk) },
         { key: "w", name: tr("Packets"), num: true, html: (r) => compact(r.w) },

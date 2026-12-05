@@ -58,6 +58,7 @@
     <button data-tab="overview" data-for="expert" role="tab">Overview</button>
     <button data-tab="map" data-for="expert" role="tab">Map &amp; topology</button>
     <button data-tab="repeaters" data-for="expert" role="tab">Repeaters</button>
+    <button data-tab="packets" data-for="expert" role="tab">Packets</button>
     <button data-tab="traffic" data-for="expert" role="tab">Traffic &amp; airtime</button>
     <button data-tab="radio" data-for="expert" role="tab">Radio &amp; signal</button>
     <button data-tab="planner" data-for="expert" role="tab">Planner</button>
@@ -265,6 +266,31 @@
 
   <section class="panel" id="tab-observers">
     <div class="card"><h2>Observers</h2><p class="cap">What each observer contributes and how much the analysis leans on it. "Repeaters relying on it" = repeaters that would lose their 'up' status if it disappeared (top contributors only).</p><div id="obs-table"></div></div>
+  </section>
+
+  <section class="panel" id="tab-packets">
+    <div class="card">
+      <h2>Recent packets</h2>
+      <p class="cap" id="pk-cap"></p>
+      <div class="toolbar">
+        <select id="pk-type" class="btn" aria-label="Packet type"></select>
+        <input type="search" id="pk-node" placeholder="Repeater name, key or packet hash…" aria-label="Filter packets">
+      </div>
+      <div id="pk-list"></div>
+    </div>
+    <div class="card" id="pk-detail-card" hidden>
+      <h2 id="pk-title"></h2>
+      <p class="cap" id="pk-detail-cap"></p>
+      <div class="grid2 pk-grid">
+        <div>
+          <div id="pk-map" class="map pk-map" role="region" aria-label="Map of the packet's path"></div>
+          <p class="pk-legend muted"><button type="button" class="btn" id="pk-replay">Replay hop by hop</button> Solid line: repeater on the most probable path, more opaque when surer. Dashed: runner-up. Squares: observers.</p>
+        </div>
+        <div><h3>Hops</h3><div id="pk-hops"></div></div>
+      </div>
+      <h3>Receptions</h3>
+      <div id="pk-rx"></div>
+    </div>
   </section>
 
   <section class="panel" id="tab-quality">
