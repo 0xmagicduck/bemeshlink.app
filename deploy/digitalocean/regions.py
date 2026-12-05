@@ -7,6 +7,7 @@ import os
 import shlex
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from meshinsight.belgium import DOMAIN, REGIONS, origin
@@ -51,17 +52,20 @@ def setup():
     print(" ".join(f"brumesh-region-api@{code}.service" for code in INSTANCES))
 
 
+def render_region(code):
+    data, site = paths(code)
+    args = [
+        sys.executable, "-m", "meshinsight", "--config", str(CONFIG / "config.json"),
+        "--db", str(data / "state.db"), "analyze", "--region-code", code,
+        "--observations-db", str(ROOT / "data" / "mesh.db"), "--out", str(site),
+    ]
+    return subprocess.run(args, check=False).returncode
+
+
 def render_regions(codes):
-    failures = []
-    for code in codes:
-        data, site = paths(code)
-        args = [
-            sys.executable, "-m", "meshinsight", "--config", str(CONFIG / "config.json"),
-            "--db", str(data / "state.db"), "analyze", "--region-code", code,
-            "--observations-db", str(ROOT / "data" / "mesh.db"), "--out", str(site),
-        ]
-        if subprocess.run(args, check=False).returncode:
-            failures.append(code)
+    workers = min(3, max(1, (os.cpu_count() or 1) - 1))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        failures = [code for code, result in zip(codes, pool.map(render_region, codes)) if result]
     if failures:
         sys.exit("Regional analyses failed: " + ", ".join(failures))
 

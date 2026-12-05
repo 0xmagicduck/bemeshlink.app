@@ -80,15 +80,16 @@ resource "digitalocean_firewall" "app" {
 }
 
 resource "digitalocean_droplet" "app" {
-  name       = local.name
-  region     = local.region
-  size       = "s-2vcpu-4gb-amd"
-  image      = "ubuntu-24-04-x64"
-  ssh_keys   = [digitalocean_ssh_key.admin.fingerprint]
-  tags       = [digitalocean_tag.app.name]
-  monitoring = true
-  backups    = true
-  user_data  = file("${path.module}/cloud-init.yml")
+  name        = local.name
+  region      = local.region
+  size        = "s-4vcpu-8gb-amd"
+  resize_disk = false
+  image       = "ubuntu-24-04-x64"
+  ssh_keys    = [digitalocean_ssh_key.admin.fingerprint]
+  tags        = [digitalocean_tag.app.name]
+  monitoring  = true
+  backups     = true
+  user_data   = file("${path.module}/cloud-init.yml")
   backup_policy {
     plan    = "weekly"
     weekday = "SUN"

@@ -1,6 +1,6 @@
 # BruMesh Insight sur DigitalOcean
 
-Le site public est [brumesh.arborisis.com](https://brumesh.arborisis.com). Le fichier Terraform décrit un Droplet Ubuntu 24.04 à Amsterdam avec 2 vCPU et 4 Gio de mémoire, une IP réservée, un pare-feu, un volume ext4 de 50 Gio et le Space privé versionné `brumesh-arborisis-history`. Caddy gère le certificat HTTPS. Le pare-feu ouvre HTTP et HTTPS et limite SSH au CIDR d'administration fourni à Terraform.
+Le site public est [brumesh.arborisis.com](https://brumesh.arborisis.com). Le fichier Terraform décrit un Droplet Ubuntu 24.04 à Amsterdam avec 4 vCPU et 8 Gio de mémoire, une IP réservée, un pare-feu, un volume ext4 de 50 Gio et le Space privé versionné `brumesh-arborisis-history`. Caddy gère le certificat HTTPS. Le pare-feu ouvre HTTP et HTTPS et limite SSH au CIDR d'administration fourni à Terraform.
 
 ## Collecte et historique
 
@@ -96,7 +96,7 @@ les rapports publiés et conserve les abonnements dans `/srv/brumesh/data/push.d
 
 Les nouveaux tableaux de bord attribuent les coordonnées aux provinces à partir des [limites Statbel publiées en TopoJSON](https://github.com/bmesuere/belgium-topojson) (CC0). Les préfixes connus des noms servent pour les équipements sans coordonnées. Les réceptions d’un observateur local et les paquets dont l’origine connue est locale alimentent l’analyse. Les périmètres se recouvrent entre les provinces, les régions et le pays. Le tableau de bord historique de Bruxelles conserve son périmètre radio de 18 km.
 
-Le collecteur ON8AR et sa sauvegarde restent communs. Chaque nouvelle instance lit la base d’observations en lecture seule et conserve son historique de scores, ses séries et ses modèles dans `/srv/brumesh/regions/<code>/data/state.db`, sur le volume. Ces historiques dérivés commencent au déploiement. L’archive Spaces couvre la base du collecteur. Le service `brumesh-regions.service` calcule les tableaux de bord toutes les 30 minutes. Chaque instance a sa propre API et sa propre route `/healthz`, qui renvoie 503 si le rapport manque ou date de plus d’une heure.
+Le collecteur ON8AR et sa sauvegarde restent communs. Chaque nouvelle instance lit la base d’observations en lecture seule et conserve son historique de scores, ses séries et ses modèles dans `/srv/brumesh/regions/<code>/data/state.db`, sur le volume. Ces historiques dérivés commencent au déploiement. L’archive Spaces couvre la base du collecteur. Le service `brumesh-regions.service` calcule les tableaux de bord toutes les 30 minutes et garde un vCPU disponible pour la collecte sur le Droplet. Chaque instance a sa propre API et sa propre route `/healthz`, qui renvoie 503 si le rapport manque ou date de plus d’une heure.
 
 Après installation, rechargez Caddy et lancez la première analyse. Terraform crée les entrées A à partir de la liste des instances. Vérifiez le plan avant de l’appliquer, puis contrôlez `/healthz` et `/api/v1/meta` sur chaque domaine.
 
