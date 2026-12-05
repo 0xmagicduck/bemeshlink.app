@@ -2,11 +2,21 @@
   // same formulas as radio.py: Student-t (nu = 4) shadowing, logistic blockage
   const t4 = (t) => { const u = t / Math.sqrt(4 + t * t); return 0.5 + 0.75 * u * (1 - (u * u) / 3); };
   const logistic = (z) => (z > -40 ? 1 / (1 + Math.exp(-z)) : 0);
+  // standard normal CDF (Abramowitz & Stegun 7.1.26, error below 2e-7)
+  const Phi = (z) => {
+    const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + 0.3275911 * x);
+    const erfc = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-x * x);
+    return z >= 0 ? 1 - erfc / 2 : erfc / 2;
+  };
   const RM = {
     x: (M, d) => Math.log10(Math.max(d, 0.3)) - M.xbar,
     mean: (M, d, e = 0, b = 0) => M.mu + e + b + M.beta * RM.x(M, d),
     open: (M, d) => (M.block_a0 === null || M.block_a0 === undefined ? 1 : 1 - logistic(M.block_a0 + M.block_a1 * RM.x(M, d))),
-    link: (M, d, e = 0, b = 0, loss = 0) => RM.open(M, d) * t4((RM.mean(M, d, e, b) - M.c - loss) / M.tau),
+    // normal: the Gaussian core of the shadowing, for devices (radio.p_link's normal)
+    link: (M, d, e = 0, b = 0, loss = 0, normal = false) => {
+      const z = (RM.mean(M, d, e, b) - M.c - loss) / M.tau;
+      return RM.open(M, d) * (normal ? Phi(z) : t4(z));
+    },
   };
   function elevation(grid, lat, lon) {
     if (!grid) return null;
@@ -94,7 +104,8 @@
   // "Can I connect here?": the same computation as coverage.py, so the position never leaves the
   // browser. P(reach the main mesh) for a device at a point: Gauss-Hermite quadrature over the
   // device's own effect (shared by all its links), one chance per 45° sector (links in the same
-  // direction cross the same nearby obstacles), sectors independent given that effect.
+  // direction cross the same nearby obstacles), sectors independent given that effect. With a
+  // clutter grid (clutter.py) the device's offset follows the buildings around the point.
   const GH = {
     1: [[0, 1]],
     3: [[-Math.sqrt(3), 1 / 6], [0, 2 / 3], [Math.sqrt(3), 1 / 6]],
@@ -115,6 +126,29 @@
     }
     return 10 ** (0.5 * (a + b));
   }
+  // the clutter grid of the coverage section, decoded once (clutter.py's Clutter)
+  function clutterGrid(c) {
+    if (!c) return null;
+    const bytes = (b64) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    const k = -8.2 - 10 * Math.log10(15) + 10 * Math.log10(c.mhz || 869.6);
+    return { lat0: c.origin[0], lon0: c.origin[1], dlat: c.step[0], dlon: c.step[1], cols: c.size[0], rows: c.size[1],
+      height: bytes(c.height), cover: bytes(c.cover), k, ref: c.ref_db || {} };
+  }
+  function clutterAt(G, lat, lon) {
+    const i = Math.round((lon - G.lon0) / G.dlon), j = Math.round((lat - G.lat0) / G.dlat);
+    if (i < 0 || i >= G.cols || j < 0 || j >= G.rows) return null;
+    const h = G.height[j * G.cols + i], f = G.cover[j * G.cols + i];
+    return h === 255 || f === 255 ? null : { height: h * 0.25, cover: f / 250 };
+  }
+  // dB added to a device's base offset: the region's typical rooftop-to-street loss minus this one
+  function clutterShift(G, lat, lon, deviceM, ref) {
+    const c = clutterAt(G, lat, lon);
+    if (!c) return 0;
+    const above = c.height - deviceM;
+    const loss = above <= 0 || c.cover <= 0 ? 0
+      : Math.min(1, c.cover / 0.35) * Math.min(35, Math.max(0, G.k + 20 * Math.log10(above)));
+    return Math.max(-15, Math.min(6, ref - loss));
+  }
   // P: the report's planner section, C: its coverage section
   function reachContext(P, C) {
     if (!P?.ok || !C?.ok) return null;
@@ -122,13 +156,18 @@
     const nodes = Object.entries(P.nodes).filter(([pk]) => main.has(pk))
       .map(([pk, n]) => ({ pk, lat: n[0], lon: n[1], tx: n[2], rx: n[3], x: (n[1] - gr.lon0) * gr.kx, y: (n[0] - gr.lat0) * gr.ky }));
     return { M: P.model, terrain: P.terrain, sigma: Math.max(0, C.sigma_db), devices: C.devices, nodes, gr, cuts: new Map(),
-      maxEff: nodes.length ? Math.max(...nodes.map((n) => Math.max(n.tx, n.rx))) : 0 };
+      maxEff: nodes.length ? Math.max(...nodes.map((n) => Math.max(n.tx, n.rx))) : 0, clutter: clutterGrid(C.clutter) };
+  }
+  function reachOffset(R, lat, lon, device) {
+    const D = R.devices[device], ref = R.clutter ? R.clutter.ref[device] : undefined;
+    return ref === undefined ? D.db : D.db + clutterShift(R.clutter, lat, lon, D.height_m, ref);
   }
   function reachProbability(R, lat, lon, device, quad = 5, keep = 0) {
-    const dev = R.devices[device].db, height = R.devices[device].height_m;
-    const nodesQ = R.sigma > 0 ? GH[quad] : GH[1];
+    const dev = reachOffset(R, lat, lon, device), height = R.devices[device].height_m;
+    const sigma = Math.hypot(R.sigma, R.devices[device].spread_db || 0);
+    const nodesQ = sigma > 0 ? GH[quad] : GH[1];
     const x = (lon - R.gr.lon0) * R.gr.kx, y = (lat - R.gr.lat0) * R.gr.ky;
-    const eff = dev + nodesQ[nodesQ.length - 1][0] * R.sigma + R.maxEff;
+    const eff = dev + nodesQ[nodesQ.length - 1][0] * sigma + R.maxEff;
     if (!R.cuts.has(eff)) R.cuts.set(eff, rangeKm(R.M, eff, 0.002));
     const cut = R.cuts.get(eff);
     const top = nodesQ.map(() => new Float64Array(8));
@@ -140,8 +179,8 @@
       const s = sectorOf(dx, dy);
       let avg = 0;
       nodesQ.forEach(([z, w], k) => {
-        const e = dev + z * R.sigma;
-        const p = Math.min(RM.link(R.M, d, e, n.rx, loss), RM.link(R.M, d, n.tx, e, loss));
+        const e = dev + z * sigma;
+        const p = Math.min(RM.link(R.M, d, e, n.rx, loss, true), RM.link(R.M, d, n.tx, e, loss, true));
         if (p > top[k][s]) top[k][s] = p;
         avg += w * p;
       });
@@ -162,7 +201,9 @@
     }
     const advice = byDevice.street >= 0.8 ? "street_good" : byDevice.street >= 0.5 ? "street_likely"
       : byDevice.window >= 0.5 ? "window" : byDevice.roof >= 0.5 ? "roof" : "repeater";
-    return { p: byDevice[device], byDevice, advice, best, km: Math.hypot((lon - R.gr.lon0) * R.gr.kx, (lat - R.gr.lat0) * R.gr.ky) };
+    const offsetDb = Object.fromEntries(Object.keys(R.devices).map((k) => [k, reachOffset(R, lat, lon, k)]));
+    return { p: byDevice[device], byDevice, advice, best, offsetDb, clutter: R.clutter ? clutterAt(R.clutter, lat, lon) : null,
+      km: Math.hypot((lon - R.gr.lon0) * R.gr.kx, (lat - R.gr.lat0) * R.gr.ky) };
   }
   // ------------------------------------------------------- planner what-if
   // The planner's evaluation of one site (planner.py), so clicking the map scores a repeater

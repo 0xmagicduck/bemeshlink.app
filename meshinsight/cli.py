@@ -14,6 +14,7 @@ from .analysis import Analyzer, persist, rebuild_link_memory
 from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import load_config
+from .geo import haversine_km
 from .render import WEB, render, render_api
 from .store import Store
 
@@ -80,6 +81,12 @@ def cmd_analyze(args, cfg):
     if default_grid is None and (region["lat"], region["lon"]) == (50.8503, 4.3517) and region["radius_km"] <= 18:
         default_grid = Path(__file__).with_name("brussels-eudem.json")
     cfg["terrain_file"] = args.terrain or cfg.get("terrain_file") or default_grid
+    local_clutter = Path(args.db).with_name("clutter.json")
+    default_clutter = local_clutter if local_clutter.exists() else None
+    if (default_clutter is None and region["radius_km"] <= 20
+            and haversine_km(region["lat"], region["lon"], 50.8503, 4.3517) <= 5):
+        default_clutter = Path(__file__).with_name("brussels-clutter.json")    # Brussels and its regional instance
+    cfg["clutter_file"] = getattr(args, "clutter", None) or cfg.get("clutter_file") or default_clutter
     an = Analyzer(st, cfg)
     report = an.run()
     persist(st, an, report)
@@ -205,6 +212,20 @@ def cmd_terrain(args, cfg):
     print(f"{data['size'][0]} × {data['size'][1]} elevation points → {path}")
 
 
+def cmd_clutter(args, cfg):
+    from urllib.error import URLError
+    from .clutter import fetch
+    region = cfg["region"]
+    path = args.out or Path(args.db).with_name("clutter.json")
+    radius = args.radius_km if args.radius_km is not None else float(region["radius_km"]) + 2
+    try:
+        data = fetch(path, (region["lat"], region["lon"]), radius, args.step_m, args.sample_m,
+                     log=lambda m: print(m, file=sys.stderr))
+    except (OSError, ValueError, URLError) as exc:
+        sys.exit(f"Clutter grid unavailable: {exc}")
+    print(f"{data['size'][0]} × {data['size'][1]} clutter cells → {path}")
+
+
 def cmd_push_keys(args, cfg):
     from .alerts import generate_vapid
     try:
@@ -259,6 +280,7 @@ def main(argv=None):
         p.add_argument("--out", default="site", help="output folder (French and English dashboard + report.json)")
         p.add_argument("--window-hours", type=float, default=None)
         p.add_argument("--terrain", type=Path, help="cached elevation grid (default: terrain.json beside the database)")
+        p.add_argument("--clutter", type=Path, help="cached building and tree grid (default: clutter.json beside the database)")
 
     p = sub.add_parser("collect", help="fetch raw packets from the configured CoreScope feeds")
     coll(p)
@@ -321,6 +343,12 @@ def main(argv=None):
     p.add_argument("--provider", choices=("open-meteo", "opentopodata"), default="open-meteo")
     p.add_argument("--radius-km", type=float)
     p.set_defaults(fn=cmd_terrain)
+    p = sub.add_parser("clutter", help="cache buildings and trees around the region from LiDAR (Flanders and Brussels)")
+    p.add_argument("--out", type=Path)
+    p.add_argument("--step-m", type=float, default=200.0)
+    p.add_argument("--sample-m", type=float, default=5.0)
+    p.add_argument("--radius-km", type=float)
+    p.set_defaults(fn=cmd_clutter)
     p = sub.add_parser("serve", help="serve the JSON API for a published analysis snapshot")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8081)

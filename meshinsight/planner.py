@@ -64,7 +64,8 @@ DEFAULTS = {
     "margin_km": 3.0,            # candidate sites up to this far outside the region
     "p_link": 0.5,               # a link this likely (both ways) is listed as a likely link
     "p_join": 0.5,               # P(joins the main mesh) needed to propose a repeater site
-    "companion_offset_db": -10.0,  # handheld at street level vs an average (mostly rooftop) node
+    "companion_offset_db": -20.0,  # handheld at street level vs an average (mostly rooftop) node:
+                                   # ~20 dB of height gain from 1.5 m to a roof at 868 MHz, plus body and antenna
     "new_node_offset_db": 0.0,   # quality of a new node vs an average one (+ for a tall site)
     "upgrade_db": 6.0,           # gain of an upgraded repeater (antenna, cable, height)
     "picks": 3,                  # length of the greedy sequence

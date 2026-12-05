@@ -21,7 +21,7 @@
     "grid_km": 1.5,
     "margin_km": 3.0,
     "p_link": 0.5,
-    "companion_offset_db": -10.0,
+    "companion_offset_db": -20.0,
     "new_node_offset_db": 0.0,
     "upgrade_db": 6.0,
     "picks": 3,

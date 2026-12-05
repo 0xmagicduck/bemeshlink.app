@@ -28,7 +28,7 @@ DEFAULT_CONFIG = {
     # farthest never-decoded pair modelled, prior spread of transmitter / receiver effects
     "radio_model": {"noise_figure_db": 6.0, "sat_snr": 10.0, "max_pair_km": 60.0, "sigma_tx_db": 4.0, "sigma_rx_db": 6.0},
     # node planner (planner.py): see planner.DEFAULTS for every key
-    "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -10.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0},
+    "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0},
     "sources": [
         {"type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": True},
     ],

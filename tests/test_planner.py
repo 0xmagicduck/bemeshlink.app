@@ -112,7 +112,8 @@ class TestPlanner(unittest.TestCase):
         nodes, adj = ring(projection, 4.5)
         crowd = FakePopulation(lambda i, j: 5000 if abs(i) <= 1 and abs(j) <= 1 else 10)
         res = P.plan(self.model.copy(), nodes, adj, set(nodes), self.center, 6,
-                     {'grid_km': 1, 'margin_km': 0, 'spacing_km': 2, 'picks': 1}, population=crowd)
+                     {'grid_km': 1, 'margin_km': 0, 'spacing_km': 2, 'picks': 1, 'companion_offset_db': -10.0},
+                     population=crowd)
         first = res['greedy'][0]
         self.assertEqual(res['unit'], 'people')
         self.assertLessEqual(math.hypot(*projection.xy(first['lat'], first['lon'])), 1.5)
@@ -234,9 +235,10 @@ class TestJavaScriptParity(unittest.TestCase):
         for js, py in zip(json.loads(out.stdout), sites):
             self.assertAlmostEqual(js["p_connected"], py["p_connected"], delta=2e-3)
             # published positions are rounded to about a metre, which moves a street-level knife-edge
-            # loss near its onset by a few tenths of a dB: a percent or two of a site's coverage
-            self.assertAlmostEqual(js["coverage_people"], py["coverage_people"], delta=max(3, 0.025 * py["coverage_people"]))
-            self.assertAlmostEqual(js["coverage_km2"], py["coverage_km2"], delta=max(0.06, 0.025 * py["coverage_km2"]))
+            # loss near its onset by a few tenths of a dB: a few percent of a site's coverage, more for
+            # a street-level handheld (-20 dB), whose links sit on the steep part of the curve
+            self.assertAlmostEqual(js["coverage_people"], py["coverage_people"], delta=max(3, 0.03 * py["coverage_people"]))
+            self.assertAlmostEqual(js["coverage_km2"], py["coverage_km2"], delta=max(0.06, 0.03 * py["coverage_km2"]))
             for key in ("resilience", "exposed_fixed", "joined_main", "second_neighbour"):
                 self.assertAlmostEqual(js[key], py[key], delta=0.06, msg=key)
             self.assertEqual(js["offset_p50_db"], py["offset_p50_db"])

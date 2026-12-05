@@ -786,10 +786,16 @@ def p_open(model: dict, d_km: float | None) -> float:
     return 1.0 - _logistic(model["block_a0"] + model["block_a1"] * x)
 
 
-def p_link(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0) -> float:
+def p_link(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0,
+           normal: bool = False) -> float:
     """Probability that a link never measured works: open, and its typical SNR clears the decode
-    threshold over the unknown shadowing: (1 - pi(d)) T4((m - c) / tau), T4 the Student-t CDF."""
-    return p_open(model, d_km) * t4_cdf((mean_snr(model, d_km, tx_eff, rx_eff) - model["c"] - terrain_loss_db) / model["tau"])
+    threshold over the unknown shadowing: (1 - pi(d)) T4((m - c) / tau), T4 the Student-t CDF.
+
+    ``normal``: use the Gaussian core of the shadowing, Phi((m - c) / tau), instead. The Student-t
+    tail is there for mis-resolved hops between repeaters; for a device that was never heard it
+    leaves a few percent to every hopeless link, and those long shots add up over directions."""
+    z = (mean_snr(model, d_km, tx_eff, rx_eff) - model["c"] - terrain_loss_db) / model["tau"]
+    return p_open(model, d_km) * (Phi(z) if normal else t4_cdf(z))
 
 
 _FADING_GRID = tuple(ND.inv_cdf((i + 0.5) / 32) for i in range(32))

@@ -26,6 +26,7 @@ from . import summary as SUM
 from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, parse_radio
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
 from .resolve import DIST_EDGES, LinkPrior, NodeInfo, Resolver
+from .clutter import Clutter
 from .terrain import OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
 from .store import Store, text_to_path
 
@@ -119,6 +120,16 @@ class Analyzer:
                 pass
             except (OSError, ValueError, KeyError, TypeError):
                 self.terrain_status = "invalid-grid"
+        self.clutter = None
+        self.clutter_status = "no-grid"
+        if path := self.cfg.get("clutter_file"):
+            try:
+                self.clutter = Clutter.load(path, self.region_center)
+                self.clutter_status = "available"
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, KeyError, TypeError):
+                self.clutter_status = "invalid-grid"
         self.region_nodes = {pk for pk, n in self.nodes.items() if self._in_region(n.name, n.loc)}
         self.region_relays = {pk for pk in self.region_nodes if self.nodes[pk].adv_type in (2, 3, None)}
         self.region_observers = {oid for oid, o in self.observers.items()
@@ -1125,7 +1136,7 @@ class Analyzer:
         names = {pk: n.name for pk, n in self.nodes.items() if n.name}
         return COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
                          cfg={**{k: v for k, v in self.cfg.get("planner", {}).items() if k == "companion_offset_db"},
-                              **self.cfg.get("coverage", {})}, names=names)
+                              **self.cfg.get("coverage", {})}, names=names, clutter=self.clutter)
 
     def _terrain_loss(self, a, b, d):
         """Diffraction loss between two located relays (repeater height at both ends), or 0."""

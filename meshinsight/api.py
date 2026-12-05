@@ -73,6 +73,7 @@ class Snapshot:
         self._history = None
         self._packets = None
         self._terrain = (None, None)
+        self._clutter = (None, None)
 
     def history(self):
         """history.json next to the report (availability per repeater), re-read when replaced."""
@@ -116,6 +117,12 @@ class Snapshot:
         if self._terrain[0] is not report:
             self._terrain = (report, COV.from_report(report.get("planner") or {}))
         return self._terrain[1]
+
+    def clutter(self, report):
+        """The report's clutter grid and typical street losses, parsed once per snapshot."""
+        if self._clutter[0] is not report:
+            self._clutter = (report, COV.clutter_from_report(report.get("coverage") or {}))
+        return self._clutter[1]
 
     def read(self):
         try:
@@ -244,7 +251,8 @@ def reach_data(snapshot, params):
         raise APIError(400, "device must be street, window or roof")
     report = snapshot.read()
     try:
-        data = COV.reach_from_report(report, lat, lon, device, terrain=snapshot.terrain(report))
+        data = COV.reach_from_report(report, lat, lon, device, terrain=snapshot.terrain(report),
+                                     clutter=snapshot.clutter(report))
     except LookupError:
         raise APIError(404, "Coverage unavailable in this snapshot") from None
     except ValueError as exc:

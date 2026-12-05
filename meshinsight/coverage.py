@@ -6,9 +6,20 @@ link works both ways, with the radio model's blockage and shadowing integrated o
 
     p_v(delta) = min(p_link(d, dev + delta -> b_v), p_link(e_v -> dev + delta)),
 
-the diffraction loss over the terrain taken at the device's height. delta is the device's own
-unknown effect (site, clutter, antenna) and is common to all of its links: delta ~ N(0, sigma^2),
-sigma being the radio model's spread of transmit effects.
+the diffraction loss over the terrain taken at the device's height, p_link with the Gaussian core
+of the shadowing (radio.p_link's ``normal``: the Student-t tail is there for mis-resolved hops
+between repeaters, and would leave a few percent to every hopeless link of a device). delta is the
+device's own unknown effect (site, clutter, antenna) and is common to all of its links:
+delta ~ N(0, sigma^2), sigma^2 = sigma_tx^2 + s_dev^2, sigma_tx the radio model's spread of
+transmit effects and s_dev the device's local spread (6 dB in the street, where a step round the
+corner changes everything, 4 dB at a window, none on a roof).
+
+The device's offset against an average (mostly rooftop) node is -20 dB in the street (1.5 m
+instead of 10-15 m: about 20 dB of height gain at 868 MHz, plus the body and a short antenna),
+-10 dB at a window, 0 on the roof. With a clutter grid (clutter.py, from LiDAR surface and
+terrain models) the offset follows the buildings around the point: it moves by the typical
+rooftop-to-street loss of the region minus the one here, at most 15 dB worse and 6 dB better;
+the roof antenna, above its neighbours by definition, keeps its offset.
 
 Links leaving in the same direction cross the same nearby buildings and terrain, so they are not
 independent chances: within each 45-degree sector only the best repeater counts (the links of a
@@ -31,6 +42,7 @@ import math
 
 from .planner import P_FLOOR, Proj, _bearing
 from .radio import p_link, range_km
+from .clutter import Clutter
 from .terrain import REPEATER_HEIGHT_M, Terrain
 
 # probabilists' Gauss-Hermite nodes and weights (weights sum to 1): E[f(Z)], Z ~ N(0, 1)
@@ -40,8 +52,10 @@ GH = {
     5: ((-2.856970013872806, 0.011257411327720691), (-1.355626179974266, 0.22207592200561266), (0.0, 8 / 15),
         (1.355626179974266, 0.22207592200561266), (2.856970013872806, 0.011257411327720691)),
 }
-# device -> (effect in dB against an average, mostly rooftop node; antenna height in metres)
-DEVICES = {"street": (-10.0, 1.5), "window": (-5.0, 6.0), "roof": (0.0, 10.0)}
+# device -> (effect in dB against an average, mostly rooftop node; antenna height in metres;
+# local spread in dB, shared by all of the device's links)
+DEVICES = {"street": (-20.0, 1.5, 6.0), "window": (-10.0, 6.0, 4.0), "roof": (0.0, 10.0, 0.0)}
+CLUTTER_DEVICES = ("street", "window")   # below the roofs: their offset follows the buildings around
 GRID_KM = 1.0
 SECTORS = 8                    # links in the same 45-degree sector count as one chance
 GRID_NODATA = 255              # grid byte outside the region; 0..250 encode P(reach)
@@ -60,8 +74,8 @@ def devices(cfg: dict | None = None) -> dict:
     out = dict(DEVICES)
     street = (cfg or {}).get("companion_offset_db")
     if street is not None:
-        out["street"] = (float(street), DEVICES["street"][1])
-        out["window"] = (float(street) / 2, DEVICES["window"][1])
+        out["street"] = (float(street), *DEVICES["street"][1:])
+        out["window"] = (float(street) / 2, *DEVICES["window"][1:])
     return out
 
 
@@ -81,10 +95,13 @@ def advice(by_device: dict) -> str:
 class Reach:
     """``model``: radio model parameters (mu, beta, xbar, c, tau, block_a0, block_a1).
     ``nodes``: {pk: [lat, lon, tx_effect, rx_effect, ...]} as in the report's planner.nodes.
-    ``main``: the main-mesh repeaters a device has to reach. ``names``: optional {pk: name}."""
+    ``main``: the main-mesh repeaters a device has to reach. ``names``: optional {pk: name}.
+    ``clutter`` and ``clutter_ref`` ({device: typical street loss}): move each device's offset with
+    the buildings around the point."""
 
     def __init__(self, model: dict, nodes: dict, main, center, *, sigma_db: float, terrain: Terrain | None = None,
-                 table: dict | None = None, names: dict | None = None):
+                 table: dict | None = None, names: dict | None = None, clutter: Clutter | None = None,
+                 clutter_ref: dict | None = None):
         self.model = dict(model)          # range_km caches into the dict: keep the caller's clean
         self.P = Proj(*center)
         self.center = tuple(center)
@@ -92,13 +109,23 @@ class Reach:
         self.terrain = terrain
         self.table = table or dict(DEVICES)
         self.names = names or {}
+        self.clutter = clutter if clutter_ref else None
+        self.clutter_ref = clutter_ref or {}
         main = set(main)
         self.nodes = [(pk, *self.P.xy(n[0], n[1]), n[0], n[1], n[2], n[3]) for pk, n in nodes.items() if pk in main]
         self.max_eff = max((max(n[5], n[6]) for n in self.nodes), default=0.0)
 
-    def _cut(self, dev_db: float, z_max: float) -> float:
+    def _cut(self, dev_db: float, z_max: float, sigma: float) -> float:
         """Beyond this distance no link reaches P_FLOOR, even at the best quadrature node."""
-        return range_km(self.model, dev_db + z_max * self.sigma + self.max_eff, 0.0, P_FLOOR)
+        return range_km(self.model, dev_db + z_max * sigma + self.max_eff, 0.0, P_FLOOR)
+
+    def offset(self, lat: float, lon: float, device: str) -> float:
+        """The device's effect at this point: its base offset, moved by the buildings around it."""
+        dev, height, _ = self.table[device]
+        ref = self.clutter_ref.get(device)
+        if self.clutter is None or ref is None:
+            return dev
+        return dev + self.clutter.shift(lat, lon, height, ref)
 
     def _loss(self, lat, lon, vlat, vlon, d, height):
         if not self.terrain:
@@ -107,10 +134,12 @@ class Reach:
 
     def probability(self, lat: float, lon: float, device: str = "street", quad: int = 5, keep: int = 0):
         """P(reach), and with keep > 0 the repeaters most likely to answer: [(p, pk, d, dx, dy)]."""
-        dev, height = self.table[device]
-        nodes_q = GH[quad] if self.sigma > 0 else GH[1]
+        _, height, spread = self.table[device]
+        dev = self.offset(lat, lon, device)
+        sigma = math.hypot(self.sigma, spread)
+        nodes_q = GH[quad] if sigma > 0 else GH[1]
         x, y = self.P.xy(lat, lon)
-        cut = self._cut(dev, nodes_q[-1][0])
+        cut = self._cut(dev, nodes_q[-1][0], sigma)
         top = [[0.0] * SECTORS for _ in nodes_q]     # best link per sector, per quadrature node
         best = []
         m = self.model
@@ -123,8 +152,9 @@ class Reach:
             sector = sector_of(dx, dy)
             avg = 0.0
             for k, (z, w) in enumerate(nodes_q):
-                e = dev + z * self.sigma
-                p = min(p_link(m, d, e, rx, terrain_loss_db=loss), p_link(m, d, tx, e, terrain_loss_db=loss))
+                e = dev + z * sigma
+                p = min(p_link(m, d, e, rx, terrain_loss_db=loss, normal=True),
+                        p_link(m, d, tx, e, terrain_loss_db=loss, normal=True))
                 if p > top[k][sector]:
                     top[k][sector] = p
                 avg += w * p
@@ -145,9 +175,12 @@ class Reach:
             by_device[name] = round(p, 3)
             if name == device:
                 best = b
+        cell = self.clutter.at(lat, lon) if self.clutter else None
         return {
             "lat": round(lat, 5), "lon": round(lon, 5), "device": device, "p": by_device[device], "by_device": by_device,
             "advice": advice(by_device),
+            "offset_db": {name: round(self.offset(lat, lon, name), 1) for name in self.table},
+            "clutter": {"height_m": cell[0], "cover": round(cell[1], 3)} if cell else None,
             "distance_from_center_km": round(math.hypot(*self.P.xy(lat, lon)), 1),
             "best": [{"pk": pk, "name": self.names.get(pk), "p": round(p, 3), "km": round(d, 1), "dir": _bearing(dx, dy)}
                      for p, pk, d, dx, dy in best],
@@ -190,26 +223,43 @@ def decode_grid(grid: dict) -> list[list[float | None]]:
 
 
 def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: dict | None = None,
-          names: dict | None = None) -> dict:
+          names: dict | None = None, clutter: Clutter | None = None) -> dict:
     """The report's coverage section, from the planner's published inputs."""
     if not plan.get("ok"):
         return {"ok": False, "reason": plan.get("reason", "radio model unavailable")}
     cfg = cfg or {}
     table = devices(cfg)
     main = sorted(pk for pk in main if pk in plan["nodes"])
+    ref = clutter.reference(center, radius_km, {k: v[1] for k, v in table.items() if k in CLUTTER_DEVICES}) if clutter else None
     reach = Reach(plan["model"], plan["nodes"], main, center, sigma_db=sigma_db, terrain=from_report(plan),
-                  table=table, names=names)
+                  table=table, names=names, clutter=clutter, clutter_ref=ref)
     step = float(cfg.get("grid_km", GRID_KM))
     if not math.isfinite(step) or step <= 0 or (2 * int(radius_km // step) + 1) ** 2 > 20000:
         raise ValueError("coverage grid needs a positive step and at most 20,000 cells")
     grid = reach.grid(radius_km, step)
     return {
         "ok": True, "sigma_db": round(reach.sigma, 2), "quadrature": {"point": 5, "grid": 3},
-        "devices": {k: {"db": v[0], "height_m": v[1]} for k, v in table.items()},
+        "devices": {k: {"db": v[0], "height_m": v[1], "spread_db": v[2]} for k, v in table.items()},
+        "clutter": clutter_section(clutter, ref),
         "main": main, "grid": grid,
         "share_50": grid["share_50"], "share_80": grid["share_80"], "expected_km2": grid["expected_km2"],
         "area_km2": grid["area_km2"],
     }
+
+
+def clutter_section(clutter: Clutter | None, ref: dict | None) -> dict | None:
+    """The clutter grid as the dashboard and the API read it back, with each device's typical loss."""
+    if clutter is None or not ref:
+        return None
+    keep = ("source", "dataset", "origin", "step", "size", "step_m", "sample_m", "obstacle_m", "mhz", "height", "cover")
+    return {**{k: clutter.data[k] for k in keep if k in clutter.data}, "ref_db": ref}
+
+
+def clutter_from_report(cov: dict) -> tuple[Clutter | None, dict | None]:
+    c = cov.get("clutter")
+    if not c:
+        return None, None
+    return Clutter(c), c["ref_db"]
 
 
 def from_report(plan: dict) -> Terrain | None:
@@ -220,16 +270,19 @@ def from_report(plan: dict) -> Terrain | None:
     return Terrain(t)
 
 
-def reach_from_report(report: dict, lat: float, lon: float, device: str = "street", terrain: Terrain | None = None) -> dict:
+def reach_from_report(report: dict, lat: float, lon: float, device: str = "street", terrain: Terrain | None = None,
+                      clutter: tuple | None = None) -> dict:
     """The API's /reach: same inputs as the dashboard, read from a published report."""
     plan, cov = report.get("planner") or {}, report.get("coverage") or {}
     if not (plan.get("ok") and cov.get("ok")):
         raise LookupError("coverage unavailable in this snapshot")
     reg = report["meta"]["region"]
     names = {n["pk"]: n.get("name") for n in report.get("nodes", ())}
-    table = {k: (v["db"], v["height_m"]) for k, v in cov["devices"].items()}
+    table = {k: (v["db"], v["height_m"], v.get("spread_db", 0.0)) for k, v in cov["devices"].items()}
+    clutter, ref = clutter if clutter is not None else clutter_from_report(cov)
     reach = Reach(plan["model"], plan["nodes"], cov["main"], (reg["lat"], reg["lon"]), sigma_db=cov["sigma_db"],
-                  terrain=terrain if terrain is not None else from_report(plan), table=table, names=names)
+                  terrain=terrain if terrain is not None else from_report(plan), table=table, names=names,
+                  clutter=clutter, clutter_ref=ref)
     if math.hypot(*reach.P.xy(lat, lon)) > MAX_DISTANCE_KM:
         raise ValueError(f"point more than {MAX_DISTANCE_KM:g} km from the region centre")
     return reach.at(lat, lon, device)

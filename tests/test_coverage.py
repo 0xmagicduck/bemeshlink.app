@@ -31,8 +31,11 @@ def place(points):
     return {pk: [*P.ll(x, y), tx, rx, 1] for pk, (x, y, tx, rx) in points.items()}
 
 
+STREET = C.DEVICES["street"][0]
+
+
 def link(d, dev, tx=0.0, rx=0.0):
-    return min(p_link(MODEL, d, dev, rx), p_link(MODEL, d, tx, dev))
+    return min(p_link(MODEL, d, dev, rx, normal=True), p_link(MODEL, d, tx, dev, normal=True))
 
 
 def fake_report(nodes, main, sigma=4.0):
@@ -42,7 +45,7 @@ def fake_report(nodes, main, sigma=4.0):
         "planner": {"ok": True, "model": MODEL, "nodes": nodes, "terrain": None,
                     "grid": {"step_km": 1.0, "lat0": CENTER[0], "lon0": CENTER[1], "kx": Proj(*CENTER).kx, "ky": Proj(*CENTER).ky}},
         "coverage": {"ok": True, "sigma_db": sigma, "main": sorted(main),
-                     "devices": {k: {"db": v[0], "height_m": v[1]} for k, v in C.DEVICES.items()}},
+                     "devices": {k: {"db": v[0], "height_m": v[1], "spread_db": v[2]} for k, v in C.DEVICES.items()}},
     }
 
 
@@ -63,14 +66,14 @@ class TestReach(unittest.TestCase):
 
     def test_without_a_device_effect_one_repeater_per_direction_is_the_independent_formula(self):
         R = self.reach(sigma=0.0, nodes={k: v for k, v in self.nodes.items() if k != "far"})
-        p, _ = R.probability(*CENTER, "street")
-        expected = 1 - (1 - link(3, -10)) * (1 - link(4, -10, 2, -1)) * (1 - link(2, -10, -1, 1))
+        p, _ = R.probability(*CENTER, "roof")         # the roof has no local spread
+        expected = 1 - (1 - link(3, 0)) * (1 - link(4, 0, 2, -1)) * (1 - link(2, 0, -1, 1))
         self.assertAlmostEqual(p, expected, places=12)
 
     def test_repeaters_in_the_same_direction_count_once(self):
         nodes = place({"a": (0, 2, 0, 0), "b": (0.3, 3, 0, 0)})
-        p, _ = self.reach(sigma=0.0, nodes=nodes).probability(*CENTER, "street")
-        self.assertAlmostEqual(p, max(link(2, -10), link(math.hypot(0.3, 3), -10)), places=12)
+        p, _ = self.reach(sigma=0.0, nodes=nodes).probability(*CENTER, "roof")
+        self.assertAlmostEqual(p, max(link(2, 0), link(math.hypot(0.3, 3), 0)), places=12)
 
     def test_never_above_independent_links_with_the_same_averages(self):
         rng = random.Random(3)
@@ -78,7 +81,8 @@ class TestReach(unittest.TestCase):
             pts = {f"r{i}": (rng.uniform(-8, 8), rng.uniform(-8, 8), rng.gauss(0, 3), rng.gauss(0, 3)) for i in range(12)}
             nodes = place(pts)
             p, _ = self.reach(sigma=4.0, nodes=nodes).probability(*CENTER, "street")
-            avg = [sum(w * link(math.hypot(x, y), -10 + z * 4.0, tx, rx) for z, w in C.GH[5]) for x, y, tx, rx in pts.values()]
+            sigma = math.hypot(4.0, C.DEVICES["street"][2])
+            avg = [sum(w * link(math.hypot(x, y), STREET + z * sigma, tx, rx) for z, w in C.GH[5]) for x, y, tx, rx in pts.values()]
             self.assertLessEqual(p, 1 - math.prod(1 - a for a in avg) + 1e-12)
 
     def test_only_the_main_mesh_counts(self):
@@ -118,7 +122,8 @@ class TestReach(unittest.TestCase):
         self.assertGreater(east, CENTER[1])
 
     def test_the_street_device_follows_the_planner_offset(self):
-        self.assertEqual(C.devices({"companion_offset_db": -12})["street"], (-12.0, 1.5))
+        self.assertEqual(C.devices({"companion_offset_db": -12})["street"], (-12.0, 1.5, 6.0))
+        self.assertEqual(C.devices({"companion_offset_db": -12})["window"], (-6.0, 6.0, 4.0))
         self.assertEqual(C.devices({})["street"], C.DEVICES["street"])
 
 

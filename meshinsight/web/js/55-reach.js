@@ -44,6 +44,7 @@
       <div class="reach-verdict"><span class="reach-pct">${pct(r.p)}</span><div><b>${esc(verdict(r.p))}</b><span class="muted">${esc(DEVICE_LABEL[device] || device)} · ${esc(tr`${fmt(r.km, 1)} km from the centre`)}</span></div></div>
       <div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * r.p)}%"></i></div>
       <p>${esc(ADVICE_TEXT[r.advice])}${r.advice === "repeater" ? ` <a href="#planner">${esc(tr("Open the Planner"))}</a>` : ""}</p>
+      ${r.clutter ? `<p class="muted">${esc(tr`Around this point, buildings and trees cover ${pct(r.clutter.cover)} of the ground, ${fmt(r.clutter.height, 0)} m tall on average: ${fmtS(r.offsetDb[device], 0)} dB for this device against a rooftop node (${fmtS(R.devices[device].db, 0)} dB in a typical place).`)}</p>` : ""}
       ${outside ? `<p class="note">${esc(tr("This point is outside the analysed region, where repeaters are less well known: the estimate is rough."))}</p>` : ""}
       <div class="reach-devices" role="group" aria-label="${esc(tr("Chance by device"))}">${tiles}</div>
       ${best}`;
