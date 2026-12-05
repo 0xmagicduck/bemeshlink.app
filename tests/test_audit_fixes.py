@@ -1,0 +1,326 @@
+"""Regressions from the December 2026 audit: the RF pillar and the radio fit's warm starts,
+regional instances, trace packets, pruning, region names, the health route, HTML escaping and
+the backup of regional state."""
+import importlib.util
+import io
+import json
+import os
+import re
+import socket
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+import urllib.request
+from pathlib import Path
+
+from meshinsight import radio as RM
+from meshinsight import summary as SUM
+from meshinsight.analysis import Analyzer, persist
+from meshinsight.api import Snapshot, serve
+from meshinsight.decoder import decode
+from meshinsight.directory import publish
+from meshinsight.mcp import serve_stdio
+from meshinsight.store import Store
+from tests.test_scenarios import OBS_ID, PK, T_END, cfg, make_store
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB_JS = ROOT / "meshinsight" / "web" / "js"
+
+
+def temp_db(test):
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    test.addCleanup(lambda: [os.path.exists(p) and os.remove(p) for p in (path, path + "-wal", path + "-shm")])
+    return path
+
+
+def trace_hex(hops, snrs, tag=0x1234):
+    """A TRACE packet that went through len(snrs) of the listed 1-byte hops."""
+    payload = tag.to_bytes(4, "little") + (7).to_bytes(4, "little") + bytes([0]) + b"".join(bytes.fromhex(h) for h in hops)
+    path = bytes((round(s * 4) & 0xFF) for s in snrs)
+    return (bytes([0x02 | (9 << 2), len(snrs)]) + path + payload).hex()
+
+
+class TestRfPillar(unittest.TestCase):
+    """The RF score is the link probability at 5 km, which the counted attempts pin down, not
+    Phi(open-path margin / fading), which moved with the fit's position along its ridge."""
+
+    MODEL = {"ok": True, "mu": -40.0, "beta": -30.0, "xbar": 1.3, "c": -12.0, "tau": 9.0, "omega": 4.0,
+             "block_a0": -1.0, "block_a1": 1.0, "tx": {"a": 4.0, "b": -2.0, "c": 1.0},
+             "tx_measured": {"a": 3, "b": 1, "c": 0}}
+
+    def analyzer(self, model):
+        an = Analyzer.__new__(Analyzer)
+        an.radio = {"model": model}
+        an.region_relays = {"a", "b", "c"}
+        return an
+
+    def test_score_is_the_link_probability_of_the_weighted_median_repeater(self):
+        an = self.analyzer(dict(self.MODEL))
+        margins, to_score = an._rf_inputs()
+        self.assertEqual(set(margins), {"a", "b"}, "only repeaters with measured links")
+        importance = {"a": 3.0, "b": 1.0}
+        expected = 100.0 * RM.p_link(self.MODEL, 5.0, self.MODEL["tx"]["a"])
+        self.assertAlmostEqual(an.rf_score(margins, importance, to_score), expected, places=6)
+
+    def test_same_link_probability_gives_the_same_score_wherever_the_ridge_puts_the_margin(self):
+        blocked = dict(self.MODEL, block_a0=2.0, block_a1=0.5)
+        target = RM.p_link(blocked, 5.0, blocked["tx"]["a"])
+        # an open-link model (no blockage) with the margin that gives the same link probability
+        lo, hi = -60.0, 30.0
+        for _ in range(80):
+            mid = (lo + hi) / 2
+            if RM.t4_cdf(mid / blocked["tau"]) < target:
+                lo = mid
+            else:
+                hi = mid
+        open_model = dict(blocked, block_a0=None, block_a1=None, mu=blocked["mu"] + lo - (
+            RM.mean_snr(blocked, 5.0, blocked["tx"]["a"]) - blocked["c"]))
+        scores, margins = [], []
+        for model in (blocked, open_model):
+            an = self.analyzer(model)
+            m, to_score = an._rf_inputs()
+            margins.append(m["a"])
+            scores.append(an.rf_score({"a": m["a"]}, {"a": 1.0}, to_score))
+        self.assertGreater(abs(margins[0] - margins[1]), 5.0, "the two fits disagree on the margin")
+        self.assertAlmostEqual(scores[0], scores[1], places=3)
+
+    def test_scenario_reports_the_new_method(self):
+        path = temp_db(self)
+        st = make_store(path)
+        self.addCleanup(st.close)
+        rep = Analyzer(st, cfg(), now=T_END).run()
+        rf = next(p for p in rep["score"]["pillars"] if p["key"] == "rf")
+        self.assertEqual(rf["inputs"]["method"], "link-probability")
+        self.assertEqual(rep["score"]["method"], "link-probability")
+        self.assertTrue(0.0 <= rf["value"] <= 100.0)
+
+
+class TestRadioAnchor(unittest.TestCase):
+    """Warm starts come from the day's cold fit, not from the previous run."""
+
+    def test_cold_fit_anchors_later_runs_until_it_is_a_day_old(self):
+        path = temp_db(self)
+        st = make_store(path)
+        self.addCleanup(st.close)
+        first = Analyzer(st, cfg(), now=T_END)
+        rep = first.run()
+        self.assertFalse(first.radio["model"]["warm_start"])
+        anchor = first.persist_out["radio_anchor"]
+        self.assertEqual(anchor["t"], T_END)
+        self.assertNotIn("radio_fit", first.persist_out, "runs no longer chain their own state")
+        persist(st, first, rep)
+        second = Analyzer(st, cfg(), now=T_END + 900)
+        rep = second.run()
+        self.assertTrue(second.radio["model"]["warm_start"])
+        self.assertNotIn("radio_anchor", second.persist_out, "a warm run keeps the anchor")
+        persist(st, second, rep)
+        self.assertEqual(st.get_state("radio_anchor")["t"], T_END)
+        st.put_state("radio_anchor", {**anchor, "t": T_END + 900 - Analyzer.RADIO_ANCHOR_S - 1})
+        third = Analyzer(st, cfg(), now=T_END + 900)
+        third.run()
+        self.assertFalse(third.radio["model"]["warm_start"], "a stale anchor gives a cold start")
+        self.assertEqual(third.persist_out["radio_anchor"]["t"], T_END + 900)
+
+
+class TestWorkingLinkPrediction(unittest.TestCase):
+    MODEL = {"ok": True, "mu": -49.5, "beta": -34.5, "xbar": 1.46, "c": -12.7, "tau": 11.5,
+             "tx": {}, "rx": {}, "eta": {("m", "n"): (-20.0, 2.0, 0.0)}}
+
+    def test_a_link_known_to_carry_packets_is_predicted_above_the_threshold(self):
+        values = [RM.predict_link(self.MODEL, "a", "b", d, works=True) for d in (1, 5.4, 20, 60, 150)]
+        self.assertTrue(all(v > self.MODEL["c"] for v in values))
+        self.assertEqual(values, sorted(values, reverse=True), "still weaker with distance")
+        self.assertLess(RM.predict_link(self.MODEL, "a", "b", 5.4), self.MODEL["c"] - 10)
+
+    def test_a_measured_link_keeps_its_posterior(self):
+        self.assertEqual(RM.predict_link(self.MODEL, "m", "n", 5.0, works=True), -20.0)
+
+
+class TestRegionalNames(unittest.TestCase):
+    def test_french_place_names_take_the_right_preposition(self):
+        cases = {"Bruxelles": "de Bruxelles", "Belgique": "de Belgique", "Brabant flamand": "du Brabant flamand",
+                 "Anvers": "d’Anvers", "Hainaut": "du Hainaut", "Limbourg": "du Limbourg", "Liège": "de Liège"}
+        for name, expected in cases.items():
+            self.assertEqual(SUM._of_fr(name), expected)
+
+    def test_summary_uses_the_configured_french_name(self):
+        report = {"meta": {"region": {"name": "Flemish Brabant", "name_fr": "Brabant flamand"},
+                           "computed_at": 100, "last_reception": 100}, "nodes": [], "insights": []}
+        out = SUM.build(report)
+        self.assertIn("Le réseau du Brabant flamand", out["sentence_fr"])
+        self.assertIn("The Flemish Brabant mesh", out["sentence"])
+        report["meta"]["region"] = {"name": "Brussels"}
+        self.assertIn("Le réseau de Bruxelles", SUM.build(report)["sentence_fr"])
+
+    def test_mcp_tools_name_the_instance_region(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.json"
+            path.write_text(json.dumps({"meta": {"region": {"name": "Flemish Brabant", "code": "be-vbr"},
+                                                 "computed_at": 1, "generated": 1}}), encoding="utf-8")
+            req = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
+                   {"id": 2, "method": "tools/list"}]
+            out = io.StringIO()
+            serve_stdio(Snapshot(path), io.StringIO("\n".join(json.dumps({"jsonrpc": "2.0", **r}) for r in req) + "\n"), out)
+            tools = json.loads(out.getvalue().splitlines()[1])["result"]["tools"]
+        text = " ".join(t["description"] for t in tools)
+        self.assertIn("reach the Flemish Brabant main mesh", text)
+        self.assertNotIn("Brussels", text)
+        self.assertNotIn("{region}", text)
+
+    def test_directory_states_the_brussels_radius(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            publish(Path(tmp))
+            fr = (Path(tmp) / "belgium.html").read_text(encoding="utf-8")
+            en = (Path(tmp) / "belgium.en.html").read_text(encoding="utf-8")
+        self.assertIn("rayon radio de 18 km", fr)
+        self.assertIn("18 km radio radius", en)
+
+
+class TestHealthRoute(unittest.TestCase):
+    def test_health_route_answers_for_a_region_without_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.json"
+            path.write_text(json.dumps({"meta": {"region": {"name": "Brussels"}, "computed_at": time.time(),
+                                                 "generated": time.time(), "last_reception": time.time()}}),
+                            encoding="utf-8")
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+            threading.Thread(target=serve, args=(Snapshot(path), "127.0.0.1", port),
+                             kwargs={"public_origin": "https://example.test"}, daemon=True).start()
+            for _ in range(100):
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=2) as r:
+                        body = json.loads(r.read())
+                        status = r.status
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                self.fail("API did not start")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["region"], "Brussels")
+
+
+class TestTracePackets(unittest.TestCase):
+    """A trace hash covers its path length, so every copy of it was sent by the same repeater."""
+
+    @classmethod
+    def setUpClass(cls):
+        fd, cls.path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        cls.store = make_store(cls.path)
+        cls.hops = [PK[k][:2] for k in "BCD"]
+        cls.raw = trace_hex(cls.hops, [6.0, 4.5])            # two hops done: sent by C
+        cls.ts = T_END - 600
+        for i, obs in enumerate(("O1", "O3")):
+            cls.store.ingest(cls.raw, OBS_ID[obs], cls.ts + i, 3.0, -100, "test")
+        cls.store.commit()
+        cls.hash = decode(cls.raw).hash
+        cls.an = Analyzer(cls.store, cfg(), now=T_END)
+        cls.an.run()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.store.close()
+        for p in (cls.path, cls.path + "-wal", cls.path + "-shm"):
+            if os.path.exists(p):
+                os.remove(p)
+
+    def test_receptions_are_heard_from_the_last_repeater(self):
+        p = next(x for x in self.an.packets_file["packets"] if x["h"] == self.hash)
+        self.assertEqual(len(p["rx"]), 2)
+        for x in p["rx"]:
+            self.assertGreaterEqual(x[0], 0, "not the sender")
+            self.assertEqual(p["tx"][x[0]][1], self.hops[1])
+
+    def test_the_trace_transmission_counts_as_airtime(self):
+        p = self.an.packets[self.hash]
+        seconds = self.an.toa(2 + 2 + p["payload_len"])
+        self.assertIn((self.ts, seconds), self.an.airtime[PK["C"]])
+
+
+class TestPrune(unittest.TestCase):
+    def test_expired_advert_packets_are_pruned_with_their_advert(self):
+        path = temp_db(self)
+        st = Store(path, verify_signatures=False)
+        self.addCleanup(st.close)
+        now = time.time()
+        rows = [("old-advert", now - 90 * 86400, 4), ("recent-advert", now - 30 * 86400, 4),
+                ("old-message", now - 30 * 86400, 5)]
+        st.conn.executemany("INSERT INTO packets(hash, first_seen, payload_type, raw_hex) VALUES (?, ?, ?, '')", rows)
+        st.conn.executemany("INSERT INTO adverts(hash, pubkey, first_seen) VALUES (?, 'k', ?)",
+                            [(h, t) for h, t, kind in rows if kind == 4])
+        st.prune(7)
+        left = {r[0] for r in st.conn.execute("SELECT hash FROM packets")}
+        self.assertEqual(left, {"recent-advert"})
+
+
+class TestEscaping(unittest.TestCase):
+    def test_map_tooltips_escape_node_names(self):
+        """Names come from adverts anyone can send: never interpolate one raw into a tooltip."""
+        bad = []
+        for js in sorted(WEB_JS.glob("*.js")):
+            for no, line in enumerate(js.read_text(encoding="utf-8").splitlines(), 1):
+                if "bindTooltip(" not in line:
+                    continue
+                for expr in re.findall(r"\$\{([^{}]*)\}", line):
+                    if re.search(r"\.name\b", expr) and not expr.strip().startswith("esc("):
+                        bad.append(f"{js.name}:{no}: ${{{expr}}}")
+        self.assertEqual(bad, [])
+
+
+class TestRegionalBackup(unittest.TestCase):
+    """spaces.py backup-regions, with boto3 replaced by an in-memory Space."""
+
+    def setUp(self):
+        stub = types.ModuleType("boto3")
+        stub.client = lambda *a, **k: None
+        config = types.ModuleType("botocore.config")
+        config.Config = lambda *a, **k: None
+        saved = {name: sys.modules.get(name) for name in ("boto3", "botocore", "botocore.config")}
+        sys.modules.update({"boto3": stub, "botocore": types.ModuleType("botocore"), "botocore.config": config})
+        self.addCleanup(lambda: [sys.modules.pop(n, None) if m is None else sys.modules.__setitem__(n, m)
+                                 for n, m in saved.items()])
+        spec = importlib.util.spec_from_file_location("spaces_under_test", ROOT / "deploy" / "digitalocean" / "spaces.py")
+        self.spaces = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.spaces)
+
+    def test_each_regional_state_goes_to_its_own_durable_prefix(self):
+        objects = {}
+
+        class Space:
+            def upload_file(self, path, bucket, key, ExtraArgs):
+                objects[key] = (Path(path).stat().st_size, ExtraArgs.get("Metadata", {}))
+
+            def head_object(self, Bucket, Key):
+                size, meta = objects[Key]
+                return {"ContentLength": size, "Metadata": meta}
+
+            def put_object(self, Bucket, Key, Body, ContentType):
+                objects[Key] = (len(Body), {})
+
+            def copy(self, source, bucket, key, ExtraArgs):
+                objects[key] = (objects[source["Key"]][0], ExtraArgs["Metadata"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for code in ("be-vbr", "be-wal"):
+                (root / code / "data").mkdir(parents=True)
+                Store(str(root / code / "data" / "state.db")).close()
+            self.spaces.backup_regions(Space(), "bucket", root)
+            for code in ("be-vbr", "be-wal"):
+                self.assertIn(f"current/regions/{code}/mesh.sqlite3.gz", objects)
+                status = json.loads((root / code / "data" / "archived.json").read_text())
+                self.assertTrue(status["prefix"].startswith("snapshots/") and status["prefix"].endswith(f"/regions/{code}"))
+                self.assertIn(status["prefix"] + "/manifest.json", objects)
+                self.assertTrue(objects[f"current/regions/{code}/mesh.sqlite3.gz"][1]["manifest"])
+
+
+if __name__ == "__main__":
+    unittest.main()

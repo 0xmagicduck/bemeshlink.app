@@ -46,7 +46,7 @@ TOOLS = {
                         "properties": {"id": {"type": "string", "minLength": 1}}},
     },
     "check_reach": {
-        "description": "Can a MeshCore radio at this point reach the Brussels main mesh? Returns the probability for a handheld "
+        "description": "Can a MeshCore radio at this point reach the {region} main mesh? Returns the probability for a handheld "
                        "in the street, at a window and with a roof antenna, the repeaters most likely to answer, and advice.",
         "inputSchema": {"type": "object", "required": ["lat", "lon"], "additionalProperties": False,
                         "properties": {"lat": {"type": "number", "minimum": -90, "maximum": 90},
@@ -54,7 +54,7 @@ TOOLS = {
                                        "device": {"type": "string", "enum": list(DEVICES), "default": "street"}}},
     },
     "list_packets": {
-        "description": "Latest MeshCore packets that touched the Brussels region, newest first: type, route, origin, hops and "
+        "description": "Latest MeshCore packets that touched the {region} region, newest first: type, route, origin, hops and "
                        "receptions. Filter by a node (public key or its first bytes) or a payload type.",
         "inputSchema": {"type": "object", "required": [], "additionalProperties": False,
                         "properties": {"node": {"type": "string", "pattern": "^[0-9a-fA-F]{2,64}$"},
@@ -69,7 +69,7 @@ TOOLS = {
                         "properties": {"hash": {"type": "string", "minLength": 1}}},
     },
     "suggest_prefixes": {
-        "description": "Free path-hash prefixes for a new MeshCore repeater near Brussels: the first bytes of its public key that no "
+        "description": "Free path-hash prefixes for a new MeshCore repeater near {region}: the first bytes of its public key that no "
                        "active relay in reach uses, ranked by risk, with a free 2-byte prefix under each. Optionally checks a given "
                        "key or prefix. lat and lon default to the region centre.",
         "inputSchema": {"type": "object", "required": [], "additionalProperties": False,
@@ -136,6 +136,14 @@ def _result(data, protocol):
     return result
 
 
+def _region_name(snapshot):
+    """The dashboard's region, for the tool descriptions: one server per regional instance."""
+    try:
+        return snapshot.read()["meta"]["region"]["name"]
+    except (APIError, KeyError, TypeError):
+        return "the dashboard's"
+
+
 def _dispatch(snapshot, method, params, protocol):
     if method == "initialize":
         requested = params.get("protocolVersion")
@@ -148,7 +156,8 @@ def _dispatch(snapshot, method, params, protocol):
     if protocol is None:
         raise RpcError(-32002, "Server has not been initialized")
     if method == "tools/list":
-        return {"tools": [{"name": name, **spec, "annotations": {"readOnlyHint": True, "openWorldHint": False}}
+        return {"tools": [{"name": name, **spec, "description": spec["description"].replace("{region}", _region_name(snapshot)),
+                           "annotations": {"readOnlyHint": True, "openWorldHint": False}}
                           for name, spec in TOOLS.items()]}
     if method == "tools/call":
         return _call(snapshot, params, protocol)

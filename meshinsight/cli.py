@@ -23,6 +23,14 @@ def _store(args) -> Store:
     return Store(args.db, verify_signatures=not getattr(args, "no_verify", False))
 
 
+def cmd_memory_rebuild(args, cfg):
+    st = _store(args)
+    try:
+        print(json.dumps(rebuild_link_memory(st, cfg, args.days)))
+    finally:
+        st.close()
+
+
 def cmd_collect(args, cfg):
     from .sources.corescope import CoreScopeSource
     st = _store(args)
@@ -292,7 +300,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_import)
     p = sub.add_parser("memory-rebuild", help="recount the resolver's link memory from the stored packets")
     p.add_argument("--days", type=int, default=7, choices=range(1, 31), metavar="1-30")
-    p.set_defaults(fn=lambda args, cfg: print(json.dumps(rebuild_link_memory(_store(args), cfg, args.days))))
+    p.set_defaults(fn=cmd_memory_rebuild)
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")

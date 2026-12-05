@@ -550,7 +550,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     meta = snapshot.read()["meta"]
                     age = max(0, round(time() - meta["computed_at"]))
                     self._respond(200 if age < 3600 else 503, {
-                        "status": "ok" if age < 3600 else "stale", "region": meta["region"]["code"],
+                        "status": "ok" if age < 3600 else "stale",
+                        "region": meta["region"].get("code") or meta["region"].get("name"),
                         "analysis_age_seconds": age, "last_reception": meta["last_reception"],
                     }, head)
                 elif path == MCP_PATH:

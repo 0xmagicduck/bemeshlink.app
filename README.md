@@ -134,7 +134,7 @@ Le modèle est ajusté en ridge par descente de coordonnées par blocs.
 - **Liaisons observateur** : le dernier saut résolu vers l'observateur.
 - **Liaisons mesurées par les répéteurs** : un DISCOVER_RESP contient le SNR *entrant* mesuré par le répéteur qui répond (783 échantillons). Les TRACE contiennent le SNR de chaque saut.
 
-`a[émetteur]` est l'indice d'émission d'un répéteur, c'est-à-dire ce qu'il vaut une fois retirés la distance et la qualité de celui qui écoute. Le pilier RF utilise la **marge au plancher SF8 (−10 dB) à 5 km** pour un récepteur moyen, en médiane pondérée par l'importance des répéteurs.
+`a[émetteur]` est l'indice d'émission d'un répéteur, c'est-à-dire ce qu'il vaut une fois retirés la distance et la qualité de celui qui écoute. Ce modèle à effets fixes ne sert plus qu'à comparer les pentes : le pilier RF vient du modèle censuré (section 4 bis et score composite).
 
 ### 4 bis. Modèle radio censuré
 
@@ -168,7 +168,7 @@ Le planificateur utilise la distance, les effets radio estimés et le profil d�
 |---|---|---|
 | Vivacité | 30 | P(vivant) moyenne pondérée par l'importance (centralité, relais, impact d'isolement) |
 | Résilience | 20 | ≥ 2 voisins vivants, nœuds suspendus à un point de coupure, taille du composant principal |
-| RF | 20 | Probabilité de décodage à 5 km sur une liaison ouverte avec un récepteur typique, pondérée par l'importance des répéteurs mesurés |
+| RF | 20 | Probabilité qu'un récepteur moyen situé à 5 km ait une liaison qui fonctionne avec le répéteur, obstacles et ombrage compris (`p_link` du modèle censuré), en médiane pondérée par l'importance des répéteurs mesurés |
 | Flux | 15 | Relais régionaux des 3 dernières heures par rapport à la référence horaire (historique persistant) ; part des floods relayés |
 | Congestion | 15 | p90 du taux d'occupation radio par répéteur sur la dernière heure (formule Semtech) par rapport à la limite légale de 10 % |
 

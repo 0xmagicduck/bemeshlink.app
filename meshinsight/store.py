@@ -324,13 +324,18 @@ class Store:
         self.conn.commit()
 
     # --------------------------------------------------------------- retention
+    ADVERT_KEEP_DAYS = 60    # signed adverts back the clock history and signature checks
+
     def prune(self, keep_days: float):
-        cutoff = time.time() - keep_days * 86400
+        now = time.time()
+        cutoff = now - keep_days * 86400
         self.conn.execute("DELETE FROM observations WHERE ts < ?", (cutoff,))
+        self.conn.execute("DELETE FROM adverts WHERE first_seen < ?", (now - self.ADVERT_KEEP_DAYS * 86400,))
+        # an advert packet stays as long as its advert row: excluding every advert packet kept
+        # them all forever, the one table that grew without bound under a retention limit
         self.conn.execute(
-            "DELETE FROM packets WHERE first_seen < ? AND payload_type != 4 AND hash NOT IN (SELECT hash FROM observations)",
-            (cutoff,))
-        self.conn.execute("DELETE FROM adverts WHERE first_seen < ?", (time.time() - 60 * 86400,))
+            "DELETE FROM packets WHERE first_seen < ? AND hash NOT IN (SELECT hash FROM observations) "
+            "AND hash NOT IN (SELECT hash FROM adverts)", (cutoff,))
         self.conn.commit()
 
     def commit(self):

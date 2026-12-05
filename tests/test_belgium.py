@@ -33,6 +33,7 @@ class BelgiumTest(unittest.TestCase):
         self.assertFalse(contains("be-wlg", "BE-LGGH", None))
 
     def test_observations_are_shared_read_only_and_scores_are_local(self):
+        # a regional instance reads every reception, local or not, as the Brussels one does
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
             collector = Store(path / "mesh.db")
@@ -50,7 +51,7 @@ class BelgiumTest(unittest.TestCase):
             cfg = configure(load_config(None), "be-wlg")
             analyzer = Analyzer(lgg, cfg, now=120)
             analyzer.load()
-            self.assertEqual(set(analyzer.packets), {"lgg-packet"})
+            self.assertEqual(set(analyzer.packets), {"lgg-packet", "van-packet"})
             self.assertEqual(analyzer.region_observers, {"lgg"})
             lgg.put_state("regional", {"value": 1})
             self.assertEqual(lgg.get_state("regional"), {"value": 1})

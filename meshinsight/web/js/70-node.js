@@ -122,6 +122,7 @@
           <div><span>Transmit index</span>${n.tx_index === null ? "—" : `${fmtS(n.tx_index, 1)} ±${fmt(1.96 * n.tx_se, 1)} dB (${tr`${n.tx_links} links`})`}</div>
           <div><span>Observer SNR (naive)</span>${n.naive_snr === null ? "—" : fmt(n.naive_snr, 1) + " dB"} ${n.observer_bias !== null ? `<span class="muted">(${tr("Observer bias")} ${fmtS(n.observer_bias, 1)} dB)</span>` : ""}</div>
           <div><span>Receive index (repeater-measured)</span>${n.rx_index === null ? "—" : `${fmtS(n.rx_index, 1)} dB (${tr`${n.rx_links} links`})`}</div>
+          <div><span>Working link at 5 km</span>${n.link5_p == null ? "—" : pct(n.link5_p)}</div>
           <div><span>Open-path RF margin at 5 km</span>${n.radio_margin_db == null ? "—" : fmtS(n.radio_margin_db, 1) + " dB"}</div>
           <div><span>Range 50% / 90% · handheld 50%</span>${n.range50_km === null || n.range50_km === undefined ? "—" : `${fmt(n.range50_km, 1)} / ${fmt(n.range90_km, 1)} · ${fmt(n.handheld50_km, 1)} km`}</div>
           <div><span>Links / centrality / k-core</span>${n.degree} / ${fmt(n.betweenness * 100, 1)} / ${n.core}</div>

@@ -39,10 +39,10 @@ def upload(s3, bucket, prefix, folder):
     return info
 
 
-def publish_current(s3, bucket, prefix, info):
+def publish_current(s3, bucket, prefix, info, current="current"):
     """Keep a durable copy with the manifest attached to the object itself."""
     manifest = base64.b64encode(json.dumps(info, separators=(",", ":")).encode()).decode("ascii")
-    key = "current/mesh.sqlite3.gz"
+    key = current + "/mesh.sqlite3.gz"
     s3.copy({"Bucket": bucket, "Key": prefix + "/mesh.sqlite3.gz"}, bucket, key,
             ExtraArgs={"MetadataDirective": "REPLACE", "ContentType": "application/gzip",
                        "Metadata": {"sha256": info["sha256"], "manifest": manifest}})
@@ -51,10 +51,40 @@ def publish_current(s3, bucket, prefix, info):
         raise ValueError("the durable archive is missing its verified manifest")
 
 
+def backup(s3, bucket, db, folder, prefix=None, current="current", below=""):
+    """Snapshot, upload under snapshots/ (seven-day rotation) and refresh the durable copy."""
+    info = snapshot(db, folder)
+    stamp = datetime.fromisoformat(info["created_at"]).strftime("%Y/%m/%d/%H%M%SZ")
+    prefix = prefix or f"snapshots/{stamp}{below}"
+    upload(s3, bucket, prefix, folder)
+    publish_current(s3, bucket, prefix, info, current)
+    status = folder / "archived.json"
+    status.write_text(json.dumps({"prefix": prefix, **info}), encoding="utf-8")
+    status.replace(db.parent / "archived.json")
+    return info
+
+
+def backup_regions(s3, bucket, root):
+    """Each regional instance's state (score history, hourly series, models) next to the collector
+    archive, under current/regions/<code>/: the history starts at deployment and cannot be rebuilt."""
+    failed = []
+    for db in sorted(root.glob("*/data/state.db")):
+        code = db.parent.parent.name
+        try:
+            with tempfile.TemporaryDirectory(dir=db.parent) as tmp:
+                backup(s3, bucket, db, Path(tmp), current=f"current/regions/{code}", below=f"/regions/{code}")
+        except Exception as error:  # one broken region must not stop the others
+            print(f"{code}: {error}", flush=True)
+            failed.append(code)
+    if failed:
+        raise SystemExit("regional backups failed: " + ", ".join(failed))
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=("upload", "backup", "restore"))
-    p.add_argument("path", type=Path, help="bundle directory for upload, database path for backup or restore")
+    p.add_argument("action", choices=("upload", "backup", "backup-regions", "restore"))
+    p.add_argument("path", type=Path, help="bundle directory for upload, database path for backup or restore, "
+                                           "regions directory for backup-regions")
     p.add_argument("--prefix", help="object directory below the Space")
     args = p.parse_args()
     s3, bucket = client(), os.environ["SPACES_BUCKET"]
@@ -63,22 +93,18 @@ def main():
             p.error("upload requires --prefix")
         upload(s3, bucket, args.prefix, args.path)
         return
+    if args.action == "backup-regions":
+        backup_regions(s3, bucket, args.path)
+        return
     with tempfile.TemporaryDirectory(dir=args.path.parent) as tmp:
         folder = Path(tmp)
         if args.action == "backup":
-            info = snapshot(args.path, folder)
-            stamp = datetime.fromisoformat(info["created_at"]).strftime("%Y/%m/%d/%H%M%SZ")
-            prefix = args.prefix or f"snapshots/{stamp}"
-            upload(s3, bucket, prefix, folder)
-            publish_current(s3, bucket, prefix, info)
-            status = folder / "archived.json"
-            status.write_text(json.dumps({"prefix": prefix, **info}), encoding="utf-8")
-            status.replace(args.path.parent / "archived.json")
+            backup(s3, bucket, args.path, folder, args.prefix)
         else:
             if not args.prefix:
                 p.error("restore requires --prefix")
-            if args.prefix == "current":
-                key = "current/mesh.sqlite3.gz"
+            if args.prefix == "current" or args.prefix.startswith("current/"):
+                key = args.prefix + "/mesh.sqlite3.gz"
                 remote = s3.head_object(Bucket=bucket, Key=key)
                 (folder / "manifest.json").write_bytes(base64.b64decode(remote["Metadata"]["manifest"], validate=True))
                 version = {"VersionId": remote["VersionId"]} if remote.get("VersionId") else {}

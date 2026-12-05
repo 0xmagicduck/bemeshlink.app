@@ -169,11 +169,22 @@ def level(share_up, in_service, flow_ratio, score, stale_h, important_down):
     return ("warn", warn) if warn else ("ok", [])
 
 
+_FR_DU = ("Brabant", "Hainaut", "Limbourg", "Luxembourg")   # masculine names take "du"
+
+
+def _of_fr(name: str) -> str:
+    """French "of" before a place name: du Brabant flamand, d’Anvers, de Belgique."""
+    if name.startswith(_FR_DU):
+        return f"du {name}"
+    return f"d’{name}" if name[:1].upper() in "AEIOUÉÈ" else f"de {name}"
+
+
 def _sentences(region, region_fr, lvl, up, total, down, flow_ratio, stale_h):
     lead = {"ok": f"The {region} mesh is working well", "warn": f"The {region} mesh is working, with some problems",
             "bad": f"The {region} mesh is badly disrupted"}[lvl]
-    lead_fr = {"ok": f"Le réseau de {region_fr} fonctionne bien", "warn": f"Le réseau de {region_fr} fonctionne, avec quelques problèmes",
-               "bad": f"Le réseau de {region_fr} est fortement perturbé"}[lvl]
+    of = _of_fr(region_fr)
+    lead_fr = {"ok": f"Le réseau {of} fonctionne bien", "warn": f"Le réseau {of} fonctionne, avec quelques problèmes",
+               "bad": f"Le réseau {of} est fortement perturbé"}[lvl]
     if not total:
         en, fr = f"{lead}: no repeater in the region is in service.", f"{lead_fr} : aucun répéteur de la région n’est en service."
     else:
@@ -194,7 +205,7 @@ def build(report):
     """The report's summary section (needs nodes, insights, traffic, planner and score)."""
     meta = report["meta"]
     region = meta["region"]["name"]
-    region_fr = "Bruxelles" if region == "Brussels" else region
+    region_fr = meta["region"].get("name_fr") or ("Bruxelles" if region == "Brussels" else region)
     reg = [n for n in report["nodes"] if n["region"]]
     in_service = [n for n in reg if n["status"] != "retired"]
     up = sum(n["status"] == "up" for n in in_service)

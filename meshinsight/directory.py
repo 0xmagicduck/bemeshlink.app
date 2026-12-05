@@ -41,8 +41,12 @@ GROUPS = ("be-bru", "be-vlg", "be-wal")
 def _link(code, lang, css=""):
     title = html.escape(REGIONS[code][lang])
     url = origin(code)
+    # BruMesh keeps its historical 18 km radio radius, wider than the Brussels-Capital polygon
+    # drawn on the map: say so where the polygon links to it
+    scope = REGIONS[code].get("scope", {}).get(lang)
+    note = f" · {html.escape(scope)}" if scope else ""
     return (f'<a class="{css}" id="{code}" href="{url}/"><span><strong>{title}</strong>'
-            f'<span class="host">{urlsplit(url).netloc}</span></span><span class="arrow" aria-hidden="true">↗</span></a>')
+            f'<span class="host">{urlsplit(url).netloc}{note}</span></span><span class="arrow" aria-hidden="true">↗</span></a>')
 
 
 def publish(out: Path):

@@ -133,7 +133,7 @@
     const addAt = (d, layer) => { (steps[d] ||= []).push(layer); };
     if (at(origin)) {
       bounds.push(at(origin));
-      addAt(0, L.circleMarker(at(origin), { radius: 8, color: cssv("--surface"), weight: 3, fillColor: cssv("--s2"), fillOpacity: 1 }).bindTooltip(tr`Sender: ${origin.name}`));
+      addAt(0, L.circleMarker(at(origin), { radius: 8, color: cssv("--surface"), weight: 3, fillColor: cssv("--s2"), fillOpacity: 1 }).bindTooltip(tr`Sender: ${esc(origin.name)}`));
     }
     p.tx.forEach((t, k) => {
       const a = from(k), node = pNode(P, t[2]), b = at(node), alt = pNode(P, t[5]);

@@ -747,9 +747,17 @@ def refit_without_rx(model: dict, rx: str, sweeps: int = 4) -> dict | None:
             "tx": {k: v for k, v in e.items() if left.get(k)}, "tx_measured": {k: n for k, n in left.items() if n}}
 
 
-def predict_link(model: dict, tx: str, rx: str, d_km: float | None, terrain_loss_db: float = 0.0) -> float | None:
+def predict_link(model: dict, tx: str, rx: str, d_km: float | None, terrain_loss_db: float = 0.0, *,
+                 works: bool = False) -> float | None:
     """Expected SNR on the directed link tx -> rx: the link's posterior mean when the fit saw it,
-    otherwise the distance law with both nodes' effects, minus the terrain loss."""
+    otherwise the distance law with both nodes' effects, minus the terrain loss.
+
+    ``works``: packets are known to cross the link (a hop of resolved paths) although no receiver
+    measured it. The expectation then covers only the shadowing that lets it decode,
+    E[m + u | m + u > c] = m + tau phi(a) / (1 - Phi(a)), a = (c - m) / tau: the unconditional
+    distance law put links that carried a hundred packets 10 dB under the decode threshold. The
+    Gaussian core of the shadowing is used here: the Student-t tail, there for mis-resolved hops,
+    would put a working 60 km link above a working 5 km one."""
     if not model.get("ok"):
         return None
     post = model.get("eta", {}).get((tx, rx))
@@ -757,7 +765,10 @@ def predict_link(model: dict, tx: str, rx: str, d_km: float | None, terrain_loss
         return post[0]
     if d_km is None:
         return None
-    return mean_snr(model, d_km, model["tx"].get(tx, 0.0), model["rx"].get(rx, 0.0)) - (terrain_loss_db or 0.0)
+    m = mean_snr(model, d_km, model["tx"].get(tx, 0.0), model["rx"].get(rx, 0.0)) - (terrain_loss_db or 0.0)
+    if not works:
+        return m
+    return m + model["tau"] * mills((m - model["c"]) / model["tau"])
 
 
 # -------------------------------------------------------------------- predictions

@@ -89,9 +89,11 @@ def _packet(an, h, stat, node_ref, obs_ref) -> dict:
         for (obs, ts, snr, rssi, path) in p["obs"]:
             tx_of.append(index[tuple(path)] if path else -1)
     elif p["type"] == PT_TRACE:
-        # a trace's path collects one SNR per hop done: k entries, heard from the k-th repeater
-        for (obs, ts, snr, rssi, path) in p["obs"]:
-            tx_of.append(min(len(path), n) - 1 if path and n else -1)
+        # a trace's path collects one SNR per hop done: k entries, heard from the k-th repeater. The
+        # store keeps no per-copy path for traces, but the hash covers the path length: every copy
+        # of this hash carries the same k, read from the packet's own SNR list
+        k = len(p["fields"].get("hop_snr") or [])
+        tx_of = [min(k, n) - 1 if k and n else -1] * len(p["obs"])
     else:
         longest = hexes
         for (obs, ts, snr, rssi, path) in p["obs"]:

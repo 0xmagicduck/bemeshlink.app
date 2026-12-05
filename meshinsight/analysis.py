@@ -128,8 +128,12 @@ class Analyzer:
                FROM observations o JOIN packets p ON p.hash = o.hash
                LEFT JOIN adverts a ON a.hash = p.hash
                WHERE o.ts >= ? AND o.ts <= ? ORDER BY o.ts""", (self.t0, self.now + 300)).fetchall()
-        if reg.get("code"):
-            rows = [r for r in rows if r["observer"] in self.region_observers or r["origin"] in self.region_nodes]
+        # Regional instances read every reception, as the Brussels one always did. Keeping only
+        # local observers and locally sent packets dropped the relays of regional repeaters heard
+        # across the border (one Flemish Brabant repeater shown down, another with 77 relays a day
+        # instead of 3,239) and every counted attempt of the observers that log each copy: the
+        # radio model then saw decoded links only and its ranges and margins came out several
+        # times too large.
         self.band, self.off_band = self._filter_radio(rows)
         self.preset = self._exact_preset(rows)
         if self.band:
@@ -615,6 +619,13 @@ class Analyzer:
                                 self.rep_samples.append((u, v, snrs[i], "trace"))
                             self._edge(u, v, pj, p["hash"], first_ts)
                 hop_counts.append(len(snrs))
+                # one transmission per trace hash (the hash covers the path length): the k-th
+                # repeater's, or the sender's before any hop
+                k = len(snrs)
+                if k == 0:
+                    transmitters[()] = (origin, 1.0 if origin else 0.0, 0)
+                elif k <= len(res):
+                    transmitters[("#t",)] = (res[k - 1][0], res[k - 1][1], k)
             elif route in (0, 1):
                 for (obs, ts, snr, rssi, path) in p["obs"]:
                     hop_counts.append(len(path))
@@ -676,8 +687,8 @@ class Analyzer:
             for key, (tx, cf, nh) in transmitters.items():
                 fan += 1
                 nbytes = 2 + (4 if p["transport"] else 0) + nh * self._hash_size_of(p, key) + p["payload_len"]
-                if ptype == PT_TRACE:
-                    nbytes = 2 + nh + p["payload_len"]
+                if ptype == PT_TRACE:          # one SNR byte per hop done
+                    nbytes = 2 + (4 if p["transport"] else 0) + nh + p["payload_len"]
                 if tx and cf >= CONF_CERTAIN:
                     self.airtime[tx].append((first_ts, self.toa(nbytes)))
             self.pkt_stats.append({
@@ -897,9 +908,18 @@ class Analyzer:
         return vals[-1][0]
 
     def _rf_inputs(self, fit: dict | None = None):
-        """(margins, fading) of the RF pillar: per regional repeater with measured links, the mean
+        """(margins, to_score) of the RF pillar: per regional repeater with measured links, the mean
         open-path SNR at 5 km over the decode threshold for an average receiver, from the radio
-        model or a refit of it. ({}, None) when the radio model is unavailable."""
+        model or a refit of it, and the function that turns such a margin into the score: the
+        probability that a link of that repeater to an average receiver 5 km away works, blockage
+        and link shadowing included (RM.p_link). ({}, None) when the radio model is unavailable.
+
+        The margin alone is not pinned down by the data: blockage with a gentle slope and open
+        links with a steep slope and wide shadowing explain the silent pairs about equally well.
+        The link probability is what the counted attempts constrain. On the Brussels data of
+        5 December 2026 the margin read -9.6 dB, an RF score of 1 through Phi(margin / fading),
+        for a 22 % link probability at 5 km; the day before, further along the ridge, +0.2 dB
+        gave 52."""
         radio = self.radio["model"]
         if not radio.get("ok"):
             return {}, None
@@ -907,16 +927,20 @@ class Analyzer:
         measured = fit.get("tx_measured", {})
         margins = {pk: RM.mean_snr(fit, self.REF_KM, fit["tx"][pk]) - fit["c"]
                    for pk in self.region_relays if measured.get(pk, 0) and pk in fit["tx"]}
-        return margins, (radio["omega"] if margins else None)
+        if not margins:
+            return margins, None
+        p_open, tau = RM.p_open(radio, self.REF_KM), radio["tau"]
+        return margins, (lambda m: 100.0 * p_open * RM.t4_cdf(m / tau))
 
-    def rf_score(self, margins: dict[str, float], importance: dict[str, float], fading_db: float | None = None):
+    def rf_score(self, margins: dict[str, float], importance: dict[str, float], to_score=None):
         m = self._wmedian([(v, importance.get(pk, 0.2)) for pk, v in margins.items()])
         if m is None:
             return None
-        return 100.0 * (RM.Phi(m / fading_db) if fading_db else _clip((m - 3.0) / 12.0))
+        return to_score(m) if to_score else 100.0 * _clip((m - 3.0) / 12.0)
 
     # ----------------------------------------------------------- radio model
     DUP_SHARE = 0.05      # observers with more duplicate receptions than this log every copy they hear
+    RADIO_ANCHOR_S = 86400  # a cold radio fit re-anchors the warm starts at least once a day
     SCATTER_MAX = 2500    # links drawn in the radio-model scatter
 
     def radio_model(self):
@@ -1030,9 +1054,19 @@ class Analyzer:
                 rx_height = OBSERVER_HEIGHT_M if link["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
                 link["terrain_loss_db"] = self.terrain.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
                                                             hb=rx_height)
+        # Warm starts begin from the day's cold fit, never from the previous run: chained from run
+        # to run, each warm fit stopped after a few cycles a little further along the flat ridge
+        # between blockage and a steep slope (blockage logit -2.48 to -2.79 over 60 runs on
+        # unchanged data, every run "converged"), so the parameters depended on the run history.
+        anchor = self.store.get_state("radio_anchor")
+        init = None
+        if isinstance(anchor, dict) and isinstance(anchor.get("t"), (int, float)) \
+                and 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
+            init = anchor.get("state")
         model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
-                       init=self.store.get_state("radio_fit"), keep_state=True, bw_khz=self.bw)
-        self.persist_out["radio_fit"] = RM.export_state(model)
+                       init=init, keep_state=True, bw_khz=self.bw)
+        if not model.get("warm_start") and model.get("ok"):
+            self.persist_out["radio_anchor"] = {"t": self.now, "state": RM.export_state(model)}
         self.radio = {"model": model, "links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
                       "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
 
@@ -1292,6 +1326,8 @@ class Analyzer:
                 "rx_links": radio_fit.get("rx_measured", {}).get(pk, 0) if radio_fit.get("ok") else 0,
                 "naive_snr": _r(_median(naive_x), 1), "naive_n": len(naive_x), "observer_bias": _r(obs_bias, 2),
                 "radio_margin_db": _r(RM.mean_snr(radio_fit, self.REF_KM, radio_fit["tx"][pk]) - radio_fit["c"], 2) if measured else None,
+                # what the RF pillar takes the weighted median of
+                "link5_p": _r(RM.p_link(radio_fit, self.REF_KM, radio_fit["tx"][pk]), 3) if measured else None,
                 "expected_missing": _r(lv.get("expected_missing"), 2),
                 "betweenness": round(bc.get(pk, 0.0), 4), "core": topo["core"].get(pk, 0),
                 "degree": len(topo["adj"].get(pk, ())), "articulation": pk in topo["aps"],
@@ -1334,8 +1370,9 @@ class Analyzer:
                     edges_out.append({
                         "a": u, "b": v, "w": round(e["w"], 1), "d": _r(d, 1),
                         "snr_ab": _r(mu_["median"] if mu_ else None, 1), "snr_ba": _r(mv_["median"] if mv_ else None, 1),
-                        "pred_ab": _r(RM.predict_link(radio_fit, u, v, d, loss), 1),
-                        "pred_ba": _r(RM.predict_link(radio_fit, v, u, d, loss), 1),
+                        # a direction that carried packets is known to work: condition on it
+                        "pred_ab": _r(RM.predict_link(radio_fit, u, v, d, loss, works=e["dir"].get((u, v), 0) > 0), 1),
+                        "pred_ba": _r(RM.predict_link(radio_fit, v, u, d, loss, works=e["dir"].get((v, u), 0) > 0), 1),
                         "bridge": tuple(sorted((u, v))) in topo["bridges"],
                         "live": v in live_adj.get(u, ()),
                         "last_h": round((now - e["last"]) / 3600, 1),
@@ -1581,12 +1618,12 @@ class Analyzer:
             if len(s) == 1:
                 uniq[next(iter(s))] += 1
         base_live = self._liveness_pillar(live, importance)[0]
-        base_m, fading = self._rf_inputs()
+        base_m, to_score = self._rf_inputs()
         use_radio = bool(base_m)
         if not use_radio:
             base_m = self.ref_margins(model)
         wmed = lambda ms: self._wmedian([(v, importance.get(k, 0.2)) for k, v in ms.items()])
-        base_rf = self.rf_score(base_m, importance, fading)
+        base_rf = self.rf_score(base_m, importance, to_score)
         base_rf_db = wmed(base_m)
         naive_by_obs = self._naive_samples()
         naive_base = _median([x for xs in naive_by_obs.values() for x in xs])
@@ -1603,7 +1640,7 @@ class Analyzer:
             else:
                 legacy, _ = self.signal_model(exclude_rx=oid)
                 m2 = self.ref_margins(legacy) if legacy.get("ok") else {}
-            s_rf = self.rf_score(m2, importance, fading) if m2 else None
+            s_rf = self.rf_score(m2, importance, to_score) if m2 else None
             naive2 = _median([x for o, xs in naive_by_obs.items() if o != oid for x in xs])
             degraded = sum(1 for pk in self.region_relays if live[pk]["status"] == "up" and lv2[pk]["status"] != "up")
             loo.append({
@@ -1668,15 +1705,15 @@ class Analyzer:
         s_res = 100.0 * (0.4 * topo["deg2_share"] + 0.3 * (1 - topo["exposed_share"]) + 0.3 * topo["main_share"])
         if not topo["n_region_alive"]:
             s_res = None
-        # Standardized margin on open links. Keep the legacy estimator as a sparse-data fallback.
+        # Link probability at 5 km. Keep the legacy estimator as a sparse-data fallback.
         radio = self.radio["model"]
-        refm, fading = self._rf_inputs()
-        method = ("terrain-radio" if radio.get("n_terrain_links") else "censored-radio") if refm else "legacy-signal"
+        refm, to_score = self._rf_inputs()
+        method = "link-probability" if refm else "legacy-signal"
         floor = radio["c"] if refm else self.floor
         tx_se = radio["tx_se"] if refm else model.get("tx_se", {})
         if not refm:
             refm = self.ref_margins(model)
-        s_rf = self.rf_score(refm, importance, fading)
+        s_rf = self.rf_score(refm, importance, to_score)
         ci_rf = None
         if refm:
             items = sorted(refm.items())
@@ -1685,7 +1722,7 @@ class Analyzer:
                 smp = [items[rng.randrange(len(items))] for _ in items]
                 sampled = [(rng.gauss(v, tx_se.get(k, 0)), importance.get(k, 0.2)) for k, v in smp]
                 margin = self._wmedian(sampled)
-                bs.append(100.0 * (RM.Phi(margin / fading) if fading else _clip((margin - 3.0) / 12.0)))
+                bs.append(to_score(margin) if to_score else 100.0 * _clip((margin - 3.0) / 12.0))
             ci_rf = [_pct(bs, 0.05), _pct(bs, 0.95)]
         margins = list(refm.values())
         # Flow
@@ -1723,13 +1760,14 @@ class Analyzer:
               f"{topo['exposed_share'] * 100:.0f} % dépendent d’un point d’articulation et {topo['main_share'] * 100:.0f} % "
               "appartiennent au maillage principal."),
             P("rf", "RF link margin", s_rf, ci_rf,
-              (f"Importance-weighted packet reception probability at {self.REF_KM:.0f} km for a typical open path and receiver. "
-               f"Based on {len(margins)} repeaters with measured links and a {floor:.1f} dB threshold.") if fading else
+              (f"Importance-weighted probability that an average receiver {self.REF_KM:.0f} km away has a working link with the repeater, "
+               f"obstacles and link-to-link variation included. Based on {len(margins)} repeaters with measured links and a {floor:.1f} dB threshold.") if to_score else
               ("Legacy fixed-effects radio margin while counted links are sparse." if margins else "RF margin pending more measurements."),
               {"method": method, "threshold_db": floor, "repeaters": len(margins),
                "median_margin_db": _r(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]), 2)},
-              (f"Probabilité de décodage à {self.REF_KM:.0f} km sur un trajet ouvert pour un récepteur moyen. "
-               f"Le seuil estimé est de {floor:.1f} dB à partir des liaisons de {len(margins)} répéteurs.") if fading else
+              (f"Probabilité, pondérée par l’importance, qu’un récepteur moyen situé à {self.REF_KM:.0f} km ait une liaison qui fonctionne "
+               f"avec le répéteur, obstacles et écarts d’une liaison à l’autre compris. Le seuil estimé est de {floor:.1f} dB à partir des liaisons "
+               f"de {len(margins)} répéteurs.") if to_score else
               "Marge estimée avec le modèle de signal ajusté sur les liaisons décodées."),
             P("flow", "Traffic continuity", s_flow, None,
               (f"Regional relays over {traffic['recent_hours']} complete hours: {traffic['last3h_region_relays']:.0f} vs baseline {traffic['baseline3h'] or 0:.0f} ({traffic['baseline_kind']}). "

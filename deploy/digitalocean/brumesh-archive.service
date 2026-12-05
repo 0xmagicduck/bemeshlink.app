@@ -1,5 +1,5 @@
 [Unit]
-Description=Verify and archive the complete BruMesh SQLite database to Spaces
+Description=Verify and archive the BruMesh SQLite databases to Spaces
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor=/srv/brumesh
@@ -13,6 +13,7 @@ EnvironmentFile=/etc/brumesh/spaces.env
 Environment=PYTHONPATH=/opt/brumesh/current
 Environment=AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 ExecStart=/usr/bin/python3 deploy/digitalocean/spaces.py backup /srv/brumesh/data/mesh.db
+ExecStart=/usr/bin/python3 deploy/digitalocean/spaces.py backup-regions /srv/brumesh/regions
 TimeoutStartSec=45min
 Nice=10
 UMask=0077
@@ -20,4 +21,4 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/brumesh/data
+ReadWritePaths=/srv/brumesh/data /srv/brumesh/regions

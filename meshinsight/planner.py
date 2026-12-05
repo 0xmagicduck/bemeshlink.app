@@ -1,8 +1,10 @@
 """Node planner: where a new repeater or observer would help most, and which upgrade pays off.
 
 Everything rests on the censored radio model (radio.py): for two points d km apart, with the
-transmit / receive effects of the nodes involved, P(link) = Phi((m(d) - c) / tau) is the chance
-that a link never measured clears the decode threshold, over the unknown shadowing of the path.
+transmit / receive effects of the nodes involved, P(link) = (1 - pi(d)) T4((m(d) - c - L) / tau)
+(radio.p_link) is the chance that a link never measured is open and clears the decode threshold
+over the unknown Student-t shadowing of the path, L the terrain diffraction loss when an
+elevation grid is loaded.
 A link counts when it works both ways with P >= ``p_link`` (0.5: more likely than not).
 
 For every point of a grid over the region (plus a margin) the planner places a hypothetical
@@ -25,8 +27,10 @@ Sites are ranked per objective with a minimum spacing, and a greedy sequence pic
 balanced site, adds it to the mesh, and re-scores the rest. Each regional repeater is also
 scored for an upgrade of ``upgrade_db`` (antenna, cable, height).
 
-No terrain: predictions know distance and each existing node's measured quality, not what
-stands between two points. A site the planner likes is a place to look for a high, clear roof.
+Terrain enters only where an elevation grid is loaded (the Brussels instance): elsewhere the
+predictions know distance and each existing node's measured quality, not what stands between two
+points. Buildings are never modelled. A site the planner likes is a place to look for a high,
+clear roof.
 """
 from __future__ import annotations
 

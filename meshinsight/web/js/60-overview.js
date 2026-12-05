@@ -75,6 +75,7 @@
     const h = D.score.history || [];
     if (h.length >= 2) {
       const methods = [
+        ["link-probability", "--s2", tr("Link probability")],
         ["terrain-radio", "--s3", tr("Terrain-adjusted radio")],
         ["censored-radio", "--s1", tr("Censored radio")],
         ["legacy-signal", "--ink-2", tr("Legacy signal")],

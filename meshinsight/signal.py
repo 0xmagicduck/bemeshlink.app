@@ -20,7 +20,7 @@ Model (per directed link tx->rx, on the link's median SNR):
 Samples come from three kinds of measurement:
   obs       last hop -> observer      (classic analyzer SNR)
   trace     hop i-1  -> hop i         (SNR written by the repeaters into TRACE packets)
-  discover  requester-> responder     (repeater-measured SNR in DISCOVER_RESP; tx unknown -> skipped)
+  discover  requester-> responder     (repeater-measured SNR in DISCOVER_RESP, requester matched by tag)
 Ridge penalties shrink nodes with few links toward 0 (= typical), i.e. an
 empirical-Bayes random-effects fit solved by block coordinate descent.
 """
