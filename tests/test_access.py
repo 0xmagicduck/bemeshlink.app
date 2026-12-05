@@ -67,7 +67,7 @@ class TestPublishedAccess(unittest.TestCase):
         replies = [json.loads(x) for x in output.getvalue().splitlines()]
         self.assertEqual([x["id"] for x in replies], [1, 2, 3, 4, 5, None])
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-11-25")
-        self.assertEqual(len(replies[1]["result"]["tools"]), 5)
+        self.assertEqual(len(replies[1]["result"]["tools"]), 6)
         self.assertEqual(replies[2]["result"]["structuredContent"]["data"]["items"][0]["pk"], "a1")
         self.assertEqual(json.loads(replies[3]["result"]["contents"][0]["text"])["data"]["value"], 44)
         self.assertTrue(replies[4]["result"]["isError"])

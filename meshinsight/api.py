@@ -14,12 +14,14 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__
 from . import coverage as COV
+from . import prefixes as PX
 
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
 OPENAPI_PATH = f"{PREFIX}/openapi.json"
 REACH_PATH = f"{PREFIX}/reach"
 HISTORY_PATH = f"{PREFIX}/history"
+PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
     "meta": "Analysis window, data freshness and packet counts",
@@ -39,6 +41,7 @@ SECTIONS = {
     "planner": "Coverage, candidate sites and planned upgrades",
     "coverage": "Probability of reaching the main mesh: grid over the region, devices and the repeaters it counts",
     "uptime": "Availability record: history depth, collector coverage, mean availability, incidents, MTBF and MTTR",
+    "prefixes": "Path-hash prefix holders around the region, weighted by activity, for choosing a free prefix",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
 IDENTIFIERS = {"nodes": "pk", "observers": "id"}
@@ -210,13 +213,7 @@ def reach_data(snapshot, params):
     """Can a radio at (lat, lon) reach the main mesh? Same computation as the dashboard."""
     if params.keys() - {"lat", "lon", "device"} or not {"lat", "lon"} <= params.keys():
         raise APIError(400, "reach takes lat, lon and optionally device")
-    try:
-        lat, lon = float(params["lat"]), float(params["lon"])
-    except (TypeError, ValueError):
-        raise APIError(400, "lat and lon must be numbers") from None
-    if isinstance(params["lat"], bool) or isinstance(params["lon"], bool) or not (
-            math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
-        raise APIError(400, "lat and lon must be valid coordinates")
+    lat, lon = _coordinates(params)
     device = params.get("device", "street")
     if device not in COV.DEVICES:
         raise APIError(400, "device must be street, window or roof")
@@ -227,6 +224,49 @@ def reach_data(snapshot, params):
         raise APIError(404, "Coverage unavailable in this snapshot") from None
     except ValueError as exc:
         raise APIError(400, str(exc)) from None
+    meta = report["meta"]
+    return {"generated": meta.get("generated"), "computed_at": meta.get("computed_at"), "data": data}
+
+
+def _coordinates(params):
+    try:
+        lat, lon = float(params["lat"]), float(params["lon"])
+    except (TypeError, ValueError):
+        raise APIError(400, "lat and lon must be numbers") from None
+    if isinstance(params["lat"], bool) or isinstance(params["lon"], bool) or not (
+            math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        raise APIError(400, "lat and lon must be valid coordinates")
+    return lat, lon
+
+
+def prefixes_data(snapshot, params):
+    """Free path-hash prefixes for a new repeater at (lat, lon), the region centre by default, and
+    optionally the risk of one given prefix there. Same computation as the dashboard."""
+    if params.keys() - {"lat", "lon", "limit", "prefix"} or len({"lat", "lon"} & params.keys()) == 1:
+        raise APIError(400, "prefixes take lat and lon together, limit and prefix")
+    report = snapshot.read()
+    try:
+        sec = PX.from_report(report)
+    except LookupError:
+        raise APIError(404, "Prefix data unavailable in this snapshot") from None
+    lat, lon = _coordinates(params) if "lat" in params else sec["center"]
+    try:
+        limit = int(params.get("limit", 8))
+    except (TypeError, ValueError):
+        raise APIError(400, "limit must be an integer") from None
+    if isinstance(params.get("limit"), bool) or not 1 <= limit <= 32:
+        raise APIError(400, "limit must be between 1 and 32")
+    prefix = params.get("prefix")
+    if prefix is not None and (not isinstance(prefix, str) or not 2 <= len(prefix) <= 64 or len(prefix) % 2
+                               or any(c not in "0123456789abcdefABCDEF" for c in prefix)):
+        raise APIError(400, "prefix must be 2 to 64 hexadecimal characters, an even number")
+    try:
+        PX.site_ok(sec, lat, lon)
+    except ValueError as exc:
+        raise APIError(400, str(exc)) from None
+    data = PX.suggest(sec, lat, lon, limit)
+    if prefix is not None:
+        data["check"] = PX.check(sec, lat, lon, prefix.lower()[:min(len(prefix), 6)])
     meta = report["meta"]
     return {"generated": meta.get("generated"), "computed_at": meta.get("computed_at"), "data": data}
 
@@ -290,6 +330,13 @@ def openapi(origin="/"):
          {**parameter("lon", "Longitude in degrees", {"type": "number", "minimum": -180, "maximum": 180}), "required": True},
          parameter("device", "Handheld in the street, at a window, or antenna on the roof",
                    {"type": "string", "enum": list(COV.DEVICES), "default": "street"})])
+    paths[PREFIXES_PATH] = operation(
+        "Free path-hash prefixes for a new repeater at this point, and the risk of a given prefix there",
+        envelope(obj),
+        [parameter("lat", "Latitude in degrees, with lon; the region centre by default", {"type": "number", "minimum": -90, "maximum": 90}),
+         parameter("lon", "Longitude in degrees, with lat", {"type": "number", "minimum": -180, "maximum": 180}),
+         parameter("limit", "Suggestions to return", {"type": "integer", "minimum": 1, "maximum": 32, "default": 8}),
+         parameter("prefix", "A public key or its first bytes, to check at this point", {"type": "string", "maxLength": 64, "pattern": "^([0-9a-fA-F]{2}){1,32}$"})])
     for section, title in SECTIONS.items():
         parameters = []
         if section in COLLECTIONS:
@@ -438,6 +485,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
                 elif path.startswith(HISTORY_PATH + "/"):
                     key = unquote(path[len(HISTORY_PATH) + 1:])
                     self._respond(200, history_data(snapshot, key, {k: v[0] for k, v in query.items()}), head)
+                elif path == PREFIXES_PATH:
+                    self._respond(200, prefixes_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path == REACH_PATH:
                     self._respond(200, reach_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path == f"{PREFIX}/push" and not query:

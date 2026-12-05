@@ -33,4 +33,5 @@
       { key: "uptime_h", name: tr("Uptime"), num: true, html: (r) => (r.uptime_h === null ? "—" : ago(r.uptime_h)), title: tr("Clocks that were never set count from the firmware epoch: the offset gives the uptime at the last advert") },
       { key: "adverts", name: tr("Adverts"), num: true },
     ], CK.nodes, { sort: "category", onClick: openNode });
+    prefixOverview();
   }

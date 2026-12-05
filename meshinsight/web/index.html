@@ -274,12 +274,33 @@
       <div class="card"><h2>Sources</h2><p class="cap">Every packet is re-decoded and its hash recomputed; mismatches are rejected.</p><div id="q-sources"></div></div>
     </div>
     <div class="card"><h2>Hash collisions near the region</h2><p class="cap" id="q-coll-cap"></p><div id="q-coll"></div></div>
+    <div class="card"><h2>Prefix occupancy</h2><p class="cap"><span id="q-prefix-cap"></span> <a href="#join">Pick a prefix for a given site</a></p><div id="q-prefix"></div><div id="q-prefix-detail" aria-live="polite"></div></div>
     <div class="card"><h2>Repeater clocks</h2><p class="cap">Offset between the time signed in each advert and when it was received, observer clocks calibrated against each other. The series is split wherever the clock jumps by more than an hour, and the current stretch is summarised by the median of its last adverts. One advert sent at boot with a reset clock therefore reads as a reboot, not as a broken clock. Thresholds match CoreScope (ON8AR): ≤5 min ok, ≤1 h drift. <span id="q-clock-cap"></span></p><div id="q-clock"></div></div>
   </section>
 
   <section class="panel" id="tab-join">
     <div class="card join-preset" id="join-preset"></div>
-    <div class="card"><h2>Join in five steps</h2><ol class="steps" id="join-steps"></ol></div>
+    <div class="card"><h2>Join in six steps</h2><ol class="steps" id="join-steps"></ol></div>
+    <div class="card prefix-card" id="join-prefix" hidden>
+      <h2>Pick a free prefix for a new repeater</h2>
+      <p class="cap">On the air, each repeater is known by the first bytes of its public key. When two repeaters in reach of each other share them, direct messages are relayed twice and nobody can tell which of the two relayed. A new repeater can choose its prefix: pick it before installing.</p>
+      <div class="px-layout">
+        <div>
+          <div id="px-map" class="map px-map" role="region" aria-label="Map: click where the repeater will stand"></div>
+          <p class="node-links"><button type="button" class="btn" id="px-locate">Use my position</button><span class="muted small">Click the map where the repeater will stand. The position stays in your browser.</span></p>
+        </div>
+        <div id="px-result" aria-live="polite"></div>
+      </div>
+      <details class="node-more"><summary>All 256 first bytes at this site</summary><div id="px-grid"></div><div id="px-detail" aria-live="polite"></div></details>
+      <h3>Give the repeater this prefix</h3>
+      <ol class="steps">
+        <li><b>Generate a key</b><span>Open the vanity key generator on config.meshcore.io, enter the prefix and let it search. Each extra character makes the search about 16 times longer.</span></li>
+        <li><b>Load it into the repeater</b><span>Apply it from that page over USB, or type “set prv.key” followed by the private key in the repeater’s command line, then reboot.</span></li>
+        <li><b>Check</b><span>The command “get public.key” must show a key starting with the prefix. Send an advert: the repeater appears here at the next update.</span></li>
+      </ol>
+      <p class="note">A new key is a new identity. Change it before the repeater is in use: contacts and logins tied to the old key do not follow. Keep the private key to yourself.</p>
+      <p class="muted small">Sources: MeshCore command reference and configuration tool. <a href="https://docs.meshcore.io/cli_commands" target="_blank" rel="noopener noreferrer">docs.meshcore.io ↗</a> <a href="https://config.meshcore.io/" target="_blank" rel="noopener noreferrer">config.meshcore.io ↗</a></p>
+    </div>
     <div class="card" id="join-hash"></div>
   </section>
 

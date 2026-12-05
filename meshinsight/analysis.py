@@ -16,6 +16,7 @@ from . import coverage as COV
 from . import graph as G
 from . import history as HI
 from . import planner as PL
+from . import prefixes as PX
 from . import radio as RM
 from . import signal as S
 from . import summary as SUM
@@ -992,6 +993,7 @@ class Analyzer:
         self.coverage = self._timed("coverage", self.coverage_section, topo)
         report = self._timed("report", self.build_report, live, topo, model, links)
         self._timed("history", self.history_section, report)
+        report["prefixes"] = self._timed("prefixes", self.prefixes_section, report)
         report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)
@@ -1008,6 +1010,28 @@ class Analyzer:
             n.update(h["report"].get(n["pk"], {}))
         report["uptime"] = h["uptime"]
         self.history_file = h["file"]
+
+    def prefixes_section(self, report):
+        """Who holds each path-hash prefix around the region, weighted by activity (prefixes.py)."""
+        center, R = self.region_center, self.region_radius
+        p_alive = {n["pk"]: n["p_alive"] for n in report["nodes"]}
+        now = self.data_now
+        occupants = []
+        for pk, n in self.nodes.items():
+            if n.adv_type not in PX.RELAY_TYPES or len(pk) < 8:
+                continue
+            if n.loc:
+                if haversine_km(center[0], center[1], n.lat, n.lon) > R + PX.OCCUPANT_KM:
+                    continue
+            elif pk not in self.region_relays:
+                continue
+            meta = self.node_meta.get(pk, {})
+            last = max([meta.get("last_advert") or 0.0, meta.get("first_seen") or 0.0]
+                       + [t for (t, _cf, _o) in self.relay_events.get(pk, {}).values()])
+            occupants.append({"pk": pk, "lat": n.lat if n.loc else None, "lon": n.lon if n.loc else None,
+                              "a": PX.activity(p_alive.get(pk), last, now), "name": n.name})
+        located = [{"lat": self.nodes[pk].lat, "lon": self.nodes[pk].lon} for pk in self.region_relays if self.nodes[pk].loc]
+        return PX.section(occupants, center, R, located)
 
     # --------------------------------------------------------------- report
     def build_report(self, live, topo, model, links) -> dict:

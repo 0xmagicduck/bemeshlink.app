@@ -151,3 +151,71 @@
       : byDevice.window >= 0.5 ? "window" : byDevice.roof >= 0.5 ? "roof" : "repeater";
     return { p: byDevice[device], byDevice, advice, best, km: Math.hypot((lon - R.gr.lon0) * R.gr.kx, (lat - R.gr.lat0) * R.gr.ky) };
   }
+  // ------------------------------------------------------------ free prefixes
+  // Port of prefixes.py: risk that a path-hash prefix is already held by an active relay in reach
+  // of a site, from report.prefixes.occupants ([pk8, lat, lon, activity, name?]).
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const rad = Math.PI / 180, p1 = lat1 * rad, p2 = lat2 * rad, dp = p2 - p1, dl = (lon2 - lon1) * rad;
+    const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  function linkP(d) {
+    let p = (0.85 * Math.exp(-d / 8)) / 8;
+    if (d <= 80) p += 0.15 / 80;
+    else if (d <= 140) p += 0.01 / 80;
+    return Math.max(p, 1e-9);
+  }
+  const prefixKernel = (d) => linkP(d) / linkP(0);
+  const prefixKappa = (d) => Math.max(prefixKernel(d), prefixKernel(d / 2) ** 2);
+  function prefixRisks(X, lat, lon, size = 1) {
+    const out = new Map(), n = 2 * size;
+    for (const [pk8, olat, olon, a, name] of X.occupants) {
+      const p = pk8.slice(0, n);
+      if (!out.has(p)) out.set(p, { keep: 1, nearest: null, unlocated: 0, holders: [] });
+      const r = out.get(p);
+      let k, d = null;
+      if (olat === null) { k = X.k_noloc; r.unlocated += 1; } else {
+        d = haversineKm(lat, lon, olat, olon);
+        k = prefixKappa(d);
+        if (r.nearest === null || d < r.nearest) r.nearest = d;
+      }
+      r.keep *= 1 - a * k;
+      r.holders.push({ pk8, km: d, a, name: name || null });
+    }
+    for (const r of out.values()) {
+      r.risk = 1 - r.keep;
+      r.holders.sort((x, y) => (x.km === null) - (y.km === null) || (x.km ?? 0) - (y.km ?? 0));
+    }
+    return out;
+  }
+  function prefixTier(X, risk, nearest, unlocated) {
+    if (!unlocated && (nearest === null || nearest > X.free_km)) return "free";
+    return risk < X.low ? "low" : risk < X.medium ? "medium" : "high";
+  }
+  const prefixCell = (lat, lon) => (((Math.floor(lat * 50) * 7 + Math.floor(lon * 50) * 13) % 256) + 256) % 256;
+  // every first byte at a site, best first, and a free 2-byte prefix under each of the best ones
+  function prefixSuggest(X, lat, lon, limit = 8) {
+    const one = prefixRisks(X, lat, lon, 1), two = prefixRisks(X, lat, lon, 2), cell = prefixCell(lat, lon);
+    const all = [];
+    for (let i = 0; i < 256; i++) {
+      const prefix = i.toString(16).padStart(2, "0");
+      const r = one.get(prefix);
+      const e = r ? { prefix, risk: Math.round(r.risk * 1e4) / 1e4, nearest: r.nearest, holders: r.holders, reserved: X.reserved.includes(prefix) }
+        : { prefix, risk: 0, nearest: null, holders: [], reserved: X.reserved.includes(prefix) };
+      e.tier = e.reserved ? "reserved" : r ? prefixTier(X, r.risk, r.nearest, r.unlocated) : "free";
+      all.push(e);
+    }
+    const key = (e) => [e.risk, e.nearest === null ? -1e9 : -Math.round(e.nearest * 10) / 10, (parseInt(e.prefix, 16) * 97 + cell) % 256];
+    const ranked = all.filter((e) => !e.reserved).sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+    const pairs = [];
+    for (const e of ranked.slice(0, limit)) {
+      const f = parseInt(e.prefix, 16);
+      for (let k = 0; k < 256; k++) {
+        const p = e.prefix + ((f * 73 + cell * 29 + 41 + k * 157) % 256).toString(16).padStart(2, "0");
+        if (!two.has(p)) { pairs.push({ prefix: p, first: e.prefix, firstRisk: e.risk, firstTier: e.tier }); break; }
+      }
+    }
+    const counts = { free: 0, low: 0, medium: 0, high: 0 };
+    for (const e of ranked) counts[e.tier] += 1;
+    return { all, oneByte: ranked.slice(0, limit), twoByte: pairs, counts };
+  }

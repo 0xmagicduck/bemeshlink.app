@@ -25,9 +25,12 @@
       [tr("Install MeshCore"), `${esc(tr("Use the official web flasher, linked from the MeshCore documentation: the companion firmware for a phone, the repeater firmware for a fixed site."))} <a href="https://docs.meshcore.io/" target="_blank" rel="noopener noreferrer">docs.meshcore.io ↗</a>`],
       [tr("Set the radio"), esc(tr`Enter the settings above (${line}) in the app or in the repeater settings.`)],
       [tr("Choose a name"), esc(named.length >= reg.length / 3 && example ? tr`${named.length} of the ${reg.length} repeaters in the region follow the BE-AREA-NAME pattern, for example ${example}. Following it makes your node easy to place.` : tr("Pick a name that says where the node is, so others can place it."))],
+      [tr("Repeaters: pick a free prefix"), `${esc(tr("Before installing a repeater, give it a key whose first bytes no repeater nearby uses."))} <button type="button" class="link" id="join-to-prefix">${esc(tr("Pick a prefix below"))}</button>`],
       [tr("Check that you are heard"), esc(tr("Send an advert. If an observer hears it, your node appears here at the next update (every 15 minutes): search for it with Ctrl+K."))],
     ];
     $("#join-steps").innerHTML = steps.map(([title, body]) => `<li><b>${esc(title)}</b><span>${body}</span></li>`).join("");
+    $("#join-to-prefix").onclick = () => { $("#join-prefix").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); $("#px-locate").focus({ preventScroll: true }); };
+    prefixPanel();
     const hs = D.traffic.hash_size_mix || {}, total = (hs["1"] || 0) + (hs["2"] || 0) + (hs["3"] || 0);
     const multi = total ? ((hs["2"] || 0) + (hs["3"] || 0)) / total : null;
     $("#join-hash").innerHTML = `<h2>${tr`${term("path_hash", tr("Path hashes"))}: 1 or 2 bytes?`}</h2>

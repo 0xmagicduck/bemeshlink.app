@@ -7,7 +7,7 @@ import sys
 from . import __version__
 from .api import (
     APIError, COLLECTIONS, DEFAULT_LIMIT, IDENTIFIERS, MAX_LIMIT, MAX_OFFSET, NODE_STATUSES, SECTIONS,
-    history_data, json_bytes, reach_data, section_data,
+    history_data, json_bytes, prefixes_data, reach_data, section_data,
 )
 from .coverage import DEVICES
 
@@ -53,6 +53,16 @@ TOOLS = {
                                        "lon": {"type": "number", "minimum": -180, "maximum": 180},
                                        "device": {"type": "string", "enum": list(DEVICES), "default": "street"}}},
     },
+    "suggest_prefixes": {
+        "description": "Free path-hash prefixes for a new MeshCore repeater near Brussels: the first bytes of its public key that no "
+                       "active relay in reach uses, ranked by risk, with a free 2-byte prefix under each. Optionally checks a given "
+                       "key or prefix. lat and lon default to the region centre.",
+        "inputSchema": {"type": "object", "required": [], "additionalProperties": False,
+                        "properties": {"lat": {"type": "number", "minimum": -90, "maximum": 90},
+                                       "lon": {"type": "number", "minimum": -180, "maximum": 180},
+                                       "limit": {"type": "integer", "minimum": 1, "maximum": 32, "default": 8},
+                                       "prefix": {"type": "string", "pattern": "^([0-9a-fA-F]{2}){1,32}$"}}},
+    },
 }
 
 
@@ -75,6 +85,12 @@ def _call(snapshot, params, protocol):
             if not isinstance(args["id"], str) or not args["id"]:
                 raise APIError(400, "id must be a non-empty string")
             return _result(history_data(snapshot, args["id"]), protocol)
+        if name == "suggest_prefixes":
+            if any(isinstance(args[k], bool) or not isinstance(args[k], (int, float)) for k in ("lat", "lon") if k in args):
+                raise APIError(400, "lat and lon must be numbers")
+            if "limit" in args and (isinstance(args["limit"], bool) or not isinstance(args["limit"], int)):
+                raise APIError(400, "limit must be an integer")
+            return _result(prefixes_data(snapshot, args), protocol)
         if name == "check_reach":
             if any(isinstance(args[k], bool) or not isinstance(args[k], (int, float)) for k in ("lat", "lon")):
                 raise APIError(400, "lat and lon must be numbers")

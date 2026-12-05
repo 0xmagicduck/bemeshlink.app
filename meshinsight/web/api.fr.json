@@ -67,5 +67,11 @@
   "window": "fenêtre",
   "roof": "toit",
   "Availability record: history depth, collector coverage, mean availability, incidents, MTBF and MTTR": "Historique de disponibilité : profondeur, couverture du collecteur, disponibilité moyenne, incidents, MTBF et MTTR",
-  "Availability record of a repeater: days, hours, incidents and heatmap": "Historique de disponibilité d’un répéteur : jours, heures, incidents et carte de chaleur"
+  "Availability record of a repeater: days, hours, incidents and heatmap": "Historique de disponibilité d’un répéteur : jours, heures, incidents et carte de chaleur",
+  "Path-hash prefix holders around the region, weighted by activity, for choosing a free prefix": "Détenteurs des préfixes de hash de chemin autour de la région, pondérés par leur activité, pour choisir un préfixe libre",
+  "Free path-hash prefixes for a new repeater at this point, and the risk of a given prefix there": "Préfixes de hash de chemin libres pour un nouveau répéteur à cet endroit, et risque d’un préfixe donné",
+  "Latitude in degrees, with lon; the region centre by default": "Latitude en degrés, avec lon ; centre de la région par défaut",
+  "Longitude in degrees, with lat": "Longitude en degrés, avec lat",
+  "Suggestions to return": "Nombre de suggestions",
+  "A public key or its first bytes, to check at this point": "Une clé publique ou ses premiers octets, à vérifier à cet endroit"
 }
