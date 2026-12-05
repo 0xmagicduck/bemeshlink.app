@@ -187,7 +187,7 @@ python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
 python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des liens du résolveur
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # 160 tests
+python3 -m unittest discover -s tests
 ```
 
 ### Dépendre moins d'ON8AR
@@ -215,6 +215,49 @@ python3 -m meshinsight --config config.json run
 ```
 
 Un observateur placé là où le tableau de bord signale un « observateur le plus sollicité » ou des répéteurs entendus par un seul observateur améliore directement la vivacité et le modèle de signal.
+
+### Banc d’essai des trajets
+
+```bash
+python3 -m meshinsight path-benchmark --synthetic --seed 26 --predictions
+python3 -m meshinsight --db data/mesh.db path-benchmark
+```
+
+La simulation génère les identités avant les réceptions, avec des préfixes partagés, des relais absents de l’annuaire et des observateurs masqués. La deuxième commande inventorie les données réelles. Un résultat `no_verified_labels` indique zéro trajet vérifié et des métriques d’exactitude indisponibles. L’instantané local du 4 décembre 2026 contient 265 107 réceptions CoreScope de 49 observateurs, dont BE-BRU-ARB01. Il fournit des préfixes, des heures de réception, du SNR et du RSSI, ainsi qu’un annuaire et des profils d’observateurs. Il manque les journaux de retransmission indépendants et les plages d’écoute exhaustive.
+
+Le benchmark reprend la construction d’arbres et les facteurs du résolveur 2.6 (`9313a8a`). Il ajuste son a priori de distance et de rôles et reconstruit sa mémoire de liens dans un instantané antérieur à la calibration. Les deux classements utilisent les mêmes candidats, y compris un état de relais inconnu. Le top 3 porte sur les trajets complets distincts. Pour chaque trajet d’un flood, le score maximise sur les branches latérales et le premier choix correspond à la projection du maximum conjoint du 2.6. Le classement expérimental ajoute des termes de SNR/RSSI, de bruit des récepteurs, de relief et de non-réception en écoute confirmée. L’historique des liens est commun aux deux. Le relief provient par défaut de la grille EU-DEM embarquée et peut être désactivé avec `--no-terrain`.
+
+#### Protocole de collecte
+
+1. Avant la campagne, figez un instantané SQLite autonome avec la sauvegarde SQLite et notez son heure UTC, après la dernière réception et la dernière mise à jour des profils qu’il contient. Conservez-le avec la configuration radio et l’annuaire connus à cette date. Fixez à l’avance les jours UTC de calibration et de test, les observateurs à masquer et le seuil d’abstention. Les deux relectures partagent l’annuaire gelé des relais. Choisissez un annuaire établi indépendamment des observateurs masqués si vous voulez également tester l’absence de leurs contributions à l’inventaire.
+2. Synchronisez les horloges des récepteurs et des relais instrumentés et conservez leurs décalages et incertitudes. Avec l’accord des opérateurs, essayez d’inclure BE-BRU-ARB01. L’annuaire local montre deux clés pour ce nom. Relevez la clé complète sur le relais pendant la session. Enregistrez les RX et les TX avec leur heure UTC, leur direction, la clé complète du relais, les octets de la trame, le profil radio et, pour les RX, le SNR/RSSI si disponible. Des captures RX simultanées seules confirment les réceptions. La vérification des identités traversées exige un TX relié au RX sur chaque relais, ou une instrumentation contrôlée qui établit la même preuve.
+3. Espacez les émissions de test et utilisez des charges utiles uniques pour les distinguer. Reliez les captures par le hachage du décodeur MeshInsight, l’ordre temporel et l’évolution des préfixes. Faites vérifier la chaîne de TX jusqu’à la copie reçue. Pour un trajet direct, attachez le label à une copie dont la route restante contient la séquence complète que les TX ont ensuite confirmée. Pour un TRACE, utilisez les préfixes du message et confirmez le passage effectif par chaque relais. Gardez à part toute preuve partielle ou ambiguë, notamment les retransmissions de charges utiles identiques et les branches physiques que les préfixes seuls confondent. L’explorateur de paquets, les prédictions du 2.6 et les correspondances uniques de préfixes servent au diagnostic et sont exclus de la labellisation.
+4. Archivez les copies d’observation dans un deuxième instantané SQLite. Les collecteurs et `meshinsight import` fournissent les réceptions. Conservez le journal de preuve séparément et limitez l’archive d’évaluation aux flux qui servent d’observateurs. Exportez un JSONL avec une ligne par copie dont le trajet complet est vérifié. Copiez exactement l’identifiant et l’heure de la réception SQLite, par exemple depuis `observations` avec `SELECT observer, ts, path FROM observations WHERE hash = ?`. Conservez la référence du journal, les lignes de preuve et l’heure effective de vérification. Vérifiez les labels de calibration avant le jour du test.
+
+```json
+{"packet_hash":"1234567890abcdef","observer":"radio-test","received_at":"2026-12-07T13:00:10Z","prefixes":["aa","bb"],"relays":["aa00000000000000000000000000000000000000000000000000000000000000","bb00000000000000000000000000000000000000000000000000000000000000"],"verified_at":"2026-12-07T13:00:20Z","evidence":{"method":"relay_tx_capture","reference":"campagne-01/captures, RX 15 et TX 31, 42"}}
+```
+
+`received_at` et `verified_at` acceptent les secondes Unix ou un horodatage ISO avec décalage explicite. `prefixes` contient les préfixes dans l’ordre du trajet et `relays` les clés publiques complètes, expéditeur et observateur de destination exclus sauf s’ils ont effectivement relayé. `evidence.method` accepte aussi `controlled_relay_capture`. La commande contrôle le format et la correspondance avec la copie archivée. La preuve reste vérifiable dans les journaux référencés.
+
+Pour exploiter les silences, fournissez un second JSONL avec les plages d’écoute constatées. Une plage en ligne compte comme preuve négative uniquement pour un flood, si elle couvre les réceptions du paquet avec une marge de cinq secondes de chaque côté, sur le profil exact attendu, et si le journal RX est exhaustif. Confirmez l’état du récepteur et celui du collecteur pendant la même plage, via des journaux de service ou des battements de cœur accompagnés d’un contrôle des pertes. Un export dédupliqué ne suffit pas à attester l’exhaustivité. Les plages hors ligne et l’absence de télémétrie ne pénalisent aucun trajet.
+
+```json
+{"observer":"radio-test","start":"2026-12-07T12:50:00Z","end":"2026-12-07T13:10:00Z","state":"online","complete":true,"radio":"869.618,62.5,8,8"}
+{"observer":"radio-test","start":"2026-12-07T13:10:00Z","end":"2026-12-07T13:20:00Z","state":"offline"}
+```
+
+```bash
+python3 -m meshinsight --db data/campagne.db path-benchmark \
+  --history-db data/avant-campagne.db --history-as-of 2026-12-06T23:50:00Z \
+  --calibration-from 2026-12-07 --test-from 2026-12-09 \
+  --labels data/trajets.jsonl --listening data/ecoute.jsonl \
+  --holdout identifiant-observateur --predictions > data/benchmark.json
+```
+
+La commande conserve toutes les copies d’un hachage dans le même lot. Elle écarte les hachages déjà présents dans l’historique et ceux qui chevauchent une coupure. La relecture `held_out` masque les réceptions, profils et plages d’écoute des observateurs choisis dès l’ajustement, puis exclut leurs labels de la calibration. Elle garde les mêmes trajets vérifiés au dénominateur du test, y compris quand aucune copie exploitable ne reste. Les résultats sont agrégés et ventilés par jour UTC.
+
+`candidate_recall` mesure la présence du trajet entier dans l’espace commun des candidats. `top_1` et `top_3` comptent aussi les trajets absents des candidats comme des échecs. Chaque paquet pèse autant, même si plusieurs de ses copies sont vérifiées. Une calibration monotone relie l’écart de score entre les deux premiers au taux de succès du premier, y compris ses erreurs quand le vrai trajet manque. Elle est ajustée séparément par modèle et relecture, avec au moins 30 paquets et au moins cinq paquets pour chaque résultat, correct et incorrect. Une tranche jamais vue, un premier choix incomplet ou une confiance inférieure à `--threshold` (0,8 par défaut) donne `indeterminate`. `risk_coverage` donne l’erreur parmi les réponses et leur couverture par seuil. `packets_with_answer_share` indique la part des paquets avec au moins un trajet déterminé. La confiance concerne le premier choix entier. Les écarts de score du top 3 servent à ordonner les autres choix.
 
 ### Automatisation
 

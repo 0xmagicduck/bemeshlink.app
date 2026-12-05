@@ -213,6 +213,12 @@ def cmd_mcp(args, cfg):
     serve_stdio(Snapshot(args.report))
 
 
+def cmd_path_benchmark(args, cfg):
+    from .path_benchmark import run_command
+
+    run_command(args, cfg)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="meshinsight", description="Packet-level MeshCore mesh health analytics")
     ap.add_argument("--config", default=None, help="JSON config overriding the defaults (region, sources, weights…)")
@@ -274,6 +280,23 @@ def main(argv=None):
     p = sub.add_parser("memory-rebuild", help="recount the resolver's link memory from the stored packets")
     p.add_argument("--days", type=int, default=7, choices=range(1, 31), metavar="1-30")
     p.set_defaults(fn=lambda args, cfg: print(json.dumps(rebuild_link_memory(_store(args), cfg, args.days))))
+    p = sub.add_parser("path-benchmark", help="replay independently verified paths against resolver 2.6")
+    p.add_argument("--synthetic", action="store_true", help="run a separate seeded simulation")
+    p.add_argument("--seed", type=int, default=26, help="simulation seed")
+    p.add_argument("--labels", type=Path, help="JSONL of independently verified paths in --db")
+    p.add_argument("--history-db", type=Path, help="standalone SQLite snapshot from before calibration")
+    p.add_argument("--history-as-of", help="time the history snapshot was frozen, with UTC offset")
+    p.add_argument("--history-days", type=float, default=7, help="days of packet history to replay")
+    p.add_argument("--calibration-from", help="first calibration day (YYYY-MM-DD, UTC)")
+    p.add_argument("--test-from", help="first held-back test day (YYYY-MM-DD, UTC)")
+    p.add_argument("--holdout", action="append", help="observer ID to hide in a separate replay (repeatable)")
+    p.add_argument("--listening", type=Path, help="JSONL of verified observer listening intervals")
+    terrain = p.add_mutually_exclusive_group()
+    terrain.add_argument("--terrain", type=Path, help="elevation grid (default: bundled Brussels grid)")
+    terrain.add_argument("--no-terrain", action="store_true", help="skip terrain features")
+    p.add_argument("--threshold", type=float, default=0.8, help="minimum calibrated confidence to resolve a path")
+    p.add_argument("--predictions", action="store_true", help="include ranked paths for each test label")
+    p.set_defaults(fn=cmd_path_benchmark)
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")
