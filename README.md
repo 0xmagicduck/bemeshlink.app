@@ -187,7 +187,7 @@ python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
 python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des liens du résolveur
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # 217 tests
+python3 -m unittest discover -s tests            # 218 tests
 ```
 
 ### Dépendre moins d'ON8AR
@@ -334,6 +334,24 @@ La commande écrit `clutter.json` à côté de la base de paquets ; `analyze` le
 ## Wardriving : le modèle face au terrain
 
 Le modèle de couverture est ajusté sur des liaisons entre répéteurs. L'écart d'un portable dans la rue (−20 dB) reste une hypothèse. Les pings de wardriving la vérifient et la corrigent. `meshinsight/wardrive.py` reçoit les envois de [MeshMapper](https://github.com/MeshMapper) (application MeshCore sous licence MIT). Un ping TX est émis sur le canal `#wardriving`, et l'application note les répéteurs qui le répètent directement dans les 5 secondes. Les éléments RX, DISC et TRACE donnent en plus le SNR mesuré aux deux bouts.
+
+### Depuis le navigateur, sans MeshMapper
+
+L'onglet *Mesurer* (*Wardriving* en mode Expert) wardrive directement depuis la page (`meshinsight/web/js/65-wardrive-live.js`), sans application ni compte, et sans dépendre d'une région meshmapper.net. La page se connecte en Web Bluetooth à la radio compagnon MeshCore (service UART Nordic `6e400001-…`) et lit la position du téléphone. Elle fonctionne dans Chrome et Edge sur Android et sur ordinateur. Safari ne gère pas le Web Bluetooth : sur iPhone, il faut le navigateur Bluefy.
+
+- La page ajoute le canal `#brumesh-wardrive` dans un emplacement libre de la radio, sans jamais en écraser un autre.
+- Un ping est un message `bm <jeton>` envoyé sur ce canal. Il ne contient aucune position.
+- La page part ensuite à l'écoute du journal de réception brut de la radio (`PUSH_CODE_LOG_RX_DATA`). Elle déchiffre chaque écho (AES-128-ECB, émulé avec AES-CBC de Web Crypto) et le compare au jeton.
+- Le premier saut du chemin de l'écho désigne le répéteur qui a entendu le portable. Son SNR n'est retenu que s'il a été entendu directement (chemin d'un saut), sinon il vaut `null`.
+- Les paquets entendus au passage donnent des éléments RX : dernier saut d'un flood, ou annonce d'un répéteur sans saut.
+- Un répéteur embarqué, trop fort (RSSI ≥ −30 dBm), est ignoré.
+- Pour l'airtime, un ping part au plus toutes les 30 secondes, et seulement après 100 m de déplacement, avec une position précise à 50 m. Le contrôle du modèle compte de toute façon un carré de 100 m une seule fois par jour.
+- Les résultats sont envoyés à la porte publique au format MeshMapper. Une file conservée dans le navigateur garde les envois en attente pendant une perte de réseau.
+- Le navigateur doit rester au premier plan, écran allumé (Wake Lock) : en arrière-plan, une page cesse de lire la radio et le GPS.
+
+`tests/js/wardrive_live.mjs` vérifie le client face à une radio simulée, puis `tests/test_wardrive_live.py` fait passer ses envois par le serveur. Ces tests sont ignorés sans Node.js.
+
+### Les portes du serveur
 
 Deux portes d'entrée sont disponibles sur le serveur Python (`serve --wardrive-db`) :
 

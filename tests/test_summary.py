@@ -110,7 +110,7 @@ class TestReportSummary(unittest.TestCase):
                 self.assertIn('d.dataset.mode = m === "expert" ? "expert" : "simple"', script)
                 self.assertIn(f'data-for="simple" role="tab">', page)
                 self.assertIn(f"<span>{home}</span></button>", page)
-                self.assertEqual(len(re.findall(r'data-for="simple" role="tab"', page)), 5)
+                self.assertEqual(len(re.findall(r'data-for="simple" role="tab"', page)), 6)
                 self.assertIn('id="tab-home"', page)
                 self.assertNotIn('id="tab-signal"', page)
 

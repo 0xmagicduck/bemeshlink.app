@@ -345,6 +345,11 @@ svg .clickable { cursor: pointer; }
 #wd-map { position: relative; z-index: 0; isolation: isolate; border-radius: 10px; background: var(--surface-2); height: min(560px, 65vh); min-height: 320px; }
 .wd-url { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .wd-url code { padding: 6px 8px; border-radius: 6px; background: var(--surface-2); word-break: break-all; }
+.wd-live-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 18px; margin: 14px 0; }
+.wd-live-grid > div { display: flex; flex-direction: column; gap: 2px; }
+.wd-live-grid b { font-weight: 600; }
+.wd-warn { color: var(--warning-ink); }
+.wd-hist { margin: 8px 0; padding-left: 20px; font-variant-numeric: tabular-nums; }
 .mapctl { position: relative; margin-bottom: 8px; display: flex; gap: 6px; }
 .map-missing { padding: 16px; }
 .map-hint { position: absolute; inset: 0; z-index: 1000; display: grid; place-items: center; pointer-events: none; color: #fff;

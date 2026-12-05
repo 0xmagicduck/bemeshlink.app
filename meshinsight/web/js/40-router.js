@@ -10,8 +10,8 @@
   };
   const PANELS = { overview: { simple: "home", expert: "overview" }, repeaters: { simple: "relays", expert: "repeaters" } };
   const ALIASES = { signal: "radio", method: "help", home: "overview", relays: "repeaters" };
-  const EXPERT_ONLY = new Set(["packets", "traffic", "radio", "planner", "wardrive", "observers", "quality"]);
-  const ROUTES = new Set(["overview", "repeaters", "map", "join", "help", ...EXPERT_ONLY]);
+  const EXPERT_ONLY = new Set(["packets", "traffic", "radio", "planner", "observers", "quality"]);
+  const ROUTES = new Set(["overview", "repeaters", "map", "join", "help", "wardrive", ...EXPERT_ONLY]);
   const MODE_AWARE = new Set(["map"]);          // one panel, drawn differently per mode
   const route = { view: "overview", params: {}, node: null };
   const drawn = {};          // panel -> what it was drawn with

@@ -20,8 +20,8 @@
     const url = W.upload_url || "", key = W.public_key || "";
     const link = key ? `meshmapper://custom-api?url=${encodeURIComponent(url.replace(/^https:\/\//, ""))}&key=${encodeURIComponent(key)}` : "";
     const copy = (value) => `<button type="button" class="btn" data-copy-url="${esc(value)}">${esc(tr("Copy"))}</button>`;
-    $("#wd-join").innerHTML = `<h2>${esc(tr("Contribute measurements"))}</h2>
-      <p>${esc(tr("Anyone can wardrive. Drive or walk with MeshMapper and a companion radio: each ping tells whether a repeater answered from that spot. These answers check the coverage model and correct it."))}</p>
+    $("#wd-join").innerHTML = `<h2>${esc(tr("Or with the MeshMapper app"))}</h2>
+      <p>${esc(tr("MeshMapper (Android, iPhone) can send a copy of each upload here. Each ping tells whether a repeater answered from that spot; these answers check the coverage model and correct it."))}</p>
       <ol>
         <li>${esc(tr("In MeshMapper, open Settings > API Endpoints and turn on the Custom API Endpoint."))}</li>
         ${link ? `<li>${esc(tr("Copy this link, then tap Import from Clipboard:"))} <span class="wd-url"><code>${esc(link)}</code>${copy(link)}</span></li>` : ""}
@@ -92,6 +92,7 @@
   function wardriveView() {
     const W = D.wardrive || { ok: false, reason: "not-configured" };
     wardriveJoin(W);
+    wdRender();
     if (!W.ok) {
       $("#wd-kpis").innerHTML = "";
       $("#wd-body").innerHTML = `<div class="card"><p class="muted">${esc(WD_REASON[W.reason] || W.reason || "")}</p></div>`;
