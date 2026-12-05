@@ -65,6 +65,8 @@ python3 -c 'import secrets; print(secrets.token_urlsafe(24))'
 systemctl restart brumesh-api.service
 ```
 
+Sur le Droplet, `/etc/systemd/system/brumesh-api.service.d/push-python.conf` remplace la commande de `brumesh-api.service` pour utiliser l'environnement Python de Web Push. Cette surcharge doit reprendre les mêmes options que l'unité du dépôt, dont `--config /etc/brumesh/config.json` et `--wardrive-db /srv/brumesh/data/wardrive.db`.
+
 La collecte et les instances régionales lisent `wardrive.db` à côté de `mesh.db`. Chaque instance ne compare au modèle que les pings de sa propre région. Le service de sauvegarde l'archive à part, sous `s3://brumesh-arborisis-history/current/wardrive/` et `snapshots/…/wardrive/`, avec son propre état `archived-wardrive.json` : le contrôle de santé continue de lire celui de `mesh.db`.
 
 ## Restaurer et vérifier
