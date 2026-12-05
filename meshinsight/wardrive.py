@@ -57,7 +57,7 @@ from .terrain import HANDHELD_HEIGHT_M
 
 UPLOAD_URL = "https://brumesh.arborisis.com/api/v1/wardrive"     # where the dashboards send contributors
 PUBLIC_KEY = "brumesh"          # anyone may wardrive: MeshMapper only forwards with a non-empty key
-PUBLIC_RATE = 30                # posts a minute per client with the public key (the app posts every 15 s)
+PUBLIC_RATE = 30                # posts a minute per client with a public key (the app posts every 15 s)
 ITEM_TYPES = ("TX", "RX", "DISC", "TRACE", "DEFER", "SCOPES")
 MAX_ITEMS = 50                  # the app sends 1 to 50 items per batch
 MAX_BODY = 256 * 1024
@@ -389,20 +389,23 @@ class Wardrive:
     MeshMapper app API. Both return (HTTP status, JSON body, extra headers)."""
 
     def __init__(self, store: WardriveStore, keys: dict[str, str], zone: dict, *, rate: int = 120,
-                 public_key: str | None = None, public_rate: int = PUBLIC_RATE):
+                 public_keys=(), public_rate: int = PUBLIC_RATE):
         if not re.fullmatch(r"[A-Z]{3}", zone.get("code", "")):
             raise ValueError("the wardrive zone code must be three letters A-Z (it goes into session ids)")
         self.store, self.keys, self.zone = store, keys, {"slots": 100, **zone}
-        self.public_key, self.public_rate = public_key or None, public_rate
+        # one public key per dashboard (its host name: brumesh, lggmesh…); all feed the same store,
+        # and the key used becomes the contributor, so each dashboard's uploads stay told apart
+        self.public_keys = {k: k for k in ([public_keys] if isinstance(public_keys, str) else public_keys) if k}
+        self.public_rate = public_rate
         self.rate = rate
         self._hits: dict[str, list] = {}
         self._hits_lock = threading.Lock()
 
     def who(self, key) -> str | None:
-        """The contributor a key stands for: a named key's owner, "public" for the public key, else None."""
+        """The contributor a key stands for: a named key's owner, a public key itself, else None."""
         name = contributor_for(self.keys, key)
-        if name is None and self.public_key and contributor_for({self.public_key: "public"}, key):
-            return "public"
+        if name is None and self.public_keys:
+            name = contributor_for(self.public_keys, key)
         return name
 
     def allow(self, client: str, now: float | None = None, key=None) -> int:
@@ -425,8 +428,8 @@ class Wardrive:
         now = time.time() if now is None else now
         who = self.who(api_key)
         if who is None:
-            return 401, {"success": False, "error": "invalid or missing X-API-Key"
-                         + (f" (the public key is {self.public_key!r})" if self.public_key else "")}, {}
+            hint = f" (public keys are the dashboards' names, such as {PUBLIC_KEY!r})" if self.public_keys else ""
+            return 401, {"success": False, "error": "invalid or missing X-API-Key" + hint}, {}
         data = body.get("data") if isinstance(body, dict) else None
         if not isinstance(data, list) or not data:
             return 400, {"success": False, "error": "expected {\"data\": [items]}"}, {}
@@ -524,19 +527,42 @@ class Wardrive:
                 "accepted": res["accepted"], "duplicates": res["duplicates"], "rejected": res["rejected"]}
 
 
+def public_key_for(cfg: dict) -> str | None:
+    """The public key a dashboard shows: ``"wardrive": {"public_key": …}`` if set (null: none), else the
+    host name of its Belgian instance (brumesh, lggmesh…), else "brumesh"."""
+    w = cfg.get("wardrive", {})
+    if "public_key" in w:
+        return w["public_key"] or None
+    from .belgium import REGIONS
+    item = REGIONS.get(cfg.get("region", {}).get("code") or "")
+    return item["host"] if item else PUBLIC_KEY
+
+
+def public_keys(cfg: dict) -> list[str]:
+    """The public keys the upload server accepts: ``"wardrive": {"public_keys": […]}`` if set, else every
+    Belgian dashboard's own key plus this configuration's (none when ``public_key`` is null)."""
+    w = cfg.get("wardrive", {})
+    if "public_keys" in w:
+        return [k for k in (w["public_keys"] or []) if k]
+    if "public_key" in w and not w["public_key"]:
+        return []
+    from .belgium import REGIONS
+    own = public_key_for(cfg)
+    return sorted({item["host"] for item in REGIONS.values()} | ({own} if own else set()))
+
+
 def from_environment(path: str | Path, cfg: dict) -> Wardrive:
-    """The server's Wardrive: the public key of the configuration (``"wardrive": {"public_key": …}``,
-    "brumesh" by default, null to require a named key), named keys from MESHINSIGHT_WARDRIVE_KEYS,
-    and the configuration's zone."""
+    """The server's Wardrive: the public keys (see ``public_keys``), named keys from
+    MESHINSIGHT_WARDRIVE_KEYS, and the configuration's zone."""
     keys = parse_keys(os.environ.get("MESHINSIGHT_WARDRIVE_KEYS"))
     region = cfg["region"]
     w = cfg.get("wardrive", {})
-    public = w.get("public_key", PUBLIC_KEY)
+    public = public_keys(cfg)
     if not keys and not public:
         raise ValueError("no public key and no MESHINSIGHT_WARDRIVE_KEYS (name=key, comma separated)")
     zone = {"code": "BRU", "name": region.get("name", "Region"), "lat": region["lat"], "lon": region["lon"], "radius_km": 200.0,
             **w.get("zone", {})}
-    return Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)), public_key=public,
+    return Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)), public_keys=public,
                     public_rate=int(w.get("public_rate_per_minute", PUBLIC_RATE)))
 
 

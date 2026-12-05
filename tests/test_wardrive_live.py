@@ -26,11 +26,11 @@ class TestWardriveLive(unittest.TestCase):
             items = json.loads(items_path.read_text())
             store = WD.WardriveStore(Path(tmp) / "w.db")
             self.addCleanup(store.close)
-            w = WD.Wardrive(store, {}, {"code": "BRU", "lat": 50.85, "lon": 4.35, "radius_km": 200}, public_key="brumesh")
+            w = WD.Wardrive(store, {}, {"code": "BRU", "lat": 50.85, "lon": 4.35, "radius_km": 200}, public_keys=["brumesh"])
             status, body, _ = w.custom("brumesh", {"data": items}, time.time())
             self.assertEqual((status, body["accepted"], body["rejected"]), (200, 3, 0))
             rows = store.conn.execute("SELECT type, ok, contributor, power_w, radio_freq FROM samples ORDER BY type DESC").fetchall()
-            self.assertEqual([tuple(r) for r in rows][0], ("TX", 1, "public", 0.158, "869.618"))
+            self.assertEqual([tuple(r) for r in rows][0], ("TX", 1, "brumesh", 0.158, "869.618"))
             hears = sorted(tuple(r) for r in store.conn.execute("SELECT kind, hop, snr FROM hears WHERE kind = 'echo'"))
             self.assertEqual(hears, [("echo", "4e", 10.5), ("echo", "77", -7.25)])
 

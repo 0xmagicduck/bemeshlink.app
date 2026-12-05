@@ -150,11 +150,13 @@ class TestServer(unittest.TestCase):
         self.assertEqual(stored[0]["contact"], "D873B1F2")
 
     def test_public_key(self):
-        w = WD.Wardrive(self.store, {KEY: "alice"}, ZONE, public_key="brumesh", public_rate=2)
+        w = WD.Wardrive(self.store, {KEY: "alice"}, ZONE, public_keys=["brumesh", "lggmesh"], public_rate=2)
         status, body, _ = w.custom("brumesh", {"data": [tx()]}, NOW)
         self.assertEqual((status, body["accepted"]), (200, 1))
         row = self.store.conn.execute("SELECT contributor, contact FROM samples").fetchone()
-        self.assertEqual(tuple(row), ("public", "D873B1F2"))     # contributors told apart by their device
+        self.assertEqual(tuple(row), ("brumesh", "D873B1F2"))    # the dashboard, and the device
+        self.assertEqual(w.custom("lggmesh", {"data": [tx(ts=NOW - 5)]}, NOW)[0], 200)
+        self.assertEqual([r[0] for r in self.store.conn.execute("SELECT contributor FROM samples ORDER BY id")], ["brumesh", "lggmesh"])
         status, body, _ = w.custom("wrong", {"data": [tx()]}, NOW)
         self.assertEqual(status, 401)
         self.assertIn("brumesh", body["error"])
@@ -166,9 +168,15 @@ class TestServer(unittest.TestCase):
         with mock.patch.dict("os.environ", {}, clear=True):
             env = WD.from_environment(self.dir / "env.db", {"region": {"name": "B", "lat": 50.85, "lon": 4.35}})
             self.addCleanup(env.store.close)
-            self.assertEqual(env.who(WD.PUBLIC_KEY), "public")
+            self.assertEqual((env.who("brumesh"), env.who("lggmesh"), env.who("nope")), ("brumesh", "lggmesh", None))
             with self.assertRaises(ValueError):
                 WD.from_environment(self.dir / "env2.db", {"region": {"lat": 50.85, "lon": 4.35}, "wardrive": {"public_key": None}})
+        # each dashboard shows its own key: its Belgian host name
+        self.assertEqual(WD.public_key_for({"region": {"code": "be-wlg"}}), "lggmesh")
+        self.assertEqual(WD.public_key_for({"region": {"code": "be"}}), "mesh")
+        self.assertEqual(WD.public_key_for({"region": {}}), "brumesh")
+        self.assertIsNone(WD.public_key_for({"region": {"code": "be-wlg"}, "wardrive": {"public_key": None}}))
+        self.assertIn("vlimesh", WD.public_keys({"region": {}}))
 
     def test_rate_limit(self):
         w = WD.Wardrive(self.store, {KEY: "alice"}, ZONE, rate=2)

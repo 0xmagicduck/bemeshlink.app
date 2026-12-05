@@ -58,7 +58,7 @@ Le script réutilise `/etc/brumesh/config.json` lors des mises à jour. Pour une
 
 ## Wardriving
 
-L'API (`brumesh-api.service`) reçoit les envois MeshMapper dans `/srv/brumesh/data/wardrive.db` : `POST /api/v1/wardrive` (Custom API Endpoint de l'application) et `/wardrive-api.php/*` (API native). Tout le monde peut envoyer des données avec la clé publique de la configuration (`brumesh` par défaut). Des clés nominatives, moins limitées en débit, se déclarent dans `/etc/brumesh/wardrive.env`, fichier `root:root` de mode `0600`, sous la forme `MESHINSIGHT_WARDRIVE_KEYS=nom=clé,nom2=clé2`. Pour ajouter un contributeur nommé, générez une clé, ajoutez-la au fichier, puis redémarrez l'API.
+L'API (`brumesh-api.service`) reçoit les envois MeshMapper dans `/srv/brumesh/data/wardrive.db` : `POST /api/v1/wardrive` (Custom API Endpoint de l'application) et `/wardrive-api.php/*` (API native). Tout le monde peut envoyer des données avec la clé publique d'un tableau de bord : son nom d'hôte (`brumesh`, `lggmesh`…). Tous les envois arrivent dans la même base, et les instances régionales la lisent. Des clés nominatives, moins limitées en débit, se déclarent dans `/etc/brumesh/wardrive.env`, fichier `root:root` de mode `0600`, sous la forme `MESHINSIGHT_WARDRIVE_KEYS=nom=clé,nom2=clé2`. Pour ajouter un contributeur nommé, générez une clé, ajoutez-la au fichier, puis redémarrez l'API.
 
 ```sh
 python3 -c 'import secrets; print(secrets.token_urlsafe(24))'

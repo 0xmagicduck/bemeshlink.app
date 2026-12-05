@@ -1117,7 +1117,7 @@ class Analyzer:
             print(f"[wardrive] evaluation failed: {exc!r}", file=sys.stderr)
             out = {"ok": False, "reason": "error"}
         out["upload_url"] = self.cfg.get("wardrive", {}).get("upload_url", WD.UPLOAD_URL)
-        out["public_key"] = self.cfg.get("wardrive", {}).get("public_key", WD.PUBLIC_KEY)
+        out["public_key"] = WD.public_key_for(self.cfg)
         return out
 
     def _wardrive_check(self, topo):
