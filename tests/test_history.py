@@ -151,6 +151,9 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(len(f["heatmap"]), 168)
         self.assertIsNotNone(f["incidents"][0]["end"])
         self.assertIsNone(out["report"]["b"]["up7"])            # one run: not enough known time
+        gone = H.build(self.runs.store.conn, {"a": "A"}, end, current={"a": "retired"})["uptime"]
+        self.assertIsNone(gone["mean_up7"])                      # retired now: left out of the mean
+        self.assertEqual(gone["measured"], 0)
         u = out["uptime"]
         self.assertEqual(u["incidents_7d"], 1)
         self.assertAlmostEqual(u["mttr_h"], 2.0, places=1)

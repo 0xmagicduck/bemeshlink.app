@@ -221,7 +221,8 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
     for a, b, _ in segments(times, [None] * len(times)):
         covered += max(0.0, min(b, now) - max(a, t7))
     first = times[0] if times else now
-    measured = [v["up7"] for v in per_node.values() if v["up7"] is not None]
+    # the mean leaves out repeaters retired now (gone for 72 h): out of service, not unreliable
+    measured = [v["up7"] for pk, v in per_node.items() if v["up7"] is not None and (current or {}).get(pk) != "retired"]
     uptime = {
         "since": round(first), "history_h": round((now - first) / 3600, 1), "coverage_7d": round(covered / (7 * 86400), 3),
         "mean_up7": round(sum(measured) / len(measured), 4) if measured else None, "measured": len(measured),
