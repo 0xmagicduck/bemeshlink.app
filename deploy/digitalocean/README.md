@@ -99,6 +99,13 @@ Les nouveaux tableaux de bord attribuent les coordonnées aux provinces à parti
 
 Le collecteur ON8AR et sa sauvegarde restent communs. Chaque nouvelle instance lit la base d’observations en lecture seule et conserve son historique de scores, ses séries et ses modèles dans `/srv/brumesh/regions/<code>/data/state.db`, sur le volume. Ces historiques dérivés commencent au déploiement et ne se reconstruisent pas. La sauvegarde de six heures les copie aussi, base par base, sous `snapshots/<date>/regions/<code>/` et `current/regions/<code>/`. Pour en restaurer une, passez ce dernier préfixe à `spaces.py restore`, par exemple `--prefix current/regions/be-vbr`. Le service `brumesh-regions.service` calcule les tableaux de bord toutes les 30 minutes et garde un vCPU disponible pour la collecte sur le Droplet. Chaque instance a sa propre API et sa propre route `/healthz`, qui renvoie 503 si le rapport manque ou date de plus d’une heure.
 
+Chaque instance garde aussi sa propre mémoire des liens du résolveur. Pour une instance jeune, ou après un changement des données analysées, recomptez-la depuis la base partagée sous le compte `brumesh`, la minuterie `brumesh-regions.timer` arrêtée :
+
+```sh
+python3 -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/regions/be-vbr/data/state.db \
+  memory-rebuild --days 7 --region-code be-vbr --observations-db /srv/brumesh/data/mesh.db
+```
+
 Après installation, rechargez Caddy et lancez la première analyse. Terraform crée les entrées A à partir de la liste des instances. Vérifiez le plan avant de l’appliquer, puis contrôlez `/healthz` et `/api/v1/meta` sur chaque domaine.
 
 ```sh

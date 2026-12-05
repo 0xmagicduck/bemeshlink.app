@@ -115,6 +115,24 @@ class TestEmptyRegion(unittest.TestCase):
         self.assertIsNone(rep["score"]["value"])
 
 
+class TestRegionalMemoryRebuild(unittest.TestCase):
+    def test_a_regional_state_database_rebuilds_its_link_memory_from_the_collector(self):
+        """Each regional instance keeps its own link memory: it must be recountable from the shared
+        observations, as analyze reads them, or a young instance resolves ambiguous hops worse."""
+        from unittest import mock
+        from meshinsight import cli
+        collector = temp_db(self)
+        make_store(collector).close()
+        state = temp_db(self)
+        out = io.StringIO()
+        with mock.patch("time.time", return_value=T_END), mock.patch("sys.stdout", out):
+            cli.main(["--db", state, "memory-rebuild", "--days", "1", "--region-code", "be-bru",
+                      "--observations-db", collector])
+        result = json.loads(out.getvalue())
+        self.assertGreater(result["days"][0]["packets"], 0)
+        self.assertGreater(result["pairs"], 0)
+
+
 class TestRadioAnchor(unittest.TestCase):
     """Warm starts come from the day's cold fit, not from the previous run."""
 

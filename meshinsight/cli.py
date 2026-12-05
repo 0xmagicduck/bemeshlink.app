@@ -24,7 +24,11 @@ def _store(args) -> Store:
 
 
 def cmd_memory_rebuild(args, cfg):
+    if code := getattr(args, "region_code", None):
+        cfg = configure_region(cfg, code)
     st = _store(args)
+    if observations_db := getattr(args, "observations_db", None):
+        st.attach_observations(observations_db)
     try:
         print(json.dumps(rebuild_link_memory(st, cfg, args.days)))
     finally:
@@ -300,6 +304,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_import)
     p = sub.add_parser("memory-rebuild", help="recount the resolver's link memory from the stored packets")
     p.add_argument("--days", type=int, default=7, choices=range(1, 31), metavar="1-30")
+    p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area (regional state database)")
+    p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")
     p.set_defaults(fn=cmd_memory_rebuild)
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
