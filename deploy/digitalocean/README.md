@@ -35,6 +35,12 @@ python3 -m meshinsight --db /srv/brumesh/data/mesh.db backfill \
   --since 2026-11-20T18:09:49Z --until 2026-12-01T14:48:44Z --page-size 1500
 ```
 
+La mémoire des liens du résolveur de sauts se remplit d’elle-même à chaque analyse. Après un rattrapage, ou si elle a été perdue, recomptez-la à partir des paquets stockés, jour par jour, sous le même compte :
+
+```sh
+python3 -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db memory-rebuild --days 7
+```
+
 Chaque tranche publie le nombre d'observations nouvellement insérées et les erreurs de décodage, de hachage ou d'expansion. Un retour `incomplete` signale des transmissions dont la source a fourni moins d'observations que son propre compteur. La limite d'historique accessible dépend de l'instance CoreScope et de sa rétention.
 
 ## Mettre à jour l'application

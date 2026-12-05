@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .analysis import Analyzer, persist
+from .analysis import Analyzer, persist, rebuild_link_memory
 from .archive import restore, snapshot
 from .config import load_config
 from .render import WEB, render, render_api
@@ -268,6 +268,9 @@ def main(argv=None):
     p.add_argument("--source", default="jsonl")
     p.add_argument("--observer", default=None)
     p.set_defaults(fn=cmd_import)
+    p = sub.add_parser("memory-rebuild", help="recount the resolver's link memory from the stored packets")
+    p.add_argument("--days", type=int, default=7, choices=range(1, 31), metavar="1-30")
+    p.set_defaults(fn=lambda args, cfg: print(json.dumps(rebuild_link_memory(_store(args), cfg, args.days))))
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")

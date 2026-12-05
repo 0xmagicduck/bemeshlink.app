@@ -730,5 +730,22 @@
   "Sources: MeshCore command reference and configuration tool.": "Sources : référence des commandes et outil de configuration MeshCore.",
   "The command “get public.key” must show a key starting with the prefix. Send an advert: the repeater appears here at the next update.": "La commande « get public.key » doit afficher une clé qui commence par le préfixe. Envoyez une annonce : le répéteur apparaîtra ici à la prochaine mise à jour.",
   "config.meshcore.io ↗": "config.meshcore.io ↗",
-  "docs.meshcore.io ↗": "docs.meshcore.io ↗"
+  "docs.meshcore.io ↗": "docs.meshcore.io ↗",
+  "Calibration error (ECE)": "Erreur de calibration (ECE)",
+  "Learned from {0} links between {1} located nodes, seen on unambiguous hops only. A node without a position counts as {2} of a next-door neighbour (it was {3} in version 1). Relays absent from the directory: {4}. Room servers relay {5} as often as repeaters.": "Appris sur {0} liens entre {1} nœuds localisés, vus uniquement sur des sauts sans ambiguïté. Un nœud sans position compte pour {2} d’un voisin immédiat (contre {3} en version 1). Relais absents de l’annuaire : {4}. Les serveurs de salon relaient {5} aussi souvent que les répéteurs.",
+  "Learned, relative to 0 km": "Appris, relatif à 0 km",
+  "Mean confidence": "Confiance moyenne",
+  "No learned prior in this snapshot.": "Pas d’a priori appris dans cet instantané.",
+  "No packet in this window has every hop on a 2- or 3-byte hash with a single candidate, so the check could not run.": "Aucun paquet de la fenêtre n’a tous ses sauts en hash de 2 ou 3 octets avec un seul candidat : la vérification n’a pas pu tourner.",
+  "Perfect calibration": "Calibration parfaite",
+  "Plausibility of a radio link against distance, learned and version 1, relative to two nodes side by side.": "Plausibilité d’un lien radio selon la distance, apprise et version 1, relative à deux nœuds côte à côte.",
+  "Reliability: share of hops resolved right against the confidence given, {0} confidence classes.": "Fiabilité : part des sauts bien attribués selon la confiance annoncée, {0} classes de confiance.",
+  "Right repeater, joint path": "Bon répéteur, chemin conjoint",
+  "Share right": "Part juste",
+  "Too few unambiguous links in this window: the version 1 prior is used.": "Trop peu de liens sans ambiguïté dans la fenêtre : l’a priori de la version 1 est utilisé.",
+  "Version 1": "Version 1",
+  "Version 1 prior, no memory": "A priori v1, sans mémoire",
+  "{0} packets whose {1} hops are known for sure (2- or 3-byte hashes, one candidate each) are cut back to 1 byte and resolved again, without their own share of the link memory. {2} of those hops then match several repeaters.": "{0} paquets dont les {1} sauts sont connus à coup sûr (hash de 2 ou 3 octets, un seul candidat chacun) sont ramenés à 1 octet et résolus à nouveau, sans leur propre part de la mémoire des liens. {2} de ces sauts correspondent alors à plusieurs répéteurs.",
+  "Hop attribution, checked": "Attribution des sauts, vérifiée",
+  "Link plausibility by distance": "Plausibilité d’un lien selon la distance"
 }

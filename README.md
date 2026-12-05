@@ -52,7 +52,8 @@ meshinsight/
   ed25519.py      vérification Ed25519 RFC 8032 en Python pur (signatures des annonces)
   store.py        magasin SQLite : paquets, observations, observateurs, nœuds, annonces, historique
   sources/        corescope.py · mqtt.py · companion.py · jsonl.py
-  resolve.py      résolution probabiliste des sauts (propagation de croyance sur l'arbre)
+  resolve.py      résolution probabiliste des sauts : marginales, paires et chemin conjoint sur l'arbre,
+                  a priori de distance appris, mémoire des liens (demi-vie 7 jours), validation intégrée
   signal.py       modèle SNR à effets fixes (ridge, descente par blocs)
   graph.py        Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement
   clock.py        horloges des nœuds : série complète des annonces signées, calibrage des observateurs, redémarrages
@@ -183,8 +184,9 @@ python3 -m meshinsight run --out site
 
 python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
+python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des liens du résolveur
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # 40 tests
+python3 -m unittest discover -s tests            # 146 tests
 ```
 
 ### Dépendre moins d'ON8AR

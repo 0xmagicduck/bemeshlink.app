@@ -80,6 +80,10 @@ CREATE TABLE IF NOT EXISTS ingest_stats (
 CREATE TABLE IF NOT EXISTS model_state (
     name TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS link_memory (
+    tx TEXT NOT NULL, rx TEXT NOT NULL, w REAL NOT NULL, uniq REAL NOT NULL, n INTEGER NOT NULL,
+    last_ts REAL NOT NULL, PRIMARY KEY (tx, rx)
+);
 CREATE INDEX IF NOT EXISTS ix_node_history_pk ON node_history(pubkey, run_id);
 CREATE INDEX IF NOT EXISTS ix_runs_ts ON runs(ts);
 CREATE INDEX IF NOT EXISTS ix_hourly_scope ON hourly(scope, metric, hour);
@@ -137,6 +141,36 @@ class Store:
             return
         self.conn.execute("INSERT OR REPLACE INTO model_state(name, value_json, updated) VALUES (?, ?, ?)",
                           (name, json.dumps(value, separators=(",", ":"), allow_nan=False), time.time()))
+
+    # -------------------------------------------------------------- link memory
+    # Confident links seen by the memory-free resolver pass, decayed with a half-life, so a link
+    # heard last week still helps today's 1-byte hops. Pairs are stored with tx < rx.
+    def decayed_links(self, now: float, half_life_s: float) -> dict[tuple[str, str], tuple[float, float]]:
+        out = {}
+        for tx, rx, w, uniq, last in self.conn.execute("SELECT tx, rx, w, uniq, last_ts FROM link_memory"):
+            k = 0.5 ** (max(0.0, now - last) / half_life_s)
+            out[(tx, rx)] = (w * k, uniq * k)
+        return out
+
+    def add_link_evidence(self, counts: dict, now: float, half_life_s: float, floor: float = 0.05):
+        """Decay every stored link to ``now``, add ``counts`` {(a, b): (w, uniq)} and drop links
+        whose weight fell under ``floor``."""
+        old = self.decayed_links(now, half_life_s)
+        merged = dict(old)
+        for (a, b), (w, uniq) in counts.items():
+            key = (a, b) if a < b else (b, a)
+            w0, u0 = merged.get(key, (0.0, 0.0))
+            merged[key] = (w0 + w, u0 + uniq)
+        added = {((a, b) if a < b else (b, a)) for a, b in counts}
+        rows = self.conn.execute("SELECT tx, rx, n FROM link_memory").fetchall()
+        n_of = {(r[0], r[1]): r[2] for r in rows}
+        self.conn.execute("DELETE FROM link_memory")
+        self.conn.executemany(
+            "INSERT INTO link_memory(tx, rx, w, uniq, n, last_ts) VALUES (?,?,?,?,?,?)",
+            [(a, b, w, u, n_of.get((a, b), 0) + ((a, b) in added), now) for (a, b), (w, u) in merged.items() if w >= floor])
+
+    def clear_link_memory(self):
+        self.conn.execute("DELETE FROM link_memory")
 
     # ---------------------------------------------------------------- observers
     def upsert_observer(self, obs: dict, source: str):

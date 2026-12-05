@@ -22,12 +22,15 @@ from . import signal as S
 from . import summary as SUM
 from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, parse_radio
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
-from .resolve import NodeInfo, Resolver
+from .resolve import DIST_EDGES, LinkPrior, NodeInfo, Resolver
 from .terrain import OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
 from .store import Store, text_to_path
 
 STANDALONE_BRU = re.compile(r"(?<![A-Z0-9])BRU(?![A-Z0-9])")
 CONF_CERTAIN = 0.6        # posterior needed to call a hop "this node"
+MEMORY_HALF_LIFE_S = 7 * 86400.0   # link memory: a confident link counts half as much a week later
+MEMORY_MIN_JOINT = 0.9    # pair posterior a link needs (memory-free pass) to enter the memory
+VALIDATION_MAX = 400      # packets of the built-in validation (2-3 byte hops truncated to 1 byte)
 EDGE_MIN_W = 2.0          # expected packets for a link to count in topology
 FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must have happened *during* the silence,
                              # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
@@ -261,10 +264,10 @@ class Analyzer:
         origin = self._origin(p)
         if p["type"] == PT_TRACE:
             hops = p["fields"].get("trace_hops") or []
-            return ("chain", list(range(-1, len(hops) - 1)), list(hops), {}, None, None, None)
+            return ("chain", list(range(-1, len(hops) - 1)), list(hops), {}, None, None, None, {})
         if p["route"] in (0, 1):
             index: dict[tuple, int] = {}
-            parents, hexes, anchors = [], [], defaultdict(list)
+            parents, hexes, anchors, heard = [], [], defaultdict(list), defaultdict(set)
             for (obs, ts, snr, rssi, path) in p["obs"]:
                 for k in range(1, len(path) + 1):
                     key = tuple(path[:k])
@@ -272,11 +275,15 @@ class Analyzer:
                         index[key] = len(hexes)
                         parents.append(index[key[:-1]] if k > 1 else -1)
                         hexes.append(path[k - 1])
+                at = index[tuple(path)] if path else -1
                 if path:
                     loc = self.loc_of(obs)
                     if loc:
-                        anchors[index[tuple(path)]].append(loc)
-            return ("tree", parents, hexes, anchors, self.loc_of(origin), origin, index)
+                        anchors[at].append((loc[0], loc[1], obs))
+                n = self.nodes.get(obs)
+                if n is not None and n.adv_type in (2, 3, None):
+                    heard[at].add(obs)          # a repeater that heard this may relay it next
+            return ("tree", parents, hexes, anchors, self.loc_of(origin), origin, index, heard)
         longest = max((o[4] for o in p["obs"]), key=len, default=[])
         anchors = defaultdict(list)
         for (obs, ts, snr, rssi, path) in p["obs"]:
@@ -284,39 +291,144 @@ class Analyzer:
             if k >= 1 and longest[k:] == path:
                 loc = self.loc_of(obs)
                 if loc:
-                    anchors[k - 1].append(loc)
-        return ("chain", list(range(-1, len(longest) - 1)), list(longest), anchors, None, None, None)
+                    anchors[k - 1].append((loc[0], loc[1], obs))
+        return ("chain", list(range(-1, len(longest) - 1)), list(longest), anchors, None, None, None, {})
+
+    def _solve(self, resolver, job):
+        kind, parents, hexes, anchors, root, ex, index, heard = job
+        return resolver.solve(parents, hexes, anchors, root, ex, origin=ex if kind == "tree" else None, heard=heard)
+
+    def _resolver_learn(self, jobs):
+        """What the resolver learns from this window, from unambiguous hops only (2-3 byte hashes
+        with a single candidate, or the origin's full key), so no estimate depends on the prior it
+        feeds: P(link | distance), the share of relays absent from the directory and how often
+        each role relays. Each is blended with the previous run's value."""
+        R = self.resolver_base
+        linked_pairs, relayers, active = set(), set(), set()
+        multi = zero = 0
+        unique = lambda h, ex: [c for c in R.candidates(h) if c != ex] if len(h) >= 4 else None
+        for kind, parents, hexes, anchors, root, ex, index, heard in jobs.values():
+            if ex and ex in self.nodes:
+                active.add(ex)
+            ids = []
+            for h in hexes:
+                c = unique(h, ex)
+                if c is not None:
+                    multi += 1
+                    zero += not c
+                ids.append(c[0] if c is not None and len(c) == 1 else None)
+            for i, par in enumerate(parents):
+                v = ids[i]
+                if v is None:
+                    continue
+                relayers.add(v)
+                active.add(v)
+                u = ids[par] if par >= 0 else (ex if kind == "tree" and ex in self.nodes else None)
+                if u and u != v:
+                    linked_pairs.add((u, v) if u < v else (v, u))
+        located = sorted(pk for pk in active if self.nodes[pk].loc and self.nodes[pk].adv_type in (2, 3, None))
+        bins = len(DIST_EDGES) - 1
+
+        def bin_of(d):
+            return min(bins - 1, bisect.bisect_right(DIST_EDGES, d) - 1)
+        pairs, region_pairs, linked = [0] * bins, [0] * bins, [0] * bins
+        locs = [self.nodes[pk].loc for pk in located]
+        for i in range(len(located)):
+            la = locs[i]
+            reg_i = located[i] in self.region_relays
+            for j in range(i + 1, len(located)):
+                b = bin_of(haversine_km(la[0], la[1], locs[j][0], locs[j][1]))
+                pairs[b] += 1
+                if reg_i or located[j] in self.region_relays:
+                    region_pairs[b] += 1
+        n_linked = 0
+        for u, v in linked_pairs:
+            if self.nodes[u].loc and self.nodes[v].loc and u in active and v in active:
+                d = self.dist(u, v)
+                if d is not None:
+                    linked[bin_of(d)] += 1
+                    n_linked += 1
+        prev = self.store.get_state("resolver") or {}
+        prev_prior = LinkPrior.from_json(prev.get("prior") or {})
+        prior = LinkPrior.learn(linked, pairs, region_pairs).blend(prev_prior) if n_linked >= 20 else (prev_prior or LinkPrior.legacy())
+        p_unk = min(0.25, max(0.005, zero / multi)) if multi >= 50 else None
+        if p_unk is not None and prev.get("p_unk") is not None:
+            p_unk = 0.8 * prev["p_unk"] + 0.2 * p_unk
+        p_unk = p_unk if p_unk is not None else prev.get("p_unk", 0.03)
+        role_n, role_r = Counter(), Counter()
+        for pk, n in self.nodes.items():
+            if n.adv_type in (2, 3, None):
+                role_n[n.adv_type] += 1
+                role_r[n.adv_type] += pk in relayers
+        rho = {t: (role_r[t] + 1) / (role_n[t] + 2) for t in role_n}
+        base = rho.get(2) or 1.0
+        role_w = {t: min(1.5, max(0.05, rho[t] / base)) for t in rho if t != 2}
+        prev_w = {int(k) if k != "null" else None: v for k, v in (prev.get("role_w") or {}).items()}
+        role_w = {t: 0.8 * prev_w[t] + 0.2 * w if t in prev_w else w for t, w in role_w.items()}
+        role_w[2] = 1.0
+        self.resolver_model = {
+            "prior": prior.to_json(), "legacy": LinkPrior.legacy().to_json(), "p_unk": round(p_unk, 4),
+            "role_w": {("null" if t is None else str(t)): round(w, 3) for t, w in role_w.items()},
+            "learned_from": {"linked_pairs": n_linked, "active_located": len(located), "hops_2_3_bytes": multi,
+                             "zero_candidate_share": round(zero / multi, 4) if multi else None,
+                             "relayers_by_role": {("null" if t is None else str(t)): role_r[t] for t in role_n}},
+        }
+        self.persist_out["resolver"] = {"prior": prior.to_json(), "p_unk": p_unk,
+                                        "role_w": {("null" if t is None else str(t)): w for t, w in role_w.items()}}
+        return prior, p_unk, role_w
+
+    def _count_links(self, free, jobs, hashes):
+        """Pass A: confident links (pair posterior >= MEMORY_MIN_JOINT) of the memory-free
+        resolver ``free`` over ``hashes``, as {(a, b): [count, count with both ends unique]}."""
+        counts: dict[tuple[str, str], list] = defaultdict(lambda: [0.0, 0.0])
+        for h in hashes:
+            job = jobs[h]
+            if not job[2]:
+                continue
+            r = self._solve(free, job)
+            for i, pair in enumerate(r.pairs):
+                if pair and pair[0] and pair[1] and pair[0] != pair[1] and pair[2] >= MEMORY_MIN_JOINT:
+                    par = job[1][i]
+                    uniq = r.hops[i][2] == 1 and (par < 0 or r.hops[par][2] == 1)
+                    key = (pair[0], pair[1]) if pair[0] < pair[1] else (pair[1], pair[0])
+                    counts[key][0] += 1.0
+                    counts[key][1] += 1.0 if uniq else 0.0
+        return counts
 
     def resolve_all(self):
-        self.resolver = Resolver(self.nodes)
+        self.resolver_base = Resolver(self.nodes)
         jobs = {h: self._tree_jobs(p) for h, p in self.packets.items()}
-        # pass 1: geography only -> learn confident links
-        edge_counts: dict[tuple[str, str], float] = defaultdict(float)
-        ambiguous = set()
-        for h, (kind, parents, hexes, anchors, root, ex, index) in jobs.items():
-            if not hexes:
-                continue
-            res = self.resolver.resolve_tree(parents, hexes, anchors, root, ex)
-            if any(r[2] != 1 for r in res):
-                ambiguous.add(h)
-            for i, par in enumerate(parents):
-                if par >= 0:
-                    (u, cu, _), (v, cv, _) = res[par], res[i]
-                    if u and v and cu * cv >= 0.8:
-                        edge_counts[(u, v)] += 1.0
-            self.packets[h]["res"] = res
-        # pass 2: geography + learned link prior, only where something was ambiguous
-        self.resolver.set_edge_prior(dict(edge_counts))
-        for h in ambiguous:
-            kind, parents, hexes, anchors, root, ex, index = jobs[h]
-            self.packets[h]["res"] = self.resolver.resolve_tree(parents, hexes, anchors, root, ex)
-        for h, (kind, parents, hexes, anchors, root, ex, index) in jobs.items():
+        prior, p_unk, role_w = self._resolver_learn(jobs)
+        # pass A, memory-free, on packets not yet counted: confident links feed the link memory
+        memory = self.store.decayed_links(self.now, MEMORY_HALF_LIFE_S)
+        cursor = float(self.store.get_cursor("analysis:memory") or 0.0)
+        cold = not memory
+        fresh = [h for h, p in self.packets.items() if cold or (p["first_seen"] or 0.0) > cursor]
+        counts = self._count_links(Resolver(self.nodes, prior, p_unk, role_w), jobs, fresh)
+        newest = max((self.packets[h]["first_seen"] or 0.0 for h in fresh), default=cursor)
+        self.persist_out_links = {"counts": {k: tuple(v) for k, v in counts.items()}, "cursor": max(cursor, newest)}
+        combined = defaultdict(float)
+        for k, (w, _u) in memory.items():
+            combined[k] += w
+        for k, (w, _u) in counts.items():
+            combined[k] += w
+        self.memory_stats = {"pairs": len(combined), "weight": round(sum(combined.values()), 1), "cold_start": cold,
+                             "fresh_packets": len(fresh), "new_links": len(counts), "half_life_d": MEMORY_HALF_LIFE_S / 86400}
+        # final pass: learned prior + link memory, every packet
+        self.resolver = Resolver(self.nodes, prior, p_unk, role_w, memory=dict(combined))
+        for h, job in jobs.items():
+            kind, parents, hexes, anchors, root, ex, index, heard = job
             p = self.packets[h]
-            res = p.pop("res", [])
+            r = self._solve(self.resolver, job) if hexes else None
             if kind == "tree":
-                p["res_tree"] = {key: res[i] for key, i in index.items()}
+                p["res_tree"] = {key: r.hops[i] for key, i in index.items()} if r else {}
+                p["pair_tree"] = {key: r.pairs[i] for key, i in index.items()} if r else {}
+                p["map_tree"] = {key: (r.map[i], r.map_p[i]) for key, i in index.items()} if r else {}
             else:
-                p["res_chain"] = res
+                p["res_chain"] = r.hops if r else []
+                p["pair_chain"] = r.pairs if r else []
+                p["map_chain"] = list(zip(r.map, r.map_p)) if r else []
+        self.validation = self._validate(jobs, prior, p_unk, role_w, combined)
         # quality: per observed hop (each observation's path)
         hop_total = hop_unique = hop_conf = 0
         conf_sum = 0.0
@@ -347,6 +459,71 @@ class Analyzer:
             "ambiguous_share_by_hash_size": {str(k): amb_by_size[k] / tot_by_size[k] for k in sorted(tot_by_size)},
             "transmissions_by_hash_size": {str(k): tot_by_size[k] for k in sorted(tot_by_size)},
         }
+
+    def _validate(self, jobs, prior, p_unk, role_w, memory):
+        """Built-in check on hops whose answer is known: packets whose every hop is a 2-3 byte
+        hash with a single candidate are truncated to 1 byte, where at least one hop becomes
+        ambiguous, and resolved again with their own contribution taken out of the link memory.
+        Reports accuracy of the joint path (MAP) and of the per-hop marginal, calibration (ECE,
+        reliability bins) and the version 1 baseline (legacy prior, no memory)."""
+        R = self.resolver_base
+        picked = []
+        for h in sorted(jobs):
+            kind, parents, hexes, anchors, root, ex, index, heard = jobs[h]
+            if len(hexes) < 2 or any(len(x) < 4 for x in hexes):
+                continue
+            truth = []
+            for x in hexes:
+                c = [pk for pk in R.candidates(x) if pk != ex]
+                if len(c) != 1:
+                    break
+                truth.append(c[0])
+            else:
+                if any(len([pk for pk in R.candidates(x[:2]) if pk != ex]) > 1 for x in hexes):
+                    picked.append((h, truth))
+                    if len(picked) >= VALIDATION_MAX:
+                        break
+        if not picked:
+            return {"ok": False, "reason": "no packet with 2-3 byte hops all known in this window"}
+        mem = dict(memory)
+        for h, truth in picked:
+            kind, parents, hexes, anchors, root, ex, index, heard = jobs[h]
+            age = max(0.0, self.now - (self.packets[h]["first_seen"] or self.now))
+            k = 0.5 ** (age / MEMORY_HALF_LIFE_S)
+            for i, par in enumerate(parents):
+                u = truth[par] if par >= 0 else (ex if kind == "tree" else None)
+                if u and u != truth[i]:
+                    key = (u, truth[i]) if u < truth[i] else (truth[i], u)
+                    if key in mem:
+                        mem[key] = max(0.0, mem[key] - k)
+        current = Resolver(self.nodes, prior, p_unk, role_w, memory=mem)
+        legacy = Resolver(self.nodes)
+        bins = [[0, 0.0, 0] for _ in range(10)]
+        n = ok_map = ok_marg = ok_legacy = amb = 0
+        conf = 0.0
+        for h, truth in picked:
+            kind, parents, hexes, anchors, root, ex, index, heard = jobs[h]
+            job = (kind, parents, [x[:2] for x in hexes], anchors, root, ex, index, heard)
+            r, b = self._solve(current, job), self._solve(legacy, job)
+            for i, t in enumerate(truth):
+                n += 1
+                amb += r.hops[i][2] > 1
+                ok_map += r.map[i] == t
+                hit = r.hops[i][0] == t
+                ok_marg += hit
+                ok_legacy += b.map[i] == t
+                c = r.hops[i][1]
+                conf += c
+                cell = bins[min(9, int(c * 10))]
+                cell[0] += 1
+                cell[1] += c
+                cell[2] += hit
+        ece = sum(abs(c[2] - c[1]) for c in bins) / n
+        return {"ok": True, "packets": len(picked), "hops": n, "ambiguous_share": round(amb / n, 3),
+                "accuracy_map": round(ok_map / n, 4), "accuracy_marginal": round(ok_marg / n, 4),
+                "accuracy_legacy": round(ok_legacy / n, 4), "mean_confidence": round(conf / n, 4), "ece": round(ece, 4),
+                "reliability": [{"lo": k / 10, "hi": (k + 1) / 10, "n": c[0], "confidence": round(c[1] / c[0], 3) if c[0] else None,
+                                 "accuracy": round(c[2] / c[0], 3) if c[0] else None} for k, c in enumerate(bins)]}
 
     def _discover_requesters(self) -> dict[int, str]:
         """DISCOVER_RESP carries the SNR at which the *responding repeater* heard the request.
@@ -415,6 +592,7 @@ class Analyzer:
                 hops = fields.get("trace_hops") or []
                 snrs = fields.get("hop_snr") or []
                 res = p.get("res_chain", [])
+                pairs = p.get("pair_chain", [])
                 for i in range(min(len(snrs), len(res))):
                     pk, cf, _ = res[i]
                     if pk and cf >= CONF_CERTAIN:
@@ -423,13 +601,13 @@ class Analyzer:
                             touched_region = True
                             if pk in self.region_relays:
                                 region_relays[pk] = max(cf, region_relays.get(pk, 0.0))
-                    if i >= 1:
-                        u, cu, _ = res[i - 1]
-                        if u and pk and cu >= CONF_CERTAIN and cf >= CONF_CERTAIN:
-                            self.links.add(u, pk, snrs[i], "trace", self.dist(u, pk))
-                            if cu >= 0.9 and cf >= 0.9:
-                                self.rep_samples.append((u, pk, snrs[i], "trace"))
-                            self._edge(u, pk, cu * cf, p["hash"], first_ts)
+                    if i >= 1 and i < len(pairs) and pairs[i]:
+                        u, v, pj = pairs[i]          # joint posterior of the two ends of this hop
+                        if u and v and u != v and pj >= CONF_CERTAIN:
+                            self.links.add(u, v, snrs[i], "trace", self.dist(u, v))
+                            if pj >= 0.8:
+                                self.rep_samples.append((u, v, snrs[i], "trace"))
+                            self._edge(u, v, pj, p["hash"], first_ts)
                 hop_counts.append(len(snrs))
             elif route in (0, 1):
                 for (obs, ts, snr, rssi, path) in p["obs"]:
@@ -441,9 +619,8 @@ class Analyzer:
                         if origin and snr is not None:
                             self.links.add(origin, obs, snr, "obs", self.dist(origin, obs))
                         continue
-                    tree = p["res_tree"]
+                    tree, ptree = p["res_tree"], p.get("pair_tree", {})
                     res = [tree[tuple(path[:k + 1])] for k in range(len(path))]
-                    prev, prev_c = origin, 1.0 if origin else 0.0
                     for k, (pk, cf, _) in enumerate(res):
                         if pk:
                             self._relay(pk, p["hash"], ts, cf, obs)
@@ -452,9 +629,9 @@ class Analyzer:
                                 if pk in self.region_relays:
                                     region_relays[pk] = max(cf, region_relays.get(pk, 0.0))
                         transmitters.setdefault(tuple(path[:k + 1]), (pk, cf, k + 1))
-                        if prev and pk and prev_c * cf >= 0.5:
-                            self._edge(prev, pk, prev_c * cf, p["hash"], ts)
-                        prev, prev_c = pk, cf
+                        pair = ptree.get(tuple(path[:k + 1]))
+                        if pair and pair[0] and pair[1] and pair[2] >= 0.5:
+                            self._edge(pair[0], pair[1], pair[2], p["hash"], ts)
                     transmitters.setdefault((), (origin, 1.0 if origin else 0.0, 0))
                     last, lc, _ = res[-1]
                     if last and lc >= 0.7 and snr is not None and last != obs:
@@ -464,10 +641,9 @@ class Analyzer:
             else:  # direct routes: path shrinks as each hop removes itself
                 longest = max((o[4] for o in p["obs"]), key=len, default=[])
                 res = p.get("res_chain", [])
-                for i in range(len(res) - 1):
-                    (u, cu, _), (v, cv, _) = res[i], res[i + 1]
-                    if u and v and cu * cv >= 0.5:
-                        self._edge(u, v, cu * cv, p["hash"], first_ts, direct=True)
+                for pair in p.get("pair_chain", [])[1:]:
+                    if pair and pair[0] and pair[1] and pair[2] >= 0.5:
+                        self._edge(pair[0], pair[1], pair[2], p["hash"], first_ts, direct=True)
                 for (obs, ts, snr, rssi, path) in p["obs"]:
                     hop_counts.append(len(path))
                     k = len(longest) - len(path)
@@ -1155,6 +1331,7 @@ class Analyzer:
                         "last_h": round((now - e["last"]) / 3600, 1),
                     })
         q = dict(self.resolution_quality)
+        q["validation"] = self.validation
         ing = self.store.conn.execute(
             "SELECT source, SUM(packets), SUM(observations), SUM(decode_errors), SUM(hash_mismatch) FROM ingest_stats GROUP BY source").fetchall()
         sources = [{"source": r[0], "packets": r[1], "observations": r[2], "decode_errors": r[3], "hash_mismatch": r[4]} for r in ing]
@@ -1198,6 +1375,7 @@ class Analyzer:
             "radio": radio,
             "planner": self.plan,
             "coverage": self.coverage,
+            "models": {"resolver": {**self.resolver_model, "memory": self.memory_stats}},
         }
 
     # ------------------------------------------------------------ collisions
@@ -1853,6 +2031,32 @@ def _ago_h(h):
     return f"{h / 24:.0f} d"
 
 
+def rebuild_link_memory(store: Store, cfg: dict, days: int, now: float | None = None) -> dict:
+    """Recount the link memory from the stored packets of the last ``days`` days, one day at a
+    time (oldest first, each with a 24 h window), as if every run had happened."""
+    now = time.time() if now is None else now
+    store.clear_link_memory()
+    store.set_cursor("analysis:memory", "0.0")
+    store.conn.commit()
+    days_out = []
+    for k in range(days, 0, -1):
+        end = now - (k - 1) * 86400.0
+        an = Analyzer(store, {**cfg, "window_hours": 24.0}, now=end)
+        an.load()
+        jobs = {h: an._tree_jobs(p) for h, p in an.packets.items()}
+        an.resolver_base = Resolver(an.nodes)
+        prior, p_unk, role_w = an._resolver_learn(jobs)
+        day = [h for h, p in an.packets.items() if end - 86400.0 < (p["first_seen"] or 0.0) <= end]
+        counts = an._count_links(Resolver(an.nodes, prior, p_unk, role_w), jobs, day)
+        store.add_link_evidence({key: tuple(v) for key, v in counts.items()}, end, MEMORY_HALF_LIFE_S)
+        store.set_cursor("analysis:memory", repr(max((an.packets[h]["first_seen"] or 0.0 for h in day), default=end)))
+        store.put_state("resolver", an.persist_out["resolver"])
+        store.conn.commit()
+        days_out.append({"until": round(end), "packets": len(day), "links": len(counts)})
+    pairs, weight = store.conn.execute("SELECT count(*), COALESCE(sum(w), 0) FROM link_memory").fetchone()
+    return {"days": days_out, "pairs": pairs, "weight": round(weight, 1)}
+
+
 def persist(store: Store, analyzer: Analyzer, report: dict):
     """Save the run, per-node history and hourly aggregates (baselines for later runs)."""
     c = store.conn
@@ -1891,6 +2095,10 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
     # learned model state (warm starts): the analysis computes it, only this function writes it
     for name, value in analyzer.persist_out.items():
         store.put_state(name, value)
+    links = getattr(analyzer, "persist_out_links", None)
+    if links is not None:
+        store.add_link_evidence(links["counts"], analyzer.now, MEMORY_HALF_LIFE_S)
+        store.set_cursor("analysis:memory", repr(float(links["cursor"])))
     c.commit()
     hist = c.execute("SELECT ts, score, pillars_json, summary_json FROM runs ORDER BY ts DESC, id DESC LIMIT 400").fetchall()
     report["score"]["history"] = [

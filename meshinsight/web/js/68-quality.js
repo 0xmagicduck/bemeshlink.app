@@ -34,4 +34,42 @@
       { key: "adverts", name: tr("Adverts"), num: true },
     ], CK.nodes, { sort: "category", onClick: openNode });
     prefixOverview();
+    resolverCards();
+  }
+  // the built-in validation (2-3 byte hops truncated to 1 byte) and the learned distance prior
+  function resolverCards() {
+    const V = D.quality.validation, M = D.models?.resolver;
+    if (!V || !V.ok) {
+      $("#q-val-cap").textContent = tr("No packet in this window has every hop on a 2- or 3-byte hash with a single candidate, so the check could not run.");
+      $("#q-val").innerHTML = "";
+      $("#q-rel").innerHTML = "";
+    } else {
+      $("#q-val-cap").textContent = tr`${fmt(V.packets, 0)} packets whose ${fmt(V.hops, 0)} hops are known for sure (2- or 3-byte hashes, one candidate each) are cut back to 1 byte and resolved again, without their own share of the link memory. ${pct(V.ambiguous_share)} of those hops then match several repeaters.`;
+      $("#q-val").innerHTML = [
+        [tr("Right repeater, joint path"), pct(V.accuracy_map, 1)],
+        [tr("Version 1 prior, no memory"), pct(V.accuracy_legacy, 1)],
+        [tr("Mean confidence"), pct(V.mean_confidence, 1)],
+        [tr("Calibration error (ECE)"), pct(V.ece, 1)],
+      ].map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join("");
+      const R = V.reliability.filter((b) => b.n >= 5);
+      lineChart($("#q-rel"), {
+        x: R.map((b) => b.confidence), height: 180, yMin: 0, yMaxFixed: 1, fmtY: (v) => pct(v), fmtX: (v) => pct(v),
+        series: [{ name: tr("Share right"), values: R.map((b) => b.accuracy), color: cssv("--s1") }],
+        band: R.map((b) => b.confidence), bandName: tr("Perfect calibration"),
+        extra: (k) => row(tr("Hops"), fmt(R[k].n, 0)),
+        label: tr`Reliability: share of hops resolved right against the confidence given, ${R.length} confidence classes.`,
+      });
+    }
+    if (!M) { $("#q-prior").innerHTML = emptyNote(tr("No learned prior in this snapshot.")); return; }
+    const P = M.prior, L = M.legacy, mids = P.mids_km;
+    const norm = (vals) => vals.map((v) => v / vals[0]);
+    $("#q-prior-cap").textContent = P.source === "learned"
+      ? tr`Learned from ${fmt(M.learned_from.linked_pairs, 0)} links between ${fmt(M.learned_from.active_located, 0)} located nodes, seen on unambiguous hops only. A node without a position counts as ${pct(P.kbar / P.values[0], 1)} of a next-door neighbour (it was ${pct(L.kbar / L.values[0], 0)} in version 1). Relays absent from the directory: ${pct(M.p_unk, 1)}. Room servers relay ${pct(M.role_w["3"] ?? 1, 0)} as often as repeaters.`
+      : tr("Too few unambiguous links in this window: the version 1 prior is used.");
+    lineChart($("#q-prior"), {
+      x: mids.map((_, i) => i), height: 200, yMin: 0, yMaxFixed: 1, fmtY: (v) => pct(v), fmtX: (i) => `${fmt(mids[Math.round(i)], mids[Math.round(i)] < 1 ? 2 : 0)} km`,
+      series: [{ name: tr("Learned, relative to 0 km"), values: norm(P.values), color: cssv("--s1") }],
+      band: norm(L.values), bandName: tr("Version 1"),
+      label: tr("Plausibility of a radio link against distance, learned and version 1, relative to two nodes side by side."),
+    });
   }

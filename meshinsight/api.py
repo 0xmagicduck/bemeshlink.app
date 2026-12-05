@@ -42,6 +42,7 @@ SECTIONS = {
     "coverage": "Probability of reaching the main mesh: grid over the region, devices and the repeaters it counts",
     "uptime": "Availability record: history depth, collector coverage, mean availability, incidents, MTBF and MTTR",
     "prefixes": "Path-hash prefix holders around the region, weighted by activity, for choosing a free prefix",
+    "models": "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
 IDENTIFIERS = {"nodes": "pk", "observers": "id"}

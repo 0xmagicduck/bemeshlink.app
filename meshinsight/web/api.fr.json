@@ -73,5 +73,6 @@
   "Latitude in degrees, with lon; the region centre by default": "Latitude en degrés, avec lon ; centre de la région par défaut",
   "Longitude in degrees, with lat": "Longitude en degrés, avec lat",
   "Suggestions to return": "Nombre de suggestions",
-  "A public key or its first bytes, to check at this point": "Une clé publique ou ses premiers octets, à vérifier à cet endroit"
+  "A public key or its first bytes, to check at this point": "Une clé publique ou ses premiers octets, à vérifier à cet endroit",
+  "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory": "Paramètres appris des modèles : a priori de distance du résolveur de sauts, taux de nœuds inconnus, poids des rôles et mémoire des liens"
 }
