@@ -209,7 +209,8 @@ def build(report):
     important_down = any(i["kind"] == "repeaters_down" for i in insights)
     lvl, reasons = level(share, len(in_service), flow, score, stale_h, important_down)
     sentence, sentence_fr = _sentences(region, region_fr, lvl, up, len(in_service), down, flow, stale_h)
-    cov = (report.get("planner") or {}).get("coverage") or {}
+    # reaching the main mesh (coverage.py); the planner's best single link if that is missing
+    cov = report.get("coverage") if (report.get("coverage") or {}).get("ok") else (report.get("planner") or {}).get("coverage") or {}
     problems = [{k: i.get(k) for k in ("kind", "severity", "simple_title", "simple_title_fr", "action", "action_fr")}
                 | {"nodes": i.get("nodes", [])[:8]}
                 for i in insights if i.get("audience") == "simple" and i["severity"] in ("critical", "warning")][:MAX_PROBLEMS]

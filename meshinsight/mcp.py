@@ -7,8 +7,9 @@ import sys
 from . import __version__
 from .api import (
     APIError, COLLECTIONS, DEFAULT_LIMIT, IDENTIFIERS, MAX_LIMIT, MAX_OFFSET, NODE_STATUSES, SECTIONS,
-    json_bytes, section_data,
+    json_bytes, reach_data, section_data,
 )
+from .coverage import DEVICES
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 RESOURCES = {
@@ -38,6 +39,14 @@ TOOLS = {
                         "properties": {"section": {"type": "string", "enum": sorted(IDENTIFIERS)},
                                        "id": {"type": "string", "minLength": 1}}},
     },
+    "check_reach": {
+        "description": "Can a MeshCore radio at this point reach the Brussels main mesh? Returns the probability for a handheld "
+                       "in the street, at a window and with a roof antenna, the repeaters most likely to answer, and advice.",
+        "inputSchema": {"type": "object", "required": ["lat", "lon"], "additionalProperties": False,
+                        "properties": {"lat": {"type": "number", "minimum": -90, "maximum": 90},
+                                       "lon": {"type": "number", "minimum": -180, "maximum": 180},
+                                       "device": {"type": "string", "enum": list(DEVICES), "default": "street"}}},
+    },
 }
 
 
@@ -56,6 +65,10 @@ def _call(snapshot, params, protocol):
     try:
         if not isinstance(args, dict) or not set(schema["required"]) <= args.keys() or args.keys() - schema["properties"].keys():
             raise APIError(400, "Invalid tool arguments")
+        if name == "check_reach":
+            if any(isinstance(args[k], bool) or not isinstance(args[k], (int, float)) for k in ("lat", "lon")):
+                raise APIError(400, "lat and lon must be numbers")
+            return _result(reach_data(snapshot, args), protocol)
         section = args["section"]
         if section not in schema["properties"]["section"]["enum"]:
             raise APIError(400, "Invalid section for this tool")
@@ -66,6 +79,10 @@ def _call(snapshot, params, protocol):
         data = section_data(snapshot, section, filters, key)
     except APIError as exc:
         return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+    return _result(data, protocol)
+
+
+def _result(data, protocol):
     result = {"content": [{"type": "text", "text": json_bytes(data).decode()}]}
     if protocol >= "2025-06-18":
         result["structuredContent"] = data

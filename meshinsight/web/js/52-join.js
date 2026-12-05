@@ -21,7 +21,7 @@
     const named = reg.filter((n) => /^BE-[A-Z0-9]+-/i.test(n.name));
     const example = (named.filter((n) => /^BE-BRU-/i.test(n.name)).sort((a, b) => b.importance - a.importance)[0] || named[0])?.name;
     const steps = [
-      [tr("Get a radio"), esc(tr("A LoRa radio for the 868 MHz band that MeshCore supports. To chat from your phone, a small companion radio. To extend the mesh, a repeater installed outdoors and as high as possible."))],
+      [tr("Get a radio"), `${esc(tr("A LoRa radio for the 868 MHz band that MeshCore supports. To chat from your phone, a small companion radio. To extend the mesh, a repeater installed outdoors and as high as possible."))} <a href="#map?reach=1">${esc(tr("Check first whether a handheld works where you live"))}</a>`],
       [tr("Install MeshCore"), `${esc(tr("Use the official web flasher, linked from the MeshCore documentation: the companion firmware for a phone, the repeater firmware for a fixed site."))} <a href="https://docs.meshcore.io/" target="_blank" rel="noopener noreferrer">docs.meshcore.io ↗</a>`],
       [tr("Set the radio"), esc(tr`Enter the settings above (${line}) in the app or in the repeater settings.`)],
       [tr("Choose a name"), esc(named.length >= reg.length / 3 && example ? tr`${named.length} of the ${reg.length} repeaters in the region follow the BE-AREA-NAME pattern, for example ${example}. Following it makes your node easy to place.` : tr("Pick a name that says where the node is, so others can place it."))],

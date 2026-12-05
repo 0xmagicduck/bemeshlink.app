@@ -57,5 +57,13 @@
   "Exact observer ID": "Identifiant exact de l’observateur",
   "Any": "Tous",
   "true": "Dans la région",
-  "false": "Hors région"
+  "false": "Hors région",
+  "Probability of reaching the main mesh: grid over the region, devices and the repeaters it counts": "Probabilité de joindre le maillage principal : grille sur la région, types d’appareil et répéteurs pris en compte",
+  "Can a radio at this point reach the main mesh? Probability per device, best repeaters and advice": "Une radio à cet endroit peut-elle joindre le maillage principal ? Probabilité par appareil, meilleurs répéteurs et conseil",
+  "Latitude in degrees": "Latitude en degrés",
+  "Longitude in degrees": "Longitude en degrés",
+  "Handheld in the street, at a window, or antenna on the roof": "Portable dans la rue, à la fenêtre, ou antenne sur le toit",
+  "street": "rue",
+  "window": "fenêtre",
+  "roof": "toit"
 }

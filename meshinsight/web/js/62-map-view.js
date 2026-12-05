@@ -14,19 +14,26 @@
     addTiles(map, host);
     const reg = D.meta.region;
     L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), weight: 1.2, dashArray: "4 4", fillColor: cssv("--s1"), fillOpacity: 0.05, interactive: false }).addTo(map);
-    // links: thin, weighted by packets; bridges on top in the accent colour. Simple mode starts
-    // without them (the layer switch adds them); the choice is kept in the URL (links=1/0, obs=1/0).
+    // links: thin, weighted by packets, drawn on a canvas; bridges on top in the accent colour.
+    // Simple mode starts with the coverage and without links or observers; Expert the other way
+    // round. The layer switch changes that and the choice is kept in the URL (cov, links, obs, relief).
     const simple = mode === "simple";
     const linkLayer = L.layerGroup(), obsLayer = L.layerGroup();
-    const showLinks = route.params.links ? route.params.links === "1" : !simple;
-    const showObs = route.params.obs ? route.params.obs === "1" : !simple;
+    const covLayer = D.coverage?.ok ? coverageLayer(D.coverage.grid) : null;
+    const reliefLayer = D.planner?.terrain ? terrainLayer(D.planner.terrain) : null;
+    const LAYERS = [[covLayer, "cov", simple, tr("Coverage for a handheld in the street")], [linkLayer, "links", !simple, tr("Links between repeaters")],
+      [obsLayer, "obs", !simple, tr("Observers")], [reliefLayer, "relief", false, tr("Elevation data")]].filter(([layer]) => layer);
+    const shown = (key, def) => (route.params[key] ? route.params[key] === "1" : def);
+    const canvas = L.canvas({ padding: 0.5 });
+    const linesOf = new Map();       // node -> its links, highlighted while the node is hovered
     const maxW = Math.max(...D.edges.map((e) => e.w), 1);
     const edges = [...D.edges].sort((x, y) => (x.bridge === y.bridge ? 0 : x.bridge ? 1 : -1));
     const fit = [];
     for (const e of edges) {
       const a = pos.get(e.a), b = pos.get(e.b);
       if (!a || !b) continue;
-      const line = L.polyline([a, b], { color: e.bridge ? cssv("--s2") : cssv("--ink-2"), weight: 0.8 + 3 * Math.log1p(e.w) / Math.log1p(maxW), opacity: e.bridge ? 0.95 : 0.4 }).addTo(linkLayer);
+      const line = L.polyline([a, b], { renderer: canvas, color: e.bridge ? cssv("--s2") : cssv("--ink-2"), weight: 0.8 + 3 * Math.log1p(e.w) / Math.log1p(maxW), opacity: e.bridge ? 0.95 : 0.4 }).addTo(linkLayer);
+      for (const pk of [e.a, e.b]) { if (!linesOf.has(pk)) linesOf.set(pk, []); linesOf.get(pk).push([line, e.bridge]); }
       line.bindTooltip(`<b>${esc(nameOf(e.a))} ↔ ${esc(nameOf(e.b))}</b>${row(tr("Packets over link"), fmt(e.w, 0))}${row(tr("Distance"), fmt(e.d, 1) + " km")}${row(tr("Measured SNR →"), e.snr_ab === null ? "—" : fmt(e.snr_ab, 1) + " dB")}${row(tr("Measured SNR ←"), e.snr_ba === null ? "—" : fmt(e.snr_ba, 1) + " dB")}${row(tr("Model, weakest way"), weakest(e) === null ? "—" : fmt(weakest(e), 1) + " dB")}${e.bridge ? row(tr("Bridge"), tr("only link holding a part of the mesh")) : ""}${row(tr("Last used"), ago(e.last_h))}`, { sticky: true, className: "mi-tip" });
       line.on("mouseover", () => line.setStyle({ opacity: 1, color: e.bridge ? cssv("--s2") : cssv("--s1") }));
       line.on("mouseout", () => line.setStyle({ opacity: e.bridge ? 0.95 : 0.4, color: e.bridge ? cssv("--s2") : cssv("--ink-2") }));
@@ -42,6 +49,8 @@
       const mk = L.marker(pos.get(n.pk), { icon, keyboard: false, riseOnHover: true, zIndexOffset: big ? 1000 : 0 }).addTo(map);
       mk.bindTooltip(`<b>${esc(n.name)}</b>${row(tr("Status"), esc(st(n.status).label))}${row(tr("P(alive)"), fmt(n.p_alive, 2))}${row(tr("Last evidence"), ago(n.gap_h))}${row(tr("Relays 24 h"), compact(n.relays_24h))}${row(tr("Links"), n.degree)}${n.articulation ? row(tr("Cut vertex"), n.cuts_off.length + tr(" node(s) depend on it")) : ""}`, { className: "mi-tip", direction: "top", offset: [0, -8] });
       mk.on("click", () => openNode(n.pk));
+      mk.on("mouseover", () => map.hasLayer(linkLayer) && (linesOf.get(n.pk) || []).forEach(([line]) => { line.setStyle({ color: cssv("--s1"), opacity: 1 }); line.bringToFront(); }));
+      mk.on("mouseout", () => (linesOf.get(n.pk) || []).forEach(([line, bridge]) => line.setStyle({ color: bridge ? cssv("--s2") : cssv("--ink-2"), opacity: bridge ? 0.95 : 0.4 })));
       if (big) fit.push(pos.get(n.pk));
     }
     for (const o of D.observers) {
@@ -50,18 +59,28 @@
       L.marker([o.lat, o.lon], { icon, keyboard: false }).addTo(obsLayer)
         .bindTooltip(`<b>${esc(o.name)}</b>${row(tr("Observer"), esc(o.iata || ""))}${row(tr("Observations"), compact(o.observations))}`, { className: "mi-tip", direction: "top", offset: [0, -6] });
     }
-    if (showLinks) linkLayer.addTo(map);
-    if (showObs) obsLayer.addTo(map);
-    L.control.layers(null, { [tr("Links between repeaters")]: linkLayer, [tr("Observers")]: obsLayer }, { collapsed: false, position: "topright" }).addTo(map);
+    for (const [layer, key, def] of LAYERS) if (shown(key, def)) layer.addTo(map);
+    if (covLayer) covLayer.bringToBack();
+    L.control.layers(null, Object.fromEntries(LAYERS.map(([layer, , , label]) => [label, layer])), { collapsed: !!matchMedia("(max-width: 680px)").matches, position: "topright" }).addTo(map);
     map.on("overlayadd overlayremove", (ev) => {
-      const on = ev.type === "overlayadd", def = !simple;   // both layers start on in Expert, off in Simple
-      setParams({ [ev.layer === linkLayer ? "links" : "obs"]: on === def ? "" : on ? "1" : "0" });
+      const entry = LAYERS.find(([layer]) => layer === ev.layer);
+      if (!entry) return;
+      const on = ev.type === "overlayadd";
+      setParams({ [entry[1]]: on === entry[2] ? "" : on ? "1" : "0" });
+      if (covLayer && on) covLayer.bringToBack();
+      if (ev.layer === covLayer) $("#cov-legend").hidden = !on;
     });
+    $("#cov-legend").hidden = !covLayer || !map.hasLayer(covLayer);
+    // a click on the map (not on a repeater) checks that place: "Can I connect here?"
+    map.on("click", (ev) => reachCheck(ev.latlng.lat, ev.latlng.lng));
     // initial view: the region and every link that touches it
     const home = fit.length ? L.latLngBounds(fit) : L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2600);
     const goHome = () => map.fitBounds(home, { padding: [24, 24], maxZoom: 13 });
     const goRegion = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2300), { padding: [10, 10] });
-    goRegion();   // the dashboard is about the region: start there, "Whole graph" shows where its links go
+    fitWhenVisible(map, goRegion);   // the dashboard is about the region: start there, "Whole graph" shows where its links go
+    homeControl(map, goRegion);
+    reachPanel();
+    if (route.params.reach === "1") requestAnimationFrame(() => { $("#reach-card").scrollIntoView({ block: "start" }); $("#reach-locate").focus({ preventScroll: true }); });
     $("#map-reset").onclick = goHome;
     $("#map-region").onclick = goRegion;
     // resilience list

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,10 +13,12 @@ from threading import Event, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__
+from . import coverage as COV
 
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
 OPENAPI_PATH = f"{PREFIX}/openapi.json"
+REACH_PATH = f"{PREFIX}/reach"
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
     "meta": "Analysis window, data freshness and packet counts",
@@ -33,6 +36,7 @@ SECTIONS = {
     "quality": "Packet path inference quality",
     "radio": "Censored radio model, receiver estimates and calibration",
     "planner": "Coverage, candidate sites and planned upgrades",
+    "coverage": "Probability of reaching the main mesh: grid over the region, devices and the repeaters it counts",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
 IDENTIFIERS = {"nodes": "pk", "observers": "id"}
@@ -56,6 +60,13 @@ class Snapshot:
     def __init__(self, path: Path):
         self.path = path
         self._cached = None
+        self._terrain = (None, None)
+
+    def terrain(self, report):
+        """The report's terrain grid, parsed once per snapshot."""
+        if self._terrain[0] is not report:
+            self._terrain = (report, COV.from_report(report.get("planner") or {}))
+        return self._terrain[1]
 
     def read(self):
         try:
@@ -174,6 +185,31 @@ def section_data(snapshot, section, params=None, key=None):
     return {"generated": meta.get("generated"), "computed_at": meta.get("computed_at"), "data": data}
 
 
+def reach_data(snapshot, params):
+    """Can a radio at (lat, lon) reach the main mesh? Same computation as the dashboard."""
+    if params.keys() - {"lat", "lon", "device"} or not {"lat", "lon"} <= params.keys():
+        raise APIError(400, "reach takes lat, lon and optionally device")
+    try:
+        lat, lon = float(params["lat"]), float(params["lon"])
+    except (TypeError, ValueError):
+        raise APIError(400, "lat and lon must be numbers") from None
+    if isinstance(params["lat"], bool) or isinstance(params["lon"], bool) or not (
+            math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        raise APIError(400, "lat and lon must be valid coordinates")
+    device = params.get("device", "street")
+    if device not in COV.DEVICES:
+        raise APIError(400, "device must be street, window or roof")
+    report = snapshot.read()
+    try:
+        data = COV.reach_from_report(report, lat, lon, device, terrain=snapshot.terrain(report))
+    except LookupError:
+        raise APIError(404, "Coverage unavailable in this snapshot") from None
+    except ValueError as exc:
+        raise APIError(400, str(exc)) from None
+    meta = report["meta"]
+    return {"generated": meta.get("generated"), "computed_at": meta.get("computed_at"), "data": data}
+
+
 def openapi(origin="/"):
     def parameter(name, description, schema, location="query"):
         return {"name": name, "description": description, "in": location,
@@ -208,6 +244,13 @@ def openapi(origin="/"):
     paths = {f"{PREFIX}/report": operation("Complete analysis snapshot", {"type": "object", "properties": {
         name: {"type": "array", "items": obj} if name in COLLECTIONS else obj for name in SECTIONS
     }})}
+    paths[REACH_PATH] = operation(
+        "Can a radio at this point reach the main mesh? Probability per device, best repeaters and advice",
+        envelope(obj),
+        [{**parameter("lat", "Latitude in degrees", {"type": "number", "minimum": -90, "maximum": 90}), "required": True},
+         {**parameter("lon", "Longitude in degrees", {"type": "number", "minimum": -180, "maximum": 180}), "required": True},
+         parameter("device", "Handheld in the street, at a window, or antenna on the roof",
+                   {"type": "string", "enum": list(COV.DEVICES), "default": "street"})])
     for section, title in SECTIONS.items():
         parameters = []
         if section in COLLECTIONS:
@@ -353,6 +396,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
                     self._send(200, docs[path.removeprefix("/")], "text/html; charset=utf-8", head)
                 elif not path or path.removeprefix("/") in PUBLIC_FILES:
                     self._static(path.removeprefix("/") or "index.html", head)
+                elif path == REACH_PATH:
+                    self._respond(200, reach_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path == f"{PREFIX}/push" and not query:
                     self._respond(200, {"public_key": push.public_key if push else None}, head)
                 elif path == PREFIX and not query:
@@ -371,6 +416,10 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None):
                 self._respond(exc.status, {"error": str(exc)}, head)
             except ValueError:
                 self._respond(400, {"error": "Invalid request"}, head)
+
+        def log_request(self, code="-", size="-"):
+            # the path only: a query string can carry a position (/reach)
+            self.log_message('"%s %s" %s %s', self.command, urlsplit(self.path).path, str(code), str(size))
 
         def _respond(self, status, value, head=False, allow=None):
             self._send(status, json_bytes(value), "application/json; charset=utf-8", head, allow)

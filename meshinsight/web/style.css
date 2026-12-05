@@ -56,6 +56,9 @@ a.brand { color: inherit; text-decoration: none; }
 .btn:hover { background: var(--surface-2); }
 .btn[aria-pressed="true"] { border-color: var(--s1); color: var(--s1); }
 .btn.icon { width: 40px; height: 40px; padding: 0; }
+.btn.primary { background: var(--s1); border-color: var(--s1); color: var(--on-strong); font-weight: 650; }
+.btn.primary:hover { filter: brightness(1.08); background: var(--s1); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
 .locale { font-weight: 720; }
 .mode-switch { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--ring); border-radius: 10px; background: var(--surface); }
 .mode-switch button { border: 0; background: none; color: var(--ink-2); font: inherit; font-size: .82rem; padding: 6px 11px; border-radius: 7px; cursor: pointer; min-height: 32px; }
@@ -296,6 +299,36 @@ svg .clickable { cursor: pointer; }
 .leaflet-tooltip.mi-tip b { font-weight: 650; } .leaflet-tooltip.mi-tip .r { display: flex; justify-content: space-between; gap: 14px; }
 .leaflet-tooltip.mi-tip::before { display: none; }
 
+/* ---------------------------------------------------- can I connect here? */
+.map-grid { align-items: start; }
+.reach .reach-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 10px 0 12px; }
+.reach .reach-tools label { display: inline-flex; align-items: center; gap: 6px; font-size: .82rem; color: var(--ink-2); }
+.reach-result { border-top: 1px solid var(--grid); padding-top: 12px; }
+.reach-result h3 { font-size: .85rem; margin: 14px 0 6px; }
+.reach-verdict { display: flex; align-items: center; gap: 14px; }
+.reach-pct { font-size: 2.2rem; font-weight: 760; letter-spacing: -.02em; color: var(--s1); font-variant-numeric: tabular-nums; }
+.reach-verdict b { display: block; font-size: 1.05rem; }
+.reach-verdict .muted { font-size: .8rem; }
+.meter { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin: 10px 0 8px; }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--s1); }
+.reach-devices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.reach-dev { display: grid; gap: 2px; text-align: left; border: 1px solid var(--ring); background: var(--surface); color: var(--ink); border-radius: 9px; padding: 8px 10px; font: inherit; cursor: pointer; }
+.reach-dev span { font-size: .74rem; color: var(--ink-2); }
+.reach-dev b { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.reach-dev[aria-pressed="true"] { border-color: var(--s1); background: var(--s1-wash); }
+.reach-best { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: .84rem; }
+.reach-best li span { margin-left: 6px; font-size: .78rem; }
+.reach-result .note { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: .8rem; }
+.reach-note { margin-top: 12px; }
+.leaflet-tooltip.mi-tip.reach-tip { min-width: 0; padding: 4px 8px; white-space: nowrap; }
+.cov-legend i { background: var(--s1); }
+.cov-legend .cov-hi { opacity: .6; } .cov-legend .cov-mid { opacity: .38; } .cov-legend .cov-lo { opacity: .2; }
+.reach-best .nlink { border: 0; padding: 0; background: none; text-decoration: underline; text-underline-offset: 2px; }
+.leaflet-container .mi-home a { display: grid; place-items: center; }
+/* the vendored Leaflet CSS points at images/layers.png, which the embedded page does not ship */
+.leaflet-container .leaflet-control-layers-toggle, .leaflet-retina .leaflet-control-layers-toggle { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23526570' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 8l10 5 10-5-10-5Z'/%3E%3Cpath d='m2 13 10 5 10-5M2 17.5l10 5 10-5'/%3E%3C/svg%3E"); background-size: 22px 22px; }
+.reach .reach-note { margin-top: 16px; }
+
 /* ---------------------------------------------------------------- planner */
 .plan-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; }
 #pl-obj .btn[aria-pressed="true"] { background: var(--s1-wash); }
@@ -318,7 +351,7 @@ svg .clickable { cursor: pointer; }
 footer { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; border-top: 1px solid var(--ring); padding-top: 16px; color: var(--ink-2); font-size: .78rem; margin-top: 30px; }
 
 /* ---------------------------------------------------------------- small screens */
-@media (max-width: 960px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 960px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } .map-grid .reach { order: -1; } }
 @media (max-width: 890px) { .grid2, .grid3, .overview-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 680px) {
   header.top { flex-wrap: wrap; gap: 12px; padding: 16px 0 12px; }

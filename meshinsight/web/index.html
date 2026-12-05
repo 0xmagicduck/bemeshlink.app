@@ -75,7 +75,8 @@
     <section class="kpis home-kpis" id="home-kpis" aria-label="Key figures"></section>
     <div class="overview-grid">
       <div class="card"><h2>What needs attention</h2><ul class="insights" id="home-problems"></ul></div>
-      <div class="card"><div class="card-heading"><h2>Repeaters on the map</h2><button class="btn" data-view="map">Open the map</button></div><div id="home-map" class="home-map"></div></div>
+      <div class="card"><div class="card-heading"><h2>Repeaters on the map</h2><a class="btn primary" href="#map?reach=1">Can I connect here?</a></div><div id="home-map" class="home-map"></div>
+        <p class="cap">The shaded areas show where a handheld radio in the street is likely to reach the mesh.</p></div>
     </div>
     <div class="card home-next">
       <h2>Going further</h2>
@@ -129,11 +130,12 @@
   </section>
 
   <section class="panel" id="tab-map">
+    <div class="plan-grid map-grid">
     <div class="card mapbox">
       <h2 data-for="expert">Relay graph inferred from packet paths</h2>
       <h2 data-for="simple">Repeaters of the region</h2>
-      <p class="cap" data-for="simple">Each symbol is a repeater, coloured by its state. Tap one for its detail. The layer switch on the map shows the links between repeaters.</p>
-      <p class="cap" data-for="expert">Links are consecutive hops seen in paths, weighted by packets that crossed them. The orange lines are bridges (a single link holding part of the mesh). Ringed nodes are cut vertices. The dashed circle is the analysed region. Hover for details, click a node to open it.</p>
+      <p class="cap" data-for="simple">Each symbol is a repeater, coloured by its state: tap one for its detail. The shaded areas show where a handheld radio in the street is likely to reach the mesh; tap anywhere else to check that place. The layer switch on the map adds the links between repeaters.</p>
+      <p class="cap" data-for="expert">Links are consecutive hops seen in paths, weighted by packets that crossed them. The orange lines are bridges (a single link holding part of the mesh). Ringed nodes are cut vertices. The dashed circle is the analysed region. Hover a node to highlight its links, click it to open it; click elsewhere to check whether a radio there reaches the mesh.</p>
       <div class="legend">
         <span><i class="lg-up"></i>Up</span><span><i class="lg-uncertain"></i>Uncertain</span>
         <span><i class="lg-likely-down"></i>Likely down</span><span><i class="lg-down"></i>Down</span>
@@ -141,8 +143,20 @@
         <span><i class="lg-outside"></i>Outside the region</span>
         <span data-for="expert"><i class="lg-bridge"></i>Bridge link</span><span data-for="expert"><i class="lg-observer"></i>Observer (not a node)</span>
       </div>
-      <div class="mapctl"><button class="btn" id="map-region">Region</button><button class="btn" id="map-reset">Whole graph</button></div>
+      <div class="legend cov-legend" id="cov-legend" hidden><span>Handheld in the street, chance of reaching the mesh:</span><span><i class="cov-hi"></i>80% or more</span><span><i class="cov-mid"></i>50 to 80%</span><span><i class="cov-lo"></i>20 to 50%</span></div>
+      <div class="mapctl" data-for="expert"><button class="btn" id="map-region">Region</button><button class="btn" id="map-reset">Whole graph</button></div>
       <div id="mapview"></div>
+    </div>
+    <aside class="card reach" id="reach-card" aria-labelledby="reach-title">
+      <h2 id="reach-title">Can I connect here?</h2>
+      <p class="cap">Tap the map where you want to use a MeshCore radio, or use your position. The calculation runs in your browser: your position is not sent anywhere.</p>
+      <div class="reach-tools">
+        <button class="btn primary" id="reach-locate" type="button">Use my position</button>
+        <label>Device <select id="reach-device" class="btn"><option value="street">Handheld in the street</option><option value="window">At a window or on a balcony</option><option value="roof">Antenna on the roof</option></select></label>
+      </div>
+      <div id="reach-result" class="reach-result" aria-live="polite"><p class="muted">Tap the map or use your position to see the chance of reaching the mesh from there.</p></div>
+      <p class="cap reach-note">Estimated from the radio model fitted on the region’s packets and from terrain at 1 km resolution; single buildings are not modelled. <a href="#help">How it works</a></p>
+    </aside>
     </div>
     <div class="card" data-for="expert"><h2>Single points of failure</h2><p class="cap">Cut vertices among live repeaters: removing one disconnects these nodes from the main mesh.</p><ul class="insights" id="cuts"></ul></div>
   </section>

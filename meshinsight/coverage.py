@@ -1,0 +1,235 @@
+"""Can I connect here? Probability that a radio at a given point reaches the main mesh.
+
+For a point and a device (handheld in the street, at a window, antenna on the roof), each live
+repeater v of the main mesh (the largest connected group of live repeaters) is reached when the
+link works both ways, with the radio model's blockage and shadowing integrated out:
+
+    p_v(delta) = min(p_link(d, dev + delta -> b_v), p_link(e_v -> dev + delta)),
+
+the diffraction loss over the terrain taken at the device's height. delta is the device's own
+unknown effect (site, clutter, antenna) and is common to all of its links: delta ~ N(0, sigma^2),
+sigma being the radio model's spread of transmit effects.
+
+Links leaving in the same direction cross the same nearby buildings and terrain, so they are not
+independent chances: within each 45-degree sector only the best repeater counts (the links of a
+sector are taken as fully dependent), and given delta the eight sectors fail independently:
+
+    P(reach) = E_delta[1 - prod_sectors (1 - max_{v in sector} p_v(delta))],
+
+integrated by Gauss-Hermite quadrature: 5 nodes for a point, 3 for the map grid. Counting every
+link as an independent chance would let dozens of long shots at a fraction of a percent each add
+up to a sizeable probability far from any repeater; both the shared delta and the sectors make
+P(reach) lower than that independent formula with the same averaged links, never higher.
+
+The inputs are the report's own (planner.model, planner.nodes, planner.terrain and
+coverage.main), so the dashboard's JavaScript port and the API return the same numbers.
+"""
+from __future__ import annotations
+
+import base64
+import math
+
+from .planner import P_FLOOR, Proj, _bearing
+from .radio import p_link, range_km
+from .terrain import REPEATER_HEIGHT_M, Terrain
+
+# probabilists' Gauss-Hermite nodes and weights (weights sum to 1): E[f(Z)], Z ~ N(0, 1)
+GH = {
+    1: ((0.0, 1.0),),
+    3: ((-math.sqrt(3), 1 / 6), (0.0, 2 / 3), (math.sqrt(3), 1 / 6)),
+    5: ((-2.856970013872806, 0.011257411327720691), (-1.355626179974266, 0.22207592200561266), (0.0, 8 / 15),
+        (1.355626179974266, 0.22207592200561266), (2.856970013872806, 0.011257411327720691)),
+}
+# device -> (effect in dB against an average, mostly rooftop node; antenna height in metres)
+DEVICES = {"street": (-10.0, 1.5), "window": (-5.0, 6.0), "roof": (0.0, 10.0)}
+GRID_KM = 1.0
+SECTORS = 8                    # links in the same 45-degree sector count as one chance
+GRID_NODATA = 255              # grid byte outside the region; 0..250 encode P(reach)
+MAX_DISTANCE_KM = 60.0         # the API refuses points farther than this from the region centre
+ADVICE = ("street_good", "street_likely", "window", "roof", "repeater")
+
+
+def sector_of(dx: float, dy: float) -> int:
+    """Compass sector (0 = north, clockwise) of the direction (dx east, dy north), as planner._bearing."""
+    a = (math.degrees(math.atan2(dx, dy)) + 360) % 360
+    return int((a + 180 / SECTORS) // (360 / SECTORS)) % SECTORS
+
+
+def devices(cfg: dict | None = None) -> dict:
+    """The device table; the street handheld follows the planner's companion_offset_db."""
+    out = dict(DEVICES)
+    street = (cfg or {}).get("companion_offset_db")
+    if street is not None:
+        out["street"] = (float(street), DEVICES["street"][1])
+        out["window"] = (float(street) / 2, DEVICES["window"][1])
+    return out
+
+
+def advice(by_device: dict) -> str:
+    """One key the dashboard turns into a sentence: what would connect this place."""
+    if by_device["street"] >= 0.8:
+        return "street_good"
+    if by_device["street"] >= 0.5:
+        return "street_likely"
+    if by_device["window"] >= 0.5:
+        return "window"
+    if by_device["roof"] >= 0.5:
+        return "roof"
+    return "repeater"
+
+
+class Reach:
+    """``model``: radio model parameters (mu, beta, xbar, c, tau, block_a0, block_a1).
+    ``nodes``: {pk: [lat, lon, tx_effect, rx_effect, ...]} as in the report's planner.nodes.
+    ``main``: the main-mesh repeaters a device has to reach. ``names``: optional {pk: name}."""
+
+    def __init__(self, model: dict, nodes: dict, main, center, *, sigma_db: float, terrain: Terrain | None = None,
+                 table: dict | None = None, names: dict | None = None):
+        self.model = dict(model)          # range_km caches into the dict: keep the caller's clean
+        self.P = Proj(*center)
+        self.center = tuple(center)
+        self.sigma = max(0.0, float(sigma_db))
+        self.terrain = terrain
+        self.table = table or dict(DEVICES)
+        self.names = names or {}
+        main = set(main)
+        self.nodes = [(pk, *self.P.xy(n[0], n[1]), n[0], n[1], n[2], n[3]) for pk, n in nodes.items() if pk in main]
+        self.max_eff = max((max(n[5], n[6]) for n in self.nodes), default=0.0)
+
+    def _cut(self, dev_db: float, z_max: float) -> float:
+        """Beyond this distance no link reaches P_FLOOR, even at the best quadrature node."""
+        return range_km(self.model, dev_db + z_max * self.sigma + self.max_eff, 0.0, P_FLOOR)
+
+    def _loss(self, lat, lon, vlat, vlon, d, height):
+        if not self.terrain:
+            return 0.0
+        return self.terrain.loss((lat, lon), (vlat, vlon), d, height, REPEATER_HEIGHT_M) or 0.0
+
+    def probability(self, lat: float, lon: float, device: str = "street", quad: int = 5, keep: int = 0):
+        """P(reach), and with keep > 0 the repeaters most likely to answer: [(p, pk, d, dx, dy)]."""
+        dev, height = self.table[device]
+        nodes_q = GH[quad] if self.sigma > 0 else GH[1]
+        x, y = self.P.xy(lat, lon)
+        cut = self._cut(dev, nodes_q[-1][0])
+        top = [[0.0] * SECTORS for _ in nodes_q]     # best link per sector, per quadrature node
+        best = []
+        m = self.model
+        for pk, vx, vy, vlat, vlon, tx, rx in self.nodes:
+            dx, dy = vx - x, vy - y
+            d = math.hypot(dx, dy)
+            if d > cut:
+                continue
+            loss = self._loss(lat, lon, vlat, vlon, d, height)
+            sector = sector_of(dx, dy)
+            avg = 0.0
+            for k, (z, w) in enumerate(nodes_q):
+                e = dev + z * self.sigma
+                p = min(p_link(m, d, e, rx, terrain_loss_db=loss), p_link(m, d, tx, e, terrain_loss_db=loss))
+                if p > top[k][sector]:
+                    top[k][sector] = p
+                avg += w * p
+            if keep and avg >= 0.005:
+                best.append((avg, pk, d, dx, dy))
+        p = sum(w * (1.0 - math.prod(1.0 - q for q in top[k])) for k, (_, w) in enumerate(nodes_q))
+        best.sort(key=lambda t: -t[0])
+        return min(1.0, max(0.0, p)), best[:keep]
+
+    def at(self, lat: float, lon: float, device: str = "street", keep: int = 3) -> dict:
+        """Everything the "Can I connect here?" card shows, for one point."""
+        if device not in self.table:
+            raise ValueError("unknown device")
+        by_device = {}
+        best = []
+        for name in self.table:
+            p, b = self.probability(lat, lon, name, 5, keep if name == device else 0)
+            by_device[name] = round(p, 3)
+            if name == device:
+                best = b
+        return {
+            "lat": round(lat, 5), "lon": round(lon, 5), "device": device, "p": by_device[device], "by_device": by_device,
+            "advice": advice(by_device),
+            "distance_from_center_km": round(math.hypot(*self.P.xy(lat, lon)), 1),
+            "best": [{"pk": pk, "name": self.names.get(pk), "p": round(p, 3), "km": round(d, 1), "dir": _bearing(dx, dy)}
+                     for p, pk, d, dx, dy in best],
+        }
+
+    def grid(self, radius_km: float, step_km: float = GRID_KM, device: str = "street", quad: int = 3) -> dict:
+        """P(reach) on a square grid over the region, one byte per cell (north row first), base64."""
+        k = int(radius_km // step_km)
+        size = 2 * k + 1
+        data = bytearray([GRID_NODATA]) * (size * size)
+        values = []
+        for r in range(size):
+            j = k - r                     # north to south
+            for i in range(-k, k + 1):
+                x, y = i * step_km, j * step_km
+                if math.hypot(x, y) > radius_km:
+                    continue
+                lat, lon = self.P.ll(x, y)
+                p, _ = self.probability(lat, lon, device, quad)
+                values.append(p)
+                data[r * size + i + k] = round(p * 250)
+        half = (k + 0.5) * step_km
+        south, west = self.P.ll(-half, -half)
+        north, east = self.P.ll(half, half)
+        share = (lambda t: round(sum(1 for v in values if v >= t) / len(values), 3)) if values else (lambda t: None)
+        return {
+            "device": device, "step_km": step_km, "size": size, "quadrature": quad,
+            "bounds": [[round(south, 5), round(west, 5)], [round(north, 5), round(east, 5)]],
+            "data": base64.b64encode(bytes(data)).decode("ascii"),
+            "share_50": share(0.5), "share_80": share(0.8),
+            "expected_km2": round(sum(values) * step_km * step_km, 1), "area_km2": round(len(values) * step_km * step_km, 1),
+        }
+
+
+def decode_grid(grid: dict) -> list[list[float | None]]:
+    """The grid's probabilities, north row first; None outside the region (tests, API users)."""
+    raw = base64.b64decode(grid["data"])
+    n = grid["size"]
+    return [[None if raw[r * n + c] == GRID_NODATA else raw[r * n + c] / 250 for c in range(n)] for r in range(n)]
+
+
+def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: dict | None = None,
+          names: dict | None = None) -> dict:
+    """The report's coverage section, from the planner's published inputs."""
+    if not plan.get("ok"):
+        return {"ok": False, "reason": plan.get("reason", "radio model unavailable")}
+    cfg = cfg or {}
+    table = devices(cfg)
+    main = sorted(pk for pk in main if pk in plan["nodes"])
+    reach = Reach(plan["model"], plan["nodes"], main, center, sigma_db=sigma_db, terrain=from_report(plan),
+                  table=table, names=names)
+    step = float(cfg.get("grid_km", GRID_KM))
+    if not math.isfinite(step) or step <= 0 or (2 * int(radius_km // step) + 1) ** 2 > 20000:
+        raise ValueError("coverage grid needs a positive step and at most 20,000 cells")
+    grid = reach.grid(radius_km, step)
+    return {
+        "ok": True, "sigma_db": round(reach.sigma, 2), "quadrature": {"point": 5, "grid": 3},
+        "devices": {k: {"db": v[0], "height_m": v[1]} for k, v in table.items()},
+        "main": main, "grid": grid,
+        "share_50": grid["share_50"], "share_80": grid["share_80"], "expected_km2": grid["expected_km2"],
+        "area_km2": grid["area_km2"],
+    }
+
+
+def from_report(plan: dict) -> Terrain | None:
+    """The planner's terrain grid as a Terrain, or None."""
+    t = plan.get("terrain")
+    if not t:
+        return None
+    return Terrain(t)
+
+
+def reach_from_report(report: dict, lat: float, lon: float, device: str = "street", terrain: Terrain | None = None) -> dict:
+    """The API's /reach: same inputs as the dashboard, read from a published report."""
+    plan, cov = report.get("planner") or {}, report.get("coverage") or {}
+    if not (plan.get("ok") and cov.get("ok")):
+        raise LookupError("coverage unavailable in this snapshot")
+    reg = report["meta"]["region"]
+    names = {n["pk"]: n.get("name") for n in report.get("nodes", ())}
+    table = {k: (v["db"], v["height_m"]) for k, v in cov["devices"].items()}
+    reach = Reach(plan["model"], plan["nodes"], cov["main"], (reg["lat"], reg["lon"]), sigma_db=cov["sigma_db"],
+                  terrain=terrain if terrain is not None else from_report(plan), table=table, names=names)
+    if math.hypot(*reach.P.xy(lat, lon)) > MAX_DISTANCE_KM:
+        raise ValueError(f"point more than {MAX_DISTANCE_KM:g} km from the region centre")
+    return reach.at(lat, lon, device)

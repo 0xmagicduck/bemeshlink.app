@@ -29,7 +29,10 @@
     const map = newMap(host, { preferCanvas: true });
     PMAP = map;
     const reg = D.meta.region;
-    map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2300), { padding: [10, 10] });   // a view before any canvas layer
+    const goRegion = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2300), { padding: [10, 10] });
+    map.setView([reg.lat, reg.lon], 10);   // a view before any canvas layer; the region is fitted once the map is shown
+    fitWhenVisible(map, goRegion);
+    homeControl(map, goRegion);
     addTiles(map, host);
     const dlat = gr.step_km / 2 / gr.ky, dlon = gr.step_km / 2 / gr.kx;
     const covLayer = L.layerGroup().addTo(map);

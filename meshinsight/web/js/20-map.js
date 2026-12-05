@@ -30,6 +30,58 @@
     return L.imageOverlay(image.toDataURL(), [[lat, lon], [lat + (rows - 1) * dy, lon + (cols - 1) * dx]],
       { opacity: 0.62, interactive: false, alt: tr("Elevation data") });
   }
+  // P(reach the main mesh) for a handheld in the street (report.coverage.grid, one byte per cell,
+  // north row first, 255 outside the region) as an image: three classes in the accent colour.
+  const COVERAGE_CLASSES = [[0.8, 0.36], [0.5, 0.22], [0.2, 0.1]];
+  function coverageLayer(grid) {
+    const n = grid.size, raw = atob(grid.data);
+    const image = document.createElement("canvas");
+    image.width = n;
+    image.height = n;
+    const ctx = image.getContext("2d");
+    ctx.fillStyle = cssv("--s1");
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const b = raw.charCodeAt(r * n + c);
+        if (b === 255) continue;
+        const cls = COVERAGE_CLASSES.find(([t]) => b / 250 >= t);
+        if (!cls) continue;
+        ctx.globalAlpha = cls[1];
+        ctx.fillRect(c, r, 1, 1);
+      }
+    }
+    return L.imageOverlay(image.toDataURL(), grid.bounds, { interactive: false, className: "cov-overlay", alt: tr("Coverage for a handheld in the street") });
+  }
+  // A map built inside a hidden panel has no size: fitting it then centres the region in a 0 × 0
+  // box. Fit now if the map is visible, otherwise as soon as its panel is shown.
+  function fitWhenVisible(map, fit) {
+    const host = map.getContainer();
+    if (host.clientWidth && host.clientHeight) { fit(); return; }
+    const watch = new ResizeObserver(() => {
+      if (!host.clientWidth || !host.clientHeight) return;
+      watch.disconnect();
+      map.invalidateSize(false);
+      fit();
+    });
+    watch.observe(host);
+  }
+  // a button under the zoom control that brings the region back into view
+  function homeControl(map, fit) {
+    const control = L.control({ position: "topleft" });
+    control.onAdd = () => {
+      const bar = L.DomUtil.create("div", "leaflet-bar mi-home");
+      const button = L.DomUtil.create("a", "", bar);
+      button.href = "#";
+      button.setAttribute("role", "button");
+      button.title = tr("Back to the region");
+      button.setAttribute("aria-label", tr("Back to the region"));
+      button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+      L.DomEvent.disableClickPropagation(bar);
+      L.DomEvent.on(button, "click", (ev) => { L.DomEvent.preventDefault(ev); fit(); });
+      return bar;
+    };
+    control.addTo(map);
+  }
   function addTiles(map, host) {
     host.classList.toggle("dark", isDark());
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);

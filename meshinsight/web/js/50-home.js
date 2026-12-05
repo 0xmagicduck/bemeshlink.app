@@ -35,11 +35,12 @@
     HMAP = map;
     addTiles(map, host);
     const reg = D.meta.region;
+    if (D.coverage?.ok) coverageLayer(D.coverage.grid).addTo(map);
     for (const n of D.nodes) {
       if (!n.region || n.status === "retired" || n.lat === null || n.lon === null || Math.abs(n.lat) < 0.01) continue;
       L.circleMarker([n.lat, n.lon], { radius: n.status === "up" ? 4 : 6, color: cssv("--surface"), weight: 1, fillColor: cssv(st(n.status).color), fillOpacity: 0.95, interactive: false }).addTo(map);
     }
-    map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2000));
+    fitWhenVisible(map, () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2000)));
     host.setAttribute("role", "link");
     host.setAttribute("aria-label", tr("Open the map"));
     host.tabIndex = 0;

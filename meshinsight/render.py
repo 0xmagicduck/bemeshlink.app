@@ -99,6 +99,9 @@ def _api_field(parameter, messages):
         options = [f'<option value="">{any_value}</option>']
         options += [f'<option value="{value}">{html.escape(messages.get(value, value))}</option>' for value in choices]
         control = f'<select name="{name}">{"".join(options)}</select>'
+    elif schema["type"] == "number":
+        control = (f'<input type="number" name="{name}" step="any" min="{schema["minimum"]}" '
+                   f'max="{schema["maximum"]}"{" required" if parameter["required"] else ""}>')
     elif schema["type"] == "integer":
         control = (f'<input type="number" name="{name}" min="{schema["minimum"]}" '
                    f'max="{schema["maximum"]}" placeholder="{schema["default"]}">')

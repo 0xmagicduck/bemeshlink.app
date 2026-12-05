@@ -1,0 +1,228 @@
+"""Can I connect here? P(reach the main mesh): device ordering, the shared device effect and the
+one-chance-per-direction rule, the grid encoding, the API and MCP access, and parity with the
+dashboard's JavaScript port."""
+import io
+import json
+import math
+import os
+import random
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from meshinsight import coverage as C
+from meshinsight.analysis import Analyzer
+from meshinsight.api import APIError, Snapshot, openapi, reach_data
+from meshinsight.mcp import serve_stdio
+from meshinsight.planner import Proj
+from meshinsight.radio import p_link
+from tests.test_scenarios import T_END, cfg, make_store
+
+WEB = Path(__file__).resolve().parent.parent / "meshinsight" / "web"
+CENTER = (50.85, 4.35)
+MODEL = {"mu": 6.0, "beta": -28.0, "xbar": 0.0, "c": -10.0, "tau": 4.0, "block_a0": None, "block_a1": None, "nu": 4}
+
+
+def place(points):
+    """{pk: [lat, lon, tx, rx, 1]} from {pk: (x_km, y_km, tx, rx)} around CENTER."""
+    P = Proj(*CENTER)
+    return {pk: [*P.ll(x, y), tx, rx, 1] for pk, (x, y, tx, rx) in points.items()}
+
+
+def link(d, dev, tx=0.0, rx=0.0):
+    return min(p_link(MODEL, d, dev, rx), p_link(MODEL, d, tx, dev))
+
+
+def fake_report(nodes, main, sigma=4.0):
+    return {
+        "meta": {"generated": 1, "computed_at": 2, "region": {"name": "Brussels", "lat": CENTER[0], "lon": CENTER[1], "radius_km": 5}},
+        "nodes": [{"pk": pk, "name": pk.upper()} for pk in nodes],
+        "planner": {"ok": True, "model": MODEL, "nodes": nodes, "terrain": None,
+                    "grid": {"step_km": 1.0, "lat0": CENTER[0], "lon0": CENTER[1], "kx": Proj(*CENTER).kx, "ky": Proj(*CENTER).ky}},
+        "coverage": {"ok": True, "sigma_db": sigma, "main": sorted(main),
+                     "devices": {k: {"db": v[0], "height_m": v[1]} for k, v in C.DEVICES.items()}},
+    }
+
+
+class TestReach(unittest.TestCase):
+    nodes = place({"n": (0, 3, 0, 0), "e": (4, 0, 2, -1), "s": (0, -2, -1, 1), "far": (0, 12, 0, 0)})
+
+    def reach(self, sigma=4.0, nodes=None, main=None):
+        nodes = nodes or self.nodes
+        return C.Reach(MODEL, nodes, main or set(nodes), CENTER, sigma_db=sigma)
+
+    def test_a_better_device_never_lowers_the_chance(self):
+        R = self.reach()
+        for lat, lon in [CENTER, Proj(*CENTER).ll(3, 3), Proj(*CENTER).ll(-6, 1)]:
+            r = R.at(lat, lon)
+            self.assertLessEqual(r["by_device"]["street"], r["by_device"]["window"])
+            self.assertLessEqual(r["by_device"]["window"], r["by_device"]["roof"])
+            self.assertTrue(0 <= r["p"] <= 1)
+
+    def test_without_a_device_effect_one_repeater_per_direction_is_the_independent_formula(self):
+        R = self.reach(sigma=0.0, nodes={k: v for k, v in self.nodes.items() if k != "far"})
+        p, _ = R.probability(*CENTER, "street")
+        expected = 1 - (1 - link(3, -10)) * (1 - link(4, -10, 2, -1)) * (1 - link(2, -10, -1, 1))
+        self.assertAlmostEqual(p, expected, places=12)
+
+    def test_repeaters_in_the_same_direction_count_once(self):
+        nodes = place({"a": (0, 2, 0, 0), "b": (0.3, 3, 0, 0)})
+        p, _ = self.reach(sigma=0.0, nodes=nodes).probability(*CENTER, "street")
+        self.assertAlmostEqual(p, max(link(2, -10), link(math.hypot(0.3, 3), -10)), places=12)
+
+    def test_never_above_independent_links_with_the_same_averages(self):
+        rng = random.Random(3)
+        for _ in range(5):
+            pts = {f"r{i}": (rng.uniform(-8, 8), rng.uniform(-8, 8), rng.gauss(0, 3), rng.gauss(0, 3)) for i in range(12)}
+            nodes = place(pts)
+            p, _ = self.reach(sigma=4.0, nodes=nodes).probability(*CENTER, "street")
+            avg = [sum(w * link(math.hypot(x, y), -10 + z * 4.0, tx, rx) for z, w in C.GH[5]) for x, y, tx, rx in pts.values()]
+            self.assertLessEqual(p, 1 - math.prod(1 - a for a in avg) + 1e-12)
+
+    def test_only_the_main_mesh_counts(self):
+        alone = self.reach(main={"far"}).probability(*CENTER, "street")[0]
+        self.assertLess(alone, self.reach().probability(*CENTER, "street")[0])
+
+    def test_best_repeaters_and_advice(self):
+        r = self.reach().at(*CENTER, "street")
+        self.assertEqual([b["pk"] for b in r["best"]][0], "s")
+        self.assertEqual(r["best"][0]["dir"], "S")
+        self.assertIn(r["advice"], C.ADVICE)
+        self.assertEqual(C.advice({"street": 0.9, "window": 1, "roof": 1}), "street_good")
+        self.assertEqual(C.advice({"street": 0.6, "window": 1, "roof": 1}), "street_likely")
+        self.assertEqual(C.advice({"street": 0.2, "window": 0.6, "roof": 1}), "window")
+        self.assertEqual(C.advice({"street": 0.1, "window": 0.3, "roof": 0.7}), "roof")
+        self.assertEqual(C.advice({"street": 0, "window": 0.1, "roof": 0.3}), "repeater")
+        with self.assertRaises(ValueError):
+            self.reach().at(*CENTER, "balloon")
+
+    def test_grid_round_trip(self):
+        R = self.reach()
+        g = R.grid(3.0, 1.0)
+        self.assertEqual(g["size"], 7)
+        cells = C.decode_grid(g)
+        self.assertIsNone(cells[0][0])                     # corner, outside the radius
+        P = Proj(*CENTER)
+        for r, c in [(3, 3), (1, 3), (3, 6), (5, 2)]:
+            lat, lon = P.ll(c - 3, 3 - r)                  # north row first
+            self.assertAlmostEqual(cells[r][c], R.probability(lat, lon, "street", 3)[0], delta=0.5 / 250 + 1e-9)
+        inside = [v for row in cells for v in row if v is not None]
+        self.assertEqual(g["area_km2"], len(inside))
+        self.assertAlmostEqual(g["share_50"], sum(v >= 0.5 for v in inside) / len(inside), delta=0.01)
+        (south, west), (north, east) = g["bounds"]
+        self.assertLess(south, CENTER[0])
+        self.assertGreater(north, CENTER[0])
+        self.assertLess(west, CENTER[1])
+        self.assertGreater(east, CENTER[1])
+
+    def test_the_street_device_follows_the_planner_offset(self):
+        self.assertEqual(C.devices({"companion_offset_db": -12})["street"], (-12.0, 1.5))
+        self.assertEqual(C.devices({})["street"], C.DEVICES["street"])
+
+
+class TestReachAccess(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        nodes = TestReach.nodes
+        self.report = fake_report(nodes, nodes)
+        self.path = Path(d.name) / "report.json"
+        self.path.write_text(json.dumps(self.report), encoding="utf-8")
+        self.snapshot = Snapshot(self.path)
+
+    def test_reach_from_report_matches_the_model(self):
+        r = C.reach_from_report(self.report, *CENTER, "window")
+        direct = C.Reach(MODEL, TestReach.nodes, TestReach.nodes, CENTER, sigma_db=4.0).at(*CENTER, "window")
+        self.assertEqual(r["by_device"], direct["by_device"])
+        self.assertEqual(r["best"][0]["name"], "S")
+        with self.assertRaises(ValueError):
+            C.reach_from_report(self.report, 51.6, 4.35)    # 80 km north
+        with self.assertRaises(LookupError):
+            C.reach_from_report({**self.report, "coverage": {"ok": False}}, *CENTER)
+
+    def test_api_route_validates_and_answers(self):
+        self.assertIn("/api/v1/reach", openapi()["paths"])
+        data = reach_data(self.snapshot, {"lat": str(CENTER[0]), "lon": str(CENTER[1])})["data"]
+        self.assertEqual(data["device"], "street")
+        self.assertTrue(0 <= data["p"] <= 1)
+        for params in ({"lat": "50.85"}, {"lat": "x", "lon": "4"}, {"lat": "50.85", "lon": "4.35", "device": "kite"},
+                       {"lat": "nan", "lon": "4"}, {"lat": "95", "lon": "4"}, {"lat": "50.85", "lon": "4.35", "limit": "3"},
+                       {"lat": "51.6", "lon": "4.35"}):
+            with self.assertRaises(APIError) as caught:
+                reach_data(self.snapshot, params)
+            self.assertEqual(caught.exception.status, 400, params)
+        self.path.write_text(json.dumps({**self.report, "coverage": {"ok": False}}), encoding="utf-8")
+        with self.assertRaises(APIError) as caught:
+            reach_data(self.snapshot, {"lat": "50.85", "lon": "4.35"})
+        self.assertEqual(caught.exception.status, 404)
+
+    def test_mcp_check_reach(self):
+        req = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
+               {"id": 2, "method": "tools/call", "params": {"name": "check_reach", "arguments": {"lat": CENTER[0], "lon": CENTER[1], "device": "roof"}}},
+               {"id": 3, "method": "tools/call", "params": {"name": "check_reach", "arguments": {"lat": "50.8", "lon": 4.3}}},
+               {"id": 4, "method": "tools/call", "params": {"name": "check_reach", "arguments": {"lat": True, "lon": 4.3}}}]
+        out = io.StringIO()
+        serve_stdio(self.snapshot, io.StringIO("\n".join(json.dumps({"jsonrpc": "2.0", **r}) for r in req) + "\n"), out)
+        replies = {r["id"]: r["result"] for r in map(json.loads, out.getvalue().splitlines())}
+        self.assertEqual(replies[2]["structuredContent"]["data"]["device"], "roof")
+        self.assertTrue(replies[3]["isError"])
+        self.assertTrue(replies[4]["isError"])
+
+
+class TestReportCoverage(unittest.TestCase):
+    def test_report_section_and_summary(self):
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        store = make_store(path)
+        try:
+            rep = Analyzer(store, cfg(), now=T_END).run()
+        finally:
+            store.close()
+            for p in (path, path + "-wal", path + "-shm"):
+                if os.path.exists(p):
+                    os.remove(p)
+        cov = rep["coverage"]
+        self.assertTrue(cov["ok"], cov)
+        self.assertTrue(set(cov["main"]) <= set(rep["planner"]["nodes"]))
+        cells = [v for row in C.decode_grid(cov["grid"]) for v in row if v is not None]
+        self.assertTrue(cells and all(0 <= v <= 1 for v in cells))
+        self.assertEqual(rep["summary"]["coverage_share"], cov["share_50"])
+        self.assertIn("coverage", rep["meta"]["timings"])
+        json.dumps(cov, allow_nan=False)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TestJavaScriptParity(unittest.TestCase):
+    def test_reach_matches_python(self):
+        terrain = json.loads((Path(__file__).resolve().parent.parent / "meshinsight" / "brussels-eudem.json").read_text(encoding="utf-8"))
+        rng = random.Random(11)
+        pts = {f"r{i:02d}": (rng.uniform(-15, 15), rng.uniform(-15, 15), rng.gauss(0, 3), rng.gauss(0, 4)) for i in range(40)}
+        nodes = place(pts)
+        main = [pk for i, pk in enumerate(nodes) if i % 5]
+        report = fake_report(nodes, main, sigma=4.0)
+        report["planner"]["terrain"] = {**terrain, "mhz": 869.6}
+        points = [Proj(*CENTER).ll(rng.uniform(-18, 18), rng.uniform(-18, 18)) for _ in range(12)]
+        expected = [C.reach_from_report(report, lat, lon, dev) for (lat, lon), dev in zip(points, ["street", "window", "roof"] * 4)]
+        harness = (WEB / "js" / "30-models.js").read_text(encoding="utf-8") + """
+  const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+  const R = reachContext(input.planner, input.coverage);
+  console.log(JSON.stringify(input.points.map(([lat, lon, dev]) => reachAt(R, lat, lon, dev))));
+"""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "in.json").write_text(json.dumps({"planner": report["planner"], "coverage": report["coverage"],
+                                                         "points": [[lat, lon, e["device"]] for (lat, lon), e in zip(points, expected)]}))
+            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+        got = json.loads(out.stdout)
+        for js, py in zip(got, expected):
+            for dev, p in py["by_device"].items():
+                self.assertAlmostEqual(js["byDevice"][dev], p, delta=6e-4)    # Python rounds to 3 decimals
+            self.assertEqual(js["advice"], py["advice"])
+            self.assertEqual([b["pk"] for b in js["best"]], [b["pk"] for b in py["best"]])
+            self.assertEqual([b["dir"] for b in js["best"]], [b["dir"] for b in py["best"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

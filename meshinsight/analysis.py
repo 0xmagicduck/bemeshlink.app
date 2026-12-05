@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 
 from . import __version__
 from . import clock as CK
+from . import coverage as COV
 from . import graph as G
 from . import planner as PL
 from . import radio as RM
@@ -868,6 +869,17 @@ class Analyzer:
         return PL.plan(model, nodes, topo["live_adj"], topo["region_alive"], self.region_center, self.region_radius,
                        self.cfg.get("planner", {}), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain)
 
+    def coverage_section(self, topo):
+        """"Can I connect here?": P(reach the main mesh) on a grid over the region (coverage.py)."""
+        model = self.radio["model"]
+        if not self.plan.get("ok"):
+            return {"ok": False, "reason": self.plan.get("reason", "radio model unavailable")}
+        main = PL.main_mesh(topo["live_adj"], topo["region_alive"])
+        names = {pk: n.name for pk, n in self.nodes.items() if n.name}
+        return COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
+                         cfg={**{k: v for k, v in self.cfg.get("planner", {}).items() if k == "companion_offset_db"},
+                              **self.cfg.get("coverage", {})}, names=names)
+
     def _terrain_loss(self, a, b, d):
         """Diffraction loss between two located relays (repeater height at both ends), or 0."""
         if not self.terrain or d is None:
@@ -976,6 +988,7 @@ class Analyzer:
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
         self.plan = self._timed("planner", self.planner, live, topo)
+        self.coverage = self._timed("coverage", self.coverage_section, topo)
         report = self._timed("report", self.build_report, live, topo, model, links)
         report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
@@ -1146,6 +1159,7 @@ class Analyzer:
             "quality": q,
             "radio": radio,
             "planner": self.plan,
+            "coverage": self.coverage,
         }
 
     # ------------------------------------------------------------ collisions

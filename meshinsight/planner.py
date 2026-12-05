@@ -84,6 +84,15 @@ def resilience(adj: dict[str, set], region_alive: set[str]):
     return exposed & region_alive, main & region_alive, {u for u in region_alive if len(g[u]) >= 2}
 
 
+def main_mesh(adj: dict[str, set], region_alive: set[str]) -> set[str]:
+    """The largest connected group of live repeaters (regional ones count even without a link)."""
+    g = {u: set(vs) for u, vs in adj.items()}
+    for r in region_alive:
+        g.setdefault(r, set())
+    comps = G.components(g)
+    return comps[0] if comps else set()
+
+
 def _bearing(dx, dy):
     a = (math.degrees(math.atan2(dx, dy)) + 360) % 360
     return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][int((a + 22.5) // 45) % 8]
@@ -196,11 +205,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         return out, 1.0 - miss
 
     def main_of(g_adj):
-        g = {u: set(vs) for u, vs in g_adj.items()}
-        for r in region_alive:
-            g.setdefault(r, set())
-        comps = G.components(g)
-        return comps[0] if comps else set()
+        return main_mesh(g_adj, region_alive)
 
     ex0, main0, deg0 = resilience(adj, region_alive)
 
