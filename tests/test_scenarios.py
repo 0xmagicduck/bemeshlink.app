@@ -171,6 +171,28 @@ class TestScenarios(unittest.TestCase):
         self.assertNotIn("<script src=", html)
         self.assertEqual(len(rep["score"]["history"]), 1)
 
+    def test_score_history_uses_latest_run_at_each_timestamp_before_limiting(self):
+        store, analyzer, report, _ = self.run_case()
+        ts = report["meta"]["generated"]
+        c = store.conn
+        # Older measurements must survive more than 400 reruns of the same snapshot.
+        c.executemany("INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,?,?,?)", [
+            (ts - 1800, 68.0, "[]", '{"score_method":"terrain-radio"}'),
+            (ts - 900, 81.0, "[]", '{"score_method":"legacy-signal"}'),
+            *((ts, 42.0, "[]", '{"score_method":"legacy-signal"}') for _ in range(401)),
+        ])
+        report["score"].update(value=70.0, method="terrain-radio")
+        persist(store, analyzer, report)
+
+        series = report["score"]["history"]
+        self.assertEqual([(point["ts"], point["score"], point["method"]) for point in series], [
+            (ts - 1800, 68.0, "terrain-radio"),
+            (ts - 900, 81.0, "legacy-signal"),
+            (ts, 70.0, "terrain-radio"),
+        ])
+        self.assertEqual(report["score"]["prev"], 68.0)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM runs WHERE ts = ?", (ts,)).fetchone()[0], 402)
+
     def test_vendored_leaflet_matches_official_sri(self):
         import base64, hashlib
         from meshinsight.render import WEB
