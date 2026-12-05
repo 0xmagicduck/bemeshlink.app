@@ -1,5 +1,5 @@
 (mesh-dashboard) {
-	root * {args[0]}
+	root * {args.0}
 	encode zstd gzip
 	header {
 		X-Content-Type-Options nosniff
@@ -12,7 +12,7 @@
 	@api path /api/v1 /api/v1/* /api.html /api.en.html /openapi.json
 	handle @api {
 		header Cache-Control no-cache
-		reverse_proxy 127.0.0.1:{args[1]}
+		reverse_proxy 127.0.0.1:{args.1}
 	}
 	@public path / /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png
 	handle @public {
@@ -36,7 +36,7 @@
 (mesh-regional-health) {
 	handle /healthz {
 		header Cache-Control no-store
-		reverse_proxy 127.0.0.1:{args[0]}
+		reverse_proxy 127.0.0.1:{args.0}
 	}
 }
 
