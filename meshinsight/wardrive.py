@@ -56,6 +56,8 @@ from .radio import Phi, mean_snr, p_open
 from .terrain import HANDHELD_HEIGHT_M
 
 UPLOAD_URL = "https://brumesh.arborisis.com/api/v1/wardrive"     # where the dashboards send contributors
+PUBLIC_KEY = "brumesh"          # anyone may wardrive: MeshMapper only forwards with a non-empty key
+PUBLIC_RATE = 30                # posts a minute per client with the public key (the app posts every 15 s)
 ITEM_TYPES = ("TX", "RX", "DISC", "TRACE", "DEFER", "SCOPES")
 MAX_ITEMS = 50                  # the app sends 1 to 50 items per batch
 MAX_BODY = 256 * 1024
@@ -76,6 +78,7 @@ DEFAULTS = {
     "dedupe_m": 100.0,          # pings of one contributor in one such square on one day share a weight of 1
     "max_pings": 4000,          # pings kept for the fit (evenly thinned beyond)
     "folds": 5,
+    "max_per_day": 40.0,        # weight one contributor can carry in a day: no single source can steer the fit
 }
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -385,33 +388,45 @@ class Wardrive:
     """What the HTTP server calls: ``custom`` for the Custom API Endpoint, ``native`` for the
     MeshMapper app API. Both return (HTTP status, JSON body, extra headers)."""
 
-    def __init__(self, store: WardriveStore, keys: dict[str, str], zone: dict, *, rate: int = 120):
+    def __init__(self, store: WardriveStore, keys: dict[str, str], zone: dict, *, rate: int = 120,
+                 public_key: str | None = None, public_rate: int = PUBLIC_RATE):
         if not re.fullmatch(r"[A-Z]{3}", zone.get("code", "")):
             raise ValueError("the wardrive zone code must be three letters A-Z (it goes into session ids)")
         self.store, self.keys, self.zone = store, keys, {"slots": 100, **zone}
+        self.public_key, self.public_rate = public_key or None, public_rate
         self.rate = rate
         self._hits: dict[str, list] = {}
         self._hits_lock = threading.Lock()
 
-    def allow(self, client: str, now: float | None = None) -> int:
-        """Seconds to wait before this client may post again (0: go ahead): ``rate`` posts a minute."""
+    def who(self, key) -> str | None:
+        """The contributor a key stands for: a named key's owner, "public" for the public key, else None."""
+        name = contributor_for(self.keys, key)
+        if name is None and self.public_key and contributor_for({self.public_key: "public"}, key):
+            return "public"
+        return name
+
+    def allow(self, client: str, now: float | None = None, key=None) -> int:
+        """Seconds to wait before this client may post again (0: go ahead): ``rate`` posts a minute,
+        ``public_rate`` with the public key (or no known key)."""
         now = time.time() if now is None else now
+        rate = self.rate if contributor_for(self.keys, key) else self.public_rate
         with self._hits_lock:
             if len(self._hits) > 10000:
                 self._hits.clear()
             start, n = self._hits.get(client, (now, 0))
             if now - start >= 60:
                 start, n = now, 0
-            if n >= self.rate:
+            if n >= rate:
                 return max(1, math.ceil(60 - (now - start)))
             self._hits[client] = (start, n + 1)
             return 0
 
     def custom(self, api_key, body, now: float | None = None):
         now = time.time() if now is None else now
-        who = contributor_for(self.keys, api_key)
+        who = self.who(api_key)
         if who is None:
-            return 401, {"success": False, "error": "invalid or missing X-API-Key"}, {}
+            return 401, {"success": False, "error": "invalid or missing X-API-Key"
+                         + (f" (the public key is {self.public_key!r})" if self.public_key else "")}, {}
         data = body.get("data") if isinstance(body, dict) else None
         if not isinstance(data, list) or not data:
             return 400, {"success": False, "error": "expected {\"data\": [items]}"}, {}
@@ -424,7 +439,7 @@ class Wardrive:
         now = time.time() if now is None else now
         if not isinstance(body, dict):
             return 400, {"success": False, "reason": "invalid_request", "message": "Expected a JSON object"}, {}
-        who = contributor_for(self.keys, body.get("key"))
+        who = self.who(body.get("key"))
         if who is None:
             return 200, {"success": False, "reason": "bad_key", "message": "Unknown app key"}, {}
         if leg == "status":
@@ -510,15 +525,19 @@ class Wardrive:
 
 
 def from_environment(path: str | Path, cfg: dict) -> Wardrive:
-    """The server's Wardrive from MESHINSIGHT_WARDRIVE_KEYS and the configuration's zone."""
+    """The server's Wardrive: the public key of the configuration (``"wardrive": {"public_key": …}``,
+    "brumesh" by default, null to require a named key), named keys from MESHINSIGHT_WARDRIVE_KEYS,
+    and the configuration's zone."""
     keys = parse_keys(os.environ.get("MESHINSIGHT_WARDRIVE_KEYS"))
-    if not keys:
-        raise ValueError("set MESHINSIGHT_WARDRIVE_KEYS (name=key, comma separated) to accept wardrive uploads")
     region = cfg["region"]
     w = cfg.get("wardrive", {})
+    public = w.get("public_key", PUBLIC_KEY)
+    if not keys and not public:
+        raise ValueError("no public key and no MESHINSIGHT_WARDRIVE_KEYS (name=key, comma separated)")
     zone = {"code": "BRU", "name": region.get("name", "Region"), "lat": region["lat"], "lon": region["lon"], "radius_km": 200.0,
             **w.get("zone", {})}
-    return Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)))
+    return Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)), public_key=public,
+                    public_rate=int(w.get("public_rate_per_minute", PUBLIC_RATE)))
 
 
 # --------------------------------------------------------------------------- model check
@@ -682,6 +701,11 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
 
     for s in tx:
         groups[group_key(s)] += 1
+    # weight per contributor and day, capped: a public door must not let one source steer the fit
+    day_weight = defaultdict(float)
+    for s in tx:
+        day_weight[group_key(s)[:2]] += 1.0 / groups[group_key(s)]
+    day_scale = {k: min(1.0, float(o["max_per_day"]) / v) for k, v in day_weight.items()}
     if len(tx) > o["max_pings"]:
         step = len(tx) / o["max_pings"]
         tx = [tx[int(i * step)] for i in range(o["max_pings"])]
@@ -691,7 +715,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     for s in tx:
         g = _Ping()
         g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
-        g.w = 1.0 / groups[group_key(s)]
+        g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
         g.ext = bool(s.get("external_antenna"))
         who = s.get("contact") or s["contributor"]
         g.fold = int(hashlib.sha256(f"{who}|{s['ts'] // 86400}".encode()).hexdigest(), 16) % o["folds"]

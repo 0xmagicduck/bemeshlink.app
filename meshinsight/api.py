@@ -547,10 +547,6 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             if wardrive is None:
                 answer(404, {"success": False, "error": "Wardriving uploads are not enabled on this server"})
                 return
-            wait = wardrive.allow(self._client())
-            if wait:
-                answer(429, {"success": False, "reason": "rate_limited", "error": "Too many uploads"}, {"Retry-After": str(wait)})
-                return
             try:
                 size = int(self.headers.get("Content-Length", "0"))
             except ValueError:
@@ -562,6 +558,11 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 body = json.loads(self.rfile.read(size))
             except (ValueError, UnicodeDecodeError):
                 answer(400, {"success": False, "reason": "invalid_request", "error": "Invalid JSON"})
+                return
+            key = body.get("key") if path.startswith(MESHMAPPER_PATH) and isinstance(body, dict) else self.headers.get("X-API-Key")
+            wait = wardrive.allow(self._client(), key=key)
+            if wait:
+                answer(429, {"success": False, "reason": "rate_limited", "error": "Too many uploads"}, {"Retry-After": str(wait)})
                 return
             try:
                 if path.startswith(MESHMAPPER_PATH):

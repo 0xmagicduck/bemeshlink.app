@@ -17,20 +17,23 @@
     disabled: tr("not applied: switched off in the configuration"),
   };
   function wardriveJoin(W) {
-    const url = W.upload_url || "";
+    const url = W.upload_url || "", key = W.public_key || "";
+    const link = key ? `meshmapper://custom-api?url=${encodeURIComponent(url.replace(/^https:\/\//, ""))}&key=${encodeURIComponent(key)}` : "";
+    const copy = (value) => `<button type="button" class="btn" data-copy-url="${esc(value)}">${esc(tr("Copy"))}</button>`;
     $("#wd-join").innerHTML = `<h2>${esc(tr("Contribute measurements"))}</h2>
-      <p>${esc(tr("Drive or walk with MeshMapper and a companion radio: each ping tells whether a repeater answered from that spot. These answers check the coverage model and correct it."))}</p>
+      <p>${esc(tr("Anyone can wardrive. Drive or walk with MeshMapper and a companion radio: each ping tells whether a repeater answered from that spot. These answers check the coverage model and correct it."))}</p>
       <ol>
         <li>${esc(tr("In MeshMapper, open Settings > API Endpoints and turn on the Custom API Endpoint."))}</li>
-        <li>${esc(tr("Enter this URL, and the key the BruMesh team gives you:"))} <span class="wd-url"><code>${esc(url)}</code><button type="button" class="btn" data-copy-url="${esc(url)}">${esc(tr("Copy"))}</button></span></li>
-        <li>${esc(tr("Map as usual. Every upload MeshMapper accepts is also sent here."))}</li>
+        ${link ? `<li>${esc(tr("Copy this link, then tap Import from Clipboard:"))} <span class="wd-url"><code>${esc(link)}</code>${copy(link)}</span></li>` : ""}
+        <li>${esc(key ? tr("Or type the URL and the public key:") : tr("Or type the URL, with the key you were given:"))} <span class="wd-url"><code>${esc(url)}</code>${copy(url)}</span>${key ? ` <span class="wd-url"><code>${esc(key)}</code>${copy(key)}</span>` : ""}</li>
+        <li>${esc(tr("Leave Include Contact Key on, and map as usual. Every upload MeshMapper accepts is also sent here."))}</li>
       </ol>
       <p class="muted">${esc(tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export."))}</p>`;
   }
   $("#wd-join").addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-copy-url]");
     if (!b) return;
-    try { await navigator.clipboard.writeText(b.dataset.copyUrl); b.textContent = tr("Copied"); } catch { /* the URL stays on screen */ }
+    try { await navigator.clipboard.writeText(b.dataset.copyUrl); b.textContent = tr("Copied"); } catch { /* the text stays on screen */ }
   });
   function wdCalib(host, model, corrected) {
     responsive(host, () => wdCalib(host, model, corrected));

@@ -149,12 +149,33 @@ class TestServer(unittest.TestCase):
         stored = self.store.samples((50.85, 4.35), 5, NOW - 3600, NOW)
         self.assertEqual(stored[0]["contact"], "D873B1F2")
 
+    def test_public_key(self):
+        w = WD.Wardrive(self.store, {KEY: "alice"}, ZONE, public_key="brumesh", public_rate=2)
+        status, body, _ = w.custom("brumesh", {"data": [tx()]}, NOW)
+        self.assertEqual((status, body["accepted"]), (200, 1))
+        row = self.store.conn.execute("SELECT contributor, contact FROM samples").fetchone()
+        self.assertEqual(tuple(row), ("public", "D873B1F2"))     # contributors told apart by their device
+        status, body, _ = w.custom("wrong", {"data": [tx()]}, NOW)
+        self.assertEqual(status, 401)
+        self.assertIn("brumesh", body["error"])
+        self.assertTrue(w.native("status", {"key": "brumesh", "lat": 50.85, "lng": 4.35}, NOW)[1]["in_zone"])
+        # the public key gets the tighter rate, a named key the usual one
+        self.assertEqual([w.allow("9.9.9.9", NOW, "brumesh") for _ in range(2)], [0, 0])
+        self.assertGreater(w.allow("9.9.9.9", NOW, "brumesh"), 0)
+        self.assertEqual(w.allow("8.8.8.8", NOW + 1, KEY), 0)
+        with mock.patch.dict("os.environ", {}, clear=True):
+            env = WD.from_environment(self.dir / "env.db", {"region": {"name": "B", "lat": 50.85, "lon": 4.35}})
+            self.addCleanup(env.store.close)
+            self.assertEqual(env.who(WD.PUBLIC_KEY), "public")
+            with self.assertRaises(ValueError):
+                WD.from_environment(self.dir / "env2.db", {"region": {"lat": 50.85, "lon": 4.35}, "wardrive": {"public_key": None}})
+
     def test_rate_limit(self):
         w = WD.Wardrive(self.store, {KEY: "alice"}, ZONE, rate=2)
-        self.assertEqual([w.allow("1.2.3.4", NOW) for _ in range(3)][:2], [0, 0])
-        self.assertGreater(w.allow("1.2.3.4", NOW), 0)
-        self.assertEqual(w.allow("5.6.7.8", NOW), 0)
-        self.assertEqual(w.allow("1.2.3.4", NOW + 61), 0)
+        self.assertEqual([w.allow("1.2.3.4", NOW, KEY) for _ in range(2)], [0, 0])
+        self.assertGreater(w.allow("1.2.3.4", NOW, KEY), 0)
+        self.assertEqual(w.allow("5.6.7.8", NOW, KEY), 0)
+        self.assertEqual(w.allow("1.2.3.4", NOW + 61, KEY), 0)
 
     def test_zone_code_must_fit_session_ids(self):
         with self.assertRaises(ValueError):
@@ -279,6 +300,16 @@ class TestModelCheck(unittest.TestCase):
         snr = out["snr"]
         self.assertEqual(snr["hearings"]["resolved"], snr["hearings"]["hearings"])
         self.assertLess(abs(snr["down_bias_db"]), abs(snr["down_raw_db"]))
+
+    def test_one_source_cannot_steer_the_fit(self):
+        honest = self.pings(-20.0, 600)
+        fake = [{**p, "ok": 0, "hears": [], "contact": "BADBAD00", "ts": int(NOW) - 3600 + k}
+                for k, p in enumerate(self.pings(-20.0, 500))]
+        clean = self.evaluate(honest)["calibration"]["fitted_offset_db"]
+        capped = self.evaluate(honest + fake)["calibration"]["fitted_offset_db"]
+        uncapped = self.evaluate(honest + fake, max_per_day=1e9)["calibration"]["fitted_offset_db"]
+        self.assertLess(abs(capped - clean), 1.5)
+        self.assertGreater(abs(uncapped - clean), 2 * abs(capped - clean))
 
     def test_few_pings_are_reported_not_applied(self):
         out = self.evaluate(self.pings(-27.0, 60))

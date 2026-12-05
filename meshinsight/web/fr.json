@@ -835,8 +835,6 @@
   "Corrected, each group of days predicted from the others": "Corrigé, chaque groupe de jours prédit à partir des autres",
   "Corrected, fitted on all pings": "Corrigé, ajusté sur tous les pings",
   "Down vs model": "Descente / modèle",
-  "Drive or walk with MeshMapper and a companion radio: each ping tells whether a repeater answered from that spot. These answers check the coverage model and correct it.": "Roulez ou marchez avec MeshMapper et une radio compagnon : chaque ping indique si un répéteur a répondu depuis cet endroit. Ces réponses vérifient le modèle de couverture et le corrigent.",
-  "Enter this URL, and the key the BruMesh team gives you:": "Saisissez cette URL et la clé que l’équipe BruMesh vous remet :",
   "Farthest": "Plus loin",
   "Handheld heard by the repeater (discovery, trace)": "Portable entendu par le répéteur (découverte, trace)",
   "Hearings": "Écoutes",
@@ -845,7 +843,6 @@
   "Log loss": "Log loss",
   "Log loss, days left out": "Log loss, jours mis de côté",
   "Lower is better. Log loss and Brier score of the predicted chance against what happened, over the pings of days left out of the fit.": "Plus c’est bas, mieux c’est. Log loss et score de Brier de la probabilité prédite face à ce qui s’est passé, sur les pings des jours laissés hors de l’ajustement.",
-  "Map as usual. Every upload MeshMapper accepts is also sent here.": "Cartographiez comme d’habitude. Chaque envoi accepté par MeshMapper est aussi transmis ici.",
   "Model as assumed": "Modèle tel que supposé",
   "Model as assumed, all pings": "Modèle tel que supposé, tous les pings",
   "Model as assumed, {0} groups of days": "Modèle tel que supposé, {0} groupes de jours",
@@ -880,5 +877,10 @@
   "the model expected {0}": "le modèle attendait {0}",
   "{0} hearings · {1} matched to a repeater · {2} ambiguous · {3} unknown. Overall: down {4} dB, up {5}.": "{0} écoutes · {1} attribuées à un répéteur · {2} ambiguës · {3} inconnues. Ensemble : descente {4} dB, montée {5}.",
   "{0} of {1} pings answered": "{0} pings sur {1} avec réponse",
-  "The comparison failed in this run; the uploads are kept.": "La comparaison a échoué lors de ce calcul ; les envois sont conservés."
+  "The comparison failed in this run; the uploads are kept.": "La comparaison a échoué lors de ce calcul ; les envois sont conservés.",
+  "Anyone can wardrive. Drive or walk with MeshMapper and a companion radio: each ping tells whether a repeater answered from that spot. These answers check the coverage model and correct it.": "Tout le monde peut wardriver. Roulez ou marchez avec MeshMapper et une radio compagnon : chaque ping indique si un répéteur a répondu depuis cet endroit. Ces réponses vérifient le modèle de couverture et le corrigent.",
+  "Copy this link, then tap Import from Clipboard:": "Copiez ce lien, puis touchez Import from Clipboard :",
+  "Leave Include Contact Key on, and map as usual. Every upload MeshMapper accepts is also sent here.": "Laissez Include Contact Key activé et cartographiez comme d’habitude. Chaque envoi accepté par MeshMapper est aussi transmis ici.",
+  "Or type the URL and the public key:": "Ou saisissez l’URL et la clé publique :",
+  "Or type the URL, with the key you were given:": "Ou saisissez l’URL, avec la clé qui vous a été remise :"
 }
