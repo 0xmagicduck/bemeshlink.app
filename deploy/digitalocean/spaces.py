@@ -35,7 +35,9 @@ def upload(s3, bucket, prefix, folder):
         raise ValueError("Spaces archive size or checksum metadata does not match")
     s3.put_object(Bucket=bucket, Key=prefix + "/manifest.json", Body=manifest.read_bytes(),
                   ContentType="application/json")
-    print(f"s3://{bucket}/{prefix} · {info['counts']['observations']} observations", flush=True)
+    counts = info["counts"]
+    print(f"s3://{bucket}/{prefix} · " + (f"{counts['observations']} observations" if "observations" in counts
+                                          else f"{counts.get('samples', 0)} wardriving samples"), flush=True)
     return info
 
 
@@ -51,7 +53,7 @@ def publish_current(s3, bucket, prefix, info, current="current"):
         raise ValueError("the durable archive is missing its verified manifest")
 
 
-def backup(s3, bucket, db, folder, prefix=None, current="current", below=""):
+def backup(s3, bucket, db, folder, prefix=None, current="current", below="", status_name="archived.json"):
     """Snapshot, upload under snapshots/ (seven-day rotation) and refresh the durable copy."""
     info = snapshot(db, folder)
     stamp = datetime.fromisoformat(info["created_at"]).strftime("%Y/%m/%d/%H%M%SZ")
@@ -60,8 +62,18 @@ def backup(s3, bucket, db, folder, prefix=None, current="current", below=""):
     publish_current(s3, bucket, prefix, info, current)
     status = folder / "archived.json"
     status.write_text(json.dumps({"prefix": prefix, **info}), encoding="utf-8")
-    status.replace(db.parent / "archived.json")
+    status.replace(db.parent / status_name)
     return info
+
+
+def backup_wardrive(s3, bucket, db):
+    """The wardriving uploads (wardrive.db), under current/wardrive/: field measurements cannot be
+    collected again. Its own status file, so the health check keeps reading the collector's."""
+    if not db.exists():
+        print(f"{db}: no wardriving database yet", flush=True)
+        return
+    with tempfile.TemporaryDirectory(dir=db.parent) as tmp:
+        backup(s3, bucket, db, Path(tmp), current="current/wardrive", below="/wardrive", status_name="archived-wardrive.json")
 
 
 def backup_regions(s3, bucket, root):
@@ -82,7 +94,7 @@ def backup_regions(s3, bucket, root):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=("upload", "backup", "backup-regions", "restore"))
+    p.add_argument("action", choices=("upload", "backup", "backup-regions", "backup-wardrive", "restore"))
     p.add_argument("path", type=Path, help="bundle directory for upload, database path for backup or restore, "
                                            "regions directory for backup-regions")
     p.add_argument("--prefix", help="object directory below the Space")
@@ -95,6 +107,9 @@ def main():
         return
     if args.action == "backup-regions":
         backup_regions(s3, bucket, args.path)
+        return
+    if args.action == "backup-wardrive":
+        backup_wardrive(s3, bucket, args.path)
         return
     with tempfile.TemporaryDirectory(dir=args.path.parent) as tmp:
         folder = Path(tmp)

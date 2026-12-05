@@ -1,0 +1,897 @@
+"""Wardriving: MeshMapper-compatible uploads, and the coverage model checked against them.
+
+MeshMapper (github.com/MeshMapper, MIT) is the MeshCore wardriving app: a companion radio sends
+a ping on the ``#wardriving`` hashtag channel and listens 5 s for the repeaters that repeat it.
+Each upload is a batch of up to 50 items, TX (a ping and the repeaters heard repeating it
+directly, ``"4E(12.25),77(8.50)"``, or ``"None"``), RX (a repeater heard passively, or a TX echo
+that came through several repeaters), DISC (a discovery answer, with the full public key and the
+SNR at both ends), TRACE, DEFER and SCOPES. Two doors take them in:
+
+* the app's **Custom API Endpoint** (Settings > API Endpoints): after each upload that
+  meshmapper.net accepts, the app POSTs ``{"data": [...]}`` with an ``X-API-Key`` header to the
+  URL the user set, here ``/api/v1/wardrive``. The stock app works as it is, as long as the user
+  maps inside a live MeshMapper region;
+* the app's own API, ``/wardrive-api.php/{status,auth,wardrive}``, for a build of the app (or of
+  the older web client) pointed at this server: zone check, sessions ``IATA-YYYYMMDD-NNNN`` with a
+  per-session wire-tag key, heartbeats and uploads, with the answers the app reads.
+
+Items go to their own SQLite file (``wardrive.db`` beside the packet store), never into the
+packet store: they are positions of people, kept on the server. The report only publishes
+aggregates (cells of ``cell_m``, counts, residuals per repeater), never a track, a time or a
+contributor.
+
+The analysis then asks, for every TX ping in the region: what did "Can I connect here?" predict
+for a handheld in the street at that point, and did a repeater answer? A TX ping succeeds when at
+least one repeater repeated it and the radio heard that repeat directly, which is the coverage
+model's event (a link that works both ways with one repeater of the main mesh). The device's
+offset against an average rooftop node (-20 dB in the street, an assumption) is then fitted by
+maximum likelihood with a N(0, prior_db^2) prior on the correction, the shared device effect and
+the sectors integrated exactly as in coverage.py. Five folds by contributor and day give honest
+log loss and Brier scores for the model as it is and as corrected, and the correction is applied
+to the coverage map and the planner only when there are enough pings and it predicts held-out
+days better. SNRs heard (TX echoes, RX, DISC, TRACE) are compared with the model's expected link
+SNR per repeater; a hearing is only uploaded when it decoded, so those residuals lean high.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import math
+import os
+import re
+import secrets
+import sqlite3
+import statistics
+import threading
+import time
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import decoder
+from .ed25519 import verify as ed_verify
+from .geo import haversine_km
+from .radio import Phi, mean_snr, p_open
+from .terrain import HANDHELD_HEIGHT_M
+
+UPLOAD_URL = "https://brumesh.arborisis.com/api/v1/wardrive"     # where the dashboards send contributors
+ITEM_TYPES = ("TX", "RX", "DISC", "TRACE", "DEFER", "SCOPES")
+MAX_ITEMS = 50                  # the app sends 1 to 50 items per batch
+MAX_BODY = 256 * 1024
+MAX_ITEM_JSON = 4096
+SESSION_TTL_S = 300             # the app heartbeats one minute before expires_at
+MIN_KEY_LEN = 16
+EARLIEST_TS = 1577836800        # 2020-01-01: offline sessions can be uploaded long after
+HEARD = re.compile(r"^\s*([0-9A-Fa-f]{2,8})\((-?\d+(?:\.\d+)?|null)\)\s*$")
+HEX64 = re.compile(r"^[0-9A-Fa-f]{64}$")
+DEFAULTS = {
+    "days": 30,                 # pings older than this are left out (repeaters come and go)
+    "margin_km": 2.0,           # pings this far beyond the region radius still count
+    "min_pings": 200,           # TX pings (effective, after de-duplication) before applying
+    "prior_db": 10.0,           # prior spread of the device offset correction
+    "max_shift_db": 15.0,       # the correction is clamped to this
+    "apply": True,
+    "cell_m": 300.0,            # map cells
+    "dedupe_m": 100.0,          # pings of one contributor in one such square on one day share a weight of 1
+    "max_pings": 4000,          # pings kept for the fit (evenly thinned beyond)
+    "folds": 5,
+}
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS samples (
+    id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE, received REAL NOT NULL, via TEXT NOT NULL,
+    contributor TEXT NOT NULL, contact TEXT, session TEXT, type TEXT NOT NULL, ts INTEGER NOT NULL,
+    lat REAL NOT NULL, lon REAL NOT NULL, altitude REAL, altitude_ref TEXT, noisefloor REAL,
+    power_w REAL, external_antenna INTEGER, radio_freq TEXT, iata TEXT, ok INTEGER, item_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_samples_ts ON samples(ts);
+CREATE TABLE IF NOT EXISTS hears (
+    sample_id INTEGER NOT NULL, kind TEXT NOT NULL, hop TEXT, pubkey TEXT,
+    snr REAL, rssi REAL, remote_snr REAL
+);
+CREATE INDEX IF NOT EXISTS ix_hears_sample ON hears(sample_id);
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY, public_key TEXT NOT NULL, contributor TEXT NOT NULL, who TEXT,
+    created REAL NOT NULL, expires REAL NOT NULL, closed REAL, wire_key TEXT NOT NULL,
+    counter INTEGER NOT NULL DEFAULT 0, meta_json TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_sessions_pk ON sessions(public_key, expires);
+"""
+
+
+class Rejected(ValueError):
+    """An item that cannot be stored; the batch goes on without it."""
+
+
+# --------------------------------------------------------------------------- parsing
+def parse_keys(text: str | None) -> dict[str, str]:
+    """``name=key,name2=key2`` (or one bare key) -> {key: contributor name}."""
+    out = {}
+    for i, part in enumerate(p.strip() for p in (text or "").replace("\n", ",").split(",")):
+        if not part:
+            continue
+        name, sep, key = part.partition("=")
+        if not sep:
+            name, key = f"key{i + 1}", name
+        name, key = name.strip(), key.strip()
+        if len(key) < MIN_KEY_LEN:
+            raise ValueError(f"wardrive key for {name!r} is shorter than {MIN_KEY_LEN} characters")
+        out[key] = name or f"key{i + 1}"
+    return out
+
+
+def contributor_for(keys: dict[str, str], key) -> str | None:
+    """The contributor a key belongs to, compared in constant time; None when unknown."""
+    if not isinstance(key, str) or not key:
+        return None
+    found = None
+    for known, name in keys.items():
+        if hmac.compare_digest(known.encode(), key.encode()):
+            found = name
+    return found
+
+
+def parse_heard(text) -> list[tuple[str, float | None]]:
+    """``"4E(12.25),77(null)"`` -> [("4e", 12.25), ("77", None)]; ``"None"`` -> []."""
+    if text is None or (isinstance(text, str) and text.strip() in ("", "None")):
+        return []
+    if not isinstance(text, str):
+        raise Rejected("heard_repeats is not a string")
+    out = []
+    for part in text.split(","):
+        m = HEARD.match(part)
+        if not m:
+            raise Rejected("bad heard_repeats")
+        hop, snr = m.group(1).lower(), m.group(2)
+        if len(hop) % 2:
+            raise Rejected("odd hop id")
+        out.append((hop, None if snr == "null" else float(snr)))
+    return out
+
+
+def _num(value, lo=None, hi=None):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    x = float(value)
+    if not math.isfinite(x) or (lo is not None and x < lo) or (hi is not None and x > hi):
+        return None
+    return x
+
+
+def _power_w(value) -> float | None:
+    if isinstance(value, str) and value.lower().endswith("w"):
+        try:
+            x = float(value[:-1])
+        except ValueError:
+            return None
+        return x if 0 < x <= 10 else None
+    return None
+
+
+def _measure(value, lo, hi):
+    """A stored SNR / RSSI; the app writes 0 when it could not read the value."""
+    x = _num(value, lo, hi)
+    return None if x is None or x == 0 else x
+
+
+def normalise(item, *, contributor: str, now: float, contact: str | None = None):
+    """One uploaded item -> (row dict, [hearing dicts]). Raises Rejected."""
+    if not isinstance(item, dict):
+        raise Rejected("item is not an object")
+    kind = item.get("type")
+    if kind not in ITEM_TYPES:
+        raise Rejected("unknown type")
+    lat, lon = _num(item.get("lat"), -90, 90), _num(item.get("lon", item.get("lng")), -180, 180)
+    if lat is None or lon is None or (lat == 0 and lon == 0):
+        raise Rejected("bad position")
+    ts = _num(item.get("timestamp"), EARLIEST_TS, now + 600)
+    if ts is None:
+        raise Rejected("bad timestamp")
+    hears, ok, key = [], None, ""
+    if kind in ("TX", "RX"):
+        heard = parse_heard(item.get("heard_repeats"))
+        if kind == "RX" and len(heard) != 1:
+            raise Rejected("RX needs one repeater")
+        hears = [{"kind": "echo" if kind == "TX" else "rx", "hop": h, "snr": s} for h, s in heard]
+        ok = int(bool(heard))
+        key = item.get("heard_repeats") or ""
+    elif kind in ("DISC", "TRACE"):
+        rid = item.get("repeater_id")
+        pk = item.get("public_key")
+        pk = pk.lower() if isinstance(pk, str) and HEX64.match(pk) else None
+        if rid in (None, "None", ""):
+            if kind == "TRACE":
+                raise Rejected("TRACE without repeater")
+            ok = 0
+        else:
+            if not isinstance(rid, str) or not re.fullmatch(r"[0-9A-Fa-f]{2,64}", rid) or len(rid) % 2:
+                raise Rejected("bad repeater_id")
+            hop = rid.lower()
+            if pk and not pk.startswith(hop):
+                raise Rejected("repeater_id does not match public_key")
+            hears = [{"kind": kind.lower(), "hop": hop, "pubkey": pk, "snr": _measure(item.get("local_snr"), -40, 40),
+                      "rssi": _measure(item.get("local_rssi"), -160, -1), "remote_snr": _measure(item.get("remote_snr"), -40, 40)}]
+            ok = 1
+        key = f"{rid}|{pk or ''}"
+    elif kind == "DEFER":
+        key = str(item.get("held"))
+    elif kind == "SCOPES":
+        key = str(item.get("public_key"))
+    alt = _num(item.get("altitude"), -500, 9000)
+    alt_ref = item.get("altitude_ref") if item.get("altitude_ref") in ("msl", "ellipsoid") else None
+    contact = item.get("contact") if isinstance(item.get("contact"), str) and re.fullmatch(r"[0-9A-Fa-f]{2,64}", item["contact"]) else contact
+    contact = contact.upper()[:8] if contact else None
+    identity = contact or contributor
+    uid = hashlib.sha256(json.dumps([identity, kind, int(ts), round(lat, 5), round(lon, 5), key]).encode()).hexdigest()
+    clean = {k: v for k, v in item.items() if k not in ("key", "session_id")}
+    blob = json.dumps(clean, separators=(",", ":"), ensure_ascii=False)
+    if len(blob) > MAX_ITEM_JSON:
+        blob = json.dumps({k: clean[k] for k in ("type", "lat", "lon", "timestamp") if k in clean})
+    freq = item.get("radio_freq")
+    row = {
+        "uid": uid, "type": kind, "ts": int(ts), "lat": lat, "lon": lon, "contributor": contributor, "contact": contact,
+        "altitude": alt if alt_ref else None, "altitude_ref": alt_ref if alt is not None else None,
+        "noisefloor": _num(item.get("noisefloor"), -160, -20), "power_w": _power_w(item.get("power")),
+        "external_antenna": None if not isinstance(item.get("external_antenna"), bool) else int(item["external_antenna"]),
+        "radio_freq": freq[:40] if isinstance(freq, str) else None,
+        "iata": item["iata"][:8] if isinstance(item.get("iata"), str) else None, "ok": ok, "item_json": blob,
+    }
+    return row, hears
+
+
+# --------------------------------------------------------------------------- store
+class WardriveStore:
+    """The uploads, the native API's sessions. Safe to share between the server's threads."""
+
+    def __init__(self, path: str | Path, readonly: bool = False):
+        self.path = Path(path)
+        if readonly:
+            self.conn = sqlite3.connect(self.path.resolve(strict=True).as_uri() + "?mode=ro", uri=True,
+                                        check_same_thread=False, timeout=30)
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
+            self.conn.executescript(SCHEMA)
+        self.conn.row_factory = sqlite3.Row
+        self.lock = threading.Lock()
+
+    def close(self):
+        self.conn.close()
+
+    def add(self, items, *, contributor: str, via: str, session: str | None = None, contact: str | None = None,
+            now: float | None = None) -> dict:
+        now = time.time() if now is None else now
+        out = {"accepted": 0, "duplicates": 0, "rejected": 0, "reasons": {}}
+        rows = []
+        for item in items:
+            try:
+                rows.append(normalise(item, contributor=contributor, now=now, contact=contact))
+            except Rejected as exc:
+                out["rejected"] += 1
+                out["reasons"][str(exc)] = out["reasons"].get(str(exc), 0) + 1
+        with self.lock, self.conn:
+            for row, hears in rows:
+                cur = self.conn.execute(
+                    "INSERT OR IGNORE INTO samples(uid, received, via, contributor, contact, session, type, ts, lat, lon, altitude,"
+                    " altitude_ref, noisefloor, power_w, external_antenna, radio_freq, iata, ok, item_json)"
+                    " VALUES (:uid, :received, :via, :contributor, :contact, :session, :type, :ts, :lat, :lon, :altitude,"
+                    " :altitude_ref, :noisefloor, :power_w, :external_antenna, :radio_freq, :iata, :ok, :item_json)",
+                    {**row, "received": now, "via": via, "session": session})
+                if not cur.rowcount:
+                    out["duplicates"] += 1
+                    continue
+                out["accepted"] += 1
+                for h in hears:
+                    self.conn.execute("INSERT INTO hears(sample_id, kind, hop, pubkey, snr, rssi, remote_snr) VALUES (?,?,?,?,?,?,?)",
+                                      (cur.lastrowid, h["kind"], h.get("hop"), h.get("pubkey"), h.get("snr"), h.get("rssi"),
+                                       h.get("remote_snr")))
+        return out
+
+    # sessions of the native API
+    def open_session(self, public_key: str, contributor: str, who: str | None, iata: str, now: float, meta: dict) -> dict:
+        with self.lock, self.conn:
+            row = self.conn.execute("SELECT * FROM sessions WHERE public_key=? AND closed IS NULL AND expires>? ORDER BY created DESC LIMIT 1",
+                                    (public_key, now)).fetchone()
+            if row:
+                self.conn.execute("UPDATE sessions SET expires=? WHERE id=?", (now + SESSION_TTL_S, row["id"]))
+                return {**dict(row), "expires": now + SESSION_TTL_S}
+            day = datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d")
+            prefix = f"{iata}-{day}-"
+            n = self.conn.execute("SELECT count(*) FROM sessions WHERE id LIKE ?", (prefix + "%",)).fetchone()[0]
+            if n >= 16383:
+                raise OverflowError("no session number left today")
+            sid = f"{prefix}{n + 1:04d}"
+            row = {"id": sid, "public_key": public_key, "contributor": contributor, "who": who, "created": now,
+                   "expires": now + SESSION_TTL_S, "closed": None, "wire_key": secrets.token_hex(16), "counter": 0,
+                   "meta_json": json.dumps(meta, separators=(",", ":"))[:MAX_ITEM_JSON]}
+            self.conn.execute("INSERT INTO sessions(id, public_key, contributor, who, created, expires, closed, wire_key, counter, meta_json)"
+                              " VALUES (:id, :public_key, :contributor, :who, :created, :expires, :closed, :wire_key, :counter, :meta_json)", row)
+            return row
+
+    def session(self, sid) -> dict | None:
+        if not isinstance(sid, str) or len(sid) > 40:
+            return None
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+        return dict(row) if row else None
+
+    def touch(self, sid: str, now: float, counter: int | None = None) -> float:
+        expires = now + SESSION_TTL_S
+        with self.lock, self.conn:
+            self.conn.execute("UPDATE sessions SET expires=?, counter=max(counter, ?) WHERE id=?", (expires, counter or 0, sid))
+        return expires
+
+    def close_session(self, sid: str, now: float):
+        with self.lock, self.conn:
+            self.conn.execute("UPDATE sessions SET closed=? WHERE id=? AND closed IS NULL", (now, sid))
+
+    # reading for the analysis
+    def samples(self, center, radius_km: float, since: float, until: float) -> list[dict]:
+        """Samples within radius_km of center between since and until, each with its hearings."""
+        dlat = radius_km / 110.574
+        dlon = radius_km / (111.32 * max(0.1, math.cos(math.radians(center[0]))))
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT id, contributor, contact, type, ts, lat, lon, external_antenna, power_w, radio_freq, ok FROM samples"
+                " WHERE ts BETWEEN ? AND ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? ORDER BY ts, id",
+                (since, until, center[0] - dlat, center[0] + dlat, center[1] - dlon, center[1] + dlon)).fetchall()
+            out = {r["id"]: {**dict(r), "hears": []} for r in rows
+                   if haversine_km(center[0], center[1], r["lat"], r["lon"]) <= radius_km}
+            if out:
+                lo, hi = min(out), max(out)
+                for h in self.conn.execute("SELECT * FROM hears WHERE sample_id BETWEEN ? AND ?", (lo, hi)):
+                    if h["sample_id"] in out:
+                        out[h["sample_id"]]["hears"].append(dict(h))
+        return list(out.values())
+
+    def stats(self) -> dict:
+        with self.lock:
+            by_type = dict(self.conn.execute("SELECT type, count(*) FROM samples GROUP BY type").fetchall())
+            first, last = self.conn.execute("SELECT min(ts), max(ts) FROM samples").fetchone()
+            contributors = self.conn.execute("SELECT count(DISTINCT coalesce(contact, contributor)) FROM samples").fetchone()[0]
+        return {"samples": by_type, "first_ts": first, "last_ts": last, "contributors": contributors}
+
+
+# --------------------------------------------------------------------------- HTTP-facing logic
+def _zone_answer(zone: dict) -> dict:
+    return {"name": zone["name"], "code": zone["code"], "enabled": True, "at_capacity": False,
+            "slots_available": zone["slots"], "slots_max": zone["slots"]}
+
+
+def contact_uri_key(uri) -> str | None:
+    """The public key in a signed contact URI (``meshcore://<advert packet hex>``), signature checked."""
+    if not isinstance(uri, str) or len(uri) > 1024:
+        return None
+    raw = uri.strip()
+    for prefix in ("meshcore://contact/add?", "meshcore://"):
+        if raw.lower().startswith(prefix):
+            raw = raw[len(prefix):]
+            break
+    raw = raw.split("hex=", 1)[-1].split("&", 1)[0]
+    try:
+        pkt = decoder.decode(raw)
+    except (decoder.DecodeError, ValueError):
+        return None
+    f = pkt.fields
+    if pkt.payload_type != decoder.PT_ADVERT or "signature" not in f:
+        return None
+    if not ed_verify(bytes.fromhex(f["pubkey"]), decoder.advert_signed_message(f), bytes.fromhex(f["signature"])):
+        return None
+    return f["pubkey"]
+
+
+class Wardrive:
+    """What the HTTP server calls: ``custom`` for the Custom API Endpoint, ``native`` for the
+    MeshMapper app API. Both return (HTTP status, JSON body, extra headers)."""
+
+    def __init__(self, store: WardriveStore, keys: dict[str, str], zone: dict, *, rate: int = 120):
+        if not re.fullmatch(r"[A-Z]{3}", zone.get("code", "")):
+            raise ValueError("the wardrive zone code must be three letters A-Z (it goes into session ids)")
+        self.store, self.keys, self.zone = store, keys, {"slots": 100, **zone}
+        self.rate = rate
+        self._hits: dict[str, list] = {}
+        self._hits_lock = threading.Lock()
+
+    def allow(self, client: str, now: float | None = None) -> int:
+        """Seconds to wait before this client may post again (0: go ahead): ``rate`` posts a minute."""
+        now = time.time() if now is None else now
+        with self._hits_lock:
+            if len(self._hits) > 10000:
+                self._hits.clear()
+            start, n = self._hits.get(client, (now, 0))
+            if now - start >= 60:
+                start, n = now, 0
+            if n >= self.rate:
+                return max(1, math.ceil(60 - (now - start)))
+            self._hits[client] = (start, n + 1)
+            return 0
+
+    def custom(self, api_key, body, now: float | None = None):
+        now = time.time() if now is None else now
+        who = contributor_for(self.keys, api_key)
+        if who is None:
+            return 401, {"success": False, "error": "invalid or missing X-API-Key"}, {}
+        data = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(data, list) or not data:
+            return 400, {"success": False, "error": "expected {\"data\": [items]}"}, {}
+        if len(data) > MAX_ITEMS:
+            return 413, {"success": False, "error": f"at most {MAX_ITEMS} items per batch"}, {}
+        res = self.store.add(data, contributor=who, via="custom", now=now)
+        return 200, {"success": True, **res}, {}
+
+    def native(self, leg: str, body, now: float | None = None):
+        now = time.time() if now is None else now
+        if not isinstance(body, dict):
+            return 400, {"success": False, "reason": "invalid_request", "message": "Expected a JSON object"}, {}
+        who = contributor_for(self.keys, body.get("key"))
+        if who is None:
+            return 200, {"success": False, "reason": "bad_key", "message": "Unknown app key"}, {}
+        if leg == "status":
+            return 200, self._status(body, now), {}
+        if leg == "auth":
+            return 200, self._auth(body, who, now), {}
+        if leg == "wardrive":
+            return 200, self._upload(body, now), {}
+        if leg == "border":
+            return 200, {"success": True, "polygons": [], "border_hash": None}, {}
+        return 404, {"success": False, "reason": "invalid_request", "message": "Unknown endpoint"}, {}
+
+    def _where(self, lat, lon):
+        d = haversine_km(self.zone["lat"], self.zone["lon"], lat, lon)
+        return d <= self.zone["radius_km"], d
+
+    def _status(self, body, now):
+        lat, lon = _num(body.get("lat"), -90, 90), _num(body.get("lng", body.get("lon")), -180, 180)
+        if lat is None or lon is None:
+            return {"success": False, "reason": "invalid_request", "message": "lat and lng are required"}
+        acc = _num(body.get("accuracy_m"), 0)
+        if acc is not None and acc > 50:
+            return {"success": False, "reason": "gps_inaccurate", "message": "GPS accuracy must be better than 50 m"}
+        ts = _num(body.get("timestamp"))
+        if ts is not None and abs(now - ts) > 60:
+            return {"success": False, "reason": "gps_stale", "message": "GPS fix older than 60 s"}
+        inside, d = self._where(lat, lon)
+        if inside:
+            return {"success": True, "in_zone": True, "zone": _zone_answer(self.zone)}
+        return {"success": True, "in_zone": False,
+                "nearest_zone": {"name": self.zone["name"], "code": self.zone["code"], "distance_km": round(d - self.zone["radius_km"], 1)}}
+
+    def _auth(self, body, who, now):
+        reason = body.get("reason")
+        if reason == "disconnect":
+            s = self.store.session(body.get("session_id"))
+            if s and s["public_key"] == str(body.get("public_key", "")).lower():
+                self.store.close_session(s["id"], now)
+            return {"success": True, "disconnected": True}
+        if reason not in ("connect", "register"):
+            return {"success": False, "reason": "invalid_request", "message": "reason must be connect, register or disconnect"}
+        pk = body.get("public_key")
+        if isinstance(pk, str) and HEX64.match(pk):
+            pk = pk.lower()
+        elif reason == "register":
+            pk = contact_uri_key(body.get("contact_uri"))
+            if pk is None:
+                return {"success": False, "reason": "invalid_request", "message": "contact_uri is not a signed MeshCore contact"}
+        else:
+            return {"success": False, "reason": "unknown_device", "message": "public_key is required"}
+        coords = body.get("coords") if isinstance(body.get("coords"), dict) else {}
+        lat, lon = _num(coords.get("lat"), -90, 90), _num(coords.get("lng", coords.get("lon")), -180, 180)
+        if lat is not None and lon is not None and not self._where(lat, lon)[0]:
+            return {"success": False, "reason": "outside_zone", "message": f"Outside the {self.zone['name']} zone"}
+        meta = {k: body.get(k) for k in ("ver", "power", "iata", "model", "radio_freq", "offline_mode") if body.get(k) is not None}
+        who_name = body.get("who") if isinstance(body.get("who"), str) else None
+        try:
+            s = self.store.open_session(pk, who, who_name[:64] if who_name else None, self.zone["code"], now, meta)
+        except OverflowError:
+            return {"success": False, "reason": "zone_full", "message": "No session left today"}
+        return {"success": True, "session_id": s["id"], "tx_allowed": True, "rx_allowed": True, "expires_at": int(s["expires"]),
+                "wire_key": s["wire_key"], "resume_counter": int(s["counter"]), "channels": [], "zone": _zone_answer(self.zone),
+                "slots_available": self.zone["slots"], "slots_max": self.zone["slots"], "type": "wardrive"}
+
+    def _upload(self, body, now):
+        s = self.store.session(body.get("session_id"))
+        if s is None:
+            return {"success": False, "reason": "session_invalid", "message": "Unknown session"}
+        if s["closed"] is not None:
+            return {"success": False, "reason": "session_revoked", "message": "Session closed"}
+        if s["expires"] < now:
+            return {"success": False, "reason": "session_expired", "message": "Session expired"}
+        if body.get("heartbeat"):
+            return {"success": True, "expires_at": int(self.store.touch(s["id"], now))}
+        data = body.get("data")
+        if not isinstance(data, list) or not 0 < len(data) <= MAX_ITEMS:
+            return {"success": False, "reason": "invalid_request", "message": f"data must hold 1 to {MAX_ITEMS} items"}
+        res = self.store.add(data, contributor=s["contributor"], via="native", session=s["id"],
+                             contact=s["public_key"][:8], now=now)
+        counters = [int(x["ping_counter"]) for x in data if isinstance(x, dict) and isinstance(x.get("ping_counter"), int)]
+        return {"success": True, "expires_at": int(self.store.touch(s["id"], now, max(counters, default=0))),
+                "accepted": res["accepted"], "duplicates": res["duplicates"], "rejected": res["rejected"]}
+
+
+def from_environment(path: str | Path, cfg: dict) -> Wardrive:
+    """The server's Wardrive from MESHINSIGHT_WARDRIVE_KEYS and the configuration's zone."""
+    keys = parse_keys(os.environ.get("MESHINSIGHT_WARDRIVE_KEYS"))
+    if not keys:
+        raise ValueError("set MESHINSIGHT_WARDRIVE_KEYS (name=key, comma separated) to accept wardrive uploads")
+    region = cfg["region"]
+    w = cfg.get("wardrive", {})
+    zone = {"code": "BRU", "name": region.get("name", "Region"), "lat": region["lat"], "lon": region["lon"], "radius_km": 200.0,
+            **w.get("zone", {})}
+    return Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)))
+
+
+# --------------------------------------------------------------------------- model check
+def _profile_ok(freq: str | None, band: tuple | None) -> bool:
+    """Same radio profile as the region's (frequency within 0.1 MHz, bandwidth and SF), or unknown."""
+    if not freq or not band:
+        return True
+    p = decoder.parse_radio(freq)
+    if p is None:
+        return True
+    mhz, bw, sf, _ = p
+    return abs(mhz - band[0]) <= 0.1 and abs(bw - band[1]) < 0.5 and sf == band[2]
+
+
+def _logloss(y, p):
+    p = min(1 - 1e-4, max(1e-4, p))
+    return -(y * math.log(p) + (1 - y) * math.log(1 - p))
+
+
+TABLE_STEP_DB = 1.0
+
+
+class _Ping:
+    """One TX ping: its outcome and its chance of reaching the main mesh as a function of the device
+    effect e, g(e) = 1 - prod_sectors(1 - max_v P(link to v | e)) (coverage.Reach.probability given
+    delta), tabulated every TABLE_STEP_DB over the range the fit can reach."""
+    __slots__ = ("lat", "lon", "y", "w", "fold", "ext", "dev", "e0", "table")
+
+    def tabulate(self, links, tau: float, lo: float, hi: float):
+        self.e0 = lo
+        # within a sector only the best link counts: drop links another one beats at every e
+        pruned = []
+        for sector_links in links:
+            sector_links = sorted(sector_links, key=lambda t: (-t[1], -t[0]))
+            keep, best_po = [], -1.0
+            for po, b in sector_links:
+                if po > best_po:
+                    keep.append((po, b))
+                    best_po = po
+            pruned.append(keep)
+        links = pruned
+        n = int(math.ceil((hi - lo) / TABLE_STEP_DB)) + 1
+        out = []
+        for i in range(n):
+            e = lo + i * TABLE_STEP_DB
+            miss = 1.0
+            for sector_links in links:
+                best = 0.0
+                for po, b in sector_links:
+                    q = po * Phi((b + e) / tau)
+                    if q > best:
+                        best = q
+                miss *= 1.0 - best
+            out.append(1.0 - miss)
+        self.table = out
+
+    def g(self, e: float) -> float:
+        t = self.table
+        x = (e - self.e0) / TABLE_STEP_DB
+        if x <= 0:
+            return t[0]
+        k = int(x)
+        if k >= len(t) - 1:
+            return t[-1]
+        f = x - k
+        return t[k] + f * (t[k + 1] - t[k])
+
+    def p(self, shift: float, quad) -> float:
+        """P(reach) with the device offset moved by ``shift``, the shared device effect integrated out."""
+        e = self.dev + shift
+        return min(1.0, max(0.0, sum(wz * self.g(e + z * _Ping.sigma) for z, wz in quad)))
+
+
+def _truncated_bias(pairs, tau: float, prior_db: float = 6.0):
+    """Bias b of the SNRs heard against the model's expected SNR, when only decoded hearings are
+    uploaded: each pair (r, t) is the residual r = snr - expected and the decode threshold
+    t = c - expected; r ~ N(b, tau^2) truncated to r > t. Maximum a posteriori with a N(0, prior^2)
+    prior, and its standard error; (None, None) without pairs."""
+    if not pairs:
+        return None, None
+
+    def nll(b):
+        out = b * b / (2 * prior_db * prior_db)
+        for r, t in pairs:
+            z = (r - b) / tau
+            out += 0.5 * z * z + math.log(max(1e-12, 1.0 - Phi((t - b) / tau)))
+        return out
+
+    b = _golden(nll, -25.0, 25.0, 0.02)
+    h = 0.1
+    curv = (nll(b + h) - 2 * nll(b) + nll(b - h)) / (h * h)
+    return round(b, 1), (round(1 / math.sqrt(curv), 1) if curv > 0 else None)
+
+
+def _golden(f, lo, hi, tol=0.05):
+    g = (math.sqrt(5) - 1) / 2
+    a, b = lo, hi
+    c, d = b - g * (b - a), a + g * (b - a)
+    fc, fd = f(c), f(d)
+    while b - a > tol:
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - g * (b - a)
+            fc = f(c)
+        else:
+            a, c, fc = c, d, fd
+            d = a + g * (b - a)
+            fd = f(d)
+    return (a + b) / 2
+
+
+def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
+             center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None) -> dict:
+    """The wardrive section of the report: the coverage model against the pings.
+
+    ``reach``: a coverage.Reach on the main mesh (its terrain, clutter and projection are used);
+    ``nodes``: every located live repeater {pk: (lat, lon, tx_effect, rx_effect, name)}, to
+    resolve the hop prefixes heard; ``base_db``: the street device's offset; ``band``: the
+    region's (MHz, kHz, SF)."""
+    from .coverage import GH, sector_of
+    o = {**DEFAULTS, **(cfg or {})}
+    counts = defaultdict(int)
+    kept = []
+    for s in samples:
+        counts["samples"] += 1
+        if haversine_km(center[0], center[1], s["lat"], s["lon"]) > radius_km + o["margin_km"]:
+            counts["outside"] += 1
+        elif not _profile_ok(s.get("radio_freq"), band):
+            counts["other_profile"] += 1
+        else:
+            kept.append(s)
+    by_type = defaultdict(int)
+    for s in kept:
+        by_type[s["type"]] += 1
+    section = {"ok": False, "days": o["days"], "counts": {**counts, "by_type": dict(by_type)},
+               "contributors": len({s.get("contact") or s["contributor"] for s in kept}),
+               "last_ts": max((s["ts"] for s in kept), default=None), "assumed_db": base_db}
+    sigma = math.hypot(reach.sigma, spread_db)
+    _Ping.sigma, _Ping.tau = sigma, model["tau"]
+    losses = {}
+
+    def terrain_loss(lat, lon, vlat, vlon, d, pk):
+        """The diffraction loss from a handheld here, cached per ~100 m square: drives repeat streets."""
+        key = (round(lat, 3), round(lon, 3), pk)
+        v = losses.get(key)
+        if v is None:
+            v = losses[key] = reach._loss(lat, lon, vlat, vlon, d, HANDHELD_HEIGHT_M)
+        return v
+
+    m = model
+    P = reach.P
+
+    # ---- TX pings: what the coverage model predicted, and what happened
+    tx = [s for s in kept if s["type"] == "TX" and s["ok"] is not None]
+    groups = defaultdict(int)
+    sq = o["dedupe_m"] / 1000
+
+    def group_key(s):
+        x, y = P.xy(s["lat"], s["lon"])
+        return (s.get("contact") or s["contributor"], s["ts"] // 86400, round(x / sq), round(y / sq))
+
+    for s in tx:
+        groups[group_key(s)] += 1
+    if len(tx) > o["max_pings"]:
+        step = len(tx) / o["max_pings"]
+        tx = [tx[int(i * step)] for i in range(o["max_pings"])]
+    pings = []
+    zmax = GH[5][-1][0]
+    cut = reach._cut(base_db + o["max_shift_db"] + 6.0, zmax, sigma)
+    for s in tx:
+        g = _Ping()
+        g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
+        g.w = 1.0 / groups[group_key(s)]
+        g.ext = bool(s.get("external_antenna"))
+        who = s.get("contact") or s["contributor"]
+        g.fold = int(hashlib.sha256(f"{who}|{s['ts'] // 86400}".encode()).hexdigest(), 16) % o["folds"]
+        g.dev = reach.offset(s["lat"], s["lon"], "street") - reach.table["street"][0] + base_db
+        x, y = P.xy(s["lat"], s["lon"])
+        e_max = g.dev + o["max_shift_db"] + zmax * sigma
+        sectors = defaultdict(list)
+        for pk, vx, vy, vlat, vlon, t_eff, r_eff in reach.nodes:
+            dx, dy = vx - x, vy - y
+            d = math.hypot(dx, dy)
+            if d > cut:
+                continue
+            b = mean_snr(m, d, min(t_eff, r_eff), 0.0) - m["c"]
+            po = p_open(m, d)
+            if po * Phi((b + e_max) / m["tau"]) < 1e-3:     # hopeless even over open ground
+                continue
+            b -= terrain_loss(s["lat"], s["lon"], vlat, vlon, d, pk)
+            if po * Phi((b + e_max) / m["tau"]) < 1e-3:
+                continue
+            sectors[sector_of(dx, dy)].append((po, b))
+        g.tabulate(list(sectors.values()), m["tau"], g.dev - o["max_shift_db"] - zmax * sigma - 1.0, e_max + 1.0)
+        pings.append(g)
+    q3, q5 = GH[3], GH[5]
+    prior = float(o["prior_db"])
+    lim = float(o["max_shift_db"])
+
+    def nll(shift, subset, quad):
+        return sum(g.w * _logloss(g.y, g.p(shift, quad)) for g in subset) + shift * shift / (2 * prior * prior)
+
+    def fit(subset):
+        if not subset:
+            return 0.0
+        return _golden(lambda s: nll(s, subset, q3), -lim, lim)
+
+    def scores(preds):
+        sw = sum(w for _, _, w in preds)
+        if not sw:
+            return None
+        return {"log_loss": round(sum(w * _logloss(y, p) for y, p, w in preds) / sw, 4),
+                "brier": round(sum(w * (p - y) ** 2 for y, p, w in preds) / sw, 4),
+                "predicted": round(sum(w * p for _, p, w in preds) / sw, 3),
+                "observed": round(sum(w * y for y, _, w in preds) / sw, 3)}
+
+    def reliability(preds, bins=10):
+        acc = [[0.0, 0.0, 0.0, 0] for _ in range(bins)]
+        for y, p, w in preds:
+            k = min(bins - 1, int(p * bins))
+            a = acc[k]
+            a[0] += w
+            a[1] += w * p
+            a[2] += w * y
+            a[3] += 1
+        return [{"lo": k / bins, "hi": (k + 1) / bins, "n": a[3], "weight": round(a[0], 1),
+                 "predicted": round(a[1] / a[0], 3), "observed": round(a[2] / a[0], 3)} for k, a in enumerate(acc) if a[0] > 0]
+
+    n_eff = (sum(g.w for g in pings) ** 2 / sum(g.w * g.w for g in pings)) if pings else 0.0
+    section["tx"] = {"n": len(pings), "n_effective": round(n_eff, 1), "success": sum(g.y for g in pings),
+                     "external_antenna": sum(g.ext for g in pings)}
+    calibration = {"applied": False, "shift_db": 0.0, "offset_db": base_db, "reason": "too-few-pings"}
+    if pings:
+        hand = [g for g in pings if not g.ext]
+        shift = fit(hand) if hand else 0.0
+        h = 0.25
+        curv = (nll(shift + h, hand, q3) - 2 * nll(shift, hand, q3) + nll(shift - h, hand, q3)) / (h * h) if hand else 0
+        se = 1 / math.sqrt(curv) if curv > 0 else None
+        ext = [g for g in pings if g.ext]
+        base_preds = [(g.y, g.p(0.0, q5), g.w) for g in pings]
+        cv, cv_preds = None, []
+        folds = sorted({g.fold for g in hand})
+        if len(folds) >= 2:
+            for k in folds:
+                train = [g for g in hand if g.fold != k]
+                sk = fit(train)
+                cv_preds += [(g.y, g.p(sk, q5), g.w) for g in hand if g.fold == k]
+            hand_base = [(g.y, g.p(0.0, q5), g.w) for g in hand]
+            cv = {"folds": len(folds), "model": scores(hand_base), "calibrated": scores(cv_preds)}
+        fitted_preds = [(g.y, g.p(shift, q5), g.w) for g in hand]
+        better = bool(cv and cv["calibrated"]["log_loss"] < cv["model"]["log_loss"])
+        enough = n_eff >= o["min_pings"]
+        applied = bool(o["apply"]) and enough and better
+        calibration = {
+            "applied": applied, "shift_db": round(shift, 2), "se_db": round(se, 2) if se else None,
+            "offset_db": round(base_db + (shift if applied else 0.0), 2), "fitted_offset_db": round(base_db + shift, 2),
+            "reason": "applied" if applied else ("disabled" if not o["apply"] else "too-few-pings" if not enough
+                                                 else "no-gain" if cv else "one-fold"),
+            "min_pings": o["min_pings"], "prior_db": prior, "max_shift_db": lim,
+            "external_shift_db": round(fit(ext), 2) if len(ext) >= 20 else None, "n_external": len(ext),
+        }
+        section["scores"] = {"model": scores(base_preds), "fitted_in_sample": scores(fitted_preds), "cross_validated": cv}
+        section["reliability"] = {"model": reliability(base_preds),
+                                  "calibrated": reliability(cv_preds if cv_preds else fitted_preds)}
+        # the map: cells with what happened and what was predicted
+        cs = o["cell_m"] / 1000
+        cells = defaultdict(lambda: [0, 0, 0.0, 0.0])
+        for g, (_, pb, _) in zip(pings, base_preds):
+            x, y = P.xy(g.lat, g.lon)
+            c = cells[(round(x / cs), round(y / cs))]
+            c[0] += 1
+            c[1] += g.y
+            c[2] += pb
+            c[3] += g.p(shift, q3) if not g.ext else pb
+        section["cells"] = {"step_m": o["cell_m"], "columns": ["lat", "lon", "pings", "answered", "p_model", "p_calibrated"],
+                            "rows": [[*(round(v, 5) for v in P.ll(i * cs, j * cs)), c[0], c[1], round(c[2] / c[0], 3), round(c[3] / c[0], 3)]
+                                     for (i, j), c in sorted(cells.items())]}
+    section["calibration"] = calibration
+
+    # ---- hearings: the SNR heard against the model's expected link SNR
+    offset_now = calibration["fitted_offset_db"] if pings else base_db
+    by_prefix = defaultdict(list)
+    for pk, n in nodes.items():
+        for k in (2, 4, 6, 8):
+            by_prefix[pk[:k]].append(pk)
+    per = defaultdict(lambda: {"down": [], "up": [], "n": 0, "km": 0.0})
+    stats = defaultdict(int)
+    for s in kept:
+        for h in s["hears"]:
+            stats["hearings"] += 1
+            if h.get("pubkey"):
+                cands = [h["pubkey"]] if h["pubkey"] in nodes else []
+            else:
+                cands = by_prefix.get(h["hop"] or "", [])
+            if not cands:
+                stats["unresolved"] += 1
+                continue
+            dev = reach.offset(s["lat"], s["lon"], "street") - reach.table["street"][0] + offset_now
+            scored = []
+            for pk in cands:
+                lat, lon, t_eff, r_eff, _ = nodes[pk]
+                d = max(0.05, haversine_km(s["lat"], s["lon"], lat, lon))
+                loss = terrain_loss(s["lat"], s["lon"], lat, lon, d, pk)
+                down = mean_snr(m, d, t_eff, dev) - loss
+                p = p_open(m, d) * Phi((down - m["c"]) / m["tau"])
+                scored.append((p, pk, d, down, mean_snr(m, d, dev, r_eff) - loss))
+            scored.sort(reverse=True)
+            p, pk, d, down, up = scored[0]
+            if len(scored) > 1 and scored[1][0] >= 0.25 * p:
+                stats["ambiguous"] += 1
+                continue
+            stats["resolved"] += 1
+            r = per[pk]
+            r["n"] += 1
+            r["km"] = max(r["km"], d)
+            # what had to decode for the hearing to be uploaded: the repeater's packet only (RX), or the
+            # ping up and the answer down (TX echo, DISC, TRACE), over the same shadowing
+            floor = m["c"] - (down if h["kind"] == "rx" else min(up, down))
+            if h.get("snr") is not None:
+                r["down"].append((h["snr"] - down, floor))
+            if h.get("remote_snr") is not None:
+                r["up"].append((h["remote_snr"] - up, floor))
+    med = lambda xs: round(statistics.median(x for x, _ in xs), 1) if xs else None
+    tau = m["tau"]
+    reps = []
+    for pk, r in per.items():
+        bd, sd = _truncated_bias(r["down"], tau)
+        bu, su = _truncated_bias(r["up"], tau)
+        reps.append({"pk": pk, "name": nodes[pk][4], "hearings": r["n"], "max_km": round(r["km"], 1),
+                     "down_bias_db": bd, "down_se_db": sd, "up_bias_db": bu, "up_se_db": su,
+                     "down_raw_db": med(r["down"]), "up_raw_db": med(r["up"]), "n_down": len(r["down"]), "n_up": len(r["up"])})
+    reps.sort(key=lambda r: (-r["hearings"], r["pk"]))
+    all_down = [x for r in per.values() for x in r["down"]]
+    all_up = [x for r in per.values() for x in r["up"]]
+    bd, sd = _truncated_bias(all_down, tau, 10.0)
+    bu, su = _truncated_bias(all_up, tau, 10.0)
+    section["snr"] = {"hearings": dict(stats), "down_bias_db": bd, "down_se_db": sd, "up_bias_db": bu, "up_se_db": su,
+                      "down_raw_db": med(all_down), "up_raw_db": med(all_up),
+                      "n_down": len(all_down), "n_up": len(all_up), "offset_db": round(offset_now, 2), "threshold_db": round(m["c"], 1),
+                      "repeaters": reps}
+    section["ok"] = bool(pings) or bool(reps)
+    if not section["ok"]:
+        section["reason"] = "no-pings"
+    return section
+
+
+def load(path, center, radius_km: float, since: float, until: float) -> list[dict]:
+    st = WardriveStore(path, readonly=True)
+    try:
+        return st.samples(center, radius_km, since, until)
+    finally:
+        st.close()
+
+
+def import_file(store: WardriveStore, path: str | Path, contributor: str, now: float | None = None) -> dict:
+    """A MeshMapper offline export ({"pings": [...]}), a Custom API body ({"data": [...]}) or a
+    JSON list of items, or JSON lines of either."""
+    text = Path(path).read_text(encoding="utf-8")
+    try:
+        docs = [json.loads(text)]
+    except json.JSONDecodeError:
+        docs = [json.loads(line) for line in text.splitlines() if line.strip()]
+    items = []
+    for doc in docs:
+        if isinstance(doc, list):
+            items += doc
+        elif isinstance(doc, dict):
+            items += doc.get("pings") or doc.get("data") or ([doc] if "type" in doc else [])
+    total = {"accepted": 0, "duplicates": 0, "rejected": 0, "reasons": {}}
+    for i in range(0, len(items), 500):
+        r = store.add(items[i:i + 500], contributor=contributor, via="import", now=now)
+        for k in ("accepted", "duplicates", "rejected"):
+            total[k] += r[k]
+        for k, v in r["reasons"].items():
+            total["reasons"][k] = total["reasons"].get(k, 0) + v
+    return total

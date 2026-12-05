@@ -6,7 +6,9 @@ import json
 import math
 import random
 import re
+import sqlite3
 import statistics
+import sys
 import time
 from collections import Counter, defaultdict
 
@@ -23,6 +25,7 @@ from . import prefixes as PX
 from . import radio as RM
 from . import signal as S
 from . import summary as SUM
+from . import wardrive as WD
 from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, parse_radio
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
 from .resolve import DIST_EDGES, LinkPrior, NodeInfo, Resolver
@@ -67,6 +70,7 @@ class Analyzer:
         self.store = store
         self.cfg = cfg
         self.now = time.time() if now is None else now
+        self.wardrive = None
         self.W = float(cfg.get("window_hours", 24.0))
         if not math.isfinite(self.W) or self.W <= 0:
             raise ValueError("window_hours must be a positive finite number")
@@ -1083,10 +1087,9 @@ class Analyzer:
         self.radio = {"model": model, "links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
                       "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
 
-    def planner(self, live, topo):
+    def _planner_nodes(self, topo) -> dict:
+        """Every located live repeater with its radio effects, as the planner and coverage see them."""
         model = self.radio["model"]
-        if not model.get("ok"):
-            return {"ok": False, "reason": model.get("reason", "radio model unavailable")}
         nodes = {}
         for pk in set(topo["live_adj"]) | topo["region_alive"]:
             loc = self.loc_of(pk)
@@ -1095,12 +1098,66 @@ class Analyzer:
             n = self.nodes.get(pk)
             nodes[pk] = {"lat": loc[0], "lon": loc[1], "name": (n.name if n else None) or self.observers.get(pk, {}).get("name") or pk[:8],
                          "region": pk in self.region_relays, "tx": model["tx"].get(pk, 0.0), "rx": model["rx"].get(pk, 0.0)}
+        return nodes
+
+    def _street_cfg(self) -> dict:
+        """The planner's settings, with the street handheld's offset learned from wardriving when applied."""
+        cfg = dict(self.cfg.get("planner", {}))
+        cal = (self.wardrive or {}).get("calibration") or {}
+        if cal.get("applied"):
+            cfg["companion_offset_db"] = cal["offset_db"]
+        return cfg
+
+    def wardrive_section(self, topo):
+        """Wardriving pings (MeshMapper uploads, wardrive.py) against "Can I connect here?": the
+        prediction at each ping, the street offset fitted on them, SNR residuals per repeater."""
+        try:
+            out = self._wardrive_check(topo)
+        except Exception as exc:     # field data must never take the dashboard down
+            print(f"[wardrive] evaluation failed: {exc!r}", file=sys.stderr)
+            out = {"ok": False, "reason": "error"}
+        out["upload_url"] = self.cfg.get("wardrive", {}).get("upload_url", WD.UPLOAD_URL)
+        return out
+
+    def _wardrive_check(self, topo):
+        path = self.cfg.get("wardrive_db")
+        model = self.radio["model"]
+        if not path:
+            return {"ok": False, "reason": "not-configured"}
+        if not model.get("ok"):
+            return {"ok": False, "reason": "no-radio-model"}
+        try:
+            o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
+            reach_km = self.region_radius + float(o["margin_km"])
+            samples = WD.load(path, self.region_center, reach_km, self.now - float(o["days"]) * 86400, self.now + 600)
+        except (OSError, sqlite3.Error):
+            return {"ok": False, "reason": "no-data"}
+        nodes = self._planner_nodes(topo)
+        main = PL.main_mesh(topo["live_adj"], topo["region_alive"])
+        cfg = {k: v for k, v in self.cfg.get("planner", {}).items() if k == "companion_offset_db"}
+        table = COV.devices({**cfg, **self.cfg.get("coverage", {})})
+        ref = self.clutter.reference(self.region_center, self.region_radius,
+                                     {k: v[1] for k, v in table.items() if k in COV.CLUTTER_DEVICES}) if self.clutter else None
+        reach = COV.Reach(model, {pk: [n["lat"], n["lon"], n["tx"], n["rx"]] for pk, n in nodes.items()}, main,
+                          self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+                          clutter=self.clutter, clutter_ref=ref)
+        band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
+        return WD.evaluate(samples, model=model, reach=reach,
+                           nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
+                           base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
+                           radius_km=self.region_radius, band=band, now=self.now, cfg=self.cfg.get("wardrive", {}))
+
+    def planner(self, live, topo):
+        model = self.radio["model"]
+        if not model.get("ok"):
+            return {"ok": False, "reason": model.get("reason", "radio model unavailable")}
+        nodes = self._planner_nodes(topo)
         obs_rx = _median([model["rx"][o] for o in self.radio["cal"] if o in model["rx"]], 0.0)
         obs_count = {pk: live[pk]["observers"] for pk in topo["region_alive"] if pk in live}
         pop_file = self.cfg.get("population_file", POP.DEFAULT)
         population = POP.cached(str(pop_file)) if pop_file else None
         return PL.plan(model, nodes, topo["live_adj"], topo["region_alive"], self.region_center, self.region_radius,
-                       self.cfg.get("planner", {}), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain,
+                       self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain,
                        population=population, evidence=self._evidence_links(topo))
 
     def _evidence_links(self, topo) -> list[tuple[str, str]]:
@@ -1135,7 +1192,7 @@ class Analyzer:
         main = PL.main_mesh(topo["live_adj"], topo["region_alive"])
         names = {pk: n.name for pk, n in self.nodes.items() if n.name}
         return COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
-                         cfg={**{k: v for k, v in self.cfg.get("planner", {}).items() if k == "companion_offset_db"},
+                         cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
                               **self.cfg.get("coverage", {})}, names=names, clutter=self.clutter)
 
     def _terrain_loss(self, a, b, d):
@@ -1248,6 +1305,7 @@ class Analyzer:
         topo = self._timed("topology", self.topology, live)
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
+        self.wardrive = self._timed("wardrive", self.wardrive_section, topo)
         self.plan = self._timed("planner", self.planner, live, topo)
         self.coverage = self._timed("coverage", self.coverage_section, topo)
         report = self._timed("report", self.build_report, live, topo, model, links)
@@ -1463,6 +1521,7 @@ class Analyzer:
             "radio": radio,
             "planner": self.plan,
             "coverage": self.coverage,
+            "wardrive": self.wardrive,
             "models": {"resolver": {**self.resolver_model, "memory": self.memory_stats}},
         }
 

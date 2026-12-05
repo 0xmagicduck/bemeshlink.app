@@ -21,6 +21,11 @@ def _inventory(db: sqlite3.Connection) -> dict:
     check = db.execute("PRAGMA quick_check").fetchall()
     if check != [("ok",)]:
         raise ValueError(f"SQLite integrity check failed: {check[0][0]}")
+    present = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "samples" in present and "observations" not in present:      # wardriving uploads (wardrive.py)
+        counts = {table: db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in ("samples", "hears", "sessions")}
+        first, last = db.execute("SELECT min(ts), max(ts) FROM samples").fetchone()
+        return {"counts": counts, "first_sample": first, "last_sample": last}
     counts = {table: db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in (
         "packets", "observations", "observers", "nodes", "adverts", "runs", "node_history", "hourly",
         "ingest_stats", "cursors",

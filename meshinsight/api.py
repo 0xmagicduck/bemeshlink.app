@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import math
+import sqlite3
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import time
@@ -17,6 +18,7 @@ from . import __version__
 from . import coverage as COV
 from . import packets as PK
 from . import prefixes as PX
+from . import wardrive as WD
 
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
@@ -25,6 +27,8 @@ REACH_PATH = f"{PREFIX}/reach"
 HISTORY_PATH = f"{PREFIX}/history"
 PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
 PACKETS_PATH = f"{PREFIX}/packets"
+WARDRIVE_PATH = f"{PREFIX}/wardrive"          # POST: MeshMapper's Custom API Endpoint; GET: the report section
+MESHMAPPER_PATH = "/wardrive-api.php/"        # the MeshMapper app's own API, for a build pointed here
 PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH", "TRACE", "MULTIPART", "CONTROL", "RAW_CUSTOM")
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
@@ -47,10 +51,14 @@ SECTIONS = {
     "uptime": "Availability record: history depth, collector coverage, mean availability, incidents, MTBF and MTTR",
     "prefixes": "Path-hash prefix holders around the region, weighted by activity, for choosing a free prefix",
     "models": "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory",
+    "wardrive": "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
 IDENTIFIERS = {"nodes": "pk", "observers": "id"}
 NODE_STATUSES = ("up", "uncertain", "likely-down", "down", "idle", "retired")
+# uploads may come from the app's web build (wd.meshmapper.net) or a fork of it: any origin, no cookies
+CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, X-API-Key"}
 DEFAULT_LIMIT = 25
 MAX_LIMIT = 200
 MAX_OFFSET = 2**31 - 1
@@ -406,6 +414,26 @@ def openapi(origin="/", brand="BruMesh"):
     paths[f"{PACKETS_PATH}/{{hash}}"] = operation(
         "One packet: transmissions with the chosen repeater, confidence and runner-up, and receptions", envelope(obj),
         [parameter("hash", "Packet hash", {"type": "string", "minLength": 1}, "path")])
+    wardrive_item = {"type": "object", "required": ["type", "lat", "lon", "timestamp"], "properties": {
+        "type": {"type": "string", "enum": ["TX", "RX", "DISC", "TRACE", "DEFER", "SCOPES"]},
+        "lat": {"type": "number"}, "lon": {"type": "number"}, "timestamp": {"type": "integer"},
+        "heard_repeats": {"type": "string", "description": "TX / RX: \"4E(12.25),77(8.50)\" or \"None\""},
+        "repeater_id": {"type": "string"}, "public_key": {"type": "string"}, "local_snr": {"type": ["number", "null"]},
+        "local_rssi": {"type": ["integer", "null"]}, "remote_snr": {"type": ["number", "null"]},
+        "noisefloor": {"type": ["integer", "null"]}, "power": {"type": ["string", "null"]},
+        "external_antenna": {"type": "boolean"}, "radio_freq": {"type": "string"}, "contact": {"type": "string"},
+        "iata": {"type": "string"}}}
+    paths[WARDRIVE_PATH] = {**operation("Wardriving pings against the coverage model", envelope(obj)), "post": {
+        "summary": "Upload wardriving items in MeshMapper's Custom API Endpoint format",
+        "description": "Set this URL and your key in MeshMapper: Settings > API Endpoints. Items stay on the server; "
+                       "the report publishes aggregates only.",
+        "parameters": [{"name": "X-API-Key", "in": "header", "required": True, "schema": {"type": "string"}}],
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {
+            "type": "object", "required": ["data"],
+            "properties": {"data": {"type": "array", "minItems": 1, "maxItems": 50, "items": wardrive_item}}}}}},
+        "responses": {"200": response("Items stored", {"type": "object", "properties": {
+            "success": {"type": "boolean"}, "accepted": integer, "duplicates": integer, "rejected": integer}}),
+            "401": response("Missing or unknown key", error), "429": response("Too many uploads", error)}}}
     paths[PREFIXES_PATH] = operation(
         "Free path-hash prefixes for a new repeater at this point, and the risk of a given prefix there",
         envelope(obj),
@@ -429,7 +457,8 @@ def openapi(origin="/", brand="BruMesh"):
             ]
         if section == "nodes":
             parameters.append(parameter("status", "Repeater status", {"type": "string", "enum": list(NODE_STATUSES)}))
-        paths[f"{PREFIX}/{section}"] = operation(title, envelope(page if section in COLLECTIONS else obj), parameters)
+        paths[f"{PREFIX}/{section}"] = {**paths.get(f"{PREFIX}/{section}", {}),
+                                         **operation(title, envelope(page if section in COLLECTIONS else obj), parameters)}
         if section in IDENTIFIERS:
             item_title = "Repeater by exact identifier" if section == "nodes" else "Observer by exact identifier"
             paths[f"{PREFIX}/{section}/{{id}}"] = operation(
@@ -450,7 +479,8 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
                 "packets.json": "application/json"}
 
 
-def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BruMesh"):
+def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BruMesh",
+          wardrive=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api
 
@@ -475,10 +505,72 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             self._read(head=True)
 
         def do_POST(self):
-            if self.path == MCP_PATH:
+            path = urlsplit(self.path).path
+            if path == MCP_PATH:
                 self._mcp()
+            elif path.rstrip("/") == WARDRIVE_PATH or path.startswith(MESHMAPPER_PATH):
+                self._wardrive(path)
             else:
                 self._push()
+
+        def do_OPTIONS(self):
+            path = urlsplit(self.path).path
+            if path.rstrip("/") == WARDRIVE_PATH or path.startswith(MESHMAPPER_PATH):
+                self._send(204, b"", "text/plain", True, "POST, OPTIONS", cors=True)
+            else:
+                self._respond(405, {"error": "Only GET and HEAD are supported"}, allow="GET, HEAD")
+
+        def _client(self):
+            """The caller's address; behind the local proxy, the last address it forwarded."""
+            host = self.client_address[0]
+            forwarded = self.headers.get("X-Forwarded-For")
+            if forwarded and host in ("127.0.0.1", "::1"):
+                return forwarded.split(",")[-1].strip()[:64]
+            return host
+
+        def _wardrive(self, path):
+            """MeshMapper uploads: the Custom API Endpoint (X-API-Key) or the app's own API."""
+            def answer(status, value, headers=None):
+                body = json_bytes(value)
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                for k, v in CORS.items():
+                    self.send_header(k, v)
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body)
+
+            if wardrive is None:
+                answer(404, {"success": False, "error": "Wardriving uploads are not enabled on this server"})
+                return
+            wait = wardrive.allow(self._client())
+            if wait:
+                answer(429, {"success": False, "reason": "rate_limited", "error": "Too many uploads"}, {"Retry-After": str(wait)})
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                size = -1
+            if not 0 < size <= WD.MAX_BODY:
+                answer(413 if size > WD.MAX_BODY else 400, {"success": False, "reason": "invalid_request", "error": "Expected a JSON body"})
+                return
+            try:
+                body = json.loads(self.rfile.read(size))
+            except (ValueError, UnicodeDecodeError):
+                answer(400, {"success": False, "reason": "invalid_request", "error": "Invalid JSON"})
+                return
+            try:
+                if path.startswith(MESHMAPPER_PATH):
+                    status, value, headers = wardrive.native(path[len(MESHMAPPER_PATH):].strip("/"), body)
+                else:
+                    status, value, headers = wardrive.custom(self.headers.get("X-API-Key"), body)
+            except sqlite3.Error:
+                status, value, headers = 503, {"success": False, "error": "Storage unavailable"}, {"Retry-After": "30"}
+            answer(status, value, headers)
 
         def do_DELETE(self):
             if self.path == MCP_PATH:
@@ -606,7 +698,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         def _respond(self, status, value, head=False, allow=None):
             self._send(status, json_bytes(value), "application/json; charset=utf-8", head, allow)
 
-        def _send(self, status, body, content_type, head, allow=None):
+        def _send(self, status, body, content_type, head, allow=None, cors=False):
             etag = '"' + hashlib.sha256(body).hexdigest() + '"'
             if status == HTTPStatus.OK and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
@@ -622,6 +714,10 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self.send_header("ETag", etag)
             if allow:
                 self.send_header("Allow", allow)
+            if cors:
+                for k, v in CORS.items():
+                    self.send_header(k, v)
+                self.send_header("Access-Control-Max-Age", "86400")
             self.end_headers()
             if not head:
                 self.wfile.write(body)

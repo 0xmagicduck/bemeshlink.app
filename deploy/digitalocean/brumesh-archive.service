@@ -14,6 +14,7 @@ Environment=PYTHONPATH=/opt/brumesh/current
 Environment=AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 ExecStart=/usr/bin/python3 deploy/digitalocean/spaces.py backup /srv/brumesh/data/mesh.db
 ExecStart=/usr/bin/python3 deploy/digitalocean/spaces.py backup-regions /srv/brumesh/regions
+ExecStart=/usr/bin/python3 deploy/digitalocean/spaces.py backup-wardrive /srv/brumesh/data/wardrive.db
 TimeoutStartSec=45min
 Nice=10
 UMask=0077

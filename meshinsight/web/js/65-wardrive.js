@@ -1,0 +1,122 @@
+  // ----------------------------------------------------------------- wardriving
+  // report.wardrive (wardrive.py): MeshMapper pings against "Can I connect here?". Only aggregates
+  // are published (cells, counts, residuals per repeater), never a track, a time or a contributor.
+  let WMAP = null;
+  const WD_REASON = {
+    "not-configured": tr("This instance does not read wardriving uploads."),
+    "no-radio-model": tr("The radio model is not available in this snapshot, so the pings cannot be compared with it."),
+    "no-data": tr("No wardriving upload has been received yet."),
+    "no-pings": tr("No ping in the region over the period yet."),
+    error: tr("The comparison failed in this run; the uploads are kept."),
+  };
+  const WD_CAL = {
+    applied: tr("applied to the coverage map and the planner"),
+    "too-few-pings": tr("not applied yet: too few pings"),
+    "no-gain": tr("not applied: it does not predict the days left out better"),
+    "one-fold": tr("not applied: pings from a single contributor-day cannot be checked against others"),
+    disabled: tr("not applied: switched off in the configuration"),
+  };
+  function wardriveJoin(W) {
+    const url = W.upload_url || "";
+    $("#wd-join").innerHTML = `<h2>${esc(tr("Contribute measurements"))}</h2>
+      <p>${esc(tr("Drive or walk with MeshMapper and a companion radio: each ping tells whether a repeater answered from that spot. These answers check the coverage model and correct it."))}</p>
+      <ol>
+        <li>${esc(tr("In MeshMapper, open Settings > API Endpoints and turn on the Custom API Endpoint."))}</li>
+        <li>${esc(tr("Enter this URL, and the key the BruMesh team gives you:"))} <span class="wd-url"><code>${esc(url)}</code><button type="button" class="btn" data-copy-url="${esc(url)}">${esc(tr("Copy"))}</button></span></li>
+        <li>${esc(tr("Map as usual. Every upload MeshMapper accepts is also sent here."))}</li>
+      </ol>
+      <p class="muted">${esc(tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export."))}</p>`;
+  }
+  $("#wd-join").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-copy-url]");
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copyUrl); b.textContent = tr("Copied"); } catch { /* the URL stays on screen */ }
+  });
+  function wdCalib(host, model, corrected) {
+    responsive(host, () => wdCalib(host, model, corrected));
+    const F = frame(host, 260, { l: 44, r: 16, t: 10, b: 30 }, tr("Predicted chance against the share of pings answered"));
+    const { s, m, iw, ih } = F;
+    const sz = Math.min(iw, ih);
+    const X = lin(0, 1, m.l, m.l + sz), Y = lin(0, 1, m.t + ih, m.t + ih - sz);
+    const g = svg("g", { class: "grid" }, s);
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      svg("line", { x1: X(0), x2: X(1), y1: Y(t), y2: Y(t) }, g);
+      svg("line", { x1: X(t), x2: X(t), y1: Y(0), y2: Y(1) }, g);
+      svg("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, s).textContent = pct(t);
+      svg("text", { x: X(t), y: F.H - 10, "text-anchor": "middle" }, s).textContent = pct(t);
+    }
+    svg("line", { x1: X(0), y1: Y(0), x2: X(1), y2: Y(1), stroke: "var(--ink-2)", "stroke-dasharray": "4 3" }, s);
+    svg("text", { x: X(0) + 4, y: Y(1) + 10 }, s).textContent = tr("Answered");
+    svg("text", { x: X(1), y: Y(0) - 7, "text-anchor": "end" }, s).textContent = tr("Predicted");
+    const series = (bins, color, label) => {
+      if (!bins || !bins.length) return;
+      svg("polyline", { points: bins.map((b) => `${X(b.predicted)},${Y(b.observed)}`).join(" "), fill: "none", stroke: color, "stroke-width": 1.5, opacity: 0.8 }, s);
+      const max = Math.max(...bins.map((b) => b.n), 1);
+      bins.forEach((b) => {
+        const c = svg("circle", { cx: X(b.predicted), cy: Y(b.observed), r: 3 + 5 * Math.sqrt(b.n / max), fill: color, opacity: 0.85, stroke: "var(--surface)", "stroke-width": 1 }, s);
+        bindTip(c, () => `<b>${esc(label)} · ${pct(b.lo)}–${pct(b.hi)}</b>${row(tr("Predicted"), pct(b.predicted, 1))}${row(tr("Answered"), pct(b.observed, 1))}${row(tr("Pings"), compact(b.n))}`);
+      });
+    };
+    series(model, "var(--ink-2)", tr("Model as assumed"));
+    series(corrected, "var(--s1)", tr("Corrected"));
+  }
+  function wdMap(W) {
+    const host = $("#wd-map");
+    if (WMAP) { WMAP.remove(); WMAP = null; }
+    host.innerHTML = "";
+    if (!window.L) { host.innerHTML = tr('<p class="cap map-missing">The map library did not load.</p>'); return; }
+    const map = newMap(host, { preferCanvas: true });
+    WMAP = map;
+    const reg = D.meta.region;
+    const goRegion = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2300), { padding: [10, 10] });
+    map.setView([reg.lat, reg.lon], 10);
+    fitWhenVisible(map, goRegion);
+    homeControl(map, goRegion);
+    addTiles(map, host);
+    L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), weight: 1.2, dashArray: "4 4", fill: false, interactive: false }).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+    const cells = W.cells || { rows: [], step_m: 300 };
+    const ring = $("#wd-ring").value === "calibrated" ? 5 : 4;
+    const dlat = cells.step_m / 2 / 110574, dlon = cells.step_m / 2 / (111320 * Math.cos((reg.lat * Math.PI) / 180));
+    const good = cssv("--good");
+    for (const r of cells.rows) {
+      const [la, lo, n, ok] = r, share = ok / n, p = r[ring];
+      L.rectangle([[la - dlat, lo - dlon], [la + dlat, lo + dlon]], {
+        color: cssv("--ink"), weight: 0.6 + 2 * p, opacity: 0.12 + 0.6 * p, fillColor: good, fillOpacity: 0.06 + 0.7 * share,
+      }).bindTooltip(`<b>${esc(tr`${ok} of ${n} pings answered`)}</b>${row(tr("Answered"), pct(share))}${row(tr("Model as assumed"), pct(r[4]))}${row(tr("Corrected"), pct(r[5]))}`, { className: "mi-tip", direction: "top" }).addTo(layer);
+    }
+  }
+  function wardriveView() {
+    const W = D.wardrive || { ok: false, reason: "not-configured" };
+    wardriveJoin(W);
+    if (!W.ok) {
+      $("#wd-kpis").innerHTML = "";
+      $("#wd-body").innerHTML = `<div class="card"><p class="muted">${esc(WD_REASON[W.reason] || W.reason || "")}</p></div>`;
+      return;
+    }
+    const T = W.tx || {}, C = W.calibration || {}, S = W.scores || {}, cv = S.cross_validated;
+    const days = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString(locale, { day: "numeric", month: "short" }) : "—");
+    $("#wd-kpis").innerHTML = kpiHtml([
+      [tr("Pings in the region"), compact(T.n || 0), tr`over ${W.days} days · ${W.contributors} contributor(s) · last ${days(W.last_ts)}`],
+      [tr("Answered by a repeater"), pct(T.n ? T.success / T.n : NaN), tr`the model expected ${pct(S.model?.predicted)}`],
+      [tr("Handheld in the street"), `${fmtS(C.fitted_offset_db, 1)} dB`, tr`fitted on the pings (± ${fmt(C.se_db, 1)} dB), against ${fmtS(W.assumed_db, 0)} dB assumed · ${WD_CAL[C.reason] || C.reason}`],
+      [tr("Log loss, days left out"), cv ? `${fmt(cv.model.log_loss, 3)} → ${fmt(cv.calibrated.log_loss, 3)}` : "—", tr("model as assumed → corrected")],
+    ]);
+    wdMap(W);
+    $("#wd-ring").onchange = () => wdMap(W);
+    const R = W.reliability || {};
+    wdCalib($("#wd-calib"), R.model, R.calibrated);
+    const sc = [[tr("Model as assumed, all pings"), S.model], [tr("Corrected, fitted on all pings"), S.fitted_in_sample]];
+    if (cv) sc.push([tr`Model as assumed, ${cv.folds} groups of days`, cv.model], [tr("Corrected, each group of days predicted from the others"), cv.calibrated]);
+    $("#wd-scores").innerHTML = `<table class="data mini"><thead><tr><th>${esc(tr("Prediction"))}</th><th class="num">${esc(tr("Log loss"))}</th><th class="num">${esc(tr("Brier"))}</th><th class="num">${esc(tr("Predicted"))}</th><th class="num">${esc(tr("Answered"))}</th></tr></thead><tbody>${
+      sc.filter(([, v]) => v).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v.log_loss, 3)}</td><td class="num">${fmt(v.brier, 3)}</td><td class="num">${pct(v.predicted)}</td><td class="num">${pct(v.observed)}</td></tr>`).join("")}</tbody></table>`;
+    const N = W.snr || {}, h = N.hearings || {};
+    const bias = (b, se) => (b === null || b === undefined ? "—" : `${fmtS(b, 1)}${se ? ` <span class="muted">± ${fmt(se, 1)}</span>` : ""} dB`);
+    table($("#wd-reps"), [
+      { key: "name", name: tr("Repeater"), html: (r) => esc(r.name || nameOf(r.pk)), sortv: (r) => (r.name || "").toLowerCase() },
+      { key: "hearings", name: tr("Hearings"), num: true },
+      { key: "max_km", name: tr("Farthest"), num: true, html: (r) => fmt(r.max_km, 1) + " km" },
+      { key: "down_bias_db", name: tr("Down vs model"), num: true, html: (r) => bias(r.down_bias_db, r.down_se_db), title: tr("Repeater heard by the handheld, against the model, cut-off taken into account") },
+      { key: "up_bias_db", name: tr("Up vs model"), num: true, html: (r) => bias(r.up_bias_db, r.up_se_db), title: tr("Handheld heard by the repeater (discovery, trace)") },
+    ], N.repeaters || [], { sort: "hearings", onClick: openNode, caption: tr`${compact(h.hearings || 0)} hearings · ${compact(h.resolved || 0)} matched to a repeater · ${compact(h.ambiguous || 0)} ambiguous · ${compact(h.unresolved || 0)} unknown. Overall: down ${fmtS(N.down_bias_db, 1)} dB, up ${N.up_bias_db === null ? "—" : fmtS(N.up_bias_db, 1) + " dB"}.` });
+  }

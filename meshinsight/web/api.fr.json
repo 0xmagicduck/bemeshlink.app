@@ -79,5 +79,9 @@
   "Latest packets that touched the region, newest first": "Derniers paquets passés par la région, du plus récent au plus ancien",
   "One packet: transmissions with the chosen repeater, confidence and runner-up, and receptions": "Un paquet : ses transmissions avec le répéteur retenu, sa confiance et le second candidat, et ses réceptions",
   "Packet hash": "Hash du paquet",
-  "Payload type": "Type de contenu"
+  "Payload type": "Type de contenu",
+  "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater": "Pings de wardriving face au modèle de couverture : scores, calibrage de l’écart dans la rue, mailles de la carte, résidus de SNR par répéteur",
+  "Wardriving pings against the coverage model": "Pings de wardriving face au modèle de couverture",
+  "Upload wardriving items in MeshMapper's Custom API Endpoint format": "Envoyer des éléments de wardriving au format « Custom API Endpoint » de MeshMapper",
+  "Set this URL and your key in MeshMapper: Settings > API Endpoints. Items stay on the server; the report publishes aggregates only.": "Indiquez cette URL et votre clé dans MeshMapper : Settings > API Endpoints. Les éléments restent sur le serveur ; le rapport ne publie que des agrégats."
 }

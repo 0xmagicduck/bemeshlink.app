@@ -342,6 +342,9 @@ svg .clickable { cursor: pointer; }
 #mapview, #planmap { position: relative; z-index: 0; isolation: isolate; border-radius: 10px; background: var(--surface-2); }
 #mapview { height: min(680px, 75vh); min-height: 360px; }
 #planmap { height: min(620px, 70vh); min-height: 360px; cursor: crosshair; }
+#wd-map { position: relative; z-index: 0; isolation: isolate; border-radius: 10px; background: var(--surface-2); height: min(560px, 65vh); min-height: 320px; }
+.wd-url { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.wd-url code { padding: 6px 8px; border-radius: 6px; background: var(--surface-2); word-break: break-all; }
 .mapctl { position: relative; margin-bottom: 8px; display: flex; gap: 6px; }
 .map-missing { padding: 16px; }
 .map-hint { position: absolute; inset: 0; z-index: 1000; display: grid; place-items: center; pointer-events: none; color: #fff;

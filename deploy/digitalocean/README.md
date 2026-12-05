@@ -56,6 +56,17 @@ systemctl start brumesh-check.service
 
 Le script réutilise `/etc/brumesh/config.json` lors des mises à jour. Pour une première installation, ou pour changer les réglages de production, joignez un fichier local `deploy/digitalocean/config.json` à l’archive. Pour revenir à une version précédente, repointez `/opt/brumesh/current` vers son répertoire sous `releases`, puis relancez la collecte.
 
+## Wardriving
+
+L'API (`brumesh-api.service`) reçoit les envois MeshMapper dans `/srv/brumesh/data/wardrive.db` : `POST /api/v1/wardrive` (Custom API Endpoint de l'application) et `/wardrive-api.php/*` (API native). Les clés des contributeurs se trouvent dans `/etc/brumesh/wardrive.env`, fichier `root:root` de mode `0600`, sous la forme `MESHINSIGHT_WARDRIVE_KEYS=nom=clé,nom2=clé2`. Sans ce fichier, l'API démarre et répond 404 aux envois. Pour ajouter un contributeur, générez une clé, ajoutez-la au fichier, puis redémarrez l'API.
+
+```sh
+python3 -c 'import secrets; print(secrets.token_urlsafe(24))'
+systemctl restart brumesh-api.service
+```
+
+La collecte et les instances régionales lisent `wardrive.db` à côté de `mesh.db`. Chaque instance ne compare au modèle que les pings de sa propre région. Le service de sauvegarde l'archive à part, sous `s3://brumesh-arborisis-history/current/wardrive/` et `snapshots/…/wardrive/`, avec son propre état `archived-wardrive.json` : le contrôle de santé continue de lire celui de `mesh.db`.
+
 ## Restaurer et vérifier
 
 Sur le Droplet, sélectionnez dans le Space un préfixe contenant `manifest.json` et `mesh.sqlite3.gz`. La présence du manifeste indique la fin de l'envoi. Le script contrôle la taille, l'empreinte, l'intégrité SQLite et l'inventaire des tables avant d'écrire une nouvelle base. La commande refuse un chemin de destination occupé.

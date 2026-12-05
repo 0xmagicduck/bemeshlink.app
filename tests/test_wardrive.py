@@ -1,0 +1,299 @@
+import http.client
+import json
+import math
+import random
+import re
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from meshinsight import wardrive as WD
+from meshinsight.api import Snapshot, openapi, serve
+from meshinsight.coverage import Reach
+from meshinsight.radio import Phi, mean_snr, p_open
+
+NOW = 1796400000.0
+KEY = "k" * 24
+ZONE = {"code": "BRU", "name": "Brussels", "lat": 50.85, "lon": 4.35, "radius_km": 40.0}
+# a signed MeshCore advert (tests/fixtures/corescope_sample.json), as a contact URI carries it
+ADVERT = ("10541b00004214034e26c0cdee59e0db981b6d5441775fe3f117382c388b93e68a0307d7b20383bdefac9ecd126b4988fe35f221a6ad27ae5e"
+          "37f022c9d58cd9849546d0b24af5cffe4d95cfd0d8cf5f5fa8f4908b8ce68ac163c5a2c01c1817d14a0631dd8c775be2f1c0035e0292f20f0a03"
+          "7e2a520042452d5a48562d4f4e34415a50f09f948b")
+ADVERT_KEY = "c0cdee59e0db981b6d5441775fe3f117382c388b93e68a0307d7b20383bdefac"
+
+
+def tx(lat=50.85, lon=4.35, heard="4E(12.25),77(8.50)", ts=NOW - 60, **kw):
+    return {"type": "TX", "lat": lat, "lon": lon, "timestamp": int(ts), "heard_repeats": heard, "noisefloor": -103,
+            "external_antenna": False, "power": "0.3w", "radio_freq": "869.618,62.5,8,8", "contact": "D873B1F2", **kw}
+
+
+class TestParsing(unittest.TestCase):
+    def test_heard_repeats(self):
+        self.assertEqual(WD.parse_heard("4E(12.25),77(8.50)"), [("4e", 12.25), ("77", 8.5)])
+        self.assertEqual(WD.parse_heard("4E2F(null)"), [("4e2f", None)])
+        self.assertEqual(WD.parse_heard("None"), [])
+        for bad in ("4E", "4E(abc)", "XYZ(1.0)", "4E2(1.0)"):
+            with self.assertRaises(WD.Rejected):
+                WD.parse_heard(bad)
+
+    def test_keys(self):
+        self.assertEqual(WD.parse_keys(f"alice={KEY}, bob={'b' * 20}"), {KEY: "alice", "b" * 20: "bob"})
+        self.assertEqual(WD.parse_keys(KEY), {KEY: "key1"})
+        with self.assertRaises(ValueError):
+            WD.parse_keys("alice=short")
+        self.assertIsNone(WD.contributor_for({KEY: "alice"}, "nope"))
+        self.assertEqual(WD.contributor_for({KEY: "alice"}, KEY), "alice")
+
+    def test_items_of_every_type(self):
+        # the shapes of MeshMapper's docs/CUSTOM_API_ENDPOINT.md
+        row, hears = WD.normalise(tx(), contributor="c", now=NOW)
+        self.assertEqual((row["ok"], row["power_w"], row["contact"]), (1, 0.3, "D873B1F2"))
+        self.assertEqual([h["hop"] for h in hears], ["4e", "77"])
+        row, hears = WD.normalise(tx(heard="None"), contributor="c", now=NOW)
+        self.assertEqual((row["ok"], hears), (0, []))
+        row, hears = WD.normalise({"type": "RX", "lat": 50.8, "lon": 4.3, "timestamp": NOW - 5, "heard_repeats": "4E(12.00)"},
+                                  contributor="c", now=NOW)
+        self.assertEqual(hears[0]["kind"], "rx")
+        pk = "A3B2C1" + "D4" * 29
+        row, hears = WD.normalise({"type": "DISC", "lat": 50.8, "lon": 4.3, "timestamp": NOW, "repeater_id": "A3B2C1",
+                                   "node_type": "REPEATER", "local_snr": 11.75, "local_rssi": -85, "remote_snr": 9.5,
+                                   "public_key": pk}, contributor="c", now=NOW)
+        self.assertEqual((hears[0]["pubkey"], hears[0]["remote_snr"]), (pk.lower(), 9.5))
+        row, hears = WD.normalise({"type": "DISC", "lat": 50.8, "lon": 4.3, "timestamp": NOW, "repeater_id": "None"},
+                                  contributor="c", now=NOW)
+        self.assertEqual((row["ok"], hears), (0, []))
+        _, hears = WD.normalise({"type": "TRACE", "lat": 50.8, "lon": 4.3, "timestamp": NOW, "repeater_id": "4e2f",
+                                 "local_snr": 0, "local_rssi": 0, "remote_snr": 8.25}, contributor="c", now=NOW)
+        self.assertEqual((hears[0]["snr"], hears[0]["remote_snr"]), (None, 8.25))     # 0 means "could not read"
+        for item in ({"type": "DEFER", "lat": 50.8, "lon": 4.3, "timestamp": NOW, "held": "tx"},
+                     {"type": "SCOPES", "lat": 50.8, "lon": 4.3, "timestamp": NOW, "public_key": pk, "scopes": ["*"]}):
+            row, hears = WD.normalise(item, contributor="c", now=NOW)
+            self.assertIsNone(row["ok"])
+
+    def test_rejections(self):
+        for item in ({"type": "PING", "lat": 1, "lon": 1, "timestamp": NOW}, tx(lat=0, lon=0), tx(lat=91),
+                     tx(ts=NOW + 3600), tx(ts=1000), {**tx(), "type": "RX", "heard_repeats": "None"},
+                     {"type": "DISC", "lat": 50.8, "lon": 4.3, "timestamp": NOW, "repeater_id": "AB", "public_key": "CD" * 32}):
+            with self.assertRaises(WD.Rejected):
+                WD.normalise(item, contributor="c", now=NOW)
+
+    def test_contact_uri(self):
+        self.assertEqual(WD.contact_uri_key("meshcore://" + ADVERT), ADVERT_KEY)
+        forged = ADVERT[:-2] + ("00" if ADVERT[-2:] != "00" else "01")
+        self.assertIsNone(WD.contact_uri_key("meshcore://" + forged))
+        self.assertIsNone(WD.contact_uri_key("meshcore://zz"))
+
+
+class TestServer(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.store = WD.WardriveStore(self.dir / "wardrive.db")
+        self.addCleanup(self.store.close)
+        self.w = WD.Wardrive(self.store, {KEY: "alice"}, ZONE)
+
+    def test_custom_endpoint_stores_and_deduplicates(self):
+        self.assertEqual(self.w.custom(None, {"data": [tx()]}, NOW)[0], 401)
+        self.assertEqual(self.w.custom(KEY, {"data": []}, NOW)[0], 400)
+        self.assertEqual(self.w.custom(KEY, {"data": [tx()] * 51}, NOW)[0], 413)
+        status, body, _ = self.w.custom(KEY, {"data": [tx(), tx(heard="None", ts=NOW - 30), {"type": "?"}]}, NOW)
+        self.assertEqual((status, body["accepted"], body["rejected"]), (200, 2, 1))
+        status, body, _ = self.w.custom(KEY, {"data": [tx()]}, NOW)
+        self.assertEqual((body["accepted"], body["duplicates"]), (0, 1))
+        rows = self.store.samples((50.85, 4.35), 5, NOW - 3600, NOW)
+        self.assertEqual(sorted(len(r["hears"]) for r in rows), [0, 2])
+        self.assertEqual(self.store.stats()["contributors"], 1)
+
+    def test_native_api_session_lifecycle(self):
+        self.assertEqual(self.w.native("status", {"key": "bad", "lat": 50.85, "lng": 4.35}, NOW)[1]["reason"], "bad_key")
+        status = self.w.native("status", {"key": KEY, "lat": 50.85, "lng": 4.35, "accuracy_m": 5, "timestamp": NOW}, NOW)[1]
+        self.assertTrue(status["in_zone"])
+        self.assertEqual(status["zone"]["code"], "BRU")
+        far = self.w.native("status", {"key": KEY, "lat": 48.85, "lng": 2.35, "accuracy_m": 5, "timestamp": NOW}, NOW)[1]
+        self.assertEqual((far["in_zone"], far["nearest_zone"]["code"]), (False, "BRU"))
+        self.assertEqual(self.w.native("status", {"key": KEY, "lat": 50.85, "lng": 4.35, "accuracy_m": 80}, NOW)[1]["reason"],
+                         "gps_inaccurate")
+        pk = "AB" * 32
+        auth = self.w.native("auth", {"key": KEY, "reason": "connect", "public_key": pk, "who": "car",
+                                      "coords": {"lat": 50.85, "lng": 4.35}}, NOW)[1]
+        self.assertTrue(auth["success"])
+        self.assertRegex(auth["session_id"], r"^BRU-\d{8}-0001$")        # what the app's wire-tag codec needs
+        self.assertEqual((auth["tx_allowed"], auth["rx_allowed"], auth["expires_at"]), (True, True, int(NOW) + WD.SESSION_TTL_S))
+        self.assertTrue(re.fullmatch(r"[0-9a-f]{32}", auth["wire_key"]))
+        sid = auth["session_id"]
+        up = self.w.native("wardrive", {"key": KEY, "session_id": sid, "data": [{**tx(), "ping_counter": 7}]}, NOW + 10)[1]
+        self.assertEqual((up["success"], up["accepted"]), (True, 1))
+        again = self.w.native("auth", {"key": KEY, "reason": "connect", "public_key": pk}, NOW + 20)[1]
+        self.assertEqual((again["session_id"], again["resume_counter"]), (sid, 7))     # reused, counter resumes
+        beat = self.w.native("wardrive", {"key": KEY, "session_id": sid, "heartbeat": True,
+                                          "coords": {"lat": 50.85, "lon": 4.35, "timestamp": NOW}}, NOW + 100)[1]
+        self.assertEqual(beat["expires_at"], int(NOW) + 100 + WD.SESSION_TTL_S)
+        late = self.w.native("wardrive", {"key": KEY, "session_id": sid, "heartbeat": True}, NOW + 100 + WD.SESSION_TTL_S + 1)[1]
+        self.assertEqual(late["reason"], "session_expired")
+        self.assertEqual(self.w.native("wardrive", {"key": KEY, "session_id": "XXX-1-1", "data": [tx()]}, NOW)[1]["reason"],
+                         "session_invalid")
+        bye = self.w.native("auth", {"key": KEY, "reason": "disconnect", "public_key": pk, "session_id": sid}, NOW + 30)[1]
+        self.assertEqual(bye, {"success": True, "disconnected": True})
+        self.assertEqual(self.w.native("wardrive", {"key": KEY, "session_id": sid, "heartbeat": True}, NOW + 31)[1]["reason"],
+                         "session_revoked")
+        outside = self.w.native("auth", {"key": KEY, "reason": "connect", "public_key": pk, "coords": {"lat": 48.85, "lng": 2.35}}, NOW)[1]
+        self.assertEqual(outside["reason"], "outside_zone")
+        reg = self.w.native("auth", {"key": KEY, "reason": "register", "contact_uri": "meshcore://" + ADVERT}, NOW)[1]
+        self.assertTrue(reg["success"])
+        self.assertTrue(reg["session_id"].endswith("-0002"))
+        stored = self.store.samples((50.85, 4.35), 5, NOW - 3600, NOW)
+        self.assertEqual(stored[0]["contact"], "D873B1F2")
+
+    def test_rate_limit(self):
+        w = WD.Wardrive(self.store, {KEY: "alice"}, ZONE, rate=2)
+        self.assertEqual([w.allow("1.2.3.4", NOW) for _ in range(3)][:2], [0, 0])
+        self.assertGreater(w.allow("1.2.3.4", NOW), 0)
+        self.assertEqual(w.allow("5.6.7.8", NOW), 0)
+        self.assertEqual(w.allow("1.2.3.4", NOW + 61), 0)
+
+    def test_zone_code_must_fit_session_ids(self):
+        with self.assertRaises(ValueError):
+            WD.Wardrive(self.store, {KEY: "a"}, {**ZONE, "code": "BRUX"})
+
+    def test_archive_round_trip(self):
+        from meshinsight.archive import restore, snapshot
+        self.w.custom(KEY, {"data": [tx()]}, NOW)
+        info = snapshot(self.dir / "wardrive.db", self.dir / "archive")
+        self.assertEqual((info["counts"]["samples"], info["counts"]["hears"]), (1, 2))
+        self.assertEqual(restore(self.dir / "archive", self.dir / "restored.db")["counts"], info["counts"])
+
+    def test_import_offline_export(self):
+        path = self.dir / "offline.json"
+        path.write_text(json.dumps({"offline": True, "created_at": "x", "ping_count": 2, "pings": [tx(), tx(heard="None", ts=NOW - 10)]}))
+        self.assertEqual(WD.import_file(self.store, path, "me", now=NOW)["accepted"], 2)
+        path.write_text("\n".join(json.dumps({"data": [tx(ts=NOW - k)]}) for k in (100, 200)))
+        self.assertEqual(WD.import_file(self.store, path, "me", now=NOW)["accepted"], 2)
+
+
+class TestHTTP(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        directory = Path(d.name)
+        (directory / "report.json").write_text(json.dumps({"meta": {"generated": 1, "computed_at": 1, "region": {"name": "B"}},
+                                                           "wardrive": {"ok": False}}))
+        store = WD.WardriveStore(directory / "wardrive.db")
+        self.addCleanup(store.close)
+        self.store = store
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        wardrive = WD.Wardrive(store, {KEY: "alice"}, ZONE)
+        self.thread = threading.Thread(target=serve, args=(Snapshot(directory / "report.json"), "127.0.0.1", self.port),
+                                       kwargs={"wardrive": wardrive}, daemon=True)
+        self.thread.start()
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", self.port), 0.1).close()
+                break
+            except OSError:
+                time.sleep(0.02)
+
+    def request(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        data = json.dumps(body).encode() if body is not None else None
+        c.request(method, path, data, {"Content-Type": "application/json", **(headers or {})})
+        r = c.getresponse()
+        out = r.status, dict(r.getheaders()), r.read()
+        c.close()
+        return out
+
+    def test_custom_endpoint_over_http(self):
+        status, headers, _ = self.request("OPTIONS", "/api/v1/wardrive")
+        self.assertEqual(status, 204)
+        self.assertIn("X-API-Key", headers["Access-Control-Allow-Headers"])
+        status, _, body = self.request("POST", "/api/v1/wardrive", {"data": [tx(ts=time.time() - 5)]})
+        self.assertEqual(status, 401)
+        status, headers, body = self.request("POST", "/api/v1/wardrive", {"data": [tx(ts=time.time() - 5)]}, {"X-API-Key": KEY})
+        self.assertEqual((status, json.loads(body)["accepted"]), (200, 1))
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")
+        status, _, body = self.request("POST", "/wardrive-api.php/status",
+                                       {"key": KEY, "lat": 50.85, "lng": 4.35, "accuracy_m": 4, "timestamp": int(time.time())})
+        self.assertTrue(json.loads(body)["in_zone"])
+        status, _, body = self.request("GET", "/api/v1/wardrive")
+        self.assertEqual((status, json.loads(body)["data"]), (200, {"ok": False}))
+        self.assertIn("post", openapi()["paths"]["/api/v1/wardrive"])
+
+
+class TestModelCheck(unittest.TestCase):
+    """Pings drawn from the coverage model itself with a known street offset: the fit finds it."""
+    MODEL = {"mu": 0.0, "beta": -35.0, "xbar": 0.5, "c": -10.0, "tau": 5.0, "block_a0": -3.0, "block_a1": 1.0,
+             "nu": 4.0, "sigma_tx": 3.0}
+
+    def setUp(self):
+        rng = random.Random(7)
+        self.center = (50.85, 4.35)
+        self.nodes = {f"{k:02x}" + "0" * 62: (50.85 + rng.uniform(-0.08, 0.08), 4.35 + rng.uniform(-0.12, 0.12),
+                                              rng.gauss(0, 2), rng.gauss(0, 2), f"R{k}") for k in range(0, 250, 25)}
+        self.reach = Reach(self.MODEL, {pk: list(n[:4]) for pk, n in self.nodes.items()}, set(self.nodes), self.center,
+                           sigma_db=self.MODEL["sigma_tx"], table={"street": (-20.0, 1.5, 6.0)})
+        self.rng = rng
+
+    def pings(self, true_db, n):
+        out, m = [], self.MODEL
+        for k in range(n):
+            if k % 50 == 0:
+                delta = self.rng.gauss(0, math.hypot(3.0, 6.0))
+            lat, lon = 50.85 + self.rng.uniform(-0.1, 0.1), 4.35 + self.rng.uniform(-0.15, 0.15)
+            e = true_db + delta
+            heard = []
+            for pk, (vlat, vlon, t, r, _) in self.nodes.items():
+                d = max(0.05, self.reach.P and math.hypot(*(a - b for a, b in zip(self.reach.P.xy(lat, lon), self.reach.P.xy(vlat, vlon)))))
+                s = self.rng.gauss(0, m["tau"])
+                if self.rng.random() < p_open(m, d) and min(mean_snr(m, d, e, r), mean_snr(m, d, t, e)) + s > m["c"]:
+                    heard.append({"kind": "echo", "hop": pk[:2], "snr": round(mean_snr(m, d, t, e) + s, 2)})
+            out.append({"type": "TX", "lat": lat, "lon": lon, "ts": int(NOW) - 86400 * (k // 50 % 6) + k, "ok": int(bool(heard)),
+                        "contributor": "sim", "contact": f"{k // 50:08X}", "external_antenna": 0, "radio_freq": None,
+                        "hears": heard})
+        return out
+
+    def evaluate(self, samples, **cfg):
+        return WD.evaluate(samples, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
+                           center=self.center, radius_km=15, band=(869.618, 62.5, 8), now=NOW, cfg=cfg)
+
+    def test_fit_recovers_the_offset_and_applies_it(self):
+        out = self.evaluate(self.pings(-27.0, 600))
+        cal = out["calibration"]
+        self.assertTrue(out["ok"])
+        self.assertAlmostEqual(cal["fitted_offset_db"], -27.0, delta=2.5)
+        self.assertTrue(cal["applied"], cal)
+        self.assertEqual(cal["offset_db"], cal["fitted_offset_db"])
+        cv = out["scores"]["cross_validated"]
+        self.assertLess(cv["calibrated"]["log_loss"], cv["model"]["log_loss"])
+        self.assertGreater(out["scores"]["model"]["predicted"], out["scores"]["model"]["observed"])   # -20 dB was too kind
+        # published cells carry no time and no contributor
+        self.assertEqual(out["cells"]["columns"], ["lat", "lon", "pings", "answered", "p_model", "p_calibrated"])
+        self.assertTrue(all(len(r) == 6 for r in out["cells"]["rows"]))
+        self.assertNotIn("sim", json.dumps(out))
+        # every echo resolves to its repeater; the truncated bias stays near zero, the raw median does not
+        snr = out["snr"]
+        self.assertEqual(snr["hearings"]["resolved"], snr["hearings"]["hearings"])
+        self.assertLess(abs(snr["down_bias_db"]), abs(snr["down_raw_db"]))
+
+    def test_few_pings_are_reported_not_applied(self):
+        out = self.evaluate(self.pings(-27.0, 60))
+        self.assertFalse(out["calibration"]["applied"])
+        self.assertEqual(out["calibration"]["reason"], "too-few-pings")
+        self.assertEqual(out["calibration"]["offset_db"], -20.0)
+
+    def test_filters(self):
+        samples = self.pings(-20.0, 10)
+        samples[0]["lat"] = 52.0                              # far outside the region
+        samples[1]["radio_freq"] = "910.525,62.5,7,5"          # another radio profile
+        out = self.evaluate(samples, apply=False)
+        self.assertEqual((out["counts"]["outside"], out["counts"]["other_profile"]), (1, 1))
+        self.assertEqual(out["tx"]["n"], 8)
+
+
+if __name__ == "__main__":
+    unittest.main()

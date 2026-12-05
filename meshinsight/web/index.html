@@ -63,6 +63,7 @@
     <button data-tab="traffic" data-for="expert" role="tab">Traffic &amp; airtime</button>
     <button data-tab="radio" data-for="expert" role="tab">Radio &amp; signal</button>
     <button data-tab="planner" data-for="expert" role="tab">Planner</button>
+    <button data-tab="wardrive" data-for="expert" role="tab">Wardriving</button>
     <button data-tab="observers" data-for="expert" role="tab">Observers</button>
     <button data-tab="quality" data-for="expert" role="tab">Data quality</button>
     <button data-tab="help" data-for="expert" role="tab">Help &amp; method</button>
@@ -249,6 +250,29 @@
     <p class="muted" id="pl-terrain"></p>
     <p class="muted" id="pl-assume"></p>
     </div>
+  </section>
+
+  <section class="panel" id="tab-wardrive">
+    <section class="kpis" id="wd-kpis"></section>
+    <div id="wd-body">
+    <div class="grid2">
+      <div class="card mapbox"><h2>Prediction against reality, on the ground</h2>
+        <p class="cap">One square per place where wardrivers sent pings. Fill: share of pings a repeater answered. Ring: what “Can I connect here?” predicted for a handheld in the street. A dark fill in a pale ring is a place the model underrates; a pale fill in a dark ring, one it overrates.</p>
+        <div class="toolbar"><label class="muted">Ring <select id="wd-ring" class="btn"><option value="model">Model as assumed</option><option value="calibrated">Model corrected by the pings</option></select></label></div>
+        <div id="wd-map"></div></div>
+      <div class="stack">
+        <div class="card"><h2>Is the predicted chance right?</h2>
+          <p class="cap">Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Grey: the model as assumed. Blue: corrected, each day predicted from the other days.</p>
+          <div class="legend"><span><i class="sw-ink-2"></i>Model as assumed</span><span><i class="sw-s1"></i>Corrected</span></div>
+          <div id="wd-calib"></div></div>
+        <div class="card"><h2>Scores</h2><p class="cap">Lower is better. Log loss and Brier score of the predicted chance against what happened, over the pings of days left out of the fit.</p><div id="wd-scores"></div></div>
+      </div>
+    </div>
+    <div class="card"><h2>Repeaters heard by wardrivers</h2>
+      <p class="cap">SNR heard on the ground against the SNR the model expects for a handheld at that point. A hearing is only uploaded when it decoded, so a plain average leans high: the bias is estimated with that cut-off taken into account. Down: the repeater heard by the handheld. Up: the handheld heard by the repeater (discovery and trace). Click a row for the repeater.</p>
+      <div id="wd-reps"></div></div>
+    </div>
+    <div class="card" id="wd-join"></div>
   </section>
 
   <section class="panel" id="tab-traffic">

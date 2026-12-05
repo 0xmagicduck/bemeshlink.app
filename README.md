@@ -187,7 +187,7 @@ python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
 python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des liens du résolveur
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # 160 tests
+python3 -m unittest discover -s tests            # 215 tests
 ```
 
 ### Dépendre moins d'ON8AR
@@ -330,3 +330,26 @@ python3 -m meshinsight --config config.json clutter --step-m 200 --sample-m 5
 ```
 
 La commande écrit `clutter.json` à côté de la base de paquets ; `analyze` le prend avant la grille bruxelloise livrée. D’autres sources gratuites existent pour aller plus loin : le LiDAR 2021 de Bruxelles (UrbIS, CC0, sur datastore.brussels) et les modèles de surface wallons 2013-2014 et 2021-2022 (geoservices.wallonie.be). OpenStreetMap n’a de hauteur que pour une fraction infime des bâtiments bruxellois.
+
+## Wardriving : le modèle face au terrain
+
+Le modèle de couverture est ajusté sur des liaisons entre répéteurs. L'écart d'un portable dans la rue (−20 dB) reste une hypothèse. Les pings de wardriving la vérifient et la corrigent. `meshinsight/wardrive.py` reçoit les envois de [MeshMapper](https://github.com/MeshMapper) (application MeshCore sous licence MIT). Un ping TX est émis sur le canal `#wardriving`, et l'application note les répéteurs qui le répètent directement dans les 5 secondes. Les éléments RX, DISC et TRACE donnent en plus le SNR mesuré aux deux bouts.
+
+Deux portes d'entrée sont disponibles sur le serveur Python (`serve --wardrive-db`) :
+
+- **`POST /api/v1/wardrive`**, au format du *Custom API Endpoint* de l'application (`{"data": [...]}`, en-tête `X-API-Key`). L'application officielle fonctionne telle quelle. Dans MeshMapper, ouvrez *Settings > API Endpoints*, saisissez `https://brumesh.arborisis.com/api/v1/wardrive` et votre clé. L'application ne transmet un envoi qu'une fois que meshmapper.net l'a accepté : le contributeur doit donc se trouver dans une région MeshMapper active.
+- **`/wardrive-api.php/{status,auth,wardrive}`**, l'API propre de l'application, pour une version de l'application pointée vers ce serveur. Elle fournit la vérification de zone, des sessions `BRU-AAAAMMJJ-NNNN` avec une clé de *wire tag* par session, les battements de cœur et les envois, avec les réponses que l'application lit.
+
+Les clés se déclarent dans `MESHINSIGHT_WARDRIVE_KEYS` (`nom=clé,nom2=clé2`, au moins 16 caractères). La zone de l'API native se règle dans `"wardrive": {"zone": {"code": "BRU", "name": …, "lat": …, "lon": …, "radius_km": 200}}`. Chaque client est limité à 120 envois par minute. Les éléments sont enregistrés dans `wardrive.db`, à côté de la base de paquets. Le rapport n'en publie que des agrégats (mailles de 300 m, compteurs, résidus par répéteur), jamais une trace, une heure ou un contributeur. Une session hors ligne exportée en JSON s'importe avec la commande suivante.
+
+```bash
+python3 -m meshinsight wardrive-import export-meshmapper.json --contributor moi
+```
+
+À chaque analyse, `analyze` lit `wardrive.db` à côté de la base (ou de `--observations-db` pour une instance régionale) et compare chaque ping TX de la région, sur 30 jours, à ce que « Puis-je me connecter ici ? » prédisait à cet endroit pour un portable dans la rue. Un ping réussit quand un répéteur l'a répété et que la radio a entendu cette répétition directement : c'est l'événement du modèle, une liaison qui fonctionne dans les deux sens avec un répéteur du maillage principal.
+
+- **Calibrage.** L'écart du portable est ajusté par maximum de vraisemblance, avec un a priori N(0, 10²) sur la correction. L'effet propre de l'appareil et les secteurs sont intégrés comme dans `coverage.py`, et les pings d'un même contributeur dans un même carré de 100 m le même jour partagent un poids de 1. Cinq groupes par contributeur et par jour donnent un log loss et un score de Brier honnêtes, chaque groupe étant prédit à partir des autres. La correction (bornée à ±15 dB) s'applique à la carte de couverture et à la planification seulement avec au moins 200 pings effectifs et si elle prédit mieux les jours mis de côté.
+- **SNR.** Le SNR entendu est comparé au SNR attendu par répéteur, dans les deux sens. Une écoute n'est envoyée que décodée : le biais est donc estimé sur une loi normale tronquée au seuil de décodage, et non par une simple moyenne qui pencherait vers le haut.
+
+L'onglet **Wardriving** (mode Expert) affiche la carte prédiction/réalité, la courbe de calibrage, les scores et le tableau des répéteurs. On y trouve aussi la marche à suivre pour contribuer. Les paramètres `days`, `margin_km`, `min_pings`, `prior_db`, `max_shift_db`, `apply`, `cell_m`, `dedupe_m` et `max_pings` de la section `"wardrive"` règlent l'analyse.
+

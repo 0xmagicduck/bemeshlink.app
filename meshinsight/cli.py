@@ -87,6 +87,14 @@ def cmd_analyze(args, cfg):
             and haversine_km(region["lat"], region["lon"], 50.8503, 4.3517) <= 5):
         default_clutter = Path(__file__).with_name("brussels-clutter.json")    # Brussels and its regional instance
     cfg["clutter_file"] = getattr(args, "clutter", None) or cfg.get("clutter_file") or default_clutter
+    # wardriving uploads (wardrive.py): beside the packet store, or beside the shared collector database
+    wardrive_db = getattr(args, "wardrive_db", None) or cfg.get("wardrive_db")
+    if wardrive_db is None:
+        for base in (Path(args.db), observations_db):
+            if base and Path(base).with_name("wardrive.db").exists():
+                wardrive_db = Path(base).with_name("wardrive.db")
+                break
+    cfg["wardrive_db"] = str(wardrive_db) if wardrive_db else None
     an = Analyzer(st, cfg)
     report = an.run()
     persist(st, an, report)
@@ -238,6 +246,14 @@ def cmd_push_keys(args, cfg):
 def cmd_api(args, cfg):
     from .api import Snapshot, serve
     snapshot = Snapshot(args.report)
+    wardrive = None
+    if args.wardrive_db:
+        from .wardrive import from_environment
+        try:
+            wardrive = from_environment(args.wardrive_db, cfg)
+        except ValueError as exc:
+            # the dashboard API matters more than uploads: serve it, refuse uploads with a 404
+            print(f"Wardriving uploads disabled: {exc}", file=sys.stderr)
     push = None
     if args.push_origin:
         from .alerts import Push, web_push_sender
@@ -252,9 +268,18 @@ def cmd_api(args, cfg):
             sys.exit(f"Web Push setup failed: {exc}")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
-              public_origin=args.public_origin, brand=args.brand)
+              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive)
     except KeyboardInterrupt:
         pass
+
+
+def cmd_wardrive_import(args, cfg):
+    from .wardrive import WardriveStore, import_file
+    store = WardriveStore(args.wardrive_db or Path(args.db).with_name("wardrive.db"))
+    try:
+        print(json.dumps(import_file(store, args.file, args.contributor)))
+    finally:
+        store.close()
 
 
 def cmd_mcp(args, cfg):
@@ -281,6 +306,7 @@ def main(argv=None):
         p.add_argument("--window-hours", type=float, default=None)
         p.add_argument("--terrain", type=Path, help="cached elevation grid (default: terrain.json beside the database)")
         p.add_argument("--clutter", type=Path, help="cached building and tree grid (default: clutter.json beside the database)")
+        p.add_argument("--wardrive-db", type=Path, help="wardriving uploads (default: wardrive.db beside the database)")
 
     p = sub.add_parser("collect", help="fetch raw packets from the configured CoreScope feeds")
     coll(p)
@@ -358,7 +384,14 @@ def main(argv=None):
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
     p.add_argument("--push-origin", help="enable Web Push for this public HTTPS origin")
     p.add_argument("--push-db", type=Path, default=Path("data/push.db"))
+    p.add_argument("--wardrive-db", type=Path, help="accept MeshMapper wardriving uploads into this database "
+                   "(keys in MESHINSIGHT_WARDRIVE_KEYS)")
     p.set_defaults(fn=cmd_api)
+    p = sub.add_parser("wardrive-import", help="import MeshMapper wardriving items (offline export, Custom API body, JSON lines)")
+    p.add_argument("file")
+    p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")
+    p.add_argument("--contributor", default="import", help="name recorded for items without a contact key")
+    p.set_defaults(fn=cmd_wardrive_import)
     p = sub.add_parser("push-keys", help="generate a new VAPID pair for optional Web Push")
     p.add_argument("private_key", type=Path, help="new path for the private PEM key")
     p.set_defaults(fn=cmd_push_keys)
