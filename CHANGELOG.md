@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.18 — 2026-12-06
+
+### Modifié
+
+- **Tableau de bord**. Nouvelle présentation centrée sur la carte, avec trois chiffres clés et des alertes dépliables. La carte d’accueil permet de zoomer, de se recentrer et d’ouvrir la fiche d’un répéteur au clavier ou à la souris. Navigation latérale sur ordinateur, barre inférieure en mode Simple sur mobile et thème sombre par défaut.
+
 ## 2.17 — 2026-12-06
 
 ### Ajouté

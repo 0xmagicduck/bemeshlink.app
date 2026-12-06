@@ -272,7 +272,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ## Tableau de bord, API et MCP
 
-Le tableau de bord est en français par défaut. Le bouton **EN** ouvre la version anglaise sur le même onglet. Après la génération, le serveur local sert le tableau de bord et l’API avec la même URL.
+Le tableau de bord s’ouvre en français, en mode **Simple** et en thème sombre. L’accueil réunit la disponibilité des répéteurs, la couverture estimée, les relais de la dernière heure et les alertes. Sélectionnez un répéteur sur la carte pour ouvrir sa fiche. Le mode **Expert** donne accès aux mesures et à la topologie. Les boutons **EN** et de thème permettent de changer de langue et de passer au thème clair. Après la génération, le serveur local sert le tableau de bord et l’API avec la même URL.
 
 ```bash
 python3 -m meshinsight analyze --out site

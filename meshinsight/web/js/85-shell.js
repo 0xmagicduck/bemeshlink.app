@@ -3,18 +3,17 @@
   function applyTheme(theme) {
     document.documentElement.dataset.theme = theme;
     themeBtn.setAttribute("aria-pressed", theme === "dark");
+    $('meta[name="theme-color"]').content = cssv("--chrome");
     // maps take their marker and tile colours from the theme when drawn
     invalidate("map", "planner", "home");
     if (["map", "planner", "overview"].includes(route.view) && !route.node) show(route.view, route.params);
   }
   themeBtn.setAttribute("aria-pressed", isDark());
+  $('meta[name="theme-color"]').content = cssv("--chrome");
   themeBtn.addEventListener("click", () => {
     const theme = isDark() ? "light" : "dark";
     prefs.set("theme", theme);
     applyTheme(theme);
-  });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", (ev) => {
-    if (!prefs.get("theme")) applyTheme(ev.matches ? "dark" : "light");
   });
   const menuButton = $("#menu-button"), menuList = $("#menu-list");
   function closeMenu() {

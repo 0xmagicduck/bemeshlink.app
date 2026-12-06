@@ -7,29 +7,45 @@
 <link rel="icon" type="image/svg+xml" href="__ICON__">
 <link rel="manifest" href="__MANIFEST__">
 <link rel="apple-touch-icon" href="app-192.png">
-<meta name="theme-color" content="#103b3b">
+<meta name="theme-color" content="#10111b">
 <meta name="color-scheme" content="light dark">
-<script>(function () { var d = document.documentElement, t = null, m = null; try { t = localStorage.getItem("mi-theme"); m = localStorage.getItem("mi-mode"); } catch (e) {} d.dataset.theme = t === "dark" || t === "light" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; d.dataset.mode = m === "expert" ? "expert" : "simple"; })();</script>
+<script>(function () { var d = document.documentElement, t = null, m = null; try { t = localStorage.getItem("mi-theme"); m = localStorage.getItem("mi-mode"); } catch (e) {} d.dataset.theme = t === "light" ? "light" : "dark"; d.dataset.mode = m === "expert" ? "expert" : "simple"; })();</script>
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
 <meta name="description" content="Packet-level, observer-debiased health analysis of the __REGION__ MeshCore mesh">
 <style>__LEAFLET_CSS__</style>
 <style>__CSS__</style>
 </head>
-<body>
+<body class="dashboard">
 <a class="skip" href="#content">Skip to content</a>
-<div class="wrap">
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-overview" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15"/></symbol>
+  <symbol id="i-repeaters" viewBox="0 0 24 24"><circle cx="12" cy="9" r="2"/><path d="M12 11v9m-4 0h8M6.5 4a7 7 0 0 0 0 10m11-10a7 7 0 0 1 0 10M3.5 2a11 11 0 0 0 0 14m17-14a11 11 0 0 1 0 14"/></symbol>
+  <symbol id="i-join" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m4-13v8m-4-4h8"/></symbol>
+  <symbol id="i-wardrive" viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2.5m0 3.5h.01"/></symbol>
+  <symbol id="i-packets" viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8zm-9 5 9 5 9-5m-9 5v8M7.5 5.5l9 5"/></symbol>
+  <symbol id="i-traffic" viewBox="0 0 24 24"><path d="M3 8h17m-4-4 4 4-4 4m5 4H4m4-4-4 4 4 4"/></symbol>
+  <symbol id="i-radio" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-planner" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+  <symbol id="i-observers" viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-quality" viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6zm-4 9 3 3 5-6"/></symbol>
+  <symbol id="i-coverage" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.3 4.7 3 18a1.8 1.8 0 0 0 1.6 2.7h14.8a1.8 1.8 0 0 0 1.6-2.7L13.7 4.7a2 2 0 0 0-3.4 0zM12 9v4m0 4h.01"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+</svg>
+<div class="dashboard-shell">
   <header class="top">
     <a class="brand" href="#overview">
       <img class="brand-mark" src="__ICON__" alt="" width="44" height="44">
-      <div><h1>__BRAND__ <span>Insight</span></h1><p class="sub">__REGION__ · MeshCore network health</p></div>
+      <strong>__BRAND__ <span>Insight</span></strong>
     </a>
+    <p class="header-context">MeshCore network health</p>
     <div class="header-tools">
-      <a class="btn" href="__PORTAL__">Belgian networks</a>
-      <div class="freshness"><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
       <div class="mode-switch" role="group" aria-label="Display mode">
         <button type="button" data-mode="simple" aria-pressed="true" title="Plain language, the essentials">Simple</button><button type="button" data-mode="expert" aria-pressed="false" title="Every measurement and model">Expert</button>
       </div>
-      <button class="btn icon" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K /"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <button class="btn search-open" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K /"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       <a class="btn icon locale" id="language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
       <button class="btn icon" type="button" id="theme" aria-label="Dark theme" title="Toggle light and dark theme"><svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg></button>
       <div class="menu">
@@ -41,6 +57,7 @@
           <a href="#join">Join the mesh</a>
           <a href="#help">Help and glossary</a>
           <a href="#method">Method</a>
+          <a href="__PORTAL__">Belgian networks</a>
           <hr>
           <a class="menu-api" href="__API_PAGE__">API</a>
           <a class="menu-mcp" href="__API_PAGE__#mcp">Install MCP</a>
@@ -50,47 +67,62 @@
     </div>
   </header>
 
-  <nav class="tabs" role="tablist" aria-label="Dashboard views">
-    <button data-tab="overview" data-for="simple" role="tab"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l7-6 7 6v7h-5v-4H8v4H3z"/></svg><span>Home</span></button>
-    <button data-tab="map" data-for="simple" role="tab"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5l5-2 6 2 5-2v12l-5 2-6-2-5 2z M7 3v12 M13 5v12"/></svg><span>Map</span></button>
-    <button data-tab="repeaters" data-for="simple" role="tab"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8v9 M7 17h6 M6 4a6 6 0 0 0 0 8 M14 4a6 6 0 0 1 0 8"/><circle cx="10" cy="8" r="1.5"/></svg><span>Repeaters</span></button>
-    <button data-tab="join" data-for="simple" role="tab"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 6v8 M6 10h8"/></svg><span>Join</span></button>
-    <button data-tab="wardrive" data-for="simple" role="tab"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 18s-5-5.2-5-9a5 5 0 0 1 10 0c0 3.8-5 9-5 9z"/><circle cx="10" cy="9" r="1.8"/></svg><span>Measure</span></button>
-    <button data-tab="help" data-for="simple" role="tab"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M8 8a2 2 0 1 1 3 1.7c-.7.4-1 .8-1 1.6 M10 14v.5"/></svg><span>Help</span></button>
-    <button data-tab="overview" data-for="expert" role="tab">Overview</button>
-    <button data-tab="map" data-for="expert" role="tab">Map &amp; topology</button>
-    <button data-tab="repeaters" data-for="expert" role="tab">Repeaters</button>
-    <button data-tab="packets" data-for="expert" role="tab">Packets</button>
-    <button data-tab="traffic" data-for="expert" role="tab">Traffic &amp; airtime</button>
-    <button data-tab="radio" data-for="expert" role="tab">Radio &amp; signal</button>
-    <button data-tab="planner" data-for="expert" role="tab">Planner</button>
-    <button data-tab="wardrive" data-for="expert" role="tab">Wardriving</button>
-    <button data-tab="observers" data-for="expert" role="tab">Observers</button>
-    <button data-tab="quality" data-for="expert" role="tab">Data quality</button>
-    <button data-tab="help" data-for="expert" role="tab">Help &amp; method</button>
-  </nav>
+  <aside class="dashboard-rail">
+    <nav class="tabs" role="tablist" aria-label="Dashboard views">
+      <button data-tab="overview" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg><span>Home</span></button>
+      <button data-tab="map" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><span>Map</span></button>
+      <button data-tab="repeaters" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-repeaters"/></svg><span>Repeaters</span></button>
+      <button data-tab="join" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-join"/></svg><span>Join</span></button>
+      <button data-tab="wardrive" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-wardrive"/></svg><span>Measure</span></button>
+      <button data-tab="help" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg><span>Help</span></button>
+      <button data-tab="overview" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</button>
+      <button data-tab="map" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Map &amp; topology</button>
+      <button data-tab="repeaters" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-repeaters"/></svg>Repeaters</button>
+      <button data-tab="packets" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-packets"/></svg>Packets</button>
+      <button data-tab="traffic" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-traffic"/></svg>Traffic &amp; airtime</button>
+      <button data-tab="radio" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-radio"/></svg>Radio &amp; signal</button>
+      <button data-tab="planner" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-planner"/></svg>Planner</button>
+      <button data-tab="wardrive" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-wardrive"/></svg>Wardriving</button>
+      <button data-tab="observers" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-observers"/></svg>Observers</button>
+      <button data-tab="quality" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-quality"/></svg>Data quality</button>
+      <button data-tab="help" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg>Help &amp; method</button>
+    </nav>
+  </aside>
+  <div class="workspace">
+  <div class="workspace-heading">
+    <div><h1 id="view-title">Network status</h1><p>__REGION__ · MeshCore</p></div>
+    <div class="freshness"><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
+  </div>
   <p class="notification-status" id="alert-status" role="status" hidden></p>
   <div class="stale-banner" id="stale" role="status" hidden></div>
 
   <main id="content">
   <noscript><p class="card">Enable JavaScript to view the dashboard. <a href="report.json">Download report JSON</a></p></noscript>
   <section class="panel" id="tab-home">
-    <div class="card home-status" id="home-status"></div>
     <section class="kpis home-kpis" id="home-kpis" aria-label="Key figures"></section>
-    <div class="overview-grid">
-      <div class="card"><h2>What needs attention</h2><ul class="insights" id="home-problems"></ul></div>
-      <div class="card"><div class="card-heading"><h2>Repeaters on the map</h2><a class="btn primary" href="#map?reach=1">Can I connect here?</a></div><div id="home-map" class="home-map"></div>
-        <p class="cap">The shaded areas show where a handheld radio in the street is likely to reach the mesh.</p></div>
+    <div class="home-grid">
+      <section class="card home-map-card" aria-labelledby="home-map-title">
+        <div class="card-heading home-map-heading">
+          <div class="home-map-label"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><div><h2 id="home-map-title">Network map</h2><p>Radio coverage and repeaters</p></div></div>
+          <a class="btn map-action" href="#map">Open the map<svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div id="home-map" class="home-map" role="region" aria-labelledby="home-map-title"></div>
+        <div class="home-map-footer">
+          <div class="legend" id="home-legend"></div>
+          <a href="#map?reach=1">Can I connect here?</a>
+        </div>
+      </section>
+      <section class="card home-side" aria-labelledby="home-status-title">
+        <div class="home-side-block">
+          <h2 id="home-status-title"><svg class="ui-icon" aria-hidden="true"><use href="#i-radio"/></svg>Overall status</h2>
+          <div class="home-status" id="home-status"></div>
+        </div>
+        <div class="home-side-block" id="home-findings">
+          <h2><svg class="ui-icon finding-icon" aria-hidden="true"><use href="#i-warning"/></svg>What needs attention</h2><ul class="insights" id="home-problems"></ul>
+        </div>
+      </section>
     </div>
-    <div class="card home-next">
-      <h2>Going further</h2>
-      <div class="next-links">
-        <a class="btn" href="#join">Join the mesh</a>
-        <a class="btn" href="#repeaters">Every repeater</a>
-        <a class="btn" href="#help">What the words mean</a>
-        <button class="btn" type="button" data-mode-go="expert">Expert mode: every measurement</button>
-      </div>
-    </div>
+    <div class="home-next"><button class="btn" type="button" data-mode-go="expert">Expert mode: every measurement<svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
   </section>
 
   <section class="panel" id="tab-overview">
@@ -373,6 +405,7 @@ __METHOD__
 
   </main>
   <footer><span>__BRAND__ Insight · __WINDOW__ h window · __SOURCES__ · computed in __COMPUTE__ s</span><a href="report.json">Download report JSON</a></footer>
+  </div>
 </div>
 <div id="tip" role="tooltip" hidden></div>
 <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button class="btn" type="button" id="toast-action"></button><button class="btn icon" type="button" id="toast-close" aria-label="Close">×</button></div>
