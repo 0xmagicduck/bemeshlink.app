@@ -25,6 +25,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - **Wardrive** : les pings à antenne externe ont leur propre offset et servent à décider de la couche apprise et de la correction locale ; seuil de l'offset portable à 50 pings effectifs (portables seuls), de la couche apprise à 150 (toutes classes).
 - **Couche apprise** : le shadowing restant suit le rapport mesuré sur les liens mis de côté (`cv.tau_ratio`), au lieu de la dispersion des arbres sur leurs propres liens. Celle-ci divisait τ par deux alors que, hors-pli, le meilleur τ ne bougeait pas : les cartes avec la couche apprise étaient trop sûres d'elles.
 - **Couverture** : entraînée sur des liens rue, la couche n'est plus recentrée sur la région (son niveau est identifié).
+- **Calcul GPU** : le résidu appris des cartes est calculé par tranches de 500 000 paires (la carte belge saturait les 8 Go de la carte graphique une fois la couche appliquée aux portables).
 
 ## 2.14.2 — 2026-12-06
 

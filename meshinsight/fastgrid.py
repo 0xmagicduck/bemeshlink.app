@@ -484,8 +484,21 @@ class ArrayReach:
         deg = (xp.arctan2(dx, dy) * (180.0 / math.pi) + 360.0) % 360.0
         return xp.floor((deg + 22.5) / 45.0).astype(xp.int64) % SECTORS
 
+    RESIDUAL_PAIRS = 500_000      # pairs per slice: clutter profiles take 40 samples a pair
+
     def residual(self, lat, lon, ni, d, h_dev: float, raw, shift: float):
-        """Learned.device_residual for each pair (device at lat/lon, node index ni)."""
+        """Learned.device_residual for each pair (device at lat/lon, node index ni), in slices of
+        RESIDUAL_PAIRS: a whole probability chunk (8 million pairs on the GPU) with its clutter
+        profiles ran a 8 GB card out of memory on the Belgian map."""
+        xp = self.xp
+        n = lat.shape[0]
+        k = self.RESIDUAL_PAIRS
+        if n <= k:
+            return self._residual(lat, lon, ni, d, h_dev, raw, shift)
+        return xp.concatenate([self._residual(lat[a:a + k], lon[a:a + k], ni[a:a + k], d[a:a + k], h_dev, raw[a:a + k], shift)
+                               for a in range(0, n, k)])
+
+    def _residual(self, lat, lon, ni, d, h_dev: float, raw, shift: float):
         xp, E = self.xp, self.E
         nlat, nlon = self.nlat[ni], self.nlon[ni]
         n = lat.shape[0]
