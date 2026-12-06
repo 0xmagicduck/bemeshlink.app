@@ -121,6 +121,34 @@ extern "C" __global__ void terrain_loss32(const double* __restrict__ zd, const f
     out[p] = fmin(max_loss, fmax(0.0, loss));
 }
 """
+_FOREST_SRC = r"""
+// ml.GBDT.predict for one row per thread: every tree in order from the base, each split as Python
+// takes it (missing goes where nan_left says, else value <= threshold goes left). Plain FP64
+// additions in the same order: the sum is Python's, bit for bit.
+extern "C" __global__ void forest(const double* __restrict__ X, long long n, int nf,
+                                  const int* __restrict__ feat, const double* __restrict__ thr,
+                                  const unsigned char* __restrict__ nl, const int* __restrict__ left,
+                                  const int* __restrict__ right, const double* __restrict__ val,
+                                  int nt, int width, double base, double* __restrict__ out) {
+    long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const double* row = X + i * nf;
+    double s = base;
+    for (int t = 0; t < nt; t++) {
+        const int o = t * width;
+        int k = 0;
+        int f = feat[o];
+        while (f >= 0) {
+            const double v = row[f];
+            const bool go_left = isnan(v) ? (nl[o + k] != 0) : (v <= thr[o + k]);
+            k = go_left ? left[o + k] : right[o + k];
+            f = feat[o + k];
+        }
+        s += val[o + k];
+    }
+    out[i] = s;
+}
+"""
 _KERNELS: dict = {}
 SINGLE = True                  # the GPU walks profiles in FP32 (terrain_loss32); False: the FP64 twin
 
@@ -369,6 +397,10 @@ class Trees:
             left[k, :m], right[k, :m], val[k, :m] = lf, rt, v
             depth = max(depth, _depth(f, lf, rt))
         self.depth = depth
+        self.width = width
+        if B.gpu:      # the forest kernel's own copies: 32-bit indices, bytes for the flags
+            self.k_feat, self.k_left, self.k_right = (xp.asarray(a.astype(np.int32)) for a in (feat, left, right))
+            self.k_nl = xp.asarray(nl.astype(np.uint8))
         self.feat, self.thr, self.nl = xp.asarray(feat), xp.asarray(thr), xp.asarray(nl)
         self.left, self.right, self.val = xp.asarray(left), xp.asarray(right), xp.asarray(val)
         self.rows_t = xp.arange(max(1, self.n))[None, :]
@@ -379,6 +411,29 @@ class Trees:
         n = X.shape[0]
         if not self.n or n == 0:
             return xp.full(n, self.base)
+        if self.B.gpu:
+            return self._predict_kernel(X)
+        return self._predict_arrays(X)
+
+    def _predict_kernel(self, X):
+        """One thread per row walks every tree (fastgrid._FOREST_SRC): on the GPU the gathers of
+        _predict_arrays cost 1.7 s per million rows with 300 trees, which a regional coverage map
+        with the learned layer multiplies by hundreds."""
+        xp, np = self.xp, self.B.np
+        if "forest" not in _KERNELS:
+            _KERNELS["forest"] = xp.RawKernel(_FOREST_SRC, "forest", options=("--fmad=false",))
+        X = xp.ascontiguousarray(X, dtype=xp.float64)
+        n, nf = X.shape
+        out = xp.empty(n, dtype=xp.float64)
+        threads = 256
+        _KERNELS["forest"](((n + threads - 1) // threads,), (threads,),
+                           (X, np.int64(n), np.int32(nf), self.k_feat, self.thr, self.k_nl, self.k_left, self.k_right,
+                            self.val, np.int32(self.n), np.int32(self.width), np.float64(self.base), out))
+        return out
+
+    def _predict_arrays(self, X):
+        xp = self.xp
+        n = X.shape[0]
         out = xp.empty(n)
         step = max(1, 4_000_000 // self.n)
         for a in range(0, n, step):
@@ -484,8 +539,21 @@ class ArrayReach:
         deg = (xp.arctan2(dx, dy) * (180.0 / math.pi) + 360.0) % 360.0
         return xp.floor((deg + 22.5) / 45.0).astype(xp.int64) % SECTORS
 
+    RESIDUAL_PAIRS = 500_000      # pairs per slice: clutter profiles take 40 samples a pair
+
     def residual(self, lat, lon, ni, d, h_dev: float, raw, shift: float):
-        """Learned.device_residual for each pair (device at lat/lon, node index ni)."""
+        """Learned.device_residual for each pair (device at lat/lon, node index ni), in slices of
+        RESIDUAL_PAIRS: a whole probability chunk (8 million pairs on the GPU) with its clutter
+        profiles ran a 8 GB card out of memory on the Belgian map."""
+        xp = self.xp
+        n = lat.shape[0]
+        k = self.RESIDUAL_PAIRS
+        if n <= k:
+            return self._residual(lat, lon, ni, d, h_dev, raw, shift)
+        return xp.concatenate([self._residual(lat[a:a + k], lon[a:a + k], ni[a:a + k], d[a:a + k], h_dev, raw[a:a + k], shift)
+                               for a in range(0, n, k)])
+
+    def _residual(self, lat, lon, ni, d, h_dev: float, raw, shift: float):
         xp, E = self.xp, self.E
         nlat, nlon = self.nlat[ni], self.nlon[ni]
         n = lat.shape[0]

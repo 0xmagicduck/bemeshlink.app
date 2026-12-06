@@ -66,6 +66,42 @@ def scene(learned=True, clutter=True, field=False, seed=23):
 
 
 class TestEngine(unittest.TestCase):
+    def test_forest_matches_python_bit_for_bit(self):
+        """fastgrid.Trees against ml.GBDT.predict: missing values, street-gated trees, the sum's order."""
+        from meshinsight import learn as LR, ml
+        rng = random.Random(4)
+
+        def tree(depth):
+            t = ml.Tree()
+
+            def grow(d):
+                k = t.add(feature=-1 if d == depth else rng.randrange(15), threshold=rng.random(), nan_left=rng.random() < 0.5,
+                          value=rng.gauss(0, 3))
+                if d < depth:
+                    left = grow(d + 1)
+                    right = grow(d + 1)
+                    t.left[k], t.right[k] = left, right
+                return k
+            grow(0)
+            return t
+        gb = ml.GBDT(list(LR.FEATURES), base=0.37)
+        gb.trees = [tree(rng.randrange(1, 5)) for _ in range(60)] + [LR.gated(tree(3)) for _ in range(20)] + [LR.gated(None, 1.25)]
+        rows = [[None if rng.random() < 0.15 else rng.random() for _ in range(15)] for _ in range(3000)]
+        for r in rows[::3]:
+            r[2] = rng.choice([1.5, 5.0, 15.0])
+        payload = gb.to_json()
+        exact = ml.GBDT.from_json(payload)
+        want = [exact.predict(r) for r in rows]           # the rounding to_json applies
+        for B in BACKENDS:
+            from meshinsight.fastgrid import Trees
+            X = B.xp.asarray(B.np.array([[float("nan") if v is None else v for v in r] for r in rows]))
+            got = B.asnumpy(Trees(B, payload).predict(X)).tolist()
+            if B.gpu:      # the forest kernel adds in Python's order
+                self.assertEqual(got, want)
+            else:          # NumPy sums the leaves by pairwise reduction
+                for g, w in zip(got, want):
+                    self.assertAlmostEqual(g, w, places=9)
+
     def test_terrain_profiles_match(self):
         R, rng = scene(learned=False)
         P = Proj(*CENTER)
