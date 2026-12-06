@@ -1,11 +1,10 @@
-# Tests for pull requests and work branches. The Pages workflow (pages.yml) reruns the suite
-# on main before every publication, so a red suite never reaches the site.
+# Tests for every pull request (and on demand from the Actions tab for any branch). The Pages
+# workflow (pages.yml) reruns the suite on main before every publication, so a red suite never
+# reaches the site. No push trigger: it would run the same commits twice on an open PR.
 name: ci
 
 on:
   pull_request:
-  push:
-    branches-ignore: [main]
   workflow_dispatch:
 
 permissions:
