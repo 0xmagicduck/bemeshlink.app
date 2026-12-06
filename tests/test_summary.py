@@ -114,6 +114,22 @@ class TestReportSummary(unittest.TestCase):
                 self.assertIn('id="tab-home"', page)
                 self.assertNotIn('id="tab-signal"', page)
 
+    def test_home_map_links_have_localized_labels_and_routes(self):
+        labels = {
+            "fr": ("Cartographie", "Ouvrir la carte", "Puis-je me connecter ici ?"),
+            "en": ("Network map", "Open the map", "Can I connect here?"),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "index.html"
+            for lang, (title, open_map, reach) in labels.items():
+                with self.subTest(lang=lang):
+                    render(self.rep, path, lang)
+                    page = path.read_text(encoding="utf-8")
+                    self.assertIn(f'<h2 id="home-map-title">{title}</h2>', page)
+                    self.assertIn('role="region" aria-labelledby="home-map-title"', page)
+                    self.assertIn(f'<a class="btn map-action" href="#map">{open_map}<svg', page)
+                    self.assertIn(f'<a href="#map?reach=1">{reach}</a>', page)
+
 
 if __name__ == "__main__":
     unittest.main()

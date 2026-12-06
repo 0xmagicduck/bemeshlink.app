@@ -16,6 +16,11 @@
   const route = { view: "overview", params: {}, node: null };
   const drawn = {};          // panel -> what it was drawn with
   const allTabs = [...document.querySelectorAll("nav.tabs button")];
+  const tabList = $("nav.tabs");
+  const railLayout = matchMedia("(min-width: 1024px)");
+  const updateTabOrientation = () => tabList.setAttribute("aria-orientation", railLayout.matches ? "vertical" : "horizontal");
+  railLayout.addEventListener?.("change", updateTabOrientation);
+  updateTabOrientation();
   let mode = document.documentElement.dataset.mode === "expert" ? "expert" : "simple";
   const visibleTabs = () => allTabs.filter((b) => b.dataset.for === mode);
   const panelOf = (view, m = mode) => (PANELS[view] && PANELS[view][m]) || view;
@@ -49,6 +54,7 @@
     syncLanguage();
   }
   function navigate(view, params = {}, replace = false) {
+    if (view !== route.view) window.scrollTo(0, 0);
     history[replace ? "replaceState" : "pushState"](null, "", hashFor(view, params));
     applyRoute();
   }
@@ -81,7 +87,10 @@
       b.tabIndex = selected ? 0 : -1;
     }
     for (const p of document.querySelectorAll("main > .panel")) p.classList.toggle("active", p.id === `tab-${panel}`);
-    $(`#tab-${panel}`).setAttribute("aria-labelledby", `nav-${mode}-${id}`);
+    const activeTab = visibleTabs().find((b) => b.dataset.tab === id);
+    const viewLabel = (activeTab || allTabs.find((b) => b.dataset.tab === id))?.textContent.trim();
+    $("#view-title").textContent = panel === "home" ? tr("Network status") : viewLabel;
+    $(`#tab-${panel}`).setAttribute("aria-labelledby", activeTab?.id || "view-title");
     const key = drawKey(id, params);
     if (drawn[panel] !== key) {
       drawn[panel] = key;
@@ -90,7 +99,7 @@
     if (id === "map" && LMAP) LMAP.invalidateSize();
     if (id === "planner" && PMAP) PMAP.invalidateSize();
     if (panel === "home" && HMAP) HMAP.invalidateSize();
-    allTabs.find((b) => b.getAttribute("aria-selected") === "true")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    activeTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
     syncLanguage();
   }
   // redraw a view on its next display (theme change, new data)
@@ -154,7 +163,8 @@
     b.addEventListener("click", () => { if (route.view !== b.dataset.tab || route.node) navigate(b.dataset.tab); });
     b.addEventListener("keydown", (e) => {
       const tabs = visibleTabs(), i = tabs.indexOf(b);
-      const next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length,
+      const next = { [railLayout.matches ? "ArrowDown" : "ArrowRight"]: (i + 1) % tabs.length,
+        [railLayout.matches ? "ArrowUp" : "ArrowLeft"]: (i + tabs.length - 1) % tabs.length,
         Home: 0, End: tabs.length - 1 }[e.key];
       if (next === undefined) return;
       e.preventDefault();
