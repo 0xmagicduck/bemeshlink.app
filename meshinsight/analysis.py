@@ -1133,7 +1133,8 @@ class Analyzer:
     def learned_model(self) -> dict:
         """The learned layer (learn.py), trained on the whole link history: every day kept in
         store.link_days (and this window when it was just kept), each directed pair merged over the
-        days it was seen, a physical baseline refit on the same links, then the boosted trees.
+        days it was seen, scored against this window's physical model (learn.history_baseline), then
+        the boosted trees.
         Refit once every ``retrain_hours``; in between, the stored payload is used as it is, its
         remaining shadowing scaled to this window's radio model."""
         o = {**LR.DEFAULTS, **self.cfg.get("learned", {})}
@@ -1159,13 +1160,8 @@ class Analyzer:
         days = sorted({r[0] for r in rows})
         links = LR.merge_days(rows)
         self._link_terrain(links)
-        rc = self.cfg.get("radio_model", {})
         try:
-            base = RM.fit(links, self.radio["c"], sigma_tx=float(rc.get("sigma_tx_db", 4.0)),
-                          sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=0, init=RM.export_state(model),
-                          keep_state=True, bw_khz=self.bw)
-            if not base.get("ok"):
-                return {"ok": False, "reason": "no-history-model"}
+            base = LR.history_baseline(model, links)
             locs = {}
             for L in links:
                 for pk in (L["tx"], L["rx"]):
@@ -1182,7 +1178,7 @@ class Analyzer:
         out["history"] = {"days": len(days), "first": round(days[0] - 86400.0), "last": round(days[-1]),
                           "links": len(links), "heard": sum(1 for L in links if L["y"] or L["rc"]),
                           "days_per_link": round(statistics.fmean(L["days"] for L in links), 2) if links else 0.0,
-                          "tau_baseline": round(base["tau"], 2), "exponent_baseline": round(base["path_loss_exponent"], 2)}
+                          "nodes_from_history": base["new_nodes"]}
         out["trained"] = self.now
         self.persist_out["learned"] = {"version": LR.VERSION, "trained": self.now,
                                        "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained")}}

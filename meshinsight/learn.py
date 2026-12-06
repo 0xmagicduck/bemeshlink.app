@@ -38,8 +38,8 @@ the out-of-fold likelihood. The layer is applied only when the out-of-fold log l
 link beats the physical model by ``min_gain`` nats.
 
 The links are those of every day the store kept (store.link_days, one non-overlapping 24 h block
-a day, ``compact_link``), each directed pair merged over its days (``merge_days``) with a
-physical baseline refit on the same history (analysis.learned_model). Trees and sector residuals
+a day, ``compact_link``), each directed pair merged over its days (``merge_days``) and scored
+against the current window's physical model (``history_baseline``). Trees and sector residuals
 are refit once a day and kept in the store between runs.
 
 **Layer 2, wardriving** (wardrive.py): the street handheld's offset, then a second, smaller
@@ -61,7 +61,7 @@ from . import ml
 from .radio import _link_posterior, _silent_moments, Phi, p_open
 from .terrain import REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
 
-VERSION = 2
+VERSION = 3
 FEATURES = ("logd", "terrain_loss", "h_rx", "e_tx", "b_rx", "te_tx", "te_rx", "clh_tx", "clc_tx", "clh_rx", "clc_rx",
             "cl_cover", "cl_height", "near_tx", "near_rx")
 SECTORS = 8
@@ -241,6 +241,54 @@ def merge_days(rows, cap: int = MERGED_SAMPLE) -> list[dict]:
         out.append({"tx": tx, "rx": rx, "d": d, "y": y, "rc": rc, "att": att, "succ": succ,
                     "kinds": sorted(kinds) or ["attempts"], "days": len(days)})
     out.sort(key=lambda L: (L["tx"], L["rx"]))
+    return out
+
+
+def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: float = 150.0) -> dict:
+    """The physical baseline of the merged history links: the current window's radio model as it
+    is (distance law, shadowing, blockage, detection, node effects), with effects refit on the
+    history only for the nodes the window did not see, everything else held.
+
+    Refitting the whole model on merged days does not work: a pair heard once in two weeks (a lift
+    in propagation) becomes an open link, and the fit explains distance with blockage instead of
+    path loss (exponent 3.15 on one day, 2.46 on three, 1.5, the bound, on sixteen). The trees
+    must learn residuals of the very model coverage adds them to. Returns a model dict that
+    ``fit`` accepts (``_state``, ``eta``, effects)."""
+    from .radio import _Design, MIN_LINK_KM
+    links = [L for L in links if L.get("d") is not None and MIN_LINK_KM <= L["d"] <= max_d_km
+             and (L["y"] or L["rc"] or (L["att"] or 0) > 0)]
+    mu, beta, tau, omega, c = model["mu"], model["beta"], model["tau"], model["omega"], model["c"]
+    xc = [math.log10(max(L["d"], 0.3)) - model["xbar"] for L in links]
+    losses = [L.get("terrain_loss_db") or 0.0 for L in links]
+    tx, rx = [L["tx"] for L in links], [L["rx"] for L in links]
+    s2e, s2b = model["sigma_tx"] ** 2, model["sigma_rx"] ** 2
+    design = _Design(tx, rx, xc, losses, s2e, s2b)
+    e, b = defaultdict(float, model["tx"]), defaultdict(float, model["rx"])
+    new_tx = {t for t in design.tx_idx if t not in model["tx"]}
+    new_rx = {r for r in design.rx_idx if r not in model["rx"]}
+    stats = [link_stats(L) for L in links]
+    rho = [model["rho"].get(r, 0.8) for r in rx]
+    pi = [1.0 - p_open(model, L["d"]) for L in links]
+    t2 = tau * tau
+    post = []
+    for it in range(sweeps + 1):
+        m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(len(links))]
+        post = [posterior(stats[i], m[i], tau, omega, c, rho[i], pi[i]) for i in range(len(links))]
+        if it == sweeps or not (new_tx or new_rx):
+            break
+        eta, w = [p_[0] for p_ in post], [1.0 - p_[3] for p_ in post]
+        for t_ in new_tx:
+            ii = design.tx_idx[t_]
+            e[t_] = sum(w[i] * (eta[i] + losses[i] - mu - b[rx[i]] - beta * xc[i]) for i in ii) / (sum(w[i] for i in ii) + t2 / s2e)
+        for r_ in new_rx:
+            ii = design.rx_idx[r_]
+            b[r_] = sum(w[i] * (eta[i] + losses[i] - mu - e[tx[i]] - beta * xc[i]) for i in ii) / (sum(w[i] for i in ii) + t2 / s2b)
+    eta = [p_[0] for p_ in post]
+    out = {k: v for k, v in model.items() if k != "_state"}
+    out.update(tx=dict(e), rx=dict(b), new_nodes=len(new_tx | new_rx),
+               eta={(tx[i], rx[i]): (post[i][0], math.sqrt(max(post[i][1], 0.0)), post[i][3]) for i in range(len(links))})
+    out["_state"] = {"design": design, "eta": eta, "w": [1.0 - p_[3] for p_ in post],
+                     "measured": [not st["silent"] for st in stats]}
     return out
 
 

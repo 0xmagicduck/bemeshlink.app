@@ -191,6 +191,21 @@ class TestLinkLayer(unittest.TestCase):
         self.assertEqual(again["trees"], out["trees"])
         self.assertEqual(again["applied"], out["applied"])
 
+    def test_history_keeps_the_window_physics(self):
+        # the window's model saw every node but one; the history adds that node's links
+        model, pairs, locs = simulate(True)
+        gone = pairs[0]["tx"]
+        window = {k: v for k, v in model.items() if k != "_state"}
+        window["tx"] = {t: v for t, v in model["tx"].items() if t != gone}
+        base = LR.history_baseline(window, pairs)
+        self.assertEqual((base["mu"], base["beta"], base["tau"]), (model["mu"], model["beta"], model["tau"]))
+        self.assertEqual(base["new_nodes"], 1)
+        self.assertAlmostEqual(base["tx"][gone], model["tx"][gone], delta=2.5)
+        for t, v in window["tx"].items():
+            self.assertEqual(base["tx"][t], v)
+        out = LR.fit(base, pairs, locs, LR.Geo(), self.CFG)
+        self.assertTrue(out["applied"], out["cv"])
+
     def test_without_structure_the_gain_is_small(self):
         masked = LR.fit(*simulate(True), LR.Geo(), self.CFG)["cv"]["gain_per_link"]
         plain = LR.fit(*simulate(False), LR.Geo(), self.CFG)["cv"]["gain_per_link"]
