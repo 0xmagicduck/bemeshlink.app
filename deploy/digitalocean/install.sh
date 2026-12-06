@@ -68,10 +68,15 @@ if [ "$ROLE" = home ] && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L 
         python3 -m venv --system-site-packages "$APP/gpu-venv"
     fi
     "$APP/gpu-venv/bin/pip" install -q --upgrade numpy scipy xgboost 'cupy-cuda12x[ctk]'
-    ln -sfn "$APP/gpu-venv/bin/python" "$APP/python3"
+    python="$APP/gpu-venv/bin/python"
 else
-    ln -sfn /usr/bin/python3 "$APP/python3"
+    python=/usr/bin/python3
 fi
+# A wrapper, not a symlink: Python finds its venv (pyvenv.cfg) beside the path it was started from.
+rm -f "$APP/python3.new"
+printf '#!/bin/sh\nexec %s "$@"\n' "$python" > "$APP/python3.new"
+chmod 0755 "$APP/python3.new"
+mv -f "$APP/python3.new" "$APP/python3"
 install -d -o brumesh -g caddy -m 0700 "$ROOT/data/cupy-cache"
 ln -s "$next" "$APP/.current-$release"
 mv -Tf "$APP/.current-$release" "$APP/current"
