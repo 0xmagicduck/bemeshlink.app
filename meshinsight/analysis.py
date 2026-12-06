@@ -18,6 +18,7 @@ from . import clock as CK
 from . import coverage as COV
 from . import graph as G
 from . import history as HI
+from . import learn as LR
 from . import planner as PL
 from . import population as POP
 from . import packets as PK
@@ -71,6 +72,7 @@ class Analyzer:
         self.cfg = cfg
         self.now = time.time() if now is None else now
         self.wardrive = None
+        self.learned = None
         self.W = float(cfg.get("window_hours", 24.0))
         if not math.isfinite(self.W) or self.W <= 0:
             raise ValueError("window_hours must be a positive finite number")
@@ -1087,6 +1089,51 @@ class Analyzer:
         self.radio = {"model": model, "links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
                       "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
 
+    def learned_model(self) -> dict:
+        """The learned layer (learn.py): boosted residuals on the radio model's links. Trees are
+        refit once every ``retrain_hours`` (kept in the store between runs, written by persist);
+        the sector residuals follow the current fit on every run."""
+        o = {**LR.DEFAULTS, **self.cfg.get("learned", {})}
+        model = self.radio["model"]
+        prior = self.store.get_state("learned")
+        if not (isinstance(prior, dict) and isinstance(prior.get("trained"), (int, float))
+                and 0 <= self.now - prior["trained"] < float(o["retrain_hours"]) * 3600):
+            prior = None
+        locs = {}
+        for L in self.radio["links"]:
+            for pk in (L["tx"], L["rx"]):
+                if pk not in locs:
+                    locs[pk] = self.loc_of(pk)
+        try:
+            out = LR.fit(model, self.radio["links"], locs, LR.Geo(self.terrain, self.clutter), o, prior=prior)
+        except Exception as exc:    # a learning failure falls back to the physical model, never takes the run down
+            print(f"[learned] fit failed: {exc!r}", file=sys.stderr)
+            return {"ok": False, "reason": "error"}
+        if out.get("ok") and out.get("fresh"):
+            out["trained"] = self.now
+            self.persist_out["learned"] = {k: out[k] for k in ("version", "trained", "features", "rounds", "trees", "cv")}
+        return out
+
+    def learned_report(self) -> dict:
+        """The report's learned section: what was learned and how it scored, without the trees
+        (the coverage section carries those)."""
+        L = self.learned or {}
+        if not L.get("ok"):
+            return {"ok": False, "reason": L.get("reason", "unavailable")}
+        names = lambda pk: (self.nodes[pk].name if pk in self.nodes and self.nodes[pk].name else None) or pk[:8]
+        sectors = []
+        for pk, vals in L["te"].items():
+            if pk not in self.region_relays:
+                continue
+            for s, v in enumerate(vals):
+                if v is not None and abs(v) >= 3.0:
+                    sectors.append({"pk": pk, "name": names(pk), "sector": s, "db": v})
+        sectors.sort(key=lambda r: r["db"])
+        return {"ok": True, "applied": L["applied"], "reason": L["reason"], "trained": L.get("trained"),
+                "tau": L["tau"], "rounds": L["rounds"], "n_links": L["n_links"], "n_heard": L["n_heard"],
+                "max_up": L["max_up"], "spread_db": L["spread_in_sample"], "cv": L["cv"],
+                "sectors": sectors[:12] + sectors[-12:] if len(sectors) > 24 else sectors}
+
     def _planner_nodes(self, topo) -> dict:
         """Every located live repeater with its radio effects, as the planner and coverage see them."""
         model = self.radio["model"]
@@ -1139,11 +1186,17 @@ class Analyzer:
         table = COV.devices({**cfg, **self.cfg.get("coverage", {})})
         ref = self.clutter.reference(self.region_center, self.region_radius,
                                      {k: v[1] for k, v in table.items() if k in COV.CLUTTER_DEVICES}) if self.clutter else None
-        reach = COV.Reach(model, {pk: [n["lat"], n["lon"], n["tx"], n["rx"]] for pk, n in nodes.items()}, main,
-                          self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+        pts = {pk: [n["lat"], n["lon"], n["tx"], n["rx"]] for pk, n in nodes.items()}
+        reach = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref)
+        learned = COV.learned_section(self.learned, main)
+        reach_learned = None
+        if learned is not None:
+            reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain,
+                                      table=table, clutter=self.clutter, clutter_ref=ref, learned=learned)
+            reach_learned.centre_learned(self.region_radius)
         band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
-        return WD.evaluate(samples, model=model, reach=reach,
+        return WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned,
                            nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
                            base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
                            radius_km=self.region_radius, band=band, now=self.now, cfg=self.cfg.get("wardrive", {}))
@@ -1192,9 +1245,13 @@ class Analyzer:
             return {"ok": False, "reason": self.plan.get("reason", "radio model unavailable")}
         main = PL.main_mesh(topo["live_adj"], topo["region_alive"])
         names = {pk: n.name for pk, n in self.nodes.items() if n.name}
+        # handhelds get the learned layer and the field's correction only once the pings back them
+        wd = self.wardrive or {}
         return COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
                          cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
-                              **self.cfg.get("coverage", {})}, names=names, clutter=self.clutter)
+                              **self.cfg.get("coverage", {})}, names=names, clutter=self.clutter,
+                         learned=self.learned if wd.get("learned", {}).get("applied") else None,
+                         field=wd["field"] if wd.get("field", {}).get("applied") else None)
 
     def _terrain_loss(self, a, b, d):
         """Diffraction loss between two located relays (repeater height at both ends), or 0."""
@@ -1306,6 +1363,7 @@ class Analyzer:
         topo = self._timed("topology", self.topology, live)
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
+        self.learned = self._timed("learned", self.learned_model)
         self.wardrive = self._timed("wardrive", self.wardrive_section, topo)
         self.plan = self._timed("planner", self.planner, live, topo)
         self.coverage = self._timed("coverage", self.coverage_section, topo)
@@ -1523,6 +1581,7 @@ class Analyzer:
             "planner": self.plan,
             "coverage": self.coverage,
             "wardrive": self.wardrive,
+            "learned": self.learned_report(),
             "models": {"resolver": {**self.resolver_model, "memory": self.memory_stats}},
         }
 

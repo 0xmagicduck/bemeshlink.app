@@ -43,6 +43,8 @@ import math
 from .planner import P_FLOOR, Proj, _bearing
 from .radio import p_link, range_km
 from .clutter import Clutter
+from .learn import Geo, Learned
+from .wardrive import Field
 from .terrain import REPEATER_HEIGHT_M, Terrain
 
 # probabilists' Gauss-Hermite nodes and weights (weights sum to 1): E[f(Z)], Z ~ N(0, 1)
@@ -97,27 +99,62 @@ class Reach:
     ``nodes``: {pk: [lat, lon, tx_effect, rx_effect, ...]} as in the report's planner.nodes.
     ``main``: the main-mesh repeaters a device has to reach. ``names``: optional {pk: name}.
     ``clutter`` and ``clutter_ref`` ({device: typical street loss}): move each device's offset with
-    the buildings around the point."""
+    the buildings around the point. ``learned``: the learned layer's payload (learn.py); when it is
+    applied, every device link gets its residual and the shadowing left (its ``tau``)."""
 
     def __init__(self, model: dict, nodes: dict, main, center, *, sigma_db: float, terrain: Terrain | None = None,
                  table: dict | None = None, names: dict | None = None, clutter: Clutter | None = None,
-                 clutter_ref: dict | None = None):
+                 clutter_ref: dict | None = None, learned: dict | None = None, field: dict | None = None):
         self.model = dict(model)          # range_km caches into the dict: keep the caller's clean
+        self.learned = Learned(learned)
+        if self.learned.applied:
+            self.model["tau"] = self.learned.tau
         self.P = Proj(*center)
         self.center = tuple(center)
+        # the wardriving field (wardrive.Field): the street handheld's chance, corrected where people measured
+        self.field = Field.from_json(self.P, field) if field else None
         self.sigma = max(0.0, float(sigma_db))
         self.terrain = terrain
         self.table = table or dict(DEVICES)
         self.names = names or {}
         self.clutter = clutter if clutter_ref else None
         self.clutter_ref = clutter_ref or {}
+        self.geo = Geo(terrain, self.clutter)
         main = set(main)
         self.nodes = [(pk, *self.P.xy(n[0], n[1]), n[0], n[1], n[2], n[3]) for pk, n in nodes.items() if pk in main]
-        self.max_eff = max((max(n[5], n[6]) for n in self.nodes), default=0.0)
+        self.max_eff = max((max(n[5], n[6]) for n in self.nodes), default=0.0) + self.learned.max_up
 
     def _cut(self, dev_db: float, z_max: float, sigma: float) -> float:
         """Beyond this distance no link reaches P_FLOOR, even at the best quadrature node."""
         return range_km(self.model, dev_db + z_max * sigma + self.max_eff, 0.0, P_FLOOR)
+
+    def centre_learned(self, radius_km: float, step_km: float = 2.0) -> float:
+        """Centre the learned residual of street links on the region: the mean residual of every
+        link from a lattice of points (``step_km``) to the repeaters a street device could reach
+        from there, negated, becomes the layer's device shift (and is applied here). Returns it."""
+        if not self.learned.applied:
+            return 0.0
+        self.learned.shift = 0.0
+        height = self.table["street"][1]
+        cut = self._cut(self.table["street"][0], GH[5][-1][0], math.hypot(self.sigma, self.table["street"][2]))
+        k = int(radius_km // step_km)
+        total = n = 0
+        for i in range(-k, k + 1):
+            for j in range(-k, k + 1):
+                x, y = i * step_km, j * step_km
+                if math.hypot(x, y) > radius_km:
+                    continue
+                lat, lon = self.P.ll(x, y)
+                for node in self.nodes:
+                    d = math.hypot(node[1] - x, node[2] - y)
+                    if d > cut:
+                        continue
+                    raw = self.terrain.loss((lat, lon), (node[3], node[4]), d, height, REPEATER_HEIGHT_M) if self.terrain else None
+                    total += self.learned.device_residual(self.geo, (lat, lon), (node[3], node[4]), node[0], d, h_dev=height,
+                                                          e_node=node[5], loss=raw)
+                    n += 1
+        self.learned.shift = round(-total / n, 3) if n else 0.0
+        return self.learned.shift
 
     def offset(self, lat: float, lon: float, device: str) -> float:
         """The device's effect at this point: its base offset, moved by the buildings around it."""
@@ -132,6 +169,16 @@ class Reach:
             return 0.0
         return self.terrain.loss((lat, lon), (vlat, vlon), d, height, REPEATER_HEIGHT_M) or 0.0
 
+    def link_loss(self, lat, lon, node, d, height) -> float:
+        """dB taken off the link between a device here and a repeater ``node`` (a self.nodes
+        tuple): the terrain's diffraction, minus the learned residual when the layer is applied."""
+        pk, _, _, vlat, vlon, tx, _ = node
+        raw = self.terrain.loss((lat, lon), (vlat, vlon), d, height, REPEATER_HEIGHT_M) if self.terrain else None
+        loss = raw or 0.0
+        if self.learned.applied:
+            loss -= self.learned.device_residual(self.geo, (lat, lon), (vlat, vlon), pk, d, h_dev=height, e_node=tx, loss=raw)
+        return loss
+
     def probability(self, lat: float, lon: float, device: str = "street", quad: int = 5, keep: int = 0):
         """P(reach), and with keep > 0 the repeaters most likely to answer: [(p, pk, d, dx, dy)]."""
         _, height, spread = self.table[device]
@@ -143,12 +190,13 @@ class Reach:
         top = [[0.0] * SECTORS for _ in nodes_q]     # best link per sector, per quadrature node
         best = []
         m = self.model
-        for pk, vx, vy, vlat, vlon, tx, rx in self.nodes:
+        for node in self.nodes:
+            pk, vx, vy, vlat, vlon, tx, rx = node
             dx, dy = vx - x, vy - y
             d = math.hypot(dx, dy)
             if d > cut:
                 continue
-            loss = self._loss(lat, lon, vlat, vlon, d, height)
+            loss = self.link_loss(lat, lon, node, d, height)
             sector = sector_of(dx, dy)
             avg = 0.0
             for k, (z, w) in enumerate(nodes_q):
@@ -160,9 +208,11 @@ class Reach:
                 avg += w * p
             if keep and avg >= 0.005:
                 best.append((avg, pk, d, dx, dy))
-        p = sum(w * (1.0 - math.prod(1.0 - q for q in top[k])) for k, (_, w) in enumerate(nodes_q))
+        p = min(1.0, max(0.0, sum(w * (1.0 - math.prod(1.0 - q for q in top[k])) for k, (_, w) in enumerate(nodes_q))))
+        if self.field is not None and device == "street":
+            p = self.field.apply(p, lat, lon)
         best.sort(key=lambda t: -t[0])
-        return min(1.0, max(0.0, p)), best[:keep]
+        return p, best[:keep]
 
     def at(self, lat: float, lon: float, device: str = "street", keep: int = 3) -> dict:
         """Everything the "Can I connect here?" card shows, for one point."""
@@ -223,7 +273,8 @@ def decode_grid(grid: dict) -> list[list[float | None]]:
 
 
 def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: dict | None = None,
-          names: dict | None = None, clutter: Clutter | None = None) -> dict:
+          names: dict | None = None, clutter: Clutter | None = None, learned: dict | None = None,
+          field: dict | None = None) -> dict:
     """The report's coverage section, from the planner's published inputs."""
     if not plan.get("ok"):
         return {"ok": False, "reason": plan.get("reason", "radio model unavailable")}
@@ -231,8 +282,11 @@ def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: d
     table = devices(cfg)
     main = sorted(pk for pk in main if pk in plan["nodes"])
     ref = clutter.reference(center, radius_km, {k: v[1] for k, v in table.items() if k in CLUTTER_DEVICES}) if clutter else None
+    learned = learned_section(learned, main)
     reach = Reach(plan["model"], plan["nodes"], main, center, sigma_db=sigma_db, terrain=from_report(plan),
-                  table=table, names=names, clutter=clutter, clutter_ref=ref)
+                  table=table, names=names, clutter=clutter, clutter_ref=ref, learned=learned, field=field)
+    if learned is not None:
+        learned["device_shift"] = reach.centre_learned(radius_km)
     step = float(cfg.get("grid_km", GRID_KM))
     if not math.isfinite(step) or step <= 0 or (2 * int(radius_km // step) + 1) ** 2 > 20000:
         raise ValueError("coverage grid needs a positive step and at most 20,000 cells")
@@ -241,10 +295,22 @@ def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: d
         "ok": True, "sigma_db": round(reach.sigma, 2), "quadrature": {"point": 5, "grid": 3},
         "devices": {k: {"db": v[0], "height_m": v[1], "spread_db": v[2]} for k, v in table.items()},
         "clutter": clutter_section(clutter, ref),
+        "learned": learned,
+        "field": {k: field[k] for k in ("step_km", "bandwidth_km", "columns", "cells")} if field else None,
         "main": main, "grid": grid,
         "share_50": grid["share_50"], "share_80": grid["share_80"], "expected_km2": grid["expected_km2"],
         "area_km2": grid["area_km2"],
     }
+
+
+def learned_section(payload: dict | None, main) -> dict | None:
+    """What a device link needs of the learned layer (learn.py), the sector residuals cut down to
+    the main mesh: the dashboard and the API score the same trees. None when it is not applied."""
+    if not (payload and payload.get("ok") and payload.get("applied")):
+        return None
+    keep = set(main)
+    return {"ok": True, "applied": True, "tau": payload["tau"], "max_up": payload["max_up"], "features": payload["features"],
+            "trees": payload["trees"], "te": {pk: v for pk, v in payload["te"].items() if pk in keep}}
 
 
 def clutter_section(clutter: Clutter | None, ref: dict | None) -> dict | None:
@@ -282,7 +348,7 @@ def reach_from_report(report: dict, lat: float, lon: float, device: str = "stree
     clutter, ref = clutter if clutter is not None else clutter_from_report(cov)
     reach = Reach(plan["model"], plan["nodes"], cov["main"], (reg["lat"], reg["lon"]), sigma_db=cov["sigma_db"],
                   terrain=terrain if terrain is not None else from_report(plan), table=table, names=names,
-                  clutter=clutter, clutter_ref=ref)
+                  clutter=clutter, clutter_ref=ref, learned=cov.get("learned"), field=cov.get("field"))
     if math.hypot(*reach.P.xy(lat, lon)) > MAX_DISTANCE_KM:
         raise ValueError(f"point more than {MAX_DISTANCE_KM:g} km from the region centre")
     return reach.at(lat, lon, device)

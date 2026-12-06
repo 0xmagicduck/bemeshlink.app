@@ -87,6 +87,42 @@
     });
     host.insertAdjacentHTML("afterbegin", tr('<div class="legend"><span><i class="sw-s2"></i>Fitted</span><span><i class="sw-s1"></i>Calibrated</span></div>'));
   }
+  const LEARNED_FEATURES = {
+    logd: tr("Distance"), terrain_loss: tr("Terrain diffraction"), h_rx: tr("Receiver height"),
+    e_tx: tr("Transmitter effect"), b_rx: tr("Receiver effect"), te_tx: tr("Transmitter, same direction"),
+    te_rx: tr("Receiver, same direction"), clh_tx: tr("Buildings at the transmitter: height"), clc_tx: tr("Buildings at the transmitter: cover"),
+    clh_rx: tr("Buildings at the receiver: height"), clc_rx: tr("Buildings at the receiver: cover"),
+    cl_cover: tr("Buildings along the path: cover"), cl_height: tr("Buildings along the path: height"),
+    near_tx: tr("Obstruction within 1 km of the transmitter"), near_rx: tr("Obstruction within 1 km of the receiver"),
+  };
+  // report.learned (learn.py): out-of-fold scores, what the trees use, directions that lose or gain
+  function learnedCard(host) {
+    const L = D.learned;
+    if (!L?.ok) {
+      host.innerHTML = `<p class="muted">${esc(tr("The learned layer is not available in this snapshot."))}</p>`;
+      return;
+    }
+    const cv = L.cv || {}, hand = D.wardrive?.learned || {};
+    const when = L.trained ? new Date(L.trained * 1000).toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+    host.innerHTML = `<section class="kpis">${kpiHtml([
+      [tr("Repeater links"), L.applied ? tr("applied") : tr("not applied"),
+        L.applied ? tr`beats the physical model on links left out` : tr`does not beat the physical model on links left out`],
+      [tr("Gain per link, left out"), `${fmtS(cv.gain_per_link, 3)} nat`, tr`log likelihood ${compact(cv.physical_ll)} → ${compact(cv.learned_ll)} over ${compact(cv.n_links)} links`],
+      [tr("Heard links, mean SNR error"), cv.rmse_heard_physical === null || cv.rmse_heard_physical === undefined ? "—" : `${fmt(cv.rmse_heard_physical, 1)} → ${fmt(cv.rmse_heard_learned, 1)} dB`,
+        tr`${compact(cv.n_heard)} links heard, physical → learned`],
+      [tr("Handhelds"), hand.applied ? tr("applied") : tr("waiting for wardriving"), tr`${L.rounds} trees, retrained ${when} · shadowing left ${fmt(L.tau, 1)} dB`],
+    ])}</section><div class="grid2"><div><h3>${esc(tr("What the trees use"))}</h3><div id="ra-learned-imp"></div></div>
+      <div><h3>${esc(tr("Directions that differ most"))}</h3><div id="ra-learned-sec"></div></div></div>`;
+    const imp = (cv.importance || []).slice(0, 8);
+    $("#ra-learned-imp").innerHTML = `<table class="data mini"><tbody>${imp.map(([k, v]) =>
+      `<tr><td>${esc(LEARNED_FEATURES[k] || k)}</td><td class="num">${pct(v)}</td></tr>`).join("")}</tbody></table>`;
+    table($("#ra-learned-sec"), [
+      { key: "name", name: tr("Repeater"), html: (r) => esc(r.name || nameOf(r.pk)), sortv: (r) => (r.name || "").toLowerCase() },
+      { key: "sector", name: tr("Toward"), html: (r) => COMPASS[r.sector] },
+      { key: "db", name: tr("vs model"), num: true, html: (r) => `${fmtS(r.db, 1)} dB`,
+        title: tr("Mean residual of the repeater's links in that direction, shrunk towards zero") },
+    ], L.sectors || [], { sort: "db", onClick: openNode });
+  }
   function radioView() {
     const R = D.radio, M = R && R.model;
     if (!M?.ok) {
@@ -137,6 +173,7 @@
       { x: R.datasheet_floor, label: tr`datasheet ${fmt(R.datasheet_floor, 0)} dB`, color: "var(--ink-2)", dash: "4 3", right: true },
       { x: R.sat_snr, label: tr`RSSI takes over above ${fmt(R.sat_snr, 0)} dB`, color: "var(--s2)", dash: "4 3" },
     ]);
+    learnedCard($("#ra-learned"));
     if (R.calibration.length) calibPlot($("#ra-calib"), R.calibration);
     else $("#ra-calib").innerHTML = tr('<p class="muted">No receiver logs every copy it hears: nothing to check against.</p>');
     const rv = R.receivers.filter((r) => r.noise_basis === "rssi" && r.desense_db !== null).sort((a, b) => b.desense_db - a.desense_db).slice(0, 30)

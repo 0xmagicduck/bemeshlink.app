@@ -79,6 +79,13 @@ DEFAULTS = {
     "max_pings": 4000,          # pings kept for the fit (evenly thinned beyond)
     "folds": 5,
     "max_per_day": 40.0,        # weight one contributor can carry in a day: no single source can steer the fit
+    "min_learned_pings": 200,   # effective pings before the field may switch the learned layer on for handhelds
+    "field": True,              # the spatial correction of what the model still gets wrong where people measured
+    "min_field_pings": 100,
+    "field_bandwidth_m": 400.0,
+    "field_step_m": 200.0,
+    "field_prior": 2.0,         # information (sum of p(1-p) kernel weights) a correction must outweigh
+    "field_max_logit": 3.0,
 }
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -675,11 +682,76 @@ def _golden(f, lo, hi, tol=0.05):
     return (a + b) / 2
 
 
+def _logit(p: float) -> float:
+    p = min(1 - 1e-4, max(1e-4, p))
+    return math.log(p / (1 - p))
+
+
+def _sigmoid(z: float) -> float:
+    return 1.0 / (1.0 + math.exp(-z)) if z > -40 else 0.0
+
+
+class Field:
+    """The spatial correction learned from the pings: on a lattice of ``step_km`` in the region's
+    projection, delta(cell) = sum K w (y - p) / (sum K w p (1 - p) + prior), one damped Newton
+    step of a local logistic offset with a Gaussian kernel of ``bandwidth_km``. A point takes its
+    nearest cell's delta, in logits: p' = sigmoid(logit(p) + delta). Cells far from every ping
+    hold nothing, so the model is left as it is wherever nobody measured."""
+
+    def __init__(self, P, step_km: float, bandwidth_km: float, prior: float, max_logit: float, cells: dict | None = None):
+        self.P, self.step, self.bw, self.prior, self.max = P, step_km, bandwidth_km, prior, max_logit
+        self.cells = cells or {}
+
+    def fit(self, points) -> "Field":
+        """``points``: (lat, lon, y, p, w)."""
+        num, den, mass = defaultdict(float), defaultdict(float), defaultdict(float)
+        r = int(math.ceil(3 * self.bw / self.step))
+        for lat, lon, y, p, w in points:
+            x, yy = self.P.xy(lat, lon)
+            ci, cj = round(x / self.step), round(yy / self.step)
+            for i in range(ci - r, ci + r + 1):
+                for j in range(cj - r, cj + r + 1):
+                    d2 = (i * self.step - x) ** 2 + (j * self.step - yy) ** 2
+                    if d2 > 9 * self.bw * self.bw:
+                        continue
+                    k = w * math.exp(-d2 / (2 * self.bw * self.bw))
+                    num[i, j] += k * (y - p)
+                    den[i, j] += k * p * (1 - p)
+                    mass[i, j] += k
+        self.cells = {}
+        for key, m in mass.items():
+            if m < 0.5:
+                continue
+            v = max(-self.max, min(self.max, num[key] / (den[key] + self.prior)))
+            if abs(v) >= 0.01:
+                self.cells[key] = round(v, 3)
+        return self
+
+    def delta(self, lat: float, lon: float) -> float:
+        x, y = self.P.xy(lat, lon)
+        return self.cells.get((round(x / self.step), round(y / self.step)), 0.0)
+
+    def apply(self, p: float, lat: float, lon: float) -> float:
+        d = self.delta(lat, lon)
+        return _sigmoid(_logit(p) + d) if d else p
+
+    def to_json(self) -> dict:
+        return {"step_km": self.step, "bandwidth_km": self.bw, "columns": ["i", "j", "logit"],
+                "cells": [[i, j, v] for (i, j), v in sorted(self.cells.items())]}
+
+    @classmethod
+    def from_json(cls, P, data: dict) -> "Field":
+        return cls(P, float(data["step_km"]), float(data.get("bandwidth_km", 0.4)), 0.0, 99.0,
+                   {(int(i), int(j)): float(v) for i, j, v in data.get("cells", ())})
+
+
 def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
-             center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None) -> dict:
+             center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None) -> dict:
     """The wardrive section of the report: the coverage model against the pings.
 
     ``reach``: a coverage.Reach on the main mesh (its terrain, clutter and projection are used);
+    ``reach_learned``: the same with the learned layer (learn.py) applied to device links, or None:
+    the pings decide, out of fold, whether handhelds get it (``learned``);
     ``nodes``: every located live repeater {pk: (lat, lon, tx_effect, rx_effect, name)}, to
     resolve the hop prefixes heard; ``base_db``: the street device's offset; ``band``: the
     region's (MHz, kHz, SF)."""
@@ -702,15 +774,16 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
                "contributors": len({s.get("contact") or s["contributor"] for s in kept}),
                "last_ts": max((s["ts"] for s in kept), default=None), "assumed_db": base_db}
     sigma = math.hypot(reach.sigma, spread_db)
-    _Ping.sigma, _Ping.tau = sigma, model["tau"]
+    _Ping.sigma = sigma
     losses = {}
 
-    def terrain_loss(lat, lon, vlat, vlon, d, pk):
-        """The diffraction loss from a handheld here, cached per ~100 m square: drives repeat streets."""
-        key = (round(lat, 3), round(lon, 3), pk)
+    def link_loss(rc, lat, lon, node, d):
+        """dB off the link from a handheld here (terrain, learned residual), cached per ~100 m
+        square: drives repeat streets."""
+        key = (id(rc), round(lat, 3), round(lon, 3), node[0])
         v = losses.get(key)
         if v is None:
-            v = losses[key] = reach._loss(lat, lon, vlat, vlon, d, HANDHELD_HEIGHT_M)
+            v = losses[key] = rc.link_loss(lat, lon, node, d, HANDHELD_HEIGHT_M)
         return v
 
     m = model
@@ -735,35 +808,43 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     if len(tx) > o["max_pings"]:
         step = len(tx) / o["max_pings"]
         tx = [tx[int(i * step)] for i in range(o["max_pings"])]
-    pings = []
     zmax = GH[5][-1][0]
-    cut = reach._cut(base_db + o["max_shift_db"] + 6.0, zmax, sigma)
-    for s in tx:
-        g = _Ping()
-        g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
-        g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
-        g.ext = bool(s.get("external_antenna"))
-        who = s.get("contact") or s["contributor"]
-        g.fold = int(hashlib.sha256(f"{who}|{s['ts'] // 86400}".encode()).hexdigest(), 16) % o["folds"]
-        g.dev = reach.offset(s["lat"], s["lon"], "street") - reach.table["street"][0] + base_db
-        x, y = P.xy(s["lat"], s["lon"])
-        e_max = g.dev + o["max_shift_db"] + zmax * sigma
-        sectors = defaultdict(list)
-        for pk, vx, vy, vlat, vlon, t_eff, r_eff in reach.nodes:
-            dx, dy = vx - x, vy - y
-            d = math.hypot(dx, dy)
-            if d > cut:
-                continue
-            b = mean_snr(m, d, min(t_eff, r_eff), 0.0) - m["c"]
-            po = p_open(m, d)
-            if po * Phi((b + e_max) / m["tau"]) < 1e-3:     # hopeless even over open ground
-                continue
-            b -= terrain_loss(s["lat"], s["lon"], vlat, vlon, d, pk)
-            if po * Phi((b + e_max) / m["tau"]) < 1e-3:
-                continue
-            sectors[sector_of(dx, dy)].append((po, b))
-        g.tabulate(list(sectors.values()), m["tau"], g.dev - o["max_shift_db"] - zmax * sigma - 1.0, e_max + 1.0)
-        pings.append(g)
+
+    def build(rc):
+        """Every ping's g(e) table under the coverage model ``rc`` (its tau, its link losses)."""
+        tau = rc.model["tau"]
+        cut = rc._cut(base_db + o["max_shift_db"] + 6.0, zmax, sigma)
+        out = []
+        for s in tx:
+            g = _Ping()
+            g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
+            g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
+            g.ext = bool(s.get("external_antenna"))
+            who = s.get("contact") or s["contributor"]
+            g.fold = int(hashlib.sha256(f"{who}|{s['ts'] // 86400}".encode()).hexdigest(), 16) % o["folds"]
+            g.dev = rc.offset(s["lat"], s["lon"], "street") - rc.table["street"][0] + base_db
+            x, y = P.xy(s["lat"], s["lon"])
+            e_max = g.dev + o["max_shift_db"] + zmax * sigma
+            sectors = defaultdict(list)
+            for node in rc.nodes:
+                pk, vx, vy, vlat, vlon, t_eff, r_eff = node
+                dx, dy = vx - x, vy - y
+                d = math.hypot(dx, dy)
+                if d > cut:
+                    continue
+                b = mean_snr(m, d, min(t_eff, r_eff), 0.0) - m["c"]
+                po = p_open(m, d)
+                if po * Phi((b + e_max + rc.learned.max_up) / tau) < 1e-3:     # hopeless even over open ground
+                    continue
+                b -= link_loss(rc, s["lat"], s["lon"], node, d)
+                if po * Phi((b + e_max) / tau) < 1e-3:
+                    continue
+                sectors[sector_of(dx, dy)].append((po, b))
+            g.tabulate(list(sectors.values()), tau, g.dev - o["max_shift_db"] - zmax * sigma - 1.0, e_max + 1.0)
+            out.append(g)
+        return out
+
+    pings = build(reach)
     q3, q5 = GH[3], GH[5]
     prior = float(o["prior_db"])
     lim = float(o["max_shift_db"])
@@ -797,7 +878,33 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         return [{"lo": k / bins, "hi": (k + 1) / bins, "n": a[3], "weight": round(a[0], 1),
                  "predicted": round(a[1] / a[0], 3), "observed": round(a[2] / a[0], 3)} for k, a in enumerate(acc) if a[0] > 0]
 
+    def cross_validated(subset):
+        """Out-of-fold predictions (y, p, w, ping, fold shift) with the offset refit on the other folds."""
+        out = []
+        for k in sorted({g.fold for g in subset}):
+            sk = fit([g for g in subset if g.fold != k])
+            out += [(g.y, g.p(sk, q5), g.w, g, sk) for g in subset if g.fold == k]
+        return out
+
     n_eff = (sum(g.w for g in pings) ** 2 / sum(g.w * g.w for g in pings)) if pings else 0.0
+    # ---- the learned layer for handhelds: switched on by the pings, never by the links alone
+    learned = {"available": bool(reach_learned is not None), "applied": False,
+               "reason": "unavailable" if reach_learned is None else "too-few-pings", "min_pings": o["min_learned_pings"]}
+    if reach_learned is not None and pings:
+        pings_l = build(reach_learned)
+        hand_p, hand_l = [g for g in pings if not g.ext], [g for g in pings_l if not g.ext]
+        if len({g.fold for g in hand_p}) >= 2:
+            sp = scores([(y, p, w) for y, p, w, _, _ in cross_validated(hand_p)])
+            sl = scores([(y, p, w) for y, p, w, _, _ in cross_validated(hand_l)])
+            better = sl["log_loss"] < sp["log_loss"]
+            enough = n_eff >= o["min_learned_pings"]
+            learned.update(physical=sp, learned=sl, applied=bool(better and enough),
+                           reason="applied" if better and enough else ("too-few-pings" if not enough else "no-gain"))
+        else:
+            learned["reason"] = "one-fold"
+        if learned["applied"]:
+            pings, reach = pings_l, reach_learned
+    section["learned"] = learned
     section["tx"] = {"n": len(pings), "n_effective": round(n_eff, 1), "success": sum(g.y for g in pings),
                      "external_antenna": sum(g.ext for g in pings)}
     calibration = {"applied": False, "shift_db": 0.0, "offset_db": base_db, "reason": "too-few-pings"}
@@ -847,8 +954,10 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
                             "rows": [[*(round(v, 5) for v in P.ll(i * cs, j * cs)), c[0], c[1], round(c[2] / c[0], 3), round(c[3] / c[0], 3)]
                                      for (i, j), c in sorted(cells.items())]}
     section["calibration"] = calibration
+    section["field"] = _field(pings, o, P, calibration, n_eff, cross_validated, scores, q5)
 
-    # ---- hearings: the SNR heard against the model's expected link SNR
+    # ---- hearings: the SNR heard against the model's expected link SNR (the model handhelds get)
+    tau = reach.model["tau"]
     offset_now = calibration["fitted_offset_db"] if pings else base_db
     by_prefix = defaultdict(list)
     for pk, n in nodes.items():
@@ -871,9 +980,9 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             for pk in cands:
                 lat, lon, t_eff, r_eff, _ = nodes[pk]
                 d = max(0.05, haversine_km(s["lat"], s["lon"], lat, lon))
-                loss = terrain_loss(s["lat"], s["lon"], lat, lon, d, pk)
+                loss = link_loss(reach, s["lat"], s["lon"], (pk, None, None, lat, lon, t_eff, r_eff), d)
                 down = mean_snr(m, d, t_eff, dev) - loss
-                p = p_open(m, d) * Phi((down - m["c"]) / m["tau"])
+                p = p_open(m, d) * Phi((down - m["c"]) / tau)
                 scored.append((p, pk, d, down, mean_snr(m, d, dev, r_eff) - loss))
             scored.sort(reverse=True)
             p, pk, d, down, up = scored[0]
@@ -892,7 +1001,6 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             if h.get("remote_snr") is not None:
                 r["up"].append((h["remote_snr"] - up, floor))
     med = lambda xs: round(statistics.median(x for x, _ in xs), 1) if xs else None
-    tau = m["tau"]
     reps = []
     for pk, r in per.items():
         bd, sd = _truncated_bias(r["down"], tau)
@@ -913,6 +1021,39 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     if not section["ok"]:
         section["reason"] = "no-pings"
     return section
+
+
+def _field(pings, o, P, calibration, n_eff, cross_validated, scores, q5) -> dict:
+    """The spatial correction (Field): what the handheld pings still say once the offset is fitted,
+    checked on held-out contributors' days (the field of the other folds, the offset of the
+    other folds) and applied only with enough pings and a better held-out log loss."""
+    out = {"applied": False, "reason": "disabled" if not o["field"] else "too-few-pings", "min_pings": o["min_field_pings"]}
+    hand = [g for g in pings if not g.ext]
+    if not (o["field"] and hand):
+        return out
+    mk = lambda: Field(P, float(o["field_step_m"]) / 1000, float(o["field_bandwidth_m"]) / 1000, float(o["field_prior"]),
+                       float(o["field_max_logit"]))
+    folds = sorted({g.fold for g in hand})
+    if len(folds) < 2:
+        out["reason"] = "one-fold"
+        return out
+    base, fielded = [], []
+    for k in folds:
+        rows = cross_validated([g for g in hand if g.fold != k] + [g for g in hand if g.fold == k])
+        train = [(g.lat, g.lon, y, p, w) for y, p, w, g, _ in rows if g.fold != k]
+        F = mk().fit(train)
+        for y, p, w, g, _ in rows:
+            if g.fold == k:
+                base.append((y, p, w))
+                fielded.append((y, F.apply(p, g.lat, g.lon), w))
+    sb, sf = scores(base), scores(fielded)
+    enough = n_eff >= o["min_field_pings"]
+    better = sf["log_loss"] < sb["log_loss"]
+    shift = calibration["shift_db"] if calibration.get("applied") else 0.0
+    F = mk().fit([(g.lat, g.lon, g.y, g.p(shift, q5), g.w) for g in hand])
+    out.update(applied=bool(enough and better), reason="applied" if enough and better else ("too-few-pings" if not enough else "no-gain"),
+               cross_validated={"model": sb, "corrected": sf}, n_cells=len(F.cells), **F.to_json())
+    return out
 
 
 def load(path, center, radius_km: float, since: float, until: float) -> list[dict]:

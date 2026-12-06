@@ -228,6 +228,53 @@ class TestJavaScriptParity(unittest.TestCase):
             self.assertEqual([b["pk"] for b in js["best"]], [b["pk"] for b in py["best"]])
             self.assertEqual([b["dir"] for b in js["best"]], [b["dir"] for b in py["best"]])
 
+    def test_learned_layer_and_field_match_python(self):
+        """The learned residual (trees on distance, terrain, clutter and sector residuals) and the
+        wardriving field give the browser the same probabilities as the API."""
+        root = Path(__file__).resolve().parent.parent / "meshinsight"
+        terrain = json.loads((root / "brussels-eudem.json").read_text(encoding="utf-8"))
+        clutter = json.loads((root / "brussels-clutter.json").read_text(encoding="utf-8"))
+        rng = random.Random(23)
+        pts = {f"r{i:02d}": (rng.uniform(-12, 12), rng.uniform(-12, 12), rng.gauss(0, 3), rng.gauss(0, 4)) for i in range(25)}
+        nodes = place(pts)
+        main = sorted(nodes)
+        report = fake_report(nodes, main, sigma=4.0)
+        report["planner"]["terrain"] = {**terrain, "mhz": 869.6}
+        report["coverage"]["clutter"] = {**clutter, "ref_db": {"street": 12.0, "window": 4.0}}
+        # trees reading distance, terrain (missing outside the grid), receiver height, the node's effect,
+        # its sector residual, clutter at the device and along the path
+        trees = [
+            [[0, 1, -1, -1, 1, -1, -1], [0.6, 3.0, 0, 0, 0.0, 0, 0], [1, 0, 0, 0, 1, 0, 0], [1, 3, -1, -1, 5, -1, -1],
+             [2, 4, -1, -1, 6, -1, -1], [0, 0, 4.0, -2.0, 0, -6.0, 1.0]],
+            [[5, -1, 11, -1, -1], [-1.0, 0, 0.2, 0, 0], [0, 0, 1, 0, 0], [1, -1, 3, -1, -1], [2, -1, 4, -1, -1], [0, -5.0, 0, 2.5, -1.5]],
+            [[3, -1, 12, -1, -1], [0.5, 0, 8.0, 0, 0], [1, 0, 0, 0, 0], [1, -1, 3, -1, -1], [2, -1, 4, -1, -1], [0, 1.5, 0, 3.0, -2.0]],
+        ]
+        report["coverage"]["learned"] = {"ok": True, "applied": True, "tau": 3.5, "max_up": 7.0, "features": [], "device_shift": -0.7,
+                                         "trees": {"features": [], "base": 0.4, "trees": trees},
+                                         "te": {pk: [round(rng.gauss(0, 3), 2) if rng.random() < 0.7 else None for _ in range(8)]
+                                                for pk in nodes}}
+        cells = [[i, j, round(rng.uniform(-1.5, 1.5), 3)] for i in range(-40, 41, 2) for j in range(-40, 41, 2)]
+        report["coverage"]["field"] = {"step_km": 0.5, "bandwidth_km": 0.4, "columns": ["i", "j", "logit"], "cells": cells}
+        points = [Proj(*CENTER).ll(rng.uniform(-14, 14), rng.uniform(-14, 14)) for _ in range(15)]
+        expected = [C.reach_from_report(report, lat, lon, dev) for (lat, lon), dev in zip(points, ["street", "window", "roof"] * 5)]
+        plain = {**report, "coverage": {**report["coverage"], "learned": None, "field": None}}
+        self.assertNotEqual([e["by_device"] for e in expected], [C.reach_from_report(plain, lat, lon, e["device"])["by_device"]
+                                                                for (lat, lon), e in zip(points, expected)])
+        harness = (WEB / "js" / "30-models.js").read_text(encoding="utf-8") + """
+  const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+  const R = reachContext(input.planner, input.coverage);
+  console.log(JSON.stringify(input.points.map(([lat, lon, dev]) => reachAt(R, lat, lon, dev))));
+"""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "in.json").write_text(json.dumps({"planner": report["planner"], "coverage": report["coverage"],
+                                                         "points": [[lat, lon, e["device"]] for (lat, lon), e in zip(points, expected)]}))
+            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+        for js, py in zip(json.loads(out.stdout), expected):
+            for dev, p in py["by_device"].items():
+                self.assertAlmostEqual(js["byDevice"][dev], p, delta=6e-4)
+            self.assertEqual([b["pk"] for b in js["best"]], [b["pk"] for b in py["best"]])
+
 
 if __name__ == "__main__":
     unittest.main()

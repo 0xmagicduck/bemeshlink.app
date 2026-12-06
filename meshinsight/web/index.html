@@ -197,6 +197,7 @@
     </div>
     <div class="card"><h2>Receivers</h2><p class="cap">Calibration of every observer from its SNR and RSSI, and its part in the censored model.</p><div id="ra-recv"></div></div>
     <div class="card"><h2>Range of regional repeaters</h2><p class="cap">From the transmit effect of each repeater in the censored model, toward an average node and toward a handheld at street level. Click a row for the detail.</p><div id="ra-tx"></div></div>
+    <div class="card"><h2>Learned layer</h2><p class="cap">Boosted decision trees fitted on every link the store has seen, failures and never-decoded pairs included, to predict what the physical model leaves to chance: antenna patterns, buildings along the path, receivers below the roofs. Scored on links it never saw (five groups of pairs) against the physical model alone; handhelds only get it once wardriving shows it predicts their pings better.</p><div id="ra-learned"></div></div>
     </div>
     <div class="section-title"><h2>Observer-corrected signal</h2><p class="cap">The earlier signal model (fixed effects on decoded links only), kept to compare what an analyzer shows with what a repeater is worth.</p></div>
     <section class="kpis" id="sig-kpis"></section>
@@ -268,6 +269,7 @@
           <div class="legend"><span><i class="sw-ink-2"></i>Model as assumed</span><span><i class="sw-s1"></i>Corrected</span></div>
           <div id="wd-calib"></div></div>
         <div class="card"><h2>Scores</h2><p class="cap">Lower is better. Log loss and Brier score of the predicted chance against what happened, over the pings of days left out of the fit.</p><div id="wd-scores"></div></div>
+        <div class="card"><h2>What the pings correct</h2><p class="cap">Each correction switches itself on once there are enough pings and it predicts the days left out better: the learned layer for handhelds, then a local correction of what the model still gets wrong where people measured, smoothed over a few hundred metres.</p><div id="wd-learn"></div></div>
       </div>
     </div>
     <div class="card"><h2>Repeaters heard by wardrivers</h2>

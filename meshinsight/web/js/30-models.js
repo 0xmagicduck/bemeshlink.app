@@ -27,6 +27,11 @@
     const a = x - i, b = y - j, k = j * cols + i, z = grid.elevation_m;
     return (1 - b) * ((1 - a) * z[k] + a * z[k + 1]) + b * ((1 - a) * z[k + cols] + a * z[k + cols + 1]);
   }
+  // as Terrain.loss: null where the grid has no elevation (the learned layer reads it as missing)
+  function terrainLossRaw(grid, a, b, d, ha = 15, hb = 15) {
+    if (elevation(grid, ...a) === null || elevation(grid, ...b) === null) return null;
+    return terrainLoss(grid, a, b, d, ha, hb);
+  }
   function terrainLoss(grid, a, b, d, ha = 15, hb = 15) {
     const za = elevation(grid, ...a), zb = elevation(grid, ...b);
     if (za === null || zb === null || d < 0.1) return 0;
@@ -149,14 +154,62 @@
       : Math.min(1, c.cover / 0.35) * Math.min(35, Math.max(0, G.k + 20 * Math.log10(above)));
     return Math.max(-15, Math.min(6, ref - loss));
   }
+  // ------------------------------------------------ learned layer (learn.py)
+  // boosted trees: [feature, threshold, nan_left, left, right, value] per tree, missing = null
+  function gbdtPredict(T, row) {
+    let s = T.base || 0;
+    for (const [feat, thr, nl, left, right, val] of T.trees) {
+      let k = 0;
+      while (feat[k] >= 0) {
+        const v = row[feat[k]];
+        if (v === null || v === undefined || Number.isNaN(v)) k = nl[k] ? left[k] : right[k];
+        else k = v <= thr[k] ? left[k] : right[k];
+      }
+      s += val[k];
+    }
+    return s;
+  }
+  // learn.sector: compass sector of b seen from a, the planner's projection centred on a
+  function learnedSector(a, b) {
+    const dx = (b[1] - a[1]) * 111.32 * Math.cos((a[0] * Math.PI) / 180), dy = (b[0] - a[0]) * 110.574;
+    const deg = (Math.atan2(dx, dy) * (180 / Math.PI) + 360) % 360;
+    return Math.floor((deg + 22.5) / 45) % 8;
+  }
+  // learn.Geo.path: clutter along the path and within 1 km of each end
+  function learnedPath(G, a, b, d) {
+    if (!G) return [null, null, null, null];
+    const n = Math.max(4, Math.min(40, Math.ceil(d / 0.25)));
+    let cov = 0, hts = 0, k = 0, na = 0, nb = 0, ka = 0, kb = 0;
+    for (let i = 1; i < n; i++) {
+      const t = i / n, c = clutterAt(G, a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]));
+      if (!c) continue;
+      cov += c.cover; hts += c.height; k++;
+      if (t * d <= 1) { na += c.height * c.cover; ka++; }
+      if ((1 - t) * d <= 1) { nb += c.height * c.cover; kb++; }
+    }
+    return k ? [cov / k, hts / k, ka ? na / ka : null, kb ? nb / kb : null] : [null, null, null, null];
+  }
+  // residual dB of the link repeater -> device (learn.Learned.device_residual), clamped to 15 dB
+  function learnedResidual(R, dev, n, d, hDev, raw) {
+    const L = R.learned, node = [n.lat, n.lon];
+    const te = L.te[n.pk] ? L.te[n.pk][learnedSector(node, dev)] : null;
+    const ca = R.clutter ? clutterAt(R.clutter, ...node) : null, cb = R.clutter ? clutterAt(R.clutter, ...dev) : null;
+    const row = [Math.log10(Math.max(d, 0.05)), raw, hDev, n.tx, 0, te, null, ca ? ca.height : null, ca ? ca.cover : null,
+      cb ? cb.height : null, cb ? cb.cover : null, ...learnedPath(R.clutter, node, dev, d)];
+    return Math.max(-15, Math.min(15, gbdtPredict(L.trees, row) + (L.device_shift || 0)));
+  }
   // P: the report's planner section, C: its coverage section
   function reachContext(P, C) {
     if (!P?.ok || !C?.ok) return null;
     const gr = P.grid, main = new Set(C.main);
     const nodes = Object.entries(P.nodes).filter(([pk]) => main.has(pk))
       .map(([pk, n]) => ({ pk, lat: n[0], lon: n[1], tx: n[2], rx: n[3], x: (n[1] - gr.lon0) * gr.kx, y: (n[0] - gr.lat0) * gr.ky }));
-    return { M: P.model, terrain: P.terrain, sigma: Math.max(0, C.sigma_db), devices: C.devices, nodes, gr, cuts: new Map(),
-      maxEff: nodes.length ? Math.max(...nodes.map((n) => Math.max(n.tx, n.rx))) : 0, clutter: clutterGrid(C.clutter) };
+    const learned = C.learned && C.learned.applied ? C.learned : null;
+    const field = C.field ? { step: C.field.step_km, cells: new Map(C.field.cells.map(([i, j, v]) => [`${i},${j}`, v])) } : null;
+    return { M: learned ? { ...P.model, tau: learned.tau } : P.model, terrain: P.terrain, sigma: Math.max(0, C.sigma_db),
+      devices: C.devices, nodes, gr, cuts: new Map(), learned, field,
+      maxEff: (nodes.length ? Math.max(...nodes.map((n) => Math.max(n.tx, n.rx))) : 0) + (learned ? Math.max(0, learned.max_up) : 0),
+      clutter: clutterGrid(C.clutter) };
   }
   function reachOffset(R, lat, lon, device) {
     const D = R.devices[device], ref = R.clutter ? R.clutter.ref[device] : undefined;
@@ -175,7 +228,8 @@
     for (const n of R.nodes) {
       const dx = n.x - x, dy = n.y - y, d = Math.hypot(dx, dy);
       if (d > cut) continue;
-      const loss = R.terrain ? terrainLoss(R.terrain, [lat, lon], [n.lat, n.lon], d, height, 15) : 0;
+      const raw = R.terrain ? terrainLossRaw(R.terrain, [lat, lon], [n.lat, n.lon], d, height, 15) : null;
+      const loss = (raw || 0) - (R.learned ? learnedResidual(R, [lat, lon], n, d, height, raw) : 0);
       const s = sectorOf(dx, dy);
       let avg = 0;
       nodesQ.forEach(([z, w], k) => {
@@ -188,8 +242,14 @@
     }
     let p = 0;
     nodesQ.forEach(([, w], k) => { let miss = 1; for (const q of top[k]) miss *= 1 - q; p += w * (1 - miss); });
+    p = Math.min(1, Math.max(0, p));
+    if (R.field && device === "street") {
+      // wardrive.Field: nearest lattice cell's logit correction, where people measured
+      const v = R.field.cells.get(`${Math.round(x / R.field.step)},${Math.round(y / R.field.step)}`);
+      if (v) { const q = Math.min(1 - 1e-4, Math.max(1e-4, p)), z = Math.log(q / (1 - q)) + v; p = z > -40 ? 1 / (1 + Math.exp(-z)) : 0; }
+    }
     best.sort((a, b) => b.p - a.p);
-    return { p: Math.min(1, Math.max(0, p)), best: best.slice(0, keep) };
+    return { p, best: best.slice(0, keep) };
   }
   function reachAt(R, lat, lon, device = "street", keep = 3) {
     const byDevice = {};

@@ -52,6 +52,7 @@ SECTIONS = {
     "prefixes": "Path-hash prefix holders around the region, weighted by activity, for choosing a free prefix",
     "models": "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory",
     "wardrive": "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater",
+    "learned": "Learned radio layer: boosted trees on the censored link likelihood, out-of-fold scores against the physical model, sector residuals",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
 IDENTIFIERS = {"nodes": "pk", "observers": "id"}

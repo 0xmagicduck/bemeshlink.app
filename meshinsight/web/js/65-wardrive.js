@@ -89,6 +89,23 @@
       }).bindTooltip(`<b>${esc(tr`${ok} of ${n} pings answered`)}</b>${row(tr("Answered"), pct(share))}${row(tr("Model as assumed"), pct(r[4]))}${row(tr("Corrected"), pct(r[5]))}`, { className: "mi-tip", direction: "top" }).addTo(layer);
     }
   }
+  const WD_LEARN = {
+    applied: tr("applied: it predicts the days left out better"),
+    "too-few-pings": tr("waiting: too few pings to judge"),
+    "no-gain": tr("not applied: it does not predict the days left out better"),
+    "one-fold": tr("waiting: pings from a single contributor-day cannot be checked against others"),
+    unavailable: tr("no learned layer in this snapshot"),
+    disabled: tr("switched off in the configuration"),
+  };
+  function wdLearn(W) {
+    const L = W.learned || {}, F = W.field || {};
+    const row = (name, s) => (s ? `<tr><td>${esc(name)}</td><td class="num">${fmt(s.log_loss, 3)}</td><td class="num">${pct(s.predicted)}</td><td class="num">${pct(s.observed)}</td></tr>` : "");
+    $("#wd-learn").innerHTML = `<p><b>${esc(tr("Learned layer for handhelds"))}</b> · ${esc(WD_LEARN[L.reason] || L.reason || "—")}</p>
+      <p><b>${esc(tr("Local correction"))}</b> · ${esc(WD_LEARN[F.reason] || F.reason || "—")}${F.n_cells ? " · " + esc(tr`${compact(F.n_cells)} cells of ${fmt((F.step_km || 0) * 1000, 0)} m`) : ""}</p>
+      <table class="data mini"><thead><tr><th>${esc(tr("Prediction, days left out"))}</th><th class="num">${esc(tr("Log loss"))}</th><th class="num">${esc(tr("Predicted"))}</th><th class="num">${esc(tr("Answered"))}</th></tr></thead><tbody>
+      ${row(tr("Physical model"), L.physical)}${row(tr("With the learned layer"), L.learned)}
+      ${row(tr("Before the local correction"), F.cross_validated?.model)}${row(tr("After the local correction"), F.cross_validated?.corrected)}</tbody></table>`;
+  }
   function wardriveView() {
     const W = D.wardrive || { ok: false, reason: "not-configured" };
     wardriveJoin(W);
@@ -110,6 +127,7 @@
     $("#wd-ring").onchange = () => wdMap(W);
     const R = W.reliability || {};
     wdCalib($("#wd-calib"), R.model, R.calibrated);
+    wdLearn(W);
     const sc = [[tr("Model as assumed, all pings"), S.model], [tr("Corrected, fitted on all pings"), S.fitted_in_sample]];
     if (cv) sc.push([tr`Model as assumed, ${cv.folds} groups of days`, cv.model], [tr("Corrected, each group of days predicted from the others"), cv.calibrated]);
     $("#wd-scores").innerHTML = `<table class="data mini"><thead><tr><th>${esc(tr("Prediction"))}</th><th class="num">${esc(tr("Log loss"))}</th><th class="num">${esc(tr("Brier"))}</th><th class="num">${esc(tr("Predicted"))}</th><th class="num">${esc(tr("Answered"))}</th></tr></thead><tbody>${
