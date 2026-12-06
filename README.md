@@ -375,6 +375,7 @@ L'onglet *Mesurer* (*Wardriving* en mode Expert) wardrive directement depuis la 
 - Les paquets entendus au passage donnent des éléments RX : dernier saut d'un flood, ou annonce d'un répéteur sans saut.
 - Un répéteur embarqué, trop fort (RSSI ≥ −30 dBm), est ignoré.
 - Pour l'airtime, un ping part au plus toutes les 30 secondes, et seulement après 100 m de déplacement, avec une position précise à 50 m. Le contrôle du modèle compte de toute façon un carré de 100 m une seule fois par jour.
+- **Ping intelligent** (activé par défaut, case à cocher sur la carte) : un ping automatique attend dans un carré de 100 m déjà pingé aujourd'hui depuis ce téléphone, sur le même découpage que le serveur (projection `planner.Proj` autour du centre de la région, jour UTC), ou dans une maille de la carte publiée qui compte déjà 10 pings sur 30 jours. Le temps d'antenne va aux endroits que le modèle ne connaît pas encore. « Pinger maintenant » envoie toujours. Désactivé, la page revient à un ping tous les 100 m.
 - Les résultats sont envoyés à la porte publique au format MeshMapper. Une file conservée dans le navigateur garde les envois en attente pendant une perte de réseau.
 - Le navigateur doit rester au premier plan, écran allumé (Wake Lock) : en arrière-plan, une page cesse de lire la radio et le GPS.
 

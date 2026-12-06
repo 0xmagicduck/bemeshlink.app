@@ -27,7 +27,7 @@ const stubs = {
   locale: "en", esc: (s) => s, fmtS: (v) => String(v), localStorage, navigator, fetch, isSecureContext: true,
 };
 const names = ["WDL", "WDS", "wdConnect", "wdPing", "wdGps", "wdOnFrame", "wdChannelSecret", "wdSha256", "wdLoadQueue", "wdUpload",
-  "wdFlushRx", "wdParsePacket", "wdAesEcbDecrypt", "wdGroupText", "wdHeardText", "wdMetres"];
+  "wdFlushRx", "wdParsePacket", "wdAesEcbDecrypt", "wdGroupText", "wdHeardText", "wdMetres", "wdDeferred", "wdSquare"];
 const api = new Function(...Object.keys(stubs), fs.readFileSync(scriptPath, "utf8") + `; return { ${names.join(", ")} };`)(...Object.values(stubs));
 api.WDL.listenMs = 300;
 
@@ -112,6 +112,20 @@ ok(api.wdLoadQueue().length === 0, "queue drained");
 const before = posted.length;
 await api.wdPing();
 ok(posted.length === before && api.WDS.sent === 1, "30 s between pings");
+
+// ---------------------------------------------------------------- smart ping
+const here = { lat: 50.8466, lon: 4.3528 }, away = { lat: 50.8493, lon: 4.3528 };      // 300 m north
+ok(JSON.stringify(api.wdDeferred(here)) === '{"why":"square"}', "smart ping: the square pinged today waits");
+ok(api.wdDeferred(away) === null, "smart ping: a new square pings");
+ok(api.wdSquare(here) !== api.wdSquare(away), "squares differ 300 m apart");
+// the published map: a 300 m cell (the server's lattice around the region centre) with 12 pings
+const kx = 111.32 * Math.cos(50.8503 * Math.PI / 180), ky = 110.574;
+const ci = Math.round((away.lon - 4.3517) * kx / 0.3), cj = Math.round((away.lat - 50.8503) * ky / 0.3);
+stubs.D.wardrive.cells = { step_m: 300, rows: [[+(50.8503 + cj * 0.3 / ky).toFixed(5), +(4.3517 + ci * 0.3 / kx).toFixed(5), 12, 9, 0.5, 0.6]] };
+ok(JSON.stringify(api.wdDeferred(away)) === '{"why":"cell","n":12}', "smart ping: a well measured cell waits");
+store["mi-wd-smart"] = "0";
+ok(api.wdDeferred(here) === null && api.wdDeferred(away) === null, "smart ping off: nothing waits");
+delete store["mi-wd-smart"];
 
 if (itemsPath) fs.writeFileSync(itemsPath, JSON.stringify(items()));
 if (failures.length) { console.error(failures.map((f) => "FAIL " + f).join("\n")); process.exit(1); }

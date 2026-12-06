@@ -890,7 +890,6 @@
   "MeshMapper (Android, iPhone) can send a copy of each upload here. Each ping tells whether a repeater answered from that spot; these answers check the coverage model and correct it.": "MeshMapper (Android, iPhone) peut aussi envoyer ici une copie de chaque envoi. Chaque ping indique si un répéteur a répondu depuis cet endroit ; ces réponses vérifient le modèle de couverture et le corrigent.",
   "Next ping in {0} s at the earliest": "Prochain ping dans {0} s au plus tôt",
   "Next ping once you have moved 100 m": "Prochain ping après 100 m de déplacement",
-  "No app to install: this page talks to your MeshCore companion radio over Bluetooth and reads your position. Every 100 m it sends a short ping on its own channel and notes which repeaters relay it. The results come straight here, without going through MeshMapper.": "Aucune application à installer : cette page dialogue en Bluetooth avec votre radio compagnon MeshCore et lit votre position. Tous les 100 m, elle envoie un court ping sur son propre canal et note les répéteurs qui le relaient. Les résultats arrivent directement ici, sans passer par MeshMapper.",
   "No free channel slot on the radio: remove a channel, then connect again to add {0}.": "Aucun emplacement de canal libre sur la radio : supprimez un canal, puis reconnectez-vous pour ajouter {0}.",
   "Or with the MeshMapper app": "Ou avec l’application MeshMapper",
   "Ping now": "Pinger maintenant",
@@ -964,5 +963,13 @@
   "{0} links heard, physical → learned": "{0} liens entendus, physique → appris",
   "{0} trees, retrained {1} · shadowing left {2} dB": "{0} arbres, réentraînés le {1} · masquage restant {2} dB",
   "Link history": "Historique des liens",
-  "{0} pairs, {1} heard, {2} days each on average": "{0} paires, {1} entendues, {2} jours chacune en moyenne"
+  "{0} pairs, {1} heard, {2} days each on average": "{0} paires, {1} entendues, {2} jours chacune en moyenne",
+  "No app to install: this page talks to your MeshCore companion radio over Bluetooth and reads your position. As you move it sends a short ping on its own channel and notes which repeaters relay it. The results come straight here, without going through MeshMapper.": "Aucune application à installer : cette page dialogue en Bluetooth avec votre radio compagnon MeshCore et lit votre position. Pendant vos déplacements, elle envoie un court ping sur son propre canal et note les répéteurs qui le relaient. Les résultats arrivent directement ici, sans passer par MeshMapper.",
+  "Smart ping": "Ping intelligent",
+  "Smart ping: you already pinged this 100 m square today. Next ping in a new square.": "Ping intelligent : vous avez déjà pingé ce carré de 100 m aujourd’hui. Prochain ping dans un nouveau carré.",
+  "Smart ping: the map already holds {0} pings here. Next ping where it knows less.": "Ping intelligent : la carte compte déjà {0} pings ici. Prochain ping là où elle en sait moins.",
+  "Next ping in a new 100 m square": "Prochain ping dans un nouveau carré de 100 m",
+  "{0} skipped": "{0} évités",
+  "Smart ping: one automatic ping per 100 m square a day, and none where the map already holds 10 pings. The model counts one ping per square and day anyway; the airtime goes to places it does not know yet. “Ping now” always sends.": "Ping intelligent : un ping automatique par carré de 100 m et par jour, et aucun là où la carte compte déjà 10 pings. Le modèle ne compte de toute façon qu’un ping par carré et par jour ; le temps d’antenne va aux endroits qu’il ne connaît pas encore. « Pinger maintenant » envoie toujours.",
+  "Smart ping off: an automatic ping every 100 m, even in places already measured.": "Ping intelligent désactivé : un ping automatique tous les 100 m, même aux endroits déjà mesurés."
 }

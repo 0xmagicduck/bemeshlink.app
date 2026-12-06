@@ -20,11 +20,16 @@
     carRssi: -30,             // a repeater in the car: louder than anything else, says nothing
     queueKey: "mi-wd-queue",
     queueMax: 2000,
+    smartKey: "mi-wd-smart",
+    squaresKey: "mi-wd-squares",
+    squareM: 100,             // the model counts one ping per contributor, day and 100 m square
+    fullCell: 10,             // a map cell with this many pings over 30 days is known well enough
   };
   const WDS = {
     device: null, rx: null, self: null, chan: null, gps: null, watch: null, wake: null, auto: false,
     busy: false, last: null, listen: null, waiters: [], chain: Promise.resolve(), timer: null,
     rxHeard: new Map(), rxSince: 0, sent: 0, answered: 0, uploaded: 0, history: [], status: "", error: "",
+    deferred: null, deferredAt: null, skipped: 0, cellIndex: null,
   };
   const wdHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   const wdUtf8 = (s) => new TextEncoder().encode(s);
@@ -168,6 +173,59 @@
     WDS.rxHeard.clear(); WDS.rxSince = now;
   }
 
+  // --------------------------------------------------------------- smart ping
+  // An automatic ping waits where it would teach the model nothing: in a 100 m square this phone
+  // already pinged today (the server counts one ping per contributor, UTC day and square: the
+  // same lattice, planner.Proj around the region centre), or in a map cell that already holds
+  // fullCell pings over the last 30 days. Every ping is relayed by every repeater that hears it:
+  // the airtime goes to places the map does not know yet. A manual ping never waits.
+  function wdProj() {
+    const r = (D.meta && D.meta.region) || {};
+    const lat0 = Number.isFinite(r.lat) ? r.lat : 50.8503, lon0 = Number.isFinite(r.lon) ? r.lon : 4.3517;
+    return { lat0, lon0, kx: 111.32 * Math.cos(lat0 * Math.PI / 180), ky: 110.574 };
+  }
+  function wdXY(fix) { const P = wdProj(); return [(fix.lon - P.lon0) * P.kx, (fix.lat - P.lat0) * P.ky]; }
+  function wdSquare(fix) {
+    const [x, y] = wdXY(fix), s = WDL.squareM / 1000;
+    return `${Math.round(x / s)},${Math.round(y / s)}`;
+  }
+  const wdToday = () => Math.floor(Date.now() / 86400000);
+  function wdSquares() {
+    try {
+      const s = JSON.parse(localStorage.getItem(WDL.squaresKey) || "null");
+      if (s && s.day === wdToday() && Array.isArray(s.keys)) return s;
+    } catch { /* unreadable: start the day again */ }
+    return { day: wdToday(), keys: [] };
+  }
+  function wdMarkSquare(fix) {
+    const s = wdSquares(), k = wdSquare(fix);
+    if (!s.keys.includes(k)) s.keys.push(k);
+    try { localStorage.setItem(WDL.squaresKey, JSON.stringify(s)); } catch { /* full or private */ }
+  }
+  function wdCellPings(fix) {
+    const C = (D.wardrive || {}).cells;
+    if (!C || !Array.isArray(C.rows) || !C.step_m) return 0;
+    const s = C.step_m / 1000;
+    if (!WDS.cellIndex || WDS.cellIndex.src !== C) {
+      const map = new Map();
+      for (const [lat, lon, n] of C.rows) {
+        const [x, y] = wdXY({ lat, lon });
+        map.set(`${Math.round(x / s)},${Math.round(y / s)}`, n);
+      }
+      WDS.cellIndex = { src: C, map };
+    }
+    const [x, y] = wdXY(fix);
+    return WDS.cellIndex.map.get(`${Math.round(x / s)},${Math.round(y / s)}`) || 0;
+  }
+  const wdSmart = () => localStorage.getItem(WDL.smartKey) !== "0";
+  // why an automatic ping waits at ``fix``, or null to ping
+  function wdDeferred(fix) {
+    if (!wdSmart()) return null;
+    if (wdSquares().keys.includes(wdSquare(fix))) return { why: "square" };
+    const n = wdCellPings(fix);
+    return n >= WDL.fullCell ? { why: "cell", n } : null;
+  }
+
   // --------------------------------------------------------------- pinging
   function wdWhere(fix) {
     const out = { lat: +fix.lat.toFixed(6), lon: +fix.lon.toFixed(6), timestamp: Math.round(fix.ts), accuracy_m: Math.round(fix.acc), client: "brumesh-pwa" };
@@ -198,6 +256,7 @@
       const f = await wdCommand(frame, [0, 6]);
       if (f[0] === 1) throw new Error(tr("The radio could not send the ping."));
       WDS.sent++;
+      wdMarkSquare(fix);
       await new Promise((r) => setTimeout(r, WDL.listenMs));
       const heard = WDS.listen.heard;
       if (heard.size) WDS.answered++;
@@ -213,7 +272,18 @@
   }
   function wdTick() {
     wdFlushRx(false);
-    if (WDS.auto && !WDS.busy && wdFixOk() && !wdWaitS() && (!WDS.last || wdMetres(WDS.last, WDS.gps) >= WDL.minMoveM)) wdPing();
+    if (WDS.auto && !WDS.busy && wdFixOk() && !wdWaitS()) {
+      if (wdSmart()) {
+        const was = WDS.deferred, now = wdDeferred(WDS.gps);
+        if (now && (!was || was.why !== now.why || wdSquare(WDS.gps) !== WDS.deferredAt)) WDS.skipped++;
+        WDS.deferred = now;
+        WDS.deferredAt = now ? wdSquare(WDS.gps) : null;
+        if (!now) wdPing();
+      } else {
+        WDS.deferred = null;
+        if (!WDS.last || wdMetres(WDS.last, WDS.gps) >= WDL.minMoveM) wdPing();
+      }
+    }
     wdRender();
   }
   async function wdWakeLock() {
@@ -268,16 +338,21 @@
     const gpsLine = !g ? tr("waiting for a position") : `± ${Math.round(g.acc)} m${g.acc > WDL.maxAccuracyM ? " · " + tr("too imprecise to ping") : ""}`;
     const radioLine = WDS.self ? `${esc(WDS.self.name)} · ${esc(WDL.channel)} ${WDS.chan && WDS.chan.added ? esc(tr("(added to the radio)")) : ""}` : esc(WDS.status || tr("not connected"));
     const L = WDS.listen;
-    const state = L ? tr`Listening for repeaters… ${L.heard.size} heard` : WDS.auto ? (wait ? tr`Next ping in ${wait} s at the earliest` : tr("Next ping once you have moved 100 m")) : "";
+    const smart = wdSmart(), dfr = WDS.deferred;
+    const state = L ? tr`Listening for repeaters… ${L.heard.size} heard` : !WDS.auto ? ""
+      : wait ? tr`Next ping in ${wait} s at the earliest`
+      : smart && dfr && dfr.why === "square" ? tr("Smart ping: you already pinged this 100 m square today. Next ping in a new square.")
+      : smart && dfr ? tr`Smart ping: the map already holds ${dfr.n} pings here. Next ping where it knows less.`
+      : smart ? tr("Next ping in a new 100 m square") : tr("Next ping once you have moved 100 m");
     const hist = WDS.history.map((h) => `<li>${esc(new Date(h.ts * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" }))} · ${h.heard.length
       ? esc(h.heard.map(([hop, snr]) => `${hop.toUpperCase()}${snr === null ? "" : ` ${fmtS(snr, 1)} dB`}`).join(", ")) : esc(tr("no repeater answered"))}</li>`).join("");
     host.innerHTML = `<h2>${esc(tr("Wardrive from this phone"))}</h2>
-      <p>${esc(tr("No app to install: this page talks to your MeshCore companion radio over Bluetooth and reads your position. Every 100 m it sends a short ping on its own channel and notes which repeaters relay it. The results come straight here, without going through MeshMapper."))}</p>
+      <p>${esc(tr("No app to install: this page talks to your MeshCore companion radio over Bluetooth and reads your position. As you move it sends a short ping on its own channel and notes which repeaters relay it. The results come straight here, without going through MeshMapper."))}</p>
       ${ble ? "" : `<p class="wd-warn">${esc(tr("This browser cannot reach a radio over Bluetooth. Use Chrome or Edge on Android or a computer; on iPhone, the Bluefy browser."))}</p>`}
       <div class="wd-live-grid">
         <div><span class="muted">${esc(tr("Radio"))}</span><b>${radioLine}</b></div>
         <div><span class="muted">${esc(tr("Position"))}</span><b>${esc(gpsLine)}</b></div>
-        <div><span class="muted">${esc(tr("Pings"))}</span><b>${esc(tr`${WDS.sent} sent · ${WDS.answered} answered`)}</b></div>
+        <div><span class="muted">${esc(tr("Pings"))}</span><b>${esc(tr`${WDS.sent} sent · ${WDS.answered} answered`)}${smart && WDS.skipped ? esc(" · " + tr`${WDS.skipped} skipped`) : ""}</b></div>
         <div><span class="muted">${esc(tr("Upload"))}</span><b>${esc(tr`${WDS.uploaded} received by the server · ${queued} waiting`)}</b></div>
       </div>
       <div class="toolbar">
@@ -285,7 +360,11 @@
         ${WDS.chan ? (WDS.auto ? `<button type="button" class="btn primary" data-wd="stop">${esc(tr("Stop"))}</button>` : `<button type="button" class="btn primary" data-wd="start">${esc(tr("Start wardriving"))}</button>`) : ""}
         ${WDS.chan ? `<button type="button" class="btn" data-wd="ping" ${WDS.busy || wait || !wdFixOk() ? "disabled" : ""}>${esc(tr("Ping now"))}</button>` : ""}
         ${queued ? `<button type="button" class="btn" data-wd="upload">${esc(tr("Send the waiting results"))}</button>` : ""}
+        <label class="push"><input type="checkbox" data-wd-smart ${smart ? "checked" : ""}> ${esc(tr("Smart ping"))}</label>
       </div>
+      <p class="muted">${esc(smart
+        ? tr("Smart ping: one automatic ping per 100 m square a day, and none where the map already holds 10 pings. The model counts one ping per square and day anyway; the airtime goes to places it does not know yet. “Ping now” always sends.")
+        : tr("Smart ping off: an automatic ping every 100 m, even in places already measured."))}</p>
       ${state ? `<p class="muted" role="status">${esc(state)}</p>` : ""}
       ${WDS.error ? `<p class="wd-warn" role="alert">${esc(WDS.error)}</p>` : ""}
       ${hist ? `<ol class="wd-hist">${hist}</ol>` : ""}
@@ -306,6 +385,12 @@
       else WDS.error = (e && e.message) || String(e);
       WDS.status = "";
     }
+    wdRender();
+  });
+  $("#wd-live")?.addEventListener("change", (ev) => {
+    if (!ev.target.matches("[data-wd-smart]")) return;
+    try { localStorage.setItem(WDL.smartKey, ev.target.checked ? "1" : "0"); } catch { /* private mode */ }
+    WDS.deferred = null; WDS.skipped = 0;
     wdRender();
   });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { wdWakeLock(); wdUpload(); } });
