@@ -111,6 +111,7 @@
       [tr("Heard links, mean SNR error"), cv.rmse_heard_physical === null || cv.rmse_heard_physical === undefined ? "—" : `${fmt(cv.rmse_heard_physical, 1)} → ${fmt(cv.rmse_heard_learned, 1)} dB`,
         tr`${compact(cv.n_heard)} links heard, physical → learned`],
       [tr("Handhelds"), hand.applied ? tr("applied") : tr("waiting for wardriving"), tr`${L.rounds} trees, retrained ${when} · shadowing left ${fmt(L.tau, 1)} dB`],
+      ...(L.history ? [[tr("Link history"), tr`${L.history.days} days`, tr`${compact(L.history.links)} pairs, ${compact(L.history.heard)} heard, ${fmt(L.history.days_per_link, 1)} days each on average`]] : []),
     ])}</section><div class="grid2"><div><h3>${esc(tr("What the trees use"))}</h3><div id="ra-learned-imp"></div></div>
       <div><h3>${esc(tr("Directions that differ most"))}</h3><div id="ra-learned-sec"></div></div></div>`;
     const imp = (cv.importance || []).slice(0, 8);

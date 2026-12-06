@@ -962,5 +962,7 @@
   "waiting: too few pings to judge": "en attente : trop peu de pings pour juger",
   "{0} cells of {1} m": "{0} mailles de {1} m",
   "{0} links heard, physical → learned": "{0} liens entendus, physique → appris",
-  "{0} trees, retrained {1} · shadowing left {2} dB": "{0} arbres, réentraînés le {1} · masquage restant {2} dB"
+  "{0} trees, retrained {1} · shadowing left {2} dB": "{0} arbres, réentraînés le {1} · masquage restant {2} dB",
+  "Link history": "Historique des liens",
+  "{0} pairs, {1} heard, {2} days each on average": "{0} paires, {1} entendues, {2} jours chacune en moyenne"
 }

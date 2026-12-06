@@ -111,6 +111,66 @@ def simulate(masked: bool, seed: int = 5):
     return model, pairs, locs
 
 
+class TestLinkHistory(unittest.TestCase):
+    """Days of radio links kept in the store and merged for the learned layer."""
+
+    def link(self, n, att=None, succ=None, rc=0, base=5.0):
+        return {"tx": "a" * 64, "rx": "b" * 64, "d": 4.2, "y": [base + (k % 7) * 0.5 for k in range(n)],
+                "rc": [20.0] * rc, "att": att, "succ": succ, "kinds": ["obs"]}
+
+    def test_a_day_keeps_a_sample_and_its_counts(self):
+        row = LR.compact_link(self.link(1000, att=1300, succ=1000, rc=50))
+        tx, rx, d, kinds, y, rc, n_y, n_rc, att, succ = row
+        self.assertEqual((n_y, n_rc, att, succ, kinds, d), (1000, 50, 1300, 1000, "obs", 4.2))
+        self.assertLessEqual(len(json.loads(y)) + len(json.loads(rc)), LR.DAY_SAMPLE)
+        self.assertGreater(len(json.loads(rc)), 0)
+
+    def test_merging_days_keeps_the_attempt_balance(self):
+        rows = [(NOW - 86400 * k, *LR.compact_link(self.link(n, att=a, succ=s))) for k, (n, a, s) in
+                enumerate([(1000, 2000, 1000), (10, 20, 10), (0, 300, 0)])]
+        rows[2] = (rows[2][0], *LR.compact_link({**self.link(0), "att": 300, "succ": 0}))
+        (L,) = LR.merge_days(rows)
+        self.assertEqual(L["days"], 3)
+        self.assertLessEqual(len(L["y"]), LR.MERGED_SAMPLE + 1)
+        # decodes no attempt explains stay at zero, and about half the attempts still fail
+        self.assertAlmostEqual(len(L["y"]) + len(L["rc"]) - L["succ"], 0.0, delta=1e-6)
+        self.assertGreater(L["att"] - L["succ"], 0.4 * len(L["y"]))
+        # the busy day weighs as much as its readings: its whole day sample is kept, the quiet day
+        # gives one value
+        self.assertEqual(len(L["y"]), LR.DAY_SAMPLE + 1)
+
+    def test_a_pair_that_never_decoded_keeps_capped_failures(self):
+        rows = [(NOW - 86400 * k, *LR.compact_link({**self.link(0), "att": 500, "succ": 0})) for k in range(3)]
+        (L,) = LR.merge_days(rows)
+        self.assertEqual((L["y"], L["rc"]), ([], []))
+        self.assertEqual(L["att"], LR.SILENT_ATT_CAP)
+        self.assertEqual(L["succ"], 0.0)
+
+    def test_the_store_keeps_one_day_a_day(self):
+        import tempfile
+        from pathlib import Path
+        from meshinsight.analysis import Analyzer
+        from meshinsight.store import Store
+        with tempfile.TemporaryDirectory() as tmp:
+            st = Store(Path(tmp) / "m.db")
+            an = Analyzer.__new__(Analyzer)
+            an.W, an.store, an.persist_out = 24.0, st, {}
+            an.radio = {"links": [self.link(12, att=20, succ=12)]}
+            an.now = NOW
+            self.assertEqual(an.link_history(), NOW)
+            st.put_link_day(*an.persist_out["link_day"])
+            an.persist_out = {}
+            an.now = NOW + 6 * 3600              # the window overlaps the day kept
+            self.assertIsNone(an.link_history())
+            an.now = NOW + 86400
+            self.assertEqual(an.link_history(), NOW + 86400)
+            rows = st.link_days()
+            self.assertEqual(len(rows), 1)
+            (L,) = LR.merge_days(rows)
+            self.assertEqual((L["att"], L["succ"], len(L["y"])), (20, 12, 12))
+            st.close()
+
+
 class TestLinkLayer(unittest.TestCase):
     CFG = {"rounds": 60, "folds": 4, "estep_every": 5}
 

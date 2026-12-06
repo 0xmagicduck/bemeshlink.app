@@ -153,7 +153,8 @@ Le modèle radio laisse au hasard tout ce que la distance, les effets des deux n
 - **La cible est la vraisemblance censurée du lien, pas un nombre.** Pour un lien de moyenne a priori m + F, l'identité de Fisher donne le gradient et la courbure de sa log-vraisemblance marginale à partir des moments a posteriori que le modèle radio sait déjà calculer. Des arbres de décision boostés (`meshinsight/ml.py`, en Python pur : histogrammes, pas de Newton, valeurs manquantes, sous-échantillonnage, arrêt précoce) font des pas de Newton sur cette somme. Chaque paire silencieuse pèse exactement l'information qu'elle porte, et une paire bloquée ne pèse que pour sa part « ouverte ».
 - **Les variables** sont celles qu'un lien de portable a aussi : distance, diffraction du relief aux hauteurs du lien, hauteur du récepteur, effets des deux nœuds, bâtiments et arbres aux deux bouts et le long du trajet (grille LiDAR), et le **résidu par secteur** de chaque nœud (moyenne rétrécie des résidus de ses autres liens dans la même direction à 45°, les deux rôles confondus).
 - **Validation honnête.** Cinq groupes de paires donnent des prédictions hors échantillon : les effets des nœuds sont réajustés sans les liens mis de côté, et les résidus par secteur ne viennent que des liens d'entraînement. La physique et la couche apprise reçoivent chacune leur meilleur écart d'ombrage sur la même vraisemblance, et un facteur de calibrage κ est appris hors échantillon. La couche n'est appliquée que si elle gagne au moins `min_gain` nat par lien. L'ombrage restant suit la loi de la variance totale (τ² = dispersion apprise² + τ restant²), si bien que la carte est redistribuée, pas gonflée.
-- **Coût.** Les arbres sont réentraînés une fois par jour (`retrain_hours`, environ 20 à 30 s) et conservés dans le store entre les exécutions ; les résidus par secteur suivent chaque exécution.
+- **Tout l'historique, pas seulement 24 h.** Dès que la fenêtre de 24 h ne chevauche plus le dernier jour conservé, ses liens radio sont rangés dans la table `link_days` (échantillon de 40 valeurs par lien et par jour, avec les décomptes exacts) : un bloc par jour, sans calcul supplémentaire. À l'entraînement, chaque paire orientée est fusionnée sur tous les jours où elle a été vue, ses tentatives et réussites étant mises à l'échelle de la part de valeurs gardée. Un modèle physique de référence est réajusté sur ce même historique, puis les arbres. `python3 -m meshinsight learn-history` (avec `--region-code` et `--observations-db` pour une instance régionale) rejoue les jours que la base contient déjà, à raison de 3 à 5 s par jour. `"learned": {"history_days": …}` limite la profondeur (par défaut, tout).
+- **Coût.** Les arbres sont réentraînés une fois par jour (`retrain_hours`, environ 40 s sur trois jours d'historique) et conservés dans le store, avec leurs résidus par secteur, entre les exécutions. L'ombrage restant est rapporté au modèle radio de la fenêtre courante.
 
 Sur les données d'ON8AR du 6 décembre 2026 (5 704 liens, dont 278 entendus), la couche gagne +0,026 nat par lien hors échantillon et ramène l'erreur sur le SNR moyen des liens entendus de 26,0 à 23,7 dB. Le gain est réel mais modeste, et le même ordre de grandeur se retrouve sur l'instantané du 4 décembre. Les arbres s'appuient surtout sur l'effet de l'émetteur, puis sur les résidus par secteur.
 
@@ -255,7 +256,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 - **Le temps d'antenne est une borne inférieure** : une transmission qu'aucun observateur n'entend n'est pas comptée.
 - **La référence du pilier flux** est la médiane par heure de la journée sur les 28 derniers jours. Tant qu'il n'y a pas au moins deux jours d'historique pour une même heure, la moyenne de la fenêtre la remplace.
 - **Les répéteurs sans position** ne sont résolus que par élimination, avec un a priori plus faible.
-- **La couche apprise ne voit que la fenêtre de 24 h** du modèle radio, réentraînée chaque jour : elle n'accumule pas encore les liens de plusieurs jours, et ses variables de relief et de bâtiments manquent pour les liens qui sortent des grilles (la majorité des paires lointaines). Son gain hors échantillon reste modeste (environ 0,03 nat par lien).
+- **Le gain hors échantillon de la couche apprise reste modeste** (environ 0,03 nat par lien) : l'effet propre de chaque nœud en explique déjà l'essentiel, et la position de beaucoup de nœuds n'est connue qu'à quelques centaines de mètres près.
 - **Les contenus chiffrés ne sont jamais déchiffrés** : seuls l'en-tête, le chemin et les champs publics (annonces, TRACE, découverte) sont exploités.
 - **La page est un instantané.** Son âge s'affiche dans l'en-tête, et un bandeau apparaît au-delà de 2 h sans collecte. Un analyseur en direct montrera alors des annonces plus récentes : comparez d'abord l'heure de génération.
 - **Les compteurs de relais d'un analyseur ne sont pas comparables** : ceux d'ON8AR attribuent un saut à chaque nœud dont la clé commence par le préfixe. Un nœud bruxellois qui partage un octet avec un relais allemand très actif y affiche ainsi des centaines de relais qui ne sont pas les siens.
@@ -332,6 +333,20 @@ python3 -m meshinsight --config config.json analyze --out site
 ```
 
 Le modèle calcule une perte de diffraction à partir du profil d’altitude, de la fréquence et de hauteurs d’antenne supposées. La correction est plafonnée à 18 dB et s’applique aux trajets couverts par la grille. Hors de la grille, la prédiction utilise la distance et les effets radio estimés. Les portées génériques et la marge de référence du score décrivent un trajet ouvert.
+
+## Relief et bâti pour toute la Belgique
+
+`meshinsight/landscape.py` construit une grille de mailles de 250 m sur la Belgique et ses abords (49,45–51,55 N, 2,50–6,45 E). Chaque maille porte l'altitude moyenne du sol, la hauteur moyenne des obstacles d'au moins 3 m et la part du sol qu'ils couvrent, calculées comme pour la grille bruxelloise :
+
+- **Flandre et Bruxelles** : [Digitaal Hoogtemodel Vlaanderen II](https://www.vlaanderen.be/datavindplaats/catalogus/wcs-digitaal-hoogtemodel-vlaanderen) (MNS et MNT à 1 m, WCS), 10 × 10 échantillons par maille.
+- **Wallonie** : [LiDAR 2021-2022 du SPW](https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861e-a80ebc703b64.html) (MNS et MNT à 0,5 m). Le service ne publie pas de WCS, seulement une carte ArcGIS dont l'opération *identify* renvoie les valeurs brutes d'un multipoint, à environ 250 points par seconde. La grille prend donc 3 × 3 échantillons par maille, ce qui représente quelques heures de construction, une seule fois.
+- **Ailleurs** (mer, pays voisins, trous du LiDAR) : Copernicus DEM GLO-90 sur une maille de 1 km, via Open-Meteo.
+
+```bash
+python3 -m meshinsight.landscape --out data/belgium-landscape.json.gz --work data/landscape-work
+```
+
+La construction reprend où elle s'est arrêtée. `analyze` cherche `belgium-landscape.json.gz` à côté de la base, puis à côté de la base du collecteur (instances régionales), puis dans le paquet (ou `"landscape_file"`). Les liens radio, le modèle physique et la couche apprise lisent la grille entière : relief et bâti sont connus pour tous les liens belges, plus seulement dans un disque de 24 km autour de Bruxelles. Le planificateur, la couverture et le rapport en lisent une découpe autour de la région, regroupée en mailles plus grandes quand la région est vaste, pour que la page reste légère. Une grille régionale (`terrain.json`, `clutter.json` à côté de la base, `--terrain`, `--clutter`) garde la priorité.
 
 ## Bâtiments et « Puis-je me connecter ici ? »
 

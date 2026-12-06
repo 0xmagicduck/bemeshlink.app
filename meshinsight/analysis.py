@@ -18,6 +18,7 @@ from . import clock as CK
 from . import coverage as COV
 from . import graph as G
 from . import history as HI
+from . import landscape as LS
 from . import learn as LR
 from . import planner as PL
 from . import population as POP
@@ -136,6 +137,22 @@ class Analyzer:
                 pass
             except (OSError, ValueError, KeyError, TypeError):
                 self.clutter_status = "invalid-grid"
+        # the Belgian landscape grid (landscape.py): the whole country for the radio links and the
+        # learned layer, a crop around the region for the planner, coverage and the report, unless
+        # a regional grid was given
+        self.terrain_links, self.clutter_links = self.terrain, self.clutter
+        if land := self.cfg.get("landscape_file"):
+            try:
+                got = LS.grids(land, self.region_center, self.region_radius)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"[landscape] unusable: {exc!r}", file=sys.stderr)
+                got = None
+            if got:
+                self.terrain_links, self.clutter_links, crop_t, crop_c = got
+                if self.terrain is None:
+                    self.terrain, self.terrain_status = crop_t, "available"
+                if self.clutter is None:
+                    self.clutter, self.clutter_status = crop_c, "available"
         self.region_nodes = {pk for pk, n in self.nodes.items() if self._in_region(n.name, n.loc)}
         self.region_relays = {pk for pk in self.region_nodes if self.nodes[pk].adv_type in (2, 3, None)}
         self.region_observers = {oid for oid, o in self.observers.items()
@@ -159,8 +176,9 @@ class Analyzer:
             self.bw, self.sf, self.cr = self.band["bw_khz"], self.band["sf"], self.band["cr"]
             self.floor = SNR_FLOOR.get(self.sf, -10.0)
             self._toa_cache.clear()
-            if self.terrain:
-                self.terrain.mhz = self.band["mhz"]
+            for grid in (self.terrain, self.terrain_links):
+                if grid:
+                    grid.mhz = self.band["mhz"]
         self.n_excluded = {"off_preset": 0, "tx": 0}
         self.packets: dict[str, dict] = {}
         for r in rows:
@@ -963,7 +981,28 @@ class Analyzer:
     SCATTER_MAX = 2500    # links drawn in the radio-model scatter
 
     def radio_model(self):
-        """Receiver calibration + censored hierarchical link model (radio.py).
+        """Receiver calibration + censored hierarchical link model (radio.py): the links of the
+        window (radio_links), then the fit."""
+        rc = self.cfg.get("radio_model", {})
+        R = self.radio_links()
+        links, c = R["links"], R["c"]
+        # Warm starts begin from the day's cold fit, never from the previous run: chained from run
+        # to run, each warm fit stopped after a few cycles a little further along the flat ridge
+        # between blockage and a steep slope (blockage logit -2.48 to -2.79 over 60 runs on
+        # unchanged data, every run "converged"), so the parameters depended on the run history.
+        anchor = self.store.get_state("radio_anchor")
+        init = None
+        if isinstance(anchor, dict) and isinstance(anchor.get("t"), (int, float)) \
+                and 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
+            init = anchor.get("state")
+        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
+                       init=init, keep_state=True, bw_khz=self.bw)
+        if not model.get("warm_start") and model.get("ok"):
+            self.persist_out["radio_anchor"] = {"t": self.now, "state": RM.export_state(model)}
+        self.radio = {"model": model, **R}
+
+    def radio_links(self) -> dict:
+        """The window's radio links: receiver calibration, samples and attempts (radio.py).
 
         Samples: every flood reception whose transmitter is resolved with posterior >= 0.9 (or is
         the signed origin), de-saturated with RSSI, plus SNR measured by repeaters (TRACE,
@@ -1068,50 +1107,85 @@ class Analyzer:
                 v, cens = RM.true_snr(snr, None, None, sat)
                 RL.add(tx, rx, v, cens, kind, self.dist(tx, rx))
         links = RL.links()
-        if self.terrain:
+        self._link_terrain(links)
+        return {"links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
+                "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
+
+    def _link_terrain(self, links):
+        if self.terrain_links:
             for link in links:
                 rx_height = OBSERVER_HEIGHT_M if link["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
-                link["terrain_loss_db"] = self.terrain.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
+                link["terrain_loss_db"] = self.terrain_links.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
                                                             hb=rx_height)
-        # Warm starts begin from the day's cold fit, never from the previous run: chained from run
-        # to run, each warm fit stopped after a few cycles a little further along the flat ridge
-        # between blockage and a steep slope (blockage logit -2.48 to -2.79 over 60 runs on
-        # unchanged data, every run "converged"), so the parameters depended on the run history.
-        anchor = self.store.get_state("radio_anchor")
-        init = None
-        if isinstance(anchor, dict) and isinstance(anchor.get("t"), (int, float)) \
-                and 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
-            init = anchor.get("state")
-        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
-                       init=init, keep_state=True, bw_khz=self.bw)
-        if not model.get("warm_start") and model.get("ok"):
-            self.persist_out["radio_anchor"] = {"t": self.now, "state": RM.export_state(model)}
-        self.radio = {"model": model, "links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
-                      "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
+
+    def link_history(self):
+        """Keep the window's radio links as one day of the link history (store.link_days) once the
+        window no longer overlaps the last day kept: one non-overlapping 24 h block a day, at no
+        extra cost. ``backfill_link_history`` fills the days before."""
+        if abs(self.W - 24.0) > 1e-6 or not self.radio or not self.radio.get("links"):
+            return None
+        ends = self.store.link_day_ends()
+        if ends and self.now - ends[-1] < 86400.0 - 1.0:
+            return None
+        self.persist_out["link_day"] = (self.now, [LR.compact_link(L) for L in self.radio["links"]])
+        return self.now
 
     def learned_model(self) -> dict:
-        """The learned layer (learn.py): boosted residuals on the radio model's links. Trees are
-        refit once every ``retrain_hours`` (kept in the store between runs, written by persist);
-        the sector residuals follow the current fit on every run."""
+        """The learned layer (learn.py), trained on the whole link history: every day kept in
+        store.link_days (and this window when it was just kept), each directed pair merged over the
+        days it was seen, a physical baseline refit on the same links, then the boosted trees.
+        Refit once every ``retrain_hours``; in between, the stored payload is used as it is, its
+        remaining shadowing scaled to this window's radio model."""
         o = {**LR.DEFAULTS, **self.cfg.get("learned", {})}
+        if not o["enabled"]:
+            return {"ok": False, "reason": "disabled"}
         model = self.radio["model"]
+        if not model.get("ok"):
+            return {"ok": False, "reason": "no-radio-model"}
         prior = self.store.get_state("learned")
-        if not (isinstance(prior, dict) and isinstance(prior.get("trained"), (int, float))
+        if (isinstance(prior, dict) and prior.get("version") == LR.VERSION and isinstance(prior.get("payload"), dict)
+                and isinstance(prior.get("trained"), (int, float))
                 and 0 <= self.now - prior["trained"] < float(o["retrain_hours"]) * 3600):
-            prior = None
-        locs = {}
-        for L in self.radio["links"]:
-            for pk in (L["tx"], L["rx"]):
-                if pk not in locs:
-                    locs[pk] = self.loc_of(pk)
+            out = {**prior["payload"], "fresh": False, "trained": prior["trained"]}
+            out["tau"] = round(model["tau"] * float(out.get("tau_ratio") or 1.0), 3)
+            return out
+        since = self.now - float(o["history_days"]) * 86400.0 if o.get("history_days") else None
+        rows = list(self.store.link_days(since=since))
+        day = self.persist_out.get("link_day")
+        if day:
+            rows += [(day[0], *r) for r in day[1]]
+        if not rows:                       # no history kept (window other than 24 h): this window
+            rows = [(self.now, *LR.compact_link(L)) for L in self.radio["links"]]
+        days = sorted({r[0] for r in rows})
+        links = LR.merge_days(rows)
+        self._link_terrain(links)
+        rc = self.cfg.get("radio_model", {})
         try:
-            out = LR.fit(model, self.radio["links"], locs, LR.Geo(self.terrain, self.clutter), o, prior=prior)
+            base = RM.fit(links, self.radio["c"], sigma_tx=float(rc.get("sigma_tx_db", 4.0)),
+                          sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=0, init=RM.export_state(model),
+                          keep_state=True, bw_khz=self.bw)
+            if not base.get("ok"):
+                return {"ok": False, "reason": "no-history-model"}
+            locs = {}
+            for L in links:
+                for pk in (L["tx"], L["rx"]):
+                    if pk not in locs:
+                        locs[pk] = self.loc_of(pk)
+            out = LR.fit(base, links, locs, LR.Geo(self.terrain_links, self.clutter_links), o)
         except Exception as exc:    # a learning failure falls back to the physical model, never takes the run down
             print(f"[learned] fit failed: {exc!r}", file=sys.stderr)
             return {"ok": False, "reason": "error"}
-        if out.get("ok") and out.get("fresh"):
-            out["trained"] = self.now
-            self.persist_out["learned"] = {k: out[k] for k in ("version", "trained", "features", "rounds", "trees", "cv")}
+        if not out.get("ok"):
+            return out
+        out["tau_ratio"] = round(out["tau"] / base["tau"], 4)
+        out["tau"] = round(model["tau"] * out["tau_ratio"], 3)
+        out["history"] = {"days": len(days), "first": round(days[0] - 86400.0), "last": round(days[-1]),
+                          "links": len(links), "heard": sum(1 for L in links if L["y"] or L["rc"]),
+                          "days_per_link": round(statistics.fmean(L["days"] for L in links), 2) if links else 0.0,
+                          "tau_baseline": round(base["tau"], 2), "exponent_baseline": round(base["path_loss_exponent"], 2)}
+        out["trained"] = self.now
+        self.persist_out["learned"] = {"version": LR.VERSION, "trained": self.now,
+                                       "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained")}}
         return out
 
     def learned_report(self) -> dict:
@@ -1130,6 +1204,7 @@ class Analyzer:
                     sectors.append({"pk": pk, "name": names(pk), "sector": s, "db": v})
         sectors.sort(key=lambda r: r["db"])
         return {"ok": True, "applied": L["applied"], "reason": L["reason"], "trained": L.get("trained"),
+                "history": L.get("history"),
                 "tau": L["tau"], "rounds": L["rounds"], "n_links": L["n_links"], "n_heard": L["n_heard"],
                 "max_up": L["max_up"], "spread_db": L["spread_in_sample"], "cv": L["cv"],
                 "sectors": sectors[:12] + sectors[-12:] if len(sectors) > 24 else sectors}
@@ -1255,9 +1330,9 @@ class Analyzer:
 
     def _terrain_loss(self, a, b, d):
         """Diffraction loss between two located relays (repeater height at both ends), or 0."""
-        if not self.terrain or d is None:
+        if not self.terrain_links or d is None:
             return 0.0
-        return self.terrain.loss(self.loc_of(a), self.loc_of(b), d) or 0.0
+        return self.terrain_links.loss(self.loc_of(a), self.loc_of(b), d) or 0.0
 
     def _tx_ranges(self) -> dict[str, dict]:
         """Per regional repeater with measured links: distance at which a link to an average node
@@ -1363,6 +1438,7 @@ class Analyzer:
         topo = self._timed("topology", self.topology, live)
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
+        self._timed("link_history", self.link_history)
         self.learned = self._timed("learned", self.learned_model)
         self.wardrive = self._timed("wardrive", self.wardrive_section, topo)
         self.plan = self._timed("planner", self.planner, live, topo)
@@ -2267,6 +2343,35 @@ def rebuild_link_memory(store: Store, cfg: dict, days: int, now: float | None = 
     return {"days": days_out, "pairs": pairs, "weight": round(weight, 1)}
 
 
+def backfill_link_history(store: Store, cfg: dict, days: int | None = None, now: float | None = None, log=None) -> list[dict]:
+    """Replay the 24 h blocks before the oldest day of the link history (or before ``now``) while
+    the store holds observations for them, as if every run had kept its day: load, hop
+    resolution, evidence and the radio links of each block, oldest last. Returns one line per day."""
+    now = time.time() if now is None else now
+    ends = store.link_day_ends()
+    first = store.conn.execute("SELECT min(ts) FROM observations").fetchone()[0]
+    if first is None:
+        return []
+    end = ends[0] - 86400.0 if ends else now
+    out = []
+    while end > first + 6 * 3600 and (days is None or len(out) < days):
+        t = time.time()
+        an = Analyzer(store, {**cfg, "window_hours": 24.0}, now=end)
+        an.load()
+        an.resolve_all()
+        an.evidence()
+        R = an.radio_links()
+        store.put_link_day(end, [LR.compact_link(L) for L in R["links"]])
+        store.conn.commit()
+        line = {"day_end": round(end), "links": len(R["links"]), "heard": sum(1 for L in R["links"] if L["y"] or L["rc"]),
+                "seconds": round(time.time() - t, 1)}
+        out.append(line)
+        if log:
+            log(line)
+        end -= 86400.0
+    return out
+
+
 def persist(store: Store, analyzer: Analyzer, report: dict):
     """Save the run, per-node history and hourly aggregates (baselines for later runs)."""
     c = store.conn
@@ -2304,7 +2409,10 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
             c.execute("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", (hr, pk, "events", per_node[pk].get(hr, 0.0)))
     # learned model state (warm starts): the analysis computes it, only this function writes it
     for name, value in analyzer.persist_out.items():
-        store.put_state(name, value)
+        if name == "link_day":
+            store.put_link_day(*value)
+        else:
+            store.put_state(name, value)
     links = getattr(analyzer, "persist_out_links", None)
     if links is not None:
         store.add_link_evidence(links["counts"], analyzer.now, MEMORY_HALF_LIFE_S)

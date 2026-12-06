@@ -84,6 +84,11 @@ CREATE TABLE IF NOT EXISTS link_memory (
     tx TEXT NOT NULL, rx TEXT NOT NULL, w REAL NOT NULL, uniq REAL NOT NULL, n INTEGER NOT NULL,
     last_ts REAL NOT NULL, PRIMARY KEY (tx, rx)
 );
+CREATE TABLE IF NOT EXISTS link_days (
+    day_end REAL NOT NULL, tx TEXT NOT NULL, rx TEXT NOT NULL, d REAL, kinds TEXT NOT NULL,
+    y TEXT NOT NULL, rc TEXT NOT NULL, n_y INTEGER NOT NULL, n_rc INTEGER NOT NULL, att INTEGER, succ INTEGER,
+    PRIMARY KEY (day_end, tx, rx)
+);
 CREATE INDEX IF NOT EXISTS ix_node_history_pk ON node_history(pubkey, run_id);
 CREATE INDEX IF NOT EXISTS ix_runs_ts ON runs(ts);
 CREATE INDEX IF NOT EXISTS ix_hourly_scope ON hourly(scope, metric, hour);
@@ -178,6 +183,24 @@ class Store:
 
     def clear_link_memory(self):
         self.conn.execute("DELETE FROM link_memory")
+
+    # ------------------------------------------------------------- link history
+    # The radio model's links of non-overlapping 24 h windows (learn.compact_link rows), kept for
+    # the learned layer, which trains on every day the store has seen.
+    def link_day_ends(self) -> list[float]:
+        return [r[0] for r in self.conn.execute("SELECT DISTINCT day_end FROM link_days ORDER BY day_end")]
+
+    def put_link_day(self, day_end: float, rows: list[tuple]):
+        """``rows``: (tx, rx, d, kinds, y, rc, n_y, n_rc, att, succ) as learn.compact_link gives them."""
+        self.conn.execute("DELETE FROM link_days WHERE day_end=?", (day_end,))
+        self.conn.executemany(
+            "INSERT INTO link_days(day_end, tx, rx, d, kinds, y, rc, n_y, n_rc, att, succ) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            [(day_end, *r) for r in rows])
+
+    def link_days(self, since: float | None = None):
+        q = "SELECT day_end, tx, rx, d, kinds, y, rc, n_y, n_rc, att, succ FROM link_days"
+        return self.conn.execute(q + (" WHERE day_end > ?" if since is not None else "") + " ORDER BY tx, rx, day_end",
+                                 (since,) if since is not None else ()).fetchall()
 
     # ---------------------------------------------------------------- observers
     def upsert_observer(self, obs: dict, source: str):

@@ -35,8 +35,12 @@ Five folds grouped by unordered pair give out-of-fold predictions, with the node
 without the held-out links (radio._Design.mstep) and sector residuals taken from the training
 links only, so a link never helps predict itself. The shadowing left, tau_learned, maximises
 the out-of-fold likelihood. The layer is applied only when the out-of-fold log likelihood per
-link beats the physical model by ``min_gain`` nats. Trees are refit once a day (or when asked)
-and kept in the store between runs; sector residuals follow every run.
+link beats the physical model by ``min_gain`` nats.
+
+The links are those of every day the store kept (store.link_days, one non-overlapping 24 h block
+a day, ``compact_link``), each directed pair merged over its days (``merge_days``) with a
+physical baseline refit on the same history (analysis.learned_model). Trees and sector residuals
+are refit once a day and kept in the store between runs.
 
 **Layer 2, wardriving** (wardrive.py): the street handheld's offset, then a second, smaller
 set of trees fitted on the TX pings themselves (each repeater within reach is an attempt, the
@@ -57,7 +61,7 @@ from . import ml
 from .radio import _link_posterior, _silent_moments, Phi, p_open
 from .terrain import REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
 
-VERSION = 1
+VERSION = 2
 FEATURES = ("logd", "terrain_loss", "h_rx", "e_tx", "b_rx", "te_tx", "te_rx", "clh_tx", "clc_tx", "clh_rx", "clc_rx",
             "cl_cover", "cl_height", "near_tx", "near_rx")
 SECTORS = 8
@@ -83,6 +87,7 @@ DEFAULTS = {
     "min_gain": 0.002,           # nats per link, out of fold, before the layer is applied
     "te_prior": 3.0,             # sector residuals shrink towards 0 with this much information weight
     "retrain_hours": 24.0,
+    "history_days": None,        # days of link history the layer trains on (None: every day kept)
     "seed": 13,
 }
 
@@ -154,6 +159,91 @@ class Geo:
 
 
 # --------------------------------------------------------------------------- link likelihood
+# ------------------------------------------------------------------ link history
+DAY_SAMPLE = 40                  # SNR values kept per link and day
+MERGED_SAMPLE = 60               # values per link once every day is merged
+SILENT_ATT_CAP = 300.0           # failures of a pair that never decoded: beyond this they say nothing new
+
+
+def _evenly(xs: list, k: int) -> list:
+    """``k`` values spread evenly over ``xs`` (in their order), all of them when k >= len(xs)."""
+    n = len(xs)
+    if k >= n:
+        return list(xs)
+    if k <= 0:
+        return []
+    return [xs[int((q + 0.5) * n / k)] for q in range(k)]
+
+
+def compact_link(L: dict) -> tuple:
+    """A radio link (radio.RadioLinks.links) as a stored day row: (tx, rx, d, kinds, y, rc, n_y,
+    n_rc, att, succ), with at most DAY_SAMPLE values. Past a few dozen readings the posterior of a
+    link's mean is already far narrower than the shadowing spread: the sample loses nothing the
+    learned layer uses, and the counts keep the attempt balance exact."""
+    y, rc = L.get("y") or [], L.get("rc") or []
+    ky = round(DAY_SAMPLE * len(y) / max(1, len(y) + len(rc)))
+    return (L["tx"], L["rx"], L.get("d"), ",".join(L.get("kinds") or ()),
+            "[" + ",".join(f"{v:.1f}" for v in _evenly(y, ky)) + "]",
+            "[" + ",".join(f"{v:.1f}" for v in _evenly(rc, DAY_SAMPLE - ky)) + "]",
+            len(y), len(rc), L.get("att"), L.get("succ"))
+
+
+def merge_days(rows, cap: int = MERGED_SAMPLE) -> list[dict]:
+    """Stored day rows (store.link_days) -> one radio link per directed pair over every day.
+
+    Each day keeps a share of the ``cap`` values in proportion to its readings, and its attempts
+    and successes are scaled by the share of its readings that were kept, so that the truncation
+    term (decodes no attempt counted) and the failure term stay balanced day by day. Failures of
+    days without a decode are scaled like the rest of the link, and capped for pairs that never
+    decoded at all."""
+    import json
+    by: dict[tuple, list] = defaultdict(list)
+    for r in rows:
+        by[(r[1], r[2])].append(r)
+    out = []
+    for (tx, rx), days in by.items():
+        total = sum(r[7] + r[8] for r in days)
+        y, rc, kinds = [], [], set()
+        att = succ = None
+        d = None
+        kept_total = 0
+        silent_att = 0.0
+        for r in days:
+            _, _, _, dd, kd, ys, rcs, n_y, n_rc, a, sc = r
+            d = dd if dd is not None else d
+            kinds.update(k for k in kd.split(",") if k)
+            n = n_y + n_rc
+            if n == 0:
+                if a:
+                    silent_att += a
+                    att = (att or 0.0)
+                    succ = (succ or 0.0)
+                continue
+            quota = max(1, round(cap * n / total)) if total > cap else n
+            ys, rcs = json.loads(ys), json.loads(rcs)
+            qy = min(len(ys), round(quota * n_y / n))
+            qr = min(len(rcs), quota - qy)
+            if qy + qr < quota:
+                qy = min(len(ys), quota - qr)
+            y += _evenly(ys, qy)
+            rc += _evenly(rcs, qr)
+            kept = qy + qr
+            kept_total += kept
+            share = kept / n
+            if a is not None:
+                att = (att or 0.0) + a * share
+                succ = (succ or 0.0) + (sc or 0) * share
+        if silent_att:
+            scale = kept_total / total if total else 1.0
+            att += min(SILENT_ATT_CAP, silent_att * scale) if total else min(SILENT_ATT_CAP, silent_att)
+        if not y and not rc and not att:
+            continue
+        out.append({"tx": tx, "rx": rx, "d": d, "y": y, "rc": rc, "att": att, "succ": succ,
+                    "kinds": sorted(kinds) or ["attempts"], "days": len(days)})
+    out.sort(key=lambda L: (L["tx"], L["rx"]))
+    return out
+
+
 def link_stats(L: dict, d_km: float | None = None) -> dict:
     """What the likelihood of a link needs, in the radio model's terms (radio.RadioLinks.links)."""
     y, rc = L.get("y") or [], L.get("rc") or []

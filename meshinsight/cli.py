@@ -36,6 +36,20 @@ def cmd_memory_rebuild(args, cfg):
         st.close()
 
 
+def cmd_learn_history(args, cfg):
+    from .analysis import backfill_link_history
+    if code := getattr(args, "region_code", None):
+        cfg = configure_region(cfg, code)
+    st = _store(args)
+    if observations_db := getattr(args, "observations_db", None):
+        st.attach_observations(observations_db)
+    try:
+        days = backfill_link_history(st, cfg, args.days, log=None if args.quiet else lambda line: print(json.dumps(line), file=sys.stderr))
+        print(json.dumps({"added": len(days), "days_kept": len(st.link_day_ends())}))
+    finally:
+        st.close()
+
+
 def cmd_collect(args, cfg):
     from .sources.corescope import CoreScopeSource
     st = _store(args)
@@ -75,15 +89,27 @@ def cmd_analyze(args, cfg):
         st.attach_observations(observations_db)
     if args.window_hours:
         cfg["window_hours"] = args.window_hours
+    # terrain and clutter: a regional grid beside the database or given, else the Belgian
+    # landscape grid (landscape.py) wherever it covers the region, else the Brussels grids
+    from .landscape import DEFAULT_PATH as LANDSCAPE
+    landscape = cfg.get("landscape_file")
+    if landscape is None and "landscape_file" not in cfg:
+        # beside the database, beside the collector database (regional instances), or shipped
+        for base in (Path(args.db), observations_db, LANDSCAPE):
+            if base and (cand := Path(base).with_name(LANDSCAPE.name)).exists():
+                landscape = str(cand)
+                break
+    cfg["landscape_file"] = landscape
+    region = cfg["region"]
     local_grid = Path(args.db).with_name("terrain.json")
     default_grid = local_grid if local_grid.exists() else None
-    region = cfg["region"]
-    if default_grid is None and (region["lat"], region["lon"]) == (50.8503, 4.3517) and region["radius_km"] <= 18:
+    if (default_grid is None and not landscape and (region["lat"], region["lon"]) == (50.8503, 4.3517)
+            and region["radius_km"] <= 18):
         default_grid = Path(__file__).with_name("brussels-eudem.json")
     cfg["terrain_file"] = args.terrain or cfg.get("terrain_file") or default_grid
     local_clutter = Path(args.db).with_name("clutter.json")
     default_clutter = local_clutter if local_clutter.exists() else None
-    if (default_clutter is None and region["radius_km"] <= 20
+    if (default_clutter is None and not landscape and region["radius_km"] <= 20
             and haversine_km(region["lat"], region["lon"], 50.8503, 4.3517) <= 5):
         default_clutter = Path(__file__).with_name("brussels-clutter.json")    # Brussels and its regional instance
     cfg["clutter_file"] = getattr(args, "clutter", None) or cfg.get("clutter_file") or default_clutter
@@ -355,6 +381,11 @@ def main(argv=None):
     p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area (regional state database)")
     p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")
     p.set_defaults(fn=cmd_memory_rebuild)
+    p = sub.add_parser("learn-history", help="replay the stored days before the link history, for the learned layer")
+    p.add_argument("--days", type=int, default=None, help="at most this many days (default: every stored day)")
+    p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area (regional state database)")
+    p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")
+    p.set_defaults(fn=cmd_learn_history)
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")
