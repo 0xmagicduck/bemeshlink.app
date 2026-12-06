@@ -141,6 +141,11 @@ class Reach:
         from there, negated, becomes the layer's device shift (and is applied here). Returns it."""
         if not self.learned.applied:
             return 0.0
+        if self.learned.street_trained:
+            # trained on street links (wardrive discoveries) each class at its fitted level: the
+            # residual of a street link is identified, and centring it would erase what they taught
+            self.learned.shift = 0.0
+            return 0.0
         B = accel.backend()
         if B is not None:
             from .fastgrid import ArrayReach
@@ -388,7 +393,9 @@ def learned_section(payload: dict | None, main) -> dict | None:
         return None
     keep = set(main)
     return {"ok": True, "applied": True, "tau": payload["tau"], "max_up": payload["max_up"], "features": payload["features"],
-            "trees": payload["trees"], "te": {pk: v for pk, v in payload["te"].items() if pk in keep}}
+            "trees": payload["trees"], "te": {pk: v for pk, v in payload["te"].items() if pk in keep},
+            # trained on wardrive discoveries: no centring, and their held-out score for wardrive.evaluate
+            "device": payload.get("device"), "street_cv": (payload.get("cv") or {}).get("device")}
 
 
 def clutter_section(clutter: Clutter | None, ref: dict | None) -> dict | None:

@@ -12,6 +12,20 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.17 — 2026-12-06
+
+### Ajouté
+
+- **Couche apprise** : les discoveries MeshMapper (DISC) deviennent des liens mesurés depuis la rue. Chaque réponse nomme le répéteur par sa clé complète et donne son SNR ; un répéteur qui répond aux discoveries mais se tait compte comme un échec. Ces liens entraînent un second étage d'arbres, conditionné à la hauteur du récepteur : les liens répéteurs gardent exactement leur score. Validation par carrés de 1,5 km (`cv.device`), niveau propre à chaque classe d'appareil (portable, antenne externe), réentraînement anticipé dès que ces liens augmentent de 20 %.
+- **Dashboard** : l'onglet Mesure et la carte de la couche apprise montrent les liens rue, leur gain hors-pli et le niveau mesuré du portable et de l'antenne externe. Le guide MeshMapper recommande les pings de découverte.
+
+### Modifié
+
+- **Wardrive** : les plis de validation sont des carrés de 1,5 km, plus des couples contributeur × jour. Avec trois contributeurs sur deux jours, presque tous les pings portables tombaient dans un seul pli et l'offset était ajusté sur sept pings.
+- **Wardrive** : les pings à antenne externe ont leur propre offset et servent à décider de la couche apprise et de la correction locale ; seuil de l'offset portable à 50 pings effectifs (portables seuls), de la couche apprise à 150 (toutes classes).
+- **Couche apprise** : le shadowing restant suit le rapport mesuré sur les liens mis de côté (`cv.tau_ratio`), au lieu de la dispersion des arbres sur leurs propres liens. Celle-ci divisait τ par deux alors que, hors-pli, le meilleur τ ne bougeait pas : les cartes avec la couche apprise étaient trop sûres d'elles.
+- **Couverture** : entraînée sur des liens rue, la couche n'est plus recentrée sur la région (son niveau est identifié).
+
 ## 2.14.2 — 2026-12-06
 
 ### Modifié

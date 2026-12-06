@@ -1168,17 +1168,22 @@ class Analyzer:
         store.link_days (and this window when it was just kept), each directed pair merged over the
         days it was seen, scored against this window's physical model (learn.history_baseline), then
         the boosted trees.
-        Refit once every ``retrain_hours``; in between, the stored payload is used as it is, its
-        remaining shadowing scaled to this window's radio model."""
+        Wardriving discoveries join as street-level links (wardrive.device_links).
+        Refit once every ``retrain_hours``, or sooner when the device links grew by
+        ``retrain_device_growth``; in between, the stored payload is used as it is, its remaining
+        shadowing scaled to this window's radio model."""
         o = {**LR.DEFAULTS, **self.cfg.get("learned", {})}
         if not o["enabled"]:
             return {"ok": False, "reason": "disabled"}
         model = self.radio["model"]
         if not model.get("ok"):
             return {"ok": False, "reason": "no-radio-model"}
+        device, dev_locs = self._device_links()
         prior = self.store.get_state("learned")
+        had = ((prior.get("payload") or {}).get("device") or {}).get("links", 0) if isinstance(prior, dict) else 0
+        grown = len(device) >= 20 and len(device) >= (1.0 + float(o["retrain_device_growth"])) * had + 20
         if (isinstance(prior, dict) and prior.get("version") == LR.VERSION and isinstance(prior.get("payload"), dict)
-                and isinstance(prior.get("trained"), (int, float))
+                and isinstance(prior.get("trained"), (int, float)) and not grown
                 and 0 <= self.now - prior["trained"] < float(o["retrain_hours"]) * 3600):
             out = {**prior["payload"], "fresh": False, "trained": prior["trained"]}
             out["tau"] = round(model["tau"] * float(out.get("tau_ratio") or 1.0), 3)
@@ -1195,12 +1200,12 @@ class Analyzer:
         self._link_terrain(links)
         try:
             base = LR.history_baseline(model, links)
-            locs = {}
+            locs = dict(dev_locs)
             for L in links:
                 for pk in (L["tx"], L["rx"]):
                     if pk not in locs:
                         locs[pk] = self.loc_of(pk)
-            out = LR.fit(base, links, locs, LR.Geo(self.terrain_links, self.clutter_links), o)
+            out = LR.fit(base, links, locs, LR.Geo(self.terrain_links, self.clutter_links), o, device=device)
         except Exception as exc:    # a learning failure falls back to the physical model, never takes the run down
             print(f"[learned] fit failed: {exc!r}", file=sys.stderr)
             return {"ok": False, "reason": "error"}
@@ -1216,6 +1221,35 @@ class Analyzer:
         self.persist_out["learned"] = {"version": LR.VERSION, "trained": self.now,
                                        "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained")}}
         return out
+
+    def _device_links(self) -> tuple[list[dict], dict]:
+        """(wardrive.device_links with each link's assumed device effect ``off``, {pk: location}
+        of the repeaters they name): the discoveries uploaded in the region over the wardrive
+        window, as the learned layer reads them."""
+        path = self.cfg.get("wardrive_db")
+        if not path:
+            return [], {}
+        o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
+        try:
+            samples = WD.load(path, self.region_center, self.region_radius + float(o["margin_km"]),
+                              self.now - float(o["days"]) * 86400, self.now + 600)
+        except (OSError, sqlite3.Error):
+            return [], {}
+        pks = {h["pubkey"] for s in samples for h in s["hears"] if h.get("pubkey")}
+        locs = {pk: loc for pk in pks if (loc := self.loc_of(pk))}
+        if not locs:
+            return [], {}
+        band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
+        links = WD.device_links(samples, locs, center=self.region_center, radius_km=self.region_radius, band=band,
+                                cfg=self.cfg.get("wardrive", {}))
+        # the street handheld's effect at each place, as coverage.Reach.offset gives it
+        cfg = {k: v for k, v in self.cfg.get("planner", {}).items() if k == "companion_offset_db"}
+        base, height, _ = COV.devices({**cfg, **self.cfg.get("coverage", {})})["street"]
+        ref = self.clutter.reference(self.region_center, self.region_radius, {"street": height}).get("street") \
+            if self.clutter else None
+        for L in links:
+            L["off"] = base + (self.clutter.shift(L["lat"], L["lon"], height, ref) if ref is not None else 0.0)
+        return links, locs
 
     def learned_report(self) -> dict:
         """The report's learned section: what was learned and how it scored, without the trees
@@ -1233,7 +1267,7 @@ class Analyzer:
                     sectors.append({"pk": pk, "name": names(pk), "sector": s, "db": v})
         sectors.sort(key=lambda r: r["db"])
         return {"ok": True, "applied": L["applied"], "reason": L["reason"], "trained": L.get("trained"),
-                "history": L.get("history"),
+                "history": L.get("history"), "device": L.get("device"),
                 "tau": L["tau"], "rounds": L["rounds"], "n_links": L["n_links"], "n_heard": L["n_heard"],
                 "max_up": L["max_up"], "spread_db": L["spread_in_sample"], "cv": L["cv"],
                 "sectors": sectors[:12] + sectors[-12:] if len(sectors) > 24 else sectors}
