@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meshinsight"
-version = "2.15.1"
+version = "2.16.1"
 description = "Packet-level MeshCore mesh health analytics (decoder, hop resolution, debiased signal, liveness, topology)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,6 +14,8 @@ dependencies = []
 mqtt = ["paho-mqtt>=1.6"]
 companion = ["meshcore"]
 push = ["pywebpush>=2"]
+fast = ["numpy>=1.26", "scipy>=1.11", "xgboost>=2.0"]
+gpu = ["numpy>=1.26", "scipy>=1.11", "xgboost>=2.0", "cupy-cuda12x[ctk]>=13"]
 
 [project.scripts]
 meshinsight = "meshinsight.cli:main"

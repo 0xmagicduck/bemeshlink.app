@@ -220,6 +220,32 @@ class Mesh:
         return Mesh(g2, self.region)
 
 
+def _batch_loss(terrain, P):
+    """f(a_list, b_list, d_list, ha, hb) -> [loss or 0.0] in one pass on the array backend, or
+    None without one (or without terrain): the planner's ``loss`` for many pairs at once."""
+    if terrain is None:
+        return None
+    from . import accel
+    B = accel.backend()
+    if B is None:
+        return None
+    from .fastgrid import Engine
+    E = Engine(B, terrain)
+    xp = B.xp
+
+    def run(a_list, b_list, d_list, ha, hb):
+        if not a_list:
+            return []
+        la = [P.ll(*a) for a in a_list]
+        lb = [P.ll(*b) for b in b_list]
+        with accel.gpu_lock(B):
+            got = B.asnumpy(E.terrain_loss(xp.asarray([p[0] for p in la]), xp.asarray([p[1] for p in la]),
+                                           xp.asarray([p[0] for p in lb]), xp.asarray([p[1] for p in lb]),
+                                           xp.asarray(d_list, dtype=xp.float64), ha, hb, exact=True))
+        return [0.0 if (v != v or v == 0.0) else float(v) for v in got.tolist()]
+    return run
+
+
 def resilience(adj: dict[str, set], region_alive: set[str]):
     """(exposed, in_main, with_2_neighbours) among live regional repeaters."""
     m = Mesh(adj, region_alive)
@@ -315,6 +341,11 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
     def loss(a, b, d, ha=REPEATER_HEIGHT_M, hb=REPEATER_HEIGHT_M):
         return (terrain.loss(P.ll(*a), P.ll(*b), d, ha, hb) or 0.0) if terrain else 0.0
 
+    # with an array backend the bulk of the profiles (today's coverage, every site's links, every
+    # site's handheld neighbours) is computed in batches, in FP64 so that every number, and so
+    # every choice, is the one the Python path makes (fastgrid.Engine.terrain_loss, exact=True)
+    batch = _batch_loss(terrain, P)
+
     # ------------------------------------------------------------------ coverage today
     # per region cell and sector: the best handheld link to a repeater of the main mesh
     max_eff = max([min(t, r) for t, r in zip(TX, RX)] + [0.0])
@@ -332,12 +363,32 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         if p > tab[s]:
             tab[s] = p
 
-    for ci in region_cells:
-        tab = [0.0] * SECTORS
-        for n, k in enumerate(keys):
-            if k in mesh0.main:
-                add_cover(ci, X[n], Y[n], min(TX[n], RX[n]), tab)
-        top0[ci] = tab
+    if batch is None:
+        for ci in region_cells:
+            tab = [0.0] * SECTORS
+            for n, k in enumerate(keys):
+                if k in mesh0.main:
+                    add_cover(ci, X[n], Y[n], min(TX[n], RX[n]), tab)
+            top0[ci] = tab
+    else:
+        mains = [n for n, k in enumerate(keys) if k in mesh0.main]
+        pairs = []
+        for ci in region_cells:
+            _, _, x, y, _ = cells[ci]
+            for n in mains:
+                d0 = math.hypot(X[n] - x, Y[n] - y)
+                if d0 <= cut_h:
+                    pairs.append((ci, n, max(d0, step / 3)))
+        los = batch([(cells[ci][2], cells[ci][3]) for ci, _, _ in pairs], [(X[n], Y[n]) for _, n, _ in pairs],
+                    [d for _, _, d in pairs], HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M)
+        for ci in region_cells:
+            top0[ci] = [0.0] * SECTORS
+        for (ci, n, d), lo in zip(pairs, los):
+            _, _, x, y, _ = cells[ci]
+            p = pz(p_open(model, d), m0(d, lo) + comp + min(TX[n], RX[n]))
+            s_ = sector_of(X[n] - x, Y[n] - y)
+            if p > top0[ci][s_]:
+                top0[ci][s_] = p
 
     def p_cell(tab):
         return 1.0 - math.prod(1.0 - q for q in tab)
@@ -347,7 +398,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
     # ------------------------------------------------------------------ a new repeater's links
     # per site: (node index, sector, P(open), margin with the node's weaker effect), integrated
     # over the site's own delta later; computed once and reused by every round
-    def link_row(x, y, n):
+    def link_row(x, y, n, with_loss=True):
         dx, dy = X[n] - x, Y[n] - y
         d = math.hypot(dx, dy)
         if d > max_km:
@@ -356,10 +407,21 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         z = m0(d) + min(TX[n], RX[n])
         if pz(po, z + deltas[-1]) < LINK_FLOOR:      # even at the best site and with no obstruction
             return None
-        z -= loss((x, y), (X[n], Y[n]), d)
+        if with_loss:
+            z -= loss((x, y), (X[n], Y[n]), d)
         return (n, sector_of(dx, dy), po, z, d)
 
-    site_links = [[r for n in range(len(keys)) if (r := link_row(c[2], c[3], n))] for c in cells]
+    if batch is None:
+        site_links = [[r for n in range(len(keys)) if (r := link_row(c[2], c[3], n))] for c in cells]
+    else:
+        site_links = [[r for n in range(len(keys)) if (r := link_row(c[2], c[3], n, False))] for c in cells]
+        flat = [(ci, k) for ci, rows_ in enumerate(site_links) for k in range(len(rows_))]
+        los = batch([(cells[ci][2], cells[ci][3]) for ci, _ in flat],
+                    [(X[site_links[ci][k][0]], Y[site_links[ci][k][0]]) for ci, k in flat],
+                    [site_links[ci][k][4] for ci, k in flat], REPEATER_HEIGHT_M, REPEATER_HEIGHT_M)
+        for (ci, k), lo in zip(flat, los):
+            n, s_, po, z, d = site_links[ci][k]
+            site_links[ci][k] = (n, s_, po, z - lo, d)
 
     # handheld coverage of a new repeater depends on the grid offset (terrain added per pair)
     def offset_table():
@@ -379,6 +441,20 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         return tab
 
     otab = offset_table()
+    # each site's handheld neighbours: the profile from neighbour cell cj to the site (one row a site)
+    oloss = None
+    if batch is not None and otab:
+        flat = []
+        for ci, (i, j, x, y, _) in enumerate(cells):
+            for t, (di, dj, d, *_r) in enumerate(otab):
+                cj = cell_at.get((i + di, j + dj))
+                if cj is not None and cells[cj][4]:
+                    flat.append((ci, t, cj, d))
+        los = batch([(cells[cj][2], cells[cj][3]) for _, _, cj, _ in flat], [(cells[ci][2], cells[ci][3]) for ci, _, _, _ in flat],
+                    [d for *_r, d in flat], HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M)
+        oloss = {}
+        for (ci, t, _, _), lo in zip(flat, los):
+            oloss[ci * len(otab) + t] = lo
 
     # ------------------------------------------------------------------ evaluation of one site
     def evaluate(ci, mesh, extra, tops, detail=False):
@@ -405,7 +481,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         gain_w, gain_a = [0.0] * K, [0.0] * K
         cell_gain = {}
         if p_conn > 0:
-            for di, dj, d, po, z, qs, s in otab:
+            for t_, (di, dj, d, po, z, qs, s) in enumerate(otab):
                 cj = cell_at.get((i + di, j + dj))
                 if cj is None or not cells[cj][4]:
                     continue
@@ -413,7 +489,8 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                 if qs[-1] <= tab[s]:
                     continue
                 if terrain:
-                    lo = loss((cells[cj][2], cells[cj][3]), (x, y), d, HANDHELD_HEIGHT_M)
+                    lo = oloss[ci * len(otab) + t_] if oloss is not None else \
+                        loss((cells[cj][2], cells[cj][3]), (x, y), d, HANDHELD_HEIGHT_M)
                     if lo:
                         qs = [pz(po, z - lo + dk) for dk in deltas]
                 rest = math.prod(1.0 - q for t, q in enumerate(tab) if t != s)

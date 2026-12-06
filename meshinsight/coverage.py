@@ -39,6 +39,9 @@ from __future__ import annotations
 
 import base64
 import math
+import zlib
+
+from . import accel
 
 from .planner import P_FLOOR, Proj, _bearing
 from .radio import p_link, range_km
@@ -61,6 +64,10 @@ CLUTTER_DEVICES = ("street", "window")   # below the roofs: their offset follows
 GRID_KM = 1.0
 SECTORS = 8                    # links in the same 45-degree sector count as one chance
 GRID_NODATA = 255              # grid byte outside the region; 0..250 encode P(reach)
+RAW_GRID_CELLS = 20_000        # up to this many cells the grid is plain base64, beyond zlib-compressed
+MAP_STEPS_KM = (0.1, 0.125, 0.2, 0.25, 0.4, 0.5, 1.0, 2.0, 2.5, 4.0, 5.0, 10.0)
+# the finest map each engine draws: (cells at most, step at least, quadrature nodes)
+MAP_PROFILE = {"gpu": (1_500_000, 0.1, 5), "cpu": (40_000, 0.25, 3), "python": (20_000, None, 3)}
 MAX_DISTANCE_KM = 60.0         # the API refuses points farther than this from the region centre
 ADVICE = ("street_good", "street_likely", "window", "roof", "repeater")
 
@@ -134,6 +141,11 @@ class Reach:
         from there, negated, becomes the layer's device shift (and is applied here). Returns it."""
         if not self.learned.applied:
             return 0.0
+        B = accel.backend()
+        if B is not None:
+            from .fastgrid import ArrayReach
+            with accel.gpu_lock(B):
+                return ArrayReach(B, self).centre_learned(radius_km, step_km)
         self.learned.shift = 0.0
         height = self.table["street"][1]
         cut = self._cut(self.table["street"][0], GH[5][-1][0], math.hypot(self.sigma, self.table["street"][2]))
@@ -236,46 +248,105 @@ class Reach:
                      for p, pk, d, dx, dy in best],
         }
 
-    def grid(self, radius_km: float, step_km: float = GRID_KM, device: str = "street", quad: int = 3) -> dict:
-        """P(reach) on a square grid over the region, one byte per cell (north row first), base64."""
+    def grid(self, radius_km: float, step_km: float = GRID_KM, device: str = "street", quad: int = 3, *,
+             terrain: Terrain | None = None, max_samples: int | None = None, backend=False) -> dict:
+        """P(reach) on a square grid over the region, one byte per cell (north row first): plain
+        base64 up to RAW_GRID_CELLS cells, beyond zlib of the bytes with each row taken as its
+        difference from the row above (``encoding`` "zlib-up"). With an array backend
+        (accel.backend(), or ``backend``) every cell is computed at once (fastgrid.py), on
+        ``terrain`` when given (a finer map grid than the one the point check reads)."""
         k = int(radius_km // step_km)
         size = 2 * k + 1
         data = bytearray([GRID_NODATA]) * (size * size)
-        values = []
+        B = accel.backend() if backend is False else backend
+        cells = []
         for r in range(size):
             j = k - r                     # north to south
             for i in range(-k, k + 1):
                 x, y = i * step_km, j * step_km
                 if math.hypot(x, y) > radius_km:
                     continue
-                lat, lon = self.P.ll(x, y)
-                p, _ = self.probability(lat, lon, device, quad)
-                values.append(p)
-                data[r * size + i + k] = round(p * 250)
+                cells.append((r * size + i + k, *self.P.ll(x, y)))
+        if B is not None and cells:
+            from .fastgrid import ArrayReach
+            with accel.gpu_lock(B):
+                AR = ArrayReach(B, self, terrain=terrain, max_samples=max_samples)
+                got = AR.probability([c[1] for c in cells], [c[2] for c in cells], device, quad)
+                del AR
+                B.free()
+            values = got.tolist()
+        else:
+            values = [self.probability(lat, lon, device, quad)[0] for _, lat, lon in cells]
+        for (q, _, _), p in zip(cells, values):
+            data[q] = round(p * 250)
         half = (k + 0.5) * step_km
         south, west = self.P.ll(-half, -half)
         north, east = self.P.ll(half, half)
         share = (lambda t: round(sum(1 for v in values if v >= t) / len(values), 3)) if values else (lambda t: None)
-        return {
+        out = {
             "device": device, "step_km": step_km, "size": size, "quadrature": quad,
+            "engine": B.name if B is not None else "python",
             "bounds": [[round(south, 5), round(west, 5)], [round(north, 5), round(east, 5)]],
-            "data": base64.b64encode(bytes(data)).decode("ascii"),
             "share_50": share(0.5), "share_80": share(0.8),
             "expected_km2": round(sum(values) * step_km * step_km, 1), "area_km2": round(len(values) * step_km * step_km, 1),
         }
+        out.update(encode_grid(bytes(data), size))
+        return out
+
+
+def encode_grid(raw: bytes, size: int) -> dict:
+    """{"data": ...} for a grid's bytes (rows of ``size``), plus "encoding" when compressed."""
+    if size * size <= RAW_GRID_CELLS:
+        return {"data": base64.b64encode(raw).decode("ascii")}
+    up = bytearray(raw[:size])
+    for r in range(1, size):
+        row, prev = raw[r * size:(r + 1) * size], raw[(r - 1) * size:r * size]
+        up += bytes((a - b) & 255 for a, b in zip(row, prev))
+    return {"encoding": "zlib-up", "data": base64.b64encode(zlib.compress(bytes(up), 9)).decode("ascii")}
+
+
+def grid_bytes(grid: dict) -> bytes:
+    """The grid's cell bytes, whatever its encoding."""
+    raw = base64.b64decode(grid["data"])
+    if grid.get("encoding") != "zlib-up":
+        return raw
+    n = grid["size"]
+    out = bytearray(zlib.decompress(raw))
+    for r in range(1, n):
+        for c in range(r * n, (r + 1) * n):
+            out[c] = (out[c] + out[c - n]) & 255
+    return bytes(out)
+
+
+def map_step(radius_km: float, base_km: float, engine: str, cfg: dict | None = None) -> tuple[float, int]:
+    """(grid step, quadrature nodes) of the coverage map for this engine: the finest step of
+    MAP_STEPS_KM within the engine's cell budget, never coarser than the configured ``grid_km``.
+    ``map_cells`` and ``map_step_km`` in the coverage settings override the profile."""
+    cfg = cfg or {}
+    cells, floor, quad = MAP_PROFILE.get(engine, MAP_PROFILE["python"])
+    if engine == "python":
+        return base_km, quad
+    cells = int(cfg.get("map_cells", cells))
+    floor = float(cfg.get("map_step_km", floor))
+    for s in MAP_STEPS_KM:
+        if s >= floor and (2 * int(radius_km // s) + 1) ** 2 <= cells:
+            return min(s, base_km), quad
+    return base_km, quad
 
 
 def decode_grid(grid: dict) -> list[list[float | None]]:
     """The grid's probabilities, north row first; None outside the region (tests, API users)."""
-    raw = base64.b64decode(grid["data"])
+    raw = grid_bytes(grid)
     n = grid["size"]
     return [[None if raw[r * n + c] == GRID_NODATA else raw[r * n + c] / 250 for c in range(n)] for r in range(n)]
 
 
 def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: dict | None = None,
           names: dict | None = None, clutter: Clutter | None = None, learned: dict | None = None,
-          field: dict | None = None) -> dict:
-    """The report's coverage section, from the planner's published inputs."""
+          field: dict | None = None, terrain_map: Terrain | None = None) -> dict:
+    """The report's coverage section, from the planner's published inputs. With an array backend
+    the map is finer (map_step) and, given ``terrain_map``, drawn on that terrain (the Belgian
+    landscape at full resolution) rather than on the report's own crop."""
     if not plan.get("ok"):
         return {"ok": False, "reason": plan.get("reason", "radio model unavailable")}
     cfg = cfg or {}
@@ -290,9 +361,16 @@ def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: d
     step = float(cfg.get("grid_km", GRID_KM))
     if not math.isfinite(step) or step <= 0 or (2 * int(radius_km // step) + 1) ** 2 > 20000:
         raise ValueError("coverage grid needs a positive step and at most 20,000 cells")
-    grid = reach.grid(radius_km, step)
+    B = accel.backend()
+    engine = B.name if B is not None else "python"
+    step, quad = map_step(radius_km, step, engine, cfg)
+    grid = reach.grid(radius_km, step, quad=quad, terrain=terrain_map if B is not None else None,
+                      max_samples=(terrain_map.max_samples if terrain_map is not None else None), backend=B)
+    if terrain_map is not None and B is not None:
+        grid["terrain"] = {"step_km": terrain_map.data.get("step_km"), "max_samples": terrain_map.max_samples,
+                           "dataset": terrain_map.data.get("dataset")}
     return {
-        "ok": True, "sigma_db": round(reach.sigma, 2), "quadrature": {"point": 5, "grid": 3},
+        "ok": True, "sigma_db": round(reach.sigma, 2), "quadrature": {"point": 5, "grid": quad},
         "devices": {k: {"db": v[0], "height_m": v[1], "spread_db": v[2]} for k, v in table.items()},
         "clutter": clutter_section(clutter, ref),
         "learned": learned,

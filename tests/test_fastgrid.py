@@ -1,0 +1,173 @@
+"""The array engine (fastgrid.py, accel.py) against the Python reference: terrain profiles,
+clutter offsets, the learned layer's trees and features, the coverage grid and the centring of
+the learned residual. Skipped without NumPy; the GPU half runs where CuPy finds a device."""
+import json
+import math
+import os
+import random
+import unittest
+from pathlib import Path
+
+from meshinsight import accel
+from meshinsight import coverage as C
+from meshinsight.clutter import Clutter
+from meshinsight.planner import Proj
+from meshinsight.terrain import Terrain
+
+ROOT = Path(__file__).resolve().parent.parent / "meshinsight"
+CENTER = (50.85, 4.35)
+MODEL = {"mu": 6.0, "beta": -28.0, "xbar": 0.3, "c": -10.0, "tau": 4.0, "block_a0": -2.5, "block_a1": 1.2, "nu": 4}
+TREES = [
+    [[0, 1, -1, -1, 1, -1, -1], [0.6, 3.0, 0, 0, 0.0, 0, 0], [1, 0, 0, 0, 1, 0, 0], [1, 3, -1, -1, 5, -1, -1],
+     [2, 4, -1, -1, 6, -1, -1], [0, 0, 4.0, -2.0, 0, -6.0, 1.0]],
+    [[5, -1, 11, -1, -1], [-1.0, 0, 0.2, 0, 0], [0, 0, 1, 0, 0], [1, -1, 3, -1, -1], [2, -1, 4, -1, -1], [0, -5.0, 0, 2.5, -1.5]],
+    [[3, -1, 12, -1, -1], [0.5, 0, 8.0, 0, 0], [1, 0, 0, 0, 0], [1, -1, 3, -1, -1], [2, -1, 4, -1, -1], [0, 1.5, 0, 3.0, -2.0]],
+    [[13, -1, 14, -1, -1], [4.0, 0, 6.0, 0, 0], [0, 0, 1, 0, 0], [1, -1, 3, -1, -1], [2, -1, 4, -1, -1], [0, 0.8, 0, -1.2, 2.2]],
+]
+
+
+def backends():
+    out = []
+    for mode in ("cpu", "gpu"):
+        accel.reset()
+        B = accel.backend(mode)
+        if B is not None and B.name == mode:
+            out.append(B)
+    accel.reset()
+    return out
+
+
+BACKENDS = backends()
+
+
+def setUpModule():
+    if not BACKENDS:
+        raise unittest.SkipTest("NumPy is not installed")
+
+
+def scene(learned=True, clutter=True, field=False, seed=23):
+    terrain = Terrain({**json.loads((ROOT / "brussels-eudem.json").read_text(encoding="utf-8")), "mhz": 869.6})
+    cl = Clutter(json.loads((ROOT / "brussels-clutter.json").read_text(encoding="utf-8"))) if clutter else None
+    rng = random.Random(seed)
+    P = Proj(*CENTER)
+    nodes = {f"r{i:02d}": [*P.ll(rng.uniform(-14, 14), rng.uniform(-14, 14)), rng.gauss(0, 3), rng.gauss(0, 4)]
+             for i in range(30)}
+    payload = None
+    if learned:
+        payload = {"ok": True, "applied": True, "tau": 3.5, "max_up": 7.0, "features": [], "device_shift": -0.7,
+                   "trees": {"features": [], "base": 0.4, "trees": TREES},
+                   "te": {pk: [round(rng.gauss(0, 3), 2) if rng.random() < 0.7 else None for _ in range(8)] for pk in nodes}}
+    fld = None
+    if field:
+        fld = {"step_km": 0.5, "bandwidth_km": 0.4, "columns": ["i", "j", "logit"],
+               "cells": [[i, j, round(rng.uniform(-1.5, 1.5), 3)] for i in range(-30, 31, 2) for j in range(-30, 31, 2)]}
+    return C.Reach(MODEL, nodes, set(nodes), CENTER, sigma_db=4.0, terrain=terrain, clutter=cl,
+                   clutter_ref={"street": 12.0, "window": 4.0} if cl else None, learned=payload, field=fld), rng
+
+
+class TestEngine(unittest.TestCase):
+    def test_terrain_profiles_match(self):
+        R, rng = scene(learned=False)
+        P = Proj(*CENTER)
+        pairs = [(P.ll(rng.uniform(-25, 25), rng.uniform(-25, 25)), P.ll(rng.uniform(-25, 25), rng.uniform(-25, 25)))
+                 for _ in range(400)]
+        pairs.append(((CENTER[0], CENTER[1]), (CENTER[0] + 0.0005, CENTER[1])))      # under 100 m
+        pairs.append(((CENTER[0], CENTER[1]), (52.5, 4.35)))                         # outside the grid
+        from meshinsight.fastgrid import Engine
+        from meshinsight.geo import haversine_km
+        expected = []
+        for a, b in pairs:
+            v = R.terrain.loss(a, b, haversine_km(*a, *b), 1.5, 15.0)
+            expected.append(math.nan if v is None else v)
+        for B in BACKENDS:
+            with self.subTest(backend=B.name):
+                E = Engine(B, R.terrain)
+                xp = B.xp
+                cols = [xp.asarray([p[k][m] for p in pairs]) for k in (0, 1) for m in (0, 1)]
+                d = xp.asarray([haversine_km(*a, *b) for a, b in pairs])
+                got = B.asnumpy(E.terrain_loss(cols[0], cols[1], cols[2], cols[3], d, 1.5, 15.0))
+                for g, e in zip(got, expected):
+                    if math.isnan(e):
+                        self.assertTrue(math.isnan(g))
+                    else:
+                        self.assertAlmostEqual(float(g), e, delta=2e-3 if B.gpu else 1e-9)   # FP32 profile on the GPU
+                self.assertGreater(sum(1 for e in expected if not math.isnan(e) and e > 0), 50)
+                if B.gpu:                       # the FP64 twin of the kernel rounds as Python does
+                    from meshinsight import fastgrid
+                    fastgrid.SINGLE = False
+                    try:
+                        got = B.asnumpy(E.terrain_loss(cols[0], cols[1], cols[2], cols[3], d, 1.5, 15.0))
+                    finally:
+                        fastgrid.SINGLE = True
+                    for g, e in zip(got, expected):
+                        if not math.isnan(e):
+                            self.assertAlmostEqual(float(g), e, delta=1e-9)
+
+    def test_points_match_with_terrain_clutter_learned_and_field(self):
+        R, rng = scene(field=True)
+        P = Proj(*CENTER)
+        pts = [P.ll(rng.uniform(-16, 16), rng.uniform(-16, 16)) for _ in range(60)]
+        from meshinsight.fastgrid import ArrayReach
+        for device in ("street", "window", "roof"):
+            expected = [R.probability(lat, lon, device, 5)[0] for lat, lon in pts]
+            self.assertGreater(max(expected), 0.2)
+            for B in BACKENDS:
+                with self.subTest(backend=B.name, device=device):
+                    got = ArrayReach(B, R).probability([p[0] for p in pts], [p[1] for p in pts], device, 5)
+                    for g, e in zip(got, expected):
+                        self.assertAlmostEqual(float(g), e, delta=2e-4 if B.gpu else 1e-7)
+
+    def test_grid_matches_the_python_grid(self):
+        for learned in (False, True):
+            R, _ = scene(learned=learned)
+            accel.reset()
+            os.environ["MESHINSIGHT_ACCEL"] = "off"
+            try:
+                ref = R.grid(16.0, 1.0)
+            finally:
+                os.environ.pop("MESHINSIGHT_ACCEL")
+                accel.reset()
+            self.assertEqual(ref["engine"], "python")
+            for B in BACKENDS:
+                with self.subTest(backend=B.name, learned=learned):
+                    g = R.grid(16.0, 1.0, backend=B)
+                    self.assertEqual(g["engine"], B.name)
+                    a, b = C.grid_bytes(ref), C.grid_bytes(g)
+                    self.assertEqual(len(a), len(b))
+                    self.assertLessEqual(max(abs(x - y) for x, y in zip(a, b)), 1)
+                    self.assertLessEqual(sum(x != y for x, y in zip(a, b)), 2)
+                    self.assertAlmostEqual(g["expected_km2"], ref["expected_km2"], delta=0.2)
+
+    def test_centring_matches(self):
+        R, _ = scene()
+        accel.reset()
+        os.environ["MESHINSIGHT_ACCEL"] = "off"
+        try:
+            ref = R.centre_learned(14.0)
+        finally:
+            os.environ.pop("MESHINSIGHT_ACCEL")
+            accel.reset()
+        from meshinsight.fastgrid import ArrayReach
+        for B in BACKENDS:
+            with self.subTest(backend=B.name):
+                R2, _ = scene()
+                self.assertAlmostEqual(ArrayReach(B, R2).centre_learned(14.0), ref, delta=0.0011)
+
+    def test_large_grids_are_compressed_and_round_trip(self):
+        raw = bytes((i * 7 + (i // 300)) % 251 if i % 13 else 255 for i in range(300 * 300))
+        enc = C.encode_grid(raw, 300)
+        self.assertEqual(enc["encoding"], "zlib-up")
+        self.assertEqual(C.grid_bytes({**enc, "size": 300}), raw)
+        self.assertNotIn("encoding", C.encode_grid(raw[:100 * 100], 100))
+
+    def test_map_step_follows_the_engine(self):
+        self.assertEqual(C.map_step(18.0, 1.0, "python"), (1.0, 3))
+        self.assertEqual(C.map_step(18.0, 1.0, "gpu"), (0.1, 5))
+        self.assertEqual(C.map_step(152.0, 5.0, "gpu"), (0.25, 5))
+        self.assertEqual(C.map_step(152.0, 5.0, "gpu", {"map_cells": 400_000}), (0.5, 5))
+        self.assertEqual(C.map_step(152.0, 5.0, "cpu"), (2.0, 3))
+        self.assertEqual(C.map_step(18.0, 1.0, "gpu", {"map_step_km": 0.25}), (0.25, 5))
+
+
+if __name__ == "__main__":
+    unittest.main()

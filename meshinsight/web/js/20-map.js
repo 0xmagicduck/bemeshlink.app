@@ -32,25 +32,53 @@
   }
   // P(reach the main mesh) for a handheld in the street (report.coverage.grid, one byte per cell,
   // north row first, 255 outside the region) as an image: three classes in the accent colour.
+  // A fine map comes zlib-compressed, each row stored as its difference from the row above
+  // ("zlib-up"): it is inflated in the browser, then drawn like a plain one.
   const COVERAGE_CLASSES = [[0.8, 0.36], [0.5, 0.22], [0.2, 0.1]];
-  function coverageLayer(grid) {
-    const n = grid.size, raw = atob(grid.data);
+  const BLANK_PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  function base64Bytes(text) {
+    const s = atob(text), out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  async function gridBytes(grid) {
+    const raw = base64Bytes(grid.data);
+    if (grid.encoding !== "zlib-up") return raw;
+    const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate"));
+    const out = new Uint8Array(await new Response(stream).arrayBuffer());
+    const n = grid.size;
+    for (let i = n; i < out.length; i++) out[i] = (out[i] + out[i - n]) & 255;
+    return out;
+  }
+  function coverageImage(n, bytes) {
     const image = document.createElement("canvas");
     image.width = n;
     image.height = n;
     const ctx = image.getContext("2d");
+    // the accent colour as the canvas resolves it (hex, rgb() or a name alike)
     ctx.fillStyle = cssv("--s1");
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        const b = raw.charCodeAt(r * n + c);
-        if (b === 255) continue;
-        const cls = COVERAGE_CLASSES.find(([t]) => b / 250 >= t);
-        if (!cls) continue;
-        ctx.globalAlpha = cls[1];
-        ctx.fillRect(c, r, 1, 1);
-      }
+    ctx.fillRect(0, 0, 1, 1);
+    const rgb = ctx.getImageData(0, 0, 1, 1).data;
+    const pixels = ctx.createImageData(n, n);
+    for (let k = 0; k < n * n; k++) {
+      const b = bytes[k];
+      if (b === 255) continue;
+      const cls = COVERAGE_CLASSES.find(([t]) => b / 250 >= t);
+      if (!cls) continue;
+      const o = 4 * k;
+      pixels.data[o] = rgb[0];
+      pixels.data[o + 1] = rgb[1];
+      pixels.data[o + 2] = rgb[2];
+      pixels.data[o + 3] = Math.round(cls[1] * 255);
     }
-    return L.imageOverlay(image.toDataURL(), grid.bounds, { interactive: false, className: "cov-overlay", alt: tr("Coverage for a handheld in the street") });
+    ctx.putImageData(pixels, 0, 0);
+    return image.toDataURL();
+  }
+  function coverageLayer(grid) {
+    const layer = L.imageOverlay(BLANK_PIXEL, grid.bounds, { interactive: false, className: "cov-overlay", alt: tr("Coverage for a handheld in the street") });
+    gridBytes(grid).then((bytes) => layer.setUrl(coverageImage(grid.size, bytes)))
+      .catch((err) => console.warn("coverage grid", err));
+    return layer;
   }
   // A map built inside a hidden panel has no size: fitting it then centres the region in a 0 × 0
   // box. Fit now if the map is visible, otherwise as soon as its panel is shown.
