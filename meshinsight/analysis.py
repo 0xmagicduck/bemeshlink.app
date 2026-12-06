@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 
 from .belgium import contains as belgian_region_contains
 from . import __version__
+from . import accel as ACC
 from . import clock as CK
 from . import coverage as COV
 from . import graph as G
@@ -32,6 +33,7 @@ from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, 
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
 from .resolve import DIST_EDGES, LinkPrior, NodeInfo, Resolver
 from .clutter import Clutter
+from . import terrain as TR
 from .terrain import OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
 from .store import Store, text_to_path
 
@@ -85,6 +87,7 @@ class Analyzer:
         self._distances: dict[tuple[str, str], float | None] = {}
         self.persist_out: dict = {}      # learned state for persist(): the analysis itself never writes
         self.timings: dict[str, float] = {}
+        self.compute: dict = {"backend": "python"}
 
     def toa(self, nbytes: int) -> float:
         v = self._toa_cache.get(nbytes)
@@ -141,9 +144,17 @@ class Analyzer:
         # learned layer, a crop around the region for the planner, coverage and the report, unless
         # a regional grid was given
         self.terrain_links, self.clutter_links = self.terrain, self.clutter
+        # with a GPU the full grid keeps the landscape's own 250 m and profiles four times as long
+        # (every 125 m up to 40 km): the radio links, the learned layer and the coverage map read it
+        B = ACC.backend()
+        fine = B is not None and B.gpu
+        self.compute = {"backend": B.name if B is not None else "python"}
         if land := self.cfg.get("landscape_file"):
+            step = float(self.cfg.get("landscape_terrain_m") or (250.0 if fine else 500.0))
+            samples = self.cfg.get("terrain_max_samples") or (320 if fine else None)
+            self.compute.update(terrain_step_m=step, terrain_max_samples=samples or TR.MAX_SAMPLES)
             try:
-                got = LS.grids(land, self.region_center, self.region_radius)
+                got = LS.grids(land, self.region_center, self.region_radius, terrain_step_m=step, max_samples=samples)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 print(f"[landscape] unusable: {exc!r}", file=sys.stderr)
                 got = None
@@ -1112,11 +1123,33 @@ class Analyzer:
                 "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
 
     def _link_terrain(self, links):
-        if self.terrain_links:
-            for link in links:
-                rx_height = OBSERVER_HEIGHT_M if link["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
-                link["terrain_loss_db"] = self.terrain_links.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
-                                                            hb=rx_height)
+        if not self.terrain_links:
+            return
+        B = ACC.backend()
+        if B is not None and len(links) >= 200:
+            from .fastgrid import Engine
+            E = Engine(B, self.terrain_links)
+            for rx_height in (OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M):
+                todo = [L for L in links if (OBSERVER_HEIGHT_M if L["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M) == rx_height]
+                ok = [L for L in todo if L.get("d") is not None and self.loc_of(L["tx"]) and self.loc_of(L["rx"])]
+                for L in todo:
+                    L["terrain_loss_db"] = None
+                if not ok:
+                    continue
+                a = [self.loc_of(L["tx"]) for L in ok]
+                b = [self.loc_of(L["rx"]) for L in ok]
+                xp = B.xp
+                got = B.asnumpy(E.terrain_loss(xp.asarray([p[0] for p in a]), xp.asarray([p[1] for p in a]),
+                                               xp.asarray([p[0] for p in b]), xp.asarray([p[1] for p in b]),
+                                               xp.asarray([float(L["d"]) for L in ok]), REPEATER_HEIGHT_M, rx_height))
+                for L, v in zip(ok, got):
+                    L["terrain_loss_db"] = None if v != v else float(v)
+            B.free()
+            return
+        for link in links:
+            rx_height = OBSERVER_HEIGHT_M if link["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
+            link["terrain_loss_db"] = self.terrain_links.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
+                                                        hb=rx_height)
 
     def link_history(self):
         """Keep the window's radio links as one day of the link history (store.link_days) once the
@@ -1322,7 +1355,8 @@ class Analyzer:
                          cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
                               **self.cfg.get("coverage", {})}, names=names, clutter=self.clutter,
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,
-                         field=wd["field"] if wd.get("field", {}).get("applied") else None)
+                         field=wd["field"] if wd.get("field", {}).get("applied") else None,
+                         terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None)
 
     def _terrain_loss(self, a, b, d):
         """Diffraction loss between two located relays (repeater height at both ends), or 0."""
@@ -1446,6 +1480,8 @@ class Analyzer:
         report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)
+        B = ACC.backend()
+        report["meta"]["compute"] = {**self.compute, **(B.describe() if B is not None else {})}
         return report
 
     def history_section(self, report):

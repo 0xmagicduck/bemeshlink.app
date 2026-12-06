@@ -65,6 +65,12 @@ resource "digitalocean_firewall" "app" {
       source_addresses = ["0.0.0.0/0", "::/0"]
     }
   }
+  # WireGuard relay to the home origin, which has no public address (relay.sh).
+  inbound_rule {
+    protocol         = "udp"
+    port_range       = "51820"
+    source_addresses = ["0.0.0.0/0", "::/0"]
+  }
   dynamic "outbound_rule" {
     for_each = toset(["tcp", "udp"])
     content {

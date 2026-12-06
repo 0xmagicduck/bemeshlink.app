@@ -1,17 +1,29 @@
 #!/bin/sh
-# Run from the uploaded release directory as root on the dedicated Droplet.
+# Run from the uploaded release directory as root on the origin server.
+# BRUMESH_ROLE=droplet (default): public Droplet, data on the DigitalOcean volume.
+# BRUMESH_ROLE=home: home server behind the WireGuard relay (relay.sh), data on the local disk.
 set -eu
+ROLE=${BRUMESH_ROLE:-droplet}
 ROOT=/srv/brumesh
 APP=/opt/brumesh
 DEPLOY=deploy/digitalocean
 DEV=/dev/disk/by-id/scsi-0DO_Volume_brumesh-insight-data
-cloud-init status --wait
+case $ROLE in
+    droplet) CADDYFILE=Caddyfile; SETUP= ;;
+    home) CADDYFILE=Caddyfile.home; SETUP=--plain-http
+        if [ ! -r /etc/wireguard/wg0.conf ]; then
+            printf '%s\n' 'Set up the relay first: sh deploy/digitalocean/relay.sh home ...' >&2
+            exit 1
+        fi ;;
+    *) printf 'Unknown BRUMESH_ROLE: %s\n' "$ROLE" >&2; exit 1 ;;
+esac
+cloud-init status --wait || true
 if ! /usr/bin/python3 -c 'import boto3' 2>/dev/null; then
     apt-get install -y --no-install-recommends python3-boto3
 fi
 id brumesh >/dev/null 2>&1 || useradd --system --gid caddy --no-create-home --shell /usr/sbin/nologin brumesh
 mkdir -p "$ROOT"
-if ! mountpoint -q "$ROOT"; then
+if [ "$ROLE" = droplet ] && ! mountpoint -q "$ROOT"; then
     test "$(blkid -s TYPE -o value "$DEV")" = ext4
     if ! findmnt --fstab --target "$ROOT" >/dev/null; then
         printf '%s %s ext4 defaults,nofail,nodev,nosuid,noexec,x-systemd.device-timeout=30s 0 2\n' "$DEV" "$ROOT" >> /etc/fstab
@@ -35,10 +47,37 @@ if [ -r "$DEPLOY/config.json" ]; then
     install -m 0644 "$DEPLOY/config.json" /etc/brumesh/config.json
 fi
 install -m 0644 "$DEPLOY"/brumesh-*.service "$DEPLOY"/brumesh-*.timer /etc/systemd/system/
-apis=$(PYTHONPATH="$next" /usr/bin/python3 "$next/$DEPLOY/regions.py" setup)
+# $SETUP is empty or a single flag.
+# shellcheck disable=SC2086
+apis=$(PYTHONPATH="$next" /usr/bin/python3 "$next/$DEPLOY/regions.py" setup $SETUP)
 runuser -u brumesh -- env PYTHONPATH="$next" /usr/bin/python3 "$next/$DEPLOY/regions.py" directory
-caddy validate --config "$DEPLOY/Caddyfile" --adapter caddyfile
-install -m 0644 "$DEPLOY/Caddyfile" /etc/caddy/Caddyfile
+caddy validate --config "$DEPLOY/$CADDYFILE" --adapter caddyfile
+install -m 0644 "$DEPLOY/mesh.caddy" /etc/caddy/mesh.caddy
+install -m 0644 "$DEPLOY/$CADDYFILE" /etc/caddy/Caddyfile
+if [ "$ROLE" = home ]; then
+    # Caddy binds the relay address, so it starts only once the tunnel is up.
+    install -d -m 0755 /etc/systemd/system/caddy.service.d
+    printf '[Unit]\nRequires=wg-quick@wg0.service\nAfter=wg-quick@wg0.service\n' \
+        > /etc/systemd/system/caddy.service.d/relay.conf
+fi
+# The analyses run on /opt/brumesh/python3: with an NVIDIA GPU on the home server, a venv holding
+# the array extras (NumPy, SciPy, CuPy, XGBoost: coverage maps and the learned layer on the GPU,
+# meshinsight/accel.py), elsewhere the system Python and the pure standard-library paths.
+if [ "$ROLE" = home ] && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    if [ ! -x "$APP/gpu-venv/bin/python" ]; then
+        python3 -m venv --system-site-packages "$APP/gpu-venv"
+    fi
+    "$APP/gpu-venv/bin/pip" install -q --upgrade numpy scipy xgboost 'cupy-cuda12x[ctk]'
+    python="$APP/gpu-venv/bin/python"
+else
+    python=/usr/bin/python3
+fi
+# A wrapper, not a symlink: Python finds its venv (pyvenv.cfg) beside the path it was started from.
+rm -f "$APP/python3.new"
+printf '#!/bin/sh\nexec %s "$@"\n' "$python" > "$APP/python3.new"
+chmod 0755 "$APP/python3.new"
+mv -f "$APP/python3.new" "$APP/python3"
+install -d -o brumesh -g caddy -m 0700 "$ROOT/data/cupy-cache"
 ln -s "$next" "$APP/.current-$release"
 mv -Tf "$APP/.current-$release" "$APP/current"
 systemctl daemon-reload
@@ -48,3 +87,7 @@ systemctl restart brumesh-api.service
 systemctl enable $apis
 systemctl restart $apis
 systemctl enable --now brumesh-regions.timer
+if [ "$ROLE" = home ]; then
+    systemctl enable caddy
+    systemctl reload-or-restart caddy
+fi

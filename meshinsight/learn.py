@@ -244,6 +244,12 @@ def merge_days(rows, cap: int = MERGED_SAMPLE) -> list[dict]:
     return out
 
 
+def fast() -> bool:
+    """The array path (learnfast.py): NumPy and XGBoost installed, and arrays not switched off."""
+    from . import accel, learnfast
+    return accel.backend() is not None and learnfast.available()
+
+
 def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: float = 150.0) -> dict:
     """The physical baseline of the merged history links: the current window's radio model as it
     is (distance law, shadowing, blockage, detection, node effects), with effects refit on the
@@ -271,9 +277,16 @@ def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: 
     pi = [1.0 - p_open(model, L["d"]) for L in links]
     t2 = tau * tau
     post = []
+    arrays = None
+    if fast() and links:
+        from .learnfast import Links
+        arrays = Links(stats, rho, pi, omega, c)
     for it in range(sweeps + 1):
         m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(len(links))]
-        post = [posterior(stats[i], m[i], tau, omega, c, rho[i], pi[i]) for i in range(len(links))]
+        if arrays is not None:
+            post = list(zip(*(v.tolist() for v in arrays.posterior(m, tau))))
+        else:
+            post = [posterior(stats[i], m[i], tau, omega, c, rho[i], pi[i]) for i in range(len(links))]
         if it == sweeps or not (new_tx or new_rx):
             break
         eta, w = [p_[0] for p_ in post], [1.0 - p_[3] for p_ in post]
@@ -444,7 +457,10 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     {pk: (lat, lon)}. ``prior``: an earlier fit's payload; its trees are kept (not refit) unless
     it is older than ``retrain_hours``, and only the sector residuals are updated. Returns the
     report payload; ``applied`` says whether coverage and the planner use it."""
-    o = {**DEFAULTS, **(cfg or {})}
+    use_fast = fast()
+    if use_fast:
+        from . import learnfast as LF
+    o = {**DEFAULTS, **(LF.XGB_DEFAULTS if use_fast else {}), **(cfg or {})}
     if not o["enabled"]:
         return {"ok": False, "reason": "disabled"}
     if not model.get("ok") or "_state" not in model:
@@ -465,6 +481,15 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     secs = [(sector(locs[tx], locs[rx]), sector(locs[rx], locs[tx])) for tx, rx in keys]
     eta_post = [model["eta"][k] for k in keys]
     n = len(idx_all)
+    if use_fast:
+        arrays = LF.Links(stats, rho, pi, model["omega"], model["c"])
+        problem = lambda m_: LF.Problem(arrays, m_, model)
+        boost = LF.boost
+        predict = lambda gb_, rows: [float(v) for v in LF.predict(gb_, rows)] if rows else []
+    else:
+        problem = lambda m_: Problem(stats, m_, None, rho, pi, model)
+        boost = ml.fit
+        predict = lambda gb_, rows: [gb_.predict(r) for r in rows]
 
     def physical_means(e, b, mu, beta):
         return [mu + e.get(design.tx[i], 0.0) + b.get(design.rx[i], 0.0) + beta * design.xc[i] - design.losses[i]
@@ -497,6 +522,8 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     params = dict(n_rounds=int(o["rounds"]), learning_rate=float(o["learning_rate"]), max_depth=int(o["max_depth"]),
                   min_child_weight=float(o["min_child_weight"]), reg_lambda=float(o["reg_lambda"]),
                   subsample=float(o["subsample"]), colsample=float(o["colsample"]), seed=int(o["seed"]))
+    if use_fast:
+        params["max_bin"] = int(o.get("max_bin", 64))
     full_e, full_b = dict(model["tx"]), dict(model["rx"])
     m_full = physical_means(full_e, full_b, model["mu"], model["beta"])
     resid_full = [eta_post[k][0] - m_full[k] for k in range(n)]
@@ -531,17 +558,17 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
             # inner split for early stopping, by pair as well
             inner = [k for k in tr if _fold("v|" + "|".join(sorted(keys[k])), 6) == 0]
             fit_rows = [k for k in tr if _fold("v|" + "|".join(sorted(keys[k])), 6) != 0]
-            prob = Problem(stats, m_f, X, rho, pi, model)
-            gb = ml.fit([X[k] for k in fit_rows], prob.objective(fit_rows, int(o["estep_every"])), features=list(FEATURES),
-                        X_val=[X[k] for k in inner], val_loss=lambda Fv, rows_=inner, p_=prob: -p_.score(rows_, Fv),
-                        early_stopping=int(o["early_stopping"]), **params)
+            prob = problem(m_f)
+            gb = boost([X[k] for k in fit_rows], prob.objective(fit_rows, int(o["estep_every"])), features=list(FEATURES),
+                       X_val=[X[k] for k in inner], val_loss=lambda Fv, rows_=inner, p_=prob: -p_.score(rows_, Fv),
+                       early_stopping=int(o["early_stopping"]), **params)
             best_rounds.append(len(gb.trees))
             for name, g in gb.gain.items():
                 imp[name] += g
-            for k in te_:
-                oof[k] = gb.predict(X[k])
+            for k, v in zip(te_, predict(gb, [X[k] for k in te_])):
+                oof[k] = v
                 m_oof[k] = m_f[k]
-        cvp = Problem(stats, m_oof, None, rho, pi, model)
+        cvp = problem(m_oof)
         every = list(range(n))
         oof = [max(-CLAMP_DB, min(CLAMP_DB, v)) for v in oof]
         # both sides get their best shadowing spread on the same Gaussian likelihood: the radio
@@ -575,9 +602,9 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     table, te_full = sector_residuals(keys, secs, resid_full, wts, float(o["te_prior"]), leave_out=set(range(n)))
     X_full = with_effects(full_e, full_b, te_full)
     if fresh:
-        prob = Problem(stats, m_full, X_full, rho, pi, model)
-        gb = ml.fit(X_full, prob.objective(list(range(n)), int(o["estep_every"])), features=list(FEATURES),
-                    **{**params, "n_rounds": rounds}) if rounds else ml.GBDT(list(FEATURES))
+        prob = problem(m_full)
+        gb = boost(X_full, prob.objective(list(range(n)), int(o["estep_every"])), features=list(FEATURES),
+                   **{**params, "n_rounds": rounds}) if rounds else ml.GBDT(list(FEATURES))
         kappa = cv["kappa"] if cv else 1.0
         gb.base *= kappa
         for t in gb.trees:
@@ -590,7 +617,7 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     for (pk, s), v in table.items():
         te_table[pk][s] = round(v, 2)
     applied = bool(cv and cv["gain_per_link"] >= float(o["min_gain"]))
-    in_sample = [max(-CLAMP_DB, min(CLAMP_DB, gb.predict(r))) for r in X_full]
+    in_sample = [max(-CLAMP_DB, min(CLAMP_DB, v)) for v in predict(gb, X_full)]
     spread = statistics.pstdev(in_sample) if len(in_sample) > 1 else 0.0
     return {
         "ok": True, "version": VERSION, "applied": applied,
@@ -604,6 +631,7 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         "trees": trees, "te": dict(te_table), "cv": cv, "max_up": round(min(CLAMP_DB, max(0.0, max_gain(gb))), 2),
         "spread_in_sample": round(spread, 2),
         "n_links": n, "n_heard": sum(1 for s in stats if not s["silent"]),
+        "engine": ("xgboost-" + LF._device()) if use_fast else "python",
     }
 
 

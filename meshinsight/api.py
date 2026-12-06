@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import sqlite3
@@ -69,6 +70,18 @@ class APIError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
+
+
+def forwarded_client(forwarded):
+    """The rightmost public address of an X-Forwarded-For chain, else its last entry."""
+    hops = [hop.strip()[:64] for hop in forwarded.split(",") if hop.strip()]
+    for hop in reversed(hops):
+        try:
+            if ipaddress.ip_address(hop).is_global:
+                return hop
+        except ValueError:
+            continue
+    return hops[-1] if hops else ""
 
 
 def json_bytes(value):
@@ -522,11 +535,15 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self._respond(405, {"error": "Only GET and HEAD are supported"}, allow="GET, HEAD")
 
         def _client(self):
-            """The caller's address; behind the local proxy, the last address it forwarded."""
+            """The caller's address; behind the local proxy, the last public address it forwarded.
+
+            Through the relay the chain reads "visitor, relay": the relay's tunnel address is
+            private, and the public edge replaces whatever the visitor sent, so it cannot be forged.
+            """
             host = self.client_address[0]
             forwarded = self.headers.get("X-Forwarded-For")
             if forwarded and host in ("127.0.0.1", "::1"):
-                return forwarded.split(",")[-1].strip()[:64]
+                return forwarded_client(forwarded)
             return host
 
         def _wardrive(self, path):

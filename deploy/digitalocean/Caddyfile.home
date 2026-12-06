@@ -1,0 +1,16 @@
+# Origin at home, reachable only through the WireGuard relay from the Droplet.
+# The Droplet terminates HTTPS and forwards every public host here over plain HTTP.
+{
+	auto_https off
+	default_bind 10.77.0.2
+}
+
+import mesh.caddy
+
+http://brumesh.arborisis.com {
+	import mesh-dashboard /srv/brumesh/site 8081
+	import mesh-brussels
+	import mesh-home index.html
+}
+
+import /etc/caddy/brumesh-regions/*.caddy
