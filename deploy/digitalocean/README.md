@@ -78,6 +78,8 @@ Mise en service, dans cet ordre, depuis l’archive décompressée de chaque cô
 6. Démarrage maison : activez `brumesh-collect.timer`, `brumesh-archive.timer` et `brumesh-check.timer`, lancez une collecte et vérifiez `curl -H 'Host: brumesh.arborisis.com' http://10.77.0.2/healthz` depuis le Droplet.
 7. Bascule : `sh deploy/digitalocean/relay.sh cutover` sur le Droplet vérifie que la maison répond, arrête les services BruMesh du Droplet et installe le relais.
 
+Avec une carte NVIDIA (pilote installé, `nvidia-smi -L` répond), `install.sh` en rôle `home` crée `/opt/brumesh/gpu-venv` (NumPy, SciPy, CuPy, XGBoost, environ 1,5 Go au premier passage) et fait pointer `/opt/brumesh/python3` dessus. La collecte et les instances régionales tournent sur ce lien ; ailleurs il pointe vers `/usr/bin/python3`. CuPy garde ses noyaux compilés dans `/srv/brumesh/data/cupy-cache`. Le bloc `meta.compute` de `report.json` indique le moteur utilisé (`gpu`, `cpu` ou `python`) et la carte graphique.
+
 Pour administrer le serveur maison à distance : `ssh -J root@<IP du Droplet> ops@10.77.0.2`. Si la maison ne répond plus, le relais renvoie une page 503. Pour revenir sur le Droplet, réinstallez une version avec `install.sh` sans `BRUMESH_ROLE`, réactivez les minuteries et rapatriez les données par le tunnel.
 
 ## Wardriving

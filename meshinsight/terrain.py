@@ -19,6 +19,7 @@ MAX_LOSS_DB = 18.0
 REPEATER_HEIGHT_M = 15.0
 OBSERVER_HEIGHT_M = 5.0
 HANDHELD_HEIGHT_M = 1.5
+MAX_SAMPLES = 160
 
 
 class Terrain:
@@ -29,6 +30,8 @@ class Terrain:
         self.cols, self.rows = data["size"]
         self.values = data["elevation_m"]
         self.mhz = data.get("mhz", 868.0)
+        # elevation samples along a profile at most (every half grid step until then)
+        self.max_samples = int(data.get("max_samples", MAX_SAMPLES))
         if (min(self.rows, self.cols) < 2 or min(self.dx, self.dy) <= 0
                 or len(self.values) != self.rows * self.cols
                 or not all(isinstance(z, (int, float)) and math.isfinite(z) for z in self.values)):
@@ -62,7 +65,7 @@ class Terrain:
         if d_m < 100:
             return 0.0
         wavelength = 299.792458 / self.mhz
-        n = max(2, min(160, math.ceil(d_m / (self.data["step_km"] * 500))))
+        n = max(2, min(self.max_samples, math.ceil(d_m / (self.data["step_km"] * 500))))
         worst = -math.inf
         for i in range(1, n):
             t = i / n

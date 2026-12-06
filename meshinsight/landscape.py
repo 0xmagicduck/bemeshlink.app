@@ -468,20 +468,24 @@ _CACHE: dict = {}
 
 
 def grids(path=DEFAULT_PATH, center=None, radius_km: float | None = None, *, terrain_margin_km: float = 10.0,
-          clutter_margin_km: float = 2.0):
+          clutter_margin_km: float = 2.0, terrain_step_m: float = 500.0, max_samples: int | None = None):
     """(full Terrain, full Clutter, regional Terrain, regional Clutter) from the landscape file, or
     None when it is missing or does not cover ``center``. Loaded once per process and file
-    version: the history backfill builds an Analyzer per day."""
+    version: the history backfill builds an Analyzer per day. ``terrain_step_m`` and
+    ``max_samples`` set the full terrain's resolution and profile length (the radio links,
+    the learned layer and, with an array backend, the coverage map read it)."""
     from .terrain import Terrain
     p = Path(path)
     try:
-        key = (str(p.resolve()), p.stat().st_mtime)
+        key = (str(p.resolve()), p.stat().st_mtime, terrain_step_m, max_samples)
     except OSError:
         return None
     hit = _CACHE.get(key)
     if hit is None:
         land = Landscape.load(p)
-        t, c = land.full()
+        t, c = land.full(terrain_step_m)
+        if max_samples:
+            t["max_samples"] = int(max_samples)
         _CACHE.clear()
         hit = _CACHE[key] = {"land": land, "full": (Terrain(t), CL.Clutter(c)), "crops": {}}
     land = hit["land"]

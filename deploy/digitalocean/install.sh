@@ -60,6 +60,19 @@ if [ "$ROLE" = home ]; then
     printf '[Unit]\nRequires=wg-quick@wg0.service\nAfter=wg-quick@wg0.service\n' \
         > /etc/systemd/system/caddy.service.d/relay.conf
 fi
+# The analyses run on /opt/brumesh/python3: with an NVIDIA GPU on the home server, a venv holding
+# the array extras (NumPy, SciPy, CuPy, XGBoost: coverage maps and the learned layer on the GPU,
+# meshinsight/accel.py), elsewhere the system Python and the pure standard-library paths.
+if [ "$ROLE" = home ] && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    if [ ! -x "$APP/gpu-venv/bin/python" ]; then
+        python3 -m venv --system-site-packages "$APP/gpu-venv"
+    fi
+    "$APP/gpu-venv/bin/pip" install -q --upgrade numpy scipy xgboost 'cupy-cuda12x[ctk]'
+    ln -sfn "$APP/gpu-venv/bin/python" "$APP/python3"
+else
+    ln -sfn /usr/bin/python3 "$APP/python3"
+fi
+install -d -o brumesh -g caddy -m 0700 "$ROOT/data/cupy-cache"
 ln -s "$next" "$APP/.current-$release"
 mv -Tf "$APP/.current-$release" "$APP/current"
 systemctl daemon-reload
