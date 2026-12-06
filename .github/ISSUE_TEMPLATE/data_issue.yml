@@ -1,0 +1,60 @@
+name: Constat douteux
+description: Un chiffre ou un statut du tableau de bord semble faux (répéteur en panne qui fonctionne, mauvais relais, score incohérent…).
+title: "[Donnée] "
+labels: ["data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Les modèles infèrent beaucoup de choses à partir de ce que les observateurs entendent. Un constat faux nous aide à les améliorer. Avant de signaler, vérifiez l'**heure de génération** dans l'en-tête de la page : un analyseur en direct peut voir des annonces plus récentes.
+  - type: input
+    id: page
+    attributes:
+      label: Lien vers la vue
+      description: Copiez l'URL de la page, avec son ancre (par exemple `#node=<clé>` ou `#map?…`).
+      placeholder: "https://brumesh.arborisis.com/#node=a1b2c3…"
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Nœud concerné
+      description: Nom et clé publique (ou préfixe) du répéteur ou de l'observateur.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type de constat
+      options:
+        - Vivacité (marqué en panne, incertain, ou en service à tort)
+        - Attribution des relais / chemin
+        - Signal, portée ou marge radio
+        - Couverture (« Puis-je me connecter ici ? »)
+        - Horloge
+        - Planificateur ou préfixes
+        - Score ou pilier
+        - Autre
+    validations:
+      required: true
+  - type: textarea
+    id: shown
+    attributes:
+      label: Ce que le tableau de bord affiche
+      description: Copiez le chiffre ou le statut, et l'heure de génération de la page.
+    validations:
+      required: true
+  - type: textarea
+    id: reality
+    attributes:
+      label: Ce que vous constatez
+      description: Comment le savez-vous ? (accès au nœud, autre analyseur, mesure sur le terrain…)
+    validations:
+      required: true
+  - type: dropdown
+    id: instance
+    attributes:
+      label: Instance
+      options:
+        - brumesh.arborisis.com (production)
+        - Instance régionale belge
+        - GitHub Pages
+        - Instance locale

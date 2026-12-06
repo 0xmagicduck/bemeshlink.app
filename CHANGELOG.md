@@ -1,0 +1,162 @@
+# Journal des modifications
+
+Les changements notables de `meshinsight` sont consignés ici, du plus récent au plus ancien. Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros de version sont expliqués dans [CONTRIBUTING.md](CONTRIBUTING.md#versions).
+
+Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
+
+## [Non publié]
+
+### Ajouté
+
+- Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
+
+## 2.14.2 — 2026-12-06
+
+### Modifié
+
+- **Wardrive** : ping intelligent dans le client du navigateur. Un ping automatique attend quand le carré de 100 m a déjà été mesuré aujourd'hui par ce téléphone, ou quand la cellule publiée contient déjà 10 pings sur 30 jours. « Ping maintenant » envoie toujours.
+
+## 2.14.1 — 2026-12-06
+
+### Corrigé
+
+- **Couche apprise** : l'historique des liens est noté avec la physique de la fenêtre courante, au lieu d'un modèle radio réajusté sur des jours fusionnés (ajustement dégénéré, exposant de perte jusqu'à sa borne).
+
+## 2.14 — 2026-12-06
+
+### Ajouté
+
+- **Couche apprise** : entraînement sur tous les jours de liens conservés (nouvelle table `link_days`, sous-commande `learn-history`).
+- `landscape.py` : grille de 250 m sur toute la Belgique (sol, hauteur des obstacles, couverture), à partir du LiDAR flamand, bruxellois et wallon, et de Copernicus GLO-90 ailleurs.
+
+## 2.13 — 2026-12-06
+
+### Ajouté
+
+- **Couche apprise** (`learn.py`, `ml.py`) : arbres boostés en Python pur sur la vraisemblance des liens, au-dessus du modèle physique. Activée pour les appareils portatifs une fois validée par le wardriving.
+
+## 2.12.1 — 2026-12-05
+
+### Modifié
+
+- **Wardrive** : chaque tableau de bord régional affiche sa propre clé publique. Tous écrivent dans le même `wardrive.db`.
+
+## 2.12 — 2026-12-05
+
+### Ajouté
+
+- **Wardrive** depuis le navigateur, sans MeshMapper : onglet « Mesurer », radio compagnon en Web Bluetooth, GPS du téléphone, envoi par la porte publique.
+
+## 2.11.1 — 2026-12-05
+
+### Modifié
+
+- **Wardrive** : tout le monde peut contribuer avec une clé publique connue (`brumesh` par défaut), limitée en débit par client.
+
+## 2.11 — 2026-12-05
+
+### Ajouté
+
+- **Wardrive** : envois au format « Custom API » de MeshMapper (`POST /api/v1/wardrive`, `serve --wardrive-db`) et confrontation du modèle de couverture aux mesures du terrain.
+
+## 2.10 — 2026-12-05
+
+### Modifié
+
+- **Portée** : appareils portatifs dans la rue à −20 dB (fenêtre −10 dB), bâtiments et arbres issus du LiDAR (`clutter.py`). « Puis-je me connecter ici ? » était trop optimiste.
+
+## 2.9 — 2026-12-05
+
+### Modifié
+
+- **Planificateur** : planifie pour les habitants (`population.py`, Kontur Population), dans les trous entre répéteurs et sur le vrai graphe des relais.
+
+### Corrigé
+
+- Une instance régionale peut reconstruire sa mémoire des liens à partir des observations partagées (`memory-rebuild --region-code --observations-db`).
+- La vivacité reste « indisponible » pour une région sans répéteur en service, au lieu de valoir 0.
+
+## 2.8 — 2026-12-05
+
+### Modifié
+
+- **Audit** : le pilier RF repose sur la probabilité de lien plutôt que sur une marge mal contrainte par les données. Les tableaux de bord régionaux reçoivent toutes les données.
+
+### Ajouté
+
+- Tableaux de bord MeshCore belges par région, annuaire national multilingue et sous-domaines régionaux (déploiement).
+
+## 2.7 — 2026-12-05
+
+### Ajouté
+
+- **Paquets** : explorateur des 250 derniers paquets régionaux avec leur arbre de propagation résolu (`packets.json`, `/api/v1/packets`).
+
+### Corrigé
+
+- L'ajustement du modèle radio converge de nouveau.
+- L'historique du score réseau est dédoublonné par horodatage d'instantané (#1).
+
+## 2.6 — 2026-12-05
+
+### Modifié
+
+- **Résolveur** : chemin conjoint le plus probable, a priori de distance appris, mémoire des liens (demi-vie de 7 jours) et contrôle intégré.
+
+## 2.5 — 2026-12-05
+
+### Ajouté
+
+- **Préfixes** : choix d'un préfixe de hachage de chemin libre pour un nouveau répéteur (`/api/v1/prefixes/suggest`).
+
+## 2.4 — 2026-12-05
+
+### Ajouté
+
+- **Historique** : disponibilité par répéteur sur 7 et 30 jours, pannes, MTBF, MTTR et fiche répéteur enrichie (`history.json`).
+
+### Corrigé
+
+- Les répéteurs retirés ne comptent plus dans la disponibilité moyenne.
+
+## 2.3 — 2026-12-05
+
+### Ajouté
+
+- **Couverture** : « Puis-je me connecter ici ? », probabilité de joindre le maillage principal selon l'appareil, carte de portée (`/api/v1/reach`).
+
+## 2.2 — 2026-12-05
+
+### Modifié
+
+- **Tableau de bord** : mode Simple par défaut, synthèse en langage clair (`summary.py`), mode Expert regroupé.
+
+## 2.1 — 2026-12-04
+
+### Modifié
+
+- **Tableau de bord** : interface découpée en modules `web/js/NN-*.js`, liens profonds (`#vue?k=v`, `#node=<clé>`), recherche et graphiques tactiles.
+
+## 2.0 — 2026-12-04
+
+### Modifié
+
+- **Rapport v2** (`schema_version: 2`) : un seul modèle radio censuré pour tous les effets de nœud, EM convergé avec démarrage à chaud.
+
+## 1.2 — 2026-12-04
+
+### Ajouté
+
+- Relief de Bruxelles (Copernicus EU-DEM), PWA bilingue hors ligne, alertes, API JSON avec OpenAPI, MCP sur stdio et HTTP, déploiement DigitalOcean.
+- Page de référence OpenAPI, configuration MCP et liens directs depuis le tableau de bord.
+
+## 1.1 — 2026-12-04
+
+### Modifié
+
+- Horloges des répéteurs à partir de toute la série d'annonces signées (`clock.py`), vivacité fondée sur le taux de panne, exécution sur GitHub toutes les 15 minutes.
+
+## 1.0 — 2026-12-04
+
+- Première version : refonte de BruMesh Health au niveau du paquet. Décodeur local avec contrôle du hachage, vérification Ed25519 des annonces, sources CoreScope, MQTT, radio compagnon et JSONL, résolution probabiliste des sauts, vivacité débiaisée des observateurs, signal à effets fixes, topologie.
+- Peu après : carte géographique Leaflet (empreinte SRI vérifiée) et vivacité plus stable.

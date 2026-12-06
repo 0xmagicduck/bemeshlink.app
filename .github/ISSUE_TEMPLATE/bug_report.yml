@@ -1,0 +1,65 @@
+name: Bug
+description: Quelque chose plante ou se comporte mal (CLI, API, MCP, tableau de bord, déploiement).
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de prendre le temps de signaler un problème. Si c'est un **chiffre** du tableau de bord qui vous semble faux, utilisez plutôt le modèle « Constat douteux ». Pour une faille de sécurité, suivez [SECURITY.md](https://github.com/0xmagicduck/brumesh-insight/blob/main/SECURITY.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Composant
+      options:
+        - Collecte / sources / décodeur
+        - Analyse / modèles
+        - Tableau de bord
+        - API HTTP / OpenAPI
+        - MCP
+        - Wardriving
+        - Déploiement (GitHub Pages, DigitalOcean)
+        - Autre
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Ce qui se passe
+      description: Décrivez le problème. Copiez le message d'erreur ou la trace complète s'il y en a une.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ce qui devrait se passer
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Pour reproduire
+      description: Commandes lancées, URL ouverte, configuration utilisée (sans secret).
+      placeholder: |
+        1. python3 -m meshinsight --config config.json analyze --out site
+        2. ouvrir http://localhost:8000/#map
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`meta.version` dans report.json, `/api/v1/meta`, ou le commit (`git rev-parse --short HEAD`)."
+      placeholder: "2.14.2"
+  - type: input
+    id: env
+    attributes:
+      label: Environnement
+      description: Python, système, navigateur si c'est le tableau de bord.
+      placeholder: "Python 3.12, Ubuntu 24.04, Firefox 140"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Autres informations
+      description: Captures d'écran, extraits de journaux, etc.

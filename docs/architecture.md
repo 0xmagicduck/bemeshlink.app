@@ -1,0 +1,136 @@
+# Architecture de meshinsight
+
+Ce document sert de carte pour s'orienter dans le code. Les choix de modélisation (pourquoi tel modèle, avec quelles hypothèses) sont expliqués dans le [README](../README.md). Les conventions de contribution se trouvent dans [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Vue d'ensemble
+
+```
+ sources/                 store.py                analysis.py               cli.py: cmd_analyze
+┌───────────────┐       ┌─────────────┐        ┌──────────────────┐       ┌────────────────────────┐
+│ CoreScope     │       │ SQLite      │        │ Analyzer.run()   │       │ report.json            │
+│ MQTT          │ hex → │ packets     │ ─────→ │  modèles         │ ────→ │ index.html (fr)        │
+│ compagnon     │       │ observations│        │  spécialisés     │ dict  │ index.en.html          │
+│ JSONL         │       │ nodes …     │ ←───── │  persist()       │       │ api*.html, openapi.json│
+└───────────────┘       └─────────────┘ mémoire└──────────────────┘       │ history/packets/alerts │
+       decoder.py (hachage vérifié)            (scores, liens, séries)    └───────────┬────────────┘
+                                                                                      │
+                                                                       api.py (HTTP) · mcp.py (stdio/HTTP)
+```
+
+1. **Ingestion.** Chaque source fournit des paquets bruts en hexadécimal. `decoder.py` les décode et recalcule le hachage MeshCore : un paquet dont le hachage ne correspond pas est rejeté. Une transmission devient **un paquet** plus **N observations** (une par observateur, avec SNR, RSSI et chemin). Les sources sont dédoublonnées par hachage et gardent chacune leur curseur.
+2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`.
+3. **Analyse.** `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner → coverage → report → history → prefixes → packets`. Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires et la mémoire des liens du résolveur : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
+4. **Sortie.** `cmd_analyze` prépare tous les fichiers dans un dossier temporaire, puis les échange atomiquement avec `--out`. Un lecteur ne voit jamais un site à moitié écrit.
+5. **Service.** `api.py` et `mcp.py` sont des vues en lecture seule sur un `report.json` publié. Ils le relisent quand le collecteur le remplace. Seule exception : l'API reçoit les envois de wardriving dans une base séparée, `wardrive.db`, que `analyze` lit ensuite à côté de `mesh.db`.
+
+## Principes transversaux
+
+- **Bibliothèque standard uniquement** pour le cœur. Les extras (`mqtt`, `companion`, `push`) sont importés paresseusement.
+- **Le temps est une entrée.** L'analyseur reçoit `now`. Pour rejouer un magasin hors ligne, passez `now = max(observations.ts)`.
+- **La vivacité se mesure en exposition des observateurs**, pas en heures murales : un répéteur n'est pas « en panne » parce que l'observateur qui l'entendait s'est tu.
+- **Le rapport est un contrat.** `schema_version` (actuellement 2) change seulement en cas d'incompatibilité. Le tableau de bord, l'API, le MCP et les instances régionales lisent tous le même dictionnaire.
+- **Le tableau de bord est autonome** : un seul fichier HTML, données comprises, utilisable depuis GitHub Pages ou hors ligne (PWA).
+
+## Carte des modules
+
+### Ingestion et stockage
+
+| Module | Rôle |
+|---|---|
+| `decoder.py` | Format filaire MeshCore : en-tête, transport, chemins de 1 à 3 octets, ADVERT, TRACE, CONTROL, hachage de paquet |
+| `ed25519.py` | Vérification Ed25519 (RFC 8032) en Python pur, pour les signatures des annonces |
+| `store.py` | Magasin SQLite (WAL), dédoublonnage, curseurs, rétention |
+| `sources/corescope.py` | Une instance CoreScope (par ex. ON8AR) comme flux de paquets bruts, avec rattrapage par tranches |
+| `sources/mqtt.py` | Broker `meshcoretomqtt` (extra `mqtt`) |
+| `sources/companion.py` | Votre radio compagnon comme observateur (extra `companion`) |
+| `sources/jsonl.py` | Journaux JSON ligne par ligne, de n'importe quel outil de capture |
+| `sources/common.py` | Fonctions partagées par les collecteurs de flux |
+| `archive.py` | Instantanés SQLite cohérents, avec somme de contrôle et restauration testée |
+
+### Modèles
+
+| Module | Rôle |
+|---|---|
+| `analysis.py` | Orchestrateur : vivacité, topologie, temps d'antenne, collisions, piliers du score, constats, assemblage du rapport |
+| `resolve.py` | Résolution probabiliste des sauts sur l'arbre de propagation de chaque flood (marginales, paires, chemin conjoint, mémoire des liens) |
+| `signal.py` | Modèle SNR à effets fixes émetteur + récepteur + distance, débiaisé des observateurs |
+| `radio.py` | Calibration des récepteurs et modèle de lien censuré et hiérarchique |
+| `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens, corrigés par le wardriving |
+| `graph.py` | Topologie : Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement |
+| `clock.py` | Santé des horloges, à partir des horodatages signés des annonces (dérive, redémarrages) |
+| `history.py` | Disponibilité par répéteur sur 7 et 30 jours, pannes, MTBF, MTTR |
+| `coverage.py` | « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal |
+| `planner.py`, `population.py` | Où placer un répéteur ou un observateur, pondéré par les habitants atteints |
+| `prefixes.py` | Préfixes de hachage de chemin libres pour un nouveau répéteur |
+| `packets.py` | Explorateur des derniers paquets régionaux et de leur arbre résolu (`packets.json`) |
+| `wardrive.py` | Envois compatibles MeshMapper et confrontation du modèle de couverture au terrain |
+| `summary.py` | Synthèse en langage clair et action suggérée pour chaque constat |
+| `alerts.py` | Règles d'alerte partagées et Web Push facultatif (`alerts.json`) |
+
+### Géographie et terrain
+
+| Module | Rôle |
+|---|---|
+| `geo.py` | Distances (haversine) et temps d'antenne LoRa (formule Semtech) |
+| `terrain.py` | Grille d'altitude Copernicus en cache et diffraction sur arête unique |
+| `clutter.py` | Bâtiments et arbres autour d'un appareil (LiDAR), perte au niveau de la rue |
+| `landscape.py` | Grille de 250 m sur toute la Belgique : sol, hauteur des obstacles, couverture |
+| `belgium.py` | Zones administratives belges utilisées pour les instances régionales |
+
+### Sortie et service
+
+| Module | Rôle |
+|---|---|
+| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `push-keys`, `mqtt`, `companion`, `import`) |
+| `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
+| `render.py` | Page HTML autonome : remplace `__JS__`, `__DATA__`, `__CSS__`, `__LEAFLET_JS__`… dans `web/index.html` |
+| `directory.py` | Annuaire belge, construit à partir du registre utilisé par le déploiement |
+| `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
+| `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio) |
+
+### Données embarquées
+
+| Fichier | Contenu |
+|---|---|
+| `brussels-eudem.json` | Relief de Bruxelles, 49 × 49 points à 1 km (Copernicus EU-DEM v1.1) |
+| `brussels-clutter.json` | Bâti et végétation de Bruxelles |
+| `belgium-boundaries.json`, `belgium-regions.json` | Limites administratives et définition des instances régionales |
+| `belgium-population.json.gz` | Habitants par hexagone H3 (Kontur Population, CC BY 4.0), produit par `scripts/build_population.py` |
+
+`cmd_analyze` ne se replie sur les grilles bruxelloises que si la région configurée a la taille de Bruxelles et y est centrée.
+
+## Le tableau de bord
+
+```
+web/index.html          gabarit (__LANG__, __TITLE__, __CSS__, __JS__, __DATA__…)
+web/js/00-core.js       données, tr(), utilitaires partagés
+web/js/10-…  → 99-main.js   un module par vue, concaténés dans l'ordre des noms
+web/style.css           thèmes clair et sombre
+web/fr.json             traductions françaises (langue par défaut)
+web/vendor/             Leaflet 1.9.4 (vérifié par empreinte SRI)
+web/sw.js, manifest*    PWA hors ligne
+web/api.*, belgium.*    page API et annuaire belge
+web/method.*.html       page méthodologie
+```
+
+`render.py: bundle_js()` enveloppe tous les fichiers `web/js/*.js` dans une seule fonction en mode strict. Ils partagent donc la même portée, et un module peut utiliser ce qu'un module de préfixe inférieur a défini. Pour ajouter une vue :
+
+1. créez `web/js/6X-ma-vue.js` avec un préfixe qui le place après ses dépendances ;
+2. ajoutez le bouton d'onglet (`data-tab`) et sa `<section class="panel" id="tab-…">` dans `web/index.html`, puis enregistrez la vue dans `VIEWS` et `ROUTES` de `40-router.js` (et dans `EXPERT_ONLY` si elle n'existe qu'en mode Expert) ;
+3. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `web/fr.json` ;
+4. lancez `python3 -m unittest tests.test_i18n tests.test_report_v2`, puis `analyze --out site` pour vérifier la page dans un navigateur, en thème clair et sombre.
+
+## Déploiements
+
+| | GitHub Pages | DigitalOcean (production) |
+|---|---|---|
+| Déclencheur | cron toutes les 15 min, push sur `main` | minuteries systemd |
+| Historique | cache Actions (`data/`) | volume `/srv/brumesh/data`, sauvegardes Spaces |
+| Définition | `.github/workflows/pages.yml` | `deploy/digitalocean/` (Terraform, `install.sh`, unités systemd, Caddy) |
+| Instances régionales | non | oui (`regions.py`, `brumesh-region-api@.service`) |
+
+Les deux historiques sont indépendants : leurs chiffres peuvent légèrement différer.
+
+## Tests
+
+`tests/` contient un fichier par domaine (`test_resolve.py`, `test_liveness.py`, `test_radio.py`…). Il contient aussi des scénarios de bout en bout (`test_scenarios.py` : vraie panne contre panne d'observateur), les contrôles de déploiement (`test_deploy.py`) et de traduction (`test_i18n.py`). Les paquets réels servant aux tests sont dans `tests/fixtures/`. `tests/js/` contient le banc Node.js du client de wardriving.
