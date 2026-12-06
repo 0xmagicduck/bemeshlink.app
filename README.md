@@ -2,6 +2,7 @@
 
 [![ci](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml)
 [![meshinsight](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dépendances](https://img.shields.io/badge/d%C3%A9pendances-biblioth%C3%A8que%20standard-brightgreen)
 
@@ -429,3 +430,20 @@ Les contributions sont bienvenues : corrections, nouveaux modèles, traductions,
 - [docs/architecture.md](docs/architecture.md) : la chaîne de traitement et le rôle de chaque module.
 - [CHANGELOG.md](CHANGELOG.md) : ce qui a changé à chaque version.
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) et [SECURITY.md](SECURITY.md) : règles de la communauté et signalement des failles.
+
+## Licence
+
+Le code de `meshinsight` est distribué sous [licence MIT](LICENSE) : tout le monde peut l'utiliser, le copier, le modifier et le redistribuer, y compris à des fins commerciales, à condition de conserver la mention de copyright et le texte de la licence.
+
+Les éléments tiers embarqués gardent leur propre licence et leur attribution :
+
+| Élément | Fichier | Source et licence |
+|---|---|---|
+| Leaflet 1.9.4 | `meshinsight/web/vendor/` | © Vladimir Agafonkin, CloudMade, licence BSD-2-Clause |
+| Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
+| Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |
+| Population | `meshinsight/belgium-population.json.gz` | Kontur Population 2023-11-01, CC BY 4.0 |
+| Limites administratives | `meshinsight/belgium-boundaries.json` | Statbel, via [belgium-topojson](https://github.com/bmesuere/belgium-topojson) |
+| Fond de carte (chargé en ligne) | — | © les contributeurs d'OpenStreetMap, ODbL |
+
+Si vous redistribuez ces fichiers de données, conservez leur attribution.

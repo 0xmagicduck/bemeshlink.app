@@ -23,7 +23,7 @@ Merci de votre intérêt pour `meshinsight`. Ce guide réunit tout ce qu'il faut
 - **Changement de modèle, de score ou de format du rapport** : ouvrez d'abord une issue. Ces changements modifient les chiffres publiés et l'historique accumulé (voir [Versions](#versions)), il vaut donc mieux en discuter avant d'écrire le code.
 - **Faille de sécurité** : ne l'ouvrez pas en public. Suivez [SECURITY.md](SECURITY.md).
 
-En participant, vous acceptez le [code de conduite](CODE_OF_CONDUCT.md).
+En participant, vous acceptez le [code de conduite](CODE_OF_CONDUCT.md). Toute contribution est publiée sous la [licence MIT](LICENSE) du projet.
 
 ## Mettre en place l'environnement
 
@@ -112,7 +112,7 @@ python3 -m unittest tests.test_resolve.TestX.test_y         # un test
 
 ### Branches
 
-`main` est toujours publiable : chaque push qui touche au code republie GitHub Pages. Travaillez sur une branche nommée `<domaine>/<sujet-court>`, en minuscules et avec des tirets :
+`main` est toujours publiable : chaque push qui touche au code republie GitHub Pages. La branche est **protégée** : on n'y pousse pas directement, tout passe par une pull request dont la CI est verte, et ni l'historique réécrit (`push --force`) ni la suppression ne sont acceptés. Travaillez sur une branche nommée `<domaine>/<sujet-court>`, en minuscules et avec des tirets :
 
 | Préfixe | Usage | Exemple |
 |---|---|---|
@@ -160,11 +160,11 @@ Chaque changement versionné ajoute son entrée en tête de [CHANGELOG.md](CHANG
 1. Partez de `main` à jour (`git fetch origin && git rebase origin/main`). `main` avance souvent : rebasez avant de pousser, sans jamais forcer par-dessus le travail des autres.
 2. Gardez la PR centrée sur un seul sujet. Une refonte et une correction font deux PR.
 3. Remplissez le modèle : **Summary** (ce qui change et pourquoi), **Checks** (commandes lancées, résultats, mesures), captures d'écran pour tout changement visible du tableau de bord (clair et sombre si le style change).
-4. La CI doit être verte.
+4. La CI doit être verte : les cinq vérifications (`tests (Python 3.10)` à `tests (Python 3.13)` et `package`) sont obligatoires pour fusionner.
 5. Mettez à jour la documentation concernée : README pour un comportement visible, `deploy/digitalocean/README.md` pour la production, `CHANGELOG.md` pour un changement versionné.
 6. Liez l'issue (`Closes #12`).
 
-Le mainteneur relit, demande des changements au besoin, puis fusionne. Les branches fusionnées peuvent être supprimées.
+Le mainteneur relit, demande des changements au besoin, puis fusionne. La branche de la PR est supprimée automatiquement après la fusion. Pour la reprendre, recréez-la depuis `main`.
 
 ### Liste de vérification de la relecture
 
