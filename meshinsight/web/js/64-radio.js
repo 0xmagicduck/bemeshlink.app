@@ -111,6 +111,8 @@
       [tr("Heard links, mean SNR error"), cv.rmse_heard_physical === null || cv.rmse_heard_physical === undefined ? "—" : `${fmt(cv.rmse_heard_physical, 1)} → ${fmt(cv.rmse_heard_learned, 1)} dB`,
         tr`${compact(cv.n_heard)} links heard, physical → learned`],
       [tr("Handhelds"), hand.applied ? tr("applied") : tr("waiting for wardriving"), tr`${L.rounds} trees, retrained ${when} · shadowing left ${fmt(L.tau, 1)} dB`],
+      ...(cv.device ? [[tr("Street links (discoveries)"), cv.device.applied ? `${fmtS(cv.device.gain_per_link, 3)} nat` : tr("not learned"),
+        tr`${compact(cv.device.n_links)} links from MeshMapper discoveries, held out by squares of ${fmt(cv.device.block_km, 1)} km`]] : []),
       ...(L.history ? [[tr("Link history"), tr`${L.history.days} days`, tr`${compact(L.history.links)} pairs, ${compact(L.history.heard)} heard, ${fmt(L.history.days_per_link, 1)} days each on average`]] : []),
     ])}</section><div class="grid2"><div><h3>${esc(tr("What the trees use"))}</h3><div id="ra-learned-imp"></div></div>
       <div><h3>${esc(tr("Directions that differ most"))}</h3><div id="ra-learned-sec"></div></div></div>`;

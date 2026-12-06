@@ -12,8 +12,8 @@
   const WD_CAL = {
     applied: tr("applied to the coverage map and the planner"),
     "too-few-pings": tr("not applied yet: too few pings"),
-    "no-gain": tr("not applied: it does not predict the days left out better"),
-    "one-fold": tr("not applied: pings from a single contributor-day cannot be checked against others"),
+    "no-gain": tr("not applied: it does not predict the squares left out better"),
+    "one-fold": tr("not applied: the pings all fall in one group of squares and cannot be checked against others"),
     disabled: tr("not applied: switched off in the configuration"),
   };
   function wardriveJoin(W) {
@@ -27,6 +27,7 @@
         ${link ? `<li>${esc(tr("Copy this link, then tap Import from Clipboard:"))} <span class="wd-url"><code>${esc(link)}</code>${copy(link)}</span></li>` : ""}
         <li>${esc(key ? tr("Or type the URL and the public key:") : tr("Or type the URL, with the key you were given:"))} <span class="wd-url"><code>${esc(url)}</code>${copy(url)}</span>${key ? ` <span class="wd-url"><code>${esc(key)}</code>${copy(key)}</span>` : ""}</li>
         <li>${esc(tr("Leave Include Contact Key on, and map as usual. Every upload MeshMapper accepts is also sent here."))}</li>
+        <li>${esc(tr("Discovery pings are the most useful: each answer names the repeater and the SNR it was heard at, and the learned model trains on them directly."))}</li>
       </ol>
       <p class="muted">${esc(tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export."))}</p>`;
   }
@@ -90,19 +91,28 @@
     }
   }
   const WD_LEARN = {
-    applied: tr("applied: it predicts the days left out better"),
+    applied: tr("applied: it predicts the squares left out better"),
     "too-few-pings": tr("waiting: too few pings to judge"),
-    "no-gain": tr("not applied: it does not predict the days left out better"),
-    "one-fold": tr("waiting: pings from a single contributor-day cannot be checked against others"),
+    "no-gain": tr("not applied: it does not predict the squares left out better"),
+    "one-fold": tr("waiting: the pings all fall in one group of squares and cannot be checked against others"),
     unavailable: tr("no learned layer in this snapshot"),
     disabled: tr("switched off in the configuration"),
   };
+  // the street links the learned layer trained on (learn.py street_stage): MeshMapper discoveries
+  function wdStreet() {
+    const dev = D.learned?.device, cvd = D.learned?.cv?.device;
+    if (!dev || !dev.links) return "";
+    const lv = dev.level_db || {};
+    const state = cvd && cvd.applied ? tr`learned: ${fmtS(cvd.gain_per_link, 3)} nats per link on the squares left out`
+      : tr("not learned: no gain on the squares left out");
+    return `<p><b>${esc(tr("Street links (discoveries)"))}</b> · ${esc(tr`${compact(dev.links)} links measured from the street to ${dev.repeaters} repeaters, ${compact(dev.heard)} of them answered`)} · ${esc(state)} · ${esc(tr`handheld ${fmtS(lv.handheld, 1)} dB, external antenna ${fmtS(lv.external, 1)} dB over the assumed offset`)}</p>`;
+  }
   function wdLearn(W) {
     const L = W.learned || {}, F = W.field || {};
     const row = (name, s) => (s ? `<tr><td>${esc(name)}</td><td class="num">${fmt(s.log_loss, 3)}</td><td class="num">${pct(s.predicted)}</td><td class="num">${pct(s.observed)}</td></tr>` : "");
-    $("#wd-learn").innerHTML = `<p><b>${esc(tr("Learned layer for handhelds"))}</b> · ${esc(WD_LEARN[L.reason] || L.reason || "—")}</p>
+    $("#wd-learn").innerHTML = `${wdStreet()}<p><b>${esc(tr("Learned layer for handhelds"))}</b> · ${esc(WD_LEARN[L.reason] || L.reason || "—")}</p>
       <p><b>${esc(tr("Local correction"))}</b> · ${esc(WD_LEARN[F.reason] || F.reason || "—")}${F.n_cells ? " · " + esc(tr`${compact(F.n_cells)} cells of ${fmt((F.step_km || 0) * 1000, 0)} m`) : ""}</p>
-      <table class="data mini"><thead><tr><th>${esc(tr("Prediction, days left out"))}</th><th class="num">${esc(tr("Log loss"))}</th><th class="num">${esc(tr("Predicted"))}</th><th class="num">${esc(tr("Answered"))}</th></tr></thead><tbody>
+      <table class="data mini"><thead><tr><th>${esc(tr("Prediction, squares left out"))}</th><th class="num">${esc(tr("Log loss"))}</th><th class="num">${esc(tr("Predicted"))}</th><th class="num">${esc(tr("Answered"))}</th></tr></thead><tbody>
       ${row(tr("Physical model"), L.physical)}${row(tr("With the learned layer"), L.learned)}
       ${row(tr("Before the local correction"), F.cross_validated?.model)}${row(tr("After the local correction"), F.cross_validated?.corrected)}</tbody></table>`;
   }
@@ -120,8 +130,9 @@
     $("#wd-kpis").innerHTML = kpiHtml([
       [tr("Pings in the region"), compact(T.n || 0), tr`over ${W.days} days · ${W.contributors} contributor(s) · last ${days(W.last_ts)}`],
       [tr("Answered by a repeater"), pct(T.n ? T.success / T.n : NaN), tr`the model expected ${pct(S.model?.predicted)}`],
-      [tr("Handheld in the street"), `${fmtS(C.fitted_offset_db, 1)} dB`, tr`fitted on the pings (± ${fmt(C.se_db, 1)} dB), against ${fmtS(W.assumed_db, 0)} dB assumed · ${WD_CAL[C.reason] || C.reason}`],
-      [tr("Log loss, days left out"), cv ? `${fmt(cv.model.log_loss, 3)} → ${fmt(cv.calibrated.log_loss, 3)}` : "—", tr("model as assumed → corrected")],
+      [tr("Handheld in the street"), `${fmtS(C.fitted_offset_db, 1)} dB`, tr`fitted on the pings (± ${fmt(C.se_db, 1)} dB), against ${fmtS(W.assumed_db, 0)} dB assumed · ${WD_CAL[C.reason] || C.reason}`
+        + (C.external_shift_db != null ? " · " + tr`external antenna ${fmtS(W.assumed_db + C.external_shift_db, 1)} dB` : "")],
+      [tr("Log loss, squares left out"), cv ? `${fmt(cv.model.log_loss, 3)} → ${fmt(cv.calibrated.log_loss, 3)}` : "—", tr("model as assumed → corrected")],
     ]);
     wdMap(W);
     $("#wd-ring").onchange = () => wdMap(W);
@@ -129,7 +140,7 @@
     wdCalib($("#wd-calib"), R.model, R.calibrated);
     wdLearn(W);
     const sc = [[tr("Model as assumed, all pings"), S.model], [tr("Corrected, fitted on all pings"), S.fitted_in_sample]];
-    if (cv) sc.push([tr`Model as assumed, ${cv.folds} groups of days`, cv.model], [tr("Corrected, each group of days predicted from the others"), cv.calibrated]);
+    if (cv) sc.push([tr`Model as assumed, ${cv.folds} groups of squares`, cv.model], [tr("Corrected, each group of squares predicted from the others"), cv.calibrated]);
     $("#wd-scores").innerHTML = `<table class="data mini"><thead><tr><th>${esc(tr("Prediction"))}</th><th class="num">${esc(tr("Log loss"))}</th><th class="num">${esc(tr("Brier"))}</th><th class="num">${esc(tr("Predicted"))}</th><th class="num">${esc(tr("Answered"))}</th></tr></thead><tbody>${
       sc.filter(([, v]) => v).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v.log_loss, 3)}</td><td class="num">${fmt(v.brier, 3)}</td><td class="num">${pct(v.predicted)}</td><td class="num">${pct(v.observed)}</td></tr>`).join("")}</tbody></table>`;
     const N = W.snr || {}, h = N.hearings || {};

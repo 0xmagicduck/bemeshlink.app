@@ -4,6 +4,7 @@ spatial field correcting what is left (wardrive.py)."""
 import json
 import math
 import random
+import statistics
 import unittest
 
 from meshinsight import learn as LR
@@ -211,11 +212,109 @@ class TestLinkLayer(unittest.TestCase):
         plain = LR.fit(*simulate(False), LR.Geo(), self.CFG)["cv"]["gain_per_link"]
         self.assertLess(plain, masked / 3)
 
+    def test_tau_follows_the_held_out_links(self):
+        self.assertEqual(LR.tau_scale({"tau_ratio": 1.01}, 8.0, 7.5), 1.0)       # out of fold the spread did not move
+        self.assertEqual(LR.tau_scale({"tau_ratio": 0.3}, 8.0, 7.5), 0.5)
+        self.assertAlmostEqual(LR.tau_scale({"tau_ratio": 0.8}, 8.0, 7.5), 0.8)
+        self.assertAlmostEqual(LR.tau_scale(None, 8.0, 4.0), math.sqrt(0.75))     # no cv: the in-sample split
+
     def test_too_few_links_is_reported(self):
         model, pairs, locs = simulate(False)
         out = LR.fit(model, pairs, {}, LR.Geo(), self.CFG)
         self.assertEqual((out["ok"], out["reason"]), (False, "not-enough-links"))
         self.assertEqual(LR.fit({"ok": False}, pairs, locs, LR.Geo())["reason"], "no-radio-model")
+
+
+def street_links(model, locs, level: float, seed: int = 11, n: int = 160):
+    """Discoveries as wardrive.device_links gives them, drawn from the fitted model: the street
+    device sits ``level`` dB over its assumed offset (-20 dB), and loses 12 dB more per decade of
+    distance than a rooftop link (what street clutter does, and what no repeater link shows)."""
+    rng = random.Random(seed)
+    P = Proj(50.85, 4.35)
+    txs = sorted(t for t in locs if t.startswith("t"))
+    out = []
+    for k in range(n):
+        lat, lon = P.ll(rng.uniform(-15, 15), rng.uniform(-15, 15))
+        for t in txs:
+            d = max(0.3, math.hypot(*(a - b for a, b in zip(P.xy(lat, lon), P.xy(*locs[t])))))
+            if d > 12:
+                continue
+            x = math.log10(d) - model["xbar"]
+            eta = model["mu"] + model["tx"].get(t, 0.0) - 20.0 + level + model["beta"] * x - 12.0 * x + rng.gauss(0, 3)
+            y, rc = [], []
+            att = 4
+            for _ in range(att):
+                v = rng.gauss(eta, 2.5)
+                if v >= 10.0:
+                    rc.append(10.0)             # pinned by the radio, no RSSI: a lower bound
+                elif v >= model["c"]:
+                    y.append(v)
+            out.append({"tx": t, "rx": f"wd:0:{k}:0", "ext": False, "lat": lat, "lon": lon, "d": d, "y": y, "rc": rc,
+                        "att": att, "succ": len(y) + len(rc), "kinds": ["wardrive"], "off": -20.0})
+    return out
+
+
+class TestStreetLinks(unittest.TestCase):
+    """MeshMapper discoveries as street-level links: wardrive.device_links, then learn.fit."""
+    A, B, C = "a" * 64, "b" * 64, "c" * 64
+
+    def disc(self, ts, lat, lon, heard, ext=False):
+        hears = [{"kind": "disc", "hop": pk[:4], "pubkey": pk, "snr": snr, "rssi": rssi, "remote_snr": None}
+                 for pk, snr, rssi in heard]
+        return {"id": ts, "type": "DISC", "ts": ts, "lat": lat, "lon": lon, "contributor": "brumesh", "contact": "0A0B0C0D",
+                "external_antenna": int(ext), "radio_freq": None, "noisefloor": -115.0, "ok": int(bool(heard)), "hears": hears}
+
+    def test_discoveries_become_street_links(self):
+        locs = {self.A: (50.852, 4.352), self.B: (50.86, 4.37), self.C: (51.10, 4.35)}
+        samples = [self.disc(1000, 50.850, 4.350, [(self.A, 5.0, -100.0), (self.B, 12.0, -80.0)]),
+                   self.disc(1100, 50.8502, 4.3501, [(self.A, 3.0, -101.0)]),
+                   self.disc(1200, 50.8501, 4.3502, []),
+                   self.disc(1300, 51.099, 4.350, [(self.C, 1.0, -110.0)])]
+        links = {(L["tx"], L["rx"]): L for L in WD.device_links(samples, locs, center=(50.85, 4.35), radius_km=40, band=None)}
+        here = [L for L in links.values() if abs(L["lat"] - 50.85) < 0.01]
+        a = next(L for L in here if L["tx"] == self.A)
+        b = next(L for L in here if L["tx"] == self.B)
+        self.assertEqual((a["y"], a["att"], a["succ"]), ([5.0, 3.0], 3, 2))
+        self.assertEqual((b["y"], b["rc"], b["att"], b["succ"]), ([], [35.0], 3, 1))   # pinned: RSSI over the floor
+        self.assertNotIn(self.C, {L["tx"] for L in here})                    # 28 km away: beyond the reach of answers
+        self.assertTrue(all(L["rx"].startswith("wd:0:") for L in links.values()))
+        capped = WD.device_links(samples, locs, center=(50.85, 4.35), radius_km=40, band=None, cfg={"disc_max_att": 2})
+        self.assertTrue(all(L["att"] <= 2 for L in capped))
+        ext = WD.device_links([{**s, "external_antenna": 1} for s in samples], locs, center=(50.85, 4.35), radius_km=40, band=None)
+        self.assertTrue(all(L["ext"] and L["rx"].startswith("wd:1:") for L in ext))
+        self.assertEqual(WD.device_links(samples[2:3], locs, center=(50.85, 4.35), radius_km=40, band=None), [])
+
+    def test_street_links_teach_the_layer_their_level_and_slope(self):
+        model, pairs, locs = simulate(True)
+        street = street_links(model, locs, level=12.0)
+        out = LR.fit(model, pairs, locs, LR.Geo(), TestLinkLayer.CFG, device=street)
+        self.assertTrue(out["applied"], out["cv"])
+        dev = out["device"]
+        self.assertEqual(dev["links"], len(street))
+        # the level is the street device's mean offset where people measured: 12 dB plus the
+        # mean of the steeper slope over those links
+        slope = statistics.fmean(-12.0 * (math.log10(L["d"]) - model["xbar"]) for L in street)
+        self.assertAlmostEqual(dev["level_db"]["handheld"], 12.0 + slope, delta=3.0)
+        cvd = out["cv"]["device"]
+        self.assertTrue(cvd["applied"], cvd)
+        self.assertGreater(cvd["gain_per_link"], cvd["repeater_trees_gain_per_link"])
+        self.assertFalse([pk for pk in out["te"] if pk.startswith("wd:")])      # street links stay out of the sectors
+        json.dumps(out, allow_nan=False)
+        # the trees now know the street slope: farther street links lose more than the physics says
+        learned = LR.Learned(out)
+        self.assertTrue(learned.street_trained)
+        a, t = (50.85, 4.35), sorted(k for k in locs if k.startswith("t"))[0]
+        near = learned.device_residual(LR.Geo(), a, locs[t], t, 1.0, h_dev=1.5, e_node=model["tx"][t], loss=None)
+        far = learned.device_residual(LR.Geo(), a, locs[t], t, 10.0, h_dev=1.5, e_node=model["tx"][t], loss=None)
+        self.assertGreater(near - far, 3.0)
+        # the street trees are gated on the receiver height: repeater links score exactly as without them
+        plain = LR.fit(model, pairs, locs, LR.Geo(), TestLinkLayer.CFG)
+        self.assertEqual(out["cv"]["gain_per_link"], plain["cv"]["gain_per_link"])
+        gb, gp = ml.GBDT.from_json(out["trees"]), ml.GBDT.from_json(plain["trees"])
+        geo = LR.Geo()
+        for L in pairs[:40]:
+            row = geo.row(locs[L["tx"]], locs[L["rx"]], L["d"], h_rx=5.0, e_tx=1.0, b_rx=0.5, te_tx=None, te_rx=None, loss=None)
+            self.assertAlmostEqual(gb.predict(row), gp.predict(row), places=9)
 
 
 # a hand-made learned layer: links from a repeater with a positive transmit effect gain 9 dB,
@@ -279,6 +378,37 @@ class TestFieldGate(unittest.TestCase):
         self.assertEqual(few["learned"]["reason"], "too-few-pings")
         self.assertEqual(self.evaluate(self.pings(20), learned=False)["learned"]["reason"], "unavailable")
 
+    def test_trained_on_these_discoveries_it_needs_their_held_out_score(self):
+        pts = {pk: list(n[:4]) for pk, n in self.nodes.items()}
+        table = {"street": (-20.0, 1.5, 6.0)}
+        pings = self.pings(600, residual=True)
+        for gain, applied in ((-0.01, False), (0.05, True)):
+            street = Reach(self.MODEL, pts, set(pts), self.center, sigma_db=3.0, table=table,
+                           learned={**LEARNED, "device": {"heard": 40}, "street_cv": {"gain_per_link": gain}})
+            out = WD.evaluate(pings, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
+                              center=self.center, radius_km=15, band=None, now=NOW, reach_learned=street)
+            self.assertEqual(out["learned"]["applied"], applied, out["learned"])
+            self.assertTrue(out["learned"]["street_trained"])
+
+    def test_one_drive_still_gets_held_out_folds(self):
+        # one phone, one afternoon: folds by contributor and day would hold a single fold
+        drive = [{**p, "contact": "0A0B0C0D", "ts": int(NOW) - k} for k, p in enumerate(self.pings(300, true_db=-8.0))]
+        out = self.evaluate(drive, learned=False)
+        self.assertGreaterEqual(out["scores"]["cross_validated"]["folds"], 3)
+        self.assertTrue(out["calibration"]["applied"], out["calibration"])
+        self.assertGreater(out["calibration"]["shift_db"], 5.0)
+
+    def test_external_antennas_get_their_own_level(self):
+        hand = self.pings(300)
+        ext = [{**p, "external_antenna": 1, "contact": "E" + p["contact"][1:]} for p in self.pings(300, true_db=-6.0)]
+        out = self.evaluate(hand + ext, learned=False)
+        cal = out["calibration"]
+        alone = self.evaluate(hand, learned=False)["calibration"]
+        self.assertAlmostEqual(cal["shift_db"], alone["shift_db"], delta=0.05)   # the car does not pull the handheld up
+        self.assertGreater(cal["external_shift_db"], cal["shift_db"] + 6.0)
+        self.assertEqual(out["tx"]["external_antenna"], 300)
+        self.assertLess(out["tx"]["n_effective_handheld"], out["tx"]["n_effective"])
+
     def test_the_field_learns_a_dead_zone(self):
         dead = (50.86, 4.36, 3.0)
         out = self.evaluate(self.pings(1500, dead=dead, true_db=-8.0))
@@ -304,6 +434,11 @@ class TestFieldGate(unittest.TestCase):
         self.assertLess(shift, -1.0)              # the trees' level for devices goes, their contrasts stay
         self.assertEqual(R2.learned.shift, shift)
         self.assertEqual(Reach(self.MODEL, pts, set(pts), self.center, sigma_db=3.0).centre_learned(10.0), 0.0)
+        # trained on street links the level is identified: nothing to centre
+        R3 = Reach(self.MODEL, pts, set(pts), self.center, sigma_db=3.0, table={"street": (-20.0, 1.5, 6.0)},
+                   learned={**LEARNED, "trees": {**TREES, "base": 4.0}, "device": {"heard": 12}})
+        self.assertEqual(R3.centre_learned(10.0), 0.0)
+        self.assertEqual(R3.learned.shift, 0.0)
 
 
 if __name__ == "__main__":

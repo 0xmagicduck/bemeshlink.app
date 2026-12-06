@@ -59,7 +59,7 @@ from collections import Counter, defaultdict
 
 from . import ml
 from .radio import _link_posterior, _silent_moments, Phi, p_open
-from .terrain import REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
+from .terrain import HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
 
 VERSION = 3
 FEATURES = ("logd", "terrain_loss", "h_rx", "e_tx", "b_rx", "te_tx", "te_rx", "clh_tx", "clc_tx", "clh_rx", "clc_rx",
@@ -88,6 +88,9 @@ DEFAULTS = {
     "te_prior": 3.0,             # sector residuals shrink towards 0 with this much information weight
     "retrain_hours": 24.0,
     "history_days": None,        # days of link history the layer trains on (None: every day kept)
+    "device_level_prior": 15.0,  # dB: spread of each device class's level around the assumed street offset
+    "device_block_km": 1.5,      # device links fall in folds by square (one drive spans several)
+    "retrain_device_growth": 0.2,  # retrain early once the device links grew by this share
     "seed": 13,
 }
 
@@ -442,6 +445,140 @@ def sector_residuals(keys, sectors, resid, weight, prior: float, leave_out=None)
     return table, per_row
 
 
+def _rmse(stats, m, F, heard):
+    """RMS error (dB) of the mean SNR of the heard links ``heard`` against m + F."""
+    if not heard:
+        return None
+    return round(math.sqrt(statistics.fmean((statistics.fmean(stats[k]["y"]) - m[k] - F[k]) ** 2 for k in heard)), 2)
+
+
+STREET_GATE_M = (HANDHELD_HEIGHT_M + OBSERVER_HEIGHT_M) / 2     # h_rx below this: a device in the street
+
+
+def gated(tree: "ml.Tree | None", value: float = 0.0) -> "ml.Tree":
+    """``tree`` (or a constant ``value``) for the rows whose receiver height is below
+    STREET_GATE_M, 0 for every other row: a new root on h_rx, missing heights going to 0."""
+    j = FEATURES.index("h_rx")
+    t = ml.Tree()
+    if tree is None:
+        t.feature, t.threshold, t.nan_left = [j, -1, -1], [STREET_GATE_M, 0.0, 0.0], [False, True, True]
+        t.left, t.right, t.value = [1, -1, -1], [2, -1, -1], [0.0, value, 0.0]
+        return t
+    m = len(tree.feature)
+    t.feature = [j] + list(tree.feature) + [-1]
+    t.threshold = [STREET_GATE_M] + list(tree.threshold) + [0.0]
+    t.nan_left = [False] + list(tree.nan_left) + [True]
+    t.left = [1] + [c + 1 if c >= 0 else c for c in tree.left] + [-1]
+    t.right = [m + 1] + [c + 1 if c >= 0 else c for c in tree.right] + [-1]
+    t.value = [0.0] + list(tree.value) + [0.0]
+    return t
+
+
+def device_levels(dev, dev_base, F, idx, stats, rho, pi, e, model, prior_db: float) -> dict:
+    """{external: dB} each device class's level over its assumed offset, on the street rows
+    ``idx`` (``F``: what the trees already predict there, aligned with idx): EM on the link
+    posteriors, shrunk towards 0 with a N(0, prior_db^2) prior."""
+    tau, omega, c, mu = model["tau"], model["omega"], model["c"], model["mu"]
+    t2 = tau * tau
+    n0 = len(stats) - len(dev)
+    lvl = {False: 0.0, True: 0.0}
+    for _ in range(4):
+        acc = {False: [0.0, 0.0], True: [0.0, 0.0]}
+        for q, k in enumerate(idx):
+            j = k - n0
+            m0 = mu + e.get(dev[j]["tx"], 0.0) + dev_base[j] + F[q]
+            E, V, _, r = posterior(stats[k], m0 + lvl[dev[j]["ext"]], tau, omega, c, rho[k], pi[k])
+            w = (1.0 - r) * max(0.0, 1.0 - V / t2)
+            a = acc[dev[j]["ext"]]
+            a[0] += w * (E - m0)
+            a[1] += w
+        lvl = {x: a[0] / (a[1] + t2 / (prior_db * prior_db)) for x, a in acc.items()}
+    return lvl
+
+
+def street_stage(gb1, dev, dev_base, dev_pos, X_dev, dev_idx, stats, rho, pi, e, model, o, params, problem, boost,
+                 predict, m_all) -> tuple[list, dict, dict]:
+    """The second stage on the street links: trees boosted on what the repeater trees ``gb1``
+    leave there, each class at its level, held out by ``device_block_km`` squares (neighbouring
+    discoveries share their shadowing). Returns (gated trees to append to gb1, {external: level
+    dB}, the held-out scores): the physics alone at the fold's level, the repeater trees alone,
+    and both stages."""
+    n0 = len(stats) - len(dev)
+    nd = len(dev)
+    prior_db = float(o["device_level_prior"])
+    tau = model["tau"]
+    F1 = [max(-CLAMP_DB, min(CLAMP_DB, v)) for v in predict(gb1, X_dev)]
+    blk = float(o["device_block_km"])
+    kx = 111.32 * math.cos(math.radians(dev_pos[0][0]))
+    split = [f"wd|{math.floor(lo * kx / blk)}|{math.floor(la * 110.574 / blk)}" for la, lo in dev_pos]
+    k_folds = int(o["folds"])
+    folds = [_fold(sq, k_folds) for sq in split]
+
+    def means(lvl, with_f1):
+        """Every row's mean (repeater rows as given), the street rows at ``lvl``, plus F1."""
+        out = list(m_all)
+        for j in range(nd):
+            out[n0 + j] = model["mu"] + e.get(dev[j]["tx"], 0.0) + dev_base[j] + lvl[dev[j]["ext"]] + (F1[j] if with_f1 else 0.0)
+        return out
+
+    m_phys = list(m_all)          # out of fold: the physics at the fold's level
+    oof2 = [0.0] * nd
+    best_rounds = []
+    for f in range(k_folds):
+        tr = [j for j in range(nd) if folds[j] != f]
+        te = [j for j in range(nd) if folds[j] == f]
+        if not te or len(tr) < 20:
+            continue
+        lvl = device_levels(dev, dev_base, [F1[j] for j in tr], [dev_idx[j] for j in tr], stats, rho, pi, e, model, prior_db)
+        base_f, phys_f = means(lvl, True), means(lvl, False)
+        for j in te:
+            m_phys[n0 + j] = phys_f[n0 + j]
+        inner = [j for j in tr if _fold("v|" + split[j], 6) == 0]
+        fit_rows = [j for j in tr if _fold("v|" + split[j], 6) != 0]
+        prob = problem(base_f)
+        rows = [dev_idx[j] for j in fit_rows]
+        val = [dev_idx[j] for j in inner]
+        gb = boost([X_dev[j] for j in fit_rows], prob.objective(rows, int(o["estep_every"])), features=list(FEATURES),
+                   X_val=[X_dev[j] for j in inner], val_loss=lambda Fv, rows_=val, p_=prob: -p_.score(rows_, Fv),
+                   early_stopping=int(o["early_stopping"]), **params)
+        best_rounds.append(len(gb.trees))
+        for j, v in zip(te, predict(gb, [X_dev[j] for j in te])):
+            oof2[j] = max(-CLAMP_DB, min(CLAMP_DB, v))
+    idx = [dev_idx[j] for j in range(nd)]
+    cvp = problem(m_phys)
+
+    def best(F):
+        t = _golden(lambda t_: -cvp.score(idx, F, t_), max(1.0, 0.4 * tau), tau * 2.0, 0.05)
+        return t, cvp.score(idx, F, t)
+
+    tau_p, ll_p = best([0.0] * nd)
+    _, ll_1 = best(F1)
+    kappa2 = _golden(lambda kp: -best([a + kp * b for a, b in zip(F1, oof2)])[1], 0.0, 1.5, 0.02)
+    F12 = [a + kappa2 * b for a, b in zip(F1, oof2)]
+    tau_l, ll_12 = best(F12)
+    heard = [j for j in range(nd) if stats[dev_idx[j]]["y"]]
+    ms = [m_phys[n0 + j] for j in range(nd)]
+    st = [stats[k] for k in idx]
+    rounds2 = max(5, int(statistics.median(best_rounds))) if best_rounds else 0
+    cv = {"n_links": nd, "n_heard": len(heard), "folds": k_folds, "block_km": blk,
+          "physical_ll": round(ll_p, 1), "repeater_trees_ll": round(ll_1, 1), "learned_ll": round(ll_12, 1),
+          "gain_per_link": round((ll_12 - ll_p) / nd, 4), "repeater_trees_gain_per_link": round((ll_1 - ll_p) / nd, 4),
+          "tau_physical": round(tau_p, 2), "tau_learned": round(tau_l, 2), "kappa": round(kappa2, 3), "rounds": best_rounds,
+          "rmse_heard_physical": _rmse(st, ms, [0.0] * nd, heard), "rmse_heard_learned": _rmse(st, ms, F12, heard)}
+    # the final street trees on every street link
+    lvl = device_levels(dev, dev_base, F1, idx, stats, rho, pi, e, model, prior_db)
+    if not rounds2 or cv["gain_per_link"] <= 0:
+        return [], lvl, {**cv, "applied": False}
+    prob = problem(means(lvl, True))
+    gb2 = boost(X_dev, prob.objective(idx, int(o["estep_every"])), features=list(FEATURES), **{**params, "n_rounds": rounds2})
+    trees = [gated(t) for t in gb2.trees]
+    for t in trees:
+        t.value = [kappa2 * v for v in t.value]
+    if gb2.base:
+        trees.append(gated(None, kappa2 * gb2.base))
+    return trees, lvl, {**cv, "applied": True}
+
+
 def _fold(key: str, k: int) -> int:
     return int.from_bytes(hashlib.blake2s(key.encode(), digest_size=4).digest(), "big") % k
 
@@ -450,13 +587,26 @@ def link_rx_height(kinds) -> float:
     return OBSERVER_HEIGHT_M if list(kinds) in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
 
 
-def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None = None, prior: dict | None = None) -> dict:
+def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None = None, prior: dict | None = None,
+        device: list[dict] | None = None) -> dict:
     """Layer 1: boosted residuals on the radio model's links (see the module docstring).
 
     ``links`` are the radio model's (radio.RadioLinks.links, with terrain_loss_db), ``locs``
     {pk: (lat, lon)}. ``prior``: an earlier fit's payload; its trees are kept (not refit) unless
     it is older than ``retrain_hours``, and only the sector residuals are updated. Returns the
-    report payload; ``applied`` says whether coverage and the planner use it."""
+    report payload; ``applied`` says whether coverage and the planner use it.
+
+    ``device``: links measured from a repeater to a device in the street (wardrive.device_links,
+    each with ``off``, the device's assumed effect at its place), as the rows coverage scores for
+    a handheld (h_rx at handheld height, no receiver effect), which the repeater links never show.
+    They train a second stage of trees on top of the first (``street_stage``): the repeater
+    trees are fitted without them, exactly as before, and the street trees, boosted on what the
+    first stage leaves on the street links, are gated on h_rx so that they never touch a repeater
+    link. Each device class (handheld, external antenna) gets its own level, fitted with a
+    N(0, device_level_prior^2) prior around ``off``: the trees learn how street links vary from
+    place to place, not the assumed offset (the wardrive calibration sets the level). Street links
+    are held out by square (``cv.device``) and stay out of the sector residuals; ``applied``
+    still follows the repeater links' gain."""
     use_fast = fast()
     if use_fast:
         from . import learnfast as LF
@@ -481,6 +631,23 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     secs = [(sector(locs[tx], locs[rx]), sector(locs[rx], locs[tx])) for tx, rx in keys]
     eta_post = [model["eta"][k] for k in keys]
     n = len(idx_all)
+    # device links after the repeater links: rows n.. of every list
+    dev = [D for D in (device or ()) if D.get("d") is not None and locs.get(D["tx"])]
+    dev_pos = [(D["lat"], D["lon"]) for D in dev]
+    dev_loss = [geo.loss(p_, locs[D["tx"]], max(D["d"], 0.05), HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M) for D, p_ in zip(dev, dev_pos)]
+    # the physical mean without the transmitter's effect and the class level
+    dev_base = [model["beta"] * (math.log10(max(D["d"], 0.3)) - model["xbar"]) + float(D.get("off") or 0.0) - (ls or 0.0)
+                for D, ls in zip(dev, dev_loss)]
+    keys += [(D["tx"], D["rx"]) for D in dev]
+    L_ += dev
+    stats += [link_stats(D) for D in dev]
+    rho += [model["rho"].get(D["rx"], 0.8) for D in dev]
+    pi += [1.0 - p_open(model, D["d"]) for D in dev]
+    secs += [(sector(locs[D["tx"]], p_), sector(p_, locs[D["tx"]])) for D, p_ in zip(dev, dev_pos)]
+    eta_post += [(0.0, tau, 1.0)] * len(dev)        # no weight in the sector residuals
+    N = len(keys)
+    dev_idx = list(range(n, N))
+    omega, c_dec = model["omega"], model["c"]
     if use_fast:
         arrays = LF.Links(stats, rho, pi, model["omega"], model["c"])
         problem = lambda m_: LF.Problem(arrays, m_, model)
@@ -491,16 +658,23 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         boost = ml.fit
         predict = lambda gb_, rows: [gb_.predict(r) for r in rows]
 
-    def physical_means(e, b, mu, beta):
-        return [mu + e.get(design.tx[i], 0.0) + b.get(design.rx[i], 0.0) + beta * design.xc[i] - design.losses[i]
-                for i in idx_all]
+    def physical_means(e, b, mu, beta, lvl=None):
+        out = [mu + e.get(design.tx[i], 0.0) + b.get(design.rx[i], 0.0) + beta * design.xc[i] - design.losses[i]
+               for i in idx_all]
+        lvl = lvl or {False: 0.0, True: 0.0}
+        out += [mu + e.get(D["tx"], 0.0) + dev_base[j] + lvl[D["ext"]] for j, D in enumerate(dev)]
+        return out
 
     def rows_for(e, b, te):
         out = []
-        for k, (tx, rx) in enumerate(keys):
+        for k, (tx, rx) in enumerate(keys[:n]):
             L = L_[k]
             out.append(geo.row(locs[tx], locs[rx], L["d"], h_rx=link_rx_height(L["kinds"]), e_tx=e.get(tx, 0.0),
                                b_rx=b.get(rx, 0.0), te_tx=te[k][0], te_rx=te[k][1], loss=L.get("terrain_loss_db")))
+        # a device link as coverage.Reach scores it (learn.Learned.device_residual)
+        for j, D in enumerate(dev):
+            out.append(geo.row(locs[D["tx"]], dev_pos[j], max(D["d"], 0.05), h_rx=HANDHELD_HEIGHT_M, e_tx=0.0, b_rx=0.0,
+                               te_tx=None, te_rx=None, loss=dev_loss[j]))
         return out
 
     # cached geometry: the feature columns that do not depend on the fold
@@ -510,7 +684,10 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         out = []
         for k, (tx, rx) in enumerate(keys):
             r = list(geo_rows[k])
-            r[3], r[4], r[5], r[6] = e.get(tx, 0.0), b.get(rx, 0.0), te[k][0], te[k][1]
+            if k < n:
+                r[3], r[4], r[5], r[6] = e.get(tx, 0.0), b.get(rx, 0.0), te[k][0], te[k][1]
+            else:
+                r[3], r[5] = e.get(tx, 0.0), te[k][0]
             out.append(r)
         return out
 
@@ -518,7 +695,7 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         _, sd, resp = eta_post[k]
         return (1.0 - resp) * max(0.0, 1.0 - sd * sd / (tau * tau))
 
-    wts = [info_weight(k) for k in range(n)]
+    wts = [info_weight(k) for k in range(N)]       # 0 on the street links
     params = dict(n_rounds=int(o["rounds"]), learning_rate=float(o["learning_rate"]), max_depth=int(o["max_depth"]),
                   min_child_weight=float(o["min_child_weight"]), reg_lambda=float(o["reg_lambda"]),
                   subsample=float(o["subsample"]), colsample=float(o["colsample"]), seed=int(o["seed"]))
@@ -526,7 +703,7 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         params["max_bin"] = int(o.get("max_bin", 64))
     full_e, full_b = dict(model["tx"]), dict(model["rx"])
     m_full = physical_means(full_e, full_b, model["mu"], model["beta"])
-    resid_full = [eta_post[k][0] - m_full[k] for k in range(n)]
+    resid_full = [eta_post[k][0] - m_full[k] for k in range(N)]
 
     # ---------------------------------------------------------------- refit or reuse the trees
     fresh = not (isinstance(prior, dict) and prior.get("version") == VERSION and prior.get("trees")
@@ -534,9 +711,10 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     cv = prior.get("cv") if not fresh else None
     rounds = prior.get("rounds") if not fresh else None
     if fresh:
-        folds = [_fold("|".join(sorted(k)), int(o["folds"])) for k in keys]
-        oof = [0.0] * n
-        m_oof = [0.0] * n
+        split = ["|".join(sorted(keys[k])) for k in range(n)]
+        folds = [_fold(split[k], int(o["folds"])) for k in range(n)]
+        oof = [0.0] * N
+        m_oof = list(m_full)
         best_rounds = []
         imp = defaultdict(float)
         for f in range(int(o["folds"])):
@@ -552,12 +730,12 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
             for r_ in set(design.rx[i] for i in idx_all) - {design.rx[i] for i in tr_design}:
                 b[r_] = 0.0
             m_f = physical_means(e, b, mu_f, beta_f)
-            resid = [eta_post[k][0] - m_f[k] if folds[k] != f else None for k in range(n)]
+            resid = [eta_post[k][0] - m_f[k] if k < n and folds[k] != f else None for k in range(N)]
             _, te = sector_residuals(keys, secs, resid, wts, float(o["te_prior"]), leave_out=set(tr))
             X = with_effects(e, b, te)
             # inner split for early stopping, by pair as well
-            inner = [k for k in tr if _fold("v|" + "|".join(sorted(keys[k])), 6) == 0]
-            fit_rows = [k for k in tr if _fold("v|" + "|".join(sorted(keys[k])), 6) != 0]
+            inner = [k for k in tr if _fold("v|" + split[k], 6) == 0]
+            fit_rows = [k for k in tr if _fold("v|" + split[k], 6) != 0]
             prob = problem(m_f)
             gb = boost([X[k] for k in fit_rows], prob.objective(fit_rows, int(o["estep_every"])), features=list(FEATURES),
                        X_val=[X[k] for k in inner], val_loss=lambda Fv, rows_=inner, p_=prob: -p_.score(rows_, Fv),
@@ -575,64 +753,86 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         # model's tau is the scale of a Student-t, and comparing against it would credit the trees
         # with what a wider Gaussian alone explains
         tau_p = _golden(lambda t: -cvp.score(every, [0.0] * n, t), max(1.0, 0.5 * tau), tau * 2.0, 0.02)
-        ll_phys = cvp.score(every, [0.0] * n, tau_p)
         # calibration slope: out of fold, trees fitted on 4/5 of the links overshoot (a residual of
         # 6 dB in sample is worth less on a link they never saw). kappa scales every leaf, with the
         # shadowing spread refit at each kappa; spread on top of an unchanged tau would otherwise
         # inflate the best link per sector, and coverage with it
         def best_tau(kp):
-            F = [kp * v for v in oof]
+            F = [kp * oof[k] for k in every]
             t = _golden(lambda t_: -cvp.score(every, F, t_), max(1.0, 0.4 * tau), tau * 2.0, 0.05)
             return t, cvp.score(every, F, t)
         kappa = _golden(lambda kp: -best_tau(kp)[1], 0.0, 1.5, 0.02)
         tau_l, ll_learn = best_tau(kappa)
         oof = [kappa * v for v in oof]
-        heard = [k for k in range(n) if stats[k]["y"]]
-        rmse = lambda F: math.sqrt(statistics.fmean((statistics.fmean(stats[k]["y"]) - m_oof[k] - F[k]) ** 2 for k in heard)) if heard else None
+        zero = [0.0] * N
+        heard = [k for k in every if stats[k]["y"]]
+        ll_phys = cvp.score(every, zero[:n], tau_p)
         rounds = max(5, int(statistics.median(best_rounds))) if best_rounds else 0
         tot = sum(imp.values()) or 1.0
         cv = {"folds": int(o["folds"]), "n_links": n, "n_heard": len(heard), "physical_ll": round(ll_phys, 1),
               "learned_ll": round(ll_learn, 1), "gain_per_link": round((ll_learn - ll_phys) / n, 4),
               "tau_model": round(tau, 2), "tau_physical": round(tau_p, 2), "tau_learned": round(tau_l, 2),
               "tau_ratio": round(tau_l / tau_p, 4), "kappa": round(kappa, 3),
-              "rmse_heard_physical": round(rmse([0.0] * n), 2) if heard else None,
-              "rmse_heard_learned": round(rmse(oof), 2) if heard else None,
+              "rmse_heard_physical": _rmse(stats, m_oof, zero, heard), "rmse_heard_learned": _rmse(stats, m_oof, oof, heard),
               "rounds": best_rounds, "importance": [[k, round(v / tot, 3)] for k, v in sorted(imp.items(), key=lambda kv: -kv[1])]}
     # ---------------------------------------------------------------- final model on every link
-    table, te_full = sector_residuals(keys, secs, resid_full, wts, float(o["te_prior"]), leave_out=set(range(n)))
+    table, te_full = sector_residuals(keys, secs, resid_full, wts, float(o["te_prior"]), leave_out=set(range(N)))
     X_full = with_effects(full_e, full_b, te_full)
+    lvl_full = {False: 0.0, True: 0.0}
     if fresh:
         prob = problem(m_full)
-        gb = boost(X_full, prob.objective(list(range(n)), int(o["estep_every"])), features=list(FEATURES),
+        gb = boost(X_full[:n], prob.objective(list(range(n)), int(o["estep_every"])), features=list(FEATURES),
                    **{**params, "n_rounds": rounds}) if rounds else ml.GBDT(list(FEATURES))
         kappa = cv["kappa"] if cv else 1.0
         gb.base *= kappa
         for t in gb.trees:
             t.value = [kappa * v for v in t.value]
+        if dev and cv:
+            street, lvl_full, cv["device"] = street_stage(
+                gb, dev, dev_base, dev_pos, [X_full[k] for k in dev_idx], dev_idx, stats, rho, pi, full_e, model, o, params,
+                problem, boost, predict, m_full)
+            gb.trees += street
         trees = gb.to_json()
     else:
         trees = prior["trees"]
         gb = ml.GBDT.from_json(trees)
+        lv = (prior.get("device") or {}).get("level_db") or {}
+        lvl_full = {False: float(lv.get("handheld") or 0.0), True: float(lv.get("external") or 0.0)}
     te_table = defaultdict(lambda: [None] * SECTORS)
     for (pk, s), v in table.items():
         te_table[pk][s] = round(v, 2)
     applied = bool(cv and cv["gain_per_link"] >= float(o["min_gain"]))
-    in_sample = [max(-CLAMP_DB, min(CLAMP_DB, v)) for v in predict(gb, X_full)]
+    in_sample = [max(-CLAMP_DB, min(CLAMP_DB, v)) for v in predict(gb, X_full[:n])]
     spread = statistics.pstdev(in_sample) if len(in_sample) > 1 else 0.0
+    device_out = None
+    if dev:
+        device_out = {"links": len(dev), "heard": sum(1 for k in dev_idx if not stats[k]["silent"]),
+                      "repeaters": len({D["tx"] for D in dev}),
+                      "level_db": {"handheld": round(lvl_full[False], 2), "external": round(lvl_full[True], 2)},
+                      "classes": {"handheld": sum(1 for D in dev if not D["ext"]), "external": sum(1 for D in dev if D["ext"])}}
     return {
         "ok": True, "version": VERSION, "applied": applied,
         "reason": "applied" if applied else "no-gain",
         "trained": None if fresh else prior.get("trained"), "fresh": fresh,
-        # the shadowing left once the residual is known: the trees split the radio model's spread
-        # into a part they predict and a part they do not, and the two add up (total variance) to
-        # what the model had, tau^2 = spread^2 + tau_left^2. Kept at half of tau at least
-        "tau": round(math.sqrt(max(0.25 * tau * tau, tau * tau - spread * spread)), 3), "features": list(FEATURES),
+        # the shadowing left once the residual is known, as the held-out links measure it: the
+        # spread that fits them best with the trees over the one without (cv tau_ratio, kept
+        # between 1/2 and 1). The in-sample split tau^2 = spread^2 + tau_left^2 halved tau while
+        # out of fold the best spread did not move (ratio 1.01): every map was overconfident
+        "tau": round(tau * tau_scale(cv, tau, spread), 3), "features": list(FEATURES),
         "rounds": rounds,
         "trees": trees, "te": dict(te_table), "cv": cv, "max_up": round(min(CLAMP_DB, max(0.0, max_gain(gb))), 2),
         "spread_in_sample": round(spread, 2),
-        "n_links": n, "n_heard": sum(1 for s in stats if not s["silent"]),
+        "n_links": n, "n_heard": sum(1 for s in stats[:n] if not s["silent"]), "device": device_out,
         "engine": ("xgboost-" + LF._device()) if use_fast else "python",
     }
+
+
+def tau_scale(cv: dict | None, tau: float, spread: float) -> float:
+    """The factor on the radio model's tau once the layer is applied: the held-out ratio when the
+    fit was cross-validated, else the in-sample variance split (tau^2 = spread^2 + tau_left^2)."""
+    if cv and cv.get("tau_ratio"):
+        return max(0.5, min(1.0, float(cv["tau_ratio"])))
+    return math.sqrt(max(0.25, 1.0 - (spread / tau) ** 2)) if tau > 0 else 1.0
 
 
 def max_gain(gb: ml.GBDT) -> float:
@@ -651,9 +851,11 @@ class Learned:
         self.tau = float(p.get("tau") or 0.0)
         self.te = p.get("te") or {}
         self.max_up = max(0.0, float(p.get("max_up") or 0.0))
-        # device links (a handheld at 1.5 m) lie outside every training link's heights: their mean
-        # residual is not identified, only how it varies from place to place. coverage.build
-        # centres it on the region (the street offset, fitted on wardriving, sets the level)
+        # without wardrive discoveries, device links (a handheld at 1.5 m) lie outside every
+        # training link's heights: their mean residual is not identified, only how it varies from
+        # place to place, and coverage.build centres it on the region (the street offset, fitted
+        # on wardriving, sets the level). Trained on street links, it is identified as it stands
+        self.street_trained = bool((p.get("device") or {}).get("heard"))
         self.shift = float(p.get("device_shift") or 0.0)
 
     def te_of(self, pk, s):

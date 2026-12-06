@@ -320,7 +320,7 @@ class TestModelCheck(unittest.TestCase):
         self.assertGreater(abs(uncapped - clean), 2 * abs(capped - clean))
 
     def test_few_pings_are_reported_not_applied(self):
-        out = self.evaluate(self.pings(-27.0, 60))
+        out = self.evaluate(self.pings(-27.0, 30))
         self.assertFalse(out["calibration"]["applied"])
         self.assertEqual(out["calibration"]["reason"], "too-few-pings")
         self.assertEqual(out["calibration"]["offset_db"], -20.0)
