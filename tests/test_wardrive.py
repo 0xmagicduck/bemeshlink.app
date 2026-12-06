@@ -325,6 +325,28 @@ class TestModelCheck(unittest.TestCase):
         self.assertEqual(out["calibration"]["reason"], "too-few-pings")
         self.assertEqual(out["calibration"]["offset_db"], -20.0)
 
+    def test_discovery_probes_count_as_pings(self):
+        """MeshMapper's discovery mode: one DISC item per repeater that answered, or one with no
+        repeater when nobody did. Each discovery is one ping, and the map gets its cells."""
+        tx = self.pings(-27.0, 300)
+        for i, p in enumerate(tx):
+            p["ts"] += 9 * i                 # a discovery takes a few seconds: never two in one
+        disc, k = [], 0
+        for p in tx:
+            answers = [{"kind": "disc", "hop": h["hop"], "pubkey": None, "snr": h["snr"]} for h in p["hears"]] or [None]
+            for a in answers:
+                k += 1
+                disc.append({**p, "id": k, "type": "DISC", "ok": int(a is not None), "hears": [a] if a else []})
+        a, b = self.evaluate(tx, apply=False), self.evaluate(disc, apply=False)
+        self.assertEqual(b["tx"]["kinds"], {"TX": 0, "DISC": len(tx)})
+        self.assertEqual((b["tx"]["n"], b["tx"]["success"]), (a["tx"]["n"], a["tx"]["success"]))
+        self.assertEqual(b["cells"]["rows"], a["cells"]["rows"])
+        self.assertAlmostEqual(b["calibration"]["fitted_offset_db"], a["calibration"]["fitted_offset_db"], delta=1e-9)
+        self.assertGreater(len(disc), len(tx))
+        # two discoveries a minute apart at the same place stay two pings
+        two = [{**disc[0], "id": 1}, {**disc[0], "id": 2, "ts": disc[0]["ts"] + 60}]
+        self.assertEqual(len(WD.probes(two)), 2)
+
     def test_filters(self):
         samples = self.pings(-20.0, 10)
         samples[0]["lat"] = 52.0                              # far outside the region

@@ -20,7 +20,8 @@ packet store: they are positions of people, kept on the server. The report only 
 aggregates (cells of ``cell_m``, counts, residuals per repeater), never a track, a time or a
 contributor.
 
-The analysis then asks, for every TX ping in the region: what did "Can I connect here?" predict
+The analysis then asks, for every TX ping in the region (and every discovery, the DISC items of
+one request merged into a ping that succeeded when a repeater answered, see ``probes``): what did "Can I connect here?" predict
 for a handheld in the street at that point, and did a repeater answer? A TX ping succeeds when at
 least one repeater repeated it and the radio heard that repeat directly, which is the coverage
 model's event (a link that works both ways with one repeater of the main mesh). The device's
@@ -70,7 +71,9 @@ HEX64 = re.compile(r"^[0-9A-Fa-f]{64}$")
 DEFAULTS = {
     "days": 30,                 # pings older than this are left out (repeaters come and go)
     "margin_km": 2.0,           # pings this far beyond the region radius still count
-    "min_pings": 200,           # TX pings (effective, after de-duplication) before applying
+    "min_pings": 200,           # TX pings and DISC probes (effective, after de-duplication) before applying
+    "probe_gap_s": 4.0,         # DISC answers this close in time and place are one discovery
+    "probe_near_m": 150.0,
     "prior_db": 10.0,           # prior spread of the device offset correction
     "max_shift_db": 15.0,       # the correction is clamped to this
     "apply": True,
@@ -745,6 +748,29 @@ class Field:
                    {(int(i), int(j)): float(v) for i, j, v in data.get("cells", ())})
 
 
+def probes(samples: list[dict], gap_s: float = 4.0, near_m: float = 150.0) -> list[dict]:
+    """DISC items -> one probe per discovery, shaped like a TX ping.
+
+    MeshMapper's discovery mode sends a zero-hop request and uploads one DISC item per repeater
+    that answered directly (or one with ``repeater_id: None`` when nobody did), all at the
+    request's time and place. An answer is a link that works both ways with a repeater, the
+    coverage model's event, so a discovery counts as a ping that succeeded when anyone answered.
+    Items of one contributor within ``gap_s`` seconds and ``near_m`` metres of the first are one
+    discovery."""
+    out, open_ = [], {}
+    for s in sorted((s for s in samples if s["type"] == "DISC" and s.get("ok") is not None),
+                    key=lambda s: (s["ts"], s.get("id", 0))):
+        who = s.get("contact") or s["contributor"]
+        g = open_.get(who)
+        if g is None or s["ts"] - g["ts"] > gap_s or haversine_km(g["lat"], g["lon"], s["lat"], s["lon"]) * 1000 > near_m:
+            g = open_[who] = {**s, "hears": list(s.get("hears") or ()), "ok": int(s["ok"])}
+            out.append(g)
+        else:
+            g["ok"] = max(g["ok"], int(s["ok"]))
+            g["hears"] += s.get("hears") or ()
+    return out
+
+
 def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
              center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None) -> dict:
     """The wardrive section of the report: the coverage model against the pings.
@@ -789,8 +815,11 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     m = model
     P = reach.P
 
-    # ---- TX pings: what the coverage model predicted, and what happened
+    # ---- TX pings and DISC probes: what the coverage model predicted, and what happened
     tx = [s for s in kept if s["type"] == "TX" and s["ok"] is not None]
+    disc = probes(kept, o["probe_gap_s"], o["probe_near_m"])
+    kinds = {"TX": len(tx), "DISC": len(disc)}
+    tx = sorted(tx + disc, key=lambda s: (s["ts"], s.get("id", 0)))
     groups = defaultdict(int)
     sq = o["dedupe_m"] / 1000
 
@@ -906,7 +935,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             pings, reach = pings_l, reach_learned
     section["learned"] = learned
     section["tx"] = {"n": len(pings), "n_effective": round(n_eff, 1), "success": sum(g.y for g in pings),
-                     "external_antenna": sum(g.ext for g in pings)}
+                     "external_antenna": sum(g.ext for g in pings), "kinds": kinds}
     calibration = {"applied": False, "shift_db": 0.0, "offset_db": base_db, "reason": "too-few-pings"}
     if pings:
         hand = [g for g in pings if not g.ext]
