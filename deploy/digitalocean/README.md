@@ -46,7 +46,7 @@ Chaque tranche publie le nombre d'observations nouvellement insérées et les er
 
 ## Mettre à jour l'application
 
-Depuis le dépôt, construisez une archive contenant `meshinsight/` ainsi que `Caddyfile`, `install.sh`, les scripts Python et les unités systemd de ce répertoire. Transférez et décompressez l'archive dans un dossier privé sur le Droplet, puis exécutez `sh deploy/digitalocean/install.sh` depuis ce dossier. Le script installe un répertoire horodaté sous `/opt/brumesh/releases` et bascule `/opt/brumesh/current` atomiquement. Il faut relancer la collecte après l'installation.
+Depuis le dépôt, construisez une archive contenant `meshinsight/` ainsi que les fichiers `Caddyfile*` et `mesh.caddy`, `install.sh`, `relay.sh`, les scripts Python et les unités systemd de ce répertoire. Transférez et décompressez l'archive dans un dossier privé sur le Droplet, puis exécutez `sh deploy/digitalocean/install.sh` depuis ce dossier. Le script installe un répertoire horodaté sous `/opt/brumesh/releases` et bascule `/opt/brumesh/current` atomiquement. Il faut relancer la collecte après l'installation.
 
 ```sh
 systemctl reload caddy
@@ -55,6 +55,30 @@ systemctl start brumesh-check.service
 ```
 
 Le script réutilise `/etc/brumesh/config.json` lors des mises à jour. Pour une première installation, ou pour changer les réglages de production, joignez un fichier local `deploy/digitalocean/config.json` à l’archive. Pour revenir à une version précédente, repointez `/opt/brumesh/current` vers son répertoire sous `releases`, puis relancez la collecte.
+
+## Serveur à la maison derrière le relais
+
+Le serveur d’origine peut tourner chez soi, sans adresse IP publique. Le Droplet garde l’IP réservée, les entrées DNS et les certificats HTTPS. Il transmet chaque domaine au serveur maison par un tunnel WireGuard que le serveur maison ouvre lui-même vers le Droplet (UDP 51820, règle ajoutée au pare-feu Terraform). Le Droplet a l’adresse `10.77.0.1` dans le tunnel, le serveur maison `10.77.0.2`. Caddy maison écoute seulement sur `10.77.0.2:80`, en HTTP simple (`Caddyfile.home`), et le Droplet ne sert plus que le relais (`Caddyfile.edge`). Les sauvegardes partent toujours vers le même Space, avec la même clé `spaces.env`.
+
+| Fichier | Rôle |
+|---|---|
+| `mesh.caddy` | Blocs communs aux deux origines, publique (`Caddyfile`) et maison (`Caddyfile.home`) |
+| `Caddyfile.edge` | Relais du Droplet : un certificat par domaine, tout est transmis à `10.77.0.2` |
+| `relay.sh` | Clés et configuration WireGuard des deux côtés, puis bascule du Droplet en relais |
+
+L’API identifie le visiteur par la dernière adresse publique de `X-Forwarded-For` : le relais remplace l’en-tête envoyé par le visiteur, et Caddy maison lui ajoute l’adresse privée du tunnel. La limite de wardriving par client reste donc par visiteur.
+
+Mise en service, dans cet ordre, depuis l’archive décompressée de chaque côté :
+
+1. Clés : `sh deploy/digitalocean/relay.sh edge` sur le Droplet et `sh deploy/digitalocean/relay.sh home` chez soi affichent chacun leur clé publique.
+2. Tunnel : `relay.sh edge <clé maison>` sur le Droplet, puis `relay.sh home <clé Droplet> <IP du Droplet>` chez soi. `ping 10.77.0.1` doit répondre depuis la maison.
+3. Secrets : copiez `/etc/brumesh/*.env` et `config.json` du Droplet vers la maison, `root:root` en mode `0600` (`config.json` en `0644`). Recréez `/opt/brumesh/push-venv` avec `pywebpush` et le complément `brumesh-api.service.d/push-python.conf`.
+4. Installation : `BRUMESH_ROLE=home sh deploy/digitalocean/install.sh`. Les données vont sur le disque local, dans `/srv/brumesh`.
+5. Données : arrêtez les minuteries `brumesh-collect`, `brumesh-regions` et `brumesh-archive` du Droplet, attendez la fin des services en cours, puis copiez `/srv/brumesh/data` et `/srv/brumesh/regions` vers la maison par le tunnel, propriétaire `brumesh:caddy`.
+6. Démarrage maison : activez `brumesh-collect.timer`, `brumesh-archive.timer` et `brumesh-check.timer`, lancez une collecte et vérifiez `curl -H 'Host: brumesh.arborisis.com' http://10.77.0.2/healthz` depuis le Droplet.
+7. Bascule : `sh deploy/digitalocean/relay.sh cutover` sur le Droplet vérifie que la maison répond, arrête les services BruMesh du Droplet et installe le relais.
+
+Pour administrer le serveur maison à distance : `ssh -J root@<IP du Droplet> ops@10.77.0.2`. Si la maison ne répond plus, le relais renvoie une page 503. Pour revenir sur le Droplet, réinstallez une version avec `install.sh` sans `BRUMESH_ROLE`, réactivez les minuteries et rapatriez les données par le tunnel.
 
 ## Wardriving
 

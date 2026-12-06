@@ -1,4 +1,4 @@
-"""Provision and publish the Belgian dashboards on the existing Droplet."""
+"""Provision and publish the Belgian dashboards on the origin server (Droplet or home)."""
 from __future__ import annotations
 
 import argparse
@@ -24,7 +24,7 @@ def paths(code):
     return base / "data", base / "site"
 
 
-def setup():
+def setup(scheme=""):
     import pwd
 
     uid = pwd.getpwnam("brumesh").pw_uid
@@ -42,7 +42,7 @@ def setup():
         host = REGIONS[code]["host"]
         portal = "\timport mesh-national\n" if code == "be" else ""
         home = "belgium.html" if code == "be" else "index.html"
-        sites.append(f"{host}.{DOMAIN} {{\n\timport mesh-dashboard {site} {port}\n"
+        sites.append(f"{scheme}{host}.{DOMAIN} {{\n\timport mesh-dashboard {site} {port}\n"
                      f"\timport mesh-regional-health {port}\n\timport mesh-home {home}\n{portal}}}\n")
         brand = shlex.quote(REGIONS[code]["brand"])
         (env / f"{code}.env").write_text(
@@ -74,13 +74,15 @@ def render_regions(codes):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    sub.add_parser("setup")
+    setup_cmd = sub.add_parser("setup")
+    setup_cmd.add_argument("--plain-http", action="store_true",
+                           help="serve plain HTTP behind the relay instead of HTTPS")
     sub.add_parser("directory")
     batch = sub.add_parser("render")
     batch.add_argument("codes", nargs="*", metavar="REGION")
     args = parser.parse_args()
     if args.action == "setup":
-        setup()
+        setup("http://" if args.plain_http else "")
     elif args.action == "directory":
         publish(paths("be")[1])
     else:

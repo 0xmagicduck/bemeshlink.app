@@ -1,0 +1,30 @@
+# Public relay on the Droplet: HTTPS for every host, forwarded to the home origin over WireGuard.
+# Keep the host list in step with meshinsight/belgium-regions.json (tests/test_deploy.py checks it).
+(home-origin) {
+	reverse_proxy 10.77.0.2:80 {
+		transport http {
+			dial_timeout 5s
+		}
+	}
+	handle_errors {
+		header Cache-Control no-store
+		respond "BruMesh Insight est momentanément injoignable. Réessayez dans quelques minutes." 503
+	}
+}
+
+brumesh.arborisis.com,
+anrmesh.arborisis.com,
+crlmesh.arborisis.com,
+lggmesh.arborisis.com,
+mesh.arborisis.com,
+vbrmesh.arborisis.com,
+vlgmesh.arborisis.com,
+vlimesh.arborisis.com,
+vovmesh.arborisis.com,
+vwvmesh.arborisis.com,
+walmesh.arborisis.com,
+wbrmesh.arborisis.com,
+wlxmesh.arborisis.com,
+wnamesh.arborisis.com {
+	import home-origin
+}
