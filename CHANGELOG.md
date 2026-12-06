@@ -8,6 +8,8 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 ### Ajouté
 
+- Licence MIT (`LICENSE`, `pyproject.toml`) et attribution des éléments tiers embarqués dans le README.
+- `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
 ## 2.14.2 — 2026-12-06
