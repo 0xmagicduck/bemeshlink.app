@@ -12,3 +12,11 @@ build/
 *.tfstate*
 *.tfplan
 *.auto.tfvars
+# local tooling
+.venv/
+venv/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+node_modules/

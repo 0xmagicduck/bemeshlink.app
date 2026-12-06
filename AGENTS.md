@@ -1,8 +1,10 @@
 # Repository Guidelines
 
+The full contributor guide is `CONTRIBUTING.md` (in French); `docs/architecture.md` maps every module. This file is the short version for coding agents.
+
 ## Project Structure & Module Organization
 
-`meshinsight/` collects raw MeshCore packets and turns them into a health dashboard for the Brussels mesh. Source adapters live in `meshinsight/sources/`, packet decoding in `decoder.py`, SQLite persistence in `store.py`, and report generation in `analysis.py` and `render.py`. Edit dashboard JavaScript and CSS in `meshinsight/web/`, which also contains vendored Leaflet assets. Tests and packet fixtures live in `tests/` and `tests/fixtures/`. Look in `scripts/` for local automation, `deploy/` for deployment files, and `.github/workflows/pages.yml` for GitHub Pages publishing.
+`meshinsight/` collects raw MeshCore packets and turns them into a health dashboard for the Brussels mesh. Source adapters live in `meshinsight/sources/`, packet decoding in `decoder.py`, SQLite persistence in `store.py`, and report generation in `analysis.py` and `render.py`. Edit dashboard JavaScript and CSS in `meshinsight/web/`, which also contains vendored Leaflet assets. Tests and packet fixtures live in `tests/` and `tests/fixtures/`. Look in `scripts/` for local automation, `deploy/` for deployment files, `.github/workflows/pages.yml` for GitHub Pages publishing and `.github/workflows/ci.yml` for the pull request checks.
 
 ## Build, Test, and Development Commands
 
@@ -23,7 +25,7 @@ Use `unittest.TestCase` with `test_*.py` files and descriptive `test_*` methods.
 
 ## Commit & Pull Request Guidelines
 
-Follow Git history with descriptive subjects that name the affected area and behavior. Use the commit body to explain the motivation and impact of broader changes. In pull requests, summarize behavior changes, report checks run, link related issues when available, and include screenshots for visible dashboard changes.
+Follow Git history with descriptive subjects that name the affected area and behavior. Use the commit body to explain the motivation and impact of broader changes. Name branches `<area>/<short-topic>` (`fix/`, `perf/`, `deploy/`, `docs/`, `chore/`, `experiment/`, or a domain such as `wardrive/`). Versioned changes use the subject `<Area> <version>: <summary>` (for example `Wardrive 2.12: wardrive from the browser, without MeshMapper`), bump the version in both `meshinsight/__init__.py` and `pyproject.toml` (minor for a feature or changed published figures, patch for a fix, major only for an incompatible `schema_version`), and add an entry at the top of `CHANGELOG.md`. In pull requests, fill in the template: summarize behavior changes under `## Summary`, report checks run under `## Checks`, link related issues when available, and include screenshots for visible dashboard changes.
 
 ## Local Configuration
 

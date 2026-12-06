@@ -1,0 +1,29 @@
+name: Idée
+description: Une nouvelle fonctionnalité, un nouveau modèle ou une amélioration.
+title: "[Idée] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Le besoin
+      description: Quel problème voulez-vous résoudre, et pour qui (propriétaire de répéteur, nouveau venu, analyste…) ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: La proposition
+      description: Ce que vous imaginez. Pour un changement de modèle ou de score, indiquez les données qui le justifient.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives envisagées
+  - type: checkboxes
+    id: contrib
+    attributes:
+      label: Contribution
+      options:
+        - label: Je suis prêt·e à proposer une pull request.

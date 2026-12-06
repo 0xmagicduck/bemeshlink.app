@@ -1,0 +1,42 @@
+# Politique de sécurité
+
+## Versions maintenues
+
+Seule la dernière version de `main` est maintenue. C'est elle qui tourne sur GitHub Pages et en production ([brumesh.arborisis.com](https://brumesh.arborisis.com)). Les corrections ne sont pas reportées sur les versions précédentes.
+
+## Signaler une vulnérabilité
+
+**N'ouvrez pas d'issue publique pour une faille de sécurité.**
+
+Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis **Report a vulnerability**. Si ce bouton n'est pas disponible, contactez le mainteneur en privé via son profil GitHub ([0xmagicduck](https://github.com/0xmagicduck)), sans détail technique dans le premier message.
+
+Indiquez si possible :
+
+- le composant concerné (API, serveur MCP, envois de wardriving, tableau de bord, déploiement) ;
+- la version (`meta.version` dans `report.json` ou `/api/v1/meta`) ;
+- les étapes pour reproduire et l'impact constaté.
+
+Nous accusons réception sous 7 jours et vous tenons informé jusqu'à la correction. Une fois le correctif publié, nous pouvons vous créditer si vous le souhaitez.
+
+## Périmètre
+
+Sont concernés en particulier :
+
+- l'API HTTP (`meshinsight/api.py`) : lecture du rapport, envois de wardriving, limites de débit, MCP en HTTP et son jeton `MESHINSIGHT_MCP_TOKEN` ;
+- le serveur MCP sur stdio (`meshinsight/mcp.py`) ;
+- le décodage de paquets venant de sources non fiables (`decoder.py`, `sources/`) ;
+- le rendu du tableau de bord : injection HTML ou script à partir de noms de nœuds ou de champs d'annonces ;
+- les fichiers de déploiement (`deploy/`) : configuration Caddy, unités systemd, scripts d'installation.
+
+Ne sont pas concernés :
+
+- le contenu des paquets MeshCore, que ce projet ne déchiffre jamais ;
+- les failles du micrologiciel MeshCore ou de CoreScope, à signaler à leurs projets respectifs ;
+- les attaques par déni de service volumétrique sur l'infrastructure publique.
+
+## Bonnes pratiques pour les contributeurs
+
+- Ne commitez jamais de secrets : `.env`, `config.json`, clés VAPID, clés de wardriving, état Terraform (`*.tfstate`, `*.tfplan`).
+- Les secrets de production vivent sur le serveur (`/etc/brumesh/*.env`), jamais dans le dépôt.
+- Toute donnée venant d'un paquet, d'une annonce ou d'une source externe est hostile par défaut : échappez-la avant de l'afficher (`esc()` côté tableau de bord, `html.escape` côté Python).
+- Le serveur ne journalise pas les paramètres de requête qui contiennent une position (`/api/v1/reach`). Gardez cette propriété.

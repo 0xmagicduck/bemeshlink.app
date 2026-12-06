@@ -1,0 +1,219 @@
+# Contribuer à BruMesh Insight
+
+Merci de votre intérêt pour `meshinsight`. Ce guide réunit tout ce qu'il faut pour proposer une correction, une fonctionnalité ou un signalement. Il précise aussi les conventions du dépôt, pour que chacun s'y retrouve.
+
+> **English speakers**: issues and pull requests in English are welcome. Code, commit messages and code comments are written in English. The user-facing documentation (README, this guide) is in French.
+
+## Sommaire
+
+1. [Avant de commencer](#avant-de-commencer)
+2. [Mettre en place l'environnement](#mettre-en-place-lenvironnement)
+3. [Où se trouve quoi](#où-se-trouve-quoi)
+4. [Conventions de code](#conventions-de-code)
+5. [Tests](#tests)
+6. [Branches, commits et versions](#branches-commits-et-versions)
+7. [Pull requests](#pull-requests)
+8. [Signaler un problème](#signaler-un-problème)
+9. [Publication et déploiement](#publication-et-déploiement)
+10. [Langues](#langues)
+
+## Avant de commencer
+
+- **Petite correction** (faute, bug évident, test manquant) : ouvrez directement une pull request.
+- **Changement de modèle, de score ou de format du rapport** : ouvrez d'abord une issue. Ces changements modifient les chiffres publiés et l'historique accumulé (voir [Versions](#versions)), il vaut donc mieux en discuter avant d'écrire le code.
+- **Faille de sécurité** : ne l'ouvrez pas en public. Suivez [SECURITY.md](SECURITY.md).
+
+En participant, vous acceptez le [code de conduite](CODE_OF_CONDUCT.md).
+
+## Mettre en place l'environnement
+
+Python 3.10 ou plus récent suffit. Le cœur n'utilise que la bibliothèque standard : il n'y a ni étape de compilation ni dépendance à installer.
+
+```bash
+git clone https://github.com/0xmagicduck/brumesh-insight.git
+cd brumesh-insight
+python3 -m unittest discover -s tests            # la suite complète doit passer
+python3 -m meshinsight run --out site            # collecte + analyse → site/index.html
+python3 -m http.server -d site 8000              # http://localhost:8000 (la carte exige http)
+```
+
+Options facultatives, à n'installer que si vous touchez au code concerné :
+
+| Extra | Commande | Sert à |
+|---|---|---|
+| `mqtt` | `pip install -e '.[mqtt]'` | source MQTT `meshcoretomqtt` |
+| `companion` | `pip install -e '.[companion]'` | radio compagnon comme observateur |
+| `push` | `pip install -e '.[push]'` | notifications Web Push du serveur |
+
+**Node.js** est facultatif : `tests/test_wardrive_live.py` l'utilise pour exécuter le client de wardriving du navigateur et se met en pause (`skipped`) sans lui. Installez-le si vous modifiez `meshinsight/web/js/65-wardrive-live.js`.
+
+Configuration locale : copiez `config.example.json` vers `config.json` (ignoré par git) et passez-le **avant** la sous-commande :
+
+```bash
+python3 -m meshinsight --config config.json --db data/mesh.db analyze --out site
+```
+
+Pour rejouer un magasin existant sans collecter, `analyze` suffit. `status` affiche l'état de la base.
+
+## Où se trouve quoi
+
+La chaîne de traitement est **sources → magasin → analyseur → rapport → rendus**. [`docs/architecture.md`](docs/architecture.md) décrit chaque module.
+
+| Vous voulez… | Regardez |
+|---|---|
+| ajouter ou corriger une source de paquets | `meshinsight/sources/`, `decoder.py`, `store.py` |
+| changer un modèle (vivacité, signal, radio, topologie…) | le module dédié (`resolve.py`, `signal.py`, `radio.py`, `graph.py`…) puis `analysis.py` qui assemble le rapport |
+| modifier le tableau de bord | `meshinsight/web/` (`index.html`, `js/NN-*.js`, `style.css`, `fr.json`) et `render.py` |
+| modifier l'API ou le MCP | `meshinsight/api.py`, `meshinsight/mcp.py` |
+| ajouter une sous-commande | `meshinsight/cli.py` |
+| toucher à la production | `deploy/digitalocean/` (voir son README) |
+| comprendre un choix de modélisation | le [README](README.md) et [`docs/audit-brumeshhealth.md`](docs/audit-brumeshhealth.md) |
+
+## Conventions de code
+
+### Python
+
+- Quatre espaces, `snake_case` pour les fonctions, variables et modules, `PascalCase` pour les classes.
+- `from __future__ import annotations` en tête des modules, annotations de type sur les signatures publiques.
+- **Bibliothèque standard uniquement dans le cœur.** Une dépendance tierce n'est acceptable que derrière un extra facultatif (`[project.optional-dependencies]` dans `pyproject.toml`), importée paresseusement, avec un repli en Python pur. GitHub Pages et les tests tournent sans aucun extra.
+- Chaque module commence par une docstring qui dit ce qu'il calcule et d'où viennent ses données.
+- Les commentaires expliquent le *pourquoi* (hypothèse physique, biais corrigé, cas limite), pas le *quoi*.
+- Les dates sont des secondes Unix (UTC) partout : magasin, rapport, API.
+- Le rapport (`report.json`) est un contrat public : l'API, le MCP, le tableau de bord et les instances régionales le lisent. Ajouter un champ est sans risque. Renommer ou supprimer un champ exige d'adapter tous les lecteurs et d'en parler dans la PR.
+- Aucun calcul ne doit dépendre de l'heure murale de la machine : l'analyseur reçoit `now`, ce qui permet de rejouer un magasin hors ligne.
+
+### Tableau de bord (JavaScript, CSS, HTML)
+
+- Deux espaces, `camelCase` pour les fonctions, JavaScript « vanilla » sans framework ni étape de build.
+- `render.py` concatène `web/js/*.js` **dans l'ordre des noms de fichiers**, à l'intérieur d'une seule fonction en mode strict : le préfixe numérique (`00-core.js`, `20-map.js`, `99-main.js`…) fixe l'ordre de chargement, et tous les modules partagent la même portée. Pas de modules ES, pas d'`import`.
+- La page doit rester **autonome** : un seul fichier HTML avec CSS, JS, données et Leaflet intégrés. Aucune ressource externe, à part les tuiles OpenStreetMap.
+- Toute chaîne visible passe par `tr(...)` et sa traduction française va dans `web/fr.json`. `tests/test_i18n.py` échoue si une chaîne n'a pas de traduction ou si `fr.json` contient une clé morte.
+- La page doit fonctionner en thème clair et sombre, sur mobile et au clavier.
+
+### Fichiers
+
+`.editorconfig` fixe l'indentation, l'encodage (UTF-8) et les fins de ligne (LF). La plupart des éditeurs l'appliquent automatiquement.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests                       # tout
+python3 -m unittest tests.test_resolve                      # un module
+python3 -m unittest tests.test_resolve.TestX.test_y         # un test
+```
+
+- `unittest.TestCase`, fichiers `tests/test_*.py`, méthodes `test_*` au nom descriptif (`test_silent_observer_does_not_mark_repeater_down` plutôt que `test_case_3`).
+- Pas de réseau : utilisez les paquets réels de `tests/fixtures/` ou des données synthétiques à graine fixe (`random.Random(42)`).
+- Tout changement de décodage, de vivacité, de topologie, de score ou de rendu s'accompagne d'un test de régression ciblé.
+- Un bug corrigé = un test qui échouait avant la correction.
+- La CI exécute la suite sur Python 3.10 à 3.13 pour chaque pull request. Le workflow Pages la relance avant chaque publication : une suite rouge bloque le site.
+
+## Branches, commits et versions
+
+### Branches
+
+`main` est toujours publiable : chaque push qui touche au code republie GitHub Pages. Travaillez sur une branche nommée `<domaine>/<sujet-court>`, en minuscules et avec des tirets :
+
+| Préfixe | Usage | Exemple |
+|---|---|---|
+| `fix/` | correction de bug | `fix/score-history-duplicates` |
+| un domaine (`wardrive/`, `planner/`, `reach/`, `resolver/`, `dashboard/`…) | fonctionnalité dans ce domaine | `wardrive/server` |
+| `perf/` | performance sans changement de résultat | `perf/gpu-coverage-learned` |
+| `deploy/` | infrastructure et production | `deploy/home-relay` |
+| `docs/` | documentation seule | `docs/api-examples` |
+| `chore/` | outillage, CI, dépôt | `chore/github-conventions` |
+| `experiment/` | essai qui peut ne jamais être fusionné | `experiment/learned-path-ranking` |
+
+### Messages de commit
+
+En anglais, au présent, sans point final, avec une ligne de titre d'environ 72 caractères au plus.
+
+- **Changement versionné** : `<Domaine> <version>: <ce qui change, du point de vue de l'utilisateur>`
+  - `Wardrive 2.12: wardrive from the browser, without MeshMapper`
+  - `Learned 2.14.1: score the history against the window's physics`
+- **Petite correction ou changement de déploiement** : une phrase qui nomme la zone et le comportement.
+  - `Deduplicate network score history by snapshot timestamp`
+  - `Allow SQLite WAL sidecars when restarting regional analyses`
+
+Le corps du message, coupé vers 72 colonnes, explique **pourquoi** le changement est nécessaire et **ce qu'il change** pour les chiffres publiés. Quand c'est possible, donnez une mesure avant/après (par exemple `heard links' mean-SNR error 26.3 -> 23.1 dB`). Utilisez des puces quand le changement touche plusieurs parties.
+
+Évitez les titres vagues (`fix`, `update`, `wip`). Un commit forme un tout cohérent : la suite de tests passe à chaque commit.
+
+### Versions
+
+Le numéro de version suit `MAJEUR.MINEUR.CORRECTIF` et vit à **deux endroits**, à garder identiques :
+
+- `meshinsight/__init__.py` (`__version__`, repris par le rapport, l'API, le MCP et l'User-Agent),
+- `pyproject.toml` (`version`).
+
+| Changement | Incrément | Exemple |
+|---|---|---|
+| format du rapport incompatible (`schema_version`) | MAJEUR | `Report v2` → 2.0 |
+| fonctionnalité, nouveau modèle, chiffres publiés qui changent | MINEUR | 2.13 → 2.14 |
+| correction, réglage, changement sans effet sur le format | CORRECTIF | 2.14 → 2.14.1 |
+| documentation, CI, déploiement seul | aucun | |
+
+Chaque changement versionné ajoute son entrée en tête de [CHANGELOG.md](CHANGELOG.md).
+
+## Pull requests
+
+1. Partez de `main` à jour (`git fetch origin && git rebase origin/main`). `main` avance souvent : rebasez avant de pousser, sans jamais forcer par-dessus le travail des autres.
+2. Gardez la PR centrée sur un seul sujet. Une refonte et une correction font deux PR.
+3. Remplissez le modèle : **Summary** (ce qui change et pourquoi), **Checks** (commandes lancées, résultats, mesures), captures d'écran pour tout changement visible du tableau de bord (clair et sombre si le style change).
+4. La CI doit être verte.
+5. Mettez à jour la documentation concernée : README pour un comportement visible, `deploy/digitalocean/README.md` pour la production, `CHANGELOG.md` pour un changement versionné.
+6. Liez l'issue (`Closes #12`).
+
+Le mainteneur relit, demande des changements au besoin, puis fusionne. Les branches fusionnées peuvent être supprimées.
+
+### Liste de vérification de la relecture
+
+- Les chiffres publiés changent-ils ? Si oui, la PR le dit et donne une mesure.
+- Le rapport garde-t-il ses champs existants ?
+- Le cœur reste-t-il en bibliothèque standard ?
+- Les chaînes visibles sont-elles traduites dans `fr.json` ?
+- La page reste-t-elle autonome et sans ressource externe ?
+- Aucune donnée locale (`data/`, `site/`, `config.json`, `.env`, état Terraform) n'est commitée ?
+
+## Signaler un problème
+
+Utilisez les modèles d'issue :
+
+- **Bug** : quelque chose plante ou se comporte mal (CLI, API, tableau de bord, déploiement).
+- **Constat douteux** : un chiffre du tableau de bord semble faux (un répéteur marqué en panne alors qu'il fonctionne, un mauvais relais attribué, un score incohérent). Indiquez le nœud (clé publique ou préfixe), l'heure et le lien vers la vue concernée.
+- **Idée** : une fonctionnalité ou une amélioration.
+
+Les questions générales sur MeshCore ont plutôt leur place dans la communauté MeshCore. Ici, posez celles qui portent sur l'outil et ses chiffres.
+
+### Étiquettes
+
+| Étiquette | Sens |
+|---|---|
+| `bug`, `enhancement`, `documentation`, `question` | type de ticket |
+| `data` | chiffre ou constat contesté |
+| `area: ingest` | sources, décodeur, magasin |
+| `area: models` | résolution des sauts, vivacité, signal, radio, topologie, couche apprise |
+| `area: dashboard` | interface web, traductions, PWA |
+| `area: api` | API HTTP, OpenAPI, MCP |
+| `area: deploy` | GitHub Pages, DigitalOcean, instances régionales |
+| `area: wardrive` | wardriving et couverture terrain |
+| `good first issue`, `help wanted` | pour les nouveaux venus et les coups de main |
+
+## Publication et déploiement
+
+Il y a deux déploiements indépendants, chacun avec son propre historique SQLite :
+
+- **GitHub Pages** : `.github/workflows/pages.yml` lance les tests puis collecte et publie toutes les 15 minutes, et à chaque push sur `main` qui touche `meshinsight/`, `tests/`, `pyproject.toml` ou le workflow. Rien à faire de plus.
+- **DigitalOcean** (production, [brumesh.arborisis.com](https://brumesh.arborisis.com)) : réservé au mainteneur. La procédure (archive de version, `install.sh`, vérification) est décrite dans [`deploy/digitalocean/README.md`](deploy/digitalocean/README.md).
+
+Ne commitez jamais `data/`, `site/`, `config.json`, `.env`, ni les fichiers `*.tfstate` et `*.tfplan`.
+
+## Langues
+
+| Quoi | Langue |
+|---|---|
+| code, identifiants, commentaires, docstrings | anglais |
+| messages de commit, titres de PR | anglais |
+| README, guides, CHANGELOG | français |
+| interface du tableau de bord | anglais dans le code, français via `web/fr.json` (langue par défaut) |
+| issues et discussions | français ou anglais, au choix |

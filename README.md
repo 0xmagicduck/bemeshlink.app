@@ -1,5 +1,10 @@
 # meshinsight : santé du maillage MeshCore bruxellois, au niveau du paquet
 
+[![ci](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml)
+[![meshinsight](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Dépendances](https://img.shields.io/badge/d%C3%A9pendances-biblioth%C3%A8que%20standard-brightgreen)
+
 `meshinsight` est la refonte « analyste de données » de [BruMesh Health](https://github.com/01010101001/brumeshhealth.github.io).
 
 L'original lit les résumés de l'analyseur ON8AR (CoreScope) et en tire un score. Ici, on **récupère les paquets bruts**, on les **redécode soi-même** et on **reconstruit** à partir des octets :
@@ -12,6 +17,8 @@ L'original lit les résumés de l'analyseur ON8AR (CoreScope) et en tire un scor
 Le résultat est un tableau de bord HTML autonome (un seul fichier, compatible GitHub Pages) accompagné de `report.json`.
 
 L'audit chiffré de l'original se trouve dans [`docs/audit-brumeshhealth.md`](docs/audit-brumeshhealth.md).
+
+Pour contribuer, lisez [CONTRIBUTING.md](CONTRIBUTING.md) (conventions, tests, branches, commits, versions). La carte du code se trouve dans [`docs/architecture.md`](docs/architecture.md), et l'historique des versions dans [CHANGELOG.md](CHANGELOG.md).
 
 ```
 python3 -m meshinsight run --out site      # collecte incrémentale + analyse + rendu
@@ -70,7 +77,8 @@ meshinsight/
 tests/            décodeur sur paquets réels, RFC 8032, temps d'antenne Semtech, résolveur, graphes,
                   modèle de signal, scénarios de bout en bout (vraie panne vs panne d'observateur)
 scripts/          run.sh (cron), compare_original.py (rejoue l'heuristique d'origine)
-deploy/           unités systemd (service + minuterie)
+deploy/           unités systemd (service + minuterie), digitalocean/ (production : Terraform, Caddy, install.sh)
+docs/             architecture.md (carte du code), audit-brumeshhealth.md
 ```
 
 ### 1. Décodage et contrôle d'intégrité
@@ -201,7 +209,7 @@ python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
 python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des liens du résolveur
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # 218 tests
+python3 -m unittest discover -s tests            # suite complète
 ```
 
 ### Dépendre moins d'ON8AR
@@ -403,3 +411,11 @@ python3 -m meshinsight wardrive-import export-meshmapper.json --contributor moi
 
 L'onglet **Wardriving** (mode Expert) affiche la carte prédiction/réalité, la courbe de calibrage, les scores et le tableau des répéteurs. On y trouve aussi la marche à suivre pour contribuer. Les paramètres `days`, `margin_km`, `min_pings`, `prior_db`, `max_shift_db`, `apply`, `cell_m`, `dedupe_m`, `max_pings` et `max_per_day` de la section `"wardrive"` règlent l'analyse.
 
+## Contribuer
+
+Les contributions sont bienvenues : corrections, nouveaux modèles, traductions, signalements de chiffres douteux.
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) : mise en place, conventions de code, tests, branches, commits, versions et pull requests.
+- [docs/architecture.md](docs/architecture.md) : la chaîne de traitement et le rôle de chaque module.
+- [CHANGELOG.md](CHANGELOG.md) : ce qui a changé à chaque version.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) et [SECURITY.md](SECURITY.md) : règles de la communauté et signalement des failles.

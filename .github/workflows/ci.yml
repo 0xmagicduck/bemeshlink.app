@@ -1,0 +1,58 @@
+# Tests for pull requests and work branches. The Pages workflow (pages.yml) reruns the suite
+# on main before every publication, so a red suite never reaches the site.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Byte-compile
+        run: python -m compileall -q meshinsight scripts tests deploy/digitalocean
+      - name: Tests (Node.js is preinstalled, so the browser wardriving client runs too)
+        run: python -m unittest discover -s tests
+
+  package:
+    name: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the package and render from outside the checkout
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet .
+          cd /tmp
+          /tmp/venv/bin/meshinsight --help > /dev/null
+          /tmp/venv/bin/python -c "from meshinsight import render, __version__; assert render.bundle_js(); print('meshinsight', __version__)"
+      - name: Versions agree
+        run: |
+          init=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('meshinsight/__init__.py').read())[1])")
+          toml=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "meshinsight/__init__.py: $init, pyproject.toml: $toml"
+          test "$init" = "$toml"
