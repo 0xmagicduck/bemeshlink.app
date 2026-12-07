@@ -60,16 +60,83 @@ class TestBoostedTrees(unittest.TestCase):
 class TestLinkLikelihood(unittest.TestCase):
     def test_posterior_follows_the_data_and_silence(self):
         S = LR.link_stats({"y": [2.0, 4.0, 3.0, 3.5, 2.5] * 20, "rc": [], "att": None, "succ": None, "d": 3.0})
-        E, V, ll, blocked = LR.posterior(S, -5.0, 6.0, 3.0, -10.0, 0.9, 0.2)
+        E, V, ll, blocked, _, _ = LR.posterior(S, -5.0, 6.0, 3.0, -10.0, 0.9, 0.2)
         self.assertAlmostEqual(E, 3.0, delta=0.2)
         self.assertLess(V, 0.2)
         self.assertEqual(blocked, 0.0)
         silent = LR.link_stats({"y": [], "rc": [], "att": 400, "succ": 0, "d": 10.0})
         lls = [LR.posterior(silent, mu, 6.0, 3.0, -10.0, 0.9, 0.2)[2] for mu in (-30.0, -15.0, 0.0)]
         self.assertEqual(lls, sorted(lls, reverse=True))           # silence is likelier when the link is weak
-        E2, _, _, blocked2 = LR.posterior(silent, 0.0, 6.0, 3.0, -10.0, 0.9, 0.2)
+        E2, _, _, blocked2, _, _ = LR.posterior(silent, 0.0, 6.0, 3.0, -10.0, 0.9, 0.2)
         self.assertLess(E2, 0.0)
         self.assertGreater(blocked2, 0.2)                           # a strong link that stays silent is blocked
+
+    def test_t_shadowing_integrates_the_student_t(self):
+        """The scale mixture against the t density integrated on a fine grid, for a link heard close
+        to its prior mean, one far above it, one pinned (censored values only) and one counted.
+        Eight scales give the marginal within 0.01 nat; the pinned link's t posterior reaches far
+        above its censoring point, where the widest scales' grids are coarse (0.03 nat, and only
+        its marginal is compared)."""
+        tau, om, c, nu, mu = 8.0, 2.5, -13.0, 4.0, -6.0
+        links = [{"y": [-4.0, -7.5, -5.0], "rc": [], "att": None, "succ": None},
+                 {"y": [48.0, 52.0], "rc": [], "att": None, "succ": None},
+                 {"y": [], "rc": [10.0, 10.0, 11.0], "att": None, "succ": None},
+                 {"y": [-11.0], "rc": [], "att": 40, "succ": 1}]
+        lt = math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2) - 0.5 * math.log(nu * math.pi * tau * tau)
+        for L in links:
+            S = LR.link_stats({**L, "d": 5.0})
+            E, V, lz, blocked, G, H = LR.posterior(S, mu, tau, om, c, 0.9, 0.2, nu)
+            step, acc = 0.01, []
+            for k in range(int(400 / step)):
+                eta = -200.0 + k * step
+                lp = lt - (nu + 1) / 2 * math.log1p((eta - mu) ** 2 / (nu * tau * tau))
+                lp += sum(-0.5 * ((y - eta) / om) ** 2 - math.log(om * math.sqrt(2 * math.pi)) for y in S["y"])
+                lp += sum(math.log(max(R.Phi((eta - u) / om), 1e-300)) for u in S["rc"])
+                P = R.Phi((eta - c) / om)
+                k_tr = len(S["y"]) + len(S["rc"]) - (S["succ"] or 0)
+                f = max((S["att"] or 0) - (S["succ"] or 0), 0)
+                lp += -k_tr * math.log(max(P, 1e-300)) + f * math.log(max(1.0 - 0.9 * P, 1e-300))
+                acc.append((eta, lp))
+            top = max(v for _, v in acc)
+            z = sum(math.exp(v - top) for _, v in acc)
+            m1 = sum(e * math.exp(v - top) for e, v in acc) / z
+            m2 = sum((e - m1) ** 2 * math.exp(v - top) for e, v in acc) / z
+            with self.subTest(L=L):
+                self.assertEqual(blocked, 0.0)
+                self.assertAlmostEqual(lz, math.log(0.8) + top + math.log(z * step), delta=0.01 if S["y"] else 0.035)
+                if S["y"]:
+                    self.assertAlmostEqual(E, m1, delta=0.05)
+                    self.assertAlmostEqual(V, m2, delta=0.1 * m2)
+                # G is the score of the marginal in units of tau^2; H a positive curvature no smaller
+                # than the observed information
+                h = 0.01
+                up = LR.posterior(S, mu + h, tau, om, c, 0.9, 0.2, nu)[2]
+                dn = LR.posterior(S, mu - h, tau, om, c, 0.9, 0.2, nu)[2]
+                self.assertAlmostEqual(G / (tau * tau), (up - dn) / (2 * h), delta=2e-3)
+                self.assertGreaterEqual(H, -1e-9)
+                self.assertGreaterEqual(H / (tau * tau) + 1e-3, -(up - 2 * lz + dn) / (h * h))
+
+    def test_t_shadowing_bounds_an_outlier_pull(self):
+        """A link heard 60 dB above its prior mean (a mis-resolved hop, a wrong position): the
+        Gaussian prior pulls the trees by the full 60 dB, the t barely, and gives it a better
+        marginal than the Gaussian does."""
+        S = LR.link_stats({"y": [54.0, 55.0, 53.0], "rc": [], "att": None, "succ": None, "d": 20.0})
+        gauss = LR.posterior(S, -6.0, 8.0, 2.5, -13.0, 0.9, 0.2)
+        t = LR.posterior(S, -6.0, 8.0, 2.5, -13.0, 0.9, 0.2, 4.0)
+        self.assertGreater(gauss[4], 50.0)
+        self.assertLess(t[4], 15.0)
+        self.assertGreater(t[2], gauss[2] + 20.0)
+        silent = LR.link_stats({"y": [], "rc": [], "att": 300, "succ": 0, "d": 10.0})
+        self.assertEqual(LR.posterior(silent, -6.0, 8.0, 2.5, -13.0, 0.9, 0.2, 4.0),
+                         LR.posterior(silent, -6.0, 8.0, 2.5, -13.0, 0.9, 0.2))   # silent pairs stay Gaussian
+
+    def test_auc_ranks_heard_pairs_above_silent_ones(self):
+        S = [{"silent": s} for s in (False, True, False, True, False)]
+        m = [3.0, 1.0, 2.0, 2.0, -1.0]
+        # pairs (heard, silent): (3,1) (3,2) (2,1) (2,2: tie) (-1,1) (-1,2) -> 3.5 of 6
+        self.assertAlmostEqual(LR._auc(S, m, [0.0] * 5, range(5)), round(3.5 / 6, 4))
+        self.assertEqual(LR._auc(S, m, [0.0, 0.0, 0.0, 0.0, 9.0], range(5)), round(5.5 / 6, 4))
+        self.assertIsNone(LR._auc(S, m, [0.0] * 5, [0, 2]))
 
     def test_sectors_match_the_compass(self):
         a = (50.85, 4.35)
@@ -182,6 +249,8 @@ class TestLinkLayer(unittest.TestCase):
         self.assertTrue(out["applied"], out["cv"])
         self.assertGreater(out["cv"]["gain_per_link"], 0.05)
         self.assertLess(out["cv"]["rmse_heard_learned"], out["cv"]["rmse_heard_physical"])
+        self.assertGreater(out["cv"]["auc_learned"], out["cv"]["auc_physical"])
+        self.assertEqual(out["cv"]["shadow_nu"], LR.SHADOW_NU)
         top = [k for k, _ in out["cv"]["importance"][:3]]
         self.assertIn("te_tx", top)
         self.assertLessEqual(out["tau"], model["tau"])
@@ -206,6 +275,21 @@ class TestLinkLayer(unittest.TestCase):
             self.assertEqual(base["tx"][t], v)
         out = LR.fit(base, pairs, locs, LR.Geo(), self.CFG)
         self.assertTrue(out["applied"], out["cv"])
+
+    def test_history_baseline_leaves_out_implausible_links(self):
+        """A pair heard far above what free space allows at its distance (a hop resolved to the
+        wrong node, a wrong position) is left out of the history, as radio.fit leaves it out of
+        the window."""
+        model, pairs, locs = simulate(True)
+        window = {k: v for k, v in model.items() if k != "_state"}
+        far = next(L for L in pairs if L["y"] and L["d"] > 10.0)
+        bad = {**far, "y": [R.snr_ceiling(far["d"], 62.5) + 20.0] * 4, "rx": "ghost"}
+        base = LR.history_baseline(window, pairs + [bad], bw_khz=62.5)
+        self.assertEqual(base["implausible"], 1)
+        self.assertNotIn((bad["tx"], "ghost"), base["eta"])
+        kept = LR.history_baseline(window, pairs + [bad])
+        self.assertEqual(kept["implausible"], 0)
+        self.assertIn((bad["tx"], "ghost"), kept["eta"])
 
     def test_without_structure_the_gain_is_small(self):
         masked = LR.fit(*simulate(True), LR.Geo(), self.CFG)["cv"]["gain_per_link"]
@@ -255,8 +339,14 @@ def street_links(model, locs, level: float, seed: int = 11, n: int = 160):
 
 
 class TestStreetLinks(unittest.TestCase):
-    """MeshMapper discoveries as street-level links: wardrive.device_links, then learn.fit."""
+    """MeshMapper discoveries as street-level links: wardrive.device_links, then learn.fit.
+
+    The street stage's folds, levels and held-out scores do not depend on the shadowing prior, and
+    in pure Python the Student-t costs eight Gaussian posteriors per heard link (learnfast runs it
+    in production; test_learnfast holds its posterior and objective to the arrays): these fits use
+    the Gaussian prior, which keeps them as fast as before 2.22."""
     A, B, C = "a" * 64, "b" * 64, "c" * 64
+    CFG = {**TestLinkLayer.CFG, "shadow_nu": None}
 
     def disc(self, ts, lat, lon, heard, ext=False):
         hears = [{"kind": "disc", "hop": pk[:4], "pubkey": pk, "snr": snr, "rssi": rssi, "remote_snr": None}
@@ -287,7 +377,7 @@ class TestStreetLinks(unittest.TestCase):
     def test_street_links_teach_the_layer_their_level_and_slope(self):
         model, pairs, locs = simulate(True)
         street = street_links(model, locs, level=12.0)
-        out = LR.fit(model, pairs, locs, LR.Geo(), TestLinkLayer.CFG, device=street)
+        out = LR.fit(model, pairs, locs, LR.Geo(), self.CFG, device=street)
         self.assertTrue(out["applied"], out["cv"])
         dev = out["device"]
         self.assertEqual(dev["links"], len(street))
@@ -308,7 +398,7 @@ class TestStreetLinks(unittest.TestCase):
         far = learned.device_residual(LR.Geo(), a, locs[t], t, 10.0, h_dev=1.5, e_node=model["tx"][t], loss=None)
         self.assertGreater(near - far, 3.0)
         # the street trees are gated on the receiver height: repeater links score exactly as without them
-        plain = LR.fit(model, pairs, locs, LR.Geo(), TestLinkLayer.CFG)
+        plain = LR.fit(model, pairs, locs, LR.Geo(), self.CFG)
         self.assertEqual(out["cv"]["gain_per_link"], plain["cv"]["gain_per_link"])
         gb, gp = ml.GBDT.from_json(out["trees"]), ml.GBDT.from_json(plain["trees"])
         geo = LR.Geo()
@@ -323,7 +413,7 @@ class TestStreetLinks(unittest.TestCase):
         P = Proj(50.85, 4.35)
         for L in street:
             L["fold"] = WD.fold_of(P, L["lat"], L["lon"])
-        out = LR.fit(model, pairs, locs, LR.Geo(), {**TestLinkLayer.CFG, "street_bags": 2}, device=street)
+        out = LR.fit(model, pairs, locs, LR.Geo(), {**self.CFG, "street_bags": 2}, device=street)
         cvd = out["cv"]["device"]
         self.assertTrue(cvd["applied"], cvd)
         self.assertEqual((cvd["folds"], cvd["bags"]), (len({L["fold"] for L in street}), 2))
@@ -332,7 +422,7 @@ class TestStreetLinks(unittest.TestCase):
         self.assertEqual(set(sf["folds"]), {str(f) for f in {L["fold"] for L in street}})
         trees = out["trees"]["trees"]
         n1 = sf["n_stage1"]
-        plain = LR.fit(model, pairs, locs, LR.Geo(), TestLinkLayer.CFG)
+        plain = LR.fit(model, pairs, locs, LR.Geo(), self.CFG)
         self.assertEqual(trees[:n1], plain["trees"]["trees"])          # the repeater trees, untouched
         # each fold's model leaves out that fold's links: it differs from the final one, and the
         # street links of its own fold are scored by trees that never saw them

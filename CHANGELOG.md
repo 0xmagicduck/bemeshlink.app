@@ -12,6 +12,20 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.22 — 2026-12-07
+
+### Modifié
+
+- **Couche apprise : l’ombrage d’un lien entendu suit une Student-t (ν = 4), comme dans le modèle radio.** Des sauts mal attribués et des positions fausses donnent des liens entendus 40 à 100 dB au-dessus de ce que permet leur distance (99ᵉ centile du résidu à +78 dB). Sous l’a priori gaussien, ces liens fixaient l’écart d’ombrage (14 à 15 dB hors échantillon au lieu de 8) et tiraient les arbres de toute leur force. La t est un mélange de 8 échelles gaussiennes (`learn.scale_nodes`) : le gradient d’un aberrant est borné et la courbure reste positive. Les paires muettes et le niveau moyen des portables restent gaussiens. Sur 17 jours bruxellois, en validation croisée par paire : gain 0,0422 → 0,0484 nat par lien en t, 0,0596 → 0,0645 en gaussien, AUC entendu/muet 0,982 → 0,985, RMSE des liens entendus 19,0 → 18,7 dB. En backtest jour J−1 → J, le log loss des paquets baisse de 11 % (0,0200 → 0,0179) et de 39 % sur les paires jamais vues (0,0441 → 0,0269), pour une RMSE des liens entendus en hausse de 1 dB (18,1 → 19,1). `"learned": {"shadow_nu": null}` rétablit l’a priori gaussien.
+- **L’historique de la couche apprise passe le filtre de plausibilité de la fenêtre** (plafond de l’espace libre + 6 dB ; neuf paires écartées sur 17 jours, `learned.history.implausible`), et les effets des nœuds absents de la fenêtre sont estimés avec les poids t de `radio.fit`.
+- **Couche apprise 2,5 à 4 fois plus rapide sur le chemin NumPy** (90 s → 35 s sur 17 jours bruxellois avec la t, 24 s en gaussien), à résultats identiques. Newton ne traite plus que les liens qui bougent encore, les termes censurés ne sont calculés que pour les liens qui en ont, et toutes les échelles de la t passent en une seule quadrature. En Python pur, la boucle de quadrature va 2,6 fois plus vite, avec les mêmes nombres au bit près.
+- Couche apprise version 5 : réentraînée à la première analyse.
+
+### Ajouté
+
+- AUC hors échantillon de la couche apprise (`learned.cv.auc_physical`, `auc_learned`) : paires entendues classées avant les paires muettes parmi les paires aux tentatives comptées. Elle est indépendante de l’écart d’ombrage et affichée dans l’onglet Radio.
+- `docs/etude-modele-radio.md` : état de l’art des modèles de propagation pour un maillage LoRa, diagnostics du modèle de production, huit expériences hors échantillon (relief, géométrie multi-arêtes et MNS, mélange de contamination, Student-t, champ tomographique, mémoire par paire, réglages), modèle retenu et feuille de route.
+
 ## 2.21 — 2026-12-07
 
 ### Modifié

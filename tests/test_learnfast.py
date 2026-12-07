@@ -45,16 +45,19 @@ class TestPosterior(unittest.TestCase):
         pi = [rng.uniform(0.0, 0.6) for _ in links]
         mu = [rng.gauss(-6, 8) for _ in links]
         omega, c = 2.0, -12.0
-        arr = LF.Links(stats, rho, pi, omega, c)
-        for tau in (4.0, 9.0):
-            E, V, LZ, R = arr.posterior(mu, tau)
-            for i, S in enumerate(stats):
-                e, v, lz, r = LR.posterior(S, mu[i], tau, omega, c, rho[i], pi[i])
-                with self.subTest(i=i, tau=tau):
-                    self.assertAlmostEqual(E[i], e, delta=1e-6 * max(1, abs(e)))
-                    self.assertAlmostEqual(V[i], v, delta=1e-6 * max(1, abs(v)))
-                    self.assertAlmostEqual(LZ[i], lz, delta=1e-6 * max(1, abs(lz)))
-                    self.assertAlmostEqual(R[i], r, delta=1e-9)
+        for nu in (None, 4.0):
+            arr = LF.Links(stats, rho, pi, omega, c, nu=nu)
+            for tau in (4.0, 9.0):
+                E, V, LZ, R, G, H = arr.posterior(mu, tau)
+                for i, S in enumerate(stats):
+                    e, v, lz, r, g, h = LR.posterior(S, mu[i], tau, omega, c, rho[i], pi[i], nu)
+                    with self.subTest(i=i, tau=tau, nu=nu):
+                        self.assertAlmostEqual(E[i], e, delta=1e-6 * max(1, abs(e)))
+                        self.assertAlmostEqual(V[i], v, delta=1e-6 * max(1, abs(v)))
+                        self.assertAlmostEqual(LZ[i], lz, delta=1e-6 * max(1, abs(lz)))
+                        self.assertAlmostEqual(R[i], r, delta=1e-9)
+                        self.assertAlmostEqual(G[i], g, delta=1e-6 * max(1, abs(g)))
+                        self.assertAlmostEqual(H[i], h, delta=1e-6 * max(1, abs(h)))
 
     def test_score_and_objective_match(self):
         rng = random.Random(8)
@@ -63,20 +66,22 @@ class TestPosterior(unittest.TestCase):
         rho, pi = [0.8] * len(links), [0.2] * len(links)
         m = [rng.gauss(-5, 6) for _ in links]
         model = {"tau": 7.0, "omega": 2.0, "c": -11.0}
-        ref = LR.Problem(stats, m, None, rho, pi, model)
-        fast = LF.Problem(LF.Links(stats, rho, pi, model["omega"], model["c"]), m, model)
         idx = list(range(0, len(links), 2))
-        F = [rng.gauss(0, 2) for _ in idx]
-        self.assertAlmostEqual(fast.score(idx, F), ref.score(idx, F), delta=1e-6)
-        self.assertAlmostEqual(fast.score(idx, F, 5.0), ref.score(idx, F, 5.0), delta=1e-6)
-        fr, ff = ref.objective(idx, 3), fast.objective(idx, 3)
-        for _ in range(4):
-            (g1, h1), (g2, h2) = fr(F), ff(F)
-            for a, b in zip(g1, g2):
-                self.assertAlmostEqual(a, float(b), delta=1e-7)
-            for a, b in zip(h1, h2):
-                self.assertAlmostEqual(a, float(b), delta=1e-7)
-            F = [f + 0.3 for f in F]
+        F0 = [rng.gauss(0, 2) for _ in idx]
+        for nu in (None, 4.0):
+            ref = LR.Problem(stats, m, None, rho, pi, model, nu)
+            fast = LF.Problem(LF.Links(stats, rho, pi, model["omega"], model["c"], nu=nu), m, model)
+            F = list(F0)
+            self.assertAlmostEqual(fast.score(idx, F), ref.score(idx, F), delta=1e-6)
+            self.assertAlmostEqual(fast.score(idx, F, 5.0), ref.score(idx, F, 5.0), delta=1e-6)
+            fr, ff = ref.objective(idx, 3), fast.objective(idx, 3)
+            for _ in range(4):
+                (g1, h1), (g2, h2) = fr(F), ff(F)
+                for a, b in zip(g1, g2):
+                    self.assertAlmostEqual(a, float(b), delta=1e-7)
+                for a, b in zip(h1, h2):
+                    self.assertAlmostEqual(a, float(b), delta=1e-7)
+                F = [f + 0.3 for f in F]
 
 
 class TestTrees(unittest.TestCase):

@@ -75,10 +75,11 @@ class Links:
 
     GRID = 48
 
-    def __init__(self, stats: list[dict], rho, pi, omega: float, c: float):
+    def __init__(self, stats: list[dict], rho, pi, omega: float, c: float, nu: float | None = None):
         np = self.np = _np()
         self.S = _Special(np)
         self.omega, self.c = float(omega), float(c)
+        self.nu = None if nu is None else float(nu)
         n = self.n = len(stats)
         self.ny = np.array([len(s["y"]) for s in stats], dtype=np.float64)
         self.sy = np.array([s["_sy"] for s in stats], dtype=np.float64)
@@ -87,6 +88,7 @@ class Links:
         succ = np.array([s["succ"] or 0 for s in stats], dtype=np.float64)
         nrc = np.array([len(s["rc"]) for s in stats], dtype=np.float64)
         self.k_tr = self.ny + nrc - succ
+        self.has_rc = nrc > 0
         self.f = np.maximum(att - succ, 0.0)
         self.silent = np.array([bool(s["silent"]) for s in stats])
         self.rho = np.asarray(rho, dtype=np.float64)
@@ -126,45 +128,108 @@ class Links:
         np = self.np
         idx = np.asarray(idx, dtype=np.int64)
         for k, v in self.__dict__.items():
-            setattr(out, k, v[idx] if isinstance(v, np.ndarray) else v)
+            if k != "_t_split":
+                setattr(out, k, v[idx] if isinstance(v, np.ndarray) else v)
         out.n = int(idx.shape[0])
         return out
 
+    def _split(self, k: int):
+        """(rows with data, silent rows, the silent rows as Links, the rows with data repeated
+        ``k`` times as Gaussian Links): what the t posterior needs, built once per Links."""
+        got = self.__dict__.get("_t_split")
+        if got is None or got[0] != k:
+            np = self.np
+            heard, silent = np.nonzero(~self.silent)[0], np.nonzero(self.silent)[0]
+            quiet = self.subset(silent) if silent.shape[0] else None
+            rep = self.subset(np.tile(heard, k))
+            rep.nu = None
+            if quiet is not None:
+                quiet.nu = None
+            got = self._t_split = (k, heard, silent, quiet, rep)
+        return got[1:]
+
     # ------------------------------------------------------------------ posterior
     def _mode(self, mu, tau):
-        """radio._link_posterior for every link: (mode, variance)."""
+        """radio._link_posterior for every link: (mode, variance). ``tau`` a number or one per link.
+
+        Each iteration works on the links still moving only, and the censored terms on the links
+        that have censored values: the same arithmetic link by link, without carrying the links
+        that converged (wide scales of the t take dozens of capped steps, most links three)."""
         np, S, om = self.np, self.S, self.omega
         w2, t2 = om * om, tau * tau
         n, sy = self.ny, self.sy
         eta = (sy / w2 + mu / t2) / (n / w2 + 1.0 / t2)
         H = -n / w2 - 1.0 / t2
-        done = np.zeros(self.n, dtype=bool)
-        kt, f, rho = self.k_tr, self.f, self.rho
+        act = np.arange(self.n)
+        arr = bool(np.ndim(t2))
         for _ in range(40):
-            g = (sy - n * eta) / w2 - (eta - mu) / t2
-            Hn = -n / w2 - 1.0 / t2
-            z = (eta[:, None] - self.rc) / om
-            h = S.mills(z) * self.rc_w
-            g = g + h.sum(axis=1) / om
-            Hn = Hn - (h * (z + h)).sum(axis=1) / w2
-            z = (eta - self.c) / om
+            if not act.shape[0]:
+                break
+            e_, n_, sy_, mu_ = eta[act], n[act], sy[act], mu[act]
+            t2_ = t2[act] if arr else t2
+            g = (sy_ - n_ * e_) / w2 - (e_ - mu_) / t2_
+            Hn = -n_ / w2 - 1.0 / t2_
+            rcr = np.nonzero(self.has_rc[act])[0]
+            if rcr.shape[0]:
+                rows = act[rcr]
+                z = (e_[rcr][:, None] - self.rc[rows]) / om
+                h = S.mills(z) * self.rc_w[rows]
+                g[rcr] = g[rcr] + h.sum(axis=1) / om
+                Hn[rcr] = Hn[rcr] - (h * (z + h)).sum(axis=1) / w2
+            kt, f, rho = self.k_tr[act], self.f[act], self.rho[act]
+            z = (e_ - self.c) / om
             h = S.mills(z)
             g = g - kt * h / om
             Hn = Hn + kt * h * (z + h) / w2
             q = rho * S.phi(z) / np.maximum(1.0 - rho * S.Phi(z), 1e-12)
             g = g - f * q / om
             Hn = Hn - f * q * (q - z) / w2
-            Hn = np.minimum(Hn, -0.25 / t2)
+            Hn = np.minimum(Hn, -0.25 / t2_)
             step = np.clip(-g / Hn, -6.0, 6.0)
-            H = np.where(done, H, Hn)
-            eta = np.where(done, eta, eta + step)
-            done = done | (np.abs(step) < 1e-4)
-            if done.all():
-                break
+            H[act] = Hn
+            eta[act] = e_ + step
+            act = act[np.abs(step) >= 1e-4]
         return eta, -1.0 / H
 
     def posterior(self, mu, tau: float):
-        """learn.posterior for every link at prior means ``mu``: (E, Var, log marginal, P(blocked))."""
+        """learn.posterior for every link at prior means ``mu``: (E, Var, log marginal, P(blocked),
+        G, H). With ``nu``, the links with data get the Student-t prior as a mixture of Gaussian
+        scales (learn.scale_nodes): every scale of every such link in one quadrature."""
+        np = self.np
+        mu = np.asarray(mu, dtype=np.float64)
+        t2 = tau * tau
+        if self.nu is None or self.silent.all():
+            E, V, LZ, R = self._gauss(mu, tau)
+            return E, V, LZ, R, E - mu, 1.0 - V / t2
+        from .learn import scale_nodes
+        lams, ws = scale_nodes(self.nu)
+        k = len(lams)
+        heard, silent, quiet, rep = self._split(k)
+        E, V, LZ, R, G, H = (np.zeros(self.n) for _ in range(6))
+        if quiet is not None:
+            m = mu[silent]
+            e, v, lz, r = quiet._gauss(m, tau)
+            E[silent], V[silent], LZ[silent], R[silent] = e, v, lz, r
+            G[silent], H[silent] = e - m, 1.0 - v / t2
+        m, nh = mu[heard], heard.shape[0]
+        e, v, lz, _ = rep._quadrature(np.tile(m, k), np.repeat(np.asarray([tau / math.sqrt(lam) for lam in lams]), nh))
+        Es, Vs = e.reshape(k, nh), v.reshape(k, nh)
+        L = lz.reshape(k, nh) + np.asarray([math.log(w) for w in ws])[:, None]
+        top = L.max(axis=0)
+        r = np.exp(L - top)
+        tot = r.sum(axis=0)
+        r = r / tot
+        lam = np.asarray(lams)[:, None]
+        Em = (r * Es).sum(axis=0)
+        E[heard] = Em
+        V[heard] = np.maximum((r * (Vs + Es * Es)).sum(axis=0) - Em * Em, 0.0)
+        LZ[heard] = top + np.log(tot)
+        G[heard] = (r * lam * (Es - m)).sum(axis=0)
+        H[heard] = (r * lam * (1.0 - lam * Vs / t2)).sum(axis=0)
+        return E, V, LZ, R, G, H
+
+    def _gauss(self, mu, tau: float):
+        """learn._gauss_posterior for every link: (E, Var, log marginal, P(blocked))."""
         np, S, om, c = self.np, self.S, self.omega, self.c
         mu = np.asarray(mu, dtype=np.float64)
         t2 = tau * tau
@@ -188,12 +253,13 @@ class Links:
             R[cl] = np.where(tot > 0, pi / np.where(tot > 0, tot, 1.0), 1.0)
         rest = ~cl
         if rest.any():
-            sub = self if cl.sum() == 0 else self.subset(np.nonzero(rest)[0])
+            sub = self if not cl.any() else self.subset(np.nonzero(rest)[0])
             e, v, lz, r = sub._quadrature(mu[rest], tau)
             E[rest], V[rest], LZ[rest], R[rest] = e, v, lz, r
         return E, V, LZ, R
 
     def _quadrature(self, mu, tau):
+        """The grid moments of every link not in closed form; ``tau`` a number or one per link."""
         np, S, om, c = self.np, self.S, self.omega, self.c
         mode, var = self._mode(mu, tau)
         sd = np.sqrt(np.maximum(np.minimum(var, tau * tau), 1e-4))
@@ -205,12 +271,16 @@ class Links:
         eta = lo[:, None] + np.arange(self.GRID)[None, :] * step[:, None]
         w2 = om * om
         n = self.ny[:, None]
-        lp = -0.5 * ((eta - mu[:, None]) / tau) ** 2 - math.log(tau * SQRT2PI)
+        if np.ndim(tau):
+            lp = -0.5 * ((eta - mu[:, None]) / tau[:, None]) ** 2 - np.log(tau * SQRT2PI)[:, None]
+        else:
+            lp = -0.5 * ((eta - mu[:, None]) / tau) ** 2 - math.log(tau * SQRT2PI)
         norm_y = -self.ny * math.log(om * SQRT2PI)
         lp = lp + np.where(n > 0, norm_y[:, None] - (self.syy[:, None] - 2.0 * self.sy[:, None] * eta + n * eta * eta) / (2.0 * w2), 0.0)
-        if self.rcu.shape[1]:
-            zz = (eta[:, None, :] - self.rcu[:, :, None]) / om
-            lp = lp + (self.rcu_w[:, :, None] * np.log(np.maximum(S.Phi(zz), 1e-300))).sum(axis=1)
+        rcr = np.nonzero(self.has_rc)[0]
+        if rcr.shape[0]:
+            zz = (eta[rcr][:, None, :] - self.rcu[rcr][:, :, None]) / om
+            lp[rcr] = lp[rcr] + (self.rcu_w[rcr][:, :, None] * np.log(np.maximum(S.Phi(zz), 1e-300))).sum(axis=1)
         P = S.Phi((eta - c) / om)
         lp = lp - self.k_tr[:, None] * np.log(np.maximum(P, 1e-300))
         lp = lp + self.f[:, None] * np.log(np.maximum(1.0 - self.rho[:, None] * P, 1e-300))
@@ -242,23 +312,35 @@ class Problem:
         np = self.np
         tau = self.tau if tau is None else tau
         idx = np.asarray(idx, dtype=np.int64)
-        sub = self.L if idx.shape[0] == self.L.n and (idx == np.arange(self.L.n)).all() else self.L.subset(idx)
-        return float(sub.posterior(self.m[idx] + np.asarray(F, dtype=np.float64), tau)[2].sum())
+        return float(self._subset(idx).posterior(self.m[idx] + np.asarray(F, dtype=np.float64), tau)[2].sum())
+
+    def _subset(self, idx) -> Links:
+        """The Links of rows ``idx``, kept for the next call on the same rows (early stopping
+        scores the same held-out rows every round, golden searches the same rows every step)."""
+        if idx.shape[0] == self.L.n and (idx == self.np.arange(self.L.n)).all():
+            return self.L
+        key = idx.tobytes()
+        cache = self.__dict__.setdefault("_subs", {})
+        got = cache.get(key)
+        if got is None:
+            if len(cache) >= 8:
+                cache.clear()
+            got = cache[key] = self.L.subset(idx)
+        return got
 
     def objective(self, idx, every: int):
         np = self.np
         idx = np.asarray(idx, dtype=np.int64)
-        sub = self.L.subset(idx)
+        sub = self._subset(idx)
         m = self.m[idx]
-        t2 = self.tau * self.tau
         state = {"calls": 0}
 
         def fn(F):
             F = np.asarray(F, dtype=np.float64)
             if state["calls"] % every == 0:
-                E, V, _, r = sub.posterior(m + F, self.tau)
+                _, _, _, r, G, H = sub.posterior(m + F, self.tau)
                 o = 1.0 - r
-                state.update(F0=F.copy(), g0=-o * (E - m - F), h0=np.maximum(0.02, o * (1.0 - V / t2)))
+                state.update(F0=F.copy(), g0=-o * G, h0=np.maximum(0.02, o * H))
             state["calls"] += 1
             return state["g0"] + state["h0"] * (F - state["F0"]), state["h0"]
         return fn
