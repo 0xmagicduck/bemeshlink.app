@@ -1305,6 +1305,12 @@ class Analyzer:
         out["public_key"] = WD.public_key_for(self.cfg)
         return out
 
+    def _wardrive_cfg(self):
+        """The wardrive settings; the street scan pilot turns on the candidate segments."""
+        out = dict(self.cfg.get("wardrive", {}))
+        out.setdefault("candidates", bool((self.cfg.get("street_scan") or {}).get("enabled")))
+        return out
+
     def _wardrive_check(self, topo):
         path = self.cfg.get("wardrive_db")
         model = self.radio["model"]
@@ -1337,7 +1343,7 @@ class Analyzer:
         return WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned,
                            nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
                            base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
-                           radius_km=self.region_radius, band=band, now=self.now, cfg=self.cfg.get("wardrive", {}))
+                           radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg())
 
     def planner(self, live, topo):
         model = self.radio["model"]

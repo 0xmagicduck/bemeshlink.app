@@ -53,3 +53,39 @@ class ForwardedClientTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StreetScanDeployTest(unittest.TestCase):
+    """The street scan pilot ships off: units installed, never enabled, keys outside the repository."""
+
+    def test_units_are_installed_but_never_enabled(self):
+        install = (DEPLOY / "install.sh").read_text(encoding="utf-8")
+        self.assertNotIn("enable brumesh-scan", install)
+        self.assertNotIn("enable --now brumesh-scan", install)
+        for name in ("brumesh-scan-worker.service", "brumesh-scan-cleanup.service"):
+            unit = (DEPLOY / name).read_text(encoding="utf-8")
+            self.assertIn("ConditionPathExists=/etc/brumesh/scan.env", unit)
+            self.assertIn("ProtectSystem=strict", unit)
+        worker = (DEPLOY / "brumesh-scan-worker.service").read_text(encoding="utf-8")
+        self.assertIn("Nice=19", worker)
+        self.assertIn("MemoryMax=", worker)
+
+    def test_api_and_caddy(self):
+        api = (DEPLOY / "brumesh-api.service").read_text(encoding="utf-8")
+        self.assertIn("EnvironmentFile=-/etc/brumesh/scan.env", api)
+        self.assertIn("$BRUMESH_SCAN_ARGS", api)
+        caddy = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
+        self.assertIn("?Content-Security-Policy", caddy)
+        self.assertRegex(caddy, r"@api path [^\n]*/scan\.html /scan\.en\.html")
+
+    def test_examples_hold_no_secret(self):
+        env = (DEPLOY / "scan.env.example").read_text(encoding="utf-8")
+        self.assertRegex(env, r"MESHINSIGHT_SCAN_KEY_ID=\n")
+        self.assertRegex(env, r"MESHINSIGHT_SCAN_SECRET=\n")
+        import json
+        cfg = json.loads((DEPLOY / "scan-config.example.json").read_text(encoding="utf-8"))["street_scan"]
+        self.assertNotIn("key", json.dumps(cfg).lower().replace("keys", ""))
+        cors = (DEPLOY / "scan-cors.xml").read_text(encoding="utf-8")
+        self.assertIn("<AllowedMethod>PUT</AllowedMethod>", cors)
+        self.assertNotIn("<AllowedMethod>GET</AllowedMethod>", cors)
+        self.assertNotIn("<AllowedOrigin>*</AllowedOrigin>", cors)

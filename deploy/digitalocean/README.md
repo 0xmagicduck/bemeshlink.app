@@ -152,3 +152,7 @@ systemctl reload caddy
 systemctl start --no-block brumesh-regions.service
 journalctl -fu brumesh-regions.service
 ```
+
+## Pilote « Scan de rue »
+
+Désactivé par défaut. La configuration du bucket (privé, non versionné, sans CDN), la clé à accès limité, le CORS (`scan-cors.xml`), le cycle de vie (`scan-lifecycle.xml`), le bloc de configuration (`scan-config.example.json`), le fichier de clés (`scan.env.example`) et la procédure du premier scan sont décrits dans [docs/scan-de-rue.md](../../docs/scan-de-rue.md). `install.sh` installe les unités `brumesh-scan-worker.service` et `brumesh-scan-cleanup.timer` sans les activer. Elles ne démarrent que si `/etc/brumesh/scan.env` existe.

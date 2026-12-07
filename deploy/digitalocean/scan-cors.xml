@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Street scan pilot: lets the scan page PUT pictures through presigned URLs, nothing else.
+     Apply with a full-access key: s3cmd setcors scan-cors.xml s3://<bucket> -->
+<CORSConfiguration>
+  <CORSRule>
+    <AllowedOrigin>https://brumesh.arborisis.com</AllowedOrigin>
+    <AllowedMethod>PUT</AllowedMethod>
+    <AllowedHeader>content-type</AllowedHeader>
+    <AllowedHeader>x-amz-acl</AllowedHeader>
+    <AllowedHeader>x-amz-checksum-sha256</AllowedHeader>
+    <MaxAgeSeconds>600</MaxAgeSeconds>
+  </CORSRule>
+</CORSConfiguration>

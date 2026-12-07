@@ -1,0 +1,125 @@
+# Pilote « Scan de rue »
+
+Le pilote photographie des rues depuis un téléphone pour confronter le modèle de couverture à ce qui se trouve vraiment entre la rue et les répéteurs. Il est **désactivé par défaut** (`street_scan.enabled: false`). Tant que ce réglage est faux, le serveur ne sert ni la page ni les routes `/api/v1/scan`, et l’analyse ne calcule pas les tronçons candidats.
+
+## Ce que le pilote ne change pas
+
+- **MeshMapper reste la seule application qui émet les pings.** Il envoie toujours ses relevés à meshmapper.net et une copie à BruMesh par le Custom API Endpoint (`/api/v1/wardrive`). Ni ce flux, ni sa cadence radio, ni `wardrive.db` ne sont modifiés. La page de scan n’envoie aucun ping et n’utilise pas Bluetooth.
+- **Le modèle public ne reçoit aucune correction.** Aucun résultat de scan n’entre dans `analyze`. Une correction future devra d’abord passer la porte décrite plus bas.
+- **Les scans ont leur propre base**, `scan.db`, à côté de `mesh.db`. Ils n’écrivent jamais dans `mesh.db` ni dans `wardrive.db`.
+
+## Parcours
+
+```
+téléphone (scan.html)                API (api.py + scan.py)                Space privé               worker (scanwork.py)
+ consentement, caméra, GPS  ──POST /sessions──▶  session reçue
+ lot de 6 photos déclarées  ──POST /presign───▶  URL PUT de 5 min par photo
+ PUT direct ─────────────────────────────────────────────────────────────▶ incoming/<scan>/NNNN.jpg
+ Arrêter                    ──POST /finalize──▶  HEAD de chaque objet ───▶
+                                                 tout présent → en attente ───────────────────────▶ réservation atomique
+                                                                                                   téléchargement, SHA-256,
+                                                                                                   contrôle qualité, LiDAR,
+                                                                         results/<scan>/qc.json ◀── pings MeshMapper
+```
+
+Les photos ne transitent pas par le serveur maison à l’envoi. Le worker les télécharge ensuite, une à la fois et un scan à la fois.
+
+| État (API) | Page | Sens |
+|---|---|---|
+| `received` | reçu | Session ouverte, photos en cours d’envoi |
+| `queued` | en attente | Toutes les photos sont dans le Space, vérifiées par HEAD |
+| `processing` | en traitement | Un worker détient le scan sous bail |
+| `done` | terminé | Contrôle qualité réussi |
+| `rescan` | à rescanner | Trop peu de photos utilisables, GPS imprécis, trajet trop court ou une seule direction de prise de vue |
+| `failed` | échec | Abandonné, annulé, checksum faux, tentatives épuisées |
+
+## Garanties
+
+- **Pas d’envoi partiel.** Chaque photo est déclarée avant l’envoi (taille, SHA-256, position, précision, heure). L’URL présignée signe la taille exacte (`Content-Length`), le type, `x-amz-acl: private` et `x-amz-checksum-sha256`. `finalize` vérifie chaque objet par HEAD et ne met le scan en file que si tout est présent à la bonne taille. Sinon, il renvoie la liste des photos manquantes ou invalides (et supprime ces dernières). Le worker recalcule tous les SHA-256 avant de traiter quoi que ce soit : une seule différence fait échouer le scan.
+- **Idempotence.** Un second `finalize`, ou dix en même temps, crée une seule tâche. Les appels suivants répondent `duplicate: true`.
+- **Isolation.** Identifiant de scan aléatoire de 128 bits, jeton secret de 256 bits dont seul le hachage est stocké, clés d’objet sous `incoming/<scan>/`. Le jeton d’un scan ne donne accès à aucun autre.
+- **Quotas.** Par connexion et par jour (hachage HMAC quotidien, l’adresse IP n’est jamais stockée), sessions ouvertes simultanées, taille de la file, volume quotidien total, nombre et taille des photos, durée de capture. Les valeurs par défaut sont dans `scan.DEFAULTS`.
+- **File persistante.** Réservation dans une transaction `BEGIN IMMEDIATE`, bail renouvelé pendant le traitement. Après un redémarrage, un bail expiré remet le scan en file. Le nombre de tentatives est limité (3). Un résultat n’est enregistré que par le détenteur du bail. Un verrou de fichier garantit un seul worker.
+- **Disque.** Plafond d’espace temporaire et plancher d’espace libre. Si le worker manque de place, le scan retourne en file sans consommer de tentative. Le dossier temporaire est supprimé en fin de traitement, y compris en cas d’échec, et les restes d’un arrêt brutal sont nettoyés au démarrage.
+- **Disponibilité.** Le worker tourne dans son unité, avec `Nice=19`, des E/S de priorité basse, `CPUQuota=150%` et `MemoryMax=4G`. Côté API, les vérifications HEAD ont un délai de 5 s et quatre finalisations au plus se déroulent en parallèle. Un test vérifie qu’un envoi MeshMapper reste traité en moins d’une seconde pendant qu’une finalisation attend un Space lent.
+- **Rétention.** `scan-cleanup` (minuterie de 30 min) supprime les originaux après `retention_days` (7 jours par défaut), et immédiatement pour un envoi abandonné, annulé ou resté trop longtemps en file. Les résultats dérivés sont supprimés après `results_retention_days` (180 jours). Les clés à supprimer viennent de `scan.db` : le bucket n’est jamais listé. Une suppression qui échoue est retentée au passage suivant. La règle de cycle de vie du bucket sert de filet de sécurité.
+
+## Confidentialité
+
+- Les photos ne sont jamais publiques. Aucune route ne sert, n’affiche ni n’exporte une photo, et le worker n’écrit dans le Space que `qc.json` (comptes, géométrie dérivée).
+- **Visages et plaques** : le pilote ne propose aucune consultation ni aucun export d’image, donc rien n’est montré. Ajouter plus tard une consultation ou un export exige d’abord une étape de floutage des visages et des plaques. Cette étape n’est pas implémentée.
+- Les positions des scans restent dans `scan.db` et dans le Space privé. La seule sortie publique du pilote est la liste des tronçons candidats, décrite ci-dessous.
+
+## Tronçons candidats
+
+Avec le pilote activé, la section `wardrive` du rapport (et donc `/api/v1/wardrive`) contient `candidates` : des carrés de 150 m où les pings portables répétés, avec ou sans réponse, contredisent la prédiction (écart d’au moins 0,3 sur la part de réponses et d’au moins 2,5 écarts-types binomiaux). Un carré n’est publié qu’avec **au moins deux contributeurs et deux jours distincts**. Seuls son centre arrondi et des comptes sont publiés, jamais d’heure, de trajet ni de contributeur. Les envois faits avec une même clé publique (`brumesh`) comptent comme un seul contributeur : tant que les volontaires ne se distinguent pas, aucun carré n’est publié. C’est voulu.
+
+## Référence LiDAR
+
+Le worker et `scan-plan` lisent le MNS (DSM) et le MNT (DTM) à 1 m du Digitaal Hoogtemodel Vlaanderen II, déjà utilisé par `clutter.py`. Ce jeu couvre Bruxelles. À chaque point utilisable, ils calculent la largeur de la rue, la hauteur des façades de chaque côté et l’obstruction du trajet direct vers la cible (BE-BRU-ARB01 par défaut, antenne à `height_m` au-dessus du sol et au moins 2 m au-dessus de la surface). Ce sont des mesures de surface, pas des mesures radio.
+
+Je n’ai pas vérifié le MNS régional propre à Bruxelles (urban.brussels / UrbIS) dans le cadre du pilote : la référence utilisée est le DHMV II à 1 m.
+
+Premier passage réel de `scan-plan` autour de BE-BRU-ARB01 (rayon de 500 m, pas de 20 m, 7 décembre 2026) :
+
+- 1 358 points au sol dégagé, résolution de 1 m.
+- **Rue dégagée** : vue directe depuis plusieurs points vers 50,9027 N / 4,3791 E, à environ 490 m au nord-ouest.
+- **Rue masquée** : vers 50,8977 N / 4,3848 E, à environ 300 m au sud. Un bloc d’environ 35 m de haut et 40 m de profondeur s’y dresse à 150 m du répéteur.
+- Le modèle public actuel prédit pourtant p = 0,90 en rue à ce point masqué (prédiction, pas mesure). C’est exactement le cas qu’un scan et des pings MeshMapper peuvent trancher.
+- À la position annoncée du répéteur, le MNS est égal au MNT : la hauteur réelle de l’antenne doit être renseignée dans `target.height_m` (15 m supposés).
+
+Choisissez les deux rues sur une carte à partir de ces points : `scan-plan` ne connaît pas le réseau des rues.
+
+## Reconstruction
+
+Aucune photogrammétrie n’est livrée. `reconstruct_cmd` permet de brancher un outil externe, exécuté sous le verrou GPU partagé, avec un délai maximal. Sans lui, le statut est `no-backend` et `reliable` vaut toujours faux. Une séquence à une seule direction de prise de vue ou au GPS imprécis donne `insufficient-angles` ou `imprecise-gps` et l’état `rescan`. Le pilote livre donc le flux capture → Spaces → file avec un contrôle qualité, sans gain de précision annoncé.
+
+## Porte avant toute correction du modèle
+
+`scan-holdout points.json` compare une correction candidate au modèle actuel. Seuls comptent les points d’une deuxième sortie gardée hors de l’entraînement (`held_out: true`), chacun noté par les deux modèles (`p_model`, `p_corrected`) face à ce qui s’est passé (`y`, réponses et non-réponses comprises). Le verdict `improved` exige au moins 30 points et un intervalle bootstrap apparié à 95 % de la variation de log loss entièrement sous zéro.
+
+## Correspondance photos ↔ pings
+
+Elle se fait par position (25 m). L’heure n’est utilisée que si l’horloge du téléphone de scan a été mesurée (aller-retour ≤ 2 s) **et** que `pings_clock_synced` est vrai : BruMesh ne peut pas vérifier l’horloge du téléphone MeshMapper. Les pings sans réponse sont conservés. Seuls des comptes sortent de la correspondance.
+
+## Spaces : ce qui est documenté et ce qui reste à vérifier
+
+D’après la documentation DigitalOcean (consultée le 7 décembre 2026) :
+
+- SigV4 recommandé, URL présignées prises en charge, région de signature = slug du datacenter (`ams3`) ([API Spaces](https://docs.digitalocean.com/reference/api/spaces/), [compatibilité S3](https://docs.digitalocean.com/products/spaces/reference/s3-compatibility/)).
+- PutObject, HeadObject, GetObject, DeleteObject pris en charge. PutObject accepte `x-amz-checksum-sha256`.
+- La pagination de ListObjectsV2 n’est pas prise en charge ([limites](https://docs.digitalocean.com/products/spaces/details/limits/)) : le pilote ne liste jamais.
+- CORS par le panneau ou `PutBucketCors`, avec une clé à accès complet ([CORS](https://docs.digitalocean.com/products/spaces/how-to/configure-cors/)). Cycle de vie : expiration par âge et nettoyage des envois multipart incomplets ([cycle de vie](https://docs.digitalocean.com/products/spaces/how-to/configure-lifecycle-rules/)).
+- Clés à accès limité par bucket, niveau « Read/Write/Delete » ([accès](https://docs.digitalocean.com/products/spaces/how-to/manage-access/)). Fichiers et listing privés par défaut.
+- Les URL présignées passent mal par le CDN : laissez le CDN **désactivé** sur ce bucket.
+
+Non documenté, à vérifier au premier essai réel : que Spaces refuse un PUT dont le `Content-Length` diffère de la valeur signée, et un corps qui ne correspond pas à `x-amz-checksum-sha256`. Sans ces refus, la vérification HEAD de `finalize` et le SHA-256 recalculé par le worker protègent quand même la file. En cas d’erreur 4xx systématique sur les PUT, `"checksum": false` retire l’en-tête de checksum.
+
+N’utilisez pas le Space d’archives `brumesh-arborisis-history` : il est versionné, donc un original « supprimé » y resterait en version non courante, ce qui casserait la rétention de 7 jours. Il faut un **bucket séparé, non versionné, privé, sans CDN**. D’après la [page tarifaire](https://docs.digitalocean.com/products/spaces/details/pricing/), un bucket de plus entre dans l’abonnement Spaces existant (250 Gio inclus pour l’ensemble des buckets), mais c’est à vous de décider de le créer.
+
+## Mise en service
+
+1. Créez le bucket (par exemple `brumesh-street-scan`, `ams3`) : privé, listing privé, sans CDN, sans versionnage.
+2. Créez une clé **à accès limité** : Read/Write/Delete sur ce seul bucket. Elle sert au serveur.
+3. Depuis une machine d’administration, avec une clé à accès complet que le serveur ne conserve pas, appliquez `deploy/digitalocean/scan-cors.xml` et `scan-lifecycle.xml` :
+   ```sh
+   s3cmd setcors deploy/digitalocean/scan-cors.xml s3://brumesh-street-scan
+   s3cmd setlifecycle deploy/digitalocean/scan-lifecycle.xml s3://brumesh-street-scan
+   ```
+4. Ajoutez le bloc de `deploy/digitalocean/scan-config.example.json` à `/etc/brumesh/config.json` en remplaçant le nom du bucket. Copiez `scan.env.example` vers `/etc/brumesh/scan.env` (`root:root`, `0600`) et renseignez la clé limitée.
+5. Installez la version, puis `systemctl restart brumesh-api` et `systemctl enable --now brumesh-scan-worker brumesh-scan-cleanup.timer`.
+6. Vérifiez : `curl https://brumesh.arborisis.com/api/v1/scan` répond `"enabled": true`, et la page `https://brumesh.arborisis.com/scan.html` s’ouvre avec son en-tête `Content-Security-Policy` qui nomme le bucket.
+
+Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brumesh-api`, `systemctl disable --now brumesh-scan-worker brumesh-scan-cleanup.timer`, et un dernier `scan-cleanup` lancé à la main supprime les originaux.
+
+## Premier scan
+
+1. Faites un passage MeshMapper habituel dans les deux rues (dégagée et masquée), le même jour ou un autre, sans rien changer à sa configuration.
+2. Sur le téléphone, ouvrez `scan.html` dans Safari (iPhone) ou Chrome (Android). Lisez la page, cochez le consentement, autorisez la caméra et la position (et la boussole sur iPhone).
+3. Démarrer, puis marchez la rue dans un sens et revenez dans l’autre, caméra vers les façades, page au premier plan et écran allumé. Arrêter.
+4. La page affiche reçu → en attente → en traitement → terminé ou à rescanner.
+5. Sur le serveur : `python3 -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/data/scan.db` et `journalctl -u brumesh-scan-worker`. Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
+
+## Tests
+
+`tests/test_scan.py` utilise un faux Spaces local qui vérifie SigV4 comme S3 (signature, expiration, en-têtes signés, checksum, CORS). Il couvre les vecteurs de test AWS, les quotas, les envois concurrents, un objet manquant, incomplet ou trop volumineux, la double finalisation, la file, la reprise après interruption, le plafond disque, le nettoyage, la porte et la non-régression MeshMapper. `tests/test_scan_page.py` couvre les traductions et la logique de la page sous Node.js. `tests/test_scan_browser.py` pilote la page dans Chromium sans interface (caméra factice, marche simulée, gabarits iPhone et Android) quand `MESHINSIGHT_BROWSER_TESTS=1` : c’est une simulation, pas un essai sur téléphone.

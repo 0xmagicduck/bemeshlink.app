@@ -95,6 +95,15 @@ DEFAULTS = {
     "disc_reach": 1.5,          # or this many times the farthest answer ever heard,
     "disc_max_km": 20.0,        # never beyond this
     "disc_max_att": 30,         # attempts kept per device link (a parked phone must not weigh like a drive)
+    # candidate street segments for the street scan pilot (on with street_scan.enabled): squares
+    # where repeated handheld pings contradict the model, published only with enough people and days
+    "candidates": False,
+    "candidate_cell_m": 150.0,
+    "candidate_min_attempts": 8,
+    "candidate_min_contributors": 2,
+    "candidate_min_days": 2,
+    "candidate_min_gap": 0.3,   # |answered share - predicted share|
+    "candidate_min_z": 2.5,     # and that far from the prediction in binomial standard deviations
 }
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -606,7 +615,7 @@ class _Ping:
     """One TX ping: its outcome and its chance of reaching the main mesh as a function of the device
     effect e, g(e) = 1 - prod_sectors(1 - max_v P(link to v | e)) (coverage.Reach.probability given
     delta), tabulated every TABLE_STEP_DB over the range the fit can reach."""
-    __slots__ = ("lat", "lon", "y", "w", "fold", "ext", "dev", "e0", "table")
+    __slots__ = ("lat", "lon", "y", "w", "fold", "ext", "dev", "e0", "table", "who", "day")
 
     def tabulate(self, links, tau: float, lo: float, hi: float):
         self.e0 = lo
@@ -947,6 +956,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         for s in tx:
             g = _Ping()
             g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
+            g.who, g.day = s.get("contact") or s["contributor"], s["ts"] // 86400
             g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
             g.ext = bool(s.get("external_antenna"))
             x, y = P.xy(s["lat"], s["lon"])
@@ -1096,6 +1106,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         section["cells"] = {"step_m": o["cell_m"], "columns": ["lat", "lon", "pings", "answered", "p_model", "p_calibrated"],
                             "rows": [[*(round(v, 5) for v in P.ll(i * cs, j * cs)), c[0], c[1], round(c[2] / c[0], 3), round(c[3] / c[0], 3)]
                                      for (i, j), c in sorted(cells.items())]}
+        if o["candidates"]:
+            section["candidates"] = candidates(pings, base_preds, P, o)
     section["calibration"] = calibration
     section["field"] = _field(pings, o, P, calibration, n_eff, cross_validated, scores, q5, fit_classes)
 
@@ -1164,6 +1176,45 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     if not section["ok"]:
         section["reason"] = "no-pings"
     return section
+
+
+def candidates(pings, preds, P, o) -> dict:
+    """Squares where handheld pings, answered or not, keep contradicting the model's prediction:
+    where a street scan could tell why. A square is published only with at least
+    ``candidate_min_contributors`` people and ``candidate_min_days`` days in it (its centre,
+    rounded, and counts; never a time, a track or a contributor), so no single route shows.
+    Uploads through one shared public key count as one contributor."""
+    cs = float(o["candidate_cell_m"]) / 1000
+    cells = defaultdict(list)
+    for g, (y, p, _) in zip(pings, preds):
+        if g.ext:
+            continue
+        x, yy = P.xy(g.lat, g.lon)
+        cells[(round(x / cs), round(yy / cs))].append((g, y, p))
+    rows, withheld = [], 0
+    for (i, j), items in cells.items():
+        n = len(items)
+        if n < o["candidate_min_attempts"]:
+            continue
+        k = sum(y for _, y, _ in items)
+        mean = sum(p for _, _, p in items)
+        var = sum(p * (1 - p) for _, _, p in items)
+        z = (k - mean) / math.sqrt(var) if var > 0 else 0.0
+        gap = k / n - mean / n
+        if abs(z) < o["candidate_min_z"] or abs(gap) < o["candidate_min_gap"]:
+            continue
+        if (len({g.who for g, _, _ in items}) < o["candidate_min_contributors"]
+                or len({g.day for g, _, _ in items}) < o["candidate_min_days"]):
+            withheld += 1
+            continue
+        lat, lon = P.ll(i * cs, j * cs)
+        rows.append({"lat": round(lat, 4), "lon": round(lon, 4), "attempts": n, "answered": k, "unanswered": n - k,
+                     "measured_share": round(k / n, 2), "predicted_share": round(mean / n, 2),
+                     "direction": "worse" if gap < 0 else "better", "z": round(z, 1)})
+    rows.sort(key=lambda r: -abs(r["z"]))
+    return {"cell_m": o["candidate_cell_m"], "min_attempts": o["candidate_min_attempts"],
+            "min_contributors": o["candidate_min_contributors"], "min_days": o["candidate_min_days"],
+            "withheld": withheld, "rows": rows}
 
 
 def _field(pings, o, P, calibration, n_eff, cross_validated, scores, q5, fit_classes) -> dict:

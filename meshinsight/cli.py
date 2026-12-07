@@ -280,6 +280,14 @@ def cmd_api(args, cfg):
         except ValueError as exc:
             # the dashboard API matters more than uploads: serve it, refuse uploads with a 404
             print(f"Wardriving uploads disabled: {exc}", file=sys.stderr)
+    scan = None
+    if args.scan_db:
+        from .scan import from_config
+        try:
+            scan = from_config(args.scan_db, cfg)
+        except ValueError as exc:
+            # off by default; a misconfigured pilot never takes the dashboard or wardriving down
+            print(f"Street scan disabled: {exc}", file=sys.stderr)
     push = None
     if args.push_origin:
         from .alerts import Push, web_push_sender
@@ -294,9 +302,77 @@ def cmd_api(args, cfg):
             sys.exit(f"Web Push setup failed: {exc}")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
-              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive)
+              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan)
     except KeyboardInterrupt:
         pass
+
+
+def _scan_parts(args, cfg):
+    from .scan import ScanStore, settings, spaces_client
+    if not settings(cfg)["enabled"]:
+        sys.exit("street_scan.enabled is false in the configuration")
+    try:
+        s3 = spaces_client(cfg)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    return ScanStore(args.scan_db), s3
+
+
+def cmd_scan_worker(args, cfg):
+    """The street scan queue: one scan at a time, until stopped (SIGTERM)."""
+    import signal
+    import threading
+    from .scanwork import Worker
+    store, s3 = _scan_parts(args, cfg)
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    wardrive_db = args.wardrive_db or Path(args.scan_db).with_name("wardrive.db")
+    worker = Worker(store, s3, cfg, wardrive_db=wardrive_db, log=lambda m: print(m, flush=True))
+    try:
+        worker.loop(stop, once=args.once)
+    except BlockingIOError:
+        sys.exit("another scan worker holds the lock")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        store.close()
+
+
+def cmd_scan_cleanup(args, cfg):
+    from .scanwork import cleanup
+    store, s3 = _scan_parts(args, cfg)
+    try:
+        print(json.dumps(cleanup(store, s3, cfg, log=lambda m: print(m, file=sys.stderr))))
+    finally:
+        store.close()
+
+
+def cmd_scan_status(args, cfg):
+    from .scan import ScanStore
+    store = ScanStore(args.scan_db)
+    try:
+        rows = store.conn.execute("SELECT id, state, created, images, bytes, attempts, error FROM scans"
+                                  " ORDER BY created DESC LIMIT ?", (args.limit,)).fetchall()
+        print(json.dumps({"states": store.counts(), "recent": [
+            {**dict(r), "id": r["id"][:8]} for r in rows]}, indent=1))
+    finally:
+        store.close()
+
+
+def cmd_scan_plan(args, cfg):
+    """Clear and masked street points around the target repeater, from the 1 m LiDAR."""
+    from .scan import settings
+    from .scanwork import plan
+    target = dict(settings(cfg)["target"])
+    if args.lat is not None and args.lon is not None:
+        target.update(lat=args.lat, lon=args.lon, name=args.name or "custom")
+    print(json.dumps(plan(target, args.radius_m, args.step_m), indent=1))
+
+
+def cmd_scan_holdout(args, cfg):
+    from .scanwork import holdout
+    points = json.loads(Path(args.points).read_text(encoding="utf-8"))
+    print(json.dumps(holdout(points, min_n=args.min_n), indent=1))
 
 
 def cmd_wardrive_import(args, cfg):
@@ -417,7 +493,32 @@ def main(argv=None):
     p.add_argument("--push-db", type=Path, default=Path("data/push.db"))
     p.add_argument("--wardrive-db", type=Path, help="accept MeshMapper wardriving uploads into this database "
                    "(keys in MESHINSIGHT_WARDRIVE_KEYS)")
+    p.add_argument("--scan-db", type=Path, help="street scan pilot (street_scan.enabled, keys in MESHINSIGHT_SCAN_KEY_ID / "
+                   "MESHINSIGHT_SCAN_SECRET): sessions and queue in this database")
     p.set_defaults(fn=cmd_api)
+    p = sub.add_parser("scan-worker", help="street scan pilot: process queued scans, one at a time")
+    p.add_argument("--scan-db", type=Path, default=Path("data/scan.db"))
+    p.add_argument("--wardrive-db", type=Path, help="pings to match (default: wardrive.db beside scan.db)")
+    p.add_argument("--once", action="store_true", help="process at most one scan, then exit")
+    p.set_defaults(fn=cmd_scan_worker)
+    p = sub.add_parser("scan-cleanup", help="street scan pilot: retention of originals and results, abandoned uploads")
+    p.add_argument("--scan-db", type=Path, default=Path("data/scan.db"))
+    p.set_defaults(fn=cmd_scan_cleanup)
+    p = sub.add_parser("scan-status", help="street scan pilot: scans per state and the latest ones")
+    p.add_argument("--scan-db", type=Path, default=Path("data/scan.db"))
+    p.add_argument("--limit", type=int, default=20)
+    p.set_defaults(fn=cmd_scan_status)
+    p = sub.add_parser("scan-plan", help="street scan pilot: clear and masked street points around the target, from the 1 m LiDAR")
+    p.add_argument("--radius-m", type=float, default=600.0)
+    p.add_argument("--step-m", type=float, default=20.0)
+    p.add_argument("--lat", type=float)
+    p.add_argument("--lon", type=float)
+    p.add_argument("--name")
+    p.set_defaults(fn=cmd_scan_plan)
+    p = sub.add_parser("scan-holdout", help="street scan pilot: compare a correction with the current model on held-out points")
+    p.add_argument("points", help="JSON list of {y, p_model, p_corrected, held_out}")
+    p.add_argument("--min-n", type=int, default=30)
+    p.set_defaults(fn=cmd_scan_holdout)
     p = sub.add_parser("wardrive-import", help="import MeshMapper wardriving items (offline export, Custom API body, JSON lines)")
     p.add_argument("file")
     p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")

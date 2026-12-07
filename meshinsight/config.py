@@ -34,6 +34,8 @@ DEFAULT_CONFIG = {
     ],
     "node_link_template": "https://analyzer.on8ar.eu/#/nodes/{pubkey}",
     "weights": {"liveness": 30, "resilience": 20, "rf": 20, "flow": 15, "congestion": 15},
+    # street scan pilot (scan.py, scanwork.py): off; see scan.DEFAULTS for every key
+    "street_scan": {"enabled": False},
 }
 
 
