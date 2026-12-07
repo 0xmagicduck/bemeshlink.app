@@ -27,6 +27,7 @@ DEFAULT_CONFIG = {
     # censored radio model (radio.py): receiver noise figure, SNR above which RSSI replaces it,
     # farthest never-decoded pair modelled, prior spread of transmitter / receiver effects
     "radio_model": {"noise_figure_db": 6.0, "sat_snr": 10.0, "max_pair_km": 60.0, "sigma_tx_db": 4.0, "sigma_rx_db": 6.0},
+    "localization": {"enabled": True, "apply": True, "max_radius_km": 3.0},
     # node planner (planner.py): see planner.DEFAULTS for every key
     "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0},
     "sources": [

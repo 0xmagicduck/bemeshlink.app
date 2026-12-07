@@ -19,7 +19,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 
 1. **Ingestion.** Chaque source fournit des paquets bruts en hexadécimal. `decoder.py` les décode et recalcule le hachage MeshCore : un paquet dont le hachage ne correspond pas est rejeté. Une transmission devient **un paquet** plus **N observations** (une par observateur, avec SNR, RSSI et chemin). Les sources sont dédoublonnées par hachage et gardent chacune leur curseur.
 2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`.
-3. **Analyse.** `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner → coverage → report → history → prefixes → packets`. Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires et la mémoire des liens du résolveur : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
+3. **Analyse.** `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → localization → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner → coverage → report → history → prefixes → packets`. Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires et la mémoire des liens du résolveur : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
 4. **Sortie.** `cmd_analyze` prépare tous les fichiers dans un dossier temporaire, puis les échange atomiquement avec `--out`. Un lecteur ne voit jamais un site à moitié écrit.
 5. **Service.** `api.py` et `mcp.py` sont des vues en lecture seule sur un `report.json` publié. Ils le relisent quand le collecteur le remplace. Seule exception : l'API reçoit les envois de wardriving dans une base séparée, `wardrive.db`, que `analyze` lit ensuite à côté de `mesh.db`.
 
@@ -54,6 +54,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `analysis.py` | Orchestrateur : vivacité, topologie, temps d'antenne, collisions, piliers du score, constats, assemblage du rapport |
 | `resolve.py` | Résolution probabiliste des sauts sur l'arbre de propagation de chaque flood (marginales, paires, chemin conjoint, mémoire des liens) |
 | `signal.py` | Modèle SNR à effets fixes émetteur + récepteur + distance, débiaisé des observateurs |
+| `localization.py` | Estimation des coordonnées des répéteurs à partir des réceptions géolocalisées, avec validation par station |
 | `radio.py` | Calibration des récepteurs et modèle de lien censuré et hiérarchique |
 | `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens (ombrage Student-t des liens entendus, `scale_nodes`), puis un second étage sur les liens rue des discoveries MeshMapper (`street_stage`) |
 | `graph.py` | Topologie : Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement |
@@ -100,6 +101,14 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `belgium-population.json.gz` | Habitants par hexagone H3 (Kontur Population, CC BY 4.0), produit par `scripts/build_population.py` |
 
 `cmd_analyze` ne se replie sur les grilles bruxelloises que si la région configurée a la taille de Bruxelles et y est centrée.
+
+### Localisation des répéteurs
+
+L’estimateur regroupe les annonces signées reçues directement et les réceptions de floods dont le dernier préfixe de deux ou trois octets est unique dans le répertoire. Il utilise le SNR médian par station après correction de la saturation par RSSI. La pente distance–signal et les effets des récepteurs sont calibrés sans les liens du répéteur étudié. Une recherche sur grille ajuste sa position et un niveau d’émission libre. Il faut au moins cinq stations calibrées, distantes d’au moins 500 m entre elles et réparties autour de la position proposée. Les mesures de wardriving restent disponibles pour évaluer la couverture indépendamment de cette estimation.
+
+Chaque station est ensuite retirée à son tour pour vérifier la position et mesurer l’erreur de prédiction. Le rayon tient compte des autres points de grille presque aussi plausibles et de la variation des positions quand une station est retirée. Il décrit la stabilité du calcul face aux mesures, sans garantie sur l’erreur géographique en présence de relief, d’obstacles ou d’antennes directives. Le système peut renseigner une position manquante. Pour corriger une position annoncée, le déplacement doit en plus dépasser le rayon de stabilité et réduire l’erreur sur les stations retirées d’au moins 2 dB.
+
+Le rapport `nodes[].location_estimate` donne le statut, le nombre de stations admissibles lorsqu’il est disponible, le rayon et l’erreur hors station quand le calcul aboutit. En cas d’application, `lat`, `lon` et les distances dérivées utilisent la position estimée. `location_estimate.reported` conserve les coordonnées précédentes, également conservées dans SQLite. Le bloc `localization` permet de limiter le rayon à `max_radius_km` (3 km par défaut), de calculer en mode diagnostic avec `apply: false`, ou de désactiver avec `enabled: false`.
 
 ## Le tableau de bord
 
