@@ -20,7 +20,8 @@ UV="$APP/uv-venv/bin/uv"
 P="$APP/recon-venv/bin/python"
 "$UV" pip install --python "$P" torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cu124
 "$UV" pip install --python "$P" "gsplat==1.5.3" --index-url https://docs.gsplat.studio/whl/pt24cu124 --no-deps
-"$UV" pip install --python "$P" pycolmap-cuda12 "numpy<2" pillow jaxtyping rich ninja
+# gsplat is installed without its dependencies (they would pull another torch): these are what it imports
+"$UV" pip install --python "$P" pycolmap-cuda12 "numpy<2" pillow jaxtyping rich ninja packaging setuptools typing_extensions
 "$P" -c "import torch, gsplat, pycolmap; assert torch.cuda.is_available() and pycolmap.has_cuda; print('recon-venv ok', torch.__version__, gsplat.__version__, pycolmap.__version__)"
 
 [ -x "$APP/blur-venv/bin/python" ] || "$UV" venv -q -p 3.12 "$APP/blur-venv"

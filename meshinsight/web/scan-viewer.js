@@ -203,7 +203,8 @@ void main() {
   vec4 cam = view * vec4(uintBitsToFloat(cen.xyz), 1.0);
   vec4 p = projection * cam;
   float clip = 1.2 * p.w;
-  if (cam.z <= 0.0 || p.x < -clip || p.x > clip || p.y < -clip || p.y > clip) { gl_Position = vec4(0, 0, 2, 1); return; }
+  // closer than 30 cm (the scene is in metres): floaters glued to the lens, never real street
+  if (cam.z <= 0.3 || p.x < -clip || p.x > clip || p.y < -clip || p.y > clip) { gl_Position = vec4(0, 0, 2, 1); return; }
   uvec4 cov = texelFetch(u_tex, at + ivec2(1, 0), 0);
   vec2 a = unpackHalf2x16(cov.x), b = unpackHalf2x16(cov.y), c = unpackHalf2x16(cov.z);
   mat3 V = mat3(a.x, a.y, b.x, a.y, b.y, c.x, b.x, c.x, c.y);

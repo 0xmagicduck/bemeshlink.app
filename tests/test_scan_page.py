@@ -58,5 +58,25 @@ class TestScanPage(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
+class TestScanViewer(unittest.TestCase):
+    """The private viewer (scan-viewer.html): its camera and splat math under Node, and a page
+    that only ever talks to the API, the bucket and the map tiles."""
+
+    @unittest.skipUnless(NODE, "Node.js is not installed")
+    def test_viewer_math(self):
+        run = subprocess.run([NODE, str(ROOT / "tests/js/scan_viewer.mjs"), str(WEB / "scan-viewer.js")],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_rendered_viewer(self):
+        from meshinsight.render import render_scan_viewer
+        page = render_scan_viewer()
+        self.assertNotRegex(page, r"__[A-Z_]+__")
+        self.assertIn('name="robots" content="noindex', page)
+        # no remote script or style: Leaflet is inlined, the token stays in sessionStorage
+        self.assertNotRegex(page, r"<script[^>]+src=|<link[^>]+stylesheet[^>]+href=\"http")
+        self.assertNotIn("localStorage", page)
+
+
 if __name__ == "__main__":
     unittest.main()

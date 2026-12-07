@@ -103,13 +103,16 @@ class StreetScanEveryDashboardTest(unittest.TestCase):
         import re
         from meshinsight.belgium import REGIONS, origin
         cors = (DEPLOY / "scan-cors.xml").read_text(encoding="utf-8")
-        put, get = re.findall(r"<CORSRule>(.*?)</CORSRule>", cors, re.S)
-        self.assertEqual(sorted(re.findall(r"<AllowedOrigin>([^<]+)</AllowedOrigin>", put)),
-                         sorted({origin(code) for code in REGIONS}))
-        self.assertIn("<AllowedMethod>PUT</AllowedMethod>", put)
+        rules = re.findall(r"<CORSRule>(.*?)</CORSRule>", cors, re.S)
+        origins = [re.findall(r"<AllowedOrigin>([^<]+)</AllowedOrigin>", r) for r in rules]
+        methods = [re.findall(r"<AllowedMethod>([^<]+)</AllowedMethod>", r) for r in rules]
+        every = [o for os_ in origins for o in os_]
+        # Spaces applies the first rule whose origin matches: each origin in exactly one rule
+        self.assertEqual(sorted(every), sorted({origin(code) for code in REGIONS}))
+        self.assertTrue(all("PUT" in m for m in methods))
         # the private viewer reads from brumesh only
-        self.assertEqual(re.findall(r"<AllowedOrigin>([^<]+)</AllowedOrigin>", get), ["https://brumesh.arborisis.com"])
-        self.assertEqual(re.findall(r"<AllowedMethod>([^<]+)</AllowedMethod>", get), ["GET"])
+        self.assertEqual([o for os_, m in zip(origins, methods) if "GET" in m for o in os_], ["https://brumesh.arborisis.com"])
+        self.assertEqual({x for m in methods for x in m}, {"PUT", "GET"})
 
     def test_regional_apis_read_the_scan_keys_and_their_region(self):
         unit = (DEPLOY / "brumesh-region-api@.service").read_text(encoding="utf-8")

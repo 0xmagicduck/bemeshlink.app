@@ -1,11 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Street scan pilot: lets the scan page of every Belgian dashboard PUT pictures through presigned
-     URLs, nothing else. One origin per instance (belgium-regions.json; tests/test_deploy.py checks
-     the list). Apply with a full-access key: s3cmd setcors scan-cors.xml s3://<bucket> -->
+     URLs, and the private viewer (scan-viewer.html, brumesh only) GET the blurred copies and the
+     3D scene. One origin per instance (belgium-regions.json; tests/test_deploy.py checks the list).
+     Spaces (Ceph RGW) applies the FIRST rule whose origin matches, then checks the method: each
+     origin must appear in exactly one rule, hence brumesh alone in the first.
+     Apply with a full-access key: s3cmd setcors scan-cors.xml s3://<bucket> -->
 <CORSConfiguration>
   <CORSRule>
-    <AllowedOrigin>https://anrmesh.arborisis.com</AllowedOrigin>
     <AllowedOrigin>https://brumesh.arborisis.com</AllowedOrigin>
+    <AllowedMethod>PUT</AllowedMethod>
+    <AllowedMethod>GET</AllowedMethod>
+    <AllowedHeader>content-md5</AllowedHeader>
+    <AllowedHeader>content-type</AllowedHeader>
+    <AllowedHeader>x-amz-acl</AllowedHeader>
+    <MaxAgeSeconds>600</MaxAgeSeconds>
+  </CORSRule>
+  <CORSRule>
+    <AllowedOrigin>https://anrmesh.arborisis.com</AllowedOrigin>
     <AllowedOrigin>https://crlmesh.arborisis.com</AllowedOrigin>
     <AllowedOrigin>https://lggmesh.arborisis.com</AllowedOrigin>
     <AllowedOrigin>https://mesh.arborisis.com</AllowedOrigin>
@@ -22,12 +33,6 @@
     <AllowedHeader>content-md5</AllowedHeader>
     <AllowedHeader>content-type</AllowedHeader>
     <AllowedHeader>x-amz-acl</AllowedHeader>
-    <MaxAgeSeconds>600</MaxAgeSeconds>
-  </CORSRule>
-  <!-- the private viewer (scan-viewer.html, brumesh only) reads the 3D scene through presigned GETs -->
-  <CORSRule>
-    <AllowedOrigin>https://brumesh.arborisis.com</AllowedOrigin>
-    <AllowedMethod>GET</AllowedMethod>
     <MaxAgeSeconds>600</MaxAgeSeconds>
   </CORSRule>
 </CORSConfiguration>

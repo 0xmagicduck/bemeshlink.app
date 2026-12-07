@@ -42,7 +42,7 @@ MIN_REGISTERED_SHARE = 0.7
 MAX_RESIDUAL_M = 3.0
 MIN_HOLDOUT_PSNR = 20.0
 MAX_SIDE = 960                  # training resolution (8 GB of VRAM)
-STEPS = 7000
+STEPS = 15000
 HOLDOUT_EVERY = 8
 MAX_SPLATS = 1_500_000
 
@@ -221,7 +221,9 @@ def train(views, xyz, rgb, steps=STEPS, log=None):
     lrs = {"means": 1.6e-4 * scene_scale, "scales": 5e-3, "quats": 1e-3, "opacities": 5e-2, "colors": 2.5e-3}
     opt = {k: torch.optim.Adam([{"params": params[k], "lr": lr, "name": k}], eps=1e-15) for k, lr in lrs.items()}
     decay = 0.01 ** (1.0 / steps)
-    strategy = DefaultStrategy(refine_stop_iter=int(steps * 0.7), reset_every=3000, grow_grad2d=0.0006, verbose=False)
+    # gsplat's own densification threshold (0.0002): the first real walk, at 0.0006, ended with 47k
+    # splats, too few for a street, and a held-out PSNR of 18 dB
+    strategy = DefaultStrategy(refine_stop_iter=int(steps * 0.7), reset_every=3000, grow_grad2d=0.0002, verbose=False)
     strategy.check_sanity(params, opt)
     state = strategy.initialize_state(scene_scale=scene_scale)
     train_views = [v for v in views if not v["holdout"]] or views
