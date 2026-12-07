@@ -75,7 +75,9 @@ class StreetScanDeployTest(unittest.TestCase):
         self.assertIn("EnvironmentFile=-/etc/brumesh/scan.env", api)
         self.assertIn("$BRUMESH_SCAN_ARGS", api)
         caddy = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
-        self.assertIn("?Content-Security-Policy", caddy)
+        self.assertIn("@not_scan not path /scan.html /scan.en.html", caddy)
+        self.assertIn("header @not_scan Content-Security-Policy", caddy)
+        self.assertNotIn("?Content-Security-Policy", caddy)          # needs Caddy 2.7; the origins run 2.6.2
         self.assertRegex(caddy, r"@api path [^\n]*/scan\.html /scan\.en\.html")
 
     def test_examples_hold_no_secret(self):

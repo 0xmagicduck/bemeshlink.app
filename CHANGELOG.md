@@ -23,7 +23,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 ### Modifié
 
-- **Déploiement** : Caddy n’ajoute sa Content-Security-Policy que si la réponse n’en a pas (`?`), pour que la page de scan autorise son bucket. `brumesh-api.service` lit `/etc/brumesh/scan.env` s’il existe. Unités `brumesh-scan-worker` et `brumesh-scan-cleanup` livrées, jamais activées par `install.sh`.
+- **Déploiement** : Caddy n’ajoute plus sa Content-Security-Policy aux pages de scan, qui envoient la leur pour autoriser leur bucket (matcher compatible avec Caddy 2.6.2). `brumesh-api.service` lit `/etc/brumesh/scan.env` s’il existe. Unités `brumesh-scan-worker` et `brumesh-scan-cleanup` livrées, jamais activées par `install.sh`.
 
 ## 2.18 — 2026-12-06
 
