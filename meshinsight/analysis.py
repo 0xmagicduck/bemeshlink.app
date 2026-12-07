@@ -1252,7 +1252,11 @@ class Analyzer:
                 for pk in (L["tx"], L["rx"]):
                     if pk not in locs:
                         locs[pk] = self.loc_of(pk)
-            out = LR.fit(base, links, locs, LR.Geo(self.terrain_links, self.clutter_links), o, device=device)
+            # only the settings the config names: learn.fit lays them over its own defaults, which
+            # on the array path are learnfast.XGB_DEFAULTS (more and deeper trees); passing ``o``
+            # pinned the pure Python settings (150 rounds) on the GPU too
+            out = LR.fit(base, links, locs, LR.Geo(self.terrain_links, self.clutter_links), self.cfg.get("learned", {}),
+                         device=device)
         except Exception as exc:    # a learning failure falls back to the physical model, never takes the run down
             print(f"[learned] fit failed: {exc!r}", file=sys.stderr)
             return {"ok": False, "reason": "error"}
