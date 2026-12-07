@@ -144,7 +144,7 @@ Le banc d'essai a d'abord été validé : il reproduit la validation croisée de
 | E5 | Le masquage est un champ spatial (NeSh, tomographie) | champ GMRF sur une grille de 1 km, intégré le long de chaque trajet, Newton + gradient conjugué | prédiction corrélée à 0,34 avec le résidu des liens entendus hors pli, mais κ → 0,01 : le champ étend les zones « bonnes » aux paires muettes voisines (300 échecs comptés chacune) | **écarter** |
 | E6 | Le champ complète les arbres | champ ajusté sur le résidu des arbres en t (λ = 3 et 30) | 0,0484 → 0,0457 et 0,0478 | **écarter** |
 | E7 | Une mémoire par paire suffit pour les liens connus | moyenne a posteriori historique de la paire, arbres sinon | RMSE 18,1 → **12,3 dB** et AUC 0,985 → 0,990 au backtest, mais vraisemblance plus mauvaise (−4,041 contre −4,011) : il manque une variance prédictive par lien | **plus tard** (§ 9) |
-| E8 | Les réglages Python pur (Pages) sous-apprennent | 150 tours, pas 0,08, profondeur 3, contre 400 tours, et contre profondeur 4 au pas 0,05 | gain en t 0,0528 ; 0,0531 ; 0,0553 | **garder** : +5 % pour 2 à 3 fois plus d'arbres à évaluer dans le navigateur ; le chemin NumPy utilise déjà les réglages longs (`learnfast.XGB_DEFAULTS`) |
+| E8 | Les réglages Python pur (Pages) sous-apprennent | 150 tours, pas 0,08, profondeur 3, contre 400 tours, et contre profondeur 4 au pas 0,05 | gain en t 0,0528 ; 0,0531 ; 0,0553 | **garder** en Python pur : +5 % pour 2 à 3 fois plus d'arbres à évaluer dans le navigateur. Le chemin NumPy devait utiliser les réglages longs (`learnfast.XGB_DEFAULTS`), mais l'analyse les écrasait avec ceux du Python pur jusqu'en 2.23.1 (gain 0,0508 → 0,0538 une fois corrigé) |
 
 Lecture des résultats :
 

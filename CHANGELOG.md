@@ -12,6 +12,13 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.23.1 — 2026-12-07
+
+### Corrigé
+
+- **La couche apprise utilise enfin les réglages XGBoost sur le chemin NumPy/GPU.** L’analyse passait à `learn.fit` tous les réglages par défaut du Python pur (150 tours, pas 0,08, profondeur 3), qui écrasaient `learnfast.XGB_DEFAULTS` (jusqu’à 1 500 tours, pas 0,03, profondeur 4) : la production entraînait donc les arbres courts. Seuls les réglages nommés dans `"learned"` de la configuration sont désormais transmis. Sur 17 jours bruxellois, en validation croisée par paire : gain 0,0508 → 0,0538 nat par lien, AUC entendu/muet 0,983 → 0,985. En contrepartie, le premier étage passe d’environ 80 à 350 arbres : l’entraînement prend 3 fois plus longtemps (14 s → 45 s sur CPU), et `coverage.learned` grossit d’environ 240 kB dans le rapport et la page. GitHub Pages, en Python pur, ne change pas.
+- Couche apprise version 6 : réentraînée à la première analyse.
+
 ## 2.23 — 2026-12-07
 
 ### Ajouté

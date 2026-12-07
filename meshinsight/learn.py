@@ -61,7 +61,7 @@ from . import ml
 from .radio import SQRT2, _link_posterior, _silent_moments, p_open
 from .terrain import HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
 
-VERSION = 5
+VERSION = 6
 FEATURES = ("logd", "terrain_loss", "h_rx", "e_tx", "b_rx", "te_tx", "te_rx", "clh_tx", "clc_tx", "clh_rx", "clc_rx",
             "cl_cover", "cl_height", "near_tx", "near_rx")
 SECTORS = 8

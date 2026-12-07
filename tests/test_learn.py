@@ -239,6 +239,39 @@ class TestLinkHistory(unittest.TestCase):
             st.close()
 
 
+class TestLearnedSettings(unittest.TestCase):
+    def test_the_analysis_passes_only_the_configured_settings(self):
+        """learn.fit lays the config over its defaults, which differ on the array path
+        (learnfast.XGB_DEFAULTS): the analysis must not pin the pure Python ones."""
+        import tempfile
+        from pathlib import Path
+        from meshinsight.analysis import Analyzer
+        from meshinsight.store import Store
+        seen = {}
+
+        def fake_fit(base, links, locs, geo, cfg=None, prior=None, device=None):
+            seen["cfg"] = cfg
+            return {"ok": False, "reason": "test"}
+        saved = LR.fit, LR.history_baseline
+        LR.fit, LR.history_baseline = fake_fit, lambda model, links, **kw: {"tau": model["tau"]}
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                st = Store(Path(tmp) / "m.db")
+                an = Analyzer.__new__(Analyzer)
+                an.cfg = {"learned": {"seed": 5}}
+                an.store, an.persist_out, an.now, an.bw = st, {}, NOW, 62.5
+                an.radio = {"model": {"ok": True, "tau": 8.0}, "links": [TestLinkHistory.link(None, 12)]}
+                an.terrain_links = an.clutter_links = None
+                an.dist = lambda tx, rx: 5.0
+                an._link_terrain = lambda links: None
+                an.loc_of = lambda pk: (50.85, 4.35)
+                self.assertEqual(an.learned_model(), {"ok": False, "reason": "test"})
+                st.close()
+        finally:
+            LR.fit, LR.history_baseline = saved
+        self.assertEqual(seen["cfg"], {"seed": 5})
+
+
 class TestLinkLayer(unittest.TestCase):
     CFG = {"rounds": 60, "folds": 4, "estep_every": 5}
 
