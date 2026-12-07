@@ -144,6 +144,8 @@ def sfm(work: Path, names: list[str]):
         pycolmap.match_exhaustive(db, device=pycolmap.Device.auto)
     else:
         pycolmap.match_sequential(db, device=pycolmap.Device.auto)
+    (root / "sparse").mkdir(exist_ok=True)
+    (root / "sparse-best").mkdir(exist_ok=True)
     maps = pycolmap.incremental_mapping(db, images, root / "sparse")
     if not maps:
         return None
@@ -220,7 +222,7 @@ def train(views, xyz, rgb, steps=STEPS, log=None):
     rnd = np.random.default_rng(1)
     for step in range(steps):
         v = train_views[int(rnd.integers(len(train_views)))]
-        img = v["image"]
+        img = v["image"].to(dev, non_blocking=True)
         h, w = img.shape[:2]
         out, _, info = rasterization(params["means"], params["quats"], torch.exp(params["scales"]),
                                      torch.sigmoid(params["opacities"]), torch.sigmoid(params["colors"]),
@@ -245,7 +247,7 @@ def train(views, xyz, rgb, steps=STEPS, log=None):
             out, _, _ = rasterization(params["means"], params["quats"], torch.exp(params["scales"]),
                                       torch.sigmoid(params["opacities"]), torch.sigmoid(params["colors"]),
                                       v["viewmat"][None], v["K"][None], w, h, packed=False)
-            mse = float(((out[0].clamp(0, 1) - v["image"]) ** 2).mean())
+            mse = float(((out[0].clamp(0, 1) - v["image"].to(dev)) ** 2).mean())
             psnr.append(10 * math.log10(1 / max(mse, 1e-10)))
     return params, (round(sum(psnr) / len(psnr), 2) if psnr else None), len(psnr)
 
@@ -332,7 +334,8 @@ def main(argv=None) -> int:
         im = im.resize((round(w * f), round(h * f)), Image.LANCZOS)
         view = np.eye(4)
         view[:3, :3], view[:3, 3] = Rw.T, -Rw.T @ cw
-        views.append({"image": torch.tensor(np.asarray(im), dtype=torch.float32, device="cuda") / 255.0,
+        # pictures stay in (pinned) host memory: a long walk would not fit in 8 GB of VRAM
+        views.append({"image": (torch.from_numpy(np.asarray(im).copy()).float() / 255.0).pin_memory(),
                       "viewmat": torch.tensor(view, dtype=torch.float32, device="cuda"),
                       "K": torch.tensor([[fx * f, 0, cx * f], [0, fy * f, cy * f], [0, 0, 1]], dtype=torch.float32, device="cuda"),
                       "holdout": len(reg) >= 2 * HOLDOUT_EVERY and k % HOLDOUT_EVERY == HOLDOUT_EVERY // 2})

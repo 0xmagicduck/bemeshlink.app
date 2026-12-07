@@ -672,6 +672,9 @@ class Worker:
                 run = subprocess.run(cmd, capture_output=True, timeout=o["reconstruct_timeout_s"], cwd=work)
             except subprocess.TimeoutExpired:
                 return {"status": "backend-timeout", "reliable": False}
+        tail = run.stderr[-800:].decode("utf-8", "replace").strip()
+        if tail:        # progress lines (steps, losses): no picture content, no position
+            self.log(f"[scan] reconstruction: {tail}")
         if run.returncode != 0 or not out.exists():
             return {"status": "backend-failed", "reliable": False, "error": run.stderr[-300:].decode("utf-8", "replace")}
         try:
