@@ -94,6 +94,17 @@ Choisissez les deux rues sur une carte à partir de ces points : `scan-plan` ne 
 - **Recalage.** Le modèle COLMAP est mis à l’échelle et orienté sur les positions GPS dans un repère local est-nord-haut en mètres. Une rue presque droite laisse libre la rotation autour de son axe : la verticale des téléphones (tenus droits) la fixe, puis un recalage horizontal affine le cap, l’échelle et la position.
 - **Mesure honnête.** Une photo sur huit est retirée de l’entraînement et sert à mesurer la fidélité (PSNR). `reliable` n’est vrai qu’avec au moins 70 % des photos placées, un résidu GPS médian de 3 m au plus et un PSNR hors entraînement d’au moins 20 dB. Une marche refusée par le contrôle qualité (une seule direction, GPS imprécis ou figé, trop courte) n’est jamais fiable, même si la reconstruction dit le contraire (`limited_by`).
 - **Ce que la 3D vaut.** Une marche filmée vers l’avant donne peu de parallaxe sur les façades : la scène est convaincante depuis le trajet, beaucoup moins dès qu’on s’en écarte. C’est une maquette visuelle, pas une mesure ; les mesures de géométrie restent celles du LiDAR.
+- **Première marche réelle** (iPhone, 78 photos, 7 décembre 2026, RTX 2070 SUPER, environ 6 minutes) :
+
+  | Réglage | Photos placées | Résidu GPS médian | Gaussiennes | PSNR hors entraînement |
+  |---|---|---|---|---|
+  | COLMAP par défaut, densification 0,0006, 7 000 pas | 71 / 78 | 0,93 m | 47 236 | 18,3 dB |
+  | COLMAP par défaut, densification 0,0002, 15 000 pas | 46 / 78 | 0,60 m | 1 381 538 | 16,3 dB |
+  | COLMAP réglé pour la marche avant, 0,0003, 15 000 pas (retenu) | 76 / 78 | 1,17 m | 444 340 | 18,1 dB |
+
+  Façades et haies sont reconnaissables depuis le trajet ; l’asphalte uniforme reste flou (peu de points), et ce qui sort du champ des photos (prises en portrait) n’est jamais vu. La scène reste donc « non fiable » (PSNR < 20 dB). Des photos prises aussi de biais vers les façades amélioreraient plus que tout réglage.
+- **COLMAP pour une marche** : angle de triangulation initial 4° (16° par défaut), mouvement vers l’avant accepté jusqu’à 0,995 (0,95), 15 inliers minimum pour placer une photo (30), graine fixe. La seconde marche réelle (GPS figé) n’avait aucune photo utilisable : rien à reconstruire.
+- **CORS** : Spaces applique la première règle dont l’origine correspond, puis vérifie la méthode. brumesh a donc sa propre règle (PUT et GET) en tête, les 13 autres domaines une règle PUT seule.
 
 ## Visualiseur privé
 
