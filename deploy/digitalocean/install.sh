@@ -33,6 +33,8 @@ if [ "$ROLE" = droplet ] && ! mountpoint -q "$ROOT"; then
 fi
 install -d -o brumesh -g caddy -m 0700 "$ROOT/data"
 install -d -o brumesh -g caddy -m 2750 "$ROOT/site"
+# street scan pilot queue, shared by brumesh-api, the regional APIs and the worker (unused while off)
+install -d -o brumesh -g caddy -m 0700 "$ROOT/scan"
 install -d -m 0755 "$APP/releases" /etc/brumesh
 if [ ! -r "$DEPLOY/config.json" ] && [ ! -r /etc/brumesh/config.json ]; then
     printf '%s\n' 'Provide a deployment config for the first installation.' >&2

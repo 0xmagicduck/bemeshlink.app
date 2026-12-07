@@ -88,6 +88,7 @@ DEFAULTS = {
     "min_heading_span_deg": 25.0,
     "lidar": True,
     "target": {"name": "BE-BRU-ARB01", "lat": 50.900385, "lon": 4.385071, "height_m": 15.0},
+    "target_max_km": 5.0,           # LiDAR path to the target only for scans this close to it
     "match_radius_m": 25.0,
     "pings_clock_synced": False,    # time matching needs the MeshMapper phone's clock to be trusted too
     "match_window_s": 30.0,
@@ -103,7 +104,8 @@ CREATE TABLE IF NOT EXISTS scans (
     lang TEXT, device TEXT, clock_offset_s REAL, clock_rtt_s REAL,
     images INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, first_ts REAL, last_ts REAL,
     queued REAL, started REAL, finished REAL, attempts INTEGER NOT NULL DEFAULT 0,
-    lease_until REAL, worker TEXT, error TEXT, qc_json TEXT, result_key TEXT, purged REAL, results_purged REAL
+    lease_until REAL, worker TEXT, error TEXT, qc_json TEXT, result_key TEXT, purged REAL, results_purged REAL,
+    region TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_scans_state ON scans(state, queued);
 CREATE INDEX IF NOT EXISTS ix_scans_day ON scans(day, client_hash);
@@ -156,6 +158,12 @@ class ScanStore:
         self.conn.execute("PRAGMA busy_timeout=30000")
         self.conn.executescript(SCHEMA)
         self.lock = threading.RLock()
+        with self.tx():
+            # columns added after the first deployment
+            have = {r["name"] for r in self.conn.execute("PRAGMA table_info(scans)")}
+            for column, kind in (("region", "TEXT"),):
+                if column not in have:
+                    self.conn.execute(f"ALTER TABLE scans ADD COLUMN {column} {kind}")
         with self.tx():
             row = self.conn.execute("SELECT v FROM meta WHERE k='secret'").fetchone()
             if row is None:
@@ -396,10 +404,12 @@ class StreetScan:
             sid, token = secrets.token_urlsafe(16), secrets.token_urlsafe(32)
             lang = body.get("lang") if body.get("lang") in ("fr", "en") else None
             device = body.get("device")[:80] if isinstance(body.get("device"), str) else None
-            c.execute("INSERT INTO scans(id, token_hash, client_hash, day, created, expires, state, consent, lang, device)"
-                      " VALUES (?,?,?,?,?,?,?,?,?,?)",
-                      (sid, token_hash(token), ch, day, now, now + o["session_ttl_s"], RECEIVED, o["consent_version"], lang, device))
-            self.store.log(c, sid, "received", {"device": device}, now)
+            region = self.region.get("code")
+            c.execute("INSERT INTO scans(id, token_hash, client_hash, day, created, expires, state, consent, lang, device, region)"
+                      " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                      (sid, token_hash(token), ch, day, now, now + o["session_ttl_s"], RECEIVED, o["consent_version"], lang, device,
+                       region))
+            self.store.log(c, sid, "received", {"device": device, "region": region}, now)
         return 201, {"scan_id": sid, "token": token, "state": RECEIVED, "server_time_ms": round(now * 1000),
                      "expires_at": round(now + o["session_ttl_s"]), "limits": self.public_config()}, {}
 

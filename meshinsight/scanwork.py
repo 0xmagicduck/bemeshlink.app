@@ -281,13 +281,14 @@ def path_obstruction(dsm, dtm, a, b, ha: float, hb: float, step_m: float = 1.0) 
             "blocked_share": round(blocked / valid, 3), "line_of_sight": worst <= 0}
 
 
-def lidar_features(usable: list[dict], target: dict, fetch=None, max_points: int = 40) -> dict:
-    """Reference geometry at the usable points (thinned to ``max_points``), from the 1 m LiDAR."""
+def lidar_features(usable: list[dict], target: dict | None, fetch=None, max_points: int = 40) -> dict:
+    """Reference geometry at the usable points (thinned to ``max_points``), from the 1 m LiDAR, and
+    the straight path to ``target`` when one is given (None: street geometry only)."""
     if not usable:
         return {"status": "no-points"}
     pts = usable if len(usable) <= max_points else [usable[int(k * len(usable) / max_points)] for k in range(max_points)]
-    tgt = (target["lat"], target["lon"])
-    dsm, dtm, res = lidar_rasters([(p["lat"], p["lon"]) for p in pts] + [tgt], fetch=fetch)
+    tgt = (target["lat"], target["lon"]) if target else None
+    dsm, dtm, res = lidar_rasters([(p["lat"], p["lon"]) for p in pts] + ([tgt] if tgt else []), fetch=fetch)
     out = []
     for k, p in enumerate(pts):
         if p.get("course") is not None:
@@ -303,7 +304,8 @@ def lidar_features(usable: list[dict], target: dict, fetch=None, max_points: int
                     "ground_m": None if g is None else round(g, 1),
                     "above_ground_m": None if g is None or s is None else round(s - g, 1),
                     "street": street_section(dsm, dtm, p["lat"], p["lon"], (along + 90) % 360),
-                    "to_target": path_obstruction(dsm, dtm, (p["lat"], p["lon"]), tgt, DEVICE_M, float(target["height_m"]))})
+                    "to_target": path_obstruction(dsm, dtm, (p["lat"], p["lon"]), tgt, DEVICE_M, float(target["height_m"]))
+                    if tgt else None})
     widths = [f["street"]["width_m"] for f in out if f["street"]["width_m"]]
     obs = [f["to_target"]["obstruction_m"] for f in out if f["to_target"]]
     return {"status": "ok", "kind": "lidar-reference", "dataset": "Digitaal Hoogtemodel Vlaanderen II, DSM/DTM 1 m",
@@ -570,12 +572,15 @@ class Worker:
         qc["reconstruction"] = recon
         if o["lidar"] and usable:
             try:
-                qc["lidar"] = lidar_features(usable, o["target"], fetch=self.fetch)
+                lat = sum(p["lat"] for p in usable) / len(usable)
+                lon = sum(p["lon"] for p in usable) / len(usable)
+                near = haversine_km(lat, lon, o["target"]["lat"], o["target"]["lon"]) <= float(o["target_max_km"])
+                qc["lidar"] = lidar_features(usable, o["target"] if near else None, fetch=self.fetch)
             except Exception as exc:        # the reference service is down: the scan still has its QC
                 qc["lidar"] = {"status": "unavailable", "error": str(exc)[:200]}
         qc["pings"] = self.pings(s, usable)
         synced = s["clock_rtt_s"] is not None and s["clock_rtt_s"] <= 2.0
-        qc.update(scan_id=s["id"], created=s["created"], clock_synced=synced, kind="qc", version=1,
+        qc.update(scan_id=s["id"], region=s.get("region"), created=s["created"], clock_synced=synced, kind="qc", version=1,
                   measured_vs_predicted="lidar and pings are measurements; no radio prediction is changed by this pilot")
         return qc
 

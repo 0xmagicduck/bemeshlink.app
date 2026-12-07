@@ -14,6 +14,7 @@ import math
 import os
 import random
 import socket
+import sqlite3
 import struct
 import sys
 import tempfile
@@ -300,6 +301,34 @@ class TestSessions(Base):
         # the address is never stored, only a keyed daily hash
         rows = self.store.conn.execute("SELECT client_hash FROM scans").fetchall()
         self.assertTrue(all("198.51" not in r[0] for r in rows))
+
+    def test_regional_instances_share_one_queue(self):
+        # another dashboard (its own region, its own StreetScan) on the same scan.db
+        liege = {"code": "be-wlg", "name": "Liège", "lat": 50.5, "lon": 5.6, "radius_km": 40.0}
+        other = SC.StreetScan(SC.ScanStore(self.store.path), self.fake.client(), self.cfg, liege)
+        self.addCleanup(other.store.conn.close)
+        _, body, _ = other.start({"consent": SC.DEFAULTS["consent_version"], "accepted": True}, "198.51.100.20")
+        self.assertEqual(self.store.scan(body["scan_id"])["region"], "be-wlg")
+        # positions are checked against the instance's own region
+        status, err, _ = other.presign(body["scan_id"], body["token"], {"images": [self.meta(0, jpeg())]})
+        self.assertEqual((status, err["error"]), (400, "outside region"))
+        # and the daily quota per person is shared by every instance
+        for _ in range(2):
+            self.start("198.51.100.20")
+        self.assertEqual(self.scan.start({"consent": SC.DEFAULTS["consent_version"], "accepted": True}, "198.51.100.20")[0], 429)
+
+    def test_a_queue_from_before_the_region_column_is_migrated(self):
+        path = self.dir / "old.db"
+        con = sqlite3.connect(path)
+        con.executescript(SC.SCHEMA.replace(",\n    region TEXT\n", "\n"))
+        con.execute("INSERT INTO scans(id, token_hash, client_hash, day, created, expires, state, consent)"
+                    " VALUES ('old', 'h', 'c', '2026-12-07', 0, 1, 'queued', 'v')")
+        con.commit()
+        self.assertNotIn("region", {r[1] for r in con.execute("PRAGMA table_info(scans)")})
+        con.close()
+        store = SC.ScanStore(path)
+        self.assertIsNone(store.scan("old")["region"])
+        store.conn.close()
 
     def test_presign_validation(self):
         sid, token = self.start()
@@ -654,6 +683,19 @@ class TestWorker(Base):
         out = SW.lidar_features([{**SC.DEFAULTS, "idx": 0, "lat": ORIGIN[0], "lon": ORIGIN[1], "course": 0.0}],
                                 {"name": "north", **north, "height_m": 15.0}, fetch=street_wcs(ORIGIN))
         self.assertTrue(out["points"][0]["to_target"]["line_of_sight"])
+
+    def test_far_target_gives_street_geometry_only(self):
+        fetch = street_wcs(ORIGIN)
+        self.cfg["street_scan"]["lidar"] = True
+        self.cfg["street_scan"]["target"] = {"name": "far", **dict(zip(("lat", "lon"), offset(*ORIGIN, 9000.0, 0.0))), "height_m": 15.0}
+        sid = self.queued_scan(10)[0]
+        self.worker(fetch=fetch).run_once()
+        lidar = json.loads(self.store.scan(sid)["qc_json"])["lidar"]
+        self.assertEqual(lidar["status"], "ok", lidar)
+        self.assertIsNone(lidar["target"])
+        self.assertIsNone(lidar["points"][3]["to_target"])
+        self.assertAlmostEqual(lidar["points"][3]["street"]["width_m"], 16.0, delta=1.5)
+        self.assertIsNone(lidar["summary"]["line_of_sight_share"])
 
     def test_lidar_outage_keeps_the_quality_report(self):
         def down(*a):

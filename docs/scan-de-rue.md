@@ -6,7 +6,7 @@ Le pilote photographie des rues depuis un téléphone pour confronter le modèle
 
 - **MeshMapper reste la seule application qui émet les pings.** Il envoie toujours ses relevés à meshmapper.net et une copie à BruMesh par le Custom API Endpoint (`/api/v1/wardrive`). Ni ce flux, ni sa cadence radio, ni `wardrive.db` ne sont modifiés. La page de scan n’envoie aucun ping et n’utilise pas Bluetooth.
 - **Le modèle public ne reçoit aucune correction.** Aucun résultat de scan n’entre dans `analyze`. Une correction future devra d’abord passer la porte décrite plus bas.
-- **Les scans ont leur propre base**, `scan.db`, à côté de `mesh.db`. Ils n’écrivent jamais dans `mesh.db` ni dans `wardrive.db`.
+- **Les scans ont leur propre base**, `scan.db`, dans un dossier à part (`/srv/brumesh/scan`). Ils n’écrivent jamais dans `mesh.db` ni dans `wardrive.db`.
 
 ## Parcours
 
@@ -32,6 +32,15 @@ Les photos ne transitent pas par le serveur maison à l’envoi. Le worker les t
 | `done` | terminé | Contrôle qualité réussi |
 | `rescan` | à rescanner | Trop peu de photos utilisables, GPS imprécis, trajet trop court ou une seule direction de prise de vue |
 | `failed` | échec | Abandonné, annulé, checksum faux, tentatives épuisées |
+
+## Tous les tableaux de bord
+
+La page est servie par l’API de chaque instance : brumesh.arborisis.com et les 13 domaines régionaux (`belgium-regions.json`). Toutes partagent la même file (`/srv/brumesh/scan/scan.db`), le même bucket et le même worker, donc un seul scan à la fois pour toute la Belgique. Les quotas par personne et la limite de scans en file valent pour l’ensemble.
+
+- **Région.** Chaque instance refuse les photos prises hors de sa région (plus `margin_km`), et enregistre son code de région sur le scan.
+- **CORS.** Il liste les 14 origines, une par domaine. `tests/test_deploy.py` échoue si `scan-cors.xml` ne correspond plus à `belgium-regions.json` : après l’ajout d’un domaine, réappliquez le fichier au bucket.
+- **Cible LiDAR.** L’obstruction vers la cible (BE-BRU-ARB01) n’est calculée que pour un scan à moins de `target_max_km` (5 km). Plus loin, le worker ne donne que la géométrie de la rue.
+- **Wallonie.** Le DHMV II couvre la Flandre et Bruxelles. En Wallonie, la référence LiDAR est indisponible (`lidar.status`), et le reste du contrôle qualité s’applique.
 
 ## Garanties
 
@@ -103,7 +112,7 @@ Mesuré sur le vrai bucket le 7 décembre 2026 (URL présignées par `s3.py`) :
 | `x-amz-acl: public-read` au lieu de la valeur signée | 403 |
 | URL expirée | 403 |
 | GET anonyme | 403 |
-| Pré-vol CORS depuis brumesh.arborisis.com / un autre site | 200 / 403 |
+| Pré-vol CORS depuis un domaine BruMesh / un autre site | 200 / 403 |
 | ETag d’un PUT simple | MD5 hexadécimal du contenu |
 
 D’où `Content-MD5` signé (`"content_md5": true`), et `x-amz-checksum-sha256` désactivé par défaut (`"checksum": false`). Le worker recalcule quand même chaque SHA-256.
@@ -112,18 +121,18 @@ N’utilisez pas le Space d’archives `brumesh-arborisis-history` : il est vers
 
 ## Mise en service
 
-1. Créez le bucket (par exemple `brumesh-street-scan`, `ams3`) : privé, listing privé, sans CDN, sans versionnage.
+1. Créez le bucket (en production : `brumesh-arborisis-street-scan`, `ams3`) : privé, listing privé, sans CDN, sans versionnage.
 2. Créez une clé **à accès limité** : Read/Write/Delete sur ce seul bucket. Elle sert au serveur.
 3. Depuis une machine d’administration, avec une clé à accès complet que le serveur ne conserve pas, appliquez `deploy/digitalocean/scan-cors.xml` et `scan-lifecycle.xml` :
    ```sh
-   s3cmd setcors deploy/digitalocean/scan-cors.xml s3://brumesh-street-scan
-   s3cmd setlifecycle deploy/digitalocean/scan-lifecycle.xml s3://brumesh-street-scan
+   s3cmd setcors deploy/digitalocean/scan-cors.xml s3://brumesh-arborisis-street-scan
+   s3cmd setlifecycle deploy/digitalocean/scan-lifecycle.xml s3://brumesh-arborisis-street-scan
    ```
 4. Ajoutez le bloc de `deploy/digitalocean/scan-config.example.json` à `/etc/brumesh/config.json` en remplaçant le nom du bucket. Copiez `scan.env.example` vers `/etc/brumesh/scan.env` (`root:root`, `0600`) et renseignez la clé limitée.
-5. Installez la version, puis `systemctl restart brumesh-api` et `systemctl enable --now brumesh-scan-worker brumesh-scan-cleanup.timer`.
+5. Installez la version (`install.sh` redémarre aussi les API régionales, qui lisent `scan.env`), puis `systemctl restart brumesh-api` et `systemctl enable --now brumesh-scan-worker brumesh-scan-cleanup.timer`.
 6. Vérifiez : `curl https://brumesh.arborisis.com/api/v1/scan` répond `"enabled": true`, et la page `https://brumesh.arborisis.com/scan.html` s’ouvre avec son en-tête `Content-Security-Policy` qui nomme le bucket.
 
-Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brumesh-api`, `systemctl disable --now brumesh-scan-worker brumesh-scan-cleanup.timer`, et un dernier `scan-cleanup` lancé à la main supprime les originaux.
+Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brumesh-api 'brumesh-region-api@*'`, `systemctl disable --now brumesh-scan-worker brumesh-scan-cleanup.timer`, et un dernier `scan-cleanup` lancé à la main supprime les originaux.
 
 ## Premier scan
 
@@ -131,7 +140,7 @@ Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brum
 2. Sur le téléphone, ouvrez `scan.html` dans Safari (iPhone) ou Chrome (Android). Lisez la page, cochez le consentement, autorisez la caméra et la position (et la boussole sur iPhone).
 3. Démarrer, puis marchez la rue dans un sens et revenez dans l’autre, caméra vers les façades, page au premier plan et écran allumé. Arrêter.
 4. La page affiche reçu → en attente → en traitement → terminé ou à rescanner.
-5. Sur le serveur : `python3 -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/data/scan.db` et `journalctl -u brumesh-scan-worker`. Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
+5. Sur le serveur : `python3 -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/scan/scan.db` et `journalctl -u brumesh-scan-worker`. Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
 
 ## Tests
 

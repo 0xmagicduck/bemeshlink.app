@@ -284,7 +284,8 @@ def cmd_api(args, cfg):
     if args.scan_db:
         from .scan import from_config
         try:
-            scan = from_config(args.scan_db, cfg)
+            # a regional instance checks scan positions against its own region
+            scan = from_config(args.scan_db, configure_region(cfg, args.region_code) if args.region_code else cfg)
         except ValueError as exc:
             # off by default; a misconfigured pilot never takes the dashboard or wardriving down
             print(f"Street scan disabled: {exc}", file=sys.stderr)
@@ -495,6 +496,7 @@ def main(argv=None):
                    "(keys in MESHINSIGHT_WARDRIVE_KEYS)")
     p.add_argument("--scan-db", type=Path, help="street scan pilot (street_scan.enabled, keys in MESHINSIGHT_SCAN_KEY_ID / "
                    "MESHINSIGHT_SCAN_SECRET): sessions and queue in this database")
+    p.add_argument("--region-code", choices=sorted(REGIONS), help="regional instance: the region scans are checked against")
     p.set_defaults(fn=cmd_api)
     p = sub.add_parser("scan-worker", help="street scan pilot: process queued scans, one at a time")
     p.add_argument("--scan-db", type=Path, default=Path("data/scan.db"))

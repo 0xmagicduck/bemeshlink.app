@@ -91,3 +91,29 @@ class StreetScanDeployTest(unittest.TestCase):
         self.assertIn("<AllowedMethod>PUT</AllowedMethod>", cors)
         self.assertNotIn("<AllowedMethod>GET</AllowedMethod>", cors)
         self.assertNotIn("<AllowedOrigin>*</AllowedOrigin>", cors)
+
+
+class StreetScanEveryDashboardTest(unittest.TestCase):
+    """The scan page works on every Belgian dashboard: one CORS origin per instance, one queue."""
+
+    def test_cors_lists_every_dashboard_origin(self):
+        import re
+        from meshinsight.belgium import REGIONS, origin
+        cors = (DEPLOY / "scan-cors.xml").read_text(encoding="utf-8")
+        self.assertEqual(sorted(re.findall(r"<AllowedOrigin>([^<]+)</AllowedOrigin>", cors)),
+                         sorted({origin(code) for code in REGIONS}))
+
+    def test_regional_apis_read_the_scan_keys_and_their_region(self):
+        unit = (DEPLOY / "brumesh-region-api@.service").read_text(encoding="utf-8")
+        self.assertIn("EnvironmentFile=-/etc/brumesh/scan.env", unit)
+        self.assertIn("--region-code %i $BRUMESH_SCAN_ARGS", unit)
+        self.assertIn("--config /etc/brumesh/config.json serve", unit)
+        self.assertIn("ReadWritePaths=-/srv/brumesh/scan", unit)
+
+    def test_one_queue_outside_the_radio_data(self):
+        env = (DEPLOY / "scan.env.example").read_text(encoding="utf-8")
+        self.assertIn("--scan-db /srv/brumesh/scan/scan.db", env)
+        for name in ("brumesh-scan-worker.service", "brumesh-scan-cleanup.service"):
+            self.assertIn("--scan-db /srv/brumesh/scan/scan.db", (DEPLOY / name).read_text(encoding="utf-8"))
+        self.assertIn('install -d -o brumesh -g caddy -m 0700 "$ROOT/scan"', (DEPLOY / "install.sh").read_text(encoding="utf-8"))
+        self.assertIn("ReadWritePaths=/srv/brumesh/data /srv/brumesh/scan", (DEPLOY / "brumesh-api.service").read_text(encoding="utf-8"))

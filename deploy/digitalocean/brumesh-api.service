@@ -18,7 +18,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/brumesh/data
+ReadWritePaths=/srv/brumesh/data /srv/brumesh/scan
 
 [Install]
 WantedBy=multi-user.target
