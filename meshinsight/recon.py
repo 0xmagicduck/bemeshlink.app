@@ -24,6 +24,12 @@ held-out PSNR: a walk with one viewing direction or a vague GPS never passes for
 
 from __future__ import annotations
 
+import sys as _sys
+import os as _os
+# Run as a script from meshinsight/, whose signal.py would shadow the standard library's
+_here = _os.path.dirname(_os.path.abspath(__file__))
+_sys.path[:] = [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
+
 import argparse
 import json
 import math
@@ -119,7 +125,7 @@ def georegister(centers, downs, targets):
 # --------------------------------------------------------------------------- steps
 def blur(args, work: Path, names: list[str]) -> dict:
     report = work / "blur-report.json"
-    run = subprocess.run([args.blur_python, str(Path(__file__).with_name("blur.py")), "--models", str(args.models),
+    run = subprocess.run([args.blur_python, "-I", str(Path(__file__).with_name("blur.py")), "--models", str(args.models),
                           "--src", str(work), "--dst", str(work / "blurred"), "--report", str(report), *names],
                          capture_output=True, timeout=1200)
     if run.returncode != 0 or not report.exists():

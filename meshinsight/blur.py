@@ -14,6 +14,12 @@ and the detections per picture; a picture that could not be processed is absent 
 
 from __future__ import annotations
 
+import sys as _sys
+import os as _os
+# Run as a script from meshinsight/, whose signal.py would shadow the standard library's
+_here = _os.path.dirname(_os.path.abspath(__file__))
+_sys.path[:] = [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
+
 import argparse
 import hashlib
 import json

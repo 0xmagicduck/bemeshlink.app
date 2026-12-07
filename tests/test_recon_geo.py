@@ -68,3 +68,20 @@ class TestGeoregister(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestScripts(unittest.TestCase):
+    def test_run_from_their_folder_without_shadowing_the_standard_library(self):
+        """recon.py and blur.py run as scripts from meshinsight/, whose signal.py once hid the
+        standard library's (torch's multiprocessing failed on the server)."""
+        import subprocess
+        import sys
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        for name in ("recon.py", "blur.py"):
+            probe = ("import sys, runpy; sys.path.insert(0, 'meshinsight'); "
+                     f"runpy.run_path('meshinsight/{name}', run_name='probe'); "
+                     "sys.modules.pop('signal', None); import signal; print(signal.__file__)")
+            out = subprocess.run([sys.executable, "-c", probe], cwd=root, capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertNotIn("meshinsight", out.stdout, name)
