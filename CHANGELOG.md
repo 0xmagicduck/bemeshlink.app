@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.24 — 2026-12-07
+
+### Ajouté
+
+- **Localisation des répéteurs avec le wardriving.** Les découvertes et les réceptions passives identifiées complètent les stations fixes et peuvent renseigner les coordonnées d’un répéteur connu lorsque les relevés couvrent suffisamment de secteurs autour de lui. Le rapport indique la méthode et le nombre de mesures agrégées. Les zones utilisées pour les positions appliquées sont écartées de l’évaluation de la couverture.
+
 ## 2.23.1 — 2026-12-07
 
 ### Corrigé

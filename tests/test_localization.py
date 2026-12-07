@@ -1,15 +1,18 @@
 import math
 import random
+import tempfile
 import unittest
+from pathlib import Path
 
 from meshinsight.analysis import Analyzer
 from meshinsight.config import load_config
 from meshinsight.decoder import PT_ADVERT
 from meshinsight.geo import haversine_km
-from meshinsight.localization import direct_links, estimate
+from meshinsight.localization import _estimate_with_street, direct_links, estimate, street_block
 from meshinsight.planner import Proj
 from meshinsight.resolve import NodeInfo
 from meshinsight.store import Store
+from meshinsight.wardrive import WardriveStore, fold_of
 
 
 class TestLocalization(unittest.TestCase):
@@ -37,6 +40,79 @@ class TestLocalization(unittest.TestCase):
     def test_rejects_stations_on_a_single_road(self):
         readings = [(a, 0, self.level(1, 3, a, 0)) for a in range(-5, 6, 2)]
         self.assertEqual(estimate(self.project, readings, -26, None, 3)["status"], "poor-geometry")
+
+    def test_hybrid_fits_separate_levels_for_the_fixed_observers_and_each_handheld(self):
+        x, y = 0.6, 0.4
+        fixed = [(a, b, 25 + self.level(x, y, a, b)) for a, b in self.stations[:3]]
+        street = []
+        for i, power in enumerate((-3, 10)):
+            points = [(a / 2 + i * 0.2, b / 2) for a, b in self.stations]
+            street.append((
+                [(a, b, power - 30 * math.log10(math.hypot(a - x, b - y))) for a, b in points],
+                [street_block(self.project, *self.project.ll(a, b)) for a, b in points],
+            ))
+        result = _estimate_with_street(self.project, fixed, -26, street, None, 3)
+        self.assertEqual(result["status"], "accepted", result)
+        self.assertLess(haversine_km(*self.project.ll(x, y), result["lat"], result["lon"]), 0.2)
+
+    def test_analyzer_locates_from_wardriving_and_rejects_a_single_road(self):
+        cfg = load_config(None)
+        project = Proj(cfg["region"]["lat"], cfg["region"]["lon"])
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        cfg["wardrive_db"] = Path(work.name) / "wardrive.db"
+        wardrive = WardriveStore(cfg["wardrive_db"])
+        self.addCleanup(wardrive.close)
+        target, road, off_band = ("aa" * 32, "bb" * 32, "cc" * 32)
+        store.conn.executemany("INSERT INTO nodes(pubkey, name, adv_type, source) VALUES (?, ?, 2, 'advert')",
+                               ((pk, "BE-BRU",) for pk in (target, road, off_band)))
+        now = 1765000000
+        true_xy = (0.25, 0.35)
+        track = [(a / 2 + 0.15, b / 2 + 0.15) for a in range(-8, 9) for b in range(-8, 9)
+                 if 1.5 <= math.hypot(a / 2, b / 2) <= 4 and (a + b) % 2 == 0]
+        items = []
+        for pk, points in ((target, track + [track[0]] * 20), (off_band, track),
+                           (road, [(x / 2 + 0.15, 0.15) for x in range(-10, 11) if abs(x) > 2])):
+            for i, (x, y) in enumerate(points):
+                lat, lon = project.ll(x, y)
+                snr = 8 - 30 * math.log10(math.hypot(x - true_xy[0], y - true_xy[1]))
+                item = {"timestamp": now - i * 5, "lat": lat, "lon": lon,
+                        "radio_freq": "869.618,62.5,9,8" if pk == off_band else "869.618,62.5,8,8"}
+                if pk == target and i % 2:
+                    item.update(type="RX", heard_repeats=f"{pk[:4]}({snr:.2f})")
+                else:
+                    item.update(type="DISC", repeater_id=pk[:2], public_key=pk, local_snr=snr)
+                items.append(item)
+        self.assertEqual(wardrive.add(items, contributor="test", via="test", now=now)["accepted"], len(items))
+        analyzer = Analyzer(store, cfg, now=now)
+        analyzer.load()
+        analyzer.localize()
+        loc = analyzer.locations[target]
+        self.assertTrue(loc["applied"], loc)
+        self.assertEqual(loc["method"], "wardrive")
+        self.assertEqual(loc["stations"], 0)
+        self.assertLessEqual(loc["wardrive_cells"], len(track))
+        self.assertLess(haversine_km(*project.ll(*true_xy), *analyzer.loc_of(target)), 0.3)
+        self.assertEqual(analyzer.locations[road]["status"], "poor-geometry")
+        self.assertNotIn(off_band, analyzer.locations)
+        self.assertIsNone(store.conn.execute("SELECT lat FROM nodes WHERE pubkey=?", (target,)).fetchone()[0])
+
+        used = analyzer._location_training_blocks
+        self.assertTrue(used)
+        self.assertTrue(all(street_block(project, s["lat"], s["lon"]) not in used
+                            for s in items if fold_of(project, s["lat"], s["lon"]) == 0))
+        cfg["localization"]["apply"] = False
+        analyzer.load()
+        analyzer.localize()
+        self.assertFalse(analyzer.locations[target]["applied"])
+        self.assertFalse(analyzer._location_training_blocks)
+        cfg["localization"]["wardrive"] = False
+        analyzer.load()
+        analyzer.localize()
+        self.assertEqual(analyzer.locations, {})
+        self.assertFalse(analyzer._location_training_blocks)
 
     def test_measures_only_direct_or_unique_long_flood_hops(self):
         tx, collision = "aabbc0" + "0" * 58, "aabbc1" + "0" * 58
