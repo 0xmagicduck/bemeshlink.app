@@ -33,6 +33,9 @@ if [ "$ROLE" = droplet ] && ! mountpoint -q "$ROOT"; then
 fi
 install -d -o brumesh -g caddy -m 0700 "$ROOT/data"
 install -d -o brumesh -g caddy -m 2750 "$ROOT/site"
+# street scan pilot queue, shared by brumesh-api, the regional APIs and the worker (unused while off)
+install -d -o brumesh -g caddy -m 0700 "$ROOT/scan"
+install -d -o brumesh -g caddy -m 0700 "$ROOT/scan/cache" "$ROOT/scan/home"
 install -d -m 0755 "$APP/releases" /etc/brumesh
 if [ ! -r "$DEPLOY/config.json" ] && [ ! -r /etc/brumesh/config.json ]; then
     printf '%s\n' 'Provide a deployment config for the first installation.' >&2
@@ -87,6 +90,8 @@ systemctl restart brumesh-api.service
 systemctl enable $apis
 systemctl restart $apis
 systemctl enable --now brumesh-regions.timer
+# Street scan pilot: never enabled here (see the README); a running worker picks up the new release.
+systemctl try-restart brumesh-scan-worker.service
 if [ "$ROLE" = home ]; then
     systemctl enable caddy
     systemctl reload-or-restart caddy

@@ -10,14 +10,15 @@ Group=caddy
 WorkingDirectory=/opt/brumesh/current
 EnvironmentFile=-/etc/brumesh/push.env
 EnvironmentFile=-/etc/brumesh/wardrive.env
-ExecStart=/usr/bin/python3 -m meshinsight --config /etc/brumesh/config.json serve --report /srv/brumesh/site/report.json --push-db /srv/brumesh/data/push.db --wardrive-db /srv/brumesh/data/wardrive.db $BRUMESH_PUSH_ARGS
+EnvironmentFile=-/etc/brumesh/scan.env
+ExecStart=/usr/bin/python3 -m meshinsight --config /etc/brumesh/config.json serve --report /srv/brumesh/site/report.json --push-db /srv/brumesh/data/push.db --wardrive-db /srv/brumesh/data/wardrive.db --region-code be-bru --scan-admin $BRUMESH_PUSH_ARGS $BRUMESH_SCAN_ARGS
 Restart=on-failure
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/brumesh/data
+ReadWritePaths=/srv/brumesh/data /srv/brumesh/scan
 
 [Install]
 WantedBy=multi-user.target

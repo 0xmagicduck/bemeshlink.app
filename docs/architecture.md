@@ -66,6 +66,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `wardrive.py` | Envois compatibles MeshMapper et confrontation du modèle de couverture au terrain |
 | `summary.py` | Synthèse en langage clair et action suggérée pour chaque constat |
 | `alerts.py` | Règles d'alerte partagées et Web Push facultatif (`alerts.json`) |
+| `scan.py`, `scanwork.py`, `s3.py` | Pilote « Scan de rue », désactivé par défaut : sessions, URL présignées vers un Space privé, file SQLite (`scan.db`), worker et rétention (voir [scan-de-rue.md](scan-de-rue.md)) |
+| `recon.py`, `blur.py` | Reconstruction 3D d’une marche, hors du cœur et dans leurs propres environnements GPU : floutage EgoBlur Gen2, COLMAP, Gaussian splatting, recalage GPS ; lancés par le worker via `reconstruct_cmd` |
 
 ### Géographie et terrain
 
@@ -111,6 +113,8 @@ web/vendor/             Leaflet 1.9.4 (vérifié par empreinte SRI)
 web/sw.js, manifest*    PWA hors ligne
 web/api.*, belgium.*    page API et annuaire belge
 web/method.*.html       page méthodologie
+web/scan.*              page mobile du pilote « Scan de rue » (servie par l’API)
+web/scan-viewer.*       visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin
 ```
 
 `render.py: bundle_js()` enveloppe tous les fichiers `web/js/*.js` dans une seule fonction en mode strict. Ils partagent donc la même portée, et un module peut utiliser ce qu'un module de préfixe inférieur a défini. Pour ajouter une vue :

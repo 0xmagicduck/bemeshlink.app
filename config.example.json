@@ -35,5 +35,6 @@
   ],
   "node_link_template": "https://analyzer.on8ar.eu/#/nodes/{pubkey}",
   "wardrive": { "zone": { "code": "BRU", "radius_km": 200 }, "days": 30, "min_pings": 200, "apply": true },
-  "weights": { "liveness": 30, "resilience": 20, "rf": 20, "flow": 15, "congestion": 15 }
+  "weights": { "liveness": 30, "resilience": 20, "rf": 20, "flow": 15, "congestion": 15 },
+  "street_scan": { "enabled": false }
 }

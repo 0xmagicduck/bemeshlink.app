@@ -1,0 +1,27 @@
+{
+  "street_scan": {
+    "enabled": true,
+    "spaces": {
+      "endpoint": "https://ams3.digitaloceanspaces.com",
+      "region": "ams3",
+      "bucket": "REPLACE-WITH-THE-PRIVATE-SCAN-BUCKET",
+      "addressing": "virtual",
+      "prefix": "street-scan"
+    },
+    "retention_days": 7,
+    "results_retention_days": 180,
+    "max_images": 90,
+    "max_image_bytes": 1500000,
+    "max_capture_s": 1200,
+    "sessions_per_client_day": 8,
+    "max_queued": 12,
+    "daily_bytes": 2000000000,
+    "temp_cap_bytes": 1500000000,
+    "min_free_bytes": 5000000000,
+    "target": { "name": "BE-BRU-ARB01", "lat": 50.900385, "lon": 4.385071, "height_m": 15.0 },
+    "pings_clock_synced": false,
+    "temp_cap_bytes": 4000000000,
+    "reconstruct_cmd": ["/opt/brumesh/recon-venv/bin/python", "-I", "/opt/brumesh/current/meshinsight/recon.py",
+                        "--blur-python", "/opt/brumesh/blur-venv/bin/python", "--models", "/opt/brumesh/models/egoblur"]
+  }
+}

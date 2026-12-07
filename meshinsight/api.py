@@ -30,6 +30,9 @@ PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
 PACKETS_PATH = f"{PREFIX}/packets"
 WARDRIVE_PATH = f"{PREFIX}/wardrive"          # POST: MeshMapper's Custom API Endpoint; GET: the report section
 MESHMAPPER_PATH = "/wardrive-api.php/"        # the MeshMapper app's own API, for a build pointed here
+SCAN_PATH = f"{PREFIX}/scan"                  # street scan pilot (scan.py), only with street_scan.enabled
+SCAN_PAGES = {"scan.html": "fr", "scan.en.html": "en"}
+SCAN_VIEWER = "scan-viewer.html"               # private viewer of the walks (serve --scan-admin)
 PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH", "TRACE", "MULTIPART", "CONTROL", "RAW_CUSTOM")
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
@@ -494,12 +497,16 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BruMesh",
-          wardrive=None):
+          wardrive=None, scan=None):
     from .mcp import PROTOCOLS, process_request
-    from .render import render_api
+    from .render import render_api, render_scan
 
     docs = {"api.html": render_api("fr", brand=brand).encode("utf-8"),
             "api.en.html": render_api("en", brand=brand).encode("utf-8")}
+    scan_pages = {name: render_scan(lang, brand=brand).encode("utf-8") for name, lang in SCAN_PAGES.items()} if scan else {}
+    if scan is not None and scan.admin_token:
+        from .render import render_scan_viewer
+        scan_pages[SCAN_VIEWER] = render_scan_viewer(brand=brand).encode("utf-8")
     stopped = Event()
 
     def publish():
@@ -522,6 +529,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             path = urlsplit(self.path).path
             if path == MCP_PATH:
                 self._mcp()
+            elif path == SCAN_PATH or path.startswith(SCAN_PATH + "/"):
+                self._scan(path)
             elif path.rstrip("/") == WARDRIVE_PATH or path.startswith(MESHMAPPER_PATH):
                 self._wardrive(path)
             else:
@@ -592,10 +601,107 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             answer(status, value, headers)
 
         def do_DELETE(self):
-            if self.path == MCP_PATH:
+            path = urlsplit(self.path).path
+            if path.startswith(SCAN_PATH + "/"):
+                self._scan(path)
+            elif self.path == MCP_PATH:
                 self._mcp(head=False)
             else:
                 self._push(delete=True)
+
+        def _scan(self, path, head=False):
+            """The street scan pilot: sessions, presigned uploads, finalization, status."""
+            def answer(status, value, headers=None):
+                body = json_bytes(value)
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                if not head:
+                    self.wfile.write(body)
+
+            if scan is None:
+                answer(404, {"error": "Street scan is not enabled on this server"})
+                return
+            wait = scan.allow(self._client())
+            if wait:
+                answer(429, {"error": "rate_limited"}, {"Retry-After": str(wait)})
+                return
+            origin = self.headers.get("Origin")
+            if self.command not in ("GET", "HEAD") and origin is not None and public_origin and origin != public_origin.rstrip("/"):
+                answer(403, {"error": "Invalid request origin"})
+                return
+            parts = [p for p in path[len(SCAN_PATH):].split("/") if p]
+            method = "GET" if self.command == "HEAD" else self.command
+            auth = self.headers.get("Authorization", "")
+            token = auth[7:] if auth.startswith("Bearer ") else None
+            body = None
+            if method == "POST":
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 65536:
+                        raise ValueError
+                    body = json.loads(self.rfile.read(size))
+                except (ValueError, UnicodeDecodeError):
+                    answer(400, {"error": "Expected a JSON body"})
+                    return
+            try:
+                if parts[:1] == ["admin"]:
+                    # the private viewer: a token only the operator holds, never the scan tokens
+                    if not scan.admin_token:
+                        status, value, headers = 404, {"error": "Unknown endpoint"}, {}
+                    elif not scan.admin_ok(token):
+                        status, value, headers = 401, {"error": "Admin token required"}, {"WWW-Authenticate": "Bearer"}
+                    elif parts == ["admin", "scans"] and method == "GET":
+                        status, value, headers = scan.admin_scans()
+                    elif len(parts) == 3 and parts[1] == "scans" and method == "GET":
+                        status, value, headers = scan.admin_scan(parts[2])
+                    elif len(parts) == 4 and parts[1] == "scans" and parts[3] == "requeue" and method == "POST":
+                        status, value, headers = scan.admin_requeue(parts[2])
+                    else:
+                        status, value, headers = 404, {"error": "Unknown endpoint"}, {}
+                elif not parts and method == "GET":
+                    status, value, headers = 200, scan.public_config(), {}
+                elif parts == ["sessions"] and method == "POST":
+                    status, value, headers = scan.start(body, self._client())
+                elif len(parts) == 2 and parts[0] == "sessions" and method == "GET":
+                    status, value, headers = scan.status(parts[1], token)
+                elif len(parts) == 2 and parts[0] == "sessions" and method == "DELETE":
+                    status, value, headers = scan.cancel(parts[1], token)
+                elif len(parts) == 3 and parts[0] == "sessions" and method == "POST" and parts[2] == "presign":
+                    status, value, headers = scan.presign(parts[1], token, body)
+                elif len(parts) == 3 and parts[0] == "sessions" and method == "POST" and parts[2] == "finalize":
+                    status, value, headers = scan.finalize(parts[1], token, body)
+                elif len(parts) == 3 and parts[0] == "sessions" and method == "POST" and parts[2] == "clock":
+                    status, value, headers = scan.clock(parts[1], token, body)
+                else:
+                    status, value, headers = 404, {"error": "Unknown endpoint"}, {}
+            except sqlite3.Error:
+                status, value, headers = 503, {"error": "Storage unavailable"}, {"Retry-After": "30"}
+            answer(status, value, headers)
+
+        def _scan_page(self, name, head):
+            body = scan_pages[name]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if name == SCAN_VIEWER:
+                self.send_header("Content-Security-Policy", scan.viewer_csp())
+                self.send_header("Permissions-Policy", "camera=(), geolocation=(), microphone=(), bluetooth=()")
+                self.send_header("X-Robots-Tag", "noindex")
+            else:
+                self.send_header("Content-Security-Policy", scan.csp())
+                self.send_header("Permissions-Policy", "camera=(self), geolocation=(self), microphone=(), bluetooth=()")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
 
         def _mcp(self, head=False):
             origin = self.headers.get("Origin")
@@ -675,6 +781,16 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     }, head)
                 elif path == MCP_PATH:
                     self._mcp(head)
+                elif path.removeprefix("/") == SCAN_VIEWER:
+                    if SCAN_VIEWER not in scan_pages:
+                        raise APIError(404, "Unknown endpoint")
+                    self._scan_page(SCAN_VIEWER, head)
+                elif path.removeprefix("/") in SCAN_PAGES:
+                    if not scan:
+                        raise APIError(404, "Street scan is not enabled on this server")
+                    self._scan_page(path.removeprefix("/"), head)
+                elif path == SCAN_PATH or path.startswith(SCAN_PATH + "/"):
+                    self._scan(path, head)
                 elif path.removeprefix("/") in docs:
                     self._send(200, docs[path.removeprefix("/")], "text/html; charset=utf-8", head)
                 elif not path or path.removeprefix("/") in PUBLIC_FILES:

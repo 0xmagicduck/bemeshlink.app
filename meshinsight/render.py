@@ -154,3 +154,40 @@ def render_api(lang="fr", origin="", brand="BruMesh"):
         "__API_JS__": (WEB / "api.js").read_text(encoding="utf-8"),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
+
+
+def render_scan_viewer(brand="BruMesh"):
+    """The private viewer of the walks (French only: one operator), one self-contained file."""
+    assets = {
+        "__TITLE__": html.escape(f"Scans de rue · visualiseur · {brand}"),
+        "__BRAND__": html.escape(brand),
+        "__ICON__": "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip()),
+        "__LEAFLET_CSS__": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
+        "__LEAFLET_JS__": (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+        "__JS__": (WEB / "scan-viewer.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+    }
+    template = (WEB / "scan-viewer.html").read_text(encoding="utf-8")
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
+
+
+def render_scan(lang="fr", brand="BruMesh"):
+    """The street scan page (pilot): one self-contained file, French or English."""
+    french = lang == "fr"
+    messages = json.loads((WEB / "scan.fr.json").read_text(encoding="utf-8")) if french else {}
+    template = (WEB / "scan.html").read_text(encoding="utf-8")
+    out = _localize_template(template, messages) if french else template
+    title = "Scan de rue" if french else "Street scan"
+    assets = {
+        "__LANG__": lang,
+        "__TITLE__": html.escape(f"{title} · {brand}"),
+        "__BRAND__": html.escape(brand),
+        "__ICON__": "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip()),
+        "__OTHER_LANG__": "en" if french else "fr",
+        "__OTHER_LANG_SHORT__": "EN" if french else "FR",
+        "__OTHER_PAGE__": "scan.en.html" if french else "scan.html",
+        "__DASHBOARD__": "index.html" if french else "index.en.html",
+        "__CSS__": (WEB / "scan.css").read_text(encoding="utf-8"),
+        "__TRANSLATIONS__": _script_json(messages),
+        "__JS__": (WEB / "scan.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+    }
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)

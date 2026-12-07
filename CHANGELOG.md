@@ -12,6 +12,29 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.20 — 2026-12-07
+
+### Ajouté
+
+- **Scan de rue : reconstruction 3D et visualiseur privé.** Chaque marche est floutée par EgoBlur Gen2 (visages et plaques, `blur.py`), reconstruite par COLMAP puis en Gaussian splats (gsplat) à partir des seules copies floutées (`recon.py`), et recalée sur le GPS dans un repère local en mètres. Une photo sur huit, gardée hors de l’entraînement, mesure la fidélité ; `reliable` reste faux pour une marche refusée par le contrôle qualité. Le worker ne publie que des copies floutées et la scène, couvertes par le rapport de floutage, sous `view/` (180 jours).
+- `scan-viewer.html` sur brumesh (`serve --scan-admin`, jeton `MESHINSIGHT_SCAN_ADMIN_TOKEN`) : carte des marches, puis vue 3D (moteur WebGL2 sans dépendance) où l’on passe d’une capture à l’autre comme dans Street View, avec la photo floutée en vignette. Liens signés de 15 minutes, lecture CORS depuis brumesh seulement. `scan-requeue` et « Retraiter » relancent une marche tant que ses originaux existent.
+- `deploy/digitalocean/scan-recon-setup.sh` installe les deux environnements GPU (versions figées).
+
+## 2.19 — 2026-12-07
+
+### Ajouté
+
+- **Scan de rue** (pilote, désactivé par défaut avec `street_scan.enabled`). Page mobile FR/EN `scan.html` : consentement, caméra et GPS, puis Démarrer → marcher → Arrêter, par courts lots de photos espacées avec position, heure et précision. Aucun ping. Les photos partent du téléphone vers un Space privé par des URL présignées de 5 minutes (`s3.py`, SigV4 en bibliothèque standard), qui signent la taille, le type, le `Content-MD5` et l’ACL privée (Spaces refuse alors un autre contenu, essai réel ; il ignore `x-amz-checksum-sha256`). `finalize` vérifie la taille et l’ETag de chaque objet avant de mettre le scan en file, une seule fois même en cas d’appels concurrents.
+- File SQLite distincte (`scan.db`, `scan.py`) avec les états reçu, en attente, en traitement, terminé, à rescanner et échec. Réservation atomique, baux, reprise après redémarrage, tentatives limitées, journal. Worker (`scanwork.py`, sous-commande `scan-worker`) : un scan à la fois, SHA-256 revérifiés, photos inutilisables écartées, géométrie de référence tirée du LiDAR à 1 m, correspondance avec les pings MeshMapper, `qc.json` dans le Space, dossier temporaire plafonné et toujours nettoyé. Rétention configurable (`scan-cleanup`, 7 jours par défaut pour les originaux).
+- **Wardrive** : tronçons candidats (`wardrive.candidates`) quand le pilote est actif, publiés seulement avec au moins deux contributeurs et deux jours.
+- Après le premier essai sur iPhone : « Démarrer » attend un GPS précis à 10 m au plus (15 m avant), la page ne photographie plus au-delà, et un scan dont la précision GPS ne bouge jamais est « à rescanner » (`gps-frozen`). Les scans de brumesh portent le code `be-bru`.
+- La page de scan est servie par les 14 tableaux de bord (`serve --region-code`) : chaque instance vérifie que les photos sont dans sa région, toutes partagent une file (`/srv/brumesh/scan/scan.db`), et le CORS du bucket liste les 14 origines. L’obstruction vers la cible n’est calculée qu’à moins de 5 km d’elle.
+- `scan-plan` (points dégagés et masqués autour d’un répéteur, LiDAR à 1 m), `scan-holdout` (porte avant toute correction du modèle) et `scan-status`.
+
+### Modifié
+
+- **Déploiement** : Caddy n’ajoute plus sa Content-Security-Policy aux pages de scan, qui envoient la leur pour autoriser leur bucket (matcher compatible avec Caddy 2.6.2). `brumesh-api.service` lit `/etc/brumesh/scan.env` s’il existe. Unités `brumesh-scan-worker` et `brumesh-scan-cleanup` livrées, jamais activées par `install.sh`.
+
 ## 2.18 — 2026-12-06
 
 ### Modifié

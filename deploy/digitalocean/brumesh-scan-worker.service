@@ -1,0 +1,38 @@
+[Unit]
+Description=BruMesh street scan worker (pilot): one scan at a time from the private Space
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/brumesh
+# Off until the pilot is configured (street_scan.enabled and this key file).
+ConditionPathExists=/etc/brumesh/scan.env
+
+[Service]
+User=brumesh
+Group=caddy
+WorkingDirectory=/opt/brumesh/current
+EnvironmentFile=/etc/brumesh/scan.env
+Environment=CUPY_CACHE_DIR=/srv/brumesh/data/cupy-cache
+# Outside PrivateTmp, so that every unit given this path shares one GPU lock.
+Environment=MESHINSIGHT_GPU_LOCK=/srv/brumesh/data/gpu.lock
+# the reconstruction (recon.py, blur.py: torch, COLMAP) caches under the queue folder, not in a home
+Environment=HOME=/srv/brumesh/scan/home XDG_CACHE_HOME=/srv/brumesh/scan/cache TORCH_HOME=/srv/brumesh/scan/cache/torch CUDA_CACHE_PATH=/srv/brumesh/scan/cache/cuda
+ExecStart=/opt/brumesh/python3 -m meshinsight --config /etc/brumesh/config.json scan-worker --scan-db /srv/brumesh/scan/scan.db --wardrive-db /srv/brumesh/data/wardrive.db
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=60
+# The dashboard, the API and MeshMapper uploads come first.
+Nice=19
+IOSchedulingClass=idle
+# COLMAP and splat training run in this unit's cgroup: room enough, still second to everything else
+CPUQuota=600%
+MemoryMax=16G
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# data: the GPU lock (wardrive.db is only read); scan: the queue.
+ReadWritePaths=/srv/brumesh/data /srv/brumesh/scan
+
+[Install]
+WantedBy=multi-user.target

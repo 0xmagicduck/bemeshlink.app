@@ -53,3 +53,78 @@ class ForwardedClientTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StreetScanDeployTest(unittest.TestCase):
+    """The street scan pilot ships off: units installed, never enabled, keys outside the repository."""
+
+    def test_units_are_installed_but_never_enabled(self):
+        install = (DEPLOY / "install.sh").read_text(encoding="utf-8")
+        self.assertNotIn("enable brumesh-scan", install)
+        self.assertNotIn("enable --now brumesh-scan", install)
+        for name in ("brumesh-scan-worker.service", "brumesh-scan-cleanup.service"):
+            unit = (DEPLOY / name).read_text(encoding="utf-8")
+            self.assertIn("ConditionPathExists=/etc/brumesh/scan.env", unit)
+            self.assertIn("ProtectSystem=strict", unit)
+        worker = (DEPLOY / "brumesh-scan-worker.service").read_text(encoding="utf-8")
+        self.assertIn("Nice=19", worker)
+        self.assertIn("MemoryMax=", worker)
+
+    def test_api_and_caddy(self):
+        api = (DEPLOY / "brumesh-api.service").read_text(encoding="utf-8")
+        self.assertIn("EnvironmentFile=-/etc/brumesh/scan.env", api)
+        self.assertIn("$BRUMESH_SCAN_ARGS", api)
+        self.assertIn("--region-code be-bru", api)
+        self.assertIn("--scan-admin", api)                   # the private viewer: brumesh only, never the regional units
+        self.assertNotIn("--scan-admin", (DEPLOY / "brumesh-region-api@.service").read_text(encoding="utf-8"))          # scans on brumesh are checked against Brussels and labelled so
+        caddy = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
+        self.assertIn("@not_scan not path /scan.html /scan.en.html", caddy)
+        self.assertIn("header @not_scan Content-Security-Policy", caddy)
+        self.assertNotIn("?Content-Security-Policy", caddy)          # needs Caddy 2.7; the origins run 2.6.2
+        self.assertRegex(caddy, r"@api path [^\n]*/scan\.html /scan\.en\.html /scan-viewer\.html")
+
+    def test_examples_hold_no_secret(self):
+        env = (DEPLOY / "scan.env.example").read_text(encoding="utf-8")
+        self.assertRegex(env, r"MESHINSIGHT_SCAN_KEY_ID=\n")
+        self.assertRegex(env, r"MESHINSIGHT_SCAN_SECRET=\n")
+        self.assertRegex(env, r"MESHINSIGHT_SCAN_ADMIN_TOKEN=\n")
+        import json
+        cfg = json.loads((DEPLOY / "scan-config.example.json").read_text(encoding="utf-8"))["street_scan"]
+        self.assertNotIn("key", json.dumps(cfg).lower().replace("keys", ""))
+        cors = (DEPLOY / "scan-cors.xml").read_text(encoding="utf-8")
+        self.assertIn("<AllowedMethod>PUT</AllowedMethod>", cors)
+        self.assertNotIn("<AllowedOrigin>*</AllowedOrigin>", cors)
+
+
+class StreetScanEveryDashboardTest(unittest.TestCase):
+    """The scan page works on every Belgian dashboard: one CORS origin per instance, one queue."""
+
+    def test_cors_lists_every_dashboard_origin(self):
+        import re
+        from meshinsight.belgium import REGIONS, origin
+        cors = (DEPLOY / "scan-cors.xml").read_text(encoding="utf-8")
+        rules = re.findall(r"<CORSRule>(.*?)</CORSRule>", cors, re.S)
+        origins = [re.findall(r"<AllowedOrigin>([^<]+)</AllowedOrigin>", r) for r in rules]
+        methods = [re.findall(r"<AllowedMethod>([^<]+)</AllowedMethod>", r) for r in rules]
+        every = [o for os_ in origins for o in os_]
+        # Spaces applies the first rule whose origin matches: each origin in exactly one rule
+        self.assertEqual(sorted(every), sorted({origin(code) for code in REGIONS}))
+        self.assertTrue(all("PUT" in m for m in methods))
+        # the private viewer reads from brumesh only
+        self.assertEqual([o for os_, m in zip(origins, methods) if "GET" in m for o in os_], ["https://brumesh.arborisis.com"])
+        self.assertEqual({x for m in methods for x in m}, {"PUT", "GET"})
+
+    def test_regional_apis_read_the_scan_keys_and_their_region(self):
+        unit = (DEPLOY / "brumesh-region-api@.service").read_text(encoding="utf-8")
+        self.assertIn("EnvironmentFile=-/etc/brumesh/scan.env", unit)
+        self.assertIn("--region-code %i $BRUMESH_SCAN_ARGS", unit)
+        self.assertIn("--config /etc/brumesh/config.json serve", unit)
+        self.assertIn("ReadWritePaths=-/srv/brumesh/scan", unit)
+
+    def test_one_queue_outside_the_radio_data(self):
+        env = (DEPLOY / "scan.env.example").read_text(encoding="utf-8")
+        self.assertIn("--scan-db /srv/brumesh/scan/scan.db", env)
+        for name in ("brumesh-scan-worker.service", "brumesh-scan-cleanup.service"):
+            self.assertIn("--scan-db /srv/brumesh/scan/scan.db", (DEPLOY / name).read_text(encoding="utf-8"))
+        self.assertIn('install -d -o brumesh -g caddy -m 0700 "$ROOT/scan"', (DEPLOY / "install.sh").read_text(encoding="utf-8"))
+        self.assertIn("ReadWritePaths=/srv/brumesh/data /srv/brumesh/scan", (DEPLOY / "brumesh-api.service").read_text(encoding="utf-8"))
