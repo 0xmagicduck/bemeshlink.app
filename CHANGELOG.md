@@ -12,6 +12,19 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.21 — 2026-12-07
+
+### Modifié
+
+- **Wardrive : la couche apprise des portables est jugée sur des pings qu’elle n’a pas vus.** Depuis 2.17, les arbres de rue s’entraînent sur les discoveries, puis la porte comparait les pings… de ces mêmes discoveries : 0,79 → 0,54 de log loss, un gain qu’un jour jamais vu n’a pas confirmé (test du 6 → 7 décembre : 0,567 → 0,591 sur les pings, mais +0,06 nat par lien sur les liens rue). Les liens rue sont maintenant répartis dans les mêmes carrés de 1,5 km que les pings (`wardrive.fold_of`), l’étage rue garde les arbres ajustés sans chaque carré (`street_folds`), et chaque ping est prédit par les arbres qui n’ont pas vu sa discovery. Sur les données de production : 0,790 → **0,620** hors échantillon (0,569 en échantillon, affiché pour référence). Les écarts et la correction locale sont ajustés sur ces prédictions hors échantillon.
+- Quand l’étage rue est rejeté sur ses carrés mis de côté, la couche redevient celle des répéteurs, centrée sur la région comme avant 2.17 (`device.street_applied`).
+- Couche apprise version 4 : réentraînée à la première analyse.
+
+### Ajouté
+
+- **Historique des scores du wardriving** (`wardrive.history`, onglet Wardriving « Dans le temps ») : log loss hors échantillon avec la physique et avec la couche apprise, gain des arbres de rue, nombre de pings, écart du portable, un point par heure gardé un an dans la base (le rapport porte 7 jours horaires puis un point par jour).
+- `learned.street_bags` : moyenne de l’étage rue sur plusieurs graines (1 par défaut ; 3 et 5 n’apportaient rien sur le test du 7 décembre).
+
 ## 2.20 — 2026-12-07
 
 ### Ajouté

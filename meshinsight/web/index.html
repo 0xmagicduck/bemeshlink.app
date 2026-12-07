@@ -302,6 +302,7 @@
           <div id="wd-calib"></div></div>
         <div class="card"><h2>Scores</h2><p class="cap">Lower is better. Log loss and Brier score of the predicted chance against what happened, over the pings of 1.5 km squares left out of the fit.</p><div id="wd-scores"></div></div>
         <div class="card"><h2>What the pings correct</h2><p class="cap">Each correction switches itself on once there are enough pings and it predicts the squares left out better: the learned layer for handhelds, then a local correction of what the model still gets wrong where people measured, smoothed over a few hundred metres.</p><div id="wd-learn"></div></div>
+        <div class="card"><h2>Over time</h2><p class="cap">Log loss of the pings of each group of squares, predicted without them, one point an hour (one a day after a week). Lower is better: the learned layer should drop below the physical model as the pings accumulate.</p><div id="wd-history"></div><p class="cap" id="wd-history-cap"></p></div>
       </div>
     </div>
     <div class="card"><h2>Repeaters heard by wardrivers</h2>

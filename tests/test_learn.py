@@ -317,6 +317,46 @@ class TestStreetLinks(unittest.TestCase):
             self.assertAlmostEqual(gb.predict(row), gp.predict(row), places=9)
 
 
+    def test_street_folds_follow_the_pings_and_score_them_held_out(self):
+        model, pairs, locs = simulate(True)
+        street = street_links(model, locs, level=12.0)
+        P = Proj(50.85, 4.35)
+        for L in street:
+            L["fold"] = WD.fold_of(P, L["lat"], L["lon"])
+        out = LR.fit(model, pairs, locs, LR.Geo(), {**TestLinkLayer.CFG, "street_bags": 2}, device=street)
+        cvd = out["cv"]["device"]
+        self.assertTrue(cvd["applied"], cvd)
+        self.assertEqual((cvd["folds"], cvd["bags"]), (len({L["fold"] for L in street}), 2))
+        self.assertTrue(out["device"]["street_applied"])
+        sf = out["street_folds"]
+        self.assertEqual(set(sf["folds"]), {str(f) for f in {L["fold"] for L in street}})
+        trees = out["trees"]["trees"]
+        n1 = sf["n_stage1"]
+        plain = LR.fit(model, pairs, locs, LR.Geo(), TestLinkLayer.CFG)
+        self.assertEqual(trees[:n1], plain["trees"]["trees"])          # the repeater trees, untouched
+        # each fold's model leaves out that fold's links: it differs from the final one, and the
+        # street links of its own fold are scored by trees that never saw them
+        geo = LR.Geo()
+        for f, v in sf["folds"].items():
+            self.assertNotEqual(v["trees"], trees[n1:])
+            self.assertGreaterEqual(v["max_up"], 0.0)
+            g = ml.GBDT.from_json({**out["trees"], "trees": trees[:n1] + v["trees"]})
+            L = next(L for L in street if str(L["fold"]) == f)
+            row = geo.row(locs[L["tx"]], (L["lat"], L["lon"]), L["d"], h_rx=1.5, e_tx=model["tx"][L["tx"]], b_rx=0.0,
+                          te_tx=None, te_rx=None, loss=None)
+            self.assertTrue(math.isfinite(g.predict(row)))
+        json.dumps(out, allow_nan=False)
+
+    def test_street_links_split_by_fold(self):
+        locs = {self.A: (50.852, 4.352)}
+        samples = [self.disc(1000 + 60 * k, 50.850 + 0.0001 * k, 4.350, [(self.A, 5.0, -100.0)]) for k in range(4)]
+        links = WD.device_links(samples, locs, center=(50.85, 4.35), radius_km=40, band=None,
+                                fold=lambda lat, lon: int(lat > 50.85015))
+        self.assertEqual(sorted(L["fold"] for L in links), [0, 1])
+        self.assertEqual(sum(L["att"] for L in links), 4)
+        self.assertEqual(len({L["rx"] for L in links}), 2)
+
+
 # a hand-made learned layer: links from a repeater with a positive transmit effect gain 9 dB,
 # the others lose 9 dB (feature 3 is e_tx)
 TREES = {"features": list(LR.FEATURES), "base": 0.0,
@@ -382,13 +422,38 @@ class TestFieldGate(unittest.TestCase):
         pts = {pk: list(n[:4]) for pk, n in self.nodes.items()}
         table = {"street": (-20.0, 1.5, 6.0)}
         pings = self.pings(600, residual=True)
-        for gain, applied in ((-0.01, False), (0.05, True)):
-            street = Reach(self.MODEL, pts, set(pts), self.center, sigma_db=3.0, table=table,
-                           learned={**LEARNED, "device": {"heard": 40}, "street_cv": {"gain_per_link": gain}})
-            out = WD.evaluate(pings, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
-                              center=self.center, radius_km=15, band=None, now=NOW, reach_learned=street)
-            self.assertEqual(out["learned"]["applied"], applied, out["learned"])
-            self.assertTrue(out["learned"]["street_trained"])
+        street = lambda gain, trees=TREES: Reach(
+            self.MODEL, pts, set(pts), self.center, sigma_db=3.0, table=table,
+            learned={**LEARNED, "trees": trees, "device": {"heard": 40, "street_applied": True}, "street_cv": {"gain_per_link": gain}})
+        folds = range(WD.DEFAULTS["folds"])
+        # the trees the pings' own folds would get without their discoveries: the opposite residual
+        wrong = {**TREES, "trees": [[[3, -1, -1], [0.0, 0.0, 0.0], [1, 0, 0], [1, -1, -1], [2, -1, -1], [0.0, 9.0, -9.0]]]}
+
+        def run(gain, by_fold):
+            return WD.evaluate(pings, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
+                               center=self.center, radius_km=15, band=None, now=NOW, reach_learned=street(gain),
+                               reach_folds=by_fold)["learned"]
+
+        # without held-out models, in-sample trees are never judged on their own pings
+        self.assertEqual(run(0.05, None)["reason"], "no-held-out")
+        for gain, by_fold, applied in ((0.05, {f: street(0.05) for f in folds}, True),
+                                       (-0.01, {f: street(-0.01) for f in folds}, False),
+                                       (0.05, {f: street(0.05, wrong) for f in folds}, False)):
+            out = run(gain, by_fold)
+            self.assertEqual(out["applied"], applied, out)
+            self.assertTrue(out["street_trained"] and out["held_out"])
+        # the in-sample score is reported, the gate reads the held-out one
+        out = run(0.05, {f: street(0.05, wrong) for f in folds})
+        self.assertLess(out["learned_in_sample"]["log_loss"], out["physical"]["log_loss"])
+        self.assertGreater(out["learned"]["log_loss"], out["physical"]["log_loss"])
+        # street trees rejected on their held-out squares: the layer is the repeater trees alone,
+        # which never saw a ping, so the pings judge it directly
+        plain = Reach(self.MODEL, pts, set(pts), self.center, sigma_db=3.0, table=table,
+                      learned={**LEARNED, "device": {"heard": 40, "street_applied": False}})
+        self.assertFalse(plain.learned.street_trained)
+        out = WD.evaluate(pings, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
+                          center=self.center, radius_km=15, band=None, now=NOW, reach_learned=plain)["learned"]
+        self.assertTrue(out["applied"], out)
 
     def test_one_drive_still_gets_held_out_folds(self):
         # one phone, one afternoon: folds by contributor and day would hold a single fold

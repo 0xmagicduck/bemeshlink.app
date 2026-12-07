@@ -982,5 +982,10 @@
   "external antenna {0} dB": "antenne externe {0} dB",
   "Discovery pings are the most useful: each answer names the repeater and the SNR it was heard at, and the learned model trains on them directly.": "Les pings de découverte (discovery) sont les plus utiles : chaque réponse nomme le répéteur et le SNR auquel il a été entendu, et le modèle appris s’entraîne directement dessus.",
   "not learned": "pas appris",
-  "{0} links from MeshMapper discoveries, held out by squares of {1} km": "{0} liens issus des discoveries MeshMapper, mis de côté par carrés de {1} km"
+  "{0} links from MeshMapper discoveries, held out by squares of {1} km": "{0} liens issus des discoveries MeshMapper, mis de côté par carrés de {1} km",
+  "waiting: the street trees have no model left out of each group of squares yet (next training)": "en attente : les arbres de rue n’ont pas encore de modèle sans chaque groupe de carrés (prochain entraînement)",
+  "With the learned layer, trained on these pings (for reference)": "Avec la couche apprise, entraînée sur ces pings (pour référence)",
+  "Over time": "Dans le temps",
+  "Log loss of the pings of each group of squares, predicted without them, one point an hour (one a day after a week). Lower is better: the learned layer should drop below the physical model as the pings accumulate.": "Log loss des pings de chaque groupe de carrés, prédits sans eux, un point par heure (un par jour au-delà d’une semaine). Plus bas, c’est mieux : la couche apprise doit passer sous le modèle physique à mesure que les pings s’accumulent.",
+  "Latest gain of the street trees on the squares left out: {0} nats per link.": "Dernier gain des arbres de rue sur les carrés mis de côté : {0} nats par lien."
 }

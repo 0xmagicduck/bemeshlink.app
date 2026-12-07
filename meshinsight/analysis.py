@@ -1240,8 +1240,10 @@ class Analyzer:
         if not locs:
             return [], {}
         band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
+        # the pings' held-out folds (wardrive.fold_of), so a fold's pings can be scored without their discoveries
+        P, wcfg = PL.Proj(*self.region_center), self._wardrive_cfg()
         links = WD.device_links(samples, locs, center=self.region_center, radius_km=self.region_radius, band=band,
-                                cfg=self.cfg.get("wardrive", {}))
+                                cfg=wcfg, fold=lambda lat, lon: WD.fold_of(P, lat, lon, wcfg))
         # the street handheld's effect at each place, as coverage.Reach.offset gives it
         cfg = {k: v for k, v in self.cfg.get("planner", {}).items() if k == "companion_offset_db"}
         base, height, _ = COV.devices({**cfg, **self.cfg.get("coverage", {})})["street"]
@@ -1303,7 +1305,35 @@ class Analyzer:
             out = {"ok": False, "reason": "error"}
         out["upload_url"] = self.cfg.get("wardrive", {}).get("upload_url", WD.UPLOAD_URL)
         out["public_key"] = WD.public_key_for(self.cfg)
+        if out.get("ok"):
+            out["history"] = self._wardrive_history(out)
         return out
+
+    HISTORY_COLUMNS = ["t", "pings", "handheld_eff", "street_links", "ll_physical", "ll_learned", "learned_applied",
+                       "street_gain", "repeater_gain", "handheld_shift_db", "shift_applied"]
+
+    def _wardrive_history(self, wd: dict) -> dict:
+        """The held-out scores of the field data over time, one row an hour (the last run of it),
+        kept in the store for a year: whether the model gets better as the pings accumulate. The
+        report carries the last 7 days hourly and one row a day before."""
+        prev = self.store.get_state("wardrive_history")
+        rows = [r for r in (prev.get("rows") or []) if isinstance(r, list) and r] if isinstance(prev, dict) else []
+        L, C, T = wd.get("learned") or {}, wd.get("calibration") or {}, wd.get("tx") or {}
+        cv = (self.learned or {}).get("cv") or {}
+        dv = cv.get("device") or {}
+        row = [round(self.now), T.get("n"), T.get("n_effective_handheld"), dv.get("n_links"),
+               (L.get("physical") or {}).get("log_loss"), (L.get("learned") or {}).get("log_loss"), int(bool(L.get("applied"))),
+               dv.get("gain_per_link"), cv.get("gain_per_link"), C.get("shift_db"), int(bool(C.get("applied")))]
+        hour = lambda r: int(r[0] // 3600)
+        rows = sorted([r for r in rows if hour(r) != hour(row)] + [row], key=lambda r: r[0])
+        rows = [r for r in rows if r[0] >= self.now - 365 * 86400]
+        self.persist_out["wardrive_history"] = {"columns": self.HISTORY_COLUMNS, "rows": rows}
+        recent = [r for r in rows if r[0] >= self.now - 7 * 86400]
+        daily = {}
+        for r in rows:
+            if r[0] < self.now - 7 * 86400:
+                daily[int(r[0] // 86400)] = r
+        return {"columns": self.HISTORY_COLUMNS, "rows": [daily[k] for k in sorted(daily)] + recent}
 
     def _wardrive_cfg(self):
         """The wardrive settings; the street scan pilot turns on the candidate segments."""
@@ -1339,11 +1369,28 @@ class Analyzer:
             reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain,
                                       table=table, clutter=self.clutter, clutter_ref=ref, learned=learned)
             reach_learned.centre_learned(self.region_radius)
+        reach_folds = self._fold_reaches(learned, model, pts, main, table, ref) if reach_learned is not None else None
         band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
-        return WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned,
+        return WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned, reach_folds=reach_folds,
                            nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
                            base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
                            radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg())
+
+    def _fold_reaches(self, learned, model, pts, main, table, ref) -> dict | None:
+        """{fold: coverage.Reach} with the repeater trees and the street trees fitted without that
+        fold's discoveries (learn.fit's street_folds): the held-out model of each fold's pings."""
+        sf = (self.learned or {}).get("street_folds")
+        if not sf or not sf.get("folds"):
+            return None
+        trees, n1 = learned["trees"], int(sf["n_stage1"])
+        out = {}
+        for f, v in sf["folds"].items():
+            lf = {**learned, "trees": {**trees, "trees": trees["trees"][:n1] + v["trees"]}, "max_up": v["max_up"]}
+            r = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+                          clutter=self.clutter, clutter_ref=ref, learned=lf)
+            r.centre_learned(self.region_radius)
+            out[int(f)] = r
+        return out
 
     def planner(self, live, topo):
         model = self.radio["model"]
