@@ -1199,7 +1199,7 @@ class Analyzer:
         links = LR.merge_days(rows)
         self._link_terrain(links)
         try:
-            base = LR.history_baseline(model, links)
+            base = LR.history_baseline(model, links, nu=o.get("shadow_nu"), bw_khz=self.bw)
             locs = dict(dev_locs)
             for L in links:
                 for pk in (L["tx"], L["rx"]):
@@ -1216,7 +1216,7 @@ class Analyzer:
         out["history"] = {"days": len(days), "first": round(days[0] - 86400.0), "last": round(days[-1]),
                           "links": len(links), "heard": sum(1 for L in links if L["y"] or L["rc"]),
                           "days_per_link": round(statistics.fmean(L["days"] for L in links), 2) if links else 0.0,
-                          "nodes_from_history": base["new_nodes"]}
+                          "nodes_from_history": base["new_nodes"], "implausible": base.get("implausible", 0)}
         out["trained"] = self.now
         self.persist_out["learned"] = {"version": LR.VERSION, "trained": self.now,
                                        "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained")}}

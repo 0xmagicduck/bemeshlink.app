@@ -58,10 +58,10 @@ import statistics
 from collections import Counter, defaultdict
 
 from . import ml
-from .radio import _link_posterior, _silent_moments, Phi, p_open
+from .radio import SQRT2, _link_posterior, _silent_moments, p_open
 from .terrain import HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
 
-VERSION = 4
+VERSION = 5
 FEATURES = ("logd", "terrain_loss", "h_rx", "e_tx", "b_rx", "te_tx", "te_rx", "clh_tx", "clc_tx", "clh_rx", "clc_rx",
             "cl_cover", "cl_height", "near_tx", "near_rx")
 SECTORS = 8
@@ -72,6 +72,10 @@ CLAMP_DB = 15.0                  # a residual is never taken beyond this: trees 
                                  # leaf fitted on a handful of links can still sum to tens of dB
 GRID = 48
 SQRT2PI = math.sqrt(2.0 * math.pi)
+SHADOW_NU = 4.0                  # Student-t degrees of freedom of a heard link's shadowing (radio.NU)
+SCALE_NODES = 8                  # scales of the t as a mixture of Gaussians (scale_nodes)
+SCALE_LO, SCALE_HI = 0.004, 6.0  # precision range: spread from 0.4 to 16 times tau
+_SCALES: dict = {}
 DEFAULTS = {
     "enabled": True,
     "folds": 5,
@@ -93,6 +97,7 @@ DEFAULTS = {
     "street_bags": 1,            # street ensembles averaged over seeds; 3 and 5 gained nothing on
                                  # 2026-12-06 -> 07 held out, and every bag adds trees to each map
     "retrain_device_growth": 0.2,  # retrain early once the device links grew by this share
+    "shadow_nu": SHADOW_NU,      # Student-t shadowing of heard links (None: Gaussian, as before 2.22)
     "seed": 13,
 }
 
@@ -255,7 +260,8 @@ def fast() -> bool:
     return accel.backend() is not None and learnfast.available()
 
 
-def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: float = 150.0) -> dict:
+def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: float = 150.0, *,
+                     nu: float | None = SHADOW_NU, bw_khz: float | None = None) -> dict:
     """The physical baseline of the merged history links: the current window's radio model as it
     is (distance law, shadowing, blockage, detection, node effects), with effects refit on the
     history only for the nodes the window did not see, everything else held.
@@ -264,10 +270,26 @@ def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: 
     in propagation) becomes an open link, and the fit explains distance with blockage instead of
     path loss (exponent 3.15 on one day, 2.46 on three, 1.5, the bound, on sixteen). The trees
     must learn residuals of the very model coverage adds them to. Returns a model dict that
-    ``fit`` accepts (``_state``, ``eta``, effects)."""
-    from .radio import _Design, MIN_LINK_KM
+    ``fit`` accepts (``_state``, ``eta``, effects).
+
+    With ``bw_khz``, a link whose median SNR (its censored values when it has no other) lies above
+    what free space allows at its distance (radio.snr_ceiling + PLAUSIBLE_MARGIN_DB) is left out,
+    as radio.fit leaves it out of the window: the history used to keep them (a 60 dB SNR at 22 km,
+    pinned readings at 98 km). With ``nu``, heard links have Student-t shadowing (``posterior``)
+    and weigh on the node effects with radio.fit's t weight (nu + 1) / (nu + residual^2 / tau^2)."""
+    from .radio import _Design, MIN_LINK_KM, PLAUSIBLE_MARGIN_DB, snr_ceiling
     links = [L for L in links if L.get("d") is not None and MIN_LINK_KM <= L["d"] <= max_d_km
              and (L["y"] or L["rc"] or (L["att"] or 0) > 0)]
+    implausible = 0
+    if bw_khz:
+        keep = []
+        for L in links:
+            vals = L["y"] or L["rc"]
+            if vals and statistics.median(vals) > snr_ceiling(L["d"], bw_khz) + PLAUSIBLE_MARGIN_DB:
+                implausible += 1
+            else:
+                keep.append(L)
+        links = keep
     mu, beta, tau, omega, c = model["mu"], model["beta"], model["tau"], model["omega"], model["c"]
     xc = [math.log10(max(L["d"], 0.3)) - model["xbar"] for L in links]
     losses = [L.get("terrain_loss_db") or 0.0 for L in links]
@@ -285,16 +307,22 @@ def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: 
     arrays = None
     if fast() and links:
         from .learnfast import Links
-        arrays = Links(stats, rho, pi, omega, c)
+        arrays = Links(stats, rho, pi, omega, c, nu=nu)
+
+    def weights(m):
+        if nu is None:
+            return [1.0 - p_[3] for p_ in post]
+        return [(1.0 - p_[3]) * ((nu + 1.0) / (nu + ((p_[0] - m[i]) ** 2 + p_[1]) / t2) if not stats[i]["silent"] else 1.0)
+                for i, p_ in enumerate(post)]
     for it in range(sweeps + 1):
         m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(len(links))]
         if arrays is not None:
             post = list(zip(*(v.tolist() for v in arrays.posterior(m, tau))))
         else:
-            post = [posterior(stats[i], m[i], tau, omega, c, rho[i], pi[i]) for i in range(len(links))]
+            post = [posterior(stats[i], m[i], tau, omega, c, rho[i], pi[i], nu) for i in range(len(links))]
         if it == sweeps or not (new_tx or new_rx):
             break
-        eta, w = [p_[0] for p_ in post], [1.0 - p_[3] for p_ in post]
+        eta, w = [p_[0] for p_ in post], weights(m)
         for t_ in new_tx:
             ii = design.tx_idx[t_]
             e[t_] = sum(w[i] * (eta[i] + losses[i] - mu - b[rx[i]] - beta * xc[i]) for i in ii) / (sum(w[i] for i in ii) + t2 / s2e)
@@ -303,9 +331,10 @@ def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: 
             b[r_] = sum(w[i] * (eta[i] + losses[i] - mu - e[tx[i]] - beta * xc[i]) for i in ii) / (sum(w[i] for i in ii) + t2 / s2b)
     eta = [p_[0] for p_ in post]
     out = {k: v for k, v in model.items() if k != "_state"}
-    out.update(tx=dict(e), rx=dict(b), new_nodes=len(new_tx | new_rx),
+    out.update(tx=dict(e), rx=dict(b), new_nodes=len(new_tx | new_rx), implausible=implausible,
                eta={(tx[i], rx[i]): (post[i][0], math.sqrt(max(post[i][1], 0.0)), post[i][3]) for i in range(len(links))})
-    out["_state"] = {"design": design, "eta": eta, "w": [1.0 - p_[3] for p_ in post],
+    m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(len(links))]
+    out["_state"] = {"design": design, "eta": eta, "w": weights(m),
                      "measured": [not st["silent"] for st in stats]}
     return out
 
@@ -319,7 +348,63 @@ def link_stats(L: dict, d_km: float | None = None) -> dict:
             "silent": not (y or rc or succ)}
 
 
-def posterior(S: dict, mu: float, tau: float, omega: float, c: float, rho: float, pi_block: float):
+def scale_nodes(nu: float, k: int | None = None) -> tuple[tuple, tuple]:
+    """(lambda_j, w_j) with t_nu(0, tau^2) = sum_j w_j N(0, tau^2 / lambda_j): the Gamma(nu/2, nu/2)
+    precision scale integrated by the trapezoid rule in log lambda over [SCALE_LO, SCALE_HI].
+
+    In log lambda the integrand of a link's marginal is smooth, so a few nodes are enough: 8 nodes
+    are within 1 nat of 48 over two weeks of Brussels links. Gauss-Laguerre nodes in lambda itself
+    miss the small precisions that carry the tail (93 nats off with 6 nodes, 19 with 12)."""
+    k = SCALE_NODES if k is None else int(k)
+    key = (float(nu), k, SCALE_LO, SCALE_HI)
+    got = _SCALES.get(key)
+    if got is None:
+        a = nu / 2.0
+        z0, z1 = math.log(SCALE_LO), math.log(SCALE_HI)
+        zs = [z0 + j * (z1 - z0) / (k - 1) for j in range(k)]
+        lw = [a * math.log(a) - math.lgamma(a) + a * z - a * math.exp(z) for z in zs]
+        top = max(lw)
+        ws = [math.exp(v - top) for v in lw]
+        s = sum(ws)
+        got = _SCALES[key] = (tuple(math.exp(z) for z in zs), tuple(w / s for w in ws))
+    return got
+
+
+def posterior(S: dict, mu: float, tau: float, omega: float, c: float, rho: float, pi_block: float, nu: float | None = None):
+    """(E[eta], Var[eta], log marginal likelihood, P(blocked), G, H) of a link with prior mean mu.
+
+    G and H are the open link's score and information in units of tau^2: d log Z / d mu =
+    (1 - P(blocked)) G / tau^2, and H / tau^2 the curvature the boosting steps use (always positive).
+
+    Silent pairs, and every link when ``nu`` is None, have a Gaussian prior N(mu, tau^2):
+    G = E - mu, H = 1 - Var / tau^2. Links with data have, with ``nu``, a Student-t prior t_nu(mu,
+    tau^2) as in radio.fit: a mis-resolved hop or a position off by kilometres makes a link 40 to 100
+    dB above anything its distance allows, and under a Gaussian prior those few links set the
+    shadowing spread (14-15 dB best Gaussian spread held out, against 7.5-8 for the t of radio.fit)
+    and pull the trees. The t is a scale mixture of Gaussians (scale_nodes): G = sum_j r_j lambda_j
+    (E_j - mu) with r_j the posterior weight of scale j, H = sum_j r_j lambda_j (1 - lambda_j V_j /
+    tau^2) (the information without the between-scales variance, which can make it negative)."""
+    if nu is None or S["silent"]:
+        E, V, lz, R = _gauss_posterior(S, mu, tau, omega, c, rho, pi_block)
+        return E, V, lz, R, E - mu, 1.0 - V / (tau * tau)
+    lams, ws = scale_nodes(nu)
+    parts = []
+    for lam, w in zip(lams, ws):
+        E, V, lz, _ = _gauss_posterior(S, mu, tau / math.sqrt(lam), omega, c, rho, pi_block)
+        parts.append((math.log(w) + lz, lam, E, V))
+    top = max(p[0] for p in parts)
+    rs = [math.exp(p[0] - top) for p in parts]
+    tot = sum(rs)
+    rs = [r / tot for r in rs]
+    E = sum(r * p[2] for r, p in zip(rs, parts))
+    V = max(sum(r * (p[3] + p[2] * p[2]) for r, p in zip(rs, parts)) - E * E, 0.0)
+    t2 = tau * tau
+    G = sum(r * p[1] * (p[2] - mu) for r, p in zip(rs, parts))
+    H = sum(r * p[1] * (1.0 - p[1] * p[3] / t2) for r, p in zip(rs, parts))
+    return E, V, top + math.log(tot), 0.0, G, H
+
+
+def _gauss_posterior(S: dict, mu: float, tau: float, omega: float, c: float, rho: float, pi_block: float):
     """(E[eta], Var[eta], log marginal likelihood, P(blocked)) of a link under N(mu, tau^2).
 
     Same likelihood terms as radio._link_posterior: exact values, right-censored values, the
@@ -343,29 +428,35 @@ def posterior(S: dict, mu: float, tau: float, omega: float, c: float, rho: float
     if S["silent"]:
         lo, hi = mu - 6.0 * tau, mu + 6.0 * tau
     step = (hi - lo) / (GRID - 1)
-    w2 = omega * omega
-    norm_y = -n * math.log(omega * SQRT2PI)
+    # the hot loop of the pure Python layer: constants hoisted and Phi inlined, same arithmetic
+    log, erfc = math.log, math.erfc
+    two_w2 = 2.0 * omega * omega
+    norm_y = -n * log(omega * SQRT2PI)
+    lt = log(tau * SQRT2PI)
+    syy, sy = S["syy"], S["_sy"]
+    rcc = list(S["rcc"].items())
+    etas = [lo + k * step for k in range(GRID)]
     logs = []
-    for k in range(GRID):
-        eta = lo + k * step
-        lp = -0.5 * ((eta - mu) / tau) ** 2 - math.log(tau * SQRT2PI)
+    for eta in etas:
+        lp = -0.5 * ((eta - mu) / tau) ** 2 - lt
         if n:
-            lp += norm_y - (S["syy"] - 2.0 * S["_sy"] * eta + n * eta * eta) / (2.0 * w2)
-        for u, cnt in S["rcc"].items():
-            lp += cnt * math.log(max(Phi((eta - u) / omega), 1e-300))
+            lp += norm_y - (syy - 2.0 * sy * eta + n * eta * eta) / two_w2
+        for u, cnt in rcc:
+            lp += cnt * log(max(0.5 * erfc(-((eta - u) / omega) / SQRT2), 1e-300))
         if k_tr or f:
-            P = Phi((eta - c) / omega)
+            P = 0.5 * erfc(-((eta - c) / omega) / SQRT2)
             if k_tr:
-                lp -= k_tr * math.log(max(P, 1e-300))
+                lp -= k_tr * log(max(P, 1e-300))
             if f:
-                lp += f * math.log(max(1.0 - rho * P, 1e-300))
+                lp += f * log(max(1.0 - rho * P, 1e-300))
         logs.append(lp)
     top = max(logs)
-    ws = [math.exp(v - top) for v in logs]
+    exp = math.exp
+    ws = [exp(v - top) for v in logs]
     z = sum(ws)
-    E = sum(w * (lo + k * step) for k, w in enumerate(ws)) / z
-    V = sum(w * (lo + k * step - E) ** 2 for k, w in enumerate(ws)) / z + step * step / 12.0
-    lz = top + math.log(z * step)
+    E = sum(w * eta for w, eta in zip(ws, etas)) / z
+    V = sum(w * (eta - E) ** 2 for w, eta in zip(ws, etas)) / z + step * step / 12.0
+    lz = top + log(z * step)
     if S["silent"]:
         Z = math.exp(min(lz, 0.0))
         tot = pi_block + (1.0 - pi_block) * Z
@@ -393,29 +484,30 @@ def _golden(f, lo, hi, tol=0.01):
 class Problem:
     """Links, their physical means and feature rows, and the boosting objective on them."""
 
-    def __init__(self, stats, m, rows, rho, pi, model):
+    def __init__(self, stats, m, rows, rho, pi, model, nu: float | None = None):
         self.stats, self.m, self.rows, self.rho, self.pi = stats, m, rows, rho, pi
         self.tau, self.omega, self.c = model["tau"], model["omega"], model["c"]
+        self.nu = nu
 
     def score(self, idx, F, tau=None) -> float:
         tau = self.tau if tau is None else tau
-        return sum(posterior(self.stats[i], self.m[i] + F[k], tau, self.omega, self.c, self.rho[i], self.pi[i])[2]
+        return sum(posterior(self.stats[i], self.m[i] + F[k], tau, self.omega, self.c, self.rho[i], self.pi[i], self.nu)[2]
                    for k, i in enumerate(idx))
 
     def objective(self, idx, every: int):
         """F -> (g, h) for ml.fit on the rows ``idx``: Newton steps on the summed marginal log
         likelihood, posterior moments refreshed every ``every`` calls (linearised in between)."""
         state = {"calls": 0, "F0": None, "g0": None, "h0": None}
-        t2 = self.tau * self.tau
 
         def fn(F):
             if state["calls"] % every == 0:
                 g0, h0 = [], []
                 for k, i in enumerate(idx):
-                    E, V, _, r = posterior(self.stats[i], self.m[i] + F[k], self.tau, self.omega, self.c, self.rho[i], self.pi[i])
+                    _, _, _, r, G, H = posterior(self.stats[i], self.m[i] + F[k], self.tau, self.omega, self.c, self.rho[i],
+                                                 self.pi[i], self.nu)
                     o = 1.0 - r
-                    g0.append(-o * (E - self.m[i] - F[k]))
-                    h0.append(max(0.02, o * (1.0 - V / t2)))
+                    g0.append(-o * G)
+                    h0.append(max(0.02, o * H))
                 state.update(F0=list(F), g0=g0, h0=h0)
             state["calls"] += 1
             F0, g0, h0 = state["F0"], state["g0"], state["h0"]
@@ -445,6 +537,26 @@ def sector_residuals(keys, sectors, resid, weight, prior: float, leave_out=None)
             out.append(s / (w + prior) if w > 1e-9 else None)
         per_row.append(tuple(out))
     return table, per_row
+
+
+def _auc(stats, m, F, idx) -> float | None:
+    """Ranking of the counted pairs ``idx`` by m + F: the probability that a pair that decoded at
+    least once ranks above a pair that never did (ties count half). Independent of the shadowing
+    spread, unlike the likelihood: what the coverage maps need to get right."""
+    pts = sorted((m[k] + F[k], 0 if stats[k]["silent"] else 1) for k in idx)
+    n1 = sum(y for _, y in pts)
+    n0 = len(pts) - n1
+    if not n1 or not n0:
+        return None
+    rank_sum, i = 0.0, 0
+    while i < len(pts):
+        j = i
+        while j + 1 < len(pts) and pts[j + 1][0] == pts[i][0]:
+            j += 1
+        mid = (i + j) / 2.0 + 1.0
+        rank_sum += mid * sum(pts[q][1] for q in range(i, j + 1))
+        i = j + 1
+    return round((rank_sum - n1 * (n1 + 1) / 2.0) / (n1 * n0), 4)
 
 
 def _rmse(stats, m, F, heard):
@@ -479,7 +591,11 @@ def gated(tree: "ml.Tree | None", value: float = 0.0) -> "ml.Tree":
 def device_levels(dev, dev_base, F, idx, stats, rho, pi, e, model, prior_db: float) -> dict:
     """{external: dB} each device class's level over its assumed offset, on the street rows
     ``idx`` (``F``: what the trees already predict there, aligned with idx): EM on the link
-    posteriors, shrunk towards 0 with a N(0, prior_db^2) prior."""
+    posteriors, shrunk towards 0 with a N(0, prior_db^2) prior.
+
+    The links keep a Gaussian prior here, even when the trees use the t: the level is the class's
+    mean offset where people measured. A t would make it a robust location instead, which a street
+    device's steeper distance law pulls 3 to 4 dB lower on the test simulation."""
     tau, omega, c, mu = model["tau"], model["omega"], model["c"], model["mu"]
     t2 = tau * tau
     n0 = len(stats) - len(dev)
@@ -489,7 +605,7 @@ def device_levels(dev, dev_base, F, idx, stats, rho, pi, e, model, prior_db: flo
         for q, k in enumerate(idx):
             j = k - n0
             m0 = mu + e.get(dev[j]["tx"], 0.0) + dev_base[j] + F[q]
-            E, V, _, r = posterior(stats[k], m0 + lvl[dev[j]["ext"]], tau, omega, c, rho[k], pi[k])
+            E, V, _, r, _, _ = posterior(stats[k], m0 + lvl[dev[j]["ext"]], tau, omega, c, rho[k], pi[k])
             w = (1.0 - r) * max(0.0, 1.0 - V / t2)
             a = acc[dev[j]["ext"]]
             a[0] += w * (E - m0)
@@ -686,13 +802,14 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     N = len(keys)
     dev_idx = list(range(n, N))
     omega, c_dec = model["omega"], model["c"]
+    nu = o.get("shadow_nu")
     if use_fast:
-        arrays = LF.Links(stats, rho, pi, model["omega"], model["c"])
+        arrays = LF.Links(stats, rho, pi, model["omega"], model["c"], nu=nu)
         problem = lambda m_: LF.Problem(arrays, m_, model)
         boost = LF.boost
         predict = lambda gb_, rows: [float(v) for v in LF.predict(gb_, rows)] if rows else []
     else:
-        problem = lambda m_: Problem(stats, m_, None, rho, pi, model)
+        problem = lambda m_: Problem(stats, m_, None, rho, pi, model, nu)
         boost = ml.fit
         predict = lambda gb_, rows: [gb_.predict(r) for r in rows]
 
@@ -787,9 +904,9 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         cvp = problem(m_oof)
         every = list(range(n))
         oof = [max(-CLAMP_DB, min(CLAMP_DB, v)) for v in oof]
-        # both sides get their best shadowing spread on the same Gaussian likelihood: the radio
-        # model's tau is the scale of a Student-t, and comparing against it would credit the trees
-        # with what a wider Gaussian alone explains
+        # both sides get their best shadowing spread on the same likelihood (the t of the heard
+        # links with ``shadow_nu``, a Gaussian otherwise): comparing against the radio model's tau
+        # would credit the trees with what a wider spread alone explains
         tau_p = _golden(lambda t: -cvp.score(every, [0.0] * n, t), max(1.0, 0.5 * tau), tau * 2.0, 0.02)
         # calibration slope: out of fold, trees fitted on 4/5 of the links overshoot (a residual of
         # 6 dB in sample is worth less on a link they never saw). kappa scales every leaf, with the
@@ -804,6 +921,7 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         oof = [kappa * v for v in oof]
         zero = [0.0] * N
         heard = [k for k in every if stats[k]["y"]]
+        counted = [k for k in every if stats[k]["att"]]
         ll_phys = cvp.score(every, zero[:n], tau_p)
         rounds = max(5, int(statistics.median(best_rounds))) if best_rounds else 0
         tot = sum(imp.values()) or 1.0
@@ -812,7 +930,8 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
               "tau_model": round(tau, 2), "tau_physical": round(tau_p, 2), "tau_learned": round(tau_l, 2),
               "tau_ratio": round(tau_l / tau_p, 4), "kappa": round(kappa, 3),
               "rmse_heard_physical": _rmse(stats, m_oof, zero, heard), "rmse_heard_learned": _rmse(stats, m_oof, oof, heard),
-              "rounds": best_rounds, "importance": [[k, round(v / tot, 3)] for k, v in sorted(imp.items(), key=lambda kv: -kv[1])]}
+              "auc_physical": _auc(stats, m_oof, zero, counted), "auc_learned": _auc(stats, m_oof, oof, counted),
+              "shadow_nu": nu, "rounds": best_rounds, "importance": [[k, round(v / tot, 3)] for k, v in sorted(imp.items(), key=lambda kv: -kv[1])]}
     # ---------------------------------------------------------------- final model on every link
     table, te_full = sector_residuals(keys, secs, resid_full, wts, float(o["te_prior"]), leave_out=set(range(N)))
     X_full = with_effects(full_e, full_b, te_full)

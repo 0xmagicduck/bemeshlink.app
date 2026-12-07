@@ -55,7 +55,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `resolve.py` | Résolution probabiliste des sauts sur l'arbre de propagation de chaque flood (marginales, paires, chemin conjoint, mémoire des liens) |
 | `signal.py` | Modèle SNR à effets fixes émetteur + récepteur + distance, débiaisé des observateurs |
 | `radio.py` | Calibration des récepteurs et modèle de lien censuré et hiérarchique |
-| `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens, puis un second étage sur les liens rue des discoveries MeshMapper (`street_stage`) |
+| `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens (ombrage Student-t des liens entendus, `scale_nodes`), puis un second étage sur les liens rue des discoveries MeshMapper (`street_stage`) |
 | `graph.py` | Topologie : Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement |
 | `clock.py` | Santé des horloges, à partir des horodatages signés des annonces (dérive, redémarrages) |
 | `history.py` | Disponibilité par répéteur sur 7 et 30 jours, pannes, MTBF, MTTR |

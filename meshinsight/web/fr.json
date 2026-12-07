@@ -929,6 +929,8 @@
   "Gain per link, left out": "Gain par lien, hors échantillon",
   "Handhelds": "Portables",
   "Heard links, mean SNR error": "Liens entendus, erreur sur le SNR moyen",
+  "Heard pairs ranked above silent ones": "Paires entendues classées avant les muettes",
+  "AUC over the pairs with counted attempts, left out, physical → learned": "AUC sur les paires aux tentatives comptées, hors échantillon, physique → appris",
   "Learned layer": "Couche apprise",
   "Learned layer for handhelds": "Couche apprise pour les portables",
   "Local correction": "Correction locale",
