@@ -62,5 +62,7 @@
   "Too many scans are running right now: try again in a few minutes.": "Trop de scans sont en cours : réessayez dans quelques minutes.",
   "Daily limit of scans from this connection reached.": "Limite quotidienne de scans atteinte pour cette connexion.",
   "The pilot's daily volume is reached: try again tomorrow.": "Le volume quotidien du pilote est atteint : réessayez demain.",
-  "Too many requests: wait a minute.": "Trop de requêtes : attendez une minute."
+  "Too many requests: wait a minute.": "Trop de requêtes : attendez une minute.",
+  "Waiting for a precise GPS fix (at most {0} m): stay outdoors, away from tall walls.": "En attente d’un GPS précis (au plus {0} m) : restez dehors, loin des hauts murs.",
+  "GPS accuracy never changed (position probably not from GPS)": "précision GPS restée figée (position sans doute pas issue du GPS)"
 }

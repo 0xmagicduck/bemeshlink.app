@@ -37,7 +37,7 @@ Les photos ne transitent pas par le serveur maison à l’envoi. Le worker les t
 
 La page est servie par l’API de chaque instance : brumesh.arborisis.com et les 13 domaines régionaux (`belgium-regions.json`). Toutes partagent la même file (`/srv/brumesh/scan/scan.db`), le même bucket et le même worker, donc un seul scan à la fois pour toute la Belgique. Les quotas par personne et la limite de scans en file valent pour l’ensemble.
 
-- **Région.** Chaque instance refuse les photos prises hors de sa région (plus `margin_km`), et enregistre son code de région sur le scan.
+- **Région.** Chaque instance refuse les photos prises hors de sa région (plus `margin_km`), et enregistre son code de région sur le scan. brumesh.arborisis.com utilise la Région de Bruxelles-Capitale (`--region-code be-bru`, 10 km de rayon) ; la périphérie flamande relève de vbrmesh.
 - **CORS.** Il liste les 14 origines, une par domaine. `tests/test_deploy.py` échoue si `scan-cors.xml` ne correspond plus à `belgium-regions.json` : après l’ajout d’un domaine, réappliquez le fichier au bucket.
 - **Cible LiDAR.** L’obstruction vers la cible (BE-BRU-ARB01) n’est calculée que pour un scan à moins de `target_max_km` (5 km). Plus loin, le worker ne donne que la géométrie de la rue.
 - **Wallonie.** Le DHMV II couvre la Flandre et Bruxelles. En Wallonie, la référence LiDAR est indisponible (`lidar.status`), et le reste du contrôle qualité s’applique.
@@ -81,7 +81,7 @@ Choisissez les deux rues sur une carte à partir de ces points : `scan-plan` ne 
 
 ## Reconstruction
 
-Aucune photogrammétrie n’est livrée. `reconstruct_cmd` permet de brancher un outil externe, exécuté sous le verrou GPU partagé, avec un délai maximal. Sans lui, le statut est `no-backend` et `reliable` vaut toujours faux. Une séquence à une seule direction de prise de vue ou au GPS imprécis donne `insufficient-angles` ou `imprecise-gps` et l’état `rescan`. Le pilote livre donc le flux capture → Spaces → file avec un contrôle qualité, sans gain de précision annoncé.
+Aucune photogrammétrie n’est livrée. `reconstruct_cmd` permet de brancher un outil externe, exécuté sous le verrou GPU partagé, avec un délai maximal. Sans lui, le statut est `no-backend` et `reliable` vaut toujours faux. La page n’active « Démarrer » qu’avec un GPS précis à `max_gps_accuracy_m` (10 m) au plus. Une précision qui ne change jamais pendant toute la marche (premier essai sur iPhone : 14,2 m figés pendant 2 minutes, avant que le GPS ne s’accroche) donne `gps-frozen` et l’état `rescan`. Une séquence à une seule direction de prise de vue ou au GPS imprécis donne `insufficient-angles` ou `imprecise-gps` et l’état `rescan`. Le pilote livre donc le flux capture → Spaces → file avec un contrôle qualité, sans gain de précision annoncé.
 
 ## Porte avant toute correction du modèle
 

@@ -166,6 +166,9 @@ def assess(images: list[dict], infos: dict, o: dict) -> dict:
         reasons.append("too-few-usable")
     if acc is None or acc > o["max_gps_accuracy_m"]:
         reasons.append("gps-imprecise")
+    # one accuracy value for a whole walk: a network or cached position, not a GPS that follows the walker
+    if len(images) >= o["min_usable"] and len({round(im["accuracy_m"], 3) for im in images}) == 1:
+        reasons.append("gps-frozen")
     if path_m < o["min_path_m"]:
         reasons.append("too-short")
     if o["min_heading_span_deg"] > 0:

@@ -217,7 +217,9 @@ class Base(unittest.TestCase):
         self.assertEqual(status, 201, body)
         return body["scan_id"], body["token"]
 
-    def meta(self, idx, data, *, lat=None, lon=None, acc=4.0, heading=None, course=0.0, ts=None):
+    def meta(self, idx, data, *, lat=None, lon=None, acc=None, heading=None, course=0.0, ts=None):
+        if acc is None:
+            acc = 4.0 + 0.3 * (idx % 4)          # a real GPS: the accuracy moves along the walk
         if lat is None:
             lat, lon = offset(*ORIGIN, 0.0, 5.0 * idx)
         if heading is None:
@@ -567,6 +569,14 @@ class TestWorker(Base):
         qc = json.loads(self.store.scan(sid)["qc_json"])
         self.assertIn("gps-imprecise", qc["reasons"])
         self.assertEqual(qc["usable"], 0)
+
+    def test_an_accuracy_that_never_moves_means_rescan(self):
+        # what an iPhone sent before its GPS locked: 32 fixes, one accuracy value (14.2459 m) for two minutes
+        sid = self.queued_scan(10, acc=6.0)[0]
+        self.worker().run_once()
+        qc = json.loads(self.store.scan(sid)["qc_json"])
+        self.assertEqual((self.store.scan(sid)["state"], qc["reasons"]), (SC.RESCAN, ["gps-frozen"]))
+        self.assertEqual(qc["usable"], 10)
 
     def test_unusable_pictures_are_set_aside(self):
         sid, token = self.start()

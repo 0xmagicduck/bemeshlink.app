@@ -45,7 +45,7 @@ class FakeBlob {
   async arrayBuffer() { return this.bytes.buffer.slice(this.bytes.byteOffset, this.bytes.byteOffset + this.bytes.length); }
 }
 const stubs = { fetch, navigator: { userAgent: "node" }, document: undefined, crypto: globalThis.crypto, setTimeout, clearTimeout };
-const names = ["SCN", "SCS", "scMetres", "scAngle", "scWhyNot", "scSha256Hex", "scMd5Hex", "scBegin", "scFlush", "scFinish", "scQueue"];
+const names = ["SCN", "SCS", "scMetres", "scAngle", "scWhyNot", "scFixReady", "scSha256Hex", "scMd5Hex", "scBegin", "scFlush", "scFinish", "scQueue"];
 const src = fs.readFileSync(scriptPath, "utf8").replace("document.documentElement.lang", '"fr"');
 const api = new Function(...Object.keys(stubs), src + `; return { ${names.join(", ")} };`)(...Object.values(stubs));
 
@@ -62,6 +62,12 @@ const fix = (north, acc = 4, age = 0) => ({ lat: 50.9 + north / 110574, lon: 4.3
 const st = { recording: true, paused: false, shots: [], last: null, compass: null };
 ok(api.scWhyNot(st, fix(0), t, cfg) === null, "first picture at once");
 ok(api.scWhyNot(st, fix(0, 40), t, cfg) === "imprecise", "imprecise fix waits");
+ok(api.scWhyNot(st, fix(0, 20), t, cfg) === "imprecise", "no picture the server would set aside (15 < 20 m)");
+// Start waits for a recent fix the server accepts
+ok(api.scFixReady({ ...fix(0, 0), acc: 14.9, t }, t, cfg), "precise recent fix: ready");
+ok(!api.scFixReady({ ...fix(0, 0), acc: 15.1, t }, t, cfg), "imprecise fix: not ready");
+ok(!api.scFixReady({ ...fix(0, 0), acc: 3, t: t - 6000 }, t, cfg), "stale fix: not ready");
+ok(!api.scFixReady(null, t, cfg), "no fix: not ready");
 ok(api.scWhyNot(st, fix(0, 4, 9000), t, cfg) === "stale-fix", "stale fix waits");
 ok(api.scWhyNot({ ...st, paused: true }, fix(0), t, cfg) === "paused", "paused in the background");
 const moved = { ...st, last: { lat: 50.9, lon: 4.38, t: t - 3000, heading: 0 } };

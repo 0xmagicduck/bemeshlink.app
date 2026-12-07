@@ -41,7 +41,7 @@ await page("Emulation.setDeviceMetricsOverride", { width: dev.width, height: dev
 await page("Emulation.setUserAgentOverride", { userAgent: dev.ua });
 await page("Emulation.setTouchEmulationEnabled", { enabled: true });
 const walk = (m, heading) => page("Emulation.setGeolocationOverride", {
-  latitude: 50.899 + m / 110574, longitude: 4.38, accuracy: 4, heading, speed: 1.3 });
+  latitude: 50.899 + m / 110574, longitude: 4.38, accuracy: 4 + (Math.round(m) % 4) * 0.3, heading, speed: 1.3 });
 await walk(0, 0);
 const evaluate = async (expr) => (await page("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
 const shot = async (name) => {

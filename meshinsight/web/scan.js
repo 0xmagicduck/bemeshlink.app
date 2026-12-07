@@ -18,7 +18,7 @@
   const SCS = {
     cfg: null, sid: null, token: null, offsetS: 0, stream: null, watch: null, fix: null, compass: null, wake: null,
     shots: [], recording: false, paused: false, startedMs: 0, last: null, timer: null, clock: null, chain: Promise.resolve(),
-    sent: 0, polling: null, status: "",
+    sent: 0, polling: null, status: "", starting: false, readyTimer: null,
   };
   const scI18n = (() => {
     try {
@@ -37,6 +37,10 @@
     const d = Math.abs(((a - b) % 360 + 360) % 360);
     return Math.min(d, 360 - d);
   }
+  // Start waits for a recent fix at least as precise as the server requires
+  function scFixReady(fix, nowMs, cfg) {
+    return !!fix && nowMs - fix.t <= SCN.maxFixAgeMs && fix.acc <= cfg.max_gps_accuracy_m;
+  }
   // null: take a picture now; otherwise why not
   function scWhyNot(st, fix, nowMs, cfg) {
     if (!st.recording) return "stopped";
@@ -44,7 +48,7 @@
     if (st.shots.length >= cfg.max_images) return "full";
     if (!fix) return "no-fix";
     if (nowMs - fix.t > SCN.maxFixAgeMs) return "stale-fix";
-    if (fix.acc > 2 * cfg.max_gps_accuracy_m) return "imprecise";
+    if (fix.acc > cfg.max_gps_accuracy_m) return "imprecise";
     if (!st.last) return null;
     if (nowMs - st.last.t < SCN.minGapMs) return "too-soon";
     if (scMetres(st.last, fix) >= SCN.spacingM) return null;
@@ -192,7 +196,8 @@
     failed: "Failed.",
   };
   const REASONS = {
-    "too-few-usable": "too few usable pictures", "gps-imprecise": "GPS not precise enough", "too-short": "path too short",
+    "too-few-usable": "too few usable pictures", "gps-imprecise": "GPS not precise enough",
+    "gps-frozen": "GPS accuracy never changed (position probably not from GPS)", "too-short": "path too short",
     "single-angle": "the camera faced one direction only", "no-orientation": "no compass direction",
     abandoned: "the upload was never completed", cancelled: "cancelled", "too-many-attempts": "processing failed several times",
   };
@@ -212,6 +217,13 @@
     $id("sc-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
     $id("sc-status").textContent = SCS.status;
     $id("sc-paused").hidden = !SCS.paused;
+    if (!SCS.recording && SCS.cfg && !$id("sc-live").hidden && !$id("sc-start").hidden) {
+      const ready = scFixReady(SCS.fix, Date.now(), SCS.cfg);
+      $id("sc-start").disabled = !ready || SCS.starting;
+      if (!SCS.starting) SCS.status = ready ? T("Ready. Press Start and walk.")
+        : scFmt("Waiting for a precise GPS fix (at most {0} m): stay outdoors, away from tall walls.", SCS.cfg.max_gps_accuracy_m);
+      $id("sc-status").textContent = SCS.status;
+    }
   }
   function scShowState(data) {
     const order = ["received", "queued", "processing", "final"];
@@ -269,7 +281,7 @@
       SCS.watch = navigator.geolocation.watchPosition(scOnFix, () => {}, { enableHighAccuracy: true, maximumAge: 0 });
       $id("sc-consent").hidden = true;
       $id("sc-live").hidden = false;
-      SCS.status = T("Ready. Press Start and walk.");
+      if (!SCS.readyTimer) SCS.readyTimer = setInterval(scRender, 1000);    // a fix goes stale without new ones
       scRender();
     } catch (e) {
       $id("sc-perm-error").textContent = T("Camera or location refused: allow both in the browser settings, then reload the page.");
@@ -277,15 +289,19 @@
     }
   }
   async function scStart() {
+    if (!scFixReady(SCS.fix, Date.now(), SCS.cfg)) { scRender(); return; }
     $id("sc-start").disabled = true;
+    SCS.starting = true;
     try {
       await scBegin();
     } catch (e) {
+      SCS.starting = false;
       SCS.status = T("Could not start: ") + T(ERRORS[e.message] || e.message);
-      $id("sc-start").disabled = false;
       scRender();
+      $id("sc-status").textContent = SCS.status;
       return;
     }
+    SCS.starting = false;
     SCS.recording = true; SCS.startedMs = Date.now(); SCS.shots = []; SCS.sent = 0; SCS.last = null;
     await scWake();
     $id("sc-start").hidden = true; $id("sc-stop").hidden = false; $id("sc-cancel").hidden = false;

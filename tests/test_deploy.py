@@ -74,6 +74,7 @@ class StreetScanDeployTest(unittest.TestCase):
         api = (DEPLOY / "brumesh-api.service").read_text(encoding="utf-8")
         self.assertIn("EnvironmentFile=-/etc/brumesh/scan.env", api)
         self.assertIn("$BRUMESH_SCAN_ARGS", api)
+        self.assertIn("--region-code be-bru", api)          # scans on brumesh are checked against Brussels and labelled so
         caddy = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
         self.assertIn("@not_scan not path /scan.html /scan.en.html", caddy)
         self.assertIn("header @not_scan Content-Security-Policy", caddy)

@@ -82,7 +82,7 @@ DEFAULTS = {
     "temp_dir": None,               # default: <scan.db folder>/scan-tmp
     "temp_cap_bytes": 1_500_000_000,
     "min_free_bytes": 5_000_000_000,
-    "max_gps_accuracy_m": 15.0,     # pictures less precise than this do not count for geometry
+    "max_gps_accuracy_m": 10.0,     # pictures less precise than this do not count; the page waits for such a fix
     "min_usable": 8,
     "min_path_m": 20.0,
     "min_heading_span_deg": 25.0,
