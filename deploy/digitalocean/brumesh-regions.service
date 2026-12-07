@@ -11,7 +11,11 @@ WorkingDirectory=/opt/brumesh/current
 Environment=CUPY_CACHE_DIR=/srv/brumesh/data/cupy-cache
 Environment=PYTHONPATH=/opt/brumesh/current
 ExecStart=/opt/brumesh/python3 -u deploy/digitalocean/regions.py render
-TimeoutStartSec=25min
+# A run where every instance retrains its learned layer (a new learned version, the daily
+# retrain, a wardrive upload) shares one GPU between twelve analyses: 2.24 took over 25 min.
+# Killed, the instances lose their training and start again at the next run. The timer
+# skips its slot while a run is still going.
+TimeoutStartSec=60min
 Nice=5
 UMask=0027
 NoNewPrivileges=true
