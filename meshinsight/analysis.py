@@ -102,6 +102,8 @@ class Analyzer:
         self._distances.clear()
         self._calibration = None
         self.locations = {}
+        self._location_training_blocks = set()
+        self._wardrive_data = None
         self.nodes: dict[str, NodeInfo] = {}
         self.node_meta: dict[str, dict] = {}
         for row in c.execute("SELECT * FROM nodes"):
@@ -315,18 +317,27 @@ class Analyzer:
             return
         stations = {rx: (o.get("lat"), o.get("lon")) for rx, o in self.observers.items()}
         stations = {rx: pos for rx, pos in stations.items() if LOC.valid_location(pos)}
-        if len(stations) < LOC.MIN_STATIONS:
-            return
         radius = float(opts["max_radius_km"])
         if not math.isfinite(radius) or radius <= 0:
             raise ValueError("localization.max_radius_km must be a positive finite number")
-        cal, _, _, _, _, sat = self.receiver_calibration()
-        links = LOC.direct_links(self.packets.values(), self.nodes, stations, cal, sat)
-        self.locations = LOC.locate(links, self.nodes, stations, radius, self.bw)
+        links = []
+        if len(stations) >= 3:
+            cal, _, _, _, _, sat = self.receiver_calibration()
+            links = LOC.direct_links(self.packets.values(), self.nodes, stations, cal, sat)
+        project = PL.Proj(*self.region_center)
+        street = {}
+        if opts["wardrive"] and (samples := self._wardrive_samples()):
+            band = (self.band["mhz"] if self.band else None, self.bw, self.sf)
+            margin = float(self.cfg.get("wardrive", {}).get("margin_km", WD.DEFAULTS["margin_km"]))
+            kept, _ = WD.kept_samples(samples, self.region_center, self.region_radius, band, margin)
+            street = LOC.street_observations(kept, self.nodes, project)
+        self.locations, used_blocks = LOC.locate(links, self.nodes, stations, radius, self.bw,
+                                                  street=street, project=project)
         for pk, loc in self.locations.items():
             loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted")
             if not loc["applied"]:
                 continue
+            self._location_training_blocks.update(used_blocks.get(pk, ()))
             n = self.nodes[pk]
             loc["reported"] = {"lat": n.lat, "lon": n.lon} if LOC.valid_location(n.loc) else None
             n.lat, n.lon = loc["lat"], loc["lon"]
@@ -1273,18 +1284,25 @@ class Analyzer:
                                        "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained")}}
         return out
 
+    def _wardrive_samples(self):
+        """Read a single snapshot of the uploads for localization, learning and evaluation."""
+        path = self.cfg.get("wardrive_db")
+        if not path:
+            return None
+        if self._wardrive_data is None:
+            o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
+            try:
+                self._wardrive_data = WD.load(path, self.region_center, self.region_radius + float(o["margin_km"]),
+                                              self.now - float(o["days"]) * 86400, self.now + 600)
+            except (OSError, sqlite3.Error):
+                return None
+        return self._wardrive_data
+
     def _device_links(self) -> tuple[list[dict], dict]:
         """(wardrive.device_links with each link's assumed device effect ``off``, {pk: location}
         of the repeaters they name): the discoveries uploaded in the region over the wardrive
         window, as the learned layer reads them."""
-        path = self.cfg.get("wardrive_db")
-        if not path:
-            return [], {}
-        o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
-        try:
-            samples = WD.load(path, self.region_center, self.region_radius + float(o["margin_km"]),
-                              self.now - float(o["days"]) * 86400, self.now + 600)
-        except (OSError, sqlite3.Error):
+        if not (samples := self._wardrive_samples()):
             return [], {}
         pks = {h["pubkey"] for s in samples for h in s["hears"] if h.get("pubkey")}
         locs = {pk: loc for pk in pks if (loc := self.loc_of(pk))}
@@ -1399,11 +1417,8 @@ class Analyzer:
             return {"ok": False, "reason": "not-configured"}
         if not model.get("ok"):
             return {"ok": False, "reason": "no-radio-model"}
-        try:
-            o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
-            reach_km = self.region_radius + float(o["margin_km"])
-            samples = WD.load(path, self.region_center, reach_km, self.now - float(o["days"]) * 86400, self.now + 600)
-        except (OSError, sqlite3.Error):
+        samples = self._wardrive_samples()
+        if samples is None:
             return {"ok": False, "reason": "no-data"}
         nodes = self._planner_nodes(topo)
         main = PL.main_mesh(topo["live_adj"], topo["region_alive"])
@@ -1422,10 +1437,14 @@ class Analyzer:
             reach_learned.centre_learned(self.region_radius)
         reach_folds = self._fold_reaches(learned, model, pts, main, table, ref) if reach_learned is not None else None
         band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
+        exclude = None
+        if self._location_training_blocks:
+            exclude = lambda s: LOC.street_block(reach.P, s["lat"], s["lon"]) in self._location_training_blocks
         return WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned, reach_folds=reach_folds,
                            nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
                            base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
-                           radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg())
+                           radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg(),
+                           exclude=exclude)
 
     def _fold_reaches(self, learned, model, pts, main, table, ref) -> dict | None:
         """{fold: coverage.Reach} with the repeater trees and the street trees fitted without that

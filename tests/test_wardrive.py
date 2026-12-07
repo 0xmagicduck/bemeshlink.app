@@ -355,6 +355,15 @@ class TestModelCheck(unittest.TestCase):
         self.assertEqual((out["counts"]["outside"], out["counts"]["other_profile"]), (1, 1))
         self.assertEqual(out["tx"]["n"], 8)
 
+    def test_location_training_samples_do_not_contribute_to_coverage_scores(self):
+        samples = self.pings(-20.0, 10)
+        excluded = {samples[0]["ts"], samples[1]["ts"]}
+        out = WD.evaluate(samples, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0,
+                          spread_db=6.0, center=self.center, radius_km=15, band=(869.618, 62.5, 8),
+                          now=NOW, cfg={"apply": False}, exclude=lambda s: s["ts"] in excluded)
+        self.assertEqual(out["counts"]["location_training_excluded"], 2)
+        self.assertEqual(out["tx"]["n"], 8)
+
 
 if __name__ == "__main__":
     unittest.main()

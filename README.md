@@ -385,6 +385,8 @@ La commande écrit `clutter.json` à côté de la base de paquets ; `analyze` le
 
 Le modèle de couverture est ajusté sur des liaisons entre répéteurs. L'écart d'un portable dans la rue (−20 dB) reste une hypothèse. Les pings de wardriving la vérifient et la corrigent. `meshinsight/wardrive.py` reçoit les envois de [MeshMapper](https://github.com/MeshMapper) (application MeshCore sous licence MIT). Un ping TX est émis sur le canal `#wardriving`, et l'application note les répéteurs qui le répètent directement dans les 5 secondes. Les éléments RX, DISC et TRACE donnent en plus le SNR mesuré aux deux bouts.
 
+Les découvertes `DISC` avec une clé publique complète et les réceptions `RX` avec un préfixe long unique contribuent aussi à la [localisation des répéteurs](docs/architecture.md#localisation-des-répéteurs). Les mesures GPS peuvent compléter les stations fixes ou suffire lorsque plusieurs zones entourent le répéteur. Le rapport indique la méthode et le rayon de stabilité de la position proposée.
+
 ### Depuis le navigateur, sans MeshMapper
 
 L'onglet *Mesurer* (*Wardriving* en mode Expert) wardrive directement depuis la page (`meshinsight/web/js/65-wardrive-live.js`), sans application ni compte, et sans dépendre d'une région meshmapper.net. La page se connecte en Web Bluetooth à la radio compagnon MeshCore (service UART Nordic `6e400001-…`) et lit la position du téléphone. Elle fonctionne dans Chrome et Edge sur Android et sur ordinateur. Safari ne gère pas le Web Bluetooth : sur iPhone, il faut le navigateur Bluefy.

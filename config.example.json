@@ -17,7 +17,7 @@
     "sigma_tx_db": 4.0,
     "sigma_rx_db": 6.0
   },
-  "localization": { "enabled": true, "apply": true, "max_radius_km": 3.0 },
+  "localization": { "enabled": true, "apply": true, "max_radius_km": 3.0, "wardrive": true },
   "planner": {
     "grid_km": 1.5,
     "margin_km": 3.0,

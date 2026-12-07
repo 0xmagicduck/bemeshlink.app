@@ -600,7 +600,7 @@ def _profile_ok(freq: str | None, band: tuple | None) -> bool:
     if p is None:
         return True
     mhz, bw, sf, _ = p
-    return abs(mhz - band[0]) <= 0.1 and abs(bw - band[1]) < 0.5 and sf == band[2]
+    return (band[0] is None or abs(mhz - band[0]) <= 0.1) and abs(bw - band[1]) < 0.5 and sf == band[2]
 
 
 def _logloss(y, p):
@@ -904,7 +904,7 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
 
 def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
              center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None,
-             reach_folds: dict | None = None) -> dict:
+             reach_folds: dict | None = None, exclude=None) -> dict:
     """The wardrive section of the report: the coverage model against the pings.
 
     ``reach``: a coverage.Reach on the main mesh (its terrain, clutter and projection are used);
@@ -914,10 +914,14 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     ``street_folds``), which score that fold's pings when the layer trained on discoveries;
     ``nodes``: every located live repeater {pk: (lat, lon, tx_effect, rx_effect, name)}, to
     resolve the hop prefixes heard; ``base_db``: the street device's offset; ``band``: the
-    region's (MHz, kHz, SF)."""
+    region's (MHz, kHz, SF); ``exclude``: whether a sample's block trained an applied location."""
     from .coverage import GH, sector_of
     o = {**DEFAULTS, **(cfg or {})}
     kept, counts = kept_samples(samples, center, radius_km, band, float(o["margin_km"]))
+    if exclude is not None:
+        eligible = [s for s in kept if not exclude(s)]
+        counts["location_training_excluded"] = len(kept) - len(eligible)
+        kept = eligible
     by_type = defaultdict(int)
     for s in kept:
         by_type[s["type"]] += 1
