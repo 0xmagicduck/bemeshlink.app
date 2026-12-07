@@ -74,23 +74,25 @@ class StreetScanDeployTest(unittest.TestCase):
         api = (DEPLOY / "brumesh-api.service").read_text(encoding="utf-8")
         self.assertIn("EnvironmentFile=-/etc/brumesh/scan.env", api)
         self.assertIn("$BRUMESH_SCAN_ARGS", api)
-        self.assertIn("--region-code be-bru", api)          # scans on brumesh are checked against Brussels and labelled so
+        self.assertIn("--region-code be-bru", api)
+        self.assertIn("--scan-admin", api)                   # the private viewer: brumesh only, never the regional units
+        self.assertNotIn("--scan-admin", (DEPLOY / "brumesh-region-api@.service").read_text(encoding="utf-8"))          # scans on brumesh are checked against Brussels and labelled so
         caddy = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
         self.assertIn("@not_scan not path /scan.html /scan.en.html", caddy)
         self.assertIn("header @not_scan Content-Security-Policy", caddy)
         self.assertNotIn("?Content-Security-Policy", caddy)          # needs Caddy 2.7; the origins run 2.6.2
-        self.assertRegex(caddy, r"@api path [^\n]*/scan\.html /scan\.en\.html")
+        self.assertRegex(caddy, r"@api path [^\n]*/scan\.html /scan\.en\.html /scan-viewer\.html")
 
     def test_examples_hold_no_secret(self):
         env = (DEPLOY / "scan.env.example").read_text(encoding="utf-8")
         self.assertRegex(env, r"MESHINSIGHT_SCAN_KEY_ID=\n")
         self.assertRegex(env, r"MESHINSIGHT_SCAN_SECRET=\n")
+        self.assertRegex(env, r"MESHINSIGHT_SCAN_ADMIN_TOKEN=\n")
         import json
         cfg = json.loads((DEPLOY / "scan-config.example.json").read_text(encoding="utf-8"))["street_scan"]
         self.assertNotIn("key", json.dumps(cfg).lower().replace("keys", ""))
         cors = (DEPLOY / "scan-cors.xml").read_text(encoding="utf-8")
         self.assertIn("<AllowedMethod>PUT</AllowedMethod>", cors)
-        self.assertNotIn("<AllowedMethod>GET</AllowedMethod>", cors)
         self.assertNotIn("<AllowedOrigin>*</AllowedOrigin>", cors)
 
 
@@ -101,8 +103,13 @@ class StreetScanEveryDashboardTest(unittest.TestCase):
         import re
         from meshinsight.belgium import REGIONS, origin
         cors = (DEPLOY / "scan-cors.xml").read_text(encoding="utf-8")
-        self.assertEqual(sorted(re.findall(r"<AllowedOrigin>([^<]+)</AllowedOrigin>", cors)),
+        put, get = re.findall(r"<CORSRule>(.*?)</CORSRule>", cors, re.S)
+        self.assertEqual(sorted(re.findall(r"<AllowedOrigin>([^<]+)</AllowedOrigin>", put)),
                          sorted({origin(code) for code in REGIONS}))
+        self.assertIn("<AllowedMethod>PUT</AllowedMethod>", put)
+        # the private viewer reads from brumesh only
+        self.assertEqual(re.findall(r"<AllowedOrigin>([^<]+)</AllowedOrigin>", get), ["https://brumesh.arborisis.com"])
+        self.assertEqual(re.findall(r"<AllowedMethod>([^<]+)</AllowedMethod>", get), ["GET"])
 
     def test_regional_apis_read_the_scan_keys_and_their_region(self):
         unit = (DEPLOY / "brumesh-region-api@.service").read_text(encoding="utf-8")

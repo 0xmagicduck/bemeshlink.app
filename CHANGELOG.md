@@ -12,6 +12,14 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.20 — 2026-12-07
+
+### Ajouté
+
+- **Scan de rue : reconstruction 3D et visualiseur privé.** Chaque marche est floutée par EgoBlur Gen2 (visages et plaques, `blur.py`), reconstruite par COLMAP puis en Gaussian splats (gsplat) à partir des seules copies floutées (`recon.py`), et recalée sur le GPS dans un repère local en mètres. Une photo sur huit, gardée hors de l’entraînement, mesure la fidélité ; `reliable` reste faux pour une marche refusée par le contrôle qualité. Le worker ne publie que des copies floutées et la scène, couvertes par le rapport de floutage, sous `view/` (180 jours).
+- `scan-viewer.html` sur brumesh (`serve --scan-admin`, jeton `MESHINSIGHT_SCAN_ADMIN_TOKEN`) : carte des marches, puis vue 3D (moteur WebGL2 sans dépendance) où l’on passe d’une capture à l’autre comme dans Street View, avec la photo floutée en vignette. Liens signés de 15 minutes, lecture CORS depuis brumesh seulement. `scan-requeue` et « Retraiter » relancent une marche tant que ses originaux existent.
+- `deploy/digitalocean/scan-recon-setup.sh` installe les deux environnements GPU (versions figées).
+
 ## 2.19 — 2026-12-07
 
 ### Ajouté

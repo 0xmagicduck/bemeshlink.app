@@ -285,7 +285,8 @@ def cmd_api(args, cfg):
         from .scan import from_config
         try:
             # a regional instance checks scan positions against its own region
-            scan = from_config(args.scan_db, configure_region(cfg, args.region_code) if args.region_code else cfg)
+            scan = from_config(args.scan_db, configure_region(cfg, args.region_code) if args.region_code else cfg,
+                               admin=args.scan_admin)
         except ValueError as exc:
             # off by default; a misconfigured pilot never takes the dashboard or wardriving down
             print(f"Street scan disabled: {exc}", file=sys.stderr)
@@ -346,6 +347,21 @@ def cmd_scan_cleanup(args, cfg):
         print(json.dumps(cleanup(store, s3, cfg, log=lambda m: print(m, file=sys.stderr))))
     finally:
         store.close()
+
+
+def cmd_scan_requeue(args, cfg):
+    """Process finished scans again (a newer pipeline), while their originals are still kept."""
+    from .scan import ScanStore
+    store = ScanStore(args.scan_db)
+    with store.lock:
+        ids = [r["id"] for r in store.conn.execute("SELECT id FROM scans")]
+    done = {}
+    for prefix in args.scans:
+        match = [i for i in ids if i.startswith(prefix)]
+        done[prefix] = "ambiguous" if len(match) > 1 else "unknown" if not match else (
+            "queued" if store.requeue(match[0], time.time()) else "not requeueable")
+    print(json.dumps(done))
+    return all(v == "queued" for v in done.values())
 
 
 def cmd_scan_status(args, cfg):
@@ -497,6 +513,8 @@ def main(argv=None):
     p.add_argument("--scan-db", type=Path, help="street scan pilot (street_scan.enabled, keys in MESHINSIGHT_SCAN_KEY_ID / "
                    "MESHINSIGHT_SCAN_SECRET): sessions and queue in this database")
     p.add_argument("--region-code", choices=sorted(REGIONS), help="regional instance: the region scans are checked against")
+    p.add_argument("--scan-admin", action="store_true", help="also serve the private viewer of the walks "
+                   "(scan-viewer.html, token in MESHINSIGHT_SCAN_ADMIN_TOKEN)")
     p.set_defaults(fn=cmd_api)
     p = sub.add_parser("scan-worker", help="street scan pilot: process queued scans, one at a time")
     p.add_argument("--scan-db", type=Path, default=Path("data/scan.db"))
@@ -506,6 +524,10 @@ def main(argv=None):
     p = sub.add_parser("scan-cleanup", help="street scan pilot: retention of originals and results, abandoned uploads")
     p.add_argument("--scan-db", type=Path, default=Path("data/scan.db"))
     p.set_defaults(fn=cmd_scan_cleanup)
+    p = sub.add_parser("scan-requeue", help="street scan pilot: process finished scans again while their originals are kept")
+    p.add_argument("--scan-db", type=Path, default=Path("data/scan.db"))
+    p.add_argument("scans", nargs="+", help="scan ids or unique prefixes")
+    p.set_defaults(fn=cmd_scan_requeue)
     p = sub.add_parser("scan-status", help="street scan pilot: scans per state and the latest ones")
     p.add_argument("--scan-db", type=Path, default=Path("data/scan.db"))
     p.add_argument("--limit", type=int, default=20)

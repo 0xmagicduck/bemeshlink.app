@@ -156,6 +156,20 @@ def render_api(lang="fr", origin="", brand="BruMesh"):
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
 
 
+def render_scan_viewer(brand="BruMesh"):
+    """The private viewer of the walks (French only: one operator), one self-contained file."""
+    assets = {
+        "__TITLE__": html.escape(f"Scans de rue · visualiseur · {brand}"),
+        "__BRAND__": html.escape(brand),
+        "__ICON__": "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip()),
+        "__LEAFLET_CSS__": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
+        "__LEAFLET_JS__": (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+        "__JS__": (WEB / "scan-viewer.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+    }
+    template = (WEB / "scan-viewer.html").read_text(encoding="utf-8")
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
+
+
 def render_scan(lang="fr", brand="BruMesh"):
     """The street scan page (pilot): one self-contained file, French or English."""
     french = lang == "fr"

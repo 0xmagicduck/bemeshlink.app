@@ -32,6 +32,7 @@ WARDRIVE_PATH = f"{PREFIX}/wardrive"          # POST: MeshMapper's Custom API En
 MESHMAPPER_PATH = "/wardrive-api.php/"        # the MeshMapper app's own API, for a build pointed here
 SCAN_PATH = f"{PREFIX}/scan"                  # street scan pilot (scan.py), only with street_scan.enabled
 SCAN_PAGES = {"scan.html": "fr", "scan.en.html": "en"}
+SCAN_VIEWER = "scan-viewer.html"               # private viewer of the walks (serve --scan-admin)
 PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH", "TRACE", "MULTIPART", "CONTROL", "RAW_CUSTOM")
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
@@ -503,6 +504,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     docs = {"api.html": render_api("fr", brand=brand).encode("utf-8"),
             "api.en.html": render_api("en", brand=brand).encode("utf-8")}
     scan_pages = {name: render_scan(lang, brand=brand).encode("utf-8") for name, lang in SCAN_PAGES.items()} if scan else {}
+    if scan is not None and scan.admin_token:
+        from .render import render_scan_viewer
+        scan_pages[SCAN_VIEWER] = render_scan_viewer(brand=brand).encode("utf-8")
     stopped = Event()
 
     def publish():
@@ -646,7 +650,21 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     answer(400, {"error": "Expected a JSON body"})
                     return
             try:
-                if not parts and method == "GET":
+                if parts[:1] == ["admin"]:
+                    # the private viewer: a token only the operator holds, never the scan tokens
+                    if not scan.admin_token:
+                        status, value, headers = 404, {"error": "Unknown endpoint"}, {}
+                    elif not scan.admin_ok(token):
+                        status, value, headers = 401, {"error": "Admin token required"}, {"WWW-Authenticate": "Bearer"}
+                    elif parts == ["admin", "scans"] and method == "GET":
+                        status, value, headers = scan.admin_scans()
+                    elif len(parts) == 3 and parts[1] == "scans" and method == "GET":
+                        status, value, headers = scan.admin_scan(parts[2])
+                    elif len(parts) == 4 and parts[1] == "scans" and parts[3] == "requeue" and method == "POST":
+                        status, value, headers = scan.admin_requeue(parts[2])
+                    else:
+                        status, value, headers = 404, {"error": "Unknown endpoint"}, {}
+                elif not parts and method == "GET":
                     status, value, headers = 200, scan.public_config(), {}
                 elif parts == ["sessions"] and method == "POST":
                     status, value, headers = scan.start(body, self._client())
@@ -673,8 +691,13 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-cache")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", scan.csp())
-            self.send_header("Permissions-Policy", "camera=(self), geolocation=(self), microphone=(), bluetooth=()")
+            if name == SCAN_VIEWER:
+                self.send_header("Content-Security-Policy", scan.viewer_csp())
+                self.send_header("Permissions-Policy", "camera=(), geolocation=(), microphone=(), bluetooth=()")
+                self.send_header("X-Robots-Tag", "noindex")
+            else:
+                self.send_header("Content-Security-Policy", scan.csp())
+                self.send_header("Permissions-Policy", "camera=(self), geolocation=(self), microphone=(), bluetooth=()")
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
             if not head:
@@ -758,6 +781,10 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     }, head)
                 elif path == MCP_PATH:
                     self._mcp(head)
+                elif path.removeprefix("/") == SCAN_VIEWER:
+                    if SCAN_VIEWER not in scan_pages:
+                        raise APIError(404, "Unknown endpoint")
+                    self._scan_page(SCAN_VIEWER, head)
                 elif path.removeprefix("/") in SCAN_PAGES:
                     if not scan:
                         raise APIError(404, "Street scan is not enabled on this server")

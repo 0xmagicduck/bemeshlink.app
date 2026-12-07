@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>__TITLE__</title>
+<link rel="icon" href="__ICON__">
+<style>__LEAFLET_CSS__</style>
+<style>
+:root { color-scheme: light dark; --bg: #f6f7f9; --fg: #14181f; --card: #fff; --line: #d9dee5; --muted: #5b6573; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0f1216; --fg: #e8ebef; --card: #181c22; --line: #2a313b; --muted: #9aa4b2; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+header { padding: 10px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; }
+header b { font-size: 17px; }
+header span { color: var(--muted); }
+#sv-login { max-width: 420px; margin: 12vh auto; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+#sv-login input { width: 100%; padding: 10px; margin: 10px 0; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 6px; padding: 8px 12px; }
+.err { color: #c2410c; }
+#sv-main { display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 50px); }
+#sv-side { overflow: auto; border-right: 1px solid var(--line); padding: 10px; }
+#sv-list { list-style: none; margin: 0; padding: 0; }
+#sv-list li button { width: 100%; text-align: left; margin-bottom: 8px; line-height: 1.5; }
+#sv-map { height: 100%; }
+.sv-tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; color: #fff; background: #2563eb; }
+.sv-tag.ok { background: #1a7f37; } .sv-tag.bad { background: #c2410c; }
+#sv-view { position: relative; height: calc(100vh - 50px); background: #0b0d10; }
+#sv-canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; background: radial-gradient(#3b4a5c, #0b0d10); }
+#sv-bar { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#sv-bar button { background: rgba(24,28,34,.85); color: #fff; border-color: #444; }
+#sv-capture { color: #fff; background: rgba(24,28,34,.85); padding: 6px 10px; border-radius: 6px; }
+#sv-facts { position: absolute; left: 10px; bottom: 34px; max-width: min(640px, 70vw); color: #fff; background: rgba(24,28,34,.85); padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+#sv-status { position: absolute; left: 10px; right: 10px; bottom: 8px; color: #cfd6df; font-size: 12px; }
+#sv-photo { position: absolute; right: 10px; bottom: 34px; width: min(360px, 40vw); border: 2px solid #fff; border-radius: 6px; overflow: hidden; cursor: zoom-in; background: #000; }
+#sv-photo img { width: 100%; display: block; }
+#sv-photo.big { left: 10px; top: 54px; bottom: 34px; width: auto; cursor: zoom-out; }
+#sv-photo.big img { height: 100%; object-fit: contain; }
+</style>
+</head>
+<body>
+<header><b>__BRAND__</b><span>Scans de rue · visualiseur privé</span></header>
+<div id="sv-app">
+  <form id="sv-login">
+    <h2>Accès réservé</h2>
+    <p>Les photos affichées sont des copies floutées (visages et plaques) ; les originaux ne sont jamais servis.</p>
+    <label for="sv-token">Jeton administrateur</label>
+    <input id="sv-token" type="password" autocomplete="current-password" required>
+    <button type="submit">Ouvrir</button>
+    <p id="sv-login-error" class="err" hidden></p>
+  </form>
+  <div id="sv-main" hidden>
+    <aside id="sv-side"><ul id="sv-list"></ul></aside>
+    <div id="sv-map"></div>
+  </div>
+  <div id="sv-view" hidden>
+    <canvas id="sv-canvas"></canvas>
+    <div id="sv-bar">
+      <button id="sv-back">← Carte</button>
+      <button id="sv-prev">◀ Précédente</button>
+      <span id="sv-capture"></span>
+      <button id="sv-next">Suivante ▶</button>
+      <button id="sv-requeue">Retraiter</button>
+    </div>
+    <div id="sv-photo" hidden><img id="sv-photo-img" alt="Photo floutée de la capture"></div>
+    <div id="sv-facts"></div>
+    <div id="sv-status"></div>
+  </div>
+</div>
+<script>__LEAFLET_JS__</script>
+<script>__JS__</script>
+</body>
+</html>

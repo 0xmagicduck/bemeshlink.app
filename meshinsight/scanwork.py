@@ -564,14 +564,26 @@ class Worker:
         qc = assess(images, infos, o)
         usable = qc.pop("_usable")
         recon = {"status": "no-backend", "reliable": False}
-        if "single-angle" in qc["reasons"] or "no-orientation" in qc["reasons"]:
-            recon["status"] = "insufficient-angles"
-        elif "gps-imprecise" in qc["reasons"]:
-            recon["status"] = "imprecise-gps"
-        elif "too-few-usable" in qc["reasons"] or "too-short" in qc["reasons"]:
-            recon["status"] = "too-few-images"
-        elif o["reconstruct_cmd"]:
+        if o["reconstruct_cmd"] and len(usable) >= 2:
+            # blurred copies and a 3D attempt for every walk; the quality report decides what to trust
             recon = self.reconstruct(work, usable)
+            qc["view"] = self.publish_view(s["id"], work, recon, usable)
+            res = recon.pop("result", None) or {}
+            recon.update({k: v for k, v in (("backend", res.get("status")), ("metrics", res.get("metrics")),
+                                            ("privacy", (res.get("privacy") or {}).get("tool")),
+                                            ("error", res.get("error"))) if v is not None})
+        if "single-angle" in qc["reasons"] or "no-orientation" in qc["reasons"]:
+            limit = "insufficient-angles"
+        elif "gps-imprecise" in qc["reasons"] or "gps-frozen" in qc["reasons"]:
+            limit = "imprecise-gps"
+        elif "too-few-usable" in qc["reasons"] or "too-short" in qc["reasons"]:
+            limit = "too-few-images"
+        else:
+            limit = None
+        if limit:
+            # never a reliable reconstruction from a walk the quality check turned down
+            recon["reliable"] = False
+            recon["status" if recon["status"] == "no-backend" else "limited_by"] = limit
         qc["reconstruction"] = recon
         if o["lidar"] and usable:
             try:
@@ -600,6 +612,51 @@ class Worker:
         if o["pings_clock_synced"] and s["clock_rtt_s"] is not None and s["clock_rtt_s"] <= 2.0:
             window = float(o["match_window_s"])
         return match_pings(usable, samples, float(o["match_radius_m"]), time_window_s=window)
+
+    VIEW_KINDS = {"photo": ("blurred/", ".jpg", 8_000_000), "splat": ("recon/", ".splat", 400_000_000),
+                  "cameras": ("recon/", ".json", 20_000_000)}
+
+    def publish_view(self, sid: str, work: Path, recon: dict, usable: list[dict]) -> dict:
+        """Upload what the private viewer may show, under ``<prefix>/view/<scan>/``: blurred copies
+        and the 3D scene, only when the backend reports that EgoBlur ran on every picture it
+        returns. Paths must stay inside ``work/blurred`` or ``work/recon``. Nothing else leaves."""
+        res = recon.get("result") or {}
+        privacy = res.get("privacy") or {}
+        blurred = {e.get("name") for e in privacy.get("images", []) if e.get("ok")}
+        if recon.get("status") != "ok" or privacy.get("tool") != "egoblur-gen2" or not blurred:
+            return {"status": "not-published", "reason": "no blur report"}
+        root = work.resolve()
+        rows = []
+        for a in res.get("artifacts") or []:
+            kind, rel = a.get("kind"), str(a.get("path") or "")
+            spec = self.VIEW_KINDS.get(kind)
+            if not spec or not rel.startswith(spec[0]) or not rel.endswith(spec[1]):
+                continue
+            path = (work / rel).resolve()
+            # directly inside work/blurred or work/recon: "blurred/../0001.jpg" would be an original
+            if path.parent != (root / spec[0]).resolve() or ".." in rel.split("/"):
+                continue
+            if not path.is_file() or path.stat().st_size > spec[2]:
+                continue
+            if kind == "photo" and path.name not in blurred:
+                continue        # a picture EgoBlur did not process is never shown
+            rows.append({"path": path, "key": f"{self.prefix}/view/{sid}/{spec[0]}{path.name}", "kind": kind,
+                         "idx": a.get("idx") if isinstance(a.get("idx"), int) else None, "size": path.stat().st_size})
+        if not any(r["kind"] == "photo" for r in rows):
+            return {"status": "not-published", "reason": "no blurred picture"}
+        types = {".jpg": "image/jpeg", ".splat": "application/octet-stream", ".json": "application/json"}
+        try:
+            for r in rows:
+                self.s3.put(r["key"], r["path"].read_bytes(), content_type=types[r["path"].suffix])
+        except (S3Error, OSError) as exc:
+            raise Retry(f"viewer upload: {exc}") from None
+        for key in self.store.set_artifacts(sid, rows, time.time()):
+            try:
+                self.s3.delete(key)
+            except (S3Error, OSError):
+                pass        # an orphan left by a reprocessing: the bucket lifecycle rule removes it
+        return {"status": "published", "photos": sum(r["kind"] == "photo" for r in rows),
+                "splat": any(r["kind"] == "splat" for r in rows)}
 
     def reconstruct(self, work: Path, usable: list[dict]) -> dict:
         """The optional external reconstruction, one at a time on the GPU. The command gets the
@@ -657,6 +714,15 @@ def cleanup(store: SC.ScanStore, s3, cfg: dict, now: float | None = None, log=pr
             out["errors"] += 1
             log(f"[scan] cleanup {sid[:6]}: {exc}")
     if o["results_retention_days"]:
+        out["view_deleted"] = 0
+        for sid, key in store.artifacts_to_purge(now, o["results_retention_days"] * 86400):
+            try:
+                s3.delete(key)
+                store.drop_artifact(sid, key)
+                out["view_deleted"] += 1
+            except (S3Error, OSError) as exc:
+                out["errors"] += 1
+                log(f"[scan] cleanup view {sid[:6]}: {exc}")
         for sid, key in store.results_to_purge(now, o["results_retention_days"] * 86400):
             try:
                 s3.delete(key)

@@ -38,6 +38,7 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -80,7 +81,7 @@ DEFAULTS = {
     "lease_s": 900,
     "poll_s": 10.0,
     "temp_dir": None,               # default: <scan.db folder>/scan-tmp
-    "temp_cap_bytes": 1_500_000_000,
+    "temp_cap_bytes": 4_000_000_000,   # pictures plus the reconstruction's working files
     "min_free_bytes": 5_000_000_000,
     "max_gps_accuracy_m": 10.0,     # pictures less precise than this do not count; the page waits for such a fix
     "min_usable": 8,
@@ -93,7 +94,7 @@ DEFAULTS = {
     "pings_clock_synced": False,    # time matching needs the MeshMapper phone's clock to be trusted too
     "match_window_s": 30.0,
     "reconstruct_cmd": None,        # optional external reconstruction, run under the GPU lock
-    "reconstruct_timeout_s": 1800,
+    "reconstruct_timeout_s": 3600,
 }
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -116,6 +117,12 @@ CREATE TABLE IF NOT EXISTS images (
     PRIMARY KEY (scan_id, idx)
 );
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts REAL NOT NULL, scan_id TEXT, kind TEXT NOT NULL, detail TEXT);
+-- what the private viewer may show: blurred copies and the 3D scene, never an original
+CREATE TABLE IF NOT EXISTS artifacts (
+    scan_id TEXT NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL, idx INTEGER, size INTEGER NOT NULL,
+    created REAL NOT NULL, PRIMARY KEY (scan_id, key)
+);
+CREATE INDEX IF NOT EXISTS ix_artifacts_created ON artifacts(created);
 CREATE INDEX IF NOT EXISTS ix_events_ts ON events(ts);
 """
 
@@ -311,6 +318,42 @@ class ScanStore:
                                      " AND finished<?", (now - retention_s,)).fetchall()
         return [(r["id"], r["result_key"]) for r in rows]
 
+    # ---------------------------------------------------------------- viewer artifacts
+    def set_artifacts(self, sid: str, rows: list[dict], now: float) -> list[str]:
+        """Replace the scan's artifacts with ``rows`` (key, kind, idx, size); returns the keys
+        that are no longer listed, for the caller to delete from the bucket."""
+        with self.tx() as c:
+            old = {r["key"] for r in c.execute("SELECT key FROM artifacts WHERE scan_id=?", (sid,))}
+            c.execute("DELETE FROM artifacts WHERE scan_id=?", (sid,))
+            c.executemany("INSERT INTO artifacts(scan_id, key, kind, idx, size, created) VALUES (?,?,?,?,?,?)",
+                          [(sid, r["key"], r["kind"], r.get("idx"), r["size"], now) for r in rows])
+            self.log(c, sid, "artifacts", {"count": len(rows)}, now)
+        return sorted(old - {r["key"] for r in rows})
+
+    def artifacts(self, sid: str) -> list[dict]:
+        with self.lock:
+            return [dict(r) for r in self.conn.execute("SELECT key, kind, idx, size, created FROM artifacts WHERE scan_id=?"
+                                                       " ORDER BY kind, idx", (sid,))]
+
+    def artifacts_to_purge(self, now: float, retention_s: float) -> list[tuple[str, str]]:
+        with self.lock:
+            return [(r["scan_id"], r["key"]) for r in
+                    self.conn.execute("SELECT scan_id, key FROM artifacts WHERE created<?", (now - retention_s,))]
+
+    def drop_artifact(self, sid: str, key: str):
+        with self.tx() as c:
+            c.execute("DELETE FROM artifacts WHERE scan_id=? AND key=?", (sid, key))
+
+    def requeue(self, sid: str, now: float) -> bool:
+        """Process a finished scan again (a better pipeline), only while its originals are kept."""
+        with self.tx() as c:
+            ok = c.execute("UPDATE scans SET state=?, queued=?, attempts=0, lease_until=NULL, worker=NULL, error=NULL"
+                           " WHERE id=? AND state IN (?,?,?) AND purged IS NULL",
+                           (QUEUED, now, sid, DONE, RESCAN, FAILED)).rowcount == 1
+            if ok:
+                self.log(c, sid, "requeued", None, now)
+            return ok
+
     def trim_events(self, now: float, keep_days: float = 90.0):
         with self.tx() as c:
             c.execute("DELETE FROM events WHERE ts<?", (now - keep_days * 86400,))
@@ -350,6 +393,73 @@ class StreetScan:
         return ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; "
                 f"media-src 'self' blob: mediastream:; connect-src 'self' {self.s3.origin()}; base-uri 'none'; "
                 "form-action 'none'; frame-ancestors 'none'")
+
+    def viewer_csp(self) -> str:
+        """The private viewer: blurred pictures and the 3D scene from the bucket (presigned GETs),
+        the map tiles, and the splat sorter in a blob worker."""
+        b = self.s3.origin()
+        return ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                f"img-src 'self' data: blob: https://tile.openstreetmap.org {b}; connect-src 'self' {b}; "
+                "worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+    # ---------------------------------------------------------------- private viewer (admin)
+    admin_token: str | None = None
+    VIEW_TTL_S = 900
+
+    def admin_ok(self, token) -> bool:
+        return bool(self.admin_token) and isinstance(token, str) and hmac.compare_digest(
+            token.encode(), self.admin_token.encode())
+
+    def admin_scans(self) -> tuple:
+        """Every processed walk: where, when, how good, and what the viewer can show."""
+        out = []
+        with self.store.lock:
+            scans = [dict(r) for r in self.store.conn.execute(
+                "SELECT id, region, created, state, images, qc_json, purged FROM scans WHERE state IN (?,?) ORDER BY created DESC",
+                (DONE, RESCAN))]
+        for s in scans:
+            qc = json.loads(s.pop("qc_json") or "{}")
+            arts = self.store.artifacts(s["id"])
+            pts = [(im["lat"], im["lon"]) for im in self.store.images(s["id"])]
+            rec = qc.get("reconstruction") or {}
+            kept = s.pop("purged") is None
+            out.append({**s, "originals_kept": kept,
+                        "verdict": qc.get("verdict"), "reasons": qc.get("reasons"), "usable": qc.get("usable"),
+                        "path_m": qc.get("path_m"), "gps_accuracy_median_m": qc.get("gps_accuracy_median_m"),
+                        "reconstruction": {k: rec.get(k) for k in ("status", "reliable", "limited_by", "metrics") if k in rec},
+                        "photos": sum(a["kind"] == "photo" for a in arts), "splat": any(a["kind"] == "splat" for a in arts),
+                        "path": [[round(a, 6), round(b, 6)] for a, b in pts]})
+        return 200, {"scans": out}, {}
+
+    def admin_scan(self, sid: str) -> tuple:
+        """Short-lived links to the blurred pictures and the 3D scene of one walk (never an original)."""
+        s = self.store.scan(sid) if isinstance(sid, str) and SID.match(sid) else None
+        if s is None:
+            return 404, {"error": "unknown scan"}, {}
+        view = f"{self.prefix}/view/{sid}/"
+        images = {im["idx"]: im for im in self.store.images(sid)}
+        photos, files = [], {}
+        for a in self.store.artifacts(sid):
+            if not a["key"].startswith(view):
+                continue
+            url = self.s3.presign("GET", a["key"], self.VIEW_TTL_S)
+            if a["kind"] == "photo":
+                im = images.get(a["idx"]) or {}
+                photos.append({"idx": a["idx"], "url": url, "lat": im.get("lat"), "lon": im.get("lon"),
+                               "heading": im.get("heading"), "course": im.get("course"), "ts": im.get("ts")})
+            else:
+                files[a["kind"]] = url
+        qc = json.loads(s["qc_json"] or "{}")
+        return 200, {"scan_id": sid, "region": s.get("region"), "created": s["created"], "state": s["state"],
+                     "expires_s": self.VIEW_TTL_S, "photos": photos, "splat": files.get("splat"),
+                     "cameras": files.get("cameras"), "reconstruction": qc.get("reconstruction"),
+                     "lidar_summary": (qc.get("lidar") or {}).get("summary")}, {}
+
+    def admin_requeue(self, sid: str, now: float | None = None) -> tuple:
+        now = time.time() if now is None else now
+        if not (isinstance(sid, str) and SID.match(sid)) or not self.store.requeue(sid, now):
+            return 409, {"error": "not requeueable (unknown, not finished, or originals already deleted)"}, {}
+        return 202, {"scan_id": sid, "state": QUEUED}, {}
 
     def public_config(self) -> dict:
         o = self.o
@@ -614,8 +724,16 @@ def spaces_client(cfg: dict):
     return S3(sp["endpoint"], sp["bucket"], key, secret, sp["region"], sp.get("addressing", "virtual"))
 
 
-def from_config(path: str | Path, cfg: dict) -> StreetScan:
+def from_config(path: str | Path, cfg: dict, admin: bool = False) -> StreetScan:
+    """``admin``: also serve the private viewer, behind MESHINSIGHT_SCAN_ADMIN_TOKEN (32+ characters)."""
     o = settings(cfg)
     if not o["enabled"]:
         raise ValueError("street_scan.enabled is false")
-    return StreetScan(ScanStore(path), spaces_client(cfg), cfg, cfg["region"])
+    scan = StreetScan(ScanStore(path), spaces_client(cfg), cfg, cfg["region"])
+    if admin:
+        token = os.environ.get("MESHINSIGHT_SCAN_ADMIN_TOKEN") or ""
+        if len(token) >= 32:
+            scan.admin_token = token
+        else:   # the viewer stays closed; scanning itself is unaffected
+            print("Street scan viewer disabled: MESHINSIGHT_SCAN_ADMIN_TOKEN must hold at least 32 characters", file=sys.stderr)
+    return scan

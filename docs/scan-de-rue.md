@@ -79,9 +79,31 @@ Premier passage réel de `scan-plan` autour de BE-BRU-ARB01 (rayon de 500 m, pas
 
 Choisissez les deux rues sur une carte à partir de ces points : `scan-plan` ne connaît pas le réseau des rues.
 
-## Reconstruction
+## Reconstruction 3D et floutage
 
-Aucune photogrammétrie n’est livrée. `reconstruct_cmd` permet de brancher un outil externe, exécuté sous le verrou GPU partagé, avec un délai maximal. Sans lui, le statut est `no-backend` et `reliable` vaut toujours faux. La page n’active « Démarrer » qu’avec un GPS précis à `max_gps_accuracy_m` (10 m) au plus. Une précision qui ne change jamais pendant toute la marche (premier essai sur iPhone : 14,2 m figés pendant 2 minutes, avant que le GPS ne s’accroche) donne `gps-frozen` et l’état `rescan`. Une séquence à une seule direction de prise de vue ou au GPS imprécis donne `insufficient-angles` ou `imprecise-gps` et l’état `rescan`. Le pilote livre donc le flux capture → Spaces → file avec un contrôle qualité, sans gain de précision annoncé.
+`reconstruct_cmd` lance `meshinsight/recon.py` sur le GPU, un scan à la fois, sous le verrou GPU partagé (délai maximal `reconstruct_timeout_s`, 1 h). Il tourne dans deux environnements à part, installés une fois par `deploy/digitalocean/scan-recon-setup.sh`, jamais dans le cœur en bibliothèque standard :
+
+| Étape | Outil | Environnement |
+|---|---|---|
+| Floutage des visages et des plaques | EgoBlur Gen2 de Meta (Apache-2.0), `meshinsight/blur.py` | `/opt/brumesh/blur-venv` : Python 3.12, torch 2.9.1 |
+| Structure à partir du mouvement | COLMAP (pycolmap-cuda12), SIFT sur GPU | `/opt/brumesh/recon-venv` : Python 3.10, torch 2.4.1 |
+| Scène 3D | Gaussian splatting (gsplat 1.5.3) | idem |
+
+- **Floutage d’abord.** Toute la suite part des copies floutées, et la scène 3D aussi : ses couleurs viennent de ces copies. Les seuils sont plus bas que ceux d’EgoBlur pour une caméra RGB (0,5 au lieu de 0,674 pour les visages et 0,745 pour les plaques), les boîtes sont agrandies de 25 %, et les plaques sont floutées sur tout leur rectangle. Les modèles (`ego_blur_face_gen2.jit`, `ego_blur_lp_gen2.jit`) se téléchargent sur projectaria.com après un formulaire et vont dans `/opt/brumesh/models/egoblur` ; le rapport de floutage garde leur SHA-256.
+- **Rien sans rapport de floutage.** Le worker ne publie que les fichiers de `blurred/` et `recon/` déclarés par la reconstruction, seulement si le rapport EgoBlur couvre chaque photo, et jamais un chemin qui sortirait de ces dossiers (`blurred/../0001.jpg` serait un original : un test le vérifie). Les originaux restent dans `incoming/` et disparaissent après 7 jours.
+- **Recalage.** Le modèle COLMAP est mis à l’échelle et orienté sur les positions GPS dans un repère local est-nord-haut en mètres. Une rue presque droite laisse libre la rotation autour de son axe : la verticale des téléphones (tenus droits) la fixe, puis un recalage horizontal affine le cap, l’échelle et la position.
+- **Mesure honnête.** Une photo sur huit est retirée de l’entraînement et sert à mesurer la fidélité (PSNR). `reliable` n’est vrai qu’avec au moins 70 % des photos placées, un résidu GPS médian de 3 m au plus et un PSNR hors entraînement d’au moins 20 dB. Une marche refusée par le contrôle qualité (une seule direction, GPS imprécis ou figé, trop courte) n’est jamais fiable, même si la reconstruction dit le contraire (`limited_by`).
+- **Ce que la 3D vaut.** Une marche filmée vers l’avant donne peu de parallaxe sur les façades : la scène est convaincante depuis le trajet, beaucoup moins dès qu’on s’en écarte. C’est une maquette visuelle, pas une mesure ; les mesures de géométrie restent celles du LiDAR.
+
+## Visualiseur privé
+
+`https://brumesh.arborisis.com/scan-viewer.html`, seulement sur brumesh (`serve --scan-admin`), derrière `MESHINSIGHT_SCAN_ADMIN_TOKEN` (32 caractères au moins, dans `/etc/brumesh/scan.env`). Sans ce jeton, le visualiseur reste fermé et le scan continue de fonctionner.
+
+- La carte montre chaque marche traitée, colorée selon la reconstruction (verte : fiable, orange : non fiable, bleue : photos seules).
+- La vue 3D s’ouvre sur la première capture. ← et → passent à la capture précédente ou suivante, glisser fait regarder autour, ZQSD ou WASD déplacent (R/F pour monter ou descendre), la molette zoome. La photo floutée de la capture s’affiche en vignette.
+- Les fichiers viennent du bucket par des liens signés de 15 minutes, uniquement sous `view/`. Le CORS du bucket n’autorise la lecture que depuis brumesh.arborisis.com.
+- « Retraiter » remet une marche en file tant que ses originaux existent (7 jours), par exemple après une amélioration du pipeline. `scan-requeue` fait de même en ligne de commande.
+- Copies floutées et scènes 3D sont supprimées après `results_retention_days` (180 jours), avec une règle de cycle de vie à 190 jours en filet de sécurité.
 
 ## Porte avant toute correction du modèle
 

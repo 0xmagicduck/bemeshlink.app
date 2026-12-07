@@ -24,4 +24,10 @@
     <AllowedHeader>x-amz-acl</AllowedHeader>
     <MaxAgeSeconds>600</MaxAgeSeconds>
   </CORSRule>
+  <!-- the private viewer (scan-viewer.html, brumesh only) reads the 3D scene through presigned GETs -->
+  <CORSRule>
+    <AllowedOrigin>https://brumesh.arborisis.com</AllowedOrigin>
+    <AllowedMethod>GET</AllowedMethod>
+    <MaxAgeSeconds>600</MaxAgeSeconds>
+  </CORSRule>
 </CORSConfiguration>

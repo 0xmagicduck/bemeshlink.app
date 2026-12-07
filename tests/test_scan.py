@@ -24,6 +24,7 @@ import unittest
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import urllib.request
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from meshinsight import s3 as S3M
@@ -665,13 +666,85 @@ class TestWorker(Base):
         w.run_once()
         qc = json.loads(self.store.scan(sid)["qc_json"])
         self.assertEqual(qc["reconstruction"]["status"], "ok")
-        self.assertEqual(qc["reconstruction"]["result"], {"reliable": False, "pictures": 10, "positions": 10})
+        self.assertNotIn("result", qc["reconstruction"])
         self.assertFalse(qc["reconstruction"]["reliable"])
+        # no blur report: nothing viewable leaves the worker
+        self.assertEqual(qc["view"]["status"], "not-published")
+        self.assertEqual(self.store.artifacts(sid), [])
         self.assertTrue(lock.exists())
         self.cfg["street_scan"]["reconstruct_cmd"] = [sys.executable, "-c", "raise SystemExit(3)"]
         sid = self.queued_scan(10)[0]
         self.worker().run_once()
         self.assertEqual(json.loads(self.store.scan(sid)["qc_json"])["reconstruction"]["status"], "backend-failed")
+
+    FAKE_RECON = (
+        "import json, os, shutil, sys\n"
+        "work, pos, out = sys.argv[1:4]\n"
+        "mode = os.environ.get('FAKE_RECON', 'ok')\n"
+        "names = sorted(f for f in os.listdir(work) if f.endswith('.jpg'))\n"
+        "os.makedirs(os.path.join(work, 'blurred')); os.makedirs(os.path.join(work, 'recon'))\n"
+        "for n in names: shutil.copy(os.path.join(work, n), os.path.join(work, 'blurred', n))\n"
+        "open(os.path.join(work, 'recon', 'scene.splat'), 'wb').write(bytes(32 * 50))\n"
+        "open(os.path.join(work, 'recon', 'cameras.json'), 'w').write(json.dumps({'cameras': []}))\n"
+        "skip = names[0]\n"
+        "privacy = {'tool': 'egoblur-gen2', 'images': [{'name': n, 'ok': n != skip} for n in names]}\n"
+        "arts = [{'path': 'blurred/' + n, 'kind': 'photo', 'idx': int(n[:4])} for n in names]\n"
+        "arts += [{'path': 'recon/scene.splat', 'kind': 'splat'}, {'path': 'recon/cameras.json', 'kind': 'cameras'},\n"
+        "         {'path': 'blurred/../' + names[1], 'kind': 'photo', 'idx': 1}, {'path': names[2], 'kind': 'photo', 'idx': 2},\n"
+        "         {'path': 'recon/database.db', 'kind': 'db'}]\n"
+        "if mode == 'no-privacy': privacy = None\n"
+        "json.dump({'status': 'ok', 'reliable': True, 'privacy': privacy, 'artifacts': arts,\n"
+        "           'metrics': {'images': len(names), 'registered': len(names) - 1}}, open(out, 'w'))\n")
+
+    def recon_worker(self, mode="ok"):
+        script = self.dir / "fake_recon.py"
+        script.write_text(self.FAKE_RECON)
+        os.environ["FAKE_RECON"] = mode
+        self.addCleanup(os.environ.pop, "FAKE_RECON", None)
+        os.environ["MESHINSIGHT_GPU_LOCK"] = str(self.dir / "gpu.lock")
+        self.addCleanup(os.environ.pop, "MESHINSIGHT_GPU_LOCK", None)
+        self.cfg["street_scan"]["reconstruct_cmd"] = [sys.executable, str(script)]
+        return self.worker()
+
+    def test_only_blurred_copies_and_the_scene_are_published(self):
+        sid = self.queued_scan(10)[0]
+        self.recon_worker().run_once()
+        qc = json.loads(self.store.scan(sid)["qc_json"])
+        self.assertEqual(qc["view"], {"status": "published", "photos": 9, "splat": True})
+        # the backend's word is not enough on its own: the worker never calls a scene reliable for a turned-down walk
+        self.assertTrue(qc["reconstruction"]["reliable"])
+        self.assertEqual(qc["reconstruction"]["metrics"]["registered"], 9)
+        self.assertEqual(qc["reconstruction"]["privacy"], "egoblur-gen2")
+        arts = self.store.artifacts(sid)
+        keys = {a["key"] for a in arts}
+        view = f"street-scan/view/{sid}/"
+        # 9 photos (the one EgoBlur did not process is dropped), the splat and the cameras; no traversal, no database
+        self.assertEqual(sorted(a["kind"] for a in arts), ["cameras"] + ["photo"] * 9 + ["splat"])
+        self.assertTrue(all(k.startswith(view) for k in keys), keys)
+        self.assertNotIn(view + "blurred/0000.jpg", keys)
+        self.assertFalse(any("database" in k or ".." in k for k in keys))
+        self.assertTrue(keys <= set(self.fake.objects))
+        # reprocessing replaces the set and deletes what is no longer listed
+        self.fake.objects[view + "blurred/0009.jpg.old"] = (b"x", "image/jpeg")
+        self.store.set_artifacts(sid, [*({"key": k, "kind": "photo", "size": 1} for k in keys),
+                                       {"key": view + "blurred/0009.jpg.old", "kind": "photo", "size": 1}], time.time())
+        self.assertTrue(self.store.requeue(sid, time.time()))
+        self.recon_worker().run_once()
+        self.assertNotIn(view + "blurred/0009.jpg.old", self.fake.objects)
+        self.assertEqual(len(self.store.artifacts(sid)), 11)
+
+    def test_a_walk_turned_down_is_never_reliable_even_if_the_backend_says_so(self):
+        sid = self.queued_scan(10, heading=0.0)[0]
+        self.recon_worker().run_once()
+        rec = json.loads(self.store.scan(sid)["qc_json"])["reconstruction"]
+        self.assertEqual((rec["reliable"], rec["limited_by"]), (False, "insufficient-angles"))
+
+    def test_no_blur_report_no_publication(self):
+        sid = self.queued_scan(10)[0]
+        self.recon_worker("no-privacy").run_once()
+        self.assertEqual(json.loads(self.store.scan(sid)["qc_json"])["view"]["status"], "not-published")
+        self.assertEqual(self.store.artifacts(sid), [])
+        self.assertFalse(any("/view/" in k for k in self.fake.objects))
 
     def test_lidar_reference_geometry(self):
         fetch = street_wcs(ORIGIN)
@@ -760,6 +833,28 @@ class TestCleanup(Base):
         self.assertTrue(all(f"/{recent}/" in k for k in left), left)
         self.assertEqual(len(left), 11)                                  # 10 originals and the result of the recent scan
         self.assertEqual(SW.cleanup(self.store, self.scan.s3, self.cfg)["deleted_objects"], 0)
+
+    def test_blurred_copies_follow_the_results_retention_and_originals_bound_reprocessing(self):
+        sid = self.queued_scan(10)[0]
+        SW.Worker(self.store, self.scan.s3, self.cfg, log=lambda m: None, worker_id="w").run_once()
+        view = f"street-scan/view/{sid}/"
+        rows = [{"key": view + "blurred/0001.jpg", "kind": "photo", "idx": 1, "size": 3},
+                {"key": view + "recon/scene.splat", "kind": "splat", "size": 3}]
+        for r in rows:
+            self.fake.objects[r["key"]] = (b"abc", "application/octet-stream")
+        self.store.set_artifacts(sid, rows, time.time() - 30 * 86400)
+        # originals go after 7 days: the blurred copies stay, reprocessing is no longer possible
+        self.store.conn.execute("UPDATE scans SET created=created-8*86400 WHERE id=?", (sid,))
+        SW.cleanup(self.store, self.scan.s3, self.cfg, log=lambda m: None)
+        self.assertEqual(len(self.store.artifacts(sid)), 2)
+        self.assertFalse(self.store.requeue(sid, time.time()))
+        self.assertEqual(self.scan.admin_requeue(sid)[0], 409)
+        # 180 days after publication they go too
+        self.store.conn.execute("UPDATE artifacts SET created=created-151*86400 WHERE scan_id=?", (sid,))
+        out = SW.cleanup(self.store, self.scan.s3, self.cfg, log=lambda m: None)
+        self.assertEqual(out["view_deleted"], 2)
+        self.assertEqual(self.store.artifacts(sid), [])
+        self.assertFalse(any(k.startswith(view) for k in self.fake.objects))
 
     def test_failed_deletions_are_retried(self):
         sid, token = self.start(now=time.time() - 4000)
@@ -894,6 +989,57 @@ class TestHTTP(Base):
         self.assertEqual(self.request("POST", "/api/v1/scan/sessions", {"consent": "x"},
                                       {"Origin": "https://evil.example"})[0], 403)
         self.assertEqual(self.request("DELETE", base, headers=auth)[0], 200)
+
+    def test_private_viewer_needs_the_admin_token(self):
+        # without --scan-admin: no viewer page, no admin route
+        self.assertEqual(self.request("GET", "/scan-viewer.html")[0], 404)
+        self.assertEqual(self.request("GET", "/api/v1/scan/admin/scans")[0], 404)
+        admin = SC.StreetScan(self.store, self.fake.client(), self.cfg, REGION_CFG)
+        admin.admin_token = "t" * 40
+        port = self.serve(scan=admin)
+        status, headers, page = self.request("GET", "/scan-viewer.html", port=port)
+        self.assertEqual(status, 200)
+        csp = headers["Content-Security-Policy"]
+        self.assertIn(f"img-src 'self' data: blob: https://tile.openstreetmap.org {self.fake.endpoint}", csp)
+        self.assertIn("worker-src blob:", csp)
+        self.assertEqual(headers["X-Robots-Tag"], "noindex")
+        self.assertIn(b"sv-app", page)
+        for bad in ({}, {"Authorization": "Bearer " + "t" * 39}, {"Authorization": "Bearer " + "u" * 40}):
+            self.assertEqual(self.request("GET", "/api/v1/scan/admin/scans", headers=bad, port=port)[0], 401)
+        # a scan token is not an admin token
+        sid, token = self.start()
+        self.assertEqual(self.request("GET", "/api/v1/scan/admin/scans", headers={"Authorization": "Bearer " + token}, port=port)[0], 401)
+        # a processed walk with blurred copies
+        done = self.queued_scan(10)[0]
+        SW.Worker(self.store, self.scan.s3, self.cfg, log=lambda m: None, worker_id="w").run_once()
+        view = f"street-scan/view/{done}/"
+        self.store.set_artifacts(done, [{"key": view + "blurred/0003.jpg", "kind": "photo", "idx": 3, "size": 3},
+                                        {"key": view + "recon/scene.splat", "kind": "splat", "size": 3},
+                                        {"key": f"street-scan/incoming/{done}/0003.jpg", "kind": "photo", "idx": 3, "size": 3}],
+                                 time.time())
+        auth = {"Authorization": "Bearer " + "t" * 40}
+        status, _, body = self.request("GET", "/api/v1/scan/admin/scans", headers=auth, port=port)
+        scans = json.loads(body)["scans"]
+        self.assertEqual((status, [s["id"] for s in scans]), (200, [done]))
+        self.assertEqual((scans[0]["splat"], len(scans[0]["path"]), scans[0]["originals_kept"]), (True, 10, True))
+        status, _, body = self.request("GET", f"/api/v1/scan/admin/scans/{done}", headers=auth, port=port)
+        one = json.loads(body)
+        self.assertEqual(status, 200)
+        # links to the view prefix only: an original is never signed, even if listed by mistake
+        urls = [p["url"] for p in one["photos"]] + [one["splat"]]
+        self.assertEqual(len(one["photos"]), 1)
+        self.assertTrue(all(f"/view/{done}/" in u and "X-Amz-Signature=" in u for u in urls), urls)
+        self.assertFalse(any("/incoming/" in u for u in urls))
+        self.assertAlmostEqual(one["photos"][0]["lat"], self.store.images(done)[3]["lat"])
+        # the signed link really opens the blurred copy, and only for a few minutes
+        self.fake.objects[view + "blurred/0003.jpg"] = (b"blurred", "image/jpeg")
+        self.assertEqual(urllib.request.urlopen(one["photos"][0]["url"], timeout=5).read(), b"blurred")
+        self.assertIn("X-Amz-Expires=900", one["photos"][0]["url"])
+        # requeue from the viewer
+        status, _, body = self.request("POST", f"/api/v1/scan/admin/scans/{done}/requeue", body={}, port=port,
+                                       headers={**auth, "Origin": "https://brumesh.example"})
+        self.assertEqual((status, json.loads(body)["state"]), (202, SC.QUEUED))
+        self.assertEqual(self.request("GET", "/api/v1/scan/admin/scans/nope", headers=auth, port=port)[0], 404)
 
     def test_disabled_by_default(self):
         port = self.serve()

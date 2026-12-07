@@ -20,6 +20,8 @@
     "min_free_bytes": 5000000000,
     "target": { "name": "BE-BRU-ARB01", "lat": 50.900385, "lon": 4.385071, "height_m": 15.0 },
     "pings_clock_synced": false,
-    "reconstruct_cmd": null
+    "temp_cap_bytes": 4000000000,
+    "reconstruct_cmd": ["/opt/brumesh/recon-venv/bin/python", "/opt/brumesh/current/meshinsight/recon.py",
+                        "--blur-python", "/opt/brumesh/blur-venv/bin/python", "--models", "/opt/brumesh/models/egoblur"]
   }
 }

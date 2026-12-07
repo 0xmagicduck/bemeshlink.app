@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Street scan pilot: a safety net behind scan-cleanup (which deletes originals after
-     retention_days, 7 by default). Spaces supports time-based expiration and the removal of
+     retention_days, 7 by default, and blurred copies, 3D scenes and results after
+     results_retention_days, 180). Spaces supports time-based expiration and the removal of
      incomplete multipart uploads. Apply with a full-access key:
      s3cmd setlifecycle scan-lifecycle.xml s3://<bucket> -->
 <LifecycleConfiguration>
@@ -9,6 +10,18 @@
     <Prefix>street-scan/incoming/</Prefix>
     <Status>Enabled</Status>
     <Expiration><Days>9</Days></Expiration>
+  </Rule>
+  <Rule>
+    <ID>street-scan-view</ID>
+    <Prefix>street-scan/view/</Prefix>
+    <Status>Enabled</Status>
+    <Expiration><Days>190</Days></Expiration>
+  </Rule>
+  <Rule>
+    <ID>street-scan-results</ID>
+    <Prefix>street-scan/results/</Prefix>
+    <Status>Enabled</Status>
+    <Expiration><Days>190</Days></Expiration>
   </Rule>
   <Rule>
     <ID>street-scan-incomplete-multipart</ID>
