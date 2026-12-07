@@ -11,11 +11,12 @@ Flow, with the states a phone sees (``STATES``):
 1. ``POST /api/v1/scan/sessions`` after consent: a random scan id and a secret token (only its
    hash is stored), the server clock for synchronisation, and the limits. State ``received``.
 2. ``POST …/presign`` per short batch of pictures: each picture is declared first (index, size,
-   SHA-256, position, GPS accuracy, time) and gets a PUT URL valid a few minutes, that signs its
-   exact size, type, checksum and private ACL, under ``<prefix>/incoming/<scan id>/``. The bytes
+   SHA-256 and MD5, position, GPS accuracy, time) and gets a PUT URL valid a few minutes, that
+   signs its exact size, type, Content-MD5 and private ACL, under ``<prefix>/incoming/<scan id>/``. The bytes
    go from the phone to Spaces; the server never sees them.
-3. ``POST …/finalize``: the server checks every declared object with HEAD (present, exact size)
-   and queues the scan only when all are there (``queued``). Missing or wrong objects are named
+3. ``POST …/finalize``: the server checks every declared object with HEAD (present, exact size,
+   ETag equal to the declared MD5, so the content itself) and queues the scan only when all are
+   there (``queued``). Missing or wrong objects are named
    back to the phone, which uploads them again; a partial upload is never queued. Finalizing
    twice, or from two tabs at once, queues one job.
 4. The worker (``scanwork.py``) claims one job at a time (``processing``), downloads it,
@@ -28,6 +29,7 @@ as its session expires. No endpoint serves or exports a picture.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -47,13 +49,15 @@ RECEIVED, QUEUED, PROCESSING, DONE, RESCAN, FAILED = "received", "queued", "proc
 STATES = (RECEIVED, QUEUED, PROCESSING, DONE, RESCAN, FAILED)
 FINAL = (DONE, RESCAN, FAILED)
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+HEX32 = re.compile(r"^[0-9a-f]{32}$")
 SID = re.compile(r"^[A-Za-z0-9_-]{22}$")
 DEFAULTS = {
     "enabled": False,
     "consent_version": "2026-12-pilot-1",
     "spaces": {"endpoint": "https://ams3.digitaloceanspaces.com", "region": "ams3", "bucket": None,
                "addressing": "virtual", "prefix": "street-scan"},
-    "checksum": True,               # sign x-amz-checksum-sha256: Spaces refuses a body that does not match
+    "content_md5": True,            # sign Content-MD5 (Spaces answers BadDigest to another body) and check the ETag
+    "checksum": False,              # also sign x-amz-checksum-sha256 (Spaces accepted a mismatching body, Dec. 2026)
     "presign_ttl_s": 300,
     "session_ttl_s": 2700,          # a scan must be finalized within 45 min of its start
     "max_capture_s": 1200,          # pictures dated more than 20 min after the start are refused
@@ -104,7 +108,7 @@ CREATE TABLE IF NOT EXISTS scans (
 CREATE INDEX IF NOT EXISTS ix_scans_state ON scans(state, queued);
 CREATE INDEX IF NOT EXISTS ix_scans_day ON scans(day, client_hash);
 CREATE TABLE IF NOT EXISTS images (
-    scan_id TEXT NOT NULL, idx INTEGER NOT NULL, key TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+    scan_id TEXT NOT NULL, idx INTEGER NOT NULL, key TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, md5 TEXT,
     lat REAL NOT NULL, lon REAL NOT NULL, accuracy_m REAL NOT NULL, ts REAL NOT NULL,
     heading REAL, course REAL, speed REAL, verified INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (scan_id, idx)
@@ -428,6 +432,9 @@ class StreetScan:
         sha = item.get("sha256")
         if not isinstance(sha, str) or not HEX64.match(sha):
             return None, "bad sha256"
+        md5 = item.get("md5")
+        if o["content_md5"] and (not isinstance(md5, str) or not HEX32.match(md5)):
+            return None, "bad md5"
         if item.get("type", "image/jpeg") != "image/jpeg":
             return None, "only image/jpeg"
         lat, lon = _num(item.get("lat"), -90, 90), _num(item.get("lon"), -180, 180)
@@ -446,7 +453,8 @@ class StreetScan:
         if not s["created"] - 120 <= ts <= now + 120 or ts - s["created"] > o["max_capture_s"] + 120:
             return None, "time outside the scan"
         opt = lambda k, lo, hi: _num(item.get(k), lo, hi)
-        return {"idx": idx, "size": size, "sha256": sha, "lat": lat, "lon": lon, "accuracy_m": acc, "ts": ts,
+        md5 = md5 if isinstance(md5, str) and HEX32.match(md5) else None
+        return {"idx": idx, "size": size, "sha256": sha, "md5": md5, "lat": lat, "lon": lon, "accuracy_m": acc, "ts": ts,
                 "heading": opt("heading", 0, 360), "course": opt("course", 0, 360), "speed": opt("speed", 0, 80)}, None
 
     def presign(self, sid, token, body, now: float | None = None):
@@ -472,13 +480,13 @@ class StreetScan:
             return 400, {"error": "duplicate idx"}, {}
         day = _day(now)
         with self.store.tx() as c:
-            known = {r["idx"]: dict(r) for r in c.execute("SELECT idx, size, sha256 FROM images WHERE scan_id=?", (sid,))}
+            known = {r["idx"]: dict(r) for r in c.execute("SELECT idx, size, sha256, md5 FROM images WHERE scan_id=?", (sid,))}
             new = []
             for r in rows:
                 k = known.get(r["idx"])
                 if k is None:
                     new.append(r)
-                elif (k["size"], k["sha256"]) != (r["size"], r["sha256"]):
+                elif (k["size"], k["sha256"], k["md5"]) != (r["size"], r["sha256"], r["md5"]):
                     return 409, {"error": "idx already declared with other content", "idx": r["idx"]}, {}
             count = len(known) + len(new)
             added = sum(r["size"] for r in new)
@@ -490,9 +498,9 @@ class StreetScan:
             if used + added > o["daily_bytes"]:
                 return 503, {"error": "daily_volume"}, {"Retry-After": "3600"}
             for r in new:
-                c.execute("INSERT INTO images(scan_id, idx, key, size, sha256, lat, lon, accuracy_m, ts, heading, course, speed)"
-                          " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                          (sid, r["idx"], self.key(sid, r["idx"]), r["size"], r["sha256"], r["lat"], r["lon"], r["accuracy_m"],
+                c.execute("INSERT INTO images(scan_id, idx, key, size, sha256, md5, lat, lon, accuracy_m, ts, heading, course, speed)"
+                          " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          (sid, r["idx"], self.key(sid, r["idx"]), r["size"], r["sha256"], r["md5"], r["lat"], r["lon"], r["accuracy_m"],
                            r["ts"], r["heading"], r["course"], r["speed"]))
             c.execute("UPDATE scans SET images=?, bytes=bytes+?, first_ts=(SELECT min(ts) FROM images WHERE scan_id=?),"
                       " last_ts=(SELECT max(ts) FROM images WHERE scan_id=?) WHERE id=?", (count, added, sid, sid, sid))
@@ -500,6 +508,8 @@ class StreetScan:
         uploads = []
         for r in rows:
             headers = {"Content-Type": "image/jpeg", "x-amz-acl": "private"}
+            if r["md5"]:
+                headers["Content-MD5"] = base64.b64encode(bytes.fromhex(r["md5"])).decode("ascii")
             if o["checksum"]:
                 from .s3 import b64_sha256
                 headers["x-amz-checksum-sha256"] = b64_sha256(r["sha256"])
@@ -540,7 +550,8 @@ class StreetScan:
                     return 503, {"error": "storage unavailable"}, {"Retry-After": "15"}
                 if h is None:
                     missing.append(im["idx"])
-                elif h["size"] != im["size"] or h["size"] > o["max_image_bytes"]:
+                elif (h["size"] != im["size"] or h["size"] > o["max_image_bytes"]
+                      or (im["md5"] and (h.get("etag") or "").strip('"') != im["md5"])):
                     invalid.append(im["idx"])
                     try:
                         self.s3.delete(im["key"])       # the phone uploads it again

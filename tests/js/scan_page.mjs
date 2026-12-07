@@ -18,7 +18,7 @@ const fetch = async (url, o = {}) => {
     const key = url.split("?")[0];
     const body = Buffer.from(await o.body.arrayBuffer());
     ok(o.headers["Content-Type"] === "image/jpeg" && o.headers["x-amz-acl"] === "private", "signed headers sent");
-    ok(o.headers["x-amz-checksum-sha256"] === nc.createHash("sha256").update(body).digest("base64"), "checksum header matches body");
+    ok(o.headers["Content-MD5"] === nc.createHash("md5").update(body).digest("base64"), "Content-MD5 matches body");
     bucket.set(key, body.length);
     return { ok: true, status: 200 };
   }
@@ -30,7 +30,7 @@ const fetch = async (url, o = {}) => {
     for (const m of body.images) declared.set(m.idx, m);
     return json(200, { uploads: body.images.map((m) => ({ idx: m.idx, url: `https://bucket.example/${m.idx}.jpg?sig`,
       headers: { "Content-Type": "image/jpeg", "x-amz-acl": "private",
-        "x-amz-checksum-sha256": Buffer.from(m.sha256, "hex").toString("base64") } })) });
+        "Content-MD5": Buffer.from(m.md5, "hex").toString("base64") } })) });
   }
   if (url.endsWith("/finalize")) {
     finalizeCalls += 1;
@@ -45,9 +45,15 @@ class FakeBlob {
   async arrayBuffer() { return this.bytes.buffer.slice(this.bytes.byteOffset, this.bytes.byteOffset + this.bytes.length); }
 }
 const stubs = { fetch, navigator: { userAgent: "node" }, document: undefined, crypto: globalThis.crypto, setTimeout, clearTimeout };
-const names = ["SCN", "SCS", "scMetres", "scAngle", "scWhyNot", "scSha256Hex", "scBegin", "scFlush", "scFinish", "scQueue"];
+const names = ["SCN", "SCS", "scMetres", "scAngle", "scWhyNot", "scSha256Hex", "scMd5Hex", "scBegin", "scFlush", "scFinish", "scQueue"];
 const src = fs.readFileSync(scriptPath, "utf8").replace("document.documentElement.lang", '"fr"');
 const api = new Function(...Object.keys(stubs), src + `; return { ${names.join(", ")} };`)(...Object.values(stubs));
+
+// ---------------------------------------------------------------- MD5 against OpenSSL
+for (const n of [0, 1, 55, 56, 63, 64, 65, 119, 1000, 300001]) {
+  const b = nc.randomBytes(n);
+  ok(api.scMd5Hex(new Uint8Array(b)) === nc.createHash("md5").update(b).digest("hex"), `md5 of ${n} bytes`);
+}
 
 // ---------------------------------------------------------------- when to take a picture
 const cfg = { max_images: 90, max_gps_accuracy_m: 15, max_image_bytes: 1500000, min_image_bytes: 15000, batch_max: 10, consent_version: "v" };
@@ -75,7 +81,8 @@ for (let i = 0; i < 14; i++) {
   const blob = new FakeBlob(new Uint8Array(bytes));
   const sha = await api.scSha256Hex(blob);
   ok(sha === nc.createHash("sha256").update(bytes).digest("hex"), "sha256 of the picture");
-  api.SCS.shots.push({ idx: i, blob, sent: false, tries: 0, meta: { idx: i, size: blob.size, sha256: sha, type: "image/jpeg" } });
+  const md5 = api.scMd5Hex(new Uint8Array(bytes));
+  api.SCS.shots.push({ idx: i, blob, sent: false, tries: 0, meta: { idx: i, size: blob.size, sha256: sha, md5, type: "image/jpeg" } });
   await api.scFlush(false);
 }
 ok(api.SCS.shots.filter((s) => s.sent).length === 11, "two full batches sent while walking, one picture lost");

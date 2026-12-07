@@ -35,7 +35,7 @@ KEY_ID, SECRET, REGION, BUCKET = "TESTKEYID0000", "test-secret-not-a-real-key", 
 CENTER = (50.8503, 4.3517)
 REGION_CFG = {"name": "Brussels", "lat": CENTER[0], "lon": CENTER[1], "radius_km": 18.0}
 ORIGIN = (50.8990, 4.3800)          # near BE-BRU-ARB01
-CORS_HEADERS = "content-type, x-amz-acl, x-amz-checksum-sha256"
+CORS_HEADERS = "content-md5, content-type, x-amz-acl"
 
 
 # --------------------------------------------------------------------------- fake Spaces
@@ -113,8 +113,9 @@ class FakeSpaces:
                 fake.log.append(("PUT", self._key(), why))
                 if why:
                     return self._reply(403, why.encode())
-                want = self.headers.get("x-amz-checksum-sha256")
-                if want and want != base64.b64encode(hashlib.sha256(body).digest()).decode():
+                # as measured on Spaces (Dec. 2026): Content-MD5 is enforced, x-amz-checksum-sha256 is not
+                want = self.headers.get("Content-MD5")
+                if want and want != base64.b64encode(hashlib.md5(body).digest()).decode():
                     return self._reply(400, b"BadDigest")
                 with fake.lock:
                     fake.objects[self._key()] = (body, self.headers.get("Content-Type"))
@@ -129,7 +130,8 @@ class FakeSpaces:
                 obj = fake.objects.get(self._key())
                 if obj is None:
                     return self._reply(404)
-                self._reply(200, headers={"Content-Length": str(len(obj[0])), "Content-Type": obj[1] or "binary/octet-stream"})
+                self._reply(200, headers={"Content-Length": str(len(obj[0])), "Content-Type": obj[1] or "binary/octet-stream",
+                                          "ETag": '"' + hashlib.md5(obj[0]).hexdigest() + '"'})
 
             def do_GET(self):
                 why = self._verify(b"")
@@ -219,7 +221,8 @@ class Base(unittest.TestCase):
             lat, lon = offset(*ORIGIN, 0.0, 5.0 * idx)
         if heading is None:
             heading = (0.0, 90.0, 180.0, 270.0)[idx % 4]
-        return {"idx": idx, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "type": "image/jpeg",
+        return {"idx": idx, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "md5": hashlib.md5(data).hexdigest(),
+                "type": "image/jpeg",
                 "lat": lat, "lon": lon, "accuracy_m": acc, "ts_ms": round((ts or time.time()) * 1000) + idx * 2000,
                 "heading": heading, "course": course}
 
@@ -268,8 +271,8 @@ class TestSigV4(unittest.TestCase):
         c = S3M.S3("https://ams3.digitaloceanspaces.com", "brumesh-scan", "K", "S", "ams3")
         self.assertEqual(c.origin(), "https://brumesh-scan.ams3.digitaloceanspaces.com")
         url = c.presign("PUT", "street-scan/incoming/x/0000.jpg", 300,
-                        {"Content-Type": "image/jpeg", "Content-Length": 123, "x-amz-checksum-sha256": "abc="})
-        self.assertIn("X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bx-amz-checksum-sha256", url)
+                        {"Content-Type": "image/jpeg", "Content-Length": 123, "Content-MD5": "abc="})
+        self.assertIn("X-Amz-SignedHeaders=content-length%3Bcontent-md5%3Bcontent-type%3Bhost", url)
         self.assertIn("%2Fams3%2Fs3%2Faws4_request", url)
         with self.assertRaises(ValueError):
             c.presign("PUT", "k", 8 * 86400)
@@ -306,11 +309,13 @@ class TestSessions(Base):
         far = self.meta(0, pic, lat=50.0, lon=5.5)
         self.assertEqual(self.scan.presign(sid, token, {"images": [far]})[1]["error"], "outside region")
         self.assertEqual(self.scan.presign(sid, token, {"images": [{**self.meta(0, pic), "sha256": "x" * 64}]})[0], 400)
+        self.assertEqual(self.scan.presign(sid, token, {"images": [{**self.meta(0, pic), "md5": None}]})[1]["error"], "bad md5")
         late = self.meta(0, pic, ts=time.time() + 3600)
         self.assertEqual(self.scan.presign(sid, token, {"images": [late]})[1]["error"], "time outside the scan")
         status, body, _ = self.scan.presign(sid, token, {"images": [self.meta(0, pic)]})
         self.assertEqual(status, 200)
         self.assertEqual(body["uploads"][0]["headers"]["x-amz-acl"], "private")
+        self.assertEqual(base64.b64decode(body["uploads"][0]["headers"]["Content-MD5"]), hashlib.md5(pic).digest())
         self.assertIn(f"/{BUCKET}/street-scan/incoming/{sid}/0000.jpg", body["uploads"][0]["url"])
         # the same picture again: a new URL (a retry); other content under the same index: refused
         self.assertEqual(self.scan.presign(sid, token, {"images": [self.meta(0, pic)]})[0], 200)
@@ -354,6 +359,10 @@ class TestUploadsAndFinalize(Base):
         self.assertNotIn(key, self.fake.objects)
         self.assertEqual(self.store.scan(sid)["state"], SC.RECEIVED)
         self.assertEqual(self.store.conn.execute("SELECT count(*) FROM scans WHERE state='queued'").fetchone()[0], 0)
+        # same size, other bytes (Spaces would refuse it at upload; here written behind its back): the ETag tells
+        self.fake.objects[key] = (pics[2][:-3] + b"\x00\x00\x00", "image/jpeg")
+        status, body, _ = self.scan.finalize(sid, token, {"count": 4})
+        self.assertEqual((status, body["invalid"]), (409, [2]))
         self.upload(sid, token, pics, skip={0, 1, 3})
         status, body, _ = self.scan.finalize(sid, token, {"count": 4})
         self.assertEqual((status, body["state"]), (202, SC.QUEUED))

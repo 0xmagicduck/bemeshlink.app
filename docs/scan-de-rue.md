@@ -35,7 +35,7 @@ Les photos ne transitent pas par le serveur maison à l’envoi. Le worker les t
 
 ## Garanties
 
-- **Pas d’envoi partiel.** Chaque photo est déclarée avant l’envoi (taille, SHA-256, position, précision, heure). L’URL présignée signe la taille exacte (`Content-Length`), le type, `x-amz-acl: private` et `x-amz-checksum-sha256`. `finalize` vérifie chaque objet par HEAD et ne met le scan en file que si tout est présent à la bonne taille. Sinon, il renvoie la liste des photos manquantes ou invalides (et supprime ces dernières). Le worker recalcule tous les SHA-256 avant de traiter quoi que ce soit : une seule différence fait échouer le scan.
+- **Pas d’envoi partiel.** Chaque photo est déclarée avant l’envoi (taille, SHA-256, position, précision, heure). L’URL présignée signe la taille exacte (`Content-Length`), le type, `x-amz-acl: private` et `Content-MD5`. `finalize` vérifie chaque objet par HEAD et ne met le scan en file que si tout est présent, à la bonne taille et avec l’ETag égal au MD5 déclaré. Sinon, il renvoie la liste des photos manquantes ou invalides (et supprime ces dernières). Le worker recalcule tous les SHA-256 avant de traiter quoi que ce soit : une seule différence fait échouer le scan.
 - **Idempotence.** Un second `finalize`, ou dix en même temps, crée une seule tâche. Les appels suivants répondent `duplicate: true`.
 - **Isolation.** Identifiant de scan aléatoire de 128 bits, jeton secret de 256 bits dont seul le hachage est stocké, clés d’objet sous `incoming/<scan>/`. Le jeton d’un scan ne donne accès à aucun autre.
 - **Quotas.** Par connexion et par jour (hachage HMAC quotidien, l’adresse IP n’est jamais stockée), sessions ouvertes simultanées, taille de la file, volume quotidien total, nombre et taille des photos, durée de capture. Les valeurs par défaut sont dans `scan.DEFAULTS`.
@@ -87,13 +87,26 @@ Elle se fait par position (25 m). L’heure n’est utilisée que si l’horloge
 D’après la documentation DigitalOcean (consultée le 7 décembre 2026) :
 
 - SigV4 recommandé, URL présignées prises en charge, région de signature = slug du datacenter (`ams3`) ([API Spaces](https://docs.digitalocean.com/reference/api/spaces/), [compatibilité S3](https://docs.digitalocean.com/products/spaces/reference/s3-compatibility/)).
-- PutObject, HeadObject, GetObject, DeleteObject pris en charge. PutObject accepte `x-amz-checksum-sha256`.
+- PutObject, HeadObject, GetObject, DeleteObject pris en charge. PutObject accepte l’en-tête `x-amz-checksum-sha256`, mais ne le vérifie pas (voir le tableau ci-dessous).
 - La pagination de ListObjectsV2 n’est pas prise en charge ([limites](https://docs.digitalocean.com/products/spaces/details/limits/)) : le pilote ne liste jamais.
 - CORS par le panneau ou `PutBucketCors`, avec une clé à accès complet ([CORS](https://docs.digitalocean.com/products/spaces/how-to/configure-cors/)). Cycle de vie : expiration par âge et nettoyage des envois multipart incomplets ([cycle de vie](https://docs.digitalocean.com/products/spaces/how-to/configure-lifecycle-rules/)).
 - Clés à accès limité par bucket, niveau « Read/Write/Delete » ([accès](https://docs.digitalocean.com/products/spaces/how-to/manage-access/)). Fichiers et listing privés par défaut.
 - Les URL présignées passent mal par le CDN : laissez le CDN **désactivé** sur ce bucket.
 
-Non documenté, à vérifier au premier essai réel : que Spaces refuse un PUT dont le `Content-Length` diffère de la valeur signée, et un corps qui ne correspond pas à `x-amz-checksum-sha256`. Sans ces refus, la vérification HEAD de `finalize` et le SHA-256 recalculé par le worker protègent quand même la file. En cas d’erreur 4xx systématique sur les PUT, `"checksum": false` retire l’en-tête de checksum.
+Mesuré sur le vrai bucket le 7 décembre 2026 (URL présignées par `s3.py`) :
+
+| Essai | Réponse de Spaces |
+|---|---|
+| Corps plus long que le `Content-Length` signé | 403, refusé |
+| Même taille, autres octets, `x-amz-checksum-sha256` signé | **200, accepté** : Spaces n’applique pas ce checksum |
+| Même taille, autres octets, `Content-MD5` signé | 400 BadDigest, refusé |
+| `x-amz-acl: public-read` au lieu de la valeur signée | 403 |
+| URL expirée | 403 |
+| GET anonyme | 403 |
+| Pré-vol CORS depuis brumesh.arborisis.com / un autre site | 200 / 403 |
+| ETag d’un PUT simple | MD5 hexadécimal du contenu |
+
+D’où `Content-MD5` signé (`"content_md5": true`), et `x-amz-checksum-sha256` désactivé par défaut (`"checksum": false`). Le worker recalcule quand même chaque SHA-256.
 
 N’utilisez pas le Space d’archives `brumesh-arborisis-history` : il est versionné, donc un original « supprimé » y resterait en version non courante, ce qui casserait la rétention de 7 jours. Il faut un **bucket séparé, non versionné, privé, sans CDN**. D’après la [page tarifaire](https://docs.digitalocean.com/products/spaces/details/pricing/), un bucket de plus entre dans l’abonnement Spaces existant (250 Gio inclus pour l’ensemble des buckets), mais c’est à vous de décider de le créer.
 
@@ -122,4 +135,4 @@ Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brum
 
 ## Tests
 
-`tests/test_scan.py` utilise un faux Spaces local qui vérifie SigV4 comme S3 (signature, expiration, en-têtes signés, checksum, CORS). Il couvre les vecteurs de test AWS, les quotas, les envois concurrents, un objet manquant, incomplet ou trop volumineux, la double finalisation, la file, la reprise après interruption, le plafond disque, le nettoyage, la porte et la non-régression MeshMapper. `tests/test_scan_page.py` couvre les traductions et la logique de la page sous Node.js. `tests/test_scan_browser.py` pilote la page dans Chromium sans interface (caméra factice, marche simulée, gabarits iPhone et Android) quand `MESHINSIGHT_BROWSER_TESTS=1` : c’est une simulation, pas un essai sur téléphone.
+`tests/test_scan.py` utilise un faux Spaces local qui vérifie SigV4 comme S3 (signature, expiration, en-têtes signés, Content-MD5 comme Spaces, CORS). Il couvre les vecteurs de test AWS, les quotas, les envois concurrents, un objet manquant, incomplet ou trop volumineux, la double finalisation, la file, la reprise après interruption, le plafond disque, le nettoyage, la porte et la non-régression MeshMapper. `tests/test_scan_page.py` couvre les traductions et la logique de la page sous Node.js. `tests/test_scan_browser.py` pilote la page dans Chromium sans interface (caméra factice, marche simulée, gabarits iPhone et Android) quand `MESHINSIGHT_BROWSER_TESTS=1` : c’est une simulation, pas un essai sur téléphone.

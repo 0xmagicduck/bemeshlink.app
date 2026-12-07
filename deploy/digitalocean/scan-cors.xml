@@ -5,9 +5,9 @@
   <CORSRule>
     <AllowedOrigin>https://brumesh.arborisis.com</AllowedOrigin>
     <AllowedMethod>PUT</AllowedMethod>
+    <AllowedHeader>content-md5</AllowedHeader>
     <AllowedHeader>content-type</AllowedHeader>
     <AllowedHeader>x-amz-acl</AllowedHeader>
-    <AllowedHeader>x-amz-checksum-sha256</AllowedHeader>
     <MaxAgeSeconds>600</MaxAgeSeconds>
   </CORSRule>
 </CORSConfiguration>
