@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.23 — 2026-12-07
+
+### Ajouté
+
+- **Localisation radio des répéteurs.** Les réceptions de stations géolocalisées permettent de proposer des coordonnées même quand une annonce n’en fournit pas. Les estimations retenues alimentent la résolution des sauts, les modèles radio, la couverture et le planificateur. Le rapport indique le rayon de stabilité et l’erreur mesurée sur les stations mises de côté. Une correction des coordonnées annoncées exige un gain mesurable sur ces stations.
+
 ## 2.22 — 2026-12-07
 
 ### Modifié

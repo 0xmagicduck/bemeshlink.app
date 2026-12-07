@@ -21,6 +21,7 @@ from . import graph as G
 from . import history as HI
 from . import landscape as LS
 from . import learn as LR
+from . import localization as LOC
 from . import planner as PL
 from . import population as POP
 from . import packets as PK
@@ -99,6 +100,8 @@ class Analyzer:
     def load(self):
         c = self.store.conn
         self._distances.clear()
+        self._calibration = None
+        self.locations = {}
         self.nodes: dict[str, NodeInfo] = {}
         self.node_meta: dict[str, dict] = {}
         for row in c.execute("SELECT * FROM nodes"):
@@ -171,7 +174,8 @@ class Analyzer:
         rows = c.execute(
             """SELECT o.hash, o.observer, o.ts, o.snr, o.rssi, o.path, o.radio, o.direction,
                       p.route_type, p.payload_type, p.payload_len, p.transport,
-                      CASE WHEN a.sig_ok = 0 THEN NULL ELSE p.origin END AS origin, p.fields_json, p.first_seen
+                      CASE WHEN a.sig_ok = 0 THEN NULL ELSE p.origin END AS origin,
+                      a.sig_ok, p.fields_json, p.first_seen
                FROM observations o JOIN packets p ON p.hash = o.hash
                LEFT JOIN adverts a ON a.hash = p.hash
                WHERE o.ts >= ? AND o.ts <= ? ORDER BY o.ts""", (self.t0, self.now + 300)).fetchall()
@@ -202,7 +206,8 @@ class Analyzer:
                 p = self.packets[r["hash"]] = {
                     "hash": r["hash"], "route": r["route_type"], "type": r["payload_type"],
                     "payload_len": r["payload_len"], "transport": r["transport"], "origin": r["origin"],
-                    "fields": json.loads(r["fields_json"] or "{}"), "first_seen": r["first_seen"], "obs": [],
+                    "signed": r["sig_ok"] == 1, "fields": json.loads(r["fields_json"] or "{}"),
+                    "first_seen": r["first_seen"], "obs": [],
                 }
             p["obs"].append((r["observer"], r["ts"], r["snr"], r["rssi"], text_to_path(r["path"])))
         self.n_obs = sum(len(p["obs"]) for p in self.packets.values())
@@ -303,6 +308,35 @@ class Analyzer:
             la, lb = self.loc_of(a), self.loc_of(b)
             self._distances[key] = haversine_km(*la, *lb) if la and lb else None
         return self._distances[key]
+
+    def localize(self):
+        opts = {**LOC.DEFAULTS, **self.cfg.get("localization", {})}
+        if not opts["enabled"]:
+            return
+        stations = {rx: (o.get("lat"), o.get("lon")) for rx, o in self.observers.items()}
+        stations = {rx: pos for rx, pos in stations.items() if LOC.valid_location(pos)}
+        if len(stations) < LOC.MIN_STATIONS:
+            return
+        radius = float(opts["max_radius_km"])
+        if not math.isfinite(radius) or radius <= 0:
+            raise ValueError("localization.max_radius_km must be a positive finite number")
+        cal, _, _, _, _, sat = self.receiver_calibration()
+        links = LOC.direct_links(self.packets.values(), self.nodes, stations, cal, sat)
+        self.locations = LOC.locate(links, self.nodes, stations, radius, self.bw)
+        for pk, loc in self.locations.items():
+            loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted")
+            if not loc["applied"]:
+                continue
+            n = self.nodes[pk]
+            loc["reported"] = {"lat": n.lat, "lon": n.lon} if LOC.valid_location(n.loc) else None
+            n.lat, n.lon = loc["lat"], loc["lon"]
+            if self._in_region(n.name, n.loc):
+                self.region_nodes.add(pk)
+                self.region_relays.add(pk)
+            else:
+                self.region_nodes.discard(pk)
+                self.region_relays.discard(pk)
+        self._distances.clear()
 
     # --------------------------------------------------------------- resolve
     def _origin(self, p):
@@ -1012,6 +1046,24 @@ class Analyzer:
             self.persist_out["radio_anchor"] = {"t": self.now, "state": RM.export_state(model)}
         self.radio = {"model": model, **R}
 
+    def receiver_calibration(self):
+        if self._calibration is None:
+            rc = self.cfg.get("radio_model", {})
+            nf = float(rc.get("noise_figure_db", RM.NOISE_FIGURE_DB))
+            sat = float(rc.get("sat_snr", RM.SAT_SNR))
+            thermal = RM.thermal_floor_dbm(self.bw, nf)
+            per_rx = defaultdict(list)
+            for p in self.packets.values():
+                for o, ts, snr, rssi, _ in p["obs"]:
+                    if RM.valid_snr(snr):
+                        per_rx[o].append((ts, snr, rssi))
+            cal = {o: RM.calibrate_receiver(xs, thermal, self.observers.get(o, {}).get("noise_floor"), sat)
+                   for o, xs in per_rx.items()}
+            all_snr = [s for xs in per_rx.values() for _, s, _ in xs]
+            c = RM.decode_threshold(all_snr, self.floor)
+            self._calibration = cal, all_snr, c, thermal, nf, sat
+        return self._calibration
+
     def radio_links(self) -> dict:
         """The window's radio links: receiver calibration, samples and attempts (radio.py).
 
@@ -1022,28 +1074,20 @@ class Analyzer:
         through a later hop) while the observer was online is an attempt; not logging it is a
         failure. Pairs that never decoded enter the fit with their failures only."""
         rc = self.cfg.get("radio_model", {})
-        nf = float(rc.get("noise_figure_db", RM.NOISE_FIGURE_DB))
-        sat = float(rc.get("sat_snr", RM.SAT_SNR))
         pair_km = float(rc.get("max_pair_km", RM.MAX_PAIR_KM))
-        thermal = RM.thermal_floor_dbm(self.bw, nf)
+        cal, all_snr, c, thermal, nf, sat = self.receiver_calibration()
         band, off = self.band, self.off_band
-        per_rx: dict[str, list] = defaultdict(list)
         pairs, multi = Counter(), Counter()
         online: dict[str, set] = defaultdict(set)
         for p in self.packets.values():
             seen = Counter()
-            for (o, ts, snr, rssi, path) in p["obs"]:
+            for o, ts, *_ in p["obs"]:
                 online[o].add(int(ts // 600))
-                if RM.valid_snr(snr):
-                    per_rx[o].append((ts, snr, rssi))
                 seen[o] += 1
             if p["route"] in (0, 1) and p["type"] != PT_TRACE:
                 for o, k in seen.items():
                     pairs[o] += 1
                     multi[o] += k > 1
-        cal = {o: RM.calibrate_receiver(xs, thermal, self.observers.get(o, {}).get("noise_floor"), sat) for o, xs in per_rx.items()}
-        all_snr = [s for xs in per_rx.values() for _, s, _ in xs]
-        c = RM.decode_threshold(all_snr, self.floor)
         dup = {o: multi[o] / n for o, n in pairs.items() if n}
         counting = {o for o, sh in dup.items() if sh >= self.DUP_SHARE and pairs[o] >= 300 and self.loc_of(o)}
         RL = RM.RadioLinks()
@@ -1197,6 +1241,9 @@ class Analyzer:
             rows = [(self.now, *LR.compact_link(L)) for L in self.radio["links"]]
         days = sorted({r[0] for r in rows})
         links = LR.merge_days(rows)
+        for L in links:
+            # Use the same geometry for the historical baseline and for the terrain features.
+            L["d"] = self.dist(L["tx"], L["rx"])
         self._link_terrain(links)
         try:
             base = LR.history_baseline(model, links, nu=o.get("shadow_nu"), bw_khz=self.bw)
@@ -1549,6 +1596,7 @@ class Analyzer:
     def run(self) -> dict:
         t_start = time.time()
         self._timed("load", self.load)
+        self._timed("localization", self.localize)
         self._timed("resolve", self.resolve_all)
         self._timed("evidence", self.evidence)
         live = self._timed("liveness", self.liveness)
@@ -1663,6 +1711,7 @@ class Analyzer:
             nodes_out.append({
                 "pk": pk, "name": (n.name if n else None) or pk[:8], "type": ADV_TYPES.get(n.adv_type if n else None, "?"),
                 "lat": n.lat if n else None, "lon": n.lon if n else None, "region": in_reg,
+                **({"location_estimate": self.locations[pk]} if pk in self.locations else {}),
                 "id_source": meta.get("source"), "status": lv["status"], "p_alive": round(lv["p_alive"], 3),
                 "basis": lv["basis"], "gap_h": _r(lv["gap_h"], 2), "rate_h": _r(lv["rate_h"], 2),
                 "relays_1h": round(r1, 1), "relays_24h": round(r24, 1), "observers": lv["observers"],
@@ -1735,6 +1784,7 @@ class Analyzer:
             "SELECT source, SUM(packets), SUM(observations), SUM(decode_errors), SUM(hash_mismatch) FROM ingest_stats GROUP BY source").fetchall()
         sources = [{"source": r[0], "packets": r[1], "observations": r[2], "decode_errors": r[3], "hash_mismatch": r[4]} for r in ing]
         id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in self.region_relays)
+        loc_status = Counter(item["status"] for pk, item in self.locations.items() if pk in self.region_relays)
         return {
             "meta": {
                 "generated": now, "last_reception": self.last_reception,
@@ -1752,6 +1802,8 @@ class Analyzer:
                     "region_relays_identity": dict(id_src),
                 },
                 "sources": sources, "receptions_excluded": self.n_excluded, "node_link_template": cfg.get("node_link_template"),
+                "localization": {"statuses": dict(loc_status),
+                                 "applied": sum(self.locations[pk]["applied"] for pk in self.region_relays & self.locations.keys())},
                 "weights": weights,
             },
             "score": {"value": _r(score, 1), "ci": [_r(x, 1) for x in interval], "pillars": pillars,
