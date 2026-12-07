@@ -152,7 +152,16 @@ def sfm(work: Path, names: list[str]):
         pycolmap.match_sequential(db, device=pycolmap.Device.auto)
     (root / "sparse").mkdir(exist_ok=True)
     (root / "sparse-best").mkdir(exist_ok=True)
-    maps = pycolmap.incremental_mapping(db, images, root / "sparse")
+    # a walk filmed forwards: small triangulation angles, forward motion between neighbours. COLMAP's
+    # defaults (16 degrees, forward motion up to 0.95) registered 46 to 71 of 78 pictures of the first
+    # real walk depending on the run; a fixed seed keeps reruns comparable
+    opts = pycolmap.IncrementalPipelineOptions()
+    opts.random_seed = 1
+    opts.mapper.init_min_tri_angle = 4.0
+    opts.mapper.init_max_forward_motion = 0.995
+    opts.mapper.abs_pose_min_num_inliers = 15
+    opts.structure_less_registration_fallback = True
+    maps = pycolmap.incremental_mapping(db, images, root / "sparse", options=opts)
     if not maps:
         return None
     rec = max(maps.values(), key=lambda r: r.num_reg_images())
@@ -221,9 +230,9 @@ def train(views, xyz, rgb, steps=STEPS, log=None):
     lrs = {"means": 1.6e-4 * scene_scale, "scales": 5e-3, "quats": 1e-3, "opacities": 5e-2, "colors": 2.5e-3}
     opt = {k: torch.optim.Adam([{"params": params[k], "lr": lr, "name": k}], eps=1e-15) for k, lr in lrs.items()}
     decay = 0.01 ** (1.0 / steps)
-    # gsplat's own densification threshold (0.0002): the first real walk, at 0.0006, ended with 47k
-    # splats, too few for a street, and a held-out PSNR of 18 dB
-    strategy = DefaultStrategy(refine_stop_iter=int(steps * 0.7), reset_every=3000, grow_grad2d=0.0002, verbose=False)
+    # densification: on the first real walk 0.0006 gave 47k splats (18 dB held out, blurry) and
+    # gsplat's default 0.0002 gave 1.7M for 46 views (16 dB: it learnt the training views)
+    strategy = DefaultStrategy(refine_stop_iter=int(steps * 0.6), reset_every=3000, grow_grad2d=0.0003, verbose=False)
     strategy.check_sanity(params, opt)
     state = strategy.initialize_state(scene_scale=scene_scale)
     train_views = [v for v in views if not v["holdout"]] or views
