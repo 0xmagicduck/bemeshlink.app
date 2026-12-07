@@ -95,6 +95,7 @@
     "too-few-pings": tr("waiting: too few pings to judge"),
     "no-gain": tr("not applied: it does not predict the squares left out better"),
     "one-fold": tr("waiting: the pings all fall in one group of squares and cannot be checked against others"),
+    "no-held-out": tr("waiting: the street trees have no model left out of each group of squares yet (next training)"),
     unavailable: tr("no learned layer in this snapshot"),
     disabled: tr("switched off in the configuration"),
   };
@@ -113,8 +114,29 @@
     $("#wd-learn").innerHTML = `${wdStreet()}<p><b>${esc(tr("Learned layer for handhelds"))}</b> · ${esc(WD_LEARN[L.reason] || L.reason || "—")}</p>
       <p><b>${esc(tr("Local correction"))}</b> · ${esc(WD_LEARN[F.reason] || F.reason || "—")}${F.n_cells ? " · " + esc(tr`${compact(F.n_cells)} cells of ${fmt((F.step_km || 0) * 1000, 0)} m`) : ""}</p>
       <table class="data mini"><thead><tr><th>${esc(tr("Prediction, squares left out"))}</th><th class="num">${esc(tr("Log loss"))}</th><th class="num">${esc(tr("Predicted"))}</th><th class="num">${esc(tr("Answered"))}</th></tr></thead><tbody>
-      ${row(tr("Physical model"), L.physical)}${row(tr("With the learned layer"), L.learned)}
+      ${row(tr("Physical model"), L.physical)}${row(tr("With the learned layer"), L.learned)}${row(tr("With the learned layer, trained on these pings (for reference)"), L.learned_in_sample)}
       ${row(tr("Before the local correction"), F.cross_validated?.model)}${row(tr("After the local correction"), F.cross_validated?.corrected)}</tbody></table>`;
+  }
+  // the held-out scores over time (analysis._wardrive_history): does the model get better as the pings accumulate?
+  function wdHistory(W) {
+    const H = W.history, host = $("#wd-history");
+    if (!host) return;
+    if (!H || !H.rows || H.rows.length < 2) {
+      host.innerHTML = emptyNote(tr`History appears after the second run (${H?.rows?.length || 0} so far).`);
+      return;
+    }
+    const col = (name) => { const k = H.columns.indexOf(name); return H.rows.map((r) => (r[k] === null || r[k] === undefined ? null : r[k])); };
+    const fx = (t, long) => new Date(t * 1000).toLocaleString(locale, long ? { dateStyle: "medium", timeStyle: "short" } : { day: "2-digit", month: "2-digit" });
+    const pings = col("pings"), street = col("street_links");
+    lineChart(host, {
+      x: col("t"), height: 200, yMin: 0, fmtX: fx, fmtY: (v) => fmt(v, 3),
+      series: [{ name: tr("Physical model"), values: col("ll_physical"), color: "var(--ink-2)" },
+               { name: tr("With the learned layer"), values: col("ll_learned"), color: "var(--s1)" }],
+      extra: (k) => row(tr("Pings"), compact(pings[k] ?? 0)) + row(tr("Street links (discoveries)"), compact(street[k] ?? 0)),
+    });
+    const gain = col("street_gain");
+    const g = [...gain].reverse().find(Number.isFinite);
+    $("#wd-history-cap").textContent = g === undefined ? "" : tr`Latest gain of the street trees on the squares left out: ${fmtS(g, 3)} nats per link.`;
   }
   function wardriveView() {
     const W = D.wardrive || { ok: false, reason: "not-configured" };
@@ -139,6 +161,7 @@
     const R = W.reliability || {};
     wdCalib($("#wd-calib"), R.model, R.calibrated);
     wdLearn(W);
+    wdHistory(W);
     const sc = [[tr("Model as assumed, all pings"), S.model], [tr("Corrected, fitted on all pings"), S.fitted_in_sample]];
     if (cv) sc.push([tr`Model as assumed, ${cv.folds} groups of squares`, cv.model], [tr("Corrected, each group of squares predicted from the others"), cv.calibrated]);
     $("#wd-scores").innerHTML = `<table class="data mini"><thead><tr><th>${esc(tr("Prediction"))}</th><th class="num">${esc(tr("Log loss"))}</th><th class="num">${esc(tr("Brier"))}</th><th class="num">${esc(tr("Predicted"))}</th><th class="num">${esc(tr("Answered"))}</th></tr></thead><tbody>${

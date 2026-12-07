@@ -801,8 +801,22 @@ def kept_samples(samples: list[dict], center, radius_km: float, band: tuple | No
     return kept, counts
 
 
+def fold_of(P, lat: float, lon: float, cfg: dict | None = None) -> int:
+    """The held-out fold of a place: squares of ``fold_block_m`` in the region's projection ``P``
+    (planner.Proj on the region's centre), hashed into ``folds``. Folds by square, not by
+    contributor and day: three contributors on two days put nearly every handheld ping in one
+    fold, and the offset was then fitted on a handful of others. The pings (evaluate) and the
+    street links (device_links, then learn.street_stage) share it, so the pings of a fold can be
+    scored by street trees that never saw their own discoveries."""
+    o = {**DEFAULTS, **(cfg or {})}
+    block = float(o["fold_block_m"]) / 1000
+    x, y = P.xy(lat, lon)
+    key = f"{math.floor(x / block)}|{math.floor(y / block)}"
+    return int(hashlib.sha256(key.encode()).hexdigest(), 16) % int(o["folds"])
+
+
 def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, band: tuple | None,
-                 cfg: dict | None = None) -> list[dict]:
+                 cfg: dict | None = None, fold=None) -> list[dict]:
     """MeshMapper discoveries -> measured links from a repeater to a device, for the learned layer.
 
     A DISC answer names the repeater by its full public key and gives the SNR the device heard it
@@ -816,7 +830,9 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
     minus the noise floor then gives a lower bound, kept as a right-censored value as
     radio.true_snr does.
 
-    ``locs``: {pk: (lat, lon)} of the located repeaters."""
+    ``locs``: {pk: (lat, lon)} of the located repeaters. ``fold``: optional (lat, lon) -> int, the
+    pings' held-out fold (fold_of); each discovery then joins the links of its own fold (a square
+    astride two folds gives two links) and every link carries its ``fold``."""
     from .radio import SAT_SNR
     o = {**DEFAULTS, **(cfg or {})}
     kept, _ = kept_samples(samples, center, radius_km, band, float(o["margin_km"]))
@@ -839,6 +855,7 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
     for g in disc:
         ext = bool(g.get("external_antenna"))
         sq = (round((g["lon"] - lon0) * kx / cell), round((g["lat"] - lat0) * ky / cell))
+        f = fold(g["lat"], g["lon"]) if fold is not None else None
         heard = {}
         for h in g["hears"]:
             pk = h.get("pubkey")
@@ -851,10 +868,13 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
             d = haversine_km(g["lat"], g["lon"], *locs[pk])
             if pk not in heard and d > reach_km:
                 continue
-            L = links.get((pk, sq, ext))
+            L = links.get((pk, sq, ext, f))
             if L is None:
-                L = links[(pk, sq, ext)] = {"tx": pk, "rx": f"wd:{int(ext)}:{sq[0]}:{sq[1]}", "ext": ext,
-                                            "pos": [], "y": [], "rc": [], "att": 0, "succ": 0, "kinds": ["wardrive"]}
+                rx = f"wd:{int(ext)}:{sq[0]}:{sq[1]}" + (f":{f}" if f is not None else "")
+                L = links[(pk, sq, ext, f)] = {"tx": pk, "rx": rx, "ext": ext,
+                                               "pos": [], "y": [], "rc": [], "att": 0, "succ": 0, "kinds": ["wardrive"]}
+                if f is not None:
+                    L["fold"] = f
             if L["att"] >= int(o["disc_max_att"]):
                 continue
             L["pos"].append((g["lat"], g["lon"]))
@@ -883,12 +903,15 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
 
 
 def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
-             center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None) -> dict:
+             center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None,
+             reach_folds: dict | None = None) -> dict:
     """The wardrive section of the report: the coverage model against the pings.
 
     ``reach``: a coverage.Reach on the main mesh (its terrain, clutter and projection are used);
     ``reach_learned``: the same with the learned layer (learn.py) applied to device links, or None:
-    the pings decide, out of fold, whether handhelds get it (``learned``);
+    the pings decide, out of fold, whether handhelds get it (``learned``); ``reach_folds``:
+    {fold: Reach} with the street trees fitted without that fold's discoveries (learn.fit's
+    ``street_folds``), which score that fold's pings when the layer trained on discoveries;
     ``nodes``: every located live repeater {pk: (lat, lon, tx_effect, rx_effect, name)}, to
     resolve the hop prefixes heard; ``base_db``: the street device's offset; ``band``: the
     region's (MHz, kHz, SF)."""
@@ -940,47 +963,46 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         step = len(tx) / o["max_pings"]
         tx = [tx[int(i * step)] for i in range(o["max_pings"])]
     zmax = GH[5][-1][0]
-    block = float(o["fold_block_m"]) / 1000
+    fold = {id(s): fold_of(P, s["lat"], s["lon"], o) for s in tx}
 
-    def fold_of(x, y):
-        """Folds by square, not by contributor and day: three contributors on two days put nearly
-        every handheld ping in one fold, and the offset was then fitted on a handful of others."""
-        key = f"{math.floor(x / block)}|{math.floor(y / block)}"
-        return int(hashlib.sha256(key.encode()).hexdigest(), 16) % o["folds"]
-
-    def build(rc):
-        """Every ping's g(e) table under the coverage model ``rc`` (its tau, its link losses)."""
-        tau = rc.model["tau"]
-        cut = rc._cut(base_db + o["max_shift_db"] + 6.0, zmax, sigma)
-        out = []
+    def build(rc, by_fold=None):
+        """Every ping's g(e) table under the coverage model ``rc`` (its tau, its link losses), or
+        under ``by_fold[fold]`` for the pings of a fold that has its own model."""
+        out, cuts = [], {}
         for s in tx:
-            g = _Ping()
-            g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
-            g.who, g.day = s.get("contact") or s["contributor"], s["ts"] // 86400
-            g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
-            g.ext = bool(s.get("external_antenna"))
-            x, y = P.xy(s["lat"], s["lon"])
-            g.fold = fold_of(x, y)
-            g.dev = rc.offset(s["lat"], s["lon"], "street") - rc.table["street"][0] + base_db
-            e_max = g.dev + o["max_shift_db"] + zmax * sigma
-            sectors = defaultdict(list)
-            for node in rc.nodes:
-                pk, vx, vy, vlat, vlon, t_eff, r_eff = node
-                dx, dy = vx - x, vy - y
-                d = math.hypot(dx, dy)
-                if d > cut:
-                    continue
-                b = mean_snr(m, d, min(t_eff, r_eff), 0.0) - m["c"]
-                po = p_open(m, d)
-                if po * Phi((b + e_max + rc.learned.max_up) / tau) < 1e-3:     # hopeless even over open ground
-                    continue
-                b -= link_loss(rc, s["lat"], s["lon"], node, d)
-                if po * Phi((b + e_max) / tau) < 1e-3:
-                    continue
-                sectors[sector_of(dx, dy)].append((po, b))
-            g.tabulate(list(sectors.values()), tau, g.dev - o["max_shift_db"] - zmax * sigma - 1.0, e_max + 1.0)
-            out.append(g)
+            r = (by_fold or {}).get(fold[id(s)], rc)
+            if id(r) not in cuts:
+                cuts[id(r)] = r._cut(base_db + o["max_shift_db"] + 6.0, zmax, sigma)
+            out.append(build_one(r, s, r.model["tau"], cuts[id(r)]))
         return out
+
+    def build_one(rc, s, tau, cut):
+        g = _Ping()
+        g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
+        g.who, g.day = s.get("contact") or s["contributor"], s["ts"] // 86400
+        g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
+        g.ext = bool(s.get("external_antenna"))
+        x, y = P.xy(s["lat"], s["lon"])
+        g.fold = fold[id(s)]
+        g.dev = rc.offset(s["lat"], s["lon"], "street") - rc.table["street"][0] + base_db
+        e_max = g.dev + o["max_shift_db"] + zmax * sigma
+        sectors = defaultdict(list)
+        for node in rc.nodes:
+            pk, vx, vy, vlat, vlon, t_eff, r_eff = node
+            dx, dy = vx - x, vy - y
+            d = math.hypot(dx, dy)
+            if d > cut:
+                continue
+            b = mean_snr(m, d, min(t_eff, r_eff), 0.0) - m["c"]
+            po = p_open(m, d)
+            if po * Phi((b + e_max + rc.learned.max_up) / tau) < 1e-3:     # hopeless even over open ground
+                continue
+            b -= link_loss(rc, s["lat"], s["lon"], node, d)
+            if po * Phi((b + e_max) / tau) < 1e-3:
+                continue
+            sectors[sector_of(dx, dy)].append((po, b))
+        g.tabulate(list(sectors.values()), tau, g.dev - o["max_shift_db"] - zmax * sigma - 1.0, e_max + 1.0)
+        return g
 
     pings = build(reach)
     q3, q5 = GH[3], GH[5]
@@ -1037,24 +1059,32 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     learned = {"available": bool(reach_learned is not None), "applied": False,
                "reason": "unavailable" if reach_learned is None else "too-few-pings", "min_pings": o["min_learned_pings"]}
     if reach_learned is not None and pings:
-        pings_l = build(reach_learned)
-        if len({g.fold for g in pings}) >= 2:
+        street = reach_learned.learned.street_trained
+        # trained on these discoveries, the trees would judge their own pings in sample (2.20: a
+        # log loss of 0.54 against 0.79 that a day the trees never saw did not confirm). Each fold's
+        # pings are scored by the street trees fitted without that fold; the repeater trees never
+        # saw a ping, so without street trees every ping is held out already
+        pings_l = build(reach_learned, reach_folds) if not street or reach_folds else None
+        if pings_l is None:
+            learned["reason"] = "no-held-out"
+        elif len({g.fold for g in pings}) >= 2:
             sp = scores([(y, p, w) for y, p, w, _, _ in cross_validated(pings)])
             sl = scores([(y, p, w) for y, p, w, _, _ in cross_validated(pings_l)])
             better = sl["log_loss"] < sp["log_loss"]
-            street = reach_learned.learned.street_trained
             if street:
-                # the trees saw these discoveries: the pings alone would judge them in sample. The
-                # street links held out by square (learn.fit, cv.device) must agree
+                # the street links held out by square (learn.fit, cv.device) must agree
                 held = (reach_learned.learned.payload.get("street_cv") or {}).get("gain_per_link")
                 better = better and held is not None and held > 0
                 learned["street_gain_per_link"] = held
+                learned["learned_in_sample"] = scores([(y, p, w) for y, p, w, _, _ in cross_validated(build(reach_learned))])
             enough = n_eff >= o["min_learned_pings"]
-            learned.update(physical=sp, learned=sl, applied=bool(better and enough), street_trained=street,
+            learned.update(physical=sp, learned=sl, applied=bool(better and enough), street_trained=street, held_out=True,
                            reason="applied" if better and enough else ("too-few-pings" if not enough else "no-gain"))
         else:
             learned["reason"] = "one-fold"
         if learned["applied"]:
+            # the held-out predictions from here on: the offsets and the field are fitted on what
+            # the layer predicts where it never saw the discoveries, as it will on a new street
             pings, reach = pings_l, reach_learned
     section["learned"] = learned
     hand_eff = effective([g for g in pings if not g.ext])
