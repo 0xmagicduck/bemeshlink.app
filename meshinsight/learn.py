@@ -98,6 +98,7 @@ DEFAULTS = {
                                  # 2026-12-06 -> 07 held out, and every bag adds trees to each map
     "retrain_device_growth": 0.2,  # retrain early once the device links grew by this share
     "shadow_nu": SHADOW_NU,      # Student-t shadowing of heard links (None: Gaussian, as before 2.22)
+    "remote": None,              # "modal": train in a Modal container (remote.py), locally when it fails
     "seed": 13,
 }
 

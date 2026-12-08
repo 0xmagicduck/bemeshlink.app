@@ -10,6 +10,8 @@ User=brumesh
 Group=caddy
 WorkingDirectory=/opt/brumesh/current
 Environment=CUPY_CACHE_DIR=/srv/brumesh/data/cupy-cache
+# MODAL_TOKEN_ID and MODAL_TOKEN_SECRET: the learned layer's remote training (meshinsight/remote.py)
+EnvironmentFile=-/etc/brumesh/modal.env
 ExecStart=/opt/brumesh/python3 -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db --quiet run --out /srv/brumesh/site
 TimeoutStartSec=14min
 UMask=0027

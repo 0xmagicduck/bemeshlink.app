@@ -9,6 +9,8 @@ User=brumesh
 Group=caddy
 WorkingDirectory=/opt/brumesh/current
 Environment=CUPY_CACHE_DIR=/srv/brumesh/data/cupy-cache
+# MODAL_TOKEN_ID and MODAL_TOKEN_SECRET: the learned layer's remote training (meshinsight/remote.py)
+EnvironmentFile=-/etc/brumesh/modal.env
 Environment=PYTHONPATH=/opt/brumesh/current
 ExecStart=/opt/brumesh/python3 -u deploy/digitalocean/regions.py render
 TimeoutStartSec=25min

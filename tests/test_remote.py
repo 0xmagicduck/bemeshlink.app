@@ -1,0 +1,143 @@
+"""The learned layer's remote training (remote.py): the job round trip, the version check, a fake
+Modal client, and the analysis falling back to the local training."""
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+from meshinsight import __version__, remote
+from meshinsight import learn as LR
+
+NOW = 1796400000.0
+
+
+def fake_fit(base, links, locs, geo, cfg=None, prior=None, device=None):
+    return {"ok": True, "applied": True, "tau": base["tau"], "n_links": len(links), "cfg": cfg,
+            "device": len(device or ()), "trees": {"base": 0.5, "trees": [[[-1], [0.0], [0], [-1], [-1], [1.25]]]}}
+
+
+class FakeModal(types.ModuleType):
+    """modal.Function.from_name(app, name).remote(payload), run in this process."""
+
+    def __init__(self, handler):
+        super().__init__("modal")
+        self.calls = []
+        outer = self
+
+        class Function:
+            @staticmethod
+            def from_name(app, name):
+                outer.calls.append((app, name))
+                return types.SimpleNamespace(remote=handler)
+        self.Function = Function
+
+
+class Patched:
+    def __init__(self, **attrs):
+        self.attrs, self.saved = attrs, {}
+
+    def __enter__(self):
+        for name, value in self.attrs.items():
+            self.saved[name] = getattr(LR, name)
+            setattr(LR, name, value)
+
+    def __exit__(self, *exc):
+        for name, value in self.saved.items():
+            setattr(LR, name, value)
+
+
+class TestJob(unittest.TestCase):
+    ARGS = ({"tau": 8.5}, [{"tx": "a", "rx": "b"}] * 3, {"a": (50.8, 4.3)}, LR.Geo(), {"seed": 5}, [{"tx": "a"}])
+
+    def test_round_trip_returns_learn_fit_result(self):
+        with Patched(fit=fake_fit):
+            out = remote.read_result(remote.run_job(remote.job(*self.ARGS)))
+        self.assertEqual({k: v for k, v in out.items() if k != "remote"}, fake_fit(*self.ARGS[:5], device=self.ARGS[5]))
+        self.assertIn("backend", out["remote"]["compute"])
+
+    def test_another_version_is_refused_both_ways(self):
+        import json
+        import pickle
+        import zlib
+        old = zlib.compress(pickle.dumps({"version": "0.0.1", "args": self.ARGS[:5], "kwargs": {}}))
+        with Patched(fit=fake_fit):
+            self.assertIsNone(remote.read_result(remote.run_job(old)))
+        stale = zlib.compress(json.dumps({"version": "0.0.1", "result": {"ok": True}}).encode())
+        self.assertIsNone(remote.read_result(stale))
+
+
+class TestClient(unittest.TestCase):
+    def setUp(self):
+        self.saved = sys.modules.get("modal")
+
+    def tearDown(self):
+        if self.saved is None:
+            sys.modules.pop("modal", None)
+        else:
+            sys.modules["modal"] = self.saved
+
+    def test_calls_the_deployed_function(self):
+        fake = FakeModal(remote.run_job)
+        sys.modules["modal"] = fake
+        with Patched(fit=fake_fit):
+            out = remote.fit(*TestJob.ARGS)
+        self.assertEqual(fake.calls, [(remote.APP, remote.FUNCTION)])
+        self.assertEqual(out["n_links"], 3)
+        self.assertEqual(out["device"], 1)
+
+    def test_any_failure_returns_none(self):
+        def down(payload):
+            raise ConnectionError("no route to Modal")
+        sys.modules["modal"] = FakeModal(down)
+        self.assertIsNone(remote.fit(*TestJob.ARGS))
+        sys.modules["modal"] = None          # import modal raises ImportError
+        self.assertIsNone(remote.fit(*TestJob.ARGS))
+        self.assertIsNone(remote.fit(*TestJob.ARGS, provider="elsewhere"))
+
+
+class TestAnalysisFallback(unittest.TestCase):
+    def learned(self, remote_out):
+        from meshinsight.analysis import Analyzer
+        from meshinsight.store import Store
+        local = []
+
+        def local_fit(*a, **k):
+            local.append(1)
+            return {"ok": False, "reason": "local"}
+        saved = remote.fit
+        remote.fit = lambda *a, **k: remote_out
+        try:
+            with Patched(fit=local_fit, history_baseline=lambda model, links, **kw: {"tau": model["tau"]}), \
+                    tempfile.TemporaryDirectory() as tmp:
+                st = Store(Path(tmp) / "m.db")
+                an = Analyzer.__new__(Analyzer)
+                an.cfg = {"learned": {"remote": "modal"}}
+                an.store, an.persist_out, an.now, an.bw = st, {}, NOW, 62.5
+                link = {"tx": "a" * 64, "rx": "b" * 64, "d": 4.2, "y": [5.0] * 12, "rc": [], "att": None, "succ": None,
+                        "kinds": ["obs"]}
+                an.radio = {"model": {"ok": True, "tau": 8.0}, "links": [link]}
+                an.terrain_links = an.clutter_links = None
+                an.dist = lambda tx, rx: 5.0
+                an._link_terrain = lambda links: None
+                an.loc_of = lambda pk: (50.85, 4.35)
+                out = an.learned_model()
+                st.close()
+        finally:
+            remote.fit = saved
+        return out, bool(local)
+
+    def test_the_remote_result_is_used(self):
+        out, local = self.learned({"ok": False, "reason": "remote"})
+        self.assertFalse(local)
+        self.assertEqual(out["reason"], "remote")
+        self.assertEqual(out["remote"]["provider"], "modal")
+
+    def test_a_failed_remote_trains_locally(self):
+        out, local = self.learned(None)
+        self.assertTrue(local)
+        self.assertEqual(out, {"ok": False, "reason": "local"})
+
+
+if __name__ == "__main__":
+    unittest.main()

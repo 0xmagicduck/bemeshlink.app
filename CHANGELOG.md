@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.25 — 2026-12-08
+
+### Ajouté
+
+- **Entraînement de la couche apprise sur Modal** (`"learned": {"remote": "modal"}`, `meshinsight/remote.py`, application `deploy/digitalocean/modal_learned.py`). Chaque entraînement part dans un conteneur facturé à la seconde (8 cœurs par défaut), et le serveur garde le GPU pour les cartes. Les arguments de `learn.fit`, environ 3 Mo compressés, sont envoyés à la fonction, et le résultat revient en JSON. Si le paquet `modal` ou le jeton manque, si l’appel échoue ou si la fonction porte une autre version, l’entraînement se fait sur place. Sur 17 jours bruxellois : 69 s sur 8 cœurs, avec les nombres du calcul local, contre 80 s sur un T4 ; environ 0,0075 $ par entraînement. `install.sh` installe `modal` et redéploie la fonction à chaque version quand `/etc/brumesh/modal.env` existe, et les unités de collecte et des régions chargent ce fichier. Le rapport indique la durée et le moteur distant (`learned.remote`).
+
 ## 2.24.2 — 2026-12-08
 
 ### Modifié
