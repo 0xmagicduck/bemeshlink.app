@@ -17,6 +17,8 @@ INGEST=meshinsight-ingest
 PREFIX=brumesh/private
 umask 077
 
+# The broker (2.0.22) wants to own them, as it re-reads them unprivileged on reload; mosquitto_passwd's
+# warning that root should own them is the other side of the same transition and harmless.
 own() {
     chown mosquitto:mosquitto "$PASSWD" "$ACL"
     chmod 0600 "$PASSWD" "$ACL"
