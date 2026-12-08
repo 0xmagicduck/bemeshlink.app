@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 from random import Random
 from types import SimpleNamespace
@@ -221,9 +222,166 @@ class TestIngest(unittest.TestCase):
         with patch.dict(sys.modules, fake_paho(client)):
             out = P.run_ingest(self.store, conf(broker={"host": "broker.test"}), duration_s=0)
         self.assertEqual(out, {"new": 1, "duplicate": 1})
-        self.assertEqual(client.subscribed, [("brumesh/private/+/rx", 1), ("brumesh/private/+/status", 1)])
+        self.assertEqual(client.subscribed, [("brumesh/private/+/rx", 1), ("brumesh/private/+/status", 1),
+                                             ("brumesh/private/+/packets", 1)])
         self.assertEqual(client.kwargs["clean_session"], False)
         self.assertEqual(self.store.conn.execute("SELECT COUNT(*), MAX(deliveries) FROM receptions").fetchone()[:], (1, 2))
+
+
+FW, FW_PK = "be-bru-arb-obs01", "9F" * 32
+FW_PACKETS, FW_STATUS = f"brumesh/private/{FW_PK}/packets", f"brumesh/private/{FW_PK}/status"
+
+
+def iso(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="microseconds")
+
+
+def fw_conf(**over) -> dict:
+    return P.settings({"private_observers": {"enabled": True, "radio": "869.618,62.5,8,8", "stall_s": 300, "observers": [
+        {"id": FW, "name": "BE-BRU-ARB-OBS01", "placement": "fixed", "pubkey": FW_PK, "status_interval_s": 60,
+         "antenna": "McGill 9 dBi", "gain_dbi": 9}], **over}})
+
+
+def fw_packet(t: float, raw: str, snr=-4.25, rssi=-97, direction="rx") -> str:
+    """A packet message of the MeshCore observer firmware: numbers as strings, stamped when published."""
+    return json.dumps({"origin": "BE-BRU-ARB-OBS01", "origin_id": FW_PK, "timestamp": iso(t), "type": "PACKET",
+                       "direction": direction, "len": str(len(raw) // 2), "packet_type": "5", "route": "F",
+                       "raw": raw.upper(), "SNR": str(snr), "RSSI": str(rssi), "score": "500"})
+
+
+def fw_status(t: float, uptime: float, recv, status="online", radio="869.617981,62.5,8,8", stats=True) -> str:
+    msg = {"status": status, "timestamp": iso(t), "origin": "BE-BRU-ARB-OBS01", "origin_id": FW_PK,
+           "model": "Heltec V3", "firmware_version": "v1.19.0.9", "radio": radio, "repeat": "off"}
+    if stats:
+        msg["stats"] = {"battery_mv": 4100, "uptime_secs": uptime, "packets_received": recv, "noise_floor": -112,
+                        "rx_air_secs": 30, "queue_len": 0}
+    return json.dumps(msg)
+
+
+class TestFirmware(unittest.TestCase):
+    """An observer on the MeshCore observer firmware publishes straight to the private broker."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = P.PrivateStore(Path(tmp.name) / "private.db")
+        self.addCleanup(self.store.close)
+        self.fw = P.firmware_observers(fw_conf())
+
+    def put(self, topic, payload, at=None):
+        return self.store.ingest(topic, payload, "mqtt:test", (at or T0) + 0.2, P.observer_ids(fw_conf()), self.fw)
+
+    def test_packet_is_a_reception_stamped_when_published(self):
+        raw = flood(1, ["aa11"])
+        self.assertEqual(self.put(FW_PACKETS, fw_packet(T0, raw)), "new")
+        row = self.store.conn.execute("SELECT * FROM receptions").fetchone()
+        self.assertEqual((row["observer"], row["ts"], row["ts_source"], row["collector"], row["radio_pubkey"]),
+                         (FW, round(T0, 3), "publish", P.FIRMWARE, FW_PK))
+        self.assertEqual((row["raw_hex"], row["path"], row["snr"], row["rssi"]), (raw, "aa11", -4.25, -97.0))
+        # only the configured public keys are accepted
+        self.assertEqual(self.store.ingest(FW_PACKETS, fw_packet(T0, raw), "mqtt:test", T0), "rejected:unknown_observer")
+
+    def test_redelivery_and_republication_are_one_reception(self):
+        raw = flood(1, ["aa11"])
+        got = [self.put(FW_PACKETS, fw_packet(T0, raw)),
+               self.put(FW_PACKETS, fw_packet(T0, raw)),                 # QoS 1 redelivery: the same message
+               self.put(FW_PACKETS, fw_packet(T0 + 0.8, raw)),           # sent again after a failed publish
+               self.put(FW_PACKETS, fw_packet(T0 + 0.8, raw, snr=-7.5)),  # other measurements: another reception
+               self.put(FW_PACKETS, fw_packet(T0 + 45, raw))]            # much later: another reception
+        self.assertEqual(got, ["new", "duplicate", "duplicate", "new", "new"])
+        rows = self.store.conn.execute("SELECT deliveries FROM receptions ORDER BY id").fetchall()
+        self.assertEqual([r[0] for r in rows], [3, 1, 1])
+        self.assertEqual(self.store.counters()["duplicate:rx"], 2)
+
+    def test_own_transmissions_are_not_receptions(self):
+        self.assertEqual(self.put(FW_PACKETS, fw_packet(T0, flood(1, []), direction="tx")), "ignored")
+        self.assertEqual(self.store.conn.execute("SELECT COUNT(*) FROM receptions").fetchone()[0], 0)
+        self.assertEqual(self.store.counters(), {"ignored:tx": 1})
+
+    def test_topic_must_name_its_origin(self):
+        raw = flood(1, ["aa11"])
+        self.assertEqual(self.put(f"brumesh/private/{'AB' * 32}/packets", fw_packet(T0, raw)), "rejected:topic")
+        self.assertEqual(self.put(f"brumesh/private/{FW_PK}/raw", fw_packet(T0, raw)), "rejected:topic")
+        naive = json.loads(fw_packet(T0, raw))
+        naive["timestamp"] = "2025-12-08T12:00:00"
+        self.assertEqual(self.put(FW_PACKETS, json.dumps(naive)), "rejected:ts")
+
+    def test_status_says_listening_only_while_the_counter_moves(self):
+        beats = [(T0, 600, 10), (T0 + 60, 660, 12)] + [(T0 + 60 * i, 600 + 60 * i, 12) for i in range(2, 8)]
+        got = [self.put(FW_STATUS, fw_status(t, up, n)) for t, up, n in beats]
+        got.append(self.put(FW_STATUS, fw_status(T0, 600, 10), at=T0 + 600))    # retained, sent on resubscribe
+        self.assertEqual(got, ["new"] * 8 + ["duplicate"])
+        self.put(FW_STATUS, fw_status(T0 + 480, 1080, 12, status="offline"))
+        self.put(FW_STATUS, fw_status(T0 + 540, 1140, 20, radio="869.525,250.0,11,5"))
+        self.put(FW_STATUS, fw_status(T0 + 600, 1200, 21, stats=False))
+        rows = self.store.conn.execute("SELECT ts, listening, state, interval_s, detail_json FROM heartbeats ORDER BY ts")
+        seen = [(r["ts"] - T0, r["listening"], r["state"], json.loads(r["detail_json"])["reasons"]) for r in rows]
+        self.assertEqual(seen[:7], [(60.0 * i, 1, "listening", []) for i in range(7)])
+        self.assertEqual(seen[7:], [(420.0, 0, "not_listening", ["rx_stalled"]), (480.0, 0, "offline", ["offline", "rx_stalled"]),
+                                    (540.0, 0, "not_listening", ["radio_profile"]),
+                                    (600.0, 0, "not_listening", ["no_stats"])])
+        # exposure: consecutive listening statuses, less the stall before the counter was found frozen
+        self.assertEqual(P.exposure(self.store.statuses()[FW]), [(T0, T0 + 120)])
+
+    def test_reboot_breaks_exposure(self):
+        for t, up, n in ((T0, 5000, 10), (T0 + 60, 5060, 15), (T0 + 120, 20, 1), (T0 + 180, 80, 4)):
+            self.put(FW_STATUS, fw_status(t, up, n))
+        details = [json.loads(r[0]) for r in self.store.conn.execute("SELECT detail_json FROM heartbeats ORDER BY ts")]
+        self.assertEqual([d["rebooted"] for d in details], [False, False, True, False])
+        self.assertEqual(P.exposure(self.store.statuses()[FW]), [(T0, T0 + 60), (T0 + 120, T0 + 180)])
+
+    def test_late_publication_is_ambiguous_not_a_new_emission(self):
+        ref, private = [], []
+        for i in range(25):            # calibration: the firmware clock 0.3 s ahead of ON8AR
+            raw, t = flood(100 + i, ["aa11"]), T0 + 60 * i
+            h = P.decoder.decode(raw).hash
+            ref.append({"key": f"r{i}", "observer": A, "hash": h, "path": "aa11", "ts": float(int(t)), "ptype": 5})
+            private.append({"key": f"p{i}", "observer": FW, "hash": h, "path": "aa11", "ts": int(t) + 0.3,
+                            "ptype": 5, "ts_source": "publish"})
+        h = P.decoder.decode(flood(7, ["bb22"])).hash
+        t = T0 + 3000
+        ref.append({"key": "r-late", "observer": A, "hash": h, "path": "bb22", "ts": t, "ptype": 5})
+        late = {"key": "p-late", "observer": FW, "hash": h, "path": "bb22", "ts": t + 75, "ptype": 5,
+                "ts_source": "publish"}
+        classes = P.match(ref, private + [late])["classes"]
+        self.assertEqual(classes["p0"]["class"], "shared")
+        self.assertEqual(classes["p-late"], {"class": "ambiguous", "reason": "late_publish"})
+        # a collector stamp is the time of reception: the same gap is another emission
+        classes = P.match(ref, private + [{**late, "ts_source": "collector"}])["classes"]
+        self.assertEqual(classes["p-late"]["class"], "new_emission")
+        # and beyond late_s the firmware frame starts its own emission too
+        classes = P.match(ref, private + [{**late, "ts": t + 400}])["classes"]
+        self.assertEqual(classes["p-late"]["class"], "new_emission")
+
+    def test_subscriber_takes_firmware_topics(self):
+        client = FakeMqttClient()
+        raw = flood(1, ["aa11"])
+        now = time.time()
+        msgs = [SimpleNamespace(topic=FW_STATUS, payload=fw_status(now - 1, 600, 5).encode()),
+                SimpleNamespace(topic=FW_PACKETS, payload=fw_packet(now, raw).encode()),
+                SimpleNamespace(topic=FW_PACKETS, payload=fw_packet(now, flood(2, []), direction="tx").encode())]
+
+        def deliver():
+            client.on_connect(client, None, {}, 0)
+            for m in msgs:
+                client.on_message(client, None, m)
+
+        client.on_loop_start = deliver
+        with patch.dict(sys.modules, fake_paho(client)):
+            out = P.run_ingest(self.store, fw_conf(broker={"host": "broker.test"}), duration_s=0)
+        self.assertEqual(out, {"new": 2, "ignored": 1})
+        self.assertEqual(self.store.conn.execute("SELECT radio FROM receptions").fetchone()[0], "869.617981,62.5,8,8")
+
+    def test_settings_check_firmware_observers(self):
+        self.assertEqual(set(self.fw), {FW_PK})
+        self.assertEqual(self.fw[FW_PK]["interval_s"], 60.0)
+        base = {"id": FW, "placement": "fixed"}
+        for bad in ({**base, "pubkey": "9F" * 31}, {**base, "pubkey": FW_PK, "status_interval_s": 30}):
+            with self.assertRaises(ValueError):
+                P.settings({"private_observers": {"observers": [bad]}})
+        with self.assertRaises(ValueError):
+            P.settings({"private_observers": {"observers": [{**base, "pubkey": FW_PK},
+                                                            {"id": "other-obs", "pubkey": FW_PK.lower()}]}})
 
 
 class TestEmissions(unittest.TestCase):
@@ -479,7 +637,8 @@ class TestDefaults(unittest.TestCase):
         s = P.settings(example)
         self.assertFalse(s["enabled"])
         self.assertNotIn("password", {k.lower() for k in s["broker"]})
-        self.assertEqual([o["placement"] for o in s["observers"]], ["fixed"])
+        self.assertEqual({o["placement"] for o in s["observers"]}, {"fixed"})
+        self.assertEqual(len(P.firmware_observers(s)), 1)
 
 
 class FakeEvent:

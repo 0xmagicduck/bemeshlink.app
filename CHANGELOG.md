@@ -12,6 +12,13 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.27 — 2026-12-08
+
+### Ajouté
+
+- **Observateurs privés sur le firmware observateur MQTT** ([docs/observateurs-prives.md](docs/observateurs-prives.md)). Une carte sur ce firmware (build compagnon : aucune répétition) publie elle-même par WiFi vers le broker du pilote, sous `brumesh/private/<clé publique>/packets` et `/status`, sans ordinateur branché. L’observateur se déclare avec `pubkey` et `status_interval_s`. Le firmware horodate au moment de la publication (`ts_source: "publish"`) : un paquet mis en file pendant une coupure qui suit une émission ON8AR identique de moins de 120 s reste ambigu (`late_publish`) au lieu de compter comme une nouvelle émission. Une republication (mêmes octets, SNR et RSSI à moins de 30 s) reste une seule réception. Les émissions propres de la carte sont ignorées. Le statut devient le heartbeat : `online`, profil radio attendu, compteur `packets_received` qui bouge, redémarrage repéré par `uptime_secs`.
+- **Broker du pilote en production** : `deploy/digitalocean/private-broker.sh` installe Mosquitto sur la boucle locale du serveur d’origine, avec un compte par observateur limité à sa clé publique. Les observateurs passent par `wss://brumesh.arborisis.com/mqtt` (bloc Caddy `mesh-private-mqtt`), sans nouveau port. `brumesh-private-ingest.service` est installé sans être activé et ne démarre que si `/etc/brumesh/private.env` existe. La collecte ON8AR, `mesh.db` et les chiffres publiés ne changent pas.
+
 ## 2.26 — 2026-12-08
 
 ### Ajouté

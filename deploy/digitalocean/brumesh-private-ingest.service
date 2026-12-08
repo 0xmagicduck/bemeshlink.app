@@ -1,0 +1,26 @@
+[Unit]
+Description=BruMesh private observers pilot: store the private broker's messages in private.db
+Wants=network-online.target
+After=network-online.target mosquitto.service
+RequiresMountsFor=/srv/brumesh
+# Off until the pilot is configured (private_observers in the config, private-broker.sh setup).
+ConditionPathExists=/etc/brumesh/private.env
+
+[Service]
+User=brumesh
+Group=caddy
+WorkingDirectory=/opt/brumesh/current
+EnvironmentFile=/etc/brumesh/private.env
+ExecStart=/opt/brumesh/python3 -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db private-ingest --private-db /srv/brumesh/data/private.db
+Restart=always
+RestartSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# private.db only: mesh.db is never opened by the ingest
+ReadWritePaths=/srv/brumesh/data
+
+[Install]
+WantedBy=multi-user.target

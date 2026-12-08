@@ -26,6 +26,18 @@
         "height_m": null,
         "antenna": "McGill 9 dBi",
         "gain_dbi": 9
+      },
+      {
+        "id": "be-bru-obs-firmware",
+        "name": "Heltec V3 sur le firmware observateur MQTT (build compagnon)",
+        "placement": "fixed",
+        "pubkey": "00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF",
+        "status_interval_s": 60,
+        "lat": null,
+        "lon": null,
+        "height_m": null,
+        "antenna": null,
+        "gain_dbi": null
       }
     ],
     "split": { "salt": "brumesh-private-v1", "test_fraction": 0.3, "block_hours": 24 },

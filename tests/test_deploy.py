@@ -55,6 +55,31 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class PrivateObserversDeployTest(unittest.TestCase):
+    """The private observers pilot ships off: install.sh never enables the ingest, the broker is loopback only."""
+
+    def test_ingest_unit_is_installed_but_never_enabled(self):
+        install = (DEPLOY / "install.sh").read_text(encoding="utf-8")
+        self.assertNotIn("enable brumesh-private", install)
+        self.assertNotIn("enable --now brumesh-private", install)
+        self.assertIn("systemctl try-restart brumesh-private-ingest.service", install)
+        unit = (DEPLOY / "brumesh-private-ingest.service").read_text(encoding="utf-8")
+        self.assertIn("ConditionPathExists=/etc/brumesh/private.env", unit)
+        self.assertIn("EnvironmentFile=/etc/brumesh/private.env", unit)
+        self.assertIn("ProtectSystem=strict", unit)
+        self.assertIn("private-ingest --private-db /srv/brumesh/data/private.db", unit)
+
+    def test_broker_listens_on_the_loopback_behind_caddy(self):
+        script = (DEPLOY / "private-broker.sh").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^listener .*$", script, re.M), ["listener 1883 127.0.0.1", "listener 9001 127.0.0.1"])
+        self.assertIn("allow_anonymous false", script)
+        self.assertIn("acl_file", script)
+        self.assertRegex((DEPLOY / "mesh.caddy").read_text(encoding="utf-8"),
+                         r"\(mesh-private-mqtt\) \{\s*handle /mqtt \{\s*reverse_proxy 127\.0\.0\.1:9001")
+        for name in ("Caddyfile", "Caddyfile.home"):
+            self.assertIn("import mesh-private-mqtt", (DEPLOY / name).read_text(encoding="utf-8"))
+
+
 class StreetScanDeployTest(unittest.TestCase):
     """The street scan pilot ships off: units installed, never enabled, keys outside the repository."""
 

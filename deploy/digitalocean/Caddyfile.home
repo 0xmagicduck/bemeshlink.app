@@ -11,6 +11,7 @@ http://brumesh.arborisis.com {
 	import mesh-dashboard /srv/brumesh/site 8081
 	import mesh-brussels
 	import mesh-home index.html
+	import mesh-private-mqtt
 }
 
 import /etc/caddy/brumesh-regions/*.caddy
