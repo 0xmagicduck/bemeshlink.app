@@ -27,6 +27,12 @@ variable "publish_dns" {
   default = true
 }
 
+variable "legacy_relay_enabled" {
+  description = "Keep the historical relay. Disable only after the DNS cutover, a Droplet snapshot and a verified DOKS release."
+  type        = bool
+  default     = true
+}
+
 variable "origin_ipv4_override" {
   description = "IPv4 du load balancer DOKS après validation de la nouvelle origine."
   type        = string
@@ -95,7 +101,13 @@ resource "digitalocean_firewall" "app" {
   }
 }
 
+moved {
+  from = digitalocean_droplet.app
+  to   = digitalocean_droplet.app[0]
+}
+
 resource "digitalocean_droplet" "app" {
+  count       = var.legacy_relay_enabled ? 1 : 0
   name        = local.name
   region      = local.region
   size        = "s-4vcpu-8gb-amd"
@@ -126,8 +138,14 @@ resource "digitalocean_volume" "data" {
   }
 }
 
+moved {
+  from = digitalocean_volume_attachment.data
+  to   = digitalocean_volume_attachment.data[0]
+}
+
 resource "digitalocean_volume_attachment" "data" {
-  droplet_id = digitalocean_droplet.app.id
+  count      = var.legacy_relay_enabled ? 1 : 0
+  droplet_id = digitalocean_droplet.app[0].id
   volume_id  = digitalocean_volume.data.id
 }
 
@@ -135,9 +153,15 @@ resource "digitalocean_reserved_ip" "public" {
   region = local.region
 }
 
+moved {
+  from = digitalocean_reserved_ip_assignment.public
+  to   = digitalocean_reserved_ip_assignment.public[0]
+}
+
 resource "digitalocean_reserved_ip_assignment" "public" {
+  count      = var.legacy_relay_enabled ? 1 : 0
   ip_address = digitalocean_reserved_ip.public.ip_address
-  droplet_id = digitalocean_droplet.app.id
+  droplet_id = digitalocean_droplet.app[0].id
   depends_on = [digitalocean_volume_attachment.data]
 }
 
@@ -203,10 +227,10 @@ resource "digitalocean_spaces_key" "archive" {
 }
 
 output "droplet_ipv4" {
-  value = digitalocean_droplet.app.ipv4_address
+  value = one(digitalocean_droplet.app[*].ipv4_address)
 }
 output "public_ipv4" {
-  value = digitalocean_reserved_ip.public.ip_address
+  value = coalesce(var.origin_ipv4_override, digitalocean_reserved_ip.public.ip_address)
 }
 output "bucket" {
   value = digitalocean_spaces_bucket.history.name
