@@ -11,6 +11,8 @@ User=brumesh
 Group=caddy
 WorkingDirectory=/opt/brumesh/current
 EnvironmentFile=/etc/brumesh/scan.env
+# Modal token: the reconstruction runs on a Modal card when reconstruct_cmd says --remote modal
+EnvironmentFile=-/etc/brumesh/modal.env
 Environment=CUPY_CACHE_DIR=/srv/brumesh/data/cupy-cache
 # Outside PrivateTmp, so that every unit given this path shares one GPU lock.
 Environment=MESHINSIGHT_GPU_LOCK=/srv/brumesh/data/gpu.lock

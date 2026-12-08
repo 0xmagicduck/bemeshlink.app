@@ -677,6 +677,28 @@ class TestWorker(Base):
         self.worker().run_once()
         self.assertEqual(json.loads(self.store.scan(sid)["qc_json"])["reconstruction"]["status"], "backend-failed")
 
+    def test_reconstruction_may_take_the_gpu_lock_itself(self):
+        # the command exits 0 only if it can take the lock at once: the worker must not hold it
+        script = self.dir / "probe.py"
+        script.write_text("import fcntl, json, os, sys\n"
+                          "fh = open(os.environ['MESHINSIGHT_GPU_LOCK'], 'a+')\n"
+                          "try:\n    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                          "except OSError:\n    sys.exit(3)\n"
+                          "json.dump({'reliable': False}, open(sys.argv[3], 'w'))\n")
+        os.environ["MESHINSIGHT_GPU_LOCK"] = str(self.dir / "gpu.lock")
+        self.addCleanup(os.environ.pop, "MESHINSIGHT_GPU_LOCK", None)
+        self.cfg["street_scan"]["reconstruct_cmd"] = [sys.executable, str(script)]
+        status = {}
+        for own in (False, True):
+            self.cfg["street_scan"]["reconstruct_locks_gpu"] = own
+            sid = self.queued_scan(10)[0]
+            self.worker().run_once()
+            status[own] = json.loads(self.store.scan(sid)["qc_json"])["reconstruction"]["status"]
+        self.assertEqual(status, {False: "backend-failed", True: "ok"})
+
+    def test_capture_side_reaches_the_page(self):
+        self.assertEqual(self.scan.public_config()["capture_max_side"], 2560)
+
     FAKE_RECON = (
         "import json, os, shutil, sys\n"
         "work, pos, out = sys.argv[1:4]\n"
