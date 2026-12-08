@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.24.2 — 2026-12-08
+
+### Modifié
+
+- **Contrôle par le wardriving 45 fois plus rapide avec NumPy ou CuPy, à résultats identiques.** Pour chaque relevé, l’étape calculait en Python un profil de relief et un passage de tous les arbres de la couche apprise vers chaque répéteur à portée. Avec les 900 arbres des réglages XGBoost, c’était 90 % du temps : 140 s pour une instance régionale seule, jusqu’à 620 s quand douze instances tournaient ensemble. Les pertes de lien de tous les relevés sont désormais calculées d’un coup par `fastgrid.ArrayReach`, avec le relief en double précision, avant de noter les relevés. Sur la Flandre-Orientale (1 236 relevés), la section est identique au bit près à celle du Python pur : 108 s → 2,4 s sur le GPU. GitHub Pages, en Python pur, ne change pas.
+
 ## 2.24.1 — 2026-12-08
 
 ### Corrigé

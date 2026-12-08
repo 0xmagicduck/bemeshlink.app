@@ -569,10 +569,12 @@ class ArrayReach:
                       xp.full(n, xp.nan), ha, ca, hb, cb, cov, hts, near_a, near_b], axis=1)
         return xp.clip(self.trees.predict(X) + shift, -CLAMP_DB, CLAMP_DB)
 
-    def link_loss(self, lat, lon, ni, d, height: float):
-        """(loss after the learned residual, raw terrain loss) for each pair, as Reach.link_loss."""
+    def link_loss(self, lat, lon, ni, d, height: float, exact: bool = False):
+        """(loss after the learned residual, raw terrain loss) for each pair, as Reach.link_loss;
+        ``exact``: the terrain profiles in FP64 on the GPU too (Engine.terrain_loss)."""
         xp = self.xp
-        raw = self.E.terrain_loss(lat, lon, self.nlat[ni], self.nlon[ni], d, height, REPEATER_HEIGHT_M, self.max_samples)
+        raw = self.E.terrain_loss(lat, lon, self.nlat[ni], self.nlon[ni], d, height, REPEATER_HEIGHT_M, self.max_samples,
+                                  exact=exact)
         loss = xp.nan_to_num(raw, nan=0.0)
         if self.trees is not None:
             loss = loss - self.residual(lat, lon, ni, d, height, raw, self.R.learned.shift)
