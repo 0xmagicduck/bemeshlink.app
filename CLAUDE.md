@@ -21,7 +21,7 @@ python3 -m meshinsight mcp --report site/report.json   # MCP over stdio
 
 Global options go **before** the subcommand: `--config config.json` (overrides the defaults in `config.py`, see `config.example.json`), `--db data/mesh.db`, `--quiet`. `analyze --region-code <code>` runs one of the Belgian regional instances defined in `belgium-regions.json`; `--observations-db` reads raw observations from a separate collector database (how regional instances share one store).
 
-Other subcommands: `memory-rebuild` (recount the resolver's link memory), `learn-history` (replay stored days into the learned layer's link history), `wardrive-import` (MeshMapper exports), `snapshot` / `restore` (checksummed SQLite archives), `terrain` / `clutter` (cache elevation and LiDAR grids for a region), `backfill`, `mqtt`, `companion`, `import`, `push-keys`. See `cli.py: main`.
+Other subcommands: `memory-rebuild` (recount the resolver's link memory), `learn-history` (replay stored days into the learned layer's link history), `wardrive-import` (MeshMapper exports), `snapshot` / `restore` (checksummed SQLite archives), `terrain` / `clutter` (cache elevation and LiDAR grids for a region), `backfill`, `mqtt`, `companion`, `import`, `push-keys`, and the private observers pilot (`companion --publish`, `private-ingest`, `private-compare`; off by default, `privobs.py`, data in a separate `private.db`). See `cli.py: main`.
 
 Tests:
 - `tests/test_wardrive_live.py` drives `tests/js/wardrive_live.mjs` with Node.js and is skipped when `node` is absent.

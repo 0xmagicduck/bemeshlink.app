@@ -42,7 +42,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `store.py` | Magasin SQLite (WAL), dédoublonnage, curseurs, rétention |
 | `sources/corescope.py` | Une instance CoreScope (par ex. ON8AR) comme flux de paquets bruts, avec rattrapage par tranches |
 | `sources/mqtt.py` | Broker `meshcoretomqtt` (extra `mqtt`) |
-| `sources/companion.py` | Votre radio compagnon comme observateur (extra `companion`) |
+| `sources/companion.py` | Votre radio compagnon comme observateur (extra `companion`) ; avec `--publish`, vers le broker privé du pilote « Observateurs privés » |
 | `sources/jsonl.py` | Journaux JSON ligne par ligne, de n'importe quel outil de capture |
 | `sources/common.py` | Fonctions partagées par les collecteurs de flux |
 | `archive.py` | Instantanés SQLite cohérents, avec somme de contrôle et restauration testée |
@@ -68,6 +68,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `wardrive.py` | Envois compatibles MeshMapper et confrontation du modèle de couverture au terrain |
 | `summary.py` | Synthèse en langage clair et action suggérée pour chaque constat |
 | `alerts.py` | Règles d'alerte partagées et Web Push facultatif (`alerts.json`) |
+| `privobs.py` | Pilote « Observateurs privés », désactivé par défaut : publication MQTT du collecteur Companion, `private.db` séparée, rapprochement paquet / émission / réception, comparaison avec ON8AR sur des blocs mis de côté (voir [observateurs-prives.md](observateurs-prives.md)) |
 | `scan.py`, `scanwork.py`, `s3.py` | Pilote « Scan de rue », désactivé par défaut : sessions, URL présignées vers un Space privé, file SQLite (`scan.db`), worker et rétention (voir [scan-de-rue.md](scan-de-rue.md)) |
 | `recon.py`, `blur.py` | Reconstruction 3D d’une marche, hors du cœur et dans leurs propres environnements GPU : floutage EgoBlur Gen2, COLMAP, Gaussian splatting, recalage GPS ; lancés par le worker via `reconstruct_cmd` |
 
@@ -85,7 +86,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 
 | Module | Rôle |
 |---|---|
-| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `push-keys`, `mqtt`, `companion`, `import`) |
+| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `push-keys`, `mqtt`, `companion`, `import`, `private-ingest`, `private-compare`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
 | `render.py` | Page HTML autonome : remplace `__JS__`, `__DATA__`, `__CSS__`, `__LEAFLET_JS__`… dans `web/index.html` |
 | `directory.py` | Annuaire belge, construit à partir du registre utilisé par le déploiement |

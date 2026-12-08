@@ -198,13 +198,95 @@ def cmd_mqtt(args, cfg):
     print(f"ingested {n} packets")
 
 
+def _private(cfg):
+    """The private observers pilot's settings; every command of the pilot refuses to run while it is off."""
+    from .privobs import settings
+    try:
+        conf = settings(cfg)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    if conf["enabled"] is not True:
+        sys.exit("private_observers.enabled is false in the configuration")
+    return conf
+
+
+def _private_db(args, conf) -> Path:
+    return Path(getattr(args, "private_db", None) or conf.get("db") or Path(args.db).with_name("private.db"))
+
+
 def cmd_companion(args, cfg):
+    if args.publish:
+        from .sources.companion import run_companion_publisher
+        conf = _private(cfg)
+        if not args.observer_id:
+            sys.exit("--publish needs --observer-id, the observer's stable id in private_observers.observers")
+        if conf["observers"] and args.observer_id not in {o["id"] for o in conf["observers"]}:
+            sys.exit(f"{args.observer_id} is not listed in private_observers.observers")
+        print(json.dumps(run_companion_publisher(conf, args.observer_id, port=args.port, host=args.host,
+                                                 ble=args.ble, duration_s=args.duration)))
+        return
     from .sources.companion import run_companion
     st = _store(args)
     n = run_companion(st, port=args.port, host=args.host, ble=args.ble, observer_id=args.observer_id,
                       lat=args.lat, lon=args.lon, duration_s=args.duration)
     st.close()
     print(f"ingested {n} packets")
+
+
+def cmd_private_ingest(args, cfg):
+    from .privobs import PrivateStore, log, run_ingest
+    conf = _private(cfg)
+    path = _private_db(args, conf)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    store = PrivateStore(path)
+    try:
+        print(json.dumps(run_ingest(store, conf, args.duration, log=None if args.quiet else log)))
+    finally:
+        store.close()
+
+
+def cmd_private_compare(args, cfg):
+    """Stage A on the held-out blocks (what the private observers add), optional training arms, and stage B
+    only from held-out predictions given with --points."""
+    import sqlite3
+    from . import privobs as P
+    from .sources.corescope import iso_to_epoch
+    conf = _private(cfg)
+    path = _private_db(args, conf)
+    if not path.exists():
+        sys.exit(f"{path} does not exist: run private-ingest first")
+    store = P.PrivateStore(path)
+    mesh = sqlite3.connect(Path(args.db).resolve(strict=True).as_uri() + "?mode=ro", uri=True)
+    try:
+        if args.split:
+            manifest = json.loads(Path(args.split).read_text(encoding="utf-8"))
+        else:
+            bounds = store.bounds()
+            start = iso_to_epoch(args.since) if args.since else (bounds[0] if bounds else None)
+            end = iso_to_epoch(args.until) if args.until else (bounds[1] + 1 if bounds else None)
+            if start is None or end is None or start >= end:
+                sys.exit("No private receptions to compare: give --since and --until")
+            sp = conf["split"]
+            manifest = P.make_split(start, end, sp["salt"], float(sp["test_fraction"]), float(sp["block_hours"]))
+        if args.split_out:
+            Path(args.split_out).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+        report = P.compare(mesh, store, manifest, conf)
+        if args.arms:
+            report["arms"] = P.build_arms(args.db, store, args.arms, manifest, conf, P.train_offsets(report))
+        if args.points:
+            points = json.loads(Path(args.points).read_text(encoding="utf-8"))
+            report["model"] = P.model_gain(points, manifest, {o["id"] for o in conf["observers"]} | set(
+                report["held_out"].get("observers", {})), **conf["gate"])
+        else:
+            report["model"] = {"status": "not-measured", "reasons": ["no-held-out-predictions"]}
+    finally:
+        mesh.close()
+        store.close()
+    out = json.dumps(report, indent=1, allow_nan=False)
+    if args.out:
+        Path(args.out).write_text(out + "\n", encoding="utf-8")
+    else:
+        print(out)
 
 
 def cmd_import(args, cfg):
@@ -463,7 +545,25 @@ def main(argv=None):
     p.add_argument("--lat", type=float)
     p.add_argument("--lon", type=float)
     p.add_argument("--duration", type=float, default=None)
+    p.add_argument("--publish", action="store_true", help="private observers pilot (private_observers.enabled): "
+                   "publish receptions and heartbeats to the private broker instead of the local store")
     p.set_defaults(fn=cmd_companion)
+    p = sub.add_parser("private-ingest", help="private observers pilot: store the private broker's messages in private.db")
+    p.add_argument("--private-db", type=Path, help="default: private_observers.db, else private.db beside the store")
+    p.add_argument("--duration", type=float, default=None, help="seconds (default: forever)")
+    p.set_defaults(fn=cmd_private_ingest)
+    p = sub.add_parser("private-compare", help="private observers pilot: ON8AR alone against ON8AR + private observers "
+                       "on held-out blocks")
+    p.add_argument("--private-db", type=Path, help="default: private_observers.db, else private.db beside the store")
+    p.add_argument("--since", help="ISO start (default: first private reception)")
+    p.add_argument("--until", help="ISO end (default: last private reception)")
+    p.add_argument("--split", type=Path, help="reuse a split manifest (same held-out blocks as an earlier run)")
+    p.add_argument("--split-out", type=Path, help="write the split manifest here")
+    p.add_argument("--arms", type=Path, help="build the two training stores (training blocks only) in this new folder")
+    p.add_argument("--points", type=Path, help="held-out predictions of both arms, JSON list of "
+                   "{block, y, p_ref, p_private, rx, tx}, for stage B")
+    p.add_argument("--out", type=Path, help="write the JSON report here instead of stdout")
+    p.set_defaults(fn=cmd_private_compare)
     p = sub.add_parser("import", help="import a JSONL packet log (raw hex + snr/rssi/ts/observer)")
     p.add_argument("file")
     p.add_argument("--source", default="jsonl")
