@@ -66,12 +66,13 @@ DEFAULTS = {
     "max_images": 90,
     "batch_max": 10,                # pictures per presign request
     "min_image_bytes": 15_000,
-    "max_image_bytes": 1_500_000,
-    "max_session_bytes": 100_000_000,
+    "max_image_bytes": 4_000_000,   # a 2560 px picture is 1 to 2.5 MB at the page's first quality
+    "max_session_bytes": 300_000_000,
+    "capture_max_side": 2560,       # longest side the page keeps from the camera (it asks for 4K video)
     "sessions_per_client_day": 8,
     "max_open_sessions": 20,        # sessions uploading at once
     "max_queued": 12,               # scans waiting or processing: beyond, new scans wait
-    "daily_bytes": 2_000_000_000,   # declared bytes a day, all phones together
+    "daily_bytes": 4_000_000_000,   # declared bytes a day, all phones together
     "rate_per_minute": 120,
     "max_finalizing": 4,            # finalizations checking objects at once (HEAD requests)
     "margin_km": 2.0,               # pictures this far beyond the region radius are refused
@@ -95,6 +96,9 @@ DEFAULTS = {
     "match_window_s": 30.0,
     "reconstruct_cmd": None,        # optional external reconstruction, run under the GPU lock
     "reconstruct_timeout_s": 3600,
+    # the command takes the GPU lock itself, only around its own GPU work (recon.py --gpu-lock):
+    # a remote reconstruction then leaves the home card to the coverage maps while it runs elsewhere
+    "reconstruct_locks_gpu": False,
 }
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -466,6 +470,7 @@ class StreetScan:
         return {"enabled": True, "consent_version": o["consent_version"], "min_images": o["min_images"],
                 "max_images": o["max_images"], "batch_max": o["batch_max"], "max_image_bytes": o["max_image_bytes"],
                 "min_image_bytes": o["min_image_bytes"], "max_capture_s": o["max_capture_s"],
+                "capture_max_side": o["capture_max_side"],
                 "max_gps_accuracy_m": o["max_gps_accuracy_m"], "retention_days": o["retention_days"], "states": list(STATES)}
 
     def _auth(self, sid, token, now):

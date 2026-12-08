@@ -70,7 +70,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `alerts.py` | Règles d'alerte partagées et Web Push facultatif (`alerts.json`) |
 | `privobs.py` | Pilote « Observateurs privés », désactivé par défaut : publication MQTT du collecteur Companion ou du firmware observateur MQTT, `private.db` séparée, rapprochement paquet / émission / réception, comparaison avec ON8AR sur des blocs mis de côté (voir [observateurs-prives.md](observateurs-prives.md)) |
 | `scan.py`, `scanwork.py`, `s3.py` | Pilote « Scan de rue », désactivé par défaut : sessions, URL présignées vers un Space privé, file SQLite (`scan.db`), worker et rétention (voir [scan-de-rue.md](scan-de-rue.md)) |
-| `recon.py`, `blur.py` | Reconstruction 3D d’une marche, hors du cœur et dans leurs propres environnements GPU : floutage EgoBlur Gen2, COLMAP, Gaussian splatting, recalage GPS ; lancés par le worker via `reconstruct_cmd` |
+| `recon.py`, `blur.py` | Reconstruction 3D d’une marche, hors du cœur et dans leurs propres environnements GPU : floutage EgoBlur Gen2, COLMAP, Gaussian splatting, recalage GPS ; lancés par le worker via `reconstruct_cmd`. Avec `--remote modal`, seul le floutage reste local : la reconstruction tourne au profil `hd` sur une carte Modal (`deploy/digitalocean/modal_scan.py`), avec repli local |
 
 ### Géographie et terrain
 

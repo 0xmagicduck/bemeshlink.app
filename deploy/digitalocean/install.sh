@@ -80,6 +80,13 @@ if [ "$ROLE" = home ] && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L 
         (set -a; . /etc/brumesh/modal.env; set +a
          cd "$next" && PYTHONPATH="$next" "$APP/gpu-venv/bin/modal" deploy deploy/digitalocean/modal_learned.py >/dev/null) \
             || printf '%s\n' 'Modal deploy failed: the learned layer trains locally.' >&2
+        # Street scans reconstructed on a Modal card (recon.py --remote modal), when the pilot is set
+        # up. The first deploy compiles gsplat into the image (about ten minutes); later ones reuse it.
+        if [ -r /etc/brumesh/scan.env ]; then
+            (set -a; . /etc/brumesh/modal.env; set +a
+             cd "$next" && PYTHONPATH="$next" "$APP/gpu-venv/bin/modal" deploy deploy/digitalocean/modal_scan.py >/dev/null) \
+                || printf '%s\n' 'Modal deploy failed: street scans are reconstructed locally.' >&2
+        fi
     fi
 else
     python=/usr/bin/python3
