@@ -1,5 +1,7 @@
 # BruMesh Insight sur DigitalOcean
 
+La migration de l’origine maison vers DOKS et sa procédure de bascule sont décrites dans le [guide Kubernetes](../doks/README.md).
+
 Le site public est [brumesh.arborisis.com](https://brumesh.arborisis.com). Le fichier Terraform décrit un Droplet Ubuntu 24.04 à Amsterdam avec 4 vCPU et 8 Gio de mémoire, une IP réservée, un pare-feu, un volume ext4 de 50 Gio et le Space privé versionné `brumesh-arborisis-history`. Caddy gère le certificat HTTPS. Le pare-feu ouvre HTTP et HTTPS et limite SSH au CIDR d'administration fourni à Terraform.
 
 ## Collecte et historique

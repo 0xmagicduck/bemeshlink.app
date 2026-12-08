@@ -92,9 +92,27 @@ def backup_regions(s3, bucket, root):
         raise SystemExit("regional backups failed: " + ", ".join(failed))
 
 
+def backup_auxiliary(s3, bucket, root):
+    """Keep the other DOKS SQLite databases in the same private, versioned Space."""
+    failed = []
+    for key, path in {"push": "data/push.db", "private": "data/private.db", "scan": "scan/scan.db"}.items():
+        db = root / path
+        if not db.is_file():
+            continue
+        try:
+            with tempfile.TemporaryDirectory(dir=db.parent) as tmp:
+                backup(s3, bucket, db, Path(tmp), current=f"current/{key}", below=f"/{key}",
+                       status_name=f"archived-{key}.json")
+        except Exception as error:
+            print(f"{key}: {error}", flush=True)
+            failed.append(key)
+    if failed:
+        raise SystemExit("auxiliary backups failed: " + ", ".join(failed))
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=("upload", "backup", "backup-regions", "backup-wardrive", "restore"))
+    p.add_argument("action", choices=("upload", "backup", "backup-regions", "backup-wardrive", "backup-auxiliary", "restore"))
     p.add_argument("path", type=Path, help="bundle directory for upload, database path for backup or restore, "
                                            "regions directory for backup-regions")
     p.add_argument("--prefix", help="object directory below the Space")
@@ -107,6 +125,9 @@ def main():
         return
     if args.action == "backup-regions":
         backup_regions(s3, bucket, args.path)
+        return
+    if args.action == "backup-auxiliary":
+        backup_auxiliary(s3, bucket, args.path)
         return
     if args.action == "backup-wardrive":
         backup_wardrive(s3, bucket, args.path)

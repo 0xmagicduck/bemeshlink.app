@@ -27,6 +27,16 @@ variable "publish_dns" {
   default = true
 }
 
+variable "origin_ipv4_override" {
+  description = "IPv4 du load balancer DOKS après validation de la nouvelle origine."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.origin_ipv4_override == null || can(cidrnetmask("${var.origin_ipv4_override}/32"))
+    error_message = "Indiquez une adresse IPv4 valide."
+  }
+}
+
 locals {
   name   = "brumesh-insight"
   region = "ams3"
@@ -136,7 +146,7 @@ resource "digitalocean_record" "app" {
   domain = local.domain
   type   = "A"
   name   = local.host
-  value  = digitalocean_reserved_ip.public.ip_address
+  value  = coalesce(var.origin_ipv4_override, digitalocean_reserved_ip.public.ip_address)
   ttl    = 300
 }
 
@@ -145,7 +155,7 @@ resource "digitalocean_record" "regions" {
   domain   = local.domain
   type     = "A"
   name     = each.key
-  value    = digitalocean_reserved_ip.public.ip_address
+  value    = coalesce(var.origin_ipv4_override, digitalocean_reserved_ip.public.ip_address)
   ttl      = 300
 }
 

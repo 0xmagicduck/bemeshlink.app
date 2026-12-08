@@ -5,7 +5,7 @@ see docs/scan-de-rue.md), never in the dashboard's standard library core:
 
     blur-venv/bin/python meshinsight/blur.py --models DIR --src DIR --dst DIR --report FILE NNNN.jpg ...
 
-Every picture named is read from ``--src``, its faces and plates are detected on the GPU and
+Every picture named is read from ``--src``, its faces and plates are detected and
 blurred, and the copy is written to ``--dst`` under the same name. Settings lean towards blurring
 too much: thresholds below EgoBlur's camera-rgb defaults (0.674 faces, 0.745 plates), boxes grown
 by 25 %, plates blurred over the whole rectangle. The report lists the models (with their SHA-256)
@@ -81,6 +81,7 @@ def main(argv=None) -> int:
     ap.add_argument("--src", type=Path, required=True)
     ap.add_argument("--dst", type=Path, required=True)
     ap.add_argument("--report", type=Path, required=True)
+    ap.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     ap.add_argument("names", nargs="+")
     args = ap.parse_args(argv)
 
@@ -90,16 +91,16 @@ def main(argv=None) -> int:
     from gen2.script.detectron2.export.torchscript_patch import patch_instances
     from gen2.script.predictor import PATCH_INSTANCES_FIELDS, ClassID, EgoblurDetector
 
-    if not torch.cuda.is_available():
+    if args.device == "cuda" and not torch.cuda.is_available():
         print("no CUDA device", file=sys.stderr)
         return 2
     face_path, plate_path = args.models / FACE_MODEL, args.models / PLATE_MODEL
     resize = {"min_size_test": RESIZE_MIN_GEN2, "max_size_test": RESIZE_MAX_GEN2}
     started = time.time()
     detectors = {
-        "faces": EgoblurDetector(model_path=str(face_path), device="cuda", detection_class=ClassID.FACE,
+        "faces": EgoblurDetector(model_path=str(face_path), device=args.device, detection_class=ClassID.FACE,
                                  score_threshold=FACE_THRESHOLD, nms_iou_threshold=NMS_IOU, resize_aug=resize),
-        "plates": EgoblurDetector(model_path=str(plate_path), device="cuda", detection_class=ClassID.LICENSE_PLATE,
+        "plates": EgoblurDetector(model_path=str(plate_path), device=args.device, detection_class=ClassID.LICENSE_PLATE,
                                   score_threshold=PLATE_THRESHOLD, nms_iou_threshold=NMS_IOU, resize_aug=resize),
     }
     args.dst.mkdir(parents=True, exist_ok=True)
@@ -112,7 +113,7 @@ def main(argv=None) -> int:
             if image is None:
                 per.append({"name": name, "ok": False})
                 continue
-            tensor = torch.from_numpy(image.transpose(2, 0, 1).copy()).to("cuda")
+            tensor = torch.from_numpy(image.transpose(2, 0, 1).copy()).to(args.device)
             found = {}
             for kind, det in detectors.items():
                 res = det.run(tensor)

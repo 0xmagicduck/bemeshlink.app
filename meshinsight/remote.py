@@ -18,6 +18,7 @@ without Modal."""
 from __future__ import annotations
 
 import json
+import os
 import pickle
 import sys
 import zlib
@@ -58,7 +59,7 @@ def read_result(raw: bytes) -> dict | None:
 
 
 def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider: str = "modal",
-        app: str = APP) -> dict | None:
+        app: str | None = None) -> dict | None:
     """learn.fit run remotely, or None (the caller then trains locally)."""
     if provider != "modal":
         print(f"[learned] unknown remote {provider!r}: training locally", file=sys.stderr)
@@ -70,7 +71,7 @@ def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider
         return None
     try:
         payload = job(base, links, locs, geo, cfg, device)
-        raw = modal.Function.from_name(app, FUNCTION).remote(payload)
+        raw = modal.Function.from_name(app or os.environ.get("BRUMESH_MODAL_APP", APP), FUNCTION).remote(payload)
         return read_result(raw)
     except Exception as exc:      # any failure of the remote side falls back to the local card
         print(f"[learned] remote training failed: {exc!r}", file=sys.stderr)
