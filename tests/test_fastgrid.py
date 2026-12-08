@@ -153,6 +153,48 @@ class TestEngine(unittest.TestCase):
                     for g, e in zip(got, expected):
                         self.assertAlmostEqual(float(g), e, delta=2e-4 if B.gpu else 1e-7)
 
+    def test_wardrive_evaluation_matches_with_link_losses_ahead(self):
+        """wardrive.evaluate computes its link losses ahead on the array engine: the section is the
+        pure Python one, decisions included."""
+        from meshinsight import wardrive as WD
+        R0, _ = scene(learned=False)
+        RL, rng = scene(learned=True)
+        P = Proj(*CENTER)
+        now = 1_796_000_000
+        samples = []
+        for k in range(160):
+            lat, lon = P.ll(rng.uniform(-12, 12), rng.uniform(-12, 12))
+            samples.append({"type": "TX", "lat": lat, "lon": lon, "ts": now - 86400 * (k % 5) + k, "ok": int(rng.random() < 0.55),
+                            "contributor": "sim", "contact": f"{k // 40:08X}", "external_antenna": int(k % 17 == 0),
+                            "radio_freq": None, "hears": []})
+        nodes = {n[0]: (n[3], n[4], n[5], n[6], n[0]) for n in RL.nodes}
+
+        def run(engine):
+            return WD.evaluate(samples, model=MODEL, reach=R0, reach_learned=RL, nodes=nodes, base_db=-20.0, spread_db=6.0,
+                               center=CENTER, radius_km=15, band=(869.618, 62.5, 8), now=now,
+                               cfg={"min_learned_pings": 20}, engine=engine)
+
+        def same(a, b, path=""):
+            if isinstance(a, dict):
+                self.assertEqual(sorted(a), sorted(b), path)
+                for k in a:
+                    same(a[k], b[k], f"{path}.{k}")
+            elif isinstance(a, list):
+                self.assertEqual(len(a), len(b), path)
+                for i, (x, y) in enumerate(zip(a, b)):
+                    same(x, y, f"{path}[{i}]")
+            elif isinstance(a, float) and not isinstance(b, bool):
+                self.assertAlmostEqual(a, b, delta=max(2e-3, 1e-6 * abs(a)), msg=path)
+            else:
+                self.assertEqual(a, b, path)
+
+        ref = run(None)
+        self.assertTrue(ref["ok"])
+        self.assertTrue(ref["learned"]["held_out"], ref["learned"])
+        for B in BACKENDS:
+            with self.subTest(backend=B.name):
+                same(run(B), ref)
+
     def test_grid_matches_the_python_grid(self):
         for learned in (False, True):
             R, _ = scene(learned=learned)

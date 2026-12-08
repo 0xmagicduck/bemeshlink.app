@@ -50,7 +50,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import decoder
+from . import accel, decoder
 from .ed25519 import verify as ed_verify
 from .geo import haversine_km
 from .radio import Phi, mean_snr, p_open
@@ -904,7 +904,7 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
 
 def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
              center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None,
-             reach_folds: dict | None = None, exclude=None) -> dict:
+             reach_folds: dict | None = None, exclude=None, engine="auto") -> dict:
     """The wardrive section of the report: the coverage model against the pings.
 
     ``reach``: a coverage.Reach on the main mesh (its terrain, clutter and projection are used);
@@ -914,7 +914,9 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     ``street_folds``), which score that fold's pings when the layer trained on discoveries;
     ``nodes``: every located live repeater {pk: (lat, lon, tx_effect, rx_effect, name)}, to
     resolve the hop prefixes heard; ``base_db``: the street device's offset; ``band``: the
-    region's (MHz, kHz, SF); ``exclude``: whether a sample's block trained an applied location."""
+    region's (MHz, kHz, SF); ``exclude``: whether a sample's block trained an applied location;
+    ``engine``: the array backend that computes the link losses ahead ("auto": accel.backend(),
+    None: pure Python, the reference)."""
     from .coverage import GH, sector_of
     o = {**DEFAULTS, **(cfg or {})}
     kept, counts = kept_samples(samples, center, radius_km, band, float(o["margin_km"]))
@@ -969,29 +971,32 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     zmax = GH[5][-1][0]
     fold = {id(s): fold_of(P, s["lat"], s["lon"], o) for s in tx}
 
-    def build(rc, by_fold=None):
-        """Every ping's g(e) table under the coverage model ``rc`` (its tau, its link losses), or
-        under ``by_fold[fold]`` for the pings of a fold that has its own model."""
+    def plan(rc, by_fold=None):
+        """[(ping, its model, the model's cut)] in build order."""
         out, cuts = [], {}
         for s in tx:
             r = (by_fold or {}).get(fold[id(s)], rc)
             if id(r) not in cuts:
                 cuts[id(r)] = r._cut(base_db + o["max_shift_db"] + 6.0, zmax, sigma)
-            out.append(build_one(r, s, r.model["tau"], cuts[id(r)]))
+            out.append((s, r, cuts[id(r)]))
         return out
 
-    def build_one(rc, s, tau, cut):
-        g = _Ping()
-        g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
-        g.who, g.day = s.get("contact") or s["contributor"], s["ts"] // 86400
-        g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
-        g.ext = bool(s.get("external_antenna"))
+    def build(rc, by_fold=None):
+        """Every ping's g(e) table under the coverage model ``rc`` (its tau, its link losses), or
+        under ``by_fold[fold]`` for the pings of a fold that has its own model."""
+        todo = plan(rc, by_fold)
+        prefill(todo)
+        return [build_one(r, s, r.model["tau"], cut) for s, r, cut in todo]
+
+    def near(rc, s, tau, cut):
+        """The device level at ``s`` and the repeaters a handheld there might reach before the
+        link loss, [(node index, node, d, dx, dy, b, p_open)]: the hopeless ones over open
+        ground are left out."""
         x, y = P.xy(s["lat"], s["lon"])
-        g.fold = fold[id(s)]
-        g.dev = rc.offset(s["lat"], s["lon"], "street") - rc.table["street"][0] + base_db
-        e_max = g.dev + o["max_shift_db"] + zmax * sigma
-        sectors = defaultdict(list)
-        for node in rc.nodes:
+        dev = rc.offset(s["lat"], s["lon"], "street") - rc.table["street"][0] + base_db
+        e_max = dev + o["max_shift_db"] + zmax * sigma
+        out = []
+        for k, node in enumerate(rc.nodes):
             pk, vx, vy, vlat, vlon, t_eff, r_eff = node
             dx, dy = vx - x, vy - y
             d = math.hypot(dx, dy)
@@ -999,8 +1004,49 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
                 continue
             b = mean_snr(m, d, min(t_eff, r_eff), 0.0) - m["c"]
             po = p_open(m, d)
-            if po * Phi((b + e_max + rc.learned.max_up) / tau) < 1e-3:     # hopeless even over open ground
+            if po * Phi((b + e_max + rc.learned.max_up) / tau) < 1e-3:
                 continue
+            out.append((k, node, d, dx, dy, b, po))
+        return dev, e_max, out
+
+    B = accel.backend() if engine == "auto" else engine
+
+    def prefill(todo):
+        """The link losses build_one will ask for, all at once on the array engine: one terrain
+        profile and one pass of the learned trees per pair took 90 % of the stage in Python
+        (140 s for an instance with 1,200 pings and 900 trees). Each cache key gets the losses
+        of the first ping that asks for it, as in build_one, the terrain in FP64."""
+        if B is None:
+            return
+        req: dict = {}
+        for s, r, cut in todo:
+            for k, node, d, *_ in near(r, s, r.model["tau"], cut)[2]:
+                key = (id(r), round(s["lat"], 3), round(s["lon"], 3), node[0])
+                if key not in losses:
+                    req.setdefault(id(r), (r, {}))[1].setdefault(key, (s["lat"], s["lon"], k, d))
+        if not req:
+            return
+        from .fastgrid import ArrayReach
+        xp, f64 = B.xp, B.np.float64
+        with accel.gpu_lock(B):
+            for r, pairs in req.values():
+                lat, lon, ni, d = zip(*pairs.values())
+                loss, _ = ArrayReach(B, r).link_loss(xp.asarray(lat, dtype=f64), xp.asarray(lon, dtype=f64),
+                                                    xp.asarray(ni, dtype=B.np.int64), xp.asarray(d, dtype=f64),
+                                                    HANDHELD_HEIGHT_M, exact=True)
+                losses.update(zip(pairs, (float(v) for v in B.asnumpy(loss))))
+            B.free()
+
+    def build_one(rc, s, tau, cut):
+        g = _Ping()
+        g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
+        g.who, g.day = s.get("contact") or s["contributor"], s["ts"] // 86400
+        g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
+        g.ext = bool(s.get("external_antenna"))
+        g.fold = fold[id(s)]
+        g.dev, e_max, cand = near(rc, s, tau, cut)
+        sectors = defaultdict(list)
+        for _, node, d, dx, dy, b, po in cand:
             b -= link_loss(rc, s["lat"], s["lon"], node, d)
             if po * Phi((b + e_max) / tau) < 1e-3:
                 continue
