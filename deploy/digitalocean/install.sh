@@ -101,6 +101,8 @@ systemctl restart $apis
 systemctl enable --now brumesh-regions.timer
 # Street scan pilot: never enabled here (see the README); a running worker picks up the new release.
 systemctl try-restart brumesh-scan-worker.service
+# Private observers pilot: never enabled here (private-broker.sh, see the README); a running ingest takes the new release.
+systemctl try-restart brumesh-private-ingest.service
 if [ "$ROLE" = home ]; then
     systemctl enable caddy
     systemctl reload-or-restart caddy

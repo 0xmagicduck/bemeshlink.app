@@ -39,6 +39,34 @@ Heltec (firmware Companion)     collecteur (companion --publish)        broker M
 
 `listening: true` exige quatre conditions : le lien série est ouvert, la radio répond à `GET_STATS` (ou à la batterie sur un firmware plus ancien), son profil radio est celui attendu (`private_observers.radio`, si renseigné) et son compteur de réception a bougé depuis moins de `stall_s` (15 min). Sinon, `reasons` explique l’échec : `disconnected`, `no_reply`, `radio_profile`, `radio_profile_unknown` ou `rx_stalled`. Le message porte aussi `uptime_s` (redémarrages de la radio), `noise_floor`, `rx_air_s`, `rx_counter` et la tension de batterie. Le broker publie le testament (`state: offline`, `lwt: true`) quand le collecteur disparaît.
 
+## Firmware observateur MQTT (sans collecteur)
+
+Un observateur peut aussi tourner sur le [firmware observateur MQTT](https://observer.gessaman.com/) (build répéteur ou compagnon). Il publie lui-même par son WiFi, sans ordinateur branché. Le build **compagnon** ne répète rien et n’envoie d’advert que sur demande de l’application : il convient à l’écoute seule. Le build répéteur retransmet par défaut (`set repeat off`).
+
+Une case « custom » du firmware publie vers le broker du pilote, sous `brumesh/private/<CLÉ PUBLIQUE>/packets` et `/status`. L’observateur est déclaré dans la configuration avec sa clé publique et l’intervalle de son statut :
+
+```json
+{"id": "be-bru-arb-obs01", "placement": "fixed", "pubkey": "<64 hex>", "status_interval_s": 60, "antenna": "McGill 9 dBi", "gain_dbi": 9}
+```
+
+Le format diffère de celui du collecteur, et l’ingestion en tient compte :
+
+- **Heure.** Le firmware horodate au moment où il **publie** (son horloge, réglée par NTP), après sa file d’attente (`ts_source: "publish"`). Le lien montant actif, l’écart avec la réception est de quelques dizaines de millisecondes. Un paquet mis en file pendant une coupure WiFi arrive en retard : s’il suit une émission ON8AR identique de moins de `match.late_s` (120 s), il reste ambigu (`late_publish`) au lieu de compter comme une nouvelle émission.
+- **Doublons.** Pas de session ni de numéro de séquence. Une relivraison MQTT est le même message. Une republication après un envoi raté porte les mêmes octets, le même SNR et le même RSSI à quelques secondes près : à moins de 30 s, c’est la même réception.
+- **Émissions propres.** Les paquets `direction: "tx"` (ses adverts) sont ignorés : ce ne sont pas des réceptions.
+- **Heartbeat.** Le statut périodique (`mqtt.interval`, 5 min par défaut, 1 min conseillé) devient le heartbeat. Il est à l’écoute s’il est `online`, sur le profil radio attendu, et si son compteur `packets_received` a bougé depuis moins de `stall_s`. Sans `stats`, rien ne montre que la radio entend : pas d’écoute. Un `uptime_secs` qui recule marque un redémarrage. Le firmware n’a pas de dernière volonté MQTT : un observateur qui se tait sort simplement de l’exposition après 2,5 intervalles.
+
+Réglages côté carte (port série à 115200 bauds). Les cartes sans PSRAM, comme la Heltec V3, tiennent au plus deux cases TLS ; une case `wss://` vers le broker remplace donc l’une des deux cases Let’s Mesh par défaut :
+
+```
+set mqtt1.preset custom
+set mqtt1.server wss://brumesh.arborisis.com:443/mqtt
+set mqtt1.username obs-be-bru-arb-obs01
+set mqtt1.password <mot de passe du compte>
+set mqtt1.topic brumesh/private/{device}/{type}
+set mqtt.interval 1
+```
+
 ## Paquet, émission, réception
 
 | | Définition | Exemple |
@@ -67,7 +95,7 @@ L’exposition d’un observateur vient uniquement de ses heartbeats. Elle couvr
 
 ## Mise en place
 
-1. **Broker.** Un Mosquitto privé en TLS, un compte par observateur et un compte pour l’ingestion, avec une ACL qui limite chacun à son sujet :
+1. **Broker.** En production, `deploy/digitalocean/private-broker.sh` installe Mosquitto sur le serveur d’origine, à l’écoute de la boucle locale seulement : les observateurs passent par `wss://brumesh.arborisis.com/mqtt` (TLS sur le Droplet, WireGuard, puis Caddy), l’ingestion par `127.0.0.1:1883`. Voir [deploy/digitalocean/README.md](../deploy/digitalocean/README.md). Ailleurs, un Mosquitto privé en TLS, un compte par observateur et un compte pour l’ingestion, avec une ACL qui limite chacun à son sujet :
    ```
    user heltec-terrasse
    topic write brumesh/private/bru-terrasse-heltec/#
@@ -106,7 +134,7 @@ Le pilote ne produit pas lui-même les notes de l’étape B : c’est la procha
 
 ## Limites connues
 
-- L’heure d’une réception privée est celle du collecteur, pas celle de la radio. La latence USB est de quelques millisecondes, bien en dessous de la seconde d’ON8AR.
+- L’heure d’une réception privée est celle du collecteur, pas celle de la radio. La latence USB est de quelques millisecondes, bien en dessous de la seconde d’ON8AR. Avec le firmware observateur, c’est l’heure de publication : juste après la réception quand le WiFi tient, en retard après une coupure.
 - Deux répéteurs qui partagent un préfixe et retransmettent les mêmes octets à moins d’une seconde d’intervalle se confondent dans les horodatages d’ON8AR. L’erreur va toujours dans le même sens : elle sous-compte les émissions et n’en ajoute jamais.
 - `mesh.db` ne conserve pas le chemin des TRACE : un TRACE qu’ON8AR a entendu reste ambigu.
 - Le modèle radio place tous les observateurs fixes à la même hauteur. `height_m` est enregistré, mais pas encore utilisé.

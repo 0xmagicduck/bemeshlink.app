@@ -10,6 +10,13 @@ companion's RX log frame holds SNR, RSSI and the packet bytes but no radio times
 the collector's clock when the frame was read (``ts_source: "collector"``). Heartbeats say whether the radio
 is really listening: link up, radio answering, expected radio profile, receive counter moving.
 
+An observer can also run the MeshCore observer firmware (agessaman's MQTT observer, repeater or companion
+build), which publishes over its own WiFi to ``<prefix>/<PUBLIC_KEY>/packets`` and ``/status`` with a custom
+broker slot. Its messages carry no session or sequence number and the device clock (NTP) at the moment it
+publishes, after its queue (``ts_source: "publish"``): a redelivery is the same message, a republication the
+same frame, SNR and RSSI within seconds, and a frame queued during an outage arrives late. Its periodic
+status becomes the heartbeat: online, expected radio profile, receive counter moving.
+
 Three things are kept apart:
 
 - packet: the MeshCore hash (payload type and payload), what ``packets`` holds;
@@ -39,13 +46,20 @@ import sys
 import time
 import uuid
 from collections import Counter, defaultdict
+from datetime import datetime
 from pathlib import Path
 
 from . import __version__, decoder
 from .store import Store
 
 COLLECTOR = f"meshinsight-companion/{__version__}"
-TS_SOURCES = ("collector", "radio")
+# collector: the companion collector's host clock when the radio handed it the frame; publish: the observer
+# firmware's own clock when it sent the MQTT message, after its queue (late when the uplink was down)
+TS_SOURCES = ("collector", "radio", "publish")
+FIRMWARE = "meshcore-observer-firmware"   # agessaman's MQTT observer firmware (repeater or companion builds)
+PUBKEY_RE = re.compile(r"^[0-9A-Fa-f]{64}$")
+FW_STATUS_S = 300.0                # the firmware's status interval by default (mqtt.interval, 1 to 60 minutes)
+FW_REPEAT_S = 30.0                 # the same frame, SNR and RSSI again this soon: a republished message
 # 48 characters at most: the analyzer takes a 64-hex observer id for a repeater's public key (analysis.load),
 # and a receive-only companion must never enter the relay candidates.
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,47}$")
@@ -63,7 +77,10 @@ DEFAULTS = {
     "heartbeat_s": 30.0,
     "stall_s": 900.0,              # receive counter frozen this long: not listening (0 disables)
     "radio": None,                 # expected profile "MHz,kHz,sf,cr"; another one is not listening to this mesh
-    "observers": [],               # [{"id", "name", "placement": "fixed", "lat", "lon", "height_m", "antenna", "gain_dbi"}]
+    # [{"id", "name", "placement": "fixed", "lat", "lon", "height_m", "antenna", "gain_dbi"}]; an observer on the
+    # MeshCore observer firmware adds "pubkey" (its 64-hex public key, the topic's device segment) and
+    # "status_interval_s" (its mqtt.interval in seconds)
+    "observers": [],
     "match": {
         "k": 4.0,                  # tolerance: k robust spreads of the clock residual, plus a floor
         "floor_s": 0.5,
@@ -73,6 +90,7 @@ DEFAULTS = {
         "near_factor": 3.0,        # a second emission this close makes a reception ambiguous
         "min_calibration": 20,
         "calibration_span_s": 20.0,
+        "late_s": 120.0,           # publish-time stamps: an earlier ON8AR emission this close may be the same one
     },
     "split": {"salt": "brumesh-private-v1", "test_fraction": 0.3, "block_hours": 24},
     "gate": {"min_blocks": 5, "min_points": 200},
@@ -99,7 +117,7 @@ def _merge(base: dict, over: dict) -> dict:
 def settings(cfg: dict) -> dict:
     """The pilot's settings over DEFAULTS, validated (ValueError)."""
     conf = _merge(DEFAULTS, cfg.get("private_observers") or {})
-    seen = set()
+    seen, keys = set(), set()
     for o in conf["observers"]:
         oid = o.get("id") if isinstance(o, dict) else None
         if not isinstance(oid, str) or not ID_RE.match(oid):
@@ -112,6 +130,17 @@ def settings(cfg: dict) -> dict:
         for key in ("lat", "lon", "height_m", "gain_dbi"):
             if o.get(key) is not None and _num(o[key]) is None:
                 raise ValueError(f"private observer {oid}: {key} must be a number")
+        pk = o.get("pubkey")
+        if pk is not None:
+            if not isinstance(pk, str) or not PUBKEY_RE.match(pk):
+                raise ValueError(f"private observer {oid}: pubkey must be the radio's 64-hex public key")
+            if pk.upper() in keys:
+                raise ValueError(f"private observer {oid}: public key listed twice")
+            keys.add(pk.upper())
+        if o.get("status_interval_s") is not None:
+            v = _num(o["status_interval_s"])
+            if v is None or not 60 <= v <= 3600:
+                raise ValueError(f"private observer {oid}: status_interval_s must be the firmware's mqtt.interval, 60 to 3600 s")
     if conf["radio"] is not None and decoder.parse_radio(conf["radio"]) is None:
         raise ValueError("private_observers.radio must read 'MHz,kHz,sf,cr'")
     for key, low in (("heartbeat_s", 1.0), ("stall_s", 0.0)):
@@ -129,6 +158,25 @@ def observer_ids(conf: dict) -> set[str] | None:
 
 def topics(prefix: str, observer: str) -> tuple[str, str]:
     return f"{prefix}/{observer}/rx", f"{prefix}/{observer}/status"
+
+
+def firmware_observers(conf: dict) -> dict[str, dict]:
+    """Observers on the MeshCore observer firmware, by upper-case public key (their topic's device segment),
+    with what judging their status needs."""
+    return {o["pubkey"].upper(): {"id": o["id"], "interval_s": _num(o.get("status_interval_s")) or FW_STATUS_S,
+                                  "radio": conf["radio"], "stall_s": conf["stall_s"]}
+            for o in conf["observers"] if o.get("pubkey")}
+
+
+def _iso_ts(v) -> float | None:
+    """Epoch seconds from the firmware's ISO 8601 stamps, which always carry their UTC offset."""
+    if not isinstance(v, str):
+        return None
+    try:
+        d = datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d.timestamp() if d.tzinfo is not None else None
 
 
 def radio_string(self_info: dict | None) -> str | None:
@@ -306,6 +354,7 @@ CREATE TABLE IF NOT EXISTS receptions (
 );
 CREATE INDEX IF NOT EXISTS ix_receptions_ts ON receptions(ts);
 CREATE INDEX IF NOT EXISTS ix_receptions_hash ON receptions(hash);
+CREATE INDEX IF NOT EXISTS ix_receptions_observer_hash ON receptions(observer, hash);
 CREATE TABLE IF NOT EXISTS heartbeats (
     id INTEGER PRIMARY KEY,
     msg_key TEXT NOT NULL UNIQUE,
@@ -332,6 +381,7 @@ class PrivateStore:
         self.conn = sqlite3.connect(str(self.path), timeout=60)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        self._radios: dict[str, str | None] = {}
 
     def close(self):
         self.conn.commit()
@@ -362,13 +412,16 @@ class PrivateStore:
         return "rejected:" + reason
 
     def ingest(self, topic: str, payload: bytes | str, source: str, received: float,
-               allowed: set[str] | None = None) -> str:
+               allowed: set[str] | None = None, firmware: dict[str, dict] | None = None) -> str:
         """Store one broker message: 'new', 'duplicate' (a redelivery), 'conflict' (same key, other
-        content: kept as first received) or 'rejected:<reason>'."""
+        content: kept as first received), 'ignored' (an observer firmware's own transmission) or
+        'rejected:<reason>'. ``firmware``: firmware_observers(conf), the only firmware publishers accepted."""
         try:
             msg = json.loads(payload if isinstance(payload, str) else payload.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             return self._reject("json")
+        if isinstance(msg, dict) and msg.get("v") is None and "origin_id" in msg:
+            return self._firmware(topic, msg, source, received, firmware or {})
         if not isinstance(msg, dict) or msg.get("v") != 1:
             return self._reject("version")
         kind, observer, session = msg.get("kind"), msg.get("observer"), msg.get("session")
@@ -452,6 +505,111 @@ class PrivateStore:
         self._bump("new:status")
         return "new"
 
+    # ---------------------------------------------------------------------------------- observer firmware
+    def _firmware(self, topic, msg, source, received, firmware) -> str:
+        """A message of the MeshCore observer firmware: ``<prefix>/<PUBLIC_KEY>/packets`` or ``/status``.
+        It has no session or sequence number and stamps the moment it publishes, so a redelivery is the same
+        message and a republication the same frame, SNR and RSSI a few seconds later."""
+        parts, pk = topic.split("/"), msg.get("origin_id")
+        if (len(parts) < 3 or parts[-1] not in ("packets", "status") or not isinstance(pk, str)
+                or not PUBKEY_RE.match(pk) or parts[-2].upper() != pk.upper()):
+            return self._reject("topic")
+        obs = firmware.get(pk.upper())
+        if obs is None:
+            return self._reject("unknown_observer")
+        ts = _iso_ts(msg.get("timestamp"))
+        if ts is None or ts > received + MAX_FUTURE_S or ts < received - MAX_AGE_S:
+            return self._reject("ts")
+        if parts[-1] == "packets":
+            return self._fw_packet(msg, obs, pk.upper(), round(ts, 3), source, received)
+        return self._fw_status(msg, obs, pk.upper(), ts, source, received)
+
+    def _fw_radio(self, observer: str) -> str | None:
+        if observer not in self._radios:
+            r = self.conn.execute("SELECT detail_json FROM heartbeats WHERE observer=? ORDER BY ts DESC LIMIT 1",
+                                  (observer,)).fetchone()
+            self._radios[observer] = json.loads(r[0] or "{}").get("radio") if r else None
+        return self._radios[observer]
+
+    def _fw_packet(self, msg, obs, pk, ts, source, received) -> str:
+        if msg.get("direction") != "rx":
+            self._bump("ignored:tx")        # its own transmissions (adverts) are not receptions
+            return "ignored"
+        raw = msg.get("raw")
+        if not isinstance(raw, str):
+            return self._reject("raw")
+        try:
+            pkt = decoder.decode(raw)
+        except decoder.DecodeError:
+            return self._reject("decode")
+        snr, rssi, raw_hex = _num(msg.get("SNR")), _num(msg.get("RSSI")), pkt.raw.hex()
+        digest = hashlib.sha256(f"{msg.get('timestamp')}|{raw_hex}|{snr}|{rssi}".encode()).hexdigest()[:24]
+        key = f"{obs['id']}:fw:{digest}"
+        row = self.conn.execute(
+            """SELECT msg_key FROM receptions WHERE msg_key=? OR (observer=? AND hash=? AND raw_hex=?
+                   AND snr IS ? AND rssi IS ? AND ts BETWEEN ? AND ?) LIMIT 1""",
+            (key, obs["id"], pkt.hash, raw_hex, snr, rssi, ts - FW_REPEAT_S, ts + FW_REPEAT_S)).fetchone()
+        if row is not None:
+            self.conn.execute("UPDATE receptions SET deliveries = deliveries + 1 WHERE msg_key=?", (row["msg_key"],))
+            self._bump("duplicate:rx")
+            return "duplicate"
+        self.conn.execute(
+            """INSERT INTO receptions(msg_key, observer, session, seq, hash, raw_hex, path, hops, hash_size,
+                   route_type, payload_type, ts, ts_source, snr, rssi, radio, radio_pubkey, collector, source, received)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (key, obs["id"], "fw", 0, pkt.hash, raw_hex, ",".join(pkt.path), len(pkt.path), pkt.hash_size,
+             pkt.route_type, pkt.payload_type, ts, "publish", snr, rssi, self._fw_radio(obs["id"]), pk, FIRMWARE,
+             source, received))
+        self._bump("new:rx")
+        return "new"
+
+    def _fw_status(self, msg, obs, pk, ts, source, received) -> str:
+        """The firmware's status becomes a heartbeat. Listening needs 'online', the expected radio profile and
+        a receive counter that moved within stall_s; without stats nothing shows the radio hears."""
+        oid, key = obs["id"], f"{obs['id']}:fw:status:{msg.get('timestamp')}"
+        if self.conn.execute("SELECT 1 FROM heartbeats WHERE msg_key=?", (key,)).fetchone():
+            self.conn.execute("UPDATE heartbeats SET deliveries = deliveries + 1 WHERE msg_key=?", (key,))
+            self._bump("duplicate:status")      # the retained status, sent again on every subscription
+            return "duplicate"
+        stats = msg.get("stats") if isinstance(msg.get("stats"), dict) else {}
+        radio = msg.get("radio") if isinstance(msg.get("radio"), str) else None
+        uptime, counter = _num(stats.get("uptime_secs")), _num(stats.get("packets_received"))
+        prev = self.conn.execute("SELECT ts, uptime_s, detail_json FROM heartbeats WHERE observer=? AND ts < ? "
+                                 "ORDER BY ts DESC LIMIT 1", (oid, ts)).fetchone()
+        pd = json.loads(prev["detail_json"] or "{}") if prev else {}
+        rebooted = bool(prev) and uptime is not None and prev["uptime_s"] is not None and uptime < prev["uptime_s"]
+        moved = ts
+        if prev and not rebooted and counter is not None and counter == _num(pd.get("rx_counter")):
+            moved = _num(pd.get("rx_moved")) or prev["ts"]
+        online = msg.get("status") == "online"
+        reasons = [] if online else ["offline"]
+        if obs["radio"]:
+            same = same_profile(radio, obs["radio"])
+            if same is None:
+                reasons.append("radio_profile_unknown")
+            elif not same:
+                reasons.append("radio_profile")
+        if counter is None:
+            reasons.append("no_stats")
+        elif obs["stall_s"] and ts - moved > obs["stall_s"]:
+            reasons.append("rx_stalled")
+        listening = not reasons
+        detail = {"reasons": reasons, "stall_s": obs["stall_s"], "rebooted": rebooted, "radio": radio,
+                  "radio_pubkey": pk, "rx_counter": counter, "rx_moved": moved,
+                  "noise_floor": _num(stats.get("noise_floor")), "rx_air_s": _num(stats.get("rx_air_secs")),
+                  "battery_mv": _num(stats.get("battery_mv")), "queue_len": _num(stats.get("queue_len")),
+                  "repeat": msg.get("repeat"), "model": msg.get("model"),
+                  "firmware_version": msg.get("firmware_version"), "collector": FIRMWARE}
+        self.conn.execute(
+            """INSERT INTO heartbeats(msg_key, observer, session, seq, ts, ts_source, listening, state, interval_s,
+                   uptime_s, detail_json, source, received) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (key, oid, "fw", None, ts, "publish", int(listening),
+             "listening" if listening else "not_listening" if online else "offline", obs["interval_s"], uptime,
+             json.dumps(detail, separators=(",", ":"), default=str), source, received))
+        self._radios[oid] = radio
+        self._bump("new:status")
+        return "new"
+
     # ------------------------------------------------------------------------------------------ reads
     def statuses(self) -> dict[str, list[dict]]:
         out = defaultdict(list)
@@ -479,23 +637,23 @@ def run_ingest(store: PrivateStore, conf: dict, duration_s: float | None = None,
     """Subscribe to every private observer's topics (QoS 1, persistent session, so the broker keeps
     messages while the ingest is down) and store them. Redeliveries are counted, never stored twice."""
     from queue import Empty, SimpleQueue
-    prefix, allowed = conf["topic_prefix"], observer_ids(conf)
+    prefix, allowed, firmware = conf["topic_prefix"], observer_ids(conf), firmware_observers(conf)
     b = conf["broker"]
     source = f"mqtt:{b['host']}:{b['port']}"
     pending, outcome = SimpleQueue(), Counter()
     client = mqtt_client(conf, conf["ingest_client_id"], clean_session=False)
 
     def on_connect(client, userdata, flags, rc, *args):
-        for t in (f"{prefix}/+/rx", f"{prefix}/+/status"):
+        for t in (f"{prefix}/+/rx", f"{prefix}/+/status", f"{prefix}/+/packets"):
             client.subscribe(t, qos=1)
         if log:
-            log(f"[private] connected rc={rc}, subscribed {prefix}/+/rx|status")
+            log(f"[private] connected rc={rc}, subscribed {prefix}/+/rx|status|packets")
 
     def on_message(client, userdata, msg):
         pending.put((msg.topic, bytes(msg.payload), time.time()))
 
     def consume(item):
-        outcome[store.ingest(item[0], item[1], source, item[2], allowed).split(":")[0]] += 1
+        outcome[store.ingest(item[0], item[1], source, item[2], allowed, firmware).split(":")[0]] += 1
 
     client.on_connect, client.on_message = on_connect, on_message
     store.upsert_observers(conf["observers"])
@@ -656,7 +814,11 @@ def match(ref: list[dict], private: list[dict], opts: dict | None = None) -> dic
             cands = [i for i, d in enumerate(dist) if d <= tol]
             near = [i for i, d in enumerate(dist) if d <= o["near_factor"] * tol]
             if not near:
-                alone.append((t, x))
+                if x.get("ts_source") == "publish" and any(0 < t - c["t1"] <= o["late_s"] for c in clusters):
+                    # stamped when published: a frame queued while the uplink was down comes late
+                    classes[x["key"]] = {"class": "ambiguous", "reason": "late_publish"}
+                else:
+                    alone.append((t, x))
             elif len(cands) == 1 and len(near) == 1 and clusters[cands[0]]["n"] == 1:
                 tentative[x["key"]] = (cands[0], x)
             else:

@@ -31,6 +31,14 @@
 	}
 }
 
+# Private observers pilot: the MQTT broker's WebSocket listener, on the loopback (private-broker.sh). Without
+# the broker the path answers 502; the observers' passwords and ACL live in Mosquitto.
+(mesh-private-mqtt) {
+	handle /mqtt {
+		reverse_proxy 127.0.0.1:9001
+	}
+}
+
 (mesh-brussels) {
 	handle /healthz {
 		header Cache-Control no-store

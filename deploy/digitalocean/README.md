@@ -161,6 +161,28 @@ systemctl start --no-block brumesh-regions.service
 journalctl -fu brumesh-regions.service
 ```
 
+## Pilote « Observateurs privés »
+
+Désactivé par défaut ([docs/observateurs-prives.md](../../docs/observateurs-prives.md)). Les réceptions vont dans `/srv/brumesh/data/private.db`, jamais dans `mesh.db` ni dans le tableau de bord. `install.sh` installe `brumesh-private-ingest.service` sans l’activer ; l’unité ne démarre que si `/etc/brumesh/private.env` existe.
+
+Mise en place sur le serveur d’origine, en root, depuis la release :
+
+```sh
+sh deploy/digitalocean/private-broker.sh setup     # Mosquitto (boucle locale), compte d'ingestion, /etc/brumesh/private.env
+printf '%s\n' "$MOT_DE_PASSE" | sh deploy/digitalocean/private-broker.sh add obs-be-bru-arb-obs01 <CLÉ PUBLIQUE>
+```
+
+Chaque compte d’observateur ne peut publier que sous `brumesh/private/<sa clé publique>/`. Les observateurs se connectent à `wss://brumesh.arborisis.com/mqtt` : le Droplet termine le TLS, Caddy (bloc `mesh-private-mqtt` de `mesh.caddy`) relaie vers l’écouteur WebSocket de Mosquitto. Aucun port supplémentaire n’est ouvert.
+
+Ajoutez ensuite le bloc `private_observers` à `/etc/brumesh/config.json` (`enabled: true`, broker `127.0.0.1`, port `1883`, `tls: false`, `username: meshinsight-ingest`, et les observateurs avec leur `pubkey`), puis :
+
+```sh
+systemctl enable --now brumesh-private-ingest.service
+journalctl -fu brumesh-private-ingest.service
+```
+
+Pour retirer un observateur : `sh deploy/digitalocean/private-broker.sh remove obs-<id>`.
+
 ## Pilote « Scan de rue »
 
 Désactivé par défaut. La configuration du bucket (privé, non versionné, sans CDN), la clé à accès limité, le CORS (`scan-cors.xml`), le cycle de vie (`scan-lifecycle.xml`), le bloc de configuration (`scan-config.example.json`), le fichier de clés (`scan.env.example`) et la procédure du premier scan sont décrits dans [docs/scan-de-rue.md](../../docs/scan-de-rue.md). `install.sh` installe les unités `brumesh-scan-worker.service` et `brumesh-scan-cleanup.timer` sans les activer. Elles ne démarrent que si `/etc/brumesh/scan.env` existe.
