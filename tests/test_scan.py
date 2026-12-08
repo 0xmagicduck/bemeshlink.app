@@ -677,6 +677,28 @@ class TestWorker(Base):
         self.worker().run_once()
         self.assertEqual(json.loads(self.store.scan(sid)["qc_json"])["reconstruction"]["status"], "backend-failed")
 
+    def test_reconstruction_may_take_the_gpu_lock_itself(self):
+        # the command exits 0 only if it can take the lock at once: the worker must not hold it
+        script = self.dir / "probe.py"
+        script.write_text("import fcntl, json, os, sys\n"
+                          "fh = open(os.environ['MESHINSIGHT_GPU_LOCK'], 'a+')\n"
+                          "try:\n    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                          "except OSError:\n    sys.exit(3)\n"
+                          "json.dump({'reliable': False}, open(sys.argv[3], 'w'))\n")
+        os.environ["MESHINSIGHT_GPU_LOCK"] = str(self.dir / "gpu.lock")
+        self.addCleanup(os.environ.pop, "MESHINSIGHT_GPU_LOCK", None)
+        self.cfg["street_scan"]["reconstruct_cmd"] = [sys.executable, str(script)]
+        status = {}
+        for own in (False, True):
+            self.cfg["street_scan"]["reconstruct_locks_gpu"] = own
+            sid = self.queued_scan(10)[0]
+            self.worker().run_once()
+            status[own] = json.loads(self.store.scan(sid)["qc_json"])["reconstruction"]["status"]
+        self.assertEqual(status, {False: "backend-failed", True: "ok"})
+
+    def test_capture_side_reaches_the_page(self):
+        self.assertEqual(self.scan.public_config()["capture_max_side"], 2560)
+
     FAKE_RECON = (
         "import json, os, shutil, sys\n"
         "work, pos, out = sys.argv[1:4]\n"
@@ -694,7 +716,8 @@ class TestWorker(Base):
         "         {'path': 'recon/database.db', 'kind': 'db'}]\n"
         "if mode == 'no-privacy': privacy = None\n"
         "json.dump({'status': 'ok', 'reliable': True, 'privacy': privacy, 'artifacts': arts,\n"
-        "           'metrics': {'images': len(names), 'registered': len(names) - 1}}, open(out, 'w'))\n")
+        "           'metrics': {'images': len(names), 'registered': len(names) - 1},\n"
+        "           'compute': {'where': 'modal', 'gpu': 'NVIDIA L40S'}, 'profile': 'hd'}, open(out, 'w'))\n")
 
     def recon_worker(self, mode="ok"):
         script = self.dir / "fake_recon.py"
@@ -715,6 +738,7 @@ class TestWorker(Base):
         self.assertTrue(qc["reconstruction"]["reliable"])
         self.assertEqual(qc["reconstruction"]["metrics"]["registered"], 9)
         self.assertEqual(qc["reconstruction"]["privacy"], "egoblur-gen2")
+        self.assertEqual((qc["reconstruction"]["compute"]["where"], qc["reconstruction"]["profile"]), ("modal", "hd"))
         arts = self.store.artifacts(sid)
         keys = {a["key"] for a in arts}
         view = f"street-scan/view/{sid}/"

@@ -31,6 +31,7 @@ Nothing here changes the published model: ``holdout`` is the gate a correction w
 """
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -571,6 +572,8 @@ class Worker:
             res = recon.pop("result", None) or {}
             recon.update({k: v for k, v in (("backend", res.get("status")), ("metrics", res.get("metrics")),
                                             ("privacy", (res.get("privacy") or {}).get("tool")),
+                                            # where it ran (modal or local, the card) and at which profile
+                                            ("compute", res.get("compute")), ("profile", res.get("profile")),
                                             ("error", res.get("error"))) if v is not None})
         if "single-angle" in qc["reasons"] or "no-orientation" in qc["reasons"]:
             limit = "insufficient-angles"
@@ -667,7 +670,9 @@ class Worker:
             [{k: p[k] for k in ("idx", "lat", "lon", "accuracy_m", "ts", "heading", "course")} for p in usable]))
         out = work / "reconstruction.json"
         cmd = [str(x) for x in o["reconstruct_cmd"]] + [str(work), str(work / "positions.json"), str(out)]
-        with _FileLock(os.environ.get("MESHINSIGHT_GPU_LOCK") or "/tmp/meshinsight-gpu.lock"):
+        lock = (contextlib.nullcontext() if o["reconstruct_locks_gpu"]
+                else _FileLock(os.environ.get("MESHINSIGHT_GPU_LOCK") or "/tmp/meshinsight-gpu.lock"))
+        with lock:
             try:
                 run = subprocess.run(cmd, capture_output=True, timeout=o["reconstruct_timeout_s"], cwd=work)
             except subprocess.TimeoutExpired:

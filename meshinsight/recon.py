@@ -7,6 +7,12 @@ The worker runs it as ``street_scan.reconstruct_cmd`` (one scan at a time, under
 It needs its own environment (Python 3.10, torch 2.4 + CUDA, gsplat 1.5.3, pycolmap-cuda12; see
 deploy/digitalocean/scan-recon-setup.sh), never the dashboard's standard library core.
 
+With ``--remote modal`` only the blur runs here: steps 2 to 5 run on a larger Modal card
+(``deploy/digitalocean/modal_scan.py``) at the ``hd`` profile, from the blurred copies alone, so no
+original picture ever leaves this machine and its private bucket. If the remote call fails (no
+``modal`` package or token, another meshinsight version deployed, an error), the walk is
+reconstructed here at the ``local`` profile, as before.
+
 1. Blur: ``blur.py`` (EgoBlur Gen2, in its own environment) writes ``WORK/blurred``. Without its
    report nothing is reconstructed or published.
 2. Structure from motion on the blurred copies (COLMAP through pycolmap, SIFT on the GPU).
@@ -31,20 +37,40 @@ _here = _os.path.dirname(_os.path.abspath(__file__))
 _sys.path[:] = [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
 import argparse
+import io
 import json
 import math
+import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 from pathlib import Path
 
 MIN_REGISTERED_SHARE = 0.7
 MAX_RESIDUAL_M = 3.0
 MIN_HOLDOUT_PSNR = 20.0
-MAX_SIDE = 960                  # training resolution (8 GB of VRAM)
-STEPS = 15000
 HOLDOUT_EVERY = 8
-MAX_SPLATS = 1_500_000
+# max_side: longest side the pictures are trained at (0: as taken); steps: training iterations;
+# max_splats: the most splats written for the viewer; images_on_gpu: keep every picture in VRAM
+PROFILES = {
+    # the home card (8 GB): pictures in pinned host memory, a third of the resolution of a 1600 px walk lost
+    "local": {"max_side": 960, "steps": 15000, "max_splats": 1_500_000, "images_on_gpu": False},
+    # a Modal card (48 GB): pictures as taken, twice the steps, twice the splats. A dense COLMAP
+    # PatchMatch cloud as the starting points was tried on the first real walk (L40S, 2026-12-08): 14 min
+    # for 46,000 fused points (a forward walk leaves small triangulation angles) and 17.8 dB held out
+    # instead of 17.6: not kept
+    "hd": {"max_side": 0, "steps": 30000, "max_splats": 3_000_000, "images_on_gpu": True},
+}
+MODAL_APP, MODAL_FUNCTION = "brumesh-scan", "reconstruct"
+PICTURE = re.compile(r"^[0-9]{4}\.jpg$")
+
+
+def version() -> str:
+    """meshinsight's version, read from the package beside this file (it runs as a script)."""
+    text = Path(__file__).with_name("__init__.py").read_text()
+    return re.search(r'__version__\s*=\s*"([^"]+)"', text).group(1)
 
 
 # --------------------------------------------------------------------------- geometry (numpy)
@@ -203,8 +229,8 @@ def ssim(a, b):
     return (((2 * mu_a * mu_b + c1) * (2 * cab + c2)) / ((mu_a ** 2 + mu_b ** 2 + c1) * (va + vb + c2))).mean()
 
 
-def train(views, xyz, rgb, steps=STEPS, log=None):
-    """Gaussian splatting on ``views`` (list of dict: image HxWx3 float tensor, viewmat 4x4, K 3x3,
+def train(views, xyz, rgb, steps=PROFILES["local"]["steps"], log=None):
+    """Gaussian splatting on ``views`` (list of dict: image HxWx3 uint8 tensor, viewmat 4x4, K 3x3,
     holdout flag). Returns the splat tensors and the held-out PSNR."""
     import numpy as np
     import torch
@@ -216,7 +242,7 @@ def train(views, xyz, rgb, steps=STEPS, log=None):
     scene_scale = float((centers - centers.mean(0)).norm(dim=1).max()) * 1.1 + 1e-3
     # initial scale: mean distance to the 3 nearest points
     d = []
-    for chunk in torch.split(pts, 4096):
+    for chunk in torch.split(pts, max(256, int(2e8 // max(1, len(pts))))):      # a dense cloud: smaller chunks
         d.append(torch.cdist(chunk, pts).topk(4, largest=False).values[:, 1:].mean(1))
     dist = torch.cat(d).clamp_min(1e-3)
     n = len(pts)
@@ -239,7 +265,7 @@ def train(views, xyz, rgb, steps=STEPS, log=None):
     rnd = np.random.default_rng(1)
     for step in range(steps):
         v = train_views[int(rnd.integers(len(train_views)))]
-        img = v["image"].to(dev, non_blocking=True)
+        img = v["image"].to(dev, non_blocking=True).float() / 255.0      # pictures are kept as bytes
         h, w = img.shape[:2]
         out, _, info = rasterization(params["means"], params["quats"], torch.exp(params["scales"]),
                                      torch.sigmoid(params["opacities"]), torch.sigmoid(params["colors"]),
@@ -264,12 +290,12 @@ def train(views, xyz, rgb, steps=STEPS, log=None):
             out, _, _ = rasterization(params["means"], params["quats"], torch.exp(params["scales"]),
                                       torch.sigmoid(params["opacities"]), torch.sigmoid(params["colors"]),
                                       v["viewmat"][None], v["K"][None], w, h, packed=False)
-            mse = float(((out[0].clamp(0, 1) - v["image"].to(dev)) ** 2).mean())
+            mse = float(((out[0].clamp(0, 1) - v["image"].to(dev).float() / 255.0) ** 2).mean())
             psnr.append(10 * math.log10(1 / max(mse, 1e-10)))
     return params, (round(sum(psnr) / len(psnr), 2) if psnr else None), len(psnr)
 
 
-def write_splat(params, path: Path) -> int:
+def write_splat(params, path: Path, max_splats: int = PROFILES["local"]["max_splats"]) -> int:
     import numpy as np
     import torch
     with torch.no_grad():
@@ -279,7 +305,7 @@ def write_splat(params, path: Path) -> int:
         alpha = torch.sigmoid(params["opacities"]).detach().float().cpu().numpy()
         rgb = torch.sigmoid(params["colors"]).detach().float().cpu().numpy()
     keep = alpha > 0.02
-    order = np.argsort(-(scales.prod(1) * alpha)[keep])[:MAX_SPLATS]
+    order = np.argsort(-(scales.prod(1) * alpha)[keep])[:max_splats]
     idx = np.nonzero(keep)[0][order]
     rows = np.zeros(len(idx), dtype=[("p", "<f4", 3), ("s", "<f4", 3), ("c", "u1", 4), ("q", "u1", 4)])
     rows["p"], rows["s"] = means[idx], scales[idx]
@@ -290,45 +316,21 @@ def write_splat(params, path: Path) -> int:
     return len(idx)
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--blur-python", required=True)
-    ap.add_argument("--models", type=Path, required=True)
-    ap.add_argument("--steps", type=int, default=STEPS)
-    ap.add_argument("work", type=Path)
-    ap.add_argument("positions", type=Path)
-    ap.add_argument("out", type=Path)
-    args = ap.parse_args(argv)
-    started = time.time()
-    log = lambda m: print(f"[recon] {m}", file=sys.stderr, flush=True)  # noqa: E731
-    work = args.work
-    positions = {f"{p['idx']:04d}.jpg": p for p in json.loads(args.positions.read_text())}
-    names = sorted(positions)
-    result = {"status": "failed", "reliable": False, "artifacts": []}
-
-    def done(**kw):
-        result.update(kw, seconds=round(time.time() - started, 1))
-        args.out.write_text(json.dumps(result))
-        return 0
-
-    try:
-        privacy = blur(args, work, names)
-    except Exception as exc:        # no blur, nothing at all
-        return done(status="blur-failed", error=str(exc)[-300:])
-    result["privacy"] = privacy
-    blurred = [e["name"] for e in privacy["images"] if e.get("ok")]
-    result["artifacts"] = [{"path": f"blurred/{n}", "kind": "photo", "idx": int(n[:4])} for n in blurred]
-    if len(blurred) < 8:
-        return done(status="too-few-images", metrics={"images": len(names)})
+def reconstruct(work: Path, blurred: list[str], positions: dict, opts: dict, log=None) -> dict:
+    """Steps 2 to 5 on ``work/blurred``: the result (status, reliable, metrics, artifacts under
+    ``recon/``), with ``work/recon/scene.splat`` and ``work/recon/cameras.json`` written."""
+    log = log or (lambda m: None)
+    t0 = time.time()
     try:
         rec = sfm(work, blurred)
     except Exception as exc:
-        return done(status="sfm-failed", error=str(exc)[-300:], metrics={"images": len(blurred)})
+        return {"status": "sfm-failed", "error": str(exc)[-300:], "metrics": {"images": len(blurred)}}
     if rec is None or rec.num_reg_images() < 3:
-        return done(status="sfm-failed", metrics={"images": len(blurred), "registered": 0})
+        return {"status": "sfm-failed", "metrics": {"images": len(blurred), "registered": 0}}
     import numpy as np
     import torch
     from PIL import Image
+    sfm_s = time.time() - t0
     cams, xyz, rgb = poses(rec)
     reg = sorted(n for n in cams if n in positions)
     lat0 = sum(positions[n]["lat"] for n in reg) / len(reg)
@@ -342,17 +344,22 @@ def main(argv=None) -> int:
     xyz = (s * (R @ xyz.T)).T + t
     views, cameras = [], []
     und = work / "recon" / "undistorted" / "images"
+    max_side = int(opts["max_side"] or 0)
     for k, n in enumerate(reg):
         Rwc, c, (fx, fy, cx, cy), w, h = cams[n]
         Rw = R @ Rwc                            # camera-to-world in ENU
         cw = s * (R @ c) + t
-        f = min(1.0, MAX_SIDE / max(w, h))
+        f = min(1.0, max_side / max(w, h)) if max_side else 1.0
         im = Image.open(und / n).convert("RGB")
-        im = im.resize((round(w * f), round(h * f)), Image.LANCZOS)
+        if f < 1.0:
+            im = im.resize((round(w * f), round(h * f)), Image.LANCZOS)
         view = np.eye(4)
         view[:3, :3], view[:3, 3] = Rw.T, -Rw.T @ cw
-        # pictures stay in (pinned) host memory: a long walk would not fit in 8 GB of VRAM
-        views.append({"image": (torch.from_numpy(np.asarray(im).copy()).float() / 255.0).pin_memory(),
+        pixels = torch.from_numpy(np.asarray(im).copy())
+        # on the home card the pictures stay in (pinned) host memory: a long walk would not fit in 8 GB
+        # of VRAM; a large card keeps them, as bytes, beside the splats
+        pixels = pixels.to("cuda") if opts["images_on_gpu"] else pixels.pin_memory()
+        views.append({"image": pixels,
                       "viewmat": torch.tensor(view, dtype=torch.float32, device="cuda"),
                       "K": torch.tensor([[fx * f, 0, cx * f], [0, fy * f, cy * f], [0, 0, 1]], dtype=torch.float32, device="cuda"),
                       "holdout": len(reg) >= 2 * HOLDOUT_EVERY and k % HOLDOUT_EVERY == HOLDOUT_EVERY // 2})
@@ -360,19 +367,213 @@ def main(argv=None) -> int:
         cameras.append({"idx": int(n[:4]), "name": n, "position": [round(float(x), 4) for x in cw],
                         "rotation": [[round(float(x), 6) for x in row] for row in Rw], "fx": fx * f, "fy": fy * f,
                         "width": im.width, "height": im.height, "lat": p["lat"], "lon": p["lon"], "heading": p.get("heading")})
+    t1 = time.time()
     try:
-        params, psnr, held = train(views, xyz, rgb, steps=args.steps, log=log)
+        params, psnr, held = train(views, xyz, rgb, steps=opts["steps"], log=log)
     except Exception as exc:
-        return done(status="splat-failed", error=str(exc)[-300:], metrics=metrics)
+        return {"status": "splat-failed", "error": str(exc)[-300:], "metrics": metrics}
     splat = work / "recon" / "scene.splat"
-    metrics.update(gaussians=write_splat(params, splat), holdout_psnr_db=psnr, holdout_images=held, steps=args.steps)
+    metrics.update(gaussians=write_splat(params, splat, opts["max_splats"]), holdout_psnr_db=psnr, holdout_images=held,
+                   steps=opts["steps"], train_side=max(cameras[0]["width"], cameras[0]["height"]),
+                   sfm_s=round(sfm_s, 1), train_s=round(time.time() - t1, 1))
     (work / "recon" / "cameras.json").write_text(json.dumps(
         {"frame": "ENU", "origin": {"lat": lat0, "lon": lon0}, "cameras": cameras}))
-    result["artifacts"] += [{"path": "recon/scene.splat", "kind": "splat"}, {"path": "recon/cameras.json", "kind": "cameras"}]
     reliable = (len(reg) >= MIN_REGISTERED_SHARE * len(blurred) and metrics["residual_median_m"] <= MAX_RESIDUAL_M
                 and psnr is not None and psnr >= MIN_HOLDOUT_PSNR)
-    return done(status="ok", reliable=bool(reliable), metrics=metrics)
+    return {"status": "ok", "reliable": bool(reliable), "metrics": metrics,
+            "artifacts": [{"path": "recon/scene.splat", "kind": "splat"}, {"path": "recon/cameras.json", "kind": "cameras"}]}
+
+
+class gpu_lock:
+    """flock on ``path`` (the worker's MESHINSIGHT_GPU_LOCK) around local GPU work, with
+    ``street_scan.reconstruct_locks_gpu``; no path, no lock."""
+
+    def __init__(self, path):
+        self.path, self.fh = path, None
+
+    def __enter__(self):
+        if self.path:
+            import fcntl
+            self.fh = open(self.path, "a+")
+            fcntl.flock(self.fh, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        if self.fh:
+            self.fh.close()         # closing releases the flock
+
+
+def device() -> dict:
+    """The card this runs on, for the report."""
+    try:
+        import torch
+        p = torch.cuda.get_device_properties(0)
+        return {"gpu": p.name, "vram_gb": round(p.total_memory / 2 ** 30, 1)}
+    except Exception:
+        return {"gpu": None}
+
+
+# --------------------------------------------------------------------------- remote (Modal)
+# What crosses: the blurred copies, their positions and the profile one way; the result, the splats
+# and the cameras back. Nothing is unpickled, and only these names are read from either archive.
+RESULT_FILES = ("result.json", "recon/scene.splat", "recon/cameras.json")
+
+
+def _add(tar: tarfile.TarFile, name: str, data: bytes):
+    info = tarfile.TarInfo(name)
+    info.size, info.mtime, info.mode = len(data), 0, 0o600
+    tar.addfile(info, io.BytesIO(data))
+
+
+def _members(raw: bytes, allowed) -> dict:
+    """name -> bytes for the regular files of a tar whose name ``allowed`` accepts; nothing is
+    written from a name, so no path in the archive can reach outside the folder."""
+    out = {}
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
+        for m in tar:
+            if m.isfile() and allowed(m.name) and m.name not in out:
+                out[m.name] = tar.extractfile(m).read()
+    return out
+
+
+def job(work: Path, blurred: list[str], positions: dict, opts: dict) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:") as tar:
+        _add(tar, "job.json", json.dumps({"version": version(), "opts": opts,
+                                          "positions": {n: positions[n] for n in blurred}}).encode())
+        for n in blurred:
+            _add(tar, f"blurred/{n}", (work / "blurred" / n).read_bytes())
+    return buf.getvalue()
+
+
+def run_job(payload: bytes, log=None) -> bytes:
+    """The remote side, the body of the Modal function: the job's walk reconstructed, its result
+    and files as a tar. A job from another meshinsight version is refused."""
+    log = log or (lambda m: print(f"[recon] {m}", file=sys.stderr, flush=True))
+    files = _members(payload, lambda n: n == "job.json" or (n.startswith("blurred/") and bool(PICTURE.match(n[8:]))))
+    spec = json.loads(files.pop("job.json", b"{}") or b"{}")
+    buf = io.BytesIO()
+    with tempfile.TemporaryDirectory(prefix="scan-") as tmp, tarfile.open(fileobj=buf, mode="w:") as tar:
+        if spec.get("version") != version():
+            res = {"status": "refused", "error": f"version {spec.get('version')} != {version()}"}
+        else:
+            work = Path(tmp)
+            (work / "blurred").mkdir()
+            for name, data in files.items():
+                (work / name).write_bytes(data)
+            blurred = sorted(n[8:] for n in files)
+            positions = {n: p for n, p in (spec.get("positions") or {}).items() if n in set(blurred)}
+            opts = {**PROFILES["hd"], **(spec.get("opts") or {})}
+            res = reconstruct(work, [n for n in blurred if n in positions], positions, opts, log=log)
+            for a in res.get("artifacts", []):
+                _add(tar, a["path"], (work / a["path"]).read_bytes())
+        res.update(version=version(), compute={"where": "modal", **device()})
+        _add(tar, "result.json", json.dumps(res).encode())
+    return buf.getvalue()
+
+
+def call_modal(app: str, job_path: str, out_path: str) -> int:
+    """The Modal call alone, run by an interpreter that has the ``modal`` client (it needs Python
+    3.11 or later; the reconstruction environment is 3.10): job tar in, result tar out."""
+    import modal
+    raw = modal.Function.from_name(app, MODAL_FUNCTION).remote(Path(job_path).read_bytes())
+    Path(out_path).write_bytes(raw)
+    return 0
+
+
+def remote(work: Path, blurred: list[str], positions: dict, opts: dict, app: str = MODAL_APP,
+           modal_python: str | None = None, timeout: float = 3300, log=None) -> dict | None:
+    """``reconstruct`` on Modal, its files written under ``work/recon``; None when the remote side
+    cannot be used (the caller then reconstructs here)."""
+    log = log or (lambda m: None)
+    job_path, out_path = work / "remote-job.tar", work / "remote-result.tar"
+    try:
+        t0 = time.time()
+        job_path.write_bytes(job(work, blurred, positions, opts))
+        run = subprocess.run([modal_python or sys.executable, "-I", str(Path(__file__).resolve()), "--call-modal", app,
+                              str(job_path), str(out_path)], capture_output=True, timeout=timeout)
+        if run.returncode != 0 or not out_path.exists():
+            raise RuntimeError(run.stderr[-300:].decode("utf-8", "replace").strip())
+        files = _members(out_path.read_bytes(), lambda n: n in RESULT_FILES)
+        res = json.loads(files.pop("result.json"))
+    except Exception as exc:        # any failure of the remote side falls back to the local card
+        log(f"remote reconstruction failed: {exc!r}: reconstructing here")
+        return None
+    finally:
+        for f in (job_path, out_path):
+            f.unlink(missing_ok=True)
+    if res.get("version") != version() or res.get("status") == "refused":
+        log(f"remote reconstruction refused ({res.get('error') or res.get('version')}): reconstructing here")
+        return None
+    (work / "recon").mkdir(exist_ok=True)
+    for name, data in files.items():
+        (work / name).write_bytes(data)
+    # only the files that came back are declared
+    res["artifacts"] = [a for a in res.get("artifacts") or [] if a.get("path") in files]
+    res.setdefault("compute", {})["round_trip_s"] = round(time.time() - t0, 1)
+    return res
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--blur-python", required=True)
+    ap.add_argument("--models", type=Path, required=True)
+    ap.add_argument("--remote", choices=["modal"], help="reconstruct on Modal (hd profile), here if it fails")
+    ap.add_argument("--modal-app", default=MODAL_APP)
+    ap.add_argument("--modal-python", help="interpreter with the modal client (default: this one)")
+    ap.add_argument("--gpu-lock", help="hold this flock only around local GPU work (blur, local reconstruction)")
+    ap.add_argument("--profile", choices=sorted(PROFILES), help="default: hd with --remote, local otherwise")
+    ap.add_argument("--steps", type=int)
+    ap.add_argument("--max-side", type=int)
+    ap.add_argument("--max-splats", type=int)
+    ap.add_argument("work", type=Path)
+    ap.add_argument("positions", type=Path)
+    ap.add_argument("out", type=Path)
+    args = ap.parse_args(argv)
+    started = time.time()
+    log = lambda m: print(f"[recon] {m}", file=sys.stderr, flush=True)  # noqa: E731
+    work = args.work
+    positions = {f"{p['idx']:04d}.jpg": p for p in json.loads(args.positions.read_text())}
+    names = sorted(positions)
+    result = {"status": "failed", "reliable": False, "artifacts": []}
+    overrides = {k: v for k, v in (("steps", args.steps), ("max_side", args.max_side), ("max_splats", args.max_splats))
+                 if v is not None}
+
+    def done(**kw):
+        result.update(kw, seconds=round(time.time() - started, 1))
+        args.out.write_text(json.dumps(result))
+        return 0
+
+    try:
+        with gpu_lock(args.gpu_lock):
+            privacy = blur(args, work, names)
+    except Exception as exc:        # no blur, nothing at all
+        return done(status="blur-failed", error=str(exc)[-300:])
+    result["privacy"] = privacy
+    blurred = [e["name"] for e in privacy["images"] if e.get("ok")]
+    photos = [{"path": f"blurred/{n}", "kind": "photo", "idx": int(n[:4])} for n in blurred]
+    result["artifacts"] = photos
+    if len(blurred) < 8:
+        return done(status="too-few-images", metrics={"images": len(names)})
+    res = None
+    if args.remote:
+        opts = {**PROFILES[args.profile or "hd"], **overrides}
+        log(f"reconstructing on Modal ({args.modal_app}), longest side {opts['max_side'] or 'as taken'}, {opts['steps']} steps")
+        res = remote(work, blurred, positions, opts, app=args.modal_app, modal_python=args.modal_python, log=log)
+        if res is not None:
+            res["profile"] = args.profile or "hd"
+    if res is None:
+        opts = {**PROFILES[args.profile if args.profile and not args.remote else "local"], **overrides}
+        with gpu_lock(args.gpu_lock):
+            res = reconstruct(work, blurred, positions, opts, log=log)
+        res.update(profile="local" if args.remote else (args.profile or "local"),
+                   compute={"where": "local", **device(), **({"remote_failed": True} if args.remote else {})})
+    res.pop("version", None)
+    res["artifacts"] = photos + res.get("artifacts", [])
+    return done(**res)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--call-modal"] and len(sys.argv) == 5:
+        sys.exit(call_modal(*sys.argv[2:5]))
     sys.exit(main())

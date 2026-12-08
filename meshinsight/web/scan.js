@@ -9,7 +9,7 @@
     turnDeg: 35,              // or when the camera turned this much
     minGapMs: 1200,
     maxFixAgeMs: 5000,
-    maxSide: 1600,            // longest side of a picture, px
+    maxSide: 1600,            // longest side of a picture, px, unless the server sets capture_max_side
     qualities: [0.82, 0.72, 0.62, 0.5],
     batch: 6,                 // pictures per upload batch
     putTries: 3,
@@ -94,7 +94,7 @@
   async function scGrab(video, cfg) {
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h) return null;
-    const k = Math.min(1, SCN.maxSide / Math.max(w, h));
+    const k = Math.min(1, (cfg.capture_max_side || SCN.maxSide) / Math.max(w, h));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
     canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -262,7 +262,9 @@
   }
   async function scCamera() {
     SCS.stream = await navigator.mediaDevices.getUserMedia({ audio: false,
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      // 4K when the camera offers it (the browser falls back to its best mode): the server keeps up to
+      // capture_max_side px, and the 3D scene is trained at that resolution
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     const v = $id("sc-video");
     v.srcObject = SCS.stream;
     await v.play().catch(() => {});

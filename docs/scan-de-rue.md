@@ -56,6 +56,7 @@ La page est servie par l’API de chaque instance : brumesh.arborisis.com et les
 ## Confidentialité
 
 - Les photos ne sont jamais publiques. Aucune route ne sert, n’affiche ni n’exporte une photo, et le worker n’écrit dans le Space que `qc.json` (comptes, géométrie dérivée).
+- Avec la reconstruction sur Modal (`--remote modal`), les **copies floutées** et leurs positions partent dans un conteneur Modal le temps du calcul. Les originaux, eux, ne quittent jamais le serveur maison et le Space privé : le floutage se fait avant l’envoi, sur la carte de la maison.
 - **Visages et plaques** : le pilote ne propose aucune consultation ni aucun export d’image, donc rien n’est montré. Ajouter plus tard une consultation ou un export exige d’abord une étape de floutage des visages et des plaques. Cette étape n’est pas implémentée.
 - Les positions des scans restent dans `scan.db` et dans le Space privé. La seule sortie publique du pilote est la liste des tronçons candidats, décrite ci-dessous.
 
@@ -81,7 +82,7 @@ Choisissez les deux rues sur une carte à partir de ces points : `scan-plan` ne 
 
 ## Reconstruction 3D et floutage
 
-`reconstruct_cmd` lance `meshinsight/recon.py` sur le GPU, un scan à la fois, sous le verrou GPU partagé (délai maximal `reconstruct_timeout_s`, 1 h). Il tourne dans deux environnements à part, installés une fois par `deploy/digitalocean/scan-recon-setup.sh`, jamais dans le cœur en bibliothèque standard :
+`reconstruct_cmd` lance `meshinsight/recon.py` sur le GPU, un scan à la fois, sous le verrou GPU partagé (délai maximal `reconstruct_timeout_s`, 1 h), ou en déporte la reconstruction sur Modal (voir plus bas). Il tourne dans deux environnements à part, installés une fois par `deploy/digitalocean/scan-recon-setup.sh`, jamais dans le cœur en bibliothèque standard :
 
 | Étape | Outil | Environnement |
 |---|---|---|
@@ -104,6 +105,32 @@ Choisissez les deux rues sur une carte à partir de ces points : `scan-plan` ne 
 
   Façades et haies sont reconnaissables depuis le trajet ; l’asphalte uniforme reste flou (peu de points), et ce qui sort du champ des photos (prises en portrait) n’est jamais vu. La scène reste donc « non fiable » (PSNR < 20 dB). Des photos prises aussi de biais vers les façades amélioreraient plus que tout réglage.
 - **COLMAP pour une marche** : angle de triangulation initial 4° (16° par défaut), mouvement vers l’avant accepté jusqu’à 0,995 (0,95), 15 inliers minimum pour placer une photo (30), graine fixe. La seconde marche réelle (GPS figé) n’avait aucune photo utilisable : rien à reconstruire.
+
+### Reconstruction sur Modal (2.29)
+
+La carte de la maison (RTX 2070 SUPER, 8 Go) oblige à entraîner la scène à 960 px. Avec `--remote modal`, seul le floutage reste à la maison. COLMAP et le Gaussian splatting tournent sur une carte Modal (L40S, 48 Go, par défaut), au profil `hd` :
+
+| Profil | Où | Côté le plus long | Pas | Gaussiennes au plus | Photos |
+|---|---|---|---|---|---|
+| `local` | carte de la maison, ou repli | 960 px | 15 000 | 1,5 M | mémoire hôte épinglée |
+| `hd` | Modal | taille prise (1 600 px aujourd’hui, 2 560 px avec la nouvelle capture) | 30 000 | 3 M | sur la carte |
+
+- **Ce qui part et revient.** `recon.py` envoie une archive tar : les copies floutées (`blurred/NNNN.jpg`), leurs positions et le profil. Il reçoit `result.json`, `recon/scene.splat` et `recon/cameras.json`. Des deux côtés, seuls ces noms sont lus, et aucun fichier n’est écrit à partir d’un chemin de l’archive. Rien n’est désérialisé avec pickle. La fonction refuse le travail d’une autre version de meshinsight.
+- **Repli.** Sans client ni jeton Modal, si l’appel échoue ou si la version déployée diffère, la marche est reconstruite à la maison au profil `local`, comme avant. `compute.where` (`modal` ou `local`) et `compute.remote_failed` le disent dans le résultat.
+- **Verrou GPU.** Avec `"reconstruct_locks_gpu": true`, le worker ne prend plus le verrou pendant toute la commande. `recon.py --gpu-lock` le prend seulement autour du floutage et d’une éventuelle reconstruction locale, et les cartes de couverture gardent la carte de la maison pendant le calcul distant.
+- **Client.** Le client `modal` demande Python 3.11 ou plus, alors que `recon-venv` est en 3.10. L’appel passe donc par `--modal-python /opt/brumesh/gpu-venv/bin/python`, qui a déjà le client pour la couche apprise.
+- **Image.** gsplat n’a pas de roue précompilée pour les versions de Python que Modal accepte. L’image (`deploy/digitalocean/modal_scan.py`) part de CUDA 12.4 devel et compile ses noyaux une fois, au build, pour les A100, A10/L4, L40S et H100. Elle utilise torch 2.5.1, dont le runtime CUDA est celui qu’impose `cuda-toolkit` 12.4.1, dépendance de pycolmap-cuda12 (avec torch 2.4.1, pip remplace torch). Elle ajoute aussi les bibliothèques X11 que charge le module C++ de pycolmap.
+- **Mesuré sur la première marche** (78 copies floutées, 1 600 px, L40S, 8 décembre 2026) :
+
+  | Réglage | Durée sur Modal | Gaussiennes | PSNR hors entraînement | Coût |
+  |---|---|---|---|---|
+  | profil `local` (960 px, 15 000 pas) | 94 s (environ 6 min sur la 2070) | 505 280 | 18,8 dB | ≈ 0,07 $ |
+  | profil `hd` (1 532 px après correction de distorsion, 30 000 pas) | 295 s | 2 174 473 | 17,6 dB, à pleine résolution | ≈ 0,20 $ |
+  | `hd` + nuage dense COLMAP PatchMatch comme points de départ | 1 164 s | 1 927 965 | 17,8 dB | ≈ 0,80 $ |
+
+- **Capture.** La page demande une vidéo 4K à la caméra, et le navigateur se rabat sur le meilleur mode disponible. Elle garde `capture_max_side` px (2 560 par défaut, contre 1 600 avant). Les plafonds suivent : 4 Mo par photo (`max_image_bytes`), 300 Mo par scan (`max_session_bytes`) et 4 Go par jour (`daily_bytes`). Une configuration qui fixe encore `max_image_bytes: 1500000` refuse les grandes photos : la page retombe alors sur une qualité JPEG plus basse, puis abandonne la photo.
+
+  En `hd`, l’arrière-plan (maisons, arbres) est nettement plus net vu depuis le trajet. Le PSNR est mesuré à la résolution d’entraînement : à 1 532 px, il compte des détails que la mesure à 960 px ne voit pas. L’asphalte uniforme reste flou dans tous les cas. Le nuage dense n’a pas été retenu : une marche filmée vers l’avant donne de faibles angles de triangulation, et PatchMatch n’a fusionné que 46 000 points en 14 minutes. La carte n’est pas non plus ce qui limite : moins de 2,5 Go de VRAM utilisés. Ce qui limitera la qualité désormais, ce sont les photos : leur résolution (d’où la capture en 2 560 px) et leurs angles de vue (photos de biais vers les façades).
 - **CORS** : Spaces applique la première règle dont l’origine correspond, puis vérifie la méthode. brumesh a donc sa propre règle (PUT et GET) en tête, les 13 autres domaines une règle PUT seule.
 
 ## Visualiseur privé
@@ -163,7 +190,8 @@ N’utilisez pas le Space d’archives `brumesh-arborisis-history` : il est vers
    ```
 4. Ajoutez le bloc de `deploy/digitalocean/scan-config.example.json` à `/etc/brumesh/config.json` en remplaçant le nom du bucket. Copiez `scan.env.example` vers `/etc/brumesh/scan.env` (`root:root`, `0600`) et renseignez la clé limitée.
 5. Installez la version (`install.sh` redémarre aussi les API régionales, qui lisent `scan.env`), puis `systemctl restart brumesh-api` et `systemctl enable --now brumesh-scan-worker brumesh-scan-cleanup.timer`.
-6. Vérifiez : `curl https://brumesh.arborisis.com/api/v1/scan` répond `"enabled": true`, et la page `https://brumesh.arborisis.com/scan.html` s’ouvre avec son en-tête `Content-Security-Policy` qui nomme le bucket.
+6. Reconstruction sur Modal (facultatif) : avec `/etc/brumesh/modal.env` (voir `deploy/digitalocean/README.md`), `install.sh` déploie `modal_scan.py` (application `brumesh-scan`) à chaque version. Le premier déploiement compile gsplat, ce qui prend environ dix minutes. Ajoutez ensuite à `reconstruct_cmd` les options `--remote modal --modal-python /opt/brumesh/gpu-venv/bin/python --gpu-lock /srv/brumesh/data/gpu.lock`, et `"reconstruct_locks_gpu": true` à côté (voir `scan-config.example.json`). Le worker charge le jeton (`EnvironmentFile=-/etc/brumesh/modal.env`).
+7. Vérifiez : `curl https://brumesh.arborisis.com/api/v1/scan` répond `"enabled": true`, et la page `https://brumesh.arborisis.com/scan.html` s’ouvre avec son en-tête `Content-Security-Policy` qui nomme le bucket.
 
 Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brumesh-api 'brumesh-region-api@*'`, `systemctl disable --now brumesh-scan-worker brumesh-scan-cleanup.timer`, et un dernier `scan-cleanup` lancé à la main supprime les originaux.
 

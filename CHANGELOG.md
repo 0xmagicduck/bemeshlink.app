@@ -12,6 +12,16 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.29 — 2026-12-08
+
+### Ajouté
+
+- **Scan de rue : reconstruction 3D sur une carte Modal** ([docs/scan-de-rue.md](docs/scan-de-rue.md#reconstruction-sur-modal-229)). `recon.py --remote modal` floute toujours à la maison, puis envoie seulement les copies floutées et leurs positions à l’application `brumesh-scan` (`deploy/digitalocean/modal_scan.py`, L40S de 48 Go). La scène y est entraînée au profil `hd` : photos à leur taille, 30 000 pas, jusqu’à 3 M gaussiennes, au lieu de 960 px, 15 000 pas et 1,5 M sur la carte de 8 Go. Si l’appel échoue, la marche est reconstruite sur place, au profil `local`. Avec `reconstruct_locks_gpu`, le verrou GPU n’est tenu que pendant le travail local, et les cartes de couverture gardent le GPU pendant le calcul distant. Sur la première marche réelle : 295 s, 2,17 M gaussiennes et un arrière-plan nettement plus net, pour environ 0,20 $ (le profil `local` prend 94 s sur Modal, contre 6 min à la maison). `install.sh` déploie l’application à chaque version quand le pilote et le jeton Modal sont présents.
+
+### Modifié
+
+- **Capture du scan en 2 560 px.** La page demande une vidéo 4K et garde `capture_max_side` px (2 560, contre 1 600). Les plafonds passent à 4 Mo par photo, 300 Mo par scan et 4 Go par jour.
+
 ## 2.28 — 2026-12-08
 
 ### Modifié
