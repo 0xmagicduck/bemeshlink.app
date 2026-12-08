@@ -1,0 +1,34 @@
+{
+  "private_observers": {
+    "enabled": false,
+    "db": "data/private.db",
+    "broker": {
+      "host": "mqtt.example.org",
+      "port": 8883,
+      "tls": true,
+      "ca_certs": null,
+      "username": "heltec-terrasse",
+      "password_env": "MESHINSIGHT_PRIVATE_MQTT_PASSWORD",
+      "keepalive": 60
+    },
+    "topic_prefix": "brumesh/private",
+    "ingest_client_id": "meshinsight-private-ingest",
+    "heartbeat_s": 30,
+    "stall_s": 900,
+    "radio": null,
+    "observers": [
+      {
+        "id": "bru-terrasse-heltec",
+        "name": "Terrasse — Heltec en réception seule",
+        "placement": "fixed",
+        "lat": null,
+        "lon": null,
+        "height_m": null,
+        "antenna": "McGill 9 dBi",
+        "gain_dbi": 9
+      }
+    ],
+    "split": { "salt": "brumesh-private-v1", "test_fraction": 0.3, "block_hours": 24 },
+    "gate": { "min_blocks": 5, "min_points": 200 }
+  }
+}

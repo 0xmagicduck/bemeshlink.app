@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.26 — 2026-12-08
+
+### Ajouté
+
+- **Pilote « Observateurs privés »**, désactivé par défaut (`private_observers.enabled`, `meshinsight/privobs.py`, [docs/observateurs-prives.md](docs/observateurs-prives.md)). Le collecteur Companion publie vers un broker MQTT privé (`companion --publish`) sans changer le firmware. Chaque message porte l’identifiant stable de l’observateur, la session et un numéro d’ordre, l’heure côté collecteur (la trame RX n’a pas d’heure radio), le paquet brut, le SNR et le RSSI. Un heartbeat retenu dit si la radio écoute vraiment : lien, réponse à `GET_STATS`, profil radio, compteur de réception qui bouge. `private-ingest` range les messages dans `private.db`, à part de `mesh.db`, et compte une relivraison MQTT sans créer de nouvelle réception. `private-compare` sépare paquet, émission et réception : il rapproche une réception privée d’une émission ON8AR seulement si les octets sur l’air, le profil radio et les heures corrigées du décalage d’horloge concordent, et garde brutes les réceptions ambiguës. Il compare « ON8AR seul » et « ON8AR + observateurs privés » sur des blocs de 24 h mis de côté par un hash salé. Un capteur hors ligne ne compte jamais comme un échec de réception. Le gain sur le modèle n’est rapporté qu’avec des prédictions sur ces blocs, indépendantes des observateurs privés. La collecte ON8AR, MeshMapper, `mesh.db` et les chiffres publiés ne changent pas. Exemple de configuration sans secret : `private-observers.example.json`.
+
 ## 2.25 — 2026-12-08
 
 ### Ajouté

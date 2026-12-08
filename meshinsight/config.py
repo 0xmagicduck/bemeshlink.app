@@ -37,6 +37,8 @@ DEFAULT_CONFIG = {
     "weights": {"liveness": 30, "resilience": 20, "rf": 20, "flow": 15, "congestion": 15},
     # street scan pilot (scan.py, scanwork.py): off; see scan.DEFAULTS for every key
     "street_scan": {"enabled": False},
+    # private observers pilot (privobs.py): off; see privobs.DEFAULTS for every key
+    "private_observers": {"enabled": False},
 }
 
 
