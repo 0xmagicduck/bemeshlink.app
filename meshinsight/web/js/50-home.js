@@ -17,7 +17,7 @@
     const level = LEVEL[S.level] || LEVEL.warn;
     $("#home-status").innerHTML = `<span class="health-state" style="--health:var(${level.color})">${dot(level.color)}${esc(level.label)}</span>
       <p class="home-sentence">${esc(french ? S.sentence_fr : S.sentence)}</p>`;
-    const big = (icon, label, value, note) => `<div class="card kpi home-kpi" data-metric="${icon}">
+    const big = (icon, label, value, note) => `<div class="kpi home-kpi">
       <span class="metric-icon">${uiIcon(icon)}</span><div class="k">${label}</div><div class="v">${value}</div><div class="n">${esc(note)}</div></div>`;
     $("#home-kpis").innerHTML = [
       big("repeaters", `${term("repeater", tr("Repeaters"))} ${esc(tr("in service"))}`,
@@ -55,24 +55,12 @@
       const icon = L.divIcon({ className: "mi-node home-marker", html: shapeSvg(status.shape, color, false, 20), iconSize: [20, 20], iconAnchor: [10, 10] });
       const label = `${n.name} · ${status.label}`;
       const marker = L.marker([n.lat, n.lon], { icon, title: label, riseOnHover: true });
-      marker.once("add", () => {
-        const element = marker.getElement();
-        element.setAttribute("role", "button");
-        element.setAttribute("aria-label", label);
-        element.addEventListener("keydown", (ev) => {
-          if (ev.key !== "Enter" && ev.key !== " ") return;
-          ev.preventDefault();
-          ev.stopPropagation();
-          openNode(n.pk);
-        });
-      });
       marker.bindTooltip(esc(label), { direction: "top", offset: [0, -9] });
-      marker.on("click", () => openNode(n.pk));
-      marker.addTo(map);
+      bindNodeMarker(marker, n).addTo(map);
     }
     legend.innerHTML = Object.entries(STATUS).filter(([key]) => statuses.has(key))
       .map(([key, status]) => `<span><i class="lg-${key}"></i>${esc(status.label)}</span>`).join("");
-    if (hasCoverage) legend.insertAdjacentHTML("beforeend", `<span>${swatch("var(--s1)", "home-coverage-key")}${esc(tr("Estimated coverage"))}</span>`);
+    if (hasCoverage) legend.insertAdjacentHTML("beforeend", `<span>${swatch("var(--coverage)", "home-coverage-key")}${esc(tr("Estimated coverage"))}</span>`);
     const fit = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2000), { padding: [14, 14], maxZoom: 13 });
     fitWhenVisible(map, fit);
     homeControl(map, fit);

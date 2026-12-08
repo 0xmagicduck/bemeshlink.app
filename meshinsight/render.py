@@ -14,6 +14,14 @@ from .belgium import PORTAL
 WEB = Path(__file__).with_name("web")
 
 
+def theme_css() -> str:
+    return (WEB / "theme.css").read_text(encoding="utf-8")
+
+
+def icon_uri() -> str:
+    return "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip())
+
+
 def bundle_js() -> str:
     """The dashboard script: every module of web/js in file-name order, in one strict-mode
     function scope (no ES modules, so the page keeps working from a single file)."""
@@ -47,7 +55,6 @@ def _localize_template(template, messages):
 def render(report: dict, path: str | Path, lang: str = "fr"):
     french = lang == "fr"
     messages = json.loads((WEB / "fr.json").read_text(encoding="utf-8")) if french else {}
-    icon = "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip())
     css = (WEB / "style.css").read_text(encoding="utf-8")
     js = bundle_js()
     data = _script_json(report)
@@ -75,7 +82,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__OTHER_LABEL__": "English" if french else "Français",
         "__OTHER_PAGE__": "index.en.html" if french else "index.html",
         "__API_PAGE__": "api.html" if french else "api.en.html",
-        "__ICON__": icon,
+        "__ICON__": icon_uri(),
         "__GENERATED_ISO__": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "__GENERATED__": gen if m.get("last_reception", m["generated"]) is not None else "—",
         "__WINDOW__": f"{m['window_h']:g}",
@@ -83,6 +90,8 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__COMPUTE__": str(m.get("compute_s", "")),
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": "manifest.webmanifest" if french else "manifest.en.webmanifest",
+        "__THEME_CSS__": theme_css(),
+        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
         "__CSS__": css,
         "__LEAFLET_CSS__": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
         "__LEAFLET_JS__": (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
@@ -149,6 +158,9 @@ def render_api(lang="fr", origin="", brand="BruMesh"):
         "__NODES_URL__": html.escape(f"{origin}{PREFIX}/nodes", quote=True),
         "__MCP_URL__": html.escape(origin + MCP_PATH, quote=True),
         "__ROUTES__": "\n".join(routes),
+        "__ICON__": icon_uri(),
+        "__THEME_CSS__": theme_css(),
+        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
         "__CSS__": (WEB / "style.css").read_text(encoding="utf-8"),
         "__API_CSS__": (WEB / "api.css").read_text(encoding="utf-8"),
         "__API_JS__": (WEB / "api.js").read_text(encoding="utf-8"),
@@ -161,7 +173,8 @@ def render_scan_viewer(brand="BruMesh"):
     assets = {
         "__TITLE__": html.escape(f"Scans de rue · visualiseur · {brand}"),
         "__BRAND__": html.escape(brand),
-        "__ICON__": "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip()),
+        "__ICON__": icon_uri(),
+        "__THEME_CSS__": theme_css(),
         "__LEAFLET_CSS__": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
         "__LEAFLET_JS__": (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
         "__JS__": (WEB / "scan-viewer.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
@@ -181,11 +194,14 @@ def render_scan(lang="fr", brand="BruMesh"):
         "__LANG__": lang,
         "__TITLE__": html.escape(f"{title} · {brand}"),
         "__BRAND__": html.escape(brand),
-        "__ICON__": "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip()),
+        "__ICON__": icon_uri(),
         "__OTHER_LANG__": "en" if french else "fr",
         "__OTHER_LANG_SHORT__": "EN" if french else "FR",
         "__OTHER_PAGE__": "scan.en.html" if french else "scan.html",
+        "__OTHER_LABEL__": "English" if french else "Français",
         "__DASHBOARD__": "index.html" if french else "index.en.html",
+        "__THEME_CSS__": theme_css(),
+        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
         "__CSS__": (WEB / "scan.css").read_text(encoding="utf-8"),
         "__TRANSLATIONS__": _script_json(messages),
         "__JS__": (WEB / "scan.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),

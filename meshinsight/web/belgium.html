@@ -5,20 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MeshCore · __COUNTRY__</title>
 <meta name="description" content="__INTRO__">
-<link rel="icon" href="/app-192.png">
+<meta name="theme-color" content="#151c18">
+<script>document.documentElement.dataset.theme = "dark";</script>
+<link rel="icon" type="image/svg+xml" href="__ICON__">
 <style>__LEAFLET_CSS__</style>
+<style>__THEME_CSS__</style>
 <style>__CSS__</style>
 </head>
 <body>
+<a class="skip" href="#content">__SKIP__</a>
 <div class="directory">
-  <header class="masthead">
-    <a class="wordmark" href="__SELF__">MeshCore <span>__COUNTRY__</span></a>
-    <nav aria-label="Language"><a href="/" lang="fr" __FR_CURRENT__>FR</a><a href="/nl" lang="nl" __NL_CURRENT__>NL</a><a href="/en" lang="en" __EN_CURRENT__>EN</a></nav>
+  <header class="page-bar">
+    <a class="page-brand" href="__SELF__"><img src="__ICON__" width="36" height="36" alt=""><strong>MeshCore <span>__COUNTRY__</span></strong></a>
+    <nav aria-label="__LANGUAGES__"><a href="/" lang="fr" __FR_CURRENT__>FR</a><a href="/nl" lang="nl" __NL_CURRENT__>NL</a><a href="/en" lang="en" __EN_CURRENT__>EN</a></nav>
   </header>
-  <main>
+  <main id="content">
     <section class="summary">
       <div>
-        <h1>__TITLE__</h1>
+        <h1 class="page-title">__TITLE__</h1>
         <p>__INTRO__</p>
         <a class="primary" href="__NATIONAL_URL__">__NATIONAL__ <span aria-hidden="true">→</span></a>
       </div>
