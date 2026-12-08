@@ -1,0 +1,16 @@
+# Bootstrap with replicas: 0 and jobs.suspend: true, then seed data before serving.
+replicas: 0
+image: ''
+scanImage: ''
+imagePullSecret: brumesh-registry
+storageClass: do-block-storage-retain
+storageSize: 50Gi
+loadBalancer: true
+privateObservers: true
+streetScan: true
+modal:
+  learnedApp: brumesh-learned
+  scanApp: brumesh-scan
+jobs:
+  suspend: true
+  timeZone: Europe/Brussels

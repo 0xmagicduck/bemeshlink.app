@@ -1,0 +1,64 @@
+# BruMesh Insight sur DigitalOcean Kubernetes
+
+Le cluster `brumesh-production` tourne dans `ams3`, avec deux workers CPU de 4 vCPU et 8 Gio chacun et un plan de contrôle haute disponibilité. Le load balancer TCP préserve l’adresse du visiteur pour Caddy, qui sert les certificats et route les quatorze domaines. Le PVC `brumesh-state` utilise `do-block-storage-retain`. SQLite et son journal WAL restent sur le même volume bloc. Le StatefulSet a une seule réplique, et les CronJobs accèdent au PVC sur le même nœud. Un redéploiement ou un transfert du volume peut interrompre les requêtes. Les originaux des scans restent dans le Space privé et sont floutés sur CPU dans DOKS. Modal reçoit les copies floutées pour la photogrammétrie et les splats. L’entraînement radio garde son application Modal dédiée.
+
+## Coût mensuel
+
+Le dimensionnement cible est estimé à 166 $ HT par mois, soit environ 185 € TTC au taux BCE du 8 décembre 2026 et avec la TVA de 21 %. Cette estimation comprend les deux workers (96 $), le plan de contrôle HA (40 $), le load balancer réseau (15 $), le volume de 50 Gio (5 $), le registre Basic (5 $) et le forfait Spaces (5 $). Les opérations variables, la fiscalité et le taux de change peuvent modifier la facture. Le relais historique est un coût de transition.
+
+Le plafond BruMesh est de 200 € par mois. Deux workers permettent de remonter le volume sur un nœud disponible. La reconstruction Modal utilise une carte L40S à la demande et consomme les crédits de calcul du workspace. Le budget restant couvre un maximum indicatif de 10 $ de frais Modal après crédits, avec une marge de change. Les dépenses au-delà des crédits se suivent dans Usage & Billing.
+
+[Tarifs DOKS](https://docs.digitalocean.com/products/kubernetes/details/pricing/) · [Tarifs des load balancers](https://docs.digitalocean.com/products/networking/load-balancers/details/pricing/) · [Plafonds Modal](https://modal.com/docs/guide/budgets) · [Taux BCE](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-usd.en.html)
+
+## Provisionner
+
+Depuis la racine du dépôt, initialisez et vérifiez le plan Terraform. Le jeton local DigitalOcean s’utilise via `DIGITALOCEAN_TOKEN` et n’est requis ni par les pods ni par GitHub Actions.
+
+```sh
+terraform -chdir=deploy/doks/terraform init
+terraform -chdir=deploy/doks/terraform plan -out=infra.tfplan
+terraform -chdir=deploy/doks/terraform apply infra.tfplan
+```
+
+Conservez l’état Terraform dans un emplacement privé et sauvegardé. Il contient des identifiants Kubernetes. Appliquez `deploy/doks/bootstrap/namespace.yaml` avec un kubeconfig administrateur temporaire. Le namespace applique le niveau Pod Security `restricted`.
+
+```sh
+kubectl apply -f deploy/doks/bootstrap/namespace.yaml
+```
+
+Le cluster utilise le registre privé DOCR et un Secret `brumesh-registry` en lecture seule. La configuration de l’origine s’importe via `bootstrap/secrets.py`, à partir d’une archive privée dont les chemins sont relatifs à `/`. Incluez `etc/brumesh/config.json`, `etc/brumesh/{push,wardrive,scan,spaces,modal,private}.env` et `etc/mosquitto/brumesh-private.{acl,passwd}`. Si `push.env` référence un fichier VAPID, fournissez-le via `--vapid-key`. Conservez les clés VAPID, MQTT et Spaces existantes pour préserver les abonnements, les observateurs et les scans en cours.
+
+## Publier les versions sur GitHub
+
+Le workflow `doks.yml` teste `main`, construit les images CPU `brumesh-runtime` et `brumesh-scan` et les publie dans le registre. Il déploie les images par digest et crée des fonctions Modal nommées d’après le commit, pour qu’un retour Helm retrouve les bonnes versions. Les contrôles de pull request rendent le chart et démarrent l’image. GitHub Pages garde son workflow actuel.
+
+- L’environnement GitHub `doks-registry` reçoit `DOCR_WRITE_CONFIG`, une configuration Docker en écriture pour DOCR. Activez `DOKS_PUBLISH_ENABLED=true` pour publier.
+- L’environnement `doks-production` reçoit `DOKS_RELEASE_KUBECONFIG`, le kubeconfig du compte `brumesh-release` limité au namespace, ainsi que `MODAL_TOKEN_ID` et `MODAL_TOKEN_SECRET`. Le jeton du compte de service se renouvelle en remplaçant son Secret Kubernetes et le kubeconfig GitHub. Les métadonnées Helm sont des ConfigMaps.
+- Activez `DOKS_DEPLOY_ENABLED=true` après la première bascule et la vérification publique. Le workflow attend le déploiement, puis contrôle les quatorze domaines en HTTPS. Les environnements sont réservés aux branches protégées.
+
+## Migrer l’origine maison
+
+1. Déployez le chart avec les valeurs de démarrage (`replicas: 0`, `jobs.suspend: true`), les deux digests et `HELM_DRIVER=configmap`. Créez le pod de transfert avec le même digest que l’image `runtime`.
+
+   ```sh
+   kubectl set image --local -f deploy/doks/bootstrap/transfer.yaml transfer="$RUNTIME_IMAGE" -o yaml | kubectl apply -f -
+   kubectl -n brumesh wait --for=condition=Ready pod/brumesh-transfer --timeout=5m
+   ```
+
+2. Faites un export de répétition depuis la maison avec `python3 state.py export /srv/brumesh /chemin/prive/origin.tar.gz`. L’export utilise l’API de sauvegarde SQLite, inclut les états régionaux, l’API, les observations privées et les rapports publics. Transférez le bundle dans le pod, puis vérifiez-le avec `python /app/deploy/doks/bootstrap/state.py stage /srv/brumesh/import /srv/brumesh/origin.tar.gz`. Depuis le Droplet, copiez le contenu du stockage Caddy vers `/srv/brumesh/tls/caddy` pour disposer de certificats valides avant le changement DNS. Copiez les deux modèles EgoBlur existants dans `/srv/brumesh/models/egoblur` et comparez leurs empreintes SHA-256. Utilisez l’UID et le GID `10001` sur le volume. Caddy utilise l’UID `10002` et le GID `10001`, qui a besoin d’écrire dans `tls` et de lire le sous-arbre `site`.
+3. Pour basculer, suspendez collectes, analyses régionales, sauvegardes et nettoyage chez vous. Attendez la fin des traitements, puis arrêtez les API, le worker, l’ingestion et Mosquitto. Refaites l’export dans un nouveau bundle et vérifiez-le sur le cluster. Dans le pod de transfert, déplacez les anciens sous-répertoires de données et de site hors du chemin actif, puis installez les répertoires de l’import vérifié. Conservez le bundle source et son inventaire. Supprimez le pod de transfert avant de monter le volume dans le StatefulSet.
+4. Installez le chart avec `production.yaml` et les applications Modal déployées pour ce commit. Lancez une collecte, une analyse régionale et une sauvegarde à la demande depuis les CronJobs, puis `python deploy/doks/smoke.py --ip IP_DU_LOAD_BALANCER --attempts 12`. Vérifiez les certificats, les API d’envoi, un abonnement Web Push existant, les journaux d’ingestion et l’exécution du worker de scans avant de publier le DNS. La dernière sauvegarde validée doit permettre de restaurer les bases incluses dans l’export.
+5. Mettez à jour les enregistrements A des quatorze domaines. Le Terraform historique accepte `origin_ipv4_override` pour cette bascule. Conservez le Droplet avec un relais vers DOKS le temps que les caches DNS expirent. Vérifiez ensuite `python deploy/doks/smoke.py` depuis l’extérieur et le dernier run GitHub Pages sur `main`.
+
+## Exploiter et restaurer
+
+```sh
+kubectl -n brumesh get pods,cronjobs,jobs,pvc
+kubectl -n brumesh logs brumesh-0 -c private-ingest
+kubectl -n brumesh logs brumesh-0 -c scan-worker
+kubectl -n brumesh create job --from=cronjob/brumesh-archive archive-manual
+```
+
+Les journaux des jobs et `/healthz` permettent de suivre la fraîcheur des collectes et des sauvegardes. Les mêmes objets SQLite vérifiés restent sous `current/`, `current/regions/`, `current/wardrive/`, `current/push/`, `current/private/` et `current/scan/` dans le Space privé. `spaces.py restore` vérifie les empreintes et l’inventaire SQLite avant d’installer une base sous un nom libre.
+
+Pour revenir à une version applicative, utilisez `HELM_DRIVER=configmap helm -n brumesh history brumesh` puis `helm rollback` avec la même variable, et vérifiez la production. Pour revenir au serveur maison après que DOKS a accepté des écritures, gelez d’abord les écritures DOKS. Faites un export du volume, installez la copie vérifiée chez vous, relancez les unités source, puis repointez le DNS et le relais. Ce transfert préserve les écritures reçues depuis la bascule.

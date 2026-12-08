@@ -65,7 +65,8 @@ def render_region(code):
 def render_regions(codes):
     ordered = sorted(codes, key=lambda code: (paths(code)[1] / "report.json").is_file())
     # One analysis per core: the server is dedicated, and the unit's Nice keeps collection first.
-    workers = max(1, min(len(ordered), os.cpu_count() or 1))
+    capacity = int(os.environ.get("BRUMESH_REGION_WORKERS", os.cpu_count() or 1))
+    workers = max(1, min(len(ordered), capacity))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         failures = [code for code, result in zip(ordered, pool.map(render_region, ordered)) if result]
     if failures:

@@ -1,0 +1,57 @@
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from unittest.mock import patch
+
+from deploy.doks.bootstrap import state
+from meshinsight import recon
+from meshinsight.archive import restore, snapshot
+
+
+class DoksTests(unittest.TestCase):
+    def test_state_transfer_keeps_committed_wal_and_ignores_scan_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'data').mkdir()
+            (root / 'scan/cache').mkdir(parents=True)
+            (root / 'scan/cache/model').touch()
+            with closing(sqlite3.connect(root / 'data/mesh.db')) as db:
+                db.execute('PRAGMA journal_mode=wal')
+                db.execute('CREATE TABLE test (value TEXT)')
+                db.execute("INSERT INTO test VALUES ('réception')")
+                db.commit()
+                state.export(root, root / 'state.tar.gz')
+            state.stage(root / 'state.tar.gz', root / 'restore')
+            with closing(sqlite3.connect(root / 'restore/data/mesh.db')) as db:
+                self.assertEqual(db.execute('SELECT value FROM test').fetchall(), [('réception',)])
+            self.assertFalse((root / 'restore/scan/cache/model').exists())
+
+    def test_auxiliary_archives_restore_each_supported_database(self):
+        for names in (('subscriptions',), ('receptions', 'heartbeats', 'observers', 'counters'),
+                      ('meta', 'scans', 'images', 'events', 'artifacts')):
+            with self.subTest(tables=names), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                with closing(sqlite3.connect(root / 'source.db')) as db:
+                    for table in names:
+                        db.execute(f'CREATE TABLE {table} (id INTEGER PRIMARY KEY)')
+                    db.commit()
+                info = snapshot(root / 'source.db', root / 'archive')
+                self.assertEqual(info['counts'], dict.fromkeys(names, 0))
+                self.assertEqual(restore(root / 'archive', root / 'restored.db'), info)
+
+    def test_scan_required_modal_failure_never_runs_local_reconstruction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            positions, output = root / 'positions.json', root / 'result.json'
+            positions.write_text(json.dumps([{'idx': i} for i in range(8)]))
+            privacy = {'images': [{'name': f'{i:04d}.jpg', 'ok': True} for i in range(8)]}
+            with patch.object(recon, 'blur', return_value=privacy), patch.object(recon, 'remote', return_value=None), \
+                    patch.object(recon, 'reconstruct') as local:
+                result = recon.main(['--remote', 'modal', '--require-remote', '--blur-device', 'cpu',
+                                     '--blur-python', '/opt/python', '--models', tmp, tmp, str(positions), str(output)])
+            local.assert_not_called()
+            self.assertEqual(result, 0)
+            self.assertEqual(json.loads(output.read_text())['status'], 'remote-failed')

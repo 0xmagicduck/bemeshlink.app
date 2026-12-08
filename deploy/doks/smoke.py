@@ -1,0 +1,70 @@
+"""Verify all public dashboards, JSON APIs and the main write-path frontends."""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+from pathlib import Path
+import subprocess
+import time
+
+REGIONS = json.loads((Path(__file__).resolve().parents[2] / 'meshinsight/belgium-regions.json').read_text())
+
+
+def check(host, path, ip, expected=200):
+    domain = f'{host}.arborisis.com'
+    command = ['curl', '--silent', '--show-error', '--max-time', '15', '--write-out', '\n%{http_code}']
+    if ip:
+        command += ['--resolve', f'{domain}:443:{ip}']
+    output = subprocess.check_output([*command, f'https://{domain}{path}'])
+    body, status = output.rsplit(b'\n', 1)
+    if int(status) != expected:
+        raise ValueError(f'{path} HTTP {status.decode()} (attendu {expected})')
+    if path == '/healthz' and json.loads(body).get('status') != 'ok':
+        raise ValueError(f'{path} état invalide')
+    if path == '/api/v1/meta' and not json.loads(body):
+        raise ValueError(f'{path} réponse vide')
+    if path == '/api/v1/push' and not json.loads(body).get('public_key'):
+        raise ValueError(f'{path} clé VAPID absente')
+    if path == '/' and b'<html' not in body.lower():
+        raise ValueError('HTML absent')
+
+
+def check_region(code, region, ip):
+    host = region['host']
+    try:
+        for path in ('/healthz', '/api/v1/meta', '/'):
+            check(host, path, ip)
+        if code == 'be-bru':
+            check(host, '/api/v1/push', ip)
+            check(host, '/api/v1/scan', ip)
+            check(host, '/api/v1/scan/admin/scans', ip, expected=401)
+        if code == 'be':
+            check(host, '/nl', ip)
+            check(host, '/en', ip)
+        return None
+    except (ValueError, subprocess.CalledProcessError) as error:
+        return f'{host}: {error}'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--ip', help='send SNI and Host to a specific IPv4 address before DNS changes')
+    parser.add_argument('--attempts', type=int, default=1)
+    args = parser.parse_args()
+    if args.attempts < 1:
+        parser.error('--attempts must be positive')
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        for attempt in range(args.attempts):
+            futures = {pool.submit(check_region, code, region, args.ip) for code, region in REGIONS.items()}
+            errors = sorted(error for item in futures if (error := item.result()))
+            if not errors:
+                print(f'{len(REGIONS)} domaines vérifiés en HTTPS')
+                return
+            if attempt + 1 < args.attempts:
+                time.sleep(10)
+    raise SystemExit('\n'.join(errors))
+
+
+if __name__ == '__main__':
+    main()

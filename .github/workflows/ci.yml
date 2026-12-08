@@ -55,3 +55,25 @@ jobs:
           toml=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           echo "meshinsight/__init__.py: $init, pyproject.toml: $toml"
           test "$init" = "$toml"
+
+  doks:
+    name: DOKS chart and image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Lint and render the production chart
+        run: |
+          sh deploy/doks/install-tools.sh "$RUNNER_TEMP/brumesh-bin" helm
+          "$RUNNER_TEMP/brumesh-bin/helm" lint deploy/doks/chart --values deploy/doks/production.yaml \
+            --set image=brumesh/runtime:test --set scanImage=brumesh/scan:test
+          "$RUNNER_TEMP/brumesh-bin/helm" template brumesh deploy/doks/chart --values deploy/doks/production.yaml \
+            --set image=brumesh/runtime:test --set scanImage=brumesh/scan:test > "$RUNNER_TEMP/brumesh.yaml"
+      - name: Verify container entry point
+        run: |
+          docker build --target runtime -f deploy/doks/Dockerfile -t brumesh/runtime:test .
+          docker run --rm --read-only brumesh/runtime:test --help
+          docker run --rm --cap-drop=ALL --security-opt=no-new-privileges --read-only --user 10002:10001 \
+            --entrypoint /usr/local/bin/caddy brumesh/runtime:test version

@@ -152,8 +152,9 @@ def georegister(centers, downs, targets):
 def blur(args, work: Path, names: list[str]) -> dict:
     report = work / "blur-report.json"
     run = subprocess.run([args.blur_python, "-I", str(Path(__file__).with_name("blur.py")), "--models", str(args.models),
-                          "--src", str(work), "--dst", str(work / "blurred"), "--report", str(report), *names],
-                         capture_output=True, timeout=1200)
+                          "--src", str(work), "--dst", str(work / "blurred"), "--report", str(report),
+                          "--device", args.blur_device, *names],
+                         capture_output=True, timeout=args.blur_timeout)
     if run.returncode != 0 or not report.exists():
         raise RuntimeError("blur failed: " + run.stderr[-400:].decode("utf-8", "replace"))
     return json.loads(report.read_text())
@@ -497,13 +498,13 @@ def remote(work: Path, blurred: list[str], positions: dict, opts: dict, app: str
         files = _members(out_path.read_bytes(), lambda n: n in RESULT_FILES)
         res = json.loads(files.pop("result.json"))
     except Exception as exc:        # any failure of the remote side falls back to the local card
-        log(f"remote reconstruction failed: {exc!r}: reconstructing here")
+        log(f"remote reconstruction failed: {exc!r}")
         return None
     finally:
         for f in (job_path, out_path):
             f.unlink(missing_ok=True)
     if res.get("version") != version() or res.get("status") == "refused":
-        log(f"remote reconstruction refused ({res.get('error') or res.get('version')}): reconstructing here")
+        log(f"remote reconstruction refused ({res.get('error') or res.get('version')})")
         return None
     (work / "recon").mkdir(exist_ok=True)
     for name, data in files.items():
@@ -517,9 +518,12 @@ def remote(work: Path, blurred: list[str], positions: dict, opts: dict, app: str
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--blur-python", required=True)
+    ap.add_argument("--blur-device", choices=("cuda", "cpu"), default="cuda")
+    ap.add_argument("--blur-timeout", type=int, default=1200)
     ap.add_argument("--models", type=Path, required=True)
     ap.add_argument("--remote", choices=["modal"], help="reconstruct on Modal (hd profile), here if it fails")
-    ap.add_argument("--modal-app", default=MODAL_APP)
+    ap.add_argument("--require-remote", action="store_true", help="return a partial result if Modal fails")
+    ap.add_argument("--modal-app", default=_os.environ.get("BRUMESH_SCAN_APP", MODAL_APP))
     ap.add_argument("--modal-python", help="interpreter with the modal client (default: this one)")
     ap.add_argument("--gpu-lock", help="hold this flock only around local GPU work (blur, local reconstruction)")
     ap.add_argument("--profile", choices=sorted(PROFILES), help="default: hd with --remote, local otherwise")
@@ -530,6 +534,8 @@ def main(argv=None) -> int:
     ap.add_argument("positions", type=Path)
     ap.add_argument("out", type=Path)
     args = ap.parse_args(argv)
+    if args.require_remote and not args.remote:
+        ap.error("--require-remote requires --remote")
     started = time.time()
     log = lambda m: print(f"[recon] {m}", file=sys.stderr, flush=True)  # noqa: E731
     work = args.work
@@ -562,6 +568,8 @@ def main(argv=None) -> int:
         res = remote(work, blurred, positions, opts, app=args.modal_app, modal_python=args.modal_python, log=log)
         if res is not None:
             res["profile"] = args.profile or "hd"
+    if res is None and args.require_remote:
+        return done(status="remote-failed", compute={"where": "modal", "remote_failed": True})
     if res is None:
         opts = {**PROFILES[args.profile if args.profile and not args.remote else "local"], **overrides}
         with gpu_lock(args.gpu_lock):
