@@ -15,9 +15,9 @@ variable "admin_cidrs" {
 }
 
 variable "worker_count" {
-  description = "Number of CPU workers. Keep one under the BruMesh monthly budget."
+  description = "Number of CPU workers. Two lets the volume move to a surviving worker."
   type        = number
-  default     = 1
+  default     = 2
   validation {
     condition     = var.worker_count >= 1 && floor(var.worker_count) == var.worker_count
     error_message = "Provide a positive number of workers."
