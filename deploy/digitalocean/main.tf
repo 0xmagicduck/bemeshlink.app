@@ -33,6 +33,12 @@ variable "legacy_relay_enabled" {
   default     = true
 }
 
+variable "legacy_volume_enabled" {
+  description = "Keep a historical Droplet volume managed when one still exists. Set false when it has already been removed."
+  type        = bool
+  default     = true
+}
+
 variable "origin_ipv4_override" {
   description = "IPv4 du load balancer DOKS après validation de la nouvelle origine."
   type        = string
@@ -126,7 +132,13 @@ resource "digitalocean_droplet" "app" {
   depends_on = [digitalocean_firewall.app]
 }
 
+moved {
+  from = digitalocean_volume.data
+  to   = digitalocean_volume.data[0]
+}
+
 resource "digitalocean_volume" "data" {
+  count                   = var.legacy_volume_enabled ? 1 : 0
   name                    = "${local.name}-data"
   region                  = local.region
   size                    = 50
@@ -144,9 +156,9 @@ moved {
 }
 
 resource "digitalocean_volume_attachment" "data" {
-  count      = var.legacy_relay_enabled ? 1 : 0
+  count      = var.legacy_relay_enabled && var.legacy_volume_enabled ? 1 : 0
   droplet_id = digitalocean_droplet.app[0].id
-  volume_id  = digitalocean_volume.data.id
+  volume_id  = digitalocean_volume.data[0].id
 }
 
 resource "digitalocean_reserved_ip" "public" {

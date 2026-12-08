@@ -13,7 +13,7 @@ REGIONS = json.loads((Path(__file__).resolve().parents[2] / 'meshinsight/belgium
 
 def check(host, path, ip, expected=200):
     domain = f'{host}.arborisis.com'
-    command = ['curl', '--silent', '--show-error', '--max-time', '15', '--write-out', '\n%{http_code}']
+    command = ['curl', '--silent', '--show-error', '--compressed', '--max-time', '20', '--write-out', '\n%{http_code}']
     if ip:
         command += ['--resolve', f'{domain}:443:{ip}']
     output = subprocess.check_output([*command, f'https://{domain}{path}'])
