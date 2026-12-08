@@ -572,6 +572,8 @@ class Worker:
             res = recon.pop("result", None) or {}
             recon.update({k: v for k, v in (("backend", res.get("status")), ("metrics", res.get("metrics")),
                                             ("privacy", (res.get("privacy") or {}).get("tool")),
+                                            # where it ran (modal or local, the card) and at which profile
+                                            ("compute", res.get("compute")), ("profile", res.get("profile")),
                                             ("error", res.get("error"))) if v is not None})
         if "single-angle" in qc["reasons"] or "no-orientation" in qc["reasons"]:
             limit = "insufficient-angles"
