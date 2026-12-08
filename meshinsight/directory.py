@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .belgium import BOUNDARIES, REGIONS, leaves, origin
-from .render import WEB, _script_json
+from .render import WEB, _script_json, icon_uri, theme_css
 
 COPY = {
     "fr": {
@@ -16,6 +16,7 @@ COPY = {
         "intro": "Explorez les relais, la couverture et l’activité MeshCore par région, à partir des observations ON8AR.",
         "national": "Tableau de bord national", "networks": "Réseaux régionaux",
         "map_label": "Carte interactive des provinces belges", "source": "Régions MeshCore · ON8AR",
+        "languages": "Langue", "skip": "Aller au contenu",
         "boundary_source": "Limites administratives · Statbel",
     },
     "nl": {
@@ -23,6 +24,7 @@ COPY = {
         "intro": "Bekijk repeaters, dekking en MeshCore-activiteit per regio op basis van ON8AR-waarnemingen.",
         "national": "Nationaal dashboard", "networks": "Regionale netwerken",
         "map_label": "Interactieve kaart van de Belgische provincies", "source": "MeshCore-regio’s · ON8AR",
+        "languages": "Taal", "skip": "Naar inhoud",
         "boundary_source": "Administratieve grenzen · Statbel",
     },
     "en": {
@@ -30,6 +32,7 @@ COPY = {
         "intro": "Explore repeaters, coverage and MeshCore activity by region using ON8AR observations.",
         "national": "National dashboard", "networks": "Regional networks",
         "map_label": "Interactive map of Belgian provinces", "source": "MeshCore regions · ON8AR",
+        "languages": "Language", "skip": "Skip to content",
         "boundary_source": "Administrative boundaries · Statbel",
     },
 }
@@ -57,6 +60,8 @@ def publish(out: Path):
     template = (WEB / "belgium.html").read_text(encoding="utf-8")
     assets = {
         "AREAS": _script_json(areas),
+        "ICON": icon_uri(),
+        "THEME_CSS": theme_css(),
         "CSS": (WEB / "belgium.css").read_text(encoding="utf-8"),
         "JS": (WEB / "belgium.js").read_text(encoding="utf-8"),
         "LEAFLET_CSS": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),

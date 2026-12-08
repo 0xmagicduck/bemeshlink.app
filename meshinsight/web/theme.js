@@ -1,0 +1,13 @@
+(function () {
+  const root = document.documentElement;
+  const options = document.currentScript.dataset;
+  let theme, mode;
+  try {
+    theme = localStorage.getItem("mi-theme");
+    if ("dashboard" in options) mode = localStorage.getItem("mi-mode");
+  } catch (error) { /* storage may be disabled */ }
+  const light = theme === "light" || (!theme && "system" in options && matchMedia("(prefers-color-scheme: light)").matches);
+  root.dataset.theme = light ? "light" : "dark";
+  if ("dashboard" in options) root.dataset.mode = mode === "expert" ? "expert" : "simple";
+  if (light) document.querySelector('meta[name="theme-color"]').content = "#edf0e7";
+})();

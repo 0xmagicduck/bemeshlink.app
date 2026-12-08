@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.28 — 2026-12-08
+
+### Modifié
+
+- **Interface BruMesh Insight.** L’accueil regroupe les indicateurs en une seule bande et donne la priorité à la carte, au diagnostic et aux vérifications de couverture. Les vues Expert, les fiches relais, le répertoire belge, la référence API/MCP et le scan de rue partagent la nouvelle identité visuelle. Les relais de la carte régionale peuvent aussi être ouverts au clavier. Le benchmark et les choix d’interface figurent dans [DESIGN.md](DESIGN.md).
+
 ## 2.27 — 2026-12-08
 
 ### Ajouté

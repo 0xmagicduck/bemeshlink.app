@@ -106,8 +106,10 @@ class TestReportSummary(unittest.TestCase):
                 path = Path(d) / f"{lang}.html"
                 render(self.rep, path, lang)
                 page = path.read_text(encoding="utf-8")
-                script = re.search(r"<script>\(function \(\) \{ var d = document.documentElement.*?</script>", page).group()
-                self.assertIn('d.dataset.mode = m === "expert" ? "expert" : "simple"', script)
+                script = re.search(r"<script data-dashboard>(.*?)</script>", page, re.DOTALL)
+                self.assertIsNotNone(script)
+                self.assertIn('localStorage.getItem("mi-mode")', script.group(1))
+                self.assertIn('mode === "expert" ? "expert" : "simple"', script.group(1))
                 self.assertIn(f'data-for="simple" role="tab">', page)
                 self.assertIn(f"<span>{home}</span></button>", page)
                 self.assertEqual(len(re.findall(r'data-for="simple" role="tab"', page)), 6)
@@ -116,7 +118,7 @@ class TestReportSummary(unittest.TestCase):
 
     def test_home_map_links_have_localized_labels_and_routes(self):
         labels = {
-            "fr": ("Cartographie", "Ouvrir la carte", "Puis-je me connecter ici ?"),
+            "fr": ("Carte du réseau", "Ouvrir la carte", "Puis-je me connecter ici ?"),
             "en": ("Network map", "Open the map", "Can I connect here?"),
         }
         with tempfile.TemporaryDirectory() as directory:

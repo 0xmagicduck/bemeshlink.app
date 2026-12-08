@@ -7,12 +7,13 @@
 <link rel="icon" type="image/svg+xml" href="__ICON__">
 <link rel="manifest" href="__MANIFEST__">
 <link rel="apple-touch-icon" href="app-192.png">
-<meta name="theme-color" content="#10111b">
+<meta name="theme-color" content="#151c18">
 <meta name="color-scheme" content="light dark">
-<script>(function () { var d = document.documentElement, t = null, m = null; try { t = localStorage.getItem("mi-theme"); m = localStorage.getItem("mi-mode"); } catch (e) {} d.dataset.theme = t === "light" ? "light" : "dark"; d.dataset.mode = m === "expert" ? "expert" : "simple"; })();</script>
+<script data-dashboard>__THEME_JS__</script>
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
 <meta name="description" content="Packet-level, observer-debiased health analysis of the __REGION__ MeshCore mesh">
 <style>__LEAFLET_CSS__</style>
+<style>__THEME_CSS__</style>
 <style>__CSS__</style>
 </head>
 <body class="dashboard">
@@ -42,10 +43,10 @@
     </a>
     <p class="header-context">MeshCore network health</p>
     <div class="header-tools">
+      <button class="btn search-open" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K /"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       <div class="mode-switch" role="group" aria-label="Display mode">
         <button type="button" data-mode="simple" aria-pressed="true" title="Plain language, the essentials">Simple</button><button type="button" data-mode="expert" aria-pressed="false" title="Every measurement and model">Expert</button>
       </div>
-      <button class="btn search-open" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K /"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       <a class="btn icon locale" id="language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
       <button class="btn icon" type="button" id="theme" aria-label="Dark theme" title="Toggle light and dark theme"><svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg></button>
       <div class="menu">
@@ -87,10 +88,11 @@
       <button data-tab="quality" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-quality"/></svg>Data quality</button>
       <button data-tab="help" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg>Help &amp; method</button>
     </nav>
+    <a class="regional-link" href="__PORTAL__"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><span>Belgian networks</span><svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
   </aside>
   <div class="workspace">
   <div class="workspace-heading">
-    <div><h1 id="view-title">Network status</h1><p>__REGION__ · MeshCore</p></div>
+    <div class="view-heading"><h1 id="view-title">Network status</h1><p>__REGION__ · MeshCore</p></div>
     <div class="freshness"><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
   </div>
   <p class="notification-status" id="alert-status" role="status" hidden></p>
@@ -103,14 +105,10 @@
     <div class="home-grid">
       <section class="card home-map-card" aria-labelledby="home-map-title">
         <div class="card-heading home-map-heading">
-          <div class="home-map-label"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><div><h2 id="home-map-title">Network map</h2><p>Radio coverage and repeaters</p></div></div>
+          <div class="home-map-label"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><h2 id="home-map-title">Network map</h2></div>
           <a class="btn map-action" href="#map">Open the map<svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
         <div id="home-map" class="home-map" role="region" aria-labelledby="home-map-title"></div>
-        <div class="home-map-footer">
-          <div class="legend" id="home-legend"></div>
-          <a href="#map?reach=1">Can I connect here?</a>
-        </div>
       </section>
       <section class="card home-side" aria-labelledby="home-status-title">
         <div class="home-side-block">
@@ -121,6 +119,10 @@
           <h2><svg class="ui-icon finding-icon" aria-hidden="true"><use href="#i-warning"/></svg>What needs attention</h2><ul class="insights" id="home-problems"></ul>
         </div>
       </section>
+    </div>
+    <div class="home-map-footer">
+      <div class="legend" id="home-legend"></div>
+      <a href="#map?reach=1">Can I connect here?</a>
     </div>
     <div class="home-next"><button class="btn" type="button" data-mode-go="expert">Expert mode: every measurement<svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
   </section>
@@ -170,8 +172,8 @@
     <div class="card mapbox">
       <h2 data-for="expert">Relay graph inferred from packet paths</h2>
       <h2 data-for="simple">Repeaters of the region</h2>
-      <p class="cap" data-for="simple">Each symbol is a repeater, coloured by its state: tap one for its detail. The shaded areas show where a handheld radio in the street is likely to reach the mesh; tap anywhere else to check that place. The layer switch on the map adds the links between repeaters.</p>
-      <p class="cap" data-for="expert">Links are consecutive hops seen in paths, weighted by packets that crossed them. The orange lines are bridges (a single link holding part of the mesh). Ringed nodes are cut vertices. The dashed circle is the analysed region. Hover a node to highlight its links, click it to open it; click elsewhere to check whether a radio there reaches the mesh.</p>
+      <div class="mapctl" data-for="expert"><button class="btn" id="map-region">Region</button><button class="btn" id="map-reset">Whole graph</button></div>
+      <div id="mapview" role="region" aria-label="Network map"></div>
       <div class="legend">
         <span><i class="lg-up"></i>Up</span><span><i class="lg-uncertain"></i>Uncertain</span>
         <span><i class="lg-likely-down"></i>Likely down</span><span><i class="lg-down"></i>Down</span>
@@ -180,8 +182,11 @@
         <span data-for="expert"><i class="lg-bridge"></i>Bridge link</span><span data-for="expert"><i class="lg-observer"></i>Observer (not a node)</span>
       </div>
       <div class="legend cov-legend" id="cov-legend" hidden><span>Handheld in the street, chance of reaching the mesh:</span><span><i class="cov-hi"></i>80% or more</span><span><i class="cov-mid"></i>50 to 80%</span><span><i class="cov-lo"></i>20 to 50%</span></div>
-      <div class="mapctl" data-for="expert"><button class="btn" id="map-region">Region</button><button class="btn" id="map-reset">Whole graph</button></div>
-      <div id="mapview"></div>
+      <details class="map-guide">
+        <summary>Read the map</summary>
+        <p class="cap" data-for="simple">Each symbol is a repeater, coloured by its state: tap one for its detail. The shaded areas show where a handheld radio in the street is likely to reach the mesh; tap anywhere else to check that place. The layer switch on the map adds the links between repeaters.</p>
+        <p class="cap" data-for="expert">Links are consecutive hops seen in paths, weighted by packets that crossed them. The orange lines are bridges (a single link holding part of the mesh). Ringed nodes are cut vertices. The dashed circle is the analysed region. Hover a node to highlight its links, click it to open it; click elsewhere to check whether a radio there reaches the mesh.</p>
+      </details>
     </div>
     <aside class="card reach" id="reach-card" aria-labelledby="reach-title">
       <h2 id="reach-title">Can I connect here?</h2>

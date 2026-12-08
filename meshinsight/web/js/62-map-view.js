@@ -7,7 +7,7 @@
     if (!window.L) { host.innerHTML = tr('<p class="cap map-missing">The map library did not load.</p>'); return; }
     const located = D.nodes.filter((n) => n.lat !== null && n.lon !== null && Math.abs(n.lat) > 0.01);
     const pos = new Map(located.map((n) => [n.pk, [n.lat, n.lon]]));
-    const map = newMap(host);   // integer zooms keep OSM tiles crisp
+    const map = newMap(host, { zoomSnap: 0.25 });
     LMAP = map;
     // tiles are muted by a CSS filter, inverted in dark mode. OpenStreetMap's tile servers require a
     // Referer: they work once the page is served over http(s), not from a file on disk.
@@ -45,10 +45,10 @@
       const shape = big ? st(n.status).shape : "small";
       const col = big ? cssv(st(n.status).color) : cssv("--ink-2");
       const size = big && simple ? 24 : 16;
-      const icon = L.divIcon({ className: "mi-node", html: shapeSvg(shape, col, n.articulation && big, size), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
-      const mk = L.marker(pos.get(n.pk), { icon, keyboard: false, riseOnHover: true, zIndexOffset: big ? 1000 : 0 }).addTo(map);
+      const icon = L.divIcon({ className: "mi-node", html: shapeSvg(shape, col, n.articulation && big, big && simple ? 20 : size), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+      const marker = L.marker(pos.get(n.pk), { icon, keyboard: big, riseOnHover: true, zIndexOffset: big ? 1000 : 0 });
+      const mk = bindNodeMarker(marker, n).addTo(map);
       mk.bindTooltip(`<b>${esc(n.name)}</b>${row(tr("Status"), esc(st(n.status).label))}${row(tr("P(alive)"), fmt(n.p_alive, 2))}${row(tr("Last evidence"), ago(n.gap_h))}${row(tr("Relays 24 h"), compact(n.relays_24h))}${row(tr("Links"), n.degree)}${n.articulation ? row(tr("Cut vertex"), n.cuts_off.length + tr(" node(s) depend on it")) : ""}`, { className: "mi-tip", direction: "top", offset: [0, -8] });
-      mk.on("click", () => openNode(n.pk));
       mk.on("mouseover", () => map.hasLayer(linkLayer) && (linesOf.get(n.pk) || []).forEach(([line]) => { line.setStyle({ color: cssv("--s1"), opacity: 1 }); line.bringToFront(); }));
       mk.on("mouseout", () => (linesOf.get(n.pk) || []).forEach(([line, bridge]) => line.setStyle({ color: bridge ? cssv("--s2") : cssv("--ink-2"), opacity: bridge ? 0.95 : 0.4 })));
       if (big) fit.push(pos.get(n.pk));

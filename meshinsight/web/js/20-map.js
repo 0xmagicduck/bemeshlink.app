@@ -12,6 +12,23 @@
     const r = ring ? `<circle cx="${c}" cy="${c}" r="7.2" fill="none" stroke="${cssv("--ink")}" stroke-width="1.2"/>` : "";
     return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true">${r}${m}</svg>`;
   }
+  function bindNodeMarker(marker, node) {
+    const label = `${node.name} · ${st(node.status).label}`;
+    const open = () => openNode(node.pk);
+    if (marker.options.keyboard) {
+      marker.once("add", () => {
+        const element = marker.getElement();
+        element.setAttribute("aria-label", label);
+        element.addEventListener("keydown", (ev) => {
+          if (ev.key !== "Enter" && ev.key !== " ") return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          open();
+        });
+      });
+    }
+    return marker.on("click", open);
+  }
   function terrainLayer(grid) {
     const [cols, rows] = grid.size;
     const image = document.createElement("canvas");
@@ -31,7 +48,7 @@
       { opacity: 0.62, interactive: false, alt: tr("Elevation data") });
   }
   // P(reach the main mesh) for a handheld in the street (report.coverage.grid, one byte per cell,
-  // north row first, 255 outside the region) as an image: three classes in the accent colour.
+  // north row first, 255 outside the region) as an image with three coverage classes.
   // A fine map comes zlib-compressed, each row stored as its difference from the row above
   // ("zlib-up"): it is inflated in the browser, then drawn like a plain one.
   const COVERAGE_CLASSES = [[0.8, 0.36], [0.5, 0.22], [0.2, 0.1]];
@@ -55,8 +72,8 @@
     image.width = n;
     image.height = n;
     const ctx = image.getContext("2d");
-    // the accent colour as the canvas resolves it (hex, rgb() or a name alike)
-    ctx.fillStyle = cssv("--s1");
+    // Let canvas resolve the coverage colour before writing the pixels.
+    ctx.fillStyle = cssv("--coverage");
     ctx.fillRect(0, 0, 1, 1);
     const rgb = ctx.getImageData(0, 0, 1, 1).data;
     const pixels = ctx.createImageData(n, n);
@@ -118,7 +135,7 @@
   // fingers pan and zoom the map (a hint says so); the mouse wheel zooms once the map is clicked.
   function newMap(host, { hint = true, ...options } = {}) {
     const touch = matchMedia("(pointer: coarse)").matches;
-    const map = L.map(host, { zoomSnap: 1, scrollWheelZoom: false, dragging: !touch, ...options });
+    const map = L.map(host, { zoomSnap: 1, scrollWheelZoom: false, fadeAnimation: false, dragging: !touch, ...options });
     if (location.protocol === "file:") {
       const note = L.control({ position: "bottomleft" });
       note.onAdd = () => { const d = L.DomUtil.create("div", "mi-filenote"); d.textContent = tr("Background map hidden: OpenStreetMap tiles need the page served over http(s), e.g. python3 -m http.server -d site"); return d; };

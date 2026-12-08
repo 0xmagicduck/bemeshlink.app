@@ -3,28 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#10111b">
+<meta name="theme-color" content="#151c18">
 <meta name="color-scheme" content="light dark">
-<script>(function () { var t; try { t = localStorage.getItem("mi-theme"); } catch (e) {} document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; if (t === "light") document.querySelector('meta[name="theme-color"]').content = "#fbfaff"; })();</script>
+<script>__THEME_JS__</script>
 <title>__BRAND__ Insight · API &amp; MCP</title>
-<link rel="icon" href="app-192.png">
+<link rel="icon" type="image/svg+xml" href="__ICON__">
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
+<style>__THEME_CSS__</style>
 <style>__CSS__</style>
 <style>__API_CSS__</style>
 </head>
 <body data-brand="__BRAND__">
 <a class="skip" href="#content">Skip to content</a>
 <div class="wrap api-wrap">
-  <header class="top">
-    <a class="brand api-brand" href="__DASHBOARD__"><img src="app-192.png" alt="" width="43" height="43"><strong>__BRAND__ <span>Insight</span></strong></a>
-    <nav class="header-tools" aria-label="Page links">
+  <header class="page-bar">
+    <a class="page-brand" href="__DASHBOARD__"><img src="__ICON__" alt="" width="36" height="36"><strong>__BRAND__ <span>Insight</span></strong></a>
+    <nav aria-label="Page links">
       <a href="__DASHBOARD__">Dashboard</a>
       <a class="btn locale" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
     </nav>
   </header>
   <main id="content">
-    <section class="card api-intro" aria-labelledby="api-title">
-      <h1 id="api-title">API &amp; MCP</h1>
+    <section class="api-intro" aria-labelledby="api-title">
+      <h1 class="page-title" id="api-title">API &amp; MCP</h1>
       <p>Query the latest public snapshot of this MeshCore network.</p>
       <div class="api-actions">
         <a class="btn" href="openapi.json">OpenAPI 3.1 (JSON)</a>
