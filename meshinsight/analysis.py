@@ -1266,8 +1266,17 @@ class Analyzer:
             # only the settings the config names: learn.fit lays them over its own defaults, which
             # on the array path are learnfast.XGB_DEFAULTS (more and deeper trees); passing ``o``
             # pinned the pure Python settings (150 rounds) on the GPU too
-            out = LR.fit(base, links, locs, LR.Geo(self.terrain_links, self.clutter_links), self.cfg.get("learned", {}),
-                         device=device)
+            geo, opts = LR.Geo(self.terrain_links, self.clutter_links), self.cfg.get("learned", {})
+            out = None
+            if o.get("remote"):
+                # in a Modal container (remote.py); None when it cannot be used: then here
+                from . import remote
+                t0 = time.time()
+                out = remote.fit(base, links, locs, geo, opts, device, provider=o["remote"])
+                if out is not None:
+                    out["remote"] = {**out.get("remote", {}), "provider": o["remote"], "seconds": round(time.time() - t0, 1)}
+            if out is None:
+                out = LR.fit(base, links, locs, geo, opts, device=device)
         except Exception as exc:    # a learning failure falls back to the physical model, never takes the run down
             print(f"[learned] fit failed: {exc!r}", file=sys.stderr)
             return {"ok": False, "reason": "error"}
@@ -1340,7 +1349,7 @@ class Analyzer:
         return {"ok": True, "applied": L["applied"], "reason": L["reason"], "trained": L.get("trained"),
                 "history": L.get("history"), "device": L.get("device"),
                 "tau": L["tau"], "rounds": L["rounds"], "n_links": L["n_links"], "n_heard": L["n_heard"],
-                "max_up": L["max_up"], "spread_db": L["spread_in_sample"], "cv": L["cv"],
+                "max_up": L["max_up"], "spread_db": L["spread_in_sample"], "cv": L["cv"], "remote": L.get("remote"),
                 "sectors": sectors[:12] + sectors[-12:] if len(sectors) > 24 else sectors}
 
     def _planner_nodes(self, topo) -> dict:

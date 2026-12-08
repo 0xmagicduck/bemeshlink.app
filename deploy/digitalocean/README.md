@@ -80,6 +80,14 @@ Mise en service, dans cet ordre, depuis l’archive décompressée de chaque cô
 
 Avec une carte NVIDIA (pilote installé, `nvidia-smi -L` répond), `install.sh` en rôle `home` crée `/opt/brumesh/gpu-venv` (NumPy, SciPy, CuPy, XGBoost, environ 1,5 Go au premier passage) et fait pointer `/opt/brumesh/python3` dessus. La collecte et les instances régionales tournent sur ce lien ; ailleurs il pointe vers `/usr/bin/python3`. CuPy garde ses noyaux compilés dans `/srv/brumesh/data/cupy-cache`. Le bloc `meta.compute` de `report.json` indique le moteur utilisé (`gpu`, `cpu` ou `python`) et la carte graphique.
 
+Pour entraîner la couche apprise sur [Modal](https://modal.com) plutôt que sur le serveur (voir le README, « Entraînement déporté sur Modal ») :
+
+1. Créez un jeton Modal, de préférence celui d'un utilisateur de service, et écrivez-le dans `/etc/brumesh/modal.env` (root, 0600 : systemd le lit avant de changer d'utilisateur), sous la forme `MODAL_TOKEN_ID=…` puis `MODAL_TOKEN_SECRET=…`.
+2. Réinstallez la version. Quand ce fichier existe, `install.sh` installe `modal` dans `/opt/brumesh/gpu-venv` et déploie `deploy/digitalocean/modal_learned.py` (application `brumesh-learned`, 8 cœurs) avec le code de la version : la fonction refuse les travaux d'une autre version. Un déploiement raté renvoie seulement l'entraînement sur le serveur.
+3. Ajoutez `"learned": {"remote": "modal"}` à `/etc/brumesh/config.json`. La collecte et les instances régionales chargent le jeton (`EnvironmentFile=-/etc/brumesh/modal.env`).
+
+Le bloc `learned.remote` de `report.json` donne la durée de l'appel et le moteur distant. Un échec laisse une ligne `[learned] remote training …` dans le journal de l'unité. Les données d'entraînement quittent alors le serveur pour Modal, y compris les positions des découvertes MeshMapper. Les quatorze instances, à un entraînement par jour, représentent environ 4 $ par mois sur 8 cœurs.
+
 Pour administrer le serveur maison à distance : `ssh -J root@<IP du Droplet> ops@10.77.0.2`. Si la maison ne répond plus, le relais renvoie une page 503. Pour revenir sur le Droplet, réinstallez une version avec `install.sh` sans `BRUMESH_ROLE`, réactivez les minuteries et rapatriez les données par le tunnel.
 
 ## Wardriving

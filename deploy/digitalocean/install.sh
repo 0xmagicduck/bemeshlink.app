@@ -72,6 +72,15 @@ if [ "$ROLE" = home ] && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L 
     fi
     "$APP/gpu-venv/bin/pip" install -q --upgrade numpy scipy xgboost 'cupy-cuda12x[ctk]'
     python="$APP/gpu-venv/bin/python"
+    # Remote training of the learned layer (meshinsight/remote.py, "learned": {"remote": "modal"}):
+    # with a Modal token, the client and this release's function, which refuses jobs from another
+    # version. A failed deploy only sends the training back to this machine.
+    if [ -r /etc/brumesh/modal.env ]; then
+        "$APP/gpu-venv/bin/pip" install -q --upgrade 'modal>=1.0'
+        (set -a; . /etc/brumesh/modal.env; set +a
+         cd "$next" && PYTHONPATH="$next" "$APP/gpu-venv/bin/modal" deploy deploy/digitalocean/modal_learned.py >/dev/null) \
+            || printf '%s\n' 'Modal deploy failed: the learned layer trains locally.' >&2
+    fi
 else
     python=/usr/bin/python3
 fi
