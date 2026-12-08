@@ -1,6 +1,14 @@
 # BruMesh Insight sur DigitalOcean Kubernetes
 
-Le cluster `brumesh-production` tourne dans `ams3`, avec deux workers CPU et un plan de contrôle haute disponibilité. Le load balancer TCP préserve l’adresse du visiteur pour Caddy, qui sert les certificats et route les quatorze domaines. Le PVC `brumesh-state` utilise `do-block-storage-retain`. SQLite et son journal WAL restent sur le même volume bloc. Le StatefulSet a une seule réplique, et les CronJobs accèdent au PVC sur le même nœud. Un redéploiement ou un transfert du volume peut interrompre les requêtes. Les originaux des scans restent dans le Space privé et sont floutés sur CPU dans DOKS. Modal reçoit les copies floutées pour la photogrammétrie et les splats. L’entraînement radio garde son application Modal dédiée.
+Le cluster `brumesh-production` tourne dans `ams3`, avec un worker CPU de 4 vCPU et 8 Gio et un plan de contrôle haute disponibilité. Le load balancer TCP préserve l’adresse du visiteur pour Caddy, qui sert les certificats et route les quatorze domaines. Le PVC `brumesh-state` utilise `do-block-storage-retain`. SQLite et son journal WAL restent sur le même volume bloc. Le StatefulSet a une seule réplique, et les CronJobs accèdent au PVC sur le même nœud. Un redéploiement ou un transfert du volume peut interrompre les requêtes. Les originaux des scans restent dans le Space privé et sont floutés sur CPU dans DOKS. Modal reçoit les copies floutées pour la photogrammétrie et les splats. L’entraînement radio garde son application Modal dédiée.
+
+## Coût mensuel
+
+Le dimensionnement cible est estimé à 118 $ HT par mois, soit environ 109 € HT au taux BCE du 8 décembre 2026. Cette estimation comprend le worker (48 $), le plan de contrôle HA (40 $), le load balancer réseau (15 $), le volume de 50 Gio (5 $), le registre Basic (5 $) et le forfait Spaces (5 $). Les opérations variables, la fiscalité et le taux de change peuvent modifier la facture. Le relais historique est un coût de transition.
+
+Pour garder une marge sous 170 € par mois, le réglage de production fixe `worker_count` à 1. Le plan de contrôle est redondant, et le site peut subir une interruption pendant le remplacement du worker. La reconstruction Modal utilise une carte L40S à la demande. Sur un workspace Modal réservé à BruMesh, un plafond de dépense nette de 25 $ par cycle laisse une marge pour le change et la TVA. Vérifiez ce plafond dans Usage & Billing.
+
+[Tarifs DOKS](https://docs.digitalocean.com/products/kubernetes/details/pricing/) · [Tarifs des load balancers](https://docs.digitalocean.com/products/networking/load-balancers/details/pricing/) · [Plafonds Modal](https://modal.com/docs/guide/budgets) · [Taux BCE](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-usd.en.html)
 
 ## Provisionner
 

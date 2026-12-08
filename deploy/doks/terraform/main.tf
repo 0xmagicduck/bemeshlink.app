@@ -14,6 +14,16 @@ variable "admin_cidrs" {
   default     = []
 }
 
+variable "worker_count" {
+  description = "Number of CPU workers. Keep one under the BruMesh monthly budget."
+  type        = number
+  default     = 1
+  validation {
+    condition     = var.worker_count >= 1 && floor(var.worker_count) == var.worker_count
+    error_message = "Provide a positive number of workers."
+  }
+}
+
 variable "kubernetes_minor" {
   description = "DOKS minor version. Always advance this explicitly after testing the next minor."
   type        = string
@@ -46,7 +56,7 @@ resource "digitalocean_kubernetes_cluster" "brumesh" {
   node_pool {
     name       = "brumesh-cpu"
     size       = "s-4vcpu-8gb"
-    node_count = 2
+    node_count = var.worker_count
   }
 
   lifecycle {
