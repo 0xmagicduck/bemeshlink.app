@@ -43,6 +43,21 @@ class TestIdentifyPaging(unittest.TestCase):
         self.assertEqual(calls, [5, 3, 1])
 
 
+class TestBaseName(unittest.TestCase):
+    def test_older_grids_name_their_base_from_their_sources(self):
+        """Grids built before the build named its base: GLO-90 from Open-Meteo, unless Open Topo
+        Data is among the sources (the grid installed on 2026-12-07)."""
+        import base64
+        grid = {"origin": [50.0, 4.0], "step": [0.01, 0.01], "size": [1, 1], "step_m": 250.0,
+                "ground_dm": base64.b64encode(b"\0\0").decode(), "height": base64.b64encode(b"\xff").decode(),
+                "cover": base64.b64encode(b"\xff").decode()}
+        self.assertEqual(LS.Landscape({**grid, "source": ["https://open-meteo.com/en/docs/elevation-api"]}).base,
+                         "Copernicus DEM GLO-90")
+        self.assertEqual(LS.Landscape({**grid, "source": ["https://www.opentopodata.org/datasets/eudem/"]}).base,
+                         "Copernicus EU-DEM v1.1")
+        self.assertEqual(LS.Landscape({**grid, "source": [], "base": "X"}).base, "X")
+
+
 class TestBuildAndCrop(unittest.TestCase):
     def test_build_from_fake_services_and_crop(self):
         # Brussels tile from the WCS (a 10 m block of buildings in every cell), one Walloon tile
@@ -67,6 +82,8 @@ class TestBuildAndCrop(unittest.TestCase):
                 k = j * land.cols + i
                 return land.ground[k] * LS.GROUND_UNIT_M, land.height[k], land.cover[k]
 
+            self.assertEqual(land.data["base"], LS.BASE_NAME)
+            self.assertIn(LS.BASE_NAME, land.crop((50.85, 4.35), 5)[0]["source"])
             g, h, c = cell(50.8467, 4.3525)                 # Grand-Place
             self.assertAlmostEqual(g, 30.0)
             self.assertAlmostEqual(h * CL.HEIGHT_UNIT_M, 10.0)

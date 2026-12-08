@@ -4,8 +4,8 @@ One cell every 250 m over Belgium and its borders (49.45-51.55 N, 2.50-6.45 E), 
 cell, as clutter.py and terrain.py read them:
 
 * **ground**: mean terrain elevation (m), from the LiDAR terrain models where they exist, from
-  Copernicus DEM GLO-90 (1 km, Open-Meteo) elsewhere (the sea, France, the Netherlands, Germany,
-  Luxembourg) and in the rare cells the LiDAR leaves empty;
+  Copernicus EU-DEM v1.1 (1 km lattice, Open Topo Data) elsewhere (the sea, France, the
+  Netherlands, Germany, Luxembourg) and in the rare cells the LiDAR leaves empty;
 * **height** and **cover**: mean height of the obstacles at least 3 m tall (buildings, trees) and
   the share of the ground they cover, from the surface model minus the terrain model, exactly as
   clutter.cell_stats computes them for the Brussels grid.
@@ -58,10 +58,15 @@ WAL_BATCH = 500                             # points per identify request
 WAL_URL = "https://geoservices.wallonie.be/arcgis/rest/services/RELIEF/{}/MapServer/identify"
 WAL_LAYERS = ("WALLONIE_MNS_2021_2022", "WALLONIE_MNT_2021_2022")
 BASE_KM = 1.0                               # Copernicus base lattice
+# Open Topo Data's public API takes 100 points a call, a call a second and 1,000 calls a day: the
+# 66,000 base points fit in 11 minutes. Open-Meteo (GLO-90) answered 429 after the first batch
+# (2026-12-07), which had left the first build without a base.
+BASE_PROVIDER, BASE_PAUSE_S = "opentopodata", 1.05
+BASE_NAME = "Copernicus EU-DEM v1.1"
 SOURCES = [CL.SOURCE, "https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861e-a80ebc703b64.html",
-           "https://open-meteo.com/en/docs/elevation-api"]
+           "https://www.opentopodata.org/datasets/eudem/"]
 DATASET = ("Digitaal Hoogtemodel Vlaanderen II (DSM, DTM 1 m), SPW Relief de la Wallonie LiDAR 2021-2022 "
-           "(MNS, MNT 0,5 m), Copernicus DEM GLO-90 outside Belgium")
+           "(MNS, MNT 0,5 m), Copernicus EU-DEM v1.1 outside the LiDAR")
 FLANDERS = ("be-bru", "be-van", "be-vbr", "be-vov", "be-vwv", "be-vli")
 WALLONIA = ("be-wbr", "be-wht", "be-wlg", "be-wlx", "be-wna")
 UA = {"User-Agent": "meshinsight-landscape"}
@@ -309,7 +314,7 @@ def build(path=DEFAULT_PATH, work=None, *, step_m: float = STEP_M, workers: int 
             k = j * L.cols + i
             if ground[k] == GROUND_NODATA:
                 ground[k] = round(base(*L.centre(i, j)) / GROUND_UNIT_M)
-    data = {"source": SOURCES, "dataset": DATASET, "origin": [round(L.lat0, 7), round(L.lon0, 7)],
+    data = {"source": SOURCES, "dataset": DATASET, "base": BASE_NAME, "origin": [round(L.lat0, 7), round(L.lon0, 7)],
             "step": [L.dlat, L.dlon], "size": [L.cols, L.rows], "step_m": step_m, "obstacle_m": CL.OBSTACLE_M,
             "mhz": CL.MHZ, "built": int(time.time()), "lidar_cells": lidar,
             "ground_dm": base64.b64encode(struct.pack(f"<{len(ground)}h", *ground)).decode("ascii"),
@@ -326,7 +331,7 @@ def build(path=DEFAULT_PATH, work=None, *, step_m: float = STEP_M, workers: int 
 
 
 def _base(work: Path, L: Lattice, batch, log):
-    """Copernicus GLO-90 on a 1 km lattice over the whole box, bilinear: the ground outside the
+    """Copernicus EU-DEM on a 1 km lattice over the whole box, bilinear: the ground outside the
     LiDAR. Cached in the work folder."""
     from . import terrain as TR
     f = work / "base.json"
@@ -339,9 +344,9 @@ def _base(work: Path, L: Lattice, batch, log):
         pts = [(s + j * dy, w + i * dx) for j in range(rows) for i in range(cols)]
         z = []
         for k in range(0, len(pts), 100):
-            z += batch(pts[k:k + 100]) if batch else TR._elevation_batch(pts[k:k + 100], "open-meteo")
+            z += batch(pts[k:k + 100]) if batch else TR._elevation_batch(pts[k:k + 100], BASE_PROVIDER)
             if not batch:
-                time.sleep(0.12)
+                time.sleep(BASE_PAUSE_S)
             if log and k % 10_000 == 0:
                 log(f"landscape: base {k}/{len(pts)}")
         z = [float(v) if v is not None else 0.0 for v in z]
@@ -362,6 +367,10 @@ class Landscape:
 
     def __init__(self, data: dict):
         self.data = data
+        # the elevation model outside the LiDAR: named by the build since 2.24.1, before that
+        # GLO-90 unless the grid lists Open Topo Data among its sources
+        self.base = data.get("base") or ("Copernicus EU-DEM v1.1" if any("opentopodata" in s for s in data.get("source", ()))
+                                         else "Copernicus DEM GLO-90")
         self.lat, self.lon = data["origin"]
         self.dlat, self.dlon = data["step"]
         self.cols, self.rows = data["size"]
@@ -447,7 +456,7 @@ class Landscape:
                         s += self.ground[row + i]
                 elev.append(round(s * GROUND_UNIT_M / (t * t), 1))
         off = (t - 1) / 2
-        terrain = {"source": "LiDAR (DHMV II, SPW 2021-2022) + Copernicus DEM GLO-90", "dataset": "Belgian landscape grid",
+        terrain = {"source": f"LiDAR (DHMV II, SPW 2021-2022) + {self.base}", "dataset": "Belgian landscape grid",
                    "origin": [self.lat + (j0 + off) * self.dlat, self.lon + (i0 + off) * self.dlon],
                    "step": [self.dlat * t, self.dlon * t], "size": [tn, tj], "step_km": step_m * t / 1000,
                    "elevation_m": elev}
