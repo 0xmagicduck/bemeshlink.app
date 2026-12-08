@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.24.1 — 2026-12-08
+
+### Corrigé
+
+- **Grille paysage : la base hors LiDAR vient de Copernicus EU-DEM v1.1 via Open Topo Data, et le rapport la nomme.** Open-Meteo (GLO-90) répondait 429 dès les premiers lots des 66 000 points de la base : la première construction n’avait jamais abouti. Open Topo Data accepte 100 points par appel, à un appel par seconde, soit 11 minutes. La grille enregistre sa base (`base`), et la section relief du rapport la cite au lieu d’annoncer GLO-90 dans tous les cas. Une grille plus ancienne est nommée d’après ses sources.
+
 ## 2.24 — 2026-12-07
 
 ### Ajouté

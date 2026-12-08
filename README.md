@@ -361,7 +361,7 @@ Mesures sur le serveur maison (i7 12 fils, RTX 2070 SUPER), instance nationale `
 
 - **Flandre et Bruxelles** : [Digitaal Hoogtemodel Vlaanderen II](https://www.vlaanderen.be/datavindplaats/catalogus/wcs-digitaal-hoogtemodel-vlaanderen) (MNS et MNT à 1 m, WCS), 10 × 10 échantillons par maille.
 - **Wallonie** : [LiDAR 2021-2022 du SPW](https://geoportail.wallonie.be/catalogue/5a4c28fe-d30c-493e-861e-a80ebc703b64.html) (MNS et MNT à 0,5 m). Le service ne publie pas de WCS, seulement une carte ArcGIS dont l'opération *identify* renvoie les valeurs brutes d'un multipoint, à environ 250 points par seconde. La grille prend donc 3 × 3 échantillons par maille, ce qui représente quelques heures de construction, une seule fois.
-- **Ailleurs** (mer, pays voisins, trous du LiDAR) : Copernicus DEM GLO-90 sur une maille de 1 km, via Open-Meteo.
+- **Ailleurs** (mer, pays voisins, trous du LiDAR) : Copernicus EU-DEM v1.1 sur une maille de 1 km, via [Open Topo Data](https://www.opentopodata.org/datasets/eudem/) (100 points par appel, un appel par seconde : 11 minutes). Open-Meteo répond 429 dès les premiers lots des 66 000 points de la base.
 
 ```bash
 python3 -m meshinsight.landscape --out data/belgium-landscape.json.gz --work data/landscape-work
