@@ -26,7 +26,8 @@ def import_database(pg, source, namespace, schema):
             raise ValueError(f'Corrupt SQLite snapshot: {source}')
         pg.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(namespace)))
         pg.execute(sql.SQL('SET LOCAL search_path TO {}').format(sql.Identifier(namespace)))
-        statements = [statement.strip() for statement in database.ddl(schema).split(';') if statement.strip()]
+        ddl = '\n'.join(line for line in database.ddl(schema).splitlines() if not line.lstrip().startswith('--'))
+        statements = [statement.strip() for statement in ddl.split(';') if statement.strip()]
         for statement in statements:
             if statement.startswith('CREATE TABLE'):
                 pg.execute(statement)
