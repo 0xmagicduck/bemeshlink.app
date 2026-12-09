@@ -12,7 +12,7 @@ body:
     attributes:
       label: Lien vers la vue
       description: Copiez l'URL de la page, avec son ancre (par exemple `#node=<clé>` ou `#map?…`).
-      placeholder: "https://brumesh.arborisis.com/#node=a1b2c3…"
+      placeholder: "https://bemeshlink.app/#node=a1b2c3…"
     validations:
       required: true
   - type: input
@@ -54,7 +54,7 @@ body:
     attributes:
       label: Instance
       options:
-        - brumesh.arborisis.com (production)
+        - bemeshlink.app (production)
         - Instance régionale belge
         - GitHub Pages
         - Instance locale

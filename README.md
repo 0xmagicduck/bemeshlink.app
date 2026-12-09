@@ -1,7 +1,7 @@
 # meshinsight : santé du maillage MeshCore bruxellois, au niveau du paquet
 
-[![ci](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml)
-[![meshinsight](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml)
+[![ci](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml)
+[![meshinsight](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/pages.yml)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dépendances](https://img.shields.io/badge/d%C3%A9pendances-biblioth%C3%A8que%20standard-brightgreen)
@@ -243,7 +243,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
-- **DigitalOcean Kubernetes**. La [carte Belgique](https://mesh.arborisis.com) est recalculée toutes les demi-heures. Le cluster collecte les paquets toutes les quinze minutes, conserve SQLite sur un volume persistant et sauvegarde les bases dans un Space privé. GitHub Actions déploie automatiquement depuis `main`. Voir [déploiement et restauration](deploy/doks/README.md).
+- **Serveur maison**. [BeMeshLink](https://bemeshlink.app) est accessible via Cloudflare Tunnel. Le calcul tourne sur le serveur maison et les données persistantes restent dans PostgreSQL et Spaces chez DigitalOcean. Voir le [guide de déploiement](deploy/home/README.md).
 
 - **GitHub Pages**. Les liens historiques pointent vers la carte Belgique.
 - **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de production.
@@ -318,7 +318,7 @@ Les clients distants peuvent utiliser `https://<hôte>/api/v1/mcp` en transport 
 
 ## PWA et alertes
 
-Installez BruMesh depuis un navigateur compatible sous HTTPS ou sur localhost. Après la première visite, le dernier tableau de bord reste accessible hors ligne, avec les données et le relief mis en cache. Les tuiles OpenStreetMap se chargent avec une connexion.
+Installez BeMeshLink depuis un navigateur compatible sous HTTPS ou sur localhost. Après la première visite, le dernier tableau de bord reste accessible hors ligne, avec les données et le relief mis en cache. Les tuiles OpenStreetMap se chargent avec une connexion.
 
 Le bouton **Alertes** demande l’autorisation d’afficher des notifications. Les alertes signalent les pannes possibles de répéteurs, un score inférieur à 55 ou deux heures sans réception. Sur un hébergement statique, les vérifications s’exécutent pendant que le tableau de bord est ouvert.
 
@@ -435,7 +435,7 @@ L'onglet *Mesurer* (*Wardriving* en mode Expert) wardrive directement depuis la 
 
 Deux portes d'entrée sont disponibles sur le serveur Python (`serve --wardrive-db`) :
 
-- **`POST /api/v1/wardrive`**, au format du *Custom API Endpoint* de l'application (`{"data": [...]}`, en-tête `X-API-Key`). L'application officielle fonctionne telle quelle, et tout le monde peut contribuer. Dans MeshMapper, ouvrez *Settings > API Endpoints*, puis saisissez `https://brumesh.arborisis.com/api/v1/wardrive` et la clé publique du tableau de bord (`brumesh` à Bruxelles, `lggmesh` à Liège…). Vous pouvez aussi importer `meshmapper://custom-api?url=brumesh.arborisis.com/api/v1/wardrive&key=brumesh` avec *Import from Clipboard*. L'application ne transmet un envoi qu'une fois que meshmapper.net l'a accepté : le contributeur doit donc se trouver dans une région MeshMapper active.
+- **`POST /api/v1/wardrive`**, au format du *Custom API Endpoint* de l'application (`{"data": [...]}`, en-tête `X-API-Key`). L'application officielle fonctionne telle quelle, et tout le monde peut contribuer. Dans MeshMapper, ouvrez *Settings > API Endpoints*, puis saisissez `https://bemeshlink.app/api/v1/wardrive` et la clé publique du tableau de bord (`brumesh` à Bruxelles, `lggmesh` à Liège…). Vous pouvez aussi importer `meshmapper://custom-api?url=bemeshlink.app/api/v1/wardrive&key=brumesh` avec *Import from Clipboard*. L'application ne transmet un envoi qu'une fois que meshmapper.net l'a accepté : le contributeur doit donc se trouver dans une région MeshMapper active.
 - **`/wardrive-api.php/{status,auth,wardrive}`**, l'API propre de l'application, pour une version de l'application pointée vers ce serveur. Elle fournit la vérification de zone, des sessions `BRU-AAAAMMJJ-NNNN` avec une clé de *wire tag* par session, les battements de cœur et les envois, avec les réponses que l'application lit.
 
 L'application refuse une clé vide. Chaque tableau de bord affiche donc sa propre clé publique : le nom d'hôte de son instance belge (`brumesh`, `lggmesh`, `vlimesh`, `mesh` pour la Belgique), ou `"wardrive": {"public_key": …}` (`null` pour n'en afficher aucune). Le serveur accepte toutes ces clés (ou la liste `"wardrive": {"public_keys": […]}`), à raison de 30 envois par minute et par client. Tous les envois vont dans la même base, et chaque instance en lit ce qui tombe dans sa zone. La clé utilisée est enregistrée comme contributeur, ce qui indique de quel tableau de bord vient un envoi. La clé de contact de la radio distingue les appareils. Des clés nominatives peuvent s'ajouter dans `MESHINSIGHT_WARDRIVE_KEYS` (`nom=clé,nom2=clé2`, au moins 16 caractères), avec une limite de 120 envois par minute. La zone de l'API native se règle dans `"wardrive": {"zone": {"code": "BRU", "name": …, "lat": …, "lon": …, "radius_km": 200}}`. Les éléments sont enregistrés dans `wardrive.db`, à côté de la base de paquets. Le rapport n'en publie que des agrégats (mailles de 300 m, compteurs, résidus par répéteur), jamais une trace, une heure ou un contributeur. Une session hors ligne exportée en JSON s'importe avec la commande suivante.

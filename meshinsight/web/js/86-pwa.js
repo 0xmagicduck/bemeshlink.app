@@ -61,7 +61,7 @@
         const fresh = active.filter((alert) => !seen.has(alert.id));
         if (fresh.length && !initial && enabled) {
           const reg = await registration;
-          await reg.showNotification((D.meta.region.brand || "BruMesh") + " Insight", { body: fresh.map((a) => a[lang]).join("\n"),
+          await reg.showNotification((D.meta.region.brand || "BeMeshLink"), { body: fresh.map((a) => a[lang]).join("\n"),
             tag: "mesh", icon: "app-192.png", data: { lang, view: fresh[0].view } });
         }
         if (enabled) saveSettings({ enabled: true, seen: active.map((a) => a.id) });

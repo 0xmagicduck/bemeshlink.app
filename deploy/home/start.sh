@@ -2,7 +2,7 @@
 set -eu
 
 config=${BRUMESH_HOME_CONFIG:-"$HOME/.local/share/brumesh-home"}
-image=${BRUMESH_HOME_IMAGE:-brumesh-home:2.36.0}
+image=${BRUMESH_HOME_IMAGE:-bemeshlink-home:2.36.0}
 mode=${1:-production}
 
 case "$mode" in

@@ -3,11 +3,12 @@
      URLs, and the private viewer (scan-viewer.html, brumesh only) GET the blurred copies and the
      3D scene. One origin per instance (belgium-regions.json; tests/test_deploy.py checks the list).
      Spaces (Ceph RGW) applies the FIRST rule whose origin matches, then checks the method: each
-     origin must appear in exactly one rule, hence brumesh alone in the first.
+     origin must appear in exactly one rule, so the viewer origins share the first rule.
      Apply with a full-access key: s3cmd setcors scan-cors.xml s3://<bucket> -->
 <CORSConfiguration>
   <CORSRule>
     <AllowedOrigin>https://brumesh.arborisis.com</AllowedOrigin>
+    <AllowedOrigin>https://bemeshlink.app</AllowedOrigin>
     <AllowedMethod>PUT</AllowedMethod>
     <AllowedMethod>GET</AllowedMethod>
     <AllowedHeader>content-md5</AllowedHeader>

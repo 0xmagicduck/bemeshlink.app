@@ -133,10 +133,10 @@ class StreetScanEveryDashboardTest(unittest.TestCase):
         methods = [re.findall(r"<AllowedMethod>([^<]+)</AllowedMethod>", r) for r in rules]
         every = [o for os_ in origins for o in os_]
         # Spaces applies the first rule whose origin matches: each origin in exactly one rule
-        self.assertEqual(sorted(every), sorted({origin(code) for code in REGIONS}))
+        self.assertEqual(sorted(every), sorted({origin(code) for code in REGIONS} | {"https://mesh.arborisis.com"}))
         self.assertTrue(all("PUT" in m for m in methods))
-        # the private viewer reads from brumesh only
-        self.assertEqual([o for os_, m in zip(origins, methods) if "GET" in m for o in os_], ["https://brumesh.arborisis.com"])
+        # the private viewer reads from BeMeshLink and the legacy Brussels origin
+        self.assertEqual([o for os_, m in zip(origins, methods) if "GET" in m for o in os_], ["https://brumesh.arborisis.com", "https://bemeshlink.app"])
         self.assertEqual({x for m in methods for x in m}, {"PUT", "GET"})
 
     def test_regional_apis_read_the_scan_keys_and_their_region(self):

@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Tableau de bord en production
-    url: https://brumesh.arborisis.com
+    url: https://bemeshlink.app
     about: Vérifiez d'abord l'état actuel du maillage et l'heure de génération de la page.
   - name: Signaler une faille de sécurité
-    url: https://github.com/0xmagicduck/brumesh-insight/security/advisories/new
+    url: https://github.com/0xmagicduck/bemeshlink.app/security/advisories/new
     about: En privé, jamais dans une issue publique (voir SECURITY.md).

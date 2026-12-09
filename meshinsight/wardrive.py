@@ -52,12 +52,13 @@ from pathlib import Path
 
 from . import database
 from . import accel, decoder
+from .belgium import PORTAL
 from .ed25519 import verify as ed_verify
 from .geo import haversine_km
 from .radio import Phi, mean_snr, p_open
 from .terrain import HANDHELD_HEIGHT_M
 
-UPLOAD_URL = "https://brumesh.arborisis.com/api/v1/wardrive"     # where the dashboards send contributors
+UPLOAD_URL = PORTAL + "api/v1/wardrive"     # where the dashboards send contributors
 PUBLIC_KEY = "brumesh"          # anyone may wardrive: MeshMapper only forwards with a non-empty key
 PUBLIC_RATE = 30                # posts a minute per client with a public key (the app posts every 15 s)
 ITEM_TYPES = ("TX", "RX", "DISC", "TRACE", "DEFER", "SCOPES")

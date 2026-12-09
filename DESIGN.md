@@ -1,10 +1,10 @@
-# BruMesh Insight
+# BeMeshLink
 
 ## Étude de marché
 
 Comparaison qualitative des interfaces publiques consultées le 8 décembre 2026. Le parcours de référence part d’un aperçu régional, passe par une zone ou un relais précis et se termine sur une mesure vérifiable. Les critères sont la hiérarchie carte/données, l’accès au détail, la lisibilité des couches et l’adaptation aux petits écrans.
 
-| Référence | Ce que l’interface permet de lire ou de faire | Application à BruMesh |
+| Référence | Ce que l’interface permet de lire ou de faire | Application à BeMeshLink |
 | --- | --- | --- |
 | [MeshCore Node Map](https://map.meshcore.io/) | Recherche sur la carte, filtres par type de nœud et panneau de couverture lié à un point. | Conserver la carte dès l’accueil. Relier symbole, état et fiche du relais. Proposer le test de couverture dans la vue cartographique. |
 | [Windy](https://www.windy.com/articles/41954) | Les couches changent le phénomène représenté. La prévision ponctuelle s’ouvre depuis un lieu sur la carte. | Associer les couches aux légendes. Placer l’estimation de connexion à côté de la carte et directement sous celle-ci sur téléphone. |
@@ -14,7 +14,7 @@ Comparaison qualitative des interfaces publiques consultées le 8 décembre 2026
 
 ## Direction visuelle
 
-BruMesh est un instrument de veille radio, vu de nuit. L’accueil répond dans l’ordre à trois questions : le réseau fonctionne-t-il, où puis-je me connecter et qu’est-ce qui mérite une vérification ? La phrase d’état, le relief radio et la bande de trois chiffres organisent cette lecture.
+BeMeshLink est un instrument de veille radio, vu de nuit. L’accueil répond dans l’ordre à trois questions : le réseau fonctionne-t-il, où puis-je me connecter et qu’est-ce qui mérite une vérification ? La phrase d’état, le relief radio et la bande de trois chiffres organisent cette lecture.
 
 Le relief est l’élément mémorable de l’interface ; le reste reste sobre. Il reprend la grille de couverture du rapport. Chaque ligne de la grille devient une crête dont la hauteur est la probabilité qu’un portable dans la rue atteigne le réseau. Les seuils de 20, 50 et 80 % de la carte éclaircissent la ligne. Les répéteurs se dressent en mâts dont le symbole reprend la forme et la couleur d’état de la carte. Les liens actifs forment des arcs. Des impulsions ambre parcourent les liens, choisis selon leur nombre de paquets, à un rythme tiré des relais de la dernière heure. Un répéteur en panne clignote lentement : c’est la seule animation continue destinée à attirer l’œil. La montée du relief au chargement est le seul moment orchestré. À l’échelle du pays, le relief prend la silhouette de la Belgique : seules les crêtes à l’intérieur des frontières sont tracées, les limites des provinces s’y posent, une échelle remplace les cercles de distance et seuls les liens les plus chargés restent dessinés. Sous la phrase d’état, une ligne par région donne les répéteurs en service, la longueur de la barre suivant la part du réseau qu’elle porte.
 

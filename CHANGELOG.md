@@ -4,10 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
-## 2.36.0 — Calcul sur le serveur maison
+## 2.36.0 — BeMeshLink sur le serveur maison
 
-- Origine maison derrière Cloudflare Tunnel. Le calcul et les services tournent sur le serveur maison. PostgreSQL géré chez DigitalOcean conserve les données applicatives et Spaces conserve les rapports et les fichiers de scan.
+- Origine maison à `bemeshlink.app` derrière Cloudflare Tunnel. Le calcul et les services tournent sur le serveur maison. PostgreSQL géré chez DigitalOcean conserve les données applicatives et Spaces conserve les rapports et les fichiers de scan.
 - Import de l’état DOKS vers PostgreSQL avec conservation des identifiants, des historiques, des sessions et des abonnements Web Push.
+
+## 2.35.3 — BeMeshLink, nouveau nom du produit
+
+- BruMesh Insight devient BeMeshLink (nouveau domaine bemeshlink.app) ; titres,
+  manifestes PWA, notifications, documentation API et serveur MCP adoptent le
+  nouveau nom ; aucun changement aux chiffres publiés ni au format du rapport ;
+  les noms des instances régionales (VlgMesh, WalMesh, …) sont inchangés.
 
 ## 2.35.2 — Provenance des mailles mesurées
 

@@ -17,14 +17,14 @@
   const claude = document.getElementById("install-claude");
   const config = { url: endpoint.href };
   vscode.href = "vscode:mcp/install?" + encodeURIComponent(JSON.stringify({
-    name: "brumesh-insight", type: "http", ...config,
+    name: "bemeshlink", type: "http", ...config,
   }));
   cursor.href = "https://cursor.com/install-mcp?" + new URLSearchParams({
-    name: "brumesh-insight", config: btoa(JSON.stringify(config)),
+    name: "bemeshlink", config: btoa(JSON.stringify(config)),
   });
   if (endpoint.protocol === "https:" && !endpoint.port) {
     claude.href = "https://claude.ai/customize/connectors?" + new URLSearchParams({
-      modal: "add-custom-connector", connectorName: document.body.dataset.brand + " Insight", connectorUrl: endpoint.href,
+      modal: "add-custom-connector", connectorName: document.body.dataset.brand, connectorUrl: endpoint.href,
     });
   }
   vscode.hidden = cursor.hidden = false;

@@ -10,7 +10,8 @@ from pathlib import Path
 from .geo import haversine_km
 
 DOMAIN = "arborisis.com"
-PORTAL = f"https://mesh.{DOMAIN}/"
+PUBLIC_DOMAIN = "bemeshlink.app"
+PORTAL = f"https://{PUBLIC_DOMAIN}/"
 HERE = Path(__file__).parent
 REGIONS = json.loads((HERE / "belgium-regions.json").read_text(encoding="utf-8"))
 BOUNDARIES = HERE / "belgium-boundaries.json"
@@ -18,6 +19,8 @@ BE_NAME = re.compile(r"^BE[-_ ]([A-Z0-9]+)(?![A-Z0-9])")
 
 
 def origin(code: str) -> str:
+    if code == "be":
+        return PORTAL.rstrip("/")
     return f"https://{REGIONS[code]['host']}.{DOMAIN}"
 
 

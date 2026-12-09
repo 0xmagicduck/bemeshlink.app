@@ -1,7 +1,7 @@
 {
   "id": "./index.en.html",
-  "name": "BruMesh Insight",
-  "short_name": "BruMesh",
+  "name": "BeMeshLink",
+  "short_name": "BeMeshLink",
   "description": "Health and map of the Brussels MeshCore network",
   "lang": "en",
   "start_url": "./index.en.html",

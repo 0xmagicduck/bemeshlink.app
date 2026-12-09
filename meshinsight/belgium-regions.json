@@ -1,6 +1,6 @@
 {
-  "be": {"host":"mesh","brand":"Mesh Belgique","fr":"Belgique","nl":"België","en":"Belgium"},
-  "be-bru": {"host":"brumesh","brand":"BruMesh","fr":"Bruxelles","nl":"Brussel","en":"Brussels","aliases":["BRU"],
+  "be": {"host":"mesh","brand":"BeMeshLink","fr":"Belgique","nl":"België","en":"Belgium"},
+  "be-bru": {"host":"brumesh","brand":"BeMeshLink","fr":"Bruxelles","nl":"Brussel","en":"Brussels","aliases":["BRU"],
     "scope":{"fr":"rayon radio de 18 km autour du centre","nl":"radiostraal van 18 km rond het centrum","en":"18 km radio radius around the centre"}},
   "be-vlg": {"host":"vlgmesh","brand":"VlgMesh","fr":"Flandre","nl":"Vlaanderen","en":"Flanders","children":["be-van","be-vbr","be-vov","be-vwv","be-vli"]},
   "be-wal": {"host":"walmesh","brand":"WalMesh","fr":"Wallonie","nl":"Wallonië","en":"Wallonia","children":["be-wbr","be-wht","be-wlg","be-wlx","be-wna"]},

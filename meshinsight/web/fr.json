@@ -46,7 +46,7 @@
   "Best regional repeater ↔ average node": "Meilleur répéteur régional ↔ nœud moyen",
   "Bridge": "Liaison critique",
   "Bridge link": "Liaison critique",
-  "__BRAND__ Insight · __WINDOW__ h window · __SOURCES__ · computed in __COMPUTE__ s": "__BRAND__ Insight · Fenêtre de __WINDOW__ h · __SOURCES__ · Calcul en __COMPUTE__ s",
+  "__BRAND__ · __WINDOW__ h window · __SOURCES__ · computed in __COMPUTE__ s": "__BRAND__ · Fenêtre de __WINDOW__ h · __SOURCES__ · Calcul en __COMPUTE__ s",
   "Calibrated": "Étalonné",
   "Calibration of every observer from its SNR and RSSI, and its part in the censored model.": "Étalonnage de chaque observateur à partir de son SNR et de son RSSI, et paramètres estimés par le modèle censuré.",
   "Censored radio": "Radio censurée",

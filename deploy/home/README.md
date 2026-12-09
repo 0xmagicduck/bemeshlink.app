@@ -1,6 +1,6 @@
-# BruMesh Insight sur le serveur maison
+# BeMeshLink sur le serveur maison
 
-Le serveur maison exécute la collecte, les analyses, les API et les traitements de scan. Le connecteur Cloudflare Tunnel rejoint Caddy sur `127.0.0.1:8780` et conserve le nom d’hôte pour les deux cartes et les douze redirections régionales. Le chemin WebSocket `/mqtt` reste sur `brumesh.arborisis.com`.
+Le serveur maison exécute la collecte, les analyses, les API et les traitements de scan. Le connecteur Cloudflare Tunnel rejoint Caddy sur `127.0.0.1:8780` et conserve le nom d’hôte pour `bemeshlink.app` et les anciens domaines. Le chemin WebSocket `/mqtt` est disponible sur `bemeshlink.app` et sur l’ancien domaine bruxellois.
 
 PostgreSQL géré chez DigitalOcean conserve les paquets, les historiques régionaux, les sessions de wardriving, les abonnements Web Push, les observations privées et les métadonnées de scan. Les rapports publiés et les données de démarrage sont dans le Space privé sous `home/`. Les photos et les reconstructions utilisent le Space du pilote. Le conteneur utilise des `tmpfs` pour les fichiers de travail et récupère les rapports depuis Spaces au redémarrage. Le répertoire de configuration de l’hôte contient le code de lancement et les identifiants des services.
 
@@ -9,12 +9,12 @@ PostgreSQL géré chez DigitalOcean conserve les paquets, les historiques régio
 Construisez l’image de la version à déployer sur le serveur maison.
 
 ```sh
-docker build --target scan -t brumesh-home:2.36.0 -f deploy/doks/Dockerfile .
+docker build --target scan -t bemeshlink-home:2.36.0 -f deploy/doks/Dockerfile .
 ```
 
 Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}` et `vapid/vapid.pem` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de scan, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. Configurez `sslmode=verify-full` et `sslrootcert=/etc/brumesh/pg-ca.crt` dans cette chaîne. Ouvrez le pare-feu de la base à l’IPv4 publique de l’origine. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
 
-Démarrez `sh deploy/home/start.sh rehearsal` pour vérifier l’origine avec la base de répétition et sans lancer les tâches périodiques. Arrêtez cette instance avant de configurer la base de production et de lancer `sh deploy/home/start.sh`. Le connecteur `cloudflared` utilise le réseau hôte et son jeton de connecteur. Les routes Cloudflare servent les domaines de `meshinsight/belgium-regions.json` sur `http://127.0.0.1:8780`.
+Démarrez `sh deploy/home/start.sh rehearsal` pour vérifier l’origine avec la base de répétition et sans lancer les tâches périodiques. Arrêtez cette instance avant de configurer la base de production et de lancer `sh deploy/home/start.sh`. Le connecteur `cloudflared` utilise le réseau hôte et son jeton de connecteur. Les routes Cloudflare servent `bemeshlink.app` et les anciens domaines de `meshinsight/belgium-regions.json` sur `http://127.0.0.1:8780`.
 
 ## Importer puis basculer
 

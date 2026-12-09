@@ -19,6 +19,7 @@ from . import coverage as COV
 from . import packets as PK
 from . import prefixes as PX
 from . import wardrive as WD
+from .belgium import origin
 
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
@@ -33,7 +34,7 @@ SCAN_PATH = f"{PREFIX}/scan"                  # street scan pilot (scan.py), onl
 SCAN_PAGES = {"scan.html": "fr", "scan.en.html": "en"}
 SCAN_VIEWER = "scan-viewer.html"               # private viewer of the walks (serve --scan-admin)
 PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH", "TRACE", "MULTIPART", "CONTROL", "RAW_CUSTOM")
-PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
+PUBLIC_ORIGIN = origin("be")
 SECTIONS = {
     "validation": "Prospective coverage validation against future wardriving campaigns",
     "delivery": "Conditional multi-observer link and emitter PDR with intervals",
@@ -382,7 +383,7 @@ def history_data(snapshot, pk, params=None):
                      "day0": history.get("day0"), "tz": history.get("tz"), **item}}
 
 
-def openapi(origin="/", brand="BruMesh"):
+def openapi(origin="/", brand="BeMeshLink"):
     def parameter(name, description, schema, location="query"):
         return {"name": name, "description": description, "in": location,
                 "required": location == "path", "schema": schema}
@@ -488,7 +489,7 @@ def openapi(origin="/", brand="BruMesh"):
                 [parameter("id", "Exact public key" if section == "nodes" else "Exact observer ID",
                            {"type": "string", "minLength": 1}, "path")],
             )
-    return {"openapi": "3.1.0", "info": {"title": f"{brand} Insight", "version": __version__,
+    return {"openapi": "3.1.0", "info": {"title": f"{brand}", "version": __version__,
             "description": "Read-only access to the latest published MeshCore analysis snapshot."},
             "servers": [{"url": origin}], "paths": paths}
 
@@ -501,7 +502,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
                 "packets.json": "application/json"}
 
 
-def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BruMesh",
+def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, scan=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan

@@ -12,7 +12,7 @@ REGIONS = json.loads((Path(__file__).resolve().parents[2] / 'meshinsight/belgium
 
 
 def check(host, path, ip, expected=200, location='', contents=None, post_origin=None):
-    domain = f'{host}.arborisis.com'
+    domain = host if '.' in host else f'{host}.arborisis.com'
     command = ['curl', '--silent', '--show-error', '--compressed', '--max-time', '20',
                '--write-out', '\n%{http_code}\t%{redirect_url}']
     if ip:
@@ -36,29 +36,33 @@ def check(host, path, ip, expected=200, location='', contents=None, post_origin=
         raise ValueError(f'{path} clé VAPID absente')
 
 
-def check_region(code, region, ip):
+def check_region(code, region, ip, home=False):
     host = region['host']
+    if code == 'be' and home:
+        host = 'bemeshlink.app'
+    title = b'<title>BeMeshLink'
+    national = 'https://bemeshlink.app' if home else 'https://mesh.arborisis.com'
     try:
         if code not in ('be', 'be-bru'):
             for path in ('/', '/api/v1/nodes?limit=1'):
-                check(host, path, ip, expected=307, location=f'https://mesh.arborisis.com{path}')
+                check(host, path, ip, expected=307, location=national + path)
             check(host, '/sw.js', ip, contents=b'self.registration.unregister()')
             return None
         for path in ('/healthz', '/api/v1/meta', '/api/v1/push', '/api/v1/scan'):
             check(host, path, ip)
-        check(host, '/', ip, contents=b'<title>Mesh Belgique Insight')
+        check(host, '/', ip, contents=title)
         check(host, '/scan.html', ip, contents=b'id="scan-app"')
-        origin = f'https://{host}.arborisis.com'
+        origin = 'https://' + (host if '.' in host else f'{host}.arborisis.com')
         check(host, '/api/v1/wardrive', ip, expected=401, post_origin=origin, contents=b'X-API-Key')
         check(host, '/api/v1/push/subscriptions', ip, expected=400, post_origin=origin,
               contents=b'Invalid push subscription')
         check(host, '/api/v1/push/subscriptions', ip, expected=403, post_origin='https://example.invalid',
               contents=b'Invalid request origin')
-        if code == 'be-bru':
+        if code == 'be-bru' or home:
             check(host, '/api/v1/scan/admin/scans', ip, expected=401)
         if code == 'be':
             check(host, '/nl', ip, contents=b'<html lang="nl">')
-            check(host, '/en', ip, contents=b'<title>Mesh Belgique Insight')
+            check(host, '/en', ip, contents=title)
         return None
     except (ValueError, subprocess.CalledProcessError) as error:
         return f'{host}: {error}'
@@ -67,13 +71,14 @@ def check_region(code, region, ip):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ip', help='send SNI and Host to a specific IPv4 address before DNS changes')
+    parser.add_argument('--home', action='store_true', help='check bemeshlink.app and the legacy routes')
     parser.add_argument('--attempts', type=int, default=1)
     args = parser.parse_args()
     if args.attempts < 1:
         parser.error('--attempts must be positive')
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         for attempt in range(args.attempts):
-            futures = {pool.submit(check_region, code, region, args.ip) for code, region in REGIONS.items()}
+            futures = {pool.submit(check_region, code, region, args.ip, args.home) for code, region in REGIONS.items()}
             errors = sorted(error for item in futures if (error := item.result()))
             if not errors:
                 print(f'Carte nationale, services et redirections vérifiés sur {len(REGIONS)} domaines HTTPS')

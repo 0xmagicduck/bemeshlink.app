@@ -30,7 +30,7 @@ DYNAMIC_KEYS = {
     "assumed", "fitted", "reported", "implausible",
 }
 # words of the page template that stay as they are in French
-UNTRANSLATED = {"BruMesh", "Insight", "API", "MCP", "JSON", "OpenStreetMap", "Leaflet", "MeshCore", "EN", "FR"}
+UNTRANSLATED = {"BeMeshLink", "Insight", "API", "MCP", "JSON", "OpenStreetMap", "Leaflet", "MeshCore", "EN", "FR"}
 
 
 def _skip_string(src, i):
