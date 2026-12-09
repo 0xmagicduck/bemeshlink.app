@@ -93,7 +93,7 @@ def backup_regions(s3, bucket, root):
 
 
 def backup_auxiliary(s3, bucket, root):
-    """Keep the other DOKS SQLite databases in the same private, versioned Space."""
+    """Keep the other SQLite databases in the same private, versioned Space."""
     failed = []
     for key, path in {"push": "data/push.db", "private": "data/private.db", "scan": "scan/scan.db"}.items():
         db = root / path

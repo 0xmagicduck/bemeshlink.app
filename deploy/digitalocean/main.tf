@@ -28,7 +28,7 @@ variable "publish_dns" {
 }
 
 variable "legacy_relay_enabled" {
-  description = "Keep the historical relay. Disable only after the DNS cutover, a Droplet snapshot and a verified DOKS release."
+  description = "Keep the historical relay. Disable only after the DNS cutover and a Droplet snapshot."
   type        = bool
   default     = true
 }
@@ -40,7 +40,7 @@ variable "legacy_volume_enabled" {
 }
 
 variable "origin_ipv4_override" {
-  description = "IPv4 du load balancer DOKS après validation de la nouvelle origine."
+  description = "IPv4 de l'origine après validation de la nouvelle origine."
   type        = string
   default     = null
   validation {

@@ -246,7 +246,7 @@ class TestHealthRoute(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["region"], "Brussels")
 
-    def test_doks_regional_health_reports_real_age_with_a_longer_limit(self):
+    def test_regional_health_reports_real_age_with_a_longer_limit(self):
         for age, limit, expected in ((5400, None, 503), (5400, 10800, 200), (10900, 10800, 503)):
             with self.subTest(age=age, limit=limit):
                 status, body = self.request_health(age, limit)

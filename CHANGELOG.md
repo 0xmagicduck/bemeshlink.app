@@ -39,6 +39,10 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - **Carte nationale toutes les demi-heures.** Le calcul national démarre aux minutes 18 et 48 au lieu d’une fois par heure.
 - **Carte nationale figée.** Depuis le 9 décembre à 05 h 48, le calcul national dépassait sa limite de 55 minutes et s’arrêtait sans publier : la carte restait sur le rapport de 05 h 13. Le job dispose désormais d’un cœur réservé, de près de deux heures et de 5 Gio, et ses journaux ne sont plus mis en tampon.
 
+### Supprimé
+
+- **Déploiement Kubernetes (DOKS).** Le workflow `doks.yml`, le chart Helm, le Terraform et les outils d'amorçage de `deploy/doks/` sont supprimés : la production quitte Kubernetes.
+
 ## 2.34 — 2026-12-09
 
 ### Ajouté

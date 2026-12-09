@@ -10,9 +10,5 @@
 !deploy/digitalocean/spaces.py
 !deploy/digitalocean/check.py
 !deploy/digitalocean/mesh.caddy
-!deploy/doks/
-!deploy/doks/runtime.py
-!deploy/doks/bootstrap/
-!deploy/doks/bootstrap/state.py
 **/__pycache__/
 **/*.pyc

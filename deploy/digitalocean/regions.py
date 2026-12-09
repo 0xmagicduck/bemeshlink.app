@@ -64,7 +64,6 @@ def render_region(code):
 
 
 def render_regions(codes):
-    # Kubernetes accepts manually created Jobs even while a scheduled Job owns the volume.
     lock_path = ROOT / "regions/.render.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a") as lock:

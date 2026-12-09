@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Python 3.10+, standard library only for the core. Optional extras in `pyproject.toml`: `mqtt` (paho-mqtt), `companion` (meshcore), `push` (pywebpush), `fast` (NumPy, SciPy, XGBoost) and `gpu` (the same plus CuPy). There is no build step and no linter configured.
 
 ```bash
-python3 -m unittest discover -s tests              # full suite (ci.yml runs it on 3.10–3.13 for PRs; pages.yml before publishing)
+python3 -m unittest discover -s tests              # full suite (ci.yml runs it on 3.10–3.13 for PRs)
 python3 -m unittest tests.test_clock               # one module
 python3 -m unittest tests.test_clock.SomeCase.test_x   # one test
 python3 -m meshinsight run --out site              # collect + analyze → site/index.html, index.en.html, report.json, …
@@ -47,9 +47,8 @@ The pipeline is **sources → store → Analyzer → report dict → renderers**
 
 ## Deployment
 
-Two independent deployments, each with its own SQLite history:
+One deployment:
 
-- **GitHub Pages**: `.github/workflows/pages.yml` runs tests, then `run`, every 15 minutes and on pushes to `main` touching `meshinsight/`, `tests/`, `pyproject.toml` or the workflow. The store is carried between runs in the Actions cache.
 - **Production** (brumesh.arborisis.com): see `deploy/digitalocean/README.md`. A release archive is installed by `install.sh` into `/opt/brumesh/releases` with an atomic `current` symlink. Systemd timers handle collection, archives to Spaces, health checks and the regional instances (`deploy/digitalocean/regions.py`, `brumesh-region-api@.service`).
   - The origin now runs on a home server (`BRUMESH_ROLE=home sh install.sh`, data in `/srv/brumesh`). The Droplet keeps the reserved IP, DNS and certificates and only relays to it over WireGuard (`relay.sh`, `Caddyfile.edge` on the Droplet, `Caddyfile.home` at home, shared blocks in `mesh.caddy`). Reach the home server with `ssh -J root@<Droplet IP> ops@10.77.0.2`.
   - With an NVIDIA GPU, `install.sh` builds `/opt/brumesh/gpu-venv` and writes `/opt/brumesh/python3` as a small `exec` wrapper (not a symlink) that the collection and regional units run; elsewhere the wrapper points to `/usr/bin/python3`.

@@ -1,7 +1,6 @@
 # meshinsight : santé du maillage MeshCore bruxellois, au niveau du paquet
 
 [![ci](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml)
-[![meshinsight](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dépendances](https://img.shields.io/badge/d%C3%A9pendances-biblioth%C3%A8que%20standard-brightgreen)
@@ -243,9 +242,6 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
-- **DigitalOcean Kubernetes**. La [carte Belgique](https://mesh.arborisis.com) est recalculée toutes les demi-heures. Le cluster collecte les paquets toutes les quinze minutes, conserve SQLite sur un volume persistant et sauvegarde les bases dans un Space privé. GitHub Actions déploie automatiquement depuis `main`. Voir [déploiement et restauration](deploy/doks/README.md).
-
-- **GitHub Pages**. Les liens historiques pointent vers la carte Belgique.
 - **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de production.
 
 ## Constats historiques sur le maillage bruxellois (4 décembre 2026, 18 h)
@@ -363,7 +359,7 @@ Par défaut (`0`), le nombre est automatique : affinité CPU et quota Linux du c
 avec un maximum de quatre processus. Une valeur positive impose le nombre voulu.
 Les petits lots restent séquentiels pour éviter le coût de démarrage. Chaque processus
 possède une copie des modèles et du relief : réduisez ce nombre si la mémoire est limitée
-ou si plusieurs analyses tournent simultanément. Le job national DOKS utilise deux processus,
+ou si plusieurs analyses tournent simultanément. Le job national utilise deux processus,
 les autres jobs un seul. Le GPU garde son chemin existant dans un seul processus ; NumPy
 CPU répartit la grille par lots. Les étapes avec dépendances, l’entraînement et les services
 distants conservent leur exécution existante. Le gain total dépend du temps passé dans les
