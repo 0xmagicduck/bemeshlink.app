@@ -106,13 +106,13 @@ python3 -m unittest tests.test_resolve.TestX.test_y         # un test
 - Pas de réseau : utilisez les paquets réels de `tests/fixtures/` ou des données synthétiques à graine fixe (`random.Random(42)`).
 - Tout changement de décodage, de vivacité, de topologie, de score ou de rendu s'accompagne d'un test de régression ciblé.
 - Un bug corrigé = un test qui échouait avant la correction.
-- La CI exécute la suite sur Python 3.10 à 3.13 pour chaque pull request. Le workflow Pages la relance avant chaque publication : une suite rouge bloque le site.
+- La CI exécute la suite sur Python 3.10 à 3.13 pour chaque pull request. Le workflow DOKS la relance avant le déploiement.
 
 ## Branches, commits et versions
 
 ### Branches
 
-`main` est toujours publiable : chaque push qui touche au code republie GitHub Pages. La branche est **protégée** : on n'y pousse pas directement, tout passe par une pull request dont la CI est verte, et ni l'historique réécrit (`push --force`) ni la suppression ne sont acceptés. Travaillez sur une branche nommée `<domaine>/<sujet-court>`, en minuscules et avec des tirets :
+Chaque push sur `main` déclenche le déploiement DOKS. La branche est **protégée** : on n'y pousse pas directement, tout passe par une pull request dont la CI est verte, et ni l'historique réécrit (`push --force`) ni la suppression ne sont acceptés. Travaillez sur une branche nommée `<domaine>/<sujet-court>`, en minuscules et avec des tirets :
 
 | Préfixe | Usage | Exemple |
 |---|---|---|
@@ -201,10 +201,8 @@ Les questions générales sur MeshCore ont plutôt leur place dans la communaut�
 
 ## Publication et déploiement
 
-Il y a deux déploiements indépendants, chacun avec son propre historique SQLite :
-
-- **GitHub Pages** : `.github/workflows/pages.yml` lance les tests puis collecte et publie toutes les 15 minutes, et à chaque push sur `main` qui touche `meshinsight/`, `tests/`, `pyproject.toml` ou le workflow. Rien à faire de plus.
-- **DigitalOcean** (production, [brumesh.arborisis.com](https://brumesh.arborisis.com)) : réservé au mainteneur. La procédure (archive de version, `install.sh`, vérification) est décrite dans [`deploy/digitalocean/README.md`](deploy/digitalocean/README.md).
+- **DigitalOcean Kubernetes** héberge la [carte Belgique](https://mesh.arborisis.com), les API et l’historique SQLite. Le workflow `doks.yml` teste, publie et déploie chaque version de `main`. Voir le [guide DOKS](deploy/doks/README.md).
+- **GitHub Pages** publie la redirection vers la carte Belgique lors d’un changement à cette page ou au workflow `pages.yml`.
 
 Ne commitez jamais `data/`, `site/`, `config.json`, `.env`, ni les fichiers `*.tfstate` et `*.tfplan`.
 

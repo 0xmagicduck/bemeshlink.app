@@ -12,6 +12,10 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.32 — 2026-12-09
+
+- **Carte Belgique.** `mesh.arborisis.com` présente la carte nationale, recalculée toutes les heures avec la résolution existante. Les anciens domaines régionaux redirigent vers cette carte. `brumesh.arborisis.com` affiche les mêmes données cartographiques et conserve ses API, le wardriving, les scans, les abonnements Web Push et l’accès des observateurs privés. Les données région par région restent archivées.
+
 ## 2.31 — 2026-12-09
 
 ### Modifié

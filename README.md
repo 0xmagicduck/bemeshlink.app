@@ -243,10 +243,10 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
-- **DigitalOcean**. Le site de production est disponible sur [brumesh.arborisis.com](https://brumesh.arborisis.com). Le Droplet conserve SQLite sur un volume distinct et sauvegarde la base complète dans un Space privé versionné. Voir [déploiement et restauration](deploy/digitalocean/README.md).
+- **DigitalOcean Kubernetes**. La [carte Belgique](https://mesh.arborisis.com) est recalculée toutes les heures. Le cluster collecte les paquets toutes les quinze minutes, conserve SQLite sur un volume persistant et sauvegarde les bases dans un Space privé. GitHub Actions déploie automatiquement depuis `main`. Voir [déploiement et restauration](deploy/doks/README.md).
 
-- **GitHub Actions + Pages (par défaut)** : `.github/workflows/pages.yml` collecte, analyse et publie `site/` sur GitHub Pages toutes les 15 minutes, sans aucune machine allumée de votre côté. Un push qui modifie le code republie aussitôt, et l'onglet *Actions → meshinsight → Run workflow* lance une exécution à la main. Le magasin `data/mesh.db` passe d'une exécution à l'autre par le cache Actions, ce qui donne une vraie référence horaire. Le planificateur de GitHub fonctionne « au mieux » : une planification neuve peut mettre quelques heures à démarrer, et des créneaux sont parfois retardés ou sautés. La page affiche donc son âge.
-- **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de GitHub.
+- **GitHub Pages**. Les liens historiques pointent vers la carte Belgique.
+- **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de production.
 
 ## Constats historiques sur le maillage bruxellois (4 décembre 2026, 18 h)
 
@@ -291,11 +291,11 @@ La route `/api/v1/prefixes/suggest?lat=50.84&lon=4.36&prefix=a1b2` propose des p
 
 Les routes `/api/v1/packets?node=<clé ou préfixe>&type=ADVERT` et `/api/v1/packets/<hash>` listent les derniers paquets passés par la région et détaillent chacun : transmissions avec le répéteur retenu, sa confiance et le second candidat, réceptions avec délai, SNR et RSSI. Les mêmes données sont publiées dans `packets.json`.
 
-La route `/api/v1/history/<clé>` renvoie l’historique de disponibilité d’un répéteur (30 jours, 168 heures, pannes et grille jour × heure), publié aussi dans `history.json`. L’historique vient de la base du collecteur : GitHub Pages et DigitalOcean tiennent chacun le leur.
+La route `/api/v1/history/<clé>` renvoie l’historique de disponibilité d’un répéteur (30 jours, 168 heures, pannes et grille jour × heure), publié aussi dans `history.json`. L’historique vient de la base du collecteur DigitalOcean.
 
 La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `window` ou `roof`) indique la probabilité qu’une radio à cet endroit joigne le maillage principal, les répéteurs les plus susceptibles de répondre et un conseil. Le serveur ne journalise jamais les paramètres de requête. Le tableau de bord fait le même calcul dans le navigateur, sans envoyer la position.
 
-Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. Sur GitHub Pages, la page API et la spécification `openapi.json` pointent vers l’API publique de BruMesh. Le rapport `report.json` reste disponible sur l’hébergement statique.
+Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. La carte Belgique publie le rapport `report.json`, la page API et la spécification `openapi.json`.
 
 La section **Installer le MCP** propose un lien prérempli pour Claude, des liens d’installation pour VS Code et Cursor, et un accès à la configuration de ChatGPT. L’URL du serveur et un prompt de configuration sont copiables depuis la page. Pour le serveur public, sélectionnez **Aucune authentification** dans ChatGPT. ChatGPT et Claude ont besoin d’une URL HTTPS publique.
 

@@ -76,10 +76,14 @@ class Push:
     def __init__(self, path, origin, public_key, send):
         if not _valid_key(public_key, 65):
             raise ValueError("Invalid VAPID public key")
-        url = urlsplit(origin)
-        if url.scheme not in ("https", "http") or not url.netloc or url.path or url.query or url.fragment:
-            raise ValueError("Push origin must be an origin such as https://mesh.example.org")
-        self.path, self.origin, self.public_key, self.send = path, origin, public_key, send
+        origins = frozenset((origin,) if isinstance(origin, str) else origin)
+        if not origins:
+            raise ValueError("At least one push origin is required")
+        for value in origins:
+            url = urlsplit(value)
+            if url.scheme not in ("https", "http") or not url.netloc or url.path or url.query or url.fragment:
+                raise ValueError("Push origin must be an origin such as https://mesh.example.org")
+        self.path, self.origins, self.public_key, self.send = path, origins, public_key, send
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS subscriptions

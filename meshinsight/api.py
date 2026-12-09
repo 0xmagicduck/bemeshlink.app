@@ -744,7 +744,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             try:
                 if push is None:
                     raise APIError(404, "Web Push unavailable")
-                if self.headers.get("Origin") != push.origin:
+                if self.headers.get("Origin") not in push.origins:
                     raise APIError(403, "Invalid request origin")
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 4096 or self.headers.get_content_type() != "application/json":

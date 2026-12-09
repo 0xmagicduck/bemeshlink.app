@@ -13,6 +13,7 @@ COPY meshinsight ./meshinsight
 RUN pip install --no-cache-dir '.[mqtt,push,remote]' 'numpy>=1.26,<3' 'scipy>=1.11,<2' 'xgboost-cpu>=2,<4' 'boto3>=1.38,<2'
 COPY deploy/digitalocean/regions.py deploy/digitalocean/spaces.py deploy/digitalocean/check.py deploy/digitalocean/mesh.caddy ./deploy/digitalocean/
 COPY deploy/doks/runtime.py ./deploy/doks/runtime.py
+COPY deploy/doks/pages/sw.js ./deploy/doks/pages/sw.js
 COPY deploy/doks/bootstrap/state.py ./deploy/doks/bootstrap/state.py
 ENV PYTHONPATH=/app
 USER 10001:10001

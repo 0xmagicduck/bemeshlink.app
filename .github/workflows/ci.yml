@@ -77,3 +77,8 @@ jobs:
           docker run --rm --read-only brumesh/runtime:test --help
           docker run --rm --cap-drop=ALL --security-opt=no-new-privileges --read-only --user 10002:10001 \
             --entrypoint /usr/local/bin/caddy brumesh/runtime:test version
+          docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only \
+            --tmpfs /srv/brumesh:uid=10001,gid=10001 --tmpfs /generated:uid=10001,gid=10001 \
+            --tmpfs /tmp:uid=10001,gid=10001 \
+            --entrypoint sh brumesh/runtime:test -ec 'python deploy/doks/runtime.py init
+            caddy adapt --config /generated/Caddyfile --adapter caddyfile --validate >/dev/null'
