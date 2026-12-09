@@ -52,7 +52,7 @@ variable "origin_ipv4_override" {
 locals {
   name   = "brumesh-insight"
   region = "ams3"
-  domain = "arborisis.com"
+  domain = "bemeshlink.app"
   host   = "brumesh"
   bucket = "brumesh-arborisis-history"
   mesh_hosts = toset([

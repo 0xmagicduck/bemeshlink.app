@@ -12,7 +12,7 @@ REGIONS = json.loads((Path(__file__).resolve().parents[2] / 'meshinsight/belgium
 
 
 def check(host, path, ip, expected=200, location='', contents=None, post_origin=None):
-    domain = host if '.' in host else f'{host}.arborisis.com'
+    domain = host if '.' in host else f'{host}.bemeshlink.app'
     command = ['curl', '--silent', '--show-error', '--compressed', '--max-time', '20',
                '--write-out', '\n%{http_code}\t%{redirect_url}']
     if ip:
@@ -41,7 +41,7 @@ def check_region(code, region, ip, home=False):
     if code == 'be' and home:
         host = 'bemeshlink.app'
     title = b'<title>BeMeshLink'
-    national = 'https://bemeshlink.app' if home else 'https://mesh.arborisis.com'
+    national = 'https://bemeshlink.app' if home else 'https://mesh.bemeshlink.app'
     try:
         if code not in ('be', 'be-bru'):
             for path in ('/', '/api/v1/nodes?limit=1'):
@@ -52,7 +52,7 @@ def check_region(code, region, ip, home=False):
             check(host, path, ip)
         check(host, '/', ip, contents=title)
         check(host, '/scan.html', ip, contents=b'id="scan-app"')
-        origin = 'https://' + (host if '.' in host else f'{host}.arborisis.com')
+        origin = 'https://' + (host if '.' in host else f'{host}.bemeshlink.app')
         check(host, '/api/v1/wardrive', ip, expected=401, post_origin=origin, contents=b'X-API-Key')
         check(host, '/api/v1/push/subscriptions', ip, expected=400, post_origin=origin,
               contents=b'Invalid push subscription')
@@ -71,17 +71,18 @@ def check_region(code, region, ip, home=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ip', help='send SNI and Host to a specific IPv4 address before DNS changes')
-    parser.add_argument('--home', action='store_true', help='check bemeshlink.app and the legacy routes')
+    parser.add_argument('--home', action='store_true', help='check the single national site at bemeshlink.app')
     parser.add_argument('--attempts', type=int, default=1)
     args = parser.parse_args()
     if args.attempts < 1:
         parser.error('--attempts must be positive')
+    targets = {'be': REGIONS['be']} if args.home else REGIONS
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         for attempt in range(args.attempts):
-            futures = {pool.submit(check_region, code, region, args.ip, args.home) for code, region in REGIONS.items()}
+            futures = {pool.submit(check_region, code, region, args.ip, args.home) for code, region in targets.items()}
             errors = sorted(error for item in futures if (error := item.result()))
             if not errors:
-                print(f'Carte nationale, services et redirections vérifiés sur {len(REGIONS)} domaines HTTPS')
+                print(f'Carte nationale et services vérifiés sur {len(targets)} domaine(s) HTTPS')
                 return
             if attempt + 1 < args.attempts:
                 time.sleep(10)

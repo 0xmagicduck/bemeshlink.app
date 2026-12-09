@@ -1,36 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Street scan pilot: lets the scan page of every Belgian dashboard PUT pictures through presigned
-     URLs, and the private viewer (scan-viewer.html, brumesh only) GET the blurred copies and the
-     3D scene. One origin per instance (belgium-regions.json; tests/test_deploy.py checks the list).
-     Spaces (Ceph RGW) applies the FIRST rule whose origin matches, then checks the method: each
-     origin must appear in exactly one rule, so the viewer origins share the first rule.
-     Apply with a full-access key: s3cmd setcors scan-cors.xml s3://<bucket> -->
 <CORSConfiguration>
   <CORSRule>
-    <AllowedOrigin>https://brumesh.arborisis.com</AllowedOrigin>
     <AllowedOrigin>https://bemeshlink.app</AllowedOrigin>
     <AllowedMethod>PUT</AllowedMethod>
     <AllowedMethod>GET</AllowedMethod>
-    <AllowedHeader>content-md5</AllowedHeader>
-    <AllowedHeader>content-type</AllowedHeader>
-    <AllowedHeader>x-amz-acl</AllowedHeader>
-    <MaxAgeSeconds>600</MaxAgeSeconds>
-  </CORSRule>
-  <CORSRule>
-    <AllowedOrigin>https://anrmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://crlmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://lggmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://mesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://vbrmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://vlgmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://vlimesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://vovmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://vwvmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://walmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://wbrmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://wlxmesh.arborisis.com</AllowedOrigin>
-    <AllowedOrigin>https://wnamesh.arborisis.com</AllowedOrigin>
-    <AllowedMethod>PUT</AllowedMethod>
     <AllowedHeader>content-md5</AllowedHeader>
     <AllowedHeader>content-type</AllowedHeader>
     <AllowedHeader>x-amz-acl</AllowedHeader>

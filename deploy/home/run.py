@@ -8,8 +8,9 @@ import subprocess
 import sys
 import time
 
-from deploy.home.artifacts import check_backup, sync
+from deploy.home.artifacts import sync
 from deploy.doks import runtime
+from meshinsight.config import load_config
 from meshinsight.database import schema_for
 
 
@@ -23,20 +24,21 @@ def loop():
         raise ValueError('Mount a dedicated tmpfs at /srv/brumesh')
     runtime.initialize()
     runtime.caddy(tunnel=True)
-    for group in ('assets', 'be-bru', 'be'):
+    for group in ('be', 'assets'):
         sync(group)
     runtime.refresh_dashboard()
-    check_backup()
-    subprocess.run([*RUN, 'check'], check=False)
     broker = runtime.ROOT / 'mqtt/mosquitto.conf'
     broker.write_text(Path('deploy/doks/chart/files/mosquitto.conf').read_text())
     rehearsal = os.environ.get('BRUMESH_REHEARSAL') == '1'
-    services = [(*RUN, 'api'), ('caddy', 'run', '--config', '/generated/Caddyfile', '--adapter', 'caddyfile')]
+    scan = load_config(runtime.CONFIG)['street_scan']['enabled']
+    api = runtime.api_args('be', runtime.PORTS['be'], scan)
+    api += ['--wardrive-db', str(runtime.DATA / 'wardrive.db'), '--scan-admin']
+    services = [api, ('caddy', 'run', '--config', '/generated/Caddyfile', '--adapter', 'caddyfile')]
     if not rehearsal:
         services += [('mosquitto', '-c', str(broker)), (*RUN, 'ingest'), (*RUN, 'scan')]
-    periods = {'collect': 900, 'national': 1800, 'scan-cleanup': 1800, 'check': 300}
+    periods = {'collect': 900, 'national': 1800, 'scan-cleanup': 1800}
     tick = time.monotonic()
-    due = {name: tick + delay for name, delay in zip(periods, (2, 20, 300, 60))}
+    due = {name: tick + delay for name, delay in zip(periods, (2, 60, 300))}
     jobs = {}
     children = []
     try:
@@ -71,12 +73,12 @@ def loop():
 
 
 def job(name):
-    if name == 'check':
-        check_backup()
-    subprocess.run([*RUN, name], check=True)
     if name == 'collect':
-        sync('be-bru', upload=True)
-    elif name == 'national':
+        args = [*runtime.MESH, '--db', str(runtime.DATA / 'mesh.db'), '--quiet', 'collect']
+        subprocess.run(args, check=True)
+    else:
+        subprocess.run([*RUN, name], check=True)
+    if name == 'national':
         sync('be', upload=True)
 
 

@@ -2,7 +2,7 @@
 
 ## Versions maintenues
 
-Seule la dernière version de `main` est maintenue. C'est elle qui tourne sur GitHub Pages et en production ([brumesh.arborisis.com](https://brumesh.arborisis.com)). Les corrections ne sont pas reportées sur les versions précédentes.
+Seule la dernière version de `main` est maintenue. C'est elle qui tourne sur GitHub Pages et en production ([bemeshlink.app](https://bemeshlink.app)). Les corrections ne sont pas reportées sur les versions précédentes.
 
 ## Signaler une vulnérabilité
 

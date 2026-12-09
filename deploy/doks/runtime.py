@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from meshinsight.belgium import DOMAIN, PUBLIC_DOMAIN, REGIONS, origin
+from meshinsight.belgium import DOMAIN, REGIONS, origin
 from meshinsight.config import load_config
 
 ROOT = Path('/srv/brumesh')
@@ -77,25 +77,34 @@ def refresh_dashboard():
 
 def caddy(tunnel=False):
     shared = (DEPLOY / 'mesh.caddy').read_text()
-    proxy = ''
-    if tunnel:
-        proxy = ' {\n            header_up X-Forwarded-For {client_ip}\n        }'
-        shared = shared.replace('trusted_proxies 10.77.0.1/32', 'header_up X-Forwarded-For {client_ip}')
-    def address(host):
-        return f'http://{host}:8780' if tunnel else host
-    national_host = address(f"{REGIONS['be']['host']}.{DOMAIN}")
-    if tunnel:
-        national_host = f"{address(PUBLIC_DOMAIN)}, {national_host}"
+    national_host = f"{REGIONS['be']['host']}.{DOMAIN}"
     national, brussels = PORTS['be'], PORTS['be-bru']
-    hosts = ', '.join(address(f"{area['host']}.{DOMAIN}") for code, area in REGIONS.items() if code not in PORTS)
+    hosts = ', '.join(f"{area['host']}.{DOMAIN}" for code, area in REGIONS.items() if code not in PORTS)
     if tunnel:
         global_options = ("{\n\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
                           "\tservers {\n\t\ttrusted_proxies static 127.0.0.1/32\n"
                           "\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n")
-        ready_port = 8780
-    else:
-        global_options = "{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
-        ready_port = 8080
+        shared = shared.replace('trusted_proxies 10.77.0.1/32', 'header_up X-Forwarded-For {client_ip}')
+        blocks = [global_options, shared, f'''http://{DOMAIN}:8780 {{
+    handle /en {{
+        rewrite * /index.en.html
+        file_server
+    }}
+    handle /nl {{
+        root * {GENERATED}
+        rewrite * /belgium.nl.html
+        file_server
+    }}
+    import mesh-dashboard {site('be')} {national}
+    import mesh-regional-health {national}
+    import mesh-home index.html
+    import mesh-private-mqtt
+}}
+''']
+        write_caddy(blocks)
+        return
+    global_options = "{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
+    ready_port = 8080
     blocks = [global_options, f"http://:{ready_port} {{\n\trespond /runtime-ready 200\n}}\n", shared,
               f'''{national_host} {{
     @wards {{
@@ -103,11 +112,11 @@ def caddy(tunnel=False):
         path /api/v1/wardrive /api/v1/wardrive/ /wardrive-api.php/*
     }}
     handle @wards {{
-        reverse_proxy 127.0.0.1:{brussels}{proxy}
+        reverse_proxy 127.0.0.1:{brussels}
     }}
     @scanAdmin path /scan-viewer.html /api/v1/scan/admin/*
     handle @scanAdmin {{
-        reverse_proxy 127.0.0.1:{brussels}{proxy}
+        reverse_proxy 127.0.0.1:{brussels}
     }}
     handle /en {{
         rewrite * /index.en.html
@@ -123,10 +132,10 @@ def caddy(tunnel=False):
     import mesh-home index.html
     import mesh-private-mqtt
 }}
-{address(REGIONS['be-bru']['host'] + '.' + DOMAIN)} {{
+{REGIONS['be-bru']['host']}.{DOMAIN} {{
     @push path /api/v1/push /api/v1/push/*
     handle @push {{
-        reverse_proxy 127.0.0.1:{national}{proxy}
+        reverse_proxy 127.0.0.1:{national}
     }}
     handle /healthz {{
         root * {site('be-bru')}
@@ -151,6 +160,10 @@ def caddy(tunnel=False):
     }}
 }}
 ''']
+    write_caddy(blocks)
+
+
+def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'retire-sw.js').write_bytes(Path('deploy/doks/pages/sw.js').read_bytes())
     (GENERATED / 'belgium.nl.html').write_text('''<!doctype html>

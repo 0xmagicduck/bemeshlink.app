@@ -9,9 +9,8 @@ from pathlib import Path
 
 from .geo import haversine_km
 
-DOMAIN = "arborisis.com"
-PUBLIC_DOMAIN = "bemeshlink.app"
-PORTAL = f"https://{PUBLIC_DOMAIN}/"
+DOMAIN = "bemeshlink.app"
+PORTAL = f"https://{DOMAIN}/"
 HERE = Path(__file__).parent
 REGIONS = json.loads((HERE / "belgium-regions.json").read_text(encoding="utf-8"))
 BOUNDARIES = HERE / "belgium-boundaries.json"

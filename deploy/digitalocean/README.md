@@ -2,7 +2,7 @@
 
 La migration de l’origine maison vers DOKS et sa procédure de bascule sont décrites dans le [guide Kubernetes](../doks/README.md).
 
-Le site public est [brumesh.arborisis.com](https://brumesh.arborisis.com). Le fichier Terraform décrit un Droplet Ubuntu 24.04 à Amsterdam avec 4 vCPU et 8 Gio de mémoire, une IP réservée, un pare-feu, un volume ext4 de 50 Gio et le Space privé versionné `brumesh-arborisis-history`. Caddy gère le certificat HTTPS. Le pare-feu ouvre HTTP et HTTPS et limite SSH au CIDR d'administration fourni à Terraform.
+Le site public est [brumesh.bemeshlink.app](https://brumesh.bemeshlink.app). Le fichier Terraform décrit un Droplet Ubuntu 24.04 à Amsterdam avec 4 vCPU et 8 Gio de mémoire, une IP réservée, un pare-feu, un volume ext4 de 50 Gio et le Space privé versionné `brumesh-arborisis-history`. Caddy gère le certificat HTTPS. Le pare-feu ouvre HTTP et HTTPS et limite SSH au CIDR d'administration fourni à Terraform.
 
 ## Collecte et historique
 
@@ -77,7 +77,7 @@ Mise en service, dans cet ordre, depuis l’archive décompressée de chaque cô
 3. Secrets : copiez `/etc/brumesh/*.env` et `config.json` du Droplet vers la maison, `root:root` en mode `0600` (`config.json` en `0644`). Recréez `/opt/brumesh/push-venv` avec `pywebpush` et le complément `brumesh-api.service.d/push-python.conf`.
 4. Installation : `BRUMESH_ROLE=home sh deploy/digitalocean/install.sh`. Les données vont sur le disque local, dans `/srv/brumesh`.
 5. Données : arrêtez les minuteries `brumesh-collect`, `brumesh-regions` et `brumesh-archive` du Droplet, attendez la fin des services en cours, puis copiez `/srv/brumesh/data` et `/srv/brumesh/regions` vers la maison par le tunnel, propriétaire `brumesh:caddy`.
-6. Démarrage maison : activez `brumesh-collect.timer`, `brumesh-archive.timer` et `brumesh-check.timer`, lancez une collecte et vérifiez `curl -H 'Host: brumesh.arborisis.com' http://10.77.0.2/healthz` depuis le Droplet.
+6. Démarrage maison : activez `brumesh-collect.timer`, `brumesh-archive.timer` et `brumesh-check.timer`, lancez une collecte et vérifiez `curl -H 'Host: brumesh.bemeshlink.app' http://10.77.0.2/healthz` depuis le Droplet.
 7. Bascule : `sh deploy/digitalocean/relay.sh cutover` sur le Droplet vérifie que la maison répond, arrête les services BruMesh du Droplet et installe le relais.
 
 Avec une carte NVIDIA (pilote installé, `nvidia-smi -L` répond), `install.sh` en rôle `home` crée `/opt/brumesh/gpu-venv` (NumPy, SciPy, CuPy, XGBoost, environ 1,5 Go au premier passage) et fait pointer `/opt/brumesh/python3` dessus. La collecte et les instances régionales tournent sur ce lien ; ailleurs il pointe vers `/usr/bin/python3`. CuPy garde ses noyaux compilés dans `/srv/brumesh/data/cupy-cache`. Le bloc `meta.compute` de `report.json` indique le moteur utilisé (`gpu`, `cpu` ou `python`) et la carte graphique.
@@ -126,7 +126,7 @@ Pour une bascule, arrêtez les timers et les services de collecte et de sauvegar
 
 ## Reprovisionner l'infrastructure
 
-La zone `arborisis.com` est gérée par DigitalOcean. Le sous-domaine reçoit une entrée A spécifique. Les variables `admin_cidrs` et `admin_public_key` sont requises. Pour un premier démarrage avant publication, passez `-var=publish_dns=false`. Une fois le serveur prêt, faites un nouveau plan avec `publish_dns=true`.
+La zone `bemeshlink.app` est gérée par DigitalOcean. Le sous-domaine reçoit une entrée A spécifique. Les variables `admin_cidrs` et `admin_public_key` sont requises. Pour un premier démarrage avant publication, passez `-var=publish_dns=false`. Une fois le serveur prêt, faites un nouveau plan avec `publish_dns=true`.
 
 Utilisez un jeton DigitalOcean et une clé Spaces de provisionnement via les variables d'environnement `DIGITALOCEAN_TOKEN`, `SPACES_ACCESS_KEY_ID` et `SPACES_SECRET_ACCESS_KEY`. Exécutez `terraform init`, `terraform plan`, puis appliquez le plan vérifié. Révoquez la clé de provisionnement après usage. Le service de sauvegarde utilise uniquement une clé distincte limitée à ce Space. Installez cette clé sur le Droplet dans `/etc/brumesh/spaces.env`, fichier `root:root` de mode `0600`, avec `SPACES_ENDPOINT`, `SPACES_BUCKET`, `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY`. Le processus de collecte utilise un environnement séparé.
 
@@ -139,12 +139,12 @@ routes `/api/v1/`, la documentation `/api.html` et `/api.en.html`, la
 spécification `/openapi.json` et les fichiers de la PWA. Pour activer Web Push, installez
 `pywebpush` dans l’interpréteur du service et configurez
 `/etc/brumesh/push.env` avec les variables VAPID du README principal et
-`BRUMESH_PUSH_ARGS=--push-origin https://brumesh.arborisis.com`. Le service lit
+`BRUMESH_PUSH_ARGS=--push-origin https://brumesh.bemeshlink.app`. Le service lit
 les rapports publiés et conserve les abonnements dans `/srv/brumesh/data/push.db`.
 
 ## Belgique et instances régionales
 
-[mesh.arborisis.com](https://mesh.arborisis.com/) sert l’annuaire national en français, néerlandais et anglais. Le tableau de bord belge est à `/index.html`. La liste des domaines et des noms se trouve dans `meshinsight/belgium-regions.json`. Elle couvre Bruxelles, la Flandre, la Wallonie et les dix provinces. Elle suit les [codes ON8AR](https://on8ar.eu/regios/) et inclut le Limbourg (`be-vli`).
+[mesh.bemeshlink.app](https://mesh.bemeshlink.app/) sert l’annuaire national en français, néerlandais et anglais. Le tableau de bord belge est à `/index.html`. La liste des domaines et des noms se trouve dans `meshinsight/belgium-regions.json`. Elle couvre Bruxelles, la Flandre, la Wallonie et les dix provinces. Elle suit les [codes ON8AR](https://on8ar.eu/regios/) et inclut le Limbourg (`be-vli`).
 
 Les nouveaux tableaux de bord attribuent les coordonnées aux provinces à partir des [limites Statbel publiées en TopoJSON](https://github.com/bmesuere/belgium-topojson) (CC0). Les préfixes connus des noms servent pour les équipements sans coordonnées. Chaque instance analyse toutes les réceptions de la base, comme le tableau de bord de Bruxelles : seule la liste des répéteurs régionaux change. Ne garder que les observateurs locaux et les paquets d’origine locale privait les instances des relais entendus de l’autre côté de la frontière et des tentatives comptées du modèle radio. Les périmètres se recouvrent entre les provinces, les régions et le pays. Le tableau de bord historique de Bruxelles conserve son périmètre radio de 18 km.
 
@@ -176,7 +176,7 @@ sh deploy/digitalocean/private-broker.sh setup     # Mosquitto (boucle locale), 
 printf '%s\n' "$MOT_DE_PASSE" | sh deploy/digitalocean/private-broker.sh add obs-be-bru-arb-obs01 <CLÉ PUBLIQUE>
 ```
 
-Chaque compte d’observateur ne peut publier que sous `brumesh/private/<sa clé publique>/`. Les observateurs se connectent à `wss://brumesh.arborisis.com/mqtt` : le Droplet termine le TLS, Caddy (bloc `mesh-private-mqtt` de `mesh.caddy`) relaie vers l’écouteur WebSocket de Mosquitto. Aucun port supplémentaire n’est ouvert.
+Chaque compte d’observateur ne peut publier que sous `brumesh/private/<sa clé publique>/`. Les observateurs se connectent à `wss://brumesh.bemeshlink.app/mqtt` : le Droplet termine le TLS, Caddy (bloc `mesh-private-mqtt` de `mesh.caddy`) relaie vers l’écouteur WebSocket de Mosquitto. Aucun port supplémentaire n’est ouvert.
 
 Ajoutez ensuite le bloc `private_observers` à `/etc/brumesh/config.json` (`enabled: true`, broker `127.0.0.1`, port `1883`, `tls: false`, `username: meshinsight-ingest`, et les observateurs avec leur `pubkey`), puis :
 

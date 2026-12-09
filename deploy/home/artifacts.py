@@ -1,7 +1,6 @@
 """Persist dashboard snapshots and runtime assets in the private Space."""
 from __future__ import annotations
 
-from datetime import timezone
 import os
 from pathlib import Path
 import tarfile
@@ -47,13 +46,3 @@ def sync(group, source=ROOT, *, upload=False):
                 report = str((site(group) / 'report.json').relative_to(ROOT)) if group != 'assets' else None
                 if report and report not in found:
                     raise ValueError(f'Missing report in {key}')
-
-
-def check_backup():
-    """Use a Spaces timestamp for the Brussels health endpoint."""
-    s3 = client()
-    obj = s3.head_object(Bucket=os.environ['SPACES_BUCKET'], Key='home/be-bru.tar.gz')
-    stamp = obj['LastModified'].astimezone(timezone.utc).isoformat()
-    path = ROOT / 'data/archived.json'
-    path.with_suffix('.tmp').write_text(f'{{"created_at":"{stamp}"}}\n')
-    path.with_suffix('.tmp').replace(path)

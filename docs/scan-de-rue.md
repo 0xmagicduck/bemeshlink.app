@@ -35,9 +35,9 @@ Les photos ne transitent pas par le serveur maison à l’envoi. Le worker les t
 
 ## Tous les tableaux de bord
 
-La page est servie par l’API de chaque instance : brumesh.arborisis.com et les 13 domaines régionaux (`belgium-regions.json`). Toutes partagent la même file (`/srv/brumesh/scan/scan.db`), le même bucket et le même worker, donc un seul scan à la fois pour toute la Belgique. Les quotas par personne et la limite de scans en file valent pour l’ensemble.
+La page est servie par l’API de chaque instance : bemeshlink.app et les 13 domaines régionaux (`belgium-regions.json`). Toutes partagent la même file (`/srv/brumesh/scan/scan.db`), le même bucket et le même worker, donc un seul scan à la fois pour toute la Belgique. Les quotas par personne et la limite de scans en file valent pour l’ensemble.
 
-- **Région.** Chaque instance refuse les photos prises hors de sa région (plus `margin_km`), et enregistre son code de région sur le scan. brumesh.arborisis.com utilise la Région de Bruxelles-Capitale (`--region-code be-bru`, 10 km de rayon) ; la périphérie flamande relève de vbrmesh.
+- **Région.** Chaque instance refuse les photos prises hors de sa région (plus `margin_km`), et enregistre son code de région sur le scan. bemeshlink.app utilise la Région de Bruxelles-Capitale (`--region-code be-bru`, 10 km de rayon) ; la périphérie flamande relève de vbrmesh.
 - **CORS.** Il liste les 14 origines, une par domaine. `tests/test_deploy.py` échoue si `scan-cors.xml` ne correspond plus à `belgium-regions.json` : après l’ajout d’un domaine, réappliquez le fichier au bucket.
 - **Cible LiDAR.** L’obstruction vers la cible (BE-BRU-ARB01) n’est calculée que pour un scan à moins de `target_max_km` (5 km). Plus loin, le worker ne donne que la géométrie de la rue.
 - **Wallonie.** Le DHMV II couvre la Flandre et Bruxelles. En Wallonie, la référence LiDAR est indisponible (`lidar.status`), et le reste du contrôle qualité s’applique.
@@ -135,11 +135,11 @@ La carte de la maison (RTX 2070 SUPER, 8 Go) oblige à entraîner la scène à 9
 
 ## Visualiseur privé
 
-`https://brumesh.arborisis.com/scan-viewer.html`, seulement sur brumesh (`serve --scan-admin`), derrière `MESHINSIGHT_SCAN_ADMIN_TOKEN` (32 caractères au moins, dans `/etc/brumesh/scan.env`). Sans ce jeton, le visualiseur reste fermé et le scan continue de fonctionner.
+`https://bemeshlink.app/scan-viewer.html`, seulement sur brumesh (`serve --scan-admin`), derrière `MESHINSIGHT_SCAN_ADMIN_TOKEN` (32 caractères au moins, dans `/etc/brumesh/scan.env`). Sans ce jeton, le visualiseur reste fermé et le scan continue de fonctionner.
 
 - La carte montre chaque marche traitée, colorée selon la reconstruction (verte : fiable, orange : non fiable, bleue : photos seules).
 - La vue 3D s’ouvre sur la première capture. ← et → passent à la capture précédente ou suivante, glisser fait regarder autour, ZQSD ou WASD déplacent (R/F pour monter ou descendre), la molette zoome. La photo floutée de la capture s’affiche en vignette.
-- Les fichiers viennent du bucket par des liens signés de 15 minutes, uniquement sous `view/`. Le CORS du bucket n’autorise la lecture que depuis brumesh.arborisis.com.
+- Les fichiers viennent du bucket par des liens signés de 15 minutes, uniquement sous `view/`. Le CORS du bucket n’autorise la lecture que depuis bemeshlink.app.
 - « Retraiter » remet une marche en file tant que ses originaux existent (7 jours), par exemple après une amélioration du pipeline. `scan-requeue` fait de même en ligne de commande.
 - Copies floutées et scènes 3D sont supprimées après `results_retention_days` (180 jours), avec une règle de cycle de vie à 190 jours en filet de sécurité.
 
@@ -191,7 +191,7 @@ N’utilisez pas le Space d’archives `brumesh-arborisis-history` : il est vers
 4. Ajoutez le bloc de `deploy/digitalocean/scan-config.example.json` à `/etc/brumesh/config.json` en remplaçant le nom du bucket. Copiez `scan.env.example` vers `/etc/brumesh/scan.env` (`root:root`, `0600`) et renseignez la clé limitée.
 5. Installez la version (`install.sh` redémarre aussi les API régionales, qui lisent `scan.env`), puis `systemctl restart brumesh-api` et `systemctl enable --now brumesh-scan-worker brumesh-scan-cleanup.timer`.
 6. Reconstruction sur Modal (facultatif) : avec `/etc/brumesh/modal.env` (voir `deploy/digitalocean/README.md`), `install.sh` déploie `modal_scan.py` (application `brumesh-scan`) à chaque version. Le premier déploiement compile gsplat, ce qui prend environ dix minutes. Ajoutez ensuite à `reconstruct_cmd` les options `--remote modal --modal-python /opt/brumesh/gpu-venv/bin/python --gpu-lock /srv/brumesh/data/gpu.lock`, et `"reconstruct_locks_gpu": true` à côté (voir `scan-config.example.json`). Le worker charge le jeton (`EnvironmentFile=-/etc/brumesh/modal.env`).
-7. Vérifiez : `curl https://brumesh.arborisis.com/api/v1/scan` répond `"enabled": true`, et la page `https://brumesh.arborisis.com/scan.html` s’ouvre avec son en-tête `Content-Security-Policy` qui nomme le bucket.
+7. Vérifiez : `curl https://bemeshlink.app/api/v1/scan` répond `"enabled": true`, et la page `https://bemeshlink.app/scan.html` s’ouvre avec son en-tête `Content-Security-Policy` qui nomme le bucket.
 
 Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brumesh-api 'brumesh-region-api@*'`, `systemctl disable --now brumesh-scan-worker brumesh-scan-cleanup.timer`, et un dernier `scan-cleanup` lancé à la main supprime les originaux.
 

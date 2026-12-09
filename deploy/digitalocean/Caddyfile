@@ -1,6 +1,6 @@
 import mesh.caddy
 
-brumesh.arborisis.com {
+brumesh.bemeshlink.app {
 	import mesh-dashboard /srv/brumesh/site 8081
 	import mesh-brussels
 	import mesh-home index.html
