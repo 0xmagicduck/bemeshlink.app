@@ -9,7 +9,7 @@ PostgreSQL géré chez DigitalOcean conserve les paquets, les historiques régio
 Construisez l’image de la version à déployer sur le serveur maison.
 
 ```sh
-docker build --target scan -t bemeshlink-home:2.36.0 -f deploy/doks/Dockerfile .
+docker build --target scan -t bemeshlink-home:2.36.1 -f deploy/doks/Dockerfile .
 ```
 
 Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}` et `vapid/vapid.pem` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de scan, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. Configurez `sslmode=verify-full` et `sslrootcert=/etc/brumesh/pg-ca.crt` dans cette chaîne. Ouvrez le pare-feu de la base à l’IPv4 publique de l’origine. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.

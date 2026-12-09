@@ -1839,7 +1839,9 @@ class Analyzer:
         q = dict(self.resolution_quality)
         q["validation"] = self.validation
         ing = self.store.conn.execute(
-            "SELECT source, SUM(packets), SUM(observations), SUM(decode_errors), SUM(hash_mismatch) FROM ingest_stats GROUP BY source").fetchall()
+            """SELECT source, CAST(SUM(packets) AS BIGINT), CAST(SUM(observations) AS BIGINT),
+                      CAST(SUM(decode_errors) AS BIGINT), CAST(SUM(hash_mismatch) AS BIGINT)
+               FROM ingest_stats GROUP BY source""").fetchall()
         sources = [{"source": r[0], "packets": r[1], "observations": r[2], "decode_errors": r[3], "hash_mismatch": r[4]} for r in ing]
         id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in self.region_relays)
         loc_status = Counter(item["status"] for pk, item in self.locations.items() if pk in self.region_relays)
