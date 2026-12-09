@@ -3,7 +3,6 @@
   "__REGION__ · MeshCore": "__REGION__ · MeshCore",
   "MeshCore network health": "Suivi du réseau MeshCore",
   "Network status": "État du réseau",
-  "Overall status": "État général",
   "Network map": "Carte du réseau",
   "Read the map": "Lire la carte",
   "Estimated coverage": "Couverture estimée",
@@ -989,5 +988,19 @@
   "With the learned layer, trained on these pings (for reference)": "Avec la couche apprise, entraînée sur ces pings (pour référence)",
   "Over time": "Dans le temps",
   "Log loss of the pings of each group of squares, predicted without them, one point an hour (one a day after a week). Lower is better: the learned layer should drop below the physical model as the pings accumulate.": "Log loss des pings de chaque groupe de carrés, prédits sans eux, un point par heure (un par jour au-delà d’une semaine). Plus bas, c’est mieux : la couche apprise doit passer sous le modèle physique à mesure que les pings s’accumulent.",
-  "Latest gain of the street trees on the squares left out: {0} nats per link.": "Dernier gain des arbres de rue sur les carrés mis de côté : {0} nats par lien."
+  "Latest gain of the street trees on the squares left out: {0} nats per link.": "Dernier gain des arbres de rue sur les carrés mis de côté : {0} nats par lien.",
+  "Map style": "Style de carte",
+  "Relief": "Relief",
+  "Plan": "Plan",
+  "Drag to turn the relief. Tap a mast to open its repeater.": "Faites glisser pour tourner le relief. Touchez un mât pour ouvrir son répéteur.",
+  "How to read the relief": "Lire le relief",
+  "Height of the ridges": "Hauteur des crêtes",
+  "Chance that a handheld radio in the street reaches the mesh there. The brighter the line, the surer the connection.": "Probabilité qu’une radio portable dans la rue atteigne le réseau à cet endroit. Plus la ligne est claire, plus la connexion est sûre.",
+  "Masts": "Mâts",
+  "Repeaters of the region. The symbol on top gives their state.": "Les répéteurs de la région. Le symbole au sommet indique leur état.",
+  "Moving dots": "Points en mouvement",
+  "Messages crossing the busiest links. Their pace follows the relays of the last hour.": "Des messages qui traversent les liens les plus chargés. Leur rythme suit les relais de la dernière heure.",
+  "N": "N",
+  "Relief of the estimated coverage around {0}, with {1} repeaters": "Relief de la couverture estimée autour de {0}, avec {1} répéteurs",
+  "{0} km": "{0} km"
 }

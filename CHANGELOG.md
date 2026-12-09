@@ -12,6 +12,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.31 — 2026-12-09
+
+### Modifié
+
+- **Interface BruMesh Insight.** Nouvelle identité « nuit radio » : fond indigo, turquoise pour ce que le réseau porte et modélise (couverture, séries), ambre pour la sélection et les actions, police Geologica intégrée (SIL OFL, `web/vendor`). L’accueil s’ouvre sur un relief radio en 3D, dessiné en Canvas à partir de la grille de couverture : une crête par ligne de la grille, les répéteurs en mâts colorés par état, les liens actifs en arcs et des impulsions dont le rythme suit les relais de la dernière heure. On le fait tourner au glisser et un mât ouvre sa fiche. La vue Plan (Leaflet) reste accessible au clavier et le réglage de réduction des animations donne une image fixe. Le rail latéral porte la marque et un repère qui glisse vers la vue choisie. Les vues Expert, les fiches relais, le répertoire belge, la référence API/MCP et le scan de rue partagent les mêmes jetons. Détails dans [DESIGN.md](DESIGN.md).
+
 ## 2.30.1 — 2026-12-09
 
 - DOKS recalcule les rapports régionaux toutes les deux heures en gardant la résolution des cartes. Les API régionales publient l’âge du calcul et deviennent périmées après trois heures.
