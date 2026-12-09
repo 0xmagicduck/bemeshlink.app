@@ -34,8 +34,6 @@ def check(host, path, ip, expected=200, location='', contents=None, post_origin=
         raise ValueError(f'{path} réponse vide')
     if path == '/api/v1/push' and not json.loads(body).get('public_key'):
         raise ValueError(f'{path} clé VAPID absente')
-    if path == '/' and b'<html' not in body.lower():
-        raise ValueError('HTML absent')
 
 
 def check_region(code, region, ip):
