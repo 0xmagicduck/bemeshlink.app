@@ -94,6 +94,10 @@ nav.tabs button span { pointer-events: none; }
     background: linear-gradient(90deg, var(--chrome) 0 clamp(212px, 15vw, 248px), var(--page) 0); }
   .dashboard header.top { display: contents; }
   .dashboard .brand { grid-area: brand; padding: 22px 22px 10px; }
+  /* a long brand (Mesh Belgique) wraps inside the rail: the name, then Insight under it */
+  .dashboard .brand { min-width: 0; white-space: normal; }
+  .dashboard .brand strong { min-width: 0; line-height: 1.08; overflow-wrap: anywhere; }
+  .dashboard .brand strong span { display: block; font-size: .86em; }
   .header-context { display: none; }
   .dashboard .header-tools { grid-area: tools; padding: 14px var(--gutter) 0; justify-content: flex-end; }
   .dashboard .search-open { margin-right: auto; }
@@ -192,6 +196,16 @@ button.nlink:hover { border-color: var(--accent); color: var(--accent); }
 @keyframes beacon { 0% { transform: scale(.5); opacity: .9; } 70%, 100% { transform: scale(1.8); opacity: 0; } }
 .home-sentence { margin: 0; color: var(--ink); font-size: clamp(1.3rem, 1.9vw, 1.85rem); line-height: 1.18; font-weight: 300; letter-spacing: -.03em;
   font-variation-settings: "SHRP" 70; text-wrap: balance; }
+.home-areas { margin-top: 10px; border-collapse: collapse; width: min(100%, 340px); font-size: .86rem; color: var(--ink-2); }
+.home-areas caption { text-align: left; padding-bottom: 6px; font-size: .78rem; }
+.home-areas th { text-align: left; font-weight: 450; color: var(--ink); padding: 5px 12px 5px 0; white-space: nowrap; }
+.home-areas td { padding: 5px 0; }
+.home-areas td:nth-child(2) { width: 100%; }
+.home-areas .num { text-align: right; padding-left: 12px; white-space: nowrap; color: var(--ink); }
+.home-areas .metric-total { font-size: inherit; color: var(--ink-2); }
+/* the bar's length is the area's share of the repeaters, its lit part the share of them up */
+.area-bar { display: block; height: 3px; width: calc(var(--total) * 100%); min-width: 6px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--good) calc(var(--up) * 100%), color-mix(in srgb, var(--ink-2) 35%, transparent) 0); }
 .stage-switch { position: absolute; z-index: 3; top: clamp(16px, 2.2vw, 28px); right: clamp(16px, 2.2vw, 28px); display: inline-flex; padding: 3px; gap: 2px;
   border-radius: 999px; background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--ring); backdrop-filter: blur(8px); }
 .stage-switch button { border: 0; background: none; color: var(--ink-2); font: inherit; font-size: .84rem; padding: 6px 14px; border-radius: 999px; cursor: pointer; min-height: 32px;

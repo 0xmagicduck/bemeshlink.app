@@ -13,6 +13,7 @@ import time
 from collections import Counter, defaultdict
 
 from .belgium import contains as belgian_region_contains
+from .belgium import outline as belgian_outline
 from . import __version__
 from . import accel as ACC
 from . import clock as CK
@@ -1517,12 +1518,29 @@ class Analyzer:
         names = {pk: n.name for pk, n in self.nodes.items() if n.name}
         # handhelds get the learned layer and the field's correction only once the pings back them
         wd = self.wardrive or {}
-        return COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
+        cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
                          cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
                               **self.cfg.get("coverage", {})}, names=names, clutter=self.clutter,
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,
                          field=wd["field"] if wd.get("field", {}).get("applied") else None,
                          terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None)
+        # a Belgian area also gets its shares inside its borders: the disc the grid spans spills
+        # into the neighbouring countries (more than half of it for Belgium as a whole)
+        if cov.get("ok") and (outline := self.region_outline()):
+            pop_file = self.cfg.get("population_file", POP.DEFAULT)
+            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline],
+                                             population=POP.cached(str(pop_file)) if pop_file else None)
+        return cov
+
+    def region_outline(self):
+        """The rings of the Belgian area this instance covers (belgium.outline), or ()."""
+        code = self.cfg["region"].get("code")
+        if not code:
+            return ()
+        try:
+            return belgian_outline(code, round(max(0.03, self.region_radius / 400), 2))
+        except (KeyError, OSError, ValueError):
+            return ()
 
     def _terrain_loss(self, a, b, d):
         """Diffraction loss between two located relays (repeater height at both ends), or 0."""
@@ -1823,7 +1841,8 @@ class Analyzer:
                 "computed_at": self.now, "window_h": self.W, "version": __version__, "schema_version": 2,
                 "region": {"name": cfg["region"]["name"], "lat": self.region_center[0], "lon": self.region_center[1],
                            "radius_km": self.region_radius,
-                           **{key: cfg["region"][key] for key in ("code", "name_fr", "brand") if key in cfg["region"]}},
+                           **{key: cfg["region"][key] for key in ("code", "name_fr", "brand") if key in cfg["region"]},
+                           **({"outline": outline} if (outline := self.region_outline()) else {})},
                 "radio": {"sf": self.sf, "bw_khz": self.bw, "cr": self.cr, "snr_floor": self.floor,
                           "preset": getattr(self, "preset", None)},
                 "counts": {

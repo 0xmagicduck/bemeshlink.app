@@ -323,6 +323,70 @@ def grid_bytes(grid: dict) -> bytes:
     return bytes(out)
 
 
+def inside_mask(grid: dict, rings) -> bytearray:
+    """One byte per grid cell (north row first), 1 where the cell's centre lies inside ``rings``
+    (((lat, lon), ...), filled even-odd). A scanline per grid row keeps it linear in the edges."""
+    n = grid["size"]
+    (south, west), (north, east) = grid["bounds"]
+    mask = bytearray(n * n)
+    edges = [(a, b) for ring in rings for a, b in zip(ring, ring[1:] + ring[:1]) if a[0] != b[0]]
+    for r in range(n):
+        lat = north - (r + 0.5) * (north - south) / n
+        xs = sorted(a[1] + (lat - a[0]) * (b[1] - a[1]) / (b[0] - a[0]) for a, b in edges if (a[0] > lat) != (b[0] > lat))
+        for lo, hi in zip(xs[::2], xs[1::2]):
+            c0 = max(0, math.ceil((lo - west) / (east - west) * n - 0.5))
+            c1 = min(n - 1, math.floor((hi - west) / (east - west) * n - 0.5))
+            for c in range(c0, c1 + 1):
+                mask[r * n + c] = 1
+    return mask
+
+
+def inside_share(grid: dict, rings, population=None) -> dict | None:
+    """The grid's shares restricted to the cells inside ``rings`` (inside_mask): the headline
+    coverage of a Belgian area, rather than of the disc around it that the grid spans. With a
+    population.Population, also the share of the residents there: ``people_50`` / ``people_80``
+    live in a cell reached with P >= 0.5 / 0.8, ``people_expected`` is the mean P over residents."""
+    if not rings or not grid.get("data"):
+        return None
+    raw, n, step = grid_bytes(grid), grid["size"], grid["step_km"]
+    mask = inside_mask(grid, rings)
+    values = [raw[k] / 250 for k in range(n * n) if mask[k] and raw[k] != GRID_NODATA]
+    if not values:
+        return None
+    share = lambda t: round(sum(1 for v in values if v >= t) / len(values), 3)
+    out = {"share_50": share(0.5), "share_80": share(0.8), "expected_km2": round(sum(values) * step * step, 1),
+           "area_km2": round(len(values) * step * step, 1)}
+    if population is not None:
+        out.update(people_share(grid, population, mask, raw) or {})
+    return out
+
+
+def people_share(grid: dict, population, mask=None, raw=None) -> dict | None:
+    """Residents (population.Population points) by the P of the grid cell they fall in, over the
+    cells with a value (and inside ``mask`` when given); None when no resident lands there."""
+    raw = raw if raw is not None else grid_bytes(grid)
+    n = grid["size"]
+    (south, west), (north, east) = grid["bounds"]
+    total = at50 = at80 = expected = 0.0
+    for lat, lon, people in population.points:
+        r = int((north - lat) / (north - south) * n)
+        c = int((lon - west) / (east - west) * n)
+        if not (0 <= r < n and 0 <= c < n):
+            continue
+        k = r * n + c
+        if raw[k] == GRID_NODATA or (mask is not None and not mask[k]):
+            continue
+        p = raw[k] / 250
+        total += people
+        expected += people * p
+        at50 += people if p >= 0.5 else 0.0
+        at80 += people if p >= 0.8 else 0.0
+    if total <= 0:
+        return None
+    return {"people_50": round(at50 / total, 3), "people_80": round(at80 / total, 3),
+            "people_expected": round(expected / total, 3), "residents": round(total)}
+
+
 def map_step(radius_km: float, base_km: float, engine: str, cfg: dict | None = None) -> tuple[float, int]:
     """(grid step, quadrature nodes) of the coverage map for this engine: the finest step of
     MAP_STEPS_KM within the engine's cell budget, never coarser than the configured ``grid_km``.

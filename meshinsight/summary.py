@@ -201,6 +201,32 @@ def _sentences(region, region_fr, lvl, up, total, down, flow_ratio, stale_h):
     return en, fr
 
 
+def _areas(code, in_service):
+    """Repeaters up / in service in each area one level below a Belgian ``code`` (Brussels,
+    Flanders and Wallonia for the country), counted on their located position; [] elsewhere."""
+    if not code:
+        return []
+    from .belgium import REGIONS, leaves, province, subareas
+    try:
+        subs = subareas(code)
+    except KeyError:
+        return []
+    where = {}
+    for n in in_service:
+        lat, lon = n.get("lat"), n.get("lon")
+        if lat is None or lon is None or (abs(lat) < 0.01 and abs(lon) < 0.01):
+            continue
+        where.setdefault(province(lat, lon), []).append(n)
+    out = []
+    for area in subs:
+        members = [n for leaf in leaves(area) for n in where.get(leaf, [])]
+        if members:
+            out.append({"code": area, "name": REGIONS[area]["en"], "name_fr": REGIONS[area]["fr"],
+                        "up": sum(n["status"] == "up" for n in members), "in_service": len(members),
+                        "down": sum(n["status"] in ("down", "likely-down") for n in members)})
+    return out
+
+
 def build(report):
     """The report's summary section (needs nodes, insights, traffic, planner and score)."""
     meta = report["meta"]
@@ -222,6 +248,7 @@ def build(report):
     sentence, sentence_fr = _sentences(region, region_fr, lvl, up, len(in_service), down, flow, stale_h)
     # reaching the main mesh (coverage.py); the planner's best single link if that is missing
     cov = report.get("coverage") if (report.get("coverage") or {}).get("ok") else (report.get("planner") or {}).get("coverage") or {}
+    area = cov.get("inside") or cov
     problems = [{k: i.get(k) for k in ("kind", "severity", "simple_title", "simple_title_fr", "action", "action_fr")}
                 | {"nodes": i.get("nodes", [])[:8]}
                 for i in insights if i.get("audience") == "simple" and i["severity"] in ("critical", "warning")][:MAX_PROBLEMS]
@@ -229,7 +256,9 @@ def build(report):
         "level": lvl, "reasons": reasons, "sentence": sentence, "sentence_fr": sentence_fr,
         "repeaters_up": up, "repeaters_in_service": len(in_service), "repeaters_down": down,
         "repeaters_uncertain": uncertain, "share_up": round(share, 3),
-        "coverage_share": None if cov.get("share_50") is None else round(cov["share_50"], 3), "coverage_km2": cov.get("expected_km2"),
+        "coverage_share": None if area.get("share_50") is None else round(area["share_50"], 3), "coverage_km2": area.get("expected_km2"),
+        "coverage_scope": "inside" if cov.get("inside") else "disc",
+        "coverage_people": area.get("people_50"), "residents": area.get("residents"), "areas": _areas(meta["region"].get("code"), in_service),
         "relays_1h": round(sum(n.get("relays_1h") or 0 for n in reg)),
         "flow_ratio": flow, "stale_h": stale_h, "problems": problems,
     }

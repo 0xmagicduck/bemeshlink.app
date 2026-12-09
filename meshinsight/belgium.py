@@ -90,3 +90,53 @@ def configure(cfg: dict, code: str) -> dict:
         "planner": {**cfg["planner"], "grid_km": max(step, cfg["planner"]["grid_km"])},
         "coverage": {**cfg.get("coverage", {}), "grid_km": step},
     }
+
+
+def _simplify(points, tolerance):
+    """Douglas-Peucker on a closed ring of (x, y), in the units of ``tolerance``."""
+    if len(points) < 5:
+        return list(points)
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        a, b = stack.pop()
+        (x1, y1), (x2, y2) = points[a], points[b]
+        dx, dy = x2 - x1, y2 - y1
+        norm = math.hypot(dx, dy)
+        best, far = -1.0, None
+        for i in range(a + 1, b):
+            x, y = points[i]
+            d = abs(dy * (x - x1) - dx * (y - y1)) / norm if norm else math.hypot(x - x1, y - y1)
+            if d > best:
+                best, far = d, i
+        if far is not None and best > tolerance:
+            keep[far] = True
+            stack += [(a, far), (far, b)]
+    return [p for p, k in zip(points, keep) if k]
+
+
+@lru_cache(maxsize=16)
+def outline(code: str, tolerance_km: float = 0.3) -> tuple:
+    """Every ring (outer and holes) of the area's provinces as ((lat, lon), ...), simplified to
+    ``tolerance_km``. Filled even-odd, the rings cover exactly the area: a province's hole is
+    another province (Brussels inside Flemish Brabant), so the national outline needs no union."""
+    lat0 = math.radians(50.5)
+    tol = tolerance_km / 111.2
+    rings = []
+    for leaf in leaves(code):
+        for *_, polygon in _geometry()[leaf]:
+            for ring in polygon:
+                # simplify in a frame where one unit is the same distance east and north
+                pts = _simplify([(x * math.cos(lat0), y) for x, y in ring], tol)
+                if len(pts) >= 4:
+                    rings.append(tuple((round(y, 4), round(x / math.cos(lat0), 4)) for x, y in pts))
+    return tuple(rings)
+
+
+def subareas(code: str) -> list[str]:
+    """The areas one level below ``code`` (the three regions for Belgium, the provinces of a
+    region), or [] for a single province or Brussels."""
+    if code == "be":
+        return ["be-bru", "be-vlg", "be-wal"]
+    return list(REGIONS.get(code, {}).get("children", []))

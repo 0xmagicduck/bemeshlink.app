@@ -12,6 +12,15 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.33 — 2026-12-09
+
+### Modifié
+
+- **Accueil à l’échelle du pays.** Le relief se cadre sur le contour de la zone suivie : pour la Belgique, seules les crêtes à l’intérieur des frontières sont tracées et les limites des provinces s’y posent. Les cercles de distance (38 au niveau national, avec leurs étiquettes empilées) laissent place à une échelle. Mâts plus courts, têtes plus petites et 420 liens les plus chargés seulement quand le réseau est dense, pour éviter le voile blanc de 4 700 arcs. La phrase d’état est suivie des répéteurs en service par région (Bruxelles, Flandre, Wallonie).
+- **Couverture estimée.** Pour une zone belge, la part couverte se mesure dans ses frontières (`coverage.inside`, `summary.coverage_scope`) et non plus sur le disque de 152 km qui débordait sur les pays voisins : 7 % du territoire au lieu de 4 % du disque. Le rapport publie le contour simplifié (`meta.region.outline`) et `summary.areas`.
+- **Habitants couverts.** L’accueil met en avant la part des habitants qui vivent là où un portable dans la rue atteint le réseau (grille de population Kontur) : 24 % des 11,6 millions d’habitants comptés, pour 7 % du territoire. `coverage.inside` gagne `people_50`, `people_80`, `people_expected` et `residents` ; le résumé publie `coverage_people`.
+- Le nom long « Mesh Belgique Insight » passe sur deux lignes dans le rail au lieu d’en déborder ; le relief reste à droite de la phrase d’état tant qu’elle le recouvre ; les libellés « de la région » deviennent « du réseau ».
+
 ## 2.32.1 — 2026-12-09
 
 - La palette indigo, les accents turquoise et ambre et la police Geologica s’affichent sur le tableau de bord, les pages d’API et le scan. Le déploiement republie l’interface avec les données existantes dès le démarrage.
