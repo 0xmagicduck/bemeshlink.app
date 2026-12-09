@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import grp
 import os
 import shlex
@@ -63,14 +64,23 @@ def render_region(code):
 
 
 def render_regions(codes):
-    ordered = sorted(codes, key=lambda code: (paths(code)[1] / "report.json").is_file())
-    # One analysis per core: the server is dedicated, and the unit's Nice keeps collection first.
-    capacity = int(os.environ.get("BRUMESH_REGION_WORKERS", os.cpu_count() or 1))
-    workers = max(1, min(len(ordered), capacity))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        failures = [code for code, result in zip(ordered, pool.map(render_region, ordered)) if result]
-    if failures:
-        sys.exit("Regional analyses failed: " + ", ".join(failures))
+    # Kubernetes accepts manually created Jobs even while a scheduled Job owns the volume.
+    lock_path = ROOT / "regions/.render.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("A regional analysis is already running", file=sys.stderr)
+            return
+        ordered = sorted(codes, key=lambda code: (paths(code)[1] / "report.json").is_file())
+        # One analysis per core: the server is dedicated, and the unit's Nice keeps collection first.
+        capacity = int(os.environ.get("BRUMESH_REGION_WORKERS", os.cpu_count() or 1))
+        workers = max(1, min(len(ordered), capacity))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            failures = [code for code, result in zip(ordered, pool.map(render_region, ordered)) if result]
+        if failures:
+            sys.exit("Regional analyses failed: " + ", ".join(failures))
 
 
 if __name__ == "__main__":
