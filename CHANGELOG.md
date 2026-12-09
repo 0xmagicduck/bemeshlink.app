@@ -4,9 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
-## 2.35.3 — 2026-12-09
+## 2.36.0 — Calcul sur le serveur maison
 
-- **Cartes plus fluides.** Les répéteurs de la carte et du plan de l’accueil sont dessinés sur un canevas au lieu d’un élément HTML chacun (1 400 sur la carte nationale, 636 avec une ombre portée sur l’accueil), et les infobulles des 4 700 liaisons se construisent au survol. Mesuré avec un processeur ralenti quatre fois : la carte s’ouvre en 0,5 s au lieu de 2,7 s et le zoom ne saccade plus. Au clavier, les répéteurs se trouvent par la recherche (Ctrl+K).
+- Origine maison derrière Cloudflare Tunnel. Le calcul et les services tournent sur le serveur maison. PostgreSQL géré chez DigitalOcean conserve les données applicatives et Spaces conserve les rapports et les fichiers de scan.
+- Import de l’état DOKS vers PostgreSQL avec conservation des identifiants, des historiques, des sessions et des abonnements Web Push.
 
 ## 2.35.2 — Provenance des mailles mesurées
 

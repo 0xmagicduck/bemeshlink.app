@@ -31,47 +31,35 @@
       [estimatedLayer, "estimated", false, tr("Predicted repeater positions")], [covLayer, "cov", simple, tr("Predicted coverage")], [linkLayer, "links", !simple, tr("Links between repeaters")],
       [obsLayer, "obs", !simple, tr("Observers")], [reliefLayer, "relief", false, tr("Elevation data")]].filter(([layer]) => layer);
     const shown = (key, def) => (route.params[key] ? route.params[key] === "1" : def);
-    // links and repeaters share one canvas (a second canvas on top would swallow the links'
-    // pointer events); repeaters are added last so they are drawn over the links.
-    const canvas = L.canvas({ padding: 0.5, tolerance: 2 });
-    const C = { ink2: cssv("--ink-2"), s1: cssv("--s1"), s2: cssv("--s2") }, palette = mapPalette();
-    const lineStyle = (bridge) => ({ color: bridge ? C.s2 : C.ink2, opacity: bridge ? 0.95 : 0.4 });
+    const canvas = L.canvas({ padding: 0.5 });
     const linesOf = new Map();       // node -> its links, highlighted while the node is hovered
     const maxW = Math.max(...D.edges.map((e) => e.w), 1);
     const edges = [...D.edges].sort((x, y) => (x.bridge === y.bridge ? 0 : x.bridge ? 1 : -1));
     const fit = [];
-    const edgeTip = (e) => `<b>${esc(nameOf(e.a))} ↔ ${esc(nameOf(e.b))}</b>${row(tr("Packets over link"), fmt(e.w, 0))}${row(tr("Distance"), fmt(e.d, 1) + " km")}${row(tr("Measured SNR →"), e.snr_ab === null ? "—" : fmt(e.snr_ab, 1) + " dB")}${row(tr("Measured SNR ←"), e.snr_ba === null ? "—" : fmt(e.snr_ba, 1) + " dB")}${row(tr("Model, weakest way"), weakest(e) === null ? "—" : fmt(weakest(e), 1) + " dB")}${e.bridge ? row(tr("Bridge"), tr("only link holding a part of the mesh")) : ""}${row(tr("Last used"), ago(e.last_h))}`;
     for (const e of edges) {
       const a = pos.get(e.a), b = pos.get(e.b);
       if (!a || !b) continue;
-      const line = L.polyline([a, b], { renderer: canvas, ...lineStyle(e.bridge), weight: 0.8 + 3 * Math.log1p(e.w) / Math.log1p(maxW) }).addTo(linkLayer);
+      const line = L.polyline([a, b], { renderer: canvas, color: e.bridge ? cssv("--s2") : cssv("--ink-2"), weight: 0.8 + 3 * Math.log1p(e.w) / Math.log1p(maxW), opacity: e.bridge ? 0.95 : 0.4 }).addTo(linkLayer);
       for (const pk of [e.a, e.b]) { if (!linesOf.has(pk)) linesOf.set(pk, []); linesOf.get(pk).push([line, e.bridge]); }
-      line.bindTooltip(() => edgeTip(e), { sticky: true, className: "mi-tip" });   // built when shown, not 4 000 up front
-      line.on("mouseover", () => line.setStyle({ opacity: 1, color: e.bridge ? C.s2 : C.s1 }));
-      line.on("mouseout", () => line.setStyle(lineStyle(e.bridge)));
+      line.bindTooltip(`<b>${esc(nameOf(e.a))} ↔ ${esc(nameOf(e.b))}</b>${row(tr("Packets over link"), fmt(e.w, 0))}${row(tr("Distance"), fmt(e.d, 1) + " km")}${row(tr("Measured SNR →"), e.snr_ab === null ? "—" : fmt(e.snr_ab, 1) + " dB")}${row(tr("Measured SNR ←"), e.snr_ba === null ? "—" : fmt(e.snr_ba, 1) + " dB")}${row(tr("Model, weakest way"), weakest(e) === null ? "—" : fmt(weakest(e), 1) + " dB")}${e.bridge ? row(tr("Bridge"), tr("only link holding a part of the mesh")) : ""}${row(tr("Last used"), ago(e.last_h))}`, { sticky: true, className: "mi-tip" });
+      line.on("mouseover", () => line.setStyle({ opacity: 1, color: e.bridge ? cssv("--s2") : cssv("--s1") }));
+      line.on("mouseout", () => line.setStyle({ opacity: e.bridge ? 0.95 : 0.4, color: e.bridge ? cssv("--s2") : cssv("--ink-2") }));
       fit.push(a, b);
     }
     // nodes: regional ones by status shape, the rest as small rings
-    const dots = [];
-    const nodeTip = (n) => `<b>${esc(n.name)}</b>${row(tr("Status"), esc(st(n.status).label))}${row(tr("P(alive)"), fmt(n.p_alive, 2))}${row(tr("Last evidence"), ago(n.gap_h))}${row(tr("Relays 24 h"), compact(n.relays_24h))}${row(tr("Links"), n.degree)}${n.articulation ? row(tr("Cut vertex"), n.cuts_off.length + tr(" node(s) depend on it")) : ""}`;
-    const colours = new Map();
-    const colourOf = (key) => { if (!colours.has(key)) colours.set(key, cssv(key)); return colours.get(key); };
     for (const n of [...located].sort((x, y) => Number(x.region) - Number(y.region))) {
       const big = n.region;
-      const dot = nodeDot(pos.get(n.pk), n, { renderer: canvas, palette, shape: big ? st(n.status).shape : "small",
-        color: big ? colourOf(st(n.status).color) : C.ink2, ring: !!(n.articulation && big), size: big && simple ? 20 : 16 }).addTo(n.source === "predicted" ? estimatedLayer : declaredLayer);
-      dots.push(dot);
-      dot.bindTooltip(() => nodeTip(n), { className: "mi-tip", direction: "top", offset: [0, -8] });
-      dot.on("mouseover", () => {
-        if (!map.hasLayer(linkLayer)) return;
-        (linesOf.get(n.pk) || []).forEach(([line]) => { line.setStyle({ color: C.s1, opacity: 1 }); line.bringToFront(); });
-        dot.bringToFront();
-      });
-      dot.on("mouseout", () => (linesOf.get(n.pk) || []).forEach(([line, bridge]) => line.setStyle(lineStyle(bridge))));
+      const shape = big ? st(n.status).shape : "small";
+      const col = big ? cssv(st(n.status).color) : cssv("--ink-2");
+      const size = big && simple ? 24 : 16;
+      const icon = L.divIcon({ className: "mi-node", html: shapeSvg(shape, col, n.articulation && big, big && simple ? 20 : size), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+      const marker = L.marker(pos.get(n.pk), { icon, keyboard: big, riseOnHover: true, zIndexOffset: big ? 1000 : 0 });
+      const mk = bindNodeMarker(marker, n).addTo(n.source === "predicted" ? estimatedLayer : declaredLayer);
+      mk.bindTooltip(`<b>${esc(n.name)}</b>${row(tr("Status"), esc(st(n.status).label))}${row(tr("P(alive)"), fmt(n.p_alive, 2))}${row(tr("Last evidence"), ago(n.gap_h))}${row(tr("Relays 24 h"), compact(n.relays_24h))}${row(tr("Links"), n.degree)}${n.articulation ? row(tr("Cut vertex"), n.cuts_off.length + tr(" node(s) depend on it")) : ""}`, { className: "mi-tip", direction: "top", offset: [0, -8] });
+      mk.on("mouseover", () => map.hasLayer(linkLayer) && (linesOf.get(n.pk) || []).forEach(([line]) => { line.setStyle({ color: cssv("--s1"), opacity: 1 }); line.bringToFront(); }));
+      mk.on("mouseout", () => (linesOf.get(n.pk) || []).forEach(([line, bridge]) => line.setStyle({ color: bridge ? cssv("--s2") : cssv("--ink-2"), opacity: bridge ? 0.95 : 0.4 })));
       if (big) fit.push(pos.get(n.pk));
     }
-    // links switched back on are appended to the canvas: put the repeaters back on top
-    map.on("overlayadd", (ev) => { if (ev.layer === linkLayer) dots.forEach((dot) => dot.bringToFront()); });
     for (const o of D.observers) {
       if (o.lat === null || o.lon === null || NODES.has(o.id)) continue;
       const icon = L.divIcon({ className: "mi-node", html: `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="${cssv("--surface")}" stroke="${cssv("--s3")}" stroke-width="2"/></svg>`, iconSize: [12, 12], iconAnchor: [6, 6] });
@@ -79,7 +67,6 @@
         .bindTooltip(`<b>${esc(o.name)}</b>${row(tr("Observer"), esc(o.iata || ""))}${row(tr("Observations"), compact(o.observations))}`, { className: "mi-tip", direction: "top", offset: [0, -6] });
     }
     for (const [layer, key, def] of LAYERS) if (shown(key, def)) layer.addTo(map);
-    if (map.hasLayer(linkLayer)) dots.forEach((dot) => dot.bringToFront());
     if (covLayer) covLayer.bringToBack();
     L.control.layers(null, Object.fromEntries(LAYERS.map(([layer, , , label]) => [label, layer])), { collapsed: !!matchMedia("(max-width: 680px)").matches, position: "topright" }).addTo(map);
     map.on("overlayadd overlayremove", (ev) => {

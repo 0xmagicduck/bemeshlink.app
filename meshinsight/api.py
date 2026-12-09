@@ -6,7 +6,6 @@ import hmac
 import ipaddress
 import json
 import math
-import sqlite3
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import time
@@ -15,7 +14,7 @@ from os import environ, fstat
 from threading import Event, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import __version__
+from . import __version__, database
 from . import coverage as COV
 from . import packets as PK
 from . import prefixes as PX
@@ -606,7 +605,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     status, value, headers = wardrive.native(path[len(MESHMAPPER_PATH):].strip("/"), body)
                 else:
                     status, value, headers = wardrive.custom(self.headers.get("X-API-Key"), body)
-            except sqlite3.Error:
+            except database.errors():
                 status, value, headers = 503, {"success": False, "error": "Storage unavailable"}, {"Retry-After": "30"}
             answer(status, value, headers)
 
@@ -690,7 +689,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     status, value, headers = scan.clock(parts[1], token, body)
                 else:
                     status, value, headers = 404, {"error": "Unknown endpoint"}, {}
-            except sqlite3.Error:
+            except database.errors():
                 status, value, headers = 503, {"error": "Storage unavailable"}, {"Retry-After": "30"}
             answer(status, value, headers)
 

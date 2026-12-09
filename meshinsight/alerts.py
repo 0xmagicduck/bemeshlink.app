@@ -10,6 +10,7 @@ import time
 from contextlib import closing
 from urllib.parse import urlsplit
 
+from . import database
 from .api import APIError, json_bytes
 
 STALE_AFTER = 7200
@@ -72,6 +73,10 @@ def _subscription(value):
     return endpoint, {"endpoint": endpoint, "keys": {"auth": keys["auth"], "p256dh": keys["p256dh"]}}
 
 
+SCHEMA = """CREATE TABLE IF NOT EXISTS subscriptions
+    (endpoint TEXT PRIMARY KEY, credentials TEXT NOT NULL, lang TEXT NOT NULL, seen TEXT NOT NULL);"""
+
+
 class Push:
     def __init__(self, path, origin, public_key, send):
         if not _valid_key(public_key, 65):
@@ -84,15 +89,21 @@ class Push:
             if url.scheme not in ("https", "http") or not url.netloc or url.path or url.query or url.fragment:
                 raise ValueError("Push origin must be an origin such as https://mesh.example.org")
         self.path, self.origins, self.public_key, self.send = path, origins, public_key, send
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS subscriptions
-                (endpoint TEXT PRIMARY KEY, credentials TEXT NOT NULL, lang TEXT NOT NULL, seen TEXT NOT NULL)""")
+        self.schema = database.schema_for(path)
+        if not self.schema:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with closing(self.connect()) as db, db:
+                db.execute(SCHEMA)
+
+    def connect(self):
+        if self.schema:
+            return database.Postgres(self.schema)
+        return sqlite3.connect(self.path)
 
     def change(self, value, snapshot, delete=False):
         endpoint, credentials = _subscription(value)
         encoded = json_bytes(credentials).decode()
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(self.connect()) as db, db:
             if delete:
                 db.execute("DELETE FROM subscriptions WHERE endpoint=? AND credentials=?", (endpoint, encoded))
             else:
@@ -100,12 +111,12 @@ class Push:
                 seen = json.dumps([a["id"] for a in active_alerts(alert_snapshot(snapshot.read()), time.time())])
                 db.execute("""INSERT INTO subscriptions VALUES (?, ?, ?, ?)
                     ON CONFLICT(endpoint) DO UPDATE SET lang=excluded.lang
-                    WHERE credentials=excluded.credentials""", (endpoint, encoded, lang, seen))
+                    WHERE subscriptions.credentials=excluded.credentials""", (endpoint, encoded, lang, seen))
 
     def publish(self, report, now):
         alerts = active_alerts(alert_snapshot(report), now)
         active = [a["id"] for a in alerts]
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(self.connect()) as db:
             rows = db.execute("SELECT endpoint, credentials, lang, seen FROM subscriptions").fetchall()
             for endpoint, credentials, lang, previous in rows:
                 seen = set(json.loads(previous))

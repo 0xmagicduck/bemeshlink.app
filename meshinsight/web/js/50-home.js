@@ -79,14 +79,15 @@
     L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), opacity: 0.62, weight: 1.4,
       dashArray: "4 5", fill: false, interactive: false }).addTo(map);
     const statuses = new Set();
-    // repeaters on a canvas (see nodeDot): hundreds of DOM markers with a drop shadow each made the map stutter
-    const canvas = L.canvas({ padding: 0.5, tolerance: 2 }), palette = mapPalette(), halo = cssv("--chrome"), colours = {};
     for (const n of D.nodes) {
       if (!n.region || n.status === "retired" || !Number.isFinite(n.lat) || !Number.isFinite(n.lon) || Math.abs(n.lat) < 0.01) continue;
-      const status = st(n.status);
+      const status = st(n.status), color = cssv(status.color);
       statuses.add(n.status);
-      nodeDot([n.lat, n.lon], n, { renderer: canvas, palette, halo, shape: status.shape, color: colours[n.status] ??= cssv(status.color), size: 20 })
-        .bindTooltip(() => `${esc(n.name)} · ${esc(status.label)}`, { direction: "top", offset: [0, -9] }).addTo(map);
+      const icon = L.divIcon({ className: "mi-node home-marker", html: shapeSvg(status.shape, color, false, 20), iconSize: [20, 20], iconAnchor: [10, 10] });
+      const label = `${n.name} · ${status.label}`;
+      const marker = L.marker([n.lat, n.lon], { icon, title: label, riseOnHover: true });
+      marker.bindTooltip(esc(label), { direction: "top", offset: [0, -9] });
+      bindNodeMarker(marker, n).addTo(map);
     }
     legend.innerHTML = Object.entries(STATUS).filter(([key]) => statuses.has(key))
       .map(([key, status]) => `<span><i class="lg-${key}"></i>${esc(status.label)}</span>`).join("");

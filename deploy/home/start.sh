@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+
+config=${BRUMESH_HOME_CONFIG:-"$HOME/.local/share/brumesh-home"}
+image=${BRUMESH_HOME_IMAGE:-brumesh-home:2.36.0}
+mode=${1:-production}
+
+case "$mode" in
+    production)
+        set -- --detach --restart unless-stopped --log-driver none
+        rehearsal=0
+        ;;
+    rehearsal)
+        set -- --rm --log-driver none
+        rehearsal=1
+        ;;
+    *)
+        echo 'Usage: start.sh [production|rehearsal]' >&2
+        exit 2
+        ;;
+esac
+
+exec docker run "$@" --name brumesh-origin --network host --read-only \
+    --security-opt no-new-privileges --cap-drop ALL \
+    --tmpfs /srv/brumesh:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=8g \
+    --tmpfs /generated:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=4m \
+    --tmpfs /tmp:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=4g \
+    --env-file "$config/runtime.env" \
+    --env MESHINSIGHT_POSTGRES_ROOT=/srv/brumesh --env MESHINSIGHT_WORKERS=6 \
+    --env BRUMESH_REHEARSAL="$rehearsal" \
+    --env XDG_DATA_HOME=/tmp/caddy --env XDG_CONFIG_HOME=/tmp/caddy \
+    --mount "type=bind,src=$config/config.json,dst=/etc/brumesh/config.json,readonly" \
+    --mount "type=bind,src=$config/broker,dst=/etc/brumesh-broker-auth,readonly" \
+    --mount "type=bind,src=$config/vapid,dst=/etc/brumesh-vapid,readonly" \
+    --mount "type=bind,src=$config/pg-ca.crt,dst=/etc/brumesh/pg-ca.crt,readonly" \
+    --entrypoint /usr/bin/tini "$image" -g -- python deploy/home/run.py

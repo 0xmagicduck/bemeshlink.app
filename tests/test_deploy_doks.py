@@ -36,6 +36,8 @@ class DoksTests(unittest.TestCase):
             (root / 'data').mkdir()
             (root / 'scan/cache').mkdir(parents=True)
             (root / 'scan/cache/model').touch()
+            (root / 'mqtt').mkdir()
+            (root / 'mqtt/mosquitto.db').write_bytes(b'mosquitto persistence\x00')
             with closing(sqlite3.connect(root / 'data/mesh.db')) as db:
                 db.execute('PRAGMA journal_mode=wal')
                 db.execute('CREATE TABLE test (value TEXT)')
@@ -46,6 +48,7 @@ class DoksTests(unittest.TestCase):
             with closing(sqlite3.connect(root / 'restore/data/mesh.db')) as db:
                 self.assertEqual(db.execute('SELECT value FROM test').fetchall(), [('réception',)])
             self.assertFalse((root / 'restore/scan/cache/model').exists())
+            self.assertEqual((root / 'restore/mqtt/mosquitto.db').read_bytes(), b'mosquitto persistence\x00')
 
     def test_auxiliary_archives_restore_each_supported_database(self):
         for names in (('subscriptions',), ('receptions', 'heartbeats', 'observers', 'counters'),

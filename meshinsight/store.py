@@ -13,7 +13,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import decoder
+from . import database, decoder
 from .ed25519 import verify as ed_verify
 
 SCHEMA = """
@@ -106,23 +106,35 @@ def text_to_path(text: str) -> list[str]:
 class Store:
     def __init__(self, path: str | Path, verify_signatures: bool = True):
         self.path = Path(path)
-        self.conn = sqlite3.connect(str(self.path), timeout=60, uri=True)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.executescript(SCHEMA)
-        if "direction" not in {row["name"] for row in self.conn.execute("PRAGMA table_info(observations)")}:
-            self.conn.execute("BEGIN IMMEDIATE")
+        self.schema = database.schema_for(path)
+        if self.schema:
+            self.conn = database.Postgres(self.schema)
+        else:
+            self.conn = sqlite3.connect(str(self.path), timeout=60, uri=True)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.executescript(SCHEMA)
             if "direction" not in {row["name"] for row in self.conn.execute("PRAGMA table_info(observations)")}:
-                self.conn.execute("ALTER TABLE observations ADD COLUMN direction TEXT")
-            self.conn.commit()
+                self.conn.execute("BEGIN IMMEDIATE")
+                if "direction" not in {row["name"] for row in self.conn.execute("PRAGMA table_info(observations)")}:
+                    self.conn.execute("ALTER TABLE observations ADD COLUMN direction TEXT")
+                self.conn.commit()
         self.verify_signatures = verify_signatures
         self._pending = 0
 
     def attach_observations(self, path: str | Path):
         """Read the collector's raw data while keeping derived state in this store."""
-        source = Path(path).resolve(strict=True).as_uri() + "?mode=ro"
-        self.conn.execute("ATTACH DATABASE ? AS feed", (source,))
+        schema = database.schema_for(path)
+        if isinstance(self.conn, database.Postgres):
+            if not schema or schema == self.schema:
+                raise ValueError("The collector must use a separate PostgreSQL schema")
+        else:
+            if schema:
+                raise ValueError("The collector and analysis must use the same database backend")
+            source = Path(path).resolve(strict=True).as_uri() + "?mode=ro"
+            self.conn.execute("ATTACH DATABASE ? AS feed", (source,))
+            schema = "feed"
         for table in ("nodes", "observers", "packets", "observations", "adverts", "ingest_stats"):
-            self.conn.execute(f"CREATE TEMP VIEW {table} AS SELECT * FROM feed.{table}")
+            self.conn.execute(f"CREATE TEMP VIEW {table} AS SELECT * FROM {schema}.{table}")
 
     def close(self):
         self.conn.commit()
@@ -134,7 +146,7 @@ class Store:
         return row[0] if row else None
 
     def set_cursor(self, source: str, value: str):
-        self.conn.execute("INSERT OR REPLACE INTO cursors(source, value) VALUES (?, ?)", (source, value))
+        self.conn.execute("INSERT INTO cursors(source, value) VALUES (?, ?) ON CONFLICT(source) DO UPDATE SET value=excluded.value", (source, value))
 
     # -------------------------------------------------------------- model state
     def get_state(self, name: str):
@@ -151,7 +163,8 @@ class Store:
         if value is None:
             self.conn.execute("DELETE FROM model_state WHERE name=?", (name,))
             return
-        self.conn.execute("INSERT OR REPLACE INTO model_state(name, value_json, updated) VALUES (?, ?, ?)",
+        self.conn.execute("INSERT INTO model_state(name, value_json, updated) VALUES (?, ?, ?) "
+                          "ON CONFLICT(name) DO UPDATE SET value_json=excluded.value_json, updated=excluded.updated",
                           (name, json.dumps(value, separators=(",", ":"), allow_nan=False), time.time()))
 
     # -------------------------------------------------------------- link memory
@@ -204,16 +217,17 @@ class Store:
 
     # ---------------------------------------------------------------- observers
     def upsert_observer(self, obs: dict, source: str):
+        greatest = "GREATEST" if self.schema else "MAX"
         self.conn.execute(
-            """INSERT INTO observers(id, name, iata, lat, lon, last_seen, noise_floor, model, firmware, radio, source, updated)
+            f"""INSERT INTO observers(id, name, iata, lat, lon, last_seen, noise_floor, model, firmware, radio, source, updated)
                VALUES (:id, :name, :iata, :lat, :lon, :last_seen, :noise_floor, :model, :firmware, :radio, :source, :updated)
                ON CONFLICT(id) DO UPDATE SET
-                 name=COALESCE(excluded.name, name), iata=COALESCE(excluded.iata, iata),
-                 lat=COALESCE(excluded.lat, lat), lon=COALESCE(excluded.lon, lon),
-                 last_seen=MAX(COALESCE(excluded.last_seen, 0), COALESCE(last_seen, 0)),
-                 noise_floor=COALESCE(excluded.noise_floor, noise_floor),
-                 model=COALESCE(excluded.model, model), firmware=COALESCE(excluded.firmware, firmware),
-                 radio=COALESCE(excluded.radio, radio), source=excluded.source, updated=excluded.updated""",
+                 name=COALESCE(excluded.name, observers.name), iata=COALESCE(excluded.iata, observers.iata),
+                 lat=COALESCE(excluded.lat, observers.lat), lon=COALESCE(excluded.lon, observers.lon),
+                 last_seen={greatest}(COALESCE(excluded.last_seen, 0), COALESCE(observers.last_seen, 0)),
+                 noise_floor=COALESCE(excluded.noise_floor, observers.noise_floor),
+                 model=COALESCE(excluded.model, observers.model), firmware=COALESCE(excluded.firmware, observers.firmware),
+                 radio=COALESCE(excluded.radio, observers.radio), source=excluded.source, updated=excluded.updated""",
             {
                 "id": obs["id"].lower(), "name": obs.get("name"), "iata": obs.get("iata"),
                 "lat": obs.get("lat"), "lon": obs.get("lon"), "last_seen": obs.get("last_seen"),
@@ -242,10 +256,11 @@ class Store:
         f = pkt.fields
         if "pubkey" not in f or "error" in f:
             return
+        least, greatest = ("LEAST", "GREATEST") if self.schema else ("MIN", "MAX")
         known = self.conn.execute("SELECT sig_ok FROM adverts WHERE hash=?", (pkt.hash,)).fetchone()
         if known is not None:
             # observations arrive in any order: keep the earliest reception (clock offsets use it)
-            self.conn.execute("UPDATE adverts SET first_seen = MIN(first_seen, ?), zero_hop = MAX(zero_hop, ?) WHERE hash=?",
+            self.conn.execute(f"UPDATE adverts SET first_seen = {least}(first_seen, ?), zero_hop = {greatest}(zero_hop, ?) WHERE hash=?",
                               (seen, int(zero_hop), pkt.hash))
             return
         sig_ok = None
@@ -266,21 +281,25 @@ class Store:
         row = self.conn.execute("SELECT last_advert, source FROM nodes WHERE pubkey=?", (f["pubkey"],)).fetchone()
         if row is None or row["source"] != "advert":
             self.conn.execute(
-                """INSERT OR REPLACE INTO nodes(pubkey, name, adv_type, lat, lon, first_seen, last_advert, advert_count,
+                """INSERT INTO nodes(pubkey, name, adv_type, lat, lon, first_seen, last_advert, advert_count,
                        last_claimed_ts, clock_skew_s, sig_ok, sig_bad, source)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, 'advert')""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, 'advert')
+                   ON CONFLICT(pubkey) DO UPDATE SET name=excluded.name, adv_type=excluded.adv_type,
+                       lat=excluded.lat, lon=excluded.lon, first_seen=excluded.first_seen,
+                       last_advert=excluded.last_advert, advert_count=1, last_claimed_ts=excluded.last_claimed_ts,
+                       clock_skew_s=excluded.clock_skew_s, sig_ok=excluded.sig_ok, sig_bad=0, source='advert'""",
                 (f["pubkey"], f.get("name"), f.get("adv_type"), lat, lon, seen, seen, f["timestamp"], skew, sig_ok),
             )
         else:
             newer = seen >= (row["last_advert"] or 0)
             self.conn.execute(
-                """UPDATE nodes SET advert_count = advert_count + 1,
-                       first_seen = MIN(first_seen, ?),
+                f"""UPDATE nodes SET advert_count = advert_count + 1,
+                       first_seen = {least}(first_seen, ?),
                        name = CASE WHEN ? THEN COALESCE(?, name) ELSE name END,
                        adv_type = CASE WHEN ? THEN COALESCE(?, adv_type) ELSE adv_type END,
                        lat = CASE WHEN ? AND ? IS NOT NULL THEN ? ELSE lat END,
                        lon = CASE WHEN ? AND ? IS NOT NULL THEN ? ELSE lon END,
-                       last_advert = MAX(last_advert, ?),
+                       last_advert = {greatest}(last_advert, ?),
                        last_claimed_ts = CASE WHEN ? THEN ? ELSE last_claimed_ts END,
                        clock_skew_s = CASE WHEN ? THEN ? ELSE clock_skew_s END,
                        sig_ok = COALESCE(?, sig_ok)
@@ -306,23 +325,24 @@ class Store:
         hash_size = pkt.hash_size
         if obs_path:
             hash_size = max(1, len(obs_path[0]) // 2)
+        least = "LEAST" if self.schema else "MIN"
         cur = self.conn.execute(
-            """INSERT OR IGNORE INTO packets(hash, first_seen, route_type, payload_type, payload_ver, hash_size,
+            """INSERT INTO packets(hash, first_seen, route_type, payload_type, payload_ver, hash_size,
                    transport, payload_len, raw_hex, origin, fields_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
             (pkt.hash, ts, pkt.route_type, pkt.payload_type, pkt.payload_ver, pkt.hash_size,
              int(pkt.transport_codes is not None), len(pkt.payload), pkt.raw.hex(), pkt.origin_pubkey,
              json.dumps({k: v for k, v in pkt.fields.items() if k not in ("signature", "appdata")}, separators=(",", ":"))),
         )
         new_packet = cur.rowcount > 0
         if not new_packet:
-            self.conn.execute("UPDATE packets SET first_seen = MIN(first_seen, ?) WHERE hash = ?", (ts, pkt.hash))
+            self.conn.execute(f"UPDATE packets SET first_seen = {least}(first_seen, ?) WHERE hash = ?", (ts, pkt.hash))
         if pkt.payload_type == decoder.PT_ADVERT:
             self._record_advert(pkt, ts, zero_hop=(len(obs_path) == 0 and pkt.is_flood) or pkt.route_type in (2, 3))
         eid = ext_id or f"{pkt.hash}|{observer.lower()}|{int(ts)}|{_path_to_text(obs_path)}"
         cur = self.conn.execute(
-            """INSERT OR IGNORE INTO observations(hash, observer, ts, snr, rssi, path, hops, hash_size, radio, direction, source, ext_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO observations(hash, observer, ts, snr, rssi, path, hops, hash_size, radio, direction, source, ext_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
             (pkt.hash, observer.lower(), ts, snr, rssi, _path_to_text(obs_path), len(obs_path), hash_size,
              radio, direction, source, eid),
         )

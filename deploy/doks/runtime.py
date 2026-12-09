@@ -74,19 +74,32 @@ def refresh_dashboard():
             (stage / name).replace(folder / name)
 
 
-def caddy():
+def caddy(tunnel=False):
     shared = (DEPLOY / 'mesh.caddy').read_text()
+    proxy = ''
+    if tunnel:
+        proxy = ' {\n            header_up X-Forwarded-For {client_ip}\n        }'
+        shared = shared.replace('trusted_proxies 10.77.0.1/32', 'header_up X-Forwarded-For {client_ip}')
+    def address(host):
+        return f'http://{host}:8780' if tunnel else host
     national, brussels = PORTS['be'], PORTS['be-bru']
-    hosts = ', '.join(f"{area['host']}.{DOMAIN}" for code, area in REGIONS.items() if code not in PORTS)
-    blocks = ["{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n",
-              "http://:8080 {\n\trespond /runtime-ready 200\n}\n", shared,
-              f'''{REGIONS['be']['host']}.{DOMAIN} {{
+    hosts = ', '.join(address(f"{area['host']}.{DOMAIN}") for code, area in REGIONS.items() if code not in PORTS)
+    if tunnel:
+        global_options = ("{\n\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
+                          "\tservers {\n\t\ttrusted_proxies static 127.0.0.1/32\n"
+                          "\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n")
+        ready_port = 8780
+    else:
+        global_options = "{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
+        ready_port = 8080
+    blocks = [global_options, f"http://:{ready_port} {{\n\trespond /runtime-ready 200\n}}\n", shared,
+              f'''{address(REGIONS['be']['host'] + '.' + DOMAIN)} {{
     @wards {{
         method POST OPTIONS
         path /api/v1/wardrive /api/v1/wardrive/ /wardrive-api.php/*
     }}
     handle @wards {{
-        reverse_proxy 127.0.0.1:{brussels}
+        reverse_proxy 127.0.0.1:{brussels}{proxy}
     }}
     handle /en {{
         rewrite * /index.en.html
@@ -101,10 +114,10 @@ def caddy():
     import mesh-regional-health {national}
     import mesh-home index.html
 }}
-{REGIONS['be-bru']['host']}.{DOMAIN} {{
+{address(REGIONS['be-bru']['host'] + '.' + DOMAIN)} {{
     @push path /api/v1/push /api/v1/push/*
     handle @push {{
-        reverse_proxy 127.0.0.1:{national}
+        reverse_proxy 127.0.0.1:{national}{proxy}
     }}
     handle /healthz {{
         root * {site('be-bru')}
