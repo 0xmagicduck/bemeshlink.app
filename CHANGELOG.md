@@ -4,6 +4,27 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.35.2 — Provenance des mailles mesurées
+
+- La collection mesurée exporte uniquement les comptages de terrain, sans les
+  colonnes de prédiction du tableau de comparaison historique du wardriving.
+
+## 2.35.1 — Coupure temporelle conservatrice
+
+- Un ping déjà présent avec une horloge en avance ne valide jamais le modèle
+  qui l’a utilisé : la coupure de la carte figée inclut toutes les mesures reçues.
+
+## 2.35.0 — Validation et preuves réseau
+
+- Validation prospective publique (`#validation`) : carte figée avant les mesures,
+  Brier, log-loss, AUC, ECE, fiabilité et effectifs par jour UTC, posture et distance.
+  Les postures fenêtre/toit restent sans score faute de campagnes identifiées.
+- PDR conditionnel par liaison et agrégats par émetteur, intervalles à 95 % ;
+  aucune conversion de simples réceptions en taux de livraison absolu.
+- Marge médiane et décile bas par liaison ; coût des floods avec tous les relais
+  observés, part du surcoût, duty-cycle par répéteur et bande configurée.
+- Couches de carte et API explicites : déclaré, mesuré, prédit.
+
 ## [Non publié]
 
 ### Ajouté
@@ -14,9 +35,15 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 ### Corrigé
 
-- **Collecte bruxelloise interrompue.** Depuis le 9 décembre vers 12 h 19, chaque collecte dépassait sa limite de 14 minutes (l’analyse du modèle radio a doublé) et s’arrêtait sans publier. Elle dispose désormais d’un cœur réservé et de 29 minutes.
+- **Collecte bruxelloise interrompue.** Depuis le 9 décembre vers 12 h 19, chaque collecte dépassait sa limite de 14 minutes (l’analyse du modèle radio a doublé) et s’arrêtait sans publier. Elle dispose désormais d’un cœur réservé et de 29 minutes. Le calcul national réserve deux cœurs, un par processus d’analyse.
 - **Carte nationale toutes les demi-heures.** Le calcul national démarre aux minutes 18 et 48 au lieu d’une fois par heure.
 - **Carte nationale figée.** Depuis le 9 décembre à 05 h 48, le calcul national dépassait sa limite de 55 minutes et s’arrêtait sans publier : la carte restait sur le rapport de 05 h 13. Le job dispose désormais d’un cœur réservé, de près de deux heures et de 5 Gio, et ses journaux ne sont plus mis en tampon.
+
+## 2.34 — 2026-12-09
+
+### Ajouté
+
+- **Analyse multicœur.** Les deux passes de résolution radio, l’évaluation des emplacements du planificateur et la grille de couverture CPU se répartissent dans des processus Python indépendants. Le nombre de processus se règle avec `--workers`, `workers` dans la configuration ou `MESHINSIGHT_WORKERS` (`0` automatique, plafonné à quatre ; `1` séquentiel). Les petits lots restent séquentiels, le GPU garde son exécution existante et les écritures SQLite restent dans le processus principal. Le job national DOKS utilise deux processus. Les modèles et le format du rapport restent identiques.
 
 ## 2.33 — 2026-12-09
 
