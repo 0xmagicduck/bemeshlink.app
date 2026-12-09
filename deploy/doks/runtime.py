@@ -102,10 +102,7 @@ def caddy():
 }}
 ''']
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
-    (GENERATED / 'retire-sw.js').write_text('''
-self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
-self.addEventListener("activate", (event) => event.waitUntil(self.registration.unregister()));
-''')
+    (GENERATED / 'retire-sw.js').write_bytes(Path('deploy/doks/pages/sw.js').read_bytes())
     (GENERATED / 'belgium.nl.html').write_text('''<!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Het MeshCore-netwerk in België</title></head><body><main>

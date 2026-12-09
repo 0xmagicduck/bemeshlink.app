@@ -18,8 +18,10 @@ from meshinsight.render import bundle_js
 WEB = Path(__file__).resolve().parent.parent / "meshinsight" / "web"
 MESSAGES = json.loads((WEB / "fr.json").read_text(encoding="utf-8"))
 
-# values of the report the page translates with tr(value)
+# Values translated outside literal markup and tr calls.
 DYNAMIC_KEYS = {
+    # navigation chosen by the renderer for the national map (render.py)
+    "Belgian networks", "Street scan",
     # score pillar names (analysis.py)
     "Repeater liveness", "Topology resilience", "RF link margin", "Traffic continuity", "Airtime & congestion",
     # "reason" of an unavailable radio model or planner, and its default

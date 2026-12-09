@@ -1,24 +1,11 @@
-# Collect raw MeshCore packets every 15 minutes, analyse them and publish the dashboard
-# on GitHub Pages (Settings -> Pages -> Source: GitHub Actions). Everything runs on GitHub:
-# no machine of yours needs to stay on.
-# The SQLite packet store is carried between runs in the Actions cache, so liveness
-# history and hourly baselines accumulate just like on a local machine.
-#
-# GitHub's scheduler is best effort: a new schedule can take a few hours to start, and
-# runs may be delayed or skipped when Actions is busy (worst at the top of the hour, hence
-# the odd minutes). Four slots an hour keep the page fresh even when some are dropped; the
-# page shows its own age. A push that changes the code republishes right away.
+# Keep old GitHub Pages links pointing to the national dashboard in production.
 name: meshinsight
 
 on:
-  schedule:
-    - cron: "4,19,34,49 * * * *"
   push:
     branches: [main]
     paths:
-      - "meshinsight/**"
-      - "tests/**"
-      - "pyproject.toml"
+      - "deploy/doks/pages/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -26,7 +13,6 @@ permissions:
   contents: read
   pages: write
   id-token: write
-  actions: write          # prune old store caches
 
 concurrency:
   group: meshinsight
@@ -35,39 +21,17 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
-      - name: Restore packet store
-        uses: actions/cache/restore@v6
-        with:
-          path: data
-          key: meshdb-${{ github.run_id }}
-          restore-keys: meshdb-
-      - name: Tests
-        run: python -m unittest discover -s tests
-      - name: Collect + analyse
+          persist-credentials: false
+      - name: Prepare the redirects and the old app update
         run: |
-          CONFIG=""
-          [ -f config.json ] && CONFIG="--config config.json"
-          python -m meshinsight $CONFIG --quiet run --out site
-          python -m meshinsight status
-      - name: Save packet store
-        if: always()
-        uses: actions/cache/save@v6
-        with:
-          path: data
-          key: meshdb-${{ github.run_id }}
-      - name: Prune older stores (keep the 3 newest)
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh cache list --repo "$GITHUB_REPOSITORY" --key meshdb- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' \
-            | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY" || true
+          mkdir site
+          cp deploy/doks/pages/index.html site/index.html
+          cp deploy/doks/pages/index.html site/404.html
+          cp deploy/doks/pages/sw.js site/sw.js
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
