@@ -29,3 +29,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
     && pip install --no-cache-dir --no-deps 'egoblur @ git+https://github.com/facebookresearch/EgoBlur@28133e56a98e11fcce591dcd1d502a45b09d8fab' \
     && apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 USER 10001:10001
+
+FROM scan AS home
+USER root
+RUN pip install --no-cache-dir 'cupy-cuda12x[ctk]>=13,<15' 'numba>=0.61,<0.64'
+ENV NUMBA_CACHE_DIR=/tmp/numba CUPY_CACHE_DIR=/tmp/cupy
+USER 10001:10001

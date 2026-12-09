@@ -53,6 +53,8 @@ from __future__ import annotations
 
 from .parallel import ordered_map
 
+MODEL_FIELDS = ("mu", "beta", "xbar", "c", "tau", "block_a0", "block_a1", "nu")
+
 import math
 from collections import defaultdict
 from functools import lru_cache
@@ -633,17 +635,28 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
     obs_sites = []
     if blind:
         cut_o = {pk: range_km(model, nodes[pk]["tx"], observer_rx, pl) for pk in blind}
+        blind_nodes = [(pk, xy[pk], cut_o[pk], nodes[pk]["tx"]) for pk in blind]
         oc = []
-        for i, j, x, y, _ in cells:
-            hits = []
-            for pk in blind:
-                d = math.hypot(x - xy[pk][0], y - xy[pk][1])
-                if d <= cut_o[pk] and (not terrain or p_link(model, d, nodes[pk]["tx"], observer_rx,
-                        terrain_loss_db=loss(xy[pk], (x, y), d, hb=OBSERVER_HEIGHT_M)) >= pl):
-                    hits.append(pk)
-            if hits:
-                oc.append({"ci": cell_at[(i, j)], "x": x, "y": y, "hits": sorted(hits),
-                           "w": sum(blind_max + 1 - blind[pk] for pk in hits)})
+        for start in range(0, len(cells), 128):
+            candidates = []
+            for ci, (_, _, x, y, _) in enumerate(cells[start:start + 128], start):
+                for pk, point, cut, tx in blind_nodes:
+                    d = math.hypot(x - point[0], y - point[1])
+                    if d <= cut:
+                        candidates.append((ci, pk, point, (x, y), d, tx))
+            if batch:
+                losses = batch([v[2] for v in candidates], [v[3] for v in candidates], [v[4] for v in candidates],
+                               REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M)
+            else:
+                losses = [loss(a, b, d, hb=OBSERVER_HEIGHT_M) for _, _, a, b, d, _ in candidates]
+            hits = {}
+            for (ci, pk, _, _, d, tx), terrain_loss in zip(candidates, losses):
+                if not terrain or p_link(model, d, tx, observer_rx, terrain_loss_db=terrain_loss) >= pl:
+                    hits.setdefault(ci, []).append(pk)
+            for ci, found in hits.items():
+                _, _, x, y, _ = cells[ci]
+                oc.append({"ci": ci, "x": x, "y": y, "hits": sorted(found),
+                           "w": sum(blind_max + 1 - blind[pk] for pk in found)})
         for c in ranked(oc, lambda c: c["w"] + 1e-3 * len(c["hits"]), 5):
             lat, lon = P.ll(c["x"], c["y"])
             obs_sites.append({"lat": round(lat, 5), "lon": round(lon, 5), "repeaters": c["hits"],
@@ -666,7 +679,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         "ok": True, "assumptions": o, "version": 3,
         # whole metres: the grid's centimetres are noise next to the 30 m EU-DEM accuracy, and halve the report
         "terrain": {**terrain.data, "elevation_m": [round(z) for z in terrain.values], "mhz": terrain.mhz} if terrain else None,
-        "model": {k: model[k] for k in ("mu", "beta", "xbar", "c", "tau", "block_a0", "block_a1", "nu")},
+        "model": {k: model[k] for k in MODEL_FIELDS},
         "sigma_db": sigma, "unit": unit, "weights": {"exposed": W_EXPOSED, "main": W_MAIN, "second": W_DEG2},
         "population": population.meta() if people is not None else None,
         "blind": {pk: c for pk, c in blind.items()},

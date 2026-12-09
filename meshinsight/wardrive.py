@@ -993,9 +993,9 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     def build(rc, by_fold=None):
         """Every ping's g(e) table under the coverage model ``rc`` (its tau, its link losses), or
         under ``by_fold[fold]`` for the pings of a fold that has its own model."""
-        todo = plan(rc, by_fold)
+        todo = [(s, r, near(r, s, r.model["tau"], cut)) for s, r, cut in plan(rc, by_fold)]
         prefill(todo)
-        return [build_one(r, s, r.model["tau"], cut) for s, r, cut in todo]
+        return [build_one(r, s, r.model["tau"], nearby) for s, r, nearby in todo]
 
     def near(rc, s, tau, cut):
         """The device level at ``s`` and the repeaters a handheld there might reach before the
@@ -1028,8 +1028,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         if B is None:
             return
         req: dict = {}
-        for s, r, cut in todo:
-            for k, node, d, *_ in near(r, s, r.model["tau"], cut)[2]:
+        for s, r, (_, _, nearby) in todo:
+            for k, node, d, *_ in nearby:
                 key = (id(r), round(s["lat"], 3), round(s["lon"], 3), node[0])
                 if key not in losses:
                     req.setdefault(id(r), (r, {}))[1].setdefault(key, (s["lat"], s["lon"], k, d))
@@ -1046,14 +1046,14 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
                 losses.update(zip(pairs, (float(v) for v in B.asnumpy(loss))))
             B.free()
 
-    def build_one(rc, s, tau, cut):
+    def build_one(rc, s, tau, nearby):
         g = _Ping()
         g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
         g.who, g.day = s.get("contact") or s["contributor"], s["ts"] // 86400
         g.w = day_scale[group_key(s)[:2]] / groups[group_key(s)]
         g.ext = bool(s.get("external_antenna"))
         g.fold = fold[id(s)]
-        g.dev, e_max, cand = near(rc, s, tau, cut)
+        g.dev, e_max, cand = nearby
         sectors = defaultdict(list)
         for _, node, d, dx, dy, b, po in cand:
             b -= link_loss(rc, s["lat"], s["lon"], node, d)

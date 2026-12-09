@@ -6,11 +6,32 @@ import os
 import random
 import tempfile
 import unittest
+from decimal import Decimal
+from unittest.mock import Mock, patch
 
 from meshinsight import radio as R
 from meshinsight.analysis import Analyzer, persist
 from meshinsight.api import node_detail
+from meshinsight.store import Store
 from tests.test_scenarios import PK, T_END, cfg, make_store
+
+
+class TestSources(unittest.TestCase):
+    def test_postgres_totals_publish_as_json_integers(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        database = store.conn
+
+        def execute(query, *args):
+            if "FROM ingest_stats GROUP BY" in query:
+                return Mock(fetchall=lambda: [("corescope", Decimal(123), Decimal(405), Decimal(1), Decimal(2))])
+            return database.execute(query, *args)
+
+        with patch.object(store, "conn", Mock(wraps=database, execute=execute)):
+            report = Analyzer(store, cfg(), now=T_END).run()
+        self.assertEqual(len(json.loads(json.dumps(report))["meta"]["sources"]), 1)
+        self.assertEqual(report["meta"]["sources"][0]["packets"], 123)
+        self.assertIsInstance(report["meta"]["sources"][0]["packets"], int)
 
 
 def simulated_links(seed=37, n_tx=14, n_rx=12, attempts=45):

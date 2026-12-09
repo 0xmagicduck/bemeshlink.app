@@ -60,6 +60,8 @@ def render_region(code):
         "--db", str(data / "state.db"), "analyze", "--region-code", code,
         "--observations-db", str(ROOT / "data" / "mesh.db"), "--out", str(site),
     ]
+    if code == "be" and (workers := os.environ.get("BRUMESH_NATIONAL_WORKERS")):
+        args += ["--workers", workers]
     return subprocess.run(args, check=False).returncode
 
 

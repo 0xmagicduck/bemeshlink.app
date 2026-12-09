@@ -8,12 +8,14 @@ from .resolve import solve_job
 import bisect
 import json
 import math
+import os
 import random
 import re
 import statistics
 import sys
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 
 from .belgium import contains as belgian_region_contains
 from .belgium import outline as belgian_outline
@@ -90,6 +92,7 @@ class Analyzer:
         self.floor = SNR_FLOOR.get(self.sf, -10.0)
         self._toa_cache: dict[int, float] = {}
         self._distances: dict[tuple[str, str], float | None] = {}
+        self._obs_clock_arrays = {}
         self.persist_out: dict = {}      # learned state for persist(): the analysis itself never writes
         self.timings: dict[str, float] = {}
         self.compute: dict = {"backend": "python"}
@@ -105,6 +108,7 @@ class Analyzer:
         c = self.store.conn
         self._distances.clear()
         self._calibration = None
+        self._obs_clock_arrays.clear()
         self.locations = {}
         self._location_training_blocks = set()
         self._wardrive_data = None
@@ -810,6 +814,20 @@ class Analyzer:
         hi = len(ts) if t_to is None else bisect.bisect_right(ts, t_to)
         return hi - bisect.bisect_right(ts, t_from)
 
+    def _exposure_gaps(self, times, weights, exposure):
+        B = ACC.backend() if len(times) >= 64 else None
+        if B is None:
+            return [exposure(self.t0, times[0])] + [exposure(a, b) for a, b in zip(times, times[1:])]
+        np = B.np
+        boundaries = np.asarray([self.t0, *times])
+        gaps = np.zeros(len(times))
+        for observer, weight in weights.items():
+            if observer not in self._obs_clock_arrays:
+                self._obs_clock_arrays[observer] = np.asarray(self.obs_clock.get(observer, ()))
+            indices = np.searchsorted(self._obs_clock_arrays[observer], boundaries, side="right")
+            gaps += weight * np.diff(indices)
+        return gaps.tolist()
+
     def _hash_size_of(self, p, key):
         for o in p["obs"]:
             if o[4]:
@@ -856,8 +874,9 @@ class Analyzer:
             evs = list(self.relay_events.get(pk, {}).values()) + [[t, 1.0, o] for (t, o) in self.own_tx.get(pk, ())]
             times, n = [], 0.0
             share: dict[str, float] = defaultdict(float)
+            excluded = {exclude_observer} if exclude_observer else set()
             for (ts, cf, obss) in evs:
-                if exclude_observer and obss and obss <= {exclude_observer}:
+                if excluded and obss == excluded:
                     continue
                 if cf >= CONF_CERTAIN:
                     times.append(ts)
@@ -875,7 +894,7 @@ class Analyzer:
                 horizon = self.data_now - SETTLE_S
                 x = expo(last, horizon) if last < horizon else 0.0   # exposure since the last evidence
                 ts_sorted = sorted(set(times))
-                gaps = [expo(self.t0, ts_sorted[0])] + [expo(a_, b_) for a_, b_ in zip(ts_sorted, ts_sorted[1:])]
+                gaps = self._exposure_gaps(ts_sorted, w, expo)
                 gaps = [g for g in gaps if g > 0]
                 if len(gaps) >= 4:
                     # length-biased residual life of the node's own (bursty) inter-evidence process:
@@ -1059,7 +1078,9 @@ class Analyzer:
                 and 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
             init = anchor.get("state")
         model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
-                       init=init, keep_state=True, bw_khz=self.bw)
+                       init=init, keep_state=True, bw_khz=self.bw, workers=self.cfg.get("workers"))
+        if model.get("compute"):
+            self.compute["radio"] = model["compute"]
         if not model.get("warm_start") and model.get("ok"):
             self.persist_out["radio_anchor"] = {"t": self.now, "state": RM.export_state(model)}
         self.radio = {"model": model, **R}
@@ -1478,7 +1499,7 @@ class Analyzer:
             out[int(f)] = r
         return out
 
-    def planner(self, live, topo):
+    def planner(self, live, topo, provider=None):
         model = self.radio["model"]
         if not model.get("ok"):
             return {"ok": False, "reason": model.get("reason", "radio model unavailable")}
@@ -1487,9 +1508,18 @@ class Analyzer:
         obs_count = {pk: live[pk]["observers"] for pk in topo["region_alive"] if pk in live}
         pop_file = self.cfg.get("population_file", POP.DEFAULT)
         population = POP.cached(str(pop_file)) if pop_file else None
-        return PL.plan(model, nodes, topo["live_adj"], topo["region_alive"], self.region_center, self.region_radius,
-                       self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain,
-                       population=population, evidence=self._evidence_links(topo), workers=self.cfg.get("workers"))
+        args = dict(model={k: model[k] for k in (*PL.MODEL_FIELDS, "ok", "sigma_tx")},
+                    nodes=nodes, adj=topo["live_adj"], region_alive=topo["region_alive"], center=self.region_center,
+                    radius_km=self.region_radius, cfg=self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx,
+                    terrain=self.terrain, population=population, evidence=self._evidence_links(topo),
+                    workers=self.cfg.get("workers"))
+        if provider == "modal":
+            from . import remote
+            result = remote.plan(args)
+            if result is not None:
+                plan, self.compute["planner"] = result
+                return plan
+        return PL.plan(**args)
 
     def _evidence_links(self, topo) -> list[tuple[str, str]]:
         """Relay links seen too rarely for the topology (EDGE_MIN_W) but that the radio model finds
@@ -1644,13 +1674,18 @@ class Analyzer:
 
     # ------------------------------------------------------------------- run
     def _timed(self, name, fn, *args):
-        t = time.time()
+        log = os.environ.get("MESHINSIGHT_LOG_TIMINGS") == "1"
+        if log:
+            print(f"[analysis] {name} started", file=sys.stderr, flush=True)
+        t = time.monotonic()
         out = fn(*args)
-        self.timings[name] = round(time.time() - t, 2)
+        self.timings[name] = round(time.monotonic() - t, 2)
+        if log:
+            print(f"[analysis] {name} {self.timings[name]:.2f}s", file=sys.stderr, flush=True)
         return out
 
     def run(self) -> dict:
-        t_start = time.time()
+        t_start = time.monotonic()
         self._timed("load", self.load)
         self._timed("localization", self.localize)
         self._timed("resolve", self.resolve_all)
@@ -1662,16 +1697,25 @@ class Analyzer:
         self._timed("link_history", self.link_history)
         self.learned = self._timed("learned", self.learned_model)
         self.wardrive = self._timed("wardrive", self.wardrive_section, topo)
-        self.plan = self._timed("planner", self.planner, live, topo)
+        planner_provider = os.environ.get("MESHINSIGHT_PLANNER_REMOTE")
+        importance = self._report_importance(topo)
+        observers = None
+        if planner_provider == "modal" and self.radio["model"].get("ok"):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                plan = pool.submit(self._timed, "planner", self.planner, live, topo, planner_provider)
+                observers = self._timed("report_observers", self.observer_analysis, live, topo, model, importance)
+                self.plan = plan.result()
+        else:
+            self.plan = self._timed("planner", self.planner, live, topo)
         self.coverage = self._timed("coverage", self.coverage_section, topo)
-        report = self._timed("report", self.build_report, live, topo, model, links)
+        report = self._timed("report", self.build_report, live, topo, model, links, importance, observers)
         self._timed("history", self.history_section, report)
         report["prefixes"] = self._timed("prefixes", self.prefixes_section, report)
         self.packets_file = self._timed("packets", PK.export, self)
         from .assurance import enrich
         self._timed("assurance", enrich, self, report)
         report["summary"] = SUM.build(report)
-        report["meta"]["compute_s"] = round(time.time() - t_start, 2)
+        report["meta"]["compute_s"] = round(time.monotonic() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)
         B = ACC.backend()
         report["meta"]["compute"] = {**self.compute, **(B.describe() if B is not None else {})}
@@ -1712,13 +1756,7 @@ class Analyzer:
         return PX.section(occupants, center, R, located)
 
     # --------------------------------------------------------------- report
-    def build_report(self, live, topo, model, links) -> dict:
-        now = self.data_now
-        cfg = self.cfg
-        region = self.region_nodes
-        weights = cfg["weights"]
-        h1 = now - 3600
-        # ---------------- per-node metrics
+    def _report_importance(self, topo):
         bc = topo["betweenness"]
         bc_max = max((bc.get(pk, 0) for pk in self.region_relays), default=0) or 1.0
         relays24 = {pk: sum(cf for (_t, cf, _o) in self.relay_events.get(pk, {}).values()) for pk in self.region_relays}
@@ -1727,6 +1765,15 @@ class Analyzer:
         for pk in self.region_relays:
             cut = len(topo["impact"].get(pk, []))
             importance[pk] = 0.2 + 0.4 * bc.get(pk, 0) / bc_max + 0.3 * math.sqrt(relays24[pk] / r_max) + 0.1 * min(cut, 5) / 5
+        return importance
+
+    def build_report(self, live, topo, model, links, importance, observers=None) -> dict:
+        now = self.data_now
+        cfg = self.cfg
+        region = self.region_nodes
+        weights = cfg["weights"]
+        h1 = now - 3600
+        bc = topo["betweenness"]
         meas = {(lk["tx"], lk["rx"]): lk for lk in links}
         self.clock_state = self.clock_assess()
         radio = self.radio_report(model)
@@ -1804,7 +1851,7 @@ class Analyzer:
         # ---------------- clock
         clock = self.clock()
         # ---------------- observers & robustness
-        obs_report, loo = self.observer_analysis(live, topo, model, importance)
+        obs_report, loo = observers if observers is not None else self.observer_analysis(live, topo, model, importance)
         # ---------------- pillars
         pillars = self.pillars(live, topo, model, traffic, importance, nodes_out)
         available = [p for p in pillars if p["value"] is not None]
@@ -1840,7 +1887,9 @@ class Analyzer:
         q["validation"] = self.validation
         ing = self.store.conn.execute(
             "SELECT source, SUM(packets), SUM(observations), SUM(decode_errors), SUM(hash_mismatch) FROM ingest_stats GROUP BY source").fetchall()
-        sources = [{"source": r[0], "packets": r[1], "observations": r[2], "decode_errors": r[3], "hash_mismatch": r[4]} for r in ing]
+        # PostgreSQL SUM(bigint) returns a Decimal, whereas SQLite returns an int.
+        sources = [{"source": r[0], "packets": int(r[1]), "observations": int(r[2]),
+                    "decode_errors": int(r[3]), "hash_mismatch": int(r[4])} for r in ing]
         id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in self.region_relays)
         loc_status = Counter(item["status"] for pk, item in self.locations.items() if pk in self.region_relays)
         return {

@@ -26,6 +26,7 @@ import zlib
 from . import __version__
 
 APP, FUNCTION = "brumesh-learned", "fit"
+PLAN_FUNCTION = "plan_sites"
 
 
 def job(base: dict, links: list, locs: dict, geo, cfg: dict, device) -> bytes:
@@ -75,4 +76,60 @@ def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider
         return read_result(raw)
     except Exception as exc:      # any failure of the remote side falls back to the local card
         print(f"[learned] remote training failed: {exc!r}", file=sys.stderr)
+        return None
+
+
+def plan_job(args: dict) -> bytes:
+    """Only planner inputs cross the wire, without the per-link posteriors or raw samples."""
+    from .planner import MODEL_FIELDS
+    data = {**args, "model": {k: args["model"].get(k) for k in (*MODEL_FIELDS, "ok", "sigma_tx")},
+            "adj": {k: sorted(v) for k, v in args["adj"].items()},
+            "region_alive": sorted(args["region_alive"]),
+            "terrain": args["terrain"].data if args["terrain"] is not None else None,
+            "population": ({**args["population"].meta(), "scale": 1.0, "points": args["population"].points}
+                           if args["population"] is not None else None)}
+    data.pop("workers", None)
+    return zlib.compress(json.dumps({"version": __version__, "args": data}, separators=(",", ":")).encode())
+
+
+def run_plan_job(payload: bytes) -> bytes:
+    from . import accel, planner, population, terrain
+    data = json.loads(zlib.decompress(payload))
+    out = {"version": __version__}
+    if data["version"] != __version__:
+        out["error"] = f"version {data['version']} != {__version__}"
+    else:
+        args = data["args"]
+        args["adj"] = {k: set(v) for k, v in args["adj"].items()}
+        args["region_alive"] = set(args["region_alive"])
+        args["terrain"] = terrain.Terrain(args["terrain"]) if args["terrain"] is not None else None
+        args["population"] = population.Population(args["population"]) if args["population"] is not None else None
+        backend = accel.backend()
+        out["compute"] = backend.describe() if backend is not None else {"backend": "python"}
+        out["result"] = planner.plan(**args)
+    return zlib.compress(json.dumps(out, separators=(",", ":")).encode())
+
+
+def plan(args: dict) -> tuple[dict, dict] | None:
+    """Use Modal's GPU for planning, falling back to the same planner on the origin."""
+    import time
+    started = time.monotonic()
+    call = None
+    try:
+        import modal
+        function = modal.Function.from_name(os.environ.get("BRUMESH_MODAL_APP", APP), PLAN_FUNCTION)
+        call = function.spawn(plan_job(args))
+        raw = call.get(timeout=180)
+        out = json.loads(zlib.decompress(raw))
+        if out.get("version") != __version__ or not isinstance(out.get("result"), dict):
+            raise RuntimeError(out.get("error") or "invalid planner response")
+        return out["result"], {"provider": "modal", "seconds": round(time.monotonic() - started, 2),
+                               **out["compute"]}
+    except Exception as exc:
+        print(f"[planner] Modal unavailable: {exc!r}", file=sys.stderr)
+        if call is not None and isinstance(exc, (TimeoutError, modal.exception.TimeoutError)):
+            try:
+                call.cancel()
+            except Exception:
+                pass
         return None
