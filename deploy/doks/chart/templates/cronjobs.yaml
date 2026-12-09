@@ -1,6 +1,6 @@
 {{- $tasks := list
   (dict "name" "collect" "schedule" "4,19,34,49 * * * *" "deadline" 840 "cpu" "650m" "memory" "1Gi" "limit" "2500Mi" "secret" "brumesh-modal")
-  (dict "name" "national" "schedule" "48 * * * *" "deadline" 7000 "cpu" "1" "memory" "2Gi" "limit" "5Gi" "secret" "brumesh-modal")
+  (dict "name" "national" "schedule" "18,48 * * * *" "deadline" 7000 "cpu" "1" "memory" "2Gi" "limit" "5Gi" "secret" "brumesh-modal")
   (dict "name" "archive" "schedule" "32 0,6,12,18 * * *" "deadline" 2700 "cpu" "200m" "memory" "128Mi" "limit" "768Mi" "secret" "brumesh-spaces")
   (dict "name" "check" "schedule" "*/5 * * * *" "deadline" 60 "cpu" "25m" "memory" "32Mi" "limit" "128Mi") -}}
 {{- if .Values.streetScan -}}
