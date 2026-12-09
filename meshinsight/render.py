@@ -1,6 +1,7 @@
 """Render the self-contained dashboard (single HTML file, GitHub Pages friendly)."""
 from __future__ import annotations
 
+import base64
 import html
 import json
 import re
@@ -15,7 +16,10 @@ WEB = Path(__file__).with_name("web")
 
 
 def theme_css() -> str:
-    return (WEB / "theme.css").read_text(encoding="utf-8")
+    """Shared tokens and base rules, with the Geologica face (SIL OFL, web/vendor) embedded so
+    every page stays a single file."""
+    font = base64.b64encode((WEB / "vendor" / "geologica.woff2").read_bytes()).decode("ascii")
+    return (WEB / "theme.css").read_text(encoding="utf-8").replace("__GEOLOGICA__", font)
 
 
 def icon_uri() -> str:

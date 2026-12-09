@@ -7,7 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="__ICON__">
 <link rel="manifest" href="__MANIFEST__">
 <link rel="apple-touch-icon" href="app-192.png">
-<meta name="theme-color" content="#151c18">
+<meta name="theme-color" content="#110f18">
 <meta name="color-scheme" content="light dark">
 <script data-dashboard>__THEME_JS__</script>
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
@@ -70,6 +70,7 @@
 
   <aside class="dashboard-rail">
     <nav class="tabs" role="tablist" aria-label="Dashboard views">
+      <span class="rail-indicator" aria-hidden="true"></span>
       <button data-tab="overview" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg><span>Home</span></button>
       <button data-tab="map" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><span>Map</span></button>
       <button data-tab="repeaters" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-repeaters"/></svg><span>Repeaters</span></button>
@@ -101,30 +102,37 @@
   <main id="content">
   <noscript><p class="card">Enable JavaScript to view the dashboard. <a href="report.json">Download report JSON</a></p></noscript>
   <section class="panel" id="tab-home">
+    <section class="stage" aria-labelledby="home-map-title">
+      <h2 class="sr" id="home-map-title">Network map</h2>
+      <div class="stage-status" id="home-status" aria-live="polite"></div>
+      <div class="stage-switch" role="group" aria-label="Map style">
+        <button type="button" data-home-view="relief" aria-pressed="true">Relief</button><button type="button" data-home-view="plan" aria-pressed="false">Plan</button>
+      </div>
+      <div class="relief" id="home-relief"></div>
+      <div id="home-map" class="home-map" role="region" aria-labelledby="home-map-title" hidden></div>
+      <p class="stage-hint" id="relief-hint">Drag to turn the relief. Tap a mast to open its repeater.</p>
+    </section>
     <section class="kpis home-kpis" id="home-kpis" aria-label="Key figures"></section>
     <div class="home-grid">
-      <section class="card home-map-card" aria-labelledby="home-map-title">
-        <div class="card-heading home-map-heading">
-          <div class="home-map-label"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><h2 id="home-map-title">Network map</h2></div>
-          <a class="btn map-action" href="#map">Open the map<svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        </div>
-        <div id="home-map" class="home-map" role="region" aria-labelledby="home-map-title"></div>
+      <section class="home-block" id="home-findings" aria-labelledby="home-findings-title">
+        <h2 id="home-findings-title">What needs attention</h2>
+        <ul class="insights" id="home-problems"></ul>
       </section>
-      <section class="card home-side" aria-labelledby="home-status-title">
-        <div class="home-side-block">
-          <h2 id="home-status-title"><svg class="ui-icon" aria-hidden="true"><use href="#i-radio"/></svg>Overall status</h2>
-          <div class="home-status" id="home-status"></div>
-        </div>
-        <div class="home-side-block" id="home-findings">
-          <h2><svg class="ui-icon finding-icon" aria-hidden="true"><use href="#i-warning"/></svg>What needs attention</h2><ul class="insights" id="home-problems"></ul>
+      <section class="home-block home-key" aria-labelledby="home-key-title">
+        <h2 id="home-key-title">How to read the relief</h2>
+        <dl class="relief-key">
+          <div><dt><i class="key-ridge" aria-hidden="true"></i>Height of the ridges</dt><dd>Chance that a handheld radio in the street reaches the mesh there. The brighter the line, the surer the connection.</dd></div>
+          <div><dt><i class="key-mast" aria-hidden="true"></i>Masts</dt><dd>Repeaters of the region. The symbol on top gives their state.</dd></div>
+          <div><dt><i class="key-pulse" aria-hidden="true"></i>Moving dots</dt><dd>Messages crossing the busiest links. Their pace follows the relays of the last hour.</dd></div>
+        </dl>
+        <div class="legend" id="home-legend"></div>
+        <div class="home-actions">
+          <a class="btn primary" href="#map?reach=1">Can I connect here?</a>
+          <a class="btn" href="#map">Open the map</a>
         </div>
       </section>
     </div>
-    <div class="home-map-footer">
-      <div class="legend" id="home-legend"></div>
-      <a href="#map?reach=1">Can I connect here?</a>
-    </div>
-    <div class="home-next"><button class="btn" type="button" data-mode-go="expert">Expert mode: every measurement<svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+    <div class="home-next"><button class="btn quiet" type="button" data-mode-go="expert">Expert mode: every measurement<svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
   </section>
 
   <section class="panel" id="tab-overview">

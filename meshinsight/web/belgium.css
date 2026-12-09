@@ -4,14 +4,14 @@
   gap: clamp(24px, 5vw, 72px); padding: clamp(24px, 4vw, 52px) 0; border-bottom: 1px solid var(--ring); }
 .summary .page-title { font-size: clamp(2.35rem, 5.2vw, 5rem); max-width: 12ch; }
 .summary p { max-width: 40ch; color: var(--ink-2); font-size: clamp(1rem, 1.35vw, 1.19rem); margin: 18px 0 24px; }
-.primary { display: inline-flex; gap: .9em; align-items: center; min-height: 44px; color: var(--on-strong); background: var(--s1);
+.primary { display: inline-flex; gap: .9em; align-items: center; min-height: 44px; color: var(--on-accent); background: var(--accent);
   font-weight: 720; padding: 9px 14px; border-radius: 8px; text-decoration: none; }
 .primary:hover { filter: brightness(1.09); }
 .map-frame { border: 1px solid var(--ring); border-radius: var(--radius); overflow: hidden; position: relative; }
 #map { min-height: clamp(250px, 30vw, 410px); background: var(--map); font: inherit; }
 .leaflet-container .leaflet-bar { border-color: var(--ring); }
 .leaflet-container .leaflet-bar a, .leaflet-tooltip { background: var(--surface); color: var(--ink); border-color: var(--ring); }
-.leaflet-container .leaflet-bar a:hover { background: var(--surface-2); color: var(--s1); }
+.leaflet-container .leaflet-bar a:hover { background: var(--surface-2); color: var(--accent); }
 .leaflet-tooltip::before { display: none; }
 .leaflet-tooltip.map-label { padding: 0; background: none; border: 0; box-shadow: none; font-weight: 720; text-shadow: 0 1px 5px var(--page); }
 .map-credit { position: absolute; z-index: 450; right: 8px; bottom: 4px; color: var(--ink-2); font: .75rem/1.5 var(--mono); }
@@ -30,9 +30,9 @@
 #be-wal { --area: var(--be-wal); }
 .group h3:only-child a { border-radius: var(--radius); }
 .region-link { color: var(--ink); border-top: 1px solid var(--ring); line-height: 1.32; }
-.region-link:hover, .region-link.is-highlighted, .group h3 a:hover, .group h3 a.is-highlighted { background: var(--s1-wash); }
+.region-link:hover, .region-link.is-highlighted, .group h3 a:hover, .group h3 a.is-highlighted { background: var(--accent-wash); }
 .host { display: block; color: var(--ink-2); font-size: .79rem; font-weight: 420; margin-top: 4px; overflow-wrap: anywhere; }
-.arrow { color: var(--s1); }
+.arrow { color: var(--accent); }
 footer { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 28px 0 0; padding: 17px 0;
   border-top: 1px solid var(--ring); font-size: .84rem; }
 @media (max-width: 730px) {

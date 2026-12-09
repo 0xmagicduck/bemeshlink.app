@@ -2,9 +2,9 @@
 .api-intro { padding: clamp(24px, 4vw, 48px) 0 24px; border-bottom: 1px solid var(--ring); margin-bottom: 24px; }
 .api-intro p { margin: 10px 0 18px; color: var(--ink-2); font-size: 1.06rem; }
 .api-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.api-actions .api-primary { background: var(--s1-wash); border-color: var(--ring); color: var(--s1); font-weight: 690; }
-.api-actions .api-primary:hover { border-color: var(--s1); }
-.api-intro .api-primary { background: var(--s1); border-color: var(--s1); color: var(--on-strong); }
+.api-actions .api-primary { background: var(--accent-wash); border-color: var(--ring); color: var(--accent); font-weight: 690; }
+.api-actions .api-primary:hover { border-color: var(--accent); }
+.api-intro .api-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .api-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .api-example { display: inline-block; margin-bottom: 16px; text-underline-offset: 3px; }
 .api-routes { border-top: 1px solid var(--ring); }

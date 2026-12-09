@@ -127,10 +127,10 @@ class TestReportSummary(unittest.TestCase):
                 with self.subTest(lang=lang):
                     render(self.rep, path, lang)
                     page = path.read_text(encoding="utf-8")
-                    self.assertIn(f'<h2 id="home-map-title">{title}</h2>', page)
+                    self.assertIn(f'<h2 class="sr" id="home-map-title">{title}</h2>', page)
                     self.assertIn('role="region" aria-labelledby="home-map-title"', page)
-                    self.assertIn(f'<a class="btn map-action" href="#map">{open_map}<svg', page)
-                    self.assertIn(f'<a href="#map?reach=1">{reach}</a>', page)
+                    self.assertIn(f'<a class="btn" href="#map">{open_map}</a>', page)
+                    self.assertIn(f'<a class="btn primary" href="#map?reach=1">{reach}</a>', page)
 
 
 if __name__ == "__main__":

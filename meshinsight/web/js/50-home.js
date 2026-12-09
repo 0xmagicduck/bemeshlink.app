@@ -4,7 +4,6 @@
     warn: { label: tr("Some problems"), color: "--warning" },
     bad: { label: tr("Badly disrupted"), color: "--critical" },
   };
-  const uiIcon = (name) => `<svg class="ui-icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   let HMAP = null;
   function home() {
     const S = D.summary;
@@ -12,13 +11,14 @@
     if (!S) {
       $("#home-status").innerHTML = emptyNote(tr("No summary in this report."));
       homeMap();
+      homeView();
       return;
     }
     const level = LEVEL[S.level] || LEVEL.warn;
-    $("#home-status").innerHTML = `<span class="health-state" style="--health:var(${level.color})">${dot(level.color)}${esc(level.label)}</span>
+    $("#home-status").innerHTML = `<span class="health-state" style="--health:var(${level.color})"><i class="beacon" aria-hidden="true"></i>${esc(level.label)}</span>
       <p class="home-sentence">${esc(french ? S.sentence_fr : S.sentence)}</p>`;
-    const big = (icon, label, value, note) => `<div class="kpi home-kpi">
-      <span class="metric-icon">${uiIcon(icon)}</span><div class="k">${label}</div><div class="v">${value}</div><div class="n">${esc(note)}</div></div>`;
+    const big = (icon, label, value, note) => `<div class="kpi home-kpi" data-metric="${icon}">
+      <div class="v">${value}</div><div class="k">${label}</div><div class="n">${esc(note)}</div></div>`;
     $("#home-kpis").innerHTML = [
       big("repeaters", `${term("repeater", tr("Repeaters"))} ${esc(tr("in service"))}`,
         `${fmt(S.repeaters_up, 0)} <span class="metric-total">/ ${fmt(S.repeaters_in_service, 0)}</span>`,
@@ -32,7 +32,25 @@
       : `<li class="home-finding is-good"><b>${esc(tr("Nothing needs attention"))}</b><p>${esc(tr("No problem that concerns everyone right now."))}</p></li>`;
     $("#home-problems").onclick = (ev) => { const b = ev.target.closest("button[data-pk]"); if (b) openNode(b.dataset.pk); };
     homeMap();
+    homeView();
   }
+  // Relief (3D, drawn from the coverage grid) or Plan (the Leaflet map, keyboard reachable):
+  // the reader's choice is kept between visits.
+  function homeView(choice = prefs.get("home-view", "relief")) {
+    const plan = choice === "plan" || !D.coverage?.ok;
+    prefs.set("home-view", plan ? "plan" : "relief");
+    for (const b of document.querySelectorAll("[data-home-view]")) {
+      b.setAttribute("aria-pressed", String((b.dataset.homeView === "plan") === plan));
+      b.disabled = b.dataset.homeView === "relief" && !D.coverage?.ok;
+    }
+    $("#home-map").hidden = !plan;
+    $("#home-relief").hidden = plan;
+    $("#relief-hint").hidden = plan;
+    $(".stage").classList.toggle("is-plan", plan);
+    if (plan) { RELIEF.stop?.(); if (HMAP) HMAP.invalidateSize(); }
+    else relief($("#home-relief"));
+  }
+  for (const b of document.querySelectorAll("[data-home-view]")) b.addEventListener("click", () => homeView(b.dataset.homeView));
   function homeMap() {
     const host = $("#home-map"), legend = $("#home-legend");
     if (HMAP) { HMAP.remove(); HMAP = null; }

@@ -14,22 +14,27 @@ Comparaison qualitative des interfaces publiques consultées le 8 décembre 2026
 
 ## Direction visuelle
 
-BruMesh est un atlas de supervision radio. L’accueil répond dans l’ordre à trois questions. Le réseau fonctionne-t-il, où puis-je me connecter et qu’est-ce qui mérite une vérification ? Une bande chiffrée, une carte et un panneau d’état organisent cette lecture. La région et l’âge du dernier paquet restent visibles au changement de vue. Les éléments d’accent signalent une action, une sélection ou une donnée utile.
+BruMesh est un instrument de veille radio, vu de nuit. L’accueil répond dans l’ordre à trois questions : le réseau fonctionne-t-il, où puis-je me connecter et qu’est-ce qui mérite une vérification ? La phrase d’état, le relief radio et la bande de trois chiffres organisent cette lecture.
+
+Le relief est l’élément mémorable de l’interface ; le reste reste sobre. Il reprend la grille de couverture du rapport. Chaque ligne de la grille devient une crête dont la hauteur est la probabilité qu’un portable dans la rue atteigne le réseau. Les seuils de 20, 50 et 80 % de la carte éclaircissent la ligne. Les répéteurs se dressent en mâts dont le symbole reprend la forme et la couleur d’état de la carte. Les liens actifs forment des arcs. Des impulsions ambre parcourent les liens, choisis selon leur nombre de paquets, à un rythme tiré des relais de la dernière heure. Un répéteur en panne clignote lentement : c’est la seule animation continue destinée à attirer l’œil. La montée du relief au chargement est le seul moment orchestré.
 
 | Rôle | Sombre | Clair |
 | --- | --- | --- |
-| Fond | `#121815` | `#f4f6ee` |
-| Navigation | `#151c18` | `#edf0e7` |
-| Surface | `#191f1b` | `#ffffff` |
-| Surface secondaire | `#222b25` | `#edf1e8` |
-| Texte | `#f2f4e9` | `#18221a` |
-| Texte secondaire | `#b0bdb0` | `#4e5e52` |
-| Séparateur | `#35443a` | `#d0dace` |
-| Accent | `#d7ed84` | `#425d10` |
+| Fond | `#17141f` | `#f3f1f7` |
+| Rail et scène | `#110f18` · `#0e0c15` | `#e8e5ef` · `#ebe8f2` |
+| Surface | `#1e1a29` | `#ffffff` |
+| Surface secondaire | `#282335` | `#eeebf4` |
+| Texte | `#efeaf7` | `#1c1830` |
+| Texte secondaire | `#ada5c3` | `#575070` |
+| Séparateur | `#352f47` | `#d4cfe0` |
+| Signal (couverture, séries) | `#74e0cf` | `#0b7a6e` |
+| Balise (sélection, actions) | `#ffb25c` | `#a14f0a` |
 
-Les états de santé utilisent vert, ambre, orange, rose et gris selon la sévérité. Sur la carte, la forme des marqueurs complète la couleur. Le vert de couverture représente une probabilité modélisée. Les séries chiffrées utilisent des chiffres tabulaires. Les clés, coordonnées et commandes utilisent une monospace système. Les titres sont compacts, les légendes restent proches du graphique et les tableaux alignent les nombres à droite.
+Le turquoise désigne ce que le réseau porte ou ce que le modèle estime. L’ambre désigne ce que le lecteur choisit ou peut faire. Les états de santé gardent vert, jaune, orange, rose et gris, et la forme des symboles complète la couleur.
 
-Les marges suivent un rythme de 4, 8, 12, 16, 24 et 32 px. La navigation s’appuie sur des icônes de trait de 20 px. Les séparateurs sont fins, les surfaces ont un rayon de 10 px et les ombres marquent la superposition des fenêtres.
+Une seule famille, Geologica, est intégrée en base64 dans chaque page. Les grands chiffres et les titres utilisent une graisse légère (240 à 300) avec l’axe de netteté au maximum. Le corps de texte est en 400 avec cet axe à zéro. Les chiffres sont tabulaires. La monospace système reste réservée aux clés et aux empreintes de paquets.
+
+Les rayons suivent la hiérarchie : 22 px pour la scène, 14 px pour les cartes, 10 px pour les contrôles et des pilules pour les bascules. Les ombres ne servent qu’aux éléments superposés (menu, fiche, recherche). Les mouvements répondent aux actions : glissement du repère du rail, ouverture de la fiche, dépliage des points à surveiller.
 
 ## Parcours et composants
 
@@ -56,7 +61,7 @@ Les maquettes générées servent de référence pour la composition et la hiér
 
 | Élément comparé | Décision validée dans le navigateur |
 | --- | --- |
-| Navigation et titre | Sélection vert acide et titre à gauche. En mode Simple sur téléphone, les destinations restent accessibles en bas de l’écran. |
+| Navigation et titre | Repère ambre qui glisse dans le rail, marque en tête du rail et titre à gauche. En mode Simple sur téléphone, les destinations restent accessibles en bas de l’écran. |
 | Indicateurs et libellés | Trois mesures réelles dans la bande. La fraîcheur, le périmètre et les actions correspondent à la vue active. |
 | Carte et légende | Fond OpenStreetMap avec couche de couverture calculée, états par forme et légende séparée. Le cadrage régional s’adapte à la fenêtre et les touches Entrée et Espace ouvrent le relais sélectionné. |
 | Diagnostic | La série de trafic et le détail relais reprennent les couleurs, la grille et les chiffres alignés. Les graphiques exposent aussi leur tableau de valeurs. |
