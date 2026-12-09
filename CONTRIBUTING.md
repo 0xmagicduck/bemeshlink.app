@@ -1,4 +1,4 @@
-# Contribuer à BruMesh Insight
+# Contribuer à BeMeshLink
 
 Merci de votre intérêt pour `meshinsight`. Ce guide réunit tout ce qu'il faut pour proposer une correction, une fonctionnalité ou un signalement. Il précise aussi les conventions du dépôt, pour que chacun s'y retrouve.
 
@@ -30,8 +30,8 @@ En participant, vous acceptez le [code de conduite](CODE_OF_CONDUCT.md). Toute c
 Python 3.10 ou plus récent suffit. Le cœur n'utilise que la bibliothèque standard : il n'y a ni étape de compilation ni dépendance à installer.
 
 ```bash
-git clone https://github.com/0xmagicduck/brumesh-insight.git
-cd brumesh-insight
+git clone https://github.com/0xmagicduck/bemeshlink.app.git
+cd bemeshlink.app
 python3 -m unittest discover -s tests            # la suite complète doit passer
 python3 -m meshinsight run --out site            # collecte + analyse → site/index.html
 python3 -m http.server -d site 8000              # http://localhost:8000 (la carte exige http)

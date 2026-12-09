@@ -1,7 +1,7 @@
 # meshinsight : santé du maillage MeshCore bruxellois, au niveau du paquet
 
-[![ci](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/ci.yml)
-[![meshinsight](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/brumesh-insight/actions/workflows/pages.yml)
+[![ci](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml)
+[![meshinsight](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/pages.yml)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dépendances](https://img.shields.io/badge/d%C3%A9pendances-biblioth%C3%A8que%20standard-brightgreen)
@@ -318,7 +318,7 @@ Les clients distants peuvent utiliser `https://<hôte>/api/v1/mcp` en transport 
 
 ## PWA et alertes
 
-Installez BruMesh depuis un navigateur compatible sous HTTPS ou sur localhost. Après la première visite, le dernier tableau de bord reste accessible hors ligne, avec les données et le relief mis en cache. Les tuiles OpenStreetMap se chargent avec une connexion.
+Installez BeMeshLink depuis un navigateur compatible sous HTTPS ou sur localhost. Après la première visite, le dernier tableau de bord reste accessible hors ligne, avec les données et le relief mis en cache. Les tuiles OpenStreetMap se chargent avec une connexion.
 
 Le bouton **Alertes** demande l’autorisation d’afficher des notifications. Les alertes signalent les pannes possibles de répéteurs, un score inférieur à 55 ou deux heures sans réception. Sur un hébergement statique, les vérifications s’exécutent pendant que le tableau de bord est ouvert.
 

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Merci de prendre le temps de signaler un problème. Si c'est un **chiffre** du tableau de bord qui vous semble faux, utilisez plutôt le modèle « Constat douteux ». Pour une faille de sécurité, suivez [SECURITY.md](https://github.com/0xmagicduck/brumesh-insight/blob/main/SECURITY.md).
+        Merci de prendre le temps de signaler un problème. Si c'est un **chiffre** du tableau de bord qui vous semble faux, utilisez plutôt le modèle « Constat douteux ». Pour une faille de sécurité, suivez [SECURITY.md](https://github.com/0xmagicduck/bemeshlink.app/blob/main/SECURITY.md).
   - type: dropdown
     id: area
     attributes:

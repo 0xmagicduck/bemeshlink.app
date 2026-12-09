@@ -32,7 +32,7 @@ def bundle_js() -> str:
     parts = []
     for path in sorted((WEB / "js").glob("*.js")):
         parts.append(f"  /* {path.name} */\n" + path.read_text(encoding="utf-8").rstrip() + "\n")
-    return '/* BruMesh Insight dashboard: vanilla JS + SVG. Data: <script id="report"> */\n(function () {\n  "use strict";\n' + "".join(parts) + "})();\n"
+    return '/* BeMeshLink dashboard: vanilla JS + SVG. Data: <script id="report"> */\n(function () {\n  "use strict";\n' + "".join(parts) + "})();\n"
 
 
 def _script_json(value):
@@ -70,8 +70,8 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
     region = region_meta["name"]
     if french:
         region = region_meta.get("name_fr", "Bruxelles" if region == "Brussels" else region)
-    brand = region_meta.get("brand", "BruMesh")
-    title = f"{brand} Insight · MeshCore · {region}" if french else f"{brand} Insight · {region} MeshCore health"
+    brand = region_meta.get("brand", "BeMeshLink")
+    title = f"{brand} · MeshCore · {region}" if french else f"{brand} · {region} MeshCore health"
     other = "en" if french else "fr"
     network_link, network_label = PORTAL, "Belgian networks"
     canonical = ""
@@ -139,7 +139,7 @@ def _api_field(parameter, messages):
     return f'<label><code>{name}</code><span class="sub">{description}</span>{control}</label>'
 
 
-def render_api(lang="fr", origin="", brand="BruMesh"):
+def render_api(lang="fr", origin="", brand="BeMeshLink"):
     french = lang == "fr"
     messages = json.loads((WEB / "api.fr.json").read_text(encoding="utf-8")) if french else {}
     template = _localize_template((WEB / "api.html").read_text(encoding="utf-8"), messages)
@@ -179,7 +179,7 @@ def render_api(lang="fr", origin="", brand="BruMesh"):
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
 
 
-def render_scan_viewer(brand="BruMesh"):
+def render_scan_viewer(brand="BeMeshLink"):
     """The private viewer of the walks (French only: one operator), one self-contained file."""
     assets = {
         "__TITLE__": html.escape(f"Scans de rue · visualiseur · {brand}"),
@@ -194,7 +194,7 @@ def render_scan_viewer(brand="BruMesh"):
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
 
 
-def render_scan(lang="fr", brand="BruMesh"):
+def render_scan(lang="fr", brand="BeMeshLink"):
     """The street scan page (pilot): one self-contained file, French or English."""
     french = lang == "fr"
     messages = json.loads((WEB / "scan.fr.json").read_text(encoding="utf-8")) if french else {}

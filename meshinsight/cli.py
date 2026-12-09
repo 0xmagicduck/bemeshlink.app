@@ -134,7 +134,7 @@ def cmd_analyze(args, cfg):
     from .alerts import alert_snapshot
     from .api import PUBLIC_ORIGIN, openapi
     origin = region_origin(code) if code else PUBLIC_ORIGIN
-    brand = report["meta"]["region"].get("brand", "BruMesh")
+    brand = report["meta"]["region"].get("brand", "BeMeshLink")
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp)
         (stage / "report.json").write_text(
@@ -155,7 +155,7 @@ def cmd_analyze(args, cfg):
             if code and name.endswith(".webmanifest"):
                 manifest = json.loads((WEB / name).read_text(encoding="utf-8"))
                 region_name = cfg["region"]["name_fr" if manifest["lang"] == "fr" else "name"]
-                manifest.update(name=f"{brand} Insight", short_name=brand, description=f"MeshCore · {region_name}")
+                manifest.update(name=f"{brand}", short_name=brand, description=f"MeshCore · {region_name}")
                 if code == "be" and manifest["lang"] == "fr":
                     manifest["start_url"] = "index.html"
                 (stage / name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
@@ -609,7 +609,7 @@ def main(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8081)
     p.add_argument("--public-origin", help="public URL advertised by OpenAPI")
-    p.add_argument("--brand", default="BruMesh", help="dashboard name used in API documentation")
+    p.add_argument("--brand", default="BeMeshLink", help="dashboard name used in API documentation")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
     p.add_argument("--push-origin", action="append", help="enable Web Push for this public HTTPS origin (repeatable)")

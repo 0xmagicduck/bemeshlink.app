@@ -383,7 +383,7 @@ def history_data(snapshot, pk, params=None):
                      "day0": history.get("day0"), "tz": history.get("tz"), **item}}
 
 
-def openapi(origin="/", brand="BruMesh"):
+def openapi(origin="/", brand="BeMeshLink"):
     def parameter(name, description, schema, location="query"):
         return {"name": name, "description": description, "in": location,
                 "required": location == "path", "schema": schema}
@@ -489,7 +489,7 @@ def openapi(origin="/", brand="BruMesh"):
                 [parameter("id", "Exact public key" if section == "nodes" else "Exact observer ID",
                            {"type": "string", "minLength": 1}, "path")],
             )
-    return {"openapi": "3.1.0", "info": {"title": f"{brand} Insight", "version": __version__,
+    return {"openapi": "3.1.0", "info": {"title": f"{brand}", "version": __version__,
             "description": "Read-only access to the latest published MeshCore analysis snapshot."},
             "servers": [{"url": origin}], "paths": paths}
 
@@ -502,7 +502,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
                 "packets.json": "application/json"}
 
 
-def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BruMesh",
+def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, scan=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan

@@ -19,7 +19,7 @@ RESOURCES = {
 }
 TOOLS = {
     "get_mesh_section": {
-        "description": "Read a section of the latest BruMesh Insight analysis. Use meta and score for a network summary.",
+        "description": "Read a section of the latest BeMeshLink analysis. Use meta and score for a network summary.",
         "inputSchema": {"type": "object", "required": ["section"], "additionalProperties": False,
                         "properties": {"section": {"type": "string", "enum": sorted(set(SECTIONS) - COLLECTIONS)}}},
     },
@@ -149,7 +149,7 @@ def _dispatch(snapshot, method, params, protocol):
         requested = params.get("protocolVersion")
         version = requested if requested in PROTOCOLS else PROTOCOLS[0]
         return {"protocolVersion": version,
-                "serverInfo": {"name": "brumesh-insight", "version": __version__},
+                "serverInfo": {"name": "bemeshlink", "version": __version__},
                 "capabilities": {"tools": {}, "resources": {}}}
     if method == "ping":
         return {}

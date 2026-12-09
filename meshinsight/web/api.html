@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#110f18">
 <meta name="color-scheme" content="light dark">
 <script>__THEME_JS__</script>
-<title>__BRAND__ Insight · API &amp; MCP</title>
+<title>__BRAND__ · API &amp; MCP</title>
 <link rel="icon" type="image/svg+xml" href="__ICON__">
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
 <style>__THEME_CSS__</style>
@@ -17,7 +17,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <div class="wrap api-wrap">
   <header class="page-bar">
-    <a class="page-brand" href="__DASHBOARD__"><img src="__ICON__" alt="" width="36" height="36"><strong>__BRAND__ <span>Insight</span></strong></a>
+    <a class="page-brand" href="__DASHBOARD__"><img src="__ICON__" alt="" width="36" height="36"><strong>__BRAND__</strong></a>
     <nav aria-label="Page links">
       <a href="__DASHBOARD__">Dashboard</a>
       <a class="btn locale" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
@@ -59,17 +59,17 @@ __ROUTES__
         <p class="cap mcp-note">ChatGPT and Claude need a public HTTPS URL.</p>
         <details class="mcp-help">
           <summary>ChatGPT setup</summary>
-          <p>In Plugins, select + and choose Add custom MCP server. Name it __BRAND__ Insight, paste the MCP URL and choose No authentication for the public server. Create and install the plugin. Availability depends on your plan and workspace permissions.</p>
+          <p>In Plugins, select + and choose Add custom MCP server. Name it __BRAND__, paste the MCP URL and choose No authentication for the public server. Create and install the plugin. Availability depends on your plan and workspace permissions.</p>
           <a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt" target="_blank" rel="noopener">ChatGPT guide</a>
         </details>
         <details class="mcp-help">
           <summary>Manual Claude setup</summary>
-          <p>Go to Customize → Connectors → Add custom connector. Enter __BRAND__ Insight as the name and paste the MCP URL.</p>
+          <p>Go to Customize → Connectors → Add custom connector. Enter __BRAND__ as the name and paste the MCP URL.</p>
           <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener">Claude guide</a>
         </details>
         <details class="mcp-help">
           <summary>Setup prompt</summary>
-          <textarea id="mcp-prompt" rows="5" aria-label="Setup prompt" readonly>Help me connect the __BRAND__ Insight MCP server in this client. Use the Streamable HTTP endpoint __MCP_URL__ and the name __BRAND__ Insight. Show me where to add the server and how to verify the connection by reading the latest mesh health score.</textarea>
+          <textarea id="mcp-prompt" rows="5" aria-label="Setup prompt" readonly>Help me connect the __BRAND__ MCP server in this client. Use the Streamable HTTP endpoint __MCP_URL__ and the name __BRAND__. Show me where to add the server and how to verify the connection by reading the latest mesh health score.</textarea>
           <button class="btn" type="button" data-copy="mcp-prompt" hidden>Copy prompt</button>
         </details>
         <p id="copy-status" class="sub" role="status" data-copied="Copied." data-failed="Selected. Copy the text manually."></p>

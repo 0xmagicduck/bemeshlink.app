@@ -41,7 +41,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
     const { body, tag, view, lang } = event.data?.json() || {};
     if (!body) return;
-    await self.registration.showNotification("BruMesh Insight", {
+    await self.registration.showNotification("BeMeshLink", {
       body, tag, icon: asset("app-192.png"), data: { view, lang },
     });
   })());
