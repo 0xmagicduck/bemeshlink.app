@@ -6,7 +6,6 @@ import hmac
 import ipaddress
 import json
 import math
-import sqlite3
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import time
@@ -15,11 +14,12 @@ from os import environ, fstat
 from threading import Event, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import __version__
+from . import __version__, database
 from . import coverage as COV
 from . import packets as PK
 from . import prefixes as PX
 from . import wardrive as WD
+from .belgium import origin
 
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
@@ -34,7 +34,7 @@ SCAN_PATH = f"{PREFIX}/scan"                  # street scan pilot (scan.py), onl
 SCAN_PAGES = {"scan.html": "fr", "scan.en.html": "en"}
 SCAN_VIEWER = "scan-viewer.html"               # private viewer of the walks (serve --scan-admin)
 PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH", "TRACE", "MULTIPART", "CONTROL", "RAW_CUSTOM")
-PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
+PUBLIC_ORIGIN = origin("be")
 SECTIONS = {
     "validation": "Prospective coverage validation against future wardriving campaigns",
     "delivery": "Conditional multi-observer link and emitter PDR with intervals",
@@ -606,7 +606,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     status, value, headers = wardrive.native(path[len(MESHMAPPER_PATH):].strip("/"), body)
                 else:
                     status, value, headers = wardrive.custom(self.headers.get("X-API-Key"), body)
-            except sqlite3.Error:
+            except database.errors():
                 status, value, headers = 503, {"success": False, "error": "Storage unavailable"}, {"Retry-After": "30"}
             answer(status, value, headers)
 
@@ -690,7 +690,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     status, value, headers = scan.clock(parts[1], token, body)
                 else:
                     status, value, headers = 404, {"error": "Unknown endpoint"}, {}
-            except sqlite3.Error:
+            except database.errors():
                 status, value, headers = 503, {"error": "Storage unavailable"}, {"Retry-After": "30"}
             answer(status, value, headers)
 

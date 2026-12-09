@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.36.0 — BeMeshLink sur le serveur maison
+
+- Origine maison à `bemeshlink.app` derrière Cloudflare Tunnel. Le calcul et les services tournent sur le serveur maison. PostgreSQL géré chez DigitalOcean conserve les données applicatives et Spaces conserve les rapports et les fichiers de scan.
+- Import de l’état DOKS vers PostgreSQL avec conservation des identifiants, des historiques, des sessions et des abonnements Web Push.
+
 ## 2.35.3 — BeMeshLink, nouveau nom du produit
 
 - BruMesh Insight devient BeMeshLink (nouveau domaine bemeshlink.app) ; titres,
@@ -68,7 +73,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 ## 2.32 — 2026-12-09
 
-- **Carte Belgique.** `mesh.arborisis.com` présente la carte nationale, recalculée toutes les heures avec la résolution existante. Les anciens domaines régionaux redirigent vers cette carte. `brumesh.arborisis.com` affiche les mêmes données cartographiques et conserve ses API, le wardriving, les scans, les abonnements Web Push et l’accès des observateurs privés. Les données région par région restent archivées.
+- **Carte Belgique.** `mesh.bemeshlink.app` présente la carte nationale, recalculée toutes les heures avec la résolution existante. Les anciens domaines régionaux redirigent vers cette carte. `brumesh.bemeshlink.app` affiche les mêmes données cartographiques et conserve ses API, le wardriving, les scans, les abonnements Web Push et l’accès des observateurs privés. Les données région par région restent archivées.
 
 ## 2.31 — 2026-12-09
 
@@ -107,7 +112,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 ### Ajouté
 
 - **Observateurs privés sur le firmware observateur MQTT** ([docs/observateurs-prives.md](docs/observateurs-prives.md)). Une carte sur ce firmware (build compagnon : aucune répétition) publie elle-même par WiFi vers le broker du pilote, sous `brumesh/private/<clé publique>/packets` et `/status`, sans ordinateur branché. L’observateur se déclare avec `pubkey` et `status_interval_s`. Le firmware horodate au moment de la publication (`ts_source: "publish"`) : un paquet mis en file pendant une coupure qui suit une émission ON8AR identique de moins de 120 s reste ambigu (`late_publish`) au lieu de compter comme une nouvelle émission. Une republication (mêmes octets, SNR et RSSI à moins de 30 s) reste une seule réception. Les émissions propres de la carte sont ignorées. Le statut devient le heartbeat : `online`, profil radio attendu, compteur `packets_received` qui bouge, redémarrage repéré par `uptime_secs`.
-- **Broker du pilote en production** : `deploy/digitalocean/private-broker.sh` installe Mosquitto sur la boucle locale du serveur d’origine, avec un compte par observateur limité à sa clé publique. Les observateurs passent par `wss://brumesh.arborisis.com/mqtt` (bloc Caddy `mesh-private-mqtt`), sans nouveau port. `brumesh-private-ingest.service` est installé sans être activé et ne démarre que si `/etc/brumesh/private.env` existe. La collecte ON8AR, `mesh.db` et les chiffres publiés ne changent pas.
+- **Broker du pilote en production** : `deploy/digitalocean/private-broker.sh` installe Mosquitto sur la boucle locale du serveur d’origine, avec un compte par observateur limité à sa clé publique. Les observateurs passent par `wss://brumesh.bemeshlink.app/mqtt` (bloc Caddy `mesh-private-mqtt`), sans nouveau port. `brumesh-private-ingest.service` est installé sans être activé et ne démarre que si `/etc/brumesh/private.env` existe. La collecte ON8AR, `mesh.db` et les chiffres publiés ne changent pas.
 
 ## 2.26 — 2026-12-08
 

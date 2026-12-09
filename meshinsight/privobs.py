@@ -49,6 +49,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
+from . import database
 from . import __version__, decoder
 from .store import Store
 
@@ -378,9 +379,13 @@ class PrivateStore:
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self.conn = sqlite3.connect(str(self.path), timeout=60)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.executescript(SCHEMA)
+        schema = database.schema_for(path)
+        if schema:
+            self.conn = database.Postgres(schema)
+        else:
+            self.conn = sqlite3.connect(str(self.path), timeout=60)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.executescript(SCHEMA)
         self._radios: dict[str, str | None] = {}
 
     def close(self):
@@ -391,7 +396,7 @@ class PrivateStore:
         self.conn.commit()
 
     def _bump(self, name: str, n: int = 1):
-        self.conn.execute("INSERT INTO counters(name, n) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET n = n + ?",
+        self.conn.execute("INSERT INTO counters(name, n) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET n = counters.n + ?",
                           (name, n, n))
 
     def counters(self) -> dict[str, int]:
@@ -943,7 +948,7 @@ def load_ref(mesh: sqlite3.Connection, since: float, until: float, radio: str | 
     radios = {r[0]: r[1] for r in mesh.execute("SELECT id, radio FROM observers")}
     # read-only, so not migrated: a store older than the direction column has no transmissions logged
     tx = ("AND COALESCE(o.direction, '') != 'tx'"
-          if "direction" in {r[1] for r in mesh.execute("PRAGMA table_info(observations)")} else "")
+          if isinstance(mesh, database.Postgres) or "direction" in {r[1] for r in mesh.execute("PRAGMA table_info(observations)")} else "")
     out = []
     for r in mesh.execute(
             f"""SELECT o.id, o.hash, o.observer, o.ts, o.snr, o.rssi, o.path, o.radio, NULL, o.source,

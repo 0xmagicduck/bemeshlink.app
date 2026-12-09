@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import database
 from .analysis import Analyzer, persist, rebuild_link_memory
 from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
@@ -121,7 +122,7 @@ def cmd_analyze(args, cfg):
     wardrive_db = getattr(args, "wardrive_db", None) or cfg.get("wardrive_db")
     if wardrive_db is None:
         for base in (Path(args.db), observations_db):
-            if base and Path(base).with_name("wardrive.db").exists():
+            if base and database.exists(Path(base).with_name("wardrive.db")):
                 wardrive_db = Path(base).with_name("wardrive.db")
                 break
     cfg["wardrive_db"] = str(wardrive_db) if wardrive_db else None
@@ -257,10 +258,12 @@ def cmd_private_compare(args, cfg):
     from .sources.corescope import iso_to_epoch
     conf = _private(cfg)
     path = _private_db(args, conf)
-    if not path.exists():
+    if not database.exists(path):
         sys.exit(f"{path} does not exist: run private-ingest first")
     store = P.PrivateStore(path)
-    mesh = sqlite3.connect(Path(args.db).resolve(strict=True).as_uri() + "?mode=ro", uri=True)
+    schema = database.schema_for(args.db)
+    mesh = (database.Postgres(schema, readonly=True) if schema else
+            sqlite3.connect(Path(args.db).resolve(strict=True).as_uri() + "?mode=ro", uri=True))
     try:
         if args.split:
             manifest = json.loads(Path(args.split).read_text(encoding="utf-8"))

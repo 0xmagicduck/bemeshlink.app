@@ -20,7 +20,7 @@ DEPLOY=deploy/digitalocean
 if [ "$ROLE" = cutover ]; then
     caddy validate --config "$DEPLOY/Caddyfile.edge" --adapter caddyfile
     # Refuse to switch while the home origin does not answer through the tunnel.
-    curl -fsS -o /dev/null --max-time 10 -H 'Host: brumesh.arborisis.com' http://10.77.0.2/index.html
+    curl -fsS -o /dev/null --max-time 10 -H 'Host: brumesh.bemeshlink.app' http://10.77.0.2/index.html
     systemctl disable --now brumesh-collect.timer brumesh-regions.timer brumesh-archive.timer brumesh-check.timer
     for unit in brumesh-collect brumesh-regions brumesh-archive brumesh-check; do
         while [ "$(systemctl is-active "$unit.service")" = activating ]; do sleep 5; done

@@ -201,7 +201,7 @@ Les questions générales sur MeshCore ont plutôt leur place dans la communaut�
 
 ## Publication et déploiement
 
-- **DigitalOcean Kubernetes** héberge la [carte Belgique](https://mesh.arborisis.com), les API et l’historique SQLite. Le workflow `doks.yml` teste, publie et déploie chaque version de `main`. Voir le [guide DOKS](deploy/doks/README.md).
+- L’origine de [BeMeshLink](https://bemeshlink.app) tourne sur le serveur maison. Cloudflare termine le HTTPS et DigitalOcean conserve les données. Voir le [guide de déploiement](deploy/home/README.md).
 - **GitHub Pages** publie la redirection vers la carte Belgique lors d’un changement à cette page ou au workflow `pages.yml`.
 
 Ne commitez jamais `data/`, `site/`, `config.json`, `.env`, ni les fichiers `*.tfstate` et `*.tfplan`.

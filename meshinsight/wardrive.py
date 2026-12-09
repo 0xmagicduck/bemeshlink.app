@@ -50,13 +50,15 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import database
 from . import accel, decoder
+from .belgium import PORTAL
 from .ed25519 import verify as ed_verify
 from .geo import haversine_km
 from .radio import Phi, mean_snr, p_open
 from .terrain import HANDHELD_HEIGHT_M
 
-UPLOAD_URL = "https://brumesh.arborisis.com/api/v1/wardrive"     # where the dashboards send contributors
+UPLOAD_URL = PORTAL + "api/v1/wardrive"     # where the dashboards send contributors
 PUBLIC_KEY = "brumesh"          # anyone may wardrive: MeshMapper only forwards with a non-empty key
 PUBLIC_RATE = 30                # posts a minute per client with a public key (the app posts every 15 s)
 ITEM_TYPES = ("TX", "RX", "DISC", "TRACE", "DEFER", "SCOPES")
@@ -274,14 +276,18 @@ class WardriveStore:
 
     def __init__(self, path: str | Path, readonly: bool = False):
         self.path = Path(path)
-        if readonly:
+        self.schema = database.schema_for(path)
+        if self.schema:
+            self.conn = database.Postgres(self.schema, readonly=readonly)
+        elif readonly:
             self.conn = sqlite3.connect(self.path.resolve(strict=True).as_uri() + "?mode=ro", uri=True,
                                         check_same_thread=False, timeout=30)
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
             self.conn.executescript(SCHEMA)
-        self.conn.row_factory = sqlite3.Row
+        if not self.schema:
+            self.conn.row_factory = sqlite3.Row
         self.lock = threading.Lock()
 
     def close(self):
@@ -300,25 +306,27 @@ class WardriveStore:
                 out["reasons"][str(exc)] = out["reasons"].get(str(exc), 0) + 1
         with self.lock, self.conn:
             for row, hears in rows:
-                cur = self.conn.execute(
-                    "INSERT OR IGNORE INTO samples(uid, received, via, contributor, contact, session, type, ts, lat, lon, altitude,"
+                sample_id = database.inserted_id(self.conn,
+                    "INSERT INTO samples(uid, received, via, contributor, contact, session, type, ts, lat, lon, altitude,"
                     " altitude_ref, noisefloor, power_w, external_antenna, radio_freq, iata, ok, item_json)"
                     " VALUES (:uid, :received, :via, :contributor, :contact, :session, :type, :ts, :lat, :lon, :altitude,"
-                    " :altitude_ref, :noisefloor, :power_w, :external_antenna, :radio_freq, :iata, :ok, :item_json)",
+                    " :altitude_ref, :noisefloor, :power_w, :external_antenna, :radio_freq, :iata, :ok, :item_json) ON CONFLICT(uid) DO NOTHING",
                     {**row, "received": now, "via": via, "session": session})
-                if not cur.rowcount:
+                if sample_id is None:
                     out["duplicates"] += 1
                     continue
                 out["accepted"] += 1
                 for h in hears:
                     self.conn.execute("INSERT INTO hears(sample_id, kind, hop, pubkey, snr, rssi, remote_snr) VALUES (?,?,?,?,?,?,?)",
-                                      (cur.lastrowid, h["kind"], h.get("hop"), h.get("pubkey"), h.get("snr"), h.get("rssi"),
+                                      (sample_id, h["kind"], h.get("hop"), h.get("pubkey"), h.get("snr"), h.get("rssi"),
                                        h.get("remote_snr")))
         return out
 
     # sessions of the native API
     def open_session(self, public_key: str, contributor: str, who: str | None, iata: str, now: float, meta: dict) -> dict:
         with self.lock, self.conn:
+            if self.schema:
+                self.conn.execute("BEGIN IMMEDIATE")
             row = self.conn.execute("SELECT * FROM sessions WHERE public_key=? AND closed IS NULL AND expires>? ORDER BY created DESC LIMIT 1",
                                     (public_key, now)).fetchone()
             if row:
@@ -347,7 +355,8 @@ class WardriveStore:
     def touch(self, sid: str, now: float, counter: int | None = None) -> float:
         expires = now + SESSION_TTL_S
         with self.lock, self.conn:
-            self.conn.execute("UPDATE sessions SET expires=?, counter=max(counter, ?) WHERE id=?", (expires, counter or 0, sid))
+            greatest = "GREATEST" if self.schema else "MAX"
+            self.conn.execute(f"UPDATE sessions SET expires=?, counter={greatest}(counter, ?) WHERE id=?", (expires, counter or 0, sid))
         return expires
 
     def close_session(self, sid: str, now: float):

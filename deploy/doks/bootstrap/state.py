@@ -39,8 +39,12 @@ def quick_check(db, path):
         raise ValueError(f'Intégrité SQLite invalide pour {path}')
 
 
+def sqlite_file(path):
+    return path.suffix == '.db' and path.name != 'mosquitto.db'
+
+
 def copy(path, target):
-    if path.suffix == '.db':
+    if sqlite_file(path):
         with contextlib.closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=60)) as src:
             with contextlib.closing(sqlite3.connect(target)) as dst:
                 src.backup(dst, pages=4096)
@@ -66,7 +70,7 @@ def export(root, bundle):
                 try:
                     copy(path, dest)
                 except FileNotFoundError:
-                    if path.suffix == '.db':
+                    if sqlite_file(path):
                         raise
                     continue  # transient publisher scratch files in an online rehearsal
                 files[relative.as_posix()] = digest(dest)
@@ -78,7 +82,7 @@ def export(root, bundle):
             archive.add(manifest, arcname='manifest.json')
             for name in files:
                 archive.add(stage / name, arcname=name)
-    print(f'{len(files)} fichiers exportés, dont {sum(name.endswith(".db") for name in files)} bases SQLite')
+    print(f'{len(files)} fichiers exportés, dont {sum(sqlite_file(Path(name)) for name in files)} bases SQLite')
 
 
 def stage(bundle, root):
@@ -103,7 +107,7 @@ def stage(bundle, root):
                 shutil.copyfileobj(source, destination)
             if digest(path) != files[member.name]:
                 raise ValueError(f'Empreinte invalide pour {part}')
-            if path.suffix == '.db':
+            if sqlite_file(path):
                 with contextlib.closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
                     quick_check(db, part)
             path.chmod(0o640 if 'site' in part.parts else 0o600)

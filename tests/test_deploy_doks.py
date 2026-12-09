@@ -6,13 +6,21 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-from deploy.doks import modal_prune
+from deploy.doks import modal_prune, runtime
 from deploy.doks.bootstrap import state
 from meshinsight import recon
 from meshinsight.archive import restore, snapshot
 
 
 class DoksTests(unittest.TestCase):
+    def test_home_tunnel_serves_one_national_site(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'GENERATED', Path(tmp)):
+            runtime.caddy(tunnel=True)
+            caddyfile = (Path(tmp) / 'Caddyfile').read_text()
+        sites = [line for line in caddyfile.splitlines() if line.startswith('http://')]
+        self.assertEqual(sites, ['http://bemeshlink.app:8780 {'])
+        self.assertIn('import mesh-private-mqtt', caddyfile)
+
     def test_modal_prune_keeps_recent_releases_of_each_family(self):
         def app(i, name, created, state='deployed'):
             return {'app_id': f'ap-{i}', 'description': name, 'state': state, 'created_at': created}
@@ -36,6 +44,8 @@ class DoksTests(unittest.TestCase):
             (root / 'data').mkdir()
             (root / 'scan/cache').mkdir(parents=True)
             (root / 'scan/cache/model').touch()
+            (root / 'mqtt').mkdir()
+            (root / 'mqtt/mosquitto.db').write_bytes(b'mosquitto persistence\x00')
             with closing(sqlite3.connect(root / 'data/mesh.db')) as db:
                 db.execute('PRAGMA journal_mode=wal')
                 db.execute('CREATE TABLE test (value TEXT)')
@@ -46,6 +56,7 @@ class DoksTests(unittest.TestCase):
             with closing(sqlite3.connect(root / 'restore/data/mesh.db')) as db:
                 self.assertEqual(db.execute('SELECT value FROM test').fetchall(), [('réception',)])
             self.assertFalse((root / 'restore/scan/cache/model').exists())
+            self.assertEqual((root / 'restore/mqtt/mosquitto.db').read_bytes(), b'mosquitto persistence\x00')
 
     def test_auxiliary_archives_restore_each_supported_database(self):
         for names in (('subscriptions',), ('receptions', 'heartbeats', 'observers', 'counters'),

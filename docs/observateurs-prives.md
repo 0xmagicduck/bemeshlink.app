@@ -60,7 +60,7 @@ Réglages côté carte (port série à 115200 bauds). Les cartes sans PSRAM, com
 
 ```
 set mqtt1.preset custom
-set mqtt1.server wss://brumesh.arborisis.com:443/mqtt
+set mqtt1.server wss://bemeshlink.app:443/mqtt
 set mqtt1.username obs-be-bru-arb-obs01
 set mqtt1.password <mot de passe du compte>
 set mqtt1.topic brumesh/private/{device}/{type}
@@ -95,7 +95,7 @@ L’exposition d’un observateur vient uniquement de ses heartbeats. Elle couvr
 
 ## Mise en place
 
-1. **Broker.** En production, `deploy/digitalocean/private-broker.sh` installe Mosquitto sur le serveur d’origine, à l’écoute de la boucle locale seulement : les observateurs passent par `wss://brumesh.arborisis.com/mqtt` (TLS sur le Droplet, WireGuard, puis Caddy), l’ingestion par `127.0.0.1:1883`. Voir [deploy/digitalocean/README.md](../deploy/digitalocean/README.md). Ailleurs, un Mosquitto privé en TLS, un compte par observateur et un compte pour l’ingestion, avec une ACL qui limite chacun à son sujet :
+1. **Broker.** En production, `deploy/digitalocean/private-broker.sh` installe Mosquitto sur le serveur d’origine, à l’écoute de la boucle locale seulement : les observateurs passent par `wss://bemeshlink.app/mqtt` (TLS sur le Droplet, WireGuard, puis Caddy), l’ingestion par `127.0.0.1:1883`. Voir [deploy/digitalocean/README.md](../deploy/digitalocean/README.md). Ailleurs, un Mosquitto privé en TLS, un compte par observateur et un compte pour l’ingestion, avec une ACL qui limite chacun à son sujet :
    ```
    user heltec-terrasse
    topic write brumesh/private/bru-terrasse-heltec/#

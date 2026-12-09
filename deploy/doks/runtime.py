@@ -61,6 +61,7 @@ def refresh_dashboard():
             report = json.load(stream)
     except (FileNotFoundError, json.JSONDecodeError):
         return
+    report['meta']['region']['brand'] = REGIONS['be']['brand']
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
         render(report, stage / 'index.html')
@@ -74,18 +75,47 @@ def refresh_dashboard():
             (stage / name).replace(folder / name)
 
 
-def caddy():
+def caddy(tunnel=False):
     shared = (DEPLOY / 'mesh.caddy').read_text()
+    national_host = f"{REGIONS['be']['host']}.{DOMAIN}"
     national, brussels = PORTS['be'], PORTS['be-bru']
     hosts = ', '.join(f"{area['host']}.{DOMAIN}" for code, area in REGIONS.items() if code not in PORTS)
-    blocks = ["{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n",
-              "http://:8080 {\n\trespond /runtime-ready 200\n}\n", shared,
-              f'''{REGIONS['be']['host']}.{DOMAIN} {{
+    if tunnel:
+        global_options = ("{\n\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
+                          "\tservers {\n\t\ttrusted_proxies static 127.0.0.1/32\n"
+                          "\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n")
+        shared = shared.replace('trusted_proxies 10.77.0.1/32', 'header_up X-Forwarded-For {client_ip}')
+        blocks = [global_options, shared, f'''http://{DOMAIN}:8780 {{
+    handle /en {{
+        rewrite * /index.en.html
+        file_server
+    }}
+    handle /nl {{
+        root * {GENERATED}
+        rewrite * /belgium.nl.html
+        file_server
+    }}
+    import mesh-dashboard {site('be')} {national}
+    import mesh-regional-health {national}
+    import mesh-home index.html
+    import mesh-private-mqtt
+}}
+''']
+        write_caddy(blocks)
+        return
+    global_options = "{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
+    ready_port = 8080
+    blocks = [global_options, f"http://:{ready_port} {{\n\trespond /runtime-ready 200\n}}\n", shared,
+              f'''{national_host} {{
     @wards {{
         method POST OPTIONS
         path /api/v1/wardrive /api/v1/wardrive/ /wardrive-api.php/*
     }}
     handle @wards {{
+        reverse_proxy 127.0.0.1:{brussels}
+    }}
+    @scanAdmin path /scan-viewer.html /api/v1/scan/admin/*
+    handle @scanAdmin {{
         reverse_proxy 127.0.0.1:{brussels}
     }}
     handle /en {{
@@ -100,6 +130,7 @@ def caddy():
     import mesh-dashboard {site('be')} {national}
     import mesh-regional-health {national}
     import mesh-home index.html
+    import mesh-private-mqtt
 }}
 {REGIONS['be-bru']['host']}.{DOMAIN} {{
     @push path /api/v1/push /api/v1/push/*
@@ -129,6 +160,10 @@ def caddy():
     }}
 }}
 ''']
+    write_caddy(blocks)
+
+
+def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'retire-sw.js').write_bytes(Path('deploy/doks/pages/sw.js').read_bytes())
     (GENERATED / 'belgium.nl.html').write_text('''<!doctype html>
@@ -146,12 +181,14 @@ def api_args(code, port, scan_enabled):
     args = [*MESH, 'serve', '--port', str(port), '--report', str(site(code) / 'report.json'),
             '--region-code', code]
     if code == 'be-bru':
-        args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--scan-admin']
+        args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--scan-admin',
+                 '--public-origin', origin('be-bru')]
     else:
         args += ['--public-origin', origin(code), '--mcp-origin', origin(code), '--brand', REGIONS[code]['brand']]
         if os.environ.get('MESHINSIGHT_VAPID_PUBLIC'):
             args += ['--push-db', str(DATA / 'push.db'),
-                     '--push-origin', origin(code), '--push-origin', origin('be-bru')]
+                     '--push-origin', origin(code), '--push-origin', origin('be-bru'),
+                     '--push-origin', f"https://{REGIONS['be']['host']}.{DOMAIN}"]
     if scan_enabled:
         args += ['--scan-db', str(SCAN)]
     return args

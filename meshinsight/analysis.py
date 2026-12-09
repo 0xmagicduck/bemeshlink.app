@@ -1,6 +1,7 @@
 """Packet-level analysis pipeline: store -> evidence -> metrics -> report dict."""
 from __future__ import annotations
 
+from . import database
 from .parallel import ordered_map
 from .resolve import solve_job
 
@@ -9,7 +10,6 @@ import json
 import math
 import random
 import re
-import sqlite3
 import statistics
 import sys
 import time
@@ -1310,7 +1310,7 @@ class Analyzer:
             try:
                 self._wardrive_data = WD.load(path, self.region_center, self.region_radius + float(o["margin_km"]),
                                               self.now - float(o["days"]) * 86400, self.now + 600)
-            except (OSError, sqlite3.Error):
+            except (OSError, *database.errors()):
                 return None
         return self._wardrive_data
 
@@ -2605,19 +2605,21 @@ def backfill_link_history(store: Store, cfg: dict, days: int | None = None, now:
 def persist(store: Store, analyzer: Analyzer, report: dict):
     """Save the run, per-node history and hourly aggregates (baselines for later runs)."""
     c = store.conn
-    cur = c.execute("INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,?,?,?)",
+    run_id = database.inserted_id(c, "INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,?,?,?)",
                     (report["meta"]["generated"], report["score"]["value"],
                      json.dumps(report["score"]["pillars"]),
                      json.dumps({"counts": report["meta"]["counts"], "ci": report["score"]["ci"],
                                  "score_method": report["score"].get("method")})))
-    run_id = cur.lastrowid
-    for n in report["nodes"]:
-        if n["region"]:
-            c.execute("INSERT OR REPLACE INTO node_history VALUES (?,?,?,?,?,?,?,?)",
-                      (run_id, n["pk"], n["p_alive"], n["relays_1h"], n["relays_24h"], n["tx_index"], n["status"], n["importance"]))
+    c.executemany("""INSERT INTO node_history VALUES (?,?,?,?,?,?,?,?)
+                     ON CONFLICT(run_id, pubkey) DO UPDATE SET p_alive=excluded.p_alive,
+                       relays_1h=excluded.relays_1h, relays_24h=excluded.relays_24h, tx_index=excluded.tx_index,
+                       status=excluded.status, importance=excluded.importance""",
+                  [(run_id, n["pk"], n["p_alive"], n["relays_1h"], n["relays_24h"],
+                    n["tx_index"], n["status"], n["importance"]) for n in report["nodes"] if n["region"]])
     # hourly aggregates for complete hours inside the window
     t = report["traffic"]
     cur_hour = int(analyzer.data_now // 3600)
+    hourly = []
     for i, h in enumerate(t["hours"]):
         hr = h // 3600
         if hr >= cur_hour or h < analyzer.t0 or not analyzer.n_obs:
@@ -2626,7 +2628,7 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
             ("network_packets", "network", "packets"), ("region_packets", "region", "region_packets"),
             ("region_relays", "region", "region_relays_utc"), ("region_airtime_s", "region", "region_airtime_s"),
         ):
-            c.execute("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", (hr, scope, key, t["series"][metric][i]))
+            hourly.append((hr, scope, key, t["series"][metric][i]))
     per_node = defaultdict(lambda: defaultdict(float))
     for pk in analyzer.region_relays if analyzer.n_obs else ():
         for (ts, cf, _o) in analyzer.relay_events.get(pk, {}).values():
@@ -2636,7 +2638,9 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
     first_full = math.ceil(analyzer.t0 / 3600)
     for pk in analyzer.region_relays:
         for hr in range(first_full, cur_hour):
-            c.execute("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", (hr, pk, "events", per_node[pk].get(hr, 0.0)))
+            hourly.append((hr, pk, "events", per_node[pk].get(hr, 0.0)))
+    c.executemany("INSERT INTO hourly VALUES (?,?,?,?) ON CONFLICT(hour, scope, metric) "
+                  "DO UPDATE SET value=excluded.value", hourly)
     # learned model state (warm starts): the analysis computes it, only this function writes it
     for name, value in analyzer.persist_out.items():
         if name == "link_day":

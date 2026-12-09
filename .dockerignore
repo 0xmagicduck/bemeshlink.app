@@ -16,3 +16,10 @@
 !deploy/doks/bootstrap/state.py
 **/__pycache__/
 **/*.pyc
+!deploy/doks/pages/
+!deploy/doks/pages/sw.js
+!deploy/doks/chart/
+!deploy/doks/chart/files/
+!deploy/doks/chart/files/mosquitto.conf
+!deploy/home/
+!deploy/home/*.py

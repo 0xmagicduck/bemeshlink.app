@@ -44,6 +44,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import database
 from .geo import haversine_km
 
 RECEIVED, QUEUED, PROCESSING, DONE, RESCAN, FAILED = "received", "queued", "processing", "done", "rescan", "failed"
@@ -163,18 +164,21 @@ class ScanStore:
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30, isolation_level=None)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA busy_timeout=30000")
-        self.conn.executescript(SCHEMA)
+        self.schema = database.schema_for(path)
         self.lock = threading.RLock()
-        with self.tx():
-            # columns added after the first deployment
-            have = {r["name"] for r in self.conn.execute("PRAGMA table_info(scans)")}
-            for column, kind in (("region", "TEXT"),):
-                if column not in have:
-                    self.conn.execute(f"ALTER TABLE scans ADD COLUMN {column} {kind}")
+        if self.schema:
+            self.conn = database.Postgres(self.schema, immediate=True)
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30, isolation_level=None)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA busy_timeout=30000")
+            self.conn.executescript(SCHEMA)
+            with self.tx():
+                # columns added after the first deployment
+                have = {r["name"] for r in self.conn.execute("PRAGMA table_info(scans)")}
+                if "region" not in have:
+                    self.conn.execute("ALTER TABLE scans ADD COLUMN region TEXT")
         with self.tx():
             row = self.conn.execute("SELECT v FROM meta WHERE k='secret'").fetchone()
             if row is None:
@@ -191,7 +195,11 @@ class ScanStore:
         class _Tx:
             def __enter__(self):
                 store.lock.acquire()
-                store.conn.execute("BEGIN IMMEDIATE")
+                try:
+                    store.conn.execute("BEGIN IMMEDIATE")
+                except BaseException:
+                    store.lock.release()
+                    raise
                 return store.conn
 
             def __exit__(self, exc_type, *_):
@@ -254,7 +262,8 @@ class ScanStore:
     def release(self, sid: str, worker: str, reason: str, now: float) -> bool:
         """Back to the queue without spending an attempt (the worker lacked disk space)."""
         with self.tx() as c:
-            ok = c.execute("UPDATE scans SET state=?, attempts=max(0, attempts-1), lease_until=NULL, worker=NULL"
+            ok = c.execute("UPDATE scans SET state=?, attempts=CASE WHEN attempts>0 THEN attempts-1 ELSE 0 END, "
+                           "lease_until=NULL, worker=NULL"
                            " WHERE id=? AND state=? AND worker=?", (QUEUED, sid, PROCESSING, worker)).rowcount == 1
             if ok:
                 self.log(c, sid, "released", {"reason": reason}, now)

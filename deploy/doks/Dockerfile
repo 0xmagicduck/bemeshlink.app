@@ -10,11 +10,13 @@ RUN cp --no-preserve=xattr /tmp/caddy-distribution /usr/local/bin/caddy && rm /t
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY meshinsight ./meshinsight
-RUN pip install --no-cache-dir '.[mqtt,push,remote]' 'numpy>=1.26,<3' 'scipy>=1.11,<2' 'xgboost-cpu>=2,<4' 'boto3>=1.38,<2'
+RUN pip install --no-cache-dir '.[mqtt,push,remote,postgres]' 'numpy>=1.26,<3' 'scipy>=1.11,<2' 'xgboost-cpu>=2,<4' 'boto3>=1.38,<2'
 COPY deploy/digitalocean/regions.py deploy/digitalocean/spaces.py deploy/digitalocean/check.py deploy/digitalocean/mesh.caddy ./deploy/digitalocean/
 COPY deploy/doks/runtime.py ./deploy/doks/runtime.py
 COPY deploy/doks/pages/sw.js ./deploy/doks/pages/sw.js
 COPY deploy/doks/bootstrap/state.py ./deploy/doks/bootstrap/state.py
+COPY deploy/home/ ./deploy/home/
+COPY deploy/doks/chart/files/mosquitto.conf ./deploy/doks/chart/files/mosquitto.conf
 ENV PYTHONPATH=/app
 USER 10001:10001
 ENTRYPOINT ["/usr/bin/tini", "--", "python", "deploy/doks/runtime.py"]

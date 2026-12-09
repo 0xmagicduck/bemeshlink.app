@@ -1,6 +1,6 @@
 #!/bin/sh
 # Private observers pilot (meshinsight/privobs.py, docs/observateurs-prives.md): the MQTT broker on the origin.
-# Mosquitto listens on the loopback only. Observers reach it as wss://brumesh.arborisis.com/mqtt (TLS on the
+# Mosquitto listens on the loopback only. Observers reach it as wss://brumesh.bemeshlink.app/mqtt (TLS on the
 # Droplet, WireGuard, then Caddy here: mesh.caddy, mesh-private-mqtt); the ingest uses 127.0.0.1:1883.
 # Run as root:
 #   sh private-broker.sh setup                    Mosquitto, its configuration and the ingest account
@@ -40,7 +40,7 @@ setup)
     /usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || apt-get install -y --no-install-recommends python3-paho-mqtt
     cat > "$CONF" <<'EOF'
 # BruMesh private observers pilot (deploy/digitalocean/private-broker.sh). Loopback only: observers come
-# through Caddy (wss://brumesh.arborisis.com/mqtt), the ingest through 1883.
+# through Caddy (wss://brumesh.bemeshlink.app/mqtt), the ingest through 1883.
 per_listener_settings false
 allow_anonymous false
 password_file /etc/mosquitto/brumesh-private.passwd

@@ -119,7 +119,7 @@ class TestPublishedAccess(unittest.TestCase):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
-            self.assertIn(f'<link rel="canonical" href="https://mesh.arborisis.com/{suffix}">', page)
+            self.assertIn(f'<link rel="canonical" href="https://bemeshlink.app/{suffix}">', page)
             self.assertIn(f'<a href="{page_name}">{label}</a>', page)
 
     def test_theme_embeds_the_font_and_night_radio_palette(self):
