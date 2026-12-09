@@ -33,4 +33,9 @@ exec docker run "$@" --name brumesh-origin --network host --read-only \
     --mount "type=bind,src=$config/broker,dst=/etc/brumesh-broker-auth,readonly" \
     --mount "type=bind,src=$config/vapid,dst=/etc/brumesh-vapid,readonly" \
     --mount "type=bind,src=$config/pg-ca.crt,dst=/etc/brumesh/pg-ca.crt,readonly" \
-    --entrypoint /usr/bin/tini "$image" -g -- python deploy/home/run.py
+    --entrypoint /usr/bin/tini "$image" -g -- sh -c '
+        if [ "$BRUMESH_REHEARSAL" = 0 ]; then
+            exec python deploy/home/run.py >/tmp/bemeshlink-runtime.log 2>&1
+        fi
+        exec python deploy/home/run.py
+    '

@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -17,6 +18,17 @@ from meshinsight.database import schema_for
 RUN = (sys.executable, 'deploy/doks/runtime.py')
 
 
+def wait_for_broker(process):
+    until = time.monotonic() + 10
+    while process.poll() is None and time.monotonic() < until:
+        try:
+            with socket.create_connection(('127.0.0.1', 1883), timeout=0.25):
+                return
+        except OSError:
+            time.sleep(0.25)
+    raise RuntimeError('The local MQTT broker did not start')
+
+
 def loop():
     if not schema_for(runtime.DATA / 'mesh.db'):
         raise ValueError('The home origin requires a PostgreSQL connection')
@@ -24,26 +36,38 @@ def loop():
         raise ValueError('Mount a dedicated tmpfs at /srv/brumesh')
     runtime.initialize()
     runtime.caddy(tunnel=True)
-    for group in ('be', 'assets'):
-        sync(group)
+    sync('be')
     runtime.refresh_dashboard()
-    broker = runtime.ROOT / 'mqtt/mosquitto.conf'
-    broker.write_text(Path('deploy/doks/chart/files/mosquitto.conf').read_text())
     rehearsal = os.environ.get('BRUMESH_REHEARSAL') == '1'
     scan = load_config(runtime.CONFIG)['street_scan']['enabled']
     api = runtime.api_args('be', runtime.PORTS['be'], scan)
     api += ['--wardrive-db', str(runtime.DATA / 'wardrive.db'), '--scan-admin']
-    services = [api, ('caddy', 'run', '--config', '/generated/Caddyfile', '--adapter', 'caddyfile')]
-    if not rehearsal:
-        services += [('mosquitto', '-c', str(broker)), (*RUN, 'ingest'), (*RUN, 'scan')]
-    periods = {'collect': 900, 'national': 1800, 'scan-cleanup': 1800}
-    tick = time.monotonic()
-    due = {name: tick + delay for name, delay in zip(periods, (2, 60, 300))}
-    jobs = {}
+    services = []
     children = []
+
+    def launch(command):
+        child = subprocess.Popen(command)
+        children.append(child)
+        services.append(command)
+        return child
+
+    jobs = {}
     try:
-        for command in services:
-            children.append(subprocess.Popen(command))
+        launch(api)
+        launch(('caddy', 'run', '--config', '/generated/Caddyfile', '--adapter', 'caddyfile'))
+        if not rehearsal:
+            sync('assets')
+            broker = runtime.ROOT / 'mqtt/mosquitto.conf'
+            broker.write_text(Path('deploy/doks/chart/files/mosquitto.conf').read_text())
+            wait_for_broker(launch(('mosquitto', '-c', str(broker))))
+            launch((*RUN, 'ingest'))
+            if scan:
+                launch((*RUN, 'scan'))
+        periods = {'collect': 900, 'national': 1800}
+        if scan:
+            periods['scan-cleanup'] = 1800
+        tick = time.monotonic()
+        due = {name: tick + delay for name, delay in zip(periods, (2, 60, 300))}
         while True:
             for command, child in zip(services, children):
                 if (result := child.poll()) is not None:

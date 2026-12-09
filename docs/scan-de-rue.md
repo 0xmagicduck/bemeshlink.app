@@ -35,9 +35,9 @@ Les photos ne transitent pas par le serveur maison à l’envoi. Le worker les t
 
 ## Tous les tableaux de bord
 
-La page est servie par l’API de chaque instance : bemeshlink.app et les 13 domaines régionaux (`belgium-regions.json`). Toutes partagent la même file (`/srv/brumesh/scan/scan.db`), le même bucket et le même worker, donc un seul scan à la fois pour toute la Belgique. Les quotas par personne et la limite de scans en file valent pour l’ensemble.
+La page et le visualiseur sont servis par l’API nationale sur `bemeshlink.app`. PostgreSQL conserve la file commune et les métadonnées. Les photos et les résultats restent dans le bucket du pilote. Le worker traite un scan à la fois et les quotas s’appliquent à l’échelle de la Belgique.
 
-- **Région.** Chaque instance refuse les photos prises hors de sa région (plus `margin_km`), et enregistre son code de région sur le scan. bemeshlink.app utilise la Région de Bruxelles-Capitale (`--region-code be-bru`, 10 km de rayon) ; la périphérie flamande relève de vbrmesh.
+- **Région.** L’API vérifie la zone nationale et enregistre le code `be` sur le scan.
 - **CORS.** Il liste les 14 origines, une par domaine. `tests/test_deploy.py` échoue si `scan-cors.xml` ne correspond plus à `belgium-regions.json` : après l’ajout d’un domaine, réappliquez le fichier au bucket.
 - **Cible LiDAR.** L’obstruction vers la cible (BE-BRU-ARB01) n’est calculée que pour un scan à moins de `target_max_km` (5 km). Plus loin, le worker ne donne que la géométrie de la rue.
 - **Wallonie.** Le DHMV II couvre la Flandre et Bruxelles. En Wallonie, la référence LiDAR est indisponible (`lidar.status`), et le reste du contrôle qualité s’applique.
