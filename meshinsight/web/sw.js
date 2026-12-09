@@ -1,7 +1,7 @@
 /* Each installation has its own cache, including on hosted project subpaths. */
 const root = new URL(self.registration.scope);
 const prefix = `brumesh:${root.pathname}:`;
-const cacheName = prefix + "v6";
+const cacheName = prefix + "v7";
 const shell = ["index.html", "index.en.html", "manifest.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
 const asset = (path) => new URL(path, root).href;
 

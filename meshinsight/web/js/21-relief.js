@@ -14,27 +14,52 @@
     if (!ctx || !grid) return;
     host.appendChild(canvas);
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const R = reg.radius_km * 1.28;                       // km shown around the centre
-    const kx = 111.32 * Math.cos(reg.lat * Math.PI / 180), ky = 110.57;
+    // A Belgian area is framed on its borders and drawn as its own silhouette: only the ridges
+    // inside the outline are traced, the outline lies draped over them. Anywhere else the relief
+    // is a disc around the region's centre, with range rings.
+    const outline = Array.isArray(reg.outline) && reg.outline.length ? reg.outline : null;
+    let lat0 = reg.lat, lon0 = reg.lon, hx, hy;
+    if (outline) {
+      let s = 90, n = -90, w = 180, e = -180;
+      for (const ring of outline) for (const [la, lo] of ring) { s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo); }
+      lat0 = (s + n) / 2; lon0 = (w + e) / 2;
+      hx = ((e - w) / 2) * 111.32 * Math.cos(lat0 * Math.PI / 180) * 1.03; hy = ((n - s) / 2) * 110.57 * 1.03;
+    }
+    const kx = 111.32 * Math.cos(lat0 * Math.PI / 180), ky = 110.57;
+    const R = outline ? Math.max(hx, hy) : reg.radius_km * 1.28;   // km shown around the centre
+    if (!outline) hx = hy = R;
+    const rings = outline ? outline.map((ring) => ring.map(([la, lo]) => [(lo - lon0) * kx, (la - lat0) * ky])) : [];
+    function inside(x, y) {
+      if (!outline) return x * x + y * y <= R * R;
+      let odd = false;
+      for (const ring of rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j];
+        if ((yi > y) !== (yj > y) && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) odd = !odd;
+      }
+      return odd;
+    }
     const C = {
       stage: cssv("--stage"), ink: cssv("--ink"), ink2: cssv("--ink-2"), ring: cssv("--ring"),
       signal: cssv("--coverage"), accent: cssv("--accent"), bridge: cssv("--s2"), sans: cssv("--sans"),
     };
     // ---- the ridges: ROWS lines of COLS samples over the disc, heights filled once the grid is read
-    const ROWS = 58, COLS = 92, step = (2 * R) / (COLS - 1);
+    const ROWS = outline ? 76 : 58, COLS = outline ? Math.min(150, Math.round(ROWS * 1.5 * hx / hy)) : 92;
+    const step = (2 * hx) / (COLS - 1);
     const rows = [];
     for (let r = 0; r < ROWS; r++) {
-      const y = R - (2 * R * r) / (ROWS - 1);           // north first: drawn back to front
-      const half = Math.sqrt(Math.max(0, R * R - y * y));
+      const y = hy - (2 * hy * r) / (ROWS - 1);         // north first: drawn back to front
+      const half = outline ? hx : Math.sqrt(Math.max(0, R * R - y * y));
       const n = Math.max(2, Math.round((2 * half) / step) + 1);
-      rows.push({ y, xs: Float32Array.from({ length: n }, (_, i) => -half + (2 * half * i) / (n - 1)), p: new Float32Array(n) });
+      const xs = Float32Array.from({ length: n }, (_, i) => -half + (2 * half * i) / (n - 1));
+      rows.push({ y, xs, p: new Float32Array(n), in: Uint8Array.from(xs, (x) => (outline ? inside(x, y) : 1)) });
     }
+    if (outline && !rows.some((row) => row.in.some(Boolean))) return;
     let field = null;                                     // p over the grid (0..1), row 0 = north
     const [[south, west], [north, east]] = grid.bounds;
     const N = grid.size;
     function pAt(x, y) {
       if (!field) return 0;
-      const lat = reg.lat + y / ky, lon = reg.lon + x / kx;
+      const lat = lat0 + y / ky, lon = lon0 + x / kx;
       const fi = ((north - lat) / (north - south)) * N - 0.5, fj = ((lon - west) / (east - west)) * N - 0.5;
       if (fi < 0 || fj < 0 || fi > N - 1 || fj > N - 1) return 0;
       const i = Math.floor(fi), j = Math.floor(fj), di = fi - i, dj = fj - j;
@@ -56,7 +81,8 @@
         }
         field[i * N + j] = sum / w;
       }
-      for (const row of rows) for (let i = 0; i < row.xs.length; i++) row.p[i] = pAt(row.xs[i], row.y);
+      for (const row of rows) for (let i = 0; i < row.xs.length; i++) row.p[i] = row.in[i] ? pAt(row.xs[i], row.y) : 0;
+      drape = rings.map((ring) => ring.map(([x, y]) => [x, y, pAt(x, y)]));
       for (const m of masts) m.p = pAt(m.x, m.y);
       riseFrom = performance.now();
       wake();
@@ -65,18 +91,25 @@
     const masts = [], byPk = new Map();
     for (const n of D.nodes) {
       if (!n.region || n.status === "retired" || !Number.isFinite(n.lat) || !Number.isFinite(n.lon) || Math.abs(n.lat) < 0.01) continue;
-      const x = (n.lon - reg.lon) * kx, y = (n.lat - reg.lat) * ky;
-      if (x * x + y * y > R * R) continue;
+      const x = (n.lon - lon0) * kx, y = (n.lat - lat0) * ky;
+      if (outline ? Math.abs(x) > hx || Math.abs(y) > hy : x * x + y * y > R * R) continue;
       const status = st(n.status);
       const m = { n, x, y, p: 0, color: cssv(status.color), shape: status.shape, flash: 0, sx: 0, sy: 0 };
       masts.push(m);
       byPk.set(n.pk, m);
     }
     masts.sort((a, b) => b.y - a.y);
-    const links = [];
+    let links = [];
     for (const e of D.edges || []) {
       const a = byPk.get(e.a), b = byPk.get(e.b);
       if (a && b && e.live !== false) links.push({ a, b, w: e.w || 1, bridge: !!e.bridge, d: Math.hypot(a.x - b.x, a.y - b.y) });
+    }
+    // the busiest links only: thousands of arcs (the whole country) fog the relief into a haze;
+    // bridges stay, they are what holds the mesh together
+    const LINKS_MAX = 420;
+    if (links.length > LINKS_MAX) {
+      links.sort((p, q) => q.bridge - p.bridge || q.w - p.w);
+      links = links.slice(0, LINKS_MAX);
     }
     const wMax = Math.max(1, ...links.map((l) => l.w));
     const cumulative = [];
@@ -84,7 +117,13 @@
     const relays = D.summary?.relays_1h || 0;
     const perSecond = Math.min(8, Math.max(0.6, 1.2 * Math.log2(1 + relays / 60)));
     // ---- camera
-    const H = R * 0.17, MAST = R * 0.075, DIST = R * 3.1;
+    // a dense mesh (the whole country) gets shorter masts and smaller heads, or it reads as a forest
+    const dense = Math.min(1, Math.max(0.4, Math.sqrt(80 / Math.max(1, masts.length))));
+    const H = R * 0.17, MAST = R * 0.075 * dense, DIST = R * 3.1;
+    let drape = [];
+    // range rings at a round step, at most five of them; a scale bar instead for an outline
+    const ringStep = [5, 10, 20, 25, 50, 100, 200].find((s) => R / s <= 5) || 500;
+    const barKm = [5, 10, 20, 25, 50, 100].filter((s) => s <= (2 * hx) / 4).pop() || 5;
     let W = 0, Hpx = 0, dpr = 1, scale = 1, cx = 0, cy = 0, yaw = RELIEF.yaw, pitch = RELIEF.pitch;
     let cosY = 1, sinY = 0, cosP = 1, sinP = 0;
     function camera() {
@@ -103,8 +142,9 @@
       dpr = Math.min(2, devicePixelRatio || 1);
       W = Math.max(1, Math.round(box.width * dpr)); Hpx = Math.max(1, Math.round(box.height * dpr));
       canvas.width = W; canvas.height = Hpx;
-      // wide stages leave the left third to the status sentence
-      const wide = box.width >= 900;
+      // while the status sentence sits over the stage (the relief is not stacked under it),
+      // the relief keeps clear of its left third
+      const wide = getComputedStyle(host).position === "absolute";
       scale = wide ? Math.min((W * 0.64) / (2 * R), Hpx / (1.42 * R)) : Math.min(W / (2.04 * R), Hpx / (1.3 * R));
       cx = wide ? W * 0.63 : W / 2; cy = Hpx * (wide ? 0.55 : 0.42);
     }
@@ -127,10 +167,10 @@
       const [tx, ty, k] = project(m.x, m.y, z1);
       m.sx = tx; m.sy = ty;
       if (grow <= 0) return;
-      ctx.globalAlpha = 0.75;
+      ctx.globalAlpha = 0.25 + 0.5 * dense;
       ctx.strokeStyle = C.ink; ctx.lineWidth = 1 * dpr;
       ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
-      let size = (3.6 + 1.6 * k) * dpr * (m === hover ? 1.5 : 1);
+      let size = (3.6 + 1.6 * k) * dpr * (0.55 + 0.45 * dense) * (m === hover ? 1.8 : 1);
       // a repeater that is down blinks slowly: the one motion meant to be noticed
       const alert = m.n.status === "down" || m.n.status === "likely-down";
       const alpha = alert && !still ? 0.55 + 0.45 * Math.sin(now / 420) : 1;
@@ -162,9 +202,9 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, W, Hpx);
       ctx.lineJoin = "round"; ctx.lineCap = "round";
-      // range rings on the ground, every 5 km, then the rim of the disc
+      // range rings on the ground (disc only)
       ctx.globalAlpha = 1;
-      for (let r = 5; r < R; r += 5) {
+      for (let r = ringStep; !outline && r < R; r += ringStep) {
         ctx.strokeStyle = C.ring; ctx.lineWidth = 1 * dpr; ctx.setLineDash([2 * dpr, 5 * dpr]);
         ctx.beginPath();
         for (let a = 0; a <= 96; a++) { const [x, y] = project(r * Math.cos(a / 96 * Math.PI * 2), r * Math.sin(a / 96 * Math.PI * 2), 0); a ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
@@ -176,7 +216,7 @@
       for (let r = 0; r < rows.length; r++) {
         const row = rows[r];
         while (next < masts.length && masts[next].y > row.y) drawMast(masts[next++], rise, grow, now);
-        const n = row.xs.length, depthFade = 0.38 + 0.62 * (r / (rows.length - 1));
+        const n = row.xs.length, depthFade = (outline ? 0.62 : 0.38) + (outline ? 0.38 : 0.62) * (r / (rows.length - 1));
         const top = new Float32Array(2 * n);
         for (let i = 0; i < n; i++) { const [x, y] = project(row.xs[i], row.y, row.p[i] * H * rise); top[2 * i] = x; top[2 * i + 1] = y; }
         ctx.beginPath();
@@ -187,15 +227,21 @@
         ctx.globalAlpha = 1; ctx.fillStyle = C.stage; ctx.fill();
         // the faint line everywhere, then the coverage classes of the map (20 %, 50 %, 80 %)
         ctx.globalAlpha = 0.34 * depthFade; ctx.strokeStyle = C.ink2; ctx.lineWidth = 1 * dpr;
-        ctx.beginPath(); ctx.moveTo(top[0], top[1]);
-        for (let i = 1; i < n; i++) ctx.lineTo(top[2 * i], top[2 * i + 1]);
+        ctx.beginPath();
+        for (let i = 0, open = false; i < n - 1; i++) {
+          if (row.in[i] && row.in[i + 1]) {
+            if (!open) ctx.moveTo(top[2 * i], top[2 * i + 1]);
+            ctx.lineTo(top[2 * i + 2], top[2 * i + 3]);
+            open = true;
+          } else open = false;
+        }
         ctx.stroke();
         for (const [threshold, alpha, width] of [[0.2, 0.45, 1.1], [0.5, 0.75, 1.5], [0.8, 1, 2.1]]) {
           ctx.globalAlpha = alpha * depthFade; ctx.strokeStyle = C.signal; ctx.lineWidth = width * dpr;
           ctx.beginPath();
           let open = false;
           for (let i = 0; i < n - 1; i++) {
-            if (row.p[i] >= threshold && row.p[i + 1] >= threshold) {
+            if (row.in[i] && row.in[i + 1] && row.p[i] >= threshold && row.p[i + 1] >= threshold) {
               if (!open) ctx.moveTo(top[2 * i], top[2 * i + 1]);
               ctx.lineTo(top[2 * i + 2], top[2 * i + 3]);
               open = true;
@@ -205,12 +251,21 @@
         }
       }
       while (next < masts.length) drawMast(masts[next++], rise, grow, now);
+      // the borders, draped over the ridges
+      if (drape.length) {
+        ctx.globalAlpha = 0.42; ctx.strokeStyle = C.ink2; ctx.lineWidth = 1 * dpr;
+        for (const ring of drape) {
+          ctx.beginPath();
+          ring.forEach(([x, y, p], i) => { const [px, py] = project(x, y, p * H * rise); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+          ctx.closePath(); ctx.stroke();
+        }
+      }
       // links above the relief
       if (linkAlpha > 0) {
         for (const l of links) {
           const lit = hover && (l.a === hover || l.b === hover);
           const [A, M, B] = curve(l);
-          ctx.globalAlpha = linkAlpha * (lit ? 0.95 : 0.1 + 0.32 * Math.log1p(l.w) / Math.log1p(wMax));
+          ctx.globalAlpha = linkAlpha * (lit ? 0.95 : (0.1 + 0.32 * Math.log1p(l.w) / Math.log1p(wMax)) * (0.45 + 0.55 * dense));
           ctx.strokeStyle = lit ? C.accent : l.bridge ? C.bridge : C.ink2;
           ctx.lineWidth = (lit ? 1.6 : 1) * dpr;
           ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.quadraticCurveTo(M[0], M[1], B[0], B[1]); ctx.stroke();
@@ -231,8 +286,20 @@
       // north and the distance of the rings, on the near rim
       ctx.globalAlpha = 0.6; ctx.fillStyle = C.ink2; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.font = `500 ${11 * dpr}px ${C.sans}`;
-      const [nx, ny] = project(0, R * 1.07, 0); ctx.fillText(tr("N"), nx, ny);
-      for (let r = 5; r < R; r += 5) { const [x, y] = project(r * 0.72, -r * 0.72, 0); ctx.fillText(tr`${r} km`, x + 10 * dpr, y + 8 * dpr); }
+      const [nx, ny] = project(0, hy * 1.07, 0); ctx.fillText(tr("N"), nx, ny);
+      if (outline) {
+        // the bar measures the near edge, but sits in the canvas whatever the turn
+        const [p0x, p0y] = project(hx * 0.4 - barKm, -hy * 1.04, 0);
+        const [p1x, p1y] = project(hx * 0.4, -hy * 1.04, 0);
+        const len = Math.hypot(p1x - p0x, p1y - p0y), pad = 28 * dpr;
+        const bx = Math.min(W - pad, Math.max(pad + len, p1x)), by = Math.min(Hpx - 64 * dpr, Math.max(pad, p1y));
+        const ax = bx - len, ay = by;
+        ctx.strokeStyle = C.ink2; ctx.lineWidth = 1 * dpr;
+        ctx.beginPath(); ctx.moveTo(ax, ay - 4 * dpr); ctx.lineTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(bx, by - 4 * dpr); ctx.stroke();
+        ctx.fillText(tr`${barKm} km`, (ax + bx) / 2, (ay + by) / 2 + 11 * dpr);
+      } else {
+        for (let r = ringStep; r < R; r += ringStep) { const [x, y] = project(r * 0.72, -r * 0.72, 0); ctx.fillText(tr`${r} km`, x + 10 * dpr, y + 8 * dpr); }
+      }
       ctx.globalAlpha = 1;
     }
     function advance(now, dt) {

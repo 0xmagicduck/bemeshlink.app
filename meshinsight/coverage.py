@@ -323,6 +323,30 @@ def grid_bytes(grid: dict) -> bytes:
     return bytes(out)
 
 
+def inside_share(grid: dict, rings) -> dict | None:
+    """The grid's shares restricted to the cells whose centre lies inside ``rings`` (((lat, lon),
+    ...), filled even-odd): the headline coverage of a Belgian area, rather than of the disc
+    around it that the grid spans. A scanline per grid row keeps it linear in the edges."""
+    if not rings or not grid.get("data"):
+        return None
+    raw, n, step = grid_bytes(grid), grid["size"], grid["step_km"]
+    (south, west), (north, east) = grid["bounds"]
+    edges = [(a, b) for ring in rings for a, b in zip(ring, ring[1:] + ring[:1]) if a[0] != b[0]]
+    values = []
+    for r in range(n):
+        lat = north - (r + 0.5) * (north - south) / n
+        xs = sorted(a[1] + (lat - a[0]) * (b[1] - a[1]) / (b[0] - a[0]) for a, b in edges if (a[0] > lat) != (b[0] > lat))
+        for lo, hi in zip(xs[::2], xs[1::2]):
+            c0 = max(0, math.ceil((lo - west) / (east - west) * n - 0.5))
+            c1 = min(n - 1, math.floor((hi - west) / (east - west) * n - 0.5))
+            values += [raw[r * n + c] / 250 for c in range(c0, c1 + 1) if raw[r * n + c] != GRID_NODATA]
+    if not values:
+        return None
+    share = lambda t: round(sum(1 for v in values if v >= t) / len(values), 3)
+    return {"share_50": share(0.5), "share_80": share(0.8), "expected_km2": round(sum(values) * step * step, 1),
+            "area_km2": round(len(values) * step * step, 1)}
+
+
 def map_step(radius_km: float, base_km: float, engine: str, cfg: dict | None = None) -> tuple[float, int]:
     """(grid step, quadrature nodes) of the coverage map for this engine: the finest step of
     MAP_STEPS_KM within the engine's cell budget, never coarser than the configured ``grid_km``.

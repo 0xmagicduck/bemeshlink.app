@@ -16,15 +16,15 @@
     }
     const level = LEVEL[S.level] || LEVEL.warn;
     $("#home-status").innerHTML = `<span class="health-state" style="--health:var(${level.color})"><i class="beacon" aria-hidden="true"></i>${esc(level.label)}</span>
-      <p class="home-sentence">${esc(french ? S.sentence_fr : S.sentence)}</p>`;
+      <p class="home-sentence">${esc(french ? S.sentence_fr : S.sentence)}</p>${homeAreas(S.areas)}`;
     const big = (icon, label, value, note) => `<div class="kpi home-kpi" data-metric="${icon}">
       <div class="v">${value}</div><div class="k">${label}</div><div class="n">${esc(note)}</div></div>`;
     $("#home-kpis").innerHTML = [
       big("repeaters", `${term("repeater", tr("Repeaters"))} ${esc(tr("in service"))}`,
         `${fmt(S.repeaters_up, 0)} <span class="metric-total">/ ${fmt(S.repeaters_in_service, 0)}</span>`,
         S.repeaters_down ? tr`${S.repeaters_down} probably down · ${S.repeaters_uncertain} quieter than usual` : S.repeaters_uncertain ? tr`${S.repeaters_uncertain} quieter than usual` : tr("All the others work normally")),
-      big("coverage", term("coverage", tr("Estimated coverage")), pct(S.coverage_share), tr("For a handheld radio at street level")),
-      big("traffic", esc(tr("Relays in the last hour")), compact(S.relays_1h), tr("By repeaters in the region")),
+      big("coverage", term("coverage", tr("Estimated coverage")), pct(S.coverage_share), S.coverage_scope === "inside" ? tr("Share of the area where a handheld in the street reaches the mesh") : tr("For a handheld radio at street level")),
+      big("traffic", esc(tr("Relays in the last hour")), compact(S.relays_1h), tr("By the repeaters of the mesh")),
     ].join("");
     $("#home-problems").innerHTML = S.problems.length ? S.problems.map((p, index) => `<li class="home-finding ${p.severity === "critical" ? "is-critical" : "is-warning"}">
       <details${index === 0 ? " open" : ""}><summary><span class="finding-mark" aria-hidden="true">!</span>${esc(french ? p.simple_title_fr : p.simple_title)}</summary>
@@ -33,6 +33,16 @@
     $("#home-problems").onclick = (ev) => { const b = ev.target.closest("button[data-pk]"); if (b) openNode(b.dataset.pk); };
     homeMap();
     homeView();
+  }
+  // Where the repeaters are, one level below the area the site covers (the three regions for
+  // Belgium): the country-wide figures hide that most of the mesh lives in a few places.
+  function homeAreas(areas) {
+    if (!areas?.length || areas.length < 2) return "";
+    const most = Math.max(...areas.map((a) => a.in_service));
+    return `<table class="home-areas"><caption>${esc(D.meta.region.code === "be" ? tr("Repeaters up by region") : tr("Repeaters up by province"))}</caption><tbody>${areas.map((a) => `<tr>
+      <th scope="row">${esc(french ? a.name_fr : a.name)}</th>
+      <td><span class="area-bar" style="--total:${(a.in_service / most).toFixed(3)};--up:${(a.up / a.in_service).toFixed(3)}" aria-hidden="true"></span></td>
+      <td class="num">${fmt(a.up, 0)} <span class="metric-total">/ ${fmt(a.in_service, 0)}</span></td></tr>`).join("")}</tbody></table>`;
   }
   // Relief (3D, drawn from the coverage grid) or Plan (the Leaflet map, keyboard reachable):
   // the reader's choice is kept between visits.
