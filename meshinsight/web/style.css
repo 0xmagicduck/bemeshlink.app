@@ -615,3 +615,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-b
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 @media (forced-colors: active) { .dot, .legend i { forced-color-adjust: none; } }
+
+/* Public validation summaries share the dashboard table and theme tokens. */
+.assurance-totals { max-width: 42rem; margin: 16px 0; }
+.assurance-totals .r { display: flex; justify-content: space-between; gap: 20px; padding: 5px 0; border-bottom: 1px solid var(--grid); }

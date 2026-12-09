@@ -243,7 +243,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
-- **DigitalOcean Kubernetes**. La [carte Belgique](https://mesh.arborisis.com) est recalculée toutes les heures. Le cluster collecte les paquets toutes les quinze minutes, conserve SQLite sur un volume persistant et sauvegarde les bases dans un Space privé. GitHub Actions déploie automatiquement depuis `main`. Voir [déploiement et restauration](deploy/doks/README.md).
+- **DigitalOcean Kubernetes**. La [carte Belgique](https://mesh.arborisis.com) est recalculée toutes les demi-heures. Le cluster collecte les paquets toutes les quinze minutes, conserve SQLite sur un volume persistant et sauvegarde les bases dans un Space privé. GitHub Actions déploie automatiquement depuis `main`. Voir [déploiement et restauration](deploy/doks/README.md).
 
 - **GitHub Pages**. Les liens historiques pointent vers la carte Belgique.
 - **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de production.
@@ -345,6 +345,30 @@ python3 -m meshinsight --config config.json analyze --out site
 
 Le modèle calcule une perte de diffraction à partir du profil d’altitude, de la fréquence et de hauteurs d’antenne supposées. La correction est plafonnée à 18 dB et s’applique aux trajets couverts par la grille. Hors de la grille, la prédiction utilise la distance et les effets radio estimés. Les portées génériques et la marge de référence du score décrivent un trajet ouvert.
 
+## Calcul sur plusieurs cœurs
+
+L’analyse répartit les deux passes de résolution des chemins, l’évaluation des sites du
+planificateur (à chaque choix successif) et la grille de couverture CPU entre des processus
+Python indépendants. Les calculs gardent leur ordre et les mêmes modèles ; SQLite et la
+publication restent dans le processus principal. La collecte réseau reste inchangée.
+
+```sh
+python3 -m meshinsight analyze --out site --workers 4
+python3 -m meshinsight run --out site --workers 2
+python3 -m meshinsight analyze --out site --workers 1  # mode séquentiel
+```
+
+La priorité est `--workers`, puis la clé JSON `"workers"`, puis `MESHINSIGHT_WORKERS`.
+Par défaut (`0`), le nombre est automatique : affinité CPU et quota Linux du conteneur,
+avec un maximum de quatre processus. Une valeur positive impose le nombre voulu.
+Les petits lots restent séquentiels pour éviter le coût de démarrage. Chaque processus
+possède une copie des modèles et du relief : réduisez ce nombre si la mémoire est limitée
+ou si plusieurs analyses tournent simultanément. Le job national DOKS utilise deux processus,
+les autres jobs un seul. Le GPU garde son chemin existant dans un seul processus ; NumPy
+CPU répartit la grille par lots. Les étapes avec dépendances, l’entraînement et les services
+distants conservent leur exécution existante. Le gain total dépend du temps passé dans les
+étapes parallélisées et doit se mesurer sur une base représentative (`meta.timings`).
+
 ## Calcul sur GPU (et sur NumPy)
 
 Le cœur reste en Python standard : sans dépendance, tout tourne comme avant (GitHub Pages, tests). Quand NumPy est installé (`pip install .[fast]`), et mieux encore CuPy avec une carte NVIDIA (`pip install .[gpu]`), les calculs lourds passent sur des tableaux (`meshinsight/accel.py` ; `MESHINSIGHT_ACCEL=auto|gpu|cpu|off`). Les résultats sont ceux du chemin Python, aux arrondis près : les tests `test_fastgrid.py` et `test_learnfast.py` comparent les deux.
@@ -428,6 +452,53 @@ python3 -m meshinsight wardrive-import export-meshmapper.json --contributor moi
 - **SNR.** Le SNR entendu est comparé au SNR attendu par répéteur, dans les deux sens. Une écoute n'est envoyée que décodée : le biais est donc estimé sur une loi normale tronquée au seuil de décodage, et non par une simple moyenne qui pencherait vers le haut.
 
 L'onglet **Wardriving** (mode Expert) affiche la carte prédiction/réalité, la courbe de calibrage, les scores et le tableau des répéteurs. On y trouve aussi la marche à suivre pour contribuer. Les paramètres `days`, `margin_km`, `min_pings`, `prior_db`, `max_shift_db`, `apply`, `cell_m`, `dedupe_m`, `max_pings` et `max_per_day` de la section `"wardrive"` règlent l'analyse.
+
+## Validation publique, livraison et provenance
+
+L’onglet Expert **Validation du modèle** (`#validation`) publie les scores de
+couverture prospectifs : Brier, log-loss, AUC (indisponible avec une seule classe),
+ECE et diagramme de fiabilité avec effectifs et intervalles descriptifs à 95 %.
+Chaque analyse conserve sa carte figée dans l’état SQLite privé. Seuls les pings
+émis **après** ce calcul peuvent la valider. Une carte recalculée avec ces pings
+ne les valide donc jamais. Les résultats couvrent 30 jours, par campagne (jour
+UTC), posture et distance au répéteur le plus proche du maillage principal figé.
+Les doublons d’un contributeur dans un carré de 100 m le même jour partagent un
+poids de 1. Les envois tardifs antérieurs à la carte conservée sont exclus.
+
+Les mesures MeshMapper actuelles vérifient la posture **rue** sans antenne externe.
+Fenêtre et toit affichent des effectifs nuls et des scores indisponibles : il faut
+des campagnes identifiant ces postures avant de les valider. Au premier lancement,
+l’onglet attend de nouvelles mesures ; il ne remplace jamais cette absence par
+les scores en échantillon de l’onglet Wardriving. La grille quantifie les
+probabilités dans l’espace ; les mesures proches restent corrélées.
+
+Les nouvelles sections de `report.json` sont aussi disponibles sous `/api/v1/` :
+
+| Section | Contenu et limites |
+|---|---|
+| `validation` | Scores prospectifs, campagnes, postures, distances et fiabilité ; aucune trace individuelle publique |
+| `delivery` | PDR directionnel et intervalle de Wilson par lien, agrégats par émetteur ; nombre de récepteurs comme redondance observée |
+| `link_margins` | SNR moins le seuil du SF configuré : médiane et décile bas par lien, réceptions réussies uniquement |
+| `airtime_accounting` | Coût cumulé des floods observés (tous relais inférés), part des relais, coûts par type de paquet, duty par répéteur et bande configurée |
+| `evidence_layers` | Collections déclaré / mesuré / prédit avec champ `source` obligatoire ; référence à la grille `coverage.grid` |
+
+Le PDR est **conditionnel** à une émission attestée par un autre observateur et à
+l’activité du récepteur. Les transmissions manquées par tous les collecteurs ne
+sont pas connues. Le PDR d’un émetteur agrège les opportunités par récepteur, sans
+prétendre mesurer la livraison unique bout en bout. `delivery.paths` expose jusqu’à
+250 chemins observés : leur fiabilité prédite est le produit des PDR directionnels
+sous hypothèse d’indépendance des sauts, ou `null` dès qu’un saut est inconnu.
+La redondance de récepteurs ne garantit pas des routes indépendantes.
+
+Le temps d’antenne et le duty-cycle restent des **bornes inférieures observées**.
+La part des relais mesure le surcoût de l’inondation ; les coûts par type distinguent
+les catégories de trafic sans assimiler tout contrôle à du trafic utilisateur.
+Un profil radio unique est comptabilisé par analyse. Sans fréquence connue, la
+sous-bande reste inconnue, sans affectation automatique d’une limite réglementaire.
+
+La carte permet d’activer séparément positions déclarées, mesures de terrain,
+positions prédites et couverture prédite. Les positions prédites sont désactivées
+par défaut. Les champs historiques restent compatibles ; `meta.field_sources` précise la provenance des métriques mélangées dans ces objets.
 
 ## Contribuer
 

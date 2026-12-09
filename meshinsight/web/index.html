@@ -83,6 +83,7 @@ __CANONICAL__
       <button data-tab="repeaters" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-repeaters"/></svg>Repeaters</button>
       <button data-tab="packets" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-packets"/></svg>Packets</button>
       <button data-tab="traffic" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-traffic"/></svg>Traffic &amp; airtime</button>
+      <button data-tab="validation" data-for="expert" role="tab">Model validation</button>
       <button data-tab="radio" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-radio"/></svg>Radio &amp; signal</button>
       <button data-tab="planner" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-planner"/></svg>Planner</button>
       <button data-tab="wardrive" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-wardrive"/></svg>Wardriving</button>
@@ -211,6 +212,12 @@ __CANONICAL__
     <div class="card" data-for="expert"><h2>Single points of failure</h2><p class="cap">Cut vertices among live repeaters: removing one disconnects these nodes from the main mesh.</p><ul class="insights" id="cuts"></ul></div>
   </section>
 
+  <section class="panel" id="tab-validation">
+    <div class="card"><h2>Public coverage validation</h2><div id="assurance-body"></div></div>
+    <div class="card"><h2>Delivery and redundancy</h2><div id="assurance-delivery"></div></div>
+    <div class="card"><h2>Measured link margins</h2><div id="assurance-margin"></div></div>
+    <div class="card"><h2>Flood airtime accounting</h2><div id="assurance-airtime"></div></div>
+  </section>
   <section class="panel" id="tab-radio">
     <div id="ra-body">
     <p class="card data-note" id="ra-terrain"></p>

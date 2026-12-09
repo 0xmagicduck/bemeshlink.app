@@ -42,6 +42,7 @@ import math
 import zlib
 
 from . import accel
+from .parallel import ordered_map, worker_count
 
 from .planner import P_FLOOR, Proj, _bearing
 from .radio import p_link, range_km
@@ -254,7 +255,7 @@ class Reach:
         }
 
     def grid(self, radius_km: float, step_km: float = GRID_KM, device: str = "street", quad: int = 3, *,
-             terrain: Terrain | None = None, max_samples: int | None = None, backend=False) -> dict:
+             terrain: Terrain | None = None, max_samples: int | None = None, backend=False, workers: int | None = None) -> dict:
         """P(reach) on a square grid over the region, one byte per cell (north row first): plain
         base64 up to RAW_GRID_CELLS cells, beyond zlib of the bytes with each row taken as its
         difference from the row above (``encoding`` "zlib-up"). With an array backend
@@ -272,7 +273,8 @@ class Reach:
                 if math.hypot(x, y) > radius_km:
                     continue
                 cells.append((r * size + i + k, *self.P.ll(x, y)))
-        if B is not None and cells:
+        count = worker_count(workers)
+        if B is not None and (B.gpu or count == 1 or len(cells) < 128) and cells:
             from .fastgrid import ArrayReach
             with accel.gpu_lock(B):
                 AR = ArrayReach(B, self, terrain=terrain, max_samples=max_samples)
@@ -281,7 +283,12 @@ class Reach:
                 B.free()
             values = got.tolist()
         else:
-            values = [self.probability(lat, lon, device, quad)[0] for _, lat, lon in cells]
+            # GPU work stays in one process. CPU array batches and the pure Python path
+            # share the same ordered scheduler, without serialising models for every cell.
+            batches = [cells[i:i + 64] for i in range(0, len(cells), 64)]
+            state = (self, device, quad, B is not None, terrain, max_samples, {})
+            values = [p for batch in ordered_map(_grid_batch, state, batches, workers=count,
+                                                 chunksize=1, minimum=2) for p in batch]
         for (q, _, _), p in zip(cells, values):
             data[q] = round(p * 250)
         half = (k + 0.5) * step_km
@@ -412,7 +419,7 @@ def decode_grid(grid: dict) -> list[list[float | None]]:
 
 def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: dict | None = None,
           names: dict | None = None, clutter: Clutter | None = None, learned: dict | None = None,
-          field: dict | None = None, terrain_map: Terrain | None = None) -> dict:
+          field: dict | None = None, terrain_map: Terrain | None = None, workers: int | None = None) -> dict:
     """The report's coverage section, from the planner's published inputs. With an array backend
     the map is finer (map_step) and, given ``terrain_map``, drawn on that terrain (the Belgian
     landscape at full resolution) rather than on the report's own crop."""
@@ -434,7 +441,7 @@ def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: d
     engine = B.name if B is not None else "python"
     step, quad = map_step(radius_km, step, engine, cfg)
     grid = reach.grid(radius_km, step, quad=quad, terrain=terrain_map if B is not None else None,
-                      max_samples=(terrain_map.max_samples if terrain_map is not None else None), backend=B)
+                      max_samples=(terrain_map.max_samples if terrain_map is not None else None), backend=B, workers=workers)
     if terrain_map is not None and B is not None:
         grid["terrain"] = {"step_km": terrain_map.data.get("step_km"), "max_samples": terrain_map.max_samples,
                            "dataset": terrain_map.data.get("dataset")}
@@ -501,3 +508,15 @@ def reach_from_report(report: dict, lat: float, lon: float, device: str = "stree
     if math.hypot(*reach.P.xy(lat, lon)) > MAX_DISTANCE_KM:
         raise ValueError(f"point more than {MAX_DISTANCE_KM:g} km from the region centre")
     return reach.at(lat, lon, device)
+
+
+def _grid_batch(state, cells):
+    reach, device, quad, arrays, terrain, max_samples, cache = state
+    if arrays:
+        from .fastgrid import ArrayReach
+        # Explicit CPU selection: spawned workers must never probe or allocate a GPU.
+        # Keep the array model/terrain for this worker's whole stage, not one copy per batch.
+        if "array" not in cache:
+            cache["array"] = ArrayReach(accel.backend("cpu"), reach, terrain=terrain, max_samples=max_samples)
+        return cache["array"].probability([c[1] for c in cells], [c[2] for c in cells], device, quad).tolist()
+    return [reach.probability(lat, lon, device, quad)[0] for _, lat, lon in cells]

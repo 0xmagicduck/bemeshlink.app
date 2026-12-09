@@ -6,11 +6,11 @@
   const VIEWS = {
     home, overview, relays: relaysView, repeaters, map: mapView, join: joinView, help: helpView,
     radio: () => { radioView(); signalView(); }, planner: plannerView, wardrive: wardriveView, traffic: trafficView,
-    observers: observersView, quality: qualityView, packets: packetsView,
+    validation: assuranceView, observers: observersView, quality: qualityView, packets: packetsView,
   };
   const PANELS = { overview: { simple: "home", expert: "overview" }, repeaters: { simple: "relays", expert: "repeaters" } };
   const ALIASES = { signal: "radio", method: "help", home: "overview", relays: "repeaters" };
-  const EXPERT_ONLY = new Set(["packets", "traffic", "radio", "planner", "observers", "quality"]);
+  const EXPERT_ONLY = new Set(["validation", "packets", "traffic", "radio", "planner", "observers", "quality"]);
   const ROUTES = new Set(["overview", "repeaters", "map", "join", "help", "wardrive", ...EXPERT_ONLY]);
   const MODE_AWARE = new Set(["map"]);          // one panel, drawn differently per mode
   const route = { view: "overview", params: {}, node: null };

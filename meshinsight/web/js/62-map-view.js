@@ -19,9 +19,16 @@
     // round. The layer switch changes that and the choice is kept in the URL (cov, links, obs, relief).
     const simple = mode === "simple";
     const linkLayer = L.layerGroup(), obsLayer = L.layerGroup();
+    const declaredLayer = L.layerGroup(), measuredLayer = L.layerGroup(), estimatedLayer = L.layerGroup();
+    for (const c of D.evidence_layers?.measured?.cells?.rows || []) {
+      L.circleMarker([c[0], c[1]], { radius: 6, color: cssv("--s1"), fillOpacity: 0.6 }).addTo(measuredLayer)
+        .bindTooltip(`${tr("Measured field probes")}: ${c[3]} / ${c[2]}`);
+    }
     const covLayer = D.coverage?.ok ? coverageLayer(D.coverage.grid) : null;
     const reliefLayer = D.planner?.terrain ? terrainLayer(D.planner.terrain) : null;
-    const LAYERS = [[covLayer, "cov", simple, tr("Coverage for a handheld in the street")], [linkLayer, "links", !simple, tr("Links between repeaters")],
+    const LAYERS = [[declaredLayer, "declared", true, tr("Declared repeater positions")],
+      [measuredLayer, "measured", false, tr("Measured field probes")],
+      [estimatedLayer, "estimated", false, tr("Predicted repeater positions")], [covLayer, "cov", simple, tr("Predicted coverage")], [linkLayer, "links", !simple, tr("Links between repeaters")],
       [obsLayer, "obs", !simple, tr("Observers")], [reliefLayer, "relief", false, tr("Elevation data")]].filter(([layer]) => layer);
     const shown = (key, def) => (route.params[key] ? route.params[key] === "1" : def);
     // links and repeaters share one canvas (a second canvas on top would swallow the links'
@@ -52,7 +59,7 @@
     for (const n of [...located].sort((x, y) => Number(x.region) - Number(y.region))) {
       const big = n.region;
       const dot = nodeDot(pos.get(n.pk), n, { renderer: canvas, palette, shape: big ? st(n.status).shape : "small",
-        color: big ? colourOf(st(n.status).color) : C.ink2, ring: !!(n.articulation && big), size: big && simple ? 20 : 16 }).addTo(map);
+        color: big ? colourOf(st(n.status).color) : C.ink2, ring: !!(n.articulation && big), size: big && simple ? 20 : 16 }).addTo(n.source === "predicted" ? estimatedLayer : declaredLayer);
       dots.push(dot);
       dot.bindTooltip(() => nodeTip(n), { className: "mi-tip", direction: "top", offset: [0, -8] });
       dot.on("mouseover", () => {

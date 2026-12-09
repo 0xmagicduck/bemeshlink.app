@@ -84,5 +84,10 @@
   "Wardriving pings against the coverage model": "Pings de wardriving face au modèle de couverture",
   "Upload wardriving items in MeshMapper's Custom API Endpoint format": "Envoyer des éléments de wardriving au format « Custom API Endpoint » de MeshMapper",
   "Set this URL and your key in MeshMapper: Settings > API Endpoints. Items stay on the server; the report publishes aggregates only.": "Indiquez cette URL et votre clé dans MeshMapper : Settings > API Endpoints. Les éléments restent sur le serveur ; le rapport ne publie que des agrégats.",
-  "Learned radio layer: boosted trees on the censored link likelihood, out-of-fold scores against the physical model, sector residuals": "Couche radio apprise : arbres boostés sur la vraisemblance censurée des liens, scores hors échantillon face au modèle physique, résidus par secteur"
+  "Learned radio layer: boosted trees on the censored link likelihood, out-of-fold scores against the physical model, sector residuals": "Couche radio apprise : arbres boostés sur la vraisemblance censurée des liens, scores hors échantillon face au modèle physique, résidus par secteur",
+  "Prospective coverage validation against future wardriving campaigns": "Validation prospective de la couverture sur de futures campagnes de terrain",
+  "Conditional multi-observer link and emitter PDR with intervals": "PDR conditionnel par liaison et émetteur avec intervalles",
+  "Measured median and lower-decile SNR margins per link": "Marges SNR médianes et déciles bas mesurés par liaison",
+  "Observed flood airtime, relay overhead and per-band duty": "Temps d’antenne des inondations, surcoût des relais et duty-cycle par bande",
+  "Strictly separate declared, measured and predicted map data": "Données cartographiques déclaré, mesuré et prédit strictement séparées"
 }
