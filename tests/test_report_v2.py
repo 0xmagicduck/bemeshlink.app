@@ -155,10 +155,23 @@ class TestReportV2(unittest.TestCase):
             if os.path.exists(p):
                 os.remove(p)
 
+    def test_measured_layer_does_not_export_wardrive_predictions(self):
+        import copy
+        from meshinsight.assurance import enrich
+        r = copy.deepcopy(self.rep)
+        r['wardrive']['cells'] = {'step_m': 300, 'rows': [[50.85, 4.35, 10, 1, .9, .8]]}
+        enrich(self.an, r)
+        cells = r['evidence_layers']['measured']['cells']
+        self.assertEqual(cells['source'], 'measured')
+        self.assertEqual(cells['rows'], [[50.85, 4.35, 10, 1]])
+        self.assertNotIn('p_model', cells['columns'])
+
     def test_public_evidence_sources_and_observed_costs(self):
         r = self.rep
         self.assertEqual(r['coverage']['source'], 'predicted')
         self.assertEqual(r['evidence_layers']['measured']['source'], 'measured')
+        self.assertEqual(r['evidence_layers']['measured']['cells']['columns'],
+                         ['lat', 'lon', 'pings', 'answered'])
         self.assertIsNone(r['validation']['overall']['brier'])
         self.assertGreater(r['airtime_accounting']['total_s'], 0)
         self.assertLessEqual(r['airtime_accounting']['relay_s'], r['airtime_accounting']['total_s'])
