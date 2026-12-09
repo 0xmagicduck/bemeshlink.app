@@ -32,7 +32,7 @@ Le cluster utilise le registre privé DOCR et un Secret `brumesh-registry` en le
 
 ## Publier les versions sur GitHub
 
-Le workflow `doks.yml` teste `main`, construit les images CPU `brumesh-runtime` et `brumesh-scan` et les publie dans le registre. Il déploie les images par digest et crée des fonctions Modal nommées d’après le commit, pour qu’un retour Helm retrouve les bonnes versions. Les contrôles de pull request rendent le chart et démarrent l’image. Le workflow GitHub Pages publie une redirection vers la carte nationale.
+Le workflow `doks.yml` teste `main`, construit les images CPU `brumesh-runtime` et `brumesh-scan` et les publie dans le registre. Il déploie les images par digest et crée des fonctions Modal nommées d’après le commit, pour qu’un retour Helm retrouve les bonnes versions. L’origine régénère les pages avec le rapport existant au démarrage. Les changements d’interface deviennent visibles dès le déploiement. Les contrôles de pull request rendent le chart et démarrent l’image. Le workflow GitHub Pages publie une redirection vers la carte nationale.
 
 - L’environnement GitHub `doks-registry` reçoit `DOCR_WRITE_CONFIG`, une configuration Docker en écriture pour DOCR. Renouvelez-la avant son expiration. Activez `DOKS_PUBLISH_ENABLED=true` pour publier.
 - L’environnement `doks-production` reçoit `DOKS_RELEASE_KUBECONFIG`, le kubeconfig du compte `brumesh-release` limité au namespace, ainsi que `MODAL_TOKEN_ID` et `MODAL_TOKEN_SECRET`. Le jeton du compte de service se renouvelle en remplaçant son Secret Kubernetes et le kubeconfig GitHub. Les métadonnées Helm sont des ConfigMaps.
