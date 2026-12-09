@@ -35,6 +35,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 ### Corrigé
 
+- **Collecte bruxelloise interrompue.** Depuis le 9 décembre vers 12 h 19, chaque collecte dépassait sa limite de 14 minutes (l’analyse du modèle radio a doublé) et s’arrêtait sans publier. Elle dispose désormais d’un cœur réservé et de 29 minutes. Le calcul national réserve deux cœurs, un par processus d’analyse.
 - **Carte nationale toutes les demi-heures.** Le calcul national démarre aux minutes 18 et 48 au lieu d’une fois par heure.
 - **Carte nationale figée.** Depuis le 9 décembre à 05 h 48, le calcul national dépassait sa limite de 55 minutes et s’arrêtait sans publier : la carte restait sur le rapport de 05 h 13. Le job dispose désormais d’un cœur réservé, de près de deux heures et de 5 Gio, et ses journaux ne sont plus mis en tampon.
 
