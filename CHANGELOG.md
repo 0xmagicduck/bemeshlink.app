@@ -11,6 +11,10 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - La validation des observateurs traite les intervalles en tableaux et le wardriving réutilise ses recherches de relais voisins.
 - La publication convertit les compteurs agrégés de PostgreSQL en entiers JSON.
 
+## 2.36.1 — Publication du rapport PostgreSQL
+
+- Les compteurs de collecte du rapport national sont sérialisés comme entiers après leur agrégation dans PostgreSQL.
+
 ## 2.36.0 — BeMeshLink sur le serveur maison
 
 - Origine maison à `bemeshlink.app` derrière Cloudflare Tunnel. Le calcul et les services tournent sur le serveur maison. PostgreSQL géré chez DigitalOcean conserve les données applicatives et Spaces conserve les rapports et les fichiers de scan.
