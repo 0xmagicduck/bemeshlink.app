@@ -12,6 +12,10 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+### Corrigé
+
+- **Carte nationale figée.** Depuis le 9 décembre à 05 h 48, le calcul national dépassait sa limite de 55 minutes et s’arrêtait sans publier : la carte restait sur le rapport de 05 h 13. Le job dispose désormais d’un cœur réservé, de près de deux heures et de 5 Gio, et ses journaux ne sont plus mis en tampon.
+
 ## 2.33 — 2026-12-09
 
 ### Modifié
