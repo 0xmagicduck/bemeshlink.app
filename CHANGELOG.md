@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.35.0 — Validation et preuves réseau
+
+- Validation prospective publique (`#validation`) : carte figée avant les mesures,
+  Brier, log-loss, AUC, ECE, fiabilité et effectifs par jour UTC, posture et distance.
+  Les postures fenêtre/toit restent sans score faute de campagnes identifiées.
+- PDR conditionnel par liaison et agrégats par émetteur, intervalles à 95 % ;
+  aucune conversion de simples réceptions en taux de livraison absolu.
+- Marge médiane et décile bas par liaison ; coût des floods avec tous les relais
+  observés, part du surcoût, duty-cycle par répéteur et bande configurée.
+- Couches de carte et API explicites : déclaré, mesuré, prédit.
+
 ## [Non publié]
 
 ### Ajouté
