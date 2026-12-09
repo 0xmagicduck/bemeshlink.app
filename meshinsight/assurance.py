@@ -78,6 +78,8 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
     window/roof remain unavailable rather than borrowing street measurements.
     """
     state = state or {}
+    if state.get('version') != 2:
+        state = {}
     scope = {'region': {k: report['meta']['region'][k] for k in ('lat', 'lon', 'radius_km')}, 'band': band}
     if state.get('scope') and state['scope'] != json_scope(scope):
         state = {}
@@ -134,10 +136,14 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
         reg = report['meta']['region']
         proj = Proj(reg['lat'], reg['lon'])
         nodes = report['planner']['nodes']
-        anchor = {'computed_at': now, 'grid': cov['grid'], 'center': [reg['lat'], reg['lon']],
+        # Ingest accepts small clock advances. A probe already present during this
+        # fit must never become a future test merely because its timestamp is ahead.
+        cutoff = max([now, report['meta'].get('last_reception') or now]
+                     + [s['ts'] for s in samples])
+        anchor = {'computed_at': cutoff, 'grid': cov['grid'], 'center': [reg['lat'], reg['lon']],
                   'radius_km': reg['radius_km'],
                   'nodes': [proj.xy(nodes[k][0], nodes[k][1]) for k in cov['main'] if k in nodes]}
-    return out, {'rows': rows, 'anchor': anchor, 'scope': json_scope(scope)}
+    return out, {'version': 2, 'rows': rows, 'anchor': anchor, 'scope': json_scope(scope)}
 
 
 def delivery(links: list[dict]) -> dict:
