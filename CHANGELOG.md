@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.35.1 — Coupure temporelle conservatrice
+
+- Un ping déjà présent avec une horloge en avance ne valide jamais le modèle
+  qui l’a utilisé : la coupure de la carte figée inclut toutes les mesures reçues.
+
 ## 2.35.0 — Validation et preuves réseau
 
 - Validation prospective publique (`#validation`) : carte figée avant les mesures,

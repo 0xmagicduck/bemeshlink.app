@@ -25,6 +25,18 @@ class TestAssurance(unittest.TestCase):
         self.assertEqual(path_reliability([.9, .8]), .9 * .8)
         self.assertIsNone(path_reliability([.9, None]))
 
+    def test_probe_already_seen_with_advanced_clock_never_validates_its_fit(self):
+        now = 1760000000
+        grid = {'size': 3, 'step_km': 1, **encode_grid(bytes([200] * 9), 3)}
+        report = {'meta': {'region': {'lat': 50.85, 'lon': 4.35, 'radius_km': 2}},
+                  'coverage': {'ok': True, 'grid': grid, 'main': ['a']},
+                  'planner': {'nodes': {'a': [50.85, 4.35, 0, 0]}}}
+        sample = {'type': 'TX', 'ts': now + 60, 'ok': 1, 'lat': 50.85,
+                  'lon': 4.35, 'contributor': 'tester', 'radio_freq': None}
+        _, state = temporal(report, [sample], None, now)
+        result, _ = temporal(report, [sample], state, now + 120)
+        self.assertEqual(result['overall']['n'], 0)
+
     def test_future_only_and_repeat_run_deduplication(self):
         now = 1760000000
         grid = {'size': 3, 'step_km': 1, **encode_grid(bytes([200] * 9), 3)}
@@ -33,7 +45,7 @@ class TestAssurance(unittest.TestCase):
                   'planner': {'nodes': {'a': [50.85, 4.35, 0, 0]}}}
         sample = {'type': 'TX', 'ts': now + 1, 'ok': 1, 'lat': 50.85,
                   'lon': 4.35, 'contributor': 'tester', 'radio_freq': None}
-        first, state = temporal(report, [sample], None, now)
+        first, state = temporal(report, [], None, now)
         self.assertFalse(first['ok'])
         # Changing the current grid cannot change the prior forecast being evaluated.
         report['coverage']['grid'] = {**grid, **encode_grid(bytes([0] * 9), 3)}
