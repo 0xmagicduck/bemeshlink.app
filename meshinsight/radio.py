@@ -40,7 +40,7 @@ pairs against 300 heard ones, an estimated sigma_rx runs to its bound while the 
 and the slope drift along a flat ridge. Predictions (p_link, range_km) integrate blockage and
 shadowing out; calibration() checks them against counted attempts.
 
-Pure standard library, like the rest of the package.
+The standard-library implementation also supplies the formulas to the optional compiled E-step.
 """
 from __future__ import annotations
 
@@ -250,6 +250,16 @@ class RadioLinks:
 
 
 def _link_posterior(L, m, tau, omega, c, rho, eta0=None):
+    n, sy, rc, tr, failures = _link_stats(L)
+    return _posterior(n, sy, rc, tr, failures, m, tau, omega, c, rho, eta0)
+
+
+def _link_stats(L):
+    n, rc, succ = len(L["y"]), L["rc"], L["succ"] or 0
+    return n, L["_sy"], rc, n + len(rc) - succ, max((L["att"] or 0) - succ, 0)
+
+
+def _posterior(n, sy, rc, k_tr, f, m, tau, omega, c, rho, eta0):
     """Mode and curvature of p(eta | link data) under the prior N(m, tau^2).
 
     Terms (z = (eta - level) / omega):
@@ -259,12 +269,7 @@ def _link_posterior(L, m, tau, omega, c, rho, eta0=None):
       failures          + f log(1 - rho Phi((eta - c) / omega)) f counted attempts not decoded
     All are concave in eta except the truncation term, which never outweighs the exact terms it
     conditions; Newton steps are damped anyway."""
-    y, rc = L["y"], L["rc"]
-    n = len(y)
-    sy = L["_sy"]
     w2, t2 = omega * omega, tau * tau
-    k_tr = n + len(rc) - (L["succ"] or 0)
-    f = max((L["att"] or 0) - (L["succ"] or 0), 0)
     eta = eta0 if eta0 is not None else ((sy / w2 + m / t2) / (n / w2 + 1.0 / t2))
     H = -n / w2 - 1.0 / t2
     for _ in range(40):
@@ -293,18 +298,13 @@ def _link_posterior(L, m, tau, omega, c, rho, eta0=None):
     return eta, -1.0 / H
 
 
-def _link_moments(L, m, tau, omega, c, rho, mode, var, grid: int = 64):
+def _moments(n, sy, rc, k_tr, f, heard, m, tau, omega, c, rho, mode, var):
     """Posterior mean, variance (and, with no decoded value, the marginal likelihood) of eta by
     quadrature, for links whose posterior is skewed: few or no decoded values, so the prior is cut
     by the failures or the threshold. The Laplace mode of a cut Gaussian sits at the cut, which
     biases tau and the slope."""
-    y, rc = L["y"], L["rc"]
-    n, sy = len(y), L["_sy"]
-    # A counted decode without a numeric SNR adds log P(decode). A decode
-    # without a counted opportunity contributes the opposite truncation term.
-    k_tr = n + len(rc) - (L["succ"] or 0)
-    f = max((L["att"] or 0) - (L["succ"] or 0), 0)
-    if n or rc or L["succ"]:
+    grid = 64
+    if heard:
         lo = min(mode, m) - 4.0 * tau
         hi = max(mode, m) + 4.0 * math.sqrt(min(var, tau * tau)) + 1.0
     else:
@@ -327,10 +327,30 @@ def _link_moments(L, m, tau, omega, c, rho, mode, var, grid: int = 64):
     top = max(logs)
     ws = [math.exp(v - top) for v in logs]
     z = sum(ws)
-    mean = sum(wk * (lo + k * step) for k, wk in enumerate(ws)) / z
-    var2 = sum(wk * (lo + k * step - mean) ** 2 for k, wk in enumerate(ws)) / z + step * step / 12.0
-    Z = z * math.exp(top) * step / (tau * math.sqrt(2 * math.pi)) if not (n or rc) else None
+    weighted_sum = 0.0
+    for k, wk in enumerate(ws):
+        weighted_sum += wk * (lo + k * step)
+    mean = weighted_sum / z
+    squared_sum = 0.0
+    for k, wk in enumerate(ws):
+        squared_sum += wk * (lo + k * step - mean) ** 2
+    var2 = squared_sum / z + step * step / 12.0
+    Z = z * math.exp(top) * step / (tau * math.sqrt(2 * math.pi)) if not (n or len(rc)) else 0.0
     return mean, var2, Z
+
+
+def _heard_moments(n, sy, rc, tr, failures, m, tau, omega, c, rho, mode, quad_max_n):
+    # Start latent Student-t precision from 1 at each E-step so EM is path independent.
+    lam = 1.0
+    for _ in range(T_ROUNDS):
+        tau_i = tau / math.sqrt(lam)
+        mode, var = _posterior(n, sy, rc, tr, failures, m, tau_i, omega, c, rho, mode)
+        if n <= quad_max_n:
+            eta, v, _ = _moments(n, sy, rc, tr, failures, True, m, tau_i, omega, c, rho, mode, var)
+        else:
+            eta, v = mode, var
+        lam = (NU + 1.0) / (NU + ((eta - m) ** 2 + v) / (tau * tau))
+    return eta, v, mode, lam
 
 
 def _silent_moments(f, m, tau, omega, c, rho):
@@ -414,7 +434,8 @@ CONVERGENCE_SCALE = {"mu": 0.006, "beta": 0.015, "log_tau": 0.0015, "a0": 0.006,
 
 def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int = 800, boot: int = 40,
         seed: int = 7, quad_max_n: int = 30, mixture: bool = True, sigma_tx: float = 4.0, sigma_rx: float = 6.0,
-        init: dict | None = None, keep_state: bool = False, bw_khz: float | None = None) -> dict:
+        init: dict | None = None, keep_state: bool = False, bw_khz: float | None = None,
+        workers: int | None = None) -> dict:
     """EM fit of the censored hierarchical model (see the module docstring).
 
     With counted attempts most candidate pairs never decode: a building or a hill is in the way.
@@ -492,6 +513,34 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     lam = [1.0] * n                           # Student-t latent precision of each link's shadowing
     tx_keys, rx_keys = sorted(tx_idx), sorted(rx_idx)
     nt = len(tx_keys)
+    stats = [_link_stats(link) for link in links]
+    fast = None
+    if n >= 256:
+        try:
+            from .radiofast import Posteriors
+        except ImportError:
+            pass
+        else:
+            fast = Posteriors(stats, silent, workers)
+
+    def posteriors(m, tau, rho, warm):
+        solved = [_silent_moments(links[i]["att"], m[i], tau, omega, c, rho[i]) if silent[i] else None
+                  for i in range(n)]
+        if fast is not None:
+            return fast.evaluate(m, tau, omega, c, rho, mode_, warm, quad_max_n, solved)
+        out = []
+        for i, (nn, sy, rc, tr, failures) in enumerate(stats):
+            if silent[i]:
+                if solved[i] is None:
+                    mean, var, Z = _moments(nn, sy, rc, tr, failures, False, m[i], tau, omega, c, rho[i], m[i], tau * tau)
+                else:
+                    Z, mean, var = solved[i]
+                out.append((mean, var, mode_[i], 1.0, Z))
+            else:
+                mean, var, mode, weight = _heard_moments(nn, sy, rc, tr, failures, m[i], tau, omega, c,
+                                                        rho[i], mode_[i] if warm else None, quad_max_n)
+                out.append((mean, var, mode, weight, 0.0))
+        return out
 
     def em(P, warm=True):
         """One EM iteration: E-step at P (link posteriors, blockage responsibilities, t weights),
@@ -499,36 +548,11 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
         mu, beta, tau, a0, a1 = P["mu"], P["beta"], P["tau"], P["a0"], P["a1"]
         e, b, rho_rx = defaultdict(float, P["e"]), defaultdict(float, P["b"]), P["rho"]
         m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(n)]
-        for i, L in enumerate(links):
-            rho_i = rho_rx.get(rx[i], 0.8)
-            if silent[i]:
-                got = _silent_moments(L["att"], m[i], tau, omega, c, rho_i)
-                if got is None:
-                    eta[i], v[i], Z = _link_moments(L, m[i], tau, omega, c, rho_i, m[i], tau * tau)
-                else:
-                    Z, eta[i], v[i] = got
-                if use_mix:
-                    pi = _logistic(a0 + a1 * xc[i])
-                    resp[i] = pi / (pi + (1.0 - pi) * Z) if pi > 0 else 0.0
-                continue
-            # Student-t shadowing (ECM): a LOS link 40 dB above the distance law, or a mis-resolved
-            # hop put at the wrong distance, gets a small precision weight instead of dragging the
-            # slope. The weight and the link posterior are solved together from P alone (two
-            # rounds from lam = 1): a weight carried over from the previous call made the EM map
-            # depend on its path, single-link node effects oscillated and SQUAREM never jumped.
-            # Silent pairs keep a Gaussian prior: their lower tail is the blocked component already,
-            # and a heavy tail there would trade off against it along a flat ridge.
-            lam_i = 1.0
-            for _ in range(T_ROUNDS):
-                tau_i = tau / math.sqrt(lam_i)
-                mode, var = _link_posterior(L, m[i], tau_i, omega, c, rho_i, mode_[i] if warm else None)
-                mode_[i] = mode
-                if len(L["y"]) <= quad_max_n:
-                    eta[i], v[i], _ = _link_moments(L, m[i], tau_i, omega, c, rho_i, mode, var)
-                else:
-                    eta[i], v[i] = mode, var
-                lam_i = (NU + 1.0) / (NU + ((eta[i] - m[i]) ** 2 + v[i]) / (tau * tau))
-            lam[i] = lam_i
+        rho = [rho_rx.get(r, 0.8) for r in rx]
+        for i, (eta[i], v[i], mode_[i], lam[i], Z) in enumerate(posteriors(m, tau, rho, warm)):
+            if use_mix and silent[i]:
+                pi = _logistic(a0 + a1 * xc[i])
+                resp[i] = pi / (pi + (1.0 - pi) * Z) if pi > 0 else 0.0
         for i in range(n):
             w[i] = lam[i] * (1.0 - resp[i])
         mu, beta = mstep(eta, w, 3, tau, mu, beta, e, b)
@@ -688,6 +712,8 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     }
     if keep_state:
         model["_state"] = {"design": design, "eta": list(eta), "w": list(w), "measured": [not x for x in silent]}
+    if fast is not None:
+        model["compute"] = {"backend": "numba", "threads": fast.threads}
     return model
 
 

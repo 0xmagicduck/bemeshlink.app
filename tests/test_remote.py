@@ -1,9 +1,11 @@
 """The learned layer's remote training (remote.py): the job round trip, the version check, a fake
 Modal client, and the analysis falling back to the local training."""
 import sys
+import json
 import tempfile
 import types
 import unittest
+import zlib
 from pathlib import Path
 
 from meshinsight import __version__, remote
@@ -94,6 +96,25 @@ class TestClient(unittest.TestCase):
         sys.modules["modal"] = None          # import modal raises ImportError
         self.assertIsNone(remote.fit(*TestJob.ARGS))
         self.assertIsNone(remote.fit(*TestJob.ARGS, provider="elsewhere"))
+
+
+class TestPlannerJob(unittest.TestCase):
+    def test_round_trip_matches_local_planner(self):
+        from meshinsight import planner
+        from tests.test_coverage import CENTER, MODEL
+        from tests.test_planner import ring
+        nodes, adj = ring(planner.Proj(*CENTER), 3)
+        args = dict(model={**MODEL, "ok": True}, nodes=nodes, adj=adj, region_alive=set(nodes), center=CENTER,
+                    radius_km=5, cfg={"picks": 1}, terrain=None, population=None, workers=1)
+        expected = json.loads(json.dumps(planner.plan(**args)))
+        payload = remote.plan_job(args)
+        actual = json.loads(zlib.decompress(remote.run_plan_job(payload)))
+        self.assertEqual(actual["result"], expected)
+        data = json.loads(zlib.decompress(payload))
+        data["version"] = "0.0.1"
+        refusal = json.loads(zlib.decompress(remote.run_plan_job(zlib.compress(json.dumps(data).encode()))))
+        self.assertIn("error", refusal)
+        self.assertNotIn("result", refusal)
 
 
 class TestAnalysisFallback(unittest.TestCase):

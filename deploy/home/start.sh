@@ -2,7 +2,8 @@
 set -eu
 
 config=${BRUMESH_HOME_CONFIG:-"$HOME/.local/share/brumesh-home"}
-image=${BRUMESH_HOME_IMAGE:-bemeshlink-home:2.36.1}
+image=${BRUMESH_HOME_IMAGE:-bemeshlink-home:2.37.0}
+workers=${BRUMESH_HOME_WORKERS:-$(getconf _NPROCESSORS_ONLN)}
 mode=${1:-production}
 
 case "$mode" in
@@ -20,13 +21,22 @@ case "$mode" in
         ;;
 esac
 
+if [ "${BRUMESH_HOME_GPU:-1}" = 1 ]; then
+    set -- "$@" --gpus all
+fi
+
 exec docker run "$@" --name brumesh-origin --network host --read-only \
     --security-opt no-new-privileges --cap-drop ALL \
     --tmpfs /srv/brumesh:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=8g \
     --tmpfs /generated:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=4m \
     --tmpfs /tmp:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=4g \
     --env-file "$config/runtime.env" \
-    --env MESHINSIGHT_POSTGRES_ROOT=/srv/brumesh --env MESHINSIGHT_WORKERS=6 \
+    --env MESHINSIGHT_POSTGRES_ROOT=/srv/brumesh --env "MESHINSIGHT_WORKERS=$workers" \
+    --env "BRUMESH_NATIONAL_WORKERS=$workers" \
+    --env MESHINSIGHT_LOG_TIMINGS=1 \
+    --env "MESHINSIGHT_PLANNER_REMOTE=${BRUMESH_HOME_PLANNER_REMOTE-modal}" \
+    --env "BRUMESH_MODAL_APP=${BRUMESH_HOME_MODAL_APP:-bemeshlink-analysis-2-37-0}" \
+    --env "BRUMESH_SCAN_APP=${BRUMESH_HOME_SCAN_APP:-bemeshlink-scan-2-37-0}" \
     --env BRUMESH_REHEARSAL="$rehearsal" \
     --env XDG_DATA_HOME=/tmp/caddy --env XDG_CONFIG_HOME=/tmp/caddy \
     --mount "type=bind,src=$config/config.json,dst=/etc/brumesh/config.json,readonly" \

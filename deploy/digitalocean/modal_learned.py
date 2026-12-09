@@ -32,3 +32,11 @@ app = modal.App(NAME, image=image)
 def fit(payload: bytes) -> bytes:
     from meshinsight import remote
     return remote.run_job(payload)
+
+
+@app.function(gpu="L40S", cpu=12, memory=16384, timeout=165,
+              env={"MESHINSIGHT_WORKERS": "12", "MESHINSIGHT_ACCEL": "gpu",
+                   "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"})
+def plan_sites(payload: bytes) -> bytes:
+    from meshinsight import remote
+    return remote.run_plan_job(payload)

@@ -1,6 +1,7 @@
 import math
 import random
 import unittest
+from unittest.mock import patch
 
 from meshinsight import radio as R
 
@@ -31,6 +32,34 @@ class TestReceiverCalibration(unittest.TestCase):
 
 
 class TestLinkModel(unittest.TestCase):
+    def test_compiled_posteriors_match_scalar_fit(self):
+        try:
+            from meshinsight import radiofast
+        except ImportError:
+            self.skipTest("Numba unavailable")
+        rng = random.Random(37)
+        pairs = []
+        for i in range(300):
+            distance = rng.uniform(1, 25)
+            mean = 23 - 28 * math.log10(distance)
+            heard = i % 4 != 0
+            exact = [rng.gauss(mean, 2) for _ in range(5 + i % 34)] if heard else []
+            censored = [12.0] * (i % 3) if heard else []
+            counted = i % 3 != 0 or not heard
+            successes = (len(exact) + len(censored)) if counted else None
+            pairs.append({"tx": f"tx{i // 15}", "rx": f"rx{i % 15}", "d": distance,
+                          "y": exact, "rc": censored, "succ": successes,
+                          "att": successes + (i % 40) + 1 if counted else None})
+        with patch.object(radiofast, "Posteriors", return_value=None):
+            reference = R.fit(pairs, -11, max_evals=32, boot=4)
+        compiled = R.fit(pairs, -11, max_evals=32, boot=4, workers=2)
+        self.assertEqual(compiled["iterations"], reference["iterations"])
+        for key in ("mu", "beta", "tau", "block_a0", "block_a1", "blocked_expected"):
+            self.assertAlmostEqual(compiled[key], reference[key], delta=1e-8)
+        for key, values in reference["eta"].items():
+            for expected, actual in zip(values, compiled["eta"][key]):
+                self.assertAlmostEqual(actual, expected, delta=1e-8)
+
     def test_recovers_simulated_exponent_with_truncation_and_silent_pairs(self):
         rng = random.Random(37)
         links = R.RadioLinks()

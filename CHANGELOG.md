@@ -4,6 +4,13 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.37.0 — Calcul national accéléré
+
+- L’ajustement du modèle radio compile et répartit les calculs indépendants des liaisons sur les cœurs du serveur.
+- Le conteneur maison utilise le GPU pour le relief, le wardriving et la couverture. Modal exécute le planificateur pendant les diagnostics des observateurs, avec repli local en cas d’échec.
+- La validation des observateurs traite les intervalles en tableaux et le wardriving réutilise ses recherches de relais voisins.
+- La publication convertit les compteurs agrégés de PostgreSQL en entiers JSON.
+
 ## 2.36.1 — Publication du rapport PostgreSQL
 
 - Les compteurs de collecte du rapport national sont sérialisés comme entiers après leur agrégation dans PostgreSQL.

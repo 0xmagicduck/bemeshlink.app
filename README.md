@@ -361,12 +361,15 @@ python3 -m meshinsight analyze --out site --workers 1  # mode séquentiel
 La priorité est `--workers`, puis la clé JSON `"workers"`, puis `MESHINSIGHT_WORKERS`.
 Par défaut (`0`), le nombre est automatique : affinité CPU et quota Linux du conteneur,
 avec un maximum de quatre processus. Une valeur positive impose le nombre voulu.
-Les petits lots restent séquentiels pour éviter le coût de démarrage. Chaque processus
+Avec l’option `pip install '.[radio-fast]'`, le modèle radio compile aussi le calcul des
+postérieurs des liaisons et le répartit entre les fils CPU. Les petits lots restent séquentiels
+pour éviter le coût de démarrage. Chaque processus
 possède une copie des modèles et du relief : réduisez ce nombre si la mémoire est limitée
 ou si plusieurs analyses tournent simultanément. Le job national DOKS utilise deux processus,
-les autres jobs un seul. Le GPU garde son chemin existant dans un seul processus ; NumPy
-CPU répartit la grille par lots. Les étapes avec dépendances, l’entraînement et les services
-distants conservent leur exécution existante. Le gain total dépend du temps passé dans les
+les autres jobs un seul. Sur l’origine maison, le job national utilise les processeurs de
+l’hôte, et le planificateur peut travailler sur Modal pendant les diagnostics d’observateurs.
+Le GPU calcule la grille dans un seul processus et NumPy la répartit par lots sur CPU.
+Le gain total dépend du temps passé dans les
 étapes parallélisées et doit se mesurer sur une base représentative (`meta.timings`).
 
 ## Calcul sur GPU (et sur NumPy)
