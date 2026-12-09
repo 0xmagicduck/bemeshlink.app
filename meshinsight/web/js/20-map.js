@@ -1,33 +1,62 @@
   // --------------------------------------------------------------- map helpers
-  function shapeSvg(shape, col, ring, size = 16) {
-    // status is carried by shape as well as colour (colour-blind safe), drawn in a 16 px box
-    const c = 8;
-    let m;
-    if (shape === "diamond") m = `<rect x="3.5" y="3.5" width="9" height="9" transform="rotate(45 8 8)" fill="${col}" stroke="${cssv("--surface")}" stroke-width="1.5"/>`;
-    else if (shape === "tri") m = `<path d="M2.5,4 L13.5,4 L8,13.5 Z" fill="${col}" stroke="${cssv("--surface")}" stroke-width="1.5"/>`;
-    else if (shape === "cross") m = `<path d="M3.5,3.5 L12.5,12.5 M12.5,3.5 L3.5,12.5" stroke="${col}" stroke-width="3" stroke-linecap="round"/>`;
-    else if (shape === "ring") m = `<circle cx="${c}" cy="${c}" r="4.5" fill="${cssv("--surface")}" stroke="${col}" stroke-width="2.2"/>`;
-    else if (shape === "small") m = `<circle cx="${c}" cy="${c}" r="3" fill="${cssv("--surface")}" stroke="${col}" stroke-width="1.4"/>`;
-    else m = `<circle cx="${c}" cy="${c}" r="5" fill="${col}" stroke="${cssv("--surface")}" stroke-width="1.5"/>`;
-    const r = ring ? `<circle cx="${c}" cy="${c}" r="7.2" fill="none" stroke="${cssv("--ink")}" stroke-width="1.2"/>` : "";
-    return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true">${r}${m}</svg>`;
+  // Repeaters are drawn on the map's canvas, not as one DOM element each: a national map holds
+  // over a thousand of them and DOM markers made panning and zooming stutter. Status is carried
+  // by shape as well as colour (colour-blind safe), drawn in a 16 px box scaled to `size`.
+  // Keyboard users reach every repeater through the search (Ctrl+K), not 600 tab stops.
+  let NodeDot = null;
+  function nodeDotClass() {
+    if (NodeDot) return NodeDot;
+    const TAU = 2 * Math.PI;
+    NodeDot = L.CircleMarker.extend({
+      options: { shape: "dot", fillColor: "#888", ring: false, size: 16, halo: null, surface: "#fff", ink: "#000" },
+      initialize(latlng, options) {
+        L.CircleMarker.prototype.initialize.call(this, latlng, { ...options, radius: (options.size || 16) / 2 });
+      },
+      _updatePath() {
+        const renderer = this._renderer, ctx = renderer._ctx;
+        if (!ctx) { renderer._updateCircle(this); return; }        // SVG renderer: a plain circle
+        if (!renderer._drawing || this._empty()) return;
+        const o = this.options, p = this._point, k = o.size / 16, col = o.fillColor;
+        ctx.save();
+        ctx.translate(Math.round(p.x), Math.round(p.y));
+        ctx.scale(k, k);
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([]);
+        ctx.lineJoin = "miter";
+        if (o.halo) { ctx.shadowColor = o.halo; ctx.shadowBlur = 4 * k; }
+        const paint = (fill, stroke, width) => {
+          if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+          ctx.shadowBlur = 0;
+          if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+        };
+        if (o.ring) { ctx.beginPath(); ctx.arc(0, 0, 7.2, 0, TAU); ctx.strokeStyle = o.ink; ctx.lineWidth = 1.2; ctx.stroke(); }
+        ctx.beginPath();
+        if (o.shape === "diamond") {
+          const d = 4.5 * Math.SQRT2;
+          ctx.moveTo(0, -d); ctx.lineTo(d, 0); ctx.lineTo(0, d); ctx.lineTo(-d, 0); ctx.closePath();
+          paint(col, o.surface, 1.5);
+        } else if (o.shape === "tri") {
+          ctx.moveTo(-5.5, -4); ctx.lineTo(5.5, -4); ctx.lineTo(0, 5.5); ctx.closePath();
+          paint(col, o.surface, 1.5);
+        } else if (o.shape === "cross") {
+          ctx.moveTo(-4.5, -4.5); ctx.lineTo(4.5, 4.5); ctx.moveTo(4.5, -4.5); ctx.lineTo(-4.5, 4.5);
+          ctx.lineCap = "round";
+          paint(null, col, 3);
+        } else if (o.shape === "ring") { ctx.arc(0, 0, 4.5, 0, TAU); paint(o.surface, col, 2.2); }
+        else if (o.shape === "small") { ctx.arc(0, 0, 3, 0, TAU); paint(o.surface, col, 1.4); }
+        else { ctx.arc(0, 0, 5, 0, TAU); paint(col, o.surface, 1.5); }
+        ctx.restore();
+      },
+    });
+    return NodeDot;
   }
-  function bindNodeMarker(marker, node) {
-    const label = `${node.name} · ${st(node.status).label}`;
-    const open = () => openNode(node.pk);
-    if (marker.options.keyboard) {
-      marker.once("add", () => {
-        const element = marker.getElement();
-        element.setAttribute("aria-label", label);
-        element.addEventListener("keydown", (ev) => {
-          if (ev.key !== "Enter" && ev.key !== " ") return;
-          ev.preventDefault();
-          ev.stopPropagation();
-          open();
-        });
-      });
-    }
-    return marker.on("click", open);
+  // one repeater on a canvas renderer; a click opens its detail and does not reach the map.
+  // `palette` holds the theme colours, read once per map rather than once per repeater.
+  const mapPalette = () => ({ surface: cssv("--surface"), ink: cssv("--ink") });
+  function nodeDot(latlng, node, { shape, color, ring = false, size = 16, halo = null, renderer, palette }) {
+    const Dot = nodeDotClass();
+    return new Dot(latlng, { renderer, shape, fillColor: color, ring, size, halo, ...palette, bubblingMouseEvents: false })
+      .on("click", () => openNode(node.pk));
   }
   function terrainLayer(grid) {
     const [cols, rows] = grid.size;

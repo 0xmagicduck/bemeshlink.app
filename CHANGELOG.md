@@ -12,6 +12,10 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.33.1 — 2026-12-09
+
+- **Cartes plus fluides.** Les répéteurs de la carte et du plan de l’accueil sont dessinés sur un canevas au lieu d’un élément HTML chacun (1 400 sur la carte nationale, 636 avec une ombre portée sur l’accueil), et les infobulles des 4 700 liaisons se construisent au survol. Mesuré avec un processeur ralenti quatre fois : la carte s’ouvre en 0,5 s au lieu de 2,7 s et le zoom ne saccade plus. Au clavier, les répéteurs se trouvent par la recherche (Ctrl+K).
+
 ## 2.33 — 2026-12-09
 
 ### Modifié

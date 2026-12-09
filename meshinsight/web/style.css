@@ -218,7 +218,6 @@ button.nlink:hover { border-color: var(--accent); color: var(--accent); }
 .stage.is-plan .stage-status { max-width: none; padding: 20px clamp(20px, 3vw, 32px) 18px; padding-right: 180px; }
 .stage.is-plan .home-sentence { font-size: clamp(1.15rem, 1.7vw, 1.5rem); max-width: 48ch; }
 .stage.is-plan .home-map { position: relative; inset: auto; border-top: 1px solid var(--ring); }
-.home-marker { filter: drop-shadow(0 0 4px var(--chrome)); }
 /* the three figures under the stage */
 .home-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin-top: -4px; }
 .home-kpis:empty { display: none; }
