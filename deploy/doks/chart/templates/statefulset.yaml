@@ -126,6 +126,16 @@ spec:
           volumeMounts:
             {{- include "brumesh.appMounts" . | nindent 12 }}
         {{- end }}
+        - name: live
+          image: {{ include "brumesh.image" . }}
+          args: [live]
+          securityContext:
+            {{- include "brumesh.security" . | nindent 12 }}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            {{- include "brumesh.appMounts" . | nindent 12 }}
         {{- if .Values.streetScan }}
         - name: scan-worker
           image: {{ required "Set scanImage when streetScan is enabled" .Values.scanImage }}

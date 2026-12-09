@@ -203,6 +203,58 @@ def cmd_mqtt(args, cfg):
     print(f"ingested {n} packets")
 
 
+def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_min=2.0):
+    """Poll every source's incremental cursor until stopped: the continuous counterpart
+    of cmd_collect, without seeding, advert backfill or pruning (the cycle still does those)."""
+    if interval <= 0:
+        raise ValueError("live interval must be positive")
+    deadline = time.monotonic() + duration if duration is not None else None
+    cycles = 0
+    while deadline is None or time.monotonic() < deadline:
+        for cs in sources:
+            try:
+                stats = cs.collect(st, backfill_hours=1.0, overlap_min=overlap_min)
+            except RuntimeError as exc:
+                if log:
+                    log(f"{cs.name}: {exc}")
+                continue
+            cycles += 1
+            if log and (stats.get("new_packets") or stats.get("observations")):
+                log(f"{cs.name}: {stats['observations']} observations")
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        time.sleep(interval)
+    return cycles
+
+
+def cmd_live(args, cfg):
+    from .sources.corescope import CoreScopeSource
+    if args.interval <= 0 or (args.duration is not None and args.duration <= 0):
+        sys.exit("Live collection requires a positive --interval and --duration")
+    feeds = []
+    for src in cfg["sources"]:
+        if src.get("type") != "corescope" or src.get("enabled", True) is False:
+            continue
+        cs = CoreScopeSource(src["url"], name=src.get("name"), page_size=src.get("page_size", 1000),
+                             verbose=not args.quiet)
+        feeds.append((cs, bool(src.get("seed_nodes", True))))
+    if not feeds:
+        sys.exit("No enabled packet feed for the live collector")
+    st = _store(args)
+    try:
+        for cs, seed in feeds:
+            tasks = [("observers", cs.sync_observers)] + ([("nodes", cs.seed_nodes)] if seed else [])
+            for label, fn in tasks:
+                try:
+                    fn(st)
+                except RuntimeError as exc:
+                    print(f"[live] {cs.name} {label}: {exc}", file=sys.stderr)
+        log = None if args.quiet else lambda line: print(f"[live] {line}", file=sys.stderr)
+        live_collect(st, [cs for cs, _ in feeds], interval=args.interval, duration=args.duration, log=log)
+    finally:
+        st.close()
+
+
 def _private(cfg):
     """The private observers pilot's settings; every command of the pilot refuses to run while it is off."""
     from .privobs import settings
@@ -393,7 +445,7 @@ def cmd_api(args, cfg):
             sys.exit(f"Web Push setup failed: {exc}")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
-              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan)
+              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan, live_db=args.live_db)
     except KeyboardInterrupt:
         pass
 
@@ -546,6 +598,10 @@ def main(argv=None):
     p.add_argument("--tls", action="store_true")
     p.add_argument("--duration", type=float, default=None, help="seconds (default: forever)")
     p.set_defaults(fn=cmd_mqtt)
+    p = sub.add_parser("live", help="collect packets continuously for the live feed (same sources as collect)")
+    p.add_argument("--interval", type=float, default=10.0, help="seconds between polls of each source (default: 10)")
+    p.add_argument("--duration", type=float, default=None, help="seconds to run, then stop (default: forever)")
+    p.set_defaults(fn=cmd_live)
     p = sub.add_parser("companion", help="use your own companion radio as an observer (needs meshcore)")
     p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB0")
     p.add_argument("--host", help="TCP companion host")
@@ -614,6 +670,7 @@ def main(argv=None):
     p.add_argument("--public-origin", help="public URL advertised by OpenAPI")
     p.add_argument("--brand", default="BeMeshLink", help="dashboard name used in API documentation")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
+    p.add_argument("--live-db", type=Path, help="packet store watched by the SSE live feed (/api/v1/live)")
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
     p.add_argument("--push-origin", action="append", help="enable Web Push for this public HTTPS origin (repeatable)")
     p.add_argument("--push-db", type=Path, default=Path("data/push.db"))

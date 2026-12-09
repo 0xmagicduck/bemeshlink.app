@@ -93,7 +93,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `render.py` | Page HTML autonome : remplace `__JS__`, `__DATA__`, `__CSS__`, `__LEAFLET_JS__`… dans `web/index.html` |
 | `directory.py` | Annuaire belge, construit à partir du registre utilisé par le déploiement |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
-| `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio) |
+| `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
 
 ### Données embarquées
 

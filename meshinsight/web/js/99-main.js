@@ -3,4 +3,5 @@
   kpis();
   freshness();
   pwa();
+  liveFeed();
   applyRoute();

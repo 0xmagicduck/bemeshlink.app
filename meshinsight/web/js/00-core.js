@@ -1,5 +1,5 @@
   // ---------------------------------------------------------------- data, i18n
-  const D = JSON.parse(document.getElementById("report").textContent);
+  let D = JSON.parse(document.getElementById("report").textContent);
   const messages = JSON.parse(document.getElementById("translations").textContent);
   const french = document.documentElement.lang === "fr";
   const locale = french ? "fr-BE" : "en-GB";
@@ -21,11 +21,13 @@
     }
     return source.map((part, i) => markup(part) + (i < values.length ? String(values[i]) : "")).join("");
   }
-  const NODES = new Map(D.nodes.map((n) => [n.pk, n]));
-  const CLOCKS = new Map(((D.clock && D.clock.nodes) || []).map((c) => [c.pk, c]));
-  const clockOf = (pk) => CLOCKS.get(pk) || null;
-  // neighbours of every node, rebuilt from the undirected edge list (out = from that node)
-  const NEIGH = new Map();
+  let NODES = new Map(), CLOCKS = new Map(), NEIGH = new Map(), LIVE_EDGES = [], OBS = new Map();
+  // index the current snapshot; re-run when the live feed swaps in a newer report
+  function indexReport() {
+    NODES = new Map(D.nodes.map((n) => [n.pk, n]));
+    CLOCKS = new Map(((D.clock && D.clock.nodes) || []).map((c) => [c.pk, c]));
+    // neighbours of every node, rebuilt from the undirected edge list (out = from that node)
+    NEIGH = new Map();
   D.edges.forEach((e) => {
     const add = (pk, other, out, inn, pOut, pIn) => {
       if (!NEIGH.has(pk)) NEIGH.set(pk, []);
@@ -34,9 +36,12 @@
     add(e.a, e.b, e.snr_ab, e.snr_ba, e.pred_ab, e.pred_ba);
     add(e.b, e.a, e.snr_ba, e.snr_ab, e.pred_ba, e.pred_ab);
   });
-  const LIVE_EDGES = D.edges.filter((e) => e.live).map((e) => [e.a, e.b]);
+    LIVE_EDGES = D.edges.filter((e) => e.live).map((e) => [e.a, e.b]);
+    OBS = new Map(D.observers.map((o) => [o.id, o]));
+  }
+  indexReport();
+  const clockOf = (pk) => CLOCKS.get(pk) || null;
   const weakest = (e) => (e.pred_ab === null && e.pred_ba === null ? null : Math.min(e.pred_ab ?? Infinity, e.pred_ba ?? Infinity));
-  const OBS = new Map(D.observers.map((o) => [o.id, o]));
   const nameOf = (pk) => (NODES.get(pk) || {}).name || (OBS.get(pk) || {}).name ||
     (pk?.startsWith("__plan") ? tr`Planned repeater ${pk.match(/\d+/)?.[0]}` : pk?.slice(0, 8) || "?");
   const fmt = (v, d = 1) => Number.isFinite(v) ? v.toLocaleString(locale, { maximumFractionDigits: d }) : "—";
