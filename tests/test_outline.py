@@ -63,3 +63,16 @@ class AreasTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PeopleShareTest(unittest.TestCase):
+    def test_residents_weighted_by_their_cell(self):
+        class Pop:
+            points = [(0.9, 0.1, 300.0), (0.9, 0.9, 100.0), (0.1, 0.1, 50.0), (5.0, 5.0, 999.0)]
+        grid = InsideShareTest.grid(None, [250, 0, 125, 0], 2)   # NW reached, SW at 0.5
+        got = coverage.people_share(grid, Pop())
+        self.assertEqual(got["residents"], 450)
+        self.assertEqual(got["people_50"], round(350 / 450, 3))
+        self.assertEqual(got["people_80"], round(300 / 450, 3))
+        mask = bytearray([0, 1, 1, 1])                             # leave the NW cell out
+        self.assertEqual(coverage.people_share(grid, Pop(), mask)["residents"], 150)

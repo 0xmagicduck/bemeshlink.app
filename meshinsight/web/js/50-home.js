@@ -23,7 +23,10 @@
       big("repeaters", `${term("repeater", tr("Repeaters"))} ${esc(tr("in service"))}`,
         `${fmt(S.repeaters_up, 0)} <span class="metric-total">/ ${fmt(S.repeaters_in_service, 0)}</span>`,
         S.repeaters_down ? tr`${S.repeaters_down} probably down · ${S.repeaters_uncertain} quieter than usual` : S.repeaters_uncertain ? tr`${S.repeaters_uncertain} quieter than usual` : tr("All the others work normally")),
-      big("coverage", term("coverage", tr("Estimated coverage")), pct(S.coverage_share), S.coverage_scope === "inside" ? tr("Share of the area where a handheld in the street reaches the mesh") : tr("For a handheld radio at street level")),
+      // residents first where the population grid covers the area: people, not fields, carry radios
+      S.coverage_people != null
+        ? big("coverage", term("coverage", tr("Residents covered")), pct(S.coverage_people), tr`Live where a handheld in the street reaches the mesh · ${pct(S.coverage_share)} of the area`)
+        : big("coverage", term("coverage", tr("Estimated coverage")), pct(S.coverage_share), S.coverage_scope === "inside" ? tr("Share of the area where a handheld in the street reaches the mesh") : tr("For a handheld radio at street level")),
       big("traffic", esc(tr("Relays in the last hour")), compact(S.relays_1h), tr("By the repeaters of the mesh")),
     ].join("");
     $("#home-problems").innerHTML = S.problems.length ? S.problems.map((p, index) => `<li class="home-finding ${p.severity === "critical" ? "is-critical" : "is-warning"}">

@@ -10,7 +10,7 @@
     advert: [tr("Advert"), tr("A signed message a node sends now and then to announce its name, position and key.")],
     path_hash: [tr("Path hash"), tr("The short address of each repeater a message went through, written into the message (1, 2 or 3 bytes). With 1 byte, many repeaters share the same address.")],
     snr: [tr("SNR"), tr("Signal-to-noise ratio, in dB: how far a signal stands above the background noise. LoRa still decodes signals a little below the noise, down to about −12 dB here.")],
-    coverage: [tr("Coverage"), tr("Share of the region where a handheld radio at street level has at least an even chance of reaching the main mesh, according to the radio model.")],
+    coverage: [tr("Coverage"), tr("Share of the area, or of the residents who live there, where a handheld radio at street level has at least an even chance of reaching the main mesh, according to the radio model. Residents come from the Kontur population grid.")],
     p_alive: [tr("P(alive)"), tr("Probability that a repeater works, from how regularly it usually relays and from what the observers that normally hear it receive now.")],
     main_mesh: [tr("Main mesh"), tr("The largest group of repeaters that can all reach each other.")],
     spof: [tr("Single point of failure"), tr("A repeater that alone links part of the mesh: if it stops, the nodes behind it are cut off.")],

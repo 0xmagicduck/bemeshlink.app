@@ -257,7 +257,8 @@ def build(report):
         "repeaters_up": up, "repeaters_in_service": len(in_service), "repeaters_down": down,
         "repeaters_uncertain": uncertain, "share_up": round(share, 3),
         "coverage_share": None if area.get("share_50") is None else round(area["share_50"], 3), "coverage_km2": area.get("expected_km2"),
-        "coverage_scope": "inside" if cov.get("inside") else "disc", "areas": _areas(meta["region"].get("code"), in_service),
+        "coverage_scope": "inside" if cov.get("inside") else "disc",
+        "coverage_people": area.get("people_50"), "residents": area.get("residents"), "areas": _areas(meta["region"].get("code"), in_service),
         "relays_1h": round(sum(n.get("relays_1h") or 0 for n in reg)),
         "flow_ratio": flow, "stale_h": stale_h, "problems": problems,
     }

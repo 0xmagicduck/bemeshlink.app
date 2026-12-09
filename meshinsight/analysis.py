@@ -1527,7 +1527,9 @@ class Analyzer:
         # a Belgian area also gets its shares inside its borders: the disc the grid spans spills
         # into the neighbouring countries (more than half of it for Belgium as a whole)
         if cov.get("ok") and (outline := self.region_outline()):
-            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline])
+            pop_file = self.cfg.get("population_file", POP.DEFAULT)
+            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline],
+                                             population=POP.cached(str(pop_file)) if pop_file else None)
         return cov
 
     def region_outline(self):
