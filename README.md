@@ -243,7 +243,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
-- **DigitalOcean Kubernetes**. La [carte Belgique](https://mesh.arborisis.com) est recalculée toutes les heures. Le cluster collecte les paquets toutes les quinze minutes, conserve SQLite sur un volume persistant et sauvegarde les bases dans un Space privé. GitHub Actions déploie automatiquement depuis `main`. Voir [déploiement et restauration](deploy/doks/README.md).
+- **DigitalOcean Kubernetes**. La [carte Belgique](https://mesh.arborisis.com) est recalculée toutes les demi-heures. Le cluster collecte les paquets toutes les quinze minutes, conserve SQLite sur un volume persistant et sauvegarde les bases dans un Space privé. GitHub Actions déploie automatiquement depuis `main`. Voir [déploiement et restauration](deploy/doks/README.md).
 
 - **GitHub Pages**. Les liens historiques pointent vers la carte Belgique.
 - **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de production.
