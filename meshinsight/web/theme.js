@@ -9,5 +9,5 @@
   const light = theme === "light" || (!theme && "system" in options && matchMedia("(prefers-color-scheme: light)").matches);
   root.dataset.theme = light ? "light" : "dark";
   if ("dashboard" in options) root.dataset.mode = mode === "expert" ? "expert" : "simple";
-  if (light) document.querySelector('meta[name="theme-color"]').content = "#edf0e7";
+  if (light) document.querySelector('meta[name="theme-color"]').content = "#e8e5ef";
 })();

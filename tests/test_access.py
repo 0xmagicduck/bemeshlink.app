@@ -8,7 +8,7 @@ from pathlib import Path
 from meshinsight.alerts import Push, active_alerts, alert_snapshot
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, Snapshot, openapi, section_data
 from meshinsight.mcp import serve_stdio
-from meshinsight.render import render, render_api
+from meshinsight.render import render, render_api, theme_css
 
 
 def report():
@@ -121,6 +121,14 @@ class TestPublishedAccess(unittest.TestCase):
             page = path.read_text(encoding="utf-8")
             self.assertIn(f'<link rel="canonical" href="https://mesh.arborisis.com/{suffix}">', page)
             self.assertIn(f'<a href="{page_name}">{label}</a>', page)
+
+    def test_theme_embeds_the_font_and_night_radio_palette(self):
+        css = theme_css()
+        self.assertIn('font-family: Geologica;', css)
+        self.assertIn('data:font/woff2;base64,d09GMg', css)
+        self.assertNotIn('__GEOLOGICA__', css)
+        self.assertIn('--page: #17141f;', css)
+        self.assertIn('--accent: #ffb25c;', css)
 
     def test_api_reference_is_fully_translated(self):
         messages = json.loads((Path(__file__).parent.parent / "meshinsight" / "web" / "api.fr.json").read_text(encoding="utf-8"))

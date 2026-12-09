@@ -394,7 +394,8 @@ class StreetScan:
         return f"{self.prefix}/incoming/{sid}/{idx:04d}.jpg"
 
     def csp(self) -> str:
-        return ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; "
+        return ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; "
+                "img-src 'self' data: blob:; "
                 f"media-src 'self' blob: mediastream:; connect-src 'self' {self.s3.origin()}; base-uri 'none'; "
                 "form-action 'none'; frame-ancestors 'none'")
 
@@ -402,7 +403,7 @@ class StreetScan:
         """The private viewer: blurred pictures and the 3D scene from the bucket (presigned GETs),
         the map tiles, and the splat sorter in a blob worker."""
         b = self.s3.origin()
-        return ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+        return ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; "
                 f"img-src 'self' data: blob: https://tile.openstreetmap.org {b}; connect-src 'self' {b}; "
                 "worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 

@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from meshinsight.belgium import DOMAIN, REGIONS, origin
 from meshinsight.config import load_config
@@ -44,6 +47,31 @@ def initialize():
                 state.chmod(0o700)
     finally:
         os.umask(umask)
+
+
+def refresh_dashboard():
+    """Publish the current interface with the existing national data during a rollout."""
+    from meshinsight.render import WEB, render
+
+    folder = site('be')
+    path = folder / 'report.json'
+    try:
+        with path.open() as stream:
+            previous = os.fstat(stream.fileno())
+            report = json.load(stream)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return
+    with TemporaryDirectory(dir=folder) as temp:
+        stage = Path(temp)
+        render(report, stage / 'index.html')
+        render(report, stage / 'index.en.html', lang='en')
+        icons = ('app-192.png', 'app-512.png')
+        for name in icons:
+            shutil.copyfile(WEB / name, stage / name)
+        if not os.path.samestat(previous, path.stat()):
+            return  # the national job has published a newer snapshot
+        for name in (*icons, 'index.en.html', 'index.html'):
+            (stage / name).replace(folder / name)
 
 
 def caddy():
@@ -183,6 +211,7 @@ def main():
     if mode == 'init':
         initialize()
         caddy()
+        refresh_dashboard()
     elif mode == 'api':
         apis()
     elif mode == 'ready':

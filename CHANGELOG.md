@@ -12,6 +12,11 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.32.1 — 2026-12-09
+
+- La palette indigo, les accents turquoise et ambre et la police Geologica s’affichent sur le tableau de bord, les pages d’API et le scan. Le déploiement republie l’interface avec les données existantes dès le démarrage.
+- Le contrôle de déploiement vérifie les redirections régionales sans exiger de contenu HTML.
+
 ## 2.32 — 2026-12-09
 
 - **Carte Belgique.** `mesh.arborisis.com` présente la carte nationale, recalculée toutes les heures avec la résolution existante. Les anciens domaines régionaux redirigent vers cette carte. `brumesh.arborisis.com` affiche les mêmes données cartographiques et conserve ses API, le wardriving, les scans, les abonnements Web Push et l’accès des observateurs privés. Les données région par région restent archivées.

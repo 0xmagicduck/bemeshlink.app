@@ -41,8 +41,8 @@ spec:
           securityContext:
             {{- include "brumesh.security" . | nindent 12 }}
           resources:
-            requests: {cpu: 20m, memory: 32Mi}
-            limits: {memory: 128Mi}
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}
           volumeMounts:
             - {name: state, mountPath: /srv/brumesh}
             - {name: generated, mountPath: /generated}
