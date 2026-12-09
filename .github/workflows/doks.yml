@@ -109,3 +109,10 @@ jobs:
             --set-string modal.scanApp="brumesh-scan-${GITHUB_SHA:0:12}"
           kubectl -n brumesh rollout status statefulset/brumesh --timeout=2m
           python deploy/doks/smoke.py --attempts 12
+      - name: Stop the Modal apps of former releases
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          python deploy/doks/modal_prune.py --keep 3 \
+            "brumesh-learned-${GITHUB_SHA:0:12}" "brumesh-scan-${GITHUB_SHA:0:12}"

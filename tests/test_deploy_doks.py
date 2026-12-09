@@ -6,12 +6,30 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
+from deploy.doks import modal_prune
 from deploy.doks.bootstrap import state
 from meshinsight import recon
 from meshinsight.archive import restore, snapshot
 
 
 class DoksTests(unittest.TestCase):
+    def test_modal_prune_keeps_recent_releases_of_each_family(self):
+        def app(i, name, created, state='deployed'):
+            return {'app_id': f'ap-{i}', 'description': name, 'state': state, 'created_at': created}
+        apps = [app(1, 'brumesh-learned-aaaaaaaaaaaa', '2026-12-01 10:00:00+00:00'),
+                app(2, 'brumesh-learned-bbbbbbbbbbbb', '2026-12-02 10:00:00+00:00'),
+                app(3, 'brumesh-learned-cccccccccccc', '2026-12-03 10:00:00+00:00'),
+                app(4, 'brumesh-learned-dddddddddddd', '2026-12-04 10:00:00+00:00', 'stopped'),
+                app(5, 'brumesh-learned', '2026-11-01 10:00:00+00:00'),
+                app(6, 'brumesh-scan-aaaaaaaaaaaa', '2026-12-01 10:00:00+00:00'),
+                app(7, 'brumesh-scan-cccccccccccc', '2026-12-03 10:00:00+00:00')]
+        # A rollback redeploys an older commit: it stays even when it is not the newest.
+        self.assertEqual(modal_prune.stale(apps, ['brumesh-learned-aaaaaaaaaaaa', 'brumesh-scan-aaaaaaaaaaaa'], 2),
+                         ['ap-2'])
+        self.assertEqual(modal_prune.stale(apps, ['brumesh-learned-cccccccccccc'], 1), ['ap-2', 'ap-1'])
+        with self.assertRaises(ValueError):
+            modal_prune.stale(apps, ['brumesh-learned-dddddddddddd'], 2)
+
     def test_state_transfer_keeps_committed_wal_and_ignores_scan_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
