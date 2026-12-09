@@ -26,13 +26,13 @@ Conservez l’état Terraform dans un emplacement privé et sauvegardé. Il cont
 kubectl apply -f deploy/doks/bootstrap/namespace.yaml
 ```
 
-Le cluster utilise le registre privé DOCR et un Secret `brumesh-registry` en lecture seule. La configuration de l’origine s’importe via `bootstrap/secrets.py`, à partir d’une archive privée dont les chemins sont relatifs à `/`. Incluez `etc/brumesh/config.json`, `etc/brumesh/{push,wardrive,scan,spaces,modal,private}.env` et `etc/mosquitto/brumesh-private.{acl,passwd}`. Si `push.env` référence un fichier VAPID, fournissez-le via `--vapid-key`. Conservez les clés VAPID, MQTT et Spaces existantes pour préserver les abonnements, les observateurs et les scans en cours.
+Le cluster utilise le registre privé DOCR et un Secret `brumesh-registry` en lecture seule. La configuration de l’origine s’importe via `bootstrap/secrets.py`, à partir d’une archive privée dont les chemins sont relatifs à `/`. Incluez `etc/brumesh/config.json`, `etc/brumesh/{push,wardrive,scan,spaces,modal,private}.env` et `etc/mosquitto/brumesh-private.{acl,passwd}`. Si `push.env` référence un fichier VAPID, fournissez-le via `--vapid-key`. Conservez les clés VAPID et MQTT pour préserver les abonnements et les observateurs. Après la bascule, créez deux clés Spaces limitées aux buckets BruMesh pour DOKS, vérifiez l’écriture avec chacune, puis passez les clés Spaces du serveur maison en lecture seule. La clé historique d’archivage suit `legacy_relay_enabled` dans Terraform.
 
 ## Publier les versions sur GitHub
 
 Le workflow `doks.yml` teste `main`, construit les images CPU `brumesh-runtime` et `brumesh-scan` et les publie dans le registre. Il déploie les images par digest et crée des fonctions Modal nommées d’après le commit, pour qu’un retour Helm retrouve les bonnes versions. Les contrôles de pull request rendent le chart et démarrent l’image. GitHub Pages garde son workflow actuel.
 
-- L’environnement GitHub `doks-registry` reçoit `DOCR_WRITE_CONFIG`, une configuration Docker en écriture pour DOCR. Activez `DOKS_PUBLISH_ENABLED=true` pour publier.
+- L’environnement GitHub `doks-registry` reçoit `DOCR_WRITE_CONFIG`, une configuration Docker en écriture pour DOCR. Renouvelez-la avant son expiration. Activez `DOKS_PUBLISH_ENABLED=true` pour publier.
 - L’environnement `doks-production` reçoit `DOKS_RELEASE_KUBECONFIG`, le kubeconfig du compte `brumesh-release` limité au namespace, ainsi que `MODAL_TOKEN_ID` et `MODAL_TOKEN_SECRET`. Le jeton du compte de service se renouvelle en remplaçant son Secret Kubernetes et le kubeconfig GitHub. Les métadonnées Helm sont des ConfigMaps.
 - Activez `DOKS_DEPLOY_ENABLED=true` après la première bascule et la vérification publique. Le workflow attend le déploiement, puis contrôle les quatorze domaines en HTTPS. Les environnements sont réservés aux branches protégées.
 

@@ -234,7 +234,7 @@ resource "digitalocean_spaces_key" "archive" {
   name = "${local.name}-archive"
   grant {
     bucket     = digitalocean_spaces_bucket.history.name
-    permission = "readwrite"
+    permission = var.legacy_relay_enabled ? "readwrite" : "read"
   }
 }
 
