@@ -51,6 +51,8 @@ clear roof.
 """
 from __future__ import annotations
 
+from .parallel import ordered_map
+
 import math
 from collections import defaultdict
 from functools import lru_cache
@@ -264,7 +266,7 @@ def score_of(parts) -> float:
 def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive: set[str],
          center: tuple[float, float], radius_km: float, cfg: dict | None = None,
          obs_count: dict[str, int] | None = None, observer_rx: float = 0.0, terrain: Terrain | None = None,
-         population=None, evidence=None) -> dict:
+         population=None, evidence=None, workers: int | None = None) -> dict:
     """``nodes``: live, located nodes {pk: {lat, lon, name, region, tx, rx}} (tx / rx: radio-model
     effects in dB). ``adj``: live relay graph. ``obs_count``: observers capturing each regional
     repeater. ``observer_rx``: receive effect of a typical observer. ``population``: a
@@ -457,81 +459,9 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
             oloss[ci * len(otab) + t] = lo
 
     # ------------------------------------------------------------------ evaluation of one site
-    def evaluate(ci, mesh, extra, tops, detail=False):
-        """Everything the planner knows about a new repeater at grid cell ci, against the relay
-        graph ``mesh``, the planned repeaters ``extra`` [(key, x, y)] and the coverage ``tops``."""
-        i, j, x, y, _ = cells[ci]
-        rows = [(keys[n], s, po, z, d) for n, s, po, z, d in site_links[ci]]
-        for key, px, py in extra:
-            d = math.hypot(px - x, py - y)
-            if d <= max_km:
-                rows.append((key, sector_of(px - x, py - y), p_open(model, d), m0(d, loss((x, y), (px, py), d)) + new, d))
-        main = mesh.main
-        pk_ = [[pz(po, z + dk) for dk in deltas] for _, _, po, z, _ in rows]
-        # joining the main mesh, per quadrature node
-        pconn = []
-        for k in range(K):
-            best = [0.0] * SECTORS
-            for (key, s, *_), ps in zip(rows, pk_):
-                if key in main and ps[k] > best[s]:
-                    best[s] = ps[k]
-            pconn.append(p_cell(best))
-        p_conn = sum(w * p for w, p in zip(wq, pconn))
-        # coverage: residents and km^2 gained
-        gain_w, gain_a = [0.0] * K, [0.0] * K
-        cell_gain = {}
-        if p_conn > 0:
-            for t_, (di, dj, d, po, z, qs, s) in enumerate(otab):
-                cj = cell_at.get((i + di, j + dj))
-                if cj is None or not cells[cj][4]:
-                    continue
-                tab = tops[cj]
-                if qs[-1] <= tab[s]:
-                    continue
-                if terrain:
-                    lo = oloss[ci * len(otab) + t_] if oloss is not None else \
-                        loss((cells[cj][2], cells[cj][3]), (x, y), d, HANDHELD_HEIGHT_M)
-                    if lo:
-                        qs = [pz(po, z - lo + dk) for dk in deltas]
-                rest = math.prod(1.0 - q for t, q in enumerate(tab) if t != s)
-                acc = 0.0
-                for k in range(K):
-                    q = qs[k]
-                    if q < floor_c or q <= tab[s]:
-                        continue
-                    gk = rest * (q - tab[s])
-                    gain_w[k] += gk * weight[cj]
-                    gain_a[k] += gk * area
-                    acc += wq[k] * pconn[k] * gk
-                if detail and acc > 0:
-                    cell_gain[cj] = acc
-        cov_w = sum(wq[k] * pconn[k] * gain_w[k] for k in range(K))
-        cov_a = sum(wq[k] * pconn[k] * gain_a[k] for k in range(K))
-        # expected resilience over the lattice draws
-        parts = [0.0, 0.0, 0.0]
-        ub_links = [key for (key, *_), ps in zip(rows, pk_) if ps[-1] >= u_min]
-        if len(ub_links) >= 2 and score_of(mesh.gain(ub_links)) > 0:   # the score only grows with links
-            memo = {}
-            for k in range(K):
-                cand = [(key, s, ps[k]) for (key, s, *_), ps in zip(rows, pk_) if ps[k] >= u_min]
-                if len(cand) < 2:
-                    continue
-                for u in U:
-                    L = frozenset(key for key, s, p in cand if u[s] < p)
-                    g = memo.get(L)
-                    if g is None:
-                        g = memo[L] = mesh.gain(L)
-                    for t in range(3):
-                        parts[t] += wq[k] * g[t] / draws
-        pbar = [(key, sum(w * p for w, p in zip(wq, ps)), d) for (key, _, _, _, d), ps in zip(rows, pk_)]
-        pbar.sort(key=lambda t: -t[1])
-        out = {"ci": ci, "x": x, "y": y, "res": score_of(parts), "parts": parts, "cov": cov_w, "cov_a": cov_a,
-               "p_conn": p_conn, "pconn_k": pconn, "links": [t for t in pbar if t[1] >= 0.05],
-               "n_likely": sum(1 for t in pbar if t[1] >= pl), "exp_links": sum(t[1] for t in pbar)}
-        if detail:
-            out["cell_gain"] = cell_gain
-            out["rows"] = [(key, s, po, z) for key, s, po, z, _ in rows if key in main]
-        return out
+    evaluate = _SiteEvaluator(cells, keys, site_links, max_km, model, new, deltas, K,
+                              wq, otab, cell_at, terrain, oloss, floor_c, weight, area,
+                              u_min, U, draws, pl, P, c0, tau)
 
     def join_offsets(rows):
         """Smallest site quality (dB vs an average node) that joins with 50 % and 90 % probability."""
@@ -591,7 +521,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                 break
         return out
 
-    cands = [evaluate(ci, mesh0, [], top0) for ci in range(len(cells))]
+    cands = list(ordered_map(_evaluate_site, (evaluate, mesh0, [], top0), range(len(cells)), workers=workers))
     joins = lambda c: c["p_conn"] >= pj
     rmax = max((c["res"] for c in cands if joins(c)), default=0.0) or 1.0
     cmax = max((c["cov"] for c in cands if joins(c)), default=0.0) or 1.0
@@ -612,8 +542,9 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
     spacing = float(o["spacing_km"])
     for step_k in range(int(o["picks"])):
         if step_k:
-            cur = [evaluate(ci, mesh, extra, tops) for ci, c in enumerate(cells)
-                   if not any(math.hypot(c[2] - px, c[3] - py) < spacing for px, py in picked)]
+            indices = [ci for ci, c in enumerate(cells)
+                       if not any(math.hypot(c[2] - px, c[3] - py) < spacing for px, py in picked)]
+            cur = list(ordered_map(_evaluate_site, (evaluate, mesh, extra, tops), indices, workers=workers))
         best = max(cur, key=lambda c: (bal(c), -c["ci"]), default=None)
         if best is None or bal(best) <= 0:
             break
@@ -749,3 +680,119 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         "main": sorted(mesh0.main),
         "normalizers": {"resilience": rmax, "coverage": cmax},
     }
+
+
+class _SiteEvaluator:
+    """Picklable site inputs, shared once per worker for each greedy round."""
+
+    def __init__(self, cells, keys, site_links, max_km, model, new, deltas, K,
+                 wq, otab, cell_at, terrain, oloss, floor_c, weight, area,
+                 u_min, U, draws, pl, P, c0, tau):
+        self.terrain, self.P = terrain, P
+        self._loss_cache = {}
+        self.inputs = (cells, keys, site_links, max_km, model, new, deltas, K,
+                       wq, otab, cell_at, terrain, oloss, floor_c, weight, area,
+                       u_min, U, draws, pl, P, c0, tau)
+
+    def __getstate__(self):
+        return {**self.__dict__, "_loss_cache": {}}
+
+    def loss(self, a, b, d, ha=REPEATER_HEIGHT_M, hb=REPEATER_HEIGHT_M):
+        if self.terrain is None:
+            return 0.0
+        key = (a, b, d, ha, hb)
+        if key not in self._loss_cache:
+            if len(self._loss_cache) >= 400_000:
+                self._loss_cache.clear()
+            self._loss_cache[key] = self.terrain.loss(self.P.ll(*a), self.P.ll(*b), d, ha, hb) or 0.0
+        return self._loss_cache[key]
+
+    def __call__(self, ci, mesh, extra, tops, detail=False):
+        (cells, keys, site_links, max_km, model, new, deltas, K,
+         wq, otab, cell_at, terrain, oloss, floor_c, weight, area,
+         u_min, U, draws, pl, P, c0, tau) = self.inputs
+        loss = self.loss
+        def m0(d, loss=0.0):
+            return mean_snr(model, d) - c0 - loss
+        def pz(po, z):
+            return po * t4_cdf(z / tau)
+        def p_cell(tab):
+            return 1.0 - math.prod(1.0 - q for q in tab)
+        i, j, x, y, _ = cells[ci]
+        rows = [(keys[n], s, po, z, d) for n, s, po, z, d in site_links[ci]]
+        for key, px, py in extra:
+            d = math.hypot(px - x, py - y)
+            if d <= max_km:
+                rows.append((key, sector_of(px - x, py - y), p_open(model, d), m0(d, loss((x, y), (px, py), d)) + new, d))
+        main = mesh.main
+        pk_ = [[pz(po, z + dk) for dk in deltas] for _, _, po, z, _ in rows]
+        # joining the main mesh, per quadrature node
+        pconn = []
+        for k in range(K):
+            best = [0.0] * SECTORS
+            for (key, s, *_), ps in zip(rows, pk_):
+                if key in main and ps[k] > best[s]:
+                    best[s] = ps[k]
+            pconn.append(p_cell(best))
+        p_conn = sum(w * p for w, p in zip(wq, pconn))
+        # coverage: residents and km^2 gained
+        gain_w, gain_a = [0.0] * K, [0.0] * K
+        cell_gain = {}
+        if p_conn > 0:
+            for t_, (di, dj, d, po, z, qs, s) in enumerate(otab):
+                cj = cell_at.get((i + di, j + dj))
+                if cj is None or not cells[cj][4]:
+                    continue
+                tab = tops[cj]
+                if qs[-1] <= tab[s]:
+                    continue
+                if terrain:
+                    lo = oloss[ci * len(otab) + t_] if oloss is not None else \
+                        loss((cells[cj][2], cells[cj][3]), (x, y), d, HANDHELD_HEIGHT_M)
+                    if lo:
+                        qs = [pz(po, z - lo + dk) for dk in deltas]
+                rest = math.prod(1.0 - q for t, q in enumerate(tab) if t != s)
+                acc = 0.0
+                for k in range(K):
+                    q = qs[k]
+                    if q < floor_c or q <= tab[s]:
+                        continue
+                    gk = rest * (q - tab[s])
+                    gain_w[k] += gk * weight[cj]
+                    gain_a[k] += gk * area
+                    acc += wq[k] * pconn[k] * gk
+                if detail and acc > 0:
+                    cell_gain[cj] = acc
+        cov_w = sum(wq[k] * pconn[k] * gain_w[k] for k in range(K))
+        cov_a = sum(wq[k] * pconn[k] * gain_a[k] for k in range(K))
+        # expected resilience over the lattice draws
+        parts = [0.0, 0.0, 0.0]
+        ub_links = [key for (key, *_), ps in zip(rows, pk_) if ps[-1] >= u_min]
+        if len(ub_links) >= 2 and score_of(mesh.gain(ub_links)) > 0:   # the score only grows with links
+            memo = {}
+            for k in range(K):
+                cand = [(key, s, ps[k]) for (key, s, *_), ps in zip(rows, pk_) if ps[k] >= u_min]
+                if len(cand) < 2:
+                    continue
+                for u in U:
+                    L = frozenset(key for key, s, p in cand if u[s] < p)
+                    g = memo.get(L)
+                    if g is None:
+                        g = memo[L] = mesh.gain(L)
+                    for t in range(3):
+                        parts[t] += wq[k] * g[t] / draws
+        pbar = [(key, sum(w * p for w, p in zip(wq, ps)), d) for (key, _, _, _, d), ps in zip(rows, pk_)]
+        pbar.sort(key=lambda t: -t[1])
+        out = {"ci": ci, "x": x, "y": y, "res": score_of(parts), "parts": parts, "cov": cov_w, "cov_a": cov_a,
+               "p_conn": p_conn, "pconn_k": pconn, "links": [t for t in pbar if t[1] >= 0.05],
+               "n_likely": sum(1 for t in pbar if t[1] >= pl), "exp_links": sum(t[1] for t in pbar)}
+        if detail:
+            out["cell_gain"] = cell_gain
+            out["rows"] = [(key, s, po, z) for key, s, po, z, _ in rows if key in main]
+        return out
+
+
+
+def _evaluate_site(state, ci):
+    evaluate, mesh, extra, tops = state
+    return evaluate(ci, mesh, extra, tops)

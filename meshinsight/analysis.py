@@ -1,6 +1,9 @@
 """Packet-level analysis pipeline: store -> evidence -> metrics -> report dict."""
 from __future__ import annotations
 
+from .parallel import ordered_map
+from .resolve import solve_job
+
 import bisect
 import json
 import math
@@ -399,8 +402,7 @@ class Analyzer:
         return ("chain", list(range(-1, len(longest) - 1)), list(longest), anchors, None, None, None, {})
 
     def _solve(self, resolver, job):
-        kind, parents, hexes, anchors, root, ex, index, heard = job
-        return resolver.solve(parents, hexes, anchors, root, ex, origin=ex if kind == "tree" else None, heard=heard)
+        return solve_job(resolver, job)
 
     def _resolver_learn(self, jobs):
         """What the resolver learns from this window, from unambiguous hops only (2-3 byte hashes
@@ -485,11 +487,9 @@ class Analyzer:
         """Pass A: confident links (pair posterior >= MEMORY_MIN_JOINT) of the memory-free
         resolver ``free`` over ``hashes``, as {(a, b): [count, count with both ends unique]}."""
         counts: dict[tuple[str, str], list] = defaultdict(lambda: [0.0, 0.0])
-        for h in hashes:
-            job = jobs[h]
-            if not job[2]:
-                continue
-            r = self._solve(free, job)
+        selected = [jobs[h] for h in hashes if jobs[h][2]]
+        results = ordered_map(solve_job, free, selected, workers=self.cfg.get("workers"))
+        for job, r in zip(selected, results):
             for i, pair in enumerate(r.pairs):
                 if pair and pair[0] and pair[1] and pair[0] != pair[1] and pair[2] >= MEMORY_MIN_JOINT:
                     par = job[1][i]
@@ -520,10 +520,10 @@ class Analyzer:
                              "fresh_packets": len(fresh), "new_links": len(counts), "half_life_d": MEMORY_HALF_LIFE_S / 86400}
         # final pass: learned prior + link memory, every packet
         self.resolver = Resolver(self.nodes, prior, p_unk, role_w, memory=dict(combined))
-        for h, job in jobs.items():
+        results = ordered_map(solve_job, self.resolver, jobs.values(), workers=self.cfg.get("workers"))
+        for (h, job), r in zip(jobs.items(), results):
             kind, parents, hexes, anchors, root, ex, index, heard = job
             p = self.packets[h]
-            r = self._solve(self.resolver, job) if hexes else None
             if kind == "tree":
                 p["res_tree"] = {key: r.hops[i] for key, i in index.items()} if r else {}
                 p["pair_tree"] = {key: r.pairs[i] for key, i in index.items()} if r else {}
@@ -1483,7 +1483,7 @@ class Analyzer:
         population = POP.cached(str(pop_file)) if pop_file else None
         return PL.plan(model, nodes, topo["live_adj"], topo["region_alive"], self.region_center, self.region_radius,
                        self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx, terrain=self.terrain,
-                       population=population, evidence=self._evidence_links(topo))
+                       population=population, evidence=self._evidence_links(topo), workers=self.cfg.get("workers"))
 
     def _evidence_links(self, topo) -> list[tuple[str, str]]:
         """Relay links seen too rarely for the topology (EDGE_MIN_W) but that the radio model finds
@@ -1520,7 +1520,7 @@ class Analyzer:
         wd = self.wardrive or {}
         cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
                          cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
-                              **self.cfg.get("coverage", {})}, names=names, clutter=self.clutter,
+                              **self.cfg.get("coverage", {})}, workers=self.cfg.get("workers"), names=names, clutter=self.clutter,
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,
                          field=wd["field"] if wd.get("field", {}).get("applied") else None,
                          terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None)

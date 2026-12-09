@@ -55,6 +55,8 @@ spec:
               env:
                 - {name: BRUMESH_MODAL_APP, value: {{ $.Values.modal.learnedApp | quote }}}
                 - {name: PYTHONUNBUFFERED, value: '1'}
+                - name: MESHINSIGHT_WORKERS
+                  value: {{ ternary ($.Values.jobs.analysisWorkers | toString) "1" (eq $task.name "national") | quote }}
                 - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
                 - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
               {{- with $task.secret }}

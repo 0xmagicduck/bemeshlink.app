@@ -13,5 +13,6 @@ modal:
   learnedApp: brumesh-learned
   scanApp: brumesh-scan
 jobs:
+  analysisWorkers: 2
   suspend: true
   timeZone: Europe/Brussels
