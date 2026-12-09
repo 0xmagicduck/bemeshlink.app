@@ -17,6 +17,12 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - **Carte nationale toutes les demi-heures.** Le calcul national démarre aux minutes 18 et 48 au lieu d’une fois par heure.
 - **Carte nationale figée.** Depuis le 9 décembre à 05 h 48, le calcul national dépassait sa limite de 55 minutes et s’arrêtait sans publier : la carte restait sur le rapport de 05 h 13. Le job dispose désormais d’un cœur réservé, de près de deux heures et de 5 Gio, et ses journaux ne sont plus mis en tampon.
 
+## 2.34 — 2026-12-09
+
+### Ajouté
+
+- **Analyse multicœur.** Les deux passes de résolution radio, l’évaluation des emplacements du planificateur et la grille de couverture CPU se répartissent dans des processus Python indépendants. Le nombre de processus se règle avec `--workers`, `workers` dans la configuration ou `MESHINSIGHT_WORKERS` (`0` automatique, plafonné à quatre ; `1` séquentiel). Les petits lots restent séquentiels, le GPU garde son exécution existante et les écritures SQLite restent dans le processus principal. Le job national DOKS utilise deux processus. Les modèles et le format du rapport restent identiques.
+
 ## 2.33 — 2026-12-09
 
 ### Modifié

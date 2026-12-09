@@ -345,6 +345,30 @@ python3 -m meshinsight --config config.json analyze --out site
 
 Le modèle calcule une perte de diffraction à partir du profil d’altitude, de la fréquence et de hauteurs d’antenne supposées. La correction est plafonnée à 18 dB et s’applique aux trajets couverts par la grille. Hors de la grille, la prédiction utilise la distance et les effets radio estimés. Les portées génériques et la marge de référence du score décrivent un trajet ouvert.
 
+## Calcul sur plusieurs cœurs
+
+L’analyse répartit les deux passes de résolution des chemins, l’évaluation des sites du
+planificateur (à chaque choix successif) et la grille de couverture CPU entre des processus
+Python indépendants. Les calculs gardent leur ordre et les mêmes modèles ; SQLite et la
+publication restent dans le processus principal. La collecte réseau reste inchangée.
+
+```sh
+python3 -m meshinsight analyze --out site --workers 4
+python3 -m meshinsight run --out site --workers 2
+python3 -m meshinsight analyze --out site --workers 1  # mode séquentiel
+```
+
+La priorité est `--workers`, puis la clé JSON `"workers"`, puis `MESHINSIGHT_WORKERS`.
+Par défaut (`0`), le nombre est automatique : affinité CPU et quota Linux du conteneur,
+avec un maximum de quatre processus. Une valeur positive impose le nombre voulu.
+Les petits lots restent séquentiels pour éviter le coût de démarrage. Chaque processus
+possède une copie des modèles et du relief : réduisez ce nombre si la mémoire est limitée
+ou si plusieurs analyses tournent simultanément. Le job national DOKS utilise deux processus,
+les autres jobs un seul. Le GPU garde son chemin existant dans un seul processus ; NumPy
+CPU répartit la grille par lots. Les étapes avec dépendances, l’entraînement et les services
+distants conservent leur exécution existante. Le gain total dépend du temps passé dans les
+étapes parallélisées et doit se mesurer sur une base représentative (`meta.timings`).
+
 ## Calcul sur GPU (et sur NumPy)
 
 Le cœur reste en Python standard : sans dépendance, tout tourne comme avant (GitHub Pages, tests). Quand NumPy est installé (`pip install .[fast]`), et mieux encore CuPy avec une carte NVIDIA (`pip install .[gpu]`), les calculs lourds passent sur des tableaux (`meshinsight/accel.py` ; `MESHINSIGHT_ACCEL=auto|gpu|cpu|off`). Les résultats sont ceux du chemin Python, aux arrondis près : les tests `test_fastgrid.py` et `test_learnfast.py` comparent les deux.

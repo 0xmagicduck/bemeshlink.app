@@ -84,6 +84,10 @@ def cmd_analyze(args, cfg):
     code = getattr(args, "region_code", None)
     if code:
         cfg = configure_region(cfg, code)
+    if getattr(args, "workers", None) is not None:
+        cfg["workers"] = args.workers
+    from .parallel import worker_count
+    worker_count(cfg.get("workers"))  # validate before opening the store
     st = _store(args)
     if observations_db := getattr(args, "observations_db", None):
         st.attach_observations(observations_db)
@@ -503,6 +507,8 @@ def main(argv=None):
         p.add_argument("--no-verify", action="store_true", help="skip Ed25519 advert signature checks")
 
     def ana(p):
+        p.add_argument("--workers", type=int, default=None,
+                       help="CPU processes: 0=auto (up to 4), 1=serial; overrides config/env")
         p.add_argument("--out", default="site", help="output folder (French and English dashboard + report.json)")
         p.add_argument("--window-hours", type=float, default=None)
         p.add_argument("--terrain", type=Path, help="cached elevation grid (default: terrain.json beside the database)")

@@ -400,3 +400,12 @@ class Resolver:
         """Single path (chain) convenience wrapper."""
         n = len(hops)
         return self.resolve_tree(list(range(-1, n - 1)), list(hops), {n - 1: [end]} if end and n else None, start, exclude)
+
+
+def solve_job(resolver, job):
+    """Solve one packet's immutable job in either the parent or a CPU worker."""
+    kind, parents, hexes, anchors, root, ex, index, heard = job
+    if not hexes:
+        return None
+    return resolver.solve(parents, hexes, anchors, root, ex,
+                          origin=ex if kind == "tree" else None, heard=heard)

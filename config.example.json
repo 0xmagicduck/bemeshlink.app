@@ -5,6 +5,7 @@
     "lon": 4.3517,
     "radius_km": 18.0
   },
+  "workers": 0,
   "window_hours": 24,
   "retention_days": 7,
   "radio": { "sf": 8, "bw_khz": 62.5, "cr": 8 },
