@@ -606,7 +606,7 @@ def main(argv=None):
     p.add_argument("--brand", default="BruMesh", help="dashboard name used in API documentation")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
-    p.add_argument("--push-origin", help="enable Web Push for this public HTTPS origin")
+    p.add_argument("--push-origin", action="append", help="enable Web Push for this public HTTPS origin (repeatable)")
     p.add_argument("--push-db", type=Path, default=Path("data/push.db"))
     p.add_argument("--wardrive-db", type=Path, help="accept MeshMapper wardriving uploads into this database "
                    "(keys in MESHINSIGHT_WARDRIVE_KEYS)")

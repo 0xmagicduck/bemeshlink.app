@@ -11,15 +11,23 @@ import time
 REGIONS = json.loads((Path(__file__).resolve().parents[2] / 'meshinsight/belgium-regions.json').read_text())
 
 
-def check(host, path, ip, expected=200):
+def check(host, path, ip, expected=200, location='', contents=None, post_origin=None):
     domain = f'{host}.arborisis.com'
-    command = ['curl', '--silent', '--show-error', '--compressed', '--max-time', '20', '--write-out', '\n%{http_code}']
+    command = ['curl', '--silent', '--show-error', '--compressed', '--max-time', '20',
+               '--write-out', '\n%{http_code}\t%{redirect_url}']
     if ip:
         command += ['--resolve', f'{domain}:443:{ip}']
+    if post_origin:
+        command += ['--header', f'Origin: {post_origin}', '--header', 'Content-Type: application/json', '--data', '{}']
     output = subprocess.check_output([*command, f'https://{domain}{path}'])
-    body, status = output.rsplit(b'\n', 1)
+    body, info = output.rsplit(b'\n', 1)
+    status, redirect = info.decode().split('\t', 1)
     if int(status) != expected:
-        raise ValueError(f'{path} HTTP {status.decode()} (attendu {expected})')
+        raise ValueError(f'{path} HTTP {status} (attendu {expected})')
+    if location != redirect:
+        raise ValueError(f'{path} redirection inattendue {redirect!r}')
+    if contents and contents not in body:
+        raise ValueError(f'{path} contenu inattendu')
     if path == '/healthz' and json.loads(body).get('status') != 'ok':
         raise ValueError(f'{path} état invalide')
     if path == '/api/v1/meta' and not json.loads(body):
@@ -33,15 +41,26 @@ def check(host, path, ip, expected=200):
 def check_region(code, region, ip):
     host = region['host']
     try:
-        for path in ('/healthz', '/api/v1/meta', '/'):
+        if code not in ('be', 'be-bru'):
+            for path in ('/', '/api/v1/nodes?limit=1'):
+                check(host, path, ip, expected=307, location=f'https://mesh.arborisis.com{path}')
+            check(host, '/sw.js', ip, contents=b'self.registration.unregister()')
+            return None
+        for path in ('/healthz', '/api/v1/meta', '/api/v1/push', '/api/v1/scan'):
             check(host, path, ip)
+        check(host, '/', ip, contents=b'<title>Mesh Belgique Insight')
+        check(host, '/scan.html', ip, contents=b'id="scan-app"')
+        origin = f'https://{host}.arborisis.com'
+        check(host, '/api/v1/wardrive', ip, expected=401, post_origin=origin, contents=b'X-API-Key')
+        check(host, '/api/v1/push/subscriptions', ip, expected=400, post_origin=origin,
+              contents=b'Invalid push subscription')
+        check(host, '/api/v1/push/subscriptions', ip, expected=403, post_origin='https://example.invalid',
+              contents=b'Invalid request origin')
         if code == 'be-bru':
-            check(host, '/api/v1/push', ip)
-            check(host, '/api/v1/scan', ip)
             check(host, '/api/v1/scan/admin/scans', ip, expected=401)
         if code == 'be':
-            check(host, '/nl', ip)
-            check(host, '/en', ip)
+            check(host, '/nl', ip, contents=b'<html lang="nl">')
+            check(host, '/en', ip, contents=b'<title>Mesh Belgique Insight')
         return None
     except (ValueError, subprocess.CalledProcessError) as error:
         return f'{host}: {error}'
@@ -59,7 +78,7 @@ def main():
             futures = {pool.submit(check_region, code, region, args.ip) for code, region in REGIONS.items()}
             errors = sorted(error for item in futures if (error := item.result()))
             if not errors:
-                print(f'{len(REGIONS)} domaines vérifiés en HTTPS')
+                print(f'Carte nationale, services et redirections vérifiés sur {len(REGIONS)} domaines HTTPS')
                 return
             if attempt + 1 < args.attempts:
                 time.sleep(10)

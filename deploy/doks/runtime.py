@@ -19,8 +19,8 @@ DATA = ROOT / 'data'
 SCAN = ROOT / 'scan/scan.db'
 MESH = [sys.executable, '-m', 'meshinsight', '--config', CONFIG]
 DEPLOY = Path('deploy/digitalocean')
-PORTS = {'be-bru': 8081, **{code: port for port, code in enumerate(
-    (code for code in REGIONS if code != 'be-bru'), 8090)}}
+PORTS = {'be-bru': 8081, 'be': 8090}
+GENERATED = Path('/generated')
 
 
 def site(code):
@@ -34,7 +34,7 @@ def initialize():
                            (ROOT / 'tls', 0o2770), (ROOT / 'models', 0o700)]:
             path.mkdir(mode=mode, exist_ok=True)
             path.chmod(mode)
-        for code in REGIONS:
+        for code in PORTS:
             folder = site(code)
             folder.mkdir(mode=0o2750, parents=True, exist_ok=True)
             folder.chmod(0o2750)
@@ -48,34 +48,92 @@ def initialize():
 
 def caddy():
     shared = (DEPLOY / 'mesh.caddy').read_text()
+    national, brussels = PORTS['be'], PORTS['be-bru']
+    hosts = ', '.join(f"{area['host']}.{DOMAIN}" for code, area in REGIONS.items() if code not in PORTS)
     blocks = ["{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n",
-              "http://:8080 {\n\trespond /runtime-ready 200\n}\n", shared]
-    for code, port in PORTS.items():
-        host = REGIONS[code]['host']
-        home = 'belgium.html' if code == 'be' else 'index.html'
-        health = 'mesh-brussels' if code == 'be-bru' else f'mesh-regional-health {port}'
-        extra = {'be-bru': '\timport mesh-private-mqtt\n', 'be': '\timport mesh-national\n'}.get(code, '')
-        blocks.append(f'{host}.{DOMAIN} {{\n\timport mesh-dashboard {site(code)} {port}\n'
-                      f'\timport {health}\n\timport mesh-home {home}\n{extra}}}\n')
-    Path('/generated/Caddyfile').write_text('\n'.join(blocks))
+              "http://:8080 {\n\trespond /runtime-ready 200\n}\n", shared,
+              f'''{REGIONS['be']['host']}.{DOMAIN} {{
+    @wards {{
+        method POST OPTIONS
+        path /api/v1/wardrive /api/v1/wardrive/ /wardrive-api.php/*
+    }}
+    handle @wards {{
+        reverse_proxy 127.0.0.1:{brussels}
+    }}
+    handle /en {{
+        rewrite * /index.en.html
+        file_server
+    }}
+    handle /nl {{
+        root * {GENERATED}
+        rewrite * /belgium.nl.html
+        file_server
+    }}
+    import mesh-dashboard {site('be')} {national}
+    import mesh-regional-health {national}
+    import mesh-home index.html
+}}
+{REGIONS['be-bru']['host']}.{DOMAIN} {{
+    @push path /api/v1/push /api/v1/push/*
+    handle @push {{
+        reverse_proxy 127.0.0.1:{national}
+    }}
+    handle /healthz {{
+        root * {site('be-bru')}
+        header Cache-Control no-store
+        try_files /health.json =503
+        file_server
+    }}
+    import mesh-dashboard {site('be')} {brussels}
+    import mesh-home index.html
+    import mesh-private-mqtt
+}}
+{hosts} {{
+    header Cache-Control no-store
+    handle /sw.js {{
+        root * {GENERATED}
+        rewrite * /retire-sw.js
+        header Content-Type application/javascript
+        file_server
+    }}
+    handle {{
+        redir {origin('be')}{{uri}} 307
+    }}
+}}
+''']
+    (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
+    (GENERATED / 'retire-sw.js').write_text('''
+self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", (event) => event.waitUntil(self.registration.unregister()));
+''')
+    (GENERATED / 'belgium.nl.html').write_text('''<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Het MeshCore-netwerk in België</title></head><body><main>
+<h1>Het MeshCore-netwerk in België</h1>
+<p>Bekijk repeaters, dekking en MeshCore-activiteit op één kaart voor heel België.</p>
+<ul><li><a href="/" hreflang="fr" lang="fr">Carte nationale en français</a></li>
+<li><a href="/en" hreflang="en" lang="en">National map in English</a></li></ul>
+</main></body></html>
+''')
 
 
 def api_args(code, port, scan_enabled):
     args = [*MESH, 'serve', '--port', str(port), '--report', str(site(code) / 'report.json'),
             '--region-code', code]
     if code == 'be-bru':
-        args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--push-db', str(DATA / 'push.db'), '--scan-admin']
-        if os.environ.get('MESHINSIGHT_VAPID_PUBLIC'):
-            args += ['--push-origin', origin(code)]
+        args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--scan-admin']
     else:
         args += ['--public-origin', origin(code), '--mcp-origin', origin(code), '--brand', REGIONS[code]['brand']]
+        if os.environ.get('MESHINSIGHT_VAPID_PUBLIC'):
+            args += ['--push-db', str(DATA / 'push.db'),
+                     '--push-origin', origin(code), '--push-origin', origin('be-bru')]
     if scan_enabled:
         args += ['--scan-db', str(SCAN)]
     return args
 
 
 def apis():
-    """Keep every region supervised. Kubelet restarts the group if any API exits."""
+    """Supervise the national API and the existing Brussels service endpoints."""
     def stop(signum, _frame):
         raise SystemExit(128 + signum)
 
@@ -120,11 +178,11 @@ def archive():
 
 
 def main():
-    modes = ('init', 'api', 'ready', 'collect', 'regions', 'archive', 'check', 'scan', 'scan-cleanup', 'ingest')
+    modes = ('init', 'api', 'ready', 'collect', 'national', 'archive', 'check', 'scan', 'scan-cleanup', 'ingest')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=modes)
     mode = parser.parse_args().mode
-    os.umask(0o027 if mode in ('init', 'collect', 'regions', 'check') else 0o077)
+    os.umask(0o027 if mode in ('init', 'collect', 'national', 'check') else 0o077)
     if mode == 'init':
         initialize()
         caddy()
@@ -137,7 +195,7 @@ def main():
     else:
         args, priority = {
             'collect': ([*MESH, '--db', str(DATA / 'mesh.db'), '--quiet', 'run', '--out', str(ROOT / 'site')], 0),
-            'regions': ([sys.executable, str(DEPLOY / 'regions.py'), 'render'], 5),
+            'national': ([sys.executable, str(DEPLOY / 'regions.py'), 'render', 'be'], 5),
             'check': ([sys.executable, str(DEPLOY / 'check.py')], 0),
             'scan': ([*MESH, 'scan-worker', '--scan-db', str(SCAN), '--wardrive-db', str(DATA / 'wardrive.db')], 10),
             'scan-cleanup': ([*MESH, 'scan-cleanup', '--scan-db', str(SCAN)], 10),

@@ -110,6 +110,18 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertIn("Set up in ChatGPT", english)
         self.assertNotRegex(french, r"__[A-Z_]+__")
 
+    def test_national_dashboard_links_to_scans_and_its_canonical_address(self):
+        value = report()
+        value["meta"]["sources"] = []
+        value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", brand="Mesh Belgique")
+        for lang, suffix, page_name, label in (("fr", "", "scan.html", "Scan de rue"),
+                                                ("en", "en", "scan.en.html", "Street scan")):
+            path = self.directory / f"{lang}.html"
+            render(value, path, lang)
+            page = path.read_text(encoding="utf-8")
+            self.assertIn(f'<link rel="canonical" href="https://mesh.arborisis.com/{suffix}">', page)
+            self.assertIn(f'<a href="{page_name}">{label}</a>', page)
+
     def test_api_reference_is_fully_translated(self):
         messages = json.loads((Path(__file__).parent.parent / "meshinsight" / "web" / "api.fr.json").read_text(encoding="utf-8"))
         missing = set()
@@ -131,6 +143,7 @@ class TestPublishedAccess(unittest.TestCase):
             sent.append(payload)
             return "sent" if len(sent) == 1 else "expired"
         push = Push(self.directory / "push.db", "https://mesh.example.org", key, send)
+        self.assertEqual(push.origins, {"https://mesh.example.org"})
         push.change(value, self.snapshot)
         push.publish(report(), 1100)
         push.publish(report(), 1100)
@@ -141,3 +154,7 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(sent[0]["lang"], "fr")
         with self.assertRaises(APIError):
             push.change({**value, "endpoint": "https://localhost/push"}, self.snapshot)
+        aliases = {"https://mesh.example.org", "https://brumesh.example.org"}
+        self.assertEqual(Push(self.directory / "push.db", aliases, key, send).origins, aliases)
+        with self.assertRaises(ValueError):
+            Push(self.directory / "push.db", aliases | {"https://brumesh.example.org/index.html"}, key, send)

@@ -73,13 +73,20 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
     brand = region_meta.get("brand", "BruMesh")
     title = f"{brand} Insight · MeshCore · {region}" if french else f"{brand} Insight · {region} MeshCore health"
     other = "en" if french else "fr"
+    network_link, network_label = PORTAL, "Belgian networks"
+    canonical = ""
+    if region_meta.get("code") == "be":
+        network_link, network_label = ("scan.html" if french else "scan.en.html"), "Street scan"
+        canonical = f'<link rel="canonical" href="{PORTAL if french else PORTAL + "en"}">'
     template = (WEB / "index.html").read_text(encoding="utf-8")
     out = _localize_template(template, messages) if french else template
     assets = {
         "__TITLE__": html.escape(title),
         "__REGION__": html.escape(region),
         "__BRAND__": html.escape(brand),
-        "__PORTAL__": PORTAL,
+        "__CANONICAL__": canonical,
+        "__NETWORK_LINK__": network_link,
+        "__NETWORK_LABEL__": html.escape(messages.get(network_label, network_label)),
         "__LANG__": lang,
         "__OTHER_LANG__": other,
         "__OTHER_LANG_SHORT__": other.upper(),

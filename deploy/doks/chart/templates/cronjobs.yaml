@@ -1,6 +1,6 @@
 {{- $tasks := list
   (dict "name" "collect" "schedule" "4,19,34,49 * * * *" "deadline" 840 "cpu" "650m" "memory" "1Gi" "limit" "2500Mi" "secret" "brumesh-modal")
-  (dict "name" "regions" "schedule" "8 */2 * * *" "deadline" 7200 "cpu" "700m" "memory" "3Gi" "limit" "5Gi" "secret" "brumesh-modal")
+  (dict "name" "national" "schedule" "48 * * * *" "deadline" 3300 "cpu" "700m" "memory" "2Gi" "limit" "4Gi" "secret" "brumesh-modal")
   (dict "name" "archive" "schedule" "32 0,6,12,18 * * *" "deadline" 2700 "cpu" "200m" "memory" "128Mi" "limit" "768Mi" "secret" "brumesh-spaces")
   (dict "name" "check" "schedule" "*/5 * * * *" "deadline" 60 "cpu" "25m" "memory" "32Mi" "limit" "128Mi") -}}
 {{- if .Values.streetScan -}}
@@ -54,7 +54,6 @@ spec:
                 {{- include "brumesh.security" $ | nindent 16 }}
               env:
                 - {name: BRUMESH_MODAL_APP, value: {{ $.Values.modal.learnedApp | quote }}}
-                - {name: BRUMESH_REGION_WORKERS, value: '2'}
                 - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
                 - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
               {{- with $task.secret }}
