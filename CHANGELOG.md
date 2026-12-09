@@ -4,6 +4,13 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.35.3 — BeMeshLink, nouveau nom du produit
+
+- BruMesh Insight devient BeMeshLink (nouveau domaine bemeshlink.app) ; titres,
+  manifestes PWA, notifications, documentation API et serveur MCP adoptent le
+  nouveau nom ; aucun changement aux chiffres publiés ni au format du rapport ;
+  les noms des instances régionales (VlgMesh, WalMesh, …) sont inchangés.
+
 ## 2.35.2 — Provenance des mailles mesurées
 
 - La collection mesurée exporte uniquement les comptages de terrain, sans les

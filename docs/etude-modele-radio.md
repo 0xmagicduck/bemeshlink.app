@@ -1,4 +1,4 @@
-# Modèle radio de BruMesh : état de l'art et modèle de production
+# Modèle radio de BeMeshLink : état de l'art et modèle de production
 
 *Étude rédigée le 7 décembre 2026, sur 17 jours d'historique de liens de l'instance bruxelloise de production (20 novembre au 7 décembre 2026, 90 801 lignes `link_days`, 10 283 paires orientées).*
 

@@ -4,7 +4,7 @@ Le pilote photographie des rues depuis un téléphone pour confronter le modèle
 
 ## Ce que le pilote ne change pas
 
-- **MeshMapper reste la seule application qui émet les pings.** Il envoie toujours ses relevés à meshmapper.net et une copie à BruMesh par le Custom API Endpoint (`/api/v1/wardrive`). Ni ce flux, ni sa cadence radio, ni `wardrive.db` ne sont modifiés. La page de scan n’envoie aucun ping et n’utilise pas Bluetooth.
+- **MeshMapper reste la seule application qui émet les pings.** Il envoie toujours ses relevés à meshmapper.net et une copie à BeMeshLink par le Custom API Endpoint (`/api/v1/wardrive`). Ni ce flux, ni sa cadence radio, ni `wardrive.db` ne sont modifiés. La page de scan n’envoie aucun ping et n’utilise pas Bluetooth.
 - **Le modèle public ne reçoit aucune correction.** Aucun résultat de scan n’entre dans `analyze`. Une correction future devra d’abord passer la porte décrite plus bas.
 - **Les scans ont leur propre base**, `scan.db`, dans un dossier à part (`/srv/brumesh/scan`). Ils n’écrivent jamais dans `mesh.db` ni dans `wardrive.db`.
 
@@ -149,7 +149,7 @@ La carte de la maison (RTX 2070 SUPER, 8 Go) oblige à entraîner la scène à 9
 
 ## Correspondance photos ↔ pings
 
-Elle se fait par position (25 m). L’heure n’est utilisée que si l’horloge du téléphone de scan a été mesurée (aller-retour ≤ 2 s) **et** que `pings_clock_synced` est vrai : BruMesh ne peut pas vérifier l’horloge du téléphone MeshMapper. Les pings sans réponse sont conservés. Seuls des comptes sortent de la correspondance.
+Elle se fait par position (25 m). L’heure n’est utilisée que si l’horloge du téléphone de scan a été mesurée (aller-retour ≤ 2 s) **et** que `pings_clock_synced` est vrai : BeMeshLink ne peut pas vérifier l’horloge du téléphone MeshMapper. Les pings sans réponse sont conservés. Seuls des comptes sortent de la correspondance.
 
 ## Spaces : ce qui est documenté et ce qui reste à vérifier
 
@@ -172,7 +172,7 @@ Mesuré sur le vrai bucket le 7 décembre 2026 (URL présignées par `s3.py`) :
 | `x-amz-acl: public-read` au lieu de la valeur signée | 403 |
 | URL expirée | 403 |
 | GET anonyme | 403 |
-| Pré-vol CORS depuis un domaine BruMesh / un autre site | 200 / 403 |
+| Pré-vol CORS depuis un domaine BeMeshLink / un autre site | 200 / 403 |
 | ETag d’un PUT simple | MD5 hexadécimal du contenu |
 
 D’où `Content-MD5` signé (`"content_md5": true`), et `x-amz-checksum-sha256` désactivé par défaut (`"checksum": false`). Le worker recalcule quand même chaque SHA-256.

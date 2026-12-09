@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "BruMesh Insight",
-  "short_name": "BruMesh",
+  "name": "BeMeshLink",
+  "short_name": "BeMeshLink",
   "description": "Santé et cartographie du réseau MeshCore bruxellois",
   "lang": "fr",
   "start_url": "./",
