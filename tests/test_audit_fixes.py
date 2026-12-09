@@ -215,29 +215,44 @@ class TestRegionalNames(unittest.TestCase):
 
 
 class TestHealthRoute(unittest.TestCase):
-    def test_health_route_answers_for_a_region_without_code(self):
+    def request_health(self, age, max_age=None):
+        from unittest.mock import patch
+
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"
-            path.write_text(json.dumps({"meta": {"region": {"name": "Brussels"}, "computed_at": time.time(),
-                                                 "generated": time.time(), "last_reception": time.time()}}),
-                            encoding="utf-8")
-            with socket.socket() as s:
-                s.bind(("127.0.0.1", 0))
-                port = s.getsockname()[1]
-            threading.Thread(target=serve, args=(Snapshot(path), "127.0.0.1", port),
-                             kwargs={"public_origin": "https://example.test"}, daemon=True).start()
-            for _ in range(100):
-                try:
-                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=2) as r:
-                        body = json.loads(r.read())
-                        status = r.status
-                    break
-                except OSError:
-                    time.sleep(0.05)
-            else:
-                self.fail("API did not start")
+            now = time.time()
+            path.write_text(json.dumps({"meta": {"region": {"name": "Brussels"}, "computed_at": now - age,
+                                                 "generated": now, "last_reception": now}}), encoding="utf-8")
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            overrides = {"MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS": str(max_age or 3600)}
+            with patch.dict("os.environ", overrides):
+                threading.Thread(target=serve, args=(Snapshot(path), "127.0.0.1", port),
+                                 kwargs={"public_origin": "https://example.test"}, daemon=True).start()
+                for _ in range(100):
+                    try:
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=2) as response:
+                            return response.status, json.load(response)
+                    except urllib.error.HTTPError as error:
+                        with error:
+                            return error.code, json.load(error)
+                    except OSError:
+                        time.sleep(0.05)
+            self.fail("API did not start")
+
+    def test_health_route_answers_for_a_region_without_code(self):
+        status, body = self.request_health(age=0)
         self.assertEqual(status, 200)
         self.assertEqual(body["region"], "Brussels")
+
+    def test_doks_regional_health_reports_real_age_with_a_longer_limit(self):
+        for age, limit, expected in ((5400, None, 503), (5400, 10800, 200), (10900, 10800, 503)):
+            with self.subTest(age=age, limit=limit):
+                status, body = self.request_health(age, limit)
+                self.assertEqual(status, expected)
+                self.assertAlmostEqual(body["analysis_age_seconds"], age, delta=2)
+                self.assertEqual(body["max_analysis_age_seconds"], limit or 3600)
 
 
 class TestTracePackets(unittest.TestCase):

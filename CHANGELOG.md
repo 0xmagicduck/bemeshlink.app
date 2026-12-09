@@ -12,6 +12,10 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - `main` protégée (pull request et CI obligatoires), branches supprimées après fusion.
 - Conventions du dépôt : `CONTRIBUTING.md`, code de conduite, politique de sécurité, carte d'architecture (`docs/architecture.md`), modèles d'issues et de pull requests, CI des pull requests sur Python 3.10 à 3.13, Dependabot pour les actions GitHub, `.editorconfig`.
 
+## 2.30.1 — 2026-12-09
+
+- DOKS recalcule les rapports régionaux toutes les deux heures en gardant la résolution des cartes. Les API régionales publient l’âge du calcul et deviennent périmées après trois heures.
+
 ## 2.30 — 2026-12-08
 
 - Déploiement DigitalOcean Kubernetes avec Terraform, Helm et images publiées par GitHub Actions.

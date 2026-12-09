@@ -19,6 +19,17 @@ spec:
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 100
+      # An analysis can hold the ReadWriteOnce volume while the origin restarts.
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: brumesh
+                    app.kubernetes.io/component: scheduled
+                topologyKey: kubernetes.io/hostname
       securityContext:
         {{- include "brumesh.podSecurity" . | nindent 8 }}
       imagePullSecrets:
@@ -67,6 +78,8 @@ spec:
           args: [api]
           securityContext:
             {{- include "brumesh.security" . | nindent 12 }}
+          env:
+            - {name: MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS, value: {{ .Values.regionalHealthMaxAgeSeconds | quote }}}
           envFrom:
             - secretRef: {name: brumesh-api}
             {{- if .Values.streetScan }}
