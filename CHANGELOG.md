@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.35.2 — Provenance des mailles mesurées
+
+- La collection mesurée exporte uniquement les comptages de terrain, sans les
+  colonnes de prédiction du tableau de comparaison historique du wardriving.
+
 ## 2.35.1 — Coupure temporelle conservatrice
 
 - Un ping déjà présent avec une horloge en avance ne valide jamais le modèle

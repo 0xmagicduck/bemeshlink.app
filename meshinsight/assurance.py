@@ -240,12 +240,16 @@ def enrich(analyzer, report: dict) -> None:
                   'pred_ab': 'predicted', 'pred_ba': 'predicted'},
     }
     # Separate feature collections: a declared position is never evidence of coverage.
+    cells = (report.get('wardrive') or {}).get('cells') or {}
+    measured_cells = {'source': 'measured', 'step_m': cells.get('step_m'),
+                      'columns': ['lat', 'lon', 'pings', 'answered'],
+                      'rows': [r[:4] for r in cells.get('rows', [])]}
     report['evidence_layers'] = {
         'declared': {'source': 'declared', 'nodes': [{'source': 'declared', 'pk': n['pk'],
             'lat': analyzer.nodes[n['pk']].lat, 'lon': analyzer.nodes[n['pk']].lon}
             for n in report['nodes'] if n['pk'] in analyzer.nodes and analyzer.nodes[n['pk']].loc
             and not analyzer.locations.get(n['pk'], {}).get('applied')]},
-        'measured': {'source': 'measured', 'cells': (report.get('wardrive') or {}).get('cells', [])},
+        'measured': {'source': 'measured', 'cells': measured_cells},
         'predicted': {'source': 'predicted', 'grid_ref': 'coverage.grid'},
     }
     for n in report['nodes']:
