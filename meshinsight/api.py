@@ -11,7 +11,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import time
 from pathlib import Path
-from os import fstat
+from os import environ, fstat
 from threading import Event, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -501,6 +501,10 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan
 
+    regional_max_age = int(environ.get("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS", "3600"))
+    if regional_max_age <= 0:
+        raise ValueError("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS must be positive")
+
     docs = {"api.html": render_api("fr", brand=brand).encode("utf-8"),
             "api.en.html": render_api("en", brand=brand).encode("utf-8")}
     scan_pages = {name: render_scan(lang, brand=brand).encode("utf-8") for name, lang in SCAN_PAGES.items()} if scan else {}
@@ -774,10 +778,11 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 if path == "/healthz" and public_origin:
                     meta = snapshot.read()["meta"]
                     age = max(0, round(time() - meta["computed_at"]))
-                    self._respond(200 if age < 3600 else 503, {
-                        "status": "ok" if age < 3600 else "stale",
+                    self._respond(200 if age < regional_max_age else 503, {
+                        "status": "ok" if age < regional_max_age else "stale",
                         "region": meta["region"].get("code") or meta["region"].get("name"),
-                        "analysis_age_seconds": age, "last_reception": meta["last_reception"],
+                        "analysis_age_seconds": age, "max_analysis_age_seconds": regional_max_age,
+                        "last_reception": meta["last_reception"],
                     }, head)
                 elif path == MCP_PATH:
                     self._mcp(head)

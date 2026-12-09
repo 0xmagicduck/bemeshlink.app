@@ -8,6 +8,7 @@ storageSize: 50Gi
 loadBalancer: true
 privateObservers: true
 streetScan: true
+regionalHealthMaxAgeSeconds: 10800
 modal:
   learnedApp: brumesh-learned
   scanApp: brumesh-scan
