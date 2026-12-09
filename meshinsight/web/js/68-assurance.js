@@ -7,7 +7,7 @@
     const rel = $("#assurance-reliability");
     const bins = v.overall.reliability;
     if (bins.length) {
-      calibPlot(rel, bins.map((b) => ({ ...b, calibrated: b.predicted, attempts: b.n })));
+      assuranceReliability(rel, bins);
       rel.insertAdjacentHTML("beforeend", `<div class="tscroll"><table class="data"><thead><tr><th>${tr("Predicted")}</th><th>${tr("Observed")}</th><th>${tr("Pings")}</th><th>${tr("Effective pings")}</th><th>${tr("95% interval")}</th></tr></thead><tbody>${bins.map((b) => `<tr><td>${pct(b.bin[0])}–${pct(b.bin[1])}</td><td>${pct(b.observed)}</td><td>${b.n}</td><td>${fmt(b.n_effective, 1)}</td><td>${b.ci95.map((x) => pct(x, 1)).join("–")}</td></tr>`).join("")}</tbody></table></div>`);
     }
     const dl = D.delivery, air = D.airtime_accounting, margins = D.link_margins;
@@ -20,4 +20,23 @@
     const deliveryHost = $("#assurance-delivery"), airHost = $("#assurance-airtime");
     deliveryHost.insertAdjacentHTML("beforeend", `<details><summary>${tr("Emitter delivery and receiver redundancy")}</summary><div class="tscroll"><table class="data"><thead><tr><th>${tr("Repeater")}</th><th>PDR</th><th>${tr("Receivers")}</th></tr></thead><tbody>${(D.delivery?.emitters || []).slice(0, 200).map((e) => `<tr><td>${esc(nameOf(e.tx))}</td><td>${pct(e.pdr, 1)}</td><td>${e.redundancy_receivers} / ${e.receivers}</td></tr>`).join("")}</tbody></table></div></details>`);
     airHost.insertAdjacentHTML("beforeend", `<details><summary>${tr("Duty cycle by repeater")}</summary><div class="tscroll"><table class="data"><thead><tr><th>${tr("Repeater")}</th><th>${tr("Sub-band")}</th><th>${tr("Last hour")}</th><th>${tr("Analysis window")}</th></tr></thead><tbody>${(D.airtime_accounting?.repeaters || []).slice(0, 200).map((n) => `<tr><td>${esc(nameOf(n.pk))}</td><td>${esc(n.subband)}</td><td>${pct(n.duty_1h, 2)}</td><td>${pct(n.duty_window, 2)}</td></tr>`).join("")}</tbody></table></div></details>`);
+  }
+  function assuranceReliability(host, bins) {
+    responsive(host, () => assuranceReliability(host, bins));
+    const F = frame(host, 280, { l: 44, r: 16, t: 12, b: 30 }, tr("Predicted against observed reception"));
+    const { s, m, iw, ih } = F;
+    const X = lin(0, 1, m.l, m.l + iw), Y = lin(0, 1, m.t + ih, m.t);
+    for (const t of [0, .25, .5, .75, 1]) {
+      svg("line", { x1: X(0), x2: X(1), y1: Y(t), y2: Y(t), stroke: "var(--grid)" }, s);
+      svg("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, s).textContent = pct(t);
+      svg("text", { x: X(t), y: F.H - 10, "text-anchor": "middle" }, s).textContent = pct(t);
+    }
+    svg("line", { x1: X(0), x2: X(1), y1: Y(0), y2: Y(1), stroke: "var(--ink-2)", "stroke-dasharray": "4 3" }, s);
+    for (const b of bins) {
+      svg("line", { x1: X(b.predicted), x2: X(b.predicted), y1: Y(b.ci95[0]), y2: Y(b.ci95[1]), stroke: "var(--s1)" }, s);
+      const dot = svg("circle", { cx: X(b.predicted), cy: Y(b.observed), r: 5, fill: "var(--s1)" }, s);
+      bindTip(dot, () => `${row(tr("Predicted"), pct(b.predicted, 1))}${row(tr("Observed"), pct(b.observed, 1))}${row(tr("Pings"), b.n)}${row(tr("Effective pings"), fmt(b.n_effective, 1))}`);
+    }
+    svg("text", { x: X(0) + 5, y: Y(1) + 12 }, s).textContent = tr("Observed");
+    svg("text", { x: X(1), y: Y(0) - 7, "text-anchor": "end" }, s).textContent = tr("Predicted");
   }
