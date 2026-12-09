@@ -36,6 +36,11 @@ SCAN_VIEWER = "scan-viewer.html"               # private viewer of the walks (se
 PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH", "TRACE", "MULTIPART", "CONTROL", "RAW_CUSTOM")
 PUBLIC_ORIGIN = "https://brumesh.arborisis.com"
 SECTIONS = {
+    "validation": "Prospective coverage validation against future wardriving campaigns",
+    "delivery": "Conditional multi-observer link and emitter PDR with intervals",
+    "link_margins": "Measured median and lower-decile SNR margins per link",
+    "airtime_accounting": "Observed flood airtime, relay overhead and per-band duty",
+    "evidence_layers": "Strictly separate declared, measured and predicted map data",
     "meta": "Analysis window, data freshness and packet counts",
     "summary": "Plain-language status: level, sentence, key numbers and current problems",
     "score": "Health score, component weights and history",
@@ -278,6 +283,7 @@ def reach_data(snapshot, params):
     try:
         data = COV.reach_from_report(report, lat, lon, device, terrain=snapshot.terrain(report),
                                      clutter=snapshot.clutter(report))
+        data["source"] = "predicted"
     except LookupError:
         raise APIError(404, "Coverage unavailable in this snapshot") from None
     except ValueError as exc:

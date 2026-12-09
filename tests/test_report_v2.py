@@ -155,11 +155,24 @@ class TestReportV2(unittest.TestCase):
             if os.path.exists(p):
                 os.remove(p)
 
+    def test_public_evidence_sources_and_observed_costs(self):
+        r = self.rep
+        self.assertEqual(r['coverage']['source'], 'predicted')
+        self.assertEqual(r['evidence_layers']['measured']['source'], 'measured')
+        self.assertIsNone(r['validation']['overall']['brier'])
+        self.assertGreater(r['airtime_accounting']['total_s'], 0)
+        self.assertLessEqual(r['airtime_accounting']['relay_s'], r['airtime_accounting']['total_s'])
+        self.assertTrue(all(n['source'] in ('declared', 'predicted') for n in r['nodes']))
+        self.assertTrue(all(l['median_db'] >= l['p10_db'] for l in r['link_margins']['links']))
+        for path in r['delivery']['paths']:
+            self.assertEqual(path['source'], 'predicted')
+        json.dumps(r, allow_nan=False)
+
     def test_meta(self):
         meta = self.rep['meta']
         self.assertEqual(meta['schema_version'], 2)
         self.assertEqual(set(meta['timings']), {'load', 'localization', 'resolve', 'evidence', 'liveness', 'topology', 'signal',
-                                                'radio', 'link_history', 'learned', 'wardrive', 'planner', 'coverage', 'report', 'history', 'prefixes', 'packets'})
+                                                'radio', 'link_history', 'learned', 'wardrive', 'planner', 'coverage', 'report', 'history', 'prefixes', 'packets', 'assurance'})
         self.assertIn('preset', meta['radio'])
 
     def test_no_duplicated_or_retired_fields(self):

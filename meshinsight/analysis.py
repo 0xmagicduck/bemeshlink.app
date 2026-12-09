@@ -778,15 +778,21 @@ class Analyzer:
                         transmitters.setdefault(("#o",), (origin, 1.0, 0))
             # airtime per distinct transmission
             fan = 0
+            flood_air = relay_air = 0.0
             for key, (tx, cf, nh) in transmitters.items():
                 fan += 1
                 nbytes = 2 + (4 if p["transport"] else 0) + nh * self._hash_size_of(p, key) + p["payload_len"]
                 if ptype == PT_TRACE:          # one SNR byte per hop done
                     nbytes = 2 + (4 if p["transport"] else 0) + nh + p["payload_len"]
+                seconds = self.toa(nbytes)
+                flood_air += seconds
+                if nh > 0:
+                    relay_air += seconds
                 if tx and cf >= CONF_CERTAIN:
-                    self.airtime[tx].append((first_ts, self.toa(nbytes)))
+                    self.airtime[tx].append((first_ts, seconds))
             self.pkt_stats.append({
                 "hash": p["hash"], "ts": first_ts, "type": ptype, "route": route,
+                "airtime_s": flood_air, "relay_airtime_s": relay_air,
                 "hops": max(hop_counts) if hop_counts else 0, "region": touched_region,
                 "region_relays": sum(region_relays.values()), "fanout": fan, "n_obs": len(p["obs"]),
                 "hash_size": self._hash_size_of(p, None), "origin_region": bool(origin and origin in region),
@@ -1662,6 +1668,8 @@ class Analyzer:
         self._timed("history", self.history_section, report)
         report["prefixes"] = self._timed("prefixes", self.prefixes_section, report)
         self.packets_file = self._timed("packets", PK.export, self)
+        from .assurance import enrich
+        self._timed("assurance", enrich, self, report)
         report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.time() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)

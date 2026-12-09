@@ -19,9 +19,16 @@
     // round. The layer switch changes that and the choice is kept in the URL (cov, links, obs, relief).
     const simple = mode === "simple";
     const linkLayer = L.layerGroup(), obsLayer = L.layerGroup();
+    const declaredLayer = L.layerGroup(), measuredLayer = L.layerGroup(), estimatedLayer = L.layerGroup();
+    for (const c of D.evidence_layers?.measured?.cells?.rows || []) {
+      L.circleMarker([c[0], c[1]], { radius: 6, color: cssv("--s1"), fillOpacity: 0.6 }).addTo(measuredLayer)
+        .bindTooltip(`${tr("Measured field probes")}: ${c[3]} / ${c[2]}`);
+    }
     const covLayer = D.coverage?.ok ? coverageLayer(D.coverage.grid) : null;
     const reliefLayer = D.planner?.terrain ? terrainLayer(D.planner.terrain) : null;
-    const LAYERS = [[covLayer, "cov", simple, tr("Coverage for a handheld in the street")], [linkLayer, "links", !simple, tr("Links between repeaters")],
+    const LAYERS = [[declaredLayer, "declared", true, tr("Declared repeater positions")],
+      [measuredLayer, "measured", false, tr("Measured field probes")],
+      [estimatedLayer, "estimated", false, tr("Predicted repeater positions")], [covLayer, "cov", simple, tr("Predicted coverage")], [linkLayer, "links", !simple, tr("Links between repeaters")],
       [obsLayer, "obs", !simple, tr("Observers")], [reliefLayer, "relief", false, tr("Elevation data")]].filter(([layer]) => layer);
     const shown = (key, def) => (route.params[key] ? route.params[key] === "1" : def);
     const canvas = L.canvas({ padding: 0.5 });
@@ -47,7 +54,7 @@
       const size = big && simple ? 24 : 16;
       const icon = L.divIcon({ className: "mi-node", html: shapeSvg(shape, col, n.articulation && big, big && simple ? 20 : size), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
       const marker = L.marker(pos.get(n.pk), { icon, keyboard: big, riseOnHover: true, zIndexOffset: big ? 1000 : 0 });
-      const mk = bindNodeMarker(marker, n).addTo(map);
+      const mk = bindNodeMarker(marker, n).addTo(n.source === "predicted" ? estimatedLayer : declaredLayer);
       mk.bindTooltip(`<b>${esc(n.name)}</b>${row(tr("Status"), esc(st(n.status).label))}${row(tr("P(alive)"), fmt(n.p_alive, 2))}${row(tr("Last evidence"), ago(n.gap_h))}${row(tr("Relays 24 h"), compact(n.relays_24h))}${row(tr("Links"), n.degree)}${n.articulation ? row(tr("Cut vertex"), n.cuts_off.length + tr(" node(s) depend on it")) : ""}`, { className: "mi-tip", direction: "top", offset: [0, -8] });
       mk.on("mouseover", () => map.hasLayer(linkLayer) && (linesOf.get(n.pk) || []).forEach(([line]) => { line.setStyle({ color: cssv("--s1"), opacity: 1 }); line.bringToFront(); }));
       mk.on("mouseout", () => (linesOf.get(n.pk) || []).forEach(([line, bridge]) => line.setStyle({ color: bridge ? cssv("--s2") : cssv("--ink-2"), opacity: bridge ? 0.95 : 0.4 })));
