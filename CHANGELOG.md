@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.42.0 — Journal des paquets en direct
+
+- Affiche les réceptions récentes dès la connexion, reprend le flux après une coupure et conserve le journal lors de la publication d’une analyse.
+- Ajoute la pause, les filtres par type, observateur, chemin et empreinte, ainsi que les mesures SNR et RSSI.
+- Prépare `wss://mqtt.bemeshlink.be/mqtt` pour Cloudflare Tunnel. Sur le serveur maison, un compte MQTT de lecture permet d’alimenter le journal public sans compter deux fois les mêmes réceptions dans les analyses.
+
 ## 2.41.0 — Dataset de wardriving
 
 - Ajoute `wardrive-export` pour exporter les pings `TX` et `DISC`, y compris les pings sans réponse, en JSON Lines compressé pour l’entraînement privé.

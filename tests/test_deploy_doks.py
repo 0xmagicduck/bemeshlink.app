@@ -13,12 +13,16 @@ from meshinsight.archive import restore, snapshot
 
 
 class DoksTests(unittest.TestCase):
-    def test_home_tunnel_serves_one_national_site(self):
+    def test_home_tunnel_serves_national_site_and_mqtt_host(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'GENERATED', Path(tmp)):
             runtime.caddy(tunnel=True)
             caddyfile = (Path(tmp) / 'Caddyfile').read_text()
         sites = [line for line in caddyfile.splitlines() if line.startswith('http://')]
-        self.assertEqual(sites, ['http://bemeshlink.app:8780 {'])
+        self.assertEqual(sites, ['http://bemeshlink.app:8780 {', 'http://mqtt.bemeshlink.be:8780 {'])
+        mqtt_site = caddyfile.partition(sites[1])[2]
+        self.assertIn('import mesh-private-mqtt', mqtt_site)
+        self.assertIn('respond 404', mqtt_site)
+        self.assertNotIn('file_server', mqtt_site)
         self.assertIn('import mesh-private-mqtt', caddyfile)
 
     def test_modal_prune_keeps_recent_releases_of_each_family(self):

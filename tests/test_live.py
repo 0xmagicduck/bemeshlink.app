@@ -6,15 +6,17 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from meshinsight.api import LIVE_PATH, LiveFeed, Snapshot, serve
-from meshinsight.cli import live_collect
+from meshinsight.cli import live_collect, main
 from meshinsight.store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,28 +77,31 @@ class TestLiveFeed(unittest.TestCase):
                 time.sleep(0.05)
         self.fail("API did not start")
 
-    def connect_live(self, port):
+    def connect_live(self, port, last_id=None):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        conn.request("GET", LIVE_PATH)
+        conn.request("GET", LIVE_PATH, headers={"Last-Event-ID": last_id} if last_id else {})
         response = conn.getresponse()
         self.assertEqual(response.status, 200)
         self.assertTrue(response.getheader("Content-Type").startswith("text/event-stream"))
         return conn, response
 
-    def read_event(self, response):
-        event, data = None, []
+    def read_event(self, response, with_id=False):
+        event, cursor, data = None, None, []
         for _ in range(200):
             line = response.readline()
             self.assertTrue(line, "stream closed before an event arrived")
             line = line.decode("utf-8").strip()
             if not line:
                 if event and data:
-                    return event, json.loads("\n".join(data))
+                    value = json.loads("\n".join(data))
+                    return (event, value, cursor) if with_id else (event, value)
                 continue
             if line.startswith(":"):
                 continue
             if line.startswith("event:"):
                 event = line.split(":", 1)[1].strip()
+            elif line.startswith("id:"):
+                cursor = line.split(":", 1)[1].strip()
             elif line.startswith("data:"):
                 data.append(line.split(":", 1)[1].strip())
         self.fail("no complete event read")
@@ -110,6 +115,8 @@ class TestLiveFeed(unittest.TestCase):
             self.assertEqual(event, "hello")
             self.assertEqual(payload["generated"], 1000)
             self.assertEqual(payload["last_id"], 1)
+            self.assertTrue(payload["reset"])
+            self.assertEqual([p["id"] for p in payload["packets"]], [1])
             seed_packet(self.db_path, "bb" * 32, ts=2001.5)
             event, payload = self.read_event(response)
             self.assertEqual(event, "packets")
@@ -129,6 +136,43 @@ class TestLiveFeed(unittest.TestCase):
             self.assertEqual(event, "report")
             self.assertEqual(payload["generated"], 2000)
         finally:
+            conn.close()
+
+    def test_resume_replays_missed_receptions_and_old_stream_resets(self):
+        seed_packet(self.db_path, "11" * 32)
+        port = self.start_server()
+        conn, response = self.connect_live(port)
+        try:
+            event, _, cursor = self.read_event(response, with_id=True)
+            self.assertEqual(event, "hello")
+            self.assertTrue(cursor.endswith(":1"))
+        finally:
+            response.close()
+            conn.close()
+
+        seed_packet(self.db_path, "22" * 32)
+        seed_packet(self.db_path, "33" * 32)
+        conn, response = self.connect_live(port, cursor)
+        try:
+            event, payload = self.read_event(response)
+            self.assertEqual(event, "hello")
+            self.assertFalse(payload["reset"])
+            self.assertEqual(payload["packets"], [])
+            event, payload, cursor = self.read_event(response, with_id=True)
+            self.assertEqual(event, "packets")
+            self.assertEqual([p["id"] for p in payload["packets"]], [2, 3])
+            self.assertTrue(cursor.endswith(":3"))
+        finally:
+            response.close()
+            conn.close()
+
+        conn, response = self.connect_live(port, "old-stream:2")
+        try:
+            _, payload = self.read_event(response)
+            self.assertTrue(payload["reset"])
+            self.assertEqual([p["id"] for p in payload["packets"]], [1, 2, 3])
+        finally:
+            response.close()
             conn.close()
 
     def test_live_unavailable_without_store(self):
@@ -155,6 +199,20 @@ class TestLiveFeed(unittest.TestCase):
         self.assertEqual([p["id"] for p in feed.since(0, limit=2)], [1, 2])
         self.assertEqual([p["id"] for p in feed.since(2)], [3])
         self.assertEqual(feed.since(3), [])
+        self.assertEqual([p["id"] for p in feed.recent(3, limit=2)], [2, 3])
+
+    def test_journal_prune_preserves_the_sqlite_cursor(self):
+        seed_packet(self.db_path, "aa" * 32)
+        seed_packet(self.db_path, "bb" * 32)
+        store = Store(self.db_path)
+        try:
+            store.prune(1, preserve_latest=True)
+        finally:
+            store.close()
+        seed_packet(self.db_path, "cc" * 32)
+        feed = LiveFeed(self.db_path)
+        self.addCleanup(feed.close)
+        self.assertEqual([p["id"] for p in feed.since(0)], [2, 3])
 
 
 class StubSource:
@@ -206,6 +264,51 @@ class TestLiveCollect(unittest.TestCase):
         cycles = live_collect(FailingStore(), [StubSource()], interval=0.01, duration=0.05,
                               retention_days=7, prune_interval=0.01, log=lambda line: None)
         self.assertGreaterEqual(cycles, 1)
+
+
+class TestLiveMqtt(unittest.TestCase):
+    def test_default_websocket_endpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / "mqtt.db"
+            with patch.dict("os.environ", {"MESHINSIGHT_MQTT_USER": "reader", "MESHINSIGHT_MQTT_PASSWORD": "test"}):
+                with patch("meshinsight.sources.mqtt.run_mqtt", return_value=0) as run:
+                    main(["--db", str(journal), "mqtt", "--retention-days", "1"])
+            self.assertEqual(run.call_args.args[1:7], ("mqtt.bemeshlink.be", 443, None, "reader", "test", True))
+            self.assertEqual(run.call_args.kwargs, {"websocket_path": "/mqtt", "retention_days": 1.0})
+
+    def test_ingests_meshcore_reception_for_live_feed(self):
+        from meshinsight.sources.mqtt import run_mqtt
+
+        fixture = json.loads((ROOT / "tests/fixtures/corescope_sample.json").read_text())
+        record = {"raw": fixture[0]["raw_hex"], "origin": "Test observer",
+                  "timestamp": time.time(), "SNR": 3.5, "RSSI": -83, "direction": "rx"}
+        client = SimpleNamespace(
+            connect_async=lambda *args, **kwargs: None, disconnect=lambda: None,
+            loop_stop=lambda: None, subscribe=lambda topics: self.assertEqual(topics, [("meshcore/+/+/packets", 1)]),
+        )
+
+        def publish():
+            client.on_connect(client, None, None, 0)
+            for payload, retained in ((b"{", False), (json.dumps(record).encode(), True),
+                                      (json.dumps(record).encode(), False)):
+                client.on_message(client, None, SimpleNamespace(
+                    topic="meshcore/BRU/TESTKEY/packets", payload=payload, retain=retained))
+
+        client.loop_start = publish
+        mqtt = SimpleNamespace(Client=lambda **kwargs: client)
+        modules = {"paho": SimpleNamespace(mqtt=SimpleNamespace(client=mqtt)),
+                   "paho.mqtt": SimpleNamespace(client=mqtt), "paho.mqtt.client": mqtt}
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, modules):
+            path = Path(directory) / "mqtt.db"
+            store = Store(path)
+            self.addCleanup(store.close)
+            self.assertEqual(run_mqtt(store, "broker.test", duration_s=0.01), 1)
+            feed = LiveFeed(path)
+            self.addCleanup(feed.close)
+            packet, = feed.recent(feed.latest_id())
+            self.assertEqual((packet["observer"], packet["observer_name"]), ("testkey", "Test observer"))
+            self.assertEqual((packet["source"], packet["direction"], packet["snr"], packet["rssi"]),
+                             ("mqtt", "rx", 3.5, -83))
 
 
 @unittest.skipUnless(NODE, "Node.js is not installed")
