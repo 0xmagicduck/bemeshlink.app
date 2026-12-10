@@ -6,7 +6,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 ## 2.39.0 — Flux direct en temps réel
 
-- Nouvelle commande `live` : la source CoreScope est interrogée toutes les 10 secondes et chaque paquet est stocké dès son arrivée. Les analyses lourdes gardent leurs cycles (Bruxelles toutes les 15 minutes, carte nationale toutes les 30 minutes) et la collecte par cycle conserve l’amorçage, le rattrapage large et l’élagage.
+- Nouvelle commande `live` : la source CoreScope est interrogée toutes les 10 secondes et chaque paquet est stocké dès son arrivée. Les analyses lourdes gardent leurs cycles (Bruxelles toutes les 15 minutes, carte nationale toutes les 30 minutes) et la boucle continue assure l’élagage horaire, pour qu’aucun second collecteur ne partage son curseur.
 - Le serveur API expose `GET /api/v1/live` en Server-Sent Events : un événement `hello` à la connexion, des lots `packets` à chaque nouveau paquet reçu, et un événement `report` quand une analyse est publiée.
 - Le tableau de bord affiche un badge « En direct », met à jour l’heure de dernière réception à chaque paquet et liste les paquets reçus depuis l’analyse dans la vue Paquets. Une nouvelle analyse est appliquée sans rechargement : route, défilement et fiche répéteur ouverte sont conservés.
 - Déploiement : conteneur `live` dans le pod DOKS, unités systemd `meshinsight-live` et `brumesh-live`, et `flush_interval -1` pour le proxy API sous Caddy. Sans `--live-db`, ou sur un hébergeur statique, le tableau de bord reste un instantané comme avant.

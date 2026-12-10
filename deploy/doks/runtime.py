@@ -257,7 +257,7 @@ def main():
         archive()
     else:
         args, priority = {
-            'collect': ([*MESH, '--db', str(DATA / 'mesh.db'), '--quiet', 'run', '--out', str(ROOT / 'site')], 0),
+            'collect': ([*MESH, '--db', str(DATA / 'mesh.db'), '--quiet', 'analyze', '--out', str(ROOT / 'site')], 0),
             'live': ([*MESH, '--db', str(DATA / 'mesh.db'), 'live'], 5),
             'national': ([sys.executable, str(DEPLOY / 'regions.py'), 'render', 'be'], 5),
             'check': ([sys.executable, str(DEPLOY / 'check.py')], 0),

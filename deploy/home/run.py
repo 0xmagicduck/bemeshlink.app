@@ -64,11 +64,13 @@ def loop():
             launch((*RUN, 'live'))
             if scan:
                 launch((*RUN, 'scan'))
-        periods = {'collect': 900, 'national': 1800}
+        # Collection is continuous (the live process above); a periodic collect job would
+        # share its cursor and contend on the same rows, so only national runs on a cycle.
+        periods = {'national': 1800}
         if scan:
             periods['scan-cleanup'] = 1800
         tick = time.monotonic()
-        due = {name: tick + delay for name, delay in zip(periods, (2, 60, 300))}
+        due = {name: tick + delay for name, delay in zip(periods, (60, 300))}
         while True:
             for command, child in zip(services, children):
                 if (result := child.poll()) is not None:
@@ -98,11 +100,7 @@ def loop():
 
 
 def job(name):
-    if name == 'collect':
-        args = [*runtime.MESH, '--db', str(runtime.DATA / 'mesh.db'), '--quiet', 'collect']
-        subprocess.run(args, check=True)
-    else:
-        subprocess.run([*RUN, name], check=True)
+    subprocess.run([*RUN, name], check=True)
     if name == 'national':
         sync('be', upload=True)
 

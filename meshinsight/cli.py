@@ -203,12 +203,15 @@ def cmd_mqtt(args, cfg):
     print(f"ingested {n} packets")
 
 
-def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_min=2.0):
+def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_min=2.0,
+                 retention_days=None, prune_interval=3600.0):
     """Poll every source's incremental cursor until stopped: the continuous counterpart
-    of cmd_collect, without seeding, advert backfill or pruning (the cycle still does those)."""
+    of cmd_collect, without seeding or advert backfill (the cycle still does those once).
+    Retention pruning runs here hourly, so no second collector needs to share the cursor."""
     if interval <= 0:
         raise ValueError("live interval must be positive")
     deadline = time.monotonic() + duration if duration is not None else None
+    last_prune = time.monotonic()
     cycles = 0
     while deadline is None or time.monotonic() < deadline:
         for cs in sources:
@@ -221,6 +224,13 @@ def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_mi
             cycles += 1
             if log and (stats.get("new_packets") or stats.get("observations")):
                 log(f"{cs.name}: {stats['observations']} observations")
+        if retention_days is not None and time.monotonic() - last_prune >= prune_interval:
+            try:
+                st.prune(float(retention_days))
+            except Exception as exc:
+                if log:
+                    log(f"prune: {exc}")
+            last_prune = time.monotonic()
         if deadline is not None and time.monotonic() >= deadline:
             break
         time.sleep(interval)
@@ -250,7 +260,8 @@ def cmd_live(args, cfg):
                 except RuntimeError as exc:
                     print(f"[live] {cs.name} {label}: {exc}", file=sys.stderr)
         log = None if args.quiet else lambda line: print(f"[live] {line}", file=sys.stderr)
-        live_collect(st, [cs for cs, _ in feeds], interval=args.interval, duration=args.duration, log=log)
+        live_collect(st, [cs for cs, _ in feeds], interval=args.interval, duration=args.duration, log=log,
+                     retention_days=cfg.get("retention_days", 7))
     finally:
         st.close()
 
