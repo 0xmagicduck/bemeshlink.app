@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.40.0 — Validation versionnée du modèle radio
+
+- Conserve une carte de référence par jour sur la fenêtre de validation et rattache les pings synchronisés tardivement à une carte antérieure à leur émission.
+- Ajoute un Hugging Face Space pour comparer les scores, tester les prédictions à des coordonnées et télécharger les instantanés publics versionnés.
+
 ## 2.39.0 — Flux direct en temps réel
 
 - Nouvelle commande `live` : la source CoreScope est interrogée toutes les 10 secondes et chaque paquet est stocké dès son arrivée. Les analyses lourdes gardent leurs cycles (Bruxelles toutes les 15 minutes, carte nationale toutes les 30 minutes) et la collecte par cycle conserve l’amorçage, le rattrapage large et l’élagage.

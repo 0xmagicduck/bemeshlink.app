@@ -1,0 +1,43 @@
+name: Hugging Face model validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/huggingface/**"
+      - ".github/workflows/huggingface.yml"
+  schedule:
+    - cron: "22 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bemeshlink-huggingface
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Fetch the public national report
+        run: curl --fail --silent --show-error --compressed --retry 3 --max-time 120 https://bemeshlink.app/report.json -o "$RUNNER_TEMP/report.json"
+      - name: Publish the Space and snapshot
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::notice::Set HF_TOKEN to publish evil2root/bemeshlink-validation."
+            exit 0
+          fi
+          python -m pip install 'huggingface_hub>=1,<2'
+          python deploy/huggingface/publish.py "$RUNNER_TEMP/report.json"

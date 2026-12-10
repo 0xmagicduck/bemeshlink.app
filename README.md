@@ -461,12 +461,13 @@ L'onglet **Wardriving** (mode Expert) affiche la carte prédiction/réalité, la
 L’onglet Expert **Validation du modèle** (`#validation`) publie les scores de
 couverture prospectifs : Brier, log-loss, AUC (indisponible avec une seule classe),
 ECE et diagramme de fiabilité avec effectifs et intervalles descriptifs à 95 %.
-Chaque analyse conserve sa carte figée dans l’état SQLite privé. Seuls les pings
-émis **après** ce calcul peuvent la valider. Une carte recalculée avec ces pings
-ne les valide donc jamais. Les résultats couvrent 30 jours, par campagne (jour
+Le calcul fige une carte de référence au plus une fois par 24 heures dans l’état
+privé. Chaque nouveau ping est comparé à la dernière carte figée qui précède
+strictement son émission, même lorsque son envoi arrive après le calcul suivant.
+Les résultats couvrent 30 jours, par campagne (jour
 UTC), posture et distance au répéteur le plus proche du maillage principal figé.
 Les doublons d’un contributeur dans un carré de 100 m le même jour partagent un
-poids de 1. Les envois tardifs antérieurs à la carte conservée sont exclus.
+poids de 1. Il faut une carte de référence antérieure conservée pour compter une mesure.
 
 Les mesures MeshMapper actuelles vérifient la posture **rue** sans antenne externe.
 Fenêtre et toit affichent des effectifs nuls et des scores indisponibles : il faut
@@ -474,6 +475,16 @@ des campagnes identifiant ces postures avant de les valider. Au premier lancemen
 l’onglet attend de nouvelles mesures ; il ne remplace jamais cette absence par
 les scores en échantillon de l’onglet Wardriving. La grille quantifie les
 probabilités dans l’espace ; les mesures proches restent corrélées.
+
+Le [Space Hugging Face](https://huggingface.co/spaces/evil2root/bemeshlink-validation)
+archive le rapport national chaque jour. On peut comparer des versions,
+visualiser leur fiabilité, tester la probabilité prédite à des coordonnées et
+télécharger les scores agrégés, la grille publique et les paramètres publiés du
+modèle. Chaque instantané a une URL stable, une empreinte SHA-256 et un commit
+dans l’historique Git du Space. Les scores d’un instantané résument les cartes
+de référence de sa fenêtre de 30 jours. Pour activer la publication, ajoutez le
+secret GitHub `HF_TOKEN` avec un droit d’écriture dans le Space, puis lancez
+**Hugging Face model validation** sur `main`.
 
 Les nouvelles sections de `report.json` sont aussi disponibles sous `/api/v1/` :
 
