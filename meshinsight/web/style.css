@@ -89,6 +89,8 @@ nav.tabs button span { pointer-events: none; }
   opacity: 0; transition: transform .38s var(--ease), width .38s var(--ease), height .38s var(--ease), opacity .2s; }
 .rail-indicator.ready { opacity: 1; }
 .regional-link { display: none; }
+/* desktop only: the arrow folds the rail to icons, for more room for the content */
+.rail-toggle { display: none; }
 @media (min-width: 1024px) {
   .dashboard-shell { display: grid; grid-template: "brand tools" auto "rail work" 1fr / clamp(212px, 15vw, 248px) minmax(0, 1fr);
     background: linear-gradient(90deg, var(--chrome) 0 clamp(212px, 15vw, 248px), var(--page) 0); }
@@ -103,7 +105,9 @@ nav.tabs button span { pointer-events: none; }
   .dashboard .search-open { margin-right: auto; }
   .dashboard-rail { grid-area: rail; position: sticky; align-self: start; height: 100dvh; display: flex; flex-direction: column; margin-top: -1px; }
   .workspace { grid-area: work; padding-top: 6px; }
-  nav.tabs { flex-direction: column; gap: 2px; padding: 22px 14px 12px; border: 0; }
+  .rail-toggle { display: inline-flex; align-self: flex-end; margin: 14px 14px 0; }
+  .rail-toggle .ui-icon { transform: rotate(180deg); transition: transform .25s var(--ease); }
+  nav.tabs { flex-direction: column; gap: 2px; padding: 10px 14px 12px; border: 0; }
   nav.tabs button { justify-content: flex-start; text-align: left; min-height: 44px; gap: 12px; padding: 8px 14px 8px 16px; white-space: normal; }
   .rail-indicator { left: 6px; }
   .regional-link { display: flex; gap: 10px; align-items: center; margin: auto 14px 0; padding: 16px 6px 20px;
@@ -112,6 +116,18 @@ nav.tabs button span { pointer-events: none; }
   .regional-link span { flex: 1; }
   .regional-link .ui-icon:last-child { width: 15px; height: 15px; transition: transform .2s var(--ease); }
   .regional-link:hover .ui-icon:last-child { transform: translateX(3px); }
+  /* folded: icons only (labels hide with font-size so every tab keeps its accessible name) */
+  .dashboard-shell.rail-collapsed { grid-template-columns: 72px minmax(0, 1fr);
+    background: linear-gradient(90deg, var(--chrome) 0 72px, var(--page) 0); }
+  .dashboard-shell.rail-collapsed .brand { justify-content: center; padding: 22px 0 10px; }
+  .dashboard-shell.rail-collapsed .brand strong { display: none; }
+  .dashboard-shell.rail-collapsed nav.tabs { padding: 10px 8px 12px; }
+  .dashboard-shell.rail-collapsed nav.tabs button { justify-content: center; padding: 8px 0; font-size: 0; gap: 0; }
+  .dashboard-shell.rail-collapsed .rail-toggle { align-self: center; margin: 14px 0 0; }
+  .dashboard-shell.rail-collapsed .rail-toggle .ui-icon { transform: none; }
+  .dashboard-shell.rail-collapsed .regional-link { justify-content: center; margin: auto 8px 0; padding: 16px 0 20px; }
+  .dashboard-shell.rail-collapsed .regional-link span,
+  .dashboard-shell.rail-collapsed .regional-link .ui-icon:last-child { display: none; }
 }
 #content { scroll-margin-top: 66px; }
 .panel { display: none; }

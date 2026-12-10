@@ -135,7 +135,7 @@
         ${n.spark ? tr`<h3>Relays per hour (24 h)</h3><div id="d-spark"></div>` : ""}
         ${n.articulation ? tr`<div class="note"><h3>Single point of failure</h3>${esc(tr`If it fails, ${n.cuts_off.length} nodes are cut off: ${n.cuts_off.map(nameOf).join(", ")}`)}</div>` : ""}
         <h3>Neighbours (from packet paths)</h3><div id="d-neigh"></div>
-        <p class="node-links"><button type="button" class="btn" id="dcopy">Copy link</button>${link ? tr` <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in the analyzer ↗</a>` : ""}</p>`;
+        <p class="node-links"><button type="button" class="btn" id="dcopy">Copy link</button>${n.region ? `<button type="button" class="btn" id="dwatch" aria-pressed="false"></button>` : ""}${link ? tr` <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in the analyzer ↗</a>` : ""}</p>`;
       const now = D.meta.generated;
       if (n.spark) lineChart($("#d-spark"), { x: n.spark.map((_, i) => now - (23 - i) * 3600), series: [{ name: tr("Relays"), values: n.spark, color: "var(--s1)", area: true }], fmtX: (t) => new Date(t * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }), height: 140, table: false });
       drawHistory(pk);
@@ -156,4 +156,12 @@
       try { await navigator.clipboard.writeText(url); ev.target.textContent = tr("Link copied"); }
       catch { ev.target.textContent = url; }
     });
+    const watchButton = $("#dwatch");
+    if (watchButton) {
+      if (!repeaterWatch) watchButton.hidden = true;
+      else {
+        repeaterWatch.paint(watchButton, repeaterWatch.isWatched(pk));
+        watchButton.addEventListener("click", () => repeaterWatch.toggle(pk, watchButton));
+      }
+    }
   }

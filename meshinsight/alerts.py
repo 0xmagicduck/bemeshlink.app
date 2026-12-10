@@ -16,13 +16,22 @@ from .api import APIError, json_bytes
 STALE_AFTER = 7200
 PUSH_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com",
               "push.apple.com", "wns2-par02p.notify.windows.com"}
+FAILING = ("likely-down", "down")
+# followed repeaters ride inside the subscription body, capped at 4 KB by the API
+WATCH_LIMIT = 40
+
+
+def failing_repeaters(report):
+    """Regional repeaters out of service (or probably so), most important first."""
+    return sorted((n for n in report["nodes"] if n.get("region") and n.get("status") in FAILING
+                   and n.get("basis") == "packets" and isinstance(n.get("pk"), str)),
+                  key=lambda n: (-n.get("importance", 0), n["pk"]))
 
 
 def alert_snapshot(report):
     meta = report["meta"]
     last = meta.get("last_reception", meta["generated"]) if meta["counts"]["observations"] else None
-    failing = sorted((n for n in report["nodes"] if n["region"] and n["status"] in ("likely-down", "down")
-                      and n.get("basis") == "packets"), key=lambda n: (-n["importance"], n["pk"]))
+    failing = failing_repeaters(report)
     alerts = []
     if failing:
         names = ", ".join(n["name"][:64] for n in failing[:3])
@@ -34,9 +43,37 @@ def alert_snapshot(report):
         alerts.append({"id": "low-score", "view": "overview",
                        "fr": f"Le score réseau est sous 55/100 ({score:g}).",
                        "en": f"The mesh score is below 55/100 ({score:g})."})
+    # compact per-repeater state for watched repeaters when the dashboard polls locally
+    # (region only: the file is fetched every minute, and watches follow the instance scope)
+    states = {n["pk"]: [n.get("status"), n.get("gap_h")] for n in report["nodes"]
+              if n.get("region") and isinstance(n.get("pk"), str)}
     return {"last_reception": last, "stale_after": STALE_AFTER, "alerts": alerts,
+            "repeaters": states,
             "stale": {"id": "stale", "view": "overview", "fr": "Aucune réception récente du réseau.",
                       "en": "No recent mesh reception."}}
+
+
+def _ago(hours, lang):
+    if hours is None:
+        return "—"
+    if hours < 1 / 60:
+        return "<1 min"
+    if hours < 1:
+        return f"{hours * 60:.0f} min"
+    if hours < 48:
+        text = f"{hours:.1f} h"
+    else:
+        text = f"{hours / 24:.1f}{' j' if lang == 'fr' else ' d'}"
+    return text.replace(".", ",") if lang == "fr" else text
+
+
+def watch_message(node, lang):
+    name = node["name"][:64]
+    if lang == "fr":
+        label = "est en panne" if node["status"] == "down" else "est probablement en panne"
+        return f"{name} {label} (silence depuis {_ago(node.get('gap_h'), lang)})."
+    label = "is down" if node["status"] == "down" else "is probably down"
+    return f"{name} {label} (silent for {_ago(node.get('gap_h'), lang)})."
 
 
 def active_alerts(snapshot, now):
@@ -73,8 +110,25 @@ def _subscription(value):
     return endpoint, {"endpoint": endpoint, "keys": {"auth": keys["auth"], "p256dh": keys["p256dh"]}}
 
 
+def _watch_list(value):
+    """Public keys the subscriber follows, or None when the client leaves them unchanged.
+
+    Older dashboard pages re-post their subscription without "watch": keeping the stored
+    list then (rather than wiping it) keeps their watched repeaters across the upgrade."""
+    if "watch" not in value:
+        return None
+    watch = value["watch"]
+    if not isinstance(watch, list) or len(watch) > WATCH_LIMIT:
+        raise APIError(400, "Invalid watched repeaters")
+    for pk in watch:
+        if not isinstance(pk, str) or not re.fullmatch(r"[0-9a-fA-F]{2,128}", pk):
+            raise APIError(400, "Invalid watched repeaters")
+    return sorted(set(watch))
+
+
 SCHEMA = """CREATE TABLE IF NOT EXISTS subscriptions
-    (endpoint TEXT PRIMARY KEY, credentials TEXT NOT NULL, lang TEXT NOT NULL, seen TEXT NOT NULL);"""
+    (endpoint TEXT PRIMARY KEY, credentials TEXT NOT NULL, lang TEXT NOT NULL, seen TEXT NOT NULL,
+     watch TEXT NOT NULL DEFAULT '[]');"""
 
 
 class Push:
@@ -94,6 +148,19 @@ class Push:
             path.parent.mkdir(parents=True, exist_ok=True)
             with closing(self.connect()) as db, db:
                 db.execute(SCHEMA)
+                # upgrades from a subscription table without watched repeaters
+                columns = {row[1] for row in db.execute("PRAGMA table_info(subscriptions)")}
+                if "watch" not in columns:
+                    db.execute("ALTER TABLE subscriptions ADD COLUMN watch TEXT NOT NULL DEFAULT '[]'")
+        else:
+            try:
+                with closing(self.connect()) as db, db:
+                    db.execute("ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS watch TEXT NOT NULL DEFAULT '[]'")
+            except database.errors():
+                # a working table that already has the column needs no migration; anything
+                # else (unreachable database, missing table) must still fail loudly
+                with closing(self.connect()) as db:
+                    db.execute("SELECT watch FROM subscriptions LIMIT 0")
 
     def connect(self):
         if self.schema:
@@ -106,19 +173,38 @@ class Push:
         with closing(self.connect()) as db, db:
             if delete:
                 db.execute("DELETE FROM subscriptions WHERE endpoint=? AND credentials=?", (endpoint, encoded))
+                return
+            report = snapshot.read()
+            general = [a["id"] for a in active_alerts(alert_snapshot(report), time.time())]
+            failing = {n["pk"] for n in failing_repeaters(report)}
+            watch = _watch_list(value)
+            lang = "en" if value.get("lang") == "en" else "fr"
+            row = db.execute("SELECT seen, watch FROM subscriptions WHERE endpoint=? AND credentials=?",
+                             (endpoint, encoded)).fetchone()
+            if row is None:
+                if db.execute("SELECT 1 FROM subscriptions WHERE endpoint=?", (endpoint,)).fetchone():
+                    return  # same endpoint but other credentials: leave the stored subscription alone
+                seen = general + ["watch:" + pk for pk in (watch or []) if pk in failing]
+                db.execute("INSERT INTO subscriptions VALUES (?, ?, ?, ?, ?)",
+                           (endpoint, encoded, lang, json.dumps(seen), json.dumps(watch or [])))
             else:
-                lang = "en" if value.get("lang") == "en" else "fr"
-                seen = json.dumps([a["id"] for a in active_alerts(alert_snapshot(snapshot.read()), time.time())])
-                db.execute("""INSERT INTO subscriptions VALUES (?, ?, ?, ?)
-                    ON CONFLICT(endpoint) DO UPDATE SET lang=excluded.lang
-                    WHERE subscriptions.credentials=excluded.credentials""", (endpoint, encoded, lang, seen))
+                # newly watched repeaters that are already down count as seen: only the next
+                # outage notifies, like a subscription opened in the middle of an outage
+                seen = set(json.loads(row[0]))
+                stored = json.loads(row[1] or "[]")
+                effective = stored if watch is None else watch
+                seen |= {"watch:" + pk for pk in effective if pk in failing}
+                db.execute("""UPDATE subscriptions SET lang=?, seen=?, watch=?
+                    WHERE endpoint=? AND credentials=?""",
+                           (lang, json.dumps(sorted(seen)), json.dumps(effective), endpoint, encoded))
 
     def publish(self, report, now):
         alerts = active_alerts(alert_snapshot(report), now)
         active = [a["id"] for a in alerts]
+        failing = {n["pk"]: n for n in failing_repeaters(report)}
         with closing(self.connect()) as db:
-            rows = db.execute("SELECT endpoint, credentials, lang, seen FROM subscriptions").fetchall()
-            for endpoint, credentials, lang, previous in rows:
+            rows = db.execute("SELECT endpoint, credentials, lang, seen, watch FROM subscriptions").fetchall()
+            for endpoint, credentials, lang, previous, stored_watch in rows:
                 seen = set(json.loads(previous))
                 pending = [a for a in alerts if a["id"] not in seen]
                 if pending:
@@ -131,10 +217,37 @@ class Push:
                         continue
                     if result != "sent":
                         continue
-                if seen != set(active):
+                    seen |= {a["id"] for a in pending}
+                try:
+                    watch = json.loads(stored_watch or "[]")
+                except ValueError:
+                    watch = []
+                if not isinstance(watch, list):
+                    watch = []
+                expired = False
+                for pk in watch:
+                    node = failing.get(pk)
+                    if node is None or "watch:" + pk in seen:
+                        continue
+                    payload = {"title": node["name"][:64], "body": watch_message(node, lang),
+                               "tag": "mesh-" + pk[:16], "view": "node", "node": pk, "lang": lang}
+                    result = self.send(json.loads(credentials), payload)
+                    if result == "expired":
+                        with db:
+                            db.execute("DELETE FROM subscriptions WHERE endpoint=? AND credentials=?", (endpoint, credentials))
+                        expired = True
+                        break
+                    if result != "sent":
+                        break  # the rest is retried at the next publish
+                    seen.add("watch:" + pk)
+                if expired:
+                    continue
+                current = set(active) | {"watch:" + pk for pk in watch
+                                         if pk in failing and "watch:" + pk in seen}
+                if current != set(json.loads(previous)):
                     with db:
                         db.execute("UPDATE subscriptions SET seen=? WHERE endpoint=? AND credentials=? AND seen=?",
-                                   (json.dumps(active), endpoint, credentials, previous))
+                                   (json.dumps(sorted(current)), endpoint, credentials, previous))
 
 
 def generate_vapid(path):

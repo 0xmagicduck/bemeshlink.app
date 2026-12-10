@@ -1067,5 +1067,11 @@
   "Feed connected · last reception {0}": "Flux connecté · dernière réception {0}",
   "Feed connected · awaiting traffic": "Flux connecté · en attente de trafic",
   "Connection interrupted · reconnecting…": "Connexion interrompue · reconnexion…",
-  "Live feed unavailable": "Flux direct indisponible"
+  "Live feed unavailable": "Flux direct indisponible",
+  "Collapse menu": "Réduire le menu",
+  "Expand menu": "Déployer le menu",
+  "Alert me if it goes down": "Me prévenir en cas de panne",
+  "Outage alerts on": "Alerte de panne activée",
+  "You will be notified if {0} goes down.": "Vous serez prévenu si {0} tombe en panne.",
+  "Outage alerts off for {0}.": "Alerte de panne coupée pour {0}."
 }
