@@ -629,7 +629,7 @@ def main(argv=None):
     ana(p)
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("mqtt", help="ingest a meshcoretomqtt broker stream (needs paho-mqtt)")
-    p.add_argument("--host", help="default: mqtt.bemeshlink.be over secure WebSocket")
+    p.add_argument("--host", help="override the default BeMeshLink MQTT host")
     p.add_argument("--port", type=int, help="override the MQTT port")
     p.add_argument("--websocket-path", help="use MQTT over WebSocket at this path")
     p.add_argument("--topic", action="append", help="default meshcore/+/+/packets (repeatable)")
