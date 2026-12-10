@@ -55,4 +55,8 @@ tbody tr:nth-child(even) { background: #f8fafb; }
 footer { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .9rem; }
 @media (max-width: 900px) { .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 680px) { .columns { display: block; } }
-@media (max-width: 420px) { .toolbar { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) {
+  .toolbar { grid-template-columns: minmax(0, 1fr); }
+  th, td { padding-inline: 8px; }
+  td:first-child { min-width: 126px; max-width: 126px; white-space: normal; }
+}
