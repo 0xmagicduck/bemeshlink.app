@@ -1,0 +1,13 @@
+[Unit]
+Description=meshinsight: continuous packet collection for the live feed
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# adapt to where the project lives
+WorkingDirectory=%h/Work/brumesh-insight
+ExecStart=%h/Work/brumesh-insight/scripts/live.sh
+Restart=on-failure
+RestartSec=10
+Nice=10

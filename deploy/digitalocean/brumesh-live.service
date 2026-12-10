@@ -1,0 +1,20 @@
+[Unit]
+Description=Continuous packet collection for the BruMesh live feed
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/brumesh
+
+[Service]
+Type=simple
+User=brumesh
+Group=caddy
+WorkingDirectory=/opt/brumesh/current
+ExecStart=/opt/brumesh/python3 -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db live --interval 10
+Restart=on-failure
+RestartSec=10
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/brumesh/data

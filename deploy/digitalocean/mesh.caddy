@@ -18,6 +18,7 @@
 		reverse_proxy 127.0.0.1:{args.1} {
 			# The Droplet relays visitors to the home origin (Caddyfile.edge): keep their address.
 			trusted_proxies 10.77.0.1/32
+			flush_interval -1
 		}
 	}
 	@public path /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png

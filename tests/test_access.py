@@ -1,12 +1,17 @@
 import base64
+import http.client
 import io
 import json
+import socket
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from meshinsight.alerts import Push, active_alerts, alert_snapshot
-from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, Snapshot, openapi, section_data
+from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
 from meshinsight.mcp import serve_stdio
 from meshinsight.render import render, render_api, theme_css
 
@@ -72,6 +77,168 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(json.loads(replies[3]["result"]["contents"][0]["text"])["data"]["value"], 44)
         self.assertTrue(replies[4]["result"]["isError"])
         self.assertEqual(replies[5]["error"]["code"], -32700)
+
+    def run_stdio(self, req, snapshot=None):
+        lines = "\n".join(r if isinstance(r, str) else json.dumps({"jsonrpc": "2.0", **r}) for r in req) + "\n"
+        out = io.StringIO()
+        serve_stdio(snapshot or self.snapshot, io.StringIO(lines), out)
+        return [json.loads(x) for x in out.getvalue().splitlines()]
+
+    INIT = {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}
+
+    def test_mcp_prompts_logging_and_instructions(self):
+        replies = self.run_stdio([self.INIT,
+            {"id": 2, "method": "prompts/list"},
+            {"id": 3, "method": "prompts/get", "params": {"name": "diagnose_repeater", "arguments": {"repeater": "Moris"}}},
+            {"id": 4, "method": "prompts/get", "params": {"name": "diagnose_repeater", "arguments": {}}},
+            {"id": 5, "method": "prompts/get", "params": {"name": "nope", "arguments": {}}},
+            {"id": 6, "method": "prompts/get", "params": {"name": "check_reach_here", "arguments": {"lat": "50.8", "lon": "4.3"}}},
+            {"id": 7, "method": "logging/setLevel", "params": {"level": "info"}},
+            {"id": 8, "method": "logging/setLevel", "params": {"level": "shout"}},
+        ])
+        hello = replies[0]["result"]
+        self.assertIn("Brussels", hello["instructions"])
+        self.assertIn("get_mesh_section", hello["instructions"])
+        self.assertIn("prompts", hello["capabilities"])
+        self.assertIn("logging", hello["capabilities"])
+        prompts = replies[1]["result"]["prompts"]
+        self.assertEqual([p["name"] for p in prompts],
+                         ["diagnose_mesh_health", "diagnose_repeater", "check_reach_here", "plan_new_repeater"])
+        self.assertTrue(prompts[1]["arguments"][0]["required"])
+        self.assertNotIn("{region}", " ".join(p["description"] for p in prompts))
+        text = replies[2]["result"]["messages"][0]["content"]["text"]
+        self.assertIn("'Moris'", text)
+        self.assertIn("Brussels", text)
+        self.assertIn("get_node_history", text)
+        self.assertEqual(replies[3]["error"]["code"], -32602)
+        self.assertEqual(replies[4]["error"]["code"], -32602)
+        self.assertIn("device: not specified", replies[5]["result"]["messages"][0]["content"]["text"])
+        self.assertEqual(replies[6]["result"], {})
+        self.assertEqual(replies[7]["error"]["code"], -32602)
+
+    def test_mcp_output_schema_cursors_and_coerced_arguments(self):
+        replies = self.run_stdio([self.INIT,
+            {"id": 2, "method": "tools/list"},
+            {"id": 3, "method": "tools/call", "params": {"name": "list_mesh_items",
+                "arguments": {"section": "nodes", "limit": 1.0, "region": "true"}}},
+            {"id": 4, "method": "tools/call", "params": {"name": "list_mesh_items",
+                "arguments": {"section": "nodes", "status": "sideways"}}},
+            {"id": 5, "method": "tools/list", "params": {"cursor": "2"}},
+            {"id": 6, "method": "tools/list", "params": {"cursor": "x"}},
+            {"id": 7, "method": "tools/list", "params": {"cursor": "999"}},
+            {"id": 8, "method": "resources/list", "params": {"cursor": "0"}},
+        ])
+        for tool in replies[1]["result"]["tools"]:
+            self.assertIn("data", tool["outputSchema"]["required"], tool["name"])
+            self.assertTrue(tool["title"], tool["name"])
+        data = replies[2]["result"]["structuredContent"]["data"]
+        self.assertEqual((data["total"], data["items"][0]["pk"]), (1, "a1"))
+        self.assertTrue(replies[3]["result"]["isError"])
+        page = replies[4]["result"]["tools"]
+        self.assertEqual(len(page), 6)
+        self.assertNotIn("nextCursor", replies[4]["result"])
+        self.assertEqual(replies[5]["error"]["code"], -32602)
+        self.assertEqual(replies[6]["error"]["code"], -32602)
+        self.assertIn("brumesh://report/score", [r["uri"] for r in replies[7]["result"]["resources"]])
+
+    def test_mcp_blank_lines_batches_and_strict_json(self):
+        batch = json.dumps([{"jsonrpc": "2.0", "id": 7, "method": "ping"},
+                            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                            {"jsonrpc": "2.0", "id": 8, "method": "tools/list"}])
+        nan = '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"check_reach","arguments":{"lat":NaN,"lon":4.3}}}'
+        replies = self.run_stdio([self.INIT, "", "   ", batch, nan, "[]", {"id": 9, "method": "ping"}])
+        self.assertEqual(replies[0]["id"], 1)
+        self.assertEqual([x["id"] for x in replies[1]], [7, 8])
+        self.assertEqual(replies[2]["error"]["code"], -32700)
+        self.assertEqual(replies[3]["error"]["code"], -32600)
+        self.assertEqual(replies[4], {"jsonrpc": "2.0", "id": 9, "result": {}})
+
+    def test_mcp_internal_error_keeps_stdio_alive(self):
+        value = report()
+        value["nodes"] = [{"name": "SansCle"}]
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        replies = self.run_stdio([self.INIT,
+            {"id": 2, "method": "tools/call", "params": {"name": "list_mesh_items",
+                "arguments": {"section": "nodes", "q": "zzz"}}},
+            {"id": 3, "method": "ping"}], snapshot=Snapshot(self.path))
+        self.assertEqual(replies[1]["error"]["code"], -32603)
+        self.assertEqual(replies[2], {"jsonrpc": "2.0", "id": 3, "result": {}})
+
+    def test_mcp_oversized_results_are_refused(self):
+        value = report()
+        value["score"] = {"blob": "x" * 2_000_000}
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        replies = self.run_stdio([self.INIT,
+            {"id": 2, "method": "tools/call", "params": {"name": "get_mesh_section", "arguments": {"section": "score"}}},
+            {"id": 3, "method": "resources/read", "params": {"uri": "brumesh://report/score"}},
+            {"id": 4, "method": "ping"}], snapshot=Snapshot(self.path))
+        self.assertTrue(replies[1]["result"]["isError"])
+        self.assertIn("too large", replies[1]["result"]["content"][0]["text"])
+        self.assertEqual(replies[2]["error"]["code"], -32000)
+        self.assertEqual(replies[3]["id"], 4)
+
+    def test_rate_limiter_window(self):
+        limiter = RateLimiter(2)
+        self.assertEqual(limiter.allow("a", now=100.0), 0)
+        self.assertEqual(limiter.allow("a", now=100.0), 0)
+        self.assertEqual(limiter.allow("a", now=100.0), 60)
+        self.assertEqual(limiter.allow("b", now=100.0), 0)
+        self.assertEqual(limiter.allow("a", now=161.0), 0)
+        with self.assertRaises(ValueError):
+            RateLimiter(0)
+
+    def test_mcp_http_negotiation_session_accept_and_rate_limit(self):
+        def call(port, method, body=None, headers=None, path=MCP_PATH):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.request(method, path,
+                             body=None if body is None else body if isinstance(body, str) else json.dumps(body),
+                             headers=headers or {})
+                response = conn.getresponse()
+                payload = response.read()
+                return (response.status, {k.lower(): v for k, v in response.getheaders()},
+                        json.loads(payload) if payload else None)
+            finally:
+                conn.close()
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        with patch.dict("os.environ", {"MESHINSIGHT_MCP_RATE_PER_MINUTE": "3"}):
+            threading.Thread(target=serve, args=(Snapshot(self.path), "127.0.0.1", port), daemon=True).start()
+            for _ in range(100):
+                try:
+                    status, _, _ = call(port, "GET", path="/api/v1")
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                self.fail("API did not start")
+            self.assertEqual(status, 200)
+            json_headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+            status, headers, payload = call(port, "POST", {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                           "clientInfo": {"name": "test", "version": "0"}}},
+                {**json_headers, "MCP-Protocol-Version": "2026-01-01"})
+            self.assertEqual(status, 200)
+            self.assertEqual(payload["result"]["protocolVersion"], "2024-11-05")
+            self.assertTrue(headers.get("mcp-session-id"))
+            self.assertEqual(headers.get("mcp-protocol-version"), "2024-11-05")
+            status, _, _ = call(port, "POST", {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+                                {"Content-Type": "application/json", "Accept": "text/plain"})
+            self.assertEqual(status, 406)
+            status, headers, _ = call(port, "GET")
+            self.assertEqual(status, 405)
+            self.assertEqual(headers.get("allow"), "POST")
+            ping = {"jsonrpc": "2.0", "id": 3, "method": "ping"}
+            for _ in range(2):
+                status, _, _ = call(port, "POST", ping, {**json_headers, "MCP-Protocol-Version": "2024-11-05"})
+                self.assertEqual(status, 200)
+            status, headers, payload = call(port, "POST", ping,
+                                            {**json_headers, "MCP-Protocol-Version": "2024-11-05"})
+            self.assertEqual(status, 429)
+            self.assertTrue(headers.get("retry-after"))
+            self.assertIn("Too many", payload["error"])
 
     def test_render_languages_and_atomic_placeholders(self):
         value = report()

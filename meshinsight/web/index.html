@@ -96,7 +96,7 @@ __CANONICAL__
   <div class="workspace">
   <div class="workspace-heading">
     <div class="view-heading"><h1 id="view-title">Network status</h1><p>__REGION__ · MeshCore</p></div>
-    <div class="freshness"><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
+    <div class="freshness"><span class="age" id="live" hidden></span><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
   </div>
   <p class="notification-status" id="alert-status" role="status" hidden></p>
   <div class="stale-banner" id="stale" role="status" hidden></div>
@@ -355,6 +355,7 @@ __CANONICAL__
     <div class="card">
       <h2>Recent packets</h2>
       <p class="cap" id="pk-cap"></p>
+      <div id="pk-live" hidden></div>
       <div class="toolbar">
         <select id="pk-type" class="btn" aria-label="Packet type"></select>
         <input type="search" id="pk-node" placeholder="Repeater name, key or packet hash…" aria-label="Filter packets">

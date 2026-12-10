@@ -61,6 +61,7 @@ def loop():
             broker.write_text(Path('deploy/doks/chart/files/mosquitto.conf').read_text())
             wait_for_broker(launch(('mosquitto', '-c', str(broker))))
             launch((*RUN, 'ingest'))
+            launch((*RUN, 'live'))
             if scan:
                 launch((*RUN, 'scan'))
         periods = {'collect': 900, 'national': 1800}

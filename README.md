@@ -299,7 +299,7 @@ Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière 
 
 La section **Installer le MCP** propose un lien prérempli pour Claude, des liens d’installation pour VS Code et Cursor, et un accès à la configuration de ChatGPT. L’URL du serveur et un prompt de configuration sont copiables depuis la page. Pour le serveur public, sélectionnez **Aucune authentification** dans ChatGPT. ChatGPT et Claude ont besoin d’une URL HTTPS publique.
 
-Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste, de recherche, d’historique (`get_node_history`), de vérification de couverture (`check_reach`), de choix de préfixe (`suggest_prefixes`) et d’exploration des paquets (`list_packets`, `get_packet`) ainsi que des ressources `brumesh://report/…`.
+Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste, de recherche, d’historique (`get_node_history`), de vérification de couverture (`check_reach`), de choix de préfixe (`suggest_prefixes`) et d’exploration des paquets (`list_packets`, `get_packet`) ainsi que des ressources `brumesh://report/…` et quatre prompts guidés (`diagnose_mesh_health`, `diagnose_repeater`, `check_reach_here`, `plan_new_repeater`). Chaque outil déclare un schéma de sortie et renvoie son résultat en `structuredContent` dès la version 2025-06-18 ; les résultats et les ressources sont plafonnés à 1 Mo, avec un message invitant à resserrer la requête (pagination, filtres, identifiant exact).
 
 ```json
 {
@@ -314,7 +314,7 @@ Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le
 
 Le module `meshinsight` doit être installé dans cet interpréteur ou importable depuis le répertoire de travail du client. L’API et le serveur MCP relisent le rapport lorsque le collecteur remplace le fichier.
 
-Les clients distants peuvent utiliser `https://<hôte>/api/v1/mcp` en transport **Streamable HTTP** sur une instance servie par Python. Si `MESHINSIGHT_MCP_TOKEN` est défini, le client doit envoyer `Authorization: Bearer <jeton>`. Pour un client qui envoie un en-tête `Origin`, configurez son origine avec `serve --mcp-origin https://client.example.org`.
+Les clients distants peuvent utiliser `https://<hôte>/api/v1/mcp` en transport **Streamable HTTP** sur une instance servie par Python. Si `MESHINSIGHT_MCP_TOKEN` est défini, le client doit envoyer `Authorization: Bearer <jeton>`. Pour un client qui envoie un en-tête `Origin`, configurez son origine avec `serve --mcp-origin https://client.example.org`. Le serveur est sans état : la réponse à `initialize` porte un en-tête `Mcp-Session-Id` que le client peut renvoyer sans y être tenu, et la version négociée dans `MCP-Protocol-Version`. Les POST MCP sont limités par client (`MESHINSIGHT_MCP_RATE_PER_MINUTE`, 180 par minute par défaut).
 
 ## PWA et alertes
 

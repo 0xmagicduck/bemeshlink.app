@@ -11,10 +11,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import time
 from pathlib import Path
 from os import environ, fstat
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
+from uuid import uuid4
 
-from . import __version__, database
+from . import __version__, database, decoder
 from . import coverage as COV
 from . import packets as PK
 from . import prefixes as PX
@@ -28,6 +29,7 @@ REACH_PATH = f"{PREFIX}/reach"
 HISTORY_PATH = f"{PREFIX}/history"
 PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
 PACKETS_PATH = f"{PREFIX}/packets"
+LIVE_PATH = f"{PREFIX}/live"               # GET: Server-Sent Events (recent packets + new snapshot)
 WARDRIVE_PATH = f"{PREFIX}/wardrive"          # POST: MeshMapper's Custom API Endpoint; GET: the report section
 MESHMAPPER_PATH = "/wardrive-api.php/"        # the MeshMapper app's own API, for a build pointed here
 SCAN_PATH = f"{PREFIX}/scan"                  # street scan pilot (scan.py), only with street_scan.enabled
@@ -171,6 +173,83 @@ class Snapshot:
                 return report
         except (OSError, ValueError) as exc:
             raise APIError(503, "Analysis snapshot unavailable") from exc
+
+
+def _file_stamp(path):
+    try:
+        info = Path(path).stat()
+    except OSError:
+        return None
+    return (info.st_ino, info.st_mtime_ns, info.st_size)
+
+
+class LiveFeed:
+    """Recent observations from the packet store, for the SSE stream: a read-only
+    connection and one short query per poll, so the collector keeps writing beside it."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        schema = database.schema_for(self.path, required=False)
+        if schema:
+            self.conn = database.Postgres(schema, readonly=True)
+        else:
+            import sqlite3
+            self.conn = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=10)
+            self.conn.row_factory = sqlite3.Row
+
+    def close(self):
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+    def latest_id(self):
+        row = self.conn.execute("SELECT COALESCE(MAX(id), 0) AS id FROM observations").fetchone()
+        return int(row["id"])
+
+    def since(self, last_id, limit=100):
+        rows = self.conn.execute(
+            """SELECT o.id, o.hash, o.ts, o.observer, o.snr, o.rssi, o.hops, p.payload_type
+               FROM observations o LEFT JOIN packets p ON p.hash = o.hash
+               WHERE o.id > ? ORDER BY o.id LIMIT ?""", (last_id, limit)).fetchall()
+        feed = []
+        for r in rows:
+            payload_type = r["payload_type"]
+            feed.append({
+                "id": int(r["id"]), "hash": r["hash"],
+                "ts": None if r["ts"] is None else float(r["ts"]),
+                "observer": r["observer"],
+                "snr": None if r["snr"] is None else float(r["snr"]),
+                "rssi": None if r["rssi"] is None else float(r["rssi"]),
+                "hops": int(r["hops"]),
+                "type": decoder.PAYLOAD_NAMES.get(payload_type) if payload_type is not None else None,
+            })
+        return feed
+
+
+class RateLimiter:
+    """Fixed-window per-client limiter, same shape as the scan and wardriving ones:
+    ``allow`` returns the seconds to wait before retrying, or 0 to proceed."""
+
+    def __init__(self, rate_per_minute):
+        if rate_per_minute <= 0:
+            raise ValueError("rate_per_minute must be positive")
+        self.rate = rate_per_minute
+        self._hits = {}
+        self._lock = Lock()
+
+    def allow(self, client, now=None):
+        now = time() if now is None else now
+        with self._lock:
+            if len(self._hits) > 10000:
+                self._hits.clear()
+            start, count = self._hits.get(client, (now, 0))
+            if now - start >= 60:
+                start, count = now, 0
+            if count >= self.rate:
+                return max(1, math.ceil(60 - (now - start)))
+            self._hits[client] = (start, count + 1)
+            return 0
 
 
 def _integer(values, key, default, minimum, maximum):
@@ -503,13 +582,30 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
-          wardrive=None, scan=None):
+          wardrive=None, scan=None, live_db=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan
 
     regional_max_age = int(environ.get("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS", "3600"))
     if regional_max_age <= 0:
         raise ValueError("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS must be positive")
+    try:
+        mcp_limiter = RateLimiter(int(environ.get("MESHINSIGHT_MCP_RATE_PER_MINUTE", "180")))
+    except ValueError:
+        raise ValueError("MESHINSIGHT_MCP_RATE_PER_MINUTE must be a positive integer") from None
+    try:
+        live_poll = float(environ.get("MESHINSIGHT_LIVE_POLL_SECONDS", "1"))
+    except ValueError:
+        raise ValueError("MESHINSIGHT_LIVE_POLL_SECONDS must be a number") from None
+    if not 0 < live_poll <= 60:
+        raise ValueError("MESHINSIGHT_LIVE_POLL_SECONDS must be between 0 and 60")
+    try:
+        live_max = int(environ.get("MESHINSIGHT_LIVE_MAX_STREAMS", "200"))
+    except ValueError:
+        raise ValueError("MESHINSIGHT_LIVE_MAX_STREAMS must be a positive integer") from None
+    if live_max <= 0:
+        raise ValueError("MESHINSIGHT_LIVE_MAX_STREAMS must be a positive integer")
+    live_state = {"streams": 0, "lock": Lock()}
 
     docs = {"api.html": render_api("fr", brand=brand).encode("utf-8"),
             "api.en.html": render_api("en", brand=brand).encode("utf-8")}
@@ -714,6 +810,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self.wfile.write(body)
 
         def _mcp(self, head=False):
+            # Stateless Streamable HTTP: no server-initiated stream (GET/DELETE are
+            # 405), JSON-RPC answers are plain JSON, and an initialize response
+            # carries a Mcp-Session-Id that later requests may echo but need not.
             origin = self.headers.get("Origin")
             if origin is not None and origin != mcp_origin:
                 self._respond(403, {"error": "Invalid request origin"}, head)
@@ -722,13 +821,15 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             if mcp_token and not hmac.compare_digest(auth.encode(), ("Bearer " + mcp_token).encode()):
                 self._respond(401, {"error": "Bearer token required"}, head)
                 return
-            protocol = self.headers.get("MCP-Protocol-Version", "2025-03-26")
-            if protocol not in PROTOCOLS[:-1]:
-                self._respond(400, {"error": "Unsupported MCP protocol version"}, head)
-                return
             if self.command != "POST":
                 self._send(405, b"", "application/json", head, "POST")
                 return
+            accept = self.headers.get("Accept")
+            if accept is not None:
+                offered = {part.split(";")[0].strip().lower() for part in accept.split(",")}
+                if not offered & {"application/json", "text/event-stream", "*/*"}:
+                    self._respond(406, {"error": "MCP responses are JSON or event streams"}, head)
+                    return
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 65536 or self.headers.get_content_type() != "application/json":
@@ -736,12 +837,43 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             except ValueError:
                 self._respond(400, {"error": "Expected a JSON-RPC message"}, head)
                 return
-            response, _ = process_request(snapshot, self.rfile.read(size), protocol)
+            body = self.rfile.read(size)
+            try:
+                parsed = json.loads(body)
+            except ValueError:
+                parsed = None
+            is_initialize, negotiated = False, None
+            for element in parsed if isinstance(parsed, list) else [parsed]:
+                if isinstance(element, dict) and element.get("method") == "initialize":
+                    is_initialize = True
+                    params = element.get("params") or {}
+                    if isinstance(params, dict) and params.get("protocolVersion") in PROTOCOLS:
+                        negotiated = params["protocolVersion"]
+                    break
+            protocol = self.headers.get("MCP-Protocol-Version")
+            if is_initialize:
+                # A newer client's version header must not block down-negotiation.
+                if protocol not in PROTOCOLS:
+                    protocol = negotiated or PROTOCOLS[0]
+            elif protocol is None:
+                protocol = "2025-03-26"
+            elif protocol not in PROTOCOLS:
+                self._respond(400, {"error": "Unsupported MCP protocol version"}, head)
+                return
+            wait = mcp_limiter.allow(self._client())
+            if wait:
+                self._respond(429, {"error": "Too many MCP requests"}, head, headers={"Retry-After": str(wait)})
+                return
+            response, protocol = process_request(snapshot, body, protocol)
+            headers = {"MCP-Protocol-Version": protocol}
+            if is_initialize and isinstance(response, dict) and "result" in response:
+                headers["Mcp-Session-Id"] = str(uuid4())
             if response is None:
-                self._send(202, b"", "application/json", head)
+                self._send(202, b"", "application/json", head, headers=headers)
             else:
-                code = response.get("error", {}).get("code")
-                self._respond(400 if code in (-32700, -32600) else 200, response, head)
+                items = response if isinstance(response, list) else [response]
+                code = (items[0].get("error") or {}).get("code") if len(items) == 1 else None
+                self._respond(400 if code in (-32700, -32600) else 200, response, head, headers=headers)
 
         def _push(self, delete=False):
             if self.path != f"{PREFIX}/push/subscriptions":
@@ -774,6 +906,78 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             self._send(200, body, PUBLIC_FILES[name], head)
 
 
+        def _live(self, head=False):
+            if live_db is None:
+                self._respond(404, {"error": "Live feed unavailable"}, head)
+                return
+            if head:
+                self._send(405, b"", "text/plain", head, "GET")
+                return
+            with live_state["lock"]:
+                if live_state["streams"] >= live_max:
+                    self._respond(503, {"error": "Live feed busy"}, head, headers={"Retry-After": "5"})
+                    return
+                live_state["streams"] += 1
+            try:
+                self._stream_live()
+            finally:
+                with live_state["lock"]:
+                    live_state["streams"] -= 1
+
+        def _stream_live(self):
+            try:
+                feed = LiveFeed(live_db)
+                last_id = feed.latest_id()
+            except Exception:
+                self._respond(503, {"error": "Live feed unavailable"}, headers={"Retry-After": "5"})
+                return
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+
+            def send(event, value):
+                self.wfile.write(f"event: {event}\ndata: {json.dumps(value, ensure_ascii=False, separators=(',', ':'))}\n\n".encode("utf-8"))
+                self.wfile.flush()
+
+            def generated():
+                try:
+                    return snapshot.read()["meta"].get("generated")
+                except APIError:
+                    return None
+
+            try:
+                stamp = _file_stamp(snapshot.path)
+                send("hello", {"generated": generated(), "last_id": last_id})
+                sent_at = time()
+                while not stopped.is_set():
+                    if stopped.wait(live_poll):
+                        return
+                    try:
+                        rows = feed.since(last_id)
+                    except Exception:
+                        continue
+                    if rows:
+                        last_id = rows[-1]["id"]
+                        send("packets", {"packets": rows})
+                        sent_at = time()
+                    new_stamp = _file_stamp(snapshot.path)
+                    if new_stamp is not None and new_stamp != stamp:
+                        stamp = new_stamp
+                        send("report", {"generated": generated()})
+                        sent_at = time()
+                    if time() - sent_at >= 15:
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                        sent_at = time()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            finally:
+                feed.close()
+
         def _read(self, head=False):
             try:
                 url = urlsplit(self.path)
@@ -792,6 +996,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     }, head)
                 elif path == MCP_PATH:
                     self._mcp(head)
+                elif path == LIVE_PATH:
+                    self._live(head)
                 elif path.removeprefix("/") == SCAN_VIEWER:
                     if SCAN_VIEWER not in scan_pages:
                         raise APIError(404, "Unknown endpoint")
@@ -823,7 +1029,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 elif path == PREFIX and not query:
                     self._respond(200, {"version": "v1", "report": f"{PREFIX}/report",
                                        "openapi": OPENAPI_PATH, "documentation": "/api.html",
-                                       "mcp": MCP_PATH, "sections": SECTIONS}, head)
+                                       "mcp": MCP_PATH, "live": LIVE_PATH, "sections": SECTIONS}, head)
                 elif path in (OPENAPI_PATH, "/openapi.json") and not query:
                     self._respond(200, openapi(public_origin or "/", brand), head)
                 elif path.startswith(PREFIX + "/"):
@@ -841,10 +1047,10 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             # the path only: a query string can carry a position (/reach)
             self.log_message('"%s %s" %s %s', self.command, urlsplit(self.path).path, str(code), str(size))
 
-        def _respond(self, status, value, head=False, allow=None):
-            self._send(status, json_bytes(value), "application/json; charset=utf-8", head, allow)
+        def _respond(self, status, value, head=False, allow=None, headers=None):
+            self._send(status, json_bytes(value), "application/json; charset=utf-8", head, allow, headers=headers)
 
-        def _send(self, status, body, content_type, head, allow=None, cors=False):
+        def _send(self, status, body, content_type, head, allow=None, cors=False, headers=None):
             etag = '"' + hashlib.sha256(body).hexdigest() + '"'
             if status == HTTPStatus.OK and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
@@ -860,6 +1066,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self.send_header("ETag", etag)
             if allow:
                 self.send_header("Allow", allow)
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             if cors:
                 for k, v in CORS.items():
                     self.send_header(k, v)

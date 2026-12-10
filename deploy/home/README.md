@@ -9,7 +9,7 @@ PostgreSQL géré chez DigitalOcean conserve les paquets, les historiques régio
 Construisez l’image de la version à déployer sur le serveur maison.
 
 ```sh
-docker build --target home -t bemeshlink-home:2.37.0 -f deploy/doks/Dockerfile .
+docker build --target home -t bemeshlink-home:2.39.0 -f deploy/doks/Dockerfile .
 BRUMESH_MODAL_APP=bemeshlink-analysis-2-37-0 modal deploy deploy/digitalocean/modal_learned.py
 BRUMESH_SCAN_APP=bemeshlink-scan-2-37-0 modal deploy deploy/digitalocean/modal_scan.py
 ```

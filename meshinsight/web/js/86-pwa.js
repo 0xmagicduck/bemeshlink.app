@@ -1,8 +1,9 @@
   // ----------------------------------------------------------------- freshness
   // the page is a snapshot: say how old it is, in the reader's time zone, and warn when the
   // collector has stopped (a live analyzer will then show newer adverts and relays than this page)
+  let freshTimer = null;
   function freshness() {
-    const gen = D.meta.last_reception ?? (D.meta.counts.observations ? D.meta.generated : null);
+    let gen = D.meta.last_reception ?? (D.meta.counts.observations ? D.meta.generated : null);
     const el = $("#age"), ban = $("#stale"), t = $("#gen");
     if (gen !== null) {
       const date = new Date(gen * 1000);
@@ -13,7 +14,7 @@
     }
     const tick = () => {
       const h = Math.max(0, (Date.now() / 1000 - gen) / 3600);
-      const noData = !D.meta.counts.observations;
+      const noData = !D.meta.counts.observations && gen === null;
       el.textContent = noData ? tr("No receptions") : h > 2 ? tr("Data delayed") : h > 0.75 ? tr("Awaiting new data") : tr("Data current");
       el.className = noData || h > 2 ? "age bad" : h > 0.75 ? "age warn" : "age";
       ban.hidden = !noData && h <= 2;
@@ -21,7 +22,17 @@
         tr`The latest reception is ${ago(h)} old. This dashboard reflects the mesh as it was then.`;
     };
     tick();
-    setInterval(tick, 60000);
+    if (freshTimer) clearInterval(freshTimer);
+    freshTimer = setInterval(tick, 60000);
+    // the live feed calls this for each packet it receives, so "last packet" stays current between analyses
+    freshness.seen = (ts) => {
+      if (!Number.isFinite(ts) || (gen !== null && ts <= gen)) return;
+      gen = ts;
+      const date = new Date(gen * 1000);
+      t.textContent = date.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+      t.dateTime = t.title = date.toISOString();
+      tick();
+    };
   }
   function pwa() {
     if (!isSecureContext || !("serviceWorker" in navigator)) return;

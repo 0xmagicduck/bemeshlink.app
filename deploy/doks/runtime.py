@@ -179,7 +179,7 @@ def write_caddy(blocks):
 
 def api_args(code, port, scan_enabled):
     args = [*MESH, 'serve', '--port', str(port), '--report', str(site(code) / 'report.json'),
-            '--region-code', code]
+            '--live-db', str(DATA / 'mesh.db'), '--region-code', code]
     if code == 'be-bru':
         args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--scan-admin',
                  '--public-origin', origin('be-bru')]
@@ -240,11 +240,11 @@ def archive():
 
 
 def main():
-    modes = ('init', 'api', 'ready', 'collect', 'national', 'archive', 'check', 'scan', 'scan-cleanup', 'ingest')
+    modes = ('init', 'api', 'ready', 'collect', 'live', 'national', 'archive', 'check', 'scan', 'scan-cleanup', 'ingest')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=modes)
     mode = parser.parse_args().mode
-    os.umask(0o027 if mode in ('init', 'collect', 'national', 'check') else 0o077)
+    os.umask(0o027 if mode in ('init', 'collect', 'live', 'national', 'check') else 0o077)
     if mode == 'init':
         initialize()
         caddy()
@@ -258,6 +258,7 @@ def main():
     else:
         args, priority = {
             'collect': ([*MESH, '--db', str(DATA / 'mesh.db'), '--quiet', 'run', '--out', str(ROOT / 'site')], 0),
+            'live': ([*MESH, '--db', str(DATA / 'mesh.db'), 'live'], 5),
             'national': ([sys.executable, str(DEPLOY / 'regions.py'), 'render', 'be'], 5),
             'check': ([sys.executable, str(DEPLOY / 'check.py')], 0),
             'scan': ([*MESH, 'scan-worker', '--scan-db', str(SCAN), '--wardrive-db', str(DATA / 'wardrive.db')], 10),

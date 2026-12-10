@@ -4,6 +4,21 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.39.0 — Flux direct en temps réel
+
+- Nouvelle commande `live` : la source CoreScope est interrogée toutes les 10 secondes et chaque paquet est stocké dès son arrivée. Les analyses lourdes gardent leurs cycles (Bruxelles toutes les 15 minutes, carte nationale toutes les 30 minutes) et la collecte par cycle conserve l’amorçage, le rattrapage large et l’élagage.
+- Le serveur API expose `GET /api/v1/live` en Server-Sent Events : un événement `hello` à la connexion, des lots `packets` à chaque nouveau paquet reçu, et un événement `report` quand une analyse est publiée.
+- Le tableau de bord affiche un badge « En direct », met à jour l’heure de dernière réception à chaque paquet et liste les paquets reçus depuis l’analyse dans la vue Paquets. Une nouvelle analyse est appliquée sans rechargement : route, défilement et fiche répéteur ouverte sont conservés.
+- Déploiement : conteneur `live` dans le pod DOKS, unités systemd `meshinsight-live` et `brumesh-live`, et `flush_interval -1` pour le proxy API sous Caddy. Sans `--live-db`, ou sur un hébergeur statique, le tableau de bord reste un instantané comme avant.
+
+## 2.38.0 — Serveur MCP durci
+
+- Le serveur MCP expose quatre prompts guidés (diagnostic du réseau et d’un répéteur, vérification de portée, planification d’un nouveau relais), un `outputSchema` par outil, des instructions d’initialisation, la pagination par curseur des listes et `logging/setLevel`.
+- Une ligne défectueuse du rapport ne tue plus le serveur stdio : l’erreur devient une réponse JSON-RPC `-32603` et la lecture continue ; les lignes vides sont ignorées, les constantes `NaN`/`Infinity` rejetées à l’analyse, et les lots JSON-RPC (2024-11-05) sont acceptés.
+- Les arguments des outils sont validés contre le schéma déclaré, avec la tolérance que les hôtes exercent en pratique (entiers en flottant entier ou en chaîne, booléens « true »/« false ») ; les coordonnées restent des nombres.
+- Les résultats d’outils et les ressources sont plafonnés à 1 Mo avec un message qui invite à resserrer la requête, plutôt que de noyer le contexte du client.
+- Transport HTTP : la version 2024-11-05 est acceptée comme en stdio, un en-tête de version future sur `initialize` ne bloque plus la négociation vers le bas, la réponse porte `Mcp-Session-Id` et `MCP-Protocol-Version`, `Accept` sans JSON ni flux d’événements reçoit un 406, et les POST MCP sont limités par client (`MESHINSIGHT_MCP_RATE_PER_MINUTE`, 180 par défaut).
+
 ## 2.37.0 — Calcul national accéléré
 
 - L’ajustement du modèle radio compile et répartit les calculs indépendants des liaisons sur les cœurs du serveur.
