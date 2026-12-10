@@ -456,6 +456,20 @@ python3 -m meshinsight wardrive-import export-meshmapper.json --contributor moi
 
 L'onglet **Wardriving** (mode Expert) affiche la carte prédiction/réalité, la courbe de calibrage, les scores et le tableau des répéteurs. On y trouve aussi la marche à suivre pour contribuer. Les paramètres `days`, `margin_km`, `min_pings`, `prior_db`, `max_shift_db`, `apply`, `cell_m`, `dedupe_m`, `max_pings` et `max_per_day` de la section `"wardrive"` règlent l'analyse.
 
+### Exporter le dataset privé
+
+La base `wardrive.db` reçoit les relevés envoyés par MeshMapper et par la page de mesure BeMeshLink. Pour exporter tout l’historique disponible dans cette base :
+
+```bash
+python3 -m meshinsight wardrive-export --out data/training/wardrive-v1.jsonl.gz
+```
+
+`--wardrive-db` choisit une autre base. `--since` et `--until` délimitent la période en ISO 8601 UTC. Le même export fonctionne sur PostgreSQL dans l’environnement de l’origine. Le résumé affiche la période, le nombre de succès et d’échecs, et les volumes par type et par groupe spatial.
+
+Chaque ligne décrit une tentative `TX` ou `DISC` avec sa position, son horodatage Unix, ses paramètres radio disponibles et la cible `answered`. Les réponses d’une même découverte sont regroupées. Le champ `hears` contient les réponses observées et leurs mesures. Pour prédire `answered`, gardez `hears` hors des variables d’entrée et réservez des valeurs entières de `spatial_fold` à l’évaluation. Vérifiez aussi le profil radio avant de combiner les campagnes.
+
+Le fichier est privé et contient des positions GPS précises avec leur heure. Conservez-le dans `data/` ou un stockage d’entraînement privé. Le champ `schema_version` permet de vérifier le format au chargement.
+
 ## Validation publique, livraison et provenance
 
 L’onglet Expert **Validation du modèle** (`#validation`) publie les scores de
