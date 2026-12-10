@@ -465,7 +465,8 @@ def cmd_api(args, cfg):
             sys.exit(f"Web Push setup failed: {exc}")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
-              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan, live_db=args.live_db)
+              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
+              live_db=args.live_db, live_mqtt_db=args.live_mqtt_db)
     except KeyboardInterrupt:
         pass
 
@@ -712,6 +713,7 @@ def main(argv=None):
     p.add_argument("--brand", default="BeMeshLink", help="dashboard name used in API documentation")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.add_argument("--live-db", type=Path, help="packet store watched by the SSE live feed (/api/v1/live)")
+    p.add_argument("--live-mqtt-db", type=Path, help="additional MQTT journal watched by the SSE live feed")
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
     p.add_argument("--push-origin", action="append", help="enable Web Push for this public HTTPS origin (repeatable)")
     p.add_argument("--push-db", type=Path, default=Path("data/push.db"))

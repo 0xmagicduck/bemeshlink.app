@@ -185,9 +185,9 @@ def write_caddy(blocks):
 ''')
 
 
-def api_args(code, port, scan_enabled, *, live_db=None):
+def api_args(code, port, scan_enabled):
     args = [*MESH, 'serve', '--port', str(port), '--report', str(site(code) / 'report.json'),
-            '--live-db', str(live_db or (DATA / 'mesh.db')), '--region-code', code]
+            '--live-db', str(DATA / 'mesh.db'), '--region-code', code]
     if code == 'be-bru':
         args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--scan-admin',
                  '--public-origin', origin('be-bru')]

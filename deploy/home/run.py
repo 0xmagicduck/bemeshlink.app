@@ -49,7 +49,9 @@ def loop():
         # the same reception, with its own observation ID and receive timestamp.
         mqtt_db = Path('/tmp/bemeshlink-mqtt.db')
         Store(mqtt_db).close()
-    api = runtime.api_args('be', runtime.PORTS['be'], scan, live_db=mqtt_db)
+    api = runtime.api_args('be', runtime.PORTS['be'], scan)
+    if mqtt_db is not None:
+        api += ['--live-mqtt-db', str(mqtt_db)]
     api += ['--wardrive-db', str(runtime.DATA / 'wardrive.db'), '--scan-admin']
     services = []
     children = []

@@ -55,10 +55,11 @@
       liveState.latest = 0;
     }
     if (Array.isArray(packets)) {
-      const byId = new Map(liveState.packets.map((p) => [p.id, p]));
+      const key = (p) => `${p.feed || "collector"}:${p.id}`;
+      const byId = new Map(liveState.packets.map((p) => [key(p), p]));
       for (const p of packets) {
         if (!p || !Number.isFinite(p.ts) || !Number.isSafeInteger(p.id)) continue;
-        byId.set(p.id, p);
+        byId.set(key(p), p);
         liveState.latest = Math.max(liveState.latest, p.ts);
       }
       liveState.packets = [...byId.values()].sort((a, b) => b.ts - a.ts || b.id - a.id).slice(0, LIVE_LIMIT);

@@ -57,12 +57,12 @@ class TestLiveFeed(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def start_server(self, live_db=True):
+    def start_server(self, live_db=True, mqtt_db=None):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         target = serve
-        kwargs = {"live_db": self.db_path if live_db else None}
+        kwargs = {"live_db": self.db_path if live_db else None, "live_mqtt_db": mqtt_db}
         threading.Thread(target=target, args=(Snapshot(self.report_path), "127.0.0.1", port),
                          kwargs=kwargs, daemon=True).start()
         for _ in range(100):
@@ -171,6 +171,26 @@ class TestLiveFeed(unittest.TestCase):
             _, payload = self.read_event(response)
             self.assertTrue(payload["reset"])
             self.assertEqual([p["id"] for p in payload["packets"]], [1, 2, 3])
+        finally:
+            response.close()
+            conn.close()
+
+    def test_mqtt_and_collector_have_independent_cursors(self):
+        mqtt_db = self.directory / "mqtt.db"
+        Store(mqtt_db).close()
+        seed_packet(self.db_path, "11" * 32)
+        port = self.start_server(mqtt_db=mqtt_db)
+        conn, response = self.connect_live(port)
+        try:
+            event, payload, cursor = self.read_event(response, with_id=True)
+            self.assertEqual(event, "hello")
+            self.assertTrue(cursor.endswith(":1:0"))
+            self.assertEqual([p["feed"] for p in payload["packets"]], ["collector"])
+            seed_packet(mqtt_db, "22" * 32)
+            event, payload, cursor = self.read_event(response, with_id=True)
+            self.assertEqual(event, "packets")
+            self.assertEqual([(p["feed"], p["id"]) for p in payload["packets"]], [("mqtt", 1)])
+            self.assertTrue(cursor.endswith(":1:1"))
         finally:
             response.close()
             conn.close()
