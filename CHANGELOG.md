@@ -8,7 +8,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 - Affiche les réceptions récentes dès la connexion, reprend le flux après une coupure et conserve le journal lors de la publication d’une analyse.
 - Ajoute la pause, les filtres par type, observateur, chemin et empreinte, ainsi que les mesures SNR et RSSI.
-- Prépare `wss://mqtt.bemeshlink.be/mqtt` pour Cloudflare Tunnel. Sur le serveur maison, un compte MQTT de lecture permet d’alimenter le journal public sans compter deux fois les mêmes réceptions dans les analyses.
+- Prépare `wss://mqtt.bemeshlink.app/mqtt` pour Cloudflare Tunnel. Sur le serveur maison, un compte MQTT de lecture permet d’alimenter le journal public sans compter deux fois les mêmes réceptions dans les analyses.
 
 ## 2.41.0 — Dataset de wardriving
 

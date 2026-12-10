@@ -273,7 +273,7 @@ class TestLiveMqtt(unittest.TestCase):
             with patch.dict("os.environ", {"MESHINSIGHT_MQTT_USER": "reader", "MESHINSIGHT_MQTT_PASSWORD": "test"}):
                 with patch("meshinsight.sources.mqtt.run_mqtt", return_value=0) as run:
                     main(["--db", str(journal), "mqtt", "--retention-days", "1"])
-            self.assertEqual(run.call_args.args[1:7], ("mqtt.bemeshlink.be", 443, None, "reader", "test", True))
+            self.assertEqual(run.call_args.args[1:7], ("mqtt.bemeshlink.app", 443, None, "reader", "test", True))
             self.assertEqual(run.call_args.kwargs, {"websocket_path": "/mqtt", "retention_days": 1.0})
 
     def test_ingests_meshcore_reception_for_live_feed(self):

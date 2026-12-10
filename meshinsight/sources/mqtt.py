@@ -14,7 +14,7 @@ from queue import Empty, Full, Queue
 from ..store import Store
 from .common import ingest_record
 
-DEFAULT_HOST = "mqtt.bemeshlink.be"
+DEFAULT_HOST = "mqtt.bemeshlink.app"
 
 
 def run_mqtt(store: Store, host: str, port: int = 1883, topics: list[str] | None = None,

@@ -18,7 +18,7 @@ class DoksTests(unittest.TestCase):
             runtime.caddy(tunnel=True)
             caddyfile = (Path(tmp) / 'Caddyfile').read_text()
         sites = [line for line in caddyfile.splitlines() if line.startswith('http://')]
-        self.assertEqual(sites, ['http://bemeshlink.app:8780 {', 'http://mqtt.bemeshlink.be:8780 {'])
+        self.assertEqual(sites, ['http://bemeshlink.app:8780 {', 'http://mqtt.bemeshlink.app:8780 {'])
         mqtt_site = caddyfile.partition(sites[1])[2]
         self.assertIn('import mesh-private-mqtt', mqtt_site)
         self.assertIn('respond 404', mqtt_site)
