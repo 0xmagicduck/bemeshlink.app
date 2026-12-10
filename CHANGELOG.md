@@ -4,6 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.41.0 — Dataset de wardriving
+
+- Ajoute `wardrive-export` pour exporter les pings `TX` et `DISC`, y compris les pings sans réponse, en JSON Lines compressé pour l’entraînement privé.
+
 ## 2.40.0 — Validation versionnée du modèle radio
 
 - Conserve une carte de référence par jour sur la fenêtre de validation et rattache les pings synchronisés tardivement à une carte antérieure à leur émission.

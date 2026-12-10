@@ -553,6 +553,25 @@ def cmd_wardrive_import(args, cfg):
         store.close()
 
 
+def cmd_wardrive_export(args, cfg):
+    from .sources.corescope import iso_to_epoch
+    from .wardrive_dataset import export
+
+    bounds = {}
+    for key in ("since", "until"):
+        value = getattr(args, key)
+        if value is not None:
+            bounds[key] = iso_to_epoch(value)
+            if bounds[key] is None:
+                raise SystemExit(f"invalid --{key}: use an ISO-8601 timestamp")
+    path = args.wardrive_db or cfg.get("wardrive_db") or Path(args.db).with_name("wardrive.db")
+    try:
+        summary = export(Path(path), args.out, cfg=cfg.get("wardrive"), **bounds)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
+    print(json.dumps(summary))
+
+
 def cmd_mcp(args, cfg):
     from .api import Snapshot
     from .mcp import serve_stdio
@@ -725,6 +744,12 @@ def main(argv=None):
     p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")
     p.add_argument("--contributor", default="import", help="name recorded for items without a contact key")
     p.set_defaults(fn=cmd_wardrive_import)
+    p = sub.add_parser("wardrive-export", help="export a private training snapshot as gzip-compressed JSON Lines")
+    p.add_argument("--out", type=Path, required=True, help="destination .jsonl.gz file")
+    p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")
+    p.add_argument("--since", help="inclusive observation time (ISO 8601)")
+    p.add_argument("--until", help="exclusive observation time (ISO 8601, default: now)")
+    p.set_defaults(fn=cmd_wardrive_export)
     p = sub.add_parser("push-keys", help="generate a new VAPID pair for optional Web Push")
     p.add_argument("private_key", type=Path, help="new path for the private PEM key")
     p.set_defaults(fn=cmd_push_keys)
