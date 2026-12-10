@@ -7,10 +7,11 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from meshinsight.alerts import Push, active_alerts, alert_snapshot
+from meshinsight.alerts import Push, active_alerts, alert_snapshot, failing_repeaters, watch_message
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
 from meshinsight.mcp import serve_stdio
 from meshinsight.render import render, render_api, theme_css
@@ -306,6 +307,17 @@ class TestPublishedAccess(unittest.TestCase):
                 missing |= {t for t in texts if t and t not in messages}
         self.assertEqual(sorted(missing), [], "add these to web/api.fr.json")
 
+    def test_alert_snapshot_reports_failing_and_repeater_states(self):
+        value = report()
+        value["nodes"][0]["gap_h"] = 5.25
+        state = alert_snapshot(value)
+        self.assertEqual([n["pk"] for n in failing_repeaters(value)], ["a1"])
+        self.assertEqual(state["repeaters"], {"a1": ["likely-down", 5.25]})
+        self.assertEqual(watch_message(value["nodes"][0], "fr"),
+                         "Moris est probablement en panne (silence depuis 5,2 h).")
+        self.assertEqual(watch_message({**value["nodes"][0], "status": "down", "gap_h": 0.05}, "en"),
+                         "Moris is down (silent for 3 min).")
+
     def test_alert_transitions_and_expired_subscription(self):
         state = alert_snapshot(report())
         self.assertEqual(len(active_alerts(state, 1100)), 2)
@@ -333,3 +345,113 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(Push(self.directory / "push.db", aliases, key, send).origins, aliases)
         with self.assertRaises(ValueError):
             Push(self.directory / "push.db", aliases | {"https://brumesh.example.org/index.html"}, key, send)
+
+    def subscription(self, **extra):
+        key = base64.urlsafe_b64encode(b"\x04" + bytes(64)).decode().rstrip("=")
+        token = base64.urlsafe_b64encode(bytes(16)).decode().rstrip("=")
+        return {"endpoint": "https://fcm.googleapis.com/fcm/send/watch",
+                "keys": {"p256dh": key, "auth": token}, **extra}, key
+
+    def test_watch_validation_normalizes_and_keeps_stored_list(self):
+        value, key = self.subscription(lang="en", watch=["b2", "a1", "b2"])
+        push = Push(self.directory / "push.db", "https://mesh.example.org", key, lambda s, p: "sent")
+        for bad in ("a1", ["zz"], ["a"], ["a1" * 65], [123], ["b2"] * 41, {"a1": True}):
+            with self.assertRaises(APIError, msg=bad):
+                push.change({**value, "watch": bad}, self.snapshot)
+        push.change(value, self.snapshot)
+        with closing(push.connect()) as db:
+            row = db.execute("SELECT lang, watch FROM subscriptions").fetchone()
+        self.assertEqual((row[0], json.loads(row[1])), ("en", ["a1", "b2"]))
+        # an older page re-posts without "watch": the stored list survives, the language updates
+        changed = {k: v for k, v in value.items() if k != "watch"}
+        push.change({**changed, "lang": "fr"}, self.snapshot)
+        with closing(push.connect()) as db:
+            row = db.execute("SELECT lang, watch FROM subscriptions").fetchone()
+        self.assertEqual((row[0], json.loads(row[1])), ("fr", ["a1", "b2"]))
+        push.change({**value, "watch": []}, self.snapshot)
+        with closing(push.connect()) as db:
+            row = db.execute("SELECT watch FROM subscriptions").fetchone()
+        self.assertEqual(json.loads(row[0]), [])
+        # the same endpoint with other credentials leaves the stored subscription alone
+        other_key = base64.urlsafe_b64encode(b"\x04" + bytes(63) + b"\x01").decode().rstrip("=")
+        other = {**value, "keys": {"p256dh": other_key, "auth": value["keys"]["auth"]}, "watch": ["a1"]}
+        push.change(other, self.snapshot)
+        with closing(push.connect()) as db:
+            rows = db.execute("SELECT credentials, watch FROM subscriptions").fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(json.loads(rows[0][1]), [])
+
+    def test_watch_notifies_each_new_outage_individually(self):
+        value = report()
+        value["nodes"][0]["gap_h"] = 5.25
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        subscription, key = self.subscription(lang="en", watch=["a1", "b2"])
+        sent = []
+        push = Push(self.directory / "push.db", "https://mesh.example.org", key,
+                    lambda s, p: (sent.append(p), "sent")[1])
+        push.change(subscription, Snapshot(self.path))
+        push.publish(value, 1100)
+        self.assertEqual(len(sent), 1)  # the ongoing outage counts as seen, like grouped alerts
+        value["nodes"][0]["status"] = "up"
+        push.publish(value, 1200)
+        self.assertEqual(len(sent), 1)
+        value["nodes"][0].update(status="down", gap_h=2.5)
+        push.publish(value, 1300)
+        self.assertEqual(len(sent), 3)
+        individual = sent[2]
+        self.assertEqual((individual["title"], individual["view"], individual["node"], individual["lang"]),
+                         ("Moris", "node", "a1", "en"))
+        self.assertEqual(individual["body"], "Moris is down (silent for 2.5 h).")
+        self.assertTrue(all("node" not in p or p["node"] == "a1" for p in sent))  # b2 is outside the region
+        push.publish(value, 1400)
+        self.assertEqual(len(sent), 3)
+
+    def test_watch_expired_subscription_is_dropped(self):
+        value = report()
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        subscription, key = self.subscription(watch=["a1"])
+        sent = []
+        def send(credentials, payload):
+            sent.append(payload)
+            return "expired" if "node" in payload else "sent"
+        push = Push(self.directory / "push.db", "https://mesh.example.org", key, send)
+        push.change(subscription, Snapshot(self.path))
+        value["nodes"][0]["status"] = "up"
+        push.publish(value, 1200)
+        value["nodes"][0]["status"] = "down"
+        push.publish(value, 1300)
+        self.assertEqual([("node" in p) for p in sent], [False, False, True])
+        with closing(push.connect()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM subscriptions").fetchone()[0], 0)
+        push.publish(value, 1400)
+        self.assertEqual(len(sent), 3)
+
+    def test_watch_migrates_subscriptions_without_the_column(self):
+        import sqlite3
+        path = self.directory / "legacy.db"
+        db = sqlite3.connect(path)
+        with db:
+            db.execute("""CREATE TABLE subscriptions
+                (endpoint TEXT PRIMARY KEY, credentials TEXT NOT NULL, lang TEXT NOT NULL, seen TEXT NOT NULL)""")
+            db.execute("INSERT INTO subscriptions VALUES (?, ?, ?, ?)", ("e", '{"endpoint":"e"}', "fr", "[]"))
+        db.close()
+        push = Push(path, "https://mesh.example.org",
+                    base64.urlsafe_b64encode(b"\x04" + bytes(64)).decode().rstrip("="), lambda s, p: "sent")
+        with closing(push.connect()) as db:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(subscriptions)")}
+            row = db.execute("SELECT endpoint, lang, seen, watch FROM subscriptions").fetchone()
+        self.assertIn("watch", columns)
+        self.assertEqual((row[0], row[1], row[2], row[3]), ("e", "fr", "[]", "[]"))
+        push.publish(report(), 1100)  # a legacy row publishes without watches
+
+    def test_render_embeds_rail_toggle_and_repeater_watch(self):
+        value = report()
+        value["meta"]["sources"] = []
+        path = self.directory / "watched.html"
+        render(value, path, "fr")
+        page = path.read_text(encoding="utf-8")
+        self.assertIn('id="rail-toggle"', page)
+        self.assertIn('aria-label="Réduire le menu"', page)
+        self.assertIn("rail-collapsed", page)
+        self.assertIn("repeaterWatch", page)
+        self.assertIn("dwatch", page)

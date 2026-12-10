@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.43.0 — Rail repliable et alertes individuelles par répéteur
+
+- Sur bureau, une flèche en haut du menu latéral le replie aux seules icônes pour élargir la zone utile ; les intitulés restent en infobulle et le choix est conservé entre les visites. La vue Validation a désormais sa propre icône pour rester identifiable une fois repliée.
+- La fiche d’un répéteur propose « Me prévenir en cas de panne » : chaque nouvelle panne de ce répéteur envoie sa propre notification, qui ouvre sa fiche au toucher. Sur hébergement statique, la vérification tourne tant que le tableau de bord est ouvert ; avec Web Push, le serveur pousse aussi l’alerte application fermée.
+- `alerts.json` expose l’état compact des répéteurs régionaux et les abonnements Web Push mémorisent les répéteurs suivis (migration automatique des bases existantes, SQLite comme PostgreSQL).
+
 ## 2.42.0 — Journal des paquets en direct
 
 - Affiche les réceptions récentes dès la connexion, reprend le flux après une coupure et conserve le journal lors de la publication d’une analyse.

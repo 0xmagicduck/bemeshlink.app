@@ -39,20 +39,20 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
-    const { body, tag, view, lang } = event.data?.json() || {};
+    const { body, tag, view, lang, title, node } = event.data?.json() || {};
     if (!body) return;
-    await self.registration.showNotification("BeMeshLink", {
-      body, tag, icon: asset("app-192.png"), data: { view, lang },
+    await self.registration.showNotification(title || "BeMeshLink", {
+      body, tag, icon: asset("app-192.png"), data: { view, lang, node },
     });
   })());
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const { lang, view } = event.notification.data || {};
+  const { lang, view, node } = event.notification.data || {};
   const page = lang === "en" ? "index.en.html" : "index.html";
   const target = new URL(page, root);
-  target.hash = view === "repeaters" ? "repeaters" : "overview";
+  target.hash = node ? "node=" + encodeURIComponent(node) : view === "repeaters" ? "repeaters" : "overview";
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const existing = windows.find((client) => new URL(client.url).pathname === target.pathname);
