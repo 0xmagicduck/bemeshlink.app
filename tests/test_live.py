@@ -184,6 +184,29 @@ class TestLiveCollect(unittest.TestCase):
         with self.assertRaises(ValueError):
             live_collect(object(), [StubSource()], interval=0, duration=0.01)
 
+    def test_loop_prunes_on_its_interval(self):
+        class StubStore:
+            def __init__(self):
+                self.pruned = []
+
+            def prune(self, days):
+                self.pruned.append(days)
+
+        store = StubStore()
+        live_collect(store, [StubSource()], interval=0.01, duration=0.05,
+                     retention_days=7, prune_interval=0.01)
+        self.assertTrue(store.pruned)
+        self.assertEqual(store.pruned[0], 7.0)
+
+    def test_loop_survives_a_failing_prune(self):
+        class FailingStore:
+            def prune(self, days):
+                raise RuntimeError("prune boom")
+
+        cycles = live_collect(FailingStore(), [StubSource()], interval=0.01, duration=0.05,
+                              retention_days=7, prune_interval=0.01, log=lambda line: None)
+        self.assertGreaterEqual(cycles, 1)
+
 
 @unittest.skipUnless(NODE, "Node.js is not installed")
 class TestLiveJs(unittest.TestCase):
