@@ -96,7 +96,7 @@ __CANONICAL__
   <div class="workspace">
   <div class="workspace-heading">
     <div class="view-heading"><h1 id="view-title">Network status</h1><p>__REGION__ · MeshCore</p></div>
-    <div class="freshness"><span class="age" id="live" hidden></span><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
+    <div class="freshness"><a class="age" id="live" href="#packets" hidden></a><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
   </div>
   <p class="notification-status" id="alert-status" role="status" hidden></p>
   <div class="stale-banner" id="stale" role="status" hidden></div>
@@ -353,10 +353,25 @@ __CANONICAL__
   </section>
 
   <section class="panel" id="tab-packets">
+    <div class="card" id="pk-live">
+      <h2>Live packets</h2>
+      <p class="cap" id="pk-live-status" role="status">Connecting to the live feed…</p>
+      <div class="toolbar">
+        <select id="pk-live-type" class="btn" aria-label="Packet type"></select>
+        <input type="search" id="pk-live-filter" placeholder="Observer, path or packet hash…" aria-label="Filter live packets">
+        <button type="button" class="btn" id="pk-live-pause">Pause</button>
+      </div>
+      <p class="cap" id="pk-live-count"></p>
+      <div class="tscroll" id="pk-live-scroll" tabindex="0" role="region" aria-label="Live packet receptions">
+        <table class="data">
+          <thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">Observer</th><th scope="col">Path</th><th scope="col" class="num">SNR</th><th scope="col" class="num">RSSI</th><th scope="col">Source</th></tr></thead>
+          <tbody id="pk-live-rows"></tbody>
+        </table>
+      </div>
+    </div>
     <div class="card">
       <h2>Recent packets</h2>
       <p class="cap" id="pk-cap"></p>
-      <div id="pk-live" hidden></div>
       <div class="toolbar">
         <select id="pk-type" class="btn" aria-label="Packet type"></select>
         <input type="search" id="pk-node" placeholder="Repeater name, key or packet hash…" aria-label="Filter packets">

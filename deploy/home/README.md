@@ -1,6 +1,6 @@
 # BeMeshLink sur le serveur maison
 
-Le serveur maison exécute la collecte, l’analyse nationale, l’API et les traitements de scan. Le connecteur Cloudflare Tunnel rejoint Caddy sur `127.0.0.1:8780`. Le seul site public est `https://bemeshlink.app`. La carte nationale, les API, le visualiseur de scan et le chemin WebSocket `/mqtt` partagent ce domaine.
+Le serveur maison exécute la collecte, l’analyse nationale, l’API et les traitements de scan. Le connecteur Cloudflare Tunnel rejoint Caddy sur `127.0.0.1:8780`. La carte nationale, les API et le visualiseur de scan sont servis sur `https://bemeshlink.app`. Les observateurs MeshCore peuvent utiliser `wss://mqtt.bemeshlink.app/mqtt` lorsque ce nom est publié par le tunnel.
 
 PostgreSQL géré chez DigitalOcean conserve les paquets, les historiques régionaux, les sessions de wardriving, les abonnements Web Push, les observations privées et les métadonnées de scan. Les rapports publiés et les données de démarrage sont dans le Space privé sous `home/`. Les photos et les reconstructions utilisent le Space du pilote. Le conteneur utilise des `tmpfs` pour les fichiers de travail et récupère les rapports depuis Spaces au redémarrage. Le répertoire de configuration de l’hôte contient le code de lancement et les identifiants des services.
 
@@ -18,7 +18,15 @@ Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}` 
 
 Le calcul national utilise les processeurs logiques de l’hôte et le GPU NVIDIA via NVIDIA Container Toolkit. `BRUMESH_HOME_WORKERS` fixe le nombre de processus et de fils de calcul radio. `BRUMESH_HOME_GPU=0` permet le démarrage sur un hôte sans GPU. Modal calcule le planificateur pendant les diagnostics d’observateurs. Le planificateur repart sur le serveur en cas d’échec de Modal. `BRUMESH_HOME_PLANNER_REMOTE=` force le calcul local. `meta.compute.planner` indique le moteur distant et `meta.timings.report_observers` indique la durée des diagnostics exécutés en parallèle.
 
-Démarrez `sh deploy/home/start.sh rehearsal` pour vérifier l’origine avec la base de répétition et sans lancer les tâches périodiques. Arrêtez cette instance avant de configurer la base de production et de lancer `sh deploy/home/start.sh`. Le connecteur `cloudflared` utilise le réseau hôte et son jeton de connecteur. Les routes Cloudflare servent uniquement `bemeshlink.app` sur `http://127.0.0.1:8780`.
+Démarrez `sh deploy/home/start.sh rehearsal` pour vérifier l’origine avec la base de répétition et sans lancer les tâches périodiques. Arrêtez cette instance avant de configurer la base de production et de lancer `sh deploy/home/start.sh`. Le connecteur `cloudflared` utilise le réseau hôte et son jeton de connecteur. La route web Cloudflare sert `bemeshlink.app` sur `http://127.0.0.1:8780`.
+
+## Publier le broker MQTT via Cloudflare Tunnel
+
+1. Dans le tunnel du serveur maison, ajoutez une **application publiée** `mqtt.bemeshlink.app` dans la zone `bemeshlink.app`, avec le chemin `^/mqtt$` et l’origine HTTP `http://127.0.0.1:8780`. L’en-tête HTTP Host peut être fixé à `bemeshlink.app` pour utiliser le point d’entrée MQTT de l’origine existante. La route crée l’alias DNS vers le tunnel. [Documentation Cloudflare](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/)
+2. Les clients utilisent MQTT sur WebSocket TLS, avec l’URL `wss://mqtt.bemeshlink.app/mqtt` (port 443). Caddy transmet ce chemin à Mosquitto sur `127.0.0.1:9001`. Les clients authentifiés déjà configurés sur `wss://bemeshlink.app/mqtt` peuvent continuer à l’utiliser.
+3. Dans les fichiers Mosquitto montés depuis `$BRUMESH_HOME_CONFIG/broker`, créez un compte de lecture pour le collecteur avec l’ACL `topic read meshcore/+/+/packets`. Donnez à chaque observateur public l’autorisation d’écrire sous son propre sujet `meshcore/<IATA>/<clé publique>/packets`. Le collecteur de paquets publics ne doit recevoir aucune autorisation de lecture sur `brumesh/private/#`.
+4. Renseignez `MESHINSIGHT_MQTT_USER` et `MESHINSIGHT_MQTT_PASSWORD` dans le fichier privé `runtime.env`, puis redémarrez l’origine avec la nouvelle image. Le journal en direct affiche les réceptions CoreScope ainsi qu’un jour de réceptions MQTT. Les analyses s’appuient sur le flux CoreScope.
+5. Contrôlez l’abonnement et la première réception depuis l’onglet **Paquets**. Une réception MQTT affiche la source **MQTT**. L’adresse `https://mqtt.bemeshlink.app/` répond 404 et `/mqtt` attend une mise à niveau WebSocket.
 
 ## Importer puis basculer
 

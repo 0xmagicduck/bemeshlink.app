@@ -1,21 +1,20 @@
-// Regression test for meshinsight/web/js/87-live.js, run by tests/test_live.py:
-// a fake EventSource feeds packets and snapshot notices; the dashboard code must
-// show the packets, update freshness, and swap a newer report in place (no reload).
+// Exercises the live dashboard against a fake EventSource.
 import fs from "node:fs";
 
 const [, , scriptPath, failuresPath] = process.argv;
 const failures = [];
 const ok = (cond, what) => { if (!cond) failures.push(what); };
-
-const hosts = {
-  "#pk-live": { hidden: true, innerHTML: "" },
-  "#live": { hidden: true, innerHTML: "", textContent: "" },
-};
+const ids = ["live", "pk-live-filter", "pk-live-type", "pk-live-pause", "pk-live-status",
+  "pk-live-rows", "pk-live-scroll", "pk-live-count"];
+const hosts = Object.fromEntries(ids.map((id) => ["#" + id, { hidden: true, innerHTML: "", textContent: "", value: "" }]));
 const $ = (s) => hosts[s] || null;
 const esc = (s) => String(s);
 const fmt = (v, d = 1) => Number(v).toFixed(d);
-const tr = (s, ...v) => (typeof s === "string" ? s : s.map((p, i) => p + (i < v.length ? v[i] : "")).join(""));
-const locale = "en-GB";
+const tr = (s, ...v) => typeof s === "string" ? s : s.map((p, i) => p + (v[i] ?? "")).join("");
+const searchKey = (s) => s.toLowerCase();
+const PACKET_TYPE = { ADVERT: "Advert", TXT_MSG: "Direct message" };
+const packetType = (type) => PACKET_TYPE[type] || type;
+const clockDay = String, clockTime = String;
 let D = { meta: { generated: 1000 }, nodes: [], edges: [], observers: [] };
 const OBS = new Map([["obs1", { id: "obs1", name: "Moniteur" }]]);
 const indexed = [];
@@ -34,70 +33,72 @@ const nodePanels = [];
 const renderNode = (pk) => nodePanels.push(pk);
 let PACKETS = { packets: [] }, packetsLoaded = { x: 1 }, HISTORY = { y: 2 };
 const scrolls = [];
-const window = { scrollY: 4242, scrollTo: (x, y) => scrolls.push([x, y]) };
+const window = { scrollY: 4242, scrollTo: (x, y) => scrolls.push([x, y]), setInterval() {} };
 let fetches = 0;
-const newReport = { meta: { generated: 2000 }, nodes: [], edges: [], observers: [{ id: "obs1", name: "Moniteur" }] };
 const fetch = async (url) => {
   fetches += 1;
   ok(url === "report.json", `unexpected fetch ${url}`);
-  return { ok: true, json: async () => newReport };
+  return { ok: true, json: async () => ({ meta: { generated: 2000 }, nodes: [], edges: [], observers: [] }) };
 };
 class FakeEventSource {
   constructor(url) { this.url = url; this.handlers = {}; FakeEventSource.last = this; }
   addEventListener(name, fn) { this.handlers[name] = fn; }
   emit(name, data) { this.handlers[name]({ data: JSON.stringify(data) }); }
+  static CLOSED = 2;
 }
-const stubs = { $, esc, fmt, tr, locale, D, OBS, indexReport, hero, kpis, freshness, drawn, route, show,
-  renderNode, PACKETS, packetsLoaded, HISTORY, window, fetch, EventSource: FakeEventSource };
+const stubs = { $, esc, fmt, tr, searchKey, PACKET_TYPE, packetType, clockDay, clockTime, D, OBS,
+  indexReport, hero, kpis, freshness, drawn, route, show, renderNode, PACKETS, packetsLoaded, HISTORY,
+  window, fetch, EventSource: FakeEventSource };
 const api = new Function(...Object.keys(stubs), fs.readFileSync(scriptPath, "utf8") +
-  `; return { liveState, livePackets, liveListHtml, liveReport, liveFeed,
-    get D() { return D; }, get PACKETS() { return PACKETS; },
+  `; return { liveState, liveReport, liveFeed, get D() { return D; }, get PACKETS() { return PACKETS; },
     get packetsLoaded() { return packetsLoaded; }, get HISTORY() { return HISTORY; } };`)(...Object.values(stubs));
 
-const h1 = "aa".repeat(32), h2 = "bb".repeat(32);
 api.liveFeed();
 const source = FakeEventSource.last;
-ok(source && source.url === "api/v1/live", "liveFeed opens api/v1/live");
-source.emit("open", {});
-ok(!hosts["#live"].hidden && hosts["#live"].textContent === "Live", "badge shows Live on open");
+ok(source?.url === "api/v1/live", "liveFeed opens api/v1/live");
+const now = Date.now() / 1000;
+const first = { id: 1, hash: "aa".repeat(32), ts: now - 1, observer: "obs1", type: "ADVERT", hops: 2, path: "12 ab", snr: -3.5, rssi: -90, source: "mqtt" };
+const second = { id: 2, hash: "bb".repeat(32), ts: now, observer: "obs2", observer_name: "New monitor", type: "TXT_MSG", hops: 0 };
+source.emit("hello", { generated: 1000, reset: true, packets: [first] });
+ok(!$("#live").hidden && $("#live").textContent === "Live", "badge shows after a recent reception");
+ok($("#pk-live-rows").innerHTML.includes("Moniteur"), "hello displays recent history immediately");
+ok($("#pk-live-rows").innerHTML.includes("-90 dBm"), "RSSI is shown");
+ok($("#pk-live-rows").innerHTML.includes("12 ab"), "the observed path is shown");
+ok($("#pk-live-rows").innerHTML.includes("MQTT"), "the broker source is shown");
 
-source.emit("packets", { packets: [
-  { id: 1, hash: h1, ts: 1500, observer: "obs1", type: "ADVERT", hops: 2, snr: -3.5, rssi: -90 },
-  { id: 2, hash: h2, ts: 1600, observer: "obs1", type: "TXT_MSG", hops: 0, snr: null, rssi: null },
-] });
-ok(api.liveState.total === 2, "packet total counts the batch");
-ok(JSON.stringify(seen) === "[1500,1600]", `freshness saw both timestamps, got ${seen}`);
-const html = hosts["#pk-live"].innerHTML;
-ok(!hosts["#pk-live"].hidden, "live packet list is shown");
-ok(html.includes("Moniteur"), "live list names the observer");
-ok(html.includes("bbbbbbbb") && html.indexOf("bbbbbbbb") < html.indexOf("aaaaaaaa"), "live list is newest first");
-ok(html.includes("2 packets received since this analysis."), "live list counts packets since the analysis");
-api.livePackets([]);
-api.livePackets(null);
-ok(api.liveState.total === 2, "empty batches are ignored");
+$("#pk-live-pause").onclick();
+source.emit("packets", { packets: [first, second] });
+ok(api.liveState.packets.length === 2, "replayed rows are deduplicated");
+ok(!$("#pk-live-rows").innerHTML.includes("New monitor"), "pause freezes visible rows");
+ok(seen.at(-1) === now, "freshness continues while paused");
+$("#pk-live-pause").onclick();
+ok($("#pk-live-rows").innerHTML.indexOf("bbbbbbbb") < $("#pk-live-rows").innerHTML.indexOf("aaaaaaaa"), "resume shows newest rows first");
+$("#pk-live-filter").value = "12 ab";
+$("#pk-live-filter").oninput();
+ok(!$("#pk-live-rows").innerHTML.includes("New monitor"), "path filter hides nonmatching packets");
+$("#pk-live-type").value = "TXT_MSG";
+$("#pk-live-type").onchange();
+ok($("#pk-live-scroll").hidden, "search and type filter combine");
 
+source.readyState = 0;
 source.emit("error", {});
-ok(hosts["#live"].hidden, "badge hides after an error");
+ok($("#live").hidden && $("#pk-live-status").textContent.includes("reconnecting"), "temporary failures show reconnecting");
+source.readyState = FakeEventSource.CLOSED;
+source.emit("error", {});
+ok($("#pk-live-status").textContent === "Live feed unavailable", "terminal failures show unavailable");
 
-await api.liveReport(900);
 await api.liveReport(1000);
 ok(fetches === 0, "older or equal snapshots are not fetched");
 await api.liveReport(2000);
-ok(fetches === 1, "a newer snapshot is fetched once");
-ok(api.D.meta.generated === 2000, "the snapshot is swapped in place");
-ok(indexed.length === 1, "the new snapshot is indexed (indexReport runs once)");
-ok(api.PACKETS === null && api.packetsLoaded === null && api.HISTORY === null, "lazy caches are dropped on swap");
-ok(calls.includes("hero") && calls.includes("kpis") && calls.includes("freshness"), "header summaries redraw on swap");
-ok(JSON.stringify(shown) === JSON.stringify([["packets", {}]]), "the current view is redrawn with its route params");
-ok(JSON.stringify(nodePanels) === JSON.stringify(["pk1"]), "the open repeater panel is redrawn");
-ok(JSON.stringify(scrolls) === JSON.stringify([[0, 4242]]), "scroll is preserved across the swap");
-ok(api.liveState.total === 0 && api.liveState.packets.length === 0, "live buffer clears once its packets are analysed");
-ok(hosts["#pk-live"].hidden, "live list hides after the swap");
-
-source.emit("report", { generated: 2000 });
-ok(fetches === 1, "a repeated notice for the same snapshot does not refetch");
-source.emit("hello", { generated: 3000 });
-ok(fetches === 2 && api.D.meta.generated === 2000, "a fetched snapshot that is not newer is not swapped in");
+ok(fetches === 1 && api.D.meta.generated === 2000 && indexed.length === 1, "new snapshot is swapped and indexed");
+ok(api.PACKETS === null && api.packetsLoaded === null && api.HISTORY === null, "lazy caches are cleared");
+ok(calls.includes("hero") && calls.includes("kpis") && calls.includes("freshness"), "header summaries redraw");
+ok(JSON.stringify(shown) === JSON.stringify([["packets", {}]]), "route is preserved");
+ok(JSON.stringify(nodePanels) === JSON.stringify(["pk1"]), "open panel is preserved");
+ok(JSON.stringify(scrolls) === JSON.stringify([[0, 4242]]), "scroll is preserved");
+ok(api.liveState.packets.length === 2, "snapshot updates preserve the live journal");
+source.emit("hello", { generated: 2000, reset: true, packets: [{ ...first, hash: "cc".repeat(32) }] });
+ok(api.liveState.packets.length === 1 && api.liveState.packets[0].hash.startsWith("cc"), "a replaced stream resets old IDs");
 
 if (failures.length) {
   fs.writeFileSync(failuresPath, failures.join("\n") + "\n");

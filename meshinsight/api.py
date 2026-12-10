@@ -207,24 +207,31 @@ class LiveFeed:
         row = self.conn.execute("SELECT COALESCE(MAX(id), 0) AS id FROM observations").fetchone()
         return int(row["id"])
 
+    def recent(self, through_id, limit=50):
+        return list(reversed(self._packets("o.id <= ?", "DESC", through_id, limit)))
+
     def since(self, last_id, limit=100):
+        return self._packets("o.id > ?", "ASC", last_id, limit)
+
+    @staticmethod
+    def _signal(value):
+        return float(value) if value is not None and math.isfinite(value) else None
+
+    def _packets(self, condition, order, cursor, limit):
         rows = self.conn.execute(
-            """SELECT o.id, o.hash, o.ts, o.observer, o.snr, o.rssi, o.hops, p.payload_type
-               FROM observations o LEFT JOIN packets p ON p.hash = o.hash
-               WHERE o.id > ? ORDER BY o.id LIMIT ?""", (last_id, limit)).fetchall()
-        feed = []
-        for r in rows:
-            payload_type = r["payload_type"]
-            feed.append({
-                "id": int(r["id"]), "hash": r["hash"],
-                "ts": None if r["ts"] is None else float(r["ts"]),
-                "observer": r["observer"],
-                "snr": None if r["snr"] is None else float(r["snr"]),
-                "rssi": None if r["rssi"] is None else float(r["rssi"]),
-                "hops": int(r["hops"]),
-                "type": decoder.PAYLOAD_NAMES.get(payload_type) if payload_type is not None else None,
-            })
-        return feed
+            f"""SELECT o.id, o.hash, o.ts, o.observer, o.snr, o.rssi, o.hops, o.path, o.direction, o.source,
+                       p.payload_type, observers.name AS observer_name
+                FROM observations o LEFT JOIN packets p ON p.hash = o.hash
+                LEFT JOIN observers ON observers.id = o.observer
+                WHERE {condition} ORDER BY o.id {order} LIMIT ?""", (cursor, limit)).fetchall()
+        return [{
+            "id": int(r["id"]), "hash": r["hash"], "ts": self._signal(r["ts"]),
+            "observer": r["observer"], "observer_name": r["observer_name"],
+            "snr": self._signal(r["snr"]), "rssi": self._signal(r["rssi"]), "hops": int(r["hops"]),
+            "path": r["path"], "direction": r["direction"],
+            "source": "mqtt" if r["source"].startswith("mqtt:") else "collector",
+            "type": decoder.PAYLOAD_NAMES.get(r["payload_type"]),
+        } for r in rows]
 
 
 class RateLimiter:
@@ -582,7 +589,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
-          wardrive=None, scan=None, live_db=None):
+          wardrive=None, scan=None, live_db=None, live_mqtt_db=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan
 
@@ -593,6 +600,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         mcp_limiter = RateLimiter(int(environ.get("MESHINSIGHT_MCP_RATE_PER_MINUTE", "180")))
     except ValueError:
         raise ValueError("MESHINSIGHT_MCP_RATE_PER_MINUTE must be a positive integer") from None
+    live_stores = {name: path for name, path in (("collector", live_db), ("mqtt", live_mqtt_db)) if path is not None}
+    live_stream_id = uuid4().hex
     try:
         live_poll = float(environ.get("MESHINSIGHT_LIVE_POLL_SECONDS", "1"))
     except ValueError:
@@ -907,7 +916,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
 
 
         def _live(self, head=False):
-            if live_db is None:
+            if not live_stores:
                 self._respond(404, {"error": "Live feed unavailable"}, head)
                 return
             if head:
@@ -925,22 +934,33 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     live_state["streams"] -= 1
 
         def _stream_live(self):
+            feeds = {}
             try:
-                feed = LiveFeed(live_db)
-                last_id = feed.latest_id()
+                for name, path in live_stores.items():
+                    feeds[name] = LiveFeed(path)
+                latest = {name: feed.latest_id() for name, feed in feeds.items()}
+                stream, *parts = self.headers.get("Last-Event-ID", "").split(":")
+                cursors = [int(value) for value in parts
+                           if value.isascii() and value.isdecimal() and len(value) <= 19]
+                resume = (stream == live_stream_id and len(parts) == len(cursors) == len(feeds)
+                          and all(max(0, end - 500) <= cursor <= end
+                                  for cursor, end in zip(cursors, latest.values())))
+                last_ids = dict(zip(feeds, cursors)) if resume else latest.copy()
+                initial = [] if resume else [
+                    {**packet, "feed": name}
+                    for name, feed in feeds.items() for packet in feed.recent(latest[name])
+                ]
             except Exception:
+                for feed in feeds.values():
+                    feed.close()
                 self._respond(503, {"error": "Live feed unavailable"}, headers={"Retry-After": "5"})
                 return
-            self.close_connection = True
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache, no-transform")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Connection", "keep-alive")
-            self.end_headers()
 
-            def send(event, value):
-                self.wfile.write(f"event: {event}\ndata: {json.dumps(value, ensure_ascii=False, separators=(',', ':'))}\n\n".encode("utf-8"))
+            def send(event, value, with_cursor=False):
+                cursor = ":".join(str(last_ids[name]) for name in feeds)
+                event_id = f"id: {live_stream_id}:{cursor}\n" if with_cursor else ""
+                payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                self.wfile.write(f"{event_id}event: {event}\ndata: {payload}\n\n".encode("utf-8"))
                 self.wfile.flush()
 
             def generated():
@@ -950,20 +970,26 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     return None
 
             try:
+                self.close_connection = True
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-transform")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
                 stamp = _file_stamp(snapshot.path)
-                send("hello", {"generated": generated(), "last_id": last_id})
+                send("hello", {"generated": generated(), "last_id": next(iter(latest.values())), "reset": not resume,
+                               "packets": initial}, with_cursor=True)
                 sent_at = time()
                 while not stopped.is_set():
-                    if stopped.wait(live_poll):
-                        return
-                    try:
-                        rows = feed.since(last_id)
-                    except Exception:
-                        continue
-                    if rows:
-                        last_id = rows[-1]["id"]
-                        send("packets", {"packets": rows})
-                        sent_at = time()
+                    backlog = False
+                    for name, feed in feeds.items():
+                        rows = feed.since(last_ids[name])
+                        if rows:
+                            last_ids[name] = rows[-1]["id"]
+                            send("packets", {"packets": [{**packet, "feed": name} for packet in rows]},
+                                 with_cursor=True)
+                            sent_at = time()
+                        backlog |= len(rows) == 100
                     new_stamp = _file_stamp(snapshot.path)
                     if new_stamp is not None and new_stamp != stamp:
                         stamp = new_stamp
@@ -973,10 +999,16 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                         self.wfile.write(b": ping\n\n")
                         self.wfile.flush()
                         sent_at = time()
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-                pass
+                    if not backlog and stopped.wait(live_poll):
+                        return
+            except (OSError, ValueError):
+                return
+            except Exception:
+                # A database failure must close the stream so EventSource can reconnect.
+                self.log_error("Live database read failed")
             finally:
-                feed.close()
+                for feed in feeds.values():
+                    feed.close()
 
         def _read(self, head=False):
             try:

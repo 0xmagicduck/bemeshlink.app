@@ -81,6 +81,8 @@ def caddy(tunnel=False):
     national, brussels = PORTS['be'], PORTS['be-bru']
     hosts = ', '.join(f"{area['host']}.{DOMAIN}" for code, area in REGIONS.items() if code not in PORTS)
     if tunnel:
+        from meshinsight.sources.mqtt import DEFAULT_HOST
+
         global_options = ("{\n\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
                           "\tservers {\n\t\ttrusted_proxies static 127.0.0.1/32\n"
                           "\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n")
@@ -99,6 +101,12 @@ def caddy(tunnel=False):
     import mesh-regional-health {national}
     import mesh-home index.html
     import mesh-private-mqtt
+}}
+http://{DEFAULT_HOST}:8780 {{
+    import mesh-private-mqtt
+    handle {{
+        respond 404
+    }}
 }}
 ''']
         write_caddy(blocks)

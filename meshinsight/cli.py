@@ -196,10 +196,19 @@ def cmd_backfill(args, cfg):
 
 
 def cmd_mqtt(args, cfg):
-    from .sources.mqtt import run_mqtt
+    from .sources.mqtt import DEFAULT_HOST, run_mqtt
+    host = args.host or DEFAULT_HOST
+    websocket_path = args.websocket_path or ("/mqtt" if args.host is None else None)
+    tls = args.tls or args.host is None
+    port = args.port if args.port is not None else (443 if websocket_path and tls else 1883)
+    if args.retention_days is not None and not 0 < args.retention_days < float("inf"):
+        sys.exit("MQTT retention must be positive and finite")
     st = _store(args)
-    n = run_mqtt(st, args.host, args.port, args.topic or None, args.user, args.password, args.tls, args.duration)
-    st.close()
+    try:
+        n = run_mqtt(st, host, port, args.topic, args.user, args.password, tls, args.duration,
+                     websocket_path=websocket_path, retention_days=args.retention_days)
+    finally:
+        st.close()
     print(f"ingested {n} packets")
 
 
@@ -456,7 +465,8 @@ def cmd_api(args, cfg):
             sys.exit(f"Web Push setup failed: {exc}")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
-              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan, live_db=args.live_db)
+              public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
+              live_db=args.live_db, live_mqtt_db=args.live_mqtt_db)
     except KeyboardInterrupt:
         pass
 
@@ -619,14 +629,16 @@ def main(argv=None):
     ana(p)
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("mqtt", help="ingest a meshcoretomqtt broker stream (needs paho-mqtt)")
-    p.add_argument("--host", required=True)
-    p.add_argument("--port", type=int, default=1883)
+    p.add_argument("--host", help="default: mqtt.bemeshlink.be over secure WebSocket")
+    p.add_argument("--port", type=int, help="override the MQTT port")
+    p.add_argument("--websocket-path", help="use MQTT over WebSocket at this path")
     p.add_argument("--topic", action="append", help="default meshcore/+/+/packets (repeatable)")
-    p.add_argument("--user")
+    p.add_argument("--user", default=os.environ.get("MESHINSIGHT_MQTT_USER"))
     p.add_argument("--password", default=os.environ.get("MESHINSIGHT_MQTT_PASSWORD"),
                    help="or set MESHINSIGHT_MQTT_PASSWORD (keeps it out of the process list)")
     p.add_argument("--tls", action="store_true")
     p.add_argument("--duration", type=float, default=None, help="seconds (default: forever)")
+    p.add_argument("--retention-days", type=float, help="prune a dedicated live journal hourly")
     p.set_defaults(fn=cmd_mqtt)
     p = sub.add_parser("live", help="collect packets continuously for the live feed (same sources as collect)")
     p.add_argument("--interval", type=float, default=10.0, help="seconds between polls of each source (default: 10)")
@@ -701,6 +713,7 @@ def main(argv=None):
     p.add_argument("--brand", default="BeMeshLink", help="dashboard name used in API documentation")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.add_argument("--live-db", type=Path, help="packet store watched by the SSE live feed (/api/v1/live)")
+    p.add_argument("--live-mqtt-db", type=Path, help="additional MQTT journal watched by the SSE live feed")
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
     p.add_argument("--push-origin", action="append", help="enable Web Push for this public HTTPS origin (repeatable)")
     p.add_argument("--push-db", type=Path, default=Path("data/push.db"))

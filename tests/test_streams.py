@@ -33,7 +33,7 @@ class TestStreams(unittest.TestCase):
         client = Mock()
         mqtt = Mock()
         mqtt.Client.return_value = client
-        msg = SimpleNamespace(topic="meshcore/BRU/abc/packets", payload=json.dumps(self.record).encode())
+        msg = SimpleNamespace(topic="meshcore/BRU/abc/packets", payload=json.dumps(self.record).encode(), retain=False)
 
         def deliver():
             thread = threading.Thread(target=client.on_message, args=(client, None, msg))

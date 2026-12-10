@@ -13,6 +13,7 @@ from deploy.home.artifacts import sync
 from deploy.doks import runtime
 from meshinsight.config import load_config
 from meshinsight.database import schema_for
+from meshinsight.store import Store
 
 
 RUN = (sys.executable, 'deploy/doks/runtime.py')
@@ -40,7 +41,17 @@ def loop():
     runtime.refresh_dashboard()
     rehearsal = os.environ.get('BRUMESH_REHEARSAL') == '1'
     scan = load_config(runtime.CONFIG)['street_scan']['enabled']
+    mqtt_db = None
+    if not rehearsal and os.environ.get('MESHINSIGHT_MQTT_USER'):
+        if not os.environ.get('MESHINSIGHT_MQTT_PASSWORD'):
+            raise ValueError('MESHINSIGHT_MQTT_PASSWORD is required for MQTT live collection')
+        # Separate the public journal from the analytical store: CoreScope can relay
+        # the same reception, with its own observation ID and receive timestamp.
+        mqtt_db = Path('/tmp/bemeshlink-mqtt.db')
+        Store(mqtt_db).close()
     api = runtime.api_args('be', runtime.PORTS['be'], scan)
+    if mqtt_db is not None:
+        api += ['--live-mqtt-db', str(mqtt_db)]
     api += ['--wardrive-db', str(runtime.DATA / 'wardrive.db'), '--scan-admin']
     services = []
     children = []
@@ -62,6 +73,8 @@ def loop():
             wait_for_broker(launch(('mosquitto', '-c', str(broker))))
             launch((*RUN, 'ingest'))
             launch((*RUN, 'live'))
+            if mqtt_db is not None:
+                launch((*runtime.MESH, '--db', str(mqtt_db), 'mqtt', '--retention-days', '1'))
             if scan:
                 launch((*RUN, 'scan'))
         # Collection is continuous (the live process above); a periodic collect job would
