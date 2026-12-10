@@ -185,8 +185,10 @@ async function lookup() {
 }
 
 function render() {
-  $("availability").textContent = selected.every(({ snapshot }) => snapshot.validation.ok) ? "" :
-    "Au moins une version n’a aucune mesure prospective admissible. Ses scores sont indisponibles.";
+  const missing = selected.filter(({ snapshot }) => !snapshot.validation.ok);
+  $("availability").textContent = missing.length ? missing.map(({ entry, snapshot }) =>
+    `${label(entry)} · ${snapshot.validation.reason === "no-frozen-grid"
+      ? "Aucune carte de référence disponible." : "En attente de mesures prospectives admissibles."}`).join(" ") : "";
   table($("summary"), ["Version", ...metricNames], selected.map(({ entry, snapshot }) => [
     label(entry), ...scores(snapshot.validation.overall),
   ]));
@@ -230,8 +232,8 @@ async function load(resetCoordinates = false, requestedCompare = compare.value) 
     if (ticket !== pending) return;
     selected = items;
     if (resetCoordinates) {
-      $("lat").value = selected[0].snapshot.source.region.lat;
-      $("lon").value = selected[0].snapshot.source.region.lon;
+      $("lat").value = selected[0].snapshot.source.region.lat.toFixed(5);
+      $("lon").value = selected[0].snapshot.source.region.lon.toFixed(5);
     }
     status.textContent = "";
     render();
