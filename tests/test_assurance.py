@@ -57,3 +57,27 @@ class TestAssurance(unittest.TestCase):
         self.assertEqual(again['overall']['n'], 1)
         json.dumps(again, allow_nan=False)
         self.assertNotIn('contributor', json.dumps(again))
+
+    def test_late_upload_uses_the_forecast_before_emission(self):
+        now = 1760000000
+        grid = {'size': 3, 'step_km': 1, **encode_grid(bytes([200] * 9), 3)}
+        report = {'meta': {'region': {'lat': 50.85, 'lon': 4.35, 'radius_km': 2}},
+                  'coverage': {'ok': True, 'grid': grid, 'main': ['a']},
+                  'planner': {'nodes': {'a': [50.85, 4.35, 0, 0]}}}
+        _, state = temporal(report, [], None, now)
+        legacy = {**state, 'version': 2, 'anchor': state['anchors'][0]}
+        del legacy['anchors']
+        report['coverage']['grid'] = {**grid, **encode_grid(bytes([0] * 9), 3)}
+        next_day = now + 86400
+        _, state = temporal(report, [], legacy, next_day)
+        probe = {'type': 'TX', 'ts': now + 60, 'ok': 1, 'lat': 50.85, 'lon': 4.35,
+                 'contributor': 'tester', 'radio_freq': None}
+        result, state = temporal(report, [probe], state, next_day + 1)
+        self.assertEqual(len(state['anchors']), 2)
+        self.assertEqual(result['forecasts'], {'count': 1, 'first': now, 'last': now})
+        self.assertAlmostEqual(result['overall']['brier'], .04)
+
+    def test_empty_snapshot_reports_absent_coverage(self):
+        report = {'meta': {'region': {'lat': 50.85, 'lon': 4.35, 'radius_km': 2}}}
+        result, _ = temporal(report, [], None, 1760000000)
+        self.assertEqual(result['reason'], 'no-frozen-grid')

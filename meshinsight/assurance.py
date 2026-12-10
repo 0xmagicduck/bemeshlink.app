@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from bisect import bisect_left
 from collections import defaultdict
 from datetime import datetime, timezone
 
@@ -16,6 +17,9 @@ from . import coverage as COV
 from . import wardrive as WD
 from .planner import Proj
 from .signal import _q
+
+VALIDATION_DAYS = 30
+FORECAST_INTERVAL_S = 86400
 
 
 def wilson(ok: float, n: float) -> list[float] | None:
@@ -78,26 +82,42 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
     window/roof remain unavailable rather than borrowing street measurements.
     """
     state = state or {}
-    if state.get('version') != 2:
+    if state.get('version') not in (2, 3):
         state = {}
     scope = {'region': {k: report['meta']['region'][k] for k in ('lat', 'lon', 'radius_km')}, 'band': band}
     if state.get('scope') and state['scope'] != json_scope(scope):
         state = {}
-    rows = [r for r in state.get('rows', []) if now - 30 * 86400 <= r['ts'] <= now]
+    since = now - VALIDATION_DAYS * FORECAST_INTERVAL_S
+    rows = [r for r in state.get('rows', []) if since <= r['ts'] <= now]
     seen = {r['id'] for r in rows}
-    anchor = state.get('anchor')
-    if anchor and now >= anchor['computed_at']:
-        grid = anchor['grid']
-        raw, size = COV.grid_bytes(grid), grid['size']
-        proj = Proj(*anchor['center'])
-        kept, _ = WD.kept_samples(samples, anchor['center'], anchor['radius_km'], band, 0)
+    anchors = state.get('anchors', [])
+    if state.get('version') == 2 and state.get('anchor'):
+        anchors = [state['anchor']]
+    cutoffs = [anchor['computed_at'] for anchor in anchors]
+    # Keep one forecast before the window for samples from its first day.
+    start = max(bisect_left(cutoffs, since - FORECAST_INTERVAL_S), bisect_left(cutoffs, since) - 1)
+    anchors, cutoffs = anchors[start:], cutoffs[start:]
+    decoded = {}
+    if anchors:
+        region = scope['region']
+        center = (region['lat'], region['lon'])
+        proj = Proj(*center)
+        kept, _ = WD.kept_samples(samples, center, region['radius_km'], band, 0)
         probes = [s for s in kept if s['type'] == 'TX' and s['ok'] is not None] + WD.probes(kept)
         for s in probes:
-            if not max(anchor['computed_at'], now - 30 * 86400) < s['ts'] <= now or s.get('external_antenna'):
+            if not since <= s['ts'] <= now or s.get('external_antenna'):
+                continue
+            i = bisect_left(cutoffs, s['ts']) - 1
+            if i < 0:
                 continue
             uid = hashlib.sha256(str((s.get('contact') or s['contributor'], s['ts'], s['lat'], s['lon'])).encode()).hexdigest()
             if uid in seen:
                 continue
+            anchor = anchors[i]
+            grid = anchor['grid']
+            if i not in decoded:
+                decoded[i] = COV.grid_bytes(grid)
+            raw, size = decoded[i], grid['size']
             x, y = proj.xy(s['lat'], s['lon'])
             c = math.floor(x / grid['step_km'] + size / 2)
             r = math.floor(size / 2 - y / grid['step_km'])
@@ -108,7 +128,8 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
             group = hashlib.sha256(str((s.get('contact') or s['contributor'], int(s['ts'] // 86400),
                                        round(x / .1), round(y / .1))).encode()).hexdigest()
             rows.append({'id': uid, 'group': group, 'ts': s['ts'], 'p': raw[r * size + c] / 250,
-                         'y': int(s['ok']), 'distance': distance, 'device': 'street', 'w': 1.0})
+                         'y': int(s['ok']), 'distance': distance, 'device': 'street', 'w': 1.0,
+                         'forecast_at': cutoffs[i]})
             seen.add(uid)
     counts = defaultdict(int)
     for r in rows:
@@ -123,16 +144,20 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
     for lo, hi in ((0, 1), (1, 3), (3, 10), (10, None)):
         distances.append({'km': [lo, hi], **metrics([r for r in rows if r['distance'] is not None
                                                      and r['distance'] >= lo and (hi is None or r['distance'] < hi)])})
+    cov = report.get('coverage') or {}
+    forecasts = sorted({r['forecast_at'] for r in rows if 'forecast_at' in r})
     out = {'source': 'measured', 'method': 'prospective-frozen-grid', 'ok': bool(rows),
-           'reason': None if rows else 'awaiting-future-probes', 'window_days': 30,
+           'reason': None if rows else ('awaiting-future-probes' if anchors or cov.get('ok') else 'no-frozen-grid'),
+           'window_days': VALIDATION_DAYS,
+           'forecasts': {'count': len(forecasts), 'first': forecasts[0] if forecasts else None,
+                         'last': forecasts[-1] if forecasts else None},
            'overall': metrics(rows), 'by_device': by_device, 'by_distance': distances,
            'campaigns': [{'day': day, **metrics(rs)} for day, rs in sorted(campaigns.items())],
            'limitations': ['Street probes only; window and roof require labelled campaigns.',
-                           'Late uploads older than the retained forecast are excluded.',
+                           'Probes require a retained daily forecast preceding their emission.',
                            'Grid probabilities are spatially quantized; intervals are descriptive.',
                            'Distance is to the nearest frozen main-mesh repeater, not the heard repeater.']}
-    cov = report.get('coverage') or {}
-    if cov.get('ok') and (not anchor or now > anchor['computed_at']):
+    if cov.get('ok') and (not cutoffs or now >= cutoffs[-1] + FORECAST_INTERVAL_S):
         reg = report['meta']['region']
         proj = Proj(reg['lat'], reg['lon'])
         nodes = report['planner']['nodes']
@@ -140,10 +165,11 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
         # fit must never become a future test merely because its timestamp is ahead.
         cutoff = max([now, report['meta'].get('last_reception') or now]
                      + [s['ts'] for s in samples])
-        anchor = {'computed_at': cutoff, 'grid': cov['grid'], 'center': [reg['lat'], reg['lon']],
-                  'radius_km': reg['radius_km'],
-                  'nodes': [proj.xy(nodes[k][0], nodes[k][1]) for k in cov['main'] if k in nodes]}
-    return out, {'version': 2, 'rows': rows, 'anchor': anchor, 'scope': json_scope(scope)}
+        grid = cov['grid']
+        anchors.append({'computed_at': cutoff,
+                        'grid': {key: grid[key] for key in ('size', 'step_km', 'data', 'encoding') if key in grid},
+                        'nodes': [proj.xy(nodes[k][0], nodes[k][1]) for k in cov['main'] if k in nodes]})
+    return out, {'version': 3, 'rows': rows, 'anchors': anchors, 'scope': json_scope(scope)}
 
 
 def delivery(links: list[dict]) -> dict:

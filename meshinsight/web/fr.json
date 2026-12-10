@@ -1035,6 +1035,8 @@
   "Sub-band": "Sous-bande",
   "Per-repeater duty and packet-type costs are available in the airtime_accounting API section. Relay overhead is separate from application traffic.": "Le duty-cycle par répéteur et les coûts par type de paquet figurent dans la section airtime_accounting de l’API. Le surcoût des relais est distingué du trafic applicatif.",
   "Model validation": "Validation du modèle",
+  "Compare model versions on Hugging Face": "Comparer les versions du modèle sur Hugging Face",
+  "No coverage map is available to freeze yet.": "Aucune carte de couverture n’a encore pu être figée.",
   "Public coverage validation": "Validation publique de la couverture",
   "Delivery and redundancy": "Livraison et redondance",
   "Measured link margins": "Marges de liaison mesurées",

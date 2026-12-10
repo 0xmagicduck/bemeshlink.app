@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Validation du modèle radio · BeMeshLink</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="https://bemeshlink.app/#validation">BeMeshLink</a>
+    <h1>Validation du modèle radio</h1>
+    <p>Comparez les versions du modèle de couverture MeshCore aux mesures de terrain.</p>
+  </header>
+  <main>
+    <section class="toolbar" aria-label="Sélection des instantanés">
+      <label>Région<select id="region" disabled></select></label>
+      <label>Version<select id="version" disabled></select></label>
+      <label>Comparer à<select id="compare" disabled></select></label>
+      <a id="download" hidden download>Télécharger l’instantané (JSON)</a>
+    </section>
+    <p id="status" role="status">Chargement de l’historique…</p>
+    <div id="results" hidden>
+      <section>
+        <h2>Validation prospective</h2>
+        <p id="availability"></p>
+        <div id="summary" class="scroll"></div>
+        <p class="note">Les scores couvrent jusqu’à 30 jours de pings comparés à des cartes gelées avant leur émission. Deux versions peuvent couvrir des périodes et des mesures différentes.</p>
+      </section>
+      <div class="columns">
+        <section>
+          <h2>Courbe de fiabilité</h2>
+          <p id="empty-chart">Aucun intervalle mesuré pour cette sélection.</p>
+          <div id="chart" hidden>
+            <canvas id="reliability" role="img" aria-label="Taux de réussite observé en fonction de la probabilité prédite"></canvas>
+            <ul id="legend" class="legend"></ul>
+            <details>
+              <summary>Données de la courbe et intervalles à 95 %</summary>
+              <div id="bins" class="scroll"></div>
+            </details>
+          </div>
+        </section>
+        <section>
+          <h2>Tester la couverture</h2>
+          <p class="note">Probabilité prédite dans la maille des coordonnées, pour un portable dans la rue.</p>
+          <form id="lookup">
+            <div class="coordinates">
+              <label>Latitude (°)<input id="lat" inputmode="decimal" required></label>
+              <label>Longitude (°)<input id="lon" inputmode="decimal" required></label>
+            </div>
+            <button type="submit">Estimer la probabilité</button>
+          </form>
+          <div id="predictions" class="predictions" aria-live="polite"></div>
+        </section>
+      </div>
+      <section>
+        <h2>Détail des scores</h2>
+        <label class="filter">Regrouper par
+          <select id="group">
+            <option value="device">Posture</option>
+            <option value="campaign">Campagne (jour UTC)</option>
+            <option value="distance">Distance au répéteur</option>
+          </select>
+        </label>
+        <div id="detail" class="scroll"></div>
+      </section>
+      <section>
+        <h2>Couche apprise et calibrage</h2>
+        <p class="note">Les scores de calibrage par validation croisée ci-dessous proviennent du rapport de wardriving. La validation prospective est présentée en haut de page.</p>
+        <div id="learned" class="scroll"></div>
+      </section>
+    </div>
+  </main>
+  <footer>
+    <a href="https://huggingface.co/spaces/evil2root/bemeshlink-validation/commits/main" target="_blank" rel="noopener">Historique Git du Space</a>
+    <a href="https://github.com/0xmagicduck/bemeshlink.app#validation-publique-livraison-et-provenance" target="_blank" rel="noopener">Méthode et code source</a>
+  </footer>
+</body>
+</html>
