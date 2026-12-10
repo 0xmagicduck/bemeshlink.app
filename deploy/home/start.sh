@@ -2,7 +2,7 @@
 set -eu
 
 config=${BRUMESH_HOME_CONFIG:-"$HOME/.local/share/brumesh-home"}
-image=${BRUMESH_HOME_IMAGE:-bemeshlink-home:2.37.0}
+image=${BRUMESH_HOME_IMAGE:-bemeshlink-home:2.39.0}
 workers=${BRUMESH_HOME_WORKERS:-$(getconf _NPROCESSORS_ONLN)}
 mode=${1:-production}
 
