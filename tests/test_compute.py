@@ -30,6 +30,9 @@ class Artifacts:
         self.endpoint = None
         self.downloaded = 0
 
+    def host(self):
+        return "bucket.fra1.example.test"
+
     def put(self, key, body):
         self.objects[key] = body
 
@@ -212,6 +215,19 @@ class QueueTests(QueueFixture, unittest.TestCase):
             self.assertEqual(call(port, "/admin")[0], 401)
             self.assertEqual(call(port, "/admin/style.css")[0], 401)
             self.assertEqual(call(port, "/admin/state", token=self.cpu1)[0], 401)
+            self.store.control("flag", "community", False)
+            self.assertEqual(call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={})[0], 403)
+            self.store.control("flag", "community", True)
+            ok, _, body = call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={})
+            self.assertEqual(ok, 200)
+            joined = json.loads(body)["token"]
+            self.assertEqual(call(port, "/api/compute/v1/claim", host="127.0.0.1", token=joined, body={})[0], 200)
+            self.assertEqual(call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={"x": 1})[0], 400)
+            self.store.control("flag", "community", False)
+            ok, _, body = call(port, "/api/compute/v1/bootstrap", host="127.0.0.1")
+            self.assertEqual(ok, 200)
+            self.assertEqual(json.loads(body)["space_host"], "bucket.fra1.example.test")
+            self.assertEqual(call(port, "/api/compute/v1/bootstrap")[0], 404)
             self.assertEqual(call(port, "/admin/control", body={})[0], 401)
             self.assertEqual(call(port, "/admin/control", basic=self.admin, body={})[0], 403)
             self.assertEqual(call(port, "/admin/control", basic=self.admin, body={},

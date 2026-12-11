@@ -48,6 +48,7 @@ MAX_RUNTIME = 300
 MAX_ATTEMPTS = 3
 MAX_TOTAL_ATTEMPTS = 9
 QUOTA = {"trusted": 1000, "volunteer": 30}
+ENROLL_PER_HOUR = 60
 CAPACITY = {"cpu": 2, "gpu": 1}
 BUCKET = 60
 CREDENTIAL = re.compile(r"[a-f0-9]{32}\.[A-Za-z0-9_-]{43}")
@@ -116,6 +117,23 @@ class Store:
                          (worker, tasks.digest(token.encode()), f"worker-{secrets.token_hex(8)}",
                           trust, resource, int(visible), now))
             self.audit(conn, now, "invite", worker)
+        return {"worker": worker, "token": token}
+
+    def enroll(self):
+        """Self-service volunteer CPU worker, only while the owner has opened the community mode."""
+        worker = secrets.token_hex(16)
+        token = f"{worker}.{secrets.token_urlsafe(32)}"
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            if not self.flag(conn, "community"):
+                raise QueueError(403, "Pilote communautaire fermé")
+            recent = conn.execute("SELECT COUNT(*) FROM audit WHERE action='enroll' AND at>?", (now - 3600,)).fetchone()[0]
+            if recent >= ENROLL_PER_HOUR:
+                raise QueueError(429, "Trop d’inscriptions, réessayez plus tard")
+            conn.execute("INSERT INTO workers(id,secret,alias,trust,resource,status,visible,created)"
+                         " VALUES (?,?,?,'volunteer','cpu','active',0,?)",
+                         (worker, tasks.digest(token.encode()), f"worker-{secrets.token_hex(8)}", now))
+            self.audit(conn, now, "enroll", worker)
         return {"worker": worker, "token": token}
 
     def authenticate(self, conn, token, *, allow_closed=False):

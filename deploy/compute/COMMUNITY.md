@@ -23,3 +23,13 @@ Une seule découverte directe `DISC` valide suffit par maille belge d’environ 
 Vérifier sur une origine de répétition les URLs, les états décalés, l’absence de champs privés avec et sans authentification, le classement CPU/GPU, un test avec une clé nommée et une clé partagée, et le retrait dans les deux classements. Examiner le résultat du tunnel à partir de l’extérieur et vérifier les liens du tableau de bord après le rendu national. Fermer le mode bénévole depuis `/admin` en cas de problème sur les tâches communautaires.
 
 Pour retirer les pages ou le scoring, remettre les options correspondantes à `0` et redémarrer l’origine. Le rendu suivant retire leurs liens. Après export et décision de purge, la migration communautaire a ajouté `bemesh_compute.profiles`, `wardrive.wardrive_score_samples` et l’index `wardrive.wardrive_score_discoveries`. Le reste du schéma de wardriving appartient à l’ingestion existante.
+
+### Installer un worker bénévole
+
+Une fois le mode bénévole ouvert dans `/admin`, une machine avec Docker rejoint avec une seule commande. Le script s'inscrit seul, sans invitation, et ne reçoit que des tâches publiques.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/0xmagicduck/bemeshlink.app/main/deploy/compute/install-worker.sh | sh
+```
+
+`sh install-worker.sh --fleet machines.txt` (une ligne `utilisateur@hôte` par machine) l'installe par SSH. `--uninstall` retire le worker. Fermer le mode bénévole dans `/admin` refuse les nouvelles inscriptions et libère les baux en cours.

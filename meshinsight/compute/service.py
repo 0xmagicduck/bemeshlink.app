@@ -30,7 +30,7 @@ ADMIN_ASSETS = {
     ADMIN + "/app.js": ("compute-admin.js", "text/javascript"),
     ADMIN + "/style.css": ("compute-admin.css", "text/css"),
 }
-WORKER_OPERATIONS = {"claim", "heartbeat", "result", "fail"}
+WORKER_OPERATIONS = {"claim", "heartbeat", "result", "fail", "enroll"}
 
 
 def store_from_env():
@@ -68,6 +68,7 @@ class Service:
         self.worker_host, self.admin_secret = worker_host, admin_secret
         self.worker_limit = RateLimiter(240)
         self.admin_limit = RateLimiter(90)
+        self.enroll_limit = RateLimiter(5)
 
     def serve(self, handler, path, head=False):
         wait = (self.worker_limit if path.startswith(WORKER) else self.admin_limit).allow(handler._client())
@@ -147,8 +148,20 @@ class Service:
 
     def worker(self, handler, path):
         operation = path.removeprefix(WORKER + "/")
+        if handler.command in ("GET", "HEAD") and operation == "bootstrap":
+            # Public, no secret: lets install-worker.sh configure a machine from the domain alone.
+            handler._respond(200, {"origin": "https://" + self.worker_host, "space_host": self.artifacts.host()},
+                             handler.command == "HEAD", headers=HEADERS)
+            return
         if handler.command != "POST" or operation not in WORKER_OPERATIONS:
             raise QueueError(404, "Route inconnue")
+        if operation == "enroll":
+            if self.enroll_limit.allow(handler._client()):
+                raise QueueError(429, "Trop d’inscriptions, réessayez plus tard")
+            if self.body(handler):
+                raise QueueError(400, "Requête d’inscription invalide")
+            handler._respond(200, self.store.enroll(), headers=HEADERS)
+            return
         token = handler.headers.get("Authorization", "").removeprefix("Bearer ")
         if not CREDENTIAL.fullmatch(token) or not handler.headers.get("Authorization", "").startswith("Bearer "):
             raise QueueError(401, "Jeton invalide")
