@@ -1,14 +1,50 @@
 import re
 import shutil
 import subprocess
+import tarfile
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "meshinsight" / "web" / "install-worker.sh"
 COMPOSE = ROOT / "deploy" / "compute" / "compose.yaml"
 
+# Stand-ins for the tools the installer drives: every docker call is logged, the machine's
+# cores, memory, architecture and GPU come from the environment.
+FAKE_DOCKER = """#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+case "$1" in
+  info) case "$*" in *NCPU*) echo "$FAKE_NCPU" ;; *MemTotal*) echo "$FAKE_MEM" ;; esac ;;
+  version) echo 28.1.1 ;;
+  inspect) exit 1 ;;
+  network) [ "$2" = inspect ] && exit 1 ;;
+  run) case "$*" in *"--gpus all --entrypoint /bin/true"*) [ "${FAKE_GPU:-0}" = 1 ] || exit 1 ;; esac ;;
+esac
+exit 0
+"""
+FAKE_CURL = """#!/bin/sh
+out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift
+done
+case "$url" in
+  */enroll) echo '{"worker":"w","token":"0123456789abcdef0123456789abcdef.tok"}' ;;
+  */bootstrap) echo '{"origin":"https://workers.example","space_host":"bucket.ams3.digitaloceanspaces.com"}' ;;
+  *tarball*) cp "$FAKE_TARBALL" "$out" ;;
+  *) exit 22 ;;
+esac
+"""
+FAKE_UNAME = """#!/bin/sh
+[ "$1" = -m ] && { echo "$FAKE_ARCH"; exit 0; }
+exec /usr/bin/uname "$@"
+"""
+FAKE_NVIDIA = """#!/bin/sh
+echo "GPU 0: NVIDIA GeForce RTX 4070 (UUID: GPU-x)"
+"""
 
+
+@unittest.skipUnless(shutil.which("sh"), "no POSIX shell")
 class WorkerInstallerTest(unittest.TestCase):
     def test_parses(self):
         done = subprocess.run([shutil.which("sh"), "-n", str(INSTALLER)], capture_output=True, text=True)
@@ -19,17 +55,93 @@ class WorkerInstallerTest(unittest.TestCase):
         compose = COMPOSE.read_text()
         self.assertNotIn("docker compose", script)
         for flag in ("--read-only", "--cap-drop ALL", "no-new-privileges:true", "--internal",
-                     "gateway_mode_ipv4=isolated", "memory=512m", "--pids-limit 64", "HTTPS_PROXY=http://egress:3128",
-                     "nosuid,nodev", "--healthcheck"):
+                     "gateway_mode_ipv4=isolated", "--pids-limit 128", "HTTPS_PROXY=http://egress:3128",
+                     "nosuid,nodev", "--healthcheck", "--cpu-shares 2", "dst=/cache"):
             self.assertIn(flag, script)
-        for setting in ("read_only: true", "internal: true", "gateway_mode_ipv4: isolated", "mem_limit: 512m",
-                        "pids_limit: 64", "HTTPS_PROXY: http://egress:3128", "--healthcheck"):
+        for setting in ("read_only: true", "internal: true", "gateway_mode_ipv4: isolated", "pids_limit: 128",
+                        "HTTPS_PROXY: http://egress:3128", "--healthcheck", "cpu_shares: 2", "/cache"):
             self.assertIn(setting, compose)
 
     def test_never_runs_the_worker_as_root_and_rewrites_its_token(self):
         script = INSTALLER.read_text()
         self.assertIn('[ "$uid" -eq 0 ] && { uid=10001; gid=10001; }', script)
-        self.assertRegex(script, re.compile(r'rm -f "\$HOME_DIR/token"\n.*> "\$HOME_DIR/token"', re.S))
+        self.assertRegex(script, re.compile(r'rm -f "\$f"; printf .%s\\n. "\$t" > "\$f"', re.S))
+
+    def install(self, *, ncpu, mem_mb, arch="aarch64", gpu=False, extra=None):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            tools = [("docker", FAKE_DOCKER), ("curl", FAKE_CURL), ("uname", FAKE_UNAME)]
+            if gpu:
+                tools.append(("nvidia-smi", FAKE_NVIDIA))
+            for name, body in tools:
+                (bin_dir / name).write_text(body)
+                (bin_dir / name).chmod(0o755)
+            source = root / "source" / "repo-sha"
+            (source / "deploy" / "compute").mkdir(parents=True)
+            (source / "deploy" / "compute" / "Dockerfile").write_text("FROM scratch\n")
+            with tarfile.open(root / "src.tgz", "w:gz") as tar:
+                tar.add(source, arcname="repo-sha")
+            log = root / "docker.log"
+            env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(root), "FAKE_LOG": str(log),
+                   "FAKE_NCPU": str(ncpu), "FAKE_MEM": str(mem_mb << 20), "FAKE_ARCH": arch,
+                   "FAKE_GPU": "1" if gpu else "0", "FAKE_TARBALL": str(root / "src.tgz"),
+                   "BEMESH_WORKER_UPDATES": "0", **(extra or {})}
+            done = subprocess.run([shutil.which("sh"), str(INSTALLER)], env=env, capture_output=True, text=True,
+                                  timeout=60)
+            calls = log.read_text().splitlines() if log.exists() else []
+            home = root / ".bemeshlink-worker"
+            files = {p.name: p.read_text() for p in home.iterdir() if p.is_file()} if home.exists() else {}
+            if "update.sh" in files:
+                syntax = subprocess.run([shutil.which("sh"), "-n", str(home / "update.sh")], capture_output=True)
+                self.assertEqual(syntax.returncode, 0)
+            return done, calls, files
+
+    @staticmethod
+    def worker(calls, name="bemeshlink-worker"):
+        return next(call for call in calls if call.startswith("run -d --name " + name + " "))
+
+    def test_a_raspberry_pi_is_sized_from_its_cores_and_memory(self):
+        done, calls, files = self.install(ncpu=4, mem_mb=1024)          # Raspberry Pi 4, 1 GB
+        self.assertEqual(done.returncode, 0, done.stderr)
+        run = self.worker(calls)
+        self.assertIn("--cpus 4 --cpu-shares 2 --memory 665m", run)
+        self.assertIn("BEMESH_WORKER_SLOTS=1", run)
+        self.assertNotIn("--gpus", run)
+        self.assertFalse(any(call.startswith("run -d --name bemeshlink-worker-gpu") for call in calls))
+        self.assertIn("token", files)
+        self.assertIn("BEMESH_WORKER_RESOURCE='auto'", files["install.env"])
+        self.assertIn("--needs-update", files["update.sh"])
+        done, calls, _ = self.install(ncpu=4, mem_mb=8192)              # Raspberry Pi 5, 8 GB
+        self.assertIn("--memory 1728m", self.worker(calls))
+        self.assertIn("BEMESH_WORKER_SLOTS=4", self.worker(calls))
+
+    def test_a_gpu_gets_its_own_worker_and_keeps_a_core_to_feed_it(self):
+        done, calls, files = self.install(ncpu=12, mem_mb=32768, arch="x86_64", gpu=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--cpus 11", self.worker(calls))
+        self.assertIn("BEMESH_WORKER_SLOTS=11", self.worker(calls))
+        gpu = self.worker(calls, "bemeshlink-worker-gpu")
+        self.assertIn("--gpus all", gpu)
+        self.assertIn("BEMESH_WORKER_RESOURCE=gpu", gpu)
+        self.assertIn("token-gpu", files)
+        self.assertIn("RTX 4070", done.stdout)
+        done, calls, _ = self.install(ncpu=12, mem_mb=32768, arch="x86_64", gpu=True,
+                                      extra={"BEMESH_WORKER_RESOURCE": "cpu", "BEMESH_WORKER_CPUS": "3"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--cpus 3", self.worker(calls))
+        self.assertFalse(any("--gpus all --entrypoint" in call for call in calls))
+
+    def test_unsupported_machines_are_refused_with_a_reason(self):
+        done, calls, _ = self.install(ncpu=4, mem_mb=1024, arch="armv7l")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("64-bit", done.stderr)
+        self.assertEqual(calls, [])
+        done, _, _ = self.install(ncpu=4, mem_mb=512)
+        self.assertIn("not enough memory", done.stderr)
+        done, _, _ = self.install(ncpu=4, mem_mb=4096, extra={"BEMESH_WORKER_RESOURCE": "gpu"})
+        self.assertIn("no NVIDIA GPU", done.stderr)
 
 
 if __name__ == "__main__":

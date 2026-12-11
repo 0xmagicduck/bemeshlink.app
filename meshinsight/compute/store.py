@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import threading
 import time
 
 from .. import database
@@ -19,14 +20,17 @@ CREATE TABLE IF NOT EXISTS workers (
     id TEXT PRIMARY KEY, secret TEXT NOT NULL, alias TEXT NOT NULL UNIQUE,
     trust TEXT NOT NULL, resource TEXT NOT NULL, status TEXT NOT NULL,
     visible INTEGER NOT NULL, created REAL NOT NULL, seen REAL,
-    hour INTEGER NOT NULL DEFAULT 0, claims INTEGER NOT NULL DEFAULT 0
+    hour INTEGER NOT NULL DEFAULT 0, claims INTEGER NOT NULL DEFAULT 0,
+    caps TEXT, strikes INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, category TEXT NOT NULL, resource TEXT NOT NULL, public INTEGER NOT NULL,
     input_key TEXT NOT NULL, input_hash TEXT NOT NULL, expected TEXT NOT NULL, status TEXT NOT NULL,
     created REAL NOT NULL, queued REAL NOT NULL, started REAL, ended REAL,
     worker TEXT REFERENCES workers(id), lease TEXT, expires REAL, attempts INTEGER NOT NULL DEFAULT 0,
-    round_attempts INTEGER NOT NULL DEFAULT 0, error TEXT, result_key TEXT, result_hash TEXT
+    round_attempts INTEGER NOT NULL DEFAULT 0, error TEXT, result_key TEXT, result_hash TEXT,
+    kernel TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL DEFAULT 0, cost INTEGER NOT NULL DEFAULT 1,
+    spec TEXT, payload TEXT
 );
 CREATE INDEX IF NOT EXISTS compute_jobs_claim ON jobs(status, resource, public, queued);
 CREATE INDEX IF NOT EXISTS compute_jobs_worker ON jobs(worker, status);
@@ -41,18 +45,34 @@ CREATE TABLE IF NOT EXISTS worker_activity (
 CREATE TABLE IF NOT EXISTS queue_activity (
     bucket INTEGER PRIMARY KEY, counts TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS blobs (digest TEXT PRIMARY KEY, size INTEGER NOT NULL, created REAL NOT NULL);
 """
+# Columns added after the first release: migrate() adds them to existing queues.
+COLUMNS = (
+    ("workers", "caps", "TEXT"), ("workers", "strikes", "INTEGER NOT NULL DEFAULT 0"),
+    ("workers", "verified", "INTEGER NOT NULL DEFAULT 0"),
+    ("jobs", "kernel", "TEXT NOT NULL DEFAULT ''"), ("jobs", "seq", "INTEGER NOT NULL DEFAULT 0"),
+    ("jobs", "cost", "INTEGER NOT NULL DEFAULT 1"), ("jobs", "spec", "TEXT"), ("jobs", "payload", "TEXT"),
+)
+INDEXES = "CREATE INDEX IF NOT EXISTS compute_jobs_tiles ON jobs(status, kernel, seq);"
 
 LEASE = 45
 MAX_RUNTIME = 300
+TILE_RUNTIME = 900           # a coverage tile on one slow core, first blob downloads included
 MAX_ATTEMPTS = 3
 MAX_TOTAL_ATTEMPTS = 9
-# Volunteer claims per hour: a national round is ~90 tiles every 30 min, results are recomputed anyway.
-QUOTA = {"trusted": 1000, "volunteer": 600}
+# Claims per worker and hour: a national map is ~800 tiles every 30 min, which a fast GPU worker
+# can take alone; a worker that would hog the queue still leaves the south to the coordinator.
+QUOTA = {"trusted": 20000, "volunteer": 6000}
 ENROLL_PER_HOUR = 60
 STALE = 3600
-# Simultaneous leases per resource across the fleet (one lease per worker at a time).
-CAPACITY = {"cpu": 16, "gpu": 4}
+# Simultaneous leases per resource across the fleet, and per worker (its declared slots).
+CAPACITY = {"cpu": 512, "gpu": 64}
+MAX_SLOTS = 32
+STRIKES = 3                  # quarantined results before a worker is suspended
+SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to compute before it has tiles
+RECENT = 600                 # a worker seen this recently counts as available for the next map
+KEEP_LOCAL = 2 * 86400       # finished tiles the coordinator computed itself are pruned after this
 BUCKET = 60
 CREDENTIAL = re.compile(r"[a-f0-9]{32}\.[A-Za-z0-9_-]{43}")
 JOB_ID = re.compile(r"[a-f0-9]{64}")
@@ -68,9 +88,34 @@ class Store:
     def __init__(self, path=None, *, clock=time.time):
         self.path = Path(path) if path else None
         self.clock = clock
+        self._pinned = threading.local()
+
+    @contextmanager
+    def session(self):
+        """Reuse one PostgreSQL connection in this thread: from the home origin a new TLS
+        connection costs ~0.5 s, which the coordinator's map loop paid several times a batch
+        while the GPU waited."""
+        if self.path is not None or getattr(self._pinned, "conn", None) is not None:
+            yield
+            return
+        conn = database.Postgres("bemesh_compute", immediate=True)
+        try:
+            conn.execute("SET search_path TO bemesh_compute, pg_temp")
+            self._pinned.conn = conn
+            yield
+        finally:
+            self._pinned.conn = None
+            conn.close()
 
     @contextmanager
     def connect(self, write=False):
+        pinned = getattr(self._pinned, "conn", None)
+        if pinned is not None:
+            with pinned:
+                if write:
+                    pinned.execute("BEGIN IMMEDIATE")
+                yield pinned
+            return
         if self.path is None:
             conn = database.Postgres("bemesh_compute", immediate=True)
         else:
@@ -95,9 +140,16 @@ class Store:
                 conn.execute("CREATE SCHEMA IF NOT EXISTS bemesh_compute")
                 conn.execute("SET LOCAL search_path TO bemesh_compute")
                 conn.execute(database.ddl(SCHEMA))
+                for table, column, declaration in COLUMNS:
+                    conn.execute(database.ddl(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {declaration}"))
+                conn.execute(INDEXES)
         else:
             with self.connect() as conn:
                 conn.executescript("PRAGMA journal_mode=WAL;" + SCHEMA)
+                for table, column, declaration in COLUMNS:
+                    if column not in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+                conn.execute(INDEXES)
 
     @staticmethod
     def audit(conn, now, action, target):
@@ -207,23 +259,51 @@ class Store:
             self.snapshot_queue(conn, now)
         return job
 
-    def claim(self, token):
+    @staticmethod
+    def capabilities(caps):
+        """What a worker declares on claim: its slots and the tile kernels it runs (bounded, echoed to the admin)."""
+        if not caps:
+            return None
+        if not isinstance(caps, dict) or set(caps) - {"slots", "kernels", "engine", "arch", "cores", "memory_mb", "version"}:
+            raise QueueError(400, "Capacités invalides")
+        slots = caps.get("slots", 1)
+        kernels = caps.get("kernels", {})
+        if (type(slots) is not int or not 1 <= slots <= MAX_SLOTS or not isinstance(kernels, dict) or len(kernels) > 8
+                or not all(isinstance(k, str) and isinstance(v, str) and len(k) <= 40 and len(v) <= 64
+                           for k, v in kernels.items())
+                or not all(isinstance(caps.get(k, ""), str) and len(caps.get(k, "")) <= 40 for k in ("engine", "arch", "version"))
+                or not all(type(caps.get(k, 0)) is int and 0 <= caps.get(k, 0) <= 1 << 24 for k in ("cores", "memory_mb"))):
+            raise QueueError(400, "Capacités invalides")
+        return caps
+
+    def claim(self, token, caps=None):
+        caps = self.capabilities(caps)
         with self.connect(write=True) as conn:
             worker = self.authenticate(conn, token)
             now = self.clock()
             self.expire(conn, now)
-            busy = conn.execute("SELECT 1 FROM jobs WHERE worker=? AND status='running'", (worker["id"],)).fetchone()
-            self.activity(conn, worker["id"], now, "occupied" if busy else "online")
+            if caps is not None:
+                conn.execute("UPDATE workers SET caps=? WHERE id=?", (tasks.encode(caps).decode(), worker["id"]))
+            slots = caps["slots"] if caps else 1
+            running = conn.execute("SELECT COUNT(*) AS n FROM jobs WHERE worker=? AND status='running'",
+                                   (worker["id"],)).fetchone()["n"]
+            busy = running >= slots
+            self.activity(conn, worker["id"], now, "occupied" if running else "online")
             if busy or self.flag(conn, worker["resource"] + "_paused"):
                 return None
-            active = conn.execute("SELECT COUNT(*) AS n FROM jobs WHERE resource=? AND status='running'",
-                                  (worker["resource"],)).fetchone()["n"]
+            active = conn.execute("SELECT COUNT(*) AS n FROM jobs j JOIN workers w ON w.id=j.worker"
+                                  " WHERE w.resource=? AND j.status='running'", (worker["resource"],)).fetchone()["n"]
             hour = int(now // 3600)
             claims = worker["claims"] if worker["hour"] == hour else 0
             if active >= CAPACITY[worker["resource"]] or claims >= QUOTA[worker["trust"]]:
                 return None
-            job = conn.execute("SELECT * FROM jobs WHERE status='queued' AND resource=? AND (public=1 OR ?=1)"
-                               " ORDER BY queued,id LIMIT 1", (worker["resource"], int(worker["trust"] == "trusted"))).fetchone()
+            # Legacy jobs need no kernel; coverage tiles go to workers built from the same code.
+            kernels = sorted(set((caps or {}).get("kernels", {}).values())) or [""]
+            marks = ",".join("?" * len(kernels))
+            job = conn.execute("SELECT * FROM jobs WHERE status='queued' AND (resource=? OR resource='any')"
+                               f" AND (public=1 OR ?=1) AND (kernel='' OR kernel IN ({marks}))"
+                               " ORDER BY seq,queued,id LIMIT 1",
+                               (worker["resource"], int(worker["trust"] == "trusted"), *kernels)).fetchone()
             if job is None:
                 return None
             lease = secrets.token_urlsafe(32)
@@ -233,9 +313,13 @@ class Store:
             conn.execute("UPDATE workers SET hour=?,claims=? WHERE id=?", (hour, claims + 1, worker["id"]))
             self.activity(conn, worker["id"], now, "occupied")
             self.snapshot_queue(conn, now)
-            return {"id": job["id"], "lease": lease, "category": job["category"], "resource": job["resource"],
-                    "input_hash": job["input_hash"], "input_key": job["input_key"], "lease_seconds": LEASE,
-                    "expires": now + LEASE}
+            out = {"id": job["id"], "lease": lease, "category": job["category"], "resource": worker["resource"],
+                   "input_hash": job["input_hash"], "input_key": job["input_key"], "lease_seconds": LEASE,
+                   "expires": now + LEASE}
+            if job["spec"]:
+                out["task"] = json.loads(job["spec"])
+                out["max_seconds"] = TILE_RUNTIME
+            return out
 
     @staticmethod
     def owned(conn, worker, job_id, lease, now, *, finished=False):
@@ -243,7 +327,7 @@ class Store:
                            (job_id, worker["id"], lease)).fetchone()
         if row is not None and row["status"] == "running" and row["expires"] > now:
             return row
-        if row is not None and finished and row["status"] == "validated":
+        if row is not None and finished and row["status"] in ("validated", "submitted"):
             return row
         raise QueueError(409, "Bail périmé ou tâche indisponible")
 
@@ -252,14 +336,56 @@ class Store:
             worker = self.authenticate(conn, token)
             now = self.clock()
             job = self.owned(conn, worker, job_id, lease, now)
-            deadline = min(now + LEASE, job["started"] + MAX_RUNTIME)
+            runtime = TILE_RUNTIME if job["spec"] else MAX_RUNTIME
+            deadline = min(now + LEASE, job["started"] + runtime)
             conn.execute("UPDATE jobs SET expires=? WHERE id=?", (deadline, job_id))
             self.activity(conn, worker["id"], now, "occupied")
+
+    @staticmethod
+    def strike(conn, worker, now):
+        """One more quarantined result; at STRIKES a volunteer is suspended (the owner can resume it)."""
+        conn.execute("UPDATE workers SET strikes=strikes+1 WHERE id=?", (worker,))
+        row = conn.execute("SELECT strikes,trust,status FROM workers WHERE id=?", (worker,)).fetchone()
+        if row and row["strikes"] >= STRIKES and row["trust"] == "volunteer" and row["status"] == "active":
+            conn.execute("UPDATE workers SET status='suspended' WHERE id=?", (worker,))
+            conn.execute("UPDATE jobs SET expires=? WHERE status='running' AND worker=?", (now, worker))
+            Store.audit(conn, now, "auto-suspend", worker)
+
+    def submit_tile(self, token, job_id, lease, result):
+        """A volunteer's coverage tile: checked for shape here, against recomputed cells by the analysis."""
+        from .grid import decode_values
+        with self.connect(write=True) as conn:
+            worker = self.authenticate(conn, token)
+            now = self.clock()
+            job = self.owned(conn, worker, job_id, lease, now, finished=True)
+            raw = tasks.encode(result) if isinstance(result, dict) else b""
+            if job["status"] != "running":
+                if job["status"] == "submitted" and job["payload"] == raw.decode():
+                    return
+                raise QueueError(409, "Résultat déjà reçu")
+            try:
+                decode_values(result, json.loads(job["spec"])["cells"])
+            except ValueError:
+                conn.execute("UPDATE jobs SET status='quarantined',ended=?,expires=NULL,error=? WHERE id=?",
+                             (now, "Résultat mal formé", job_id))
+                self.strike(conn, worker["id"], now)
+                self.snapshot_queue(conn, now)
+                valid = False
+            else:
+                conn.execute("UPDATE jobs SET status='submitted',ended=?,expires=NULL,payload=?,result_hash=? WHERE id=?",
+                             (now, raw.decode(), tasks.digest(raw), job_id))
+                self.activity(conn, worker["id"], now, "online")
+                self.snapshot_queue(conn, now)
+                valid = True
+        if not valid:
+            raise QueueError(422, "Résultat en quarantaine")
 
     def submit(self, token, job_id, lease, result, put):
         with self.connect() as conn:
             worker = self.authenticate(conn, token)
             job = self.owned(conn, worker, job_id, lease, self.clock(), finished=True)
+        if job["spec"]:
+            return self.submit_tile(token, job_id, lease, result)
         valid = tasks.validate(result, json.loads(job["expected"]))
         raw = tasks.encode(result) if valid else b""
         digest = tasks.digest(raw)
@@ -282,10 +408,146 @@ class Store:
                          ("validated" if valid else "quarantined", now,
                           None if valid else "Résultat différent du recalcul", key if valid else None,
                           digest if valid else None, job_id))
+            if not valid:
+                self.strike(conn, worker["id"], now)
             self.activity(conn, worker["id"], now, "online")
             self.snapshot_queue(conn, now)
         if not valid:
             raise QueueError(422, "Résultat en quarantaine")
+
+    # ------------------------------------------------------------------ community map (grid.py)
+    def volunteers(self, kernel):
+        """Active workers seen lately that run this tile kernel."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT caps FROM workers WHERE status='active' AND seen>? AND caps IS NOT NULL",
+                                (self.clock() - RECENT,)).fetchall()
+        return sum(kernel in (json.loads(row["caps"]).get("kernels") or {}).values() for row in rows)
+
+    def capacity(self, kernel, history=86400):
+        """Cells a second the active workers of this kernel can compute: each worker's slots times
+        the median rate of its validated tiles of the last day (lease to submission, so slow
+        rather than fast), or SLOT_RATE before it has any."""
+        now = self.clock()
+        with self.connect() as conn:
+            workers = conn.execute("SELECT id,resource,caps FROM workers WHERE status='active' AND seen>?"
+                                   " AND caps IS NOT NULL", (now - RECENT,)).fetchall()
+            done = conn.execute("SELECT worker,cost,started,ended FROM jobs WHERE kernel<>'' AND status='validated'"
+                                " AND ended>? AND started IS NOT NULL", (now - history,)).fetchall()
+        rates = {}
+        for row in done:
+            if row["ended"] > row["started"]:
+                rates.setdefault(row["worker"], []).append(100 * row["cost"] / (row["ended"] - row["started"]))
+        total = 0.0
+        for row in workers:
+            caps = json.loads(row["caps"])
+            if kernel not in (caps.get("kernels") or {}).values():
+                continue
+            seen = sorted(rates.get(row["id"], ()))
+            rate = seen[len(seen) // 2] if seen else SLOT_RATE.get(row["resource"], SLOT_RATE["cpu"])
+            total += max(1, min(MAX_SLOTS, int(caps.get("slots") or 1))) * rate
+        return total
+
+    def known_blobs(self, digests):
+        if not digests:
+            return set()
+        with self.connect() as conn:
+            return {row["digest"] for row in conn.execute(
+                f"SELECT digest FROM blobs WHERE digest IN ({','.join('?' * len(digests))})", tuple(digests))}
+
+    def add_blobs(self, sizes):
+        if not sizes:
+            return
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            for digest, size in sizes.items():
+                conn.execute("INSERT INTO blobs(digest,size,created) VALUES (?,?,?) ON CONFLICT(digest) DO NOTHING",
+                             (digest, size, now))
+
+    def enqueue_tiles(self, units, kernel):
+        """[(job id, seq, spec, cells)] of one map; returns the ids in seq order."""
+        from .grid import CATEGORY, points
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            for job, seq, spec, cells in units:
+                body = tasks.encode(spec)
+                conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,created,queued,"
+                             "kernel,seq,cost,spec) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?)"
+                             " ON CONFLICT(id) DO NOTHING",
+                             (job, CATEGORY, tasks.digest(body), now, now, kernel, seq, points(cells), body.decode()))
+            self.snapshot_queue(conn, now)
+        return [unit[0] for unit in units]
+
+    def take(self, ids, count):
+        """The coordinator's next batch: up to ``count`` queued tiles from the end of the map."""
+        if count <= 0:
+            return []
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            self.expire(conn, now)
+            queued = [row["id"] for row in conn.execute(
+                f"SELECT id,seq FROM jobs WHERE status='queued' AND id IN ({','.join('?' * len(ids))})"
+                " ORDER BY seq DESC LIMIT ?", (*ids, count))]
+            for job in queued:
+                conn.execute("UPDATE jobs SET status='local',started=? WHERE id=?", (now, job))
+            return queued
+
+    def leases(self, ids):
+        """{job: lease start} of the tiles volunteers still hold."""
+        with self.connect(write=True) as conn:
+            self.expire(conn, self.clock())
+            return {row["id"]: row["started"] for row in conn.execute(
+                f"SELECT id,started FROM jobs WHERE status='running' AND id IN ({','.join('?' * len(ids))})", tuple(ids))}
+
+    def finish_local(self, ids):
+        """Tiles the coordinator computed: done, whoever else still holds a lease on them (a
+        quarantined tile stays so, as evidence)."""
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            for job in ids:
+                conn.execute("UPDATE jobs SET status='local',ended=?,expires=NULL,payload=NULL"
+                             " WHERE id=? AND status IN ('queued','running','local','failed')", (now, job))
+            self.snapshot_queue(conn, now)
+
+    def submitted(self, ids):
+        with self.connect() as conn:
+            return [dict(row) for row in conn.execute(
+                "SELECT j.id,j.worker,j.payload,w.verified FROM jobs j JOIN workers w ON w.id=j.worker"
+                f" WHERE j.status='submitted' AND j.id IN ({','.join('?' * len(ids))}) ORDER BY j.seq", tuple(ids))]
+
+    def verdict(self, job_id, ok, reason=None):
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            row = conn.execute("SELECT worker FROM jobs WHERE id=? AND status='submitted'", (job_id,)).fetchone()
+            if row is None:
+                return
+            conn.execute("UPDATE jobs SET status=?,ended=?,payload=NULL,error=? WHERE id=?",
+                         ("validated" if ok else "quarantined", now, reason, job_id))
+            if ok:
+                conn.execute("UPDATE workers SET verified=verified+1 WHERE id=?", (row["worker"],))
+            else:
+                self.strike(conn, row["worker"], now)
+            self.snapshot_queue(conn, now)
+
+    def close_tiles(self, ids):
+        """The map is assembled: tiles still out are no longer needed (no credit, no strike)."""
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            conn.execute(f"UPDATE jobs SET status='failed',ended=?,expires=NULL,payload=NULL,error='Carte terminée'"
+                         f" WHERE status IN ('queued','running','submitted') AND id IN ({','.join('?' * len(ids))})",
+                         (now, *ids))
+            self.snapshot_queue(conn, now)
+
+    def prune(self, older=KEEP_LOCAL):
+        """Close tiles of maps abandoned for an hour (an analysis that died) and forget finished
+        tiles nobody is credited for (the standings keep validated ones)."""
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            conn.execute("UPDATE jobs SET status='failed',ended=?,expires=NULL,payload=NULL,error='Carte abandonnée'"
+                         " WHERE kernel<>'' AND status IN ('queued','running','submitted','local') AND created<?"
+                         " AND ended IS NULL", (now, now - STALE))
+            cursor = conn.execute("DELETE FROM jobs WHERE kernel<>'' AND status IN ('local','failed') AND ended<?",
+                                  (now - older,))
+            return max(0, cursor.rowcount or 0)
 
     def fail(self, token, job_id, lease):
         with self.connect(write=True) as conn:
@@ -360,10 +622,12 @@ class Store:
             self.expire(conn, now)
             return {
                 "workers": [dict(row) for row in conn.execute(
-                    "SELECT id,alias,trust,resource,status,visible,created,seen FROM workers ORDER BY created DESC LIMIT 200")],
+                    "SELECT id,alias,trust,resource,status,visible,created,seen,caps,strikes,verified"
+                    " FROM workers ORDER BY created DESC LIMIT 200")],
                 "jobs": [dict(row) for row in conn.execute(
-                    "SELECT id,category,resource,status,attempts,created,queued,started,ended,worker,error"
-                    " FROM jobs ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,"
+                    "SELECT id,category,resource,status,attempts,created,queued,started,ended,worker,error,cost"
+                    " FROM jobs ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'submitted' THEN 1 WHEN 'queued' THEN 2"
+                    " ELSE 3 END,"
                     " created DESC LIMIT 200")],
                 "counts": [dict(row) for row in conn.execute(
                     "SELECT resource,status,COUNT(*) AS count FROM jobs GROUP BY resource,status")],

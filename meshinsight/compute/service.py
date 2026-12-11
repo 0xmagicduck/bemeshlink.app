@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from .. import database
 from ..s3 import S3, S3Error
-from . import tasks
+from . import grid, tasks
 from .store import CREDENTIAL, JOB_ID, QueueError, Store
 
 ADMIN = "/admin"
@@ -102,14 +102,14 @@ class Service:
             handler._respond(503, {"error": "Service de calcul indisponible"}, head, headers=HEADERS)
 
     @staticmethod
-    def body(handler):
+    def body(handler, limit=tasks.MAX_RESULT):
         if handler.headers.get("Transfer-Encoding") or len(handler.headers.get_all("Content-Length", [])) != 1:
             raise QueueError(400, "Longueur de requête requise")
         try:
             size = int(handler.headers["Content-Length"])
         except (TypeError, ValueError):
             raise QueueError(400, "Longueur invalide") from None
-        if not 0 < size <= tasks.MAX_RESULT:
+        if not 0 < size <= limit:
             raise QueueError(413, "Corps de requête trop grand")
         if handler.headers.get_content_type() != "application/json":
             raise QueueError(415, "Envoyez du JSON")
@@ -176,18 +176,26 @@ class Service:
         token = handler.headers.get("Authorization", "").removeprefix("Bearer ")
         if not CREDENTIAL.fullmatch(token) or not handler.headers.get("Authorization", "").startswith("Bearer "):
             raise QueueError(401, "Jeton invalide")
-        body = self.body(handler)
+        body = self.body(handler, grid.MAX_RESULT if operation == "result" else tasks.MAX_RESULT)
         if operation == "claim":
-            if body:
+            # 2.47 workers send {}; 2.48 workers declare their slots and tile kernels.
+            if set(body) - {"capabilities"}:
                 raise QueueError(400, "Requête de prise invalide")
-            job = self.store.claim(token)
+            job = self.store.claim(token, body.get("capabilities"))
             if job:
                 now = self.store.clock()
                 ttl = int(job.pop("expires") - now)
                 if ttl < 1:
                     raise QueueError(409, "Bail périmé")
-                job["input_url"] = self.artifacts.presign("GET", job.pop("input_key"), ttl, now=now)
-            handler._respond(200, {"job": job}, headers=HEADERS)
+                key = job.pop("input_key")
+                if "task" in job:
+                    # Content-addressed inputs: a worker downloads only the blobs it has not cached.
+                    job["blobs"] = {digest: self.artifacts.presign("GET", grid.blob_key(digest), ttl, now=now)
+                                    for digest in job["task"]["blobs"]}
+                else:
+                    job["input_url"] = self.artifacts.presign("GET", key, ttl, now=now)
+            # The tile kernel in service: a worker built from other code knows to update.
+            handler._respond(200, {"job": job, "kernels": {grid.CATEGORY: grid.KERNEL}}, headers=HEADERS)
             return
         job, lease = body.get("id"), body.get("lease")
         if (not isinstance(job, str) or not JOB_ID.fullmatch(job) or not isinstance(lease, str)

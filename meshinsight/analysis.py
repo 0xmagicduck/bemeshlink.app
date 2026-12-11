@@ -44,6 +44,13 @@ from . import terrain as TR
 from .terrain import OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
 from .store import Store, text_to_path
 
+
+def community_map():
+    """The community workers' share of the coverage map (compute/coordinator.py), when the owner opened it."""
+    from .compute.coordinator import from_environment
+    return from_environment()
+
+
 STANDALONE_BRU = re.compile(r"(?<![A-Z0-9])BRU(?![A-Z0-9])")
 CONF_CERTAIN = 0.6        # posterior needed to call a hop "this node"
 MEMORY_HALF_LIFE_S = 7 * 86400.0   # link memory: a confident link counts half as much a week later
@@ -1560,7 +1567,7 @@ class Analyzer:
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,
                          field=wd["field"] if wd.get("field", {}).get("applied") else None,
                          terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None,
-                         experiment=self.cfg.get("coverage_experiment"))
+                         experiment=self.cfg.get("coverage_experiment"), distribute=community_map())
         # a Belgian area also gets its shares inside its borders: the disc the grid spans spills
         # into the neighbouring countries (more than half of it for Belgium as a whole)
         if cov.get("ok") and (outline := self.region_outline()):

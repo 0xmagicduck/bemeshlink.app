@@ -10,10 +10,19 @@ import socket
 from urllib.parse import urlsplit
 
 
-def public_connection(host):
+def reachable(ip, private=False):
+    """A public address, or for the Space a private one: inside DigitalOcean, the resolver answers
+    the Spaces endpoint with an address of the provider's network (10.x). The worker still checks
+    the Space's TLS certificate through the tunnel, so the address cannot impersonate it."""
+    if ip.is_multicast or ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_reserved:
+        return False
+    return ip.is_global or (private and ip.version == 4 and ip in ipaddress.ip_network("10.0.0.0/8"))
+
+
+def public_connection(host, private=False):
     for family, kind, proto, _, address in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM):
         ip = ipaddress.ip_address(address[0])
-        if not ip.is_global or ip.is_multicast:
+        if not reachable(ip, private):
             continue
         sock = socket.socket(family, kind, proto)
         try:
@@ -36,7 +45,7 @@ class Relay(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         try:
-            upstream = public_connection(host)
+            upstream = public_connection(host, private=host == self.server.space)
         except OSError:
             self.send_error(502)
             return
@@ -69,7 +78,7 @@ def main():
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+\.digitaloceanspaces\.com", spaces):
         raise SystemExit("L’hôte exact du Space DigitalOcean est requis")
     with ThreadingHTTPServer(("0.0.0.0", 3128), Relay) as server:
-        server.allowed = {origin.hostname, spaces}
+        server.allowed, server.space = {origin.hostname, spaces}, spaces
         server.serve_forever()
 
 

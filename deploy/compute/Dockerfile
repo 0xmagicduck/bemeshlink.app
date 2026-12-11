@@ -1,8 +1,14 @@
+# BeMeshLink community worker: linux/amd64 and linux/arm64 (Raspberry Pi 3, 4 and 5 on a 64-bit OS).
 FROM python:3.12-slim AS cpu
 WORKDIR /app
-COPY meshinsight/__init__.py meshinsight/database.py meshinsight/s3.py meshinsight/
-COPY meshinsight/compute/ meshinsight/compute/
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# The array engine of the coverage tiles. Numba (compiled learned forest, ~12x on one core)
+# ships wheels for amd64 and arm64 and brings a NumPy it supports; elsewhere NumPy alone.
+RUN pip install --no-cache-dir 'numba>=0.61,<0.64' || pip install --no-cache-dir 'numpy>=1.26,<3' || true
+# The code comes last: an update rebuilds only this layer.
+COPY meshinsight/ meshinsight/
+# /cache: blobs (terrain, clutter, models) and the Numba cache, on a named volume so updates keep them.
+RUN mkdir -p /cache && chown 10001:10001 /cache
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 BEMESH_WORKER_CACHE=/cache NUMBA_CACHE_DIR=/cache/numba
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "meshinsight.compute.worker"]
 

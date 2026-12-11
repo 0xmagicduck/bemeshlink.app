@@ -11,8 +11,11 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     cpus: "${BEMESH_WORKER_CPUS:-2}"
-    mem_limit: 512m
-    pids_limit: 64
+    cpu_shares: 2                 # lowest weight: the worker only takes idle CPU time
+    mem_limit: "${BEMESH_WORKER_MEMORY:-1088m}"  # 320 MB + 320 MB a slot + margin (install-worker.sh sizes it)
+    pids_limit: 128
+    volumes:
+      - cache:/cache              # terrain and model blobs, Numba code: kept across updates
     healthcheck:
       test: ["CMD", "python", "-m", "meshinsight.compute.worker", "--healthcheck"]
       interval: 60s
@@ -21,6 +24,7 @@ services:
       BEMESH_WORKER_ORIGIN: "${BEMESH_WORKER_ORIGIN:?Set the dedicated HTTPS worker origin}"
       BEMESH_WORKER_TOKEN_FILE: /run/secrets/worker_token
       BEMESH_WORKER_RESOURCE: cpu
+      BEMESH_WORKER_SLOTS: "${BEMESH_WORKER_SLOTS:-2}"
       HTTPS_PROXY: http://egress:3128
     networks: [isolated]
     depends_on: [egress]
@@ -42,6 +46,8 @@ services:
       BEMESH_WORKER_ORIGIN: "${BEMESH_WORKER_ORIGIN:?Set the dedicated HTTPS worker origin}"
       BEMESH_WORKER_SPACE_HOST: "${BEMESH_WORKER_SPACE_HOST:?Set the exact virtual-host name of the Space}"
     networks: [isolated, outbound]
+volumes:
+  cache: {}
 networks:
   isolated:
     internal: true
