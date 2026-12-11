@@ -125,6 +125,13 @@ def wardrive_identity(wardrive, secret, key):
     return hmac.digest(secret, b"bemesh-wardrive-score-v1\0" + key.encode(), "sha256").hex()
 
 
+def contact_identity(secret, contact):
+    """Wardriver behind a shared key: the device contact the app declares, keyed so it is never published.
+
+    Self-declared, so weaker than an individual key: anyone sending the same contact shares its score."""
+    return hmac.digest(secret, b"bemesh-wardrive-contact-v1\0" + contact.encode(), "sha256").hex()
+
+
 def wardrive_alias(owner):
     # Pseudonymous default name: derived from the keyed provenance hash, never from the key's name.
     return "wardriver-" + owner[:8]
@@ -234,8 +241,7 @@ class Community:
         profiles = {owner: names.get(owner, wardrive_alias(owner))
                     for owner in (wardrive_identity(self.wardrive, self.secret, key) for key in self.wardrive.keys)
                     if owner}
-        if not profiles:
-            return []
+        shared = sorted(set(self.wardrive.public_keys.values()))
         locations = defaultdict(set)
         store = self.wardrive.store
         with store.lock:
@@ -245,6 +251,18 @@ class Community:
                 " AND s.ts>=? AND s.ts<? AND s.ok IN (0,1)", (start, end, start, end)):
                 if row["owner"] in profiles and contains("be", "", (row["lat"], row["lon"])):
                     locations[row["owner"]].add(cell(row["lat"], row["lon"]))
+            if shared:
+                # Shared (public) keys identify nobody: rank their discoveries by the device contact.
+                marks = ",".join("?" * len(shared))
+                for row in store.conn.execute(
+                    "SELECT s.contact,s.lat,s.lon FROM samples s WHERE s.type='DISC' AND s.via IN ('custom','native')"
+                    f" AND s.contributor IN ({marks}) AND s.contact IS NOT NULL AND s.contact<>''"
+                    " AND s.received>=? AND s.received<? AND s.ts>=? AND s.ts<? AND s.ok IN (0,1)",
+                    (*shared, start, end, start, end)):
+                    if contains("be", "", (row["lat"], row["lon"])):
+                        owner = contact_identity(self.secret, row["contact"])
+                        profiles.setdefault(owner, wardrive_alias(owner))
+                        locations[owner].add(cell(row["lat"], row["lon"]))
             locations = {owner: grids for owner, grids in locations.items() if len(grids) >= MIN_CELLS}
             if not locations:
                 return []

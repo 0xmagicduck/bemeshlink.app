@@ -12,7 +12,7 @@ const states = {
 };
 const rules = {
   compute: "Le classement est obligatoire : chaque worker y figure automatiquement, sous son alias aléatoire ou le pseudo choisi, sans inscription ni retrait. Une unité de travail validée rapporte un point. Une reprise ou un envoi répété ne rapporte aucun point supplémentaire. L’affichage distingue les tâches CPU et GPU.",
-  wardrive: "Le classement est obligatoire : chaque clé d’ingestion individuelle y figure automatiquement, sous un alias pseudonyme ou le pseudo choisi, sans inscription ni retrait. Une découverte directe valide envoyée à BeMeshLink compte avec ou sans réponse. Chaque maille belge d’environ 1 km vaut, une fois par période, 3 points si elle n’a pas été documentée dans les 90 jours précédents, 2 si elle l’a été un seul jour, puis 1. Un score apparaît à partir de trois mailles. Le pseudo est une pseudonymisation des contributions. Les relevés d’origine restent privés.",
+  wardrive: "Le classement est obligatoire : chaque wardriver y figure automatiquement, sans inscription ni retrait. Avec une clé partagée, il est identifié par la radio qui envoie les relevés ; avec une clé individuelle, par sa clé. L’alias pseudonyme ne révèle ni la radio ni la clé. Une découverte directe valide envoyée à BeMeshLink compte avec ou sans réponse. Chaque maille belge d’environ 1 km vaut, une fois par période, 3 points si elle n’a pas été documentée dans les 90 jours précédents, 2 si elle l’a été un seul jour, puis 1. Un score apparaît à partir de trois mailles. Le pseudo est une pseudonymisation des contributions. Les relevés d’origine restent privés.",
 };
 const status = document.querySelector("#update");
 const period = document.querySelector("#period");
@@ -116,7 +116,7 @@ async function init() {
     document.querySelector("#credential-name").textContent = board === "compute" ? "Jeton du worker" : "Clé d’ingestion individuelle BeMeshLink";
     document.querySelector("#credentials-help").textContent = board === "compute"
       ? "Facultatif : utilisez le jeton de votre worker pour remplacer son alias par un pseudo. Révoquer le worker le retire du classement."
-      : "Facultatif : utilisez votre clé personnelle BeMeshLink pour remplacer votre alias par un pseudo. Les clés publiques partagées ne permettent pas d’attribuer un score.";
+      : "Facultatif : avec une clé personnelle BeMeshLink, vous pouvez remplacer votre alias par un pseudo. Les relevés envoyés avec une clé partagée restent classés sous l’alias de la radio.";
     // Both standings are mandatory: the form only renames.
     document.querySelector("#profile-summary").textContent = board === "compute"
       ? "Changer le pseudo de mon worker" : "Changer mon pseudo";

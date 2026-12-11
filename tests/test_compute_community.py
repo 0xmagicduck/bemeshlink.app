@@ -139,6 +139,19 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         self.assertEqual([score["points"] for score in scores], [9])
         self.assertRegex(scores[0]["nickname"], r"^wardriver-")
 
+    def test_shared_key_discoveries_are_ranked_by_device_contact(self):
+        now = self.now + 60
+        alice = [dict(self.sample(now, lon), contact="a1b2c3d4") for lon in (4.32, 4.36, 4.40)]
+        bob = [dict(self.sample(now, lon), contact="b0b0b0b0") for lon in (4.32, 4.36)]
+        self.wardrive.custom("public-demo", {"data": alice + bob}, now=now)
+        # An individual key's samples carry a contact too, but are credited to the key only.
+        self.wardrive.custom(self.key, {"data": [dict(self.sample(now + 1, lon), contact="a1b2c3d4")
+                                                  for lon in (4.44, 4.48, 4.52)]}, now=now)
+        scores = self.boards.wardrive_scores(now - 3600, now + 86400)
+        self.assertEqual(sorted(score["points"] for score in scores), [9, 9])
+        self.assertTrue(all(score["nickname"].startswith("wardriver-") for score in scores))
+        self.assertNotIn("A1B2C3D4", json.dumps(scores).upper())
+
     def test_native_attribution_requires_the_named_key_to_match_the_session(self):
         self.boards.set_profile("wardrive", self.key, "Sortie directe", False)
         self.boards.set_profile("wardrive", self.other, "Autre clé", False)
