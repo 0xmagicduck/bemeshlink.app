@@ -18,6 +18,11 @@ TOLERANCE = 0.005            # GPU (FP32 terrain profiles) against CPU (FP64): <
 SPOT_CELLS = 24
 FULL_CHECKS = 3
 LOCAL_CELLS = {"gpu": 120_000, "cpu": 6_000}
+# The site's own rate (cells/s; the CPU one per thread): the home RTX 2070 SUPER does the national
+# map in 321 s. Sharing costs the analysis ~25 % (queue round trips, a slower engine inside the
+# analysis), so below MIN_SHARE of this rate the community cannot win and the site works alone.
+LOCAL_RATE = {"gpu": 3600.0, "cpu": 30.0}
+MIN_SHARE = 0.3
 
 
 def log(message):
@@ -28,8 +33,9 @@ class Distributor:
     """Reach.grid's values, shared between the coordinator's engine and the community."""
 
     def __init__(self, store, spaces, *, poll: float = 0.5, clock=time.monotonic, sleeper=time.sleep,
-                 min_workers: int = 1, tile_cells: int = TILE_CELLS, local_cells: int | None = None):
-        self.store, self.spaces = store, spaces
+                 min_workers: int = 1, tile_cells: int = TILE_CELLS, local_cells: int | None = None,
+                 min_share: float = 0.0):
+        self.store, self.spaces, self.min_share = store, spaces, min_share
         self.poll, self.clock, self.sleeper = poll, clock, sleeper
         self.min_workers, self.tile_cells, self.local_cells = min_workers, tile_cells, local_cells
         self.stats = None
@@ -38,10 +44,19 @@ class Distributor:
     def __call__(self, reach, radius_km, step_km, device, quad, terrain, max_samples, backend, cells):
         if backend is None or not cells:
             return None
-        self.ids = []
+        self.ids, self.stats = [], None
         try:
             if self.store.volunteers(KERNEL) < self.min_workers:
                 return None
+            if self.min_share > 0:
+                from ..parallel import worker_count
+                local = LOCAL_RATE["gpu"] if backend.gpu else LOCAL_RATE["cpu"] * worker_count(None)
+                community = self.store.capacity(KERNEL)
+                if community < self.min_share * local:
+                    log(f"carte calculée par le site seul : communauté {community:.0f} cellules/s, "
+                        f"moins de {100 * self.min_share:.0f} % des {local:.0f} du site")
+                    self.stats = {"skipped": True, "capacity": round(community, 1), "local_rate": local}
+                    return None
             return self.run(reach, radius_km, step_km, device, quad, terrain, max_samples, backend, cells)
         except Exception as exc:            # the map never depends on the community
             log(f"carte calculée localement : {type(exc).__name__}: {exc}")
@@ -212,7 +227,8 @@ def from_environment():
         return None
     from .service import spaces_from_env, store_from_env
     try:
-        return Distributor(store_from_env(), spaces_from_env())
+        share = float(environ.get("BEMESH_COMPUTE_MIN_SHARE", MIN_SHARE))
+        return Distributor(store_from_env(), spaces_from_env(), min_share=share)
     except Exception as exc:
         log(f"pilote indisponible : {type(exc).__name__}")
         return None

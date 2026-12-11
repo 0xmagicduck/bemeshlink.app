@@ -70,6 +70,7 @@ STALE = 3600
 CAPACITY = {"cpu": 512, "gpu": 64}
 MAX_SLOTS = 32
 STRIKES = 3                  # quarantined results before a worker is suspended
+SLOT_RATE = {"cpu": 10.0, "gpu": 400.0}   # cells/s a slot is assumed to compute before it has tiles
 RECENT = 600                 # a worker seen this recently counts as available for the next map
 KEEP_LOCAL = 2 * 86400       # finished tiles the coordinator computed itself are pruned after this
 BUCKET = 60
@@ -421,6 +422,30 @@ class Store:
             rows = conn.execute("SELECT caps FROM workers WHERE status='active' AND seen>? AND caps IS NOT NULL",
                                 (self.clock() - RECENT,)).fetchall()
         return sum(kernel in (json.loads(row["caps"]).get("kernels") or {}).values() for row in rows)
+
+    def capacity(self, kernel, history=86400):
+        """Cells a second the active workers of this kernel can compute: each worker's slots times
+        the median rate of its validated tiles of the last day (lease to submission, so slow
+        rather than fast), or SLOT_RATE before it has any."""
+        now = self.clock()
+        with self.connect() as conn:
+            workers = conn.execute("SELECT id,resource,caps FROM workers WHERE status='active' AND seen>?"
+                                   " AND caps IS NOT NULL", (now - RECENT,)).fetchall()
+            done = conn.execute("SELECT worker,cost,started,ended FROM jobs WHERE kernel<>'' AND status='validated'"
+                                " AND ended>? AND started IS NOT NULL", (now - history,)).fetchall()
+        rates = {}
+        for row in done:
+            if row["ended"] > row["started"]:
+                rates.setdefault(row["worker"], []).append(100 * row["cost"] / (row["ended"] - row["started"]))
+        total = 0.0
+        for row in workers:
+            caps = json.loads(row["caps"])
+            if kernel not in (caps.get("kernels") or {}).values():
+                continue
+            seen = sorted(rates.get(row["id"], ()))
+            rate = seen[len(seen) // 2] if seen else SLOT_RATE.get(row["resource"], SLOT_RATE["cpu"])
+            total += max(1, min(MAX_SLOTS, int(caps.get("slots") or 1))) * rate
+        return total
 
     def known_blobs(self, digests):
         if not digests:

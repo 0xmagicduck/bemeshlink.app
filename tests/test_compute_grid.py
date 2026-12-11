@@ -286,6 +286,20 @@ class CommunityMap(unittest.TestCase):
         got = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=broken)
         self.assertEqual(got["data"], expected["data"])
 
+    def test_the_site_works_alone_while_the_community_is_too_small_to_win(self):
+        from meshinsight.compute.store import SLOT_RATE
+        self.assertEqual(self.store.capacity(grid.KERNEL), 0.0)
+        self.store.claim(self.honest, {"slots": 3, "kernels": {grid.CATEGORY: grid.KERNEL}})
+        self.assertEqual(self.store.capacity(grid.KERNEL), 3 * SLOT_RATE["cpu"])
+        self.assertEqual(self.store.capacity("0" * 24), 0.0)
+        expected = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1)
+        gated = coordinator.Distributor(self.store, self.spaces, tile_cells=40, min_share=10.0)
+        got = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=gated)
+        self.assertEqual(got["data"], expected["data"])
+        self.assertTrue(gated.stats["skipped"])
+        self.assertEqual(self.spaces.objects, {})                # nothing published, no tile queued
+        self.assertEqual(self.store.dashboard()["jobs"], [])
+
     def test_http_worker_downloads_blobs_once_and_computes_tiles(self):
         from tests.test_compute import call, http_servers
         from meshinsight.compute.service import Service
