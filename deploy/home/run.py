@@ -82,8 +82,12 @@ def loop():
         periods = {'national': 1800}
         if scan:
             periods['scan-cleanup'] = 1800
+        if os.environ.get('BEMESH_COMPUTE_ENABLED') == '1':
+            # Feeds the community workers with the published grid; never blocks publication.
+            periods['compute'] = 900
         tick = time.monotonic()
-        due = {name: tick + delay for name, delay in zip(periods, (60, 300))}
+        first = {'national': 60, 'scan-cleanup': 300, 'compute': 180}
+        due = {name: tick + first[name] for name in periods}
         while True:
             for command, child in zip(services, children):
                 if (result := child.poll()) is not None:
@@ -113,6 +117,10 @@ def loop():
 
 
 def job(name):
+    if name == 'compute':
+        subprocess.run([sys.executable, '-m', 'meshinsight.compute', 'cycle',
+                        str(runtime.site('be') / 'report.json'), '--wait', '840'], check=True)
+        return
     subprocess.run([*RUN, name], check=True)
     if name == 'national':
         sync('be', upload=True)

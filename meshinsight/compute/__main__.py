@@ -5,7 +5,8 @@ import argparse
 from io import BytesIO
 import json
 from pathlib import Path
-from time import perf_counter
+import sys
+from time import perf_counter, sleep
 
 from .. import coverage
 from . import tasks
@@ -24,6 +25,39 @@ def work_units(report_path):
     snapshot = tasks.digest(raw)
     for index, tile in enumerate(tasks.tiles(raw)):
         yield tasks.digest(tasks.encode([snapshot, index])), tile
+
+
+def expected_for(units):
+    hist = [0] * tasks.BIN_COUNT
+    nodata = 0
+    for _, task in units:
+        local = tasks.execute(task)
+        hist = [a + b for a, b in zip(hist, local["histogram"])]
+        nodata += local["nodata"]
+    return {"version": 1, "histogram": hist, "nodata": nodata}
+
+
+def cycle(store, spaces, report, *, wait=1200, poll=10, resource="cpu", sleeper=sleep, clock=perf_counter):
+    """One production round: enqueue the published grid, wait for the workers, verify parity.
+
+    The national report is already live; whatever happens here only adds a QA verdict.
+    """
+    start = clock()
+    units = list(work_units(report))
+    ids = [store.enqueue(unit, task, resource, True, spaces.put) for unit, task in units]
+    retired = store.retire(ids)
+    while True:
+        states = store.states(ids)
+        if all(state == "validated" for state in states.values()):
+            result = assemble(store, spaces, ids, expected_for(units))
+            return {"status": "verified", "jobs": len(ids), "retired": retired,
+                    "seconds": round(clock() - start, 2), "result_bytes": result["result_bytes"]}
+        stuck = sorted({state for state in states.values() if state in ("failed", "quarantined")})
+        if stuck or clock() - start >= wait:
+            pending = sum(state != "validated" for state in states.values())
+            return {"status": "incomplete", "jobs": len(ids), "pending": pending, "blocked": stuck,
+                    "retired": retired, "seconds": round(clock() - start, 2)}
+        sleeper(poll)
 
 
 def assemble(store, spaces, ids, expected):
@@ -61,6 +95,9 @@ def main():
     check = commands.add_parser("assemble", help="verify the complete QA result against the same report")
     check.add_argument("report")
     check.add_argument("manifest", help="JSON returned by enqueue")
+    rounds = commands.add_parser("cycle", help="enqueue the published national grid, wait and verify (production)")
+    rounds.add_argument("report")
+    rounds.add_argument("--wait", type=int, default=1200, help="seconds to wait for the workers")
     bench = commands.add_parser("compare-tiles", help="test private coverage snapshot parity")
     bench.add_argument("snapshot")
     bench.add_argument("--rows", type=int, default=16)
@@ -84,6 +121,18 @@ def main():
             raise SystemExit(1)
         return
     spaces = spaces_from_env()
+    if args.command == "cycle":
+        if not Path(args.report).exists():
+            print(json.dumps({"status": "skipped", "reason": "no published report"}), flush=True)
+            return
+        try:
+            outcome = cycle(store, spaces, args.report, wait=args.wait)
+        except ValueError as exc:
+            # A parity or integrity failure is the one result worth an alert in the runtime log.
+            print(json.dumps({"status": "rejected", "reason": str(exc)}), flush=True)
+            sys.exit(1)
+        print(json.dumps(outcome), flush=True)
+        return
     start = perf_counter()
     if args.command == "enqueue":
         ids = []
@@ -93,15 +142,9 @@ def main():
             input_bytes += len(tasks.encode(task))
         print(json.dumps({"jobs": ids, "input_bytes": input_bytes, "enqueue_seconds": perf_counter() - start}))
     else:
-        hist = [0] * tasks.BIN_COUNT
-        nodata = 0
         units = list(work_units(args.report))
         ids = json.loads(Path(args.manifest).read_bytes())["jobs"]
-        for _, task in units:
-            local = tasks.execute(task)
-            hist = [a + b for a, b in zip(hist, local["histogram"])]
-            nodata += local["nodata"]
-        expected = {"version": 1, "histogram": hist, "nodata": nodata}
+        expected = expected_for(units)
         if len(set(ids)) != len(units):
             raise ValueError("Taille du manifeste différente du rapport")
         expected_ids = [tasks.job_id(unit, tasks.digest(tasks.encode(task))) for unit, task in units]

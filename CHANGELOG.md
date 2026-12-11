@@ -4,6 +4,13 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.47.0 — Workers prêts pour la production, classements obligatoires
+
+- Calcul : le serveur maison alimente lui-même la file toutes les 15 min (`python -m meshinsight.compute cycle`) avec la grille nationale publiée, attend les workers, vérifie la parité et retire les tuiles des grilles remplacées. Un échec laisse le rapport en service.
+- Classements : le classement calcul et le classement wardriving sont obligatoires. Chaque worker et chaque clé d'ingestion individuelle y figurent automatiquement, sous un alias aléatoire (`worker-…`, `wardriver-…`) ou un pseudo choisi ; le retrait est refusé et le classement calcul suit le pilote (`BEMESH_COMPUTE_RANKING` disparaît).
+- Worker : User-Agent versionné, attente exponentielle avec gigue et respect de `Retry-After`, nouvel essai lent d'un jeton suspendu au lieu d'une boucle de redémarrage, journal horodaté et contrôle de santé Docker.
+- `install-worker.sh` n'a plus besoin de Compose, se relance pour mettre à jour, n'exécute jamais le worker en root et borne les CPU. `deploy/compute/digitalocean-workers.sh` crée des workers de confiance sur des Droplets.
+
 ## 2.46.0 — Installation des workers en une commande
 
 - `deploy/compute/install-worker.sh` installe un worker bénévole avec `curl … | sh` : il lit le domaine et l'hôte du Space sur `/api/compute/v1/bootstrap`, s'inscrit seul et lance le conteneur isolé. Le mode `--fleet` le déploie sur plusieurs machines par SSH.

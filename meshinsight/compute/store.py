@@ -49,6 +49,7 @@ MAX_ATTEMPTS = 3
 MAX_TOTAL_ATTEMPTS = 9
 QUOTA = {"trusted": 1000, "volunteer": 30}
 ENROLL_PER_HOUR = 60
+STALE = 3600
 CAPACITY = {"cpu": 2, "gpu": 1}
 BUCKET = 60
 CREDENTIAL = re.compile(r"[a-f0-9]{32}\.[A-Za-z0-9_-]{43}")
@@ -318,6 +319,29 @@ class Store:
             else:
                 raise QueueError(400, "Action inconnue")
             self.audit(conn, now, action, target)
+
+    def states(self, ids):
+        with self.connect(write=True) as conn:
+            self.expire(conn, self.clock())
+            found = {}
+            for job in ids:
+                row = conn.execute("SELECT status FROM jobs WHERE id=?", (job,)).fetchone()
+                found[job] = row["status"] if row else "missing"
+            return found
+
+    def retire(self, keep, older=STALE):
+        """Fail queued tiles of replaced snapshots, so workers never spend time on an old grid."""
+        keep = set(keep)
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            stale = [row["id"] for row in conn.execute(
+                "SELECT id FROM jobs WHERE status='queued' AND created<?", (now - older,)) if row["id"] not in keep]
+            for job in stale:
+                conn.execute("UPDATE jobs SET status='failed',ended=?,error='Instantané remplacé' WHERE id=?", (now, job))
+            if stale:
+                self.audit(conn, now, "retire", str(len(stale)))
+                self.snapshot_queue(conn, now)
+            return len(stale)
 
     def sweep(self):
         with self.connect(write=True) as conn:

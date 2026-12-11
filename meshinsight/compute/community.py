@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS wardrive_score_samples (
 CREATE INDEX IF NOT EXISTS wardrive_score_owner ON wardrive_score_samples(owner);
 CREATE INDEX IF NOT EXISTS wardrive_score_discoveries ON samples(type,received);
 """
-FLAGS = {"workers": "BEMESH_PUBLIC_WORKERS", "compute": "BEMESH_COMPUTE_RANKING", "wardrive": "BEMESH_WARDRIVE_RANKING"}
+# The compute standings have no flag of their own: they are always on with the pilot.
+FLAGS = {"workers": "BEMESH_PUBLIC_WORKERS", "wardrive": "BEMESH_WARDRIVE_RANKING"}
 PAGES = {"/workers": "workers", "/classement-calcul": "compute", "/classement-wardriving": "wardrive"}
 API = "/api/community/v1"
 ASSETS = {"/community.js": ("community.js", "text/javascript"), "/community.css": ("community.css", "text/css")}
@@ -41,7 +42,11 @@ PERIODS = {"week", "month"}
 
 
 def enabled():
-    return {board for board, key in FLAGS.items() if environ.get(key) == "1"}
+    boards = {board for board, key in FLAGS.items() if environ.get(key) == "1"}
+    if environ.get("BEMESH_COMPUTE_ENABLED") == "1":
+        # Every worker is ranked: the compute standings follow the pilot, not a separate opt-in.
+        boards.add("compute")
+    return boards
 
 
 def period_range(period, now):
@@ -79,6 +84,9 @@ def nickname(value):
     name = unicodedata.normalize("NFKC", value).strip()
     if not re.fullmatch(r"[\w .-]{3,24}", name) or not any(c.isalnum() for c in name):
         raise QueueError(400, "Choisissez un pseudo de 3 à 24 caractères")
+    if name.casefold().startswith(("worker-", "wardriver-")):
+        # Reserved for the random aliases every worker is ranked under by default.
+        raise QueueError(400, "Ce préfixe est réservé aux alias automatiques")
     return name
 
 
@@ -87,6 +95,11 @@ def wardrive_identity(wardrive, secret, key):
     if name is None or name in wardrive.public_keys or list(wardrive.keys.values()).count(name) != 1:
         return None
     return hmac.digest(secret, b"bemesh-wardrive-score-v1\0" + key.encode(), "sha256").hex()
+
+
+def wardrive_alias(owner):
+    # Pseudonymous default name: derived from the keyed provenance hash, never from the key's name.
+    return "wardriver-" + owner[:8]
 
 
 def cell(lat, lon):
@@ -109,38 +122,30 @@ class Community:
             wardrive.score_identity = self.provenance
 
     def provenance(self, key):
-        owner = wardrive_identity(self.wardrive, self.secret, key)
-        if owner is None:
-            return None
-        try:
-            with self.store.connect() as conn:
-                active = conn.execute("SELECT 1 FROM profiles WHERE board='wardrive' AND owner=?", (owner,)).fetchone()
-                return owner if active else None
-        except (OSError,) + database.errors():
-            # Consent storage is optional for the existing radio ingestion.
-            return None
+        # Mandatory standings: every individual key is credited, without a sign-up step.
+        return wardrive_identity(self.wardrive, self.secret, key)
 
     def set_profile(self, board, token, value, withdraw):
         with self._cache_lock, self.store.connect(write=True) as conn:
+            if board not in ("compute", "wardrive"):
+                raise QueueError(404, "Classement inconnu")
+            if withdraw:
+                # Both standings are mandatory: a profile only renames, it never opts in or out.
+                raise QueueError(409, "Le classement est obligatoire : seul le pseudo peut être changé")
             if board == "compute":
-                owner = self.store.authenticate(conn, token, allow_closed=withdraw)["id"]
-            elif board == "wardrive":
+                owner = self.store.authenticate(conn, token)["id"]
+            else:
                 owner = wardrive_identity(self.wardrive, self.secret, token)
                 if owner is None:
                     raise QueueError(401, "Clé d’ingestion individuelle requise")
-            else:
-                raise QueueError(404, "Classement inconnu")
-            if withdraw:
-                conn.execute("DELETE FROM profiles WHERE board=? AND owner=?", (board, owner))
-            else:
-                name = nickname(value)
-                slug = name.casefold()
-                taken = conn.execute("SELECT owner FROM profiles WHERE board=? AND slug=?", (board, slug)).fetchone()
-                if taken and taken["owner"] != owner:
-                    raise QueueError(409, "Ce pseudo est déjà utilisé")
-                conn.execute("INSERT INTO profiles(board,owner,nickname,slug,joined) VALUES (?,?,?,?,?)"
-                             " ON CONFLICT(board,owner) DO UPDATE SET nickname=excluded.nickname,slug=excluded.slug",
-                             (board, owner, name, slug, self.store.clock()))
+            name = nickname(value)
+            slug = name.casefold()
+            taken = conn.execute("SELECT owner FROM profiles WHERE board=? AND slug=?", (board, slug)).fetchone()
+            if taken and taken["owner"] != owner:
+                raise QueueError(409, "Ce pseudo est déjà utilisé")
+            conn.execute("INSERT INTO profiles(board,owner,nickname,slug,joined) VALUES (?,?,?,?,?)"
+                         " ON CONFLICT(board,owner) DO UPDATE SET nickname=excluded.nickname,slug=excluded.slug",
+                         (board, owner, name, slug, self.store.clock()))
             self._cache.clear()
 
     def workers(self):
@@ -162,12 +167,15 @@ class Community:
         start, end = period_range(period, now)
         if board == "compute":
             with self.store.connect() as conn:
+                # Mandatory standings: every non-revoked worker is ranked, under its chosen
+                # nickname or else its random alias. A validated unit counts once.
                 rows = conn.execute(
-                    "SELECT p.nickname,j.resource,COUNT(*) AS points FROM jobs j"
-                    " JOIN profiles p ON p.board='compute' AND p.owner=j.worker"
+                    "SELECT COALESCE(p.nickname,w.alias) AS nickname,j.resource,COUNT(*) AS points FROM jobs j"
                     " JOIN workers w ON w.id=j.worker AND w.status!='revoked'"
-                    " WHERE j.status='validated' AND j.ended>=? AND j.ended<? AND j.ended>=p.joined"
-                    " GROUP BY p.nickname,j.resource ORDER BY points DESC,p.nickname,j.resource LIMIT 500",
+                    " LEFT JOIN profiles p ON p.board='compute' AND p.owner=j.worker"
+                    " WHERE j.status='validated' AND j.ended>=? AND j.ended<?"
+                    " GROUP BY COALESCE(p.nickname,w.alias),j.resource"
+                    " ORDER BY points DESC,nickname,j.resource LIMIT 500",
                     (start, end))
                 scores = [dict(row) for row in rows]
         else:
@@ -184,10 +192,12 @@ class Community:
 
     def wardrive_scores(self, start, end):
         with self.store.connect() as conn:
-            profiles = {row["owner"]: (row["nickname"], row["joined"]) for row in conn.execute(
-                "SELECT owner,nickname,joined FROM profiles WHERE board='wardrive'")}
-        eligible = {wardrive_identity(self.wardrive, self.secret, key) for key in self.wardrive.keys}
-        profiles = {owner: value for owner, value in profiles.items() if owner in eligible}
+            names = {row["owner"]: row["nickname"] for row in conn.execute(
+                "SELECT owner,nickname FROM profiles WHERE board='wardrive'")}
+        # Every current individual key is ranked; a rotated or removed key drops out.
+        profiles = {owner: names.get(owner, wardrive_alias(owner))
+                    for owner in (wardrive_identity(self.wardrive, self.secret, key) for key in self.wardrive.keys)
+                    if owner}
         if not profiles:
             return []
         locations = defaultdict(set)
@@ -197,9 +207,7 @@ class Community:
                 "SELECT p.owner,s.received,s.ts,s.lat,s.lon FROM wardrive_score_samples p JOIN samples s ON s.id=p.sample_id"
                 " WHERE s.type='DISC' AND s.via IN ('custom','native') AND s.received>=? AND s.received<?"
                 " AND s.ts>=? AND s.ts<? AND s.ok IN (0,1)", (start, end, start, end)):
-                profile = profiles.get(row["owner"])
-                if (profile and min(row["received"], row["ts"]) >= profile[1]
-                        and contains("be", "", (row["lat"], row["lon"]))):
+                if row["owner"] in profiles and contains("be", "", (row["lat"], row["lon"])):
                     locations[row["owner"]].add(cell(row["lat"], row["lon"]))
             locations = {owner: grids for owner, grids in locations.items() if len(grids) >= MIN_CELLS}
             if not locations:
@@ -213,7 +221,7 @@ class Community:
                 if (grid in days and len(days[grid]) < 2
                         and contains("be", "", (row["lat"], row["lon"]))):
                     days[grid].add(int(row["ts"] // 86400))
-        scores = [{"nickname": profiles[owner][0], "points": sum(3 - min(2, len(days[g])) for g in grids)}
+        scores = [{"nickname": profiles[owner], "points": sum(3 - min(2, len(days[g])) for g in grids)}
                   for owner, grids in locations.items()]
         return sorted(scores, key=lambda score: (-score["points"], score["nickname"]))[:500]
 
