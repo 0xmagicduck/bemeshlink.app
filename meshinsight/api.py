@@ -6,8 +6,10 @@ import hmac
 import ipaddress
 import json
 import math
+from collections import deque
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import takewhile
 from time import time
 from pathlib import Path
 from os import environ, fstat
@@ -194,7 +196,7 @@ class LiveFeed:
             self.conn = database.Postgres(schema, readonly=True)
         else:
             import sqlite3
-            self.conn = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=10)
+            self.conn = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=10, check_same_thread=False)
             self.conn.row_factory = sqlite3.Row
 
     def close(self):
@@ -232,6 +234,69 @@ class LiveFeed:
             "source": "mqtt" if r["source"].startswith("mqtt:") else "collector",
             "type": decoder.PAYLOAD_NAMES.get(r["payload_type"]),
         } for r in rows]
+
+
+class SharedFeed:
+    """One LiveFeed for every SSE stream of a store: the rows are read once per poll into a
+    buffer all streams read, so N viewers cost one connection and one query a poll, not N.
+    The buffer holds every row with ``id > floor``; a stream behind it falls back to a direct query."""
+
+    KEEP, BATCH = 1000, 500
+
+    def __init__(self, path, poll):
+        self.path, self.poll = path, poll
+        self.lock = Lock()
+        self._reset()
+
+    def _reset(self):
+        feed, self.feed = getattr(self, "feed", None), None
+        if feed is not None:
+            feed.close()
+        self.rows, self.top, self.floor, self.fetched = deque(), 0, 0, 0.0
+
+    def _call(self, work):
+        with self.lock:
+            try:
+                if self.feed is None:
+                    self.feed = LiveFeed(self.path)
+                    self.top = self.floor = self.feed.latest_id()
+                return work(self.feed)
+            except BaseException:
+                self._reset()      # the next call reconnects, and every stream is told to reconnect
+                raise
+
+    def _refresh(self, feed):
+        now = time()
+        if now - self.fetched < self.poll / 2:
+            return
+        self.fetched = now
+        for packet in feed.since(self.top, self.BATCH):
+            self.rows.append(packet)
+            self.top = packet["id"]
+        while len(self.rows) > self.KEEP:
+            self.floor = self.rows.popleft()["id"]
+
+    def latest_id(self):
+        def work(feed):
+            self._refresh(feed)
+            return self.top
+        return self._call(work)
+
+    def recent(self, through_id, limit=50):
+        return self._call(lambda feed: feed.recent(through_id, limit))
+
+    def since(self, last_id, limit=100):
+        def work(feed):
+            self._refresh(feed)
+            if last_id < self.floor:
+                return feed.since(last_id, limit)
+            fresh = list(takewhile(lambda packet: packet["id"] > last_id, reversed(self.rows)))
+            return fresh[::-1][:limit]
+        return self._call(work)
+
+    def close(self):
+        with self.lock:
+            self._reset()
 
 
 class RateLimiter:
@@ -615,6 +680,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     if live_max <= 0:
         raise ValueError("MESHINSIGHT_LIVE_MAX_STREAMS must be a positive integer")
     live_state = {"streams": 0, "lock": Lock()}
+    live_feeds = {name: SharedFeed(path, live_poll) for name, path in live_stores.items()}
 
     docs = {"api.html": render_api("fr", brand=brand).encode("utf-8"),
             "api.en.html": render_api("en", brand=brand).encode("utf-8")}
@@ -641,6 +707,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 pass
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 30    # a stalled client must not hold its thread: every body read and write is bounded
+
         def do_GET(self):
             self._read()
 
@@ -998,10 +1066,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     live_state["streams"] -= 1
 
         def _stream_live(self):
-            feeds = {}
+            feeds = live_feeds
             try:
-                for name, path in live_stores.items():
-                    feeds[name] = LiveFeed(path)
                 latest = {name: feed.latest_id() for name, feed in feeds.items()}
                 stream, *parts = self.headers.get("Last-Event-ID", "").split(":")
                 cursors = [int(value) for value in parts
@@ -1015,8 +1081,6 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     for name, feed in feeds.items() for packet in feed.recent(latest[name])
                 ]
             except Exception:
-                for feed in feeds.values():
-                    feed.close()
                 self._respond(503, {"error": "Live feed unavailable"}, headers={"Retry-After": "5"})
                 return
 
@@ -1070,9 +1134,6 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             except Exception:
                 # A database failure must close the stream so EventSource can reconnect.
                 self.log_error("Live database read failed")
-            finally:
-                for feed in feeds.values():
-                    feed.close()
 
         def _read(self, head=False):
             try:
@@ -1185,3 +1246,5 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             server.serve_forever()
         finally:
             stopped.set()
+            for feed in live_feeds.values():
+                feed.close()
