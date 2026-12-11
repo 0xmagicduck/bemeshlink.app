@@ -51,7 +51,8 @@ MAX_TOTAL_ATTEMPTS = 9
 QUOTA = {"trusted": 1000, "volunteer": 600}
 ENROLL_PER_HOUR = 60
 STALE = 3600
-CAPACITY = {"cpu": 2, "gpu": 1}
+# Simultaneous leases per resource across the fleet (one lease per worker at a time).
+CAPACITY = {"cpu": 16, "gpu": 4}
 BUCKET = 60
 CREDENTIAL = re.compile(r"[a-f0-9]{32}\.[A-Za-z0-9_-]{43}")
 JOB_ID = re.compile(r"[a-f0-9]{64}")
