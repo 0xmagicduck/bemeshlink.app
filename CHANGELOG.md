@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.46.0 — Installation des workers en une commande
+
+- `deploy/compute/install-worker.sh` installe un worker bénévole avec `curl … | sh` : il lit le domaine et l'hôte du Space sur `/api/compute/v1/bootstrap`, s'inscrit seul et lance le conteneur isolé. Le mode `--fleet` le déploie sur plusieurs machines par SSH.
+- `POST /api/compute/v1/enroll` délivre un jeton bénévole CPU uniquement quand le propriétaire a ouvert le mode communautaire, avec limites par IP et par heure. Les workers GPU et de confiance restent sur invitation.
+
 ## 2.45.0 — Workers et classements communautaires
 
 - Page Workers par alias avec états décalés et compteurs agrégés.
