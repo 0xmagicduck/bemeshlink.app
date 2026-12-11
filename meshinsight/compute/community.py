@@ -78,6 +78,34 @@ def migrate(store, wardrive_store=None):
                                  if wardrive_store.schema else statement)
 
 
+def backfill(wardrive, secret):
+    """Credit past direct discoveries of every individual key (standings became mandatory in 2.47).
+
+    Samples already carry the key's contributor name; only keys whose name is unique and not a
+    shared public key are attributed, exactly as at ingestion. Idempotent."""
+    owners = {}
+    for key, name in wardrive.keys.items():
+        owner = wardrive_identity(wardrive, secret, key)
+        if owner:
+            owners[name] = owner
+    if not owners:
+        return 0
+    store = wardrive.store
+    added = 0
+    with store.lock, store.conn as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if store.schema:
+            conn.execute("SET LOCAL search_path TO wardrive, pg_temp")
+        for name, owner in owners.items():
+            cursor = conn.execute(
+                "INSERT INTO wardrive_score_samples(sample_id,owner) SELECT s.id,? FROM samples s"
+                " WHERE s.contributor=? AND s.type='DISC' AND s.via IN ('custom','native')"
+                " AND NOT EXISTS (SELECT 1 FROM wardrive_score_samples p WHERE p.sample_id=s.id)",
+                (owner, name))
+            added += max(0, getattr(cursor, "rowcount", 0) or 0)
+    return added
+
+
 def nickname(value):
     if not isinstance(value, str):
         raise QueueError(400, "Pseudo requis")
@@ -120,6 +148,13 @@ class Community:
             if wardrive is None or not isinstance(secret, bytes) or len(secret) < 43:
                 raise ValueError("Le classement wardriving requiert l’ingestion et un secret de provenance")
             wardrive.score_identity = self.provenance
+            try:
+                added = backfill(wardrive, secret)
+                if added:
+                    print(f"Classement wardriving : {added} découvertes antérieures attribuées", flush=True)
+            except Exception as exc:  # noqa: BLE001 - never block the API start on a catch-up
+                # The ingestion keeps working; the next start retries.
+                print(f"Classement wardriving : rattrapage impossible ({exc})", flush=True)
 
     def provenance(self, key):
         # Mandatory standings: every individual key is credited, without a sign-up step.
@@ -154,7 +189,8 @@ class Community:
             rows = conn.execute(
                 "SELECT w.alias,(SELECT state FROM worker_activity a WHERE a.worker=w.id AND a.bucket<=?"
                 " AND a.bucket>=? ORDER BY bucket DESC LIMIT 1) AS state FROM workers w"
-                " WHERE w.visible=1 AND w.created<? AND w.status!='revoked'"
+                # Every worker is public under its random alias, like the mandatory standings.
+                " WHERE w.created<? AND w.status!='revoked'"
                 " ORDER BY w.alias LIMIT 1000", (cutoff, cutoff - 1, (cutoff + 1) * BUCKET))
             workers = [{"alias": row["alias"], "state": row["state"] or "offline"} for row in rows]
             row = conn.execute("SELECT counts FROM queue_activity WHERE bucket<=? ORDER BY bucket DESC LIMIT 1",

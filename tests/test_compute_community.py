@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from meshinsight.compute.community import API, Community, enabled, migrate, period_range
+from meshinsight.compute.community import API, Community, backfill, enabled, migrate, period_range
 from meshinsight.compute.store import BUCKET, QueueError
 from meshinsight.wardrive import Wardrive, WardriveStore
 from tests.test_compute import QueueFixture, call, http_servers
@@ -22,25 +22,28 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         self.wardrive = Wardrive(ward_store, {self.key: "solo", self.other: "other"},
                                  {"name": "Belgique", "code": "BEL", "lat": 50.85, "lon": 4.35, "radius_km": 200},
                                  public_keys=["public-demo"])
+        migrate(self.store, ward_store)
         self.boards = Community(self.store, {"workers", "compute", "wardrive"}, self.wardrive, b"w" * 43,
                                 self.service.worker_host)
-        migrate(self.store, ward_store)
 
     def test_worker_public_projection_is_delayed_and_does_not_expose_private_fields(self):
         token = self.store.invite("trusted", "cpu", visible=True)["token"]
+        self.store.invite("trusted", "cpu", visible=False)
         self.enqueue("do not expose", public=False)
         self.store.claim(token)
         self.assertEqual(self.boards.workers()["workers"], [])
         self.now += BUCKET * 2
         public = self.boards.workers()
         self.assertEqual(set(public), {"workers", "tasks", "updated_at"})
-        self.assertEqual(len(public["workers"]), 1)
-        self.assertEqual(set(public["workers"][0]), {"alias", "state"})
-        self.assertEqual(public["workers"][0]["state"], "occupied")
+        # All non-revoked workers are listed, hidden-at-invitation ones included.
+        self.assertEqual(len(public["workers"]), 2)
+        self.assertEqual({tuple(sorted(w)) for w in public["workers"]}, {("alias", "state")})
+        mine = next(w for w in public["workers"] if w["alias"] == self.alias(token))
+        self.assertEqual(mine["state"], "occupied")
         self.assertEqual(set(public["tasks"][0]), {"category", "status", "count"})
         self.assertNotIn(token.split(".")[0], json.dumps(public))
         self.now += BUCKET * 3
-        self.assertEqual(self.boards.workers()["workers"][0]["state"], "offline")
+        self.assertEqual({w["state"] for w in self.boards.workers()["workers"]}, {"offline"})
 
     def alias(self, token):
         with self.store.connect() as conn:
@@ -122,6 +125,19 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         with self.assertRaises(QueueError):
             self.boards.set_profile("wardrive", self.key, "wardriver-12345678", False)
         self.assertTrue(self.wardrive.store.stats()["samples"])
+
+    def test_past_discoveries_of_individual_keys_are_credited_once(self):
+        now = self.now + 60
+        # Ingested before the mandatory standings: no provenance recorded at the time.
+        self.wardrive.score_identity = None
+        self.wardrive.custom(self.key, {"data": [self.sample(now, lon) for lon in (4.32, 4.36, 4.40)]}, now=now)
+        self.wardrive.custom("public-demo", {"data": [self.sample(now, lon) for lon in (4.50, 4.54, 4.58)]}, now=now)
+        self.assertEqual(self.boards.wardrive_scores(now - 3600, now + 86400), [])
+        self.assertEqual(backfill(self.wardrive, b"w" * 43), 3)
+        self.assertEqual(backfill(self.wardrive, b"w" * 43), 0)
+        scores = self.boards.wardrive_scores(now - 3600, now + 86400)
+        self.assertEqual([score["points"] for score in scores], [9])
+        self.assertRegex(scores[0]["nickname"], r"^wardriver-")
 
     def test_native_attribution_requires_the_named_key_to_match_the_session(self):
         self.boards.set_profile("wardrive", self.key, "Sortie directe", False)
