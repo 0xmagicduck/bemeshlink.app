@@ -83,9 +83,12 @@ def engine_for(resource):
     return accel.backend("gpu" if resource == "gpu" else "cpu")
 
 
+GPU_SLOTS = 4                  # leases in flight per GPU: one computes while the others talk to the coordinator
+
+
 def default_slots(resource, cores, memory):
     if resource == "gpu":
-        return 2
+        return GPU_SLOTS
     return max(1, min(cores, (memory - BASE_MB) // SLOT_MB, MAX_SLOTS))
 
 
@@ -158,14 +161,18 @@ class Worker:
         cores = worker_count()
         self.memory = memory_mb()
         self.slots = max(1, min(MAX_SLOTS, slots or default_slots(resource, cores, self.memory)))
-        # Parallel slots take one core each; a single slot spreads the compiled forest on all of them.
-        self.threads = 1 if self.slots > 1 else cores
+        # Parallel CPU slots take one core each; a single slot spreads the compiled forest on all of
+        # them. GPU slots take turns, so the one computing may use every core.
+        self.threads = cores if resource == "gpu" or self.slots == 1 else 1
         self.caps = {"slots": self.slots, "version": __version__, "arch": platform.machine()[:40],
                      "cores": cores, "memory_mb": self.memory, "engine": self.engine_name(),
                      "kernels": {grid.CATEGORY: grid.KERNEL} if self.backend is not None else {}}
         self.cache = BlobCache(cache if cache is not None else os.environ.get("BEMESH_WORKER_CACHE", "/cache"))
         self.snapshots = {}
         self.snapshot_lock = Lock()
+        # A GPU computes one tile at a time anyway: its slots share one engine (one copy of the
+        # map in video memory), and only the network round trips of the others overlap.
+        self.gpu_lock = Lock()
         self.legacy = False          # a 2.47 coordinator refuses capabilities
 
     def engine_name(self):
@@ -239,8 +246,11 @@ class Worker:
             if self.backend is None:
                 raise ValueError("Moteur de tableaux indisponible")
             task, snap = self.snapshot(job)
-            values = snap.compute(task["rows"], self.backend, slot, self.threads,
-                                  chunk=None if self.backend.gpu else CHUNK)
+            if self.backend.gpu:
+                with self.gpu_lock:
+                    values = snap.compute(task["rows"], self.backend, 0, self.threads)
+            else:
+                values = snap.compute(task["rows"], self.backend, slot, self.threads, chunk=CHUNK)
             if len(values) != task["cells"]:
                 raise ValueError("Découpage de la tuile différent")
             return grid.encode_values(values), grid.points(task["cells"]), task["cells"]

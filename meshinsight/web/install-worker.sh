@@ -236,7 +236,7 @@ if [ "$RESOURCE" != gpu ]; then
   summary="CPU: $slots slot(s) on $cpus core(s), ${memory} MB"
 fi
 if [ "$gpu" = 1 ]; then
-  run_worker bemeshlink-worker-gpu gpu bemeshlink-worker:gpu 1 3072 2 --gpus all -e CUPY_CACHE_DIR=/cache/cupy
+  run_worker bemeshlink-worker-gpu gpu bemeshlink-worker:gpu 2 3072 4 --gpus all -e CUPY_CACHE_DIR=/cache/cupy
   summary="${summary:+$summary; }GPU: $(nvidia-smi -L 2>/dev/null | head -n 1 | cut -d'(' -f1)"
 fi
 

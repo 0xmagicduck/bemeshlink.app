@@ -10,7 +10,7 @@ from unittest.mock import patch
 from meshinsight import accel
 from meshinsight.compute import coordinator, grid
 from meshinsight.compute.community import Community, migrate as migrate_community
-from meshinsight.compute.store import STRIKES, QueueError, Store
+from meshinsight.compute.store import QueueError, Store
 from meshinsight.compute.worker import BlobCache, Worker, default_slots
 from tests import test_coverage as cov_fixtures
 
@@ -117,21 +117,28 @@ print("ok")
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertIn("ok", done.stdout)
 
-    def test_postgres_connections_are_capped_per_process(self):
+    def test_postgres_connections_are_capped_per_process_and_reused(self):
         import threading
+        from types import SimpleNamespace
         from meshinsight.compute import store as store_module
 
         class Fake:
             opened = 0
+            created = 0
 
             def __init__(self, *args, **kwargs):
                 Fake.opened += 1
+                Fake.created += 1
+                self.in_transaction = False
+                self.db = SimpleNamespace(closed=False, info=SimpleNamespace(transaction_status=0))
 
             def execute(self, *args):
                 return []
 
             def close(self):
-                Fake.opened -= 1
+                if not self.db.closed:
+                    Fake.opened -= 1
+                self.db.closed = True
 
             def __enter__(self):
                 return self
@@ -140,19 +147,29 @@ print("ok")
                 return False
 
         with patch.object(store_module, "_DB_SLOTS", threading.BoundedSemaphore(1)), \
+                patch.object(store_module, "_DB_POOL", []), \
                 patch.object(store_module, "DB_WAIT", 0.05), \
                 patch.object(store_module.database, "Postgres", Fake):
             queue = Store()
-            with queue.connect():
-                with self.assertRaises(QueueError) as busy:
+            with queue.connect() as first:
+                with self.assertRaises(QueueError) as busy:      # the cap: one at a time here
                     with queue.connect():
                         pass
                 self.assertEqual(busy.exception.status, 503)
-            with queue.connect():                         # released on exit
-                self.assertEqual(Fake.opened, 1)
-            with queue.session(), queue.connect(write=True):   # the pinned one counts once
-                self.assertEqual(Fake.opened, 1)
-            self.assertEqual(Fake.opened, 0)
+            with queue.connect(write=True) as again:             # reused: no new TLS handshake
+                self.assertIs(again, first)
+            self.assertEqual(Fake.created, 1)
+            with self.assertRaises(ValueError):                  # an error leaves it reusable
+                with queue.connect():
+                    raise ValueError("boom")
+            first.db.closed = True                               # dropped by the server: replaced
+            Fake.opened -= 1
+            with queue.connect() as fresh:
+                self.assertIsNot(fresh, first)
+            self.assertEqual(Fake.created, 2)
+            with queue.session(), queue.connect(write=True):     # the pinned one counts once
+                pass
+            self.assertEqual(Fake.opened, 1)                     # only the pooled one stays open
 
     def test_relay_reaches_the_space_inside_digitalocean_only(self):
         from ipaddress import ip_address
@@ -174,7 +191,7 @@ print("ok")
         self.assertEqual(default_slots("cpu", 4, 1728), 4)
         self.assertEqual(default_slots("cpu", 4, 400), 1)
         self.assertEqual(default_slots("cpu", 64, 1 << 20), 32)
-        self.assertEqual(default_slots("gpu", 16, 32768), 2)
+        self.assertEqual(default_slots("gpu", 16, 32768), 4)
 
     def test_blob_cache_keeps_verified_blobs_on_disk(self):
         digest, raw = grid.pack({"terrain": list(range(100))})
@@ -258,7 +275,7 @@ class CommunityMap(unittest.TestCase):
         self.assertEqual(workers[self.cheat.split(".")[0]]["strikes"], 1)
         self.assertEqual(workers[self.honest.split(".")[0]]["verified"], 3)
 
-    def test_late_results_lose_nothing_and_cheats_get_suspended(self):
+    def test_late_results_lose_nothing_and_cheats_are_counted_not_suspended(self):
         self.store.claim(self.honest, self.caps)
         ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells)
         held = self.store.claim(self.honest, self.caps)       # never returned before the map ends
@@ -267,15 +284,17 @@ class CommunityMap(unittest.TestCase):
             self.store.submit(self.honest, held["id"], held["lease"], grid.encode_values([0.5]), self.spaces.put)
         self.assertEqual(self.distributor.stats["community_tiles"], 0)
         self.assertIsNone(self.store.claim(self.honest, self.caps))   # nothing left queued
-        # Strikes: a second map, the cheat lies three times and is suspended.
+        # Strikes: a second map, the cheat lies three times. Each lie is counted and recomputed,
+        # but nobody is suspended automatically: that is the owner's call in /admin.
         self.now += 60
         self.reach.learned.shift += 0.5
         ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells)
-        self.volunteer(self.cheat, STRIKES, lie=True)
+        self.volunteer(self.cheat, 3, lie=True)
         self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=self.distributor)
-        with self.assertRaisesRegex(QueueError, "Jeton invalide"):
-            self.store.claim(self.cheat, self.caps)
-        self.assertIn("auto-suspend", [row["action"] for row in self.store.dashboard()["audit"]])
+        workers = {w["id"]: w for w in self.store.dashboard()["workers"]}
+        self.assertEqual(workers[self.cheat.split(".")[0]]["strikes"], 3)
+        self.assertEqual(workers[self.cheat.split(".")[0]]["status"], "active")
+        self.assertNotIn("auto-suspend", [row["action"] for row in self.store.dashboard()["audit"]])
 
     def test_a_failed_analysis_closes_its_tiles_and_maintenance_forgets_them(self):
         self.store.claim(self.honest, self.caps)

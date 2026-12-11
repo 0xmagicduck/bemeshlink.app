@@ -9,7 +9,8 @@
 # the code again and restarts the workers.
 #
 # Options (env, all optional): BEMESH_REF (main), BEMESH_REPO, BEMESH_WORKER_ORIGIN,
-# BEMESH_WORKER_SLOTS (per GPU, default 2), BEMESH_VAST_CPU=1 (also a CPU worker on the spare cores).
+# BEMESH_WORKER_SLOTS (per GPU; empty: the worker's default, 4 leases in flight sharing the card),
+# BEMESH_VAST_CPU=1 (also a CPU worker on the cores the instance is granted).
 set -euo pipefail
 
 REPO="${BEMESH_REPO:-0xmagicduck/bemeshlink.app}"
@@ -98,9 +99,11 @@ chown -R bemesh "$DATA/cache"
 start() {  # kind:gpu-index; sets $started to the worker's pid
   local kind="${1%%:*}" gpu="${1##*:}" token cores slots
   if [ "$kind" = gpu ]; then
-    token="$DATA/token-gpu-$gpu"; slots="${BEMESH_WORKER_SLOTS:-2}"
+    token="$DATA/token-gpu-$gpu"; slots="${BEMESH_WORKER_SLOTS:-}"
   else
-    token="$DATA/token-cpu"; cores="$(nproc)"
+    # The cores Vast grants (cgroup quota), not nproc: the host's 56 cores are not all ours.
+    token="$DATA/token-cpu"
+    cores="$(PYTHONPATH="$APP" "$VENV/bin/python" -c 'from meshinsight.parallel import worker_count; print(worker_count())' 2>/dev/null || nproc)"
     slots=$(( cores > gpus ? cores - gpus : 1 ))     # one core stays with each GPU worker
   fi
   (cd "$APP" && exec setpriv --reuid bemesh --regid bemesh --init-groups env -i \
