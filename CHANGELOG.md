@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.50.1 — API : clients lents et flux en direct
+
+- Les connexions de l'API (`serve`) expirent après 30 s d'inactivité. Un client qui n'envoie pas son corps ou ne lit pas la réponse ne garde plus un thread indéfiniment.
+- Le flux en direct (`/api/v1/live`) partage une connexion à la base et une requête par sondage entre tous les spectateurs (tampon de 1000 paquets), au lieu d'une connexion et d'une requête par seconde pour chacun. Un flux en retard sur le tampon relit directement la base.
+
 ## 2.50.0 — Salle de contrôle
 
 - Administration : la page `/admin` devient une salle de contrôle. Une ligne de synthèse dit si tout fonctionne ou liste les points à vérifier (service en retard, worker silencieux depuis plus de 3 min, tâches en échec ou en quarantaine). Chaque worker est une unité de rack avec ses slots allumés tant qu'une tâche y tourne, sa machine, ses tuiles vérifiées et ses fautes ; les révoqués sont repliés à part.

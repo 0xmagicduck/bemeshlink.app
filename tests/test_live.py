@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from meshinsight.api import LIVE_PATH, LiveFeed, Snapshot, serve
+from meshinsight.api import LIVE_PATH, LiveFeed, SharedFeed, Snapshot, serve
 from meshinsight.cli import live_collect, main
 from meshinsight.store import Store
 
@@ -220,6 +220,40 @@ class TestLiveFeed(unittest.TestCase):
         self.assertEqual([p["id"] for p in feed.since(2)], [3])
         self.assertEqual(feed.since(3), [])
         self.assertEqual([p["id"] for p in feed.recent(3, limit=2)], [2, 3])
+
+    def test_shared_feed_serves_many_streams_with_one_query_per_poll(self):
+        shared = SharedFeed(self.db_path, 60)
+        self.addCleanup(shared.close)
+        seed_packet(self.db_path, "00" * 32)
+        self.assertEqual(shared.latest_id(), 1)
+        seed_packet(self.db_path, "11" * 32)
+        seed_packet(self.db_path, "22" * 32)
+        shared.fetched = 0.0      # the poll interval has elapsed
+        reads = []
+        original = LiveFeed.since
+
+        def counted(feed, last_id, limit=100):
+            reads.append(last_id)
+            return original(feed, last_id, limit)
+
+        with patch.object(LiveFeed, "since", counted):
+            seen = [[p["id"] for p in shared.since(1)] for _ in range(50)]
+            self.assertEqual(shared.since(2)[0]["id"], 3)
+            self.assertEqual([p["id"] for p in shared.since(1, limit=1)], [2])
+            self.assertEqual(shared.since(3), [])
+        self.assertEqual(seen, [[2, 3]] * 50)
+        self.assertEqual(reads, [1])
+
+    def test_shared_feed_reads_directly_behind_its_buffer(self):
+        for i in range(3):
+            seed_packet(self.db_path, f"{i:064x}")
+        shared = SharedFeed(self.db_path, 0.01)
+        self.addCleanup(shared.close)
+        self.assertEqual(shared.latest_id(), 3)
+        seed_packet(self.db_path, "33" * 32)
+        time.sleep(0.02)
+        self.assertEqual([p["id"] for p in shared.since(3)], [4])
+        self.assertEqual([p["id"] for p in shared.since(1)], [2, 3, 4])
 
     def test_journal_prune_preserves_the_sqlite_cursor(self):
         seed_packet(self.db_path, "aa" * 32)
