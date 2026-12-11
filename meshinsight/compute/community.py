@@ -221,7 +221,8 @@ class Community:
                     " GROUP BY COALESCE(p.nickname,w.alias),w.resource"
                     " ORDER BY points DESC,nickname,w.resource LIMIT 500",
                     (start, end))
-                scores = [dict(row) for row in rows]
+                # PostgreSQL sums integers as NUMERIC (Decimal), which JSON cannot carry.
+                scores = [{**row, "points": int(row["points"])} for row in map(dict, rows)]
         else:
             key = (board, start)
             with self._cache_lock:

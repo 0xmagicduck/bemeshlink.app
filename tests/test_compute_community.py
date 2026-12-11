@@ -79,6 +79,23 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         self.store.control("revoke", worker.split(".")[0], None)
         self.assertEqual(self.boards.standings("compute", "week")["scores"], [])
 
+    def test_postgres_point_sums_stay_json_integers(self):
+        # PostgreSQL returns SUM(cost) as NUMERIC: the board must still serialise it.
+        from contextlib import contextmanager
+        from decimal import Decimal
+
+        class Conn:
+            def execute(self, *args):
+                return [{"nickname": "worker-x", "resource": "cpu", "points": Decimal(15)}]
+
+        @contextmanager
+        def connect(*args, **kwargs):
+            yield Conn()
+
+        with patch.object(self.store, "connect", connect):
+            scores = self.boards.standings("compute", "week")["scores"]
+        self.assertEqual(json.loads(json.dumps(scores)), [{"nickname": "worker-x", "resource": "cpu", "points": 15}])
+
     def test_compute_board_follows_the_pilot(self):
         with patch.dict("os.environ", {"BEMESH_COMPUTE_ENABLED": "1", "BEMESH_COMPUTE_RANKING": "0"}, clear=False):
             self.assertIn("compute", enabled())
