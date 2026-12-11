@@ -98,7 +98,8 @@ class Pure(unittest.TestCase):
 
     def test_slots_follow_cores_and_memory(self):
         self.assertEqual(default_slots("cpu", 4, 8192), 4)
-        self.assertEqual(default_slots("cpu", 4, 640), 2)         # a 1 GB Raspberry Pi's container
+        self.assertEqual(default_slots("cpu", 4, 665), 1)         # a 1 GB Raspberry Pi's container
+        self.assertEqual(default_slots("cpu", 4, 1728), 4)
         self.assertEqual(default_slots("cpu", 4, 400), 1)
         self.assertEqual(default_slots("cpu", 64, 1 << 20), 32)
         self.assertEqual(default_slots("gpu", 16, 32768), 2)

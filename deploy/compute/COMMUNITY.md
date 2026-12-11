@@ -40,11 +40,11 @@ Le site sert le script en texte brut sur `https://bemeshlink.app/worker-install`
 | Ressource | Réglage |
 | --- | --- |
 | CPU | tous les cœurs (`BEMESH_WORKER_CPUS` pour en garder), au poids CPU le plus bas (`--cpu-shares 2`, processus en `SCHED_IDLE`) : le worker ne prend que le temps libre ; un cœur est laissé au GPU s'il y en a un |
-| RAM | 65 % au plus (`BEMESH_WORKER_MEMORY_MB`), un slot par cœur à raison de 320 Mio + 160 Mio par slot ; 700 Mio minimum |
+| RAM | 65 % au plus (`BEMESH_WORKER_MEMORY_MB`), un slot par cœur à raison de 320 Mio + 320 Mio par slot ; 700 Mio minimum |
 | GPU | une carte NVIDIA que Docker sait passer au conteneur (NVIDIA Container Toolkit, ou Docker Desktop sous WSL) reçoit un second worker GPU, avec son propre jeton |
 | Architecture | amd64 ou arm64 ; un système 32 bits est refusé avec la marche à suivre (NumPy n'y a pas de paquets) |
 
-**Raspberry Pi.** Pi 3, 4, 5 ou Zero 2 W sous un système 64 bits (Raspberry Pi OS 64 bits, Ubuntu arm64) : la même commande suffit. L'image embarque NumPy et Numba (paquets arm64), soit environ 75 cellules par seconde et par cœur sur un cœur rapide d'ordinateur portable et quelques dizaines sur un Pi 5. Un Pi de 1 Go fait tourner deux slots, un Pi de 4 ou 8 Go quatre. La première construction de l'image prend quelques minutes.
+**Raspberry Pi.** Pi 3, 4, 5 ou Zero 2 W sous un système 64 bits (Raspberry Pi OS 64 bits, Ubuntu arm64) : la même commande suffit. L'image embarque NumPy et Numba (paquets arm64), soit environ 30 cellules de la carte nationale (pas de 250 m) par seconde et par cœur rapide d'ordinateur portable, moins sur un Pi. Un Pi de 1 Go fait tourner un slot, un Pi de 4 ou 8 Go quatre. La première construction de l'image prend quelques minutes.
 
 **Mises à jour.** Les tuiles de la carte ne vont qu'aux workers construits à partir du même code de propagation que le coordinateur (empreinte du noyau). Quand le coordinateur change de noyau, le worker le signale, et une vérification horaire (minuteur systemd, sinon crontab ; `BEMESH_WORKER_UPDATES=0` pour s'en passer) relance l'installateur, qui reconstruit seulement la couche du code. Le cache des blobs (`bemeshlink-worker-cache`) survit aux mises à jour.
 

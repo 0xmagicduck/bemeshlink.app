@@ -107,14 +107,14 @@ class WorkerInstallerTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         run = self.worker(calls)
         self.assertIn("--cpus 4 --cpu-shares 2 --memory 665m", run)
-        self.assertIn("BEMESH_WORKER_SLOTS=2", run)
+        self.assertIn("BEMESH_WORKER_SLOTS=1", run)
         self.assertNotIn("--gpus", run)
         self.assertFalse(any(call.startswith("run -d --name bemeshlink-worker-gpu") for call in calls))
         self.assertIn("token", files)
         self.assertIn("BEMESH_WORKER_RESOURCE='auto'", files["install.env"])
         self.assertIn("--needs-update", files["update.sh"])
         done, calls, _ = self.install(ncpu=4, mem_mb=8192)              # Raspberry Pi 5, 8 GB
-        self.assertIn("--memory 1088m", self.worker(calls))
+        self.assertIn("--memory 1728m", self.worker(calls))
         self.assertIn("BEMESH_WORKER_SLOTS=4", self.worker(calls))
 
     def test_a_gpu_gets_its_own_worker_and_keeps_a_core_to_feed_it(self):

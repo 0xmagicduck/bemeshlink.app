@@ -35,8 +35,10 @@ IDLE, BUSY, REFUSED, CLOSED, BACKOFF_MAX = 5, 0, 600, 60, 300
 # Measured on the national map: 32 cells at a time run as fast as 256 (74 cells/s on one core)
 # with an eighth of the working memory, so a CPU slot fits in 160 MB and a 1 GB Raspberry Pi
 # runs several. Every cell is independent: the chunk never changes a value.
-CHUNK = 32
-SLOT_MB = 160                  # one CPU slot's array engine and working arrays
+# Cells evaluated at once: on the national map (250 m terrain, 320-sample profiles) a slot peaks
+# at ~290 MB with 4 cells and ~840 MB with 32, for 4 % of speed.
+CHUNK = 4
+SLOT_MB = 320                  # one CPU slot's array engine and working arrays
 BASE_MB = 320                  # the process, Numba and the shared snapshot
 CACHE_MB = 1024
 

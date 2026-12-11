@@ -36,7 +36,7 @@ INSTALL_URL="${BEMESH_INSTALL_URL:-https://bemeshlink.app/worker-install}"
 DOCKER=docker
 # Measured on the national map (compute/worker.py): base process and snapshot, then one slot.
 BASE_MB=320
-SLOT_MB=160
+SLOT_MB=320
 
 die() { echo "install-worker: $*" >&2; exit 1; }
 sudo_cmd() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
