@@ -29,7 +29,7 @@ command -v vastai >/dev/null 2>&1 || { echo "vastai CLI missing: pip install vas
 
 url="https://raw.githubusercontent.com/$REPO/$REF/deploy/compute/vastai/onstart.sh"
 # Python, not curl: the image need not have curl.
-onstart="python3 -c \"import urllib.request; open('/root/bemeshlink-onstart.sh', 'wb').write(urllib.request.urlopen('$url', timeout=60).read())\" && bash /root/bemeshlink-onstart.sh"
+onstart="python3 -c \"import urllib.request; open('/root/bemeshlink-onstart.sh', 'wb').write(urllib.request.urlopen(urllib.request.Request('$url', headers={'User-Agent': 'BeMeshLink-worker'}), timeout=60).read())\" && bash /root/bemeshlink-onstart.sh"
 env="-e BEMESH_REPO=$REPO -e BEMESH_REF=$REF -e BEMESH_WORKER_ORIGIN=$ORIGIN"
 [ "${BEMESH_VAST_CPU:-0}" = 1 ] && env="$env -e BEMESH_VAST_CPU=1"
 

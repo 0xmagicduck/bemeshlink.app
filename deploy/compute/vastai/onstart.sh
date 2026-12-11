@@ -39,7 +39,8 @@ fetch_code() {  # the running code stays in place until the new one is complete
   if ! "$VENV/bin/python" - "$REPO" "$REF" "$tmp" <<'PY'
 import io, sys, tarfile, urllib.request
 repo, ref, dest = sys.argv[1:]
-raw = urllib.request.urlopen(f"https://codeload.github.com/{repo}/tar.gz/{ref}", timeout=60).read()
+raw = urllib.request.urlopen(urllib.request.Request(f"https://codeload.github.com/{repo}/tar.gz/{ref}",
+                             headers={"User-Agent": "BeMeshLink-worker (vast.ai)"}), timeout=60).read()
 with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
     members = [m for m in tar.getmembers() if "/meshinsight/" in m.name and (m.isfile() or m.isdir())]
     try:
@@ -68,7 +69,9 @@ import json, os, sys, urllib.request
 origin, resource, path = sys.argv[1:]
 request = urllib.request.Request(f"{origin}/api/compute/v1/enroll", method="POST",
                                  data=json.dumps({"resource": resource}).encode(),
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json",
+                                          # Cloudflare refuses Python's default User-Agent (403)
+                                          "User-Agent": "BeMeshLink-worker (vast.ai)"})
 token = json.load(urllib.request.urlopen(request, timeout=15))["token"]
 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 os.write(fd, token.encode()); os.close(fd)
