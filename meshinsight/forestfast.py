@@ -16,8 +16,7 @@ from .parallel import worker_count
 BLOCK = 64     # rows walked together tree by tree: the tree stays in L1 (+14 % on one core)
 
 
-@njit(parallel=True, cache=True, nogil=True)
-def _forest(X, feat, thr, nl, left, right, val, base, out):
+def _walk(X, feat, thr, nl, left, right, val, base, out):
     n = X.shape[0]
     nt = feat.shape[0]
     for b in prange((n + BLOCK - 1) // BLOCK):
@@ -40,6 +39,14 @@ def _forest(X, feat, thr, nl, left, right, val, base, out):
         out[a:e] = acc
 
 
+# Two compilations of the same walk. Numba's default "workqueue" threading layer aborts the
+# process when two Python threads enter a parallel region at once, which a worker's slots do:
+# a slot with one thread runs the serial one, which needs no threading layer at all. Only the
+# parallel one is cached: Numba's cache is keyed on the function, not on its flags.
+_serial = njit(nogil=True)(_walk)
+_parallel = njit(parallel=True, cache=True, nogil=True)(_walk)
+
+
 class Forest:
     """The forest in the kernel's layout: one row of ``width`` nodes per tree (feature -1 = leaf)."""
 
@@ -56,10 +63,14 @@ class Forest:
     def predict(self, X):
         X = np.ascontiguousarray(X, dtype=np.float64)
         out = np.empty(X.shape[0])
+        args = (X, self.feat, self.thr, self.nl, self.left, self.right, self.val, self.base, out)
+        if self.threads <= 1:
+            _serial(*args)
+            return out
         previous = get_num_threads()
         set_num_threads(self.threads)
         try:
-            _forest(X, self.feat, self.thr, self.nl, self.left, self.right, self.val, self.base, out)
+            _parallel(*args)
         finally:
             set_num_threads(previous)
         return out

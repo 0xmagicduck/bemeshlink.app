@@ -1,5 +1,6 @@
 """The community coverage map (compute/grid.py): exact tiles, secret checks, strikes, credit."""
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -81,6 +82,40 @@ class Pure(unittest.TestCase):
         order = grid.Distributor.endgame(parts, values, 1000, {1: 100.0, 3: 200.0})
         self.assertEqual(order, [4, 2, 3, 1])
         self.assertEqual(grid.Distributor.endgame(parts, values, 15, {1: 100.0, 3: 200.0}), [4, 2])
+
+    def test_slots_share_the_forest_without_a_threading_layer(self):
+        # Numba's default "workqueue" layer aborts the process when two threads enter a parallel
+        # region: a one-thread slot must use the serial walk, with the same sums.
+        try:
+            import numba  # noqa: F401
+        except ImportError:
+            self.skipTest("Numba missing")
+        import subprocess
+        import sys
+        code = """
+import threading, numpy as np
+from meshinsight.forestfast import Forest
+rng = np.random.default_rng(1)
+t, w = 40, 7
+feat = rng.integers(0, 5, (t, w)); feat[:, 3:] = -1
+left = np.tile(np.array([1, 3, 5, 0, 0, 0, 0]), (t, 1)); right = np.tile(np.array([2, 4, 6, 0, 0, 0, 0]), (t, 1))
+feat[:, 1:3] = rng.integers(0, 5, (t, 2))
+thr, nl, val = rng.normal(size=(t, w)), rng.integers(0, 2, (t, w)), rng.normal(size=(t, w))
+X = rng.normal(size=(5000, 5)); X[::7, 2] = np.nan
+one, many = Forest(feat, thr, nl, left, right, val, 0.5, workers=1), Forest(feat, thr, nl, left, right, val, 0.5, workers=4)
+ref = many.predict(X)
+out = {}
+ts = [threading.Thread(target=lambda k=k: out.__setitem__(k, [one.predict(X) for _ in range(20)][-1])) for k in range(4)]
+[x.start() for x in ts]; [x.join() for x in ts]
+assert all(np.array_equal(v, ref) for v in out.values()), "serial and parallel sums differ"
+print("ok")
+"""
+        with TemporaryDirectory() as cache:
+            env = {**os.environ, "NUMBA_THREADING_LAYER": "workqueue", "NUMBA_NUM_THREADS": "4",
+                   "NUMBA_CACHE_DIR": cache, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+            done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        self.assertIn("ok", done.stdout)
 
     def test_relay_reaches_the_space_inside_digitalocean_only(self):
         from ipaddress import ip_address
