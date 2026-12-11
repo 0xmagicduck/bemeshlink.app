@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS samples (
     power_w REAL, external_antenna INTEGER, radio_freq TEXT, iata TEXT, ok INTEGER, item_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_samples_ts ON samples(ts);
+CREATE INDEX IF NOT EXISTS ix_samples_received ON samples(received);
 CREATE TABLE IF NOT EXISTS hears (
     sample_id INTEGER NOT NULL, kind TEXT NOT NULL, hop TEXT, pubkey TEXT,
     snr REAL, rssi REAL, remote_snr REAL

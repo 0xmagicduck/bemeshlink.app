@@ -104,8 +104,36 @@ async function refresh() {
   table("#audit", ["Date", "Action", "Cible"], data.audit.map(entry => [date(entry.at), entry.action, entry.target]));
 }
 
-function update() {
-  refresh().catch(error => { statusLine.textContent = error.message; });
+async function refreshSite() {
+  const {report, reception, wardrive, scans} = await get("site");
+  const model = report.model ?? {};
+  const labels = {disabled: "Désactivé", unavailable: "Indisponible"};
+  const detail = (section, value) => labels[section.status] ?? value;
+  table("#site", ["Service", "État"], [
+    ["Rapport publié", detail(report, [
+      date(report.computed_at), report.version, report.score == null ? null : "score " + report.score,
+      report.compute_seconds == null ? null : report.compute_seconds + " s de calcul",
+    ].filter(Boolean).join(" · "))],
+    ["Collecte mesh", detail(reception, "Dernière réception " + date(reception.latest))],
+    ["Modèle radio", detail(report, [
+      model.ok ? (model.applied ? "Appliqué" : "Non appliqué") : "Indisponible",
+      model.trained == null ? null : "entraîné le " + date(model.trained), model.device, model.reason,
+    ].filter(Boolean).join(" · "))],
+    ["Wardriving · 24 h", detail(wardrive, wardrive.channels?.map(row =>
+      row.via + " · " + row.count + " relevés · " + date(row.latest)).join(" | ") || "Aucun relevé")],
+    ["Scans de rue", detail(scans, scans.counts?.map(row =>
+      (states[row.state] ?? row.state) + " · " + row.count).join(" | ") || "Aucun scan")],
+  ]);
+  document.querySelector("#site-status").textContent = "Actualisé à " + date(Date.now() / 1000);
+}
+
+async function update() {
+  await Promise.allSettled([
+    refresh().catch(error => { statusLine.textContent = error.message; }),
+    refreshSite().catch(error => {
+      document.querySelector("#site-status").textContent = "Échec de l’actualisation · " + error.message;
+    }),
+  ]);
+  setTimeout(update, 5000);
 }
 update();
-setInterval(update, 15000);

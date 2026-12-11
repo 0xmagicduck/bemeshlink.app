@@ -54,7 +54,7 @@ Le site sert le script en texte brut sur `https://bemeshlink.app/worker-install`
 
 ### La carte nationale calculée par la communauté
 
-Depuis la 2.48, les workers calculent pour de bon une partie de la carte de couverture nationale, l'étape la plus lourde de l'analyse (320 s sur 640 s au GPU de la maison) : `python -m meshinsight.compute cycle` (histogrammes que le coordinateur recalculait lui-même) n'est plus lancé en production et reste disponible comme contrôle manuel.
+Depuis la 2.49, les workers calculent pour de bon une partie de la carte de couverture nationale, l'étape la plus lourde de l'analyse (320 s sur 640 s au GPU de la maison) : `python -m meshinsight.compute cycle` (histogrammes que le coordinateur recalculait lui-même) n'est plus lancé en production et reste disponible comme contrôle manuel.
 
 1. Avec `BEMESH_COMPUTE_ENABLED=1` et `BEMESH_COMPUTE_COVERAGE=1`, et au moins un worker du même noyau vu dans les 10 dernières minutes, l'analyse nationale découpe la carte en tuiles de lignes entières (~1 500 cellules, `coverage-tile-v1`) au lieu de la calculer d'un bloc.
 2. Les entrées sont publiées une fois dans le Space, en blobs gzip adressés par SHA-256 : terrain, clutter (presque toujours déjà en cache chez les workers) et le modèle de la passe (modèle radio, répéteurs, forêt apprise, champ wardriving, ~270 Ko). Chaque tuile ne porte que ses lignes.
