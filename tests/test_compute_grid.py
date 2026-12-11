@@ -82,6 +82,15 @@ class Pure(unittest.TestCase):
         self.assertEqual(order, [4, 2, 3, 1])
         self.assertEqual(grid.Distributor.endgame(parts, values, 15, {1: 100.0, 3: 200.0}), [4, 2])
 
+    def test_relay_reaches_the_space_inside_digitalocean_only(self):
+        from ipaddress import ip_address
+        from meshinsight.compute.egress import reachable
+        self.assertTrue(reachable(ip_address("162.243.189.2")))
+        self.assertFalse(reachable(ip_address("10.110.15.254")))            # origin: public only
+        self.assertTrue(reachable(ip_address("10.110.15.254"), private=True))  # Space from a Droplet
+        for blocked in ("127.0.0.1", "169.254.169.254", "192.168.1.1", "172.17.0.1", "0.0.0.0", "::1"):
+            self.assertFalse(reachable(ip_address(blocked), private=True), blocked)
+
     def test_kernel_follows_the_propagation_code(self):
         self.assertRegex(grid.KERNEL, r"^[0-9a-f]{24}$")
         with patch.object(grid, "KERNEL_FILES", grid.KERNEL_FILES[:-1]):
