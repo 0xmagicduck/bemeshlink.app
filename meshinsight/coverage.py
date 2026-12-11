@@ -255,15 +255,22 @@ class Reach:
         }
 
     def grid(self, radius_km: float, step_km: float = GRID_KM, device: str = "street", quad: int = 3, *,
-             terrain: Terrain | None = None, max_samples: int | None = None, backend=False, workers: int | None = None) -> dict:
+             terrain: Terrain | None = None, max_samples: int | None = None, backend=False, workers: int | None = None,
+             distribute=None) -> dict:
         """P(reach) on a square grid over the region, one byte per cell (north row first): plain
         base64 up to RAW_GRID_CELLS cells, beyond zlib of the bytes with each row taken as its
         difference from the row above (``encoding`` "zlib-up"). With an array backend
         (accel.backend(), or ``backend``) every cell is computed at once (fastgrid.py), on
-        ``terrain`` when given (a finer map grid than the one the point check reads)."""
+        ``terrain`` when given (a finer map grid than the one the point check reads).
+        ``distribute`` (compute.grid.Distributor) shares the cells with the community workers; it
+        returns None, and the map is computed here, whenever it cannot."""
         backend = accel.backend() if backend is False else backend
         cells = self.grid_cells(radius_km, step_km)
-        values = self.grid_values(cells, device, quad, terrain, max_samples, backend, workers)
+        values = None
+        if distribute is not None:
+            values = distribute(self, radius_km, step_km, device, quad, terrain, max_samples, backend, cells)
+        if values is None:
+            values = self.grid_values(cells, device, quad, terrain, max_samples, backend, workers)
         return self.grid_result(radius_km, step_km, cells, values, device, quad, backend)
 
     def grid_cells(self, radius_km, step_km, rows=None):
@@ -433,7 +440,7 @@ def decode_grid(grid: dict) -> list[list[float | None]]:
 def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: dict | None = None,
           names: dict | None = None, clutter: Clutter | None = None, learned: dict | None = None,
           field: dict | None = None, terrain_map: Terrain | None = None, workers: int | None = None,
-          experiment=None) -> dict:
+          experiment=None, distribute=None) -> dict:
     """The report's coverage section, from the planner's published inputs. With an array backend
     the map is finer (map_step) and, given ``terrain_map``, drawn on that terrain (the Belgian
     landscape at full resolution) rather than on the report's own crop."""
@@ -455,7 +462,10 @@ def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: d
     engine = B.name if B is not None else "python"
     step, quad = map_step(radius_km, step, engine, cfg)
     grid = reach.grid(radius_km, step, quad=quad, terrain=terrain_map if B is not None else None,
-                      max_samples=(terrain_map.max_samples if terrain_map is not None else None), backend=B, workers=workers)
+                      max_samples=(terrain_map.max_samples if terrain_map is not None else None), backend=B, workers=workers,
+                      distribute=distribute)
+    if distribute is not None and getattr(distribute, "stats", None):
+        grid["community"] = distribute.stats
     if experiment:
         from .compute.experiment import save
         save(experiment, plan, reach, main, learned, field, terrain_map if B is not None else None,

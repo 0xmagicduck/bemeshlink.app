@@ -2,6 +2,14 @@ const statusLine = document.querySelector("#status");
 const states = {
   queued: "En attente", running: "En cours", validated: "Validée", failed: "Échouée",
   quarantined: "En quarantaine", active: "Actif", suspended: "Suspendu", revoked: "Révoqué",
+  submitted: "À vérifier", local: "Calculée par le site",
+};
+// What a 2.48 worker declares on claim: its slots, engine and machine.
+const machine = w => {
+  if (!w.caps) return "—";
+  const c = JSON.parse(w.caps);
+  return [c.slots + " slot(s)", c.engine, c.arch, c.cores + " cœurs", Math.round(c.memory_mb / 1024 * 10) / 10 + " Go",
+          c.version].filter(Boolean).join(" · ");
 };
 const date = value => value == null ? "—" : new Date(value * 1000).toLocaleString("fr-BE");
 
@@ -80,15 +88,19 @@ async function refresh() {
     button(flags[target][Number(set)], () => get("control", {action: "flag", target, enabled: !set}))));
   document.querySelector("#counts").textContent = data.counts.map(row =>
     row.resource.toUpperCase() + " · " + states[row.status] + " " + row.count).join(" | ");
-  table("#workers", ["Identifiant", "Alias", "Accès", "Ressource", "État", "Dernier signal", "Actions"],
+  table("#workers", ["Identifiant", "Alias", "Accès", "Ressource", "Machine", "Tuiles vérifiées / fautes", "État",
+                     "Dernier signal", "Actions"],
     data.workers.map(w => [w.id, w.visible ? w.alias : "—", w.trust === "trusted" ? "De confiance" : "Bénévole",
-      w.resource.toUpperCase(), states[w.status], date(w.seen), actions(w.status === "revoked" ? [] :
+      w.resource.toUpperCase(), machine(w), (w.verified ?? 0) + " / " + (w.strikes ?? 0), states[w.status], date(w.seen),
+      actions(w.status === "revoked" ? [] :
         [w.status === "active" ? ["Suspendre", "suspend"] : ["Réactiver", "resume"], ["Révoquer", "revoke"]], w.id)]));
   table("#jobs", ["Unité", "Catégorie", "Ressource", "État", "Tentatives", "Attente", "Calcul", "Dernière erreur", "Action"],
     data.jobs.map(j => [j.id, j.category, j.resource.toUpperCase(), states[j.status], j.attempts,
       j.started == null || j.status === "queued" ? "—" : Math.max(0, Math.round(j.started - j.queued)) + " s",
       j.started == null || j.status === "queued" ? "—" : Math.round((j.ended ?? data.now) - j.started) + " s",
-      j.error, actions(["failed", "quarantined"].includes(j.status) ? [["Relancer", "retry"]] : [], j.id)]));
+      // A map tile belongs to one map: once the map is published there is nothing to retry.
+      j.error, actions(["failed", "quarantined"].includes(j.status) && j.category !== "coverage-tile-v1"
+        ? [["Relancer", "retry"]] : [], j.id)]));
   table("#audit", ["Date", "Action", "Cible"], data.audit.map(entry => [date(entry.at), entry.action, entry.target]));
 }
 

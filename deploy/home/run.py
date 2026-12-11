@@ -83,7 +83,8 @@ def loop():
         if scan:
             periods['scan-cleanup'] = 1800
         if os.environ.get('BEMESH_COMPUTE_ENABLED') == '1':
-            # Feeds the community workers with the published grid; never blocks publication.
+            # The national run itself shares its coverage map with the community workers
+            # (BEMESH_COMPUTE_COVERAGE=1, compute/grid.py); this only keeps the queue tidy.
             periods['compute'] = 900
         tick = time.monotonic()
         first = {'national': 60, 'scan-cleanup': 300, 'compute': 180}
@@ -118,8 +119,7 @@ def loop():
 
 def job(name):
     if name == 'compute':
-        subprocess.run([sys.executable, '-m', 'meshinsight.compute', 'cycle',
-                        str(runtime.site('be') / 'report.json'), '--wait', '840'], check=True)
+        subprocess.run([sys.executable, '-m', 'meshinsight.compute', 'maintain'], check=True)
         return
     subprocess.run([*RUN, name], check=True)
     if name == 'national':

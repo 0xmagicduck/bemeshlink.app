@@ -211,14 +211,15 @@ class Community:
         if board == "compute":
             with self.store.connect() as conn:
                 # Mandatory standings: every non-revoked worker is ranked, under its chosen
-                # nickname or else its random alias. A validated unit counts once.
+                # nickname or else its random alias. A validated unit counts once, for its cost
+                # (1 for a QA tile, one point per hundred cells of a coverage tile).
                 rows = conn.execute(
-                    "SELECT COALESCE(p.nickname,w.alias) AS nickname,j.resource,COUNT(*) AS points FROM jobs j"
+                    "SELECT COALESCE(p.nickname,w.alias) AS nickname,w.resource,SUM(j.cost) AS points FROM jobs j"
                     " JOIN workers w ON w.id=j.worker AND w.status!='revoked'"
                     " LEFT JOIN profiles p ON p.board='compute' AND p.owner=j.worker"
                     " WHERE j.status='validated' AND j.ended>=? AND j.ended<?"
-                    " GROUP BY COALESCE(p.nickname,w.alias),j.resource"
-                    " ORDER BY points DESC,nickname,j.resource LIMIT 500",
+                    " GROUP BY COALESCE(p.nickname,w.alias),w.resource"
+                    " ORDER BY points DESC,nickname,w.resource LIMIT 500",
                     (start, end))
                 scores = [dict(row) for row in rows]
         else:

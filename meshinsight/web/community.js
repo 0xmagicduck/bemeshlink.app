@@ -9,9 +9,10 @@ const api = "/api/community/v1/";
 const states = {
   online: "En ligne", occupied: "Occupé", offline: "Hors ligne", queued: "En attente",
   running: "En cours", validated: "Validées", failed: "Échouées", quarantined: "En quarantaine",
+  submitted: "À vérifier", local: "Calculées par le site",
 };
 const rules = {
-  compute: "Le classement est obligatoire : chaque worker y figure automatiquement, sous son alias aléatoire ou le pseudo choisi, sans inscription ni retrait. Une unité de travail validée rapporte un point. Une reprise ou un envoi répété ne rapporte aucun point supplémentaire. L’affichage distingue les tâches CPU et GPU.",
+  compute: "Le classement est obligatoire : chaque worker y figure automatiquement, sous son alias aléatoire ou le pseudo choisi, sans inscription ni retrait. Comme sur Folding@home, les points suivent le travail : une tuile de la carte de couverture validée rapporte un point par centaine de cellules calculées, une tuile de contrôle un point. Une tuile n’est validée qu’après le recalcul secret d’une partie de ses cellules par le site ; une reprise ou un envoi répété ne rapporte rien de plus. L’affichage distingue les tâches CPU et GPU.",
   wardrive: "Le classement est obligatoire : chaque wardriver y figure automatiquement, sans inscription ni retrait. Avec une clé partagée, il est identifié par la radio qui envoie les relevés ; avec une clé individuelle, par sa clé. L’alias pseudonyme ne révèle ni la radio ni la clé. Une découverte directe valide envoyée à BeMeshLink compte avec ou sans réponse. Chaque maille belge d’environ 1 km vaut, une fois par période, 3 points si elle n’a pas été documentée dans les 90 jours précédents, 2 si elle l’a été un seul jour, puis 1. Un score apparaît à partir de trois mailles. Le pseudo est une pseudonymisation des contributions. Les relevés d’origine restent privés.",
 };
 const status = document.querySelector("#update");
@@ -64,7 +65,8 @@ async function refreshWorkers() {
   document.querySelector("#worker-list").replaceChildren(table(["Alias", "État"],
     data.workers.map(w => [w.alias, states[w.state]]), "Aucun worker affiché."));
   document.querySelector("#tasks").replaceChildren(table(["Catégorie", "État", "Tâches"],
-    data.tasks.map(job => [job.category === "coverage-histogram-v1" ? "Contrôle de la couverture" : job.category,
+    data.tasks.map(job => [job.category === "coverage-histogram-v1" ? "Contrôle de la couverture"
+      : job.category === "coverage-tile-v1" ? "Carte de couverture nationale" : job.category,
       states[job.status], job.count]), "Aucune tâche à afficher."));
   status.textContent = "États arrêtés à " + new Date(data.updated_at * 1000).toLocaleTimeString("fr-BE", {
     hour: "2-digit", minute: "2-digit",

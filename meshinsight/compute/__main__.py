@@ -95,7 +95,8 @@ def main():
     check = commands.add_parser("assemble", help="verify the complete QA result against the same report")
     check.add_argument("report")
     check.add_argument("manifest", help="JSON returned by enqueue")
-    rounds = commands.add_parser("cycle", help="enqueue the published national grid, wait and verify (production)")
+    commands.add_parser("maintain", help="expire leases and forget old map tiles nobody is credited for")
+    rounds = commands.add_parser("cycle", help="QA: enqueue the published national grid, wait and verify")
     rounds.add_argument("report")
     rounds.add_argument("--wait", type=int, default=1200, help="seconds to wait for the workers")
     bench = commands.add_parser("compare-tiles", help="test private coverage snapshot parity")
@@ -113,6 +114,10 @@ def main():
         from .community import migrate
         with (closing(WardriveStore(args.wardrive_db)) if args.wardrive_db else nullcontext()) as wardrive:
             migrate(store, wardrive)
+        return
+    if args.command == "maintain":
+        store.sweep()
+        print(json.dumps({"status": "ok", "pruned": store.prune()}), flush=True)
         return
     if args.command == "compare-tiles":
         result = compare(args.snapshot, rows=args.rows, processes=args.processes)

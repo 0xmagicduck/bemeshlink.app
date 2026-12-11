@@ -1,27 +1,44 @@
-"""Unprivileged, outbound-only worker client."""
+"""Unprivileged, outbound-only worker client.
+
+One process runs several slots (threads), each with its own lease: a CPU worker runs one slot
+per core (within its memory), a GPU worker two, so the network round trips of one slot overlap
+the computation of another. Coverage tiles (compute/grid.py) need the array engine; their
+inputs are content-addressed blobs kept in a disk cache, so a worker downloads the terrain once
+and then only each map's model."""
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
+import platform
 import random
 import signal
 import sys
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .. import __version__
-from . import tasks
+from . import grid, tasks
 from .service import WORKER
+from .store import MAX_SLOTS
 
 USER_AGENT = f"BeMeshLink-worker/{__version__}"
 ALIVE = Path(os.environ.get("BEMESH_WORKER_ALIVE_FILE", "/tmp/bemesh-worker.alive"))
+# Written when the coordinator runs another tile kernel: the host's updater rebuilds the image.
+UPDATE = Path(os.environ.get("BEMESH_WORKER_UPDATE_FILE", "/tmp/bemesh-worker.update"))
 # Waits in seconds. A suspended or revoked token is retried slowly rather than exiting,
 # so a container restart policy cannot turn it into a tight loop and a resume needs no action.
-IDLE, BUSY, REFUSED, CLOSED, BACKOFF_MAX = 5, 1, 600, 60, 300
+IDLE, BUSY, REFUSED, CLOSED, BACKOFF_MAX = 5, 0, 600, 60, 300
+# Measured on the national map: 32 cells at a time run as fast as 256 (74 cells/s on one core)
+# with an eighth of the working memory, so a CPU slot fits in 160 MB and a 1 GB Raspberry Pi
+# runs several. Every cell is independent: the chunk never changes a value.
+CHUNK = 32
+SLOT_MB = 160                  # one CPU slot's array engine and working arrays
+BASE_MB = 320                  # the process, Numba and the shared snapshot
+CACHE_MB = 1024
 
 
 def log(message):
@@ -40,8 +57,89 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def memory_mb() -> int:
+    """The memory this process may use: the container's cgroup limit, else the machine's."""
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            value = Path(path).read_text().strip()
+        except OSError:
+            continue
+        if value.isdigit() and int(value) < 1 << 50:
+            return int(value) >> 20
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) >> 10
+    except (OSError, ValueError, IndexError):
+        pass
+    return 1024
+
+
+def engine_for(resource):
+    """The array backend for tiles (None without NumPy: QA tasks only)."""
+    from .. import accel
+    return accel.backend("gpu" if resource == "gpu" else "cpu")
+
+
+def default_slots(resource, cores, memory):
+    if resource == "gpu":
+        return 2
+    return max(1, min(cores, (memory - BASE_MB) // SLOT_MB, MAX_SLOTS))
+
+
+class BlobCache:
+    """Content-addressed inputs on disk (or in memory without a writable directory), LRU-bounded."""
+
+    def __init__(self, root, limit_mb=CACHE_MB):
+        self.root = Path(root) if root else None
+        self.limit = limit_mb << 20
+        self.lock = Lock()
+        self.memory = {}
+        if self.root is not None:
+            try:
+                self.root.mkdir(parents=True, exist_ok=True)
+                probe = self.root / ".write"
+                probe.touch()
+                probe.unlink()
+            except OSError:
+                self.root = None
+
+    def get(self, digest, url, download):
+        path = self.root / f"{digest}.json.gz" if self.root else None
+        with self.lock:
+            if digest in self.memory:
+                return self.memory[digest]
+            if path is not None and path.exists():
+                try:
+                    value = grid.unpack(path.read_bytes(), digest)
+                except (OSError, ValueError):
+                    path.unlink(missing_ok=True)
+                else:
+                    path.touch()
+                    return value
+        raw = download(url)
+        value = grid.unpack(raw, digest)        # checks the digest before anything is kept
+        with self.lock:
+            if path is not None:
+                tmp = path.with_suffix(".part")
+                tmp.write_bytes(raw)
+                tmp.replace(path)
+                self.trim()
+            else:
+                self.memory[digest] = value
+        return value
+
+    def trim(self):
+        files = sorted(self.root.glob("*.json.gz"), key=lambda p: p.stat().st_mtime)
+        total = sum(p.stat().st_size for p in files)
+        while files and total > self.limit:
+            oldest = files.pop(0)
+            total -= oldest.stat().st_size
+            oldest.unlink(missing_ok=True)
+
+
 class Worker:
-    def __init__(self, origin, token, resource, *, loopback=False):
+    def __init__(self, origin, token, resource, *, loopback=False, slots=None, cache=None):
         url = urlsplit(origin)
         if (not url.hostname or url.username or url.password or url.path or url.query or url.fragment
                 or (url.scheme != "https" and not (loopback and url.scheme == "http" and url.hostname == "127.0.0.1"))
@@ -51,26 +149,109 @@ class Worker:
         self.loopback = loopback
         self.http = build_opener(NoRedirect())
         self.done = 0
+        self.points = 0
+        self.lock = Lock()
+        self.backend = engine_for(resource)
+        from ..parallel import worker_count
+        cores = worker_count()
+        self.memory = memory_mb()
+        self.slots = max(1, min(MAX_SLOTS, slots or default_slots(resource, cores, self.memory)))
+        # Parallel slots take one core each; a single slot spreads the compiled forest on all of them.
+        self.threads = 1 if self.slots > 1 else cores
+        self.caps = {"slots": self.slots, "version": __version__, "arch": platform.machine()[:40],
+                     "cores": cores, "memory_mb": self.memory, "engine": self.engine_name(),
+                     "kernels": {grid.CATEGORY: grid.KERNEL} if self.backend is not None else {}}
+        self.cache = BlobCache(cache if cache is not None else os.environ.get("BEMESH_WORKER_CACHE", "/cache"))
+        self.snapshots = {}
+        self.snapshot_lock = Lock()
+        self.legacy = False          # a 2.47 coordinator refuses capabilities
 
-    def request(self, operation, value):
+    def engine_name(self):
+        if self.backend is None:
+            return "python"
+        if self.backend.gpu:
+            return "cupy"
+        try:
+            import numba  # noqa: F401
+        except ImportError:
+            return "numpy"
+        return "numpy+numba"
+
+    def request(self, operation, value, limit=65_536):
         headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
                    "User-Agent": USER_AGENT}
         request = Request(self.origin + WORKER + "/" + operation, tasks.encode(value), headers)
-        with self.http.open(request, timeout=15) as result:
-            return json.loads(result.read(16_384))
+        with self.http.open(request, timeout=30) as result:
+            return json.loads(result.read(limit))
+
+    def fetch(self, url, limit):
+        target = urlsplit(url)
+        if target.scheme != "https" and not (self.loopback and target.scheme == "http" and target.hostname == "127.0.0.1"):
+            raise ValueError("URL de l’objet non sécurisée")
+        with self.http.open(Request(url, headers={"User-Agent": USER_AGENT}), timeout=60) as response:
+            raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("Objet trop volumineux")
+        return raw
 
     def download(self, job):
-        url = urlsplit(job["input_url"])
-        if url.scheme != "https" and not (self.loopback and url.scheme == "http" and url.hostname == "127.0.0.1"):
-            raise ValueError("URL de l’objet non sécurisée")
-        with self.http.open(Request(job["input_url"], headers={"User-Agent": USER_AGENT}), timeout=15) as response:
-            raw = response.read(tasks.MAX_INPUT + 1)
-        if len(raw) > tasks.MAX_INPUT or tasks.digest(raw) != job["input_hash"]:
+        raw = self.fetch(job["input_url"], tasks.MAX_INPUT)
+        if tasks.digest(raw) != job["input_hash"]:
             raise ValueError("Objet incomplet ou modifié")
         return json.loads(raw)
 
-    def run_once(self, stop):
-        job = self.request("claim", {})["job"]
+    def claim(self):
+        if not self.legacy:
+            try:
+                return self.request("claim", {"capabilities": self.caps})
+            except HTTPError as exc:
+                if exc.code != 400:
+                    raise
+                self.legacy = True
+                log("coordinateur antérieur à la 2.48 : tâches de contrôle seulement")
+        return self.request("claim", {})
+
+    def snapshot(self, job):
+        """The map's inputs, loaded once and shared by the slots."""
+        task = grid.check_spec(job["task"])
+        key = task["snapshot"]
+        with self.snapshot_lock:
+            snap = self.snapshots.get(key)
+            if snap is None:
+                urls = job["blobs"]
+
+                def fetch(digest):
+                    if digest not in urls:
+                        raise ValueError("Blob non annoncé")
+                    return self.cache.get(digest, urls[digest], lambda url: self.fetch(url, grid.MAX_BLOB))
+
+                started = time.monotonic()
+                snap = grid.Snapshot(fetch(key), fetch)
+                self.snapshots = {key: snap}          # one map at a time: the previous one is dropped
+                log(f"carte {key[:12]} chargée en {time.monotonic() - started:.1f} s")
+        return task, snap
+
+    def execute(self, job, slot):
+        """(result, points, cells) of a job."""
+        if job["category"] == grid.CATEGORY:
+            if self.backend is None:
+                raise ValueError("Moteur de tableaux indisponible")
+            task, snap = self.snapshot(job)
+            values = snap.compute(task["rows"], self.backend, slot, self.threads,
+                                  chunk=None if self.backend.gpu else CHUNK)
+            if len(values) != task["cells"]:
+                raise ValueError("Découpage de la tuile différent")
+            return grid.encode_values(values), grid.points(task["cells"]), task["cells"]
+        if job["category"] != tasks.CATEGORY:
+            raise ValueError("Tâche incompatible")
+        return tasks.execute(self.download(job), self.resource), 1, 0
+
+    def run_once(self, stop, slot=0):
+        answer = self.claim()
+        kernel = (answer.get("kernels") or {}).get(grid.CATEGORY)
+        if kernel and kernel != grid.KERNEL and self.backend is not None:
+            mark_update(kernel)
+        job = answer["job"]
         if not job:
             return False
         lease = {"id": job["id"], "lease": job["lease"]}
@@ -90,69 +271,117 @@ class Worker:
         heartbeat.start()
         started = time.monotonic()
         try:
-            if job["category"] != tasks.CATEGORY or job["resource"] != self.resource:
+            if job["resource"] != self.resource:
                 raise ValueError("Tâche incompatible")
-            result = tasks.execute(self.download(job), self.resource)
+            result, points, cells = self.execute(job, slot)
         except Exception as exc:
-            log(f"tâche {job['id'][:12]} en échec : {type(exc).__name__}")
+            log(f"[{slot}] tâche {job['id'][:12]} en échec : {type(exc).__name__}: {str(exc)[:120]}")
             if not (stop.is_set() or lost.is_set()):
                 self.request("fail", lease)
             return True
         finally:
             done.set()
         if lost.is_set():
-            log(f"tâche {job['id'][:12]} abandonnée : bail perdu")
+            log(f"[{slot}] tâche {job['id'][:12]} abandonnée : bail perdu")
         elif not stop.is_set():
-            self.request("result", {**lease, "result": result})
-            self.done += 1
-            log(f"tâche {job['id'][:12]} envoyée en {time.monotonic() - started:.2f} s ({self.done} depuis le démarrage)")
+            try:
+                self.request("result", {**lease, "result": result})
+            except HTTPError as exc:
+                if exc.code != 409:
+                    raise
+                # The coordinator finished this tile itself meanwhile: only the time is lost.
+                log(f"[{slot}] tuile {job['id'][:12]} déjà terminée par le coordinateur")
+                return True
+            elapsed = time.monotonic() - started
+            with self.lock:
+                self.done += 1
+                self.points += points
+                count, total = self.done, self.points
+            rate = f", {cells / elapsed:.0f} cellules/s" if cells else ""
+            log(f"[{slot}] tâche {job['id'][:12]} envoyée en {elapsed:.2f} s{rate}"
+                f" ({count} depuis le démarrage, {total} points avant validation)")
         return True
 
     def run(self, stop):
-        log(f"{USER_AGENT} ({self.resource}) vers {self.origin}")
+        log(f"{USER_AGENT} ({self.resource}, {self.caps['engine']}, {self.caps['arch']}, {self.caps['cores']} cœurs,"
+            f" {self.memory} Mo, {self.slots} slot(s)) vers {self.origin}")
+        if self.backend is None:
+            log("NumPy indisponible : seules les tâches de contrôle seront prises")
+        threads = [Thread(target=self.loop, args=(stop, slot), daemon=True) for slot in range(self.slots)]
+        for thread in threads:
+            thread.start()
+            stop.wait(0.5)                     # slots join gradually rather than in one burst
+        while not stop.is_set():
+            alive()
+            stop.wait(30)
+        for thread in threads:
+            thread.join(timeout=15)
+        log("arrêt demandé")
+
+    def loop(self, stop, slot):
         failures = 0
         state = None
         while not stop.is_set():
-            alive()
             try:
-                ran = self.run_once(stop)
+                ran = self.run_once(stop, slot)
                 failures = 0
                 if state != "ok":
-                    log("connecté au coordinateur")
+                    if slot == 0:
+                        log("connecté au coordinateur")
                     state = "ok"
-                stop.wait(BUSY if ran else IDLE)
+                # An idle slot waits with jitter, so a fleet does not poll in step.
+                stop.wait(BUSY if ran else IDLE * random.uniform(0.8, 1.6))
             except HTTPError as exc:
                 failures += 1
                 if exc.code == 401:
-                    if state != 401:
+                    if state != 401 and slot == 0:
                         log("jeton refusé (worker suspendu ou révoqué) : nouvel essai toutes les 10 min")
                     state = 401
                     stop.wait(REFUSED)
                 elif exc.code == 403:
-                    if state != 403:
+                    if state != 403 and slot == 0:
                         log("mode bénévole fermé par le propriétaire : en attente de réouverture")
                     state = 403
                     stop.wait(CLOSED)
                 elif exc.code in (409, 422):
-                    log(f"résultat refusé par le coordinateur (HTTP {exc.code})")
+                    log(f"[{slot}] résultat refusé par le coordinateur (HTTP {exc.code})")
                     stop.wait(IDLE)
                 else:
                     state = exc.code
                     wait = retry_after(exc, self.backoff(failures))
-                    log(f"coordinateur indisponible (HTTP {exc.code}) : nouvel essai dans {wait} s")
+                    log(f"[{slot}] coordinateur indisponible (HTTP {exc.code}) : nouvel essai dans {wait} s")
                     stop.wait(wait)
             except (URLError, OSError, ValueError) as exc:
                 failures += 1
                 state = "network"
                 wait = self.backoff(failures)
-                log(f"coordinateur ou objet inaccessible ({type(exc).__name__}) : nouvel essai dans {wait} s")
+                log(f"[{slot}] coordinateur ou objet inaccessible ({type(exc).__name__}) : nouvel essai dans {wait} s")
                 stop.wait(wait)
-        log("arrêt demandé")
 
     @staticmethod
     def backoff(failures):
         # Exponential with jitter, so a fleet does not reconnect in step after an outage.
         return int(min(BACKOFF_MAX, 10 * 2 ** min(failures - 1, 5)) * random.uniform(0.5, 1.0)) + 1
+
+
+def mark_update(kernel):
+    try:
+        if not UPDATE.exists():
+            log(f"le coordinateur utilise le noyau {kernel[:12]} (ici {grid.KERNEL[:12]}) : mise à jour demandée")
+        UPDATE.write_text(kernel + "\n")
+    except OSError:
+        pass
+
+
+def idle():
+    """Like Folding@home, compute only with the CPU time nobody else wants (lowering is unprivileged)."""
+    try:
+        os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))
+    except (AttributeError, OSError):
+        try:
+            os.nice(19)
+        except OSError:
+            pass
 
 
 def alive():
@@ -173,16 +402,20 @@ def healthy(max_age=900):
 def main():
     if sys.argv[1:] == ["--healthcheck"]:
         raise SystemExit(0 if healthy() else 1)
+    if sys.argv[1:] == ["--needs-update"]:
+        raise SystemExit(0 if UPDATE.exists() else 1)
     if os.geteuid() == 0:
         raise SystemExit("Exécutez le worker sans privilèges root")
+    idle()
     stop = Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
     token = Path(os.environ["BEMESH_WORKER_TOKEN_FILE"]).read_text().strip()
     if not token:
         raise SystemExit("Fichier de jeton vide")
+    slots = int(os.environ.get("BEMESH_WORKER_SLOTS", "0") or 0) or None
     Worker(os.environ["BEMESH_WORKER_ORIGIN"].rstrip("/"), token,
-           os.environ.get("BEMESH_WORKER_RESOURCE", "cpu")).run(stop)
+           os.environ.get("BEMESH_WORKER_RESOURCE", "cpu"), slots=slots).run(stop)
 
 
 if __name__ == "__main__":

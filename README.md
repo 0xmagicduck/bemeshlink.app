@@ -362,7 +362,8 @@ La priorité est `--workers`, puis la clé JSON `"workers"`, puis `MESHINSIGHT_W
 Par défaut (`0`), le nombre est automatique : affinité CPU et quota Linux du conteneur,
 avec un maximum de quatre processus. Une valeur positive impose le nombre voulu.
 Avec l’option `pip install '.[radio-fast]'`, le modèle radio compile aussi le calcul des
-postérieurs des liaisons et le répartit entre les fils CPU. Les petits lots restent séquentiels
+postérieurs des liaisons et le répartit entre les fils CPU, et la carte de couverture sur CPU
+parcourt la forêt de la couche apprise en code compilé (`forestfast.py`, douze fois plus vite). Les petits lots restent séquentiels
 pour éviter le coût de démarrage. Chaque processus
 possède une copie des modèles et du relief : réduisez ce nombre si la mémoire est limitée
 ou si plusieurs analyses tournent simultanément. Le job national DOKS utilise deux processus,

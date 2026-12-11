@@ -4,6 +4,16 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.48.0 — La carte nationale calculée par la communauté
+
+- Calcul : les workers calculent pour de bon une partie de la carte de couverture nationale (`coverage-tile-v1`), l'étape la plus lourde de l'analyse, au lieu des histogrammes que le coordinateur recalculait lui-même. Avec `BEMESH_COMPUTE_COVERAGE=1`, l'analyse publie ses entrées en blobs gzip adressés par SHA-256 (terrain et clutter gardés en cache par les workers, ~270 Ko de modèle par passe), découpe la carte en tuiles de lignes entières, laisse le nord aux workers et calcule le sud au GPU ; en fin de carte, il recalcule ce qui manque encore, d'abord les tuiles abandonnées. La carte est identique au calcul monolithique (mêmes octets) et n'est jamais plus tardive.
+- Vérification : chaque tuile reçue est recalculée sur 24 cellules tirées en secret après réception (toutes celles des trois premières tuiles d'un worker), à 0,005 près. Une tuile fausse est mise en quarantaine et compte une faute ; trois fautes suspendent le worker. Un incident (base, Space) laisse l'analyse finir seule et ferme les tuiles ; `compute maintain` remplace `compute cycle` en production.
+- Points : un point par centaine de cellules d'une tuile validée, comme sur Folding@home.
+- Moteur : `forestfast.py` parcourt la forêt de la couche apprise en code compilé sur CPU (Numba, extra `radio-fast`), avec les sommes de Python bit pour bit. Sur une tuile nationale et un cœur, de 7 à 74 cellules par seconde ; la prédiction des arbres prenait 97 % du temps.
+- Worker : plusieurs slots par processus (un par cœur dans la mémoire disponible, 32 cellules évaluées à la fois : ~160 Mo par slot au lieu de ~1 Go), cache disque des blobs, déclaration des capacités (slots, moteur, architecture, cœurs, mémoire, empreinte du noyau), priorité CPU minimale (`SCHED_IDLE`), signal de mise à jour quand le coordinateur change de noyau. Un coordinateur 2.47 reste servi en tâches de contrôle.
+- Installateur : réglage automatique de la machine (cœurs, 65 % de la mémoire, GPU NVIDIA détecté et passé à un second worker), Raspberry Pi 3, 4, 5 et Zero 2 W en 64 bits, refus motivé d'un système 32 bits, image avec NumPy et Numba sur amd64 et arm64, vérification horaire des mises à jour (systemd ou cron).
+- Administration : la page `/admin` montre la machine de chaque worker et ses tuiles vérifiées et fautes ; la file accepte 512 baux CPU et 64 GPU simultanés, 32 slots par worker et 6 000 prises par heure et par bénévole.
+
 ## 2.47.0 — Workers prêts pour la production, classements obligatoires
 
 - Calcul : le serveur maison alimente lui-même la file toutes les 15 min (`python -m meshinsight.compute cycle`) avec la grille nationale publiée, attend les workers, vérifie la parité et retire les tuiles des grilles remplacées. Un échec laisse le rapport en service.

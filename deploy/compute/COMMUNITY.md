@@ -13,7 +13,7 @@ La page Workers interroge le serveur toutes les 15 s. Tous les workers non révo
 
 Les deux classements sont **obligatoires** : il n’y a ni inscription ni retrait. Chaque worker non révoqué figure au classement calcul sous son alias aléatoire `worker-…`, et chaque clé d’ingestion individuelle au classement wardriving sous un alias `wardriver-…` dérivé de l’empreinte de provenance (jamais du nom de la clé). Le formulaire de la page sert seulement à remplacer cet alias par un pseudo ; les préfixes `worker-` et `wardriver-` sont réservés. Révoquer un worker ou retirer une clé individuelle le sort du classement. Informer les détenteurs de clés individuelles que leurs découvertes sont classées sous pseudonyme.
 
-Le classement calcul sépare CPU et GPU. Une unité validée vaut un point dans la semaine UTC et le mois UTC de validation.
+Le classement calcul sépare CPU et GPU. Les points suivent le travail fourni, comme sur Folding@home : une tuile de la carte de couverture validée vaut un point par centaine de cellules (environ 15 par tuile), une tuile de contrôle (histogramme) un point. Ils comptent dans la semaine UTC et le mois UTC de validation.
 
 Pour le classement wardriving, les relevés envoyés avec une clé individuelle BeMeshLink sont crédités à cette clé. Ceux envoyés avec une clé publique partagée sont crédités à la radio déclarée dans le relevé (champ `contact`, préfixe de sa clé publique), sous un alias `wardriver-…` dérivé d’une empreinte secrète ; ce champ étant déclaratif, n’importe qui peut l’imiter, et ces scores ne peuvent pas être renommés. Pour l’API native, le contributeur de la session doit correspondre à cette clé. Une clé publique partagée n’identifie pas à elle seule un participant, d’où le recours à la radio. Un propriétaire peut délivrer des clés individuelles avec la configuration existante des clés nommées, indépendamment des clés du service MeshMapper. La provenance de classement est enregistrée pour toutes les découvertes directes acceptées d’une clé individuelle. Au démarrage, l’API rattache aussi les découvertes antérieures de chaque clé individuelle (même règle d’attribution, opération idempotente).
 
@@ -27,18 +27,39 @@ Pour retirer les pages ou le scoring, remettre les options correspondantes à `0
 
 ### Installer un worker bénévole
 
-Il n'y a plus d'invitation : la route `/admin/invite` a disparu et l'inscription (`POST /api/compute/v1/enroll`, CPU ou GPU) est le seul moyen de rejoindre. Tant que le mode bénévole est ouvert dans `/admin`, une machine avec Docker rejoint seule avec une seule commande et ne reçoit que des tâches publiques. Chaque worker inscrit apparaît sur `/workers` sous son alias aléatoire. Le propriétaire garde la fermeture du mode bénévole, les pauses de file et la suspension ou la révocation de chaque worker. Le quota est de 600 prises par heure et par worker bénévole.
+Il n'y a plus d'invitation : la route `/admin/invite` a disparu et l'inscription (`POST /api/compute/v1/enroll`, CPU ou GPU) est le seul moyen de rejoindre. Tant que le mode bénévole est ouvert dans `/admin`, une machine avec Docker rejoint seule avec une seule commande et ne reçoit que des tâches publiques. Chaque worker inscrit apparaît sur `/workers` sous son alias aléatoire. Le propriétaire garde la fermeture du mode bénévole, les pauses de file et la suspension ou la révocation de chaque worker. Le quota est de 6 000 prises par heure et par worker bénévole, la flotte tient 512 baux CPU et 64 GPU simultanés, et un worker au plus 32 slots.
 
 ```sh
 curl -fsSL https://bemeshlink.app/worker-install | sh
 ```
 
-Le site sert le script en texte brut sur `https://bemeshlink.app/worker-install` (lisible dans un navigateur avant exécution). Il fonctionne sous Linux (x86 et ARM, Raspberry Pi compris), sous macOS avec Docker Desktop et sous Windows dans WSL. Sous Linux, un Docker absent est installé par `get.docker.com` (avec sudo) ; un utilisateur hors du groupe `docker` passe par sudo. `curl -fsSL https://bemeshlink.app/worker-install | sh -s -- --fleet machines.txt` (une ligne `utilisateur@hôte [cpu|gpu]` par machine, chacune s'inscrit seule) l'installe par SSH. Relancer la commande met le worker à jour en gardant son jeton ; `sh -s -- --uninstall` le retire. Docker Engine 28 ou plus récent est requis : le script n'utilise pas Compose et reproduit l'isolation de `compose.yaml` (réseau interne à passerelle isolée, relais de sortie, racine en lecture seule, au plus 2 CPU et 512 Mio, contrôle de santé). Fermer le mode bénévole dans `/admin` refuse les nouvelles inscriptions et libère les baux en cours.
+Le site sert le script en texte brut sur `https://bemeshlink.app/worker-install` (lisible dans un navigateur avant exécution). Il fonctionne sous Linux x86-64 et ARM 64 bits, sous macOS avec Docker Desktop et sous Windows dans WSL. Sous Linux, un Docker absent est installé par `get.docker.com` (avec sudo) ; un utilisateur hors du groupe `docker` passe par sudo. `curl -fsSL https://bemeshlink.app/worker-install | sh -s -- --fleet machines.txt` (une ligne `utilisateur@hôte [auto|cpu|gpu]` par machine, chacune s'inscrit seule) l'installe par SSH. Relancer la commande met le worker à jour en gardant son jeton ; `sh -s -- --uninstall` le retire. Docker Engine 28 ou plus récent est requis : le script n'utilise pas Compose et reproduit l'isolation de `compose.yaml` (réseau interne à passerelle isolée, relais de sortie, racine en lecture seule, contrôle de santé). Fermer le mode bénévole dans `/admin` refuse les nouvelles inscriptions et libère les baux en cours.
+
+**Réglage automatique de la machine.** Le script lit ce que Docker peut utiliser (`docker info` : la machine sous Linux, la VM de Docker Desktop ailleurs) :
+
+| Ressource | Réglage |
+| --- | --- |
+| CPU | tous les cœurs (`BEMESH_WORKER_CPUS` pour en garder), au poids CPU le plus bas (`--cpu-shares 2`, processus en `SCHED_IDLE`) : le worker ne prend que le temps libre ; un cœur est laissé au GPU s'il y en a un |
+| RAM | 65 % au plus (`BEMESH_WORKER_MEMORY_MB`), un slot par cœur à raison de 320 Mio + 160 Mio par slot ; 700 Mio minimum |
+| GPU | une carte NVIDIA que Docker sait passer au conteneur (NVIDIA Container Toolkit, ou Docker Desktop sous WSL) reçoit un second worker GPU, avec son propre jeton |
+| Architecture | amd64 ou arm64 ; un système 32 bits est refusé avec la marche à suivre (NumPy n'y a pas de paquets) |
+
+**Raspberry Pi.** Pi 3, 4, 5 ou Zero 2 W sous un système 64 bits (Raspberry Pi OS 64 bits, Ubuntu arm64) : la même commande suffit. L'image embarque NumPy et Numba (paquets arm64), soit environ 75 cellules par seconde et par cœur sur un cœur rapide d'ordinateur portable et quelques dizaines sur un Pi 5. Un Pi de 1 Go fait tourner deux slots, un Pi de 4 ou 8 Go quatre. La première construction de l'image prend quelques minutes.
+
+**Mises à jour.** Les tuiles de la carte ne vont qu'aux workers construits à partir du même code de propagation que le coordinateur (empreinte du noyau). Quand le coordinateur change de noyau, le worker le signale, et une vérification horaire (minuteur systemd, sinon crontab ; `BEMESH_WORKER_UPDATES=0` pour s'en passer) relance l'installateur, qui reconstruit seulement la couche du code. Le cache des blobs (`bemeshlink-worker-cache`) survit aux mises à jour.
 
 ### Workers sur DigitalOcean
 
 `sh deploy/compute/digitalocean-workers.sh 2`, avec seulement `DIGITALOCEAN_ACCESS_TOKEN` dans l'environnement, crée deux Droplets Ubuntu 24.04 (`s-1vcpu-1gb` en `ams3` par défaut, tag `bemeshlink-worker`). Au premier démarrage, chaque Droplet ferme les ports entrants sauf SSH, installe Docker puis le worker, qui s'inscrit seul. Pour en retirer un, le révoquer dans `/admin` puis détruire son Droplet.
 
-### Alimentation de la file
+### La carte nationale calculée par la communauté
 
-Avec `BEMESH_COMPUTE_ENABLED=1`, le serveur maison lance `python -m meshinsight.compute cycle` toutes les 15 min : la grille nationale publiée est découpée en tuiles publiques, les workers les calculent, puis le coordinateur vérifie la parité avec son propre calcul. Les tuiles encore en attente d'une grille remplacée depuis plus d'une heure sont retirées. Le résultat (`verified`, `incomplete` ou `rejected`) apparaît dans le journal du runtime ; seul `rejected` signale un problème d'intégrité.
+Depuis la 2.48, les workers calculent pour de bon une partie de la carte de couverture nationale, l'étape la plus lourde de l'analyse (320 s sur 640 s au GPU de la maison) : `python -m meshinsight.compute cycle` (histogrammes que le coordinateur recalculait lui-même) n'est plus lancé en production et reste disponible comme contrôle manuel.
+
+1. Avec `BEMESH_COMPUTE_ENABLED=1` et `BEMESH_COMPUTE_COVERAGE=1`, et au moins un worker du même noyau vu dans les 10 dernières minutes, l'analyse nationale découpe la carte en tuiles de lignes entières (~1 500 cellules, `coverage-tile-v1`) au lieu de la calculer d'un bloc.
+2. Les entrées sont publiées une fois dans le Space, en blobs gzip adressés par SHA-256 : terrain, clutter (presque toujours déjà en cache chez les workers) et le modèle de la passe (modèle radio, répéteurs, forêt apprise, champ wardriving, ~270 Ko). Chaque tuile ne porte que ses lignes.
+3. Les workers prennent les tuiles par le nord, le GPU de la maison par le sud. Quand plus rien n'attend, le coordinateur calcule aussi ce que les workers détiennent encore (d'abord les tuiles abandonnées, puis les plus récemment prises) : la carte n'est jamais plus tardive que sans communauté.
+4. Une tuile reçue est vérifiée par le coordinateur sur 24 cellules tirées au hasard après réception (toutes les cellules des trois premières tuiles d'un worker), à 0,005 près (le GPU calcule les profils de terrain en FP32). Une tuile fausse est mise en quarantaine, recalculée et compte une faute ; trois fautes suspendent le worker (`auto-suspend` dans le journal d'audit, réactivable dans `/admin`).
+5. Un incident (base, Space, worker) ne bloque jamais la publication : l'analyse calcule seule ce qui manque. `report.json` → `coverage.grid.community` indique la part de la communauté (tuiles, cellules, workers, rejets).
+
+La tâche `compute` du serveur maison (toutes les 15 min) ne fait plus que l'entretien de la file (`python -m meshinsight.compute maintain` : baux expirés, oubli après deux jours des tuiles sans crédit). Les tuiles validées restent pour les classements.
