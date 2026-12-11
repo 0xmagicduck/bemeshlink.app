@@ -20,7 +20,7 @@ WORKER = "/api/compute/v1"
 HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';"
-                               " frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                               " font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
 }
@@ -29,6 +29,7 @@ ADMIN_ASSETS = {
     ADMIN: ("compute-admin.html", "text/html"),
     ADMIN + "/app.js": ("compute-admin.js", "text/javascript"),
     ADMIN + "/style.css": ("compute-admin.css", "text/css"),
+    ADMIN + "/geologica.woff2": ("vendor/geologica.woff2", "font/woff2"),
 }
 WORKER_OPERATIONS = {"claim", "heartbeat", "result", "fail", "enroll"}
 # `curl -fsSL https://bemeshlink.app/worker-install | sh` installs and enrolls a worker.
@@ -138,7 +139,8 @@ class Service:
                 return
             if path in ADMIN_ASSETS:
                 file, content_type = ADMIN_ASSETS[path]
-                handler._send(200, (WEB / file).read_bytes(), content_type + "; charset=utf-8", head, headers=HEADERS)
+                charset = "" if content_type.startswith("font/") else "; charset=utf-8"
+                handler._send(200, (WEB / file).read_bytes(), content_type + charset, head, headers=HEADERS)
                 return
         # No invitations: workers enroll themselves (POST /api/compute/v1/enroll); the owner
         # keeps the kill switches (community flag, pauses) and per-worker suspend/revoke.

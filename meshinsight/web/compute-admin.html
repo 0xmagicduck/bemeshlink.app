@@ -3,33 +3,75 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Administration du site · BeMeshLink</title>
+  <meta name="color-scheme" content="light dark">
+  <title>Salle de contrôle · BeMeshLink</title>
+  <link rel="preload" href="/admin/geologica.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/admin/style.css">
   <script defer src="/admin/app.js"></script>
 </head>
 <body>
-  <header><a href="/">BeMeshLink</a><h1>Administration du site</h1></header>
-  <main>
-    <p id="status" role="status"></p>
-    <section>
-      <h2>Supervision du site</h2>
-      <p id="site-status" role="status"></p>
-      <div id="site" class="scroll"></div>
-    </section>
-    <section>
-      <h2>Files de calcul</h2>
-      <div id="flags" class="controls"></div>
-      <p id="counts"></p>
-    </section>
-    <section>
-      <h2>Ajouter un worker</h2>
-      <p>Il n’y a plus d’invitation : avec le mode bénévole ouvert, une machine équipée de Docker rejoint seule avec
-        <code>curl -fsSL https://bemeshlink.app/worker-install | sh</code>
-        (ajouter <code>BEMESH_WORKER_RESOURCE=gpu</code> pour un GPU). Suspendre ou révoquer un worker se fait ci-dessous.</p>
-    </section>
-    <section><h2>Workers</h2><div id="workers" class="scroll"></div></section>
-    <section><h2>Tâches</h2><div id="jobs" class="scroll"></div></section>
-    <section><h2>Journal d’administration</h2><div id="audit" class="scroll"></div></section>
+  <header class="masthead">
+    <a class="home" href="/">BeMeshLink</a>
+    <h1>Salle de contrôle</h1>
+    <div class="verdict" id="verdict" data-level="idle" role="status" aria-live="polite">
+      <span class="led" aria-hidden="true"></span>
+      <p><strong id="verdict-title">Lecture de l’état du site…</strong> <span id="verdict-detail"></span></p>
+    </div>
+    <p class="clock" id="clock"></p>
+  </header>
+
+  <p class="alarm" id="alarm" role="alert" hidden></p>
+
+  <main class="floor">
+    <aside class="console">
+      <section aria-labelledby="services-title">
+        <h2 id="services-title">Services du site</h2>
+        <ul class="outlets" id="services"></ul>
+      </section>
+
+      <section aria-labelledby="queues-title">
+        <h2 id="queues-title">Files de calcul</h2>
+        <ul class="switches" id="switches"></ul>
+      </section>
+
+      <section aria-labelledby="join-title">
+        <h2 id="join-title">Ajouter une machine</h2>
+        <p class="note">Sur toute machine avec Docker, quand les inscriptions sont ouvertes :</p>
+        <div class="command">
+          <code id="install">curl -fsSL https://bemeshlink.app/worker-install | sh</code>
+          <button type="button" id="copy">Copier</button>
+        </div>
+        <p class="note">Pour un GPU, préfixez <code>BEMESH_WORKER_RESOURCE=gpu</code>.</p>
+      </section>
+
+      <section aria-labelledby="audit-title">
+        <h2 id="audit-title">Journal</h2>
+        <ol class="log" id="audit"></ol>
+      </section>
+    </aside>
+
+    <div class="hall">
+      <section class="bay" aria-labelledby="rack-title">
+        <div class="bay-head">
+          <h2 id="rack-title">Workers</h2>
+          <p id="fleet"></p>
+        </div>
+        <ol class="rack" id="rack"></ol>
+        <details class="retired" id="retired" hidden>
+          <summary></summary>
+          <ul></ul>
+        </details>
+      </section>
+
+      <section class="flow" aria-labelledby="jobs-title">
+        <div class="bay-head">
+          <h2 id="jobs-title">Tâches</h2>
+          <p id="jobs-scope"></p>
+        </div>
+        <div class="pipeline" id="pipeline"></div>
+        <div class="scroll" id="jobs"></div>
+      </section>
+    </div>
   </main>
 </body>
 </html>
