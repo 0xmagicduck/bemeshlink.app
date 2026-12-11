@@ -188,20 +188,21 @@ class Distributor:
         if not pending:
             return
         draw = secrets.SystemRandom()
-        checks = []
+        checks, settled = [], []
         for row in pending:
             seq = index[row["id"]]
             a, b = parts[seq][2], parts[seq][3]
             try:
                 got = decode_values(json.loads(row["payload"]), b - a)
             except (ValueError, TypeError):
-                self.store.verdict(row["id"], False, "Résultat illisible")
+                settled.append((row["id"], False, "Résultat illisible"))
                 stats["rejected"] += 1
                 continue
             full = row["verified"] < FULL_CHECKS
             picked = list(range(b - a)) if full else sorted(draw.sample(range(b - a), min(SPOT_CELLS, b - a)))
             checks.append((row, seq, got, picked))
         if not checks:
+            self.store.verdicts(settled)
             return
         ref = evaluate([cells[parts[seq][2] + k] for _, seq, _, picked in checks for k in picked])
         offset = 0
@@ -210,7 +211,7 @@ class Distributor:
             offset += len(picked)
             ok = all(abs(got[k] - r) <= TOLERANCE for k, r in zip(picked, mine))
             stats["checked_cells"] += len(picked)
-            self.store.verdict(row["id"], ok, None if ok else "Cellules différentes du recalcul")
+            settled.append((row["id"], ok, None if ok else "Cellules différentes du recalcul"))
             if ok:
                 values.setdefault(seq, got)
                 stats["community_tiles"] += 1
@@ -218,6 +219,7 @@ class Distributor:
                 stats["workers"].add(row["worker"])
             else:
                 stats["rejected"] += 1
+        self.store.verdicts(settled)        # one transaction for the batch
 
 
 def from_environment():
