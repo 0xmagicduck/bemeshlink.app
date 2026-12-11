@@ -52,6 +52,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate", help="initialize the independent SQLite or PostgreSQL schema")
+    community = commands.add_parser("migrate-community", help="initialize leaderboard consent and provenance")
+    community.add_argument("--wardrive-db", help="existing wardriving ingestion database; omit for compute only")
     enqueue = commands.add_parser("enqueue", help="submit QA tiles from a national report")
     enqueue.add_argument("report")
     enqueue.add_argument("--public-input", action="store_true", help="certify that the grid is already public")
@@ -67,6 +69,13 @@ def main():
     store = store_from_env()
     if args.command == "migrate":
         store.migrate()
+        return
+    if args.command == "migrate-community":
+        from contextlib import closing, nullcontext
+        from ..wardrive import WardriveStore
+        from .community import migrate
+        with (closing(WardriveStore(args.wardrive_db)) if args.wardrive_db else nullcontext()) as wardrive:
+            migrate(store, wardrive)
         return
     if args.command == "compare-tiles":
         result = compare(args.snapshot, rows=args.rows, processes=args.processes)

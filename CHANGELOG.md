@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.45.0 — Workers et classements communautaires
+
+- Page Workers par alias avec états décalés et compteurs agrégés.
+- Classements facultatifs distincts pour le calcul et le wardriving, avec opt-in, retrait et périodes UTC. Le wardriving privilégie les mailles peu documentées et les découvertes directes avec ou sans réponse.
+
 ## 2.44.0 — Pilote de calcul distribué
 
 - File CPU/GPU persistante, baux renouvelés et reprises bornées. Deux workers de confiance peuvent contrôler une grille nationale versionnée. Le serveur maison vérifie les résultats dans Spaces et conserve le chemin de publication local.

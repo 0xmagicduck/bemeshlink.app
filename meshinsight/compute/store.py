@@ -118,14 +118,14 @@ class Store:
             self.audit(conn, now, "invite", worker)
         return {"worker": worker, "token": token}
 
-    def authenticate(self, conn, token):
+    def authenticate(self, conn, token, *, allow_closed=False):
         if not isinstance(token, str) or not CREDENTIAL.fullmatch(token):
             raise QueueError(401, "Jeton invalide")
         row = conn.execute("SELECT * FROM workers WHERE id=?", (token.split(".")[0],)).fetchone()
-        if (row is None or row["status"] != "active"
+        if (row is None or row["status"] == "revoked" or (row["status"] != "active" and not allow_closed)
                 or not hmac.compare_digest(row["secret"], tasks.digest(token.encode()))):
             raise QueueError(401, "Jeton invalide")
-        if row["trust"] == "volunteer" and not self.flag(conn, "community"):
+        if not allow_closed and row["trust"] == "volunteer" and not self.flag(conn, "community"):
             raise QueueError(403, "Pilote communautaire fermé")
         return row
 

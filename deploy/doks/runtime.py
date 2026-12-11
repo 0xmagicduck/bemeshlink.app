@@ -114,8 +114,21 @@ def caddy(tunnel=False):
     }}
 }}
 """
+        from meshinsight.compute.community import API as COMMUNITY_API, ASSETS, PAGES, enabled
+        boards = enabled()
+        if boards:
+            public_pages = " ".join(path for path, board in PAGES.items() if board in boards)
+            compute_routes += f"""    @community path {public_pages} {' '.join(ASSETS)} {COMMUNITY_API}/*
+    handle @community {{
+        header Cache-Control no-store
+        reverse_proxy 127.0.0.1:{national} {{
+            header_up X-Forwarded-For {{client_ip}}
+        }}
+    }}
+"""
         if compute_routes:
-            shared = shared.replace("@not_scan not path ", "@not_scan not path /admin /admin/* ")
+            shared = shared.replace("@not_scan not path ", "@not_scan not path /admin /admin/* "
+                                    "/workers /classement-calcul /classement-wardriving /community.css /community.js ")
         blocks = [global_options, shared, f'''http://{DOMAIN}:8780 {{
 {compute_routes}
     handle /en {{

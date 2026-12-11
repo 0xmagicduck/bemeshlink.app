@@ -1,0 +1,265 @@
+"""Public projections and opt-in standings. All source samples stay on the origin."""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+import hmac
+import json
+import math
+from os import environ
+import re
+from threading import Lock
+import time
+import unicodedata
+
+from .. import database
+from ..belgium import contains
+from ..wardrive import contributor_for
+from .service import HEADERS, WEB, Service
+from .store import BUCKET, QueueError
+
+PROFILES = """
+CREATE TABLE IF NOT EXISTS profiles (
+    board TEXT NOT NULL, owner TEXT NOT NULL, nickname TEXT NOT NULL,
+    slug TEXT NOT NULL, joined REAL NOT NULL, PRIMARY KEY (board,owner), UNIQUE(board,slug)
+);
+"""
+WARD_DATA = """
+CREATE TABLE IF NOT EXISTS wardrive_score_samples (
+    sample_id INTEGER PRIMARY KEY REFERENCES samples(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wardrive_score_owner ON wardrive_score_samples(owner);
+CREATE INDEX IF NOT EXISTS wardrive_score_discoveries ON samples(type,received);
+"""
+FLAGS = {"workers": "BEMESH_PUBLIC_WORKERS", "compute": "BEMESH_COMPUTE_RANKING", "wardrive": "BEMESH_WARDRIVE_RANKING"}
+PAGES = {"/workers": "workers", "/classement-calcul": "compute", "/classement-wardriving": "wardrive"}
+API = "/api/community/v1"
+ASSETS = {"/community.js": ("community.js", "text/javascript"), "/community.css": ("community.css", "text/css")}
+MIN_CELLS = 3
+PERIODS = {"week", "month"}
+
+
+def enabled():
+    return {board for board, key in FLAGS.items() if environ.get(key) == "1"}
+
+
+def period_range(period, now):
+    if period not in PERIODS:
+        raise QueueError(400, "Période inconnue")
+    day = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == "week":
+        start = day - timedelta(days=day.weekday())
+        end = start + timedelta(days=7)
+    else:
+        start = day.replace(day=1)
+        end = (start + timedelta(days=32)).replace(day=1)
+    return start.timestamp(), end.timestamp()
+
+
+def migrate(store, wardrive_store=None):
+    with store.connect(write=True) as conn:
+        conn.execute(PROFILES)
+    if wardrive_store:
+        with wardrive_store.lock, wardrive_store.conn as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if wardrive_store.schema:
+                if wardrive_store.schema != "wardrive":
+                    raise ValueError("Le schéma wardrive est requis")
+                conn.execute("SET LOCAL search_path TO wardrive, pg_temp")
+            for statement in WARD_DATA.strip().split(";"):
+                if statement.strip():
+                    conn.execute(statement.replace("sample_id INTEGER", "sample_id BIGINT")
+                                 if wardrive_store.schema else statement)
+
+
+def nickname(value):
+    if not isinstance(value, str):
+        raise QueueError(400, "Pseudo requis")
+    name = unicodedata.normalize("NFKC", value).strip()
+    if not re.fullmatch(r"[\w .-]{3,24}", name) or not any(c.isalnum() for c in name):
+        raise QueueError(400, "Choisissez un pseudo de 3 à 24 caractères")
+    return name
+
+
+def wardrive_identity(wardrive, secret, key):
+    name = contributor_for(wardrive.keys, key)
+    if name is None or name in wardrive.public_keys or list(wardrive.keys.values()).count(name) != 1:
+        return None
+    return hmac.digest(secret, b"bemesh-wardrive-score-v1\0" + key.encode(), "sha256").hex()
+
+
+def cell(lat, lon):
+    # Fixed national chart, approximately 1 km on both axes at Belgian latitudes.
+    return math.floor((lat - 50) * 111.2), math.floor((lon - 4) * 70.5)
+
+
+class Community:
+    def __init__(self, store, boards, wardrive=None, secret=None, worker_host=None):
+        from ..api import RateLimiter
+        self.store, self.boards, self.wardrive = store, boards, wardrive
+        self.secret, self.worker_host = secret, worker_host
+        self.limit = RateLimiter(90)
+        self.profile_limit = RateLimiter(15)
+        self._cache = {}
+        self._cache_lock = Lock()
+        if "wardrive" in boards:
+            if wardrive is None or not isinstance(secret, bytes) or len(secret) < 43:
+                raise ValueError("Le classement wardriving requiert l’ingestion et un secret de provenance")
+            wardrive.score_identity = self.provenance
+
+    def provenance(self, key):
+        owner = wardrive_identity(self.wardrive, self.secret, key)
+        if owner is None:
+            return None
+        try:
+            with self.store.connect() as conn:
+                active = conn.execute("SELECT 1 FROM profiles WHERE board='wardrive' AND owner=?", (owner,)).fetchone()
+                return owner if active else None
+        except (OSError,) + database.errors():
+            # Consent storage is optional for the existing radio ingestion.
+            return None
+
+    def set_profile(self, board, token, value, withdraw):
+        with self._cache_lock, self.store.connect(write=True) as conn:
+            if board == "compute":
+                owner = self.store.authenticate(conn, token, allow_closed=withdraw)["id"]
+            elif board == "wardrive":
+                owner = wardrive_identity(self.wardrive, self.secret, token)
+                if owner is None:
+                    raise QueueError(401, "Clé d’ingestion individuelle requise")
+            else:
+                raise QueueError(404, "Classement inconnu")
+            if withdraw:
+                conn.execute("DELETE FROM profiles WHERE board=? AND owner=?", (board, owner))
+            else:
+                name = nickname(value)
+                slug = name.casefold()
+                taken = conn.execute("SELECT owner FROM profiles WHERE board=? AND slug=?", (board, slug)).fetchone()
+                if taken and taken["owner"] != owner:
+                    raise QueueError(409, "Ce pseudo est déjà utilisé")
+                conn.execute("INSERT INTO profiles(board,owner,nickname,slug,joined) VALUES (?,?,?,?,?)"
+                             " ON CONFLICT(board,owner) DO UPDATE SET nickname=excluded.nickname,slug=excluded.slug",
+                             (board, owner, name, slug, self.store.clock()))
+            self._cache.clear()
+
+    def workers(self):
+        cutoff = int(self.store.clock() // BUCKET) - 2
+        with self.store.connect() as conn:
+            rows = conn.execute(
+                "SELECT w.alias,(SELECT state FROM worker_activity a WHERE a.worker=w.id AND a.bucket<=?"
+                " AND a.bucket>=? ORDER BY bucket DESC LIMIT 1) AS state FROM workers w"
+                " WHERE w.visible=1 AND w.created<? AND w.status!='revoked'"
+                " ORDER BY w.alias LIMIT 1000", (cutoff, cutoff - 1, (cutoff + 1) * BUCKET))
+            workers = [{"alias": row["alias"], "state": row["state"] or "offline"} for row in rows]
+            row = conn.execute("SELECT counts FROM queue_activity WHERE bucket<=? ORDER BY bucket DESC LIMIT 1",
+                               (cutoff,)).fetchone()
+        return {"updated_at": (cutoff + 1) * BUCKET, "workers": workers,
+                "tasks": json.loads(row["counts"]) if row else []}
+
+    def standings(self, board, period):
+        now = self.store.clock()
+        start, end = period_range(period, now)
+        if board == "compute":
+            with self.store.connect() as conn:
+                rows = conn.execute(
+                    "SELECT p.nickname,j.resource,COUNT(*) AS points FROM jobs j"
+                    " JOIN profiles p ON p.board='compute' AND p.owner=j.worker"
+                    " JOIN workers w ON w.id=j.worker AND w.status!='revoked'"
+                    " WHERE j.status='validated' AND j.ended>=? AND j.ended<? AND j.ended>=p.joined"
+                    " GROUP BY p.nickname,j.resource ORDER BY points DESC,p.nickname,j.resource LIMIT 500",
+                    (start, end))
+                scores = [dict(row) for row in rows]
+        else:
+            key = (board, start)
+            with self._cache_lock:
+                cached = self._cache.get(key)
+                if cached and time.monotonic() - cached[0] < 60:
+                    scores = cached[1]
+                else:
+                    scores = self.wardrive_scores(start, end)
+                    self._cache = {**{k: v for k, v in self._cache.items() if time.monotonic() - v[0] < 60},
+                                   key: (time.monotonic(), scores)}
+        return {"period": period, "starts": int(start), "ends": int(end), "scores": scores}
+
+    def wardrive_scores(self, start, end):
+        with self.store.connect() as conn:
+            profiles = {row["owner"]: (row["nickname"], row["joined"]) for row in conn.execute(
+                "SELECT owner,nickname,joined FROM profiles WHERE board='wardrive'")}
+        eligible = {wardrive_identity(self.wardrive, self.secret, key) for key in self.wardrive.keys}
+        profiles = {owner: value for owner, value in profiles.items() if owner in eligible}
+        if not profiles:
+            return []
+        locations = defaultdict(set)
+        store = self.wardrive.store
+        with store.lock:
+            for row in store.conn.execute(
+                "SELECT p.owner,s.received,s.ts,s.lat,s.lon FROM wardrive_score_samples p JOIN samples s ON s.id=p.sample_id"
+                " WHERE s.type='DISC' AND s.via IN ('custom','native') AND s.received>=? AND s.received<?"
+                " AND s.ts>=? AND s.ts<? AND s.ok IN (0,1)", (start, end, start, end)):
+                profile = profiles.get(row["owner"])
+                if (profile and min(row["received"], row["ts"]) >= profile[1]
+                        and contains("be", "", (row["lat"], row["lon"]))):
+                    locations[row["owner"]].add(cell(row["lat"], row["lon"]))
+            locations = {owner: grids for owner, grids in locations.items() if len(grids) >= MIN_CELLS}
+            if not locations:
+                return []
+            days = {grid: set() for grids in locations.values() for grid in grids}
+            for row in store.conn.execute(
+                "SELECT ts,lat,lon FROM samples WHERE type='DISC' AND received>=? AND received<?"
+                " AND ts>=? AND ts<? AND via IN ('custom','native') AND ok IN (0,1)",
+                (start - 90 * 86400, start, start - 90 * 86400, start)):
+                grid = cell(row["lat"], row["lon"])
+                if (grid in days and len(days[grid]) < 2
+                        and contains("be", "", (row["lat"], row["lon"]))):
+                    days[grid].add(int(row["ts"] // 86400))
+        scores = [{"nickname": profiles[owner][0], "points": sum(3 - min(2, len(days[g])) for g in grids)}
+                  for owner, grids in locations.items()]
+        return sorted(scores, key=lambda score: (-score["points"], score["nickname"]))[:500]
+
+    @staticmethod
+    def is_route(path):
+        return path in PAGES or path in ASSETS or path.startswith(API + "/")
+
+    def serve(self, handler, path, head=False):
+        try:
+            if not self.boards or handler.headers.get("Host", "").partition(":")[0] == self.worker_host:
+                raise QueueError(404, "Route inconnue")
+            read = handler.command in ("GET", "HEAD")
+            if (self.limit if read else self.profile_limit).allow(handler._client()):
+                raise QueueError(429, "Trop de requêtes")
+            if read and path in ASSETS:
+                file, content_type = ASSETS[path]
+                handler._send(200, (WEB / file).read_bytes(), content_type + "; charset=utf-8", head, headers=HEADERS)
+                return
+            if read and path in PAGES and PAGES[path] in self.boards:
+                handler._send(200, (WEB / "community.html").read_bytes(), "text/html; charset=utf-8", head, headers=HEADERS)
+                return
+            parts = path.removeprefix(API + "/").split("/")
+            if read and parts == ["features"]:
+                data = {"features": sorted(self.boards)}
+            elif read and parts == ["workers"] and "workers" in self.boards:
+                data = self.workers()
+            elif len(parts) == 2 and parts[0] in self.boards & {"compute", "wardrive"}:
+                board, action = parts
+                if read:
+                    data = self.standings(board, action)
+                elif handler.command == "POST" and action == "profile":
+                    authorization = handler.headers.get("Authorization", "")
+                    if not authorization.startswith("Bearer ") or len(authorization) > 1024:
+                        raise QueueError(401, "Identifiant de contribution requis")
+                    body = Service.body(handler)
+                    withdraw = body.get("withdraw")
+                    if type(withdraw) is not bool:
+                        raise QueueError(400, "Choix de participation requis")
+                    self.set_profile(board, authorization[7:], body.get("nickname"), withdraw)
+                    data = {"ok": True}
+                else:
+                    raise QueueError(404, "Route inconnue")
+            else:
+                raise QueueError(404, "Route inconnue")
+            handler._respond(200, data, head, headers=HEADERS)
+        except QueueError as exc:
+            handler._respond(exc.status, {"error": str(exc)}, head, headers=HEADERS)
+        except (OSError,) + database.errors():
+            handler._respond(503, {"error": "Service communautaire indisponible"}, head, headers=HEADERS)
