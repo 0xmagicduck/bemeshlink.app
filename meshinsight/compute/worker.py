@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from .. import __version__
 from . import tasks
 from .service import WORKER
 
@@ -31,7 +32,11 @@ class Worker:
         self.http = build_opener(NoRedirect())
 
     def request(self, operation, value):
-        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Content-Type": "application/json",
+            "User-Agent": f"BeMeshLink-worker/{__version__}",
+        }
         request = Request(self.origin + WORKER + "/" + operation, tasks.encode(value), headers)
         with self.http.open(request, timeout=15) as result:
             return json.loads(result.read(16_384))
