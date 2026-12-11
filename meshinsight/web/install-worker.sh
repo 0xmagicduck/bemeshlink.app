@@ -84,7 +84,8 @@ case "$arch" in
   armv6l|armv7l|armhf) die "32-bit OS ($arch): install a 64-bit system (Raspberry Pi OS 64-bit, Ubuntu arm64) to compute map tiles" ;;
   *) die "unsupported architecture $arch (amd64 or arm64 needed)" ;;
 esac
-model="$(tr -d '\000' </proc/device-tree/model 2>/dev/null || true)"
+model=""   # the shell reports a failed < before 2>/dev/null applies, hence the test
+[ -r /proc/device-tree/model ] && model="$(tr -d '\000' </proc/device-tree/model 2>/dev/null || true)"
 if ! command -v docker >/dev/null; then
   [ "$(uname -s)" = Linux ] || die "install Docker Desktop first: https://docs.docker.com/get-docker/"
   echo "Installing Docker Engine (get.docker.com)..."
