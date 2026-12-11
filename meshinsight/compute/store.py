@@ -542,7 +542,9 @@ class Store:
             row = conn.execute("SELECT worker FROM jobs WHERE id=? AND status='submitted'", (job_id,)).fetchone()
             if row is None:
                 return
-            conn.execute("UPDATE jobs SET status=?,ended=?,payload=NULL,error=? WHERE id=?",
+            # ended stays the submission time: capacity() measures the worker, not how long the
+            # coordinator took to get to the tile (62 s against 4 s for a Vast.ai GPU, 2026-12-11).
+            conn.execute("UPDATE jobs SET status=?,ended=COALESCE(ended,?),payload=NULL,error=? WHERE id=?",
                          ("validated" if ok else "quarantined", now, reason, job_id))
             if ok:
                 conn.execute("UPDATE workers SET verified=verified+1 WHERE id=?", (row["worker"],))

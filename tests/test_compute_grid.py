@@ -337,6 +337,20 @@ class CommunityMap(unittest.TestCase):
         self.assertEqual(self.spaces.objects, {})                # nothing published, no tile queued
         self.assertEqual(self.store.dashboard()["jobs"], [])
 
+    def test_capacity_measures_the_worker_not_the_wait_for_validation(self):
+        self.store.claim(self.honest, self.caps)
+        ids, parts = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells)
+        job = self.store.claim(self.honest, self.caps)
+        task = job["task"]
+        values = grid.Snapshot(self.blob(task["snapshot"]), self.blob).compute(task["rows"], CPU, 0)
+        self.now += 2
+        self.store.submit(self.honest, job["id"], job["lease"], grid.encode_values(values), self.spaces.put)
+        self.now += 120                                           # the coordinator checks it later
+        self.store.verdict(job["id"], True)
+        with self.store.connect() as conn:
+            cost = conn.execute("SELECT cost FROM jobs WHERE id=?", (job["id"],)).fetchone()["cost"]
+        self.assertAlmostEqual(self.store.capacity(grid.KERNEL), 100 * cost / 2)   # 2 s, not 122
+
     def test_http_worker_downloads_blobs_once_and_computes_tiles(self):
         from tests.test_compute import call, http_servers
         from meshinsight.compute.service import Service
