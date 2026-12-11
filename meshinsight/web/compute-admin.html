@@ -3,14 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Administration du calcul · BeMeshLink</title>
+  <title>Administration du site · BeMeshLink</title>
   <link rel="stylesheet" href="/admin/style.css">
   <script defer src="/admin/app.js"></script>
 </head>
 <body>
-  <header><a href="/">BeMeshLink</a><h1>Administration du calcul</h1></header>
+  <header><a href="/">BeMeshLink</a><h1>Administration du site</h1></header>
   <main>
     <p id="status" role="status"></p>
+    <section>
+      <h2>Supervision du site</h2>
+      <p id="site-status" role="status"></p>
+      <div id="site" class="scroll"></div>
+    </section>
     <section>
       <h2>Files de calcul</h2>
       <div id="flags" class="controls"></div>

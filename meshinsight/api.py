@@ -660,6 +660,46 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             else:
                 self._push()
 
+        def site_status(self):
+            def probe(source, read):
+                if source is None:
+                    return {"status": "disabled"}
+                try:
+                    return {"status": "ok", **read()}
+                except (APIError, OSError) + database.errors():
+                    return {"status": "unavailable"}
+
+            def published():
+                report = snapshot.read()
+                meta, model = report["meta"], report.get("learned") or {}
+                return {"computed_at": meta.get("computed_at"), "version": meta.get("version"),
+                        "compute_seconds": meta.get("compute_s"), "score": report.get("score", {}).get("value"),
+                        "model": {key: model.get(key) for key in ("ok", "applied", "reason", "trained", "device")}}
+
+            def reception():
+                feed = LiveFeed(live_db)
+                try:
+                    return dict(feed.conn.execute(
+                        "SELECT MAX(ts) AS latest FROM observations").fetchone())
+                finally:
+                    feed.close()
+
+            def uploads():
+                with wardrive.store.lock:
+                    rows = wardrive.store.conn.execute(
+                        "SELECT via, COUNT(*) AS count, MAX(received) AS latest FROM samples"
+                        " WHERE received >= ? GROUP BY via", (time() - 86400,)).fetchall()
+                return {"channels": [dict(row) for row in rows]}
+
+            def scans():
+                with scan.store.lock:
+                    rows = scan.store.conn.execute(
+                        "SELECT state, COUNT(*) AS count FROM scans GROUP BY state").fetchall()
+                return {"counts": [dict(row) for row in rows]}
+
+            return {"report": probe(snapshot, published), "reception": probe(live_db, reception),
+                    "wardrive": probe(wardrive, uploads), "scans": probe(scan, scans)}
+
         def _compute(self, path, head=False):
             if compute is not None:
                 from .compute.service import is_route

@@ -209,6 +209,17 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.store.control("retry", job, None)
         self.assertEqual(Store(self.store.path, clock=lambda: self.now).claim(self.cpu1)["id"], job)
 
+    def test_site_status_is_private_and_reports_disabled_sources(self):
+        with http_servers(self.service, self.artifacts) as port:
+            self.assertEqual(call(port, "/admin/site")[0], 401)
+            self.assertEqual(call(port, "/admin/site", token=self.cpu1)[0], 401)
+            self.assertEqual(call(port, "/admin/site", basic=self.admin, host="127.0.0.1")[0], 404)
+            status, headers, body = call(port, "/admin/site", basic=self.admin)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(json.loads(body), dict.fromkeys(
+                ("report", "reception", "wardrive", "scans"), {"status": "disabled"}))
+
     def test_http_owner_authentication_and_two_real_worker_clients(self):
         first, _ = self.enqueue("first")
         second, _ = self.enqueue("second")
