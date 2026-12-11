@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.50.0 — Salle de contrôle
+
+- Administration : la page `/admin` devient une salle de contrôle. Une ligne de synthèse dit si tout fonctionne ou liste les points à vérifier (service en retard, worker silencieux depuis plus de 3 min, tâches en échec ou en quarantaine). Chaque worker est une unité de rack avec ses slots allumés tant qu'une tâche y tourne, sa machine, ses tuiles vérifiées et ses fautes ; les révoqués sont repliés à part.
+- Les services du site portent une LED et un âge (rapport en alerte après 45 min, collecte après 10 min), les files CPU/GPU et les inscriptions se pilotent par interrupteurs (fermer les inscriptions demande confirmation), les tâches s'affichent en bande proportionnelle par état qui filtre le tableau, et le journal est groupé par jour avec des libellés lisibles.
+- Police Geologica servie par `/admin/geologica.woff2` (CSP `font-src 'self'`), mode sombre, mise en page qui suit la largeur du rack jusqu'au mobile, mouvement réduit respecté.
+
 ## 2.49.0 — La carte nationale calculée par la communauté
 
 - Calcul : les workers calculent pour de bon une partie de la carte de couverture nationale (`coverage-tile-v1`), l'étape la plus lourde de l'analyse, au lieu des histogrammes que le coordinateur recalculait lui-même. Avec `BEMESH_COMPUTE_COVERAGE=1`, l'analyse publie ses entrées en blobs gzip adressés par SHA-256 (terrain et clutter gardés en cache par les workers, ~270 Ko de modèle par passe), découpe la carte en tuiles de lignes entières, laisse le nord aux workers et calcule le sud au GPU ; en fin de carte, il recalcule ce qui manque encore, d'abord les tuiles abandonnées. La carte est identique au calcul monolithique (mêmes octets) et n'est jamais plus tardive.
