@@ -1,0 +1,8 @@
+services:
+  worker:
+    image: ${BEMESH_WORKER_GPU_IMAGE:-bemeshlink-worker-gpu:pilot}
+    gpus: all
+    mem_limit: 2g
+    environment:
+      BEMESH_WORKER_RESOURCE: gpu
+      CUPY_CACHE_DIR: /tmp/cupy

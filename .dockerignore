@@ -23,3 +23,5 @@
 !deploy/doks/chart/files/mosquitto.conf
 !deploy/home/
 !deploy/home/*.py
+!deploy/compute/
+!deploy/compute/Dockerfile

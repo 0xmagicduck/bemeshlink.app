@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration du calcul · BeMeshLink</title>
+  <link rel="stylesheet" href="/admin/style.css">
+  <script defer src="/admin/app.js"></script>
+</head>
+<body>
+  <header><a href="/">BeMeshLink</a><h1>Administration du calcul</h1></header>
+  <main>
+    <p id="status" role="status"></p>
+    <section>
+      <h2>Files de calcul</h2>
+      <div id="flags" class="controls"></div>
+      <p id="counts"></p>
+    </section>
+    <section>
+      <h2>Inviter un worker</h2>
+      <form id="invite">
+        <label>Accès <select name="trust"><option value="trusted">De confiance</option><option value="volunteer">Bénévole</option></select></label>
+        <label>Ressource <select name="resource"><option value="cpu">CPU</option><option value="gpu">GPU</option></select></label>
+        <label><input name="visible" type="checkbox"> Afficher un alias sur la page publique</label>
+        <button>Créer l’invitation</button>
+      </form>
+      <div id="invitation" hidden>
+        <label>Jeton à transmettre au worker, affiché une seule fois
+          <input id="token" readonly autocomplete="off" spellcheck="false">
+        </label>
+        <button id="hide-token" type="button">Masquer le jeton</button>
+      </div>
+    </section>
+    <section><h2>Workers</h2><div id="workers" class="scroll"></div></section>
+    <section><h2>Tâches</h2><div id="jobs" class="scroll"></div></section>
+    <section><h2>Journal d’administration</h2><div id="audit" class="scroll"></div></section>
+  </main>
+</body>
+</html>

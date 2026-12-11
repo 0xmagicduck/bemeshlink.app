@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.44.0 — Pilote de calcul distribué
+
+- File CPU/GPU persistante, baux renouvelés et reprises bornées. Deux workers de confiance peuvent contrôler une grille nationale versionnée. Le serveur maison vérifie les résultats dans Spaces et conserve le chemin de publication local.
+- Administration privée des invitations, des workers et des files. Les workers bénévoles sont limités aux entrées publiques et le pilote sur invitation est fermé par défaut.
+- Ajoute les conteneurs workers et un banc de parité du découpage de la couverture.
+
 ## 2.43.0 — Rail repliable et alertes individuelles par répéteur
 
 - Sur bureau, une flèche en haut du menu latéral le replie aux seules icônes pour élargir la zone utile ; les intitulés restent en infobulle et le choix est conservé entre les visites. La vue Validation a désormais sa propre icône pour rester identifiable une fois repliée.

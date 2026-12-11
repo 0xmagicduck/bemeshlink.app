@@ -1,0 +1,83 @@
+# Pilote de calcul BeMeshLink
+
+## Étape 1 — Admin privé et deux workers de confiance
+
+Le serveur maison conserve la collecte, l’analyse, l’entraînement, le calcul de la couverture, l’assemblage et la publication nationale. Le pilote distribue le contrôle d’intégrité d’une grille nationale par histogrammes de tuiles. Le coordinateur recalcule chaque histogramme et vérifie l’agrégat contre le même instantané. Le contrôle se fait après la publication du rapport local et son échec laisse ce rapport disponible.
+
+Procrastinate fournit les files, les verrous, la concurrence et les signaux de vie. Sa reprise des tâches abandonnées demande une tâche périodique, et son worker standard passe par PostgreSQL. Une passerelle resterait nécessaire pour les jetons, les baux par tentative et la vérification des résultats. Le pilote réutilise le connecteur PostgreSQL et la transaction à verrou consultatif des scans avec un schéma indépendant. SQLite sert aux répétitions mono-hôte. Les transactions de réservation et de validation sont courtes, et les transferts HTTP ont lieu hors transaction. [Documentation Procrastinate sur les reprises](https://github.com/procrastinate-org/procrastinate/blob/main/docs/howto/production/retry_stalled_jobs.md)
+
+### Préparer le coordinateur maison
+
+- Utiliser la base PostgreSQL DigitalOcean existante avec le DSN de l’origine et TLS `verify-full`. Les workers ne reçoivent aucun DSN. Employer un Space **privé dédié** avec une clé limitée à ce Space, puis renseigner les variables de [coordinator.env.example](coordinator.env.example) dans le `runtime.env` de l’origine.
+- Créer le schéma avec `python -m meshinsight.compute migrate` dans l’image de l’origine. Pour le faire avant activation, lancer l’image ponctuellement avec le même `runtime.env` et le certificat PostgreSQL monté au chemin du DSN. L’option `BEMESH_COMPUTE_SQLITE` accepte un fichier sur une partition persistante pour une répétition locale.
+- Générer le secret propriétaire avec `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Activer `BEMESH_COMPUTE_ENABLED=1` et indiquer le domaine dédié dans `BEMESH_COMPUTE_WORKER_HOST`. Le serveur refuse le démarrage du pilote si son API écoute hors boucle locale.
+- Ajouter le domaine dédié au tunnel Cloudflare de l’origine et le faire pointer sur `http://127.0.0.1:8780`, avec le nom public conservé dans `Host`. Caddy ne sert que `/api/compute/v1/*` sur ce domaine. Sur le domaine du site, `/admin` demande le login HTTP Basic `owner` et le secret configuré. Si le propriétaire utilise Cloudflare Access, limiter aussi `/admin` et `/admin/*` à son identité. Vérifier la redirection HTTP vers HTTPS et le contournement du cache sur les routes privées.
+- Dans `/admin`, inviter deux workers CPU de confiance. Transmettre chaque jeton par un canal privé. Les invitations sont individuelles et le mode bénévole s’ouvre uniquement par action du propriétaire.
+
+### Exécuter le worker local et le worker VPS
+
+Sur les deux machines, utiliser le même tag ou digest de l’image, avec Docker Engine 28 ou plus récent et Compose. [Notes de version Docker Engine 28](https://docs.docker.com/engine/release-notes/28/) Construire depuis le dépôt à la racine, ou transférer l’image déjà construite au VPS existant. Aucun provisionnement n’est automatisé.
+
+```sh
+docker build --target cpu -f deploy/compute/Dockerfile -t bemeshlink-worker:pilot .
+export BEMESH_WORKER_ORIGIN=https://workers.bemeshlink.app
+export BEMESH_WORKER_SPACE_HOST=bucket-pilote.fra1.digitaloceanspaces.com
+export BEMESH_WORKER_TOKEN_FILE=/chemin/prive/jeton-worker
+export BEMESH_WORKER_UID="$(id -u)" BEMESH_WORKER_GID="$(id -g)"
+chmod 0400 "$BEMESH_WORKER_TOKEN_FILE"
+docker compose -f deploy/compute/compose.yaml up -d
+```
+
+Le worker n’ouvre aucun port et tourne sans privilèges, avec 2 CPU, 512 Mio de RAM et une racine en lecture seule. Le relais de sortie est sans jeton et autorise uniquement les tunnels TLS vers le domaine de l’API dédiée et l’hôte exact du Space. Tester l’isolation sur les deux hôtes, notamment l’absence d’accès à la passerelle Docker, aux services privés et au port PostgreSQL. Garder les réseaux d’administration accessibles seulement aux hôtes autorisés. Arrêter le client et son relais avec `docker compose -f deploy/compute/compose.yaml down`.
+
+Le profil GPU expérimental utilise le même lot de contrôle avec CuPy. Construire la cible `gpu` sous le tag `bemeshlink-worker-gpu:pilot`, inviter un worker GPU et ajouter `-f deploy/compute/compose.gpu.yaml` aux commandes Compose. Le pilote initial utilise les deux workers CPU.
+
+### Soumettre un instantané et contrôler le résultat
+
+Lancer depuis l’origine, avec les variables du coordinateur et le rapport national déjà publié sur cet hôte.
+
+```sh
+report=/srv/brumesh/regions/be/site/report.json
+python -m meshinsight.compute enqueue "$report" --public-input > /tmp/compute-manifest.json
+python -m meshinsight.compute assemble "$report" /tmp/compute-manifest.json
+```
+
+Pour une mesure reproductible, conserver une copie du rapport pendant tout l’essai. `--public-input` est une attestation du propriétaire que la **grille** est déjà publique. L’outil extrait uniquement les octets de la grille quantifiée. Sans ce drapeau, seuls les workers de confiance peuvent prendre la tâche. La file déduplique chaque unité par empreinte de la grille, indice de tuile et contenu. La première soumission fixe le niveau d’accès et la ressource pour cette unité. Les tâches exécutent une catégorie et un schéma versionné définis dans le code.
+
+Un worker a un seul bail à la fois. Deux tâches CPU et une tâche GPU peuvent tourner simultanément. Le bail initial est de 45 s, renouvelé toutes les 15 s, avec un plafond de 5 min par tentative. Il y a trois tentatives par cycle et neuf au total, relances manuelles comprises. Le quota horaire des bénévoles est de trente prises. Les objets d’entrée sont servis par des URL GET privées, signées pour l’objet et pour le temps restant du bail initial. Un lien déjà remis reste utilisable au plus jusqu’à son expiration. La révocation coupe immédiatement l’API du worker et libère son bail. Le client transmet le résultat à l’API avec son bail et le serveur le valide avant de l’écrire dans Spaces. Un état en quarantaine exige une relance explicite du propriétaire. La vérification finale contrôle aussi les empreintes des objets Spaces.
+
+Un échec de Spaces ou du calcul distribué laisse le dernier rapport local en service. Les objets de résultats restés sans référence après une interruption peuvent être expirés avec les entrées de ce Space dédié, après la fenêtre d’évaluation choisie par le propriétaire. Conserver le manifeste pour faire le lien entre un instantané et son lot.
+
+### Mesurer le découpage de la couverture
+
+`analyze --region-code be --coverage-experiment /chemin/prive/couverture.json` crée un instantané versionné local, en permissions `0600`. L’allocation de grille, le maillage, la référence d’encombrement et le centrage des corrections apprises sont calculés sur l’ensemble de la région. Toutes les bandes de lignes partagent ensuite le même modèle, le même réseau principal et les mêmes reliefs, corrections et paramètres de quadrature. Les métriques nationales et les seuils sont réduits à partir des probabilités brutes dans l’ordre global. Les octets arrondis de la carte ne suffisent pas à recalculer ces métriques.
+
+```sh
+python -m meshinsight.compute compare-tiles /chemin/prive/couverture.json --rows 7 --processes 2
+```
+
+L’instantané privé sert à l’expérimentation sur une machine de confiance. Le banc local refuse la parité si les cellules, y compris les bordures, ou les métriques du calcul monolithique diffèrent.
+
+| Mesure locale | Résultat |
+| --- | ---: |
+| Analyse nationale sur la copie du 4 décembre, 19 858 paquets et 188 673 observations | 607,11 s |
+| Étape du modèle appris | 58,37 s |
+| Analyse et calibration du wardriving | 432,04 s |
+| Planificateur local | 24,73 s |
+| Calcul de couverture et statistiques nationales | 5,57 s |
+| Construction du rapport | 31,73 s |
+| Total jusqu’aux fichiers du site | 607,81 s |
+| Compression de l’archive de publication, 3 995 040 octets | 0,097 s |
+| Rejeu monolithique de la couverture, deux processus CPU | 5,23 s |
+| Neuf bandes, deux processus CPU, 2 893 cellules actives | 5,17 s |
+| Différences de cellules, de bordures ou de métriques | 0 |
+
+Ce profil utilisait le moteur Python et un pas de 5 km. Le rejeu du rapport a retrouvé les octets, les seuils, l’aire et l’espérance monolithiques. Les entrées faisaient 171 703 octets dans le fichier de comparaison. Les indices et valeurs des neuf bandes représentaient 76 754 octets en JSON. Il fallait encore transférer les données et attendre la file sur un VPS. La marge de 0,06 s ne justifie pas de placer la publication sur ce chemin. Le profil de production avec relief fin, modèle appris et GPU reste à mesurer.
+
+Sur la même grille, le contrôle d’histogramme donnait le même résultat en local et via deux clients HTTP sur la boucle locale avec un stockage simulé. Le calcul seul prenait 0,28 ms. Les quatre jobs, leurs téléchargements et l’assemblage prenaient 25,8 ms au total, avec 10,0 ms d’attente médiane. Le corps des entrées totalisait 5 208 octets. Les résultats totalisaient 2 193 octets à l’écriture et autant à la lecture par le coordinateur. Ces mesures excluent la latence et la facturation d’un VPS et de Spaces.
+
+En répétition sur la machine maison et le VPS existant, relever l’attente médiane et maximale, le temps de calcul, les octets de chaque direction et le délai jusqu’à l’assemblage. Le coût marginal observé s’obtient en additionnant les heures facturées du VPS, les opérations et les octets facturables de Spaces selon le contrat existant. Le test local n’a engagé aucune dépense et ne mesure pas un coût VPS.
+
+### Retour arrière
+
+Fermer le pilote communautaire, mettre les files en pause et arrêter les workers. Mettre `BEMESH_COMPUTE_ENABLED=0`, redémarrer l’origine avec sa configuration ordinaire et retirer la route du tunnel dédiée aux workers. Les tables et les objets restent disponibles pour vérification ou réactivation. Après export et décision de purge, le schéma PostgreSQL à retirer est `bemesh_compute`, les objets sont sous `compute/v1/` dans le Space dédié. Les chemins de rapport et de collecte suivent leur cycle habituel.

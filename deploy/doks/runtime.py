@@ -87,7 +87,37 @@ def caddy(tunnel=False):
                           "\tservers {\n\t\ttrusted_proxies static 127.0.0.1/32\n"
                           "\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n")
         shared = shared.replace('trusted_proxies 10.77.0.1/32', 'header_up X-Forwarded-For {client_ip}')
+        compute_routes = ""
+        worker_proxy = ""
+        if os.environ.get("BEMESH_COMPUTE_ENABLED") == "1":
+            from meshinsight.compute.service import from_environment
+            worker = from_environment().worker_host
+            if worker == DOMAIN:
+                raise ValueError("Le domaine des workers doit être distinct du site")
+            compute_routes = f"""    @compute_admin path /admin /admin/*
+    handle @compute_admin {{
+        header Cache-Control no-store
+        reverse_proxy 127.0.0.1:{national} {{
+            header_up X-Forwarded-For {{client_ip}}
+        }}
+    }}
+"""
+            worker_proxy = f"""http://{worker}:8780 {{
+    @compute_worker path /api/compute/v1/*
+    handle @compute_worker {{
+        reverse_proxy 127.0.0.1:{national} {{
+            header_up X-Forwarded-For {{client_ip}}
+        }}
+    }}
+    handle {{
+        respond 404
+    }}
+}}
+"""
+        if compute_routes:
+            shared = shared.replace("@not_scan not path ", "@not_scan not path /admin /admin/* ")
         blocks = [global_options, shared, f'''http://{DOMAIN}:8780 {{
+{compute_routes}
     handle /en {{
         rewrite * /index.en.html
         file_server
@@ -109,6 +139,8 @@ http://{DEFAULT_HOST}:8780 {{
     }}
 }}
 ''']
+        if worker_proxy:
+            blocks.append(worker_proxy)
         write_caddy(blocks)
         return
     global_options = "{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
