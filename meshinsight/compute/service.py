@@ -130,6 +130,9 @@ class Service:
         if not hmac.compare_digest(basic, f"owner:{self.admin_secret}".encode("ascii")):
             raise QueueError(401, "Identifiants propriétaire requis")
         if handler.command in ("GET", "HEAD"):
+            if path == ADMIN + "/site":
+                handler._respond(200, handler.site_status(), head, headers=HEADERS)
+                return
             if path == ADMIN + "/state":
                 handler._respond(200, self.store.dashboard(), head, headers=HEADERS)
                 return

@@ -4,6 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.48.0 — Supervision privée du site
+
+- La page `/admin` actualise toutes les cinq secondes la collecte mesh, la publication, l’état du modèle radio, les relevés de wardriving, les scans de rue et les files CPU/GPU.
+
 ## 2.47.0 — Workers prêts pour la production, classements obligatoires
 
 - Calcul : le serveur maison alimente lui-même la file toutes les 15 min (`python -m meshinsight.compute cycle`) avec la grille nationale publiée, attend les workers, vérifie la parité et retire les tuiles des grilles remplacées. Un échec laisse le rapport en service.
