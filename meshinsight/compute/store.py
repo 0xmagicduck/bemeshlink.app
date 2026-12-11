@@ -47,7 +47,8 @@ LEASE = 45
 MAX_RUNTIME = 300
 MAX_ATTEMPTS = 3
 MAX_TOTAL_ATTEMPTS = 9
-QUOTA = {"trusted": 1000, "volunteer": 30}
+# Volunteer claims per hour: a national round is ~90 tiles every 30 min, results are recomputed anyway.
+QUOTA = {"trusted": 1000, "volunteer": 600}
 ENROLL_PER_HOUR = 60
 STALE = 3600
 CAPACITY = {"cpu": 2, "gpu": 1}
@@ -107,6 +108,7 @@ class Store:
         return bool(row and row["value"])
 
     def invite(self, trust, resource, visible=False):
+        """Owner-side credential (tests and manual seeding). There is no HTTP route for it anymore."""
         if trust not in QUOTA or resource not in CAPACITY or type(visible) is not bool:
             raise QueueError(400, "Type de worker invalide")
         worker = secrets.token_hex(16)
@@ -120,8 +122,12 @@ class Store:
             self.audit(conn, now, "invite", worker)
         return {"worker": worker, "token": token}
 
-    def enroll(self):
-        """Self-service volunteer CPU worker, only while the owner has opened the community mode."""
+    def enroll(self, resource="cpu"):
+        """Self-service volunteer worker, the only way to join, while the owner keeps community mode open.
+
+        Enrolled workers are public under their random alias and always ranked."""
+        if resource not in CAPACITY:
+            raise QueueError(400, "Type de worker invalide")
         worker = secrets.token_hex(16)
         token = f"{worker}.{secrets.token_urlsafe(32)}"
         with self.connect(write=True) as conn:
@@ -132,8 +138,8 @@ class Store:
             if recent >= ENROLL_PER_HOUR:
                 raise QueueError(429, "Trop d’inscriptions, réessayez plus tard")
             conn.execute("INSERT INTO workers(id,secret,alias,trust,resource,status,visible,created)"
-                         " VALUES (?,?,?,'volunteer','cpu','active',0,?)",
-                         (worker, tasks.digest(token.encode()), f"worker-{secrets.token_hex(8)}", now))
+                         " VALUES (?,?,?,'volunteer',?,'active',1,?)",
+                         (worker, tasks.digest(token.encode()), f"worker-{secrets.token_hex(8)}", resource, now))
             self.audit(conn, now, "enroll", worker)
         return {"worker": worker, "token": token}
 

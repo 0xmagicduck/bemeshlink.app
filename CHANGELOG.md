@@ -9,7 +9,8 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 - Calcul : le serveur maison alimente lui-même la file toutes les 15 min (`python -m meshinsight.compute cycle`) avec la grille nationale publiée, attend les workers, vérifie la parité et retire les tuiles des grilles remplacées. Un échec laisse le rapport en service.
 - Classements : le classement calcul et le classement wardriving sont obligatoires. Chaque worker et chaque clé d'ingestion individuelle y figurent automatiquement, sous un alias aléatoire (`worker-…`, `wardriver-…`) ou un pseudo choisi ; le retrait est refusé et le classement calcul suit le pilote (`BEMESH_COMPUTE_RANKING` disparaît).
 - Worker : User-Agent versionné, attente exponentielle avec gigue et respect de `Retry-After`, nouvel essai lent d'un jeton suspendu au lieu d'une boucle de redémarrage, journal horodaté et contrôle de santé Docker.
-- `install-worker.sh` n'a plus besoin de Compose, se relance pour mettre à jour, n'exécute jamais le worker en root et borne les CPU. `deploy/compute/digitalocean-workers.sh` crée des workers de confiance sur des Droplets.
+- Plus d'invitation : la route `/admin/invite` et son formulaire disparaissent. L'inscription (`/api/compute/v1/enroll`, CPU ou GPU) est le seul moyen de rejoindre ; les workers inscrits sont publics sous leur alias et le quota bénévole passe à 600 prises par heure.
+- Le site sert l'installateur : `curl -fsSL https://bemeshlink.app/worker-install | sh` installe Docker si besoin (Linux), inscrit et lance le worker sur Linux, macOS ou WSL. Il n'a plus besoin de Compose, se relance pour mettre à jour, n'exécute jamais le worker en root et borne les CPU. `deploy/compute/digitalocean-workers.sh` crée des Droplets qui s'inscrivent seuls, sans secret propriétaire.
 
 ## 2.46.0 — Installation des workers en une commande
 

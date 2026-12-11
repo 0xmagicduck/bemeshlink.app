@@ -31,6 +31,8 @@ ADMIN_ASSETS = {
     ADMIN + "/style.css": ("compute-admin.css", "text/css"),
 }
 WORKER_OPERATIONS = {"claim", "heartbeat", "result", "fail", "enroll"}
+# `curl -fsSL https://bemeshlink.app/worker-install | sh` installs and enrolls a worker.
+INSTALL = "/worker-install"
 
 
 def store_from_env():
@@ -46,7 +48,7 @@ def spaces_from_env():
 
 
 def is_route(path):
-    return any(path == prefix or path.startswith(prefix + "/") for prefix in (ADMIN, WORKER))
+    return path == INSTALL or any(path == prefix or path.startswith(prefix + "/") for prefix in (ADMIN, WORKER))
 
 
 def from_environment():
@@ -76,6 +78,13 @@ class Service:
             handler._respond(429, {"error": "Trop de requêtes"}, head, headers={**HEADERS, "Retry-After": str(wait)})
             return
         try:
+            if path == INSTALL:
+                if handler.command not in ("GET", "HEAD"):
+                    raise QueueError(405, "Méthode non autorisée")
+                # Plain text so a browser shows the script that `curl | sh` would run.
+                handler._send(200, (WEB / "install-worker.sh").read_bytes(), "text/plain; charset=utf-8", head,
+                              headers={**HEADERS, "Cache-Control": "no-cache"})
+                return
             if path == ADMIN or path.startswith(ADMIN + "/"):
                 if self.worker_host == handler.headers.get("Host", "").partition(":")[0].lower():
                     raise QueueError(404, "Route inconnue")
@@ -128,21 +137,19 @@ class Service:
                 file, content_type = ADMIN_ASSETS[path]
                 handler._send(200, (WEB / file).read_bytes(), content_type + "; charset=utf-8", head, headers=HEADERS)
                 return
-        if handler.command == "POST" and path in (ADMIN + "/invite", ADMIN + "/control"):
+        # No invitations: workers enroll themselves (POST /api/compute/v1/enroll); the owner
+        # keeps the kill switches (community flag, pauses) and per-worker suspend/revoke.
+        if handler.command == "POST" and path == ADMIN + "/control":
             # Reject browser cross-origin writes, including simple HTML form submissions.
             origin = handler.headers.get("Origin")
             if handler.headers.get("X-BeMesh-Admin") != "1" or (origin and origin != "https://" + handler.headers["Host"]):
                 raise QueueError(403, "Origine de l’action refusée")
             body = self.body(handler)
-            if path.endswith("/invite"):
-                value = self.store.invite(body.get("trust"), body.get("resource"), body.get("visible", False))
-            else:
-                action, target = body.get("action"), body.get("target")
-                if not isinstance(action, str) or not isinstance(target, str) or len(target) > 64:
-                    raise QueueError(400, "Paramètres d’action invalides")
-                self.store.control(action, target, body.get("enabled"))
-                value = {"ok": True}
-            handler._respond(200, value, headers=HEADERS)
+            action, target = body.get("action"), body.get("target")
+            if not isinstance(action, str) or not isinstance(target, str) or len(target) > 64:
+                raise QueueError(400, "Paramètres d’action invalides")
+            self.store.control(action, target, body.get("enabled"))
+            handler._respond(200, {"ok": True}, headers=HEADERS)
             return
         raise QueueError(404, "Route inconnue")
 
@@ -158,9 +165,10 @@ class Service:
         if operation == "enroll":
             if self.enroll_limit.allow(handler._client()):
                 raise QueueError(429, "Trop d’inscriptions, réessayez plus tard")
-            if self.body(handler):
+            body = self.body(handler)
+            if set(body) - {"resource"} or body.get("resource", "cpu") not in ("cpu", "gpu"):
                 raise QueueError(400, "Requête d’inscription invalide")
-            handler._respond(200, self.store.enroll(), headers=HEADERS)
+            handler._respond(200, self.store.enroll(body.get("resource", "cpu")), headers=HEADERS)
             return
         token = handler.headers.get("Authorization", "").removeprefix("Bearer ")
         if not CREDENTIAL.fullmatch(token) or not handler.headers.get("Authorization", "").startswith("Bearer "):

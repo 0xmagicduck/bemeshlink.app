@@ -27,17 +27,17 @@ Pour retirer les pages ou le scoring, remettre les options correspondantes à `0
 
 ### Installer un worker bénévole
 
-Une fois le mode bénévole ouvert dans `/admin`, une machine avec Docker rejoint avec une seule commande. Le script s'inscrit seul, sans invitation, et ne reçoit que des tâches publiques.
+Il n'y a plus d'invitation : la route `/admin/invite` a disparu et l'inscription (`POST /api/compute/v1/enroll`, CPU ou GPU) est le seul moyen de rejoindre. Tant que le mode bénévole est ouvert dans `/admin`, une machine avec Docker rejoint seule avec une seule commande et ne reçoit que des tâches publiques. Chaque worker inscrit apparaît sur `/workers` sous son alias aléatoire. Le propriétaire garde la fermeture du mode bénévole, les pauses de file et la suspension ou la révocation de chaque worker. Le quota est de 600 prises par heure et par worker bénévole.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/0xmagicduck/bemeshlink.app/main/deploy/compute/install-worker.sh | sh
+curl -fsSL https://bemeshlink.app/worker-install | sh
 ```
 
-`sh install-worker.sh --fleet machines.txt` (une ligne `utilisateur@hôte jeton [cpu|gpu]` par machine) l'installe par SSH. Relancer le script met le worker à jour en gardant son jeton ; `--uninstall` le retire. Docker Engine 28 ou plus récent suffit : le script n'utilise pas Compose et reproduit l'isolation de `compose.yaml` (réseau interne à passerelle isolée, relais de sortie, racine en lecture seule, au plus 2 CPU et 512 Mio, contrôle de santé). Un worker de confiance reçoit son invitation dans `BEMESH_WORKER_TOKEN`. Fermer le mode bénévole dans `/admin` refuse les nouvelles inscriptions et libère les baux en cours.
+Le site sert le script en texte brut sur `https://bemeshlink.app/worker-install` (lisible dans un navigateur avant exécution). Il fonctionne sous Linux (x86 et ARM, Raspberry Pi compris), sous macOS avec Docker Desktop et sous Windows dans WSL. Sous Linux, un Docker absent est installé par `get.docker.com` (avec sudo) ; un utilisateur hors du groupe `docker` passe par sudo. `curl -fsSL https://bemeshlink.app/worker-install | sh -s -- --fleet machines.txt` (une ligne `utilisateur@hôte [cpu|gpu]` par machine, chacune s'inscrit seule) l'installe par SSH. Relancer la commande met le worker à jour en gardant son jeton ; `sh -s -- --uninstall` le retire. Docker Engine 28 ou plus récent est requis : le script n'utilise pas Compose et reproduit l'isolation de `compose.yaml` (réseau interne à passerelle isolée, relais de sortie, racine en lecture seule, au plus 2 CPU et 512 Mio, contrôle de santé). Fermer le mode bénévole dans `/admin` refuse les nouvelles inscriptions et libère les baux en cours.
 
-### Workers de confiance sur DigitalOcean
+### Workers sur DigitalOcean
 
-`sh deploy/compute/digitalocean-workers.sh 2`, avec `DIGITALOCEAN_ACCESS_TOKEN` et `BEMESH_COMPUTE_ADMIN_SECRET` dans l'environnement, invite deux workers CPU de confiance et crée pour chacun un Droplet Ubuntu 24.04 (`s-1vcpu-1gb` en `ams3` par défaut, tag `bemeshlink-worker`). Au premier démarrage, le Droplet ferme les ports entrants sauf SSH, installe Docker puis le worker. Pour en retirer un, le révoquer dans `/admin` puis détruire son Droplet.
+`sh deploy/compute/digitalocean-workers.sh 2`, avec seulement `DIGITALOCEAN_ACCESS_TOKEN` dans l'environnement, crée deux Droplets Ubuntu 24.04 (`s-1vcpu-1gb` en `ams3` par défaut, tag `bemeshlink-worker`). Au premier démarrage, chaque Droplet ferme les ports entrants sauf SSH, installe Docker puis le worker, qui s'inscrit seul. Pour en retirer un, le révoquer dans `/admin` puis détruire son Droplet.
 
 ### Alimentation de la file
 

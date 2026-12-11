@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALLER = ROOT / "deploy" / "compute" / "install-worker.sh"
+INSTALLER = ROOT / "meshinsight" / "web" / "install-worker.sh"
 COMPOSE = ROOT / "deploy" / "compute" / "compose.yaml"
 
 

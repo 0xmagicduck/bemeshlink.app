@@ -12,7 +12,7 @@ Procrastinate fournit les files, les verrous, la concurrence et les signaux de v
 - Créer le schéma avec `python -m meshinsight.compute migrate` dans l’image de l’origine. Pour le faire avant activation, lancer l’image ponctuellement avec le même `runtime.env` et le certificat PostgreSQL monté au chemin du DSN. L’option `BEMESH_COMPUTE_SQLITE` accepte un fichier sur une partition persistante pour une répétition locale.
 - Générer le secret propriétaire avec `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Activer `BEMESH_COMPUTE_ENABLED=1` et indiquer le domaine dédié dans `BEMESH_COMPUTE_WORKER_HOST`. Le serveur refuse le démarrage du pilote si son API écoute hors boucle locale.
 - Ajouter le domaine dédié au tunnel Cloudflare de l’origine et le faire pointer sur `http://127.0.0.1:8780`, avec le nom public conservé dans `Host`. Caddy ne sert que `/api/compute/v1/*` sur ce domaine. Sur le domaine du site, `/admin` demande le login HTTP Basic `owner` et le secret configuré. Si le propriétaire utilise Cloudflare Access, limiter aussi `/admin` et `/admin/*` à son identité. Vérifier la redirection HTTP vers HTTPS et le contournement du cache sur les routes privées.
-- Dans `/admin`, inviter deux workers CPU de confiance. Transmettre chaque jeton par un canal privé. Les invitations sont individuelles et le mode bénévole s’ouvre uniquement par action du propriétaire.
+- Depuis la 2.47, il n’y a plus d’invitation : ouvrir le mode bénévole dans `/admin`, puis installer les workers avec `curl -fsSL https://bemeshlink.app/worker-install | sh`, qui s’inscrit seul (voir [COMMUNITY.md](COMMUNITY.md)). Le mode bénévole s’ouvre et se ferme uniquement par action du propriétaire.
 
 ### Exécuter le worker local et le worker VPS
 
@@ -30,7 +30,7 @@ docker compose -f deploy/compute/compose.yaml up -d
 
 Le worker n’ouvre aucun port et tourne sans privilèges, avec 2 CPU, 512 Mio de RAM et une racine en lecture seule. Le relais de sortie est sans jeton et autorise uniquement les tunnels TLS vers le domaine de l’API dédiée et l’hôte exact du Space. Tester l’isolation sur les deux hôtes, notamment l’absence d’accès à la passerelle Docker, aux services privés et au port PostgreSQL. Garder les réseaux d’administration accessibles seulement aux hôtes autorisés. Arrêter le client et son relais avec `docker compose -f deploy/compute/compose.yaml down`.
 
-Le profil GPU expérimental utilise le même lot de contrôle avec CuPy. Construire la cible `gpu` sous le tag `bemeshlink-worker-gpu:pilot`, inviter un worker GPU et ajouter `-f deploy/compute/compose.gpu.yaml` aux commandes Compose. Le pilote initial utilise les deux workers CPU.
+Le profil GPU expérimental utilise le même lot de contrôle avec CuPy. Construire la cible `gpu` sous le tag `bemeshlink-worker-gpu:pilot`, installer le worker avec `BEMESH_WORKER_RESOURCE=gpu` ou ajouter `-f deploy/compute/compose.gpu.yaml` aux commandes Compose. Le pilote initial utilise les deux workers CPU.
 
 ### Soumettre un instantané et contrôler le résultat
 

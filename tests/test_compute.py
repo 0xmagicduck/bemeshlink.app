@@ -224,6 +224,22 @@ class QueueTests(QueueFixture, unittest.TestCase):
             joined = json.loads(body)["token"]
             self.assertEqual(call(port, "/api/compute/v1/claim", host="127.0.0.1", token=joined, body={})[0], 200)
             self.assertEqual(call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={"x": 1})[0], 400)
+            self.assertEqual(call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={"resource": "tpu"})[0], 400)
+            ok, _, body = call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={"resource": "gpu"})
+            self.assertEqual(ok, 200)
+            with self.store.connect() as conn:
+                row = conn.execute("SELECT trust,resource,visible FROM workers WHERE id=?",
+                                   (json.loads(body)["worker"],)).fetchone()
+            self.assertEqual(tuple(row), ("volunteer", "gpu", 1))
+            status, headers, script = call(port, "/worker-install")
+            self.assertEqual((status, headers["Content-Type"]), (200, "text/plain; charset=utf-8"))
+            self.assertTrue(script.startswith(b"#!/bin/sh"))
+            self.assertIn(b"/api/compute/v1/enroll", script)
+            self.assertEqual(call(port, "/worker-install", host="127.0.0.1")[0], 200)
+            self.assertEqual(call(port, "/worker-install", body={})[0], 405)
+            # No invitation route: enrollment is the only way in.
+            self.assertEqual(call(port, "/admin/invite", basic=self.admin, body={"trust": "trusted", "resource": "cpu"},
+                                  headers={"X-BeMesh-Admin": "1"})[0], 404)
             self.store.control("flag", "community", False)
             ok, _, body = call(port, "/api/compute/v1/bootstrap", host="127.0.0.1")
             self.assertEqual(ok, 200)
