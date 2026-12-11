@@ -117,21 +117,28 @@ print("ok")
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertIn("ok", done.stdout)
 
-    def test_postgres_connections_are_capped_per_process(self):
+    def test_postgres_connections_are_capped_per_process_and_reused(self):
         import threading
+        from types import SimpleNamespace
         from meshinsight.compute import store as store_module
 
         class Fake:
             opened = 0
+            created = 0
 
             def __init__(self, *args, **kwargs):
                 Fake.opened += 1
+                Fake.created += 1
+                self.in_transaction = False
+                self.db = SimpleNamespace(closed=False, info=SimpleNamespace(transaction_status=0))
 
             def execute(self, *args):
                 return []
 
             def close(self):
-                Fake.opened -= 1
+                if not self.db.closed:
+                    Fake.opened -= 1
+                self.db.closed = True
 
             def __enter__(self):
                 return self
@@ -140,19 +147,29 @@ print("ok")
                 return False
 
         with patch.object(store_module, "_DB_SLOTS", threading.BoundedSemaphore(1)), \
+                patch.object(store_module, "_DB_POOL", []), \
                 patch.object(store_module, "DB_WAIT", 0.05), \
                 patch.object(store_module.database, "Postgres", Fake):
             queue = Store()
-            with queue.connect():
-                with self.assertRaises(QueueError) as busy:
+            with queue.connect() as first:
+                with self.assertRaises(QueueError) as busy:      # the cap: one at a time here
                     with queue.connect():
                         pass
                 self.assertEqual(busy.exception.status, 503)
-            with queue.connect():                         # released on exit
-                self.assertEqual(Fake.opened, 1)
-            with queue.session(), queue.connect(write=True):   # the pinned one counts once
-                self.assertEqual(Fake.opened, 1)
-            self.assertEqual(Fake.opened, 0)
+            with queue.connect(write=True) as again:             # reused: no new TLS handshake
+                self.assertIs(again, first)
+            self.assertEqual(Fake.created, 1)
+            with self.assertRaises(ValueError):                  # an error leaves it reusable
+                with queue.connect():
+                    raise ValueError("boom")
+            first.db.closed = True                               # dropped by the server: replaced
+            Fake.opened -= 1
+            with queue.connect() as fresh:
+                self.assertIsNot(fresh, first)
+            self.assertEqual(Fake.created, 2)
+            with queue.session(), queue.connect(write=True):     # the pinned one counts once
+                pass
+            self.assertEqual(Fake.opened, 1)                     # only the pooled one stays open
 
     def test_relay_reaches_the_space_inside_digitalocean_only(self):
         from ipaddress import ip_address
@@ -174,7 +191,7 @@ print("ok")
         self.assertEqual(default_slots("cpu", 4, 1728), 4)
         self.assertEqual(default_slots("cpu", 4, 400), 1)
         self.assertEqual(default_slots("cpu", 64, 1 << 20), 32)
-        self.assertEqual(default_slots("gpu", 16, 32768), 2)
+        self.assertEqual(default_slots("gpu", 16, 32768), 4)
 
     def test_blob_cache_keeps_verified_blobs_on_disk(self):
         digest, raw = grid.pack({"terrain": list(range(100))})

@@ -68,7 +68,7 @@ QUOTA = {"trusted": 20000, "volunteer": 6000}
 ENROLL_PER_HOUR = 60
 STALE = 3600
 # Simultaneous leases per resource across the fleet, and per worker (its declared slots).
-CAPACITY = {"cpu": 512, "gpu": 64}
+CAPACITY = {"cpu": 8192, "gpu": 2048}
 MAX_SLOTS = 32
 SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to compute before it has tiles
 # PostgreSQL connections one process may hold at once. The managed database has 22 for every
@@ -77,6 +77,46 @@ SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to comput
 DB_CONNECTIONS = int(os.environ.get("BEMESH_COMPUTE_DB_CONNECTIONS", "6"))
 DB_WAIT = 20                 # seconds a request waits for a connection before answering 503
 _DB_SLOTS = threading.BoundedSemaphore(max(1, DB_CONNECTIONS))
+# Connections kept open between requests: a new TLS connection from the home origin costs
+# 0.5-0.8 s, more than the request itself. At most DB_CONNECTIONS exist at once (the semaphore);
+# one idle longer than DB_IDLE seconds is closed rather than reused.
+DB_IDLE = 240
+_DB_POOL: list = []
+_DB_POOL_LOCK = threading.Lock()
+SNAPSHOT_EVERY = 10          # seconds between two queue snapshots for the admin charts
+
+
+def _pooled():
+    now = time.monotonic()
+    with _DB_POOL_LOCK:
+        while _DB_POOL:
+            conn, since = _DB_POOL.pop()
+            if now - since < DB_IDLE and not conn.db.closed:
+                return conn
+            try:
+                conn.close()
+            except Exception:
+                pass
+    conn = database.Postgres("bemesh_compute", immediate=True)
+    try:
+        conn.execute("SET search_path TO bemesh_compute, pg_temp")
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
+def _release(conn):
+    """Back to the pool if the connection is open and outside any transaction, else closed."""
+    if not conn.in_transaction and not conn.db.closed \
+            and int(conn.db.info.transaction_status) == 0:       # libpq PQTRANS_IDLE
+        with _DB_POOL_LOCK:
+            _DB_POOL.append((conn, time.monotonic()))
+            return
+    try:
+        conn.close()
+    except Exception:
+        pass
 RECENT = 600                 # a worker seen this recently counts as available for the next map
 KEEP_LOCAL = 2 * 86400       # finished tiles the coordinator computed itself are pruned after this
 BUCKET = 60
@@ -133,24 +173,28 @@ class Store:
             if not _DB_SLOTS.acquire(timeout=DB_WAIT):
                 raise QueueError(503, "Service de calcul occupé")
             try:
-                conn = database.Postgres("bemesh_compute", immediate=True)
+                conn = _pooled()
             except BaseException:
                 _DB_SLOTS.release()
                 raise
-        else:
-            conn = sqlite3.connect(self.path, timeout=5)
-            conn.row_factory = sqlite3.Row
+            try:
+                with conn:              # rolls back on error: the connection is then idle again
+                    if write:
+                        conn.execute("BEGIN IMMEDIATE")
+                    yield conn
+            finally:
+                _release(conn)
+                _DB_SLOTS.release()
+            return
+        conn = sqlite3.connect(self.path, timeout=5)
+        conn.row_factory = sqlite3.Row
         try:
-            if self.path is None:
-                conn.execute("SET search_path TO bemesh_compute, pg_temp")
             with conn:
                 if write:
                     conn.execute("BEGIN IMMEDIATE")
                 yield conn
         finally:
             conn.close()
-            if self.path is None:
-                _DB_SLOTS.release()
 
     def migrate(self):
         if self.path is None:
@@ -228,7 +272,12 @@ class Store:
             raise QueueError(403, "Pilote communautaire fermé")
         return row
 
-    def snapshot_queue(self, conn, now):
+    def snapshot_queue(self, conn, now, *, force=False):
+        """The queue's counts for the admin charts: a scan of every job, so at most once every
+        SNAPSHOT_EVERY seconds (each claim and result used to pay it)."""
+        if not force and now - getattr(self, "_snapshot_at", float("-inf")) < SNAPSHOT_EVERY:
+            return
+        self._snapshot_at = now
         bucket = int(now // BUCKET)
         counts = [dict(row) for row in conn.execute(
             "SELECT category,status,COUNT(*) AS count FROM jobs GROUP BY category,status ORDER BY category,status")]
@@ -441,10 +490,12 @@ class Store:
                                 (self.clock() - RECENT,)).fetchall()
         return sum(kernel in (json.loads(row["caps"]).get("kernels") or {}).values() for row in rows)
 
-    def capacity(self, kernel, history=86400):
+    def capacity(self, kernel, history=3600):
         """Cells a second the active workers of this kernel can compute: each worker's slots times
-        the median rate of its validated tiles of the last day (lease to submission, so slow
-        rather than fast), or SLOT_RATE before it has any."""
+        the median rate of its validated tiles of the last hour (lease to submission, so slow
+        rather than fast), or SLOT_RATE without any. An hour, not a day: a worker measured while
+        the coordinator was slow would otherwise stay below the sharing threshold, never get a
+        tile, and never be measured again."""
         now = self.clock()
         with self.connect() as conn:
             workers = conn.execute("SELECT id,resource,caps FROM workers WHERE status='active' AND seen>?"
