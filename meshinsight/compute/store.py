@@ -70,7 +70,6 @@ STALE = 3600
 # Simultaneous leases per resource across the fleet, and per worker (its declared slots).
 CAPACITY = {"cpu": 512, "gpu": 64}
 MAX_SLOTS = 32
-STRIKES = 3                  # quarantined results before a worker is suspended
 SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to compute before it has tiles
 # PostgreSQL connections one process may hold at once. The managed database has 22 for every
 # service, and from the home origin each round trip costs ~250 ms: without a cap, a fast GPU
@@ -365,13 +364,10 @@ class Store:
 
     @staticmethod
     def strike(conn, worker, now):
-        """One more quarantined result; at STRIKES a volunteer is suspended (the owner can resume it)."""
+        """One more quarantined result, counted for the owner to see. It no longer suspends the
+        worker: the tile is recomputed anyway, and an honest GPU differs now and then by a few FP32
+        ulps at the tolerance edge. Suspending stays a decision taken in /admin."""
         conn.execute("UPDATE workers SET strikes=strikes+1 WHERE id=?", (worker,))
-        row = conn.execute("SELECT strikes,trust,status FROM workers WHERE id=?", (worker,)).fetchone()
-        if row and row["strikes"] >= STRIKES and row["trust"] == "volunteer" and row["status"] == "active":
-            conn.execute("UPDATE workers SET status='suspended' WHERE id=?", (worker,))
-            conn.execute("UPDATE jobs SET expires=? WHERE status='running' AND worker=?", (now, worker))
-            Store.audit(conn, now, "auto-suspend", worker)
 
     def submit_tile(self, token, job_id, lease, result):
         """A volunteer's coverage tile: checked for shape here, against recomputed cells by the analysis."""
@@ -509,8 +505,10 @@ class Store:
             queued = [row["id"] for row in conn.execute(
                 f"SELECT id,seq FROM jobs WHERE status='queued' AND id IN ({','.join('?' * len(ids))})"
                 " ORDER BY seq DESC LIMIT ?", (*ids, count))]
-            for job in queued:
-                conn.execute("UPDATE jobs SET status='local',started=? WHERE id=?", (now, job))
+            # One statement for the batch: from the home origin every round trip costs ~250 ms.
+            if queued:
+                conn.execute(f"UPDATE jobs SET status='local',started=? WHERE id IN ({','.join('?' * len(queued))})",
+                             (now, *queued))
             return queued
 
     def leases(self, ids):
@@ -525,9 +523,10 @@ class Store:
         quarantined tile stays so, as evidence)."""
         with self.connect(write=True) as conn:
             now = self.clock()
-            for job in ids:
+            if ids:
                 conn.execute("UPDATE jobs SET status='local',ended=?,expires=NULL,payload=NULL"
-                             " WHERE id=? AND status IN ('queued','running','local','failed')", (now, job))
+                             f" WHERE id IN ({','.join('?' * len(ids))}) AND status IN ('queued','running','local','failed')",
+                             (now, *ids))
             self.snapshot_queue(conn, now)
 
     def submitted(self, ids):
@@ -537,20 +536,40 @@ class Store:
                 f" WHERE j.status='submitted' AND j.id IN ({','.join('?' * len(ids))}) ORDER BY j.seq", tuple(ids))]
 
     def verdict(self, job_id, ok, reason=None):
+        self.verdicts([(job_id, ok, reason)])
+
+    def verdicts(self, items):
+        """Settle checked tiles, ``(job, ok, reason)`` each, in one transaction and a handful of
+        statements whatever their number: one by one, 266 tiles cost ~500 s of round trips to the
+        managed database from the home origin (2026-12-11)."""
+        if not items:
+            return
         with self.connect(write=True) as conn:
             now = self.clock()
-            row = conn.execute("SELECT worker FROM jobs WHERE id=? AND status='submitted'", (job_id,)).fetchone()
-            if row is None:
-                return
+            ids = [job for job, _, _ in items]
+            owner = {row["id"]: row["worker"] for row in conn.execute(
+                f"SELECT id,worker FROM jobs WHERE status='submitted' AND id IN ({','.join('?' * len(ids))})",
+                tuple(ids))}
+            groups, verified, struck = {}, {}, []
+            for job, ok, reason in items:
+                if job not in owner:
+                    continue
+                groups.setdefault(("validated", None) if ok else ("quarantined", reason), []).append(job)
+                if ok:
+                    verified[owner[job]] = verified.get(owner[job], 0) + 1
+                else:
+                    struck.append(owner[job])
             # ended stays the submission time: capacity() measures the worker, not how long the
             # coordinator took to get to the tile (62 s against 4 s for a Vast.ai GPU, 2026-12-11).
-            conn.execute("UPDATE jobs SET status=?,ended=COALESCE(ended,?),payload=NULL,error=? WHERE id=?",
-                         ("validated" if ok else "quarantined", now, reason, job_id))
-            if ok:
-                conn.execute("UPDATE workers SET verified=verified+1 WHERE id=?", (row["worker"],))
-            else:
-                self.strike(conn, row["worker"], now)
-            self.snapshot_queue(conn, now)
+            for (status, reason), jobs in groups.items():
+                conn.execute("UPDATE jobs SET status=?,ended=COALESCE(ended,?),payload=NULL,error=?"
+                             f" WHERE id IN ({','.join('?' * len(jobs))})", (status, now, reason, *jobs))
+            for worker, count in verified.items():
+                conn.execute("UPDATE workers SET verified=verified+? WHERE id=?", (count, worker))
+            for worker in struck:
+                self.strike(conn, worker, now)
+            if groups:
+                self.snapshot_queue(conn, now)
 
     def close_tiles(self, ids):
         """The map is assembled: tiles still out are no longer needed (no credit, no strike)."""

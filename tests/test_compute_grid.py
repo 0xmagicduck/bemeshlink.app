@@ -10,7 +10,7 @@ from unittest.mock import patch
 from meshinsight import accel
 from meshinsight.compute import coordinator, grid
 from meshinsight.compute.community import Community, migrate as migrate_community
-from meshinsight.compute.store import STRIKES, QueueError, Store
+from meshinsight.compute.store import QueueError, Store
 from meshinsight.compute.worker import BlobCache, Worker, default_slots
 from tests import test_coverage as cov_fixtures
 
@@ -258,7 +258,7 @@ class CommunityMap(unittest.TestCase):
         self.assertEqual(workers[self.cheat.split(".")[0]]["strikes"], 1)
         self.assertEqual(workers[self.honest.split(".")[0]]["verified"], 3)
 
-    def test_late_results_lose_nothing_and_cheats_get_suspended(self):
+    def test_late_results_lose_nothing_and_cheats_are_counted_not_suspended(self):
         self.store.claim(self.honest, self.caps)
         ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells)
         held = self.store.claim(self.honest, self.caps)       # never returned before the map ends
@@ -267,15 +267,17 @@ class CommunityMap(unittest.TestCase):
             self.store.submit(self.honest, held["id"], held["lease"], grid.encode_values([0.5]), self.spaces.put)
         self.assertEqual(self.distributor.stats["community_tiles"], 0)
         self.assertIsNone(self.store.claim(self.honest, self.caps))   # nothing left queued
-        # Strikes: a second map, the cheat lies three times and is suspended.
+        # Strikes: a second map, the cheat lies three times. Each lie is counted and recomputed,
+        # but nobody is suspended automatically: that is the owner's call in /admin.
         self.now += 60
         self.reach.learned.shift += 0.5
         ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells)
-        self.volunteer(self.cheat, STRIKES, lie=True)
+        self.volunteer(self.cheat, 3, lie=True)
         self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=self.distributor)
-        with self.assertRaisesRegex(QueueError, "Jeton invalide"):
-            self.store.claim(self.cheat, self.caps)
-        self.assertIn("auto-suspend", [row["action"] for row in self.store.dashboard()["audit"]])
+        workers = {w["id"]: w for w in self.store.dashboard()["workers"]}
+        self.assertEqual(workers[self.cheat.split(".")[0]]["strikes"], 3)
+        self.assertEqual(workers[self.cheat.split(".")[0]]["status"], "active")
+        self.assertNotIn("auto-suspend", [row["action"] for row in self.store.dashboard()["audit"]])
 
     def test_a_failed_analysis_closes_its_tiles_and_maintenance_forgets_them(self):
         self.store.claim(self.honest, self.caps)
