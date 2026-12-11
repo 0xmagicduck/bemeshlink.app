@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contributions · BeMeshLink</title>
+  <link rel="stylesheet" href="/community.css">
+  <script defer src="/community.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">BeMeshLink</a>
+    <nav id="links" aria-label="Contributions"></nav>
+  </header>
+  <main>
+    <h1 id="title"></h1>
+    <p id="update" role="status"></p>
+    <section id="workers" hidden>
+      <dl id="worker-counts"></dl>
+      <h2>Workers affichés</h2>
+      <div id="worker-list"></div>
+      <h2>Tâches par catégorie</h2>
+      <div id="tasks"></div>
+    </section>
+    <section id="ranking" hidden>
+      <p id="rule"></p>
+      <label>Période <select id="period">
+        <option value="week">Semaine en cours (UTC)</option>
+        <option value="month">Mois en cours (UTC)</option>
+      </select></label>
+      <div id="scores"></div>
+      <details>
+        <summary>Participer ou se retirer</summary>
+        <p id="credentials-help"></p>
+        <form id="profile">
+          <label><span id="credential-name"></span>
+            <input id="credential" type="password" autocomplete="off" required maxlength="1000">
+          </label>
+          <label>Pseudo public <input id="nickname" minlength="3" maxlength="24" autocomplete="off"
+            placeholder="3 à 24 caractères"></label>
+          <div class="actions">
+            <button type="submit" value="join">Participer ou changer de pseudo</button>
+            <button type="submit" value="withdraw" formnovalidate>Me retirer</button>
+          </div>
+          <p id="profile-feedback" role="status"></p>
+        </form>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

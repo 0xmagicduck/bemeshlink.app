@@ -589,7 +589,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
-          wardrive=None, scan=None, live_db=None, live_mqtt_db=None):
+          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan
 
@@ -633,6 +633,13 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 pass
             if stopped.wait(60):
                 return
+    def sweep_compute():
+        while not stopped.wait(15):
+            try:
+                compute.store.sweep()
+            except (OSError,) + database.errors():
+                pass
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self._read()
@@ -642,6 +649,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
 
         def do_POST(self):
             path = urlsplit(self.path).path
+            if self._compute(path):
+                return
             if path == MCP_PATH:
                 self._mcp()
             elif path == SCAN_PATH or path.startswith(SCAN_PATH + "/"):
@@ -650,6 +659,19 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self._wardrive(path)
             else:
                 self._push()
+
+        def _compute(self, path, head=False):
+            if compute is not None:
+                from .compute.service import is_route
+                if is_route(path):
+                    self.connection.settimeout(20)
+                    compute.serve(self, path, head)
+                    return True
+            if community is not None and community.is_route(path):
+                self.connection.settimeout(20)
+                community.serve(self, path, head)
+                return True
+            return False
 
         def do_OPTIONS(self):
             path = urlsplit(self.path).path
@@ -717,6 +739,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
 
         def do_DELETE(self):
             path = urlsplit(self.path).path
+            if self._compute(path):
+                return
             if path.startswith(SCAN_PATH + "/"):
                 self._scan(path)
             elif self.path == MCP_PATH:
@@ -1014,6 +1038,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             try:
                 url = urlsplit(self.path)
                 path = url.path.rstrip("/")
+                if self._compute(path, head):
+                    return
                 query = parse_qs(url.query, keep_blank_values=True, max_num_fields=12)
                 if any(len(v) != 1 for v in query.values()):
                     raise APIError(400, "Filters cannot be repeated")
@@ -1083,8 +1109,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             self._send(status, json_bytes(value), "application/json; charset=utf-8", head, allow, headers=headers)
 
         def _send(self, status, body, content_type, head, allow=None, cors=False, headers=None):
+            private = headers and headers.get("Cache-Control") == "no-store"
             etag = '"' + hashlib.sha256(body).hexdigest() + '"'
-            if status == HTTPStatus.OK and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
+            if not private and status == HTTPStatus.OK and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.end_headers()
@@ -1093,8 +1120,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             self.send_header("Content-Type", content_type)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache")
-            if status == 200:
+            if not headers or "Cache-Control" not in headers:
+                self.send_header("Cache-Control", "no-cache")
+            if status == 200 and not private:
                 self.send_header("ETag", etag)
             if allow:
                 self.send_header("Allow", allow)
@@ -1111,6 +1139,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     with ThreadingHTTPServer((host, port), Handler) as server:
         if push:
             Thread(target=publish, daemon=True).start()
+        if compute:
+            Thread(target=sweep_compute, daemon=True).start()
         try:
             server.serve_forever()
         finally:

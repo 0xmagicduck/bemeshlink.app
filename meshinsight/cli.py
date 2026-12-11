@@ -126,6 +126,8 @@ def cmd_analyze(args, cfg):
                 wardrive_db = Path(base).with_name("wardrive.db")
                 break
     cfg["wardrive_db"] = str(wardrive_db) if wardrive_db else None
+    if experiment := getattr(args, "coverage_experiment", None):
+        cfg["coverage_experiment"] = experiment
     an = Analyzer(st, cfg)
     report = an.run()
     persist(st, an, report)
@@ -463,10 +465,23 @@ def cmd_api(args, cfg):
             push = Push(args.push_db, args.push_origin, public_key, web_push_sender(private_key, subject))
         except (ImportError, ValueError) as exc:
             sys.exit(f"Web Push setup failed: {exc}")
+    from .compute.service import from_environment as compute_from_environment, store_from_env
+    from .compute.community import Community, enabled
+    compute = compute_from_environment()
+    boards = enabled()
+    if boards & {"workers", "compute"} and compute is None:
+        sys.exit("Activez le pilote avant la page Workers ou le classement calcul")
+    community = None
+    if boards:
+        community = Community(store_from_env(), boards, wardrive,
+                              os.environ.get("BEMESH_WARDRIVE_SCORE_SECRET", "").encode(),
+                              compute.worker_host if compute else None)
+    if (compute or community) and args.host not in ("127.0.0.1", "::1"):
+        sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
-              live_db=args.live_db, live_mqtt_db=args.live_mqtt_db)
+              live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community)
     except KeyboardInterrupt:
         pass
 
@@ -620,6 +635,7 @@ def main(argv=None):
     p.add_argument("--page-size", type=int, default=1000)
     p.set_defaults(fn=cmd_backfill)
     p = sub.add_parser("analyze", help="analyse the local store and render the dashboard")
+    p.add_argument("--coverage-experiment", help="save a private coverage fixture for the tiling benchmark")
     ana(p)
     p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area")
     p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")

@@ -1559,7 +1559,8 @@ class Analyzer:
                               **self.cfg.get("coverage", {})}, workers=self.cfg.get("workers"), names=names, clutter=self.clutter,
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,
                          field=wd["field"] if wd.get("field", {}).get("applied") else None,
-                         terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None)
+                         terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None,
+                         experiment=self.cfg.get("coverage_experiment"))
         # a Belgian area also gets its shares inside its borders: the disc the grid spans spills
         # into the neighbouring countries (more than half of it for Belgium as a whole)
         if cov.get("ok") and (outline := self.region_outline()):

@@ -80,6 +80,13 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         canonical = f'<link rel="canonical" href="{PORTAL if french else PORTAL + "en"}">'
     template = (WEB / "index.html").read_text(encoding="utf-8")
     out = _localize_template(template, messages) if french else template
+    if region_meta.get("code") == "be":
+        from .compute.community import PAGES, enabled
+        boards = enabled()
+        labels = ({"workers": "Workers", "compute": "Classement calcul", "wardrive": "Classement wardriving"}
+                  if french else {"workers": "Workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"})
+        links = "".join(f'<a href="{url}">{labels[board]}</a>\n          ' for url, board in PAGES.items() if board in boards)
+        out = out.replace('<a class="menu-api"', links + '<a class="menu-api"', 1)
     assets = {
         "__TITLE__": html.escape(title),
         "__REGION__": html.escape(region),

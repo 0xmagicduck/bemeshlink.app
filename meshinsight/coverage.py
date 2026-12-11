@@ -261,18 +261,25 @@ class Reach:
         difference from the row above (``encoding`` "zlib-up"). With an array backend
         (accel.backend(), or ``backend``) every cell is computed at once (fastgrid.py), on
         ``terrain`` when given (a finer map grid than the one the point check reads)."""
+        backend = accel.backend() if backend is False else backend
+        cells = self.grid_cells(radius_km, step_km)
+        values = self.grid_values(cells, device, quad, terrain, max_samples, backend, workers)
+        return self.grid_result(radius_km, step_km, cells, values, device, quad, backend)
+
+    def grid_cells(self, radius_km, step_km, rows=None):
         k = int(radius_km // step_km)
         size = 2 * k + 1
-        data = bytearray([GRID_NODATA]) * (size * size)
-        B = accel.backend() if backend is False else backend
         cells = []
-        for r in range(size):
+        for r in range(size) if rows is None else rows:
             j = k - r                     # north to south
             for i in range(-k, k + 1):
                 x, y = i * step_km, j * step_km
-                if math.hypot(x, y) > radius_km:
-                    continue
-                cells.append((r * size + i + k, *self.P.ll(x, y)))
+                if math.hypot(x, y) <= radius_km:
+                    cells.append((r * size + i + k, *self.P.ll(x, y)))
+        return cells
+
+    def grid_values(self, cells, device, quad, terrain, max_samples, backend, workers):
+        B = backend
         count = worker_count(workers)
         if B is not None and (B.gpu or count == 1 or len(cells) < 128) and cells:
             from .fastgrid import ArrayReach
@@ -289,6 +296,12 @@ class Reach:
             state = (self, device, quad, B is not None, terrain, max_samples, {})
             values = [p for batch in ordered_map(_grid_batch, state, batches, workers=count,
                                                  chunksize=1, minimum=2) for p in batch]
+        return values
+
+    def grid_result(self, radius_km, step_km, cells, values, device, quad, B):
+        k = int(radius_km // step_km)
+        size = 2 * k + 1
+        data = bytearray([GRID_NODATA]) * (size * size)
         for (q, _, _), p in zip(cells, values):
             data[q] = round(p * 250)
         half = (k + 0.5) * step_km
@@ -419,7 +432,8 @@ def decode_grid(grid: dict) -> list[list[float | None]]:
 
 def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: dict | None = None,
           names: dict | None = None, clutter: Clutter | None = None, learned: dict | None = None,
-          field: dict | None = None, terrain_map: Terrain | None = None, workers: int | None = None) -> dict:
+          field: dict | None = None, terrain_map: Terrain | None = None, workers: int | None = None,
+          experiment=None) -> dict:
     """The report's coverage section, from the planner's published inputs. With an array backend
     the map is finer (map_step) and, given ``terrain_map``, drawn on that terrain (the Belgian
     landscape at full resolution) rather than on the report's own crop."""
@@ -442,6 +456,10 @@ def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: d
     step, quad = map_step(radius_km, step, engine, cfg)
     grid = reach.grid(radius_km, step, quad=quad, terrain=terrain_map if B is not None else None,
                       max_samples=(terrain_map.max_samples if terrain_map is not None else None), backend=B, workers=workers)
+    if experiment:
+        from .compute.experiment import save
+        save(experiment, plan, reach, main, learned, field, terrain_map if B is not None else None,
+             radius_km, step, quad, grid)
     if terrain_map is not None and B is not None:
         grid["terrain"] = {"step_km": terrain_map.data.get("step_km"), "max_samples": terrain_map.max_samples,
                            "dataset": terrain_map.data.get("dataset")}

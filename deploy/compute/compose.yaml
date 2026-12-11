@@ -1,0 +1,49 @@
+services:
+  worker:
+    image: ${BEMESH_WORKER_IMAGE:-bemeshlink-worker:pilot}
+    user: "${BEMESH_WORKER_UID:-10001}:${BEMESH_WORKER_GID:-10001}"
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 2
+    mem_limit: 512m
+    pids_limit: 64
+    environment:
+      BEMESH_WORKER_ORIGIN: "${BEMESH_WORKER_ORIGIN:?Set the dedicated HTTPS worker origin}"
+      BEMESH_WORKER_TOKEN_FILE: /run/secrets/worker_token
+      BEMESH_WORKER_RESOURCE: cpu
+      HTTPS_PROXY: http://egress:3128
+    networks: [isolated]
+    depends_on: [egress]
+    secrets:
+      - worker_token
+  egress:
+    image: ${BEMESH_WORKER_IMAGE:-bemeshlink-worker:pilot}
+    user: "10001:10001"
+    entrypoint: ["python", "-m", "meshinsight.compute.egress"]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.5
+    mem_limit: 96m
+    pids_limit: 48
+    environment:
+      BEMESH_WORKER_ORIGIN: "${BEMESH_WORKER_ORIGIN:?Set the dedicated HTTPS worker origin}"
+      BEMESH_WORKER_SPACE_HOST: "${BEMESH_WORKER_SPACE_HOST:?Set the exact virtual-host name of the Space}"
+    networks: [isolated, outbound]
+networks:
+  isolated:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  outbound: {}
+secrets:
+  worker_token:
+    file: "${BEMESH_WORKER_TOKEN_FILE:?Set the path to the invitation token file}"

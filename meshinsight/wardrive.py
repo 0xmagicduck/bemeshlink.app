@@ -294,7 +294,7 @@ class WardriveStore:
         self.conn.close()
 
     def add(self, items, *, contributor: str, via: str, session: str | None = None, contact: str | None = None,
-            now: float | None = None) -> dict:
+            now: float | None = None, score_owner: str | None = None) -> dict:
         now = time.time() if now is None else now
         out = {"accepted": 0, "duplicates": 0, "rejected": 0, "reasons": {}}
         rows = []
@@ -316,6 +316,9 @@ class WardriveStore:
                     out["duplicates"] += 1
                     continue
                 out["accepted"] += 1
+                if score_owner and row["type"] == "DISC":
+                    self.conn.execute("INSERT INTO wardrive_score_samples(sample_id,owner) VALUES (?,?)",
+                                      (sample_id, score_owner))
                 for h in hears:
                     self.conn.execute("INSERT INTO hears(sample_id, kind, hop, pubkey, snr, rssi, remote_snr) VALUES (?,?,?,?,?,?,?)",
                                       (sample_id, h["kind"], h.get("hop"), h.get("pubkey"), h.get("snr"), h.get("rssi"),
@@ -431,6 +434,7 @@ class Wardrive:
         # and the key used becomes the contributor, so each dashboard's uploads stay told apart
         self.public_keys = {k: k for k in ([public_keys] if isinstance(public_keys, str) else public_keys) if k}
         self.public_rate = public_rate
+        self.score_identity = None
         self.rate = rate
         self._hits: dict[str, list] = {}
         self._hits_lock = threading.Lock()
@@ -469,7 +473,8 @@ class Wardrive:
             return 400, {"success": False, "error": "expected {\"data\": [items]}"}, {}
         if len(data) > MAX_ITEMS:
             return 413, {"success": False, "error": f"at most {MAX_ITEMS} items per batch"}, {}
-        res = self.store.add(data, contributor=who, via="custom", now=now)
+        owner = self.score_identity(api_key) if self.score_identity else None
+        res = self.store.add(data, contributor=who, via="custom", now=now, score_owner=owner)
         return 200, {"success": True, **res}, {}
 
     def native(self, leg: str, body, now: float | None = None):
@@ -484,7 +489,8 @@ class Wardrive:
         if leg == "auth":
             return 200, self._auth(body, who, now), {}
         if leg == "wardrive":
-            return 200, self._upload(body, now), {}
+            owner = self.score_identity(body.get("key")) if self.score_identity else None
+            return 200, self._upload(body, now, score_owner=owner, contributor=who), {}
         if leg == "border":
             return 200, {"success": True, "polygons": [], "border_hash": None}, {}
         return 404, {"success": False, "reason": "invalid_request", "message": "Unknown endpoint"}, {}
@@ -541,7 +547,7 @@ class Wardrive:
                 "wire_key": s["wire_key"], "resume_counter": int(s["counter"]), "channels": [], "zone": _zone_answer(self.zone),
                 "slots_available": self.zone["slots"], "slots_max": self.zone["slots"], "type": "wardrive"}
 
-    def _upload(self, body, now):
+    def _upload(self, body, now, *, score_owner=None, contributor=None):
         s = self.store.session(body.get("session_id"))
         if s is None:
             return {"success": False, "reason": "session_invalid", "message": "Unknown session"}
@@ -555,7 +561,8 @@ class Wardrive:
         if not isinstance(data, list) or not 0 < len(data) <= MAX_ITEMS:
             return {"success": False, "reason": "invalid_request", "message": f"data must hold 1 to {MAX_ITEMS} items"}
         res = self.store.add(data, contributor=s["contributor"], via="native", session=s["id"],
-                             contact=s["public_key"][:8], now=now)
+                             contact=s["public_key"][:8], now=now,
+                             score_owner=score_owner if s["contributor"] == contributor else None)
         counters = [int(x["ping_counter"]) for x in data if isinstance(x, dict) and isinstance(x.get("ping_counter"), int)]
         return {"success": True, "expires_at": int(self.store.touch(s["id"], now, max(counters, default=0))),
                 "accepted": res["accepted"], "duplicates": res["duplicates"], "rejected": res["rejected"]}

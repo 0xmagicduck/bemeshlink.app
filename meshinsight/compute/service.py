@@ -1,0 +1,178 @@
+"""Coordinator routes. Worker tokens never grant access to owner routes."""
+from __future__ import annotations
+
+import base64
+import binascii
+import hmac
+import json
+from os import environ
+from pathlib import Path
+import re
+from urllib.parse import urlsplit
+
+from .. import database
+from ..s3 import S3, S3Error
+from . import tasks
+from .store import CREDENTIAL, JOB_ID, QueueError, Store
+
+ADMIN = "/admin"
+WORKER = "/api/compute/v1"
+HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';"
+                               " frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+}
+WEB = Path(__file__).resolve().parents[1] / "web"
+ADMIN_ASSETS = {
+    ADMIN: ("compute-admin.html", "text/html"),
+    ADMIN + "/app.js": ("compute-admin.js", "text/javascript"),
+    ADMIN + "/style.css": ("compute-admin.css", "text/css"),
+}
+WORKER_OPERATIONS = {"claim", "heartbeat", "result", "fail"}
+
+
+def store_from_env():
+    return Store(environ.get("BEMESH_COMPUTE_SQLITE"))
+
+
+def spaces_from_env():
+    options = [environ.get("BEMESH_COMPUTE_" + key, "") for key in ("S3_ENDPOINT", "S3_BUCKET",
+               "S3_KEY", "S3_SECRET", "S3_REGION")]
+    if not all(options) or urlsplit(options[0]).scheme != "https":
+        raise ValueError("Configurez un Space privé dédié au pilote")
+    return S3(*options)
+
+
+def is_route(path):
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in (ADMIN, WORKER))
+
+
+def from_environment():
+    if environ.get("BEMESH_COMPUTE_ENABLED") != "1":
+        return None
+    host = environ.get("BEMESH_COMPUTE_WORKER_HOST", "")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+\.[a-z]{2,}", host):
+        raise ValueError("Configurez un hôte HTTPS dédié aux workers")
+    secret = environ.get("BEMESH_COMPUTE_ADMIN_SECRET", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", secret):
+        raise ValueError("Configurez un secret propriétaire aléatoire (32 octets minimum)")
+    return Service(store_from_env(), spaces_from_env(), host, secret)
+
+
+class Service:
+    def __init__(self, store, artifacts, worker_host, admin_secret):
+        from ..api import RateLimiter
+        self.store, self.artifacts = store, artifacts
+        self.worker_host, self.admin_secret = worker_host, admin_secret
+        self.worker_limit = RateLimiter(240)
+        self.admin_limit = RateLimiter(90)
+
+    def serve(self, handler, path, head=False):
+        wait = (self.worker_limit if path.startswith(WORKER) else self.admin_limit).allow(handler._client())
+        if wait:
+            handler._respond(429, {"error": "Trop de requêtes"}, head, headers={**HEADERS, "Retry-After": str(wait)})
+            return
+        try:
+            if path == ADMIN or path.startswith(ADMIN + "/"):
+                if self.worker_host == handler.headers.get("Host", "").partition(":")[0].lower():
+                    raise QueueError(404, "Route inconnue")
+                self.admin(handler, path, head)
+            else:
+                if self.worker_host != handler.headers.get("Host", "").partition(":")[0].lower():
+                    raise QueueError(404, "Route inconnue")
+                self.worker(handler, path)
+        except QueueError as exc:
+            headers = dict(HEADERS)
+            if exc.status == 401 and (path == ADMIN or path.startswith(ADMIN + "/")):
+                headers["WWW-Authenticate"] = 'Basic realm="BeMeshLink administration", charset="UTF-8"'
+            handler._respond(exc.status, {"error": str(exc)}, head, headers=headers)
+        except (S3Error, OSError) + database.errors():
+            handler._respond(503, {"error": "Service de calcul indisponible"}, head, headers=HEADERS)
+
+    @staticmethod
+    def body(handler):
+        if handler.headers.get("Transfer-Encoding") or len(handler.headers.get_all("Content-Length", [])) != 1:
+            raise QueueError(400, "Longueur de requête requise")
+        try:
+            size = int(handler.headers["Content-Length"])
+        except (TypeError, ValueError):
+            raise QueueError(400, "Longueur invalide") from None
+        if not 0 < size <= tasks.MAX_RESULT:
+            raise QueueError(413, "Corps de requête trop grand")
+        if handler.headers.get_content_type() != "application/json":
+            raise QueueError(415, "Envoyez du JSON")
+        try:
+            result = json.loads(handler.rfile.read(size))
+        except (ValueError, RecursionError):
+            raise QueueError(400, "JSON invalide") from None
+        if not isinstance(result, dict):
+            raise QueueError(400, "Objet JSON requis")
+        return result
+
+    def admin(self, handler, path, head):
+        auth = handler.headers.get("Authorization", "")
+        try:
+            basic = base64.b64decode(auth[6:], validate=True) if auth.startswith("Basic ") else b""
+        except (binascii.Error, ValueError):
+            basic = b""
+        if not hmac.compare_digest(basic, f"owner:{self.admin_secret}".encode("ascii")):
+            raise QueueError(401, "Identifiants propriétaire requis")
+        if handler.command in ("GET", "HEAD"):
+            if path == ADMIN + "/state":
+                handler._respond(200, self.store.dashboard(), head, headers=HEADERS)
+                return
+            if path in ADMIN_ASSETS:
+                file, content_type = ADMIN_ASSETS[path]
+                handler._send(200, (WEB / file).read_bytes(), content_type + "; charset=utf-8", head, headers=HEADERS)
+                return
+        if handler.command == "POST" and path in (ADMIN + "/invite", ADMIN + "/control"):
+            # Reject browser cross-origin writes, including simple HTML form submissions.
+            origin = handler.headers.get("Origin")
+            if handler.headers.get("X-BeMesh-Admin") != "1" or (origin and origin != "https://" + handler.headers["Host"]):
+                raise QueueError(403, "Origine de l’action refusée")
+            body = self.body(handler)
+            if path.endswith("/invite"):
+                value = self.store.invite(body.get("trust"), body.get("resource"), body.get("visible", False))
+            else:
+                action, target = body.get("action"), body.get("target")
+                if not isinstance(action, str) or not isinstance(target, str) or len(target) > 64:
+                    raise QueueError(400, "Paramètres d’action invalides")
+                self.store.control(action, target, body.get("enabled"))
+                value = {"ok": True}
+            handler._respond(200, value, headers=HEADERS)
+            return
+        raise QueueError(404, "Route inconnue")
+
+    def worker(self, handler, path):
+        operation = path.removeprefix(WORKER + "/")
+        if handler.command != "POST" or operation not in WORKER_OPERATIONS:
+            raise QueueError(404, "Route inconnue")
+        token = handler.headers.get("Authorization", "").removeprefix("Bearer ")
+        if not CREDENTIAL.fullmatch(token) or not handler.headers.get("Authorization", "").startswith("Bearer "):
+            raise QueueError(401, "Jeton invalide")
+        body = self.body(handler)
+        if operation == "claim":
+            if body:
+                raise QueueError(400, "Requête de prise invalide")
+            job = self.store.claim(token)
+            if job:
+                now = self.store.clock()
+                ttl = int(job.pop("expires") - now)
+                if ttl < 1:
+                    raise QueueError(409, "Bail périmé")
+                job["input_url"] = self.artifacts.presign("GET", job.pop("input_key"), ttl, now=now)
+            handler._respond(200, {"job": job}, headers=HEADERS)
+            return
+        job, lease = body.get("id"), body.get("lease")
+        if (not isinstance(job, str) or not JOB_ID.fullmatch(job) or not isinstance(lease, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{43}", lease)):
+            raise QueueError(400, "Identifiant de tâche ou bail invalide")
+        if operation == "heartbeat":
+            self.store.heartbeat(token, job, lease)
+        elif operation == "fail":
+            self.store.fail(token, job, lease)
+        else:
+            self.store.submit(token, job, lease, body.get("result"), self.artifacts.put)
+        handler._respond(200, {"ok": True}, headers=HEADERS)

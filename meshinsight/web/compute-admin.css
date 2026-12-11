@@ -1,0 +1,20 @@
+:root {
+  color-scheme: light dark;
+  font: 16px/1.5 system-ui, sans-serif;
+  --line: light-dark(#dce3db, #3c493f);
+  --accent: light-dark(#25643d, #a4d3ac);
+}
+body { max-width: 76rem; margin: auto; padding: 1.5rem; }
+a { color: var(--accent); }
+section { border-top: 1px solid var(--line); padding-block: 0.6rem 1rem; }
+h1 { margin-top: 0.35rem; }
+h2 { font-size: 1.2rem; }
+form, .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
+button, select, input { font: inherit; }
+button { margin: 0.15rem; padding: 0.35rem 0.65rem; cursor: pointer; }
+#token { width: min(100%, 46rem); display: block; }
+#invitation { margin-top: 1rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; text-align: left; }
+td, th { padding: 0.45rem 0.65rem; border-bottom: 1px solid var(--line); }
+td:first-child { overflow-wrap: anywhere; }

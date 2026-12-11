@@ -1,0 +1,151 @@
+const pages = {
+  "/workers": ["workers", "Workers"],
+  "/classement-calcul": ["compute", "Classement calcul"],
+  "/classement-wardriving": ["wardrive", "Classement wardriving"],
+};
+const here = location.pathname.replace(/\/$/, "");
+const [board, title] = pages[here];
+const api = "/api/community/v1/";
+const states = {
+  online: "En ligne", occupied: "Occupé", offline: "Hors ligne", queued: "En attente",
+  running: "En cours", validated: "Validées", failed: "Échouées", quarantined: "En quarantaine",
+};
+const rules = {
+  compute: "Une unité de travail validée après votre inscription rapporte un point. Une reprise ou un envoi répété ne rapporte aucun point supplémentaire. L’affichage distingue les tâches CPU et GPU.",
+  wardrive: "Une découverte directe valide envoyée volontairement à BeMeshLink compte avec ou sans réponse. Chaque maille belge d’environ 1 km vaut, une fois par période, 3 points si elle n’a pas été documentée dans les 90 jours précédents, 2 si elle l’a été un seul jour, puis 1. Un score apparaît à partir de trois mailles. Le pseudo est une pseudonymisation des contributions. Les relevés d’origine restent privés.",
+};
+const status = document.querySelector("#update");
+const period = document.querySelector("#period");
+document.querySelector("#title").textContent = title;
+document.title = title + " · BeMeshLink";
+
+async function request(path, options = {}) {
+  const response = await fetch(api + path, {cache: "no-store", ...options});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+function table(headers, rows, empty) {
+  if (!rows.length) {
+    const message = document.createElement("p");
+    message.textContent = empty;
+    return message;
+  }
+  const element = document.createElement("table");
+  const heading = element.createTHead().insertRow();
+  for (const header of headers) {
+    const column = document.createElement("th");
+    column.scope = "col";
+    column.textContent = header;
+    heading.append(column);
+  }
+  const body = element.createTBody();
+  for (const row of rows) {
+    const line = body.insertRow();
+    for (const value of row) line.insertCell().textContent = value;
+  }
+  return element;
+}
+
+async function refreshWorkers() {
+  const data = await request("workers");
+  const counts = {online: 0, occupied: 0, offline: 0};
+  for (const worker of data.workers) counts[worker.state]++;
+  document.querySelector("#worker-counts").replaceChildren(...Object.entries(counts).map(([state, count]) => {
+    const panel = document.createElement("div");
+    const label = document.createElement("dt");
+    const amount = document.createElement("dd");
+    label.textContent = states[state];
+    amount.textContent = count;
+    panel.append(label, amount);
+    return panel;
+  }));
+  document.querySelector("#worker-list").replaceChildren(table(["Alias", "État"],
+    data.workers.map(w => [w.alias, states[w.state]]), "Aucun worker affiché."));
+  document.querySelector("#tasks").replaceChildren(table(["Catégorie", "État", "Tâches"],
+    data.tasks.map(job => [job.category === "coverage-histogram-v1" ? "Contrôle de la couverture" : job.category,
+      states[job.status], job.count]), "Aucune tâche à afficher."));
+  status.textContent = "États arrêtés à " + new Date(data.updated_at * 1000).toLocaleTimeString("fr-BE", {
+    hour: "2-digit", minute: "2-digit",
+  });
+}
+
+async function refreshScores() {
+  const selected = period.value;
+  const data = await request(board + "/" + selected);
+  if (selected !== period.value) return;
+  const scores = document.querySelector("#scores");
+  const rows = data.scores;
+  if (board === "compute") {
+    scores.replaceChildren(...["cpu", "gpu"].flatMap(resource => {
+      const title = document.createElement("h2");
+      title.textContent = resource.toUpperCase();
+      return [title, table(["Pseudo", "Points"], rows.filter(row => row.resource === resource)
+        .map(row => [row.nickname, row.points]), "Aucun score pour cette période.")];
+    }));
+  } else {
+    scores.replaceChildren(table(["Pseudo", "Points"], rows.map(row => [row.nickname, row.points]),
+      "Aucun score pour cette période."));
+  }
+  const start = new Date(data.starts * 1000).toLocaleDateString("fr-BE", {timeZone: "UTC"});
+  const end = new Date(data.ends * 1000 - 1).toLocaleDateString("fr-BE", {timeZone: "UTC"});
+  status.textContent = start + " au " + end + " (UTC)";
+}
+
+function refresh() {
+  return (board === "workers" ? refreshWorkers() : refreshScores())
+    .catch(error => { status.textContent = error.message; });
+}
+
+async function init() {
+  const data = await request("features");
+  for (const [url, [feature, label]] of Object.entries(pages)) {
+    if (!data.features.includes(feature)) continue;
+    const link = document.createElement("a");
+    link.href = url;
+    link.textContent = label;
+    if (url === here) link.setAttribute("aria-current", "page");
+    document.querySelector("#links").append(link);
+  }
+  if (board === "workers") {
+    document.querySelector("#workers").hidden = false;
+  } else {
+    document.querySelector("#ranking").hidden = false;
+    document.querySelector("#rule").textContent = rules[board];
+    document.querySelector("#credential-name").textContent = board === "compute" ? "Jeton du worker" : "Clé d’ingestion individuelle BeMeshLink";
+    document.querySelector("#credentials-help").textContent = board === "compute"
+      ? "Utilisez le jeton reçu à l’invitation. Le retrait retire vos scores de l’affichage."
+      : "Utilisez votre clé personnelle fournie par BeMeshLink. Les clés publiques partagées ne permettent pas d’attribuer un score.";
+    period.addEventListener("change", refresh);
+  }
+  await refresh();
+  setInterval(refresh, board === "workers" ? 15000 : 60000);
+}
+
+const profile = document.querySelector("#profile");
+profile.addEventListener("submit", async event => {
+  event.preventDefault();
+  const withdraw = event.submitter?.value === "withdraw";
+  const credential = document.querySelector("#credential");
+  const token = credential.value.trim();
+  const nickname = document.querySelector("#nickname").value.trim();
+  const feedback = document.querySelector("#profile-feedback");
+  if (!token || (!withdraw && !nickname)) {
+    feedback.textContent = "Saisissez votre identifiant de contribution et, pour participer, votre pseudo.";
+    return;
+  }
+  credential.value = "";
+  try {
+    await request(board + "/profile", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "Authorization": "Bearer " + token},
+      body: JSON.stringify({nickname, withdraw}),
+    });
+    feedback.textContent = withdraw ? "Votre participation a été retirée." : "Votre participation a été enregistrée.";
+    await refresh();
+  } catch (error) {
+    feedback.textContent = error.message;
+  }
+});
+init().catch(error => { status.textContent = error.message; });

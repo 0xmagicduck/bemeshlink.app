@@ -1,0 +1,27 @@
+:root {
+  color-scheme: light dark;
+  font: 16px/1.55 system-ui, sans-serif;
+  --line: light-dark(#cbd8d0, #3c493f);
+  --accent: light-dark(#1d623f, #a5d6b3);
+  --panel: light-dark(#f0f5f1, #202c24);
+}
+body { max-width: 62rem; margin: auto; padding: 1.5rem; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; }
+.brand { font-size: 1.2rem; font-weight: 750; }
+nav { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; }
+nav [aria-current] { font-weight: 700; }
+a { color: var(--accent); text-underline-offset: 0.18em; }
+h1 { margin: 2rem 0 0.3rem; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.08; letter-spacing: -0.035em; }
+h2 { font-size: 1.1rem; margin-top: 1.5rem; }
+dl { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+dl div { flex: 1 1 8rem; padding: 0.75rem 1rem; background: var(--panel); border-radius: 0.4rem; }
+dd { margin: 0; font-size: 1.8rem; font-variant-numeric: tabular-nums; }
+table { margin-top: 0.5rem; border-collapse: collapse; width: 100%; text-align: left; }
+td, th { padding: 0.45rem 0.65rem; border-bottom: 1px solid var(--line); }
+details { margin-top: 2rem; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.4rem; }
+summary { cursor: pointer; font-weight: 650; }
+input, select, button { font: inherit; padding: 0.38rem 0.6rem; }
+form label { display: block; margin-bottom: 0.6rem; }
+form input { display: block; width: min(94%, 28rem); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+button { cursor: pointer; }
