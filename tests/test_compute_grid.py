@@ -117,6 +117,43 @@ print("ok")
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertIn("ok", done.stdout)
 
+    def test_postgres_connections_are_capped_per_process(self):
+        import threading
+        from meshinsight.compute import store as store_module
+
+        class Fake:
+            opened = 0
+
+            def __init__(self, *args, **kwargs):
+                Fake.opened += 1
+
+            def execute(self, *args):
+                return []
+
+            def close(self):
+                Fake.opened -= 1
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch.object(store_module, "_DB_SLOTS", threading.BoundedSemaphore(1)), \
+                patch.object(store_module, "DB_WAIT", 0.05), \
+                patch.object(store_module.database, "Postgres", Fake):
+            queue = Store()
+            with queue.connect():
+                with self.assertRaises(QueueError) as busy:
+                    with queue.connect():
+                        pass
+                self.assertEqual(busy.exception.status, 503)
+            with queue.connect():                         # released on exit
+                self.assertEqual(Fake.opened, 1)
+            with queue.session(), queue.connect(write=True):   # the pinned one counts once
+                self.assertEqual(Fake.opened, 1)
+            self.assertEqual(Fake.opened, 0)
+
     def test_relay_reaches_the_space_inside_digitalocean_only(self):
         from ipaddress import ip_address
         from meshinsight.compute.egress import reachable
@@ -299,6 +336,20 @@ class CommunityMap(unittest.TestCase):
         self.assertTrue(gated.stats["skipped"])
         self.assertEqual(self.spaces.objects, {})                # nothing published, no tile queued
         self.assertEqual(self.store.dashboard()["jobs"], [])
+
+    def test_capacity_measures_the_worker_not_the_wait_for_validation(self):
+        self.store.claim(self.honest, self.caps)
+        ids, parts = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells)
+        job = self.store.claim(self.honest, self.caps)
+        task = job["task"]
+        values = grid.Snapshot(self.blob(task["snapshot"]), self.blob).compute(task["rows"], CPU, 0)
+        self.now += 2
+        self.store.submit(self.honest, job["id"], job["lease"], grid.encode_values(values), self.spaces.put)
+        self.now += 120                                           # the coordinator checks it later
+        self.store.verdict(job["id"], True)
+        with self.store.connect() as conn:
+            cost = conn.execute("SELECT cost FROM jobs WHERE id=?", (job["id"],)).fetchone()["cost"]
+        self.assertAlmostEqual(self.store.capacity(grid.KERNEL), 100 * cost / 2)   # 2 s, not 122
 
     def test_http_worker_downloads_blobs_once_and_computes_tiles(self):
         from tests.test_compute import call, http_servers
