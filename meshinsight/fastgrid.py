@@ -401,6 +401,14 @@ class Trees:
         if B.gpu:      # the forest kernel's own copies: 32-bit indices, bytes for the flags
             self.k_feat, self.k_left, self.k_right = (xp.asarray(a.astype(np.int32)) for a in (feat, left, right))
             self.k_nl = xp.asarray(nl.astype(np.uint8))
+        self.compiled = None
+        if not B.gpu:
+            try:
+                from .forestfast import Forest
+            except ImportError:      # no Numba: the NumPy gathers below
+                pass
+            else:
+                self.compiled = Forest(feat, thr, nl, left, right, val, self.base)
         self.feat, self.thr, self.nl = xp.asarray(feat), xp.asarray(thr), xp.asarray(nl)
         self.left, self.right, self.val = xp.asarray(left), xp.asarray(right), xp.asarray(val)
         self.rows_t = xp.arange(max(1, self.n))[None, :]
@@ -413,6 +421,8 @@ class Trees:
             return xp.full(n, self.base)
         if self.B.gpu:
             return self._predict_kernel(X)
+        if self.compiled is not None:
+            return self.compiled.predict(X)
         return self._predict_arrays(X)
 
     def _predict_kernel(self, X):
