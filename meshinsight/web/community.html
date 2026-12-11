@@ -30,7 +30,7 @@
       </select></label>
       <div id="scores"></div>
       <details>
-        <summary>Participer ou se retirer</summary>
+        <summary id="profile-summary">Participer ou se retirer</summary>
         <p id="credentials-help"></p>
         <form id="profile">
           <label><span id="credential-name"></span>
@@ -39,8 +39,8 @@
           <label>Pseudo public <input id="nickname" minlength="3" maxlength="24" autocomplete="off"
             placeholder="3 à 24 caractères"></label>
           <div class="actions">
-            <button type="submit" value="join">Participer ou changer de pseudo</button>
-            <button type="submit" value="withdraw" formnovalidate>Me retirer</button>
+            <button type="submit" value="join">Changer de pseudo</button>
+            <button id="withdraw" type="submit" value="withdraw" formnovalidate>Me retirer</button>
           </div>
           <p id="profile-feedback" role="status"></p>
         </form>

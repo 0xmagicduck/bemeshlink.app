@@ -94,7 +94,7 @@ def caddy(tunnel=False):
             worker = from_environment().worker_host
             if worker == DOMAIN:
                 raise ValueError("Le domaine des workers doit être distinct du site")
-            compute_routes = f"""    @compute_admin path /admin /admin/*
+            compute_routes = f"""    @compute_admin path /admin /admin/* /worker-install
     handle @compute_admin {{
         header Cache-Control no-store
         reverse_proxy 127.0.0.1:{national} {{
@@ -127,7 +127,7 @@ def caddy(tunnel=False):
     }}
 """
         if compute_routes:
-            shared = shared.replace("@not_scan not path ", "@not_scan not path /admin /admin/* "
+            shared = shared.replace("@not_scan not path ", "@not_scan not path /admin /admin/* /worker-install "
                                     "/workers /classement-calcul /classement-wardriving /community.css /community.js ")
         blocks = [global_options, shared, f'''http://{DOMAIN}:8780 {{
 {compute_routes}

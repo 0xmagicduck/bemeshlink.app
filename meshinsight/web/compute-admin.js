@@ -74,7 +74,7 @@ async function refresh() {
   const flags = {
     cpu_paused: ["Mettre la file CPU en pause", "Reprendre la file CPU"],
     gpu_paused: ["Mettre la file GPU en pause", "Reprendre la file GPU"],
-    community: ["Ouvrir le pilote sur invitation", "Fermer le pilote communautaire"],
+    community: ["Ouvrir les inscriptions de workers", "Fermer les inscriptions et les workers bénévoles"],
   };
   document.querySelector("#flags").replaceChildren(...Object.entries(data.flags).map(([target, set]) =>
     button(flags[target][Number(set)], () => get("control", {action: "flag", target, enabled: !set}))));
@@ -92,29 +92,6 @@ async function refresh() {
   table("#audit", ["Date", "Action", "Cible"], data.audit.map(entry => [date(entry.at), entry.action, entry.target]));
 }
 
-const invite = document.querySelector("#invite");
-invite.addEventListener("submit", async event => {
-  event.preventDefault();
-  const values = new FormData(invite);
-  const submit = invite.querySelector("button");
-  submit.disabled = true;
-  try {
-    const data = await get("invite", {trust: values.get("trust"), resource: values.get("resource"),
-      visible: values.has("visible")});
-    document.querySelector("#token").value = data.token;
-    document.querySelector("#invitation").hidden = false;
-    document.querySelector("#token").select();
-    await refresh();
-  } catch (error) {
-    statusLine.textContent = error.message;
-  } finally {
-    submit.disabled = false;
-  }
-});
-document.querySelector("#hide-token").addEventListener("click", () => {
-  document.querySelector("#token").value = "";
-  document.querySelector("#invitation").hidden = true;
-});
 function update() {
   refresh().catch(error => { statusLine.textContent = error.message; });
 }

@@ -17,19 +17,10 @@
       <p id="counts"></p>
     </section>
     <section>
-      <h2>Inviter un worker</h2>
-      <form id="invite">
-        <label>Accès <select name="trust"><option value="trusted">De confiance</option><option value="volunteer">Bénévole</option></select></label>
-        <label>Ressource <select name="resource"><option value="cpu">CPU</option><option value="gpu">GPU</option></select></label>
-        <label><input name="visible" type="checkbox"> Afficher un alias sur la page publique</label>
-        <button>Créer l’invitation</button>
-      </form>
-      <div id="invitation" hidden>
-        <label>Jeton à transmettre au worker, affiché une seule fois
-          <input id="token" readonly autocomplete="off" spellcheck="false">
-        </label>
-        <button id="hide-token" type="button">Masquer le jeton</button>
-      </div>
+      <h2>Ajouter un worker</h2>
+      <p>Il n’y a plus d’invitation : avec le mode bénévole ouvert, une machine équipée de Docker rejoint seule avec
+        <code>curl -fsSL https://bemeshlink.app/worker-install | sh</code>
+        (ajouter <code>BEMESH_WORKER_RESOURCE=gpu</code> pour un GPU). Suspendre ou révoquer un worker se fait ci-dessous.</p>
     </section>
     <section><h2>Workers</h2><div id="workers" class="scroll"></div></section>
     <section><h2>Tâches</h2><div id="jobs" class="scroll"></div></section>

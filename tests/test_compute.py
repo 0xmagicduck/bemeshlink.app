@@ -16,10 +16,11 @@ from unittest.mock import patch
 
 from meshinsight import api, coverage
 from meshinsight.compute import tasks
-from meshinsight.compute.__main__ import assemble, work_units
+from meshinsight.compute.__main__ import assemble, cycle, work_units
 from meshinsight.compute.experiment import compare, save
 from meshinsight.compute.service import Service
 from meshinsight.compute.store import LEASE, MAX_ATTEMPTS, QueueError, Store
+from meshinsight.compute import worker as worker_module
 from meshinsight.compute.worker import Worker
 from tests import test_coverage as cov_fixtures
 
@@ -223,6 +224,22 @@ class QueueTests(QueueFixture, unittest.TestCase):
             joined = json.loads(body)["token"]
             self.assertEqual(call(port, "/api/compute/v1/claim", host="127.0.0.1", token=joined, body={})[0], 200)
             self.assertEqual(call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={"x": 1})[0], 400)
+            self.assertEqual(call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={"resource": "tpu"})[0], 400)
+            ok, _, body = call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={"resource": "gpu"})
+            self.assertEqual(ok, 200)
+            with self.store.connect() as conn:
+                row = conn.execute("SELECT trust,resource,visible FROM workers WHERE id=?",
+                                   (json.loads(body)["worker"],)).fetchone()
+            self.assertEqual(tuple(row), ("volunteer", "gpu", 1))
+            status, headers, script = call(port, "/worker-install")
+            self.assertEqual((status, headers["Content-Type"]), (200, "text/plain; charset=utf-8"))
+            self.assertTrue(script.startswith(b"#!/bin/sh"))
+            self.assertIn(b"/api/compute/v1/enroll", script)
+            self.assertEqual(call(port, "/worker-install", host="127.0.0.1")[0], 200)
+            self.assertEqual(call(port, "/worker-install", body={})[0], 405)
+            # No invitation route: enrollment is the only way in.
+            self.assertEqual(call(port, "/admin/invite", basic=self.admin, body={"trust": "trusted", "resource": "cpu"},
+                                  headers={"X-BeMesh-Admin": "1"})[0], 404)
             self.store.control("flag", "community", False)
             ok, _, body = call(port, "/api/compute/v1/bootstrap", host="127.0.0.1")
             self.assertEqual(ok, 200)
@@ -305,6 +322,51 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.artifacts.objects[key] += b" "
         with self.assertRaisesRegex(ValueError, "altéré"):
             assemble(self.store, self.artifacts, ids, expected)
+
+
+    def national_report(self, raw):
+        report = self.root / "report.json"
+        report.write_text(json.dumps({"meta": {"region": {"code": "be"}},
+                                      "coverage": {"ok": True, "grid": {"size": 20, **coverage.encode_grid(raw, 20)}}}))
+        return report
+
+    def drain(self, token):
+        while job := self.store.claim(token):
+            task = json.loads(self.artifacts.objects[job["input_key"]])
+            self.store.submit(token, job["id"], job["lease"], tasks.execute(task), self.artifacts.put)
+
+    def test_production_cycle_feeds_waits_verifies_and_retires_old_grids(self):
+        old = self.national_report(bytes([1, 100, 250, 255] * 100))
+        ticks = iter(range(0, 10_000, 10))
+        idle = cycle(self.store, self.artifacts, old, wait=30, sleeper=lambda _: None, clock=lambda: next(ticks))
+        self.assertEqual((idle["status"], idle["pending"], idle["blocked"]), ("incomplete", 4, []))
+        self.now += 7200
+        report = self.national_report(bytes([0, 100, 250, 255] * 100))
+        ticks = iter(range(0, 10_000, 10))
+        done = cycle(self.store, self.artifacts, report, wait=600,
+                     sleeper=lambda _: self.drain(self.cpu1), clock=lambda: next(ticks))
+        self.assertEqual((done["status"], done["jobs"], done["retired"]), ("verified", 4, 4))
+        with self.store.connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM jobs WHERE status='queued'").fetchone()[0], 0)
+        # The same grid again: units are deduplicated and already verified.
+        again = cycle(self.store, self.artifacts, report, wait=0, sleeper=lambda _: None)
+        self.assertEqual((again["status"], again["retired"]), ("verified", 0))
+
+    def test_worker_backoff_and_liveness(self):
+        for failures in range(1, 12):
+            self.assertLessEqual(Worker.backoff(failures), worker_module.BACKOFF_MAX + 1)
+        self.assertGreaterEqual(Worker.backoff(1), 6)
+
+        class Refused:
+            headers = {"Retry-After": "42"}
+        self.assertEqual(worker_module.retry_after(Refused(), 7), 42)
+        Refused.headers = {"Retry-After": "soon"}
+        self.assertEqual(worker_module.retry_after(Refused(), 7), 7)
+        with patch.object(worker_module, "ALIVE", self.root / "alive"):
+            self.assertFalse(worker_module.healthy())
+            worker_module.alive()
+            self.assertTrue(worker_module.healthy())
+            self.assertFalse(worker_module.healthy(max_age=-1))
 
 
 class TilingTests(unittest.TestCase):

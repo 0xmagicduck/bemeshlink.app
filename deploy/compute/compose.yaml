@@ -10,9 +10,13 @@ services:
       - /tmp:size=64m,noexec,nosuid,nodev
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    cpus: 2
+    cpus: "${BEMESH_WORKER_CPUS:-2}"
     mem_limit: 512m
     pids_limit: 64
+    healthcheck:
+      test: ["CMD", "python", "-m", "meshinsight.compute.worker", "--healthcheck"]
+      interval: 60s
+      retries: 3
     environment:
       BEMESH_WORKER_ORIGIN: "${BEMESH_WORKER_ORIGIN:?Set the dedicated HTTPS worker origin}"
       BEMESH_WORKER_TOKEN_FILE: /run/secrets/worker_token
