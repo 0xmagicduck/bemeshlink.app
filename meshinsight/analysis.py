@@ -46,8 +46,8 @@ from .store import Store, text_to_path
 
 
 def community_map():
-    """The community workers' share of the coverage map (compute/grid.py), when the owner opened it."""
-    from .compute.grid import from_environment
+    """The community workers' share of the coverage map (compute/coordinator.py), when the owner opened it."""
+    from .compute.coordinator import from_environment
     return from_environment()
 
 

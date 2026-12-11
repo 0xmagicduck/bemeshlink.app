@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import threading
 import time
 
 from .. import database
@@ -86,9 +87,34 @@ class Store:
     def __init__(self, path=None, *, clock=time.time):
         self.path = Path(path) if path else None
         self.clock = clock
+        self._pinned = threading.local()
+
+    @contextmanager
+    def session(self):
+        """Reuse one PostgreSQL connection in this thread: from the home origin a new TLS
+        connection costs ~0.5 s, which the coordinator's map loop paid several times a batch
+        while the GPU waited."""
+        if self.path is not None or getattr(self._pinned, "conn", None) is not None:
+            yield
+            return
+        conn = database.Postgres("bemesh_compute", immediate=True)
+        try:
+            conn.execute("SET search_path TO bemesh_compute, pg_temp")
+            self._pinned.conn = conn
+            yield
+        finally:
+            self._pinned.conn = None
+            conn.close()
 
     @contextmanager
     def connect(self, write=False):
+        pinned = getattr(self._pinned, "conn", None)
+        if pinned is not None:
+            with pinned:
+                if write:
+                    pinned.execute("BEGIN IMMEDIATE")
+                yield pinned
+            return
         if self.path is None:
             conn = database.Postgres("bemesh_compute", immediate=True)
         else:

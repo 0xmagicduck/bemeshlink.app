@@ -1,4 +1,4 @@
-"""The community coverage map (compute/grid.py): exact tiles, secret checks, strikes, credit."""
+"""The community coverage map (compute/grid.py, compute/coordinator.py): exact tiles, secret checks, strikes, credit."""
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from meshinsight import accel
-from meshinsight.compute import grid
+from meshinsight.compute import coordinator, grid
 from meshinsight.compute.community import Community, migrate as migrate_community
 from meshinsight.compute.store import STRIKES, QueueError, Store
 from meshinsight.compute.worker import BlobCache, Worker, default_slots
@@ -79,9 +79,9 @@ class Pure(unittest.TestCase):
         parts = [(k, k + 1, 10 * k, 10 * k + 10) for k in range(6)]
         values = {0: [], 5: []}
         # 1 and 3 are out with volunteers (3 taken last), 2 and 4 are held by nobody.
-        order = grid.Distributor.endgame(parts, values, 1000, {1: 100.0, 3: 200.0})
+        order = coordinator.Distributor.endgame(parts, values, 1000, {1: 100.0, 3: 200.0})
         self.assertEqual(order, [4, 2, 3, 1])
-        self.assertEqual(grid.Distributor.endgame(parts, values, 15, {1: 100.0, 3: 200.0}), [4, 2])
+        self.assertEqual(coordinator.Distributor.endgame(parts, values, 15, {1: 100.0, 3: 200.0}), [4, 2])
 
     def test_slots_share_the_forest_without_a_threading_layer(self):
         # Numba's default "workqueue" layer aborts the process when two threads enter a parallel
@@ -172,7 +172,7 @@ class CommunityMap(unittest.TestCase):
         self.honest = self.store.enroll("cpu")["token"]
         self.cheat = self.store.enroll("cpu")["token"]
         self.caps = {"slots": 1, "kernels": {grid.CATEGORY: grid.KERNEL}}
-        self.distributor = grid.Distributor(self.store, self.spaces, tile_cells=25, local_cells=25, poll=0)
+        self.distributor = coordinator.Distributor(self.store, self.spaces, tile_cells=25, local_cells=25, poll=0)
 
     def blob(self, digest):
         return grid.unpack(self.spaces.objects[grid.blob_key(digest)], digest)
@@ -244,19 +244,19 @@ class CommunityMap(unittest.TestCase):
         self.store.claim(self.honest, self.caps)
         expected = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1)
         # The queue fails mid-map: the map ends here, and its tiles are closed anyway.
-        with patch.object(grid.Distributor, "pick", side_effect=MemoryError):
+        with patch.object(coordinator.Distributor, "pick", side_effect=MemoryError):
             got = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=self.distributor)
         self.assertEqual(got["data"], expected["data"])
         self.assertIsNone(self.store.claim(self.honest, self.caps))
         # The run itself fails after queueing: the map is computed here and the tiles closed.
         self.reach.learned.shift += 0.25
-        prepare = grid.Distributor.prepare
+        prepare = coordinator.Distributor.prepare
 
         def broken(distributor, *args):
             distributor.ids = prepare(distributor, *args)[0]
             raise RuntimeError("engine lost")
 
-        with patch.object(grid.Distributor, "run", lambda d, r, *a: broken(d, r, *a[:6], a[7])):
+        with patch.object(coordinator.Distributor, "run", lambda d, r, *a: broken(d, r, *a[:6], a[7])):
             self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=self.distributor)
         self.assertIsNone(self.store.claim(self.honest, self.caps))
         self.assertEqual({job["status"] for job in self.store.dashboard()["jobs"]}, {"failed"})
@@ -282,7 +282,7 @@ class CommunityMap(unittest.TestCase):
             def put(self, key, body):
                 raise OSError("Spaces down")
 
-        broken = grid.Distributor(self.store, Broken(), tile_cells=40)
+        broken = coordinator.Distributor(self.store, Broken(), tile_cells=40)
         got = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=broken)
         self.assertEqual(got["data"], expected["data"])
 

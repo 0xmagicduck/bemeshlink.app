@@ -262,7 +262,7 @@ class Reach:
         difference from the row above (``encoding`` "zlib-up"). With an array backend
         (accel.backend(), or ``backend``) every cell is computed at once (fastgrid.py), on
         ``terrain`` when given (a finer map grid than the one the point check reads).
-        ``distribute`` (compute.grid.Distributor) shares the cells with the community workers; it
+        ``distribute`` (compute.coordinator.Distributor) shares the cells with the community workers; it
         returns None, and the map is computed here, whenever it cannot."""
         backend = accel.backend() if backend is False else backend
         cells = self.grid_cells(radius_km, step_km)
