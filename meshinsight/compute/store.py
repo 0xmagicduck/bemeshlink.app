@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import hmac
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -71,6 +72,12 @@ CAPACITY = {"cpu": 512, "gpu": 64}
 MAX_SLOTS = 32
 STRIKES = 3                  # quarantined results before a worker is suspended
 SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to compute before it has tiles
+# PostgreSQL connections one process may hold at once. The managed database has 22 for every
+# service, and from the home origin each round trip costs ~250 ms: without a cap, a fast GPU
+# worker's requests queued on the queue lock until every slot was taken (2026-12-11).
+DB_CONNECTIONS = int(os.environ.get("BEMESH_COMPUTE_DB_CONNECTIONS", "6"))
+DB_WAIT = 20                 # seconds a request waits for a connection before answering 503
+_DB_SLOTS = threading.BoundedSemaphore(max(1, DB_CONNECTIONS))
 RECENT = 600                 # a worker seen this recently counts as available for the next map
 KEEP_LOCAL = 2 * 86400       # finished tiles the coordinator computed itself are pruned after this
 BUCKET = 60
@@ -98,7 +105,13 @@ class Store:
         if self.path is not None or getattr(self._pinned, "conn", None) is not None:
             yield
             return
-        conn = database.Postgres("bemesh_compute", immediate=True)
+        if not _DB_SLOTS.acquire(timeout=DB_WAIT):
+            raise QueueError(503, "Service de calcul occupé")
+        try:
+            conn = database.Postgres("bemesh_compute", immediate=True)
+        except BaseException:
+            _DB_SLOTS.release()
+            raise
         try:
             conn.execute("SET search_path TO bemesh_compute, pg_temp")
             self._pinned.conn = conn
@@ -106,6 +119,7 @@ class Store:
         finally:
             self._pinned.conn = None
             conn.close()
+            _DB_SLOTS.release()
 
     @contextmanager
     def connect(self, write=False):
@@ -117,7 +131,13 @@ class Store:
                 yield pinned
             return
         if self.path is None:
-            conn = database.Postgres("bemesh_compute", immediate=True)
+            if not _DB_SLOTS.acquire(timeout=DB_WAIT):
+                raise QueueError(503, "Service de calcul occupé")
+            try:
+                conn = database.Postgres("bemesh_compute", immediate=True)
+            except BaseException:
+                _DB_SLOTS.release()
+                raise
         else:
             conn = sqlite3.connect(self.path, timeout=5)
             conn.row_factory = sqlite3.Row
@@ -130,6 +150,8 @@ class Store:
                 yield conn
         finally:
             conn.close()
+            if self.path is None:
+                _DB_SLOTS.release()
 
     def migrate(self):
         if self.path is None:
