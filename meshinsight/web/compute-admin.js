@@ -10,6 +10,9 @@ const jobStates = {
   quarantined: ["En quarantaine", "warn"],
 };
 const pipelineOrder = ["queued", "running", "submitted", "validated", "local", "quarantined", "failed"];
+// `any` jobs go to whichever worker claims first, CPU or GPU.
+const resourceName = resource => resource === "any" ? "CPU ou GPU" : resource.toUpperCase();
+const shortId = id => id.length > 20 ? id.slice(0, 12) + "…" : id;
 const categories = {"coverage-tile-v1": "Tuile de couverture", "coverage-histogram-v1": "Histogramme de couverture"};
 const auditLabels = {
   enroll: "Inscription d’un worker", invite: "Invitation créée", suspend: "Worker suspendu",
@@ -137,8 +140,13 @@ function services(site, now) {
   else {
     const model = report.model ?? {};
     const level = !model.ok ? "warn" : model.applied ? "ok" : "warn";
+    // `device` is either where it ran or, since 2.4x, the training summary (links, repeaters…).
+    const device = typeof model.device === "string" ? model.device
+      : model.device?.links != null ? plural(model.device.links, "lien", "liens") + " d’entraînement"
+        + (model.device.repeaters != null ? ", " + plural(model.device.repeaters, "répéteur", "répéteurs") : "") : null;
+    const reason = typeof model.reason === "string" && model.reason !== "applied" ? model.reason : null;
     const facts = [model.ok ? (model.applied ? "Appliqué" : "Entraîné mais non appliqué") : "Indisponible",
-      model.trained != null && "entraîné " + ago(model.trained, now), model.device, model.reason].filter(Boolean);
+      model.trained != null && "entraîné " + ago(model.trained, now), device, reason].filter(Boolean);
     add("Modèle radio", level, facts.join(", "));
   }
 
@@ -221,7 +229,7 @@ function renderRack(data) {
       "aria-label": jobs.length + " slot(s) occupé(s) sur " + slots});
     for (let i = 0; i < slots; i++) {
       const job = jobs[i];
-      const slot = el("span", {class: job ? "slot on" : "slot", title: job ? job.id : "Slot libre"});
+      const slot = el("span", {class: job ? "slot on" : "slot", title: job ? shortId(job.id) : "Slot libre"});
       slot.style.setProperty("--i", i);
       bay.append(slot);
     }
@@ -305,7 +313,7 @@ function renderPipeline(counts) {
       });
       bar.append(button);
     }
-    return el("div", {class: "lane"}, el("b", {text: resource.toUpperCase()}), bar);
+    return el("div", {class: "lane"}, el("b", {text: resourceName(resource)}), bar);
   }));
 }
 
@@ -315,7 +323,7 @@ function renderJobs(data) {
     : data.jobs;
   const [resource, status] = filter ? filter.split(":") : [];
   $("#jobs-scope").textContent = filter
-    ? "Filtre : " + resource.toUpperCase() + ", " + jobStates[status][0].toLowerCase()
+    ? "Filtre : " + resourceName(resource) + ", " + jobStates[status][0].toLowerCase()
     : data.jobs.length ? "Les " + number(data.jobs.length) + " plus récentes" : "";
   if (!jobs.length) {
     // An empty queue is already said by the pipeline.
@@ -338,9 +346,9 @@ function renderJobs(data) {
       const started = job.started != null && job.status !== "queued";
       const retry = ["failed", "quarantined"].includes(job.status) && job.category !== "coverage-tile-v1";
       return el("tr", {},
-        el("td", {class: "id", text: job.id}),
+        el("td", {class: "id", text: shortId(job.id), title: job.id}),
         el("td", {class: "nowrap", text: categories[job.category] ?? job.category}),
-        el("td", {text: job.resource.toUpperCase()}),
+        el("td", {class: "nowrap", text: resourceName(job.resource)}),
         el("td", {class: "nowrap", text: job.worker ? workerNames[job.worker] ?? job.worker : "—"}),
         el("td", {}, el("span", {class: "state"}, led(level), label)),
         el("td", {class: "num", text: job.attempts}),
