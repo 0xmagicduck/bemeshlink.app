@@ -83,6 +83,18 @@ def engine_for(resource):
     return accel.backend("gpu" if resource == "gpu" else "cpu")
 
 
+def gpu_profile() -> dict:
+    """The card the coordinator matches jobs against (name, memory, CUDA capability), {} without one."""
+    try:
+        import cupy
+        props = cupy.cuda.runtime.getDeviceProperties(0)
+        name = props["name"]
+        return {"gpu_name": (name.decode(errors="replace") if isinstance(name, bytes) else str(name))[:40],
+                "gpu_memory_mb": int(props["totalGlobalMem"]) >> 20, "cuda": f"{props['major']}.{props['minor']}"[:8]}
+    except Exception:
+        return {}
+
+
 GPU_SLOTS = 4                  # leases in flight per GPU: one computes while the others talk to the coordinator
 
 
@@ -167,6 +179,8 @@ class Worker:
         self.caps = {"slots": self.slots, "version": __version__, "arch": platform.machine()[:40],
                      "cores": cores, "memory_mb": self.memory, "engine": self.engine_name(),
                      "kernels": {grid.CATEGORY: grid.KERNEL} if self.backend is not None else {}}
+        if resource == "gpu":
+            self.caps.update(gpu_profile())
         self.cache = BlobCache(cache if cache is not None else os.environ.get("BEMESH_WORKER_CACHE", "/cache"))
         self.snapshots = {}
         self.snapshot_lock = Lock()

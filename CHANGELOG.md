@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.51.0 — Calcul : dispatch par profil
+
+- Les tâches déclarent leurs exigences (mémoire, mémoire GPU, cœurs) et une priorité ; chaque worker GPU déclare sa carte (nom, mémoire, capacité CUDA), visible dans `/admin`. Un worker reçoit la tâche la plus prioritaire qu'il peut tenir parmi les 20 premières en file. Les tâches réservées aux workers de confiance ne vont jamais aux bénévoles.
+- Les tuiles de la carte portent une échéance : l'heure où le site, avec les GPU de la communauté, aura fini la carte. Un worker ne prend une tuile que si son débit mesuré la rend avant. Cette règle remplace celle de la 2.50.2 (« les CPU ne prennent que les copies de contrôle ») : un CPU rapide, ou une carte calculée sans GPU, peut de nouveau aider, et les copies de contrôle restent sans échéance.
+- Préparation des tâches de calcul suivantes (training, planner, street scan sur workers de confiance), voir `docs/superpowers/specs/2026-12-12-compute-dispatch-design.md`.
+
 ## 2.50.2 — Calcul : les workers CPU vérifient, les GPU calculent la carte
 
 - Les workers CPU ne prennent plus les tuiles de la carte nationale : une tuile leur demande ~300 s alors que la carte se termine en ~250 s avec les GPU, et le coordinateur reprenait toutes leurs tuiles (« bail perdu » à chaque carte, le 12/12). Ils recalculent les tuiles tirées pour la validation croisée, qui ne dépendent pas de la fin de la carte.

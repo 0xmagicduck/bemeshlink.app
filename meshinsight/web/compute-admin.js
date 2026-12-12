@@ -249,7 +249,8 @@ function renderRack(data) {
         el("b", {text: name, title: worker.id}),
         el("small", {text: condition + ", vu " + ago(worker.seen, now)})),
       el("div", {class: "spec"},
-        el("span", {text: [worker.resource.toUpperCase(), caps?.cores && caps.cores + " cœurs", memory]
+        el("span", {text: [worker.resource.toUpperCase(), caps?.cores && caps.cores + " cœurs", memory,
+          caps?.gpu_name && caps.gpu_name + (caps.gpu_memory_mb ? " " + Math.round(caps.gpu_memory_mb / 1024) + " Go" : "")]
           .filter(Boolean).join(", ")}),
         el("small", {text: [worker.trust === "trusted" ? "De confiance" : "Bénévole", caps?.engine, caps?.arch,
           caps?.version && "v" + caps.version].filter(Boolean).join(", ")})),
@@ -292,7 +293,10 @@ function renderRack(data) {
 
 function renderPipeline(counts) {
   const lanes = {};
-  for (const row of counts) (lanes[row.resource] ??= {})[row.status] = row.count;
+  for (const row of counts) {
+    const lane = lanes[row.resource] ??= {};
+    lane[row.status] = (lane[row.status] ?? 0) + row.count;      // counts come per category too
+  }
   const resources = Object.keys(lanes).sort();
   if (!resources.length) {
     $("#pipeline").replaceChildren(el("p", {class: "lane-empty",

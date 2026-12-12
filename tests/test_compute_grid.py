@@ -193,6 +193,19 @@ print("ok")
         self.assertEqual(default_slots("cpu", 64, 1 << 20), 32)
         self.assertEqual(default_slots("gpu", 16, 32768), 4)
 
+    def test_gpu_profile_is_empty_without_cupy_and_bounded_with_it(self):
+        import sys, types
+        from meshinsight.compute.worker import gpu_profile
+        props = {"name": b"X" * 60, "totalGlobalMem": 8 << 30, "major": 8, "minor": 9}
+        runtime = types.SimpleNamespace(getDeviceProperties=lambda device: props)
+        fake = types.SimpleNamespace(cuda=types.SimpleNamespace(runtime=runtime))
+        with patch.dict(sys.modules, {"cupy": fake}):
+            profile = gpu_profile()
+        self.assertEqual(profile, {"gpu_name": "X" * 40, "gpu_memory_mb": 8192, "cuda": "8.9"})
+        self.assertEqual(Store.capabilities({"slots": 1, **profile}), {"slots": 1, **profile})
+        with patch.dict(sys.modules, {"cupy": None}):         # import fails
+            self.assertEqual(gpu_profile(), {})
+
     def test_blob_cache_keeps_verified_blobs_on_disk(self):
         digest, raw = grid.pack({"terrain": list(range(100))})
         calls = []
