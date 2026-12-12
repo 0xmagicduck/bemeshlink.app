@@ -64,6 +64,9 @@ PROFILES = {
     "hd": {"max_side": 0, "steps": 30000, "max_splats": 3_000_000, "images_on_gpu": True},
 }
 MODAL_APP, MODAL_FUNCTION = "brumesh-scan", "reconstruct"
+# A trusted compute worker (meshinsight/compute/offload.py): the hd profile needs a large card, and
+# gets the Modal function's time.
+WORKER_RUNTIME, WORKER_GPU_MB = 3000, 20000
 PICTURE = re.compile(r"^[0-9]{4}\.jpg$")
 
 
@@ -483,23 +486,43 @@ def call_modal(app: str, job_path: str, out_path: str) -> int:
     return 0
 
 
+def remote_chain(work: Path, blurred: list[str], positions: dict, opts: dict, providers, **kwargs) -> dict | None:
+    """``remote`` with each provider in turn ("worker", "modal"), the first result, or None."""
+    for provider in providers:
+        res = remote(work, blurred, positions, opts, provider=provider, **kwargs)
+        if res is not None:
+            return res
+    return None
+
+
 def remote(work: Path, blurred: list[str], positions: dict, opts: dict, app: str = MODAL_APP,
-           modal_python: str | None = None, timeout: float = 3300, log=None) -> dict | None:
-    """``reconstruct`` on Modal, its files written under ``work/recon``; None when the remote side
-    cannot be used (the caller then reconstructs here)."""
+           modal_python: str | None = None, timeout: float = 3300, log=None, provider: str = "modal",
+           offload_python: str | None = None, offload_root: str | None = None) -> dict | None:
+    """``reconstruct`` on Modal or on a trusted compute worker (``provider``), its files written
+    under ``work/recon``; None when that side cannot be used (the caller then tries the next one,
+    then reconstructs here). The worker is reached through ``python -m meshinsight.compute
+    offload`` run by ``offload_python``, the site's interpreter: this one has torch, not the queue."""
     log = log or (lambda m: None)
     job_path, out_path = work / "remote-job.tar", work / "remote-result.tar"
+    if provider == "worker":
+        cmd = [offload_python or sys.executable, "-m", "meshinsight.compute", "offload", "street-recon-v1",
+               str(job_path), str(out_path), "--resource", "gpu", "--runtime", str(WORKER_RUNTIME),
+               "--priority", "5", "--gpu-memory-mb", str(WORKER_GPU_MB)]
+        cwd, timeout = offload_root or str(Path(__file__).resolve().parents[1]), WORKER_RUNTIME + 180
+    else:
+        cmd = [modal_python or sys.executable, "-I", str(Path(__file__).resolve()), "--call-modal", app,
+               str(job_path), str(out_path)]
+        cwd = None
     try:
         t0 = time.time()
         job_path.write_bytes(job(work, blurred, positions, opts))
-        run = subprocess.run([modal_python or sys.executable, "-I", str(Path(__file__).resolve()), "--call-modal", app,
-                              str(job_path), str(out_path)], capture_output=True, timeout=timeout)
+        run = subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=cwd)
         if run.returncode != 0 or not out_path.exists():
             raise RuntimeError(run.stderr[-300:].decode("utf-8", "replace").strip())
         files = _members(out_path.read_bytes(), lambda n: n in RESULT_FILES)
         res = json.loads(files.pop("result.json"))
     except Exception as exc:        # any failure of the remote side falls back to the local card
-        log(f"remote reconstruction failed: {exc!r}")
+        log(f"{provider} reconstruction failed: {exc!r}")
         return None
     finally:
         for f in (job_path, out_path):
@@ -522,8 +545,10 @@ def main(argv=None) -> int:
     ap.add_argument("--blur-device", choices=("cuda", "cpu"), default="cuda")
     ap.add_argument("--blur-timeout", type=int, default=1200)
     ap.add_argument("--models", type=Path, required=True)
-    ap.add_argument("--remote", choices=["modal"], help="reconstruct on Modal (hd profile), here if it fails")
-    ap.add_argument("--require-remote", action="store_true", help="return a partial result if Modal fails")
+    ap.add_argument("--remote", help="worker, modal or worker,modal: reconstruct there (hd profile), here if all fail")
+    ap.add_argument("--require-remote", action="store_true", help="return a partial result if the remote sides fail")
+    ap.add_argument("--offload-python", help="interpreter that reaches the compute queue (default: this one)")
+    ap.add_argument("--offload-root", help="folder holding meshinsight/ for --offload-python")
     ap.add_argument("--modal-app", default=_os.environ.get("BRUMESH_SCAN_APP", MODAL_APP))
     ap.add_argument("--modal-python", help="interpreter with the modal client (default: this one)")
     ap.add_argument("--gpu-lock", help="hold this flock only around local GPU work (blur, local reconstruction)")
@@ -537,6 +562,9 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.require_remote and not args.remote:
         ap.error("--require-remote requires --remote")
+    providers = [p.strip() for p in (args.remote or "").split(",") if p.strip()]
+    if any(p not in ("worker", "modal") for p in providers):
+        ap.error("--remote takes worker, modal or worker,modal")
     started = time.time()
     log = lambda m: print(f"[recon] {m}", file=sys.stderr, flush=True)  # noqa: E731
     work = args.work
@@ -565,12 +593,13 @@ def main(argv=None) -> int:
     res = None
     if args.remote:
         opts = {**PROFILES[args.profile or "hd"], **overrides}
-        log(f"reconstructing on Modal ({args.modal_app}), longest side {opts['max_side'] or 'as taken'}, {opts['steps']} steps")
-        res = remote(work, blurred, positions, opts, app=args.modal_app, modal_python=args.modal_python, log=log)
+        log(f"reconstructing remotely ({', '.join(providers)}), longest side {opts['max_side'] or 'as taken'}, {opts['steps']} steps")
+        res = remote_chain(work, blurred, positions, opts, providers, app=args.modal_app, modal_python=args.modal_python,
+                           offload_python=args.offload_python, offload_root=args.offload_root, log=log)
         if res is not None:
             res["profile"] = args.profile or "hd"
     if res is None and args.require_remote:
-        return done(status="remote-failed", compute={"where": "modal", "remote_failed": True})
+        return done(status="remote-failed", compute={"where": args.remote, "remote_failed": True})
     if res is None:
         opts = {**PROFILES[args.profile if args.profile and not args.remote else "local"], **overrides}
         with gpu_lock(args.gpu_lock):

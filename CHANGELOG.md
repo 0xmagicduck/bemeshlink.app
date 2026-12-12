@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.53.0 — Calcul : scans de rue sur GPU de confiance, workers de confiance dans `/admin`
+
+- Administration : un worker se marque « de confiance » (ou repasse en bénévole) depuis sa ligne dans `/admin`, avec confirmation et trace dans le journal. Seuls les workers de confiance reçoivent les tâches privées (training, planner, scans de rue) ; jusqu'ici aucune route ne permettait d'en créer. Repasser en bénévole renvoie ses tâches privées en cours dans la file.
+- Scans de rue : `recon.py --remote` accepte `worker`, `modal` ou `worker,modal`. Le flou reste à la maison ; les copies floutées partent vers un worker GPU de confiance qui a gsplat et pycolmap (image `worker-recon`, 20 Go de mémoire GPU pour le profil `hd`), puis Modal, puis la carte maison. Le site passe par `python -m meshinsight.compute offload`, lancé par l'interpréteur du site (`--offload-python`) : celui de la reconstruction n'a pas accès à la file. Avec `worker,modal`, relever `reconstruct_timeout_s` (chaque fournisseur a jusqu'à ~50 min).
+- Les tâches privées vont jusqu'à 512 Mo (une marche de 90 photos), et une charge plus grosse est refusée avant tout dépôt.
+
 ## 2.52.0 — Calcul : training et planner sur les workers de confiance
 
 - L'entraînement du learned layer (`learned.remote`) et le planner (`MESHINSIGHT_PLANNER_REMOTE`) acceptent `worker` et une chaîne de fournisseurs, par exemple `worker,modal` : un worker de confiance d'abord, puis Modal, puis la machine du site comme avant. `modal` seul ne change rien.

@@ -124,5 +124,66 @@ class TestRemote(unittest.TestCase):
         self.assertIn("no token", logs[0])
 
 
+class TestWorkerProvider(TestRemote):
+    def fake_offload(self, result: dict | None) -> str:
+        """An interpreter standing in for ``python -m meshinsight.compute offload``."""
+        script = self.work / "fake_offload.py"
+        if result is None:
+            script.write_text("import sys\nprint('no trusted worker', file=sys.stderr)\nsys.exit(1)\n")
+        else:
+            blob = self.work / "canned-worker.tar"
+            blob.write_bytes(tar_of({"result.json": json.dumps(result).encode(), "recon/scene.splat": b"W" * 32}))
+            script.write_text(textwrap.dedent(f"""
+                import shutil, sys
+                assert sys.argv[1:5] == ["-m", "meshinsight.compute", "offload", "street-recon-v1"], sys.argv
+                assert "--gpu-memory-mb" in sys.argv and "--runtime" in sys.argv, sys.argv
+                shutil.copyfile({str(blob)!r}, sys.argv[6])
+            """))
+        wrapper = self.work / "fake-offload-python"
+        wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
+        wrapper.chmod(0o755)
+        return str(wrapper)
+
+    def test_worker_result_is_used(self):
+        res = {"status": "ok", "reliable": True, "version": __version__, "compute": {"where": "worker"},
+               "artifacts": [{"path": "recon/scene.splat", "kind": "splat"}]}
+        out = recon.remote_chain(self.work, self.names, self.positions, recon.PROFILES["hd"], ["worker", "modal"],
+                                 offload_python=self.fake_offload(res), modal_python="/nonexistent")
+        self.assertEqual((out["status"], out["compute"]["where"]), ("ok", "worker"))
+        self.assertEqual((self.work / "recon" / "scene.splat").read_bytes(), b"W" * 32)
+
+    def test_worker_then_modal_then_nothing(self):
+        modal = self.fake_modal({"status": "ok", "version": __version__, "compute": {"where": "modal"}, "artifacts": []})
+        logs = []
+        out = recon.remote_chain(self.work, self.names, self.positions, recon.PROFILES["hd"], ["worker", "modal"],
+                                 offload_python=self.fake_offload(None), modal_python=modal, log=logs.append)
+        self.assertEqual(out["compute"]["where"], "modal")
+        self.assertIn("no trusted worker", logs[0])
+        failing = self.work / "fail-python"
+        failing.write_text("#!/bin/sh\nexit 1\n")
+        failing.chmod(0o755)
+        self.assertIsNone(recon.remote_chain(self.work, self.names, self.positions, recon.PROFILES["hd"],
+                                             ["worker", "modal"], offload_python=str(failing),
+                                             modal_python=str(failing)))
+
+
+class TestOffloadCommand(unittest.TestCase):
+    def test_offload_cli_writes_the_result_or_fails(self):
+        from meshinsight.compute import __main__ as cli, offload
+        with tempfile.TemporaryDirectory() as tmp:
+            job, out = Path(tmp) / "job", Path(tmp) / "out"
+            job.write_bytes(b"in")
+            argv = ["compute", "offload", "street-recon-v1", str(job), str(out), "--resource", "gpu",
+                    "--runtime", "3000", "--priority", "5", "--gpu-memory-mb", "20000"]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(offload, "run", return_value=b"res") as run:
+                cli.main()
+            self.assertEqual(out.read_bytes(), b"res")
+            self.assertEqual(run.call_args.kwargs["needs"], {"gpu_memory_mb": 20000})
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(offload, "run", return_value=None):
+                with self.assertRaises(SystemExit) as caught:
+                    cli.main()
+            self.assertEqual(caught.exception.code, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

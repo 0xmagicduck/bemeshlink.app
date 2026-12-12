@@ -103,7 +103,24 @@ def main():
     bench.add_argument("snapshot")
     bench.add_argument("--rows", type=int, default=16)
     bench.add_argument("--processes", type=int, default=2)
+    offload = commands.add_parser("offload", help="run one job on a trusted worker: JOB bytes in, OUT bytes out")
+    offload.add_argument("category")
+    offload.add_argument("job")
+    offload.add_argument("out")
+    offload.add_argument("--resource", choices=("cpu", "gpu", "any"), default="gpu")
+    offload.add_argument("--runtime", type=int, required=True)
+    offload.add_argument("--priority", type=int, default=0)
+    offload.add_argument("--gpu-memory-mb", type=int)
     args = parser.parse_args()
+    if args.command == "offload":       # for recon.py, whose interpreter has torch but not the queue
+        from . import offload as remote_job
+        raw = remote_job.run(args.category, Path(args.job).read_bytes(), resource=args.resource,
+                             needs={"gpu_memory_mb": args.gpu_memory_mb} if args.gpu_memory_mb else None,
+                             priority=args.priority, runtime=args.runtime)
+        if raw is None:
+            sys.exit(1)
+        Path(args.out).write_bytes(raw)
+        return
     store = store_from_env()
     if args.command == "migrate":
         store.migrate()
