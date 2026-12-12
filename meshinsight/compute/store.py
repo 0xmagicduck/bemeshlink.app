@@ -930,6 +930,17 @@ class Store:
                 if action != "resume":
                     conn.execute("UPDATE jobs SET expires=? WHERE status='running' AND worker=?", (now, target))
                     self.expire(conn, now)
+            elif action in ("trust", "distrust"):
+                # Trusted workers receive private jobs (training, planner, street scans): the owner's call.
+                row = conn.execute("SELECT status FROM workers WHERE id=?", (target,)).fetchone()
+                if row is None or row["status"] == "revoked":
+                    raise QueueError(404, "Worker indisponible")
+                conn.execute("UPDATE workers SET trust=? WHERE id=?",
+                             ("trusted" if action == "trust" else "volunteer", target))
+                if action == "distrust":       # its private jobs in progress go back to the queue
+                    conn.execute("UPDATE jobs SET expires=? WHERE status='running' AND worker=? AND public=0",
+                                 (now, target))
+                    self.expire(conn, now)
             elif action == "flag" and target in ("cpu_paused", "gpu_paused", "community") and type(enabled) is bool:
                 conn.execute("INSERT INTO queue_flags(name,value) VALUES (?,?)"
                              " ON CONFLICT(name) DO UPDATE SET value=excluded.value", (target, int(enabled)))

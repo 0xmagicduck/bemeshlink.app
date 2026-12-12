@@ -430,6 +430,30 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertLess(clock["t"], 200)                                  # not the job's whole hour
         self.assertEqual(self.store.dashboard()["jobs"][0]["error"], "Non prise")
 
+    def test_owner_marks_a_worker_trusted_then_volunteer_again(self):
+        self.store.control("flag", "community", True)
+        token = self.store.enroll("cpu")["token"]
+        worker = token.split(".")[0]
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        job = self.private()
+        self.assertIsNone(self.store.claim(token, caps))
+        self.store.control("trust", worker, None)
+        claimed = self.store.claim(token, caps)
+        self.assertEqual(claimed["id"], job)
+        self.store.control("distrust", worker, None)
+        self.assertEqual(self.store.private_state(job)["status"], "queued")      # its lease is cut
+        self.assertIsNone(self.store.claim(token, caps))
+        actions = [row["action"] for row in self.store.dashboard()["audit"]]
+        self.assertIn("trust", actions)
+        self.assertIn("distrust", actions)
+
+    def test_trust_refuses_a_revoked_worker(self):
+        worker = self.cpu2.split(".")[0]
+        self.store.control("revoke", worker, None)
+        with self.assertRaises(QueueError) as caught:
+            self.store.control("trust", worker, None)
+        self.assertEqual(caught.exception.status, 404)
+
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:
             self.assertEqual(call(port, "/admin/site")[0], 401)

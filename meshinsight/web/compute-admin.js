@@ -13,10 +13,12 @@ const pipelineOrder = ["queued", "running", "submitted", "validated", "local", "
 // `any` jobs go to whichever worker claims first, CPU or GPU.
 const resourceName = resource => resource === "any" ? "CPU ou GPU" : resource.toUpperCase();
 const shortId = id => id.length > 20 ? id.slice(0, 12) + "…" : id;
-const categories = {"coverage-tile-v1": "Tuile de couverture", "coverage-histogram-v1": "Histogramme de couverture"};
+const categories = {"coverage-tile-v1": "Tuile de couverture", "coverage-histogram-v1": "Histogramme de couverture",
+  "learned-fit-v1": "Entraînement du learned layer", "plan-sites-v1": "Planner", "street-recon-v1": "Reconstruction de scan"};
 const auditLabels = {
   enroll: "Inscription d’un worker", invite: "Invitation créée", suspend: "Worker suspendu",
   resume: "Worker réactivé", revoke: "Worker révoqué", retry: "Tâche relancée",
+  trust: "Worker marqué de confiance", distrust: "Worker repassé en bénévole",
   "cpu_paused:on": "File CPU mise en pause", "cpu_paused:off": "File CPU reprise",
   "gpu_paused:on": "File GPU mise en pause", "gpu_paused:off": "File GPU reprise",
   "community:on": "Inscriptions ouvertes", "community:off": "Inscriptions fermées",
@@ -240,6 +242,17 @@ function renderRack(data) {
           {action: "suspend", target: worker.id}, name + " suspendu")
         : control(el("button", {type: "button", class: "quiet", text: "Réactiver", "aria-label": "Réactiver " + name}),
           {action: "resume", target: worker.id}, name + " réactivé"),
+      worker.trust === "trusted"
+        ? control(el("button", {type: "button", class: "quiet", text: "Repasser en bénévole",
+            "aria-label": "Repasser " + name + " en bénévole"}),
+          {action: "distrust", target: worker.id,
+            confirm: name + " ne recevra plus de tâche privée (training, planner, scans de rue). Ses tâches privées en cours repartent en file."},
+          name + " repassé en bénévole")
+        : control(el("button", {type: "button", class: "quiet", text: "Marquer de confiance",
+            "aria-label": "Marquer " + name + " de confiance"}),
+          {action: "trust", target: worker.id,
+            confirm: name + " recevra les tâches privées : historique des liens, positions et photos floutées des scans de rue. À réserver à vos propres machines."},
+          name + " marqué de confiance"),
       control(el("button", {type: "button", class: "danger", text: "Révoquer", "aria-label": "Révoquer " + name}),
         {action: "revoke", target: worker.id,
           confirm: "Révoquer définitivement " + name + " ? Son jeton ne pourra plus jamais servir."}, name + " révoqué"));
