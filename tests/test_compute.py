@@ -462,6 +462,20 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertEqual(self.store.dashboard()["jobs"], [])
         self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
 
+    def test_gpu_worker_announces_street_recon_only_with_its_libraries(self):
+        if worker_module.engine_for("cpu") is None:
+            self.skipTest("NumPy absent")
+        with patch.object(worker_module, "engine_for", return_value=worker_module.engine_for("cpu")), \
+                patch.object(worker_module, "gpu_profile", return_value={}):
+            with patch.object(worker_module, "recon_ready", return_value=False):
+                bare = Worker("https://bemeshlink.test", self.cpu1, "gpu")
+            with patch.object(worker_module, "recon_ready", return_value=True):
+                ready = Worker("https://bemeshlink.test", self.cpu1, "gpu")
+                cpu = Worker("https://bemeshlink.test", self.cpu1, "cpu")
+        self.assertNotIn("street-recon-v1", bare.caps["kernels"])
+        self.assertEqual(ready.caps["kernels"]["street-recon-v1"], "street-recon-v1@" + __version__)
+        self.assertNotIn("street-recon-v1", cpu.caps["kernels"])
+
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:
             self.assertEqual(call(port, "/admin/site")[0], 401)

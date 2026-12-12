@@ -77,6 +77,12 @@ class TestRemote(unittest.TestCase):
         self.assertEqual(sorted(out), ["recon/scene.splat", "result.json"])
         self.assertEqual(json.loads(out["result.json"])["compute"]["where"], "modal")
 
+    def test_recon_job_reports_where_it_ran(self):
+        job = tar_of({"job.json": json.dumps({"version": __version__, "opts": {}, "positions": {}}).encode()})
+        with mock.patch.object(recon, "reconstruct", lambda *a, **k: {"status": "too-few-images", "artifacts": []}):
+            out = recon._members(recon.run_job(job, where="worker"), lambda n: True)
+        self.assertEqual(json.loads(out["result.json"])["compute"]["where"], "worker")
+
     def fake_modal(self, result: dict, extra: dict | None = None) -> str:
         """An interpreter standing in for the modal client: writes a fixed result tar."""
         raw = tar_of({"result.json": json.dumps(result).encode(), **(extra or {})})

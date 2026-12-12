@@ -447,9 +447,10 @@ def job(work: Path, blurred: list[str], positions: dict, opts: dict) -> bytes:
     return buf.getvalue()
 
 
-def run_job(payload: bytes, log=None) -> bytes:
-    """The remote side, the body of the Modal function: the job's walk reconstructed, its result
-    and files as a tar. A job from another meshinsight version is refused."""
+def run_job(payload: bytes, log=None, where: str = "modal") -> bytes:
+    """The remote side, the body of the Modal function or of a trusted worker's job (``where``):
+    the job's walk reconstructed, its result and files as a tar. A job from another meshinsight
+    version is refused."""
     log = log or (lambda m: print(f"[recon] {m}", file=sys.stderr, flush=True))
     files = _members(payload, lambda n: n == "job.json" or (n.startswith("blurred/") and bool(PICTURE.match(n[8:]))))
     spec = json.loads(files.pop("job.json", b"{}") or b"{}")
@@ -468,7 +469,7 @@ def run_job(payload: bytes, log=None) -> bytes:
             res = reconstruct(work, [n for n in blurred if n in positions], positions, opts, log=log)
             for a in res.get("artifacts", []):
                 _add(tar, a["path"], (work / a["path"]).read_bytes())
-        res.update(version=version(), compute={"where": "modal", **device()})
+        res.update(version=version(), compute={"where": where, **device()})
         _add(tar, "result.json", json.dumps(res).encode())
     return buf.getvalue()
 
