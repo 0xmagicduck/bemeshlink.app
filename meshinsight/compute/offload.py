@@ -36,6 +36,9 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
     kernel = private_kernel(category)
     job = key = None
     try:
+        if len(payload) > MAX_PRIVATE:
+            log(f"{category} : charge de {len(payload) >> 20} Mo, au-delà de la limite")
+            return None
         if store.trusted_workers(kernel) == 0:
             return None
         digest = sha256(payload).hexdigest()

@@ -454,6 +454,14 @@ class QueueTests(QueueFixture, unittest.TestCase):
             self.store.control("trust", worker, None)
         self.assertEqual(caught.exception.status, 404)
 
+    def test_offload_refuses_a_payload_above_the_limit(self):
+        from meshinsight.compute import offload
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        with patch.object(offload, "MAX_PRIVATE", 4), patch("sys.stderr"):
+            self.assertIsNone(self.offload())                     # b"payload": 7 bytes
+        self.assertEqual(self.store.dashboard()["jobs"], [])
+        self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
+
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:
             self.assertEqual(call(port, "/admin/site")[0], 401)

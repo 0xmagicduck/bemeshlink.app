@@ -96,7 +96,7 @@ TILE_PRIORITY = 30
 CLAIM_BATCH = 20
 NEEDS = ("memory_mb", "gpu_memory_mb", "cores")
 # Trusted-only jobs (training, planner): their input and result stay in the private compute Space.
-MAX_PRIVATE = 64 << 20
+MAX_PRIVATE = 512 << 20      # a street scan: 90 pictures of up to 4 MB in, ~100 MB of splats out
 PRIVATE_PREFIX = "compute/v1/private/"
 
 
