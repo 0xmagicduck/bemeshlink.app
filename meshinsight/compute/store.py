@@ -394,9 +394,12 @@ class Store:
             marks = ",".join("?" * len(kernels))
             job = conn.execute("SELECT * FROM jobs WHERE status='queued' AND (resource=? OR resource='any')"
                                f" AND (public=1 OR ?=1) AND (kernel='' OR kernel IN ({marks}))"
-                               " AND (exclude IS NULL OR exclude<>?) ORDER BY seq,queued,id LIMIT 1",
+                               " AND (exclude IS NULL OR exclude<>?)"
+                               # A CPU slot needs ~300 s a tile and the GPU map is done in ~250 s
+                               # (2026-12-12): CPU workers only recompute sampled tiles, which wait.
+                               " AND (kernel='' OR check_of IS NOT NULL OR ?<>'cpu') ORDER BY seq,queued,id LIMIT 1",
                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels,
-                                worker["id"])).fetchone()
+                                worker["id"], worker["resource"])).fetchone()
             if job is None:
                 return None
             lease = secrets.token_urlsafe(32)
@@ -464,6 +467,8 @@ class Store:
             else:
                 conn.execute("UPDATE jobs SET status='submitted',ended=?,expires=NULL,payload=?,result_hash=? WHERE id=?",
                              (now, raw.decode(), tasks.digest(raw), job_id))
+                if job["check_of"]:
+                    self.settle_copy(conn, job, worker["id"], raw)
                 self.activity(conn, worker["id"], now, "online")
                 self.snapshot_queue(conn, now)
                 valid = True
@@ -509,7 +514,8 @@ class Store:
     def volunteers(self, kernel):
         """Active workers seen lately that run this tile kernel."""
         with self.connect() as conn:
-            rows = conn.execute("SELECT caps FROM workers WHERE status='active' AND seen>? AND caps IS NOT NULL",
+            rows = conn.execute("SELECT caps FROM workers WHERE status='active' AND seen>? AND caps IS NOT NULL"
+                                " AND resource<>'cpu'",
                                 (self.clock() - RECENT,)).fetchall()
         return sum(kernel in (json.loads(row["caps"]).get("kernels") or {}).values() for row in rows)
 
@@ -522,7 +528,7 @@ class Store:
         now = self.clock()
         with self.connect() as conn:
             workers = conn.execute("SELECT id,resource,caps FROM workers WHERE status='active' AND seen>?"
-                                   " AND caps IS NOT NULL", (now - RECENT,)).fetchall()
+                                   " AND caps IS NOT NULL AND resource<>'cpu'", (now - RECENT,)).fetchall()
             done = conn.execute("SELECT worker,cost,started,ended FROM jobs WHERE kernel<>'' AND status='validated'"
                                 " AND ended>? AND started IS NOT NULL", (now - history,)).fetchall()
         rates = {}
@@ -713,16 +719,29 @@ class Store:
                 self.snapshot_queue(conn, now)
             return checks
 
+    def settle_copy(self, conn, job, worker, raw):
+        """A second worker's copy, settled on arrival (the coordinator may be done with the map):
+        agreement with the first result publishes both; otherwise neither, and nobody is struck,
+        since either worker may be the wrong one."""
+        second = {"worker": worker, "payload": raw.decode(), "result_hash": tasks.digest(raw)}
+        agree = self.cross_settle(conn, self.clock(), job["check_of"], True, second, [])
+        status, error = {True: ("validated", None), False: ("quarantined", "Désaccord avec le premier worker"),
+                         None: ("failed", "Tuile d’origine fermée")}[agree]
+        conn.execute("UPDATE jobs SET status=?,payload=NULL,error=? WHERE id=?", (status, error, job["id"]))
+        if agree:
+            conn.execute("UPDATE workers SET verified=verified+1 WHERE id=?", (worker,))
+
     @staticmethod
     def cross_settle(conn, now, first_id, ok, second, struck):
         """Publish the sampled tile (status validated) only if the second worker's result agrees
-        with the first's; otherwise it stays out of the standings and the disagreement is logged."""
+        with the first's; otherwise it stays out of the standings and the disagreement is logged.
+        True if published, False if refused, None if the tile is no longer held."""
         from .coordinator import TOLERANCE, log
         from .grid import decode_values
         first = conn.execute("SELECT worker,payload,result_hash,spec FROM jobs WHERE id=? AND status='crosscheck'",
                              (first_id,)).fetchone()
         if first is None:
-            return
+            return None
         agree = False
         if ok:
             cells = json.loads(first["spec"])["cells"]
@@ -731,7 +750,7 @@ class Store:
             agree = all(abs(x - y) <= TOLERANCE for x, y in zip(a, b))
         if agree:
             conn.execute("UPDATE jobs SET status='validated',payload=NULL,error=NULL WHERE id=?", (first_id,))
-            return
+            return True
         reason = "Désaccord du second worker" if ok else "Second recalcul invalide"
         log(f"validation croisée refusée : tâche {first_id[:12]}, workers {first['worker'][:8]} / "
             f"{second['worker'][:8]}, résultats {(first['result_hash'] or '')[:12]} / "
@@ -739,13 +758,16 @@ class Store:
         conn.execute("UPDATE jobs SET status='quarantined',payload=NULL,error=? WHERE id=?", (reason, first_id))
         if ok:
             struck.append(first["worker"])
+        return False
 
     def close_tiles(self, ids):
-        """The map is assembled: tiles still out are no longer needed (no credit, no strike)."""
+        """The map is assembled: tiles still out are no longer needed (no credit, no strike). Sampled
+        tiles and their second-worker copies outlive it: the copy settles them on submission."""
         with self.connect(write=True) as conn:
             now = self.clock()
             conn.execute(f"UPDATE jobs SET status='failed',ended=?,expires=NULL,payload=NULL,error='Carte terminée'"
-                         f" WHERE status IN ('queued','running','submitted','crosscheck') AND id IN ({','.join('?' * len(ids))})",
+                         f" WHERE status IN ('queued','running','submitted') AND check_of IS NULL"
+                         f" AND id IN ({','.join('?' * len(ids))})",
                          (now, *ids))
             self.snapshot_queue(conn, now)
 
@@ -756,7 +778,7 @@ class Store:
             now = self.clock()
             conn.execute("UPDATE jobs SET status='failed',ended=?,expires=NULL,payload=NULL,error='Carte abandonnée'"
                          " WHERE kernel<>'' AND status IN ('queued','running','submitted','local','crosscheck') AND created<?"
-                         " AND ended IS NULL", (now, now - STALE))
+                         " AND (ended IS NULL OR status='crosscheck')", (now, now - STALE))
             cursor = conn.execute("DELETE FROM jobs WHERE kernel<>'' AND status IN ('local','failed') AND ended<?",
                                   (now - older,))
             return max(0, cursor.rowcount or 0)

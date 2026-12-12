@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.50.2 — Calcul : les workers CPU vérifient, les GPU calculent la carte
+
+- Les workers CPU ne prennent plus les tuiles de la carte nationale : une tuile leur demande ~300 s alors que la carte se termine en ~250 s avec les GPU, et le coordinateur reprenait toutes leurs tuiles (« bail perdu » à chaque carte, le 12/12). Ils recalculent les tuiles tirées pour la validation croisée, qui ne dépendent pas de la fin de la carte.
+- La copie du second worker survit à la fin de la carte et se règle à sa réception : un accord avec le premier résultat publie les deux tuiles, un désaccord les écarte toutes deux sans faute (on ne sait pas lequel se trompe). Une copie jamais rendue est fermée par `compute maintain` après une heure. Avant, toutes les copies étaient fermées avec la carte (18 sur 18 en production).
+- Le seuil de partage de la carte ne compte plus les workers CPU.
+
 ## 2.50.1 — API : clients lents et flux en direct
 
 - Les connexions de l'API (`serve`) expirent après 30 s d'inactivité. Un client qui n'envoie pas son corps ou ne lit pas la réponse ne garde plus un thread indéfiniment.
