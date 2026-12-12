@@ -84,15 +84,23 @@ def engine_for(resource):
 
 
 def gpu_profile() -> dict:
-    """The card the coordinator matches jobs against (name, memory, CUDA capability), {} without one."""
+    """The card the coordinator matches jobs against (name, memory, CUDA capability), {} without one:
+    through CuPy, else torch (the worker-recon image)."""
     try:
         import cupy
         props = cupy.cuda.runtime.getDeviceProperties(0)
-        name = props["name"]
-        return {"gpu_name": (name.decode(errors="replace") if isinstance(name, bytes) else str(name))[:40],
-                "gpu_memory_mb": int(props["totalGlobalMem"]) >> 20, "cuda": f"{props['major']}.{props['minor']}"[:8]}
+        name, memory, major, minor = props["name"], props["totalGlobalMem"], props["major"], props["minor"]
     except Exception:
-        return {}
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                return {}
+            props = torch.cuda.get_device_properties(0)
+            name, memory, major, minor = props.name, props.total_memory, props.major, props.minor
+        except Exception:
+            return {}
+    return {"gpu_name": (name.decode(errors="replace") if isinstance(name, bytes) else str(name))[:40],
+            "gpu_memory_mb": int(memory) >> 20, "cuda": f"{major}.{minor}"[:8]}
 
 
 # Trusted-only jobs: the same remote functions Modal runs, on this machine's code version.

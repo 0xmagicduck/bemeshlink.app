@@ -152,6 +152,14 @@ class TestWorkerProvider(TestRemote):
         self.assertEqual((out["status"], out["compute"]["where"]), ("ok", "worker"))
         self.assertEqual((self.work / "recon" / "scene.splat").read_bytes(), b"W" * 32)
 
+    def test_a_worker_side_failure_hands_over_to_modal(self):
+        bad = {"status": "splat-failed", "reliable": False, "version": __version__, "compute": {"where": "worker"},
+               "artifacts": []}
+        modal = self.fake_modal({"status": "ok", "version": __version__, "compute": {"where": "modal"}, "artifacts": []})
+        out = recon.remote_chain(self.work, self.names, self.positions, recon.PROFILES["hd"], ["worker", "modal"],
+                                 offload_python=self.fake_offload(bad), modal_python=modal)
+        self.assertEqual(out["compute"]["where"], "modal")
+
     def test_worker_then_modal_then_nothing(self):
         modal = self.fake_modal({"status": "ok", "version": __version__, "compute": {"where": "modal"}, "artifacts": []})
         logs = []

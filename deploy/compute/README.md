@@ -94,4 +94,5 @@ docker build --target recon -f deploy/compute/Dockerfile -t bemeshlink-worker-re
 docker compose -f deploy/compute/compose.yaml -f deploy/compute/compose.recon.yaml up -d
 ```
 
-  Côté site, remplacer `"--remote", "modal"` par `"--remote", "worker,modal", "--offload-python", "/opt/brumesh/python3", "--offload-root", "/opt/brumesh/current"` dans `street_scan.reconstruct_cmd`, donner au service `brumesh-scan-worker` les variables du coordinateur (`BEMESH_COMPUTE_*`, DSN PostgreSQL) et relever `reconstruct_timeout_s` à 7200.
+  Côté site, remplacer `"--remote", "modal"` par `"--remote", "worker,modal", "--offload-python", "/opt/brumesh/python3", "--offload-root", "/opt/brumesh/current"` dans `street_scan.reconstruct_cmd`, donner au service `brumesh-scan-worker` les variables du coordinateur (`BEMESH_COMPUTE_*`, DSN PostgreSQL) et relever `reconstruct_timeout_s` à 9000 (worker ~60 min, Modal ~55 min, puis la carte maison).
+- **Nettoyage** : le site supprime l'entrée et le résultat d'une tâche privée dès qu'il les a lus. Un site arrêté en pleine attente, ou un worker qui termine après la fin de son bail, laisse des objets sous `compute/v1/private/` : ajouter au Space du pilote une règle de cycle de vie qui y efface les objets après 2 jours.

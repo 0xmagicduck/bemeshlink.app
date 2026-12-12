@@ -454,6 +454,26 @@ class QueueTests(QueueFixture, unittest.TestCase):
             self.store.control("trust", worker, None)
         self.assertEqual(caught.exception.status, 404)
 
+    def test_offload_deadline_counts_the_upload(self):
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        clock = {"t": 0.0}
+        artifacts = self.artifacts
+
+        class Slow:
+            def put(self, key, body):            # a 360 MB walk on a slow uplink
+                clock["t"] += 4000
+                artifacts.put(key, body)
+
+            def __getattr__(self, name):
+                return getattr(artifacts, name)
+
+        from meshinsight.compute import offload
+        with patch("sys.stderr"):
+            got = offload.run("learned-fit-v1", b"payload", resource="any", needs=None, priority=10, runtime=3600,
+                              store=self.store, spaces=Slow(), clock=lambda: clock["t"], sleep=lambda _: None)
+        self.assertIsNone(got)
+        self.assertEqual(clock["t"], 4000)                                # gave up at once, not an hour later
+
     def test_offload_refuses_a_payload_above_the_limit(self):
         from meshinsight.compute import offload
         self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})

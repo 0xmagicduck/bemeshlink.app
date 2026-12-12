@@ -508,7 +508,8 @@ def remote(work: Path, blurred: list[str], positions: dict, opts: dict, app: str
         cmd = [offload_python or sys.executable, "-m", "meshinsight.compute", "offload", "street-recon-v1",
                str(job_path), str(out_path), "--resource", "gpu", "--runtime", str(WORKER_RUNTIME),
                "--priority", "5", "--gpu-memory-mb", str(WORKER_GPU_MB)]
-        cwd, timeout = offload_root or str(Path(__file__).resolve().parents[1]), WORKER_RUNTIME + 180
+        # the private input's upload and the result's download come on top of the job's runtime
+        cwd, timeout = offload_root or str(Path(__file__).resolve().parents[1]), WORKER_RUNTIME + 600
     else:
         cmd = [modal_python or sys.executable, "-I", str(Path(__file__).resolve()), "--call-modal", app,
                str(job_path), str(out_path)]
@@ -529,6 +530,11 @@ def remote(work: Path, blurred: list[str], positions: dict, opts: dict, app: str
             f.unlink(missing_ok=True)
     if res.get("version") != version() or res.get("status") == "refused":
         log(f"remote reconstruction refused ({res.get('error') or res.get('version')})")
+        return None
+    if provider == "worker" and res.get("status") not in ("ok", "sfm-failed"):
+        # a card too small for the hd profile, a broken image: Modal's larger card may succeed
+        # (an SfM failure comes from the walk itself and stays final)
+        log(f"worker reconstruction failed ({res.get('status')}): next provider")
         return None
     (work / "recon").mkdir(exist_ok=True)
     for name, data in files.items():
