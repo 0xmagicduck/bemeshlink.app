@@ -430,6 +430,72 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertLess(clock["t"], 200)                                  # not the job's whole hour
         self.assertEqual(self.store.dashboard()["jobs"][0]["error"], "Non prise")
 
+    def test_owner_marks_a_worker_trusted_then_volunteer_again(self):
+        self.store.control("flag", "community", True)
+        token = self.store.enroll("cpu")["token"]
+        worker = token.split(".")[0]
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        job = self.private()
+        self.assertIsNone(self.store.claim(token, caps))
+        self.store.control("trust", worker, None)
+        claimed = self.store.claim(token, caps)
+        self.assertEqual(claimed["id"], job)
+        self.store.control("distrust", worker, None)
+        self.assertEqual(self.store.private_state(job)["status"], "queued")      # its lease is cut
+        self.assertIsNone(self.store.claim(token, caps))
+        actions = [row["action"] for row in self.store.dashboard()["audit"]]
+        self.assertIn("trust", actions)
+        self.assertIn("distrust", actions)
+
+    def test_trust_refuses_a_revoked_worker(self):
+        worker = self.cpu2.split(".")[0]
+        self.store.control("revoke", worker, None)
+        with self.assertRaises(QueueError) as caught:
+            self.store.control("trust", worker, None)
+        self.assertEqual(caught.exception.status, 404)
+
+    def test_offload_deadline_counts_the_upload(self):
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        clock = {"t": 0.0}
+        artifacts = self.artifacts
+
+        class Slow:
+            def put(self, key, body):            # a 360 MB walk on a slow uplink
+                clock["t"] += 4000
+                artifacts.put(key, body)
+
+            def __getattr__(self, name):
+                return getattr(artifacts, name)
+
+        from meshinsight.compute import offload
+        with patch("sys.stderr"):
+            got = offload.run("learned-fit-v1", b"payload", resource="any", needs=None, priority=10, runtime=3600,
+                              store=self.store, spaces=Slow(), clock=lambda: clock["t"], sleep=lambda _: None)
+        self.assertIsNone(got)
+        self.assertEqual(clock["t"], 4000)                                # gave up at once, not an hour later
+
+    def test_offload_refuses_a_payload_above_the_limit(self):
+        from meshinsight.compute import offload
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        with patch.object(offload, "MAX_PRIVATE", 4), patch("sys.stderr"):
+            self.assertIsNone(self.offload())                     # b"payload": 7 bytes
+        self.assertEqual(self.store.dashboard()["jobs"], [])
+        self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
+
+    def test_gpu_worker_announces_street_recon_only_with_its_libraries(self):
+        if worker_module.engine_for("cpu") is None:
+            self.skipTest("NumPy absent")
+        with patch.object(worker_module, "engine_for", return_value=worker_module.engine_for("cpu")), \
+                patch.object(worker_module, "gpu_profile", return_value={}):
+            with patch.object(worker_module, "recon_ready", return_value=False):
+                bare = Worker("https://bemeshlink.test", self.cpu1, "gpu")
+            with patch.object(worker_module, "recon_ready", return_value=True):
+                ready = Worker("https://bemeshlink.test", self.cpu1, "gpu")
+                cpu = Worker("https://bemeshlink.test", self.cpu1, "cpu")
+        self.assertNotIn("street-recon-v1", bare.caps["kernels"])
+        self.assertEqual(ready.caps["kernels"]["street-recon-v1"], "street-recon-v1@" + __version__)
+        self.assertNotIn("street-recon-v1", cpu.caps["kernels"])
+
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:
             self.assertEqual(call(port, "/admin/site")[0], 401)

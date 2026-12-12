@@ -206,6 +206,17 @@ print("ok")
         with patch.dict(sys.modules, {"cupy": None}):         # import fails
             self.assertEqual(gpu_profile(), {})
 
+    def test_gpu_profile_falls_back_to_torch_without_cupy(self):
+        import sys, types
+        from meshinsight.compute.worker import gpu_profile
+        props = types.SimpleNamespace(name="RTX 4090", total_memory=24 << 30, major=8, minor=9)
+        torch = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True,
+                                                                 get_device_properties=lambda device: props))
+        with patch.dict(sys.modules, {"cupy": None, "torch": torch}):
+            self.assertEqual(gpu_profile(), {"gpu_name": "RTX 4090", "gpu_memory_mb": 24576, "cuda": "8.9"})
+        with patch.dict(sys.modules, {"cupy": None, "torch": None}):
+            self.assertEqual(gpu_profile(), {})
+
     def test_blob_cache_keeps_verified_blobs_on_disk(self):
         digest, raw = grid.pack({"terrain": list(range(100))})
         calls = []

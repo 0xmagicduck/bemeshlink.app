@@ -96,7 +96,7 @@ TILE_PRIORITY = 30
 CLAIM_BATCH = 20
 NEEDS = ("memory_mb", "gpu_memory_mb", "cores")
 # Trusted-only jobs (training, planner): their input and result stay in the private compute Space.
-MAX_PRIVATE = 64 << 20
+MAX_PRIVATE = 512 << 20      # a street scan: 90 pictures of up to 4 MB in, ~100 MB of splats out
 PRIVATE_PREFIX = "compute/v1/private/"
 
 
@@ -929,6 +929,17 @@ class Store:
                 conn.execute("UPDATE workers SET status=? WHERE id=?", (state, target))
                 if action != "resume":
                     conn.execute("UPDATE jobs SET expires=? WHERE status='running' AND worker=?", (now, target))
+                    self.expire(conn, now)
+            elif action in ("trust", "distrust"):
+                # Trusted workers receive private jobs (training, planner, street scans): the owner's call.
+                row = conn.execute("SELECT status FROM workers WHERE id=?", (target,)).fetchone()
+                if row is None or row["status"] == "revoked":
+                    raise QueueError(404, "Worker indisponible")
+                conn.execute("UPDATE workers SET trust=? WHERE id=?",
+                             ("trusted" if action == "trust" else "volunteer", target))
+                if action == "distrust":       # its private jobs in progress go back to the queue
+                    conn.execute("UPDATE jobs SET expires=? WHERE status='running' AND worker=? AND public=0",
+                                 (now, target))
                     self.expire(conn, now)
             elif action == "flag" and target in ("cpu_paused", "gpu_paused", "community") and type(enabled) is bool:
                 conn.execute("INSERT INTO queue_flags(name,value) VALUES (?,?)"

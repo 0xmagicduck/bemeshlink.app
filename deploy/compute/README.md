@@ -81,3 +81,18 @@ En répétition sur la machine maison et le VPS existant, relever l’attente m�
 ### Retour arrière
 
 Fermer le pilote communautaire, mettre les files en pause et arrêter les workers. Mettre `BEMESH_COMPUTE_ENABLED=0`, redémarrer l’origine avec sa configuration ordinaire et retirer la route du tunnel dédiée aux workers. Les tables et les objets restent disponibles pour vérification ou réactivation. Après export et décision de purge, le schéma PostgreSQL à retirer est `bemesh_compute`, les objets sont sous `compute/v1/` dans le Space dédié. Les chemins de rapport et de collecte suivent leur cycle habituel.
+
+## Workers de confiance : training, planner et scans de rue
+
+Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : historique des liens et positions (`learned-fit-v1`, `plan-sites-v1`), copies floutées des scans de rue (`street-recon-v1`). À réserver à vos propres machines.
+
+- **Training et planner** : tout worker avec NumPy annonce `learned-fit-v1`, un worker GPU aussi `plan-sites-v1`. Activer côté site avec `learned.remote: "worker,modal"` dans la configuration et `MESHINSIGHT_PLANNER_REMOTE=worker,modal`.
+- **Scans de rue** : construire l'image de reconstruction (CUDA 12.4, torch 2.5.1, gsplat 1.5.3 compilé pour les cartes 7.5 à 9.0, pycolmap ; la première construction prend une dizaine de minutes) et la lancer sur une machine avec au moins 20 Go de mémoire GPU :
+
+```sh
+docker build --target recon -f deploy/compute/Dockerfile -t bemeshlink-worker-recon:pilot .
+docker compose -f deploy/compute/compose.yaml -f deploy/compute/compose.recon.yaml up -d
+```
+
+  Côté site, remplacer `"--remote", "modal"` par `"--remote", "worker,modal", "--offload-python", "/opt/brumesh/python3", "--offload-root", "/opt/brumesh/current"` dans `street_scan.reconstruct_cmd`, donner au service `brumesh-scan-worker` les variables du coordinateur (`BEMESH_COMPUTE_*`, DSN PostgreSQL) et relever `reconstruct_timeout_s` à 9000 (worker ~60 min, Modal ~55 min, puis la carte maison).
+- **Nettoyage** : le site supprime l'entrée et le résultat d'une tâche privée dès qu'il les a lus. Un site arrêté en pleine attente, ou un worker qui termine après la fin de son bail, laisse des objets sous `compute/v1/private/` : ajouter au Space du pilote une règle de cycle de vie qui y efface les objets après 2 jours.

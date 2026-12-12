@@ -1,0 +1,18 @@
+# A trusted worker that reconstructs street scans (street-recon-v1), on top of compose.yaml:
+#   docker compose -f deploy/compute/compose.yaml -f deploy/compute/compose.recon.yaml up -d
+# Mark it trusted in /admin: only trusted workers receive the blurred pictures.
+services:
+  worker:
+    image: ${BEMESH_WORKER_RECON_IMAGE:-bemeshlink-worker-recon:pilot}
+    gpus: all
+    cpus: "${BEMESH_WORKER_CPUS:-8}"   # COLMAP's mapping and bundle adjustment run on the CPU
+    mem_limit: 32g
+    pids_limit: 1024
+    volumes:
+      - work:/work                     # TMPDIR: the walk, outside the 64 MB /tmp
+    environment:
+      BEMESH_WORKER_RESOURCE: gpu
+      BEMESH_WORKER_SLOTS: "1"         # one walk at a time holds the card
+
+volumes:
+  work:

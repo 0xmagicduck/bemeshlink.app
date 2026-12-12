@@ -34,16 +34,19 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
             log(f"file de calcul indisponible : {type(exc).__name__}")
             return None
     kernel = private_kernel(category)
-    job = key = None
+    job = key = result_key = None
     try:
+        if len(payload) > MAX_PRIVATE:
+            log(f"{category} : charge de {len(payload) >> 20} Mo, au-delà de la limite")
+            return None
         if store.trusted_workers(kernel) == 0:
             return None
+        start = waiting = clock()         # the upload counts: the caller's own timeout includes it
         digest = sha256(payload).hexdigest()
         job = sha256(f"{category}:{digest}:{secrets.token_hex(8)}".encode()).hexdigest()
         key = f"{PRIVATE_PREFIX}{job}.bin"
         spaces.put(key, payload)
         store.enqueue_private(job, category, kernel, resource, needs, priority, runtime, key, digest)
-        start = waiting = clock()
         result_key = None
         while True:
             state = store.private_state(job)
