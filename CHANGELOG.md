@@ -4,6 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.53.1 — Serveur maison : planner sur les workers de confiance
+
+- `deploy/home/start.sh` lance le planner avec `worker,modal` par défaut : un worker GPU de confiance le calcule s'il y en a un, sinon Modal comme avant. Sans worker de confiance, rien ne change (aucune attente).
+
 ## 2.53.0 — Calcul : scans de rue sur GPU de confiance, workers de confiance dans `/admin`
 
 - Administration : un worker se marque « de confiance » (ou repasse en bénévole) depuis sa ligne dans `/admin`, avec confirmation et trace dans le journal. Seuls les workers de confiance reçoivent les tâches privées (training, planner, scans de rue) ; jusqu'ici aucune route ne permettait d'en créer. Repasser en bénévole renvoie ses tâches privées en cours dans la file.
