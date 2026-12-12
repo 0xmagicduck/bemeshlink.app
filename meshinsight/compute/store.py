@@ -60,6 +60,7 @@ COLUMNS = (
     ("jobs", "kernel", "TEXT NOT NULL DEFAULT ''"), ("jobs", "seq", "INTEGER NOT NULL DEFAULT 0"),
     ("jobs", "cost", "INTEGER NOT NULL DEFAULT 1"), ("jobs", "spec", "TEXT"), ("jobs", "payload", "TEXT"),
     ("jobs", "exclude", "TEXT"), ("jobs", "check_of", "TEXT"),
+    ("jobs", "needs", "TEXT"), ("jobs", "priority", "INTEGER NOT NULL DEFAULT 0"), ("jobs", "deadline", "REAL"),
 )
 INDEXES = "CREATE INDEX IF NOT EXISTS compute_jobs_tiles ON jobs(status, kernel, seq);"
 
@@ -88,6 +89,11 @@ KEEP_CHECKS = 200
 CAPACITY = {"cpu": 8192, "gpu": 2048}
 MAX_SLOTS = 32
 SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to compute before it has tiles
+# Claim order: the map in progress first (planner 20, training 10, street scan 5 to come); the
+# claim reads CLAIM_BATCH queued jobs in that order and gives the first the worker can hold.
+TILE_PRIORITY = 30
+CLAIM_BATCH = 20
+NEEDS = ("memory_mb", "gpu_memory_mb", "cores")
 # PostgreSQL connections one process may hold at once. The managed database has 22 for every
 # service, and from the home origin each round trip costs ~250 ms: without a cap, a fast GPU
 # worker's requests queued on the queue lock until every slot was taken (2026-12-11).
@@ -356,17 +362,24 @@ class Store:
         """What a worker declares on claim: its slots and the tile kernels it runs (bounded, echoed to the admin)."""
         if not caps:
             return None
-        if not isinstance(caps, dict) or set(caps) - {"slots", "kernels", "engine", "arch", "cores", "memory_mb", "version"}:
+        if not isinstance(caps, dict) or set(caps) - {"slots", "kernels", "engine", "arch", "cores", "memory_mb", "version",
+                                                      "gpu_memory_mb", "gpu_name", "cuda"}:
             raise QueueError(400, "Capacités invalides")
         slots = caps.get("slots", 1)
         kernels = caps.get("kernels", {})
         if (type(slots) is not int or not 1 <= slots <= MAX_SLOTS or not isinstance(kernels, dict) or len(kernels) > 8
                 or not all(isinstance(k, str) and isinstance(v, str) and len(k) <= 40 and len(v) <= 64
                            for k, v in kernels.items())
-                or not all(isinstance(caps.get(k, ""), str) and len(caps.get(k, "")) <= 40 for k in ("engine", "arch", "version"))
-                or not all(type(caps.get(k, 0)) is int and 0 <= caps.get(k, 0) <= 1 << 24 for k in ("cores", "memory_mb"))):
+                or not all(isinstance(caps.get(k, ""), str) and len(caps.get(k, "")) <= 40 for k in ("engine", "arch", "version", "gpu_name"))
+                or not isinstance(caps.get("cuda", ""), str) or len(caps.get("cuda", "")) > 8
+                or not all(type(caps.get(k, 0)) is int and 0 <= caps.get(k, 0) <= 1 << 24 for k in NEEDS)):
             raise QueueError(400, "Capacités invalides")
         return caps
+
+    @staticmethod
+    def fits(needs, caps):
+        """Whether a worker's declared profile holds a job's needs (an undeclared value counts as 0)."""
+        return all((caps or {}).get(k, 0) >= v for k, v in (needs or {}).items())
 
     def claim(self, token, caps=None):
         caps = self.capabilities(caps)
@@ -392,14 +405,16 @@ class Store:
             # Legacy jobs need no kernel; coverage tiles go to workers built from the same code.
             kernels = sorted(set((caps or {}).get("kernels", {}).values())) or [""]
             marks = ",".join("?" * len(kernels))
-            job = conn.execute("SELECT * FROM jobs WHERE status='queued' AND (resource=? OR resource='any')"
-                               f" AND (public=1 OR ?=1) AND (kernel='' OR kernel IN ({marks}))"
-                               " AND (exclude IS NULL OR exclude<>?)"
-                               # A CPU slot needs ~300 s a tile and the GPU map is done in ~250 s
-                               # (2026-12-12): CPU workers only recompute sampled tiles, which wait.
-                               " AND (kernel='' OR check_of IS NOT NULL OR ?<>'cpu') ORDER BY seq,queued,id LIMIT 1",
-                               (worker["resource"], int(worker["trust"] == "trusted"), *kernels,
-                                worker["id"], worker["resource"])).fetchone()
+            rows = conn.execute("SELECT * FROM jobs WHERE status='queued' AND (resource=? OR resource='any')"
+                                f" AND (public=1 OR ?=1) AND (kernel='' OR kernel IN ({marks}))"
+                                " AND (exclude IS NULL OR exclude<>?)"
+                                # A CPU slot needs ~300 s a tile and the GPU map is done in ~250 s
+                                # (2026-12-12): CPU workers only recompute sampled tiles, which wait.
+                                " AND (kernel='' OR check_of IS NOT NULL OR ?<>'cpu')"
+                                " ORDER BY priority DESC,seq,queued,id LIMIT ?",
+                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels,
+                                 worker["id"], worker["resource"], CLAIM_BATCH)).fetchall()
+            job = next((row for row in rows if self.fits(json.loads(row["needs"]) if row["needs"] else None, caps)), None)
             if job is None:
                 return None
             lease = secrets.token_urlsafe(32)
@@ -569,9 +584,10 @@ class Store:
             for job, seq, spec, cells in units:
                 body = tasks.encode(spec)
                 conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,created,queued,"
-                             "kernel,seq,cost,spec) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?)"
+                             "kernel,seq,cost,spec,priority) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?,?)"
                              " ON CONFLICT(id) DO NOTHING",
-                             (job, CATEGORY, tasks.digest(body), now, now, kernel, seq, points(cells), body.decode()))
+                             (job, CATEGORY, tasks.digest(body), now, now, kernel, seq, points(cells), body.decode(),
+                              TILE_PRIORITY))
             self.snapshot_queue(conn, now)
         return [unit[0] for unit in units]
 
@@ -698,10 +714,10 @@ class Store:
             for row in held:
                 check = tasks.digest(tasks.encode(["check", row["id"]]))
                 conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,created,queued,"
-                             "kernel,seq,cost,spec,exclude,check_of) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?,?,?)"
+                             "kernel,seq,cost,spec,exclude,check_of,priority) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?,?,?,?)"
                              " ON CONFLICT(id) DO NOTHING",
                              (check, CATEGORY, row["input_hash"], now, now, row["kernel"], row["seq"],
-                              row["cost"], row["spec"], row["worker"], row["id"]))
+                              row["cost"], row["spec"], row["worker"], row["id"], TILE_PRIORITY))
                 checks.append((check, row["seq"]))
             for first, (ok, second) in final.items():
                 self.cross_settle(conn, now, first, ok, second, struck)
@@ -873,7 +889,7 @@ class Store:
                     " ELSE 3 END,"
                     " created DESC LIMIT 200")],
                 "counts": [dict(row) for row in conn.execute(
-                    "SELECT resource,status,COUNT(*) AS count FROM jobs GROUP BY resource,status")],
+                    "SELECT category,resource,status,COUNT(*) AS count FROM jobs GROUP BY category,resource,status")],
                 "flags": {name: self.flag(conn, name) for name in ("cpu_paused", "gpu_paused", "community")},
                 "audit": [dict(row) for row in conn.execute(
                     "SELECT at,action,target FROM audit ORDER BY id DESC LIMIT 100")],
