@@ -223,8 +223,9 @@ class CommunityMap(unittest.TestCase):
         self.reach, _ = fast.scene(field=True)
         self.cells = self.reach.grid_cells(RADIUS, STEP)
         self.monolithic = self.reach.grid_values(self.cells, "street", QUAD, None, None, CPU, 1)
-        self.honest = self.store.enroll("cpu")["token"]
-        self.cheat = self.store.enroll("cpu")["token"]
+        # Map tiles go to GPU workers; CPU workers only recompute sampled tiles (second worker).
+        self.honest = self.store.enroll("gpu")["token"]
+        self.cheat = self.store.enroll("gpu")["token"]
         self.caps = {"slots": 1, "kernels": {grid.CATEGORY: grid.KERNEL}}
         self.distributor = coordinator.Distributor(self.store, self.spaces, tile_cells=25, local_cells=25, poll=0)
         patcher = patch.object(queue, "CROSS_PERCENT", 0)      # no second worker unless a test asks
@@ -418,13 +419,15 @@ class CommunityMap(unittest.TestCase):
         held = self.state(check)
         self.assertEqual((held["status"], held["check_of"], held["exclude"]), ("queued", first, self.state(first)["worker"]))
         self.assertNotEqual(self.store.claim(self.honest, self.caps)["id"], check)   # never its own recompute
-        job = self.store.claim(other, self.caps)
+        job = self.store.claim(other, self.caps)                  # the CPU worker gets the copy, no map tile
         self.assertEqual(job["id"], check)
+        self.store.close_tiles(ids)                               # the map is done: the copy still counts
         snap = grid.Snapshot(self.blob(job["task"]["snapshot"]), self.blob)
         self.store.submit(other, check, job["lease"], grid.encode_values(snap.compute(job["task"]["rows"], CPU, 0)), self.spaces.put)
-        with patch.object(queue, "CROSS_PERCENT", 100):
-            self.verify()
         self.assertEqual((self.state(first)["status"], self.state(check)["status"]), ("validated", "validated"))
+        with self.store.connect(write=True) as conn:              # map tiles still queued...
+            conn.execute("UPDATE jobs SET status='queued' WHERE check_of IS NULL AND status='failed'")
+        self.assertIsNone(self.store.claim(other, self.caps))     # ...are never a CPU worker's
         self.assertEqual(len(self.points()), 2)                   # both workers are credited
 
     def test_disagreeing_second_worker_keeps_the_tile_out_of_the_standings(self):
@@ -434,14 +437,14 @@ class CommunityMap(unittest.TestCase):
             self.settle()
             first, = self.volunteer(self.honest, 1, shift=0.004)    # each within TOLERANCE of the recompute...
             self.verify()
-            self.volunteer(other, 1, shift=-0.004)                 # ...but 0.008 apart
             with patch("sys.stderr"):          # the disagreement is logged there
-                self.verify()
+                self.volunteer(other, 1, shift=-0.004)             # ...but 0.008 apart
         self.assertEqual(self.state(first)["status"], "quarantined")
         self.assertEqual(self.state(first)["error"], "Désaccord du second worker")
-        self.assertNotIn(self.state(first)["worker"], [self.state(j)["worker"] for j in self.ids if self.state(j)["status"] == "validated"])
+        self.assertEqual(self.state(self.ids[-1])["status"], "quarantined")
+        self.assertEqual(self.points(), {})
         workers = {w["id"]: w for w in self.store.dashboard()["workers"]}
-        self.assertEqual(workers[self.honest.split(".")[0]]["strikes"], 1)
+        self.assertEqual(workers[self.honest.split(".")[0]]["strikes"], 0)    # either one may be wrong
 
     def test_failed_or_missing_second_recalculation_never_publishes(self):
         other = self.store.enroll("cpu")["token"]
@@ -451,11 +454,11 @@ class CommunityMap(unittest.TestCase):
             first, = self.volunteer(self.honest, 1)
             self.verify()
             check = ids[-1]
-            self.volunteer(other, 1, lie=True)                     # a wrong second result
-            self.verify()
-        self.assertEqual((self.state(first)["status"], self.state(first)["error"]), ("quarantined", "Second recalcul invalide"))
+            with patch("sys.stderr"):
+                self.volunteer(other, 1, lie=True)                 # a wrong second result
+        self.assertEqual((self.state(first)["status"], self.state(first)["error"]), ("quarantined", "Désaccord du second worker"))
         self.assertEqual(self.state(check)["status"], "quarantined")
-        # And an expired second lease: the map ends and closes the held tile.
+        # And a second lease never returned: maintenance closes the held tile after an hour.
         self.now += 60
         self.reach.learned.shift += 0.5
         with patch.object(queue, "CROSS_PERCENT", 100):
@@ -463,8 +466,10 @@ class CommunityMap(unittest.TestCase):
             first, = self.volunteer(self.honest, 1)
             self.verify()
             self.store.claim(other, self.caps)                     # taken, never returned
-            self.now += 5000
         self.store.close_tiles(ids)
+        self.assertEqual(self.state(first)["status"], "crosscheck")
+        self.now += 5000
+        self.store.prune()
         self.assertEqual(self.state(first)["status"], "failed")
         self.assertEqual(self.points(), {})
 
@@ -555,10 +560,12 @@ class CommunityMap(unittest.TestCase):
         from meshinsight.compute.store import SLOT_RATE
         self.assertEqual(self.store.capacity(grid.KERNEL), 0.0)
         self.store.claim(self.honest, {"slots": 3, "kernels": {grid.CATEGORY: grid.KERNEL}})
-        self.assertEqual(self.store.capacity(grid.KERNEL), 3 * SLOT_RATE["cpu"])
+        self.assertEqual(self.store.capacity(grid.KERNEL), 3 * SLOT_RATE["gpu"])
+        self.store.claim(self.store.enroll("cpu")["token"], self.caps)      # a CPU worker never takes map tiles
+        self.assertEqual(self.store.capacity(grid.KERNEL), 3 * SLOT_RATE["gpu"])
         self.assertEqual(self.store.capacity("0" * 24), 0.0)
         expected = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1)
-        gated = coordinator.Distributor(self.store, self.spaces, tile_cells=40, min_share=10.0)
+        gated = coordinator.Distributor(self.store, self.spaces, tile_cells=40, min_share=1000.0)
         got = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=gated)
         self.assertEqual(got["data"], expected["data"])
         self.assertTrue(gated.stats["skipped"])
@@ -590,7 +597,8 @@ class CommunityMap(unittest.TestCase):
                                    body={"capabilities": {"slots": 99}})
             self.assertEqual(status, 400)
             with TemporaryDirectory() as cache:
-                worker = Worker(f"http://127.0.0.1:{port}", self.honest, "cpu", loopback=True, slots=2, cache=cache)
+                with patch("meshinsight.compute.worker.engine_for", return_value=CPU):
+                    worker = Worker(f"http://127.0.0.1:{port}", self.honest, "gpu", loopback=True, slots=2, cache=cache)
                 self.assertEqual(worker.caps["kernels"], {grid.CATEGORY: grid.KERNEL})
                 for slot in (0, 1, 0):
                     self.assertTrue(worker.run_once(Event(), slot))
