@@ -34,7 +34,7 @@ exec docker run "$@" --name brumesh-origin --network host --read-only \
     --env MESHINSIGHT_POSTGRES_ROOT=/srv/brumesh --env "MESHINSIGHT_WORKERS=$workers" \
     --env "BRUMESH_NATIONAL_WORKERS=$workers" \
     --env MESHINSIGHT_LOG_TIMINGS=1 \
-    --env "MESHINSIGHT_PLANNER_REMOTE=${BRUMESH_HOME_PLANNER_REMOTE-modal}" \
+    --env "MESHINSIGHT_PLANNER_REMOTE=${BRUMESH_HOME_PLANNER_REMOTE-worker,modal}" \
     --env "BRUMESH_MODAL_APP=${BRUMESH_HOME_MODAL_APP:-bemeshlink-analysis-2-37-0}" \
     --env "BRUMESH_SCAN_APP=${BRUMESH_HOME_SCAN_APP:-bemeshlink-scan-2-37-0}" \
     --env BRUMESH_REHEARSAL="$rehearsal" \
