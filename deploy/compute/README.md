@@ -86,7 +86,7 @@ Fermer le pilote communautaire, mettre les files en pause et arrêter les worker
 
 Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : historique des liens et positions (`learned-fit-v1`, `plan-sites-v1`), copies floutées des scans de rue (`street-recon-v1`). À réserver à vos propres machines.
 
-- **Training et planner** : tout worker avec NumPy annonce `learned-fit-v1`, un worker GPU aussi `plan-sites-v1`. Activer côté site avec `learned.remote: "worker,modal"` dans la configuration et `MESHINSIGHT_PLANNER_REMOTE=worker,modal`.
+- **Training et planner** : tout worker avec NumPy et XGBoost (dans les images depuis la 2.53.2) annonce `learned-fit-v1`, un worker GPU aussi `plan-sites-v1`. Activer côté site avec `learned.remote: "worker,modal"` dans la configuration et `MESHINSIGHT_PLANNER_REMOTE=worker,modal`.
 - **Scans de rue** : construire l'image de reconstruction (CUDA 12.4, torch 2.5.1, gsplat 1.5.3 compilé pour les cartes 7.5 à 9.0, pycolmap ; la première construction prend une dizaine de minutes) et la lancer sur une machine avec au moins 20 Go de mémoire GPU :
 
 ```sh

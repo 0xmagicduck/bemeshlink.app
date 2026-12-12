@@ -203,7 +203,9 @@ class Worker:
                      "cores": cores, "memory_mb": self.memory, "engine": self.engine_name(),
                      "kernels": {grid.CATEGORY: grid.KERNEL} if self.backend is not None else {}}
         if self.backend is not None:        # without NumPy training would take hours; the planner wants a GPU
-            self.caps["kernels"]["learned-fit-v1"] = private_kernel("learned-fit-v1")
+            from .. import learnfast
+            if learnfast.available():       # XGBoost: the pure Python trees would outlast the job's hour
+                self.caps["kernels"]["learned-fit-v1"] = private_kernel("learned-fit-v1")
             if resource == "gpu":
                 self.caps["kernels"]["plan-sites-v1"] = private_kernel("plan-sites-v1")
                 if recon_ready():

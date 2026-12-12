@@ -336,7 +336,9 @@ class QueueTests(QueueFixture, unittest.TestCase):
         seen = []
         with http_servers(self.service, self.artifacts) as port, \
                 patch("meshinsight.remote.run_job", lambda raw: seen.append(raw) or b"out"):
-            Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True).run_once(Event())
+            with patch("meshinsight.learnfast.available", return_value=True):   # XGBoost: training announced
+                worker = Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True)
+            worker.run_once(Event())
         self.assertEqual(seen, [payload])
         uploaded = [v for k, v in self.artifacts.objects.items() if k.startswith(f"compute/v1/private/{job}.")
                     and k.endswith(".result")]
@@ -349,7 +351,9 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.artifacts.put(okey, b"tampered")
         self.store.enqueue_private(other, "learned-fit-v1", KERNEL_V, "any", None, 10, 3600, okey, "0" * 64)
         with http_servers(self.service, self.artifacts) as port, patch("meshinsight.remote.run_job") as run:
-            Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True).run_once(Event())
+            with patch("meshinsight.learnfast.available", return_value=True):   # XGBoost: training announced
+                worker = Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True)
+            worker.run_once(Event())
         run.assert_not_called()
         self.assertEqual(self.store.private_state(other)["status"], "queued")      # failed once, retried
 
