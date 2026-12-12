@@ -61,6 +61,7 @@ COLUMNS = (
     ("jobs", "cost", "INTEGER NOT NULL DEFAULT 1"), ("jobs", "spec", "TEXT"), ("jobs", "payload", "TEXT"),
     ("jobs", "exclude", "TEXT"), ("jobs", "check_of", "TEXT"),
     ("workers", "rate", "REAL"), ("jobs", "needs", "TEXT"), ("jobs", "priority", "INTEGER NOT NULL DEFAULT 0"), ("jobs", "deadline", "REAL"),
+    ("jobs", "runtime", "INTEGER"),
 )
 INDEXES = "CREATE INDEX IF NOT EXISTS compute_jobs_tiles ON jobs(status, kernel, seq);"
 
@@ -94,6 +95,21 @@ SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to comput
 TILE_PRIORITY = 30
 CLAIM_BATCH = 20
 NEEDS = ("memory_mb", "gpu_memory_mb", "cores")
+# Trusted-only jobs (training, planner): their input and result stay in the private compute Space.
+MAX_PRIVATE = 64 << 20
+PRIVATE_PREFIX = "compute/v1/private/"
+
+
+def private_result_key(job, lease):
+    """Where one lease uploads its result: a lost lease's late upload never overwrites the next one's."""
+    return f"{PRIVATE_PREFIX}{job}.{tasks.digest(lease.encode())[:16]}.result"
+
+
+def private_kernel(category):
+    """A trusted-only category's kernel id: the code version, per category (a worker may run one only)."""
+    from .. import __version__
+    return f"{category}@{__version__}"
+
 # PostgreSQL connections one process may hold at once. The managed database has 22 for every
 # service, and from the home origin each round trip costs ~250 ms: without a cap, a fast GPU
 # worker's requests queued on the queue lock until every slot was taken (2026-12-11).
@@ -431,6 +447,8 @@ class Store:
             if job["spec"]:
                 out["task"] = json.loads(job["spec"])
                 out["max_seconds"] = TILE_RUNTIME
+            elif job["runtime"] is not None:
+                out["private"], out["max_seconds"] = True, job["runtime"]
             return out
 
     @staticmethod
@@ -448,7 +466,7 @@ class Store:
             worker = self.authenticate(conn, token)
             now = self.clock()
             job = self.owned(conn, worker, job_id, lease, now)
-            runtime = TILE_RUNTIME if job["spec"] else MAX_RUNTIME
+            runtime = job["runtime"] or (TILE_RUNTIME if job["spec"] else MAX_RUNTIME)
             deadline = min(now + LEASE, job["started"] + runtime)
             conn.execute("UPDATE jobs SET expires=? WHERE id=?", (deadline, job_id))
             self.activity(conn, worker["id"], now, "occupied")
@@ -491,12 +509,75 @@ class Store:
         if not valid:
             raise QueueError(422, "Résultat en quarantaine")
 
+    def submit_private(self, token, job_id, lease, result):
+        """A trusted worker's result, uploaded to the private Space: here only its digest and size,
+        which the site checks against the object before reading it."""
+        ok = (isinstance(result, dict) and set(result) == {"sha256", "size"} and isinstance(result["sha256"], str)
+              and re.fullmatch(r"[0-9a-f]{64}", result["sha256"]) is not None
+              and type(result["size"]) is int and 0 < result["size"] <= MAX_PRIVATE)
+        with self.connect(write=True) as conn:
+            worker = self.authenticate(conn, token)
+            now = self.clock()
+            job = self.owned(conn, worker, job_id, lease, now, finished=True)
+            if job["status"] != "running":
+                if ok and job["status"] == "validated" and job["result_hash"] == result["sha256"]:
+                    return
+                raise QueueError(409, "Résultat déjà reçu")
+            if ok:      # points for the time spent, on the scale of a tile (~15 points for 10-60 s)
+                conn.execute("UPDATE jobs SET status='validated',ended=?,expires=NULL,result_key=?,result_hash=?,"
+                             "cost=? WHERE id=?", (now, private_result_key(job_id, lease), result["sha256"],
+                                                   max(1, round((now - job["started"]) / 10)), job_id))
+            else:
+                conn.execute("UPDATE jobs SET status='quarantined',ended=?,expires=NULL,error=? WHERE id=?",
+                             (now, "Résultat mal formé", job_id))
+                self.strike(conn, worker["id"], now)
+            self.activity(conn, worker["id"], now, "online")
+            self.snapshot_queue(conn, now)
+        if not ok:
+            raise QueueError(422, "Résultat en quarantaine")
+
+    def enqueue_private(self, job, category, kernel, resource, needs, priority, runtime, input_key, input_hash):
+        """A trusted-only job whose input the site already put at ``input_key``."""
+        if resource not in ("cpu", "gpu", "any") or not JOB_ID.fullmatch(job) or not input_key.startswith(PRIVATE_PREFIX):
+            raise ValueError("Tâche privée invalide")
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,created,queued,"
+                         "kernel,needs,priority,runtime) VALUES (?,?,?,0,?,?,'','queued',?,?,?,?,?,?)",
+                         (job, category, resource, input_key, input_hash, now, now, kernel,
+                          json.dumps(needs) if needs else None, priority, runtime))
+            self.snapshot_queue(conn, now)
+        return job
+
+    def private_state(self, job):
+        with self.connect(write=True) as conn:
+            self.expire(conn, self.clock())
+            row = conn.execute("SELECT status,result_key,result_hash,error FROM jobs WHERE id=? AND runtime IS NOT NULL",
+                               (job,)).fetchone()
+            return dict(row) if row else None
+
+    def close_private(self, job, reason):
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            conn.execute("UPDATE jobs SET status='failed',ended=?,expires=NULL,error=? WHERE id=?"
+                         " AND status IN ('queued','running') AND runtime IS NOT NULL", (now, reason, job))
+            self.snapshot_queue(conn, now)
+
+    def trusted_workers(self, kernel):
+        """Trusted workers seen lately that announce this kernel (a private job's possible takers)."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT caps FROM workers WHERE status='active' AND trust='trusted' AND seen>?"
+                                " AND caps IS NOT NULL", (self.clock() - RECENT,)).fetchall()
+        return sum(kernel in (json.loads(row["caps"]).get("kernels") or {}).values() for row in rows)
+
     def submit(self, token, job_id, lease, result, put):
         with self.connect() as conn:
             worker = self.authenticate(conn, token)
             job = self.owned(conn, worker, job_id, lease, self.clock(), finished=True)
         if job["spec"]:
             return self.submit_tile(token, job_id, lease, result)
+        if job["runtime"] is not None:
+            return self.submit_private(token, job_id, lease, result)
         valid = tasks.validate(result, json.loads(job["expected"]))
         raw = tasks.encode(result) if valid else b""
         digest = tasks.digest(raw)
@@ -560,7 +641,7 @@ class Store:
         """{worker: median cells/s of one slot} over its tiles validated since ``since`` (lease to
         submission, so slow rather than fast)."""
         done = conn.execute("SELECT worker,cost,started,ended FROM jobs WHERE kernel<>'' AND status='validated'"
-                            " AND ended>? AND started IS NOT NULL" + (" AND worker=?" if worker else ""),
+                            " AND runtime IS NULL AND ended>? AND started IS NOT NULL" + (" AND worker=?" if worker else ""),
                             (since, worker) if worker else (since,)).fetchall()
         seen = {}
         for row in done:
@@ -821,7 +902,8 @@ class Store:
         with self.connect(write=True) as conn:
             now = self.clock()
             conn.execute("UPDATE jobs SET status='failed',ended=?,expires=NULL,payload=NULL,error='Carte abandonnée'"
-                         " WHERE kernel<>'' AND status IN ('queued','running','submitted','local','crosscheck') AND created<?"
+                         " WHERE kernel<>'' AND status IN ('queued','running','submitted','local','crosscheck')"
+                         " AND created<?-COALESCE(runtime,0)"
                          " AND (ended IS NULL OR status='crosscheck')", (now, now - STALE))
             cursor = conn.execute("DELETE FROM jobs WHERE kernel<>'' AND status IN ('local','failed') AND ended<?",
                                   (now - older,))

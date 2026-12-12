@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from .. import database
 from ..s3 import S3, S3Error
 from . import grid, tasks
-from .store import CREDENTIAL, JOB_ID, QueueError, Store
+from .store import CREDENTIAL, JOB_ID, QueueError, Store, private_result_key
 
 ADMIN = "/admin"
 WORKER = "/api/compute/v1"
@@ -196,6 +196,9 @@ class Service:
                                     for digest in job["task"]["blobs"]}
                 else:
                     job["input_url"] = self.artifacts.presign("GET", key, ttl, now=now)
+                if job.get("private"):      # a trusted worker uploads its result for the whole runtime
+                    job["result_url"] = self.artifacts.presign("PUT", private_result_key(job["id"], job["lease"]),
+                                                               job["max_seconds"] + 60, now=now)
             # The tile kernel in service: a worker built from other code knows to update.
             handler._respond(200, {"job": job, "kernels": {grid.CATEGORY: grid.KERNEL}}, headers=HEADERS)
             return

@@ -7,6 +7,7 @@ import json
 import select
 import subprocess
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Thread
@@ -15,6 +16,8 @@ import unittest
 from unittest.mock import patch
 
 from meshinsight import api, coverage
+from meshinsight import __version__
+KERNEL_V = "learned-fit-v1@" + __version__
 from meshinsight.compute import tasks
 from meshinsight.compute.__main__ import assemble, cycle, work_units
 from meshinsight.compute.experiment import compare, save
@@ -38,8 +41,12 @@ class Artifacts:
         self.objects[key] = body
 
     def presign(self, method, key, ttl, **kwargs):
-        assert method == "GET" and 0 < ttl <= LEASE
+        # inputs live for the lease; a private job's result upload for its whole runtime
+        assert (method == "GET" and 0 < ttl <= LEASE) or (method == "PUT" and ttl > LEASE)
         return self.endpoint + "/" + key
+
+    def delete(self, key):
+        return self.objects.pop(key, None) is not None
 
     def get_to(self, key, stream, limit):
         raw = self.objects[key]
@@ -80,6 +87,12 @@ def http_servers(compute, artifacts, community=None, *, downloads=None):
                 self.wfile.write(raw)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+
+        def do_PUT(self):
+            artifacts.objects[self.path[1:]] = self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def log_message(self, *_):
             pass
@@ -247,6 +260,175 @@ class QueueTests(QueueFixture, unittest.TestCase):
         volunteer = self.store.enroll("cpu")["token"]
         self.assertIsNone(self.store.claim(volunteer, {"slots": 1, "memory_mb": 1 << 20}))
         self.assertEqual(self.store.claim(self.cpu1)["id"], job)
+
+    def private(self, name="fit", *, runtime=3600, category="learned-fit-v1"):
+        job = tasks.digest(name.encode())
+        return self.store.enqueue_private(job, category, KERNEL_V, "any", {"memory_mb": 4096}, 10, runtime,
+                                          f"compute/v1/private/{job}.bin", "b" * 64)
+
+    def test_private_job_goes_to_a_trusted_worker_with_urls_and_returns_a_digest(self):
+        job = self.private()
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        self.store.control("flag", "community", True)
+        volunteer = self.store.enroll("cpu")["token"]
+        self.assertIsNone(self.store.claim(volunteer, caps))
+        self.assertEqual(self.store.trusted_workers(KERNEL_V), 0)        # the volunteer does not count
+        with http_servers(self.service, self.artifacts) as port:
+            status, _, body = call(port, "/api/compute/v1/claim", host="127.0.0.1", token=self.cpu1, body={"capabilities": caps})
+        claimed = json.loads(body)["job"]
+        self.assertEqual(status, 200)
+        self.assertEqual((claimed["id"], claimed["private"], claimed["max_seconds"]), (job, True, 3600))
+        self.assertTrue(claimed["input_url"].endswith(f"compute/v1/private/{job}.bin"))
+        from meshinsight.compute.store import private_result_key
+        self.assertTrue(claimed["result_url"].endswith(private_result_key(job, claimed["lease"])))
+        self.assertEqual(self.store.trusted_workers(KERNEL_V), 1)
+        for _ in range(10):                                               # 300 s of renewals: past the tile cap
+            self.now += 30
+            self.store.heartbeat(self.cpu1, job, claimed["lease"])
+        self.store.submit(self.cpu1, job, claimed["lease"], {"sha256": "a" * 64, "size": 10}, self.artifacts.put)
+        state = self.store.private_state(job)
+        self.assertEqual((state["status"], state["result_hash"], state["result_key"]),
+                         ("validated", "a" * 64, private_result_key(job, claimed["lease"])))
+
+    def test_private_result_with_a_bad_shape_is_quarantined(self):
+        job = self.private()
+        claimed = self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
+        with self.assertRaises(QueueError) as caught:
+            self.store.submit(self.cpu1, job, claimed["lease"], {"sha256": "x", "size": 10}, self.artifacts.put)
+        self.assertEqual(caught.exception.status, 422)
+        self.assertEqual(self.store.private_state(job)["status"], "quarantined")
+
+    def test_private_jobs_do_not_count_in_tile_rates_and_survive_prune(self):
+        job = self.private()
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        claimed = self.store.claim(self.cpu1, caps)
+        self.now += 3000
+        with self.store.connect(write=True) as conn:
+            conn.execute("UPDATE jobs SET expires=? WHERE id=?", (self.now + 60, job))
+        self.store.submit(self.cpu1, job, claimed["lease"], {"sha256": "a" * 64, "size": 10}, self.artifacts.put)
+        with self.store.connect() as conn:
+            self.assertEqual(Store.rates(conn, 0), {})
+        other = self.private("other")
+        self.store.claim(self.cpu2, caps)
+        self.now += 5400
+        with self.store.connect(write=True) as conn:
+            conn.execute("UPDATE jobs SET expires=? WHERE id=?", (self.now + 60, other))
+        self.store.prune()
+        self.assertEqual(self.store.private_state(other)["status"], "running")
+
+    def test_unclaimed_private_job_is_closed(self):
+        job = self.private()
+        self.store.close_private(job, "Non prise")
+        self.assertEqual(self.store.private_state(job)["status"], "failed")
+        self.assertIsNone(self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192,
+                                                       "kernels": {"learned-fit-v1": KERNEL_V}}))
+
+    def test_worker_runs_a_private_job_and_uploads_its_result(self):
+        from hashlib import sha256
+        if worker_module.engine_for("cpu") is None:
+            self.skipTest("NumPy absent: the worker announces no private category")
+        payload = b"pickled job"
+        job = tasks.digest(b"fit")
+        key = f"compute/v1/private/{job}.bin"
+        self.artifacts.put(key, payload)
+        self.store.enqueue_private(job, "learned-fit-v1", KERNEL_V, "any", None, 10, 3600, key,
+                                   sha256(payload).hexdigest())
+        seen = []
+        with http_servers(self.service, self.artifacts) as port, \
+                patch("meshinsight.remote.run_job", lambda raw: seen.append(raw) or b"out"):
+            Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True).run_once(Event())
+        self.assertEqual(seen, [payload])
+        uploaded = [v for k, v in self.artifacts.objects.items() if k.startswith(f"compute/v1/private/{job}.")
+                    and k.endswith(".result")]
+        self.assertEqual(uploaded, [b"out"])
+        state = self.store.private_state(job)
+        self.assertEqual((state["status"], state["result_hash"]), ("validated", sha256(b"out").hexdigest()))
+        # An input that is not the announced one is never run.
+        other = tasks.digest(b"other")
+        okey = f"compute/v1/private/{other}.bin"
+        self.artifacts.put(okey, b"tampered")
+        self.store.enqueue_private(other, "learned-fit-v1", KERNEL_V, "any", None, 10, 3600, okey, "0" * 64)
+        with http_servers(self.service, self.artifacts) as port, patch("meshinsight.remote.run_job") as run:
+            Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True).run_once(Event())
+        run.assert_not_called()
+        self.assertEqual(self.store.private_state(other)["status"], "queued")      # failed once, retried
+
+    # ---- offload.run: the site's side of a trusted-only job
+    def fake_worker(self, token, transform, announce=None):
+        """Claim the next private job as a trusted worker does and upload ``transform(input)``."""
+        from hashlib import sha256
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        for _ in range(400):
+            job = self.store.claim(token, caps)
+            if job:
+                out = transform(self.artifacts.objects[job["input_key"]])
+                from meshinsight.compute.store import private_result_key
+                self.artifacts.put(private_result_key(job["id"], job["lease"]), out)
+                digest = sha256(announce if announce is not None else out).hexdigest()
+                self.store.submit(token, job["id"], job["lease"], {"sha256": digest, "size": len(out)},
+                                  self.artifacts.put)
+                return
+            time.sleep(0.01)
+
+    def offload(self, **kwargs):
+        from meshinsight.compute import offload
+        return offload.run("learned-fit-v1", b"payload", resource="any", needs={"memory_mb": 4096}, priority=10,
+                           runtime=3600, store=self.store, spaces=self.artifacts, poll=0.01, **kwargs)
+
+    def test_offload_round_trip_through_a_trusted_worker(self):
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})     # seen, announces it
+        helper = Thread(target=self.fake_worker, args=(self.cpu1, lambda raw: raw.upper()))
+        helper.start()
+        self.assertEqual(self.offload(), b"PAYLOAD")
+        helper.join()
+        self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
+
+    def test_offload_gives_up_when_nobody_can_take_it(self):
+        self.assertIsNone(self.offload())                                  # no trusted worker: nothing queued
+        self.assertEqual(self.store.dashboard()["jobs"], [])
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        ticks = iter(range(0, 10_000, 30))
+        self.assertIsNone(self.offload(clock=lambda: next(ticks), sleep=lambda _: None))
+        job, = self.store.dashboard()["jobs"]
+        self.assertEqual((job["status"], job["error"]), ("failed", "Non prise"))
+        self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
+
+    def test_offload_refuses_a_result_whose_digest_differs(self):
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        helper = Thread(target=self.fake_worker, args=(self.cpu1, lambda raw: b"x"), kwargs={"announce": b"y"})
+        helper.start()
+        with patch("sys.stderr"):
+            self.assertIsNone(self.offload())
+        helper.join()
+
+    def test_each_lease_uploads_to_its_own_result_key(self):
+        job = self.private()
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        with http_servers(self.service, self.artifacts) as port:
+            first = json.loads(call(port, "/api/compute/v1/claim", host="127.0.0.1", token=self.cpu1,
+                                    body={"capabilities": caps})[2])["job"]
+            self.now += LEASE + 1                                         # lost: requeued
+            second = json.loads(call(port, "/api/compute/v1/claim", host="127.0.0.1", token=self.cpu2,
+                                     body={"capabilities": caps})[2])["job"]
+        self.assertEqual(second["id"], job)
+        self.assertNotEqual(first["result_url"], second["result_url"])
+        self.store.submit(self.cpu2, job, second["lease"], {"sha256": "a" * 64, "size": 10}, self.artifacts.put)
+        self.assertTrue(second["result_url"].endswith(self.store.private_state(job)["result_key"]))
+
+    def test_offload_gives_up_when_a_lost_job_is_not_taken_again(self):
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        clock = {"t": 0.0}
+
+        def sleep(_):
+            clock["t"] += 10
+            if clock["t"] == 10:                                          # taken, then the lease is lost
+                self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
+            if clock["t"] == 20:
+                self.now += LEASE + 1
+
+        self.assertIsNone(self.offload(clock=lambda: clock["t"], sleep=sleep))
+        self.assertLess(clock["t"], 200)                                  # not the job's whole hour
+        self.assertEqual(self.store.dashboard()["jobs"][0]["error"], "Non prise")
 
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:

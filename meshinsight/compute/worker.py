@@ -23,7 +23,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .. import __version__
 from . import grid, tasks
 from .service import WORKER
-from .store import MAX_SLOTS
+from .store import MAX_PRIVATE, MAX_SLOTS, private_kernel
 
 USER_AGENT = f"BeMeshLink-worker/{__version__}"
 ALIVE = Path(os.environ.get("BEMESH_WORKER_ALIVE_FILE", "/tmp/bemesh-worker.alive"))
@@ -93,6 +93,10 @@ def gpu_profile() -> dict:
                 "gpu_memory_mb": int(props["totalGlobalMem"]) >> 20, "cuda": f"{props['major']}.{props['minor']}"[:8]}
     except Exception:
         return {}
+
+
+# Trusted-only jobs: the same remote functions Modal runs, on this machine's code version.
+OFFLOAD = {"learned-fit-v1": "run_job", "plan-sites-v1": "run_plan_job"}
 
 
 GPU_SLOTS = 4                  # leases in flight per GPU: one computes while the others talk to the coordinator
@@ -179,6 +183,10 @@ class Worker:
         self.caps = {"slots": self.slots, "version": __version__, "arch": platform.machine()[:40],
                      "cores": cores, "memory_mb": self.memory, "engine": self.engine_name(),
                      "kernels": {grid.CATEGORY: grid.KERNEL} if self.backend is not None else {}}
+        if self.backend is not None:        # without NumPy training would take hours; the planner wants a GPU
+            self.caps["kernels"]["learned-fit-v1"] = private_kernel("learned-fit-v1")
+            if resource == "gpu":
+                self.caps["kernels"]["plan-sites-v1"] = private_kernel("plan-sites-v1")
         if resource == "gpu":
             self.caps.update(gpu_profile())
         self.cache = BlobCache(cache if cache is not None else os.environ.get("BEMESH_WORKER_CACHE", "/cache"))
@@ -216,6 +224,27 @@ class Worker:
         if len(raw) > limit:
             raise ValueError("Objet trop volumineux")
         return raw
+
+    def upload(self, url, raw):
+        target = urlsplit(url)
+        if target.scheme != "https" and not (self.loopback and target.scheme == "http" and target.hostname == "127.0.0.1"):
+            raise ValueError("URL de l’objet non sécurisée")
+        request = Request(url, raw, {"User-Agent": USER_AGENT, "Content-Type": "application/octet-stream"}, method="PUT")
+        with self.http.open(request, timeout=300) as response:
+            response.read(1024)
+
+    def run_private(self, job):
+        """A trusted-only job: its input checked against the announced digest, its result uploaded."""
+        from hashlib import sha256
+        from .. import remote
+        raw = self.fetch(job["input_url"], MAX_PRIVATE)
+        if sha256(raw).hexdigest() != job["input_hash"]:
+            raise ValueError("Objet incomplet ou modifié")
+        out = getattr(remote, OFFLOAD[job["category"]])(raw)
+        if not 0 < len(out) <= MAX_PRIVATE:
+            raise ValueError("Résultat hors limites")
+        self.upload(job["result_url"], out)
+        return {"sha256": sha256(out).hexdigest(), "size": len(out)}
 
     def download(self, job):
         raw = self.fetch(job["input_url"], tasks.MAX_INPUT)
@@ -256,6 +285,10 @@ class Worker:
 
     def execute(self, job, slot):
         """(result, points, cells) of a job."""
+        if job.get("private"):
+            if job["category"] not in OFFLOAD:
+                raise ValueError("Tâche incompatible")
+            return self.run_private(job), 1, 0
         if job["category"] == grid.CATEGORY:
             if self.backend is None:
                 raise ValueError("Moteur de tableaux indisponible")

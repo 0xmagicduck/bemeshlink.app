@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.52.0 — Calcul : training et planner sur les workers de confiance
+
+- L'entraînement du learned layer (`learned.remote`) et le planner (`MESHINSIGHT_PLANNER_REMOTE`) acceptent `worker` et une chaîne de fournisseurs, par exemple `worker,modal` : un worker de confiance d'abord, puis Modal, puis la machine du site comme avant. `modal` seul ne change rien.
+- Le site dépose la même charge que celle envoyée à Modal dans le Space privé du calcul ; seuls les workers de confiance la reçoivent (`learned-fit-v1`, toute machine avec NumPy ; `plan-sites-v1`, GPU). Le worker vérifie l'empreinte de l'entrée, téléverse son résultat par une URL présignée et n'annonce que son SHA-256 ; le site relit le résultat, le refuse si l'empreinte diffère, et supprime les deux objets. Sans preneur en 60 s, la tâche est fermée et le fournisseur suivant prend le relais.
+- Ces tâches ne comptent pas dans le débit des tuiles et rapportent des points selon leur durée (1 point par 10 s).
+
 ## 2.51.0 — Calcul : dispatch par profil
 
 - Les tâches déclarent leurs exigences (mémoire, mémoire GPU, cœurs) et une priorité ; chaque worker GPU déclare sa carte (nom, mémoire, capacité CUDA), visible dans `/admin`. Un worker reçoit la tâche la plus prioritaire qu'il peut tenir parmi les 20 premières en file. Les tâches réservées aux workers de confiance ne vont jamais aux bénévoles.

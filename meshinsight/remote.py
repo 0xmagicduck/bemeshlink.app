@@ -61,10 +61,30 @@ def read_result(raw: bytes) -> dict | None:
 
 def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider: str = "modal",
         app: str | None = None) -> dict | None:
-    """learn.fit run remotely, or None (the caller then trains locally)."""
-    if provider != "modal":
-        print(f"[learned] unknown remote {provider!r}: training locally", file=sys.stderr)
-        return None
+    """learn.fit run remotely, or None (the caller then trains locally). ``provider``: ``worker``
+    (a trusted compute worker, compute/offload.py), ``modal``, or both in order: "worker,modal"."""
+    for name in (part.strip() for part in provider.split(",")):
+        if name == "worker":
+            from .compute import offload
+            raw = offload.run("learned-fit-v1", job(base, links, locs, geo, cfg, device), resource="any",
+                              needs={"memory_mb": 4096}, priority=10, runtime=3600)
+            try:
+                out = read_result(raw) if raw is not None else None
+            except Exception as exc:      # a malformed result hands over to the next provider
+                print(f"[learned] worker result refused: {exc!r}", file=sys.stderr)
+                out = None
+        elif name == "modal":
+            out = _fit_modal(base, links, locs, geo, cfg, device, app)
+        else:
+            print(f"[learned] unknown remote {name!r}", file=sys.stderr)
+            continue
+        if out is not None:
+            out["remote"] = {**out.get("remote", {}), "provider": name}
+            return out
+    return None
+
+
+def _fit_modal(base, links, locs, geo, cfg, device, app):
     try:
         import modal
     except ImportError:
@@ -110,7 +130,39 @@ def run_plan_job(payload: bytes) -> bytes:
     return zlib.compress(json.dumps(out, separators=(",", ":")).encode())
 
 
-def plan(args: dict) -> tuple[dict, dict] | None:
+def plan(args: dict, provider: str = "modal") -> tuple[dict, dict] | None:
+    """The planner on a trusted worker's or Modal's GPU (``provider``, in order: "worker,modal"),
+    or None: the caller then plans on the origin."""
+    for name in (part.strip() for part in provider.split(",")):
+        out = _plan_worker(args) if name == "worker" else _plan_modal(args) if name == "modal" else None
+        if out is not None:
+            return out
+    return None
+
+
+def _plan_result(raw: bytes, provider: str, started: float) -> tuple[dict, dict]:
+    import time
+    out = json.loads(zlib.decompress(raw))
+    if out.get("version") != __version__ or not isinstance(out.get("result"), dict):
+        raise RuntimeError(out.get("error") or "invalid planner response")
+    return out["result"], {"provider": provider, "seconds": round(time.monotonic() - started, 2), **out["compute"]}
+
+
+def _plan_worker(args: dict) -> tuple[dict, dict] | None:
+    import time
+    from .compute import offload
+    started = time.monotonic()
+    raw = offload.run("plan-sites-v1", plan_job(args), resource="gpu", needs=None, priority=20, runtime=180)
+    if raw is None:
+        return None
+    try:
+        return _plan_result(raw, "worker", started)
+    except Exception as exc:
+        print(f"[planner] worker result refused: {exc!r}", file=sys.stderr)
+        return None
+
+
+def _plan_modal(args: dict) -> tuple[dict, dict] | None:
     """Use Modal's GPU for planning, falling back to the same planner on the origin."""
     import time
     started = time.monotonic()
@@ -120,11 +172,7 @@ def plan(args: dict) -> tuple[dict, dict] | None:
         function = modal.Function.from_name(os.environ.get("BRUMESH_MODAL_APP", APP), PLAN_FUNCTION)
         call = function.spawn(plan_job(args))
         raw = call.get(timeout=180)
-        out = json.loads(zlib.decompress(raw))
-        if out.get("version") != __version__ or not isinstance(out.get("result"), dict):
-            raise RuntimeError(out.get("error") or "invalid planner response")
-        return out["result"], {"provider": "modal", "seconds": round(time.monotonic() - started, 2),
-                               **out["compute"]}
+        return _plan_result(raw, "modal", started)
     except Exception as exc:
         print(f"[planner] Modal unavailable: {exc!r}", file=sys.stderr)
         if call is not None and isinstance(exc, (TimeoutError, modal.exception.TimeoutError)):
