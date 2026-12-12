@@ -320,6 +320,34 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertIsNone(self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192,
                                                        "kernels": {"learned-fit-v1": KERNEL_V}}))
 
+    def test_worker_runs_a_private_job_and_uploads_its_result(self):
+        from hashlib import sha256
+        if worker_module.engine_for("cpu") is None:
+            self.skipTest("NumPy absent: the worker announces no private category")
+        payload = b"pickled job"
+        job = tasks.digest(b"fit")
+        key = f"compute/v1/private/{job}.bin"
+        self.artifacts.put(key, payload)
+        self.store.enqueue_private(job, "learned-fit-v1", KERNEL_V, "any", None, 10, 3600, key,
+                                   sha256(payload).hexdigest())
+        seen = []
+        with http_servers(self.service, self.artifacts) as port, \
+                patch("meshinsight.remote.run_job", lambda raw: seen.append(raw) or b"out"):
+            Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True).run_once(Event())
+        self.assertEqual(seen, [payload])
+        self.assertEqual(self.artifacts.objects[f"compute/v1/private/{job}.result"], b"out")
+        state = self.store.private_state(job)
+        self.assertEqual((state["status"], state["result_hash"]), ("validated", sha256(b"out").hexdigest()))
+        # An input that is not the announced one is never run.
+        other = tasks.digest(b"other")
+        okey = f"compute/v1/private/{other}.bin"
+        self.artifacts.put(okey, b"tampered")
+        self.store.enqueue_private(other, "learned-fit-v1", KERNEL_V, "any", None, 10, 3600, okey, "0" * 64)
+        with http_servers(self.service, self.artifacts) as port, patch("meshinsight.remote.run_job") as run:
+            Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True).run_once(Event())
+        run.assert_not_called()
+        self.assertEqual(self.store.private_state(other)["status"], "queued")      # failed once, retried
+
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:
             self.assertEqual(call(port, "/admin/site")[0], 401)
