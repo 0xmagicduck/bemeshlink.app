@@ -60,6 +60,7 @@ COLUMNS = (
     ("jobs", "kernel", "TEXT NOT NULL DEFAULT ''"), ("jobs", "seq", "INTEGER NOT NULL DEFAULT 0"),
     ("jobs", "cost", "INTEGER NOT NULL DEFAULT 1"), ("jobs", "spec", "TEXT"), ("jobs", "payload", "TEXT"),
     ("jobs", "exclude", "TEXT"), ("jobs", "check_of", "TEXT"),
+    ("workers", "rate", "REAL"), ("jobs", "needs", "TEXT"), ("jobs", "priority", "INTEGER NOT NULL DEFAULT 0"), ("jobs", "deadline", "REAL"),
 )
 INDEXES = "CREATE INDEX IF NOT EXISTS compute_jobs_tiles ON jobs(status, kernel, seq);"
 
@@ -88,6 +89,11 @@ KEEP_CHECKS = 200
 CAPACITY = {"cpu": 8192, "gpu": 2048}
 MAX_SLOTS = 32
 SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to compute before it has tiles
+# Claim order: the map in progress first (planner 20, training 10, street scan 5 to come); the
+# claim reads CLAIM_BATCH queued jobs in that order and gives the first the worker can hold.
+TILE_PRIORITY = 30
+CLAIM_BATCH = 20
+NEEDS = ("memory_mb", "gpu_memory_mb", "cores")
 # PostgreSQL connections one process may hold at once. The managed database has 22 for every
 # service, and from the home origin each round trip costs ~250 ms: without a cap, a fast GPU
 # worker's requests queued on the queue lock until every slot was taken (2026-12-11).
@@ -356,17 +362,24 @@ class Store:
         """What a worker declares on claim: its slots and the tile kernels it runs (bounded, echoed to the admin)."""
         if not caps:
             return None
-        if not isinstance(caps, dict) or set(caps) - {"slots", "kernels", "engine", "arch", "cores", "memory_mb", "version"}:
+        if not isinstance(caps, dict) or set(caps) - {"slots", "kernels", "engine", "arch", "cores", "memory_mb", "version",
+                                                      "gpu_memory_mb", "gpu_name", "cuda"}:
             raise QueueError(400, "Capacités invalides")
         slots = caps.get("slots", 1)
         kernels = caps.get("kernels", {})
         if (type(slots) is not int or not 1 <= slots <= MAX_SLOTS or not isinstance(kernels, dict) or len(kernels) > 8
                 or not all(isinstance(k, str) and isinstance(v, str) and len(k) <= 40 and len(v) <= 64
                            for k, v in kernels.items())
-                or not all(isinstance(caps.get(k, ""), str) and len(caps.get(k, "")) <= 40 for k in ("engine", "arch", "version"))
-                or not all(type(caps.get(k, 0)) is int and 0 <= caps.get(k, 0) <= 1 << 24 for k in ("cores", "memory_mb"))):
+                or not all(isinstance(caps.get(k, ""), str) and len(caps.get(k, "")) <= 40 for k in ("engine", "arch", "version", "gpu_name"))
+                or not isinstance(caps.get("cuda", ""), str) or len(caps.get("cuda", "")) > 8
+                or not all(type(caps.get(k, 0)) is int and 0 <= caps.get(k, 0) <= 1 << 24 for k in NEEDS)):
             raise QueueError(400, "Capacités invalides")
         return caps
+
+    @staticmethod
+    def fits(needs, caps):
+        """Whether a worker's declared profile holds a job's needs (an undeclared value counts as 0)."""
+        return all((caps or {}).get(k, 0) >= v for k, v in (needs or {}).items())
 
     def claim(self, token, caps=None):
         caps = self.capabilities(caps)
@@ -392,14 +405,17 @@ class Store:
             # Legacy jobs need no kernel; coverage tiles go to workers built from the same code.
             kernels = sorted(set((caps or {}).get("kernels", {}).values())) or [""]
             marks = ",".join("?" * len(kernels))
-            job = conn.execute("SELECT * FROM jobs WHERE status='queued' AND (resource=? OR resource='any')"
-                               f" AND (public=1 OR ?=1) AND (kernel='' OR kernel IN ({marks}))"
-                               " AND (exclude IS NULL OR exclude<>?)"
-                               # A CPU slot needs ~300 s a tile and the GPU map is done in ~250 s
-                               # (2026-12-12): CPU workers only recompute sampled tiles, which wait.
-                               " AND (kernel='' OR check_of IS NOT NULL OR ?<>'cpu') ORDER BY seq,queued,id LIMIT 1",
-                               (worker["resource"], int(worker["trust"] == "trusted"), *kernels,
-                                worker["id"], worker["resource"])).fetchone()
+            rows = conn.execute("SELECT * FROM jobs WHERE status='queued' AND (resource=? OR resource='any')"
+                                f" AND (public=1 OR ?=1) AND (kernel='' OR kernel IN ({marks}))"
+                                " AND (exclude IS NULL OR exclude<>?)"
+                                # A tile this worker would return after the map is done is lost work
+                                # (a CPU slot needs ~300 s a tile, the GPU map ~250 s, 2026-12-12). In
+                                # SQL, so that late or dead tiles never fill the batch.
+                                " AND (deadline IS NULL OR deadline>=?+100*cost/?)"
+                                " ORDER BY priority DESC,seq,queued,id LIMIT ?",
+                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels, worker["id"],
+                                 now, worker["rate"] or SLOT_RATE[worker["resource"]], CLAIM_BATCH)).fetchall()
+            job = next((row for row in rows if self.fits(json.loads(row["needs"]) if row["needs"] else None, caps)), None)
             if job is None:
                 return None
             lease = secrets.token_urlsafe(32)
@@ -529,21 +545,28 @@ class Store:
         with self.connect() as conn:
             workers = conn.execute("SELECT id,resource,caps FROM workers WHERE status='active' AND seen>?"
                                    " AND caps IS NOT NULL AND resource<>'cpu'", (now - RECENT,)).fetchall()
-            done = conn.execute("SELECT worker,cost,started,ended FROM jobs WHERE kernel<>'' AND status='validated'"
-                                " AND ended>? AND started IS NOT NULL", (now - history,)).fetchall()
-        rates = {}
-        for row in done:
-            if row["ended"] > row["started"]:
-                rates.setdefault(row["worker"], []).append(100 * row["cost"] / (row["ended"] - row["started"]))
+            rates = self.rates(conn, now - history)
         total = 0.0
         for row in workers:
             caps = json.loads(row["caps"])
             if kernel not in (caps.get("kernels") or {}).values():
                 continue
-            seen = sorted(rates.get(row["id"], ()))
-            rate = seen[len(seen) // 2] if seen else SLOT_RATE.get(row["resource"], SLOT_RATE["cpu"])
+            rate = rates.get(row["id"]) or SLOT_RATE.get(row["resource"], SLOT_RATE["cpu"])
             total += max(1, min(MAX_SLOTS, int(caps.get("slots") or 1))) * rate
         return total
+
+    @staticmethod
+    def rates(conn, since, worker=None):
+        """{worker: median cells/s of one slot} over its tiles validated since ``since`` (lease to
+        submission, so slow rather than fast)."""
+        done = conn.execute("SELECT worker,cost,started,ended FROM jobs WHERE kernel<>'' AND status='validated'"
+                            " AND ended>? AND started IS NOT NULL" + (" AND worker=?" if worker else ""),
+                            (since, worker) if worker else (since,)).fetchall()
+        seen = {}
+        for row in done:
+            if row["ended"] > row["started"]:
+                seen.setdefault(row["worker"], []).append(100 * row["cost"] / (row["ended"] - row["started"]))
+        return {w: sorted(r)[len(r) // 2] for w, r in seen.items()}
 
     def known_blobs(self, digests):
         if not digests:
@@ -561,7 +584,7 @@ class Store:
                 conn.execute("INSERT INTO blobs(digest,size,created) VALUES (?,?,?) ON CONFLICT(digest) DO NOTHING",
                              (digest, size, now))
 
-    def enqueue_tiles(self, units, kernel):
+    def enqueue_tiles(self, units, kernel, finish_in=None):
         """[(job id, seq, spec, cells)] of one map; returns the ids in seq order."""
         from .grid import CATEGORY, points
         with self.connect(write=True) as conn:
@@ -569,19 +592,27 @@ class Store:
             for job, seq, spec, cells in units:
                 body = tasks.encode(spec)
                 conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,created,queued,"
-                             "kernel,seq,cost,spec) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?)"
+                             "kernel,seq,cost,spec,priority) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?,?)"
                              " ON CONFLICT(id) DO NOTHING",
-                             (job, CATEGORY, tasks.digest(body), now, now, kernel, seq, points(cells), body.decode()))
+                             (job, CATEGORY, tasks.digest(body), now, now, kernel, seq, points(cells), body.decode(),
+                              TILE_PRIORITY))
+            if finish_in is not None:
+                self.set_deadline(conn, [unit[0] for unit in units], now + finish_in)
             self.snapshot_queue(conn, now)
         return [unit[0] for unit in units]
 
-    def take(self, ids, count):
-        """The coordinator's next batch: up to ``count`` queued tiles from the end of the map."""
-        if count <= 0:
+    def take(self, ids, count, finish_in=None):
+        """The coordinator's next batch: up to ``count`` queued tiles from the end of the map.
+        ``finish_in``: seconds the site still needs for the map, the deadline of its queued tiles."""
+        if count <= 0 and finish_in is None:
             return []
         with self.connect(write=True) as conn:
             now = self.clock()
             self.expire(conn, now)
+            if finish_in is not None:
+                self.set_deadline(conn, ids, now + finish_in)
+            if count <= 0:
+                return []
             queued = [row["id"] for row in conn.execute(
                 f"SELECT id,seq FROM jobs WHERE status='queued' AND id IN ({','.join('?' * len(ids))})"
                 " ORDER BY seq DESC LIMIT ?", (*ids, count))]
@@ -590,6 +621,12 @@ class Store:
                 conn.execute(f"UPDATE jobs SET status='local',started=? WHERE id IN ({','.join('?' * len(queued))})",
                              (now, *queued))
             return queued
+
+    @staticmethod
+    def set_deadline(conn, ids, deadline):
+        if ids:     # second-worker copies wait for any worker: they have no deadline
+            conn.execute(f"UPDATE jobs SET deadline=? WHERE status='queued' AND check_of IS NULL"
+                         f" AND id IN ({','.join('?' * len(ids))})", (deadline, *ids))
 
     def leases(self, ids):
         """{job: lease start} of the tiles volunteers still hold."""
@@ -667,9 +704,9 @@ class Store:
             now = self.clock()
             ids = [item[0] for item in items]
             owner = {row["id"]: row for row in conn.execute(
-                "SELECT id,worker,check_of,payload,result_hash,cost,seq,kernel,spec,input_hash FROM jobs"
+                "SELECT id,worker,check_of,payload,result_hash,cost,seq,kernel,spec,input_hash,started,ended FROM jobs"
                 f" WHERE status='submitted' AND id IN ({','.join('?' * len(ids))})", tuple(ids))}
-            groups, verified, struck, held, checks, final, recorded = {}, {}, [], [], [], {}, []
+            groups, verified, struck, held, checks, final, recorded, speeds = {}, {}, [], [], [], {}, [], {}
             for job, ok, reason, stats in items:
                 if job not in owner:
                     continue
@@ -679,6 +716,8 @@ class Store:
                 groups.setdefault(("validated", None) if ok else ("quarantined", reason), []).append(job)
                 if ok:
                     verified[row["worker"]] = verified.get(row["worker"], 0) + 1
+                    if row["started"] is not None and row["ended"] and row["ended"] > row["started"]:
+                        speeds.setdefault(row["worker"], []).append(100 * row["cost"] / (row["ended"] - row["started"]))
                 else:
                     struck.append(row["worker"])
                 if row["check_of"]:        # the second worker's verdict settles the first one's tile
@@ -698,10 +737,10 @@ class Store:
             for row in held:
                 check = tasks.digest(tasks.encode(["check", row["id"]]))
                 conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,created,queued,"
-                             "kernel,seq,cost,spec,exclude,check_of) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?,?,?)"
+                             "kernel,seq,cost,spec,exclude,check_of,priority) VALUES (?,?,'any',1,'',?,'','queued',?,?,?,?,?,?,?,?,?)"
                              " ON CONFLICT(id) DO NOTHING",
                              (check, CATEGORY, row["input_hash"], now, now, row["kernel"], row["seq"],
-                              row["cost"], row["spec"], row["worker"], row["id"]))
+                              row["cost"], row["spec"], row["worker"], row["id"], TILE_PRIORITY))
                 checks.append((check, row["seq"]))
             for first, (ok, second) in final.items():
                 self.cross_settle(conn, now, first, ok, second, struck)
@@ -713,6 +752,8 @@ class Store:
                                  (worker, worker, KEEP_CHECKS))
             for worker, count in verified.items():
                 conn.execute("UPDATE workers SET verified=verified+? WHERE id=?", (count, worker))
+            for worker, seen in speeds.items():     # claim's deadline check reads it from the worker row
+                conn.execute("UPDATE workers SET rate=? WHERE id=?", (sorted(seen)[len(seen) // 2], worker))
             for worker in struck:
                 self.strike(conn, worker, now)
             if groups:
@@ -730,6 +771,9 @@ class Store:
         conn.execute("UPDATE jobs SET status=?,payload=NULL,error=? WHERE id=?", (status, error, job["id"]))
         if agree:
             conn.execute("UPDATE workers SET verified=verified+1 WHERE id=?", (worker,))
+            now = self.clock()
+            if job["started"] is not None and now > job["started"]:     # how a CPU worker gets measured
+                conn.execute("UPDATE workers SET rate=? WHERE id=?", (100 * job["cost"] / (now - job["started"]), worker))
 
     @staticmethod
     def cross_settle(conn, now, first_id, ok, second, struck):
@@ -873,7 +917,7 @@ class Store:
                     " ELSE 3 END,"
                     " created DESC LIMIT 200")],
                 "counts": [dict(row) for row in conn.execute(
-                    "SELECT resource,status,COUNT(*) AS count FROM jobs GROUP BY resource,status")],
+                    "SELECT category,resource,status,COUNT(*) AS count FROM jobs GROUP BY category,resource,status")],
                 "flags": {name: self.flag(conn, name) for name in ("cpu_paused", "gpu_paused", "community")},
                 "audit": [dict(row) for row in conn.execute(
                     "SELECT at,action,target FROM audit ORDER BY id DESC LIMIT 100")],

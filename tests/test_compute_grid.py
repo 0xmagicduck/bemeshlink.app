@@ -193,6 +193,19 @@ print("ok")
         self.assertEqual(default_slots("cpu", 64, 1 << 20), 32)
         self.assertEqual(default_slots("gpu", 16, 32768), 4)
 
+    def test_gpu_profile_is_empty_without_cupy_and_bounded_with_it(self):
+        import sys, types
+        from meshinsight.compute.worker import gpu_profile
+        props = {"name": b"X" * 60, "totalGlobalMem": 8 << 30, "major": 8, "minor": 9}
+        runtime = types.SimpleNamespace(getDeviceProperties=lambda device: props)
+        fake = types.SimpleNamespace(cuda=types.SimpleNamespace(runtime=runtime))
+        with patch.dict(sys.modules, {"cupy": fake}):
+            profile = gpu_profile()
+        self.assertEqual(profile, {"gpu_name": "X" * 40, "gpu_memory_mb": 8192, "cuda": "8.9"})
+        self.assertEqual(Store.capabilities({"slots": 1, **profile}), {"slots": 1, **profile})
+        with patch.dict(sys.modules, {"cupy": None}):         # import fails
+            self.assertEqual(gpu_profile(), {})
+
     def test_blob_cache_keeps_verified_blobs_on_disk(self):
         digest, raw = grid.pack({"terrain": list(range(100))})
         calls = []
@@ -427,7 +440,8 @@ class CommunityMap(unittest.TestCase):
         self.assertEqual((self.state(first)["status"], self.state(check)["status"]), ("validated", "validated"))
         with self.store.connect(write=True) as conn:              # map tiles still queued...
             conn.execute("UPDATE jobs SET status='queued' WHERE check_of IS NULL AND status='failed'")
-        self.assertIsNone(self.store.claim(other, self.caps))     # ...are never a CPU worker's
+        self.store.take(ids[:len(self.parts)], 0, finish_in=1)    # ...that the site finishes in 1 s...
+        self.assertIsNone(self.store.claim(other, self.caps))     # ...are not a slow CPU worker's
         self.assertEqual(len(self.points()), 2)                   # both workers are credited
 
     def test_disagreeing_second_worker_keeps_the_tile_out_of_the_standings(self):
@@ -472,6 +486,76 @@ class CommunityMap(unittest.TestCase):
         self.store.prune()
         self.assertEqual(self.state(first)["status"], "failed")
         self.assertEqual(self.points(), {})
+
+    def test_a_worker_that_would_finish_after_the_site_gets_no_tile(self):
+        ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells)
+        cpu = self.store.enroll("cpu")["token"]
+        self.store.take(ids, 0, finish_in=1)                      # 100 cells at 10 cells/s: 10 s, too late
+        self.assertIsNone(self.store.claim(cpu, self.caps))
+        self.assertIn(self.store.claim(self.honest, self.caps)["id"], ids)   # a GPU slot: 0.1 s
+        self.store.take(ids, 0, finish_in=100)                    # early in a long map: the CPU helps
+        self.assertIn(self.store.claim(cpu, self.caps)["id"], ids)
+
+    def test_queued_tiles_carry_a_deadline_from_the_start(self):
+        ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells,
+                                          finish_in=1)
+        self.assertIsNone(self.store.claim(self.store.enroll("cpu")["token"], self.caps))
+
+    def test_late_cpu_still_gets_the_cross_check_copy(self):
+        cpu = self.store.enroll("cpu")["token"]
+        self.store.claim(self.honest, self.caps)
+        with patch.object(queue, "CROSS_PERCENT", 100):
+            ids = self.settle()
+            self.volunteer(self.honest, 1)
+            self.verify()
+        self.store.take(ids[:len(self.parts)], 0, finish_in=1)
+        self.assertEqual(self.store.claim(cpu, self.caps)["id"], ids[-1])
+
+    def test_late_tiles_never_bury_a_copy_or_a_legacy_job(self):
+        cpu = self.store.enroll("cpu")["token"]
+        self.store.claim(self.honest, self.caps)
+        with patch.object(queue, "CROSS_PERCENT", 100):
+            ids = self.settle()
+            self.volunteer(self.honest, 1)
+            self.verify()
+        with self.store.connect(write=True) as conn:            # the copy sorts after the live tiles
+            conn.execute("UPDATE jobs SET seq=999 WHERE id=?", (ids[-1],))
+        self.store.take(ids[:len(self.parts)], 0, finish_in=1)
+        with patch.object(queue, "CLAIM_BATCH", 1):             # a batch full of late tiles
+            self.assertEqual(self.store.claim(cpu, self.caps)["id"], ids[-1])
+
+    def test_tiles_of_a_killed_map_do_not_block_the_queue(self):
+        ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells,
+                                          finish_in=100)
+        self.now += 200                                         # the analysis died, nobody closed them
+        with self.store.connect(write=True) as conn:
+            conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,"
+                         "created,queued) VALUES ('legacy','x','any',1,'k','h','{}','queued',?,?)", (self.now, self.now))
+        with patch.object(queue, "CLAIM_BATCH", 1):
+            self.assertEqual(self.store.claim(self.honest, self.caps)["id"], "legacy")
+
+    def test_a_measured_worker_is_judged_on_its_own_rate(self):
+        cpu = self.store.enroll("cpu")["token"]
+        ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells,
+                                          finish_in=5)                # 100 cells: 10 s at the default rate
+        self.assertIsNone(self.store.claim(cpu, self.caps))
+        with self.store.connect(write=True) as conn:
+            conn.execute("UPDATE workers SET rate=100 WHERE id=?", (cpu.split(".")[0],))
+        self.assertIn(self.store.claim(cpu, self.caps)["id"], ids)
+
+    def test_validated_tiles_record_the_worker_rate(self):
+        self.store.claim(self.honest, self.caps)
+        self.settle()
+        job = self.store.claim(self.honest, self.caps)
+        self.now += 4
+        task = job["task"]
+        snap = grid.Snapshot(self.blob(task["snapshot"]), self.blob)
+        self.store.submit(self.honest, job["id"], job["lease"], grid.encode_values(snap.compute(task["rows"], CPU, 0)),
+                          self.spaces.put)
+        self.verify()
+        with self.store.connect() as conn:
+            rate = conn.execute("SELECT rate FROM workers WHERE id=?", (self.honest.split(".")[0],)).fetchone()["rate"]
+        self.assertAlmostEqual(rate, 100 / 4)                    # one point = 100 cells, in 4 s
 
     def test_unsampled_tiles_keep_the_current_behaviour(self):
         self.store.claim(self.honest, self.caps)

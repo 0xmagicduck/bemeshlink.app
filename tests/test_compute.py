@@ -209,6 +209,45 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.store.control("retry", job, None)
         self.assertEqual(Store(self.store.path, clock=lambda: self.now).claim(self.cpu1)["id"], job)
 
+    def raw_job(self, name, *, resource="any", public=1, needs=None, priority=0):
+        job = tasks.digest(name.encode())
+        with self.store.connect(write=True) as conn:
+            conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,created,"
+                         "queued,needs,priority) VALUES (?,'x',?,?,'k','h','{}','queued',?,?,?,?)",
+                         (job, resource, public, self.now, self.now, needs and json.dumps(needs), priority))
+        return job
+
+    def test_capabilities_accept_a_gpu_profile_and_refuse_bad_values(self):
+        good = {"slots": 1, "gpu_memory_mb": 8192, "gpu_name": "RTX 4060", "cuda": "8.9"}
+        self.assertEqual(Store.capabilities(good), good)
+        for bad in ({"gpu_memory_mb": -1}, {"cuda": "x" * 9}, {"gpu_name": 3}, {"gpu_name": "x" * 41}):
+            with self.assertRaises(QueueError) as caught:
+                Store.capabilities({"slots": 1, **bad})
+            self.assertEqual(caught.exception.status, 400)
+
+    def test_needs_send_a_job_only_to_a_machine_that_holds_it(self):
+        job = self.raw_job("big", resource="gpu", needs={"gpu_memory_mb": 20000})
+        small = self.store.invite("trusted", "gpu")["token"]
+        big = self.store.invite("trusted", "gpu")["token"]
+        bare = self.store.invite("trusted", "gpu")["token"]
+        self.assertIsNone(self.store.claim(small, {"slots": 1, "gpu_memory_mb": 8192}))
+        self.assertIsNone(self.store.claim(bare))
+        self.assertEqual(self.store.claim(big, {"slots": 1, "gpu_memory_mb": 24576})["id"], job)
+
+    def test_priority_beats_queue_order(self):
+        self.enqueue("first")
+        second, _ = self.enqueue("second")
+        with self.store.connect(write=True) as conn:
+            conn.execute("UPDATE jobs SET priority=10 WHERE id=?", (second,))
+        self.assertEqual(self.store.claim(self.cpu1)["id"], second)
+
+    def test_trusted_only_job_never_reaches_a_volunteer_even_if_it_fits(self):
+        job = self.raw_job("private", public=0)
+        self.store.control("flag", "community", True)
+        volunteer = self.store.enroll("cpu")["token"]
+        self.assertIsNone(self.store.claim(volunteer, {"slots": 1, "memory_mb": 1 << 20}))
+        self.assertEqual(self.store.claim(self.cpu1)["id"], job)
+
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:
             self.assertEqual(call(port, "/admin/site")[0], 401)
