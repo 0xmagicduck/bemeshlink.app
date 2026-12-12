@@ -68,7 +68,11 @@ def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider
             from .compute import offload
             raw = offload.run("learned-fit-v1", job(base, links, locs, geo, cfg, device), resource="any",
                               needs={"memory_mb": 4096}, priority=10, runtime=3600)
-            out = read_result(raw) if raw is not None else None
+            try:
+                out = read_result(raw) if raw is not None else None
+            except Exception as exc:      # a malformed result hands over to the next provider
+                print(f"[learned] worker result refused: {exc!r}", file=sys.stderr)
+                out = None
         elif name == "modal":
             out = _fit_modal(base, links, locs, geo, cfg, device, app)
         else:

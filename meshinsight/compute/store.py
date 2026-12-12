@@ -100,6 +100,11 @@ MAX_PRIVATE = 64 << 20
 PRIVATE_PREFIX = "compute/v1/private/"
 
 
+def private_result_key(job, lease):
+    """Where one lease uploads its result: a lost lease's late upload never overwrites the next one's."""
+    return f"{PRIVATE_PREFIX}{job}.{tasks.digest(lease.encode())[:16]}.result"
+
+
 def private_kernel(category):
     """A trusted-only category's kernel id: the code version, per category (a worker may run one only)."""
     from .. import __version__
@@ -520,7 +525,7 @@ class Store:
                 raise QueueError(409, "Résultat déjà reçu")
             if ok:      # points for the time spent, on the scale of a tile (~15 points for 10-60 s)
                 conn.execute("UPDATE jobs SET status='validated',ended=?,expires=NULL,result_key=?,result_hash=?,"
-                             "cost=? WHERE id=?", (now, f"{PRIVATE_PREFIX}{job_id}.result", result["sha256"],
+                             "cost=? WHERE id=?", (now, private_result_key(job_id, lease), result["sha256"],
                                                    max(1, round((now - job["started"]) / 10)), job_id))
             else:
                 conn.execute("UPDATE jobs SET status='quarantined',ended=?,expires=NULL,error=? WHERE id=?",

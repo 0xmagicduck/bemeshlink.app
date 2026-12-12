@@ -179,6 +179,16 @@ class ProviderChain(unittest.TestCase):
             out = remote.fit(*args, provider="worker,modal")
         self.assertEqual((out["ok"], out["remote"]["provider"]), (True, "worker"))
 
+    def test_a_malformed_worker_result_hands_over_to_modal(self):
+        from unittest.mock import patch
+        from meshinsight.compute import offload
+        args = ({"tau": 8.0}, [], {}, None, {}, None)
+        with patch.object(offload, "run", return_value=b"not zlib"), \
+                patch.object(remote, "_fit_modal", return_value={"ok": True}) as modal, patch("sys.stderr"):
+            out = remote.fit(*args, provider="worker,modal")
+        modal.assert_called_once()
+        self.assertEqual(out["remote"]["provider"], "modal")
+
     def test_planner_chain_reads_the_worker_result(self):
         from unittest.mock import patch
         from meshinsight.compute import offload

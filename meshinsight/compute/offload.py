@@ -43,24 +43,29 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
         key = f"{PRIVATE_PREFIX}{job}.bin"
         spaces.put(key, payload)
         store.enqueue_private(job, category, kernel, resource, needs, priority, runtime, key, digest)
-        start, claimed = clock(), False
+        start = waiting = clock()
+        result_key = None
         while True:
             state = store.private_state(job)
             status = state["status"] if state else "failed"
             if status == "validated":
+                result_key = state["result_key"]
                 break
             if status in ("failed", "quarantined"):
                 log(f"{category} : tâche {job[:12]} {status} ({state and state['error']})")
                 return None
-            claimed = claimed or status == "running"
-            elapsed = clock() - start
-            if elapsed > CLAIM_WAIT + runtime or (not claimed and elapsed > CLAIM_WAIT):
-                store.close_private(job, "Délai dépassé" if claimed else "Non prise")
-                log(f"{category} : {'délai dépassé' if claimed else 'aucun worker de confiance ne l’a prise'}")
+            now = clock()
+            if status == "running":
+                waiting = now
+            # A taker gets the whole runtime; a job back in the queue (lease lost) another CLAIM_WAIT.
+            unclaimed = status == "queued" and now - waiting > CLAIM_WAIT
+            if unclaimed or now - start > CLAIM_WAIT + runtime:
+                store.close_private(job, "Non prise" if unclaimed else "Délai dépassé")
+                log(f"{category} : {'aucun worker de confiance ne l’a prise' if unclaimed else 'délai dépassé'}")
                 return None
             sleep(poll)
         sink = io.BytesIO()
-        spaces.get_to(state["result_key"], sink, MAX_PRIVATE)
+        spaces.get_to(result_key, sink, MAX_PRIVATE)
         raw = sink.getvalue()
         if sha256(raw).hexdigest() != state["result_hash"]:
             log(f"{category} : résultat différent de l’empreinte annoncée, ignoré")
@@ -76,7 +81,7 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
         return None
     finally:
         if key:                           # nothing private stays in the Space once read
-            for name in (key, key.removesuffix(".bin") + ".result"):
+            for name in filter(None, (key, result_key)):
                 try:
                     spaces.delete(name)
                 except Exception:

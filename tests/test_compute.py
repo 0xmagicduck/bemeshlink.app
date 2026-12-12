@@ -279,7 +279,8 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual((claimed["id"], claimed["private"], claimed["max_seconds"]), (job, True, 3600))
         self.assertTrue(claimed["input_url"].endswith(f"compute/v1/private/{job}.bin"))
-        self.assertTrue(claimed["result_url"].endswith(f"compute/v1/private/{job}.result"))
+        from meshinsight.compute.store import private_result_key
+        self.assertTrue(claimed["result_url"].endswith(private_result_key(job, claimed["lease"])))
         self.assertEqual(self.store.trusted_workers(KERNEL_V), 1)
         for _ in range(10):                                               # 300 s of renewals: past the tile cap
             self.now += 30
@@ -287,7 +288,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.store.submit(self.cpu1, job, claimed["lease"], {"sha256": "a" * 64, "size": 10}, self.artifacts.put)
         state = self.store.private_state(job)
         self.assertEqual((state["status"], state["result_hash"], state["result_key"]),
-                         ("validated", "a" * 64, f"compute/v1/private/{job}.result"))
+                         ("validated", "a" * 64, private_result_key(job, claimed["lease"])))
 
     def test_private_result_with_a_bad_shape_is_quarantined(self):
         job = self.private()
@@ -337,7 +338,9 @@ class QueueTests(QueueFixture, unittest.TestCase):
                 patch("meshinsight.remote.run_job", lambda raw: seen.append(raw) or b"out"):
             Worker(f"http://127.0.0.1:{port}", self.cpu1, "cpu", loopback=True).run_once(Event())
         self.assertEqual(seen, [payload])
-        self.assertEqual(self.artifacts.objects[f"compute/v1/private/{job}.result"], b"out")
+        uploaded = [v for k, v in self.artifacts.objects.items() if k.startswith(f"compute/v1/private/{job}.")
+                    and k.endswith(".result")]
+        self.assertEqual(uploaded, [b"out"])
         state = self.store.private_state(job)
         self.assertEqual((state["status"], state["result_hash"]), ("validated", sha256(b"out").hexdigest()))
         # An input that is not the announced one is never run.
@@ -359,7 +362,8 @@ class QueueTests(QueueFixture, unittest.TestCase):
             job = self.store.claim(token, caps)
             if job:
                 out = transform(self.artifacts.objects[job["input_key"]])
-                self.artifacts.put(job["input_key"].removesuffix(".bin") + ".result", out)
+                from meshinsight.compute.store import private_result_key
+                self.artifacts.put(private_result_key(job["id"], job["lease"]), out)
                 digest = sha256(announce if announce is not None else out).hexdigest()
                 self.store.submit(token, job["id"], job["lease"], {"sha256": digest, "size": len(out)},
                                   self.artifacts.put)
@@ -396,6 +400,35 @@ class QueueTests(QueueFixture, unittest.TestCase):
         with patch("sys.stderr"):
             self.assertIsNone(self.offload())
         helper.join()
+
+    def test_each_lease_uploads_to_its_own_result_key(self):
+        job = self.private()
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        with http_servers(self.service, self.artifacts) as port:
+            first = json.loads(call(port, "/api/compute/v1/claim", host="127.0.0.1", token=self.cpu1,
+                                    body={"capabilities": caps})[2])["job"]
+            self.now += LEASE + 1                                         # lost: requeued
+            second = json.loads(call(port, "/api/compute/v1/claim", host="127.0.0.1", token=self.cpu2,
+                                     body={"capabilities": caps})[2])["job"]
+        self.assertEqual(second["id"], job)
+        self.assertNotEqual(first["result_url"], second["result_url"])
+        self.store.submit(self.cpu2, job, second["lease"], {"sha256": "a" * 64, "size": 10}, self.artifacts.put)
+        self.assertTrue(second["result_url"].endswith(self.store.private_state(job)["result_key"]))
+
+    def test_offload_gives_up_when_a_lost_job_is_not_taken_again(self):
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        clock = {"t": 0.0}
+
+        def sleep(_):
+            clock["t"] += 10
+            if clock["t"] == 10:                                          # taken, then the lease is lost
+                self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
+            if clock["t"] == 20:
+                self.now += LEASE + 1
+
+        self.assertIsNone(self.offload(clock=lambda: clock["t"], sleep=sleep))
+        self.assertLess(clock["t"], 200)                                  # not the job's whole hour
+        self.assertEqual(self.store.dashboard()["jobs"][0]["error"], "Non prise")
 
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:
