@@ -427,7 +427,8 @@ class CommunityMap(unittest.TestCase):
         self.assertEqual((self.state(first)["status"], self.state(check)["status"]), ("validated", "validated"))
         with self.store.connect(write=True) as conn:              # map tiles still queued...
             conn.execute("UPDATE jobs SET status='queued' WHERE check_of IS NULL AND status='failed'")
-        self.assertIsNone(self.store.claim(other, self.caps))     # ...are never a CPU worker's
+        self.store.take(ids[:len(self.parts)], 0, finish_in=1)    # ...that the site finishes in 1 s...
+        self.assertIsNone(self.store.claim(other, self.caps))     # ...are not a slow CPU worker's
         self.assertEqual(len(self.points()), 2)                   # both workers are credited
 
     def test_disagreeing_second_worker_keeps_the_tile_out_of_the_standings(self):
@@ -472,6 +473,30 @@ class CommunityMap(unittest.TestCase):
         self.store.prune()
         self.assertEqual(self.state(first)["status"], "failed")
         self.assertEqual(self.points(), {})
+
+    def test_a_worker_that_would_finish_after_the_site_gets_no_tile(self):
+        ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells)
+        cpu = self.store.enroll("cpu")["token"]
+        self.store.take(ids, 0, finish_in=1)                      # 100 cells at 10 cells/s: 10 s, too late
+        self.assertIsNone(self.store.claim(cpu, self.caps))
+        self.assertIn(self.store.claim(self.honest, self.caps)["id"], ids)   # a GPU slot: 0.1 s
+        self.store.take(ids, 0, finish_in=100)                    # early in a long map: the CPU helps
+        self.assertIn(self.store.claim(cpu, self.caps)["id"], ids)
+
+    def test_queued_tiles_carry_a_deadline_from_the_start(self):
+        ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells,
+                                          finish_in=1)
+        self.assertIsNone(self.store.claim(self.store.enroll("cpu")["token"], self.caps))
+
+    def test_late_cpu_still_gets_the_cross_check_copy(self):
+        cpu = self.store.enroll("cpu")["token"]
+        self.store.claim(self.honest, self.caps)
+        with patch.object(queue, "CROSS_PERCENT", 100):
+            ids = self.settle()
+            self.volunteer(self.honest, 1)
+            self.verify()
+        self.store.take(ids[:len(self.parts)], 0, finish_in=1)
+        self.assertEqual(self.store.claim(cpu, self.caps)["id"], ids[-1])
 
     def test_unsampled_tiles_keep_the_current_behaviour(self):
         self.store.claim(self.honest, self.caps)

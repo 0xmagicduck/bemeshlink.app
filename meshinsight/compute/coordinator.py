@@ -48,8 +48,7 @@ class Distributor:
             if self.store.volunteers(KERNEL) < self.min_workers:
                 return None
             if self.min_share > 0:
-                from ..parallel import worker_count
-                local = LOCAL_RATE["gpu"] if backend.gpu else LOCAL_RATE["cpu"] * worker_count(None)
+                local = self.local_rate(backend)
                 community = self.store.capacity(KERNEL)
                 if community < self.min_share * local:
                     log(f"carte calculée par le site seul : communauté {community:.0f} cellules/s, "
@@ -66,6 +65,12 @@ class Distributor:
                     pass
             return None
 
+    @staticmethod
+    def local_rate(backend):
+        """The site's own rate on this backend, cells/s."""
+        from ..parallel import worker_count
+        return LOCAL_RATE["gpu"] if backend.gpu else LOCAL_RATE["cpu"] * worker_count(None)
+
     def publish(self, blobs):
         known = self.store.known_blobs(list(blobs))
         for digest, raw in blobs.items():
@@ -73,8 +78,9 @@ class Distributor:
                 self.spaces.put(blob_key(digest), raw)
         self.store.add_blobs({digest: len(raw) for digest, raw in blobs.items() if digest not in known})
 
-    def prepare(self, reach, radius_km, step_km, device, quad, terrain, max_samples, cells):
-        """Publish the map's inputs and queue its tiles (idempotent): (job ids, tiles)."""
+    def prepare(self, reach, radius_km, step_km, device, quad, terrain, max_samples, cells, finish_in=None):
+        """Publish the map's inputs and queue its tiles (idempotent): (job ids, tiles). ``finish_in``:
+        the seconds the map should take, the first deadline of its tiles."""
         size = 2 * int(radius_km // step_km) + 1
         parts = tiles(cells, size, self.tile_cells)
         manifest, blobs = snapshot(reach, radius_km, step_km, device, quad, terrain, max_samples)
@@ -83,13 +89,20 @@ class Distributor:
         for seq, (r0, r1, a, b) in enumerate(parts):
             task = spec(manifest, blobs, (r0, r1), b - a)
             units.append((sha256(canonical([CATEGORY, task])).hexdigest(), seq, task, b - a))
-        return self.store.enqueue_tiles(units, KERNEL), parts
+        return self.store.enqueue_tiles(units, KERNEL, finish_in), parts
 
     def run(self, reach, radius_km, step_km, device, quad, terrain, max_samples, backend, cells):
         from .. import accel
         from ..fastgrid import ArrayReach
         start = self.clock()
-        ids, parts = self.prepare(reach, radius_km, step_km, device, quad, terrain, max_samples, cells)
+        # The map's expected pace, site and GPU community together: a tile a worker would return
+        # after the map is done is lost work, so the queue gives it only to workers fast enough.
+        try:
+            rate = self.local_rate(backend) + self.store.capacity(KERNEL)
+        except Exception:
+            rate = self.local_rate(backend)
+        ids, parts = self.prepare(reach, radius_km, step_km, device, quad, terrain, max_samples, cells,
+                                  finish_in=len(cells) / rate)
         self.ids = ids
         index = {job: seq for seq, job in enumerate(ids)}
         values: dict[int, list[float]] = {}
@@ -109,7 +122,8 @@ class Distributor:
                 if online:
                     try:
                         self.verify(ids, index, parts, cells, values, evaluate, stats)
-                        taken = self.store.take(ids[:len(parts)], self.pick(parts, budget, values))
+                        left = sum(parts[seq][3] - parts[seq][2] for seq in range(len(parts)) if seq not in values)
+                        taken = self.store.take(ids[:len(parts)], self.pick(parts, budget, values), finish_in=left / rate)
                     except Exception as exc:
                         log(f"file indisponible, fin de carte locale : {type(exc).__name__}")
                         online, taken = False, []
