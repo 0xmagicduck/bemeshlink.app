@@ -4,6 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.53.2 — Calcul : XGBoost dans les images des workers
+
+- Les images `cpu` et `gpu` (et l'installation Vast) embarquent `xgboost-cpu`. Un worker n'annonce plus le training (`learned-fit-v1`) sans XGBoost : les arbres en Python pur dépasseraient l'heure de la tâche. Les workers existants doivent être mis à jour pour recevoir le training.
+
 ## 2.53.1 — Serveur maison : planner sur les workers de confiance
 
 - `deploy/home/start.sh` lance le planner avec `worker,modal` par défaut : un worker GPU de confiance le calcule s'il y en a un, sinon Modal comme avant. Sans worker de confiance, rien ne change (aucune attente).

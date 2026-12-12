@@ -692,7 +692,13 @@ class CommunityMap(unittest.TestCase):
                                    body={"capabilities": {"slots": 99}})
             self.assertEqual(status, 400)
             with TemporaryDirectory() as cache:
-                with patch("meshinsight.compute.worker.engine_for", return_value=CPU):
+                with patch("meshinsight.compute.worker.engine_for", return_value=CPU), \
+                        patch("meshinsight.learnfast.available", return_value=False):
+                    # without XGBoost training would run on the pure Python trees: not announced
+                    bare = Worker(f"http://127.0.0.1:{port}", self.honest, "gpu", loopback=True, slots=2, cache=cache)
+                self.assertNotIn("learned-fit-v1", bare.caps["kernels"])
+                with patch("meshinsight.compute.worker.engine_for", return_value=CPU), \
+                        patch("meshinsight.learnfast.available", return_value=True):
                     worker = Worker(f"http://127.0.0.1:{port}", self.honest, "gpu", loopback=True, slots=2, cache=cache)
                 from meshinsight import __version__
                 self.assertEqual(worker.caps["kernels"], {grid.CATEGORY: grid.KERNEL,

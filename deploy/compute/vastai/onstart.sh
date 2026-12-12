@@ -31,7 +31,7 @@ if [ ! -x "$VENV/bin/python" ]; then
   python3 -m venv "$VENV"
   "$VENV/bin/pip" install --no-cache-dir --upgrade pip
   # The same pins as deploy/compute/Dockerfile's gpu stage; [ctk] brings NVRTC, so any CUDA image works.
-  "$VENV/bin/pip" install --no-cache-dir 'numpy>=1.26,<3' 'numba>=0.61,<0.64' 'cupy-cuda12x[ctk]>=13,<15'
+  "$VENV/bin/pip" install --no-cache-dir 'numpy>=1.26,<3' 'numba>=0.61,<0.64' 'cupy-cuda12x[ctk]>=13,<15' 'xgboost-cpu>=2.0,<4'
 fi
 
 fetch_code() {  # the running code stays in place until the new one is complete
