@@ -684,8 +684,9 @@ class CommunityMap(unittest.TestCase):
                 with patch("meshinsight.compute.worker.engine_for", return_value=CPU):
                     worker = Worker(f"http://127.0.0.1:{port}", self.honest, "gpu", loopback=True, slots=2, cache=cache)
                 from meshinsight import __version__
-                self.assertEqual(worker.caps["kernels"], {grid.CATEGORY: grid.KERNEL, "learned-fit-v1": __version__,
-                                                          "plan-sites-v1": __version__})
+                self.assertEqual(worker.caps["kernels"], {grid.CATEGORY: grid.KERNEL,
+                                                          "learned-fit-v1": "learned-fit-v1@" + __version__,
+                                                          "plan-sites-v1": "plan-sites-v1@" + __version__})
                 for slot in (0, 1, 0):
                     self.assertTrue(worker.run_once(Event(), slot))
                 self.assertEqual(len(list(Path(cache).glob("*.json.gz"))), len(self.store.known_blobs(

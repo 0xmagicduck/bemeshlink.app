@@ -160,5 +160,37 @@ class TestAnalysisFallback(unittest.TestCase):
         self.assertEqual(out, {"ok": False, "reason": "local"})
 
 
+class ProviderChain(unittest.TestCase):
+    def test_worker_then_modal_then_nothing(self):
+        from unittest.mock import patch
+        from meshinsight.compute import offload
+        args = ({"tau": 8.0}, [], {}, None, {}, None)
+        with patch.object(offload, "run", return_value=None) as worker, patch.dict(sys.modules, {"modal": None}), \
+                patch("sys.stderr"):
+            self.assertIsNone(remote.fit(*args, provider="worker,modal"))
+        self.assertEqual(worker.call_args.args[0], "learned-fit-v1")
+        saved = LR.fit
+        LR.fit = fake_fit
+        try:
+            done = remote.run_job(remote.job(*args))
+        finally:
+            LR.fit = saved
+        with patch.object(offload, "run", return_value=done):
+            out = remote.fit(*args, provider="worker,modal")
+        self.assertEqual((out["ok"], out["remote"]["provider"]), (True, "worker"))
+
+    def test_planner_chain_reads_the_worker_result(self):
+        from unittest.mock import patch
+        from meshinsight.compute import offload
+        raw = zlib.compress(json.dumps({"version": __version__, "result": {"ok": True},
+                                        "compute": {"backend": "cupy"}}).encode())
+        with patch.object(remote, "plan_job", return_value=b"job"), patch.object(offload, "run", return_value=raw):
+            plan, compute = remote.plan({}, provider="worker")
+        self.assertEqual((plan, compute["provider"], compute["backend"]), ({"ok": True}, "worker", "cupy"))
+        with patch.object(remote, "plan_job", return_value=b"job"), patch.object(offload, "run", return_value=None), \
+                patch("sys.stderr"):
+            self.assertIsNone(remote.plan({}, provider="worker"))
+
+
 if __name__ == "__main__":
     unittest.main()

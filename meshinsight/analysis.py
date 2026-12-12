@@ -1309,7 +1309,8 @@ class Analyzer:
                 t0 = time.time()
                 out = remote.fit(base, links, locs, geo, opts, device, provider=o["remote"])
                 if out is not None:
-                    out["remote"] = {**out.get("remote", {}), "provider": o["remote"], "seconds": round(time.time() - t0, 1)}
+                    out["remote"] = {**out.get("remote", {}), "provider": out.get("remote", {}).get("provider", o["remote"]),
+                                     "seconds": round(time.time() - t0, 1)}
             if out is None:
                 out = LR.fit(base, links, locs, geo, opts, device=device)
         except Exception as exc:    # a learning failure falls back to the physical model, never takes the run down
@@ -1520,9 +1521,9 @@ class Analyzer:
                     radius_km=self.region_radius, cfg=self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx,
                     terrain=self.terrain, population=population, evidence=self._evidence_links(topo),
                     workers=self.cfg.get("workers"))
-        if provider == "modal":
+        if provider:      # "worker", "modal" or "worker,modal" (MESHINSIGHT_PLANNER_REMOTE)
             from . import remote
-            result = remote.plan(args)
+            result = remote.plan(args, provider)
             if result is not None:
                 plan, self.compute["planner"] = result
                 return plan
@@ -1708,7 +1709,7 @@ class Analyzer:
         planner_provider = os.environ.get("MESHINSIGHT_PLANNER_REMOTE")
         importance = self._report_importance(topo)
         observers = None
-        if planner_provider == "modal" and self.radio["model"].get("ok"):
+        if planner_provider and self.radio["model"].get("ok"):
             with ThreadPoolExecutor(max_workers=1) as pool:
                 plan = pool.submit(self._timed, "planner", self.planner, live, topo, planner_provider)
                 observers = self._timed("report_observers", self.observer_analysis, live, topo, model, importance)

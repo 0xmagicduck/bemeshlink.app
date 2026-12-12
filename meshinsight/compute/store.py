@@ -98,6 +98,13 @@ NEEDS = ("memory_mb", "gpu_memory_mb", "cores")
 # Trusted-only jobs (training, planner): their input and result stay in the private compute Space.
 MAX_PRIVATE = 64 << 20
 PRIVATE_PREFIX = "compute/v1/private/"
+
+
+def private_kernel(category):
+    """A trusted-only category's kernel id: the code version, per category (a worker may run one only)."""
+    from .. import __version__
+    return f"{category}@{__version__}"
+
 # PostgreSQL connections one process may hold at once. The managed database has 22 for every
 # service, and from the home origin each round trip costs ~250 ms: without a cap, a fast GPU
 # worker's requests queued on the queue lock until every slot was taken (2026-12-11).

@@ -23,7 +23,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .. import __version__
 from . import grid, tasks
 from .service import WORKER
-from .store import MAX_PRIVATE, MAX_SLOTS
+from .store import MAX_PRIVATE, MAX_SLOTS, private_kernel
 
 USER_AGENT = f"BeMeshLink-worker/{__version__}"
 ALIVE = Path(os.environ.get("BEMESH_WORKER_ALIVE_FILE", "/tmp/bemesh-worker.alive"))
@@ -184,9 +184,9 @@ class Worker:
                      "cores": cores, "memory_mb": self.memory, "engine": self.engine_name(),
                      "kernels": {grid.CATEGORY: grid.KERNEL} if self.backend is not None else {}}
         if self.backend is not None:        # without NumPy training would take hours; the planner wants a GPU
-            self.caps["kernels"]["learned-fit-v1"] = __version__
+            self.caps["kernels"]["learned-fit-v1"] = private_kernel("learned-fit-v1")
             if resource == "gpu":
-                self.caps["kernels"]["plan-sites-v1"] = __version__
+                self.caps["kernels"]["plan-sites-v1"] = private_kernel("plan-sites-v1")
         if resource == "gpu":
             self.caps.update(gpu_profile())
         self.cache = BlobCache(cache if cache is not None else os.environ.get("BEMESH_WORKER_CACHE", "/cache"))

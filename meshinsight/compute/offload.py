@@ -1,0 +1,83 @@
+"""The site's side of a trusted-only job (the learned layer's training, the planner): the payload
+Modal would receive goes to the private compute Space, a trusted worker runs it (worker.py,
+``run_private``) and uploads its result there. ``run`` returns the result's bytes, checked against
+the digest the worker announced, or None whenever no trusted worker can take it in time: the
+caller then tries the next provider (Modal, then this machine), as before."""
+from __future__ import annotations
+
+from hashlib import sha256
+import io
+from os import environ
+import secrets
+import sys
+import time
+
+from .store import MAX_PRIVATE, PRIVATE_PREFIX, private_kernel
+
+CLAIM_WAIT = 60          # seconds without any taker before the job is given back to the next provider
+POLL = 2.0
+
+
+def log(message):
+    print(f"[offload] {message}", file=sys.stderr, flush=True)
+
+
+def run(category, payload, *, resource, needs, priority, runtime, store=None, spaces=None,
+        clock=time.monotonic, sleep=time.sleep, poll=POLL):
+    if store is None or spaces is None:
+        if environ.get("BEMESH_COMPUTE_ENABLED") != "1":
+            return None
+        try:
+            from .service import spaces_from_env, store_from_env
+            store, spaces = store_from_env(), spaces_from_env()
+        except Exception as exc:
+            log(f"file de calcul indisponible : {type(exc).__name__}")
+            return None
+    kernel = private_kernel(category)
+    job = key = None
+    try:
+        if store.trusted_workers(kernel) == 0:
+            return None
+        digest = sha256(payload).hexdigest()
+        job = sha256(f"{category}:{digest}:{secrets.token_hex(8)}".encode()).hexdigest()
+        key = f"{PRIVATE_PREFIX}{job}.bin"
+        spaces.put(key, payload)
+        store.enqueue_private(job, category, kernel, resource, needs, priority, runtime, key, digest)
+        start, claimed = clock(), False
+        while True:
+            state = store.private_state(job)
+            status = state["status"] if state else "failed"
+            if status == "validated":
+                break
+            if status in ("failed", "quarantined"):
+                log(f"{category} : tâche {job[:12]} {status} ({state and state['error']})")
+                return None
+            claimed = claimed or status == "running"
+            elapsed = clock() - start
+            if elapsed > CLAIM_WAIT + runtime or (not claimed and elapsed > CLAIM_WAIT):
+                store.close_private(job, "Délai dépassé" if claimed else "Non prise")
+                log(f"{category} : {'délai dépassé' if claimed else 'aucun worker de confiance ne l’a prise'}")
+                return None
+            sleep(poll)
+        sink = io.BytesIO()
+        spaces.get_to(state["result_key"], sink, MAX_PRIVATE)
+        raw = sink.getvalue()
+        if sha256(raw).hexdigest() != state["result_hash"]:
+            log(f"{category} : résultat différent de l’empreinte annoncée, ignoré")
+            return None
+        return raw
+    except Exception as exc:              # the analysis never depends on the workers
+        log(f"{category} : {type(exc).__name__}: {exc}")
+        if job:
+            try:
+                store.close_private(job, "Erreur du site")
+            except Exception:
+                pass
+        return None
+    finally:
+        if key:                           # nothing private stays in the Space once read
+            for name in (key, key.removesuffix(".bin") + ".result"):
+                try:
+                    spaces.delete(name)
+                except Exception:
+                    pass
