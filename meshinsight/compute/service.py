@@ -196,6 +196,9 @@ class Service:
                                     for digest in job["task"]["blobs"]}
                 else:
                     job["input_url"] = self.artifacts.presign("GET", key, ttl, now=now)
+                if job.get("private"):      # a trusted worker uploads its result for the whole runtime
+                    job["result_url"] = self.artifacts.presign("PUT", key.removesuffix(".bin") + ".result",
+                                                               job["max_seconds"] + 60, now=now)
             # The tile kernel in service: a worker built from other code knows to update.
             handler._respond(200, {"job": job, "kernels": {grid.CATEGORY: grid.KERNEL}}, headers=HEADERS)
             return

@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from meshinsight import api, coverage
+from meshinsight import __version__ as KERNEL_V
 from meshinsight.compute import tasks
 from meshinsight.compute.__main__ import assemble, cycle, work_units
 from meshinsight.compute.experiment import compare, save
@@ -38,8 +39,12 @@ class Artifacts:
         self.objects[key] = body
 
     def presign(self, method, key, ttl, **kwargs):
-        assert method == "GET" and 0 < ttl <= LEASE
+        # inputs live for the lease; a private job's result upload for its whole runtime
+        assert (method == "GET" and 0 < ttl <= LEASE) or (method == "PUT" and ttl > LEASE)
         return self.endpoint + "/" + key
+
+    def delete(self, key):
+        return self.objects.pop(key, None) is not None
 
     def get_to(self, key, stream, limit):
         raw = self.objects[key]
@@ -80,6 +85,12 @@ def http_servers(compute, artifacts, community=None, *, downloads=None):
                 self.wfile.write(raw)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+
+        def do_PUT(self):
+            artifacts.objects[self.path[1:]] = self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def log_message(self, *_):
             pass
@@ -247,6 +258,67 @@ class QueueTests(QueueFixture, unittest.TestCase):
         volunteer = self.store.enroll("cpu")["token"]
         self.assertIsNone(self.store.claim(volunteer, {"slots": 1, "memory_mb": 1 << 20}))
         self.assertEqual(self.store.claim(self.cpu1)["id"], job)
+
+    def private(self, name="fit", *, runtime=3600, category="learned-fit-v1"):
+        job = tasks.digest(name.encode())
+        return self.store.enqueue_private(job, category, KERNEL_V, "any", {"memory_mb": 4096}, 10, runtime,
+                                          f"compute/v1/private/{job}.bin", "b" * 64)
+
+    def test_private_job_goes_to_a_trusted_worker_with_urls_and_returns_a_digest(self):
+        job = self.private()
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        self.store.control("flag", "community", True)
+        volunteer = self.store.enroll("cpu")["token"]
+        self.assertIsNone(self.store.claim(volunteer, caps))
+        self.assertEqual(self.store.trusted_workers(KERNEL_V), 0)        # the volunteer does not count
+        with http_servers(self.service, self.artifacts) as port:
+            status, _, body = call(port, "/api/compute/v1/claim", host="127.0.0.1", token=self.cpu1, body={"capabilities": caps})
+        claimed = json.loads(body)["job"]
+        self.assertEqual(status, 200)
+        self.assertEqual((claimed["id"], claimed["private"], claimed["max_seconds"]), (job, True, 3600))
+        self.assertTrue(claimed["input_url"].endswith(f"compute/v1/private/{job}.bin"))
+        self.assertTrue(claimed["result_url"].endswith(f"compute/v1/private/{job}.result"))
+        self.assertEqual(self.store.trusted_workers(KERNEL_V), 1)
+        for _ in range(10):                                               # 300 s of renewals: past the tile cap
+            self.now += 30
+            self.store.heartbeat(self.cpu1, job, claimed["lease"])
+        self.store.submit(self.cpu1, job, claimed["lease"], {"sha256": "a" * 64, "size": 10}, self.artifacts.put)
+        state = self.store.private_state(job)
+        self.assertEqual((state["status"], state["result_hash"], state["result_key"]),
+                         ("validated", "a" * 64, f"compute/v1/private/{job}.result"))
+
+    def test_private_result_with_a_bad_shape_is_quarantined(self):
+        job = self.private()
+        claimed = self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
+        with self.assertRaises(QueueError) as caught:
+            self.store.submit(self.cpu1, job, claimed["lease"], {"sha256": "x", "size": 10}, self.artifacts.put)
+        self.assertEqual(caught.exception.status, 422)
+        self.assertEqual(self.store.private_state(job)["status"], "quarantined")
+
+    def test_private_jobs_do_not_count_in_tile_rates_and_survive_prune(self):
+        job = self.private()
+        caps = {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}}
+        claimed = self.store.claim(self.cpu1, caps)
+        self.now += 3000
+        with self.store.connect(write=True) as conn:
+            conn.execute("UPDATE jobs SET expires=? WHERE id=?", (self.now + 60, job))
+        self.store.submit(self.cpu1, job, claimed["lease"], {"sha256": "a" * 64, "size": 10}, self.artifacts.put)
+        with self.store.connect() as conn:
+            self.assertEqual(Store.rates(conn, 0), {})
+        other = self.private("other")
+        self.store.claim(self.cpu2, caps)
+        self.now += 5400
+        with self.store.connect(write=True) as conn:
+            conn.execute("UPDATE jobs SET expires=? WHERE id=?", (self.now + 60, other))
+        self.store.prune()
+        self.assertEqual(self.store.private_state(other)["status"], "running")
+
+    def test_unclaimed_private_job_is_closed(self):
+        job = self.private()
+        self.store.close_private(job, "Non prise")
+        self.assertEqual(self.store.private_state(job)["status"], "failed")
+        self.assertIsNone(self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192,
+                                                       "kernels": {"learned-fit-v1": KERNEL_V}}))
 
     def test_site_status_is_private_and_reports_disabled_sources(self):
         with http_servers(self.service, self.artifacts) as port:
