@@ -511,6 +511,52 @@ class CommunityMap(unittest.TestCase):
         self.store.take(ids[:len(self.parts)], 0, finish_in=1)
         self.assertEqual(self.store.claim(cpu, self.caps)["id"], ids[-1])
 
+    def test_late_tiles_never_bury_a_copy_or_a_legacy_job(self):
+        cpu = self.store.enroll("cpu")["token"]
+        self.store.claim(self.honest, self.caps)
+        with patch.object(queue, "CROSS_PERCENT", 100):
+            ids = self.settle()
+            self.volunteer(self.honest, 1)
+            self.verify()
+        with self.store.connect(write=True) as conn:            # the copy sorts after the live tiles
+            conn.execute("UPDATE jobs SET seq=999 WHERE id=?", (ids[-1],))
+        self.store.take(ids[:len(self.parts)], 0, finish_in=1)
+        with patch.object(queue, "CLAIM_BATCH", 1):             # a batch full of late tiles
+            self.assertEqual(self.store.claim(cpu, self.caps)["id"], ids[-1])
+
+    def test_tiles_of_a_killed_map_do_not_block_the_queue(self):
+        ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells,
+                                          finish_in=100)
+        self.now += 200                                         # the analysis died, nobody closed them
+        with self.store.connect(write=True) as conn:
+            conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,"
+                         "created,queued) VALUES ('legacy','x','any',1,'k','h','{}','queued',?,?)", (self.now, self.now))
+        with patch.object(queue, "CLAIM_BATCH", 1):
+            self.assertEqual(self.store.claim(self.honest, self.caps)["id"], "legacy")
+
+    def test_a_measured_worker_is_judged_on_its_own_rate(self):
+        cpu = self.store.enroll("cpu")["token"]
+        ids, _ = self.distributor.prepare(self.reach, RADIUS, STEP, "street", QUAD, None, None, self.cells,
+                                          finish_in=5)                # 100 cells: 10 s at the default rate
+        self.assertIsNone(self.store.claim(cpu, self.caps))
+        with self.store.connect(write=True) as conn:
+            conn.execute("UPDATE workers SET rate=100 WHERE id=?", (cpu.split(".")[0],))
+        self.assertIn(self.store.claim(cpu, self.caps)["id"], ids)
+
+    def test_validated_tiles_record_the_worker_rate(self):
+        self.store.claim(self.honest, self.caps)
+        self.settle()
+        job = self.store.claim(self.honest, self.caps)
+        self.now += 4
+        task = job["task"]
+        snap = grid.Snapshot(self.blob(task["snapshot"]), self.blob)
+        self.store.submit(self.honest, job["id"], job["lease"], grid.encode_values(snap.compute(task["rows"], CPU, 0)),
+                          self.spaces.put)
+        self.verify()
+        with self.store.connect() as conn:
+            rate = conn.execute("SELECT rate FROM workers WHERE id=?", (self.honest.split(".")[0],)).fetchone()["rate"]
+        self.assertAlmostEqual(rate, 100 / 4)                    # one point = 100 cells, in 4 s
+
     def test_unsampled_tiles_keep_the_current_behaviour(self):
         self.store.claim(self.honest, self.caps)
         ids = self.settle()

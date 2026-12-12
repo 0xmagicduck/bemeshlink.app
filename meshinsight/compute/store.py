@@ -60,7 +60,7 @@ COLUMNS = (
     ("jobs", "kernel", "TEXT NOT NULL DEFAULT ''"), ("jobs", "seq", "INTEGER NOT NULL DEFAULT 0"),
     ("jobs", "cost", "INTEGER NOT NULL DEFAULT 1"), ("jobs", "spec", "TEXT"), ("jobs", "payload", "TEXT"),
     ("jobs", "exclude", "TEXT"), ("jobs", "check_of", "TEXT"),
-    ("jobs", "needs", "TEXT"), ("jobs", "priority", "INTEGER NOT NULL DEFAULT 0"), ("jobs", "deadline", "REAL"),
+    ("workers", "rate", "REAL"), ("jobs", "needs", "TEXT"), ("jobs", "priority", "INTEGER NOT NULL DEFAULT 0"), ("jobs", "deadline", "REAL"),
 )
 INDEXES = "CREATE INDEX IF NOT EXISTS compute_jobs_tiles ON jobs(status, kernel, seq);"
 
@@ -407,23 +407,15 @@ class Store:
             marks = ",".join("?" * len(kernels))
             rows = conn.execute("SELECT * FROM jobs WHERE status='queued' AND (resource=? OR resource='any')"
                                 f" AND (public=1 OR ?=1) AND (kernel='' OR kernel IN ({marks}))"
-                                " AND (exclude IS NULL OR exclude<>?) ORDER BY priority DESC,seq,queued,id LIMIT ?",
-                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels,
-                                 worker["id"], CLAIM_BATCH)).fetchall()
-            job, rate = None, None
-            for row in rows:
-                if not self.fits(json.loads(row["needs"]) if row["needs"] else None, caps):
-                    continue
-                if row["deadline"] is not None:
-                    # A tile this worker would return after the site computed it alone is lost work
-                    # (a CPU slot needs ~300 s a tile, the GPU map is done in ~250 s, 2026-12-12).
-                    if rate is None:
-                        rate = (self.rates(conn, now - 3600, worker["id"]).get(worker["id"])
-                                or SLOT_RATE[worker["resource"]])
-                    if now + 100 * row["cost"] / rate > row["deadline"]:
-                        continue
-                job = row
-                break
+                                " AND (exclude IS NULL OR exclude<>?)"
+                                # A tile this worker would return after the map is done is lost work
+                                # (a CPU slot needs ~300 s a tile, the GPU map ~250 s, 2026-12-12). In
+                                # SQL, so that late or dead tiles never fill the batch.
+                                " AND (deadline IS NULL OR deadline>=?+100*cost/?)"
+                                " ORDER BY priority DESC,seq,queued,id LIMIT ?",
+                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels, worker["id"],
+                                 now, worker["rate"] or SLOT_RATE[worker["resource"]], CLAIM_BATCH)).fetchall()
+            job = next((row for row in rows if self.fits(json.loads(row["needs"]) if row["needs"] else None, caps)), None)
             if job is None:
                 return None
             lease = secrets.token_urlsafe(32)
@@ -712,9 +704,9 @@ class Store:
             now = self.clock()
             ids = [item[0] for item in items]
             owner = {row["id"]: row for row in conn.execute(
-                "SELECT id,worker,check_of,payload,result_hash,cost,seq,kernel,spec,input_hash FROM jobs"
+                "SELECT id,worker,check_of,payload,result_hash,cost,seq,kernel,spec,input_hash,started,ended FROM jobs"
                 f" WHERE status='submitted' AND id IN ({','.join('?' * len(ids))})", tuple(ids))}
-            groups, verified, struck, held, checks, final, recorded = {}, {}, [], [], [], {}, []
+            groups, verified, struck, held, checks, final, recorded, speeds = {}, {}, [], [], [], {}, [], {}
             for job, ok, reason, stats in items:
                 if job not in owner:
                     continue
@@ -724,6 +716,8 @@ class Store:
                 groups.setdefault(("validated", None) if ok else ("quarantined", reason), []).append(job)
                 if ok:
                     verified[row["worker"]] = verified.get(row["worker"], 0) + 1
+                    if row["started"] is not None and row["ended"] and row["ended"] > row["started"]:
+                        speeds.setdefault(row["worker"], []).append(100 * row["cost"] / (row["ended"] - row["started"]))
                 else:
                     struck.append(row["worker"])
                 if row["check_of"]:        # the second worker's verdict settles the first one's tile
@@ -758,6 +752,8 @@ class Store:
                                  (worker, worker, KEEP_CHECKS))
             for worker, count in verified.items():
                 conn.execute("UPDATE workers SET verified=verified+? WHERE id=?", (count, worker))
+            for worker, seen in speeds.items():     # claim's deadline check reads it from the worker row
+                conn.execute("UPDATE workers SET rate=? WHERE id=?", (sorted(seen)[len(seen) // 2], worker))
             for worker in struck:
                 self.strike(conn, worker, now)
             if groups:
@@ -775,6 +771,9 @@ class Store:
         conn.execute("UPDATE jobs SET status=?,payload=NULL,error=? WHERE id=?", (status, error, job["id"]))
         if agree:
             conn.execute("UPDATE workers SET verified=verified+1 WHERE id=?", (worker,))
+            now = self.clock()
+            if job["started"] is not None and now > job["started"]:     # how a CPU worker gets measured
+                conn.execute("UPDATE workers SET rate=? WHERE id=?", (100 * job["cost"] / (now - job["started"]), worker))
 
     @staticmethod
     def cross_settle(conn, now, first_id, ok, second, struck):
