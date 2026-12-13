@@ -4,6 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.53.3 — Workers Vast : dépendances installées à chaque démarrage
+
+- `onstart.sh` installe ses dépendances à chaque démarrage et après chaque mise à jour du code, pas seulement dans un environnement neuf : une instance existante reçoit XGBoost par un simple redémarrage. Le README explique comment repointer une ancienne instance sur `main`.
+
 ## 2.53.2 — Calcul : XGBoost dans les images des workers
 
 - Les images `cpu` et `gpu` (et l'installation Vast) embarquent `xgboost-cpu`. Un worker n'annonce plus le training (`learned-fit-v1`) sans XGBoost : les arbres en Python pur dépasseraient l'heure de la tâche. Les workers existants doivent être mis à jour pour recevoir le training.
