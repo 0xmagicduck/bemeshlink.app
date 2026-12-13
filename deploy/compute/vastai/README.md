@@ -38,3 +38,14 @@ Pour arrêter : `vastai destroy instance <id>`, puis révoquer le worker dans `/
 ## Différences avec `worker-install`
 
 Une instance Vast est déjà un conteneur : il n'y a ni Docker, ni réseau interne, ni relais de sortie. Le worker y tourne sans l'isolation réseau de `compose.yaml`. C'est acceptable parce que l'instance est louée pour ce seul usage et ne contient rien d'autre. Les tâches restent publiques et chaque tuile est vérifiée par le site.
+
+## Mettre à jour une instance existante
+
+Le script installe ses dépendances à chaque démarrage et à chaque mise à jour du code : un redémarrage suffit pour recevoir celles d'une nouvelle version (XGBoost depuis la 2.53.2). Une instance créée avant que le template ne suive `main` garde la référence de sa création ; la repointer sur `main` (ce qui la redémarre) :
+
+```sh
+url=https://raw.githubusercontent.com/0xmagicduck/bemeshlink.app/main/deploy/compute/vastai/onstart.sh
+vastai update instance <ID> \
+  --env "-e BEMESH_REPO=0xmagicduck/bemeshlink.app -e BEMESH_REF=main -e BEMESH_WORKER_ORIGIN=https://workers.bemeshlink.app" \
+  --onstart "python3 -c \"import urllib.request; open('/root/bemeshlink-onstart.sh', 'wb').write(urllib.request.urlopen(urllib.request.Request('$url', headers={'User-Agent': 'BeMeshLink-worker'}), timeout=60).read())\" && bash /root/bemeshlink-onstart.sh"
+```
