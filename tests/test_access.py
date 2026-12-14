@@ -444,6 +444,18 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual((row[0], row[1], row[2], row[3]), ("e", "fr", "[]", "[]"))
         push.publish(report(), 1100)  # a legacy row publishes without watches
 
+    def test_bbs_link_only_when_configured(self):
+        value = report()
+        value["meta"]["sources"] = []
+        path = self.directory / "bbs.html"
+        for url, shown in [(None, False), ("javascript:alert(1)", False), ("https://bbs.example.org/", True)]:
+            if url:
+                value["meta"]["region"]["bbs_url"] = url
+            render(value, path, "fr")
+            page = path.read_text(encoding="utf-8")
+            self.assertEqual('<a href="https://bbs.example.org/" rel="noopener">BBS</a>' in page, shown, url)
+            self.assertNotIn('href="javascript:', page)
+
     def test_render_embeds_rail_toggle_and_repeater_watch(self):
         value = report()
         value["meta"]["sources"] = []

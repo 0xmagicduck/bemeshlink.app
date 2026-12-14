@@ -152,6 +152,8 @@ web/scan-viewer.*       visualiseur privé des marches (carte, vue 3D WebGL2), b
 
 Les deux historiques sont indépendants : leurs chiffres peuvent légèrement différer.
 
+Le BBS MeshCore (`bbs/`, déployé par `deploy/bbs/`) est un service à part sur le serveur maison : son conteneur, sa base SQLite et ses secrets ne dépendent pas de `meshinsight`. Le tableau de bord ne fait qu'afficher un lien vers lui quand la clé `bbs_url` est configurée (voir [deploy/bbs/README.md](../deploy/bbs/README.md)).
+
 ## Tests
 
 `tests/` contient un fichier par domaine (`test_resolve.py`, `test_liveness.py`, `test_radio.py`…). Il contient aussi des scénarios de bout en bout (`test_scenarios.py` : vraie panne contre panne d'observateur), les contrôles de déploiement (`test_deploy.py`) et de traduction (`test_i18n.py`). Les paquets réels servant aux tests sont dans `tests/fixtures/`. `tests/js/` contient le banc Node.js du client de wardriving.

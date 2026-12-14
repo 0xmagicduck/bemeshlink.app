@@ -2023,6 +2023,7 @@ class Analyzer:
                 "region": {"name": cfg["region"]["name"], "lat": self.region_center[0], "lon": self.region_center[1],
                            "radius_km": self.region_radius,
                            **{key: cfg["region"][key] for key in ("code", "name_fr", "brand") if key in cfg["region"]},
+                           **({"bbs_url": cfg["bbs_url"]} if cfg.get("bbs_url") else {}),
                            **({"outline": outline} if (outline := self.region_outline()) else {})},
                 "radio": {"sf": self.sf, "bw_khz": self.bw, "cr": self.cr, "snr_floor": self.floor,
                           "preset": getattr(self, "preset", None)},
