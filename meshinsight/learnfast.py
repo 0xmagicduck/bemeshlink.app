@@ -328,11 +328,12 @@ class Problem:
             got = cache[key] = self.L.subset(idx)
         return got
 
-    def objective(self, idx, every: int):
+    def objective(self, idx, every: int, weights=None):
         np = self.np
         idx = np.asarray(idx, dtype=np.int64)
         sub = self._subset(idx)
         m = self.m[idx]
+        w = 1.0 if weights is None else np.asarray(weights, dtype=np.float64)
         state = {"calls": 0}
 
         def fn(F):
@@ -340,7 +341,7 @@ class Problem:
             if state["calls"] % every == 0:
                 _, _, _, r, G, H = sub.posterior(m + F, self.tau)
                 o = 1.0 - r
-                state.update(F0=F.copy(), g0=-o * G, h0=np.maximum(0.02, o * H))
+                state.update(F0=F.copy(), g0=-w * o * G, h0=w * np.maximum(0.02, o * H))
             state["calls"] += 1
             return state["g0"] + state["h0"] * (F - state["F0"]), state["h0"]
         return fn

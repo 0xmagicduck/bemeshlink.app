@@ -119,6 +119,8 @@ class Analyzer:
         self.locations = {}
         self._location_training_blocks = set()
         self._wardrive_data = None
+        self._wardrive_views = {}
+        self._topo = None
         self.nodes: dict[str, NodeInfo] = {}
         self.node_meta: dict[str, dict] = {}
         for row in c.execute("SELECT * FROM nodes"):
@@ -1270,14 +1272,24 @@ class Analyzer:
             return {"ok": False, "reason": "no-radio-model"}
         device, dev_locs = self._device_links()
         prior = self.store.get_state("learned")
-        had = ((prior.get("payload") or {}).get("device") or {}).get("links", 0) if isinstance(prior, dict) else 0
+        payload = prior.get("payload") if isinstance(prior, dict) else None
+        had = ((payload or {}).get("device") or {}).get("links", 0) if isinstance(payload, dict) else 0
         grown = len(device) >= 20 and len(device) >= (1.0 + float(o["retrain_device_growth"])) * had + 20
-        if (isinstance(prior, dict) and prior.get("version") == LR.VERSION and isinstance(prior.get("payload"), dict)
-                and isinstance(prior.get("trained"), (int, float)) and not grown
-                and 0 <= self.now - prior["trained"] < float(o["retrain_hours"]) * 3600):
-            out = {**prior["payload"], "fresh": False, "trained": prior["trained"]}
+        # the street stage is a residual over the physics it was fitted on: once the radio model,
+        # refitted every run on the repeater links, moved far from it, the stored layer is stale
+        drift = LR.street_drift(model, payload.get("street_anchor")) if isinstance(payload, dict) else None
+        age = self.now - prior["trained"] if isinstance(prior, dict) and isinstance(prior.get("trained"), (int, float)) else None
+        drifted = bool(drift and o.get("retrain_drift_db") and drift["rms_db"] > float(o["retrain_drift_db"])
+                       and age is not None and age >= float(o.get("retrain_min_hours") or 0.0) * 3600)
+        if isinstance(payload, dict) and prior.get("version") == LR.VERSION and age is not None and not grown \
+                and not drifted and 0 <= age < float(o["retrain_hours"]) * 3600:
+            out = {**payload, "fresh": False, "trained": prior["trained"], "drift": drift}
             out["tau"] = round(model["tau"] * float(out.get("tau_ratio") or 1.0), 3)
             return out
+        if not isinstance(payload, dict) or prior.get("version") != LR.VERSION or age is None:
+            trigger = "first" if not isinstance(prior, dict) else "version"
+        else:
+            trigger = "growth" if grown else ("drift" if drifted else "schedule")
         since = self.now - float(o["history_days"]) * 86400.0 if o.get("history_days") else None
         rows = list(self.store.link_days(since=since))
         day = self.persist_out.get("link_day")
@@ -1302,17 +1314,18 @@ class Analyzer:
             # on the array path are learnfast.XGB_DEFAULTS (more and deeper trees); passing ``o``
             # pinned the pure Python settings (150 rounds) on the GPU too
             geo, opts = LR.Geo(self.terrain_links, self.clutter_links), self.cfg.get("learned", {})
+            pos_sd = self._position_sd(o.get("position_sd_km"))
             out = None
             if o.get("remote"):
                 # in a Modal container (remote.py); None when it cannot be used: then here
                 from . import remote
                 t0 = time.time()
-                out = remote.fit(base, links, locs, geo, opts, device, provider=o["remote"])
+                out = remote.fit(base, links, locs, geo, opts, device, provider=o["remote"], pos_sd=pos_sd)
                 if out is not None:
                     out["remote"] = {**out.get("remote", {}), "provider": out.get("remote", {}).get("provider", o["remote"]),
                                      "seconds": round(time.time() - t0, 1)}
             if out is None:
-                out = LR.fit(base, links, locs, geo, opts, device=device)
+                out = LR.fit(base, links, locs, geo, opts, device=device, pos_sd=pos_sd)
         except Exception as exc:    # a learning failure falls back to the physical model, never takes the run down
             print(f"[learned] fit failed: {exc!r}", file=sys.stderr)
             return {"ok": False, "reason": "error"}
@@ -1325,47 +1338,140 @@ class Analyzer:
                           "days_per_link": round(statistics.fmean(L["days"] for L in links), 2) if links else 0.0,
                           "nodes_from_history": base["new_nodes"], "implausible": base.get("implausible", 0)}
         out["trained"] = self.now
+        out["street_anchor"] = LR.street_anchor(model, device)
+        out["drift"] = None
+        out["retrain"] = {"trigger": trigger, "drift": drift}
         self.persist_out["learned"] = {"version": LR.VERSION, "trained": self.now,
-                                       "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained")}}
+                                       "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained", "drift")}}
+        self._register(out)
         return out
 
-    def _wardrive_samples(self):
-        """Read a single snapshot of the uploads for localization, learning and evaluation."""
+    REGISTRY_CARDS = 90
+
+    @staticmethod
+    def model_card(out: dict) -> dict:
+        """What one training of the learned layer was fed and how it scored held out: one card of
+        the registry (no tree, no position, no contributor)."""
+        cv = out.get("cv") or {}
+        dv, dev = cv.get("device") or {}, out.get("device") or {}
+        eff = dv.get("effects") or {}
+        hist = out.get("history") or {}
+        retrain = out.get("retrain") or {}
+        return {"trained": round(out.get("trained") or 0), "app": __version__, "layer": out.get("version"),
+                "trigger": retrain.get("trigger"), "drift_db": (retrain.get("drift") or {}).get("rms_db"),
+                "engine": out.get("engine"), "applied": bool(out.get("applied")), "reason": out.get("reason"),
+                "links": out.get("n_links"), "heard": out.get("n_heard"), "history_days": hist.get("days"),
+                "gain_per_link": cv.get("gain_per_link"), "auc_physical": cv.get("auc_physical"),
+                "auc_learned": cv.get("auc_learned"), "tau": out.get("tau"),
+                "street": {"links": dev.get("links", 0), "heard": dev.get("heard", 0), "repeaters": dev.get("repeaters", 0),
+                           "sources": dev.get("sources"), "applied": bool(dev.get("street_applied")),
+                           "gain_per_link": dv.get("gain_per_link"), "effects": dev.get("street_effects", 0),
+                           "effects_prior_db": eff.get("prior_db"), "effects_gain_per_link": eff.get("gain_per_link")}}
+
+    def _register(self, out: dict):
+        """Append this training's card to the model registry kept in the store."""
+        prev = self.store.get_state("model_registry")
+        cards = [c for c in (prev.get("cards") or []) if isinstance(c, dict)] if isinstance(prev, dict) else []
+        cards = (cards + [self.model_card(out)])[-self.REGISTRY_CARDS:]
+        self.persist_out["model_registry"] = {"version": 1, "cards": cards}
+
+    def _wardrive_samples(self, days: float | None = None):
+        """Read a single snapshot of the uploads for localization, learning and evaluation: the
+        last ``days`` of it (``wardrive.days`` by default; the street links read ``street_days``)."""
         path = self.cfg.get("wardrive_db")
         if not path:
             return None
+        o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
         if self._wardrive_data is None:
-            o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
+            longest = max(float(o["days"]), float(o.get("street_days") or 0.0))
             try:
                 self._wardrive_data = WD.load(path, self.region_center, self.region_radius + float(o["margin_km"]),
-                                              self.now - float(o["days"]) * 86400, self.now + 600)
+                                              self.now - longest * 86400, self.now + 600)
             except (OSError, *database.errors()):
                 return None
-        return self._wardrive_data
+            self._wardrive_views = {}
+        days = float(o["days"] if days is None else days)
+        view = self._wardrive_views.get(days)
+        if view is None:
+            since = self.now - days * 86400
+            view = self._wardrive_views[days] = [s for s in self._wardrive_data if s["ts"] >= since]
+        return view
 
     def _device_links(self) -> tuple[list[dict], dict]:
         """(wardrive.device_links with each link's assumed device effect ``off``, {pk: location}
         of the repeaters they name): the discoveries uploaded in the region over the wardrive
         window, as the learned layer reads them."""
-        if not (samples := self._wardrive_samples()):
+        wcfg = self._wardrive_cfg()
+        o = {**WD.DEFAULTS, **wcfg}
+        if not (samples := self._wardrive_samples(o.get("street_days") or o["days"])):
             return [], {}
+        # the repeaters a discovery names by its key, and every located repeater a TX echo's prefix
+        # may name (wardrive.resolve_echo picks among them)
         pks = {h["pubkey"] for s in samples for h in s["hears"] if h.get("pubkey")}
+        if o.get("street_tx", True) and any(s["type"] == "TX" for s in samples):
+            pks |= self._echo_candidates(float(o["disc_max_km"]))
         locs = {pk: loc for pk in pks if (loc := self.loc_of(pk))}
         if not locs:
             return [], {}
         band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
-        # the pings' held-out folds (wardrive.fold_of), so a fold's pings can be scored without their discoveries
-        P, wcfg = PL.Proj(*self.region_center), self._wardrive_cfg()
-        links = WD.device_links(samples, locs, center=self.region_center, radius_km=self.region_radius, band=band,
-                                cfg=wcfg, fold=lambda lat, lon: WD.fold_of(P, lat, lon, wcfg))
-        # the street handheld's effect at each place, as coverage.Reach.offset gives it
         cfg = {k: v for k, v in self.cfg.get("planner", {}).items() if k == "companion_offset_db"}
         base, height, _ = COV.devices({**cfg, **self.cfg.get("coverage", {})})["street"]
+        model = self.radio["model"]
+
+        def score(pk, d):
+            """How likely a handheld's link that long to that repeater works, before terrain."""
+            return RM.p_link(model, d, model["tx"].get(pk, 0.0), base, normal=True)
+        # the pings' held-out folds (wardrive.fold_of), so a fold's pings can be scored without their discoveries
+        P = PL.Proj(*self.region_center)
+        links = WD.device_links(samples, locs, center=self.region_center, radius_km=self.region_radius, band=band,
+                                cfg=wcfg, fold=lambda lat, lon: WD.fold_of(P, lat, lon, wcfg), now=self.now, score=score)
+        # the street handheld's effect at each place, as coverage.Reach.offset gives it
         ref = self.clutter.reference(self.region_center, self.region_radius, {"street": height}).get("street") \
             if self.clutter else None
         for L in links:
             L["off"] = base + (self.clutter.shift(L["lat"], L["lon"], height, ref) if ref is not None else 0.0)
         return links, locs
+
+    def _registry_cards(self, last: int = 30) -> list:
+        """The last trainings' cards, this one included when it just trained."""
+        reg = self.persist_out.get("model_registry") or self.store.get_state("model_registry")
+        return list((reg or {}).get("cards") or [])[-last:] if isinstance(reg, dict) else []
+
+    def _street_effects_report(self, L: dict) -> list:
+        """The regional repeaters' street effects, strongest first: [{pk, name, db}]."""
+        names = lambda pk: (self.nodes[pk].name if pk in self.nodes and self.nodes[pk].name else None) or pk[:8]
+        rows = [{"pk": pk, "name": names(pk), "db": v} for pk, v in (L.get("street_effects") or {}).items()
+                if pk in self.region_relays]
+        return sorted(rows, key=lambda r: -abs(r["db"]))
+
+    def _position_sd(self, default_km) -> dict:
+        """{pk: km} how well localization.py placed a node: half its stability radius when its
+        estimate was applied or confirmed the declared position; the others keep ``default_km``
+        (learn.position_trust)."""
+        if not default_km:
+            return {}
+        out = {}
+        for pk, loc in (getattr(self, "locations", None) or {}).items():
+            r = loc.get("radius_km")
+            if r is None:
+                continue
+            if loc.get("applied") or loc.get("status") == "retain-reported":
+                out[pk] = round(min(float(default_km), max(0.02, float(r) / 2.0)), 3)
+        return out
+
+    def _echo_candidates(self, reach_km: float) -> set:
+        """The live repeaters a TX echo may come from: in the live topology, located, and within
+        ``reach_km`` of the region's edge."""
+        topo = getattr(self, "_topo", None) or {}
+        live = set(topo.get("live_adj") or ()) | set(topo.get("region_alive") or ())
+        out = set()
+        for pk in live:
+            n = self.nodes.get(pk)
+            loc = self.loc_of(pk)
+            if (n is None or n.adv_type in (2, None)) and loc and \
+                    haversine_km(self.region_center[0], self.region_center[1], *loc) <= self.region_radius + reach_km:
+                out.add(pk)
+        return out
 
     def learned_report(self) -> dict:
         """The report's learned section: what was learned and how it scored, without the trees
@@ -1386,6 +1492,8 @@ class Analyzer:
                 "history": L.get("history"), "device": L.get("device"),
                 "tau": L["tau"], "rounds": L["rounds"], "n_links": L["n_links"], "n_heard": L["n_heard"],
                 "max_up": L["max_up"], "spread_db": L["spread_in_sample"], "cv": L["cv"], "remote": L.get("remote"),
+                "street_effects": self._street_effects_report(L), "registry": self._registry_cards(),
+                "drift": L.get("drift"), "retrain": L.get("retrain"),
                 "sectors": sectors[:12] + sectors[-12:] if len(sectors) > 24 else sectors}
 
     def _planner_nodes(self, topo) -> dict:
@@ -1485,11 +1593,16 @@ class Analyzer:
         exclude = None
         if self._location_training_blocks:
             exclude = lambda s: LOC.street_block(reach.P, s["lat"], s["lon"]) in self._location_training_blocks
-        return WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned, reach_folds=reach_folds,
-                           nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
-                           base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
-                           radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg(),
-                           exclude=exclude)
+        out = WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned, reach_folds=reach_folds,
+                          nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
+                          base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
+                          radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg(),
+                          exclude=exclude, trained=(self.learned or {}).get("trained") if learned is not None else None,
+                          prospective=self.store.get_state("wardrive_prospective"))
+        state = out.pop("_prospective_state", None)
+        if state is not None:
+            self.persist_out["wardrive_prospective"] = state
+        return out
 
     def _fold_reaches(self, learned, model, pts, main, table, ref) -> dict | None:
         """{fold: coverage.Reach} with the repeater trees and the street trees fitted without that
@@ -1500,7 +1613,8 @@ class Analyzer:
         trees, n1 = learned["trees"], int(sf["n_stage1"])
         out = {}
         for f, v in sf["folds"].items():
-            lf = {**learned, "trees": {**trees, "trees": trees["trees"][:n1] + v["trees"]}, "max_up": v["max_up"]}
+            lf = {**learned, "trees": {**trees, "trees": trees["trees"][:n1] + v["trees"]}, "max_up": v["max_up"],
+                  "street_effects": v.get("street_effects") or {}}
             r = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref, learned=lf)
             r.centre_learned(self.region_radius)
@@ -1701,6 +1815,7 @@ class Analyzer:
         self._timed("evidence", self.evidence)
         live = self._timed("liveness", self.liveness)
         topo = self._timed("topology", self.topology, live)
+        self._topo = topo
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
         self._timed("link_history", self.link_history)

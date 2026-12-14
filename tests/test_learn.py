@@ -249,7 +249,7 @@ class TestLearnedSettings(unittest.TestCase):
         from meshinsight.store import Store
         seen = {}
 
-        def fake_fit(base, links, locs, geo, cfg=None, prior=None, device=None):
+        def fake_fit(base, links, locs, geo, cfg=None, prior=None, device=None, pos_sd=None):
             seen["cfg"] = cfg
             return {"ok": False, "reason": "test"}
         saved = LR.fit, LR.history_baseline
@@ -293,6 +293,27 @@ class TestLinkLayer(unittest.TestCase):
         self.assertFalse(again["fresh"])
         self.assertEqual(again["trees"], out["trees"])
         self.assertEqual(again["applied"], out["applied"])
+
+    def test_position_trust_weighs_short_links_by_their_ends(self):
+        trust = lambda d, sd=0.3: LR.position_trust(d, sd, sd, -30.0, 9.0)
+        self.assertLess(trust(0.3), 0.5)
+        self.assertLess(trust(0.3), trust(1.0))
+        self.assertLess(trust(1.0), trust(10.0))
+        self.assertGreater(trust(10.0), 0.98)
+        self.assertEqual(trust(0.1), trust(0.3))              # the distance law is flat below 300 m
+        self.assertGreater(trust(0.5, 0.02), trust(0.5))      # a node localization.py placed counts more
+        model, pairs, locs = simulate(True)
+        cfg = {**self.CFG, "shadow_nu": None, "rounds": 20}
+        plain = LR.fit(model, pairs, locs, LR.Geo(), cfg)
+        self.assertEqual(plain["cv"]["trust"], {"position_sd_km": None, "mean_weight": 1.0, "under_half": 0})
+        out = LR.fit(model, pairs, locs, LR.Geo(), {**cfg, "position_sd_km": 3.0})
+        self.assertLess(out["cv"]["trust"]["mean_weight"], 1.0)
+        self.assertGreater(out["cv"]["trust"]["under_half"], 0)
+        self.assertNotEqual(out["trees"], plain["trees"])
+        placed = LR.fit(model, pairs, locs, LR.Geo(), {**cfg, "position_sd_km": 3.0}, pos_sd={pk: 0.01 for pk in locs})
+        self.assertGreater(placed["cv"]["trust"]["mean_weight"], out["cv"]["trust"]["mean_weight"])
+        # held-out scores count every link once, whatever its weight in the fit
+        self.assertEqual(out["cv"]["n_links"], plain["cv"]["n_links"])
 
     def test_history_keeps_the_window_physics(self):
         # the window's model saw every node but one; the history adds that node's links
@@ -342,11 +363,14 @@ class TestLinkLayer(unittest.TestCase):
         self.assertEqual(LR.fit({"ok": False}, pairs, locs, LR.Geo())["reason"], "no-radio-model")
 
 
-def street_links(model, locs, level: float, seed: int = 11, n: int = 160):
+def street_links(model, locs, level: float, seed: int = 11, n: int = 160, effects: dict | None = None):
     """Discoveries as wardrive.device_links gives them, drawn from the fitted model: the street
     device sits ``level`` dB over its assumed offset (-20 dB), and loses 12 dB more per decade of
-    distance than a rooftop link (what street clutter does, and what no repeater link shows)."""
+    distance than a rooftop link (what street clutter does, and what no repeater link shows).
+    ``effects``: {repeater: dB} how much better each repeater serves the street than its rooftop
+    links say (its height over the roofs around it, its pattern towards the ground)."""
     rng = random.Random(seed)
+    effects = effects or {}
     P = Proj(50.85, 4.35)
     txs = sorted(t for t in locs if t.startswith("t"))
     out = []
@@ -357,7 +381,8 @@ def street_links(model, locs, level: float, seed: int = 11, n: int = 160):
             if d > 12:
                 continue
             x = math.log10(d) - model["xbar"]
-            eta = model["mu"] + model["tx"].get(t, 0.0) - 20.0 + level + model["beta"] * x - 12.0 * x + rng.gauss(0, 3)
+            eta = (model["mu"] + model["tx"].get(t, 0.0) - 20.0 + level + effects.get(t, 0.0) + model["beta"] * x - 12.0 * x
+                   + rng.gauss(0, 3))
             y, rc = [], []
             att = 4
             for _ in range(att):
@@ -470,6 +495,95 @@ class TestStreetLinks(unittest.TestCase):
             self.assertTrue(math.isfinite(g.predict(row)))
         json.dumps(out, allow_nan=False)
 
+    def test_street_effects_follow_each_repeater(self):
+        """Each repeater serves the street its own way: the street stage learns it from the street
+        links alone, held out by square, and every device link of that repeater carries it."""
+        model, pairs, locs = simulate(True)
+        rng = random.Random(3)
+        txs = sorted(t for t in locs if t.startswith("t"))
+        truth = {t: rng.choice([-9.0, -4.0, 0.0, 4.0, 9.0]) for t in txs}
+        P = Proj(50.85, 4.35)
+        street = street_links(model, locs, level=12.0, n=120, effects=truth)
+        for L in street:
+            L["fold"] = WD.fold_of(P, L["lat"], L["lon"])
+        out = LR.fit(model, pairs, locs, LR.Geo(), self.CFG, device=street)
+        cvd = out["cv"]["device"]
+        eff = cvd["effects"]
+        self.assertTrue(eff["applied"], eff)
+        self.assertGreater(eff["gain_per_link"], 0.1)
+        self.assertIn(eff["prior_db"], [v for v, _ in eff["grid"]])
+        self.assertGreater(cvd["gain_per_link"], cvd["repeater_trees_gain_per_link"] + eff["gain_per_link"] / 2)
+        got = out["street_effects"]
+        self.assertGreater(statistics.correlation([truth[t] for t in txs], [got.get(t, 0.0) for t in txs]), 0.9)
+        self.assertGreater(out["max_up"], 0.0)
+        # served: two repeaters at the same distance differ by their effects, the window does not see them
+        learned = LR.Learned(out)
+        a, b = min(txs, key=lambda t: got.get(t, 0.0)), max(txs, key=lambda t: got.get(t, 0.0))
+        dev = (50.85, 4.35)
+        res = lambda t, h: learned.device_residual(LR.Geo(), dev, locs[t], t, 3.0, h_dev=h, e_node=0.0, loss=None)
+        plain = LR.Learned({**out, "street_effects": {}})
+        for t in (a, b):
+            base = plain.device_residual(LR.Geo(), dev, locs[t], t, 3.0, h_dev=1.5, e_node=0.0, loss=None)
+            self.assertAlmostEqual(res(t, 1.5), max(-LR.CLAMP_DB, min(LR.CLAMP_DB, base + got[t])), places=9)
+        self.assertLess(res(a, 1.5), res(b, 1.5))
+        self.assertEqual(res(a, 6.0), plain.device_residual(LR.Geo(), dev, locs[a], a, 3.0, h_dev=6.0, e_node=0.0, loss=None))
+        # each fold's pings are scored with the effects fitted without that fold
+        folds = out["street_folds"]["folds"]
+        self.assertTrue(all("street_effects" in v for v in folds.values()))
+        self.assertTrue(any(v["street_effects"] != got for v in folds.values()))
+        json.dumps(out, allow_nan=False)
+        # without repeater-specific service, the effects stay small
+        flat = street_links(model, locs, level=12.0, n=120)
+        for L in flat:
+            L["fold"] = WD.fold_of(P, L["lat"], L["lon"])
+        quiet = LR.fit(model, pairs, locs, LR.Geo(), self.CFG, device=flat)
+        self.assertLess(statistics.fmean(abs(v) for v in quiet["street_effects"].values()) if quiet["street_effects"] else 0.0, 1.5)
+        # switched off, the stage is the one before 2.54
+        off = LR.fit(model, pairs, locs, LR.Geo(), {**self.CFG, "street_effect_grid": None}, device=street)
+        self.assertNotIn("effects", off["cv"]["device"])
+        self.assertEqual(off["street_effects"], {})
+
+    def ping(self, ts, lat, lon, heard, ext=False):
+        hears = [{"kind": "echo", "hop": hop, "pubkey": None, "snr": snr, "rssi": None, "remote_snr": None} for hop, snr in heard]
+        return {"id": ts, "type": "TX", "ts": ts, "lat": lat, "lon": lon, "contributor": "brumesh", "contact": "0A0B0C0D",
+                "external_antenna": int(ext), "radio_freq": None, "noisefloor": -115.0, "ok": int(bool(heard)), "hears": hears}
+
+    def test_tx_echoes_become_street_links(self):
+        # A and A2 share the prefix "aa"; B is alone on "bb"; C ("cc") never echoes anything
+        A, A2, B, C = "aa" + "1" * 62, "aa" + "2" * 62, "bb" + "3" * 62, "cc" + "4" * 62
+        locs = {A: (50.852, 4.352), A2: (50.98, 4.60), B: (50.86, 4.37), C: (50.851, 4.351)}
+        here = (50.850, 4.350)
+        samples = [self.ping(1000, *here, [("aa", 4.0), ("bb", 12.0)]),
+                   self.ping(1100, 50.8501, 4.3501, [("bb", 2.0)]),
+                   self.ping(1200, 50.8502, 4.3502, []),
+                   # midway between A and A2: "aa" cannot be told apart, so neither gets this ping
+                   self.ping(1300, 50.916, 4.476, [("aa", -3.0)])]
+        links = WD.device_links(samples, locs, center=(50.85, 4.35), radius_km=40, band=None, cfg={"disc_min_km": 12.0})
+        by = {(L["tx"], round(L["lat"], 2)): L for L in links}
+        a, b = by[(A, 50.85)], by[(B, 50.85)]
+        self.assertEqual((a["y"], a["att"], a["succ"], a["sources"]), ([4.0], 3, 1, {"disc": 0, "tx": 3}))
+        self.assertEqual((b["y"], b["rc"], b["att"], b["succ"]), ([2.0], [12.0], 3, 2))   # pinned, no RSSI: a lower bound
+        self.assertNotIn(C, {L["tx"] for L in links})              # never echoed: it takes no attempt
+        self.assertNotIn(A2, {L["tx"] for L in links})
+        far = [L for L in links if L["lat"] > 50.9]
+        self.assertEqual({L["tx"] for L in far}, {B})              # the ambiguous ping still fails B
+        self.assertEqual((far[0]["att"], far[0]["succ"]), (1, 0))
+        # without the TX door only discoveries count: nothing here
+        self.assertEqual(WD.device_links(samples, locs, center=(50.85, 4.35), radius_km=40, band=None,
+                                         cfg={"street_tx": False}), [])
+        # the radio model decides between candidates: here it says A2 is the likelier one
+        pick = WD.device_links(samples, locs, center=(50.85, 4.35), radius_km=40, band=None,
+                               score=lambda pk, d: 1.0 if pk == A2 else 0.01)
+        self.assertIn(A2, {L["tx"] for L in pick})
+        # discoveries and pings of one square share one link; recency weights halve every half-life
+        disc = self.disc(1050, *here, [(A, 6.0, -100.0)])
+        both = WD.device_links(samples + [disc], locs, center=(50.85, 4.35), radius_km=40, band=None,
+                               now=1000 + 30 * 86400, cfg={"street_half_life_days": 30.0})
+        a = next(L for L in both if L["tx"] == A and L["lat"] < 50.9)
+        self.assertEqual((a["sources"], sorted(a["y"])), ({"disc": 1, "tx": 3}, [4.0, 6.0]))
+        self.assertAlmostEqual(a["w_time"], 0.5, places=3)
+        self.assertEqual(next(L for L in links if L["tx"] == A)["w_time"], 1.0)
+
     def test_street_links_split_by_fold(self):
         locs = {self.A: (50.852, 4.352)}
         samples = [self.disc(1000 + 60 * k, 50.850 + 0.0001 * k, 4.350, [(self.A, 5.0, -100.0)]) for k in range(4)]
@@ -577,6 +691,44 @@ class TestFieldGate(unittest.TestCase):
         out = WD.evaluate(pings, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
                           center=self.center, radius_km=15, band=None, now=NOW, reach_learned=plain)["learned"]
         self.assertTrue(out["applied"], out)
+
+    def test_prospective_pings_judge_physics_and_layer(self):
+        """Pings after the layer's training are recorded once each, with what both pipelines
+        predicted, and decide between them paired; a layer that loses that way stops serving."""
+        pings = self.pings(600, residual=True)
+        trained = NOW - 3 * 86400
+        out = self.evaluate(pings)
+        self.assertNotIn("prospective", out)                          # no training time, nothing is prospective
+        run = lambda state, ps=pings: WD.evaluate(ps, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0,
+                                                  spread_db=6.0, center=self.center, radius_km=15, band=None, now=NOW,
+                                                  reach_learned=self.learned, trained=trained, prospective=state)
+        first = run(None)
+        pro, state = first["prospective"], first["_prospective_state"]
+        after = [p for p in pings if p["ts"] > trained and not p["external_antenna"]]
+        self.assertEqual(pro["n"], len(after))
+        self.assertEqual(pro["added"], len(after))
+        self.assertTrue(all(r["ts"] > trained for r in state["rows"]))
+        self.assertEqual(set(state["shift"]), {"physical", "learned"})
+        # the world follows the layer: it wins the pings it never saw
+        self.assertLess(pro["learned"]["log_loss"], pro["physical"]["log_loss"])
+        self.assertLess(pro["difference"], 0)
+        self.assertEqual(pro["verdict"], "learned")
+        self.assertEqual(first["learned"]["prospective"], "learned")
+        self.assertTrue(first["learned"]["applied"])
+        self.assertNotIn("sim", json.dumps(pro))
+        # the next run adds nothing it already holds, and reads the offsets of the run before
+        again = run(state)
+        self.assertEqual((again["prospective"]["n"], again["prospective"]["added"]), (pro["n"], 0))
+        # pings of a world where the layer is wrong, recorded earlier: the paired verdict turns,
+        # and the layer stops serving handhelds although its held-out folds still favour it
+        bad = {**state, "rows": [{**r, "id": "x" + r["id"], "pl": round(1.0 - r["pl"], 5)} for r in state["rows"]] * 3}
+        veto = run(bad)
+        self.assertEqual(veto["prospective"]["verdict"], "physical")
+        self.assertFalse(veto["learned"]["applied"])
+        self.assertEqual(veto["learned"]["reason"], "prospective-regression")
+        # too few pings never decide
+        few = run(None, pings[:80])["prospective"]
+        self.assertEqual(few["verdict"], "undecided")
 
     def test_one_drive_still_gets_held_out_folds(self):
         # one phone, one afternoon: folds by contributor and day would hold a single fold

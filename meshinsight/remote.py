@@ -29,9 +29,9 @@ APP, FUNCTION = "brumesh-learned", "fit"
 PLAN_FUNCTION = "plan_sites"
 
 
-def job(base: dict, links: list, locs: dict, geo, cfg: dict, device) -> bytes:
+def job(base: dict, links: list, locs: dict, geo, cfg: dict, device, pos_sd=None) -> bytes:
     """learn.fit's arguments, as the remote function reads them."""
-    data = {"version": __version__, "args": (base, links, locs, geo, cfg), "kwargs": {"device": device}}
+    data = {"version": __version__, "args": (base, links, locs, geo, cfg), "kwargs": {"device": device, "pos_sd": pos_sd}}
     return zlib.compress(pickle.dumps(data, protocol=pickle.HIGHEST_PROTOCOL), 6)
 
 
@@ -60,13 +60,13 @@ def read_result(raw: bytes) -> dict | None:
 
 
 def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider: str = "modal",
-        app: str | None = None) -> dict | None:
+        app: str | None = None, pos_sd: dict | None = None) -> dict | None:
     """learn.fit run remotely, or None (the caller then trains locally). ``provider``: ``worker``
     (a trusted compute worker, compute/offload.py), ``modal``, or both in order: "worker,modal"."""
     for name in (part.strip() for part in provider.split(",")):
         if name == "worker":
             from .compute import offload
-            raw = offload.run("learned-fit-v1", job(base, links, locs, geo, cfg, device), resource="any",
+            raw = offload.run("learned-fit-v1", job(base, links, locs, geo, cfg, device, pos_sd), resource="any",
                               needs={"memory_mb": 4096}, priority=10, runtime=3600)
             try:
                 out = read_result(raw) if raw is not None else None
@@ -74,7 +74,7 @@ def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider
                 print(f"[learned] worker result refused: {exc!r}", file=sys.stderr)
                 out = None
         elif name == "modal":
-            out = _fit_modal(base, links, locs, geo, cfg, device, app)
+            out = _fit_modal(base, links, locs, geo, cfg, device, app, pos_sd)
         else:
             print(f"[learned] unknown remote {name!r}", file=sys.stderr)
             continue
@@ -84,14 +84,14 @@ def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider
     return None
 
 
-def _fit_modal(base, links, locs, geo, cfg, device, app):
+def _fit_modal(base, links, locs, geo, cfg, device, app, pos_sd=None):
     try:
         import modal
     except ImportError:
         print("[learned] remote training needs the modal package (pip install .[remote])", file=sys.stderr)
         return None
     try:
-        payload = job(base, links, locs, geo, cfg, device)
+        payload = job(base, links, locs, geo, cfg, device, pos_sd)
         raw = modal.Function.from_name(app or os.environ.get("BRUMESH_MODAL_APP", APP), FUNCTION).remote(payload)
         return read_result(raw)
     except Exception as exc:      # any failure of the remote side falls back to the local card

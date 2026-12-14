@@ -45,7 +45,7 @@ def setUpModule():
         raise unittest.SkipTest("NumPy is not installed")
 
 
-def scene(learned=True, clutter=True, field=False, seed=23):
+def scene(learned=True, clutter=True, field=False, seed=23, street=False):
     terrain = Terrain({**json.loads((ROOT / "brussels-eudem.json").read_text(encoding="utf-8")), "mhz": 869.6})
     cl = Clutter(json.loads((ROOT / "brussels-clutter.json").read_text(encoding="utf-8"))) if clutter else None
     rng = random.Random(seed)
@@ -57,6 +57,9 @@ def scene(learned=True, clutter=True, field=False, seed=23):
         payload = {"ok": True, "applied": True, "tau": 3.5, "max_up": 7.0, "features": [], "device_shift": -0.7,
                    "trees": {"features": [], "base": 0.4, "trees": TREES},
                    "te": {pk: [round(rng.gauss(0, 3), 2) if rng.random() < 0.7 else None for _ in range(8)] for pk in nodes}}
+        if street:      # trained on street links: each repeater's street effect joins its device links
+            payload.update(device={"heard": 40, "street_applied": True},
+                           street_effects={pk: round(rng.uniform(-8, 8), 2) for pk in nodes if rng.random() < 0.8})
     fld = None
     if field:
         fld = {"step_km": 0.5, "bandwidth_km": 0.4, "columns": ["i", "j", "logit"],
@@ -147,6 +150,26 @@ class TestEngine(unittest.TestCase):
         for device in ("street", "window", "roof"):
             expected = [R.probability(lat, lon, device, 5)[0] for lat, lon in pts]
             self.assertGreater(max(expected), 0.2)
+            for B in BACKENDS:
+                with self.subTest(backend=B.name, device=device):
+                    got = ArrayReach(B, R).probability([p[0] for p in pts], [p[1] for p in pts], device, 5)
+                    for g, e in zip(got, expected):
+                        self.assertAlmostEqual(float(g), e, delta=2e-4 if B.gpu else 1e-7)
+
+    def test_points_match_with_street_effects(self):
+        R, rng = scene(street=True)
+        plain, _ = scene()
+        self.assertTrue(R.learned.street_effects)
+        P = Proj(*CENTER)
+        pts = [P.ll(rng.uniform(-16, 16), rng.uniform(-16, 16)) for _ in range(40)]
+        from meshinsight.fastgrid import ArrayReach
+        for device in ("street", "window"):
+            expected = [R.probability(lat, lon, device, 5)[0] for lat, lon in pts]
+            base = [plain.probability(lat, lon, device, 5)[0] for lat, lon in pts]
+            if device == "street":
+                self.assertNotEqual(expected, base)
+            else:                          # above the street gate: the effects stay out
+                self.assertEqual(expected, base)
             for B in BACKENDS:
                 with self.subTest(backend=B.name, device=device):
                     got = ArrayReach(B, R).probability([p[0] for p in pts], [p[1] for p in pts], device, 5)

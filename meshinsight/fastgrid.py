@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 
 from . import clutter as CL
-from .learn import CLAMP_DB, NEAR_KM, PATH_SAMPLES, PATH_STEP_KM, SECTORS
+from .learn import CLAMP_DB, NEAR_KM, PATH_SAMPLES, PATH_STEP_KM, SECTORS, STREET_GATE_M
 from .planner import P_FLOOR
 from .terrain import EARTH_M, MAX_LOSS_DB, REPEATER_HEIGHT_M
 
@@ -498,6 +498,9 @@ class ArrayReach:
                 if v:
                     te[k] = [np.nan if x is None else x for x in v]
             self.te = xp.asarray(te)
+        self.seff = None
+        if L.applied and L.street_effects:
+            self.seff = xp.asarray(np.array([L.street_effects.get(pk, 0.0) for pk in self.pk] or [0.0], dtype=np.float64))
 
     # ------------------------------------------------------------------ pieces
     def offsets(self, lat, lon, device: str):
@@ -577,7 +580,10 @@ class ArrayReach:
             ha = ca = hb = cb = cov = hts = near_a = near_b = xp.full(n, xp.nan)
         X = xp.stack([xp.log10(xp.maximum(d, 0.05)), raw, xp.full(n, float(h_dev)), self.ntx[ni], xp.zeros(n), te_tx,
                       xp.full(n, xp.nan), ha, ca, hb, cb, cov, hts, near_a, near_b], axis=1)
-        return xp.clip(self.trees.predict(X) + shift, -CLAMP_DB, CLAMP_DB)
+        out = self.trees.predict(X) + shift
+        if self.seff is not None and h_dev <= STREET_GATE_M:       # the repeaters' street effects, gated like the street trees
+            out = out + self.seff[ni]
+        return xp.clip(out, -CLAMP_DB, CLAMP_DB)
 
     def link_loss(self, lat, lon, ni, d, height: float, exact: bool = False):
         """(loss after the learned residual, raw terrain loss) for each pair, as Reach.link_loss;

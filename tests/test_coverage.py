@@ -274,6 +274,24 @@ class TestJavaScriptParity(unittest.TestCase):
             for dev, p in py["by_device"].items():
                 self.assertAlmostEqual(js["byDevice"][dev], p, delta=6e-4)
             self.assertEqual([b["pk"] for b in js["best"]], [b["pk"] for b in py["best"]])
+        # trained on street links, each repeater carries its street effect: the street handheld
+        # moves, the window and the roof (above learn.STREET_GATE_M) do not
+        street = {**report["coverage"]["learned"], "device": {"heard": 40, "street_applied": True},
+                  "street_effects": {pk: round(rng.uniform(-8, 8), 2) for pk in nodes if rng.random() < 0.8}}
+        report2 = {**report, "coverage": {**report["coverage"], "learned": street}}
+        expected2 = [C.reach_from_report(report2, lat, lon, e["device"]) for (lat, lon), e in zip(points, expected)]
+        moved = [a["by_device"]["street"] != b["by_device"]["street"] for a, b in zip(expected, expected2)]
+        self.assertTrue(any(moved))
+        for a, b in zip(expected, expected2):
+            self.assertEqual(a["by_device"]["roof"], b["by_device"]["roof"])
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "in.json").write_text(json.dumps({"planner": report2["planner"], "coverage": report2["coverage"],
+                                                         "points": [[lat, lon, e["device"]] for (lat, lon), e in zip(points, expected2)]}))
+            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+        for js, py in zip(json.loads(out.stdout), expected2):
+            for dev, p in py["by_device"].items():
+                self.assertAlmostEqual(js["byDevice"][dev], p, delta=6e-4)
 
 
 if __name__ == "__main__":
