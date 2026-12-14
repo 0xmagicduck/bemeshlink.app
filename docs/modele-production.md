@@ -118,7 +118,7 @@ Chaque entraînement ajoute une fiche à `model_registry` dans le magasin (90 de
                                                ▼
                          analyze (toutes les 15 min)
                                                │
-          réentraînement si 24 h écoulées ou liens rue +20 %
+   réentraînement si 24 h écoulées, liens rue +20 % ou physique dérivée de 3 dB
                                                │
                plis par carrés de 1,5 km : gain > min_gain ?
                                                │
@@ -131,6 +131,7 @@ Chaque entraînement ajoute une fiche à `model_registry` dans le magasin (90 de
 ```
 
 - **Réentraînement.** Toutes les `retrain_hours` (24 h), ou plus tôt quand les liens rue ont grandi de `retrain_device_growth` (20 %). Une nouvelle campagne de wardriving entre donc dans le modèle le jour même.
+- **Réentraînement sur dérive.** L'étage rue est un résidu du modèle physique de son entraînement, or ce modèle est réajusté à chaque run sur les liens des observateurs. À l'entraînement, `learn.street_anchor` note pour chaque répéteur mesuré en rue le SNR moyen que donne la physique à la distance médiane de ses liens. À chaque run, `learn.street_drift` mesure de combien ce niveau a bougé. Au-delà de `retrain_drift_db` (3 dB en moyenne quadratique), la couche est réentraînée, au plus une fois toutes les `retrain_min_hours` (6 h). Le rapport publie la dérive courante (`learned.drift`) et la raison du dernier entraînement (`learned.retrain`, aussi sur chaque fiche du registre). C'est la réponse à l'instabilité mesurée en production (section 8).
 - **Montée en puissance automatique.** Plus il y a de relevés, plus l'étage rue et les effets par répéteur s'écartent de l'a priori des observateurs, grâce au rétrécissement. Aucun poids n'est fixé à la main entre les deux sources.
 - **Retour arrière automatique.** Si le réseau change et que la couche se met à prédire moins bien que la physique sur les nouveaux pings, le veto prospectif la désactive pour les handhelds, jusqu'à ce que les pings suivants renversent le verdict.
 - **Changement de version.** `learn.VERSION` passe à 7 : le premier run après le déploiement réentraîne la couche au lieu de relire l'ancienne.
@@ -155,6 +156,8 @@ Clés du bloc `learned` :
 |---|---|---|
 | `street_effect_grid` | `[3, 6, 10]` | A priori (dB) essayés pour les effets par répéteur ; vide : pas d'effet, comme avant la 2.54 |
 | `position_sd_km` | `null` | Active la pondération par confiance de position (section 3.4) |
+| `retrain_drift_db` | `3.0` | Dérive (dB, moyenne quadratique) de la physique sous les liens rue qui déclenche un réentraînement ; `null` : jamais |
+| `retrain_min_hours` | `6.0` | Délai minimal entre deux réentraînements dus à la seule dérive |
 
 ## 6. Exploitation
 
@@ -162,7 +165,8 @@ Clés du bloc `learned` :
 
 | Champ | Lecture |
 |---|---|
-| `learned.device.sources` | Tentatives rue par source. Les `tx` doivent dominer dès que les pings sont réguliers. |
+| `learned.device.sources` | Tentatives rue par source (`disc`, `tx`). Le 14 décembre, il n'y avait presque que des discoveries (section 8). |
+| `learned.drift`, `learned.retrain` | Dérive de la physique depuis l'entraînement ; raison du dernier entraînement (`first`, `version`, `schedule`, `growth`, `drift`) |
 | `learned.cv.device.gain_per_link`, `learned.cv.device.effects` | Gain hors échantillon de l'étage rue ; a priori retenu et gain des effets |
 | `learned.street_effects` | Répéteurs de la région classés par effet. Un effet de −10 dB ou moins signale souvent une installation à vérifier (antenne, câble, masque). |
 | `wardrive.prospective` | `verdict`, `n_effective`, `difference` (négatif : la couche gagne), `se` |
@@ -171,7 +175,8 @@ Clés du bloc `learned` :
 
 ```bash
 jq '.wardrive.prospective | {verdict, n_effective, difference, se}' site/report.json
-jq '.learned.registry[-5:][] | {trained, applied, links, street}' site/report.json
+jq '.learned.registry[-5:][] | {trained, trigger, drift_db, applied, street}' site/report.json
+jq '.learned | {drift, retrain}' site/report.json
 jq '.learned.street_effects[:10]' site/report.json
 ```
 
@@ -181,15 +186,36 @@ Un verdict `physical` mérite une enquête : répéteur déplacé, changement de
 
 Le modèle apprend de ce qu'on mesure. Quelques règles en tirent le plus :
 
-- **Activer les pings `TX` automatiques.** Chaque ping produit des succès *et* des échecs pour tous les répéteurs proches, alors qu'une discovery ne produit que des succès.
+- **Activer les pings `TX` automatiques, en plus des discoveries.** Un ping mesure exactement l'événement servi par la carte : le répéteur a répété le message et la répétition est revenue. Une discovery n'est comptée comme échec qu'en supposant qu'un répéteur qui répond aux discoveries aurait répondu s'il l'avait entendue. Le 14 décembre, il y avait 8 pings `TX` pour 1 403 discoveries sur 30 jours : l'apport des échos `TX` reste à venir.
 - **Varier les carrés.** Les plis sont des carrés de 1,5 km : dix passages dans le même carré valent moins qu'un passage dans dix carrés.
 - **Aller aussi là où ça ne passe pas.** Les zones mortes sont celles où la physique se trompe le plus, et le `Field` ne les apprend que si on y mesure.
 - **Déclarer l'antenne externe.** Une antenne de voiture a son propre niveau (`external_antenna`) ; non déclarée, elle fausse le décalage du handheld.
 - **Repasser régulièrement.** Les poids de récence oublient en quelques semaines : une zone mesurée une fois en septembre ne pèse presque plus en décembre.
 
-## 8. Limites et suite
+## 8. Ce que disent les données de production (14 décembre 2026)
 
-- **Validation.** Les nouveautés ont été validées sur des données simulées et par les tests (`tests/test_learn.py`, `test_fastgrid.py`, `test_coverage.py`, `test_learnfast.py`, `test_remote.py`). Les données de production n'étaient pas accessibles pendant le développement : le premier mois de `wardrive.prospective` et de `learned.registry` en production fera office de mesure réelle.
+Lu dans le `report.json` publié par `bemeshlink.app` (version 2.53.3, instance nationale), après le développement des sections 3.1 à 3.6.
+
+**Le volume de wardriving.** 1 818 relevés en 30 jours, par 4 contributeurs : 1 403 `DISC`, 398 `RX`, **8 `TX`**. Ils forment 931 pings, dont 592 avec une antenne externe : seulement 244 pings handheld effectifs. Le dernier envoi datait de 2,8 jours. L'étage rue compte 22 902 liens sur 38 répéteurs, dont seulement 800 entendus (3,5 %).
+
+**Ce qui marche.** Le décalage du handheld est appliqué (+5,2 dB). La correction locale (`Field`) fait passer le log loss hors échantillon de 0,545 à 0,508. Sur les liens des observateurs, l'étage 1 fait passer l'AUC de 0,926 à 0,987 et l'erreur quadratique du SNR des liens entendus de 24,9 à 17,8 dB. Ces 25 dB d'erreur sous la physique confirment le bruit des données des observateurs (attribution, positions).
+
+**Ce qui ne marche pas encore.** La couche apprise ne sert pas les handhelds (`no-gain` : log loss de 0,564 contre 0,545 pour la physique sur les pings mis de côté). Surtout, sa décision n'est pas stable :
+
+- en 6,7 jours d'historique horaire, elle a basculé **4 fois** entre « appliquée » et « non appliquée » ;
+- sur les **mêmes** 931 pings, le log loss de la couche varie de 0,43 à 0,65 d'un run à l'autre (écart type 0,060), contre 0,014 pour la physique ;
+- une bascule survient **sans réentraînement** : avec la même couche, le décalage du handheld passe de 14,6 à 5,7 dB en 10 heures, et la couche passe de gagnante (0,446) à perdante (0,542) ;
+- sur ces 69 runs, l'avantage de la couche suit le décalage de la physique (corrélation de −0,87).
+
+Le modèle physique est réajusté à chaque run sur les liens des observateurs, et ses niveaux bougent de plusieurs dB d'un jour à l'autre. L'étage rue, appris comme un résidu de la physique d'un jour donné, devient faux quand elle bouge. C'est exactement la fragilité des données des observateurs. Deux réponses dans la 2.54 : le **réentraînement sur dérive** (section 4) garde la couche cohérente avec la physique qu'elle corrige, et le **verdict prospectif** (section 3.5) décide sur 30 jours de pings plutôt que sur un seul run.
+
+**Les effets par répéteur sont justifiés.** Le biais de SNR en rue publié par répéteur (`wardrive.snr.repeaters`, 27 répéteurs avec au moins 5 mesures) varie bien plus que son incertitude : écart type entre répéteurs de **5,4 dB** à la descente et **6,0 dB** à la montée (DerSimonian–Laird ; Q = 345 pour 26 degrés de liberté), avec des biais de 0 à +25 dB. Une part de cet écart vient du répéteur lui-même (installation, antenne), que les arbres ne pouvaient pas apprendre. La grille d'a priori (3, 6 et 10 dB) encadre cette valeur.
+
+**À vérifier après le déploiement.** Que `learned.cv.device.effects.applied` vaut `true`, que `learned.retrain.trigger` ne vaut pas `drift` à chaque run (sinon relever `retrain_drift_db`), et que `wardrive.prospective` atteint 100 pings effectifs, ce qui demandera plusieurs semaines au rythme actuel.
+
+## 9. Limites et suite
+
+- **Validation.** Les nouveautés ont été validées sur des données simulées et par les tests (`tests/test_learn.py`, `test_fastgrid.py`, `test_coverage.py`, `test_learnfast.py`, `test_remote.py`). Le rapport public de production a servi à vérifier les hypothèses (section 8), mais les relevés bruts (`wardrive.db`) restent privés : la couche n'a pas été réentraînée sur eux. Le premier mois de `wardrive.prospective` et de `learned.registry` en production fera office de mesure réelle.
 - **Collisions de préfixe.** Elles restent possibles quand deux répéteurs proches partagent un préfixe et ont des scores voisins. Ces échos sont écartés plutôt que devinés.
 - **Biais des routes.** Les relevés suivent les routes. Le `Field` et les effets ne corrigent que là où l'on passe.
 - **Pistes suivantes.** Proposer les carrés où une mesure apporterait le plus d'information (apprentissage actif), et apprendre des effets de rue par secteur d'antenne quand un répéteur aura assez de relevés tout autour de lui.

@@ -58,7 +58,7 @@ import statistics
 from collections import Counter, defaultdict
 
 from . import ml
-from .radio import SQRT2, _link_posterior, _silent_moments, p_open
+from .radio import SQRT2, _link_posterior, _silent_moments, mean_snr, p_open
 from .terrain import HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
 
 VERSION = 7                      # 7: TX echoes as street links, per-repeater street effects
@@ -97,6 +97,8 @@ DEFAULTS = {
     "street_bags": 1,            # street ensembles averaged over seeds; 3 and 5 gained nothing on
                                  # 2026-12-06 -> 07 held out, and every bag adds trees to each map
     "retrain_device_growth": 0.2,  # retrain early once the device links grew by this share
+    "retrain_drift_db": 3.0,     # retrain early once the physics under the street links moved this much (street_drift)
+    "retrain_min_hours": 6.0,    # but never twice within this many hours for drift alone
     "shadow_nu": SHADOW_NU,      # Student-t shadowing of heard links (None: Gaussian, as before 2.22)
     "position_sd_km": None,      # km: spread of a declared node position, to weigh repeater links by position_trust
                                  # (0.3 is a typical value). Off by default: on simulated meshes with 400 m position
@@ -637,6 +639,37 @@ def device_levels(dev, dev_base, F, idx, stats, rho, pi, e, model, prior_db: flo
             a[1] += w
         lvl = {x: a[0] / (a[1] + t2 / (prior_db * prior_db)) for x, a in acc.items()}
     return lvl
+
+
+def street_anchor(model: dict, device: list) -> dict:
+    """{pk: [d_km, dB, links]} for each repeater the street links name: the physics' mean SNR at
+    the median distance of its links (radio.mean_snr, its own effect, no device level), when the
+    street stage was fitted. The stage is a residual over that physics: street_drift reads how far
+    the radio model, refitted every run on the repeater links, has moved from it since."""
+    by = defaultdict(list)
+    for L in device or ():
+        if L.get("d") is not None:
+            by[L["tx"]].append(float(L["d"]))
+    tx = model.get("tx") or {}
+    return {pk: [round(statistics.median(ds), 3), round(mean_snr(model, statistics.median(ds), tx.get(pk, 0.0)), 2), len(ds)]
+            for pk, ds in by.items()}
+
+
+def street_drift(model: dict, anchor: dict | None) -> dict | None:
+    """How far the physics under the street links moved since street_anchor: the link-weighted
+    mean and root mean square of each repeater's change (dB), and the largest; None without an
+    anchor. The street trees and effects were fitted against the old values, so past a few dB
+    their residuals no longer describe the street (analysis retrains then)."""
+    if not isinstance(anchor, dict) or not anchor:
+        return None
+    tx = model.get("tx") or {}
+    rows = [(mean_snr(model, d, tx.get(pk, 0.0)) - level, n) for pk, (d, level, n) in anchor.items() if n > 0]
+    sw = sum(n for _, n in rows)
+    if not sw:
+        return None
+    return {"repeaters": len(rows), "mean_db": round(sum(v * n for v, n in rows) / sw, 2),
+            "rms_db": round(math.sqrt(sum(v * v * n for v, n in rows) / sw), 2),
+            "max_db": round(max(abs(v) for v, _ in rows), 2)}
 
 
 EFFECT_STEP_DB = 6.0             # largest Newton step of a street level or effect in one sweep

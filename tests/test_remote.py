@@ -160,6 +160,76 @@ class TestAnalysisFallback(unittest.TestCase):
         self.assertEqual(out, {"ok": False, "reason": "local"})
 
 
+class TestRetrainTriggers(unittest.TestCase):
+    """The stored layer serves until it is due, the street links grew, or the physics under the
+    street links moved: the street stage is a residual over the radio model of its training."""
+    PK = "a" * 64
+
+    def learned(self, state, tx_eff, now):
+        from meshinsight.analysis import Analyzer
+        from meshinsight.store import Store
+        fits = []
+
+        def local_fit(base, links, locs, geo, cfg=None, device=None, pos_sd=None):
+            fits.append(1)
+            return {"ok": True, "applied": True, "reason": "applied", "version": LR.VERSION, "tau": base["tau"],
+                    "device": {"links": len(device)}}
+        device = [{"tx": self.PK, "rx": f"wd:0:{k}:0", "d": 2.0 + 0.1 * k} for k in range(30)]
+        with Patched(fit=local_fit, history_baseline=lambda model, links, **kw: {"tau": model["tau"], "new_nodes": 0}), \
+                tempfile.TemporaryDirectory() as tmp:
+            st = Store(Path(tmp) / "m.db")
+            if state:
+                st.put_state("learned", state)
+            an = Analyzer.__new__(Analyzer)
+            an.cfg = {"learned": {}}
+            an.store, an.persist_out, an.now, an.bw = st, {}, now, 62.5
+            link = {"tx": self.PK, "rx": "b" * 64, "d": 4.2, "y": [5.0] * 12, "rc": [], "att": None, "succ": None,
+                    "kinds": ["obs"]}
+            an.radio = {"model": {"ok": True, "tau": 8.0, "mu": -35.7, "beta": -23.9, "xbar": 1.46, "c": -12.8,
+                                  "tx": {self.PK: tx_eff}}, "links": [link]}
+            an.terrain_links = an.clutter_links = None
+            an.dist = lambda tx, rx: 5.0
+            an._link_terrain = lambda links: None
+            an.loc_of = lambda pk: (50.85, 4.35)
+            an._device_links = lambda: (device, {self.PK: (50.85, 4.35)})
+            out = an.learned_model()
+            saved = an.persist_out.get("learned")
+            st.close()
+        return out, bool(fits), saved
+
+    def test_drift_retrains_once_it_is_large_and_old_enough(self):
+        out, fit, state = self.learned(None, 0.0, NOW)
+        self.assertTrue(fit)
+        self.assertEqual(out["retrain"]["trigger"], "first")
+        d, level, n = state["payload"]["street_anchor"][self.PK]
+        self.assertEqual((d, n), (3.45, 30))                          # median distance of the street links
+        self.assertNotIn("drift", state["payload"])
+        # same physics: the stored layer serves, with no drift
+        out, fit, _ = self.learned(state, 0.0, NOW + 8 * 3600)
+        self.assertFalse(fit)
+        self.assertEqual(out["drift"]["rms_db"], 0.0)
+        # the repeater's effect moved 5 dB: past retrain_drift_db and retrain_min_hours, retrain
+        out, fit, again = self.learned(state, 5.0, NOW + 8 * 3600)
+        self.assertTrue(fit)
+        self.assertEqual(out["retrain"], {"trigger": "drift", "drift": {"repeaters": 1, "mean_db": 5.0, "rms_db": 5.0,
+                                                                        "max_db": 5.0}})
+        self.assertAlmostEqual(again["payload"]["street_anchor"][self.PK][1], level + 5.0, places=2)
+        # too soon after the last training: the drift is reported, the layer kept
+        out, fit, _ = self.learned(state, 5.0, NOW + 2 * 3600)
+        self.assertFalse(fit)
+        self.assertEqual(out["drift"]["rms_db"], 5.0)
+        # small drift: only the schedule retrains
+        out, fit, _ = self.learned(state, 1.0, NOW + 20 * 3600)
+        self.assertFalse(fit)
+        out, fit, _ = self.learned(state, 1.0, NOW + 25 * 3600)
+        self.assertEqual((fit, out["retrain"]["trigger"]), (True, "schedule"))
+        # a layer without an anchor (before 2.54) keeps its schedule
+        old = {**state, "payload": {k: v for k, v in state["payload"].items() if k != "street_anchor"}}
+        out, fit, _ = self.learned(old, 5.0, NOW + 8 * 3600)
+        self.assertFalse(fit)
+        self.assertIsNone(out["drift"])
+
+
 class TestModelRegistry(unittest.TestCase):
     """Every training of the learned layer leaves one card in the store: what it was fed and how
     it scored held out, never a tree, a position or a contributor."""

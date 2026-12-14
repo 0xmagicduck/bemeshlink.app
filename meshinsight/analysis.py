@@ -1272,14 +1272,24 @@ class Analyzer:
             return {"ok": False, "reason": "no-radio-model"}
         device, dev_locs = self._device_links()
         prior = self.store.get_state("learned")
-        had = ((prior.get("payload") or {}).get("device") or {}).get("links", 0) if isinstance(prior, dict) else 0
+        payload = prior.get("payload") if isinstance(prior, dict) else None
+        had = ((payload or {}).get("device") or {}).get("links", 0) if isinstance(payload, dict) else 0
         grown = len(device) >= 20 and len(device) >= (1.0 + float(o["retrain_device_growth"])) * had + 20
-        if (isinstance(prior, dict) and prior.get("version") == LR.VERSION and isinstance(prior.get("payload"), dict)
-                and isinstance(prior.get("trained"), (int, float)) and not grown
-                and 0 <= self.now - prior["trained"] < float(o["retrain_hours"]) * 3600):
-            out = {**prior["payload"], "fresh": False, "trained": prior["trained"]}
+        # the street stage is a residual over the physics it was fitted on: once the radio model,
+        # refitted every run on the repeater links, moved far from it, the stored layer is stale
+        drift = LR.street_drift(model, payload.get("street_anchor")) if isinstance(payload, dict) else None
+        age = self.now - prior["trained"] if isinstance(prior, dict) and isinstance(prior.get("trained"), (int, float)) else None
+        drifted = bool(drift and o.get("retrain_drift_db") and drift["rms_db"] > float(o["retrain_drift_db"])
+                       and age is not None and age >= float(o.get("retrain_min_hours") or 0.0) * 3600)
+        if isinstance(payload, dict) and prior.get("version") == LR.VERSION and age is not None and not grown \
+                and not drifted and 0 <= age < float(o["retrain_hours"]) * 3600:
+            out = {**payload, "fresh": False, "trained": prior["trained"], "drift": drift}
             out["tau"] = round(model["tau"] * float(out.get("tau_ratio") or 1.0), 3)
             return out
+        if not isinstance(payload, dict) or prior.get("version") != LR.VERSION or age is None:
+            trigger = "first" if not isinstance(prior, dict) else "version"
+        else:
+            trigger = "growth" if grown else ("drift" if drifted else "schedule")
         since = self.now - float(o["history_days"]) * 86400.0 if o.get("history_days") else None
         rows = list(self.store.link_days(since=since))
         day = self.persist_out.get("link_day")
@@ -1328,8 +1338,11 @@ class Analyzer:
                           "days_per_link": round(statistics.fmean(L["days"] for L in links), 2) if links else 0.0,
                           "nodes_from_history": base["new_nodes"], "implausible": base.get("implausible", 0)}
         out["trained"] = self.now
+        out["street_anchor"] = LR.street_anchor(model, device)
+        out["drift"] = None
+        out["retrain"] = {"trigger": trigger, "drift": drift}
         self.persist_out["learned"] = {"version": LR.VERSION, "trained": self.now,
-                                       "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained")}}
+                                       "payload": {k: v for k, v in out.items() if k not in ("fresh", "trained", "drift")}}
         self._register(out)
         return out
 
@@ -1343,7 +1356,9 @@ class Analyzer:
         dv, dev = cv.get("device") or {}, out.get("device") or {}
         eff = dv.get("effects") or {}
         hist = out.get("history") or {}
+        retrain = out.get("retrain") or {}
         return {"trained": round(out.get("trained") or 0), "app": __version__, "layer": out.get("version"),
+                "trigger": retrain.get("trigger"), "drift_db": (retrain.get("drift") or {}).get("rms_db"),
                 "engine": out.get("engine"), "applied": bool(out.get("applied")), "reason": out.get("reason"),
                 "links": out.get("n_links"), "heard": out.get("n_heard"), "history_days": hist.get("days"),
                 "gain_per_link": cv.get("gain_per_link"), "auc_physical": cv.get("auc_physical"),
@@ -1478,6 +1493,7 @@ class Analyzer:
                 "tau": L["tau"], "rounds": L["rounds"], "n_links": L["n_links"], "n_heard": L["n_heard"],
                 "max_up": L["max_up"], "spread_db": L["spread_in_sample"], "cv": L["cv"], "remote": L.get("remote"),
                 "street_effects": self._street_effects_report(L), "registry": self._registry_cards(),
+                "drift": L.get("drift"), "retrain": L.get("retrain"),
                 "sectors": sectors[:12] + sectors[-12:] if len(sectors) > 24 else sectors}
 
     def _planner_nodes(self, topo) -> dict:
