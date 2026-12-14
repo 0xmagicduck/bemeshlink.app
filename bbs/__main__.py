@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from .core import Bbs
+from .feeds import Feeds
 from .radio import MeshCoreRadio, SimulatedRadio, setup_radio
 from .store import Store, restore
 from .web import App, hash_password, serve
@@ -41,13 +42,16 @@ def cmd_serve(_args):
     if not admin_hash.startswith("scrypt$"):
         sys.exit("BBS_ADMIN_PASSWORD_HASH is missing (python -m bbs hash-password)")
     store = Store(DB)
+    feeds = None if env("BBS_FEEDS") == "off" else Feeds()
     bbs = Bbs(store, writers=env("BBS_RADIO_WRITERS", "").split(","), web=env("BBS_PUBLIC_ORIGIN", ""),
-              replies_forced_off=env("BBS_RADIO_REPLIES", "on") == "off")
+              replies_forced_off=env("BBS_RADIO_REPLIES", "on") == "off", feeds=feeds)
     mode = env("BBS_RADIO", "sim")
     radio = MeshCoreRadio(bbs, env("BBS_RADIO_PORT", "/dev/meshcore")) if mode == "meshcore" else SimulatedRadio(bbs)
     app = App(store, bbs, radio, admin_hash, origin=env("BBS_PUBLIC_ORIGIN", ""), sim_api=env("BBS_SIM_API") == "1")
     server = serve(app, env("BBS_HOST", "0.0.0.0"), int(env("BBS_PORT", "8790")))
     radio.start()
+    if feeds:
+        feeds.start()
     threading.Thread(target=backups_forever, args=(store,), name="backup", daemon=True).start()
     log.info("serving, radio mode %s, replies %s", radio.kind, "on" if bbs.replies_on() else "off")
     server.serve_forever()

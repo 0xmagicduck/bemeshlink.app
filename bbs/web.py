@@ -10,6 +10,8 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .feeds import CITIES, describe
+
 STATIC = Path(__file__).with_name("static")
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
          "/app.css": ("app.css", "text/css; charset=utf-8")}
@@ -51,7 +53,9 @@ class App:
         self.failures = []
 
     def health(self):
-        return {"web": "ok", "radio": {**self.radio.status(), "replies": "on" if self.bbs.replies_on() else "off"}}
+        feeds = self.bbs.feeds.updated if self.bbs.feeds else None
+        return {"web": "ok", "radio": {**self.radio.status(), "replies": "on" if self.bbs.replies_on() else "off"},
+                "feeds": feeds}
 
     def login_allowed(self):
         now = time.time()
@@ -132,6 +136,13 @@ class Handler(BaseHTTPRequestHandler):
             page = int(params["page"]) if params.get("page", "").isdigit() and int(params["page"]) > 0 else 1
             items = app.store.published(limit=21, offset=(page - 1) * 20, kind=kind)
             return self.json(200, {"items": items[:20], "more": len(items) > 20, "page": page})
+        if path == "/api/rss":
+            items = app.bbs.feeds.items if app.bbs.feeds else []
+            return self.json(200, {"items": items[:60]})
+        if path == "/api/meteo":
+            weather = app.bbs.feeds.weather if app.bbs.feeds else {}
+            return self.json(200, {"cities": [{"key": k, "name": CITIES[k][0], **w, "sky": describe(w["code"])}
+                                              for k, w in weather.items()], "credit": "Open-Meteo.com (CC BY 4.0)"})
         match = re.fullmatch(r"/api/posts/(\d{1,9})", path)
         if match:
             item = app.store.post(int(match[1]))

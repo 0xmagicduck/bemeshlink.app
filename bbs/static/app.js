@@ -3,7 +3,7 @@
   const screen = document.getElementById("screen");
   const statusLine = document.getElementById("status");
   const cmd = document.getElementById("cmd");
-  const views = { accueil: home, annonces: () => list("news", "Annonces"), tableau: () => list("board", "Tableau de messages"), radio, admin };
+  const views = { accueil: home, annonces: () => list("news", "Annonces"), tableau: () => list("board", "Tableau de messages"), meteo, flux, radio, admin };
   const pages = { news: 1, board: 1 };
 
   // DOM helpers: text only, never innerHTML with data.
@@ -46,7 +46,7 @@
     show(
       el("h2", {}, "Bienvenue"),
       el("p", {}, "Tableau d'affichage du réseau MeshCore belge. Lisez ici ou depuis votre radio, en message direct au contact « BeMeshLink BBS »."),
-      el("p", { class: "muted" }, "Touches : 1 accueil, 2 annonces, 3 tableau, 4 radio. Tapez READ <n> pour ouvrir un message."),
+      el("p", { class: "muted" }, "Touches : 1 accueil, 2 annonces, 3 tableau, 4 météo, 5 flux, 6 radio. Tapez READ <n> pour ouvrir un message."),
       el("h2", {}, "Derniers messages"),
       data.items.length ? el("ol", { class: "posts" }, data.items.slice(0, 5).map(i => post(i))) : el("p", { class: "muted cursor" }, "Rien pour l'instant"));
   }
@@ -71,6 +71,27 @@
     }
   }
 
+  async function meteo() {
+    const data = await api("/api/meteo");
+    const round = n => Math.round(n);
+    show(el("h2", {}, "Météo"),
+      data.cities.length ? el("dl", {}, data.cities.flatMap(c => [
+        el("dt", {}, c.name),
+        el("dd", {}, `${round(c.temp)}°C, ${c.sky}, vent ${round(c.wind)} km/h · aujourd'hui ${round(c.tmin)} à ${round(c.tmax)}°C, pluie ${round(c.rain)} mm`)]))
+        : el("p", { class: "muted cursor" }, "Météo pas encore chargée"),
+      el("p", { class: "muted" }, "Par radio : METEO <ville>. Données ", el("a", { href: "https://open-meteo.com/", rel: "noopener noreferrer" }, "Open-Meteo.com"), " (CC BY 4.0), actualisées toutes les 30 minutes."));
+  }
+
+  async function flux() {
+    const data = await api("/api/rss");
+    show(el("h2", {}, "Flux : MeshCore, RTBF, VRT"),
+      data.items.length ? el("ol", { class: "posts" }, data.items.map(i => el("li", {},
+        el("span", { class: "meta" }, `${i.source}${i.ts ? " · " + when(i.ts) : ""}`),
+        i.link ? el("a", { href: i.link, rel: "noopener noreferrer nofollow" }, i.title) : el("span", { class: "body" }, i.title))))
+        : el("p", { class: "muted cursor" }, "Flux pas encore chargés"),
+      el("p", { class: "muted" }, "Titres seulement, relus toutes les 30 minutes. Par radio : RSS [page]."));
+  }
+
   function radio() {
     show(
       el("h2", {}, "Depuis une radio MeshCore"),
@@ -79,7 +100,9 @@
         el("dt", {}, "MENU"), el("dd", {}, "la liste des commandes"),
         el("dt", {}, "NEWS [page]"), el("dd", {}, "les derniers messages, 3 par page"),
         el("dt", {}, "READ <n> [partie]"), el("dd", {}, "lire le message n ; les longs messages sont découpés en parties"),
-        el("dt", {}, "POST <texte>"), el("dd", {}, "proposer un message public, puis OUI pour confirmer")),
+        el("dt", {}, "POST <texte>"), el("dd", {}, "proposer un message public, puis OUI pour confirmer"),
+        el("dt", {}, "METEO [ville]"), el("dd", {}, "la météo, Bruxelles par défaut (noms FR ou NL)"),
+        el("dt", {}, "RSS [page]"), el("dd", {}, "les derniers titres MeshCore, RTBF et VRT, 2 par page")),
       el("p", { class: "muted" }, "Les messages postés par radio sont publics après modération. Les réponses sont courtes : 150 octets au plus."));
   }
 
@@ -156,7 +179,7 @@
   function command(text) {
     const [word, arg] = text.trim().split(/\s+/, 2);
     const w = (word || "").toUpperCase();
-    const keys = { 1: "accueil", 2: "annonces", 3: "tableau", 4: "radio", A: "admin", ACCUEIL: "accueil", NEWS: "tableau", ANNONCES: "annonces", TABLEAU: "tableau", RADIO: "radio", MENU: "accueil", AIDE: "radio", HELP: "radio", ADMIN: "admin" };
+    const keys = { 1: "accueil", 2: "annonces", 3: "tableau", 4: "meteo", 5: "flux", 6: "radio", A: "admin", METEO: "meteo", "MÉTÉO": "meteo", RSS: "flux", FLUX: "flux", ACCUEIL: "accueil", NEWS: "tableau", ANNONCES: "annonces", TABLEAU: "tableau", RADIO: "radio", MENU: "accueil", AIDE: "radio", HELP: "radio", ADMIN: "admin" };
     if (w === "READ" && /^\d+$/.test(arg || "")) location.hash = `msg-${arg}`;
     else if (keys[w]) location.hash = keys[w];
     else show(el("h2", {}, "?"), el("p", { class: "warn" }, `Commande inconnue : ${text}. Tapez AIDE.`));

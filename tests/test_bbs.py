@@ -13,7 +13,9 @@ import urllib.request
 from pathlib import Path
 
 from bbs import radio as radio_mod
+from bbs import feeds as feeds_mod
 from bbs.core import REPLY_BYTES, Bbs
+from bbs.feeds import Feeds, key as city_key, parse_feed
 from bbs.radio import MeshCoreRadio, SimulatedRadio
 from bbs.store import Store, restore
 from bbs.web import App, hash_password, serve
@@ -230,6 +232,79 @@ class WebTest(Base):
         self.assertEqual(self.call("/api/posts?kind=board")[1]["items"], [])
         with urllib.request.urlopen(self.base + "/") as res:
             self.assertIn(b"BeMeshLink BBS", res.read())
+
+    def test_feeds_api(self):
+        self.bbs.feeds = Feeds(fetch=fake_fetch())
+        self.bbs.feeds.refresh_weather()
+        self.bbs.feeds.refresh_rss()
+        cities = self.call("/api/meteo")[1]["cities"]
+        self.assertEqual(len(cities), len(feeds_mod.CITIES))
+        self.assertEqual(cities[0]["sky"], "averses de neige")
+        self.assertTrue(self.call("/api/rss")[1]["items"])
+        self.assertIsNotNone(self.call("/healthz")[1]["feeds"]["weather"])
+
+
+ATOM_SAMPLE = b"""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>x</title>
+<entry><title>Release v1.20.0 &amp; fixes</title><link rel="alternate" href="https://github.com/meshcore-dev/MeshCore/releases/v1.20.0"/><updated>2026-12-10T10:00:00Z</updated></entry>
+<entry><title>  </title><link href="https://x"/></entry>
+</feed>"""
+RSS_SAMPLE = """<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>RTBF</title>
+<item><title>Inondations : l'alerte levée à Liège, après une très longue nuit pour les habitants du bord de Meuse</title><link>https://www.rtbf.be/article/1</link><pubDate>Mon, 14 Dec 2026 18:00:00 +0100</pubDate></item>
+<item><title><![CDATA[Un titre <b>gras</b>]]></title><link>javascript:alert(1)</link><pubDate>pas une date</pubDate></item>
+</channel></rss>""".encode()
+METEO_SAMPLE = [{"current": {"time": "2026-12-14T20:00", "temperature_2m": -2.4, "weather_code": 86, "wind_speed_10m": 24.6},
+                 "daily": {"temperature_2m_min": [-5.1], "temperature_2m_max": [1.2], "precipitation_sum": [12.3]}}]
+
+
+def fake_fetch(fail=()):
+    def fetch(url):
+        if any(f in url for f in fail):
+            raise OSError("down")
+        if "open-meteo" in url:
+            return json.dumps(METEO_SAMPLE * len(feeds_mod.CITIES)).encode()
+        return ATOM_SAMPLE if url.endswith(".atom") or "vrt" in url else RSS_SAMPLE
+    return fetch
+
+
+class FeedsTest(Base):
+    def test_parse_atom_and_rss(self):
+        [atom] = parse_feed("MeshCore", ATOM_SAMPLE)
+        self.assertEqual(atom["title"], "Release v1.20.0 & fixes")
+        self.assertTrue(atom["link"].startswith("https://github.com/"))
+        self.assertEqual(atom["ts"], 1796896800)
+        first, second = parse_feed("RTBF", RSS_SAMPLE)
+        self.assertEqual(first["ts"], 1797267600)
+        self.assertEqual(second["title"], "Un titre gras")
+        self.assertIsNone(second["link"])  # only http(s) links reach the web page
+        self.assertIsNone(second["ts"])
+
+    def test_failed_source_keeps_its_last_items(self):
+        feeds = Feeds(fetch=fake_fetch())
+        feeds.refresh_rss()
+        self.assertEqual({i["source"] for i in feeds.items}, {"MeshCore", "RTBF", "VRT"})
+        feeds.fetch = fake_fetch(fail=("rtbf",))
+        feeds.refresh_rss()
+        self.assertIn("RTBF", {i["source"] for i in feeds.items})
+
+    def test_radio_weather_and_rss(self):
+        feeds = Feeds(fetch=fake_fetch())
+        bbs = Bbs(self.store, feeds=feeds)
+        self.assertIn("pas encore", bbs.handle(STRANGER, NOW, "METEO", now=NOW)[0])
+        feeds.refresh_weather()
+        feeds.refresh_rss()
+        self.assertEqual(city_key("Luik"), "liege")
+        self.assertEqual(city_key("  liège "), "liege")
+        replies = [bbs.handle(f"{i:012x}", NOW + i, text, now=NOW + i)[0]  # one sender each: no rate limit
+                   for i, text in enumerate(["METEO", "meteo Gent", "MÉTÉO liège", "METEO Paris", "RSS", "RSS 2", "RSS 9"], 1)]
+        self.assertTrue(replies[0].startswith("Bruxelles 20h : -2°C, averses de neige, vent 25 km/h."))
+        self.assertTrue(replies[1].startswith("Gand "))
+        self.assertTrue(replies[2].startswith("Liège "))
+        self.assertTrue(replies[3].startswith("Ville inconnue."))
+        self.assertTrue(replies[4].endswith("| RSS 2"))
+        self.assertEqual(replies[6], "Plus rien. Envoyez RSS.")
+        for reply in replies:
+            self.assertLessEqual(len(reply.encode()), REPLY_BYTES, reply)
 
 
 class FakeEvent:

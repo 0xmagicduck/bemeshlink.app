@@ -8,6 +8,8 @@ import logging
 import time
 from collections import defaultdict, deque
 
+from .feeds import CITIES, key as city_key, weather_line
+
 REPLY_BYTES = 150
 CHUNK_BYTES = 128
 PAGE = 3
@@ -19,8 +21,9 @@ MAX_PENDING = 3
 MAX_PENDING_TOTAL = 50  # with open writing, a full queue stops new posts until moderation catches up
 log = logging.getLogger("bbs")
 
-MENU = ("BBS BeMeshLink. NEWS [page] : derniers messages. READ <n> [partie] : lire. "
-        "POST <texte> : proposer un message public (modéré). Web : {web}")
+MENU = ("BBS BeMeshLink. NEWS [p] messages, READ <n> [partie], POST <texte> (public, modéré), "
+        "METEO [ville], RSS [p]. {web}")
+RSS_PAGE = 2
 
 
 def cut(text, limit=REPLY_BYTES):
@@ -45,8 +48,9 @@ def writer_match(sender, writers):
 
 
 class Bbs:
-    def __init__(self, store, writers=(), web="", replies_forced_off=False, clock=time.time):
+    def __init__(self, store, writers=(), web="", replies_forced_off=False, clock=time.time, feeds=None):
         self.store = store
+        self.feeds = feeds
         self.writers = {w.strip().lower() for w in writers if w.strip()}
         self.web = web
         self.forced_off = replies_forced_off
@@ -97,7 +101,7 @@ class Bbs:
     def _command(self, sender, text, now):
         word, _, rest = text.partition(" ")
         word, rest = word.upper(), rest.strip()
-        log.info("radio: command %s", word if word in {"MENU", "NEWS", "READ", "POST", "OUI", "NON"} else "?")
+        log.info("radio: command %s", word if word in {"MENU", "NEWS", "READ", "POST", "OUI", "NON", "METEO", "RSS"} else "?")
         if word in {"MENU", "AIDE", "HELP", "?"}:
             return [MENU.format(web=self.web)]
         if word == "NEWS":
@@ -106,6 +110,10 @@ class Bbs:
             return [self._read(rest)]
         if word == "POST":
             return [self._post(sender, rest, now)]
+        if word in {"METEO", "MÉTÉO"}:
+            return [self._weather(rest)]
+        if word == "RSS":
+            return [self._rss(rest)]
         if word == "OUI":
             return [self._confirm(sender, now)]
         if word == "NON":
@@ -125,6 +133,22 @@ class Bbs:
             flat = " ".join(item["body"].split())
             lines.append(cut(f"#{item['id']}{mark} {flat}", width))
         return " / ".join(lines) + more
+
+    def _weather(self, arg):
+        city = city_key(arg or "bruxelles")
+        if not city:
+            return "Ville inconnue. Villes : " + " ".join(CITIES)
+        data = self.feeds.weather.get(city) if self.feeds else None
+        return weather_line(city, data) if data else "Météo pas encore disponible, réessayez plus tard."
+
+    def _rss(self, arg):
+        page = int(arg) if arg.isdigit() and int(arg) > 0 else 1
+        items = (self.feeds.items if self.feeds else [])[(page - 1) * RSS_PAGE:page * RSS_PAGE + 1]
+        if not items:
+            return "Aucun titre." if page == 1 else "Plus rien. Envoyez RSS."
+        more = f" | RSS {page + 1}" if len(items) > RSS_PAGE else ""
+        width = (REPLY_BYTES - len(more.encode())) // min(len(items), RSS_PAGE) - 2
+        return " / ".join(cut(f"{i['source']}: {i['title']}", width) for i in items[:RSS_PAGE]) + more
 
     def _read(self, arg):
         parts = arg.split()
