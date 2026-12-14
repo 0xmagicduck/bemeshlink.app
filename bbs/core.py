@@ -8,7 +8,7 @@ import logging
 import time
 from collections import defaultdict, deque
 
-from .feeds import CITIES, key as city_key, weather_line
+from .feeds import CITIES, FEEDS, key as city_key, weather_line
 
 REPLY_BYTES = 150
 CHUNK_BYTES = 128
@@ -19,10 +19,12 @@ SENDER_LIMIT = (6, 60)     # commands a sender may send per window (s)
 GLOBAL_LIMIT = (40, 600)   # replies the BBS may send per window (s): airtime budget
 MAX_PENDING = 3
 MAX_PENDING_TOTAL = 50  # with open writing, a full queue stops new posts until moderation catches up
+DAILY_POSTS = 10        # without moderation: radio posts a contact may publish per 24 h
+DAILY_POSTS_TOTAL = 100
 log = logging.getLogger("bbs")
 
-MENU = ("BBS BeMeshLink. NEWS [p] messages, READ <n> [partie], POST <texte> (public, modéré), "
-        "METEO [ville], RSS [p]. {web}")
+MENU = ("BBS BeMeshLink. NEWS [p] messages, READ <n> [partie], POST <texte> (public), "
+        "METEO [ville], RSS [source] [p]. {web}")
 RSS_PAGE = 2
 
 
@@ -48,8 +50,9 @@ def writer_match(sender, writers):
 
 
 class Bbs:
-    def __init__(self, store, writers=(), web="", replies_forced_off=False, clock=time.time, feeds=None):
+    def __init__(self, store, writers=(), web="", replies_forced_off=False, clock=time.time, feeds=None, moderation=True):
         self.store = store
+        self.moderation = moderation
         self.feeds = feeds
         self.writers = {w.strip().lower() for w in writers if w.strip()}
         self.web = web
@@ -142,11 +145,20 @@ class Bbs:
         return weather_line(city, data) if data else "Météo pas encore disponible, réessayez plus tard."
 
     def _rss(self, arg):
-        page = int(arg) if arg.isdigit() and int(arg) > 0 else 1
-        items = (self.feeds.items if self.feeds else [])[(page - 1) * RSS_PAGE:page * RSS_PAGE + 1]
+        words = arg.lower().split()
+        sources = {name.lower(): name for name, _url in FEEDS}
+        source = sources.get(words[0]) if words else None
+        if source:
+            words.pop(0)
+        if len(words) > 1 or (words and not words[0].isdigit()):
+            return "Usage : RSS [" + "|".join(sources) + "] [page]"
+        page = int(words[0]) if words and int(words[0]) > 0 else 1
+        items = [i for i in (self.feeds.items if self.feeds else []) if source in (None, i["source"])]
+        items = items[(page - 1) * RSS_PAGE:page * RSS_PAGE + 1]
+        command = "RSS " + (source.lower() + " " if source else "")
         if not items:
-            return "Aucun titre." if page == 1 else "Plus rien. Envoyez RSS."
-        more = f" | RSS {page + 1}" if len(items) > RSS_PAGE else ""
+            return "Aucun titre." if page == 1 else f"Plus rien. Envoyez {command.strip()}."
+        more = f" | {command}{page + 1}" if len(items) > RSS_PAGE else ""
         width = (REPLY_BYTES - len(more.encode())) // min(len(items), RSS_PAGE) - 2
         return " / ".join(cut(f"{i['source']}: {i['title']}", width) for i in items[:RSS_PAGE]) + more
 
@@ -171,12 +183,26 @@ class Bbs:
         body = " ".join(body.split())
         if not body:
             return "Usage : POST <texte>"
-        if self.store.pending_count(sender) >= MAX_PENDING:
-            return f"Déjà {MAX_PENDING} messages en modération. Réessayez plus tard."
-        if self.store.pending_count() >= MAX_PENDING_TOTAL:
-            return "File de modération pleine. Réessayez plus tard."
+        refused = self._full(sender, now)
+        if refused:
+            return refused
         self.store.set_draft(sender, body, now)
-        return "Attention : ce texte sera PUBLIC (web et radio) après modération. Répondez OUI pour confirmer ou NON pour annuler (5 min)."
+        when = "après modération" if self.moderation else "dès confirmation"
+        return f"Attention : ce texte sera PUBLIC (web et radio) {when}. Répondez OUI pour confirmer ou NON pour annuler (5 min)."
+
+    def _full(self, sender, now):
+        if self.moderation:
+            if self.store.pending_count(sender) >= MAX_PENDING:
+                return f"Déjà {MAX_PENDING} messages en modération. Réessayez plus tard."
+            if self.store.pending_count() >= MAX_PENDING_TOTAL:
+                return "File de modération pleine. Réessayez plus tard."
+            return None
+        since = now - 86400
+        if self.store.radio_posts_since(since, sender) >= DAILY_POSTS:
+            return f"Limite de {DAILY_POSTS} messages par 24 h atteinte."
+        if self.store.radio_posts_since(since) >= DAILY_POSTS_TOTAL:
+            return "Limite du BBS atteinte pour aujourd'hui. Réessayez demain."
+        return None
 
     def _confirm(self, sender, now):
         if not writer_match(sender, self.writers):
@@ -184,8 +210,13 @@ class Bbs:
         body = self.store.take_draft(sender, CONFIRM_S, now)
         if not body:
             return "Rien à confirmer. Envoyez POST <texte>."
-        if self.store.pending_count(sender) >= MAX_PENDING or self.store.pending_count() >= MAX_PENDING_TOTAL:
-            return "File de modération pleine. Réessayez plus tard."
-        self.store.add_post("board", body, "radio", "pending", sender=sender, now=now)
-        log.info("radio: post queued for moderation")
-        return "Merci. Message reçu : il sera publié après modération."
+        refused = self._full(sender, now)
+        if refused:
+            return refused
+        if self.moderation:
+            self.store.add_post("board", body, "radio", "pending", sender=sender, now=now)
+            log.info("radio: post queued for moderation")
+            return "Merci. Message reçu : il sera publié après modération."
+        post_id = self.store.add_post("board", body, "radio", "published", sender=sender, now=now)
+        log.info("radio: post published")
+        return f"Publié : message #{post_id}. Lisez-le avec READ {post_id}."

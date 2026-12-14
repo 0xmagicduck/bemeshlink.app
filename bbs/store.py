@@ -85,6 +85,10 @@ class Store:
     def delete(self, post_id):
         return self.db.execute("DELETE FROM posts WHERE id=?", (post_id,)).rowcount == 1
 
+    def radio_posts_since(self, since, sender=None):
+        return self.db.execute("SELECT count(*) FROM posts WHERE source='radio' AND created>=? AND sender=coalesce(?, sender)",
+                               (int(since), sender)).fetchone()[0]
+
     def pending_count(self, sender=None):
         return self.db.execute("SELECT count(*) FROM posts WHERE status='pending' AND sender=coalesce(?, sender)",
                                (sender,)).fetchone()[0]

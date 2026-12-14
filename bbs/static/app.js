@@ -89,7 +89,7 @@
         el("span", { class: "meta" }, `${i.source}${i.ts ? " · " + when(i.ts) : ""}`),
         i.link ? el("a", { href: i.link, rel: "noopener noreferrer nofollow" }, i.title) : el("span", { class: "body" }, i.title))))
         : el("p", { class: "muted cursor" }, "Flux pas encore chargés"),
-      el("p", { class: "muted" }, "Titres seulement, relus toutes les 30 minutes. Par radio : RSS [page]."));
+      el("p", { class: "muted" }, "Titres seulement, relus toutes les 30 minutes. Par radio : RSS [meshcore|rtbf|vrt] [page]."));
   }
 
   function radio() {
@@ -102,8 +102,8 @@
         el("dt", {}, "READ <n> [partie]"), el("dd", {}, "lire le message n ; les longs messages sont découpés en parties"),
         el("dt", {}, "POST <texte>"), el("dd", {}, "proposer un message public, puis OUI pour confirmer"),
         el("dt", {}, "METEO [ville]"), el("dd", {}, "la météo, Bruxelles par défaut (noms FR ou NL)"),
-        el("dt", {}, "RSS [page]"), el("dd", {}, "les derniers titres MeshCore, RTBF et VRT, 2 par page")),
-      el("p", { class: "muted" }, "Les messages postés par radio sont publics après modération. Les réponses sont courtes : 150 octets au plus."));
+        el("dt", {}, "RSS [source] [page]"), el("dd", {}, "les derniers titres, 2 par page ; source : meshcore, rtbf ou vrt")),
+      el("p", { class: "muted" }, "Les messages postés par radio sont publics. Les réponses sont courtes : 150 octets au plus."));
   }
 
   async function admin() {

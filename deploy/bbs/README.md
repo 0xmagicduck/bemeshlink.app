@@ -22,6 +22,7 @@ BBS_RADIO=meshcore            # meshcore, ou sim pour la radio simulée
 BBS_RADIO_DEVICE=/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0
 BBS_PUBLIC_ORIGIN=https://bbs.bemeshlink.app
 BBS_RADIO_WRITERS=*          # * : tout contact peut POST ; sinon des clés publiques séparées par des virgules
+BBS_MODERATION=off           # off : publié dès le OUI ; on (défaut) : en attente de modération
 BBS_ADMIN_PASSWORD_HASH=scrypt$...                # python -m bbs hash-password
 # BBS_RADIO_REPLIES=off       # coupe les réponses radio quel que soit le réglage en base
 # BBS_SIM_API=1               # recette seulement, avec BBS_RADIO=sim
@@ -81,10 +82,10 @@ Le BBS répond seulement en message direct, jamais sur un canal. Une réponse fa
 | `NEWS [page]` | les 3 derniers messages publiés par page, `!` pour une annonce |
 | `READ <n> [partie]` | le message n, en parties de 128 octets |
 | `METEO [ville]` | la météo Open-Meteo d'une ville belge (13 villes, noms français ou néerlandais, accents facultatifs ; Bruxelles par défaut) |
-| `RSS [page]` | les derniers titres MeshCore (versions GitHub), RTBF Info et VRT NWS, 2 par page |
-| `POST <texte>` | contacts de `BBS_RADIO_WRITERS` (`*` : tout le monde) : avertit que le texte sera public et demande `OUI` (ou `NON`) dans les 5 minutes, puis place le message en modération |
+| `RSS [source] [page]` | les derniers titres MeshCore (versions GitHub), RTBF Info et VRT NWS, 2 par page ; `RSS meshcore`, `RSS rtbf` ou `RSS vrt` pour une seule source |
+| `POST <texte>` | contacts de `BBS_RADIO_WRITERS` (`*` : tout le monde) : avertit que le texte sera public et demande `OUI` (ou `NON`) dans les 5 minutes, puis le publie (ou le place en modération avec `BBS_MODERATION=on`) |
 
-Limites : 6 commandes par minute et par contact (un avertissement, puis silence), 40 réponses par 10 minutes pour tout le BBS, 3 messages en modération par contact et 50 pour tout le BBS (au-delà, `POST` est refusé jusqu'à la modération). Un message déjà traité (même expéditeur, même horodatage, même texte) n'a pas de deuxième réponse, même après un redémarrage. Un message vieux de plus de 10 minutes, resté dans la file de la radio pendant une coupure, n'a pas de réponse. Les réponses partent tout de suite ou jamais : une reconnexion ne rejoue rien.
+Limites : 6 commandes par minute et par contact (un avertissement, puis silence), 40 réponses par 10 minutes pour tout le BBS, sans modération, 10 messages publiés par contact et 100 pour tout le BBS sur 24 h ; avec modération, 3 messages en attente par contact et 50 en tout. L'admin peut supprimer tout message publié. Un message déjà traité (même expéditeur, même horodatage, même texte) n'a pas de deuxième réponse, même après un redémarrage. Un message vieux de plus de 10 minutes, resté dans la file de la radio pendant une coupure, n'a pas de réponse. Les réponses partent tout de suite ou jamais : une reconnexion ne rejoue rien.
 
 Un fil de fond relit la météo et les flux toutes les 30 minutes (`bbs/feeds.py`), avec seulement les titres, dates et liens. Une source en panne garde ses derniers titres et `/healthz` donne l'heure de la dernière réussite (`feeds`). `BBS_FEEDS=off` coupe ces appels sortants.
 

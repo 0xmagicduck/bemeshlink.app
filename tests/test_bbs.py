@@ -102,6 +102,22 @@ class ProtocolTest(Base):
         self.assertEqual(self.store.pending_count(STRANGER), 1)
         self.assertEqual(self.store.published(), [])
 
+    def test_without_moderation_oui_publishes_within_daily_caps(self):
+        bbs = Bbs(self.store, writers=["*"], moderation=False)
+        self.assertIn("PUBLIC (web et radio) dès confirmation", bbs.handle(STRANGER, NOW, "POST salut", now=NOW)[0])
+        self.assertEqual(self.store.published(), [])
+        self.assertEqual(bbs.handle(STRANGER, NOW + 1, "OUI", now=NOW + 1), ["Publié : message #1. Lisez-le avec READ 1."])
+        self.assertEqual([p["body"] for p in self.store.published()], ["salut"])
+        self.assertEqual(self.store.pending(), [])
+        for i in range(9):
+            self.store.add_post("board", f"b{i}", "radio", "published", sender=STRANGER, now=NOW)
+        self.assertEqual(bbs.handle(STRANGER, NOW + 2, "POST encore", now=NOW + 2), ["Limite de 10 messages par 24 h atteinte."])
+        self.assertIn("PUBLIC", bbs.handle(STRANGER, NOW + 86401, "POST demain", now=NOW + 86401)[0])
+        for i in range(100):
+            self.store.add_post("board", f"c{i}", "radio", "published", sender=f"{i:012x}", now=NOW + 86400)
+        self.assertEqual(bbs.handle(WRITER_PREFIX, NOW + 86402, "POST x", now=NOW + 86402),
+                         ["Limite du BBS atteinte pour aujourd'hui. Réessayez demain."])
+
     def test_duplicates_and_stale_messages_get_no_answer(self):
         self.assertTrue(self.bbs.handle(WRITER_PREFIX, NOW, "MENU", now=NOW))
         self.assertEqual(self.bbs.handle(WRITER_PREFIX, NOW, "MENU", now=NOW + 5), [])  # a retry of the same message
@@ -303,6 +319,13 @@ class FeedsTest(Base):
         self.assertTrue(replies[3].startswith("Ville inconnue."))
         self.assertTrue(replies[4].endswith("| RSS 2"))
         self.assertEqual(replies[6], "Plus rien. Envoyez RSS.")
+        filtered = [bbs.handle(f"f{i:011x}", NOW + i, text, now=NOW + i)[0]
+                    for i, text in enumerate(["RSS meshcore", "rss MeshCore 2", "RSS vrt", "RSS bidon", "RSS meshcore x"], 1)]
+        self.assertEqual(filtered[0], "MeshCore: Release v1.20.0 & fixes")
+        self.assertEqual(filtered[1], "Plus rien. Envoyez RSS meshcore.")
+        self.assertTrue(filtered[2].startswith("VRT: "))
+        self.assertTrue(filtered[3].startswith("Usage : RSS [meshcore|rtbf|vrt]"))
+        self.assertTrue(filtered[4].startswith("Usage : RSS"))
         for reply in replies:
             self.assertLessEqual(len(reply.encode()), REPLY_BYTES, reply)
 

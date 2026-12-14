@@ -44,7 +44,8 @@ def cmd_serve(_args):
     store = Store(DB)
     feeds = None if env("BBS_FEEDS") == "off" else Feeds()
     bbs = Bbs(store, writers=env("BBS_RADIO_WRITERS", "").split(","), web=env("BBS_PUBLIC_ORIGIN", ""),
-              replies_forced_off=env("BBS_RADIO_REPLIES", "on") == "off", feeds=feeds)
+              replies_forced_off=env("BBS_RADIO_REPLIES", "on") == "off", feeds=feeds,
+              moderation=env("BBS_MODERATION", "on") != "off")
     mode = env("BBS_RADIO", "sim")
     radio = MeshCoreRadio(bbs, env("BBS_RADIO_PORT", "/dev/meshcore")) if mode == "meshcore" else SimulatedRadio(bbs)
     app = App(store, bbs, radio, admin_hash, origin=env("BBS_PUBLIC_ORIGIN", ""), sim_api=env("BBS_SIM_API") == "1")
