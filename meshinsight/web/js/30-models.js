@@ -189,14 +189,17 @@
     }
     return k ? [cov / k, hts / k, ka ? na / ka : null, kb ? nb / kb : null] : [null, null, null, null];
   }
-  // residual dB of the link repeater -> device (learn.Learned.device_residual), clamped to 15 dB
+  // residual dB of the link repeater -> device (learn.Learned.device_residual), clamped to 15 dB; the
+  // repeater's street effect is added below learn.STREET_GATE_M, as the street trees are gated
+  const STREET_GATE_M = 3.25;
   function learnedResidual(R, dev, n, d, hDev, raw) {
     const L = R.learned, node = [n.lat, n.lon];
     const te = L.te[n.pk] ? L.te[n.pk][learnedSector(node, dev)] : null;
     const ca = R.clutter ? clutterAt(R.clutter, ...node) : null, cb = R.clutter ? clutterAt(R.clutter, ...dev) : null;
     const row = [Math.log10(Math.max(d, 0.05)), raw, hDev, n.tx, 0, te, null, ca ? ca.height : null, ca ? ca.cover : null,
       cb ? cb.height : null, cb ? cb.cover : null, ...learnedPath(R.clutter, node, dev, d)];
-    return Math.max(-15, Math.min(15, gbdtPredict(L.trees, row) + (L.device_shift || 0)));
+    const eff = L.street_effects && hDev <= STREET_GATE_M ? (L.street_effects[n.pk] || 0) : 0;
+    return Math.max(-15, Math.min(15, gbdtPredict(L.trees, row) + (L.device_shift || 0) + eff));
   }
   // P: the report's planner section, C: its coverage section
   function reachContext(P, C) {

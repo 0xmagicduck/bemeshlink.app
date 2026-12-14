@@ -21,7 +21,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`.
 3. **Analyse.** `parallel.py` répartit les résolutions par paquet, les évaluations des candidats du planificateur et les lots de couverture CPU dans des processus `spawn` ; seuls les modèles nécessaires y sont copiés, jamais le magasin SQLite. Les résultats reviennent dans leur ordre initial. `workers`/`--workers`/`MESHINSIGHT_WORKERS` règlent le nombre de processus (`0` automatique, `1` séquentiel).
 
-    `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → localization → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner → coverage → report → history → prefixes → packets`. Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires et la mémoire des liens du résolveur : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
+    `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → localization → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner → coverage → report → history → prefixes → packets`. Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires, la mémoire des liens du résolveur, l'état de la couche apprise, son registre d'entraînements (`model_registry`) et les pings prospectifs (`wardrive_prospective`) : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
 4. **Sortie.** `cmd_analyze` prépare tous les fichiers dans un dossier temporaire, puis les échange atomiquement avec `--out`. Un lecteur ne voit jamais un site à moitié écrit.
 5. **Service.** `api.py` et `mcp.py` sont des vues en lecture seule sur un `report.json` publié. Ils le relisent quand le collecteur le remplace. Seule exception : l'API reçoit les envois de wardriving dans une base séparée, `wardrive.db`, que `analyze` lit ensuite à côté de `mesh.db`.
 
@@ -58,7 +58,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `signal.py` | Modèle SNR à effets fixes émetteur + récepteur + distance, débiaisé des observateurs |
 | `localization.py` | Estimation des coordonnées des répéteurs à partir des stations fixes et du wardriving |
 | `radio.py` | Calibration des récepteurs et modèle de lien censuré et hiérarchique |
-| `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens (ombrage Student-t des liens entendus, `scale_nodes`), puis un second étage sur les liens rue des discoveries MeshMapper (`street_stage`) |
+| `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens (ombrage Student-t des liens entendus, `scale_nodes`), puis un second étage sur les liens rue des discoveries et des échos `TX` MeshMapper (`street_stage`), avec un effet de rue par répéteur (`street_levels`). Voir [le modèle de production](modele-production.md) |
 | `remote.py` | Entraînement de la couche apprise dans un conteneur Modal (`"learned": {"remote": "modal"}`, application `deploy/digitalocean/modal_learned.py`), sur place si l'appel échoue |
 | `graph.py` | Topologie : Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement |
 | `clock.py` | Santé des horloges, à partir des horodatages signés des annonces (dérive, redémarrages) |
@@ -67,7 +67,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `planner.py`, `population.py` | Où placer un répéteur ou un observateur, pondéré par les habitants atteints |
 | `prefixes.py` | Préfixes de hachage de chemin libres pour un nouveau répéteur |
 | `packets.py` | Explorateur des derniers paquets régionaux et de leur arbre résolu (`packets.json`) |
-| `wardrive.py` | Envois compatibles MeshMapper et confrontation du modèle de couverture au terrain |
+| `wardrive.py` | Envois compatibles MeshMapper, liens rue pour la couche apprise (`device_links`), confrontation du modèle de couverture au terrain et verdict prospectif entre la physique et la couche apprise (`prospective_rows`) |
 | `accel.py`, `fastgrid.py`, `learnfast.py`, `forestfast.py` | Moteurs de tableaux facultatifs (NumPy, CuPy, XGBoost, Numba) des chemins chauds ; `forestfast.py` compile sur CPU la forêt de la couche apprise, avec les sommes de `ml.GBDT.predict` bit pour bit |
 | `compute/` | Pilote de calcul communautaire : file et baux (`store.py`), routes des workers et de `/admin` (`service.py`), worker multi-slots (`worker.py`), classements (`community.py`), et la carte nationale partagée en tuiles vérifiées par échantillonnage (`grid.py` pour le calcul d'une tuile, dont le code fait l'empreinte du noyau, `coordinator.py` pour le partage et les contrôles côté site, voir [COMMUNITY.md](../deploy/compute/COMMUNITY.md)) |
 | `summary.py` | Synthèse en langage clair et action suggérée pour chaque constat |

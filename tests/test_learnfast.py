@@ -74,14 +74,22 @@ class TestPosterior(unittest.TestCase):
             F = list(F0)
             self.assertAlmostEqual(fast.score(idx, F), ref.score(idx, F), delta=1e-6)
             self.assertAlmostEqual(fast.score(idx, F, 5.0), ref.score(idx, F, 5.0), delta=1e-6)
-            fr, ff = ref.objective(idx, 3), fast.objective(idx, 3)
-            for _ in range(4):
-                (g1, h1), (g2, h2) = fr(F), ff(F)
-                for a, b in zip(g1, g2):
-                    self.assertAlmostEqual(a, float(b), delta=1e-7)
-                for a, b in zip(h1, h2):
-                    self.assertAlmostEqual(a, float(b), delta=1e-7)
-                F = [f + 0.3 for f in F]
+            w = [rng.uniform(0.05, 1.0) for _ in idx]          # learn.position_trust weights
+            for weights in (None, w):
+                F = list(F0)
+                fr, ff = ref.objective(idx, 3, weights=weights), fast.objective(idx, 3, weights=weights)
+                for _ in range(4):
+                    (g1, h1), (g2, h2) = fr(F), ff(F)
+                    for a, b in zip(g1, g2):
+                        self.assertAlmostEqual(a, float(b), delta=1e-7)
+                    for a, b in zip(h1, h2):
+                        self.assertAlmostEqual(a, float(b), delta=1e-7)
+                    F = [f + 0.3 for f in F]
+            # a weight scales the link's gradient and curvature, nothing else
+            (g0, h0), (gw, hw) = ref.objective(idx, 3)(list(F0)), ref.objective(idx, 3, weights=w)(list(F0))
+            for a, b, c, d, k in zip(g0, gw, h0, hw, w):
+                self.assertAlmostEqual(b, k * a, delta=1e-12)
+                self.assertAlmostEqual(d, k * c, delta=1e-12)
 
 
 class TestTrees(unittest.TestCase):

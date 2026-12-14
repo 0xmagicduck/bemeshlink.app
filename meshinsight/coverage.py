@@ -493,6 +493,7 @@ def learned_section(payload: dict | None, main) -> dict | None:
     keep = set(main)
     return {"ok": True, "applied": True, "tau": payload["tau"], "max_up": payload["max_up"], "features": payload["features"],
             "trees": payload["trees"], "te": {pk: v for pk, v in payload["te"].items() if pk in keep},
+            "street_effects": {pk: v for pk, v in (payload.get("street_effects") or {}).items() if pk in keep},
             # trained on wardrive discoveries: no centring, and their held-out score for wardrive.evaluate
             "device": payload.get("device"), "street_cv": (payload.get("cv") or {}).get("device")}
 

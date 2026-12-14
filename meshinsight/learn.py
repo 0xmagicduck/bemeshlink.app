@@ -61,7 +61,7 @@ from . import ml
 from .radio import SQRT2, _link_posterior, _silent_moments, p_open
 from .terrain import HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
 
-VERSION = 6
+VERSION = 7                      # 7: TX echoes as street links, per-repeater street effects
 FEATURES = ("logd", "terrain_loss", "h_rx", "e_tx", "b_rx", "te_tx", "te_rx", "clh_tx", "clc_tx", "clh_rx", "clc_rx",
             "cl_cover", "cl_height", "near_tx", "near_rx")
 SECTORS = 8
@@ -98,6 +98,12 @@ DEFAULTS = {
                                  # 2026-12-06 -> 07 held out, and every bag adds trees to each map
     "retrain_device_growth": 0.2,  # retrain early once the device links grew by this share
     "shadow_nu": SHADOW_NU,      # Student-t shadowing of heard links (None: Gaussian, as before 2.22)
+    "position_sd_km": None,      # km: spread of a declared node position, to weigh repeater links by position_trust
+                                 # (0.3 is a typical value). Off by default: on simulated meshes with 400 m position
+                                 # errors it did not beat equal weights out of fold (a node's error is shared by all
+                                 # its links, which the sector residuals and localization.py already absorb)
+    "street_effect_grid": (3.0, 6.0, 10.0),  # dB: prior spreads of the repeaters' street effects tried on held-out
+                                 # squares (street_levels); empty or None: no street effects, as before 2.54
     "remote": None,              # "modal": train in a Modal container (remote.py), locally when it fails
     "seed": 13,
 }
@@ -482,6 +488,22 @@ def _golden(f, lo, hi, tol=0.01):
     return (a + b) / 2
 
 
+def position_trust(d_km: float, sd_a: float, sd_b: float, beta: float, tau: float) -> float:
+    """How much a repeater link's likelihood can be trusted given how well both ends are placed.
+
+    A node's position is the one its owner declared (often rounded, sometimes a neighbourhood
+    away) unless localization.py moved it. An error of sd km at each end moves log10(d) by about
+    sqrt(sd_a^2 + sd_b^2) / (d ln 10), and the link's mean by |beta| times that: 5 dB on a 1 km
+    link with 300 m errors, 20 dB on a 300 m one, nothing on a 10 km one. Errors in the regressor
+    flatten the distance law and inflate the shadowing a model fits on them. The link keeps the
+    share tau^2 / (tau^2 + v) of its weight (v that variance), as weighted least squares weighs a
+    measurement by its precision: short links between approximate positions barely steer the trees,
+    long ones count in full."""
+    x = max(d_km, 0.3) * math.log(10.0)
+    v = beta * beta * (sd_a * sd_a + sd_b * sd_b) / (x * x)
+    return tau * tau / (tau * tau + v)
+
+
 class Problem:
     """Links, their physical means and feature rows, and the boosting objective on them."""
 
@@ -495,9 +517,10 @@ class Problem:
         return sum(posterior(self.stats[i], self.m[i] + F[k], tau, self.omega, self.c, self.rho[i], self.pi[i], self.nu)[2]
                    for k, i in enumerate(idx))
 
-    def objective(self, idx, every: int):
+    def objective(self, idx, every: int, weights=None):
         """F -> (g, h) for ml.fit on the rows ``idx``: Newton steps on the summed marginal log
-        likelihood, posterior moments refreshed every ``every`` calls (linearised in between)."""
+        likelihood, posterior moments refreshed every ``every`` calls (linearised in between).
+        ``weights`` (aligned with ``idx``): each link's log likelihood counts that much (position_trust)."""
         state = {"calls": 0, "F0": None, "g0": None, "h0": None}
 
         def fn(F):
@@ -507,8 +530,9 @@ class Problem:
                     _, _, _, r, G, H = posterior(self.stats[i], self.m[i] + F[k], self.tau, self.omega, self.c, self.rho[i],
                                                  self.pi[i], self.nu)
                     o = 1.0 - r
-                    g0.append(-o * G)
-                    h0.append(max(0.02, o * H))
+                    w = 1.0 if weights is None else weights[k]
+                    g0.append(-w * o * G)
+                    h0.append(w * max(0.02, o * H))
                 state.update(F0=list(F), g0=g0, h0=h0)
             state["calls"] += 1
             F0, g0, h0 = state["F0"], state["g0"], state["h0"]
@@ -615,6 +639,52 @@ def device_levels(dev, dev_base, F, idx, stats, rho, pi, e, model, prior_db: flo
     return lvl
 
 
+EFFECT_STEP_DB = 6.0             # largest Newton step of a street level or effect in one sweep
+
+
+def street_levels(dev, dev_base, F, rows, gauss, model, prior_db: float, effect_db: float, weights=None, sweeps: int = 6,
+                  start=None) -> tuple[dict, dict]:
+    """({external: dB}, {repeater: dB}): each device class's level and each repeater's street
+    effect over the physics and the trees ``F`` (aligned with ``dev``), on the street rows ``rows``
+    (indices into ``dev``), each link weighted by ``weights`` (its recency, wardrive w_time).
+
+    A repeater's street effect is what its own street links say about it once the class level is
+    known: its antenna's height over the roofs around it, its pattern towards the ground, a cable,
+    a mast in a courtyard. The repeater links (rooftop to rooftop) never show it, and the trees
+    cannot learn it (no feature names a repeater), so it is a random effect, N(0, effect_db^2):
+    shrunk to 0 for a repeater measured a few times, close to its links' mean for one measured from
+    hundreds of squares. The marginal log likelihood of every link, Gaussian prior as in
+    device_levels, is maximised by blockwise Fisher scoring: levels given effects, effects given
+    levels, the posterior moments of every link refreshed each sweep (``gauss(means) -> (E, V, r)``
+    for every street link, learnfast.Links or learn.posterior)."""
+    tau = model["tau"]
+    t2 = tau * tau
+    lvl, eff = ({False: 0.0, True: 0.0}, {}) if start is None else (dict(start[0]), dict(start[1]))
+    w = weights or [1.0] * len(dev)
+    base = [model["mu"] + model["tx"].get(D["tx"], 0.0) + dev_base[j] + F[j] for j, D in enumerate(dev)]
+    for _ in range(sweeps):
+        for block in ("level", "effect"):
+            m = [base[j] + lvl[D["ext"]] + eff.get(D["tx"], 0.0) for j, D in enumerate(dev)]
+            E, V, R = gauss(m)
+            acc = defaultdict(lambda: [0.0, 0.0])
+            for j in rows:
+                D = dev[j]
+                o = w[j] * (1.0 - R[j])
+                a = acc[D["ext"] if block == "level" else D["tx"]]
+                a[0] += o * (E[j] - m[j])
+                a[1] += o * max(0.0, 1.0 - V[j] / t2)
+            if block == "level":
+                for x, (g, h) in acc.items():
+                    step = (g - lvl[x] * t2 / prior_db ** 2) / (h + t2 / prior_db ** 2)
+                    lvl[x] += max(-EFFECT_STEP_DB, min(EFFECT_STEP_DB, step))
+            else:
+                for pk, (g, h) in acc.items():
+                    v = eff.get(pk, 0.0)
+                    step = (g - v * t2 / effect_db ** 2) / (h + t2 / effect_db ** 2)
+                    eff[pk] = v + max(-EFFECT_STEP_DB, min(EFFECT_STEP_DB, step))
+    return lvl, eff
+
+
 def _bagged(boost, bags: int, X, make_objective, params: dict, **kw) -> "ml.GBDT":
     """``bags`` boosted ensembles on the same rows, each with its own seed (its own row and
     column subsamples), averaged: one ml.GBDT whose trees carry 1/bags of their values. Street
@@ -639,15 +709,22 @@ def _bagged(boost, bags: int, X, make_objective, params: dict, **kw) -> "ml.GBDT
 
 
 def street_stage(gb1, dev, dev_base, dev_pos, X_dev, dev_idx, stats, rho, pi, e, model, o, params, problem, boost,
-                 predict, m_all) -> tuple[list, dict, dict, dict]:
+                 predict, m_all, gauss=None) -> tuple[list, dict, dict, dict, dict, dict]:
     """The second stage on the street links: trees boosted on what the repeater trees ``gb1``
     leave there, each class at its level, held out by squares (neighbouring discoveries share
     their shadowing). A link's ``fold``, when wardrive.device_links set it, is the square fold of
     the pings (wardrive.fold_of), so the pings of one fold can be scored by the trees that never
-    saw their discoveries; otherwise squares of ``device_block_km``. Returns (gated trees to
-    append to gb1, {external: level dB}, the held-out scores: the physics alone at the fold's
-    level, the repeater trees alone, and both stages; {fold: gated trees fitted without that
-    fold}, each scaled like the final trees)."""
+    saw their discoveries; otherwise squares of ``device_block_km``.
+
+    With ``gauss`` (the Gaussian posterior of every street link, see street_levels) and a
+    ``street_effect_grid``, each repeater also gets its street effect: the prior spread is chosen
+    on the held-out squares among the grid's, and the effects are kept only when they beat the
+    levels alone there; the street trees are then fitted on top of them.
+
+    Returns (gated trees to append to gb1, {external: level dB}, the held-out scores: the physics
+    alone at the fold's level, the repeater trees alone, with the street effects, and every stage;
+    {fold: gated trees fitted without that fold}, each scaled like the final trees; {repeater:
+    street effect dB}; {fold: street effects fitted without that fold})."""
     n0 = len(stats) - len(dev)
     nd = len(dev)
     prior_db = float(o["device_level_prior"])
@@ -659,27 +736,79 @@ def street_stage(gb1, dev, dev_base, dev_pos, X_dev, dev_idx, stats, rho, pi, e,
     split = [f"wd|{math.floor(lo * kx / blk)}|{math.floor(la * 110.574 / blk)}" for la, lo in dev_pos]
     k_folds = int(o["folds"])
     folds = [int(D["fold"]) if D.get("fold") is not None else _fold(sq, k_folds) for D, sq in zip(dev, split)]
+    w_time = [float(D.get("w_time") or 1.0) for D in dev]
+    grid = [float(v) for v in (o.get("street_effect_grid") or ()) if v and float(v) > 0] if gauss is not None else []
 
-    def means(lvl, with_f1):
-        """Every row's mean (repeater rows as given), the street rows at ``lvl``, plus F1."""
+    def means(lvl, with_f1, eff=None):
+        """Every row's mean (repeater rows as given), the street rows at ``lvl`` and ``eff``, plus F1."""
         out = list(m_all)
+        eff = eff or {}
         for j in range(nd):
-            out[n0 + j] = model["mu"] + e.get(dev[j]["tx"], 0.0) + dev_base[j] + lvl[dev[j]["ext"]] + (F1[j] if with_f1 else 0.0)
+            D = dev[j]
+            out[n0 + j] = (model["mu"] + e.get(D["tx"], 0.0) + dev_base[j] + lvl[D["ext"]] + eff.get(D["tx"], 0.0)
+                           + (F1[j] if with_f1 else 0.0))
         return out
 
-    m_phys = list(m_all)          # out of fold: the physics at the fold's level
-    oof2 = [0.0] * nd
-    best_rounds = []
-    fold_trees = {}
+    idx = [dev_idx[j] for j in range(nd)]
+
+    def best(prob, F):
+        t = _golden(lambda t_: -prob.score(idx, F, t_), max(1.0, 0.4 * tau), tau * 2.0, 0.05)
+        return t, prob.score(idx, F, t)
+
+    plan = []
     for f in sorted(set(folds)):
         tr = [j for j in range(nd) if folds[j] != f]
         te = [j for j in range(nd) if folds[j] == f]
-        if not te or len(tr) < 20:
-            continue
-        lvl = device_levels(dev, dev_base, [F1[j] for j in tr], [dev_idx[j] for j in tr], stats, rho, pi, e, model, prior_db)
-        base_f, phys_f = means(lvl, True), means(lvl, False)
+        if te and len(tr) >= 20:
+            plan.append((f, tr, te))
+    # ---- the levels (and the street effects) of every fold, from its training squares
+    fold_lvl, fold_eff = {}, {}
+    eff_cv = None
+    sigma = 0.0
+    if grid:
+        def held_out(effect_db, warm):
+            m_ = list(m_all)
+            for f, tr, te in plan:
+                lv, ef = street_levels(dev, dev_base, F1, tr, gauss, model, prior_db, effect_db, w_time,
+                                       start=warm.get(f))
+                warm[f] = (lv, ef)
+                mf = means(lv, False, ef)
+                for j in te:
+                    m_[n0 + j] = mf[n0 + j]
+            return m_, best(problem(m_), F1)[1]
+        warm0: dict = {}
+        m_base, ll_base = held_out(1e-6, warm0)       # the levels alone, by the same estimator
+        scores, warm, by_sigma = [], {f: v for f, v in warm0.items()}, {}
+        for sg in sorted(grid):
+            m_s, ll_s = held_out(sg, warm)
+            by_sigma[sg] = (m_s, ll_s, {f: v for f, v in warm.items()})
+            scores.append([sg, round(ll_s, 1)])
+        top = max(by_sigma, key=lambda sg: by_sigma[sg][1])
+        eff_cv = {"grid": scores, "levels_ll": round(ll_base, 1), "prior_db": None, "gain_per_link": 0.0, "applied": False}
+        if by_sigma[top][1] > ll_base:
+            sigma = top
+            fold_fit = by_sigma[top][2]
+            eff_cv.update(prior_db=top, gain_per_link=round((by_sigma[top][1] - ll_base) / nd, 4), applied=True)
+        else:
+            fold_fit = warm0
+        for f, _, _ in plan:
+            fold_lvl[f], fold_eff[f] = fold_fit[f][0], (fold_fit[f][1] if sigma else {})
+    else:
+        for f, tr, _ in plan:
+            fold_lvl[f] = device_levels(dev, dev_base, [F1[j] for j in tr], [dev_idx[j] for j in tr], stats, rho, pi, e,
+                                        model, prior_db)
+            fold_eff[f] = {}
+    m_phys = list(m_all)          # out of fold: the physics at the fold's level
+    m_eff = list(m_all)           # and with the fold's street effects
+    oof2 = [0.0] * nd
+    best_rounds = []
+    fold_trees = {}
+    for f, tr, te in plan:
+        lvl, eff = fold_lvl[f], fold_eff[f]
+        base_f, phys_f, eff_f = means(lvl, True, eff), means(lvl, False), means(lvl, False, eff)
         for j in te:
             m_phys[n0 + j] = phys_f[n0 + j]
+            m_eff[n0 + j] = eff_f[n0 + j]
         inner = [j for j in tr if _fold("v|" + split[j], 6) == 0]
         fit_rows = [j for j in tr if _fold("v|" + split[j], 6) != 0]
         prob = problem(base_f)
@@ -692,35 +821,41 @@ def street_stage(gb1, dev, dev_base, dev_pos, X_dev, dev_idx, stats, rho, pi, e,
         fold_trees[f] = gb
         for j, v in zip(te, predict(gb, [X_dev[j] for j in te])):
             oof2[j] = max(-CLAMP_DB, min(CLAMP_DB, v))
-    idx = [dev_idx[j] for j in range(nd)]
-    cvp = problem(m_phys)
-
-    def best(F):
-        t = _golden(lambda t_: -cvp.score(idx, F, t_), max(1.0, 0.4 * tau), tau * 2.0, 0.05)
-        return t, cvp.score(idx, F, t)
-
-    tau_p, ll_p = best([0.0] * nd)
-    _, ll_1 = best(F1)
-    kappa2 = _golden(lambda kp: -best([a + kp * b for a, b in zip(F1, oof2)])[1], 0.0, 1.5, 0.02)
+    cvp, cve = problem(m_phys), problem(m_eff)
+    tau_p, ll_p = best(cvp, [0.0] * nd)
+    _, ll_1 = best(cvp, F1)
+    _, ll_e = best(cve, F1)
+    kappa2 = _golden(lambda kp: -best(cve, [a + kp * b for a, b in zip(F1, oof2)])[1], 0.0, 1.5, 0.02)
     F12 = [a + kappa2 * b for a, b in zip(F1, oof2)]
-    tau_l, ll_12 = best(F12)
+    tau_l, ll_12 = best(cve, F12)
     heard = [j for j in range(nd) if stats[dev_idx[j]]["y"]]
     ms = [m_phys[n0 + j] for j in range(nd)]
+    me = [m_eff[n0 + j] for j in range(nd)]
     st = [stats[k] for k in idx]
     rounds2 = max(5, int(statistics.median(best_rounds))) if best_rounds else 0
     cv = {"n_links": nd, "n_heard": len(heard), "folds": len(set(folds)), "block_km": blk, "bags": bags,
           "physical_ll": round(ll_p, 1), "repeater_trees_ll": round(ll_1, 1), "learned_ll": round(ll_12, 1),
           "gain_per_link": round((ll_12 - ll_p) / nd, 4), "repeater_trees_gain_per_link": round((ll_1 - ll_p) / nd, 4),
           "tau_physical": round(tau_p, 2), "tau_learned": round(tau_l, 2), "kappa": round(kappa2, 3), "rounds": best_rounds,
-          "rmse_heard_physical": _rmse(st, ms, [0.0] * nd, heard), "rmse_heard_learned": _rmse(st, ms, F12, heard)}
-    # the final street trees on every street link
-    lvl = device_levels(dev, dev_base, F1, idx, stats, rho, pi, e, model, prior_db)
+          "rmse_heard_physical": _rmse(st, ms, [0.0] * nd, heard),
+          "rmse_heard_learned": _rmse(st, [me[j] for j in range(nd)], F12, heard)}
+    if eff_cv is not None:
+        cv["effects"] = {**eff_cv, "effects_ll": round(ll_e, 1),
+                         "effects_gain_per_link": round((ll_e - ll_1) / nd, 4)}
+    # the final levels, effects and street trees on every street link
+    if grid:
+        lvl, eff = street_levels(dev, dev_base, F1, list(range(nd)), gauss, model, prior_db, sigma or 1e-6, w_time)
+        eff = eff if sigma else {}
+    else:
+        lvl, eff = device_levels(dev, dev_base, F1, idx, stats, rho, pi, e, model, prior_db), {}
     if not rounds2 or cv["gain_per_link"] <= 0:
-        return [], lvl, {**cv, "applied": False}, {}
-    prob = problem(means(lvl, True))
+        return [], lvl, {**cv, "applied": False}, {}, {}, {}
+    prob = problem(means(lvl, True, eff))
     gb2 = _bagged(boost, bags, X_dev, lambda: prob.objective(idx, int(o["estep_every"])), {**params, "n_rounds": rounds2},
                   features=list(FEATURES))
-    return _gate(gb2, kappa2), lvl, {**cv, "applied": True}, {f: _gate(g, kappa2) for f, g in fold_trees.items()}
+    shown = lambda ef: {pk: round(v, 2) for pk, v in sorted(ef.items()) if abs(v) >= 0.05}
+    return (_gate(gb2, kappa2), lvl, {**cv, "applied": True}, {f: _gate(g, kappa2) for f, g in fold_trees.items()},
+            shown(eff), {f: shown(ef) for f, ef in fold_eff.items()} if sigma else {})
 
 
 def _gate(gb: "ml.GBDT", kappa: float) -> list:
@@ -743,7 +878,7 @@ def link_rx_height(kinds) -> float:
 
 
 def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None = None, prior: dict | None = None,
-        device: list[dict] | None = None) -> dict:
+        device: list[dict] | None = None, pos_sd: dict | None = None) -> dict:
     """Layer 1: boosted residuals on the radio model's links (see the module docstring).
 
     ``links`` are the radio model's (radio.RadioLinks.links, with terrain_loss_db), ``locs``
@@ -761,7 +896,11 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     N(0, device_level_prior^2) prior around ``off``: the trees learn how street links vary from
     place to place, not the assumed offset (the wardrive calibration sets the level). Street links
     are held out by square (``cv.device``) and stay out of the sector residuals; ``applied``
-    still follows the repeater links' gain."""
+    still follows the repeater links' gain.
+
+    ``pos_sd``: {pk: km} how well each node is placed (localization.py's estimates), the others at
+    ``position_sd_km``: each repeater link weighs position_trust in the trees' objective and in the
+    sector residuals, while every held-out score still counts each link once."""
     use_fast = fast()
     if use_fast:
         from . import learnfast as LF
@@ -851,7 +990,18 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         _, sd, resp = eta_post[k]
         return (1.0 - resp) * max(0.0, 1.0 - sd * sd / (tau * tau))
 
-    wts = [info_weight(k) for k in range(N)]       # 0 on the street links
+    # how far each repeater link can be trusted given its ends' positions (1 on the street links,
+    # whose device position is the phone's GPS)
+    sd0 = o.get("position_sd_km")
+    if sd0:
+        sd_of = lambda pk: float((pos_sd or {}).get(pk, sd0))
+        trust = [position_trust(L_[k]["d"], sd_of(keys[k][0]), sd_of(keys[k][1]), model["beta"], tau) for k in range(n)]
+    else:
+        trust = [1.0] * n
+    trust += [1.0] * len(dev)
+    wts = [info_weight(k) * trust[k] for k in range(N)]       # 0 on the street links
+    weighted = any(t < 1.0 for t in trust)
+    w_of = lambda rows: [trust[k] for k in rows] if weighted else None
     params = dict(n_rounds=int(o["rounds"]), learning_rate=float(o["learning_rate"]), max_depth=int(o["max_depth"]),
                   min_child_weight=float(o["min_child_weight"]), reg_lambda=float(o["reg_lambda"]),
                   subsample=float(o["subsample"]), colsample=float(o["colsample"]), seed=int(o["seed"]))
@@ -859,6 +1009,26 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         params["max_bin"] = int(o.get("max_bin", 64))
     full_e, full_b = dict(model["tx"]), dict(model["rx"])
     m_full = physical_means(full_e, full_b, model["mu"], model["beta"])
+    effects: dict = {}
+
+    def street_gauss():
+        """(E, V, P(blocked)) of every street link at prior means m (aligned with ``dev``) under the
+        Gaussian prior, for street_levels: one array pass with learnfast, else link by link."""
+        if not dev or not o.get("street_effect_grid"):
+            return None
+        rows = dev_idx
+        if use_fast:
+            Ld = LF.Links([stats[k] for k in rows], [rho[k] for k in rows], [pi[k] for k in rows], omega, c_dec, nu=None)
+
+            def arrays(m):
+                E, V, _, R, _, _ = Ld.posterior(m, tau)
+                return E.tolist(), V.tolist(), R.tolist()
+            return arrays
+
+        def go(m):
+            got = [posterior(stats[k], m[j], tau, omega, c_dec, rho[k], pi[k]) for j, k in enumerate(rows)]
+            return [g[0] for g in got], [g[1] for g in got], [g[3] for g in got]
+        return go
     resid_full = [eta_post[k][0] - m_full[k] for k in range(N)]
 
     # ---------------------------------------------------------------- refit or reuse the trees
@@ -893,7 +1063,8 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
             inner = [k for k in tr if _fold("v|" + split[k], 6) == 0]
             fit_rows = [k for k in tr if _fold("v|" + split[k], 6) != 0]
             prob = problem(m_f)
-            gb = boost([X[k] for k in fit_rows], prob.objective(fit_rows, int(o["estep_every"])), features=list(FEATURES),
+            gb = boost([X[k] for k in fit_rows], prob.objective(fit_rows, int(o["estep_every"]), weights=w_of(fit_rows)),
+                       features=list(FEATURES),
                        X_val=[X[k] for k in inner], val_loss=lambda Fv, rows_=inner, p_=prob: -p_.score(rows_, Fv),
                        early_stopping=int(o["early_stopping"]), **params)
             best_rounds.append(len(gb.trees))
@@ -932,7 +1103,9 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
               "tau_ratio": round(tau_l / tau_p, 4), "kappa": round(kappa, 3),
               "rmse_heard_physical": _rmse(stats, m_oof, zero, heard), "rmse_heard_learned": _rmse(stats, m_oof, oof, heard),
               "auc_physical": _auc(stats, m_oof, zero, counted), "auc_learned": _auc(stats, m_oof, oof, counted),
-              "shadow_nu": nu, "rounds": best_rounds, "importance": [[k, round(v / tot, 3)] for k, v in sorted(imp.items(), key=lambda kv: -kv[1])]}
+              "shadow_nu": nu, "rounds": best_rounds,
+              "trust": {"position_sd_km": sd0, "mean_weight": round(statistics.fmean(trust[:n]), 3),
+                        "under_half": sum(1 for t in trust[:n] if t < 0.5)}, "importance": [[k, round(v / tot, 3)] for k, v in sorted(imp.items(), key=lambda kv: -kv[1])]}
     # ---------------------------------------------------------------- final model on every link
     table, te_full = sector_residuals(keys, secs, resid_full, wts, float(o["te_prior"]), leave_out=set(range(N)))
     X_full = with_effects(full_e, full_b, te_full)
@@ -940,7 +1113,8 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     street_folds = None
     if fresh:
         prob = problem(m_full)
-        gb = boost(X_full[:n], prob.objective(list(range(n)), int(o["estep_every"])), features=list(FEATURES),
+        gb = boost(X_full[:n], prob.objective(list(range(n)), int(o["estep_every"]), weights=w_of(range(n))),
+                   features=list(FEATURES),
                    **{**params, "n_rounds": rounds}) if rounds else ml.GBDT(list(FEATURES))
         kappa = cv["kappa"] if cv else 1.0
         gb.base *= kappa
@@ -948,18 +1122,21 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
             t.value = [kappa * v for v in t.value]
         n_stage1 = len(gb.trees)
         if dev and cv:
-            street, lvl_full, cv["device"], by_fold = street_stage(
+            street, lvl_full, cv["device"], by_fold, effects, fold_effects = street_stage(
                 gb, dev, dev_base, dev_pos, [X_full[k] for k in dev_idx], dev_idx, stats, rho, pi, full_e, model, o, params,
-                problem, boost, predict, m_full)
+                problem, boost, predict, m_full, gauss=street_gauss())
             if street:
-                # the repeater trees with each fold's street trees: what scores a ping of that fold
-                # without its own discoveries (wardrive.evaluate, the gate for handhelds)
+                # the repeater trees with each fold's street trees (and street effects): what scores
+                # a ping of that fold without its own discoveries (wardrive.evaluate, the gate for handhelds)
                 street_folds = {"n_stage1": n_stage1, "folds": {}}
                 for f, ts in by_fold.items():
                     g = ml.GBDT(list(FEATURES), gb.base)
                     g.trees = gb.trees + ts
-                    street_folds["folds"][str(f)] = {"trees": [t.to_json() for t in ts],
-                                                     "max_up": round(min(CLAMP_DB, max(0.0, max_gain(g))), 2)}
+                    fe = fold_effects.get(f, {})
+                    street_folds["folds"][str(f)] = {"trees": [t.to_json() for t in ts], "street_effects": fe,
+                                                     "max_up": round(min(CLAMP_DB, max(0.0, max_gain(g) + max(fe.values(), default=0.0))), 2)}
+            else:
+                effects = {}
             gb.trees += street
         trees = gb.to_json()
     else:
@@ -968,6 +1145,7 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         lv = (prior.get("device") or {}).get("level_db") or {}
         lvl_full = {False: float(lv.get("handheld") or 0.0), True: float(lv.get("external") or 0.0)}
         street_folds = prior.get("street_folds")
+        effects = dict(prior.get("street_effects") or {})
     te_table = defaultdict(lambda: [None] * SECTORS)
     for (pk, s), v in table.items():
         te_table[pk][s] = round(v, 2)
@@ -980,6 +1158,9 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
                       "repeaters": len({D["tx"] for D in dev}),
                       "level_db": {"handheld": round(lvl_full[False], 2), "external": round(lvl_full[True], 2)},
                       "classes": {"handheld": sum(1 for D in dev if not D["ext"]), "external": sum(1 for D in dev if D["ext"])},
+                      # attempts by kind: discoveries, TX pings (wardrive.device_links)
+                      "sources": {k: sum(int((D.get("sources") or {}).get(k, 0)) for D in dev) for k in ("disc", "tx")},
+                      "street_effects": len(effects),
                       # the street trees are part of the layer only when they beat the physics on held-out squares
                       "street_applied": bool(((cv or {}).get("device") or {}).get("applied"))}
     return {
@@ -992,7 +1173,10 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
         # out of fold the best spread did not move (ratio 1.01): every map was overconfident
         "tau": round(tau * tau_scale(cv, tau, spread), 3), "features": list(FEATURES),
         "rounds": rounds,
-        "trees": trees, "street_folds": street_folds, "te": dict(te_table), "cv": cv, "max_up": round(min(CLAMP_DB, max(0.0, max_gain(gb))), 2),
+        "trees": trees, "street_folds": street_folds, "te": dict(te_table), "cv": cv,
+        # each repeater's street effect (street_levels), part of every device link's residual
+        "street_effects": effects,
+        "max_up": round(min(CLAMP_DB, max(0.0, max_gain(gb) + max(effects.values(), default=0.0))), 2),
         "spread_in_sample": round(spread, 2),
         "n_links": n, "n_heard": sum(1 for s in stats[:n] if not s["silent"]), "device": device_out,
         "engine": ("xgboost-" + LF._device()) if use_fast else "python",
@@ -1030,6 +1214,8 @@ class Learned:
         dev = p.get("device") or {}
         self.street_trained = bool(dev.get("heard")) and bool(dev.get("street_applied", True))
         self.shift = float(p.get("device_shift") or 0.0)
+        # each repeater's street effect (street_levels): only with the street stage it was fitted in
+        self.street_effects = {k: float(v) for k, v in (p.get("street_effects") or {}).items()} if self.street_trained else {}
 
     def te_of(self, pk, s):
         v = self.te.get(pk)
@@ -1041,4 +1227,5 @@ class Learned:
             return 0.0
         row = geo.row(node, dev, d_km, h_rx=h_dev, e_tx=e_node, b_rx=0.0, te_tx=self.te_of(pk, sector(node, dev)), te_rx=None,
                       loss=loss)
-        return max(-CLAMP_DB, min(CLAMP_DB, self.gb.predict(row) + self.shift))
+        eff = self.street_effects.get(pk, 0.0) if h_dev <= STREET_GATE_M else 0.0     # gated like the street trees
+        return max(-CLAMP_DB, min(CLAMP_DB, self.gb.predict(row) + self.shift + eff))

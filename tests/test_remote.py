@@ -14,7 +14,7 @@ from meshinsight import learn as LR
 NOW = 1796400000.0
 
 
-def fake_fit(base, links, locs, geo, cfg=None, prior=None, device=None):
+def fake_fit(base, links, locs, geo, cfg=None, prior=None, device=None, pos_sd=None):
     return {"ok": True, "applied": True, "tau": base["tau"], "n_links": len(links), "cfg": cfg,
             "device": len(device or ()), "trees": {"base": 0.5, "trees": [[[-1], [0.0], [0], [-1], [-1], [1.25]]]}}
 
@@ -158,6 +158,43 @@ class TestAnalysisFallback(unittest.TestCase):
         out, local = self.learned(None)
         self.assertTrue(local)
         self.assertEqual(out, {"ok": False, "reason": "local"})
+
+
+class TestModelRegistry(unittest.TestCase):
+    """Every training of the learned layer leaves one card in the store: what it was fed and how
+    it scored held out, never a tree, a position or a contributor."""
+
+    def test_cards_accumulate_and_stay_bounded(self):
+        from meshinsight.analysis import Analyzer
+        from meshinsight.store import Store
+        out = {"ok": True, "applied": True, "reason": "applied", "version": LR.VERSION, "engine": "python",
+               "n_links": 40, "n_heard": 30, "tau": 7.5, "trained": NOW, "history": {"days": 12},
+               "cv": {"gain_per_link": 0.12, "auc_physical": 0.7, "auc_learned": 0.75,
+                      "device": {"gain_per_link": 0.6, "effects": {"prior_db": 6.0, "gain_per_link": 0.4}}},
+               "device": {"links": 25, "heard": 9, "repeaters": 4, "sources": {"disc": 10, "tx": 30},
+                          "street_applied": True, "street_effects": 3},
+               "trees": {"base": 0.5, "trees": [[[-1], [0.0], [0], [-1], [-1], [1.25]]]},
+               "street_effects": {"a" * 64: 4.2}}
+        with tempfile.TemporaryDirectory() as tmp:
+            st = Store(Path(tmp) / "m.db")
+            an = Analyzer.__new__(Analyzer)
+            an.store, an.persist_out = st, {}
+            an._register(out)
+            card = an.persist_out["model_registry"]["cards"][-1]
+            self.assertEqual((card["trained"], card["app"], card["layer"]), (round(NOW), __version__, LR.VERSION))
+            self.assertEqual(card["street"]["sources"], {"disc": 10, "tx": 30})
+            self.assertEqual((card["street"]["effects"], card["street"]["effects_prior_db"]), (3, 6.0))
+            self.assertNotIn("trees", json.dumps(card))
+            self.assertNotIn("a" * 64, json.dumps(card))
+            # the store keeps the last REGISTRY_CARDS trainings
+            st.put_state("model_registry", {"version": 1, "cards": [{"trained": k} for k in range(an.REGISTRY_CARDS)]})
+            an.persist_out = {}
+            an._register(out)
+            cards = an.persist_out["model_registry"]["cards"]
+            self.assertEqual(len(cards), an.REGISTRY_CARDS)
+            self.assertEqual((cards[0]["trained"], cards[-1]["trained"]), (1, round(NOW)))
+            self.assertEqual(len(an._registry_cards()), 30)
+            st.close()
 
 
 class ProviderChain(unittest.TestCase):

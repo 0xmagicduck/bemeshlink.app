@@ -4,6 +4,16 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.54.0 — Couche apprise : modèle de production centré sur le wardriving
+
+- Les pings `TX` de MeshMapper entraînent l'étage rue, à côté des discoveries : chaque écho est attribué à son répéteur par le préfixe et la probabilité de lien du modèle physique (`wardrive.resolve_echo`), et un répéteur proche qui n'a pas répété le ping compte comme un échec. Un écho ambigu n'est compté pour aucun candidat. Clés `wardrive.street_tx` et `wardrive.tx_ambiguity`.
+- Effet de rue par répéteur (`learn.street_levels`) : un niveau propre à chaque répéteur, rétréci vers 0 tant qu'il est peu mesuré, avec un a priori choisi sur les carrés mis de côté (`learned.street_effect_grid`, 3, 6 ou 10 dB). Servi seulement aux récepteurs de moins de 3,25 m, à l'identique en Python, sur tableaux et dans le tableau de bord. Publié dans `learned.street_effects`.
+- Les liens rue lisent 90 jours de relevés (`wardrive.street_days`) avec un poids de récence de demi-vie 30 jours (`wardrive.street_half_life_days`).
+- Verdict prospectif : chaque ping handheld postérieur à l'entraînement est enregistré une fois avec ce que prédisaient la physique et la couche apprise, puis les deux sont comparées en appariant les pings (`wardrive.prospective`). Un verdict en faveur de la physique retire la couche des handhelds (`prospective-regression`) sans toucher à la configuration.
+- Registre des entraînements dans le magasin (`model_registry`, 90 fiches) et dans `learned.registry` (30 dernières) : volumes, sources, gains hors échantillon, sans arbre ni position.
+- Pondération des liens observateurs par confiance de position (`learned.position_sd_km`), désactivée par défaut : sur données simulées, elle ne bat pas les poids égaux.
+- `learn.VERSION` passe à 7 : la couche est réentraînée au premier run. Détails dans [docs/modele-production.md](docs/modele-production.md).
+
 ## 2.53.3 — Workers Vast : dépendances installées à chaque démarrage
 
 - `onstart.sh` installe ses dépendances à chaque démarrage et après chaque mise à jour du code, pas seulement dans un environnement neuf : une instance existante reçoit XGBoost par un simple redémarrage. Le README explique comment repointer une ancienne instance sur `main`.
