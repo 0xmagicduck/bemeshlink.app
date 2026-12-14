@@ -80,7 +80,7 @@
         el("dt", {}, "NEWS [page]"), el("dd", {}, "les derniers messages, 3 par page"),
         el("dt", {}, "READ <n> [partie]"), el("dd", {}, "lire le message n ; les longs messages sont découpés en parties"),
         el("dt", {}, "POST <texte>"), el("dd", {}, "proposer un message public, puis OUI pour confirmer")),
-      el("p", { class: "muted" }, "Les messages postés par radio sont publics après modération. L'écriture est réservée aux contacts autorisés. Les réponses sont courtes : 150 octets au plus."));
+      el("p", { class: "muted" }, "Les messages postés par radio sont publics après modération. Les réponses sont courtes : 150 octets au plus."));
   }
 
   async function admin() {

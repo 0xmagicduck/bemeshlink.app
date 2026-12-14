@@ -16,6 +16,7 @@ CONFIRM_S = 300
 SENDER_LIMIT = (6, 60)     # commands a sender may send per window (s)
 GLOBAL_LIMIT = (40, 600)   # replies the BBS may send per window (s): airtime budget
 MAX_PENDING = 3
+MAX_PENDING_TOTAL = 50  # with open writing, a full queue stops new posts until moderation catches up
 log = logging.getLogger("bbs")
 
 MENU = ("BBS BeMeshLink. NEWS [page] : derniers messages. READ <n> [partie] : lire. "
@@ -39,7 +40,8 @@ def chunks(text, size=CHUNK_BYTES):
 
 
 def writer_match(sender, writers):
-    return any(len(w) >= 12 and w[:12] == sender[:12] for w in writers)
+    """'*' opens writing to every contact; posts still need OUI and moderation."""
+    return "*" in writers or any(len(w) >= 12 and w[:12] == sender[:12] for w in writers)
 
 
 class Bbs:
@@ -147,6 +149,8 @@ class Bbs:
             return "Usage : POST <texte>"
         if self.store.pending_count(sender) >= MAX_PENDING:
             return f"Déjà {MAX_PENDING} messages en modération. Réessayez plus tard."
+        if self.store.pending_count() >= MAX_PENDING_TOTAL:
+            return "File de modération pleine. Réessayez plus tard."
         self.store.set_draft(sender, body, now)
         return "Attention : ce texte sera PUBLIC (web et radio) après modération. Répondez OUI pour confirmer ou NON pour annuler (5 min)."
 
@@ -156,6 +160,8 @@ class Bbs:
         body = self.store.take_draft(sender, CONFIRM_S, now)
         if not body:
             return "Rien à confirmer. Envoyez POST <texte>."
+        if self.store.pending_count(sender) >= MAX_PENDING or self.store.pending_count() >= MAX_PENDING_TOTAL:
+            return "File de modération pleine. Réessayez plus tard."
         self.store.add_post("board", body, "radio", "pending", sender=sender, now=now)
         log.info("radio: post queued for moderation")
         return "Merci. Message reçu : il sera publié après modération."

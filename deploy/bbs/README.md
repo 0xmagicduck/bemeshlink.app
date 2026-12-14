@@ -21,7 +21,7 @@ Tout se trouve sous `~/.local/share/bemeshlink-bbs` (répertoire 0700 de l'utili
 BBS_RADIO=meshcore            # meshcore, ou sim pour la radio simulée
 BBS_RADIO_DEVICE=/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0
 BBS_PUBLIC_ORIGIN=https://bbs.bemeshlink.app
-BBS_RADIO_WRITERS=<clé publique>,<clé publique>   # contacts autorisés à POST
+BBS_RADIO_WRITERS=*          # * : tout contact peut POST ; sinon des clés publiques séparées par des virgules
 BBS_ADMIN_PASSWORD_HASH=scrypt$...                # python -m bbs hash-password
 # BBS_RADIO_REPLIES=off       # coupe les réponses radio quel que soit le réglage en base
 # BBS_SIM_API=1               # recette seulement, avec BBS_RADIO=sim
@@ -80,9 +80,9 @@ Le BBS répond seulement en message direct, jamais sur un canal. Une réponse fa
 | `MENU` | la liste des commandes |
 | `NEWS [page]` | les 3 derniers messages publiés par page, `!` pour une annonce |
 | `READ <n> [partie]` | le message n, en parties de 128 octets |
-| `POST <texte>` | contacts autorisés seulement : avertit que le texte sera public et demande `OUI` (ou `NON`) dans les 5 minutes, puis place le message en modération |
+| `POST <texte>` | contacts de `BBS_RADIO_WRITERS` (`*` : tout le monde) : avertit que le texte sera public et demande `OUI` (ou `NON`) dans les 5 minutes, puis place le message en modération |
 
-Limites : 6 commandes par minute et par contact (un avertissement, puis silence), 40 réponses par 10 minutes pour tout le BBS, 3 messages en modération par contact. Un message déjà traité (même expéditeur, même horodatage, même texte) n'a pas de deuxième réponse, même après un redémarrage. Un message vieux de plus de 10 minutes, resté dans la file de la radio pendant une coupure, n'a pas de réponse. Les réponses partent tout de suite ou jamais : une reconnexion ne rejoue rien.
+Limites : 6 commandes par minute et par contact (un avertissement, puis silence), 40 réponses par 10 minutes pour tout le BBS, 3 messages en modération par contact et 50 pour tout le BBS (au-delà, `POST` est refusé jusqu'à la modération). Un message déjà traité (même expéditeur, même horodatage, même texte) n'a pas de deuxième réponse, même après un redémarrage. Un message vieux de plus de 10 minutes, resté dans la file de la radio pendant une coupure, n'a pas de réponse. Les réponses partent tout de suite ou jamais : une reconnexion ne rejoue rien.
 
 Le web public ne montre jamais l'expéditeur radio, sa clé, un identifiant interne ou une adresse IP. La page d'administration montre les 8 premiers caractères de la clé pour la modération.
 

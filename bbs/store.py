@@ -85,8 +85,9 @@ class Store:
     def delete(self, post_id):
         return self.db.execute("DELETE FROM posts WHERE id=?", (post_id,)).rowcount == 1
 
-    def pending_count(self, sender):
-        return self.db.execute("SELECT count(*) FROM posts WHERE sender=? AND status='pending'", (sender,)).fetchone()[0]
+    def pending_count(self, sender=None):
+        return self.db.execute("SELECT count(*) FROM posts WHERE status='pending' AND sender=coalesce(?, sender)",
+                               (sender,)).fetchone()[0]
 
     # Radio state -----------------------------------------------------------
     def first_seen(self, key, now=None):

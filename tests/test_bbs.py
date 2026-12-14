@@ -84,6 +84,22 @@ class ProtocolTest(Base):
         self.assertEqual(self.store.pending(), [])
         self.assertTrue(self.dm("MENU", sender=STRANGER)[0].startswith("BBS BeMeshLink"))
 
+    def test_open_writing_still_goes_through_confirmation_and_caps(self):
+        bbs = Bbs(self.store, writers=["*"])
+        for i in range(50):
+            self.store.add_post("board", f"attente {i}", "radio", "pending", sender=f"{i:012x}")
+        full = ["File de modération pleine. Réessayez plus tard."]
+        self.assertEqual(bbs.handle(STRANGER, NOW, "POST bonjour", now=NOW), full)
+        self.store.decide(1, "rejected")
+        self.assertIn("PUBLIC", bbs.handle(STRANGER, NOW + 1, "POST un", now=NOW + 1)[0])
+        self.store.add_post("board", "la file se remplit entre-temps", "radio", "pending", sender="ffffffffffff")
+        self.assertEqual(bbs.handle(STRANGER, NOW + 1, "OUI", now=NOW + 1), full)
+        self.store.decide(2, "rejected")
+        self.assertIn("PUBLIC", bbs.handle(STRANGER, NOW + 2, "POST bonjour", now=NOW + 2)[0])
+        self.assertIn("modération", bbs.handle(STRANGER, NOW + 3, "OUI", now=NOW + 3)[0])
+        self.assertEqual(self.store.pending_count(STRANGER), 1)
+        self.assertEqual(self.store.published(), [])
+
     def test_duplicates_and_stale_messages_get_no_answer(self):
         self.assertTrue(self.bbs.handle(WRITER_PREFIX, NOW, "MENU", now=NOW))
         self.assertEqual(self.bbs.handle(WRITER_PREFIX, NOW, "MENU", now=NOW + 5), [])  # a retry of the same message
