@@ -38,6 +38,7 @@ if ls "$nas" >/dev/null 2>&1 && [ "$(stat -c %d "$nas")" != "$(stat -c %d "$nas/
     rsync -a --delete "$local/garage/" "$nas/garage/"
     find "$nas/postgres" -name 'brumesh-*.dump' -mtime +"$keep_nas" -delete
     date +%s > "$nas/last-success"
+    date +%s > "$local/nas-last-success"  # zabbix cannot enter the share (DSM ACL)
 else
     echo "$nas is not mounted: NAS copy skipped" >&2; exit 1
 fi
