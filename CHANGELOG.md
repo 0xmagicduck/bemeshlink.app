@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.54.1 — Déploiement : stockage auto-hébergé, fin de DigitalOcean
+
+- La production ne dépend plus de DigitalOcean : PostgreSQL 17 et Garage (S3) tournent sur le serveur maison (`deploy/home/storage/`), sur un miroir de SSD, avec une sauvegarde nocturne sur un disque dédié et sur le NAS.
+- Compute : `BEMESH_COMPUTE_S3_ADDRESSING=path` adresse un bucket servi sous un seul nom d’hôte, et le relais de sortie des workers accepte un hôte S3 hors `digitaloceanspaces.com`.
+- Le workflow DOKS (registre et Kubernetes DigitalOcean) est retiré.
+
 ## 2.54.0 — Couche apprise : modèle de production centré sur le wardriving
 
 - Les pings `TX` de MeshMapper entraînent l'étage rue, à côté des discoveries : chaque écho est attribué à son répéteur par le préfixe et la probabilité de lien du modèle physique (`wardrive.resolve_echo`), et un répéteur proche qui n'a pas répété le ping compte comme un échec. Un écho ambigu n'est compté pour aucun candidat. Clés `wardrive.street_tx` et `wardrive.tx_ambiguity`.

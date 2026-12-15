@@ -21,7 +21,7 @@ Sur les deux machines, utiliser le même tag ou digest de l’image, avec Docker
 ```sh
 docker build --target cpu -f deploy/compute/Dockerfile -t bemeshlink-worker:pilot .
 export BEMESH_WORKER_ORIGIN=https://workers.bemeshlink.app
-export BEMESH_WORKER_SPACE_HOST=bucket-pilote.fra1.digitaloceanspaces.com
+export BEMESH_WORKER_SPACE_HOST=s3.bemeshlink.app
 export BEMESH_WORKER_TOKEN_FILE=/chemin/prive/jeton-worker
 export BEMESH_WORKER_UID="$(id -u)" BEMESH_WORKER_GID="$(id -g)"
 chmod 0400 "$BEMESH_WORKER_TOKEN_FILE"
