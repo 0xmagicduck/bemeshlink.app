@@ -29,6 +29,7 @@ for bucket in brumesh-arborisis-history bemeshlink-compute-ams3 brumesh-arborisi
     docker run --rm --network host --env-file "$env" -v "$local/garage:/backup" rclone/rclone:1 \
         sync "g:$bucket" "/backup/$bucket" --checksum --transfers 8 -q
 done
+date +%s > "$local/last-success"
 
 # Listing the folder triggers the NFS automount; a real mount shows a different device from its parent.
 if ls "$nas" >/dev/null 2>&1 && [ "$(stat -c %d "$nas")" != "$(stat -c %d "$nas/..")" ]; then
@@ -40,4 +41,3 @@ if ls "$nas" >/dev/null 2>&1 && [ "$(stat -c %d "$nas")" != "$(stat -c %d "$nas/
 else
     echo "$nas is not mounted: NAS copy skipped" >&2; exit 1
 fi
-date +%s > "$local/last-success"
