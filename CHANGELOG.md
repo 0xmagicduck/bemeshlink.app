@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.58.1 — Compute : les workers de confiance suivent les versions
+
+- Le coordinateur annonce aussi ses noyaux privés (entraînement de la couche apprise, planificateur, reconstruction de rue). Un worker de confiance resté sur une version antérieure demande sa mise à jour, au lieu de ne plus recevoir aucune tâche privée pendant que le site se rabat sur Modal.
+- Le site journalise quand aucun worker de confiance n’annonce le noyau d’une tâche privée.
+- Déploiement maison : le planificateur n’appelle plus Modal par défaut (`worker`, puis le serveur).
+
 ## 2.58.0 — Score : un score de santé par région et par province
 
 - Nouveau module `health.py` : le même score est calculé pour le réseau entier et pour chaque zone belge en dessous (Bruxelles, Flandre, Wallonie et les 10 provinces), publié dans `report.areas` (section API `areas`, ressource MCP).

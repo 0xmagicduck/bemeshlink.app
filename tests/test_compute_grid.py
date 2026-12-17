@@ -723,5 +723,20 @@ class CommunityMap(unittest.TestCase):
             self.assertTrue((Path(directory) / "update").exists())
 
 
+class Updates(unittest.TestCase):
+    def test_a_trusted_worker_follows_the_coordinators_private_kernels(self):
+        from meshinsight.compute import worker as module
+        w = module.Worker.__new__(module.Worker)
+        w.caps = {"kernels": {grid.CATEGORY: grid.KERNEL, "learned-fit-v1": "learned-fit-v1@2.54.0"}}
+        with TemporaryDirectory() as directory, patch("meshinsight.compute.worker.UPDATE", Path(directory) / "update"):
+            w.claim = lambda: {"job": None, "kernels": {grid.CATEGORY: grid.KERNEL, "learned-fit-v1": "learned-fit-v1@2.54.0",
+                                                       "plan-sites-v1": "plan-sites-v1@2.56.1"}}
+            self.assertFalse(w.run_once(Event()))
+            self.assertFalse((Path(directory) / "update").exists())     # a category it does not run
+            w.claim = lambda: {"job": None, "kernels": {grid.CATEGORY: grid.KERNEL, "learned-fit-v1": "learned-fit-v1@2.56.1"}}
+            w.run_once(Event())
+            self.assertTrue((Path(directory) / "update").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
