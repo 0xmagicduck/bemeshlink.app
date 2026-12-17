@@ -52,7 +52,7 @@ self.addEventListener("notificationclick", (event) => {
   const { lang, view, node } = event.notification.data || {};
   const page = lang === "en" ? "index.en.html" : "index.html";
   const target = new URL(page, root);
-  target.hash = node ? "node=" + encodeURIComponent(node) : view === "repeaters" ? "repeaters" : "overview";
+  target.hash = node ? "node=" + encodeURIComponent(node) : ["repeaters", "regions"].includes(view) ? view : "overview";
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const existing = windows.find((client) => new URL(client.url).pathname === target.pathname);

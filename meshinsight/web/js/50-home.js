@@ -55,10 +55,12 @@
   function homeAreas(areas) {
     if (!areas?.length || areas.length < 2) return "";
     const most = Math.max(...areas.map((a) => a.in_service));
+    // the area's health score (health.py), opening its detail in the Regions view
+    const score = (a) => { const s = D.areas?.[a.code]; return s?.value == null ? "" : `<a class="area-score-link" href="#regions?area=${encodeURIComponent(a.code)}" title="${esc(tr("Health score"))}">${dot(scoreBand(s.value)[1])}${fmt(s.value, 0)}</a>`; };
     return `<table class="home-areas"><caption>${esc(D.meta.region.code === "be" ? tr("Repeaters up by region") : tr("Repeaters up by province"))}</caption><tbody>${areas.map((a) => `<tr>
       <th scope="row">${esc(french ? a.name_fr : a.name)}</th>
       <td><span class="area-bar" style="--total:${(a.in_service / most).toFixed(3)};--up:${(a.up / a.in_service).toFixed(3)}" aria-hidden="true"></span></td>
-      <td class="num">${fmt(a.up, 0)} <span class="metric-total">/ ${fmt(a.in_service, 0)}</span></td></tr>`).join("")}</tbody></table>`;
+      <td class="num">${fmt(a.up, 0)} <span class="metric-total">/ ${fmt(a.in_service, 0)}</span></td><td class="num">${score(a)}</td></tr>`).join("")}</tbody></table>`;
   }
   // Relief (3D, drawn from the coverage grid) or Plan (the Leaflet map, keyboard reachable):
   // the reader's choice is kept between visits.

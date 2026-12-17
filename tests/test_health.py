@@ -1,0 +1,148 @@
+"""Health score per area (health.py): small provinces borrow from their region, the composite is
+a weighted geometric mean, and a drop is only an alert when it outlasts the noise."""
+import os
+import random
+import tempfile
+import unittest
+
+from meshinsight import health as H
+from meshinsight.analysis import Analyzer, persist
+from tests.test_scenarios import T_END, cfg, make_store
+
+WEIGHTS = {"liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10}
+
+
+def rows(area, n, rng, **fixed):
+    """n repeaters of ``area`` drawn from one distribution: provinces with no real difference."""
+    return [{"area": area, "w": rng.uniform(0.2, 1.0), "serving": True, "up": True,
+             "liveness": rng.uniform(0.6, 1.0), "reliability": rng.uniform(0.7, 1.0),
+             "resilience": rng.choice([0.3, 0.6, 0.7, 1.0]), "rf": rng.uniform(10, 90),
+             "duty": rng.uniform(0.0, 0.03), **fixed} for _ in range(n)]
+
+
+def wallonia(**wlx):
+    rng = random.Random(3)
+    leaf = {"be-wlg": rows("be-wlg", 100, rng), "be-wht": rows("be-wht", 30, rng), "be-wbr": rows("be-wbr", 10, rng, rf=None),
+            "be-wlx": rows("be-wlx", 1, rng, **wlx), "be-wna": rows("be-wna", 1, rng, serving=False, up=False, duty=None)}
+    every = [r for rs in leaf.values() for r in rs]
+    groups = {"be": every, "be-wal": every, **leaf}
+    parent = {"be": None, "be-wal": "be", **{c: "be-wal" for c in leaf}}
+    cover = {c: 20.0 for c in groups}
+    return H.evaluate(groups, parent, set(leaf), cover, {"flow": 90.0}, WEIGHTS, 0.10)
+
+
+class TestShrinkage(unittest.TestCase):
+    def test_a_one_repeater_province_borrows_almost_everything_from_its_region(self):
+        out = wallonia(liveness=0.6)
+        tiny, big, region = out["be-wlx"], out["be-wlg"], out["be-wal"]
+        self.assertLess(tiny["pillars"]["liveness"]["gamma"], 0.2)
+        self.assertEqual(tiny["evidence"], "weak")
+        self.assertLess(abs(tiny["pillars"]["liveness"]["value"] - region["pillars"]["liveness"]["value"]),
+                        abs(tiny["pillars"]["liveness"]["direct"] - region["pillars"]["liveness"]["value"]) * 0.2)
+        self.assertGreaterEqual(big["pillars"]["liveness"]["gamma"], 0.8)
+        self.assertEqual(big["evidence"], "solid")
+
+    def test_a_province_without_rf_takes_the_region_value_with_a_wider_interval(self):
+        out = wallonia()
+        rf, region = out["be-wbr"]["pillars"]["rf"], out["be-wal"]["pillars"]["rf"]
+        self.assertEqual((rf["value"], rf["gamma"], rf["direct"]), (region["value"], 0.0, None))
+        self.assertGreater(rf["ci"][1] - rf["ci"][0], region["ci"][1] - region["ci"][0])
+
+    def test_a_province_without_repeaters_in_service_has_no_score_but_keeps_coverage(self):
+        out = wallonia()["be-wna"]
+        self.assertEqual((out["value"], out["ci"], out["evidence"]), (None, [None, None], "none"))
+        self.assertEqual(set(out["pillars"]), {"coverage"})
+
+    def test_regions_are_not_shrunk_and_only_the_top_has_network_pillars(self):
+        out = wallonia()
+        self.assertTrue(all("gamma" not in p for p in out["be-wal"]["pillars"].values()))
+        self.assertNotIn("flow", out["be-wal"]["pillars"])
+        self.assertEqual(out["be"]["pillars"]["flow"]["value"], 90.0)
+        self.assertEqual(out["be"]["pillars"]["liveness"], out["be-wal"]["pillars"]["liveness"])
+
+    def test_a_lone_repeater_far_beyond_the_noise_is_believed(self):
+        """A province whose only repeater is down sits six standard deviations below its region:
+        the Fay-Herriot estimator takes that as a real difference, not as noise to smooth away."""
+        out = wallonia(liveness=0.05)
+        tiny, region = out["be-wlx"]["pillars"]["liveness"], out["be-wal"]["pillars"]["liveness"]
+        self.assertGreater(tiny["gamma"], 0.5)
+        self.assertLess(tiny["value"], region["value"] - 30)
+
+
+class TestComposite(unittest.TestCase):
+    def test_composite_is_a_weighted_geometric_mean(self):
+        p = lambda v, var=None: {"value": v, "var": var}
+        self.assertAlmostEqual(H.composite({"a": p(100.0), "b": p(1.0)}, {"a": 1, "b": 1})[0], 10.0)
+        self.assertAlmostEqual(H.composite({"a": p(100.0), "b": p(0.0)}, {"a": 1, "b": 1})[0], 10.0)   # floored at 1
+        self.assertAlmostEqual(H.composite({"a": p(64.0), "b": p(None)}, {"a": 1, "b": 3})[0], 64.0)   # renormalised
+        value, (lo, hi) = H.composite({"a": p(80.0, 25.0), "b": p(50.0)}, {"a": 2, "b": 1})
+        self.assertLess(lo, value)
+        self.assertLess(value, hi)
+        self.assertEqual(H.composite({}, {"a": 1}), (None, [None, None]))
+
+    def test_the_weighted_median_is_the_lower_one_on_a_tie(self):
+        self.assertEqual(H.wmedian([(3.0, 1.0), (1.0, 1.0)]), 1.0)
+        self.assertEqual(H.wmedian([(3.0, 5.0), (1.0, 1.0)]), 3.0)
+        self.assertIsNone(H.wmedian([]))
+
+
+class TestAlarm(unittest.TestCase):
+    NOW = 10 * 86400.0
+
+    def history(self, n=30, level=70.0, previous=None):
+        rng = random.Random(5)
+        old = [(self.NOW - 2 * 86400 + i * 600, level + rng.uniform(-1, 1)) for i in range(n)]
+        return old + [(self.NOW - 900, level if previous is None else previous)]
+
+    def test_alarm_fires_only_on_a_sustained_drop_beyond_noise_and_interval(self):
+        drop = H.alarm(self.history(previous=50.0), 50.0, [48.0, 52.0], self.NOW)
+        self.assertAlmostEqual(drop["baseline"], 70.0, delta=1.0)
+        self.assertGreaterEqual(drop["threshold"], H.MIN_DROP)
+        self.assertIsNone(H.alarm(self.history(), 50.0, [48.0, 52.0], self.NOW), "a single low run")
+        self.assertIsNone(H.alarm(self.history(previous=50.0), 50.0, [20.0, 80.0], self.NOW), "inside its interval")
+        self.assertIsNone(H.alarm(self.history(previous=67.0), 67.0, [66.0, 68.0], self.NOW), "smaller than MIN_DROP")
+        self.assertIsNone(H.alarm(self.history(n=10, previous=50.0), 50.0, [48.0, 52.0], self.NOW), "too little history")
+        self.assertIsNone(H.alarm(self.history(previous=50.0), None, [None, None], self.NOW))
+
+
+class TestBelgianInstance(unittest.TestCase):
+    def run_be(self):
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.addCleanup(lambda: [os.path.exists(p) and os.remove(p) for p in (path, path + "-wal", path + "-shm")])
+        st = make_store(path)
+        self.addCleanup(st.close)
+        c = cfg()
+        c["region"]["code"] = "be"
+        an = Analyzer(st, c, now=T_END)
+        return st, an, an.run()
+
+    def test_every_area_is_scored_and_national_liveness_is_unchanged(self):
+        _st, an, rep = self.run_be()
+        areas = rep["areas"]
+        self.assertEqual(len(areas), 13)                      # 3 regions and 10 provinces below Belgium
+        self.assertIsNotNone(areas["be-bru"]["value"])
+        self.assertEqual(areas["be-wal"]["evidence"], "none")
+        self.assertIn("outline", areas["be-vbr"])
+        self.assertNotIn("outline", areas["be-vlg"])
+        self.assertEqual(rep["score"]["method"], "hierarchical")
+        liveness = next(p for p in rep["score"]["pillars"] if p["key"] == "liveness")
+        expected = an._liveness_pillar(an.liveness(), an._report_importance(an._topo))[0]
+        self.assertAlmostEqual(liveness["value"], round(expected, 1))
+
+    def test_score_history_keeps_area_scores_and_flags_a_sustained_drop(self):
+        st, an, rep = self.run_be()
+        ts = rep["meta"]["generated"]
+        old = '{"score_method":"hierarchical","areas":{"be-bru":80.0}}'
+        st.conn.executemany("INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,?,?,?)",
+                            [(ts - 2 * 86400 + i * 600, 70.0, "[]", old) for i in range(30)]
+                            + [(ts - 900, 60.0, "[]", '{"score_method":"hierarchical","areas":{"be-bru":40.0}}')])
+        rep["areas"]["be-bru"].update(value=40.0, ci=[38.0, 42.0])
+        persist(st, an, rep)
+        self.assertEqual(rep["score"]["history"][-1]["areas"]["be-bru"], 40.0)
+        self.assertEqual(rep["areas"]["be-bru"]["alert"]["baseline"], 80.0)
+        self.assertIsNone(rep["areas"]["be-vbr"]["alert"])
+
+
+if __name__ == "__main__":
+    unittest.main()

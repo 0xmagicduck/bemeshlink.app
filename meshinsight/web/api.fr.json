@@ -34,6 +34,7 @@
   "Analysis window, data freshness and packet counts": "Fenêtre d’analyse, fraîcheur et nombre de paquets",
   "Plain-language status: level, sentence, key numbers and current problems": "État en langage clair : niveau, phrase de synthèse, chiffres clés et problèmes en cours",
   "Health score, component weights and history": "Score de santé, poids des piliers et historique",
+  "Health score of each Belgian area below this one: pillars after borrowing from the parent area, evidence level and drop alerts": "Score de santé de chaque zone belge sous celle-ci : piliers après emprunt à la zone parente, niveau de preuve et alertes de baisse",
   "Network findings": "Constats sur le réseau",
   "Repeater status, measurements and neighbours": "État, mesures et voisins des répéteurs",
   "Repeater by exact identifier": "Répéteur par identifiant exact",

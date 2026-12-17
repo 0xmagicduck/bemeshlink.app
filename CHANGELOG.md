@@ -4,6 +4,31 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.58.0 — Score : un score de santé par région et par province
+
+- Nouveau module `health.py` : le même score est calculé pour le réseau entier et pour chaque zone belge en dessous (Bruxelles, Flandre, Wallonie et les 10 provinces), publié dans `report.areas` (section API `areas`, ressource MCP).
+- Estimation pour petits domaines de type Fay–Herriot :
+  - une province emprunte à sa région d'autant plus qu'elle mesure peu ;
+  - la variance entre provinces résout l'équation des moments de Fay–Herriot ;
+  - la variance d'une province est la dispersion de sa région divisée par son effectif efficace (Kish) ;
+  - chaque zone publie son niveau de preuve (`solid`, `partial`, `weak`, `none`) et, pour chaque pilier, la valeur mesurée sur place (`direct`) et la part retenue (`gamma`) ;
+  - une zone sans répéteur en service n'a pas de score mais garde sa couverture.
+- Deux piliers nouveaux :
+  - fiabilité : part des 7 derniers jours en service (`up7`), pondérée par l'importance ;
+  - couverture des habitants : probabilité moyenne qu'un habitant joigne le maillage dans la rue, carte de couverture × grille de population, sur le contour de chaque zone.
+- La congestion perd le terme des sauts médians, constant à l'échelle nationale (il bloquait le pilier à 75). La continuité du trafic n'est notée que pour le réseau entier : le compte de relais d'une zone n'est pas corrigé de l'écoute des observateurs.
+- Nouveaux poids par défaut : vivacité 20, fiabilité 15, résilience 15, RF 15, couverture 15, congestion 10, flux 10. Une configuration qui fixe encore les anciens poids les garde : retirez la clé `weights` pour prendre les nouveaux.
+- Le composite devient une moyenne géométrique pondérée (méthode de l'IDH des Nations unies), chaque pilier compté au moins 1 : un pilier effondré n'est plus compensé par les autres.
+- Les intervalles viennent de la dispersion des répéteurs rapportée à leur effectif efficace, pour la vivacité, la fiabilité, la résilience et la RF. Les deux bootstraps de 300 tirages disparaissent. Vivacité, résilience et RF nationales gardent exactement leurs valeurs.
+- **Rupture de série** : la méthode du score devient `hierarchical`. Le chiffre national baisse surtout parce que la couverture des habitants entre dans le score : environ 70 au lieu de 80 sur les données de production du 17 décembre, 61 au lieu de 77 sur un magasin plus ancien. La variation « par rapport au précédent » repart du deuxième run.
+- Chaque run enregistre le score de chaque zone (`runs.summary_json`, `score.history[].areas`).
+- Alerte de baisse par zone (`area:<code>`, push et `alerts.json`) : elle demande deux runs de suite sous la médiane des runs vieux d'au moins 24 h, d'un écart supérieur à 3 × MAD, à la demi-largeur de l'intervalle et à 5 points. Elle n'est possible qu'une trentaine d'heures après le déploiement.
+- Tableau de bord :
+  - vue experte « Régions » : carte des provinces colorée par score, avec une opacité selon le niveau de preuve ;
+  - classement avec intervalle, preuve, répéteurs en service, tendance et alerte ;
+  - détail des piliers d'une zone, avec la part empruntée ;
+  - le tableau des régions de l'accueil affiche le score et ouvre la vue.
+
 ## 2.57.0 — Couverture des portables
 
 - Les mesures sans antenne externe décident de l’activation de la couche apprise et de la correction locale. Chaque modèle est évalué avec le décalage qu’il peut appliquer. Un groupe géographique sans modèle de validation empêche l’activation de l’étage rue.
