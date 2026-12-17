@@ -1385,8 +1385,10 @@ class Analyzer:
         if self._wardrive_data is None:
             longest = max(float(o["days"]), float(o.get("street_days") or 0.0))
             try:
+                # Ingest tolerates advanced clocks. Defer those probes until their
+                # timestamps arrive so a fit cannot score its own future-dated inputs.
                 self._wardrive_data = WD.load(path, self.region_center, self.region_radius + float(o["margin_km"]),
-                                              self.now - longest * 86400, self.now + 600)
+                                              self.now - longest * 86400, self.now)
             except (OSError, *database.errors()):
                 return None
             self._wardrive_views = {}

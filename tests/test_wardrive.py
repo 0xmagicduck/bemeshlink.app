@@ -109,6 +109,21 @@ class TestServer(unittest.TestCase):
         self.assertEqual(sorted(len(r["hears"]) for r in rows), [0, 2])
         self.assertEqual(self.store.stats()["contributors"], 1)
 
+    def test_analysis_defers_future_dated_training_samples(self):
+        from meshinsight.analysis import Analyzer
+        from meshinsight.config import DEFAULT_CONFIG
+        from meshinsight.store import Store
+
+        store = Store(self.dir / "mesh.db")
+        self.addCleanup(store.close)
+        cfg = {**DEFAULT_CONFIG, "wardrive_db": self.dir / "wardrive.db"}
+        self.w.custom(KEY, {"data": [tx(ts=NOW), tx(ts=NOW + 60)]}, NOW)
+        for t, expected in ((NOW, [NOW]), (NOW + 60, [NOW, NOW + 60])):
+            analyzer = Analyzer(store, cfg, now=t)
+            analyzer.load()
+            for days in (30, 90):
+                self.assertEqual([s["ts"] for s in analyzer._wardrive_samples(days)], expected)
+
     def test_native_api_session_lifecycle(self):
         self.assertEqual(self.w.native("status", {"key": "bad", "lat": 50.85, "lng": 4.35}, NOW)[1]["reason"], "bad_key")
         status = self.w.native("status", {"key": KEY, "lat": 50.85, "lng": 4.35, "accuracy_m": 5, "timestamp": NOW}, NOW)[1]

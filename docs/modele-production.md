@@ -1,6 +1,6 @@
 # Modèle de production : le wardriving d'abord
 
-*Version 2.54.0, décembre 2026. Fait suite à [l'étude du modèle radio](etude-modele-radio.md).*
+*Version 2.57.0, décembre 2026. Fait suite à [l'étude du modèle radio](etude-modele-radio.md).*
 
 Ce document décrit le modèle de couverture servi en production à partir de la 2.54 : ce qu'il apprend, de quelles données, avec quelle confiance, et comment il se réentraîne et se contrôle seul à mesure que le réseau et les relevés évoluent. Le principe : **les relevés de wardriving (MeshMapper, envoyés directement au serveur) décident ; les données des observateurs (ON8AR, CoreScope) informent.**
 
@@ -95,18 +95,28 @@ Les liens rue sont construits sur `street_days` (90 jours) de relevés. Chaque t
 
 L'explication : une erreur de position est **commune à tous les liens d'un nœud**. Baisser le poids de chaque lien ne corrige pas le biais. Il faut corriger la position (localisation par wardriving, `localization.py`) et laisser les effets de nœud absorber le reste. L'option reste disponible pour la mesurer sur les données réelles.
 
-### 3.5 Champion et challenger prospectifs
+### 3.5 Validation de la couverture en rue depuis la version 2.57
+
+La carte vise le portable sans antenne externe. Les deux classes d’appareils contribuent à l’apprentissage des liens et de la correction locale, chacune avec son niveau propre. Seuls les portables déterminent le gain et l’effectif nécessaires pour activer la couche apprise ou la correction locale.
+
+- Pour chaque modèle, on évalue le décalage de référence et le décalage ajusté sur les autres carrés. La comparaison entre modèles retient le décalage autorisé par la configuration, le seuil d’effectif et le gain de validation. Une couche rue sans modèle de validation pour l’un des groupes évalués est écartée.
+- Pour chaque groupe de test, on ajuste les niveaux des appareils et la correction locale sur les mêmes groupes d’entraînement. Quand le calibrage du portable est désactivé, la correction se mesure par rapport au niveau de référence.
+- L’effectif de Kish vaut `(Σ W)² / Σ W²`, où chaque `W` est le poids total d’une case de 100 m pour un contributeur et un jour, après plafonnement journalier. Ce plafond limite l’influence d’une journée sur l’ajustement. Les cases voisines peuvent rester corrélées.
+
+Les scores de sélection avant la 2.57 mélangeaient les appareils avec et sans antenne externe. La série historique conserve ces valeurs. Les mêmes groupes géographiques servent à choisir les corrections et à estimer leur gain. Pour vérifier le résultat sur des mesures ultérieures, consulter `validation`, qui compare les pings aux cartes déjà publiées.
+
+### 3.6 Champion et challenger prospectifs
 
 C'est le mécanisme qui permet au modèle d'évoluer sans se dégrader. `wardrive.prospective_rows` :
 
 1. enregistre **une seule fois** chaque ping handheld postérieur au dernier entraînement de la couche apprise, avec la probabilité donnée par la physique seule (le champion) et celle donnée par la couche apprise (le challenger) ;
-2. évalue chacun au décalage handheld ajusté **au run précédent** : ni le ping, ni son décalage n'ont servi à la prédiction, ce qui en fait un vrai test prospectif ;
+2. utilise les décalages retenus lors du calcul précédent (zéro au démarrage). Les relevés horodatés dans le futur attendent que leur date soit atteinte avant de participer à l’analyse, y compris à l’entraînement.
 3. regroupe les pings par contributeur, jour et case d'environ 100 m (poids 1/n par groupe), pour qu'une voiture arrêtée ne vote pas cent fois ;
-4. calcule la différence **appariée** de log loss et son erreur type.
+4. calcule la différence **appariée** de log loss dans chaque groupe. L’effectif est le nombre de groupes. L’erreur type est l’écart-type des moyennes de groupe divisé par la racine de cet effectif. Un groupe seul ne donne aucun verdict.
 
 Le verdict vaut `learned` ou `physical` dès qu'il y a au moins `prospective_min_pings` (100) pings effectifs et que la différence dépasse `prospective_z` (2) erreurs types. Sinon il reste `undecided`. **Un verdict `physical` retire la couche des handhelds** (`wardrive.learned.reason = "prospective-regression"`), même si la validation croisée la favorise encore. L'état est gardé dans le magasin (`wardrive_prospective`, 30 jours glissants) et repart de zéro quand la version de son format change. Comme la couche se réentraîne chaque jour, la fenêtre mêle les pings de plusieurs entraînements : le verdict juge la procédure d'entraînement, pas un seul jeu d'arbres. Chaque ligne garde la date de l'entraînement qui l'a prédite (`trained`).
 
-### 3.6 Registre des modèles
+### 3.7 Registre des modèles
 
 Chaque entraînement ajoute une fiche à `model_registry` dans le magasin (90 dernières fiches). Les 30 dernières sont publiées dans `report.json` → `learned.registry`. Une fiche contient la date, la version de l'application et de la couche, le moteur, la décision (`applied`, `reason`), les volumes (liens, jours d'historique, liens rue par source `disc` / `tx`, répéteurs), les gains hors échantillon des deux étages et l'a priori retenu pour les effets. Elle ne contient ni arbre, ni position, ni contributeur.
 
@@ -134,7 +144,7 @@ Chaque entraînement ajoute une fiche à `model_registry` dans le magasin (90 de
 - **Réentraînement sur dérive.** L'étage rue est un résidu du modèle physique de son entraînement, or ce modèle est réajusté à chaque run sur les liens des observateurs. À l'entraînement, `learn.street_anchor` note pour chaque répéteur mesuré en rue le SNR moyen que donne la physique à la distance médiane de ses liens. À chaque run, `learn.street_drift` mesure de combien ce niveau a bougé. Au-delà de `retrain_drift_db` (3 dB en moyenne quadratique), la couche est réentraînée, au plus une fois toutes les `retrain_min_hours` (6 h). Le rapport publie la dérive courante (`learned.drift`) et la raison du dernier entraînement (`learned.retrain`, aussi sur chaque fiche du registre). C'est la réponse à l'instabilité mesurée en production (section 8).
 - **Montée en puissance automatique.** Plus il y a de relevés, plus l'étage rue et les effets par répéteur s'écartent de l'a priori des observateurs, grâce au rétrécissement. Aucun poids n'est fixé à la main entre les deux sources.
 - **Retour arrière automatique.** Si le réseau change et que la couche se met à prédire moins bien que la physique sur les nouveaux pings, le veto prospectif la désactive pour les handhelds, jusqu'à ce que les pings suivants renversent le verdict.
-- **Changement de version.** `learn.VERSION` passe à 7 : le premier run après le déploiement réentraîne la couche au lieu de relire l'ancienne.
+- **Changement de version.** `learn.VERSION` passe à 8 en version 2.57. La première analyse réentraîne la couche avec les portées TX propres à chaque répéteur.
 
 ## 5. Configuration
 
@@ -207,13 +217,31 @@ Lu dans le `report.json` publié par `bemeshlink.app` (version 2.53.3, instance 
 - une bascule survient **sans réentraînement** : avec la même couche, le décalage du handheld passe de 14,6 à 5,7 dB en 10 heures, et la couche passe de gagnante (0,446) à perdante (0,542) ;
 - sur ces 69 runs, l'avantage de la couche suit le décalage de la physique (corrélation de −0,87).
 
-Le modèle physique est réajusté à chaque run sur les liens des observateurs, et ses niveaux bougent de plusieurs dB d'un jour à l'autre. L'étage rue, appris comme un résidu de la physique d'un jour donné, devient faux quand elle bouge. C'est exactement la fragilité des données des observateurs. Deux réponses dans la 2.54 : le **réentraînement sur dérive** (section 4) garde la couche cohérente avec la physique qu'elle corrige, et le **verdict prospectif** (section 3.5) décide sur 30 jours de pings plutôt que sur un seul run.
+Le modèle physique est réajusté à chaque run sur les liens des observateurs, et ses niveaux bougent de plusieurs dB d'un jour à l'autre. L'étage rue, appris comme un résidu de la physique d'un jour donné, devient faux quand elle bouge. C'est exactement la fragilité des données des observateurs. Deux réponses dans la 2.54 : le **réentraînement sur dérive** (section 4) garde la couche cohérente avec la physique qu'elle corrige, et le **verdict prospectif** (section 3.6) décide sur 30 jours de pings plutôt que sur un seul run.
 
 **Les effets par répéteur sont justifiés.** Le biais de SNR en rue publié par répéteur (`wardrive.snr.repeaters`, 27 répéteurs avec au moins 5 mesures) varie bien plus que son incertitude : écart type entre répéteurs de **5,4 dB** à la descente et **6,0 dB** à la montée (DerSimonian–Laird ; Q = 345 pour 26 degrés de liberté), avec des biais de 0 à +25 dB. Une part de cet écart vient du répéteur lui-même (installation, antenne), que les arbres ne pouvaient pas apprendre. La grille d'a priori (3, 6 et 10 dB) encadre cette valeur.
 
 **À vérifier après le déploiement.** Que `learned.cv.device.effects.applied` vaut `true`, que `learned.retrain.trigger` ne vaut pas `drift` à chaque run (sinon relever `retrain_drift_db`), et que `wardrive.prospective` atteint 100 pings effectifs, ce qui demandera plusieurs semaines au rythme actuel.
 
-## 9. Limites et suite
+## 9. Contrôle du 17 décembre 2026
+
+Le rapport national du 17 décembre à 20 h 35 UTC (version 2.55.0) donne deux résultats distincts.
+
+- Sur les liaisons entre répéteurs, la couche apprise fait passer l’AUC de 0,914 à 0,986 et l’erreur quadratique moyenne sur les liaisons entendues de 24,55 à 18,16 dB (racine de la moyenne des carrés).
+- Sur les 66 pings comparés à quatre cartes figées, les 51 groupes effectifs donnent 48,8 % de réussite prédite pour 98,0 % observés. Le score de Brier vaut 0,392. Une seule unité pondérée correspond à un échec. Ces trois journées ne permettent pas de généraliser à la Belgique ni de fixer un décalage national.
+
+### Test de la sélection du modèle
+
+On simule volontairement deux populations qui donnent des indications opposées. Pour chaque graine de 920 à 927, réinitialiser `TestFieldGate` (`tests/test_learn.py`) et affecter `random.Random(graine)` à `rng`. Générer dans l’ordre 180 pings de portables, 720 pings avec antenne externe (contacts distincts, paramètre `residual` inversé) et 500 nouveaux pings de portables pour le test. Désactiver `field`, puis calculer les probabilités des 500 points avec `Reach.probability` et le modèle et le décalage retenus. Répéter en inversant les deux populations.
+
+| Modèle suivi par les portables | Brier avant (`71e8b9c`) | Brier 2.57 |
+|---|---:|---:|
+| Physique | 0,138 | 0,121 |
+| Couche apprise | 0,201 | 0,181 |
+
+Un score plus bas indique de meilleures probabilités. Ces 8 000 prédictions simulées vérifient la sélection en cas de désaccord entre appareils. Le gain réel reste à mesurer sur les prochaines campagnes.
+
+## 10. Limites et suite
 
 - **Validation.** Les nouveautés ont été validées sur des données simulées et par les tests (`tests/test_learn.py`, `test_fastgrid.py`, `test_coverage.py`, `test_learnfast.py`, `test_remote.py`). Le rapport public de production a servi à vérifier les hypothèses (section 8), mais les relevés bruts (`wardrive.db`) restent privés : la couche n'a pas été réentraînée sur eux. Le premier mois de `wardrive.prospective` et de `learned.registry` en production fera office de mesure réelle.
 - **Collisions de préfixe.** Elles restent possibles quand deux répéteurs proches partagent un préfixe et ont des scores voisins. Ces échos sont écartés plutôt que devinés.
