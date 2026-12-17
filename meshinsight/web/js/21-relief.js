@@ -2,9 +2,9 @@
   // The coverage grid drawn in 3D: one ridge per row of the grid, raised by the chance that a
   // handheld in the street reaches the mesh there. The region's repeaters stand on it as masts,
   // live links arc between them and pulses run along the links, picked by their packet count, at
-  // a pace that follows the relays of the last hour. Canvas 2D, no library. Reduced motion gets a
+  // a pace that follows the relays of the last hour. Three.js camera projected onto Canvas 2D. Reduced motion gets a
   // still frame; the Plan view (Leaflet) stays the keyboard route to every repeater.
-  const RELIEF = { stop: null, played: false, yaw: -0.3, pitch: 1.02 };
+  const RELIEF = { stop: null, played: false, yaw: -0.14, pitch: 0.96, zoom: 1, paused: false };
   function relief(host) {
     RELIEF.stop?.();
     host.innerHTML = "";
@@ -13,7 +13,17 @@
     const ctx = canvas.getContext("2d");
     if (!ctx || !grid) return;
     host.appendChild(canvas);
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    let still = reduced.matches || RELIEF.paused;
+    const toggle = $("#motion-toggle");
+    function syncMotion() {
+      toggle.hidden = reduced.matches;
+      still = reduced.matches || RELIEF.paused;
+      toggle.title = still ? tr("Play animation") : tr("Pause animation");
+      toggle.setAttribute("aria-label", toggle.title);
+      toggle.querySelector("path").setAttribute("d", still ? "M7 4v16l12-8z" : "M9 5v14m6-14v14");
+      wake();
+    }
     // A Belgian area is framed on its borders and drawn as its own silhouette: only the ridges
     // inside the outline are traced, the outline lies draped over them. Anywhere else the relief
     // is a disc around the region's centre, with range rings.
@@ -39,8 +49,8 @@
       return odd;
     }
     const C = {
-      stage: cssv("--stage"), ink: cssv("--ink"), ink2: cssv("--ink-2"), ring: cssv("--ring"),
-      signal: cssv("--coverage"), accent: cssv("--accent"), bridge: cssv("--s2"), sans: cssv("--sans"),
+      land: cssv("--land"), terrain: cssv("--terrain"), ink: cssv("--ink"), ink2: cssv("--ink-2"), ring: cssv("--ring"),
+      signal: cssv("--coverage"), accent: cssv("--s2"), bridge: cssv("--s2"), sans: cssv("--sans"),
     };
     // ---- the ridges: ROWS lines of COLS samples over the disc, heights filled once the grid is read
     const ROWS = outline ? 76 : 58, COLS = outline ? Math.min(150, Math.round(ROWS * 1.5 * hx / hy)) : 92;
@@ -119,22 +129,25 @@
     // ---- camera
     // a dense mesh (the whole country) gets shorter masts and smaller heads, or it reads as a forest
     const dense = Math.min(1, Math.max(0.4, Math.sqrt(80 / Math.max(1, masts.length))));
-    const H = R * 0.17, MAST = R * 0.075 * dense, DIST = R * 3.1;
+    const H = R * 0.21, MAST = R * 0.075 * dense, DIST = R * 5.2;
     let drape = [];
     // range rings at a round step, at most five of them; a scale bar instead for an outline
     const ringStep = [5, 10, 20, 25, 50, 100, 200].find((s) => R / s <= 5) || 500;
     const barKm = [5, 10, 20, 25, 50, 100].filter((s) => s <= (2 * hx) / 4).pop() || 5;
     let W = 0, Hpx = 0, dpr = 1, scale = 1, cx = 0, cy = 0, yaw = RELIEF.yaw, pitch = RELIEF.pitch;
-    let cosY = 1, sinY = 0, cosP = 1, sinP = 0;
-    function camera() {
-      cosY = Math.cos(yaw); sinY = Math.sin(yaw); cosP = Math.cos(pitch); sinP = Math.sin(pitch);
-    }
+    // Combine the orbit and perspective divide once per frame. Reuse the point
+    // and result for the thousands of grid samples projected each time.
+    const view = new Atlas.Matrix4(), orbit = new Atlas.Matrix4(), point = new Atlas.Vector3();
     const out = [0, 0, 0];
+    function camera() {
+      view.makeRotationX(-pitch).multiply(orbit.makeRotationZ(yaw));
+    }
     function project(x, y, z) {
-      const xr = x * cosY - y * sinY, yr = x * sinY + y * cosY;
-      const up = yr * cosP + z * sinP, depth = yr * sinP - z * cosP;
-      const k = DIST / (DIST + depth);
-      out[0] = cx + xr * k * scale; out[1] = cy - up * k * scale; out[2] = k;
+      point.set(x, y, z).applyMatrix4(view);
+      const k = DIST / (DIST - point.z);
+      out[0] = cx + point.x * k * scale;
+      out[1] = cy - point.y * k * scale;
+      out[2] = k;
       return out;
     }
     function resize() {
@@ -142,11 +155,9 @@
       dpr = Math.min(2, devicePixelRatio || 1);
       W = Math.max(1, Math.round(box.width * dpr)); Hpx = Math.max(1, Math.round(box.height * dpr));
       canvas.width = W; canvas.height = Hpx;
-      // while the status sentence sits over the stage (the relief is not stacked under it),
-      // the relief keeps clear of its left third
-      const wide = getComputedStyle(host).position === "absolute";
-      scale = wide ? Math.min((W * 0.64) / (2 * R), Hpx / (1.42 * R)) : Math.min(W / (2.04 * R), Hpx / (1.3 * R));
-      cx = wide ? W * 0.63 : W / 2; cy = Hpx * (wide ? 0.55 : 0.42);
+      scale = RELIEF.zoom * Math.min(W / (2.12 * R), Math.max(1, Hpx - 70 * dpr) / (1.45 * R));
+      cx = W / 2;
+      cy = Hpx * 0.5;
     }
     // ---- drawing
     const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
@@ -170,7 +181,7 @@
       ctx.globalAlpha = 0.25 + 0.5 * dense;
       ctx.strokeStyle = C.ink; ctx.lineWidth = 1 * dpr;
       ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
-      let size = (3.6 + 1.6 * k) * dpr * (0.55 + 0.45 * dense) * (m === hover ? 1.8 : 1);
+      let size = (2.3 + 1.6 * k) * dpr * (0.55 + 0.45 * dense) * (m === hover ? 1.8 : 1);
       // a repeater that is down blinks slowly: the one motion meant to be noticed
       const alert = m.n.status === "down" || m.n.status === "likely-down";
       const alpha = alert && !still ? 0.55 + 0.45 * Math.sin(now / 420) : 1;
@@ -185,7 +196,7 @@
       // quadratic arc from mast top to mast top, raised by the link's length
       const za = l.a.p * H * lift + MAST, zb = l.b.p * H * lift + MAST;
       const [ax, ay] = project(l.a.x, l.a.y, za); const A = [ax, ay];
-      const [mx, my] = project((l.a.x + l.b.x) / 2, (l.a.y + l.b.y) / 2, Math.max(za, zb) + l.d * 0.22); const M = [mx, my];
+      const [mx, my] = project((l.a.x + l.b.x) / 2, (l.a.y + l.b.y) / 2, Math.max(za, zb) + l.d * 0.36); const M = [mx, my];
       const [bx, by] = project(l.b.x, l.b.y, zb);
       if (t === undefined) return [A, M, [bx, by]];
       const u = 1 - t;
@@ -194,7 +205,7 @@
       return o;
     }
     function frame(now) {
-      const p = still || RELIEF.played ? 1 : riseFrom === null ? 0 : (now - riseFrom) / 2000;
+      const p = still || RELIEF.played ? 1 : riseFrom === null ? 0 : (now - riseFrom) / 1350;
       const rise = ease(p), grow = ease((p - 0.3) / 0.5), linkAlpha = ease((p - 0.6) / 0.4);
       if (p >= 1 && riseFrom !== null) RELIEF.played = true;
       lift = rise;
@@ -202,6 +213,29 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, W, Hpx);
       ctx.lineJoin = "round"; ctx.lineCap = "round";
+      // A solid plinth follows each outline, including the provincial seams.
+      function footprint(height) {
+        ctx.beginPath();
+        for (const ring of rings) {
+          ring.forEach(([x, y], i) => {
+            const [px, py] = project(x, y, height);
+            i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+          });
+          ctx.closePath();
+        }
+      }
+      if (outline) {
+        ctx.fillStyle = C.land;
+        ctx.strokeStyle = C.terrain;
+        ctx.lineWidth = dpr;
+        for (let layer = 3; layer >= 0; layer--) {
+          footprint(-layer * R * 0.015);
+          ctx.globalAlpha = 1;
+          ctx.fill("evenodd");
+          ctx.globalAlpha = layer ? 0.35 : 0.85;
+          ctx.stroke();
+        }
+      }
       // range rings on the ground (disc only)
       ctx.globalAlpha = 1;
       for (let r = ringStep; !outline && r < R; r += ringStep) {
@@ -224,9 +258,9 @@
         for (let i = 1; i < n; i++) ctx.lineTo(top[2 * i], top[2 * i + 1]);
         for (let i = n - 1; i >= 0; i--) { const [x, y] = project(row.xs[i], row.y, 0); ctx.lineTo(x, y); }
         ctx.closePath();
-        ctx.globalAlpha = 1; ctx.fillStyle = C.stage; ctx.fill();
+        ctx.globalAlpha = 1; ctx.fillStyle = C.land; ctx.fill();
         // the faint line everywhere, then the coverage classes of the map (20 %, 50 %, 80 %)
-        ctx.globalAlpha = 0.34 * depthFade; ctx.strokeStyle = C.ink2; ctx.lineWidth = 1 * dpr;
+        ctx.globalAlpha = 0.56 * depthFade; ctx.strokeStyle = C.terrain; ctx.lineWidth = 1 * dpr;
         ctx.beginPath();
         for (let i = 0, open = false; i < n - 1; i++) {
           if (row.in[i] && row.in[i + 1]) {
@@ -253,7 +287,7 @@
       while (next < masts.length) drawMast(masts[next++], rise, grow, now);
       // the borders, draped over the ridges
       if (drape.length) {
-        ctx.globalAlpha = 0.42; ctx.strokeStyle = C.ink2; ctx.lineWidth = 1 * dpr;
+        ctx.globalAlpha = 0.75; ctx.strokeStyle = C.signal; ctx.lineWidth = 1 * dpr;
         for (const ring of drape) {
           ctx.beginPath();
           ring.forEach(([x, y, p], i) => { const [px, py] = project(x, y, p * H * rise); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
@@ -266,7 +300,7 @@
           const lit = hover && (l.a === hover || l.b === hover);
           const [A, M, B] = curve(l);
           ctx.globalAlpha = linkAlpha * (lit ? 0.95 : (0.1 + 0.32 * Math.log1p(l.w) / Math.log1p(wMax)) * (0.45 + 0.55 * dense));
-          ctx.strokeStyle = lit ? C.accent : l.bridge ? C.bridge : C.ink2;
+          ctx.strokeStyle = lit ? C.accent : l.bridge ? C.bridge : C.signal;
           ctx.lineWidth = (lit ? 1.6 : 1) * dpr;
           ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.quadraticCurveTo(M[0], M[1], B[0], B[1]); ctx.stroke();
         }
@@ -292,7 +326,7 @@
         const [p0x, p0y] = project(hx * 0.4 - barKm, -hy * 1.04, 0);
         const [p1x, p1y] = project(hx * 0.4, -hy * 1.04, 0);
         const len = Math.hypot(p1x - p0x, p1y - p0y), pad = 28 * dpr;
-        const bx = Math.min(W - pad, Math.max(pad + len, p1x)), by = Math.min(Hpx - 64 * dpr, Math.max(pad, p1y));
+        const bx = Math.min(W - pad, pad + len), by = Hpx - 26 * dpr;
         const ax = bx - len, ay = by;
         ctx.strokeStyle = C.ink2; ctx.lineWidth = 1 * dpr;
         ctx.beginPath(); ctx.moveTo(ax, ay - 4 * dpr); ctx.lineTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(bx, by - 4 * dpr); ctx.stroke();
@@ -304,7 +338,7 @@
     }
     function advance(now, dt) {
       if (!still && !dragging && now - touched > 3500) {
-        yaw = RELIEF.yaw + 0.2 * Math.sin((now - swayFrom) / 7000);
+        yaw = RELIEF.yaw + 0.105 * Math.sin((now - swayFrom) / 7000);
       }
       if (still || !RELIEF.played || !links.length) return;
       spawn += dt * perSecond;
@@ -327,6 +361,11 @@
     function loop() {
       const now = performance.now();       // one clock for the rise, the sway and the pulses
       raf = 0;
+      // Keep idle motion near 30 fps even on high-refresh screens.
+      if (!still && !dragging && last && now - last < 31) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       const dt = Math.min(0.05, (now - (last || now)) / 1000);
       last = now;
       advance(now, dt);
@@ -378,10 +417,35 @@
     canvas.addEventListener("pointerup", release);
     canvas.addEventListener("pointercancel", release);
     canvas.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse" && hover) { hover = null; hideTip(); wake(); } });
-    resize();
-    wake();
+    function zoom(delta) {
+      RELIEF.zoom = Math.max(0.7, Math.min(1.9, RELIEF.zoom + delta));
+      $("#closer").disabled = RELIEF.zoom >= 1.9;
+      $("#farther").disabled = RELIEF.zoom <= 0.7;
+      resize();
+      wake();
+    }
+    $("#closer").onclick = () => zoom(0.3);
+    $("#farther").onclick = () => zoom(-0.3);
+    $("#recenter").onclick = () => {
+      yaw = RELIEF.yaw = -0.14;
+      pitch = RELIEF.pitch = 0.96;
+      touched = swayFrom = performance.now();
+      RELIEF.zoom = 1;
+      zoom(0);
+    };
+    toggle.onclick = () => {
+      RELIEF.paused = !RELIEF.paused;
+      RELIEF.yaw = yaw;
+      swayFrom = performance.now();
+      syncMotion();
+    };
+    reduced.addEventListener("change", syncMotion);
+    syncMotion();
+    zoom(0);
     RELIEF.stop = () => {
       cancelAnimationFrame(raf); raf = 0;
+      reduced.removeEventListener("change", syncMotion);
+      $("#closer").onclick = $("#farther").onclick = $("#recenter").onclick = toggle.onclick = null;
       ro.disconnect(); io.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
       RELIEF.stop = null;

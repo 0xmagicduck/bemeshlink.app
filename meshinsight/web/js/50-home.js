@@ -16,9 +16,22 @@
     }
     const level = LEVEL[S.level] || LEVEL.warn;
     $("#home-status").innerHTML = `<span class="health-state" style="--health:var(${level.color})"><i class="beacon" aria-hidden="true"></i>${esc(level.label)}</span>
-      <p class="home-sentence">${esc(french ? S.sentence_fr : S.sentence)}</p>${homeAreas(S.areas)}`;
+      <p class="home-sentence">${esc(french ? S.sentence_fr : S.sentence)}</p>${homeAreas(S.areas)}
+      <a class="btn primary check-coverage" href="#map?reach=1"><svg class="ui-icon" aria-hidden="true"><use href="#i-planner"/></svg>${esc(tr("Check my coverage"))}</a>`;
+    // Ratios use a fixed full circle. Traffic uses one bar per report hour.
+    function chart(icon) {
+      if (icon === "traffic") {
+        const series = D.traffic?.series?.region_relays || [];
+        if (!series.length) return "";
+        const peak = Math.max(1, ...series);
+        return `<span class="hour-bars" role="img" aria-label="${esc(tr("Hourly relays"))}" title="${esc(tr("Hourly relays"))}">${series.map(v => `<i style="height:${100 * v / peak}%"></i>`).join("")}</span>`;
+      }
+      const ratio = icon === "repeaters" ? S.repeaters_up / S.repeaters_in_service : S.coverage_people ?? S.coverage_share;
+      if (!Number.isFinite(ratio)) return "";
+      return `<span class="metric-ring" aria-hidden="true" style="--ratio:${ratio}"><svg class="ui-icon"><use href="#i-${icon}"/></svg></span>`;
+    }
     const big = (icon, label, value, note) => `<div class="kpi home-kpi" data-metric="${icon}">
-      <div class="v">${value}</div><div class="k">${label}</div><div class="n">${esc(note)}</div></div>`;
+      <div class="v">${value}${chart(icon)}</div><div class="k">${label}</div><div class="n">${esc(note)}</div></div>`;
     $("#home-kpis").innerHTML = [
       big("repeaters", `${term("repeater", tr("Repeaters"))} ${esc(tr("in service"))}`,
         `${fmt(S.repeaters_up, 0)} <span class="metric-total">/ ${fmt(S.repeaters_in_service, 0)}</span>`,

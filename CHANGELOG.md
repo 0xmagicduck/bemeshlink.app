@@ -4,6 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.56.0 — Tableau de bord
+
+- Le relief radio interactif permet de zoomer, de retrouver le cadrage initial et de suspendre l’animation. Les indicateurs montrent la disponibilité, la couverture et l’évolution horaire des messages relayés. Les deux modes partagent la nouvelle palette jour et nuit.
+
 ## 2.55.1 — Tableau de bord
 
 - En mode simple, les trois chiffres clés précèdent la carte. Sur grand écran, le bilan régional accompagne le résumé en vue Plan. Sur mobile, la dernière réception dispose de sa propre ligne. L’onglet actif est surligné dans les deux modes.
