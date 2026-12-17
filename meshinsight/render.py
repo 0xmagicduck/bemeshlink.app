@@ -26,6 +26,21 @@ def theme_css() -> str:
     return (WEB / "theme.css").read_text(encoding="utf-8").replace("__GEOLOGICA__", font)
 
 
+# The dashboard's two voices (SIL OFL, subset to Latin, web/vendor): Source Serif 4 for titles, names
+# and prose (a text cut with weights 400-620 and a display cut for large sizes), B612 Mono, drawn for
+# cockpit displays, for every figure, key and time. In the mono, U+202F (the fr-BE thousands
+# separator), U+2009, the comma and the full stop are narrowed so a grouped figure reads as one number.
+FONTS = (("Atlas Text", "source-serif-4-text.woff2", "400 620"), ("Atlas Display", "source-serif-4-display.woff2", "520"),
+         ("Atlas Mono", "b612-mono.woff2", "400"))
+
+
+def fonts_css() -> str:
+    return "".join(
+        f'@font-face{{font-family:"{family}";src:url(data:font/woff2;base64,'
+        f'{base64.b64encode((WEB / "vendor" / name).read_bytes()).decode("ascii")}) format("woff2");'
+        f"font-weight:{weight};font-style:normal;font-display:swap}}" for family, name, weight in FONTS)
+
+
 def icon_uri() -> str:
     return "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip())
 
@@ -117,6 +132,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__COMPUTE__": str(m.get("compute_s", "")),
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": "manifest.webmanifest" if french else "manifest.en.webmanifest",
+        "__FONTS_CSS__": fonts_css(),
         "__THEME_CSS__": theme_css(),
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
         "__CSS__": css,
