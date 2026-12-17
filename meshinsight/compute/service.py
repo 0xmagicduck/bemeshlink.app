@@ -44,8 +44,9 @@ def spaces_from_env():
     options = [environ.get("BEMESH_COMPUTE_" + key, "") for key in ("S3_ENDPOINT", "S3_BUCKET",
                "S3_KEY", "S3_SECRET", "S3_REGION")]
     if not all(options) or urlsplit(options[0]).scheme != "https":
-        raise ValueError("Configurez un Space privé dédié au pilote")
-    return S3(*options)
+        raise ValueError("Configurez un bucket S3 privé dédié au pilote")
+    # Spaces takes virtual hosts; a self-hosted S3 behind one hostname (Garage) takes "path".
+    return S3(*options, addressing=environ.get("BEMESH_COMPUTE_S3_ADDRESSING") or "virtual")
 
 
 def is_route(path):

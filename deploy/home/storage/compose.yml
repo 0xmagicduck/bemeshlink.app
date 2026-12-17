@@ -1,0 +1,25 @@
+# BeMeshLink storage: PostgreSQL and Garage (S3) on the NVMe, replacing DigitalOcean.
+name: bemeshlink-storage
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    env_file: pg.env
+    command: ["postgres", "-c", "listen_addresses=*", "-c", "shared_buffers=4GB", "-c", "effective_cache_size=24GB",
+              "-c", "work_mem=32MB", "-c", "maintenance_work_mem=1GB", "-c", "max_connections=200",
+              "-c", "wal_compression=on", "-c", "max_wal_size=8GB", "-c", "random_page_cost=1.1"]
+    shm_size: 1g
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["/srv/bemeshlink/postgres:/var/lib/postgresql/data"]
+    stop_grace_period: 120s
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+  garage:
+    image: dxflrs/garage:v2.6.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:3900:3900", "127.0.0.1:3903:3903"]
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - /srv/bemeshlink/garage/meta:/var/lib/garage/meta
+      - /srv/bemeshlink/garage/data:/var/lib/garage/data

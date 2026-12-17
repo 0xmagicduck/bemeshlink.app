@@ -75,8 +75,8 @@ def main():
     spaces = os.environ["BEMESH_WORKER_SPACE_HOST"]
     if origin.scheme != "https" or origin.port not in (443, None) or origin.hostname is None:
         raise SystemExit("Une origine HTTPS publique sur le port 443 est requise")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+\.digitaloceanspaces\.com", spaces):
-        raise SystemExit("L’hôte exact du Space DigitalOcean est requis")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+\.[a-z]{2,}", spaces):
+        raise SystemExit("L’hôte exact du stockage S3 est requis")
     with ThreadingHTTPServer(("0.0.0.0", 3128), Relay) as server:
         server.allowed, server.space = {origin.hostname, spaces}, spaces
         server.serve_forever()

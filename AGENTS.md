@@ -33,4 +33,4 @@ Start from `config.example.json` and pass local overrides with `--config config.
 
 ## Push & Deployment
 
-Finish every repository change by committing and pushing it to GitHub, deploying it to production, and verifying the live site. Follow `deploy/digitalocean/README.md` for the DigitalOcean release and check the GitHub Pages workflow triggered by the push to `main`.
+Finish every repository change by committing and pushing it to GitHub, deploying it to production, and verifying the live site. Follow `deploy/home/README.md` for the release on the home server and check the GitHub Pages workflow triggered by the push to `main`.

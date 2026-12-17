@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.56.1 — Déploiement : stockage auto-hébergé, fin de DigitalOcean
+
+- La production ne dépend plus de DigitalOcean : PostgreSQL 17 et Garage (S3) tournent sur le serveur maison (`deploy/home/storage/`), sur un miroir de SSD, avec une sauvegarde nocturne sur un disque dédié et sur le NAS.
+- Compute : `BEMESH_COMPUTE_S3_ADDRESSING=path` adresse un bucket servi sous un seul nom d’hôte, et le relais de sortie des workers accepte un hôte S3 hors `digitaloceanspaces.com`.
+- Le workflow DOKS (registre et Kubernetes DigitalOcean) est retiré.
+
 ## 2.56.0 — Tableau de bord
 
 - Le relief radio interactif permet de zoomer, de retrouver le cadrage initial et de suspendre l’animation. Les indicateurs montrent la disponibilité, la couverture et l’évolution horaire des messages relayés. Les deux modes partagent la nouvelle palette jour et nuit.

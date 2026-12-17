@@ -717,3 +717,17 @@ class TilingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SelfHostedStorageTest(unittest.TestCase):
+    def test_path_addressing_for_a_self_hosted_bucket(self):
+        from meshinsight.compute.service import spaces_from_env
+        env = {"BEMESH_COMPUTE_S3_ENDPOINT": "https://s3.example.org", "BEMESH_COMPUTE_S3_BUCKET": "tiles",
+               "BEMESH_COMPUTE_S3_KEY": "K", "BEMESH_COMPUTE_S3_SECRET": "S", "BEMESH_COMPUTE_S3_REGION": "us-east-1",
+               "BEMESH_COMPUTE_S3_ADDRESSING": "path"}
+        with patch.dict("os.environ", env):
+            s3 = spaces_from_env()
+        self.assertEqual(s3.host(), "s3.example.org")
+        self.assertTrue(s3.presign("GET", "a/b", 60, now=0).startswith("https://s3.example.org/tiles/a/b?"))
+        with patch.dict("os.environ", {**env, "BEMESH_COMPUTE_S3_ADDRESSING": ""}):
+            self.assertEqual(spaces_from_env().host(), "tiles.s3.example.org")

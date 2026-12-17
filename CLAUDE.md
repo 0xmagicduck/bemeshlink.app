@@ -50,8 +50,7 @@ The pipeline is **sources → store → Analyzer → report dict → renderers**
 Two independent deployments, each with its own SQLite history:
 
 - **GitHub Pages**: `.github/workflows/pages.yml` runs tests, then `run`, every 15 minutes and on pushes to `main` touching `meshinsight/`, `tests/`, `pyproject.toml` or the workflow. The store is carried between runs in the Actions cache.
-- **Production** (`bemeshlink.app`): the home origin runs the national dashboard behind Cloudflare Tunnel. DigitalOcean hosts PostgreSQL and Spaces. See `deploy/home/README.md`.
-  - The origin now runs on a home server (`BRUMESH_ROLE=home sh install.sh`, data in `/srv/brumesh`). The Droplet keeps the reserved IP, DNS and certificates and only relays to it over WireGuard (`relay.sh`, `Caddyfile.edge` on the Droplet, `Caddyfile.home` at home, shared blocks in `mesh.caddy`). Reach the home server with `ssh -J root@<Droplet IP> ops@10.77.0.2`.
-  - With an NVIDIA GPU, `install.sh` builds `/opt/brumesh/gpu-venv` and writes `/opt/brumesh/python3` as a small `exec` wrapper (not a symlink) that the collection and regional units run; elsewhere the wrapper points to `/usr/bin/python3`.
+- **Production** (`bemeshlink.app`): the home origin (`brumesh-origin` container, `deploy/home/start.sh`) runs the national dashboard behind Cloudflare Tunnel. Nothing runs on DigitalOcean any more: PostgreSQL 17 and Garage (S3, public at `s3.bemeshlink.app` for scan uploads and community workers) run beside it from `deploy/home/storage/` on an SSD mirror, with nightly backups to a local disk and the NAS. See `deploy/home/README.md`.
+  - `deploy/digitalocean/` and `deploy/doks/` stay only for code the home image still imports (`spaces.py`, `runtime.py`); their Terraform, systemd and Kubernetes parts are history.
 
 `main` is protected: changes land through a pull request with green CI (see `CONTRIBUTING.md`). Keep `data/`, `site/`, `config.json`, `.env` and Terraform state out of commits.

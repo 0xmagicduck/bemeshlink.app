@@ -1,0 +1,6 @@
+# /etc/sudoers.d/zabbix-smartctl: SMART health of the storage disks for bemeshlink-check (no wildcards: sudo refuses them)
+Cmnd_Alias BEMESHLINK_SMART = /usr/sbin/smartctl -H -d sat /dev/disk/by-id/usb-Samsung_Portable_SSD_T5_123456899F42-0\:0, \
+    /usr/sbin/smartctl -H -d sat /dev/disk/by-id/usb-LaCie_Mobile_SSD_00000000NL6G1WWK-0\:0, \
+    /usr/sbin/smartctl -H -d sat /dev/disk/by-id/usb-ST1000LM_048-2E7172_000000123AE3-0\:0, \
+    /usr/sbin/smartctl -H -d nvme /dev/disk/by-id/nvme-CT500P2SSD8_2229E64B9A37
+zabbix ALL=(root) NOPASSWD: BEMESHLINK_SMART

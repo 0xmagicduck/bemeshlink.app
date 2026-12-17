@@ -1,0 +1,11 @@
+[Unit]
+Description=BeMeshLink backup (PostgreSQL, Garage) to the backup disk and the NAS
+Requires=docker.service
+After=docker.service srv-backup.mount
+RequiresMountsFor=/srv/backup
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/local/sbin/bemeshlink-backup

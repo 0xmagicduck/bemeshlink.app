@@ -243,7 +243,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
-- **Serveur maison**. [BeMeshLink](https://bemeshlink.app) est accessible via Cloudflare Tunnel. Le calcul tourne sur le serveur maison et les données persistantes restent dans PostgreSQL et Spaces chez DigitalOcean. Voir le [guide de déploiement](deploy/home/README.md).
+- **Serveur maison**. [BeMeshLink](https://bemeshlink.app) est accessible via Cloudflare Tunnel. Le calcul tourne sur le serveur maison et les données persistantes restent sur le même serveur : PostgreSQL et un stockage S3 (Garage) sur un miroir de SSD, sauvegardés chaque nuit sur un disque dédié et sur le NAS. Voir le [guide de déploiement](deploy/home/README.md).
 
 - **GitHub Pages**. Les liens historiques pointent vers la carte Belgique.
 - **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de production.

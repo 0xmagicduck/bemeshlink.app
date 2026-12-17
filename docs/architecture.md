@@ -143,11 +143,11 @@ web/scan-viewer.*       visualiseur privé des marches (carte, vue 3D WebGL2), b
 
 ## Déploiements
 
-| | GitHub Pages | DigitalOcean (production) |
+| | GitHub Pages | Serveur maison (production) |
 |---|---|---|
-| Déclencheur | cron toutes les 15 min, push sur `main` | minuteries systemd |
-| Historique | cache Actions (`data/`) | volume `/srv/brumesh/data`, sauvegardes Spaces |
-| Définition | `.github/workflows/pages.yml` | `deploy/digitalocean/` (Terraform, `install.sh`, unités systemd, Caddy) |
+| Déclencheur | cron toutes les 15 min, push sur `main` | boucle de `deploy/home/run.py` |
+| Historique | cache Actions (`data/`) | PostgreSQL et Garage (S3) locaux, sauvegardes nocturnes sur disque et NAS |
+| Définition | `.github/workflows/pages.yml` | `deploy/home/` (`start.sh`, `storage/`) |
 | Instances régionales | non | oui (`regions.py`, `brumesh-region-api@.service`) |
 
 Les deux historiques sont indépendants : leurs chiffres peuvent légèrement différer.
