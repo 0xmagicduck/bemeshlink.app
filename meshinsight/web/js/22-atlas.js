@@ -461,8 +461,10 @@
     if (box.hidden) return;
     const avail = { cov: D.coverage?.ok, measured: (D.evidence_layers?.measured?.cells?.rows || []).length, relief: D.planner?.terrain,
       estimated: D.nodes.some((n) => n.source === "predicted"), links: true, obs: D.observers.length };
-    box.innerHTML = `<legend>${esc(tr("Layers"))}</legend>` + ATLAS_LAYERS.filter(([key]) => avail[key]).map(([key, label]) =>
-      `<label><input type="checkbox" data-layer="${key}"${layerOn(key) ? " checked" : ""}> ${esc(label)}</label>`).join("");
+    // open beside a wide map, folded over a phone's map strip; after that the reader's choice holds
+    if (!box.dataset.drawn) { box.open = matchMedia("(min-width: 1024px)").matches; box.dataset.drawn = "1"; }
+    box.innerHTML = `<summary>${esc(tr("Layers"))}</summary><div class="layer-list" role="group" aria-label="${esc(tr("Layers"))}">` + ATLAS_LAYERS.filter(([key]) => avail[key]).map(([key, label]) =>
+      `<label><input type="checkbox" data-layer="${key}"${layerOn(key) ? " checked" : ""}> ${esc(label)}</label>`).join("") + "</div>";
     box.onchange = (ev) => {
       const key = ev.target.dataset.layer, def = ATLAS_LAYERS.find((l) => l[0] === key), on = ev.target.checked;
       setParams({ [key]: on === (mode === "simple" ? def[2] : def[3]) ? "" : on ? "1" : "0" });
