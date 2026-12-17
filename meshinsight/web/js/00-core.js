@@ -67,6 +67,17 @@
   const st = (s) => STATUS[s] || { label: s, color: "--idle", icon: "·", shape: "circle" };
   const dot = (color) => `<span class="dot" style="--c:var(${color})"></span>`;
   const pill = (s) => `<span class="pill">${dot(st(s).color)}${st(s).icon} ${esc(st(s).label)}</span>`;
+  // the status symbol in the theme's inks, for tables, keys and tooltips: shape and colour both
+  // carry the state, so it reads without colour vision
+  const GLYPH = {
+    circle: '<circle cx="8" cy="8" r="4.6" style="fill:var(--c);stroke:var(--paper);stroke-width:1.6"/>',
+    diamond: '<path d="M8 3 13 8 8 13 3 8Z" style="fill:var(--paper);stroke:var(--c);stroke-width:1.7"/>',
+    tri: '<path d="M2.6 4h10.8L8 13.2Z" style="fill:var(--c);stroke:var(--paper);stroke-width:1.4;stroke-linejoin:round"/>',
+    cross: '<path d="M4 4l8 8m0-8-8 8" style="stroke:var(--c);stroke-width:2.4;stroke-linecap:square"/>',
+    ring: '<circle cx="8" cy="8" r="4" style="fill:var(--paper);stroke:var(--c);stroke-width:1.6"/>',
+    small: '<circle cx="8" cy="8" r="2.2" style="fill:var(--c)"/>',
+  };
+  const glyph = (s, size = 12) => `<svg class="glyph" width="${size}" height="${size}" viewBox="0 0 16 16" style="--c:var(${st(s).color})" aria-hidden="true">${GLYPH[st(s).shape] || GLYPH.circle}</svg>`;
   const swatch = (color, cls = "") => `<i class="${cls}" style="--c:${color}"></i>`;
   function svg(tag, attrs = {}, parent) {
     const e = document.createElementNS(NS, tag);

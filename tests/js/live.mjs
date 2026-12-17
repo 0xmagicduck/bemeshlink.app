@@ -22,6 +22,7 @@ const indexReport = () => indexed.push(D.meta.generated);
 const calls = [];
 const hero = () => calls.push("hero");
 const kpis = () => calls.push("kpis");
+const atlasRefresh = () => calls.push("atlas");
 const seen = [];
 const freshness = () => calls.push("freshness");
 freshness.seen = (ts) => seen.push(ts);
@@ -47,7 +48,7 @@ class FakeEventSource {
   static CLOSED = 2;
 }
 const stubs = { $, esc, fmt, tr, searchKey, PACKET_TYPE, packetType, clockDay, clockTime, D, OBS,
-  indexReport, hero, kpis, freshness, drawn, route, show, renderNode, PACKETS, packetsLoaded, HISTORY,
+  indexReport, hero, kpis, atlasRefresh, freshness, drawn, route, show, renderNode, PACKETS, packetsLoaded, HISTORY,
   window, fetch, EventSource: FakeEventSource };
 const api = new Function(...Object.keys(stubs), fs.readFileSync(scriptPath, "utf8") +
   `; return { liveState, liveReport, liveFeed, get D() { return D; }, get PACKETS() { return PACKETS; },
@@ -93,6 +94,7 @@ await api.liveReport(2000);
 ok(fetches === 1 && api.D.meta.generated === 2000 && indexed.length === 1, "new snapshot is swapped and indexed");
 ok(api.PACKETS === null && api.packetsLoaded === null && api.HISTORY === null, "lazy caches are cleared");
 ok(calls.includes("hero") && calls.includes("kpis") && calls.includes("freshness"), "header summaries redraw");
+ok(calls.includes("atlas"), "the atlas redraws its layers from the new report");
 ok(JSON.stringify(shown) === JSON.stringify([["packets", {}]]), "route is preserved");
 ok(JSON.stringify(nodePanels) === JSON.stringify(["pk1"]), "open panel is preserved");
 ok(JSON.stringify(scrolls) === JSON.stringify([[0, 4242]]), "scroll is preserved");

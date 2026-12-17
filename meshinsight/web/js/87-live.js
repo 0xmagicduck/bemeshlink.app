@@ -84,6 +84,7 @@
       const y = window.scrollY;
       D = next;
       indexReport();
+      atlasRefresh();
       PACKETS = null;
       packetsLoaded = null;
       HISTORY = null;

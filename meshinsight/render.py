@@ -132,6 +132,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__COMPUTE__": str(m.get("compute_s", "")),
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": "manifest.webmanifest" if french else "manifest.en.webmanifest",
+        "__MAP_ASSETS__": html.escape(json.dumps(MAP_ASSETS)),
         "__FONTS_CSS__": fonts_css(),
         "__THEME_CSS__": theme_css(),
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),

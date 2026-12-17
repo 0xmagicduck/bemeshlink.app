@@ -1108,5 +1108,11 @@
   "No repeater of the area is measured for this pillar: the level of {0}.": "Aucun répéteur de la zone n’est mesuré pour ce pilier : niveau de {0}.",
   "Partly borrowed": "Partiellement emprunté",
   "Trend": "Tendance",
-  "usually {0}": "habituellement {0}"
+  "usually {0}": "habituellement {0}",
+  "Bridge: the only link holding part of the mesh": "Liaison critique : seul lien qui retient une partie du réseau",
+  "Handheld in the street reaches the mesh: 80%, 50%, 20%": "Un portable dans la rue joint le réseau : 80 %, 50 %, 20 %",
+  "Layers": "Couches",
+  "Link seen in packet paths": "Liaison vue dans les chemins des paquets",
+  "Ripples: relays in the last hour, faster when busier": "Ondes : messages relayés dans l’heure, plus rapides quand le trafic est dense",
+  "{0} of {1} repeaters relay normally. Open the Repeaters view for the full list.": "{0} répéteurs sur {1} relaient normalement. La vue Répéteurs en donne la liste complète."
 }
