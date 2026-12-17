@@ -4,11 +4,15 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
-## 2.55.1 — Déploiement : stockage auto-hébergé, fin de DigitalOcean
+## 2.55.2 — Déploiement : stockage auto-hébergé, fin de DigitalOcean
 
 - La production ne dépend plus de DigitalOcean : PostgreSQL 17 et Garage (S3) tournent sur le serveur maison (`deploy/home/storage/`), sur un miroir de SSD, avec une sauvegarde nocturne sur un disque dédié et sur le NAS.
 - Compute : `BEMESH_COMPUTE_S3_ADDRESSING=path` adresse un bucket servi sous un seul nom d’hôte, et le relais de sortie des workers accepte un hôte S3 hors `digitaloceanspaces.com`.
 - Le workflow DOKS (registre et Kubernetes DigitalOcean) est retiré.
+
+## 2.55.1 — Tableau de bord
+
+- En mode simple, les trois chiffres clés précèdent la carte. Sur grand écran, le bilan régional accompagne le résumé en vue Plan. Sur mobile, la dernière réception dispose de sa propre ligne. L’onglet actif est surligné dans les deux modes.
 
 ## 2.55.0 — BBS : tableau d'affichage MeshCore, web et radio
 
