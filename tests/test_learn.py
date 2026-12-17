@@ -584,6 +584,14 @@ class TestStreetLinks(unittest.TestCase):
         self.assertAlmostEqual(a["w_time"], 0.5, places=3)
         self.assertEqual(next(L for L in links if L["tx"] == A)["w_time"], 1.0)
 
+    def test_distant_tx_echo_does_not_extend_other_repeaters(self):
+        locs = {self.A: (50.85, 4.35), self.B: (50.96, 4.35)}
+        samples = [self.ping(1000, 50.851, 4.35, [("aa", 4), ("bb", -6)]),
+                   self.ping(1100, 50.930, 4.35, [])]
+        links = WD.device_links(samples, locs, center=(50.85, 4.35), radius_km=40, band=None)
+        self.assertEqual({L["tx"] for L in links if L["lat"] > 50.90}, {self.B})
+        self.assertEqual(sum(L["succ"] for L in links), 2)
+
     def test_street_links_split_by_fold(self):
         locs = {self.A: (50.852, 4.352)}
         samples = [self.disc(1000 + 60 * k, 50.850 + 0.0001 * k, 4.350, [(self.A, 5.0, -100.0)]) for k in range(4)]
@@ -673,6 +681,7 @@ class TestFieldGate(unittest.TestCase):
 
         # without held-out models, in-sample trees are never judged on their own pings
         self.assertEqual(run(0.05, None)["reason"], "no-held-out")
+        self.assertEqual(run(0.05, {0: street(0.05)})["reason"], "no-held-out")
         for gain, by_fold, applied in ((0.05, {f: street(0.05) for f in folds}, True),
                                        (-0.01, {f: street(-0.01) for f in folds}, False),
                                        (0.05, {f: street(0.05, wrong) for f in folds}, False)):
@@ -729,6 +738,46 @@ class TestFieldGate(unittest.TestCase):
         # too few pings never decide
         few = run(None, pings[:80])["prospective"]
         self.assertEqual(few["verdict"], "undecided")
+
+    def test_parked_phone_cannot_decide_the_prospective_verdict(self):
+        ping = self.pings(1)[0]
+        parked = [{**ping, "ts": NOW - k} for k in range(120)]
+        out = WD.evaluate(parked, model=self.MODEL, reach=self.reach, reach_learned=self.learned,
+                          nodes=self.nodes, base_db=-20, spread_db=6, center=self.center, radius_km=15,
+                          band=None, now=NOW, trained=NOW - 1000)
+        self.assertEqual(out["tx"]["n_effective_handheld"], 1)
+        pro = out["prospective"]
+        self.assertEqual((pro["n"], pro["n_effective"]), (120, 1))
+        self.assertIsNone(pro["se"])
+        self.assertEqual(pro["verdict"], "undecided")
+
+    def test_paired_error_uses_cell_means(self):
+        rows = [{"id": str(i), "ts": NOW, "group": group, "y": 1, "p": 0.5, "pl": pl, "trained": NOW - 1}
+                for i, (group, pl) in enumerate([("a", 0.25), ("a", 1.0 - 1e-4), ("b", 0.25)])]
+        pro, _ = WD.prospective_rows([], [], {"version": WD.PROSPECTIVE_VERSION, "rows": rows},
+                                     trained=NOW, now=NOW, shifts={}, quad=(), cfg={})
+        self.assertEqual(pro["n_effective"], 2)
+        self.assertAlmostEqual(pro["se"], math.log(0.9999 / 0.25) / 4, places=4)
+
+    def test_external_antennas_cannot_overrule_handhelds(self):
+        hand = self.pings(180)
+        ext = [{**p, "external_antenna": 1, "contact": "ext" + p["contact"]}
+               for p in self.pings(900, residual=True)]
+        alone = self.evaluate(hand)["learned"]
+        mixed = self.evaluate(hand + ext)
+        self.assertLess(alone["physical"]["log_loss"], alone["learned"]["log_loss"])
+        self.assertEqual(mixed["learned"], alone)
+        self.assertFalse(mixed["learned"]["applied"])
+        only_ext = self.evaluate(ext)
+        self.assertFalse(only_ext["learned"]["applied"])
+        self.assertFalse(only_ext["field"]["applied"])
+
+    def test_disabled_calibration_scores_the_unshifted_offset(self):
+        out = self.evaluate(self.pings(220, true_db=-8), apply=False)
+        self.assertFalse(out["calibration"]["applied"])
+        selected = "learned" if out["learned"]["applied"] else "physical"
+        self.assertEqual(out["learned"][selected], out["scores"]["cross_validated"]["model"])
+        self.assertEqual(out["field"]["cross_validated"]["model"], out["scores"]["cross_validated"]["model"])
 
     def test_one_drive_still_gets_held_out_folds(self):
         # one phone, one afternoon: folds by contributor and day would hold a single fold

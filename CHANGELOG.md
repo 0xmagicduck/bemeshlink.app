@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.57.0 — Couverture des portables
+
+- Les mesures sans antenne externe décident de l’activation de la couche apprise et de la correction locale. Chaque modèle est évalué avec le décalage qu’il peut appliquer. Un groupe géographique sans modèle de validation empêche l’activation de l’étage rue.
+- Les répétitions au même endroit comptent ensemble dans les effectifs et l’incertitude du verdict prospectif. Le calcul de la correction locale exclut le groupe testé de l’ajustement des niveaux. Les mesures datées dans le futur attendent leur heure.
+- Chaque répéteur a sa propre portée pour déduire les échecs des pings TX. Les modèles précédents sont réentraînés à la prochaine analyse.
+
 ## 2.56.1 — Déploiement : stockage auto-hébergé, fin de DigitalOcean
 
 - La production ne dépend plus de DigitalOcean : PostgreSQL 17 et Garage (S3) tournent sur le serveur maison (`deploy/home/storage/`), sur un miroir de SSD, avec une sauvegarde nocturne sur un disque dédié et sur le NAS.
