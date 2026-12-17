@@ -23,7 +23,8 @@ DYNAMIC_KEYS = {
     # navigation chosen by the renderer for the national map (render.py)
     "Belgian networks", "Street scan",
     # score pillar names (analysis.py)
-    "Repeater liveness", "Topology resilience", "RF link margin", "Traffic continuity", "Airtime & congestion",
+    "Repeater liveness", "Repeater reliability", "Topology resilience", "RF link margin", "Resident coverage",
+    "Traffic continuity", "Airtime & congestion",
     # "reason" of an unavailable radio model or planner, and its default
     "not enough links", "radio model unavailable",
     # receiver calibration: how the RSSI semantics and the noise floor were obtained (radio.py)

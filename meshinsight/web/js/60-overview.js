@@ -1,8 +1,33 @@
   // ---------------------------------------------------------------------- hero
+  const scoreBand = (v) => v == null ? [tr("No data"), "--idle"] : v >= 75 ? [tr("Healthy"), "--good"] : v >= 55 ? [tr("Degraded"), "--warning"] : v >= 35 ? [tr("Impaired"), "--serious"] : [tr("Critical"), "--critical"];
+  // one expandable bar per pillar: {key, name, weight, value, ci, detail}
+  function pillarRows(box, pillars, prefix = "pillar") {
+    box.innerHTML = "";
+    for (const p of pillars) {
+      const d = document.createElement("button");
+      d.type = "button";
+      d.className = "pillar";
+      d.setAttribute("aria-expanded", "false");
+      d.setAttribute("aria-controls", `${prefix}-${p.key}`);
+      d.innerHTML = `<span class="pname">${esc(tr(p.name))}<small>${tr`${p.weight}% weight`}${p.ci ? tr` · 90% CI ${fmt(p.ci[0], 0)}–${fmt(p.ci[1], 0)}` : ""}</small></span><span class="m"></span><span class="pval">${fmt(p.value, 0)}</span>`;
+      const det = document.createElement("div");
+      det.className = "pillar-detail";
+      det.id = `${prefix}-${p.key}`;
+      det.textContent = p.detail;
+      box.appendChild(d);
+      box.appendChild(det);
+      d.addEventListener("click", () => d.setAttribute("aria-expanded", d.classList.toggle("open")));
+      const host = d.querySelector(".m");
+      const W = 300, s = svg("svg", { viewBox: `0 0 ${W} 18`, width: "100%", height: 18, preserveAspectRatio: "none" }, host);
+      svg("rect", { x: 0, y: 5, width: W, height: 8, rx: 4, fill: "var(--s1-wash)" }, s);
+      svg("rect", { x: 0, y: 5, width: W * (p.value || 0) / 100, height: 8, rx: 4, fill: "var(--s1)" }, s);
+      if (p.ci) svg("line", { x1: (W * p.ci[0]) / 100, x2: (W * p.ci[1]) / 100, y1: 9, y2: 9, stroke: "var(--ink)", "stroke-width": 2, opacity: 0.55 }, s);
+    }
+  }
   function hero() {
     const sc = D.score;
     const v = sc.value;
-    const state = v == null ? [tr("No data"), "--idle"] : v >= 75 ? [tr("Healthy"), "--good"] : v >= 55 ? [tr("Degraded"), "--warning"] : v >= 35 ? [tr("Impaired"), "--serious"] : [tr("Critical"), "--critical"];
+    const state = scoreBand(v);
     const dlt = Number.isFinite(v) && Number.isFinite(sc.prev) ? v - sc.prev : null;
     const measured = sc.pillars.filter((p) => p.value !== null).reduce((sum, p) => sum + p.weight, 0);
     const total = sc.pillars.reduce((sum, p) => sum + p.weight, 0);
@@ -15,28 +40,8 @@
       <div class="state">${dot(state[1])}${state[0]}</div>
       <div class="ci">${ci}${dlt === null ? "" : ` · <span class="${dlt > 0.05 ? "delta-up" : dlt < -0.05 ? "delta-down" : "delta-flat"}">${tr`${fmtS(dlt, 1)} vs previous`}</span>`}</div>
       <div class="score-coverage">${v === null ? tr("No measured score in this window.") : tr`${measured} of ${total} weight points measured`}</div>`;
-    const box = $("#pillars");
-    box.innerHTML = "";
-    for (const p of sc.pillars) {
-      const d = document.createElement("button");
-      d.type = "button";
-      d.className = "pillar";
-      d.setAttribute("aria-expanded", "false");
-      d.setAttribute("aria-controls", `pillar-${p.key}`);
-      d.innerHTML = `<span class="pname">${esc(tr(p.name))}<small>${tr`${p.weight}% weight`}${p.ci ? tr` · 90% CI ${fmt(p.ci[0], 0)}–${fmt(p.ci[1], 0)}` : ""}</small></span><span class="m"></span><span class="pval">${fmt(p.value, 0)}</span>`;
-      const det = document.createElement("div");
-      det.className = "pillar-detail";
-      det.id = `pillar-${p.key}`;
-      det.textContent = p.value == null ? tr("Not available for this window.") : french ? p.detail_fr || p.detail : p.detail;
-      box.appendChild(d);
-      box.appendChild(det);
-      d.addEventListener("click", () => d.setAttribute("aria-expanded", d.classList.toggle("open")));
-      const host = d.querySelector(".m");
-      const W = 300, s = svg("svg", { viewBox: `0 0 ${W} 18`, width: "100%", height: 18, preserveAspectRatio: "none" }, host);
-      svg("rect", { x: 0, y: 5, width: W, height: 8, rx: 4, fill: "var(--s1-wash)" }, s);
-      svg("rect", { x: 0, y: 5, width: W * (p.value || 0) / 100, height: 8, rx: 4, fill: "var(--s1)" }, s);
-      if (p.ci) svg("line", { x1: (W * p.ci[0]) / 100, x2: (W * p.ci[1]) / 100, y1: 9, y2: 9, stroke: "var(--ink)", "stroke-width": 2, opacity: 0.55 }, s);
-    }
+    pillarRows($("#pillars"), sc.pillars.map((p) => ({ ...p,
+      detail: p.value == null ? tr("Not available for this window.") : french ? p.detail_fr || p.detail : p.detail })));
   }
   function kpis() {
     const reg = D.nodes.filter((n) => n.region);
@@ -75,6 +80,7 @@
     const h = D.score.history || [];
     if (h.length >= 2) {
       const methods = [
+        ["hierarchical", "--ink", tr("Hierarchical score")],
         ["link-probability", "--s2", tr("Link probability")],
         ["terrain-radio", "--s3", tr("Terrain-adjusted radio")],
         ["censored-radio", "--s1", tr("Censored radio")],

@@ -125,7 +125,7 @@ PROMPTS = {
         "description": "Assess the latest {region} mesh snapshot: score, worst repeaters, main findings and next actions.",
         "arguments": [],
         "template": "Assess the health of the {region} MeshCore mesh using the BeMeshLink tools, and report in plain language.\n\n"
-                    "1. Call get_mesh_section with section 'summary' and 'score', and note the generated/computed_at freshness.\n"
+                    "1. Call get_mesh_section with section 'summary' and 'score', and note the generated/computed_at freshness. For a Belgian instance, also read 'areas': the score of each region and province, its evidence level and drop alerts.\n"
                     "2. Call list_mesh_items for nodes with status 'down', then 'likely-down' (limit 10 each), and read the insights section.\n"
                     "3. For the weakest repeaters, call get_node_history when you have their public key.\n"
                     "Conclude with: overall level, the three most important problems, what is measured versus predicted, "

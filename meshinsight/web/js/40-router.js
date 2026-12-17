@@ -6,12 +6,15 @@
   const VIEWS = {
     home, overview, relays: relaysView, repeaters, map: mapView, join: joinView, help: helpView,
     radio: () => { radioView(); signalView(); }, planner: plannerView, wardrive: wardriveView, traffic: trafficView,
-    validation: assuranceView, observers: observersView, quality: qualityView, packets: packetsView,
+    validation: assuranceView, observers: observersView, quality: qualityView, packets: packetsView, regions: regionsView,
   };
   const PANELS = { overview: { simple: "home", expert: "overview" }, repeaters: { simple: "relays", expert: "repeaters" } };
   const ALIASES = { signal: "radio", method: "help", home: "overview", relays: "repeaters" };
   const EXPERT_ONLY = new Set(["validation", "packets", "traffic", "radio", "planner", "observers", "quality"]);
-  const ROUTES = new Set(["overview", "repeaters", "map", "join", "help", "wardrive", ...EXPERT_ONLY]);
+  // per-area scores exist only on a Belgian instance with areas below it
+  const AREAS = Object.keys(D.areas || {}).length > 0;
+  if (!AREAS) document.querySelector('nav.tabs [data-tab="regions"]')?.remove();
+  const ROUTES = new Set(["overview", "repeaters", "map", "join", "help", "wardrive", ...EXPERT_ONLY, ...(AREAS ? ["regions"] : [])]);
   const MODE_AWARE = new Set(["map"]);          // one panel, drawn differently per mode
   const route = { view: "overview", params: {}, node: null };
   const drawn = {};          // panel -> what it was drawn with

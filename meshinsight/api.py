@@ -48,6 +48,7 @@ SECTIONS = {
     "meta": "Analysis window, data freshness and packet counts",
     "summary": "Plain-language status: level, sentence, key numbers and current problems",
     "score": "Health score, component weights and history",
+    "areas": "Health score of each Belgian area below this one: pillars after borrowing from the parent area, evidence level and drop alerts",
     "insights": "Network findings",
     "nodes": "Repeater status, measurements and neighbours",
     "edges": "Inferred radio links",

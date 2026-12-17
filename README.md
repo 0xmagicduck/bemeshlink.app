@@ -195,17 +195,30 @@ L'onglet **Planner** classe les sites par résilience, par habitants nouvellemen
 
 Le planificateur utilise la distance, les effets radio estimés et le profil d’altitude disponible. Les résultats restent des hypothèses à vérifier sur place pour l'altitude, le relief, les obstacles et le montage d'antenne.
 
-### 6. Score composite
+### 6. Score composite, par zone
 
 | Pilier | Poids | Mesure |
 |---|---|---|
-| Vivacité | 30 | P(vivant) moyenne pondérée par l'importance (centralité, relais, impact d'isolement) |
-| Résilience | 20 | ≥ 2 voisins vivants, nœuds suspendus à un point de coupure, taille du composant principal |
-| RF | 20 | Probabilité qu'un récepteur moyen situé à 5 km ait une liaison qui fonctionne avec le répéteur, obstacles et ombrage compris (`p_link` du modèle censuré), en médiane pondérée par l'importance des répéteurs mesurés |
-| Flux | 15 | Relais régionaux des 3 dernières heures par rapport à la référence horaire (historique persistant) ; part des floods relayés |
-| Congestion | 15 | p90 du taux d'occupation radio par répéteur sur la dernière heure (formule Semtech) par rapport à la limite légale de 10 % |
+| Vivacité | 20 | P(vivant) moyenne pondérée par l'importance (centralité, relais, impact d'isolement) |
+| Fiabilité | 15 | Part des 7 derniers jours passée en service (`up7`), pondérée par l'importance |
+| Résilience | 15 | ≥ 2 voisins vivants, nœuds suspendus à un point de coupure, taille du composant principal |
+| RF | 15 | Probabilité qu'un récepteur moyen situé à 5 km ait une liaison qui fonctionne avec le répéteur, obstacles et ombrage compris (`p_link` du modèle censuré), en médiane pondérée par l'importance des répéteurs mesurés |
+| Couverture | 15 | Probabilité moyenne qu'un habitant de la zone joigne le maillage avec une radio portative dans la rue (carte de couverture × grille de population) |
+| Congestion | 10 | p90 du taux d'occupation radio par répéteur sur la dernière heure (formule Semtech) par rapport à la limite légale de 10 % |
+| Flux | 10 | Relais régionaux des 3 dernières heures par rapport à la référence horaire (historique persistant) ; part des floods relayés. Réseau entier seulement |
 
-Les intervalles à 90 % viennent d'un bootstrap sur les répéteurs et sur les liaisons. Les poids se règlent dans la configuration. Si le modèle censuré manque de mesures, le calcul revient à l'estimateur historique. Le graphique distingue les méthodes et présente la variation par rapport à la dernière exécution calculée avec la même méthode.
+Le score est une moyenne géométrique pondérée des piliers, la méthode de l'IDH des Nations unies : un pilier effondré n'est pas compensé par un pilier solide. Chaque pilier compte au moins 1, et les poids se renormalisent sur les piliers disponibles. Les intervalles à 90 % viennent de la dispersion des répéteurs rapportée à leur effectif efficace (Kish). Les bornes du score combinent celles des piliers comme s'ils variaient ensemble. Les poids se règlent dans la configuration.
+
+Sur une instance belge, le même score est calculé pour chaque région (Bruxelles, Flandre, Wallonie) et chaque province (`report.areas`, vue Régions). Les provinces suivent une estimation pour petits domaines de type Fay–Herriot, comme les instituts statistiques pour les petites communes :
+
+- une province emprunte à sa région d'autant plus qu'elle mesure peu ;
+- la variance entre provinces est estimée par l'équation des moments de Fay–Herriot, mise en commun sur toutes les provinces ;
+- la variance d'échantillonnage d'une province vient de la dispersion de sa région divisée par son effectif efficace ;
+- une province d'un seul répéteur montre surtout le niveau de sa région, sauf si l'écart dépasse nettement le bruit ;
+- le niveau de preuve (`solid`, `partial`, `weak`) dit quelle part de la valeur est mesurée sur place ;
+- une zone sans répéteur en service n'a pas de score (« Pas de réseau ») mais garde sa couverture.
+
+Chaque exécution enregistre le score de chaque zone. Une baisse ne devient une alerte (`area:<code>`, notification push) que si elle dure au moins deux exécutions et dépasse à la fois le bruit habituel (3 × MAD), l'intervalle du score et 5 points. La référence est la médiane des exécutions vieilles d'au moins 24 h, pour ne pas partager de données avec la fenêtre courante. Le graphique distingue les méthodes et présente la variation par rapport à la dernière exécution calculée avec la même méthode (`hierarchical` depuis la 2.58).
 
 ## Utilisation
 

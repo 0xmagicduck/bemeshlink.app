@@ -80,6 +80,7 @@ __CANONICAL__
       <button data-tab="wardrive" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-wardrive"/></svg><span>Measure</span></button>
       <button data-tab="help" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg><span>Help</span></button>
       <button data-tab="overview" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</button>
+      <button data-tab="regions" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Regions</button>
       <button data-tab="map" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Map &amp; topology</button>
       <button data-tab="repeaters" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-repeaters"/></svg>Repeaters</button>
       <button data-tab="packets" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-packets"/></svg>Packets</button>
@@ -160,6 +161,15 @@ __CANONICAL__
         <div class="card"><h2>Composite score over time</h2><div class="legend" id="history-legend"></div><div id="history"></div></div>
       </div>
     </div>
+  </section>
+
+  <section class="panel" id="tab-regions">
+    <div class="hero">
+      <div class="card"><h2>Health by area</h2><div id="regions-map"></div><div class="legend" id="regions-legend"></div></div>
+      <div class="card" id="regions-detail"></div>
+    </div>
+    <div class="card"><h2>Areas ranked</h2><div id="regions-table"></div>
+      <p class="cap">Each area gets the same score as the whole network, on its own repeaters and residents. A province borrows from its region in proportion to how little it measures: with one repeater it mostly shows its region's level, with a hundred its own. Pillars are combined by a weighted geometric mean, so a collapsed pillar is not bought back by a strong one. Traffic continuity is only scored for the whole network.</p></div>
   </section>
 
   <section class="panel" id="tab-relays">

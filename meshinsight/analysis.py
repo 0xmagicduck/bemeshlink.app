@@ -9,7 +9,6 @@ import bisect
 import json
 import math
 import os
-import random
 import re
 import statistics
 import sys
@@ -19,11 +18,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .belgium import contains as belgian_region_contains
 from .belgium import outline as belgian_outline
+from .belgium import province as belgian_province
+from .belgium import REGIONS, leaves, subareas
 from . import __version__
 from . import accel as ACC
 from . import clock as CK
 from . import coverage as COV
 from . import graph as G
+from . import health as H
 from . import history as HI
 from . import landscape as LS
 from . import learn as LR
@@ -1022,18 +1024,7 @@ class Analyzer:
                 out[pk] = min(S.predict(model, pk, None, self.REF_KM), 15.0) - self.floor
         return out
 
-    @staticmethod
-    def _wmedian(vals: list[tuple[float, float]]):
-        if not vals:
-            return None
-        vals = sorted(vals)
-        half = sum(w for _, w in vals) / 2.0
-        acc = 0.0
-        for v, w in vals:
-            acc += w
-            if acc >= half:
-                return v
-        return vals[-1][0]
+    _wmedian = staticmethod(H.wmedian)
 
     def _rf_inputs(self, fit: dict | None = None):
         """(margins, to_score) of the RF pillar: per regional repeater with measured links, the mean
@@ -1836,6 +1827,7 @@ class Analyzer:
         self.coverage = self._timed("coverage", self.coverage_section, topo)
         report = self._timed("report", self.build_report, live, topo, model, links, importance, observers)
         self._timed("history", self.history_section, report)
+        self._timed("health", self.health_section, report, live, topo, model, importance)
         report["prefixes"] = self._timed("prefixes", self.prefixes_section, report)
         self.packets_file = self._timed("packets", PK.export, self)
         from .assurance import enrich
@@ -1942,6 +1934,8 @@ class Analyzer:
             nodes_out.append({
                 "pk": pk, "name": (n.name if n else None) or pk[:8], "type": ADV_TYPES.get(n.adv_type if n else None, "?"),
                 "lat": n.lat if n else None, "lon": n.lon if n else None, "region": in_reg,
+                # Belgian province code ("be-bru" = Brussels): the area whose health score the node counts in
+                "area": belgian_province(*loc) if (loc := self.loc_of(pk)) else None,
                 **({"location_estimate": self.locations[pk]} if pk in self.locations else {}),
                 "id_source": meta.get("source"), "status": lv["status"], "p_alive": round(lv["p_alive"], 3),
                 "basis": lv["basis"], "gap_h": _r(lv["gap_h"], 2), "rate_h": _r(lv["rate_h"], 2),
@@ -1978,17 +1972,8 @@ class Analyzer:
         clock = self.clock()
         # ---------------- observers & robustness
         obs_report, loo = observers if observers is not None else self.observer_analysis(live, topo, model, importance)
-        # ---------------- pillars
-        pillars = self.pillars(live, topo, model, traffic, importance, nodes_out)
-        available = [p for p in pillars if p["value"] is not None]
-        total_w = sum(weights[p["key"]] for p in available)
-        score = sum(p["value"] * weights[p["key"]] for p in available) / total_w if total_w else None
-        interval = [
-            sum((p["ci"] or [p["value"]] * 2)[bound] * weights[p["key"]] for p in available) / total_w
-            if total_w else None for bound in (0, 1)
-        ]
         signal = self.signal_report(model, links, loo)
-        insights = self.insights(nodes_out, topo, collisions, clock, traffic, signal, obs_report, pillars)
+        insights = self.insights(nodes_out, topo, collisions, clock, traffic, signal, obs_report)
         insights = SUM.annotate(self.radio_insights(insights, radio, self.plan))
         edges_out = []
         live_adj = topo["live_adj"]
@@ -2041,8 +2026,8 @@ class Analyzer:
                                  "applied": sum(self.locations[pk]["applied"] for pk in self.region_relays & self.locations.keys())},
                 "weights": weights,
             },
-            "score": {"value": _r(score, 1), "ci": [_r(x, 1) for x in interval], "pillars": pillars,
-                      "method": next(p["inputs"]["method"] for p in pillars if p["key"] == "rf")},
+            # health_section fills it once the availability history is known
+            "score": {"value": None, "ci": [None, None], "pillars": [], "method": "hierarchical"},
             "insights": insights,
             "nodes": nodes_out,
             "edges": edges_out,
@@ -2329,102 +2314,139 @@ class Analyzer:
         den = sum(importance.get(pk, 0.2) for pk in keys)
         return (100.0 * num / den if den else 0.0), keys
 
-    def pillars(self, live, topo, model, traffic, importance, nodes_out):
-        rng = random.Random(42)
-        w = self.cfg["weights"]
-        # Liveness
-        s_live, keys = self._liveness_pillar(live, importance)
-        if not keys:
-            s_live = None       # no repeater in service: nothing to measure, not a dead network
-        boots = []
-        for _ in range(300):
-            idx = [rng.randrange(len(keys)) for _ in keys] if keys else []
-            if keys:
-                boots.append(self._liveness_pillar(live, importance, idx)[0])
-        ci_live = [_pct(boots, 0.05), _pct(boots, 0.95)] if boots else None
-        retired = sum(1 for pk in self.region_relays if live[pk]["basis"] == "none")
-        st = Counter(live[pk]["status"] for pk in keys)
-        # Resilience
-        s_res = 100.0 * (0.4 * topo["deg2_share"] + 0.3 * (1 - topo["exposed_share"]) + 0.3 * topo["main_share"])
-        if not topo["n_region_alive"]:
-            s_res = None
-        # Link probability at 5 km. Keep the legacy estimator as a sparse-data fallback.
-        radio = self.radio["model"]
+    def health_section(self, report, live, topo, model, importance):
+        """The health score of the area and of each Belgian area below it (health.py), from one row
+        per regional repeater: report.score (the top area) and report.areas."""
         refm, to_score = self._rf_inputs()
-        method = "link-probability" if refm else "legacy-signal"
-        floor = radio["c"] if refm else self.floor
-        tx_se = radio["tx_se"] if refm else model.get("tx_se", {})
+        rf = {"method": "link-probability" if refm else "legacy-signal",
+              "threshold_db": self.radio["model"]["c"] if refm else self.floor}
         if not refm:
             refm = self.ref_margins(model)
-        s_rf = self.rf_score(refm, importance, to_score)
-        ci_rf = None
-        if refm:
-            items = sorted(refm.items())
-            bs = []
-            for _ in range(300):
-                smp = [items[rng.randrange(len(items))] for _ in items]
-                sampled = [(rng.gauss(v, tx_se.get(k, 0)), importance.get(k, 0.2)) for k, v in smp]
-                margin = self._wmedian(sampled)
-                bs.append(to_score(margin) if to_score else 100.0 * _clip((margin - 3.0) / 12.0))
-            ci_rf = [_pct(bs, 0.05), _pct(bs, 0.95)]
-        margins = list(refm.values())
-        # Flow
-        ratio = traffic["flow_ratio"]
-        relayed = traffic["relayed_share"]
-        s_flow = 100.0 * (0.7 * _clip((ratio or 0) / 0.8) + 0.3 * _clip((relayed or 0) / 0.9)) if ratio is not None else None
-        # Congestion
-        duties = sorted(n["duty_1h"] for n in nodes_out if n["region"] and n["status"] in ("up", "uncertain"))
+        scale = to_score or (lambda m: 100.0 * _clip((m - 3.0) / 12.0))
+        rf["margins"] = refm
+        rf["median_margin_db"] = _r(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]), 2)
+        nodes = {n["pk"]: n for n in report["nodes"]}
+        alive, live_adj = topo["alive"], topo["live_adj"]
+        rows = []
+        for pk in sorted(self.region_relays) if self.n_obs else ():
+            n, lv = nodes.get(pk, {}), live[pk]
+            res = None
+            if pk in topo["region_alive"]:      # the shares topology() publishes, one repeater at a time
+                deg2 = len([v for v in live_adj.get(pk, ()) if v in alive or v not in self.region_relays]) >= 2
+                res = 0.4 * deg2 + 0.3 * (pk not in topo["exposed"]) + 0.3 * (pk in topo["main"])
+            rows.append({"area": n.get("area"), "w": importance.get(pk, 0.2), "serving": lv["basis"] != "none",
+                         "up": lv["status"] == "up", "liveness": lv["p_alive"], "reliability": n.get("up7"),
+                         "resilience": res, "rf": scale(refm[pk]) if pk in refm else None,
+                         "duty": n.get("duty_1h") if lv["status"] in ("up", "uncertain") else None})
+        # the area tree: the instance's area, its regions, their provinces
+        code = self.cfg["region"].get("code")
+        root = code or ""
+        parent = {root: None}
+        for a in subareas(code) if code else ():
+            parent[a] = root
+            for leaf in subareas(a):
+                parent[leaf] = a
+        shrink = {a for a, p in parent.items() if p is not None and REGIONS.get(p, {}).get("children")}
+        groups = {a: rows if a == root else [r for r in rows if r["area"] in leaves(a)] for a in parent}
+        # resident coverage: the mean P of reaching the mesh over the people living in the area
+        cov, cover = self.coverage or {}, {}
+        pop_file = self.cfg.get("population_file", POP.DEFAULT)
+        pop = POP.cached(str(pop_file)) if pop_file else None
+        if self.n_obs and cov.get("ok") and cov.get("grid"):
+            cover[root] = (cov.get("inside") or (COV.people_share(cov["grid"], pop) if pop else None) or {}).get("people_expected")
+            for a in parent:
+                if a != root and pop:
+                    rings = [list(ring) for ring in belgian_outline(a)]
+                    cover[a] = (COV.inside_share(cov["grid"], rings, population=pop) or {}).get("people_expected")
+        cover = {a: None if v is None else 100.0 * v for a, v in cover.items()}
+        t = report["traffic"]
+        ratio, relayed = t["flow_ratio"], t["relayed_share"]
+        flow = 100.0 * (0.7 * _clip(ratio / 0.8) + 0.3 * _clip((relayed or 0) / 0.9)) if ratio is not None and self.n_obs else None
+        weights = self.cfg["weights"]
+        scores = H.evaluate(groups, parent, shrink, cover, {"flow": flow}, weights,
+                            float(self.cfg.get("duty_cycle_limit", 0.10)))
+        top = scores[root]
+        report["score"] = {"value": top["value"], "ci": top["ci"], "method": "hierarchical",
+                           "pillars": self.pillars(live, topo, t, report, top["pillars"], rf, rows)}
+        report["areas"] = {
+            a: {"name": REGIONS[a]["en"], "name_fr": REGIONS[a]["fr"], "parent": parent[a] or None,
+                "in_service": sum(r["serving"] for r in groups[a]), "up": sum(r["up"] for r in groups[a]),
+                **scores[a], "alert": None,
+                **({} if subareas(a) else {"outline": belgian_outline(a, 1.0)})}
+            for a in parent if a != root}
+
+    def pillars(self, live, topo, traffic, report, values, rf, rows):
+        """The top area's pillars as published: health.evaluate's values, weights and explanations."""
+        w = self.cfg["weights"]
+        keys = [pk for pk in self.region_relays if live[pk]["basis"] != "none"]
+        retired = len(self.region_relays) - len(keys)
+        st = Counter(live[pk]["status"] for pk in keys)
+        margins, floor = rf["margins"], rf["threshold_db"]
+        ratio, relayed = traffic["flow_ratio"], traffic["relayed_share"]
+        up = report.get("uptime") or {}
+        measured = sum(1 for r in rows if r["serving"] and r["reliability"] is not None)
+        cov = (self.coverage or {}).get("inside") or {}
+        duties = [r["duty"] for r in rows if r["duty"] is not None]
         p90_dc = _pct(duties, 0.9)
-        med_hops = traffic["median_hops"]
         limit = float(self.cfg.get("duty_cycle_limit", 0.10))
-        duty_start = min(0.02, limit * 0.2)
-        s_cong = None
-        if p90_dc is not None and med_hops is not None and limit > 0:
-            s_cong = 100.0 * (0.6 * (1 - _clip((p90_dc - duty_start) / (limit - duty_start)))
-                              + 0.4 * (1 - _clip((med_hops - 4) / 8)))
-        def P(key, name, val, ci, detail, inputs, detail_fr):
-            if not self.n_obs:
-                val, ci = None, None
-            return {"key": key, "name": name, "weight": w[key], "value": _r(val, 1), "ci": [_r(ci[0], 1), _r(ci[1], 1)] if ci and ci[0] is not None else None,
+        def P(key, name, detail, inputs, detail_fr):
+            p = values.get(key) or {}
+            return {"key": key, "name": name, "weight": w.get(key, 0), "value": p.get("value"), "ci": p.get("ci"),
                     "detail": detail, "detail_fr": detail_fr, "inputs": inputs}
         return [
-            P("liveness", "Repeater liveness", s_live, ci_live,
+            P("liveness", "Repeater liveness",
               f"Importance-weighted P(alive) over {len(keys)} in-service repeaters ({st.get('up', 0)} up, {st.get('uncertain', 0)} uncertain, "
               f"{st.get('likely-down', 0) + st.get('down', 0)} likely down or down, {st.get('idle', 0)} advert-only); {retired} retired (no evidence ≥72 h) excluded.",
               {"in_service": len(keys), "status": dict(st), "retired": retired},
               f"Probabilité moyenne pondérée par l’importance de {len(keys)} répéteurs. Parmi eux, {st['up']} sont en service, "
               f"{st['uncertain']} sont incertains et {st['likely-down'] + st['down']} présentent une panne possible. "
               f"{retired} répéteurs inactifs depuis au moins 72 h sont exclus."),
-            P("resilience", "Topology resilience", s_res, None,
+            P("reliability", "Repeater reliability",
+              f"Importance-weighted share of the last 7 days spent in service, over {measured} repeaters with stored history. "
+              f"{up.get('incidents_7d', 0)} outages in 7 days; mean time between failures {up.get('mtbf_h') or '—'} h, "
+              f"mean time to repair {up.get('mttr_h') or '—'} h.",
+              {"repeaters": measured, "incidents_7d": up.get("incidents_7d"), "mtbf_h": up.get("mtbf_h"), "mttr_h": up.get("mttr_h")},
+              f"Part des 7 derniers jours passée en service, pondérée par l’importance, sur {measured} répéteurs dont l’historique est conservé. "
+              f"{up.get('incidents_7d', 0)} pannes en 7 jours ; {up.get('mtbf_h') or '—'} h en moyenne entre deux pannes, "
+              f"{up.get('mttr_h') or '—'} h en moyenne pour un retour en service."),
+            P("resilience", "Topology resilience",
               f"{topo['deg2_share'] * 100:.0f}% of live repeaters have ≥2 live neighbours; {topo['exposed_share'] * 100:.0f}% hang on a single cut vertex; "
               f"{topo['main_share'] * 100:.0f}% in the main component.",
               {"deg2_share": topo["deg2_share"], "exposed_share": topo["exposed_share"], "main_share": topo["main_share"]},
               f"{topo['deg2_share'] * 100:.0f} % des répéteurs en service ont au moins deux voisins en service. "
               f"{topo['exposed_share'] * 100:.0f} % dépendent d’un point d’articulation et {topo['main_share'] * 100:.0f} % "
               "appartiennent au maillage principal."),
-            P("rf", "RF link margin", s_rf, ci_rf,
+            P("rf", "RF link margin",
               (f"Importance-weighted probability that an average receiver {self.REF_KM:.0f} km away has a working link with the repeater, "
-               f"obstacles and link-to-link variation included. Based on {len(margins)} repeaters with measured links and a {floor:.1f} dB threshold.") if to_score else
+               f"obstacles and link-to-link variation included. Based on {len(margins)} repeaters with measured links and a {floor:.1f} dB threshold.")
+              if rf["method"] == "link-probability" else
               ("Legacy fixed-effects radio margin while counted links are sparse." if margins else "RF margin pending more measurements."),
-              {"method": method, "threshold_db": floor, "repeaters": len(margins),
-               "median_margin_db": _r(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]), 2)},
+              {"method": rf["method"], "threshold_db": floor, "repeaters": len(margins),
+               "median_margin_db": rf["median_margin_db"]},
               (f"Probabilité, pondérée par l’importance, qu’un récepteur moyen situé à {self.REF_KM:.0f} km ait une liaison qui fonctionne "
                f"avec le répéteur, obstacles et écarts d’une liaison à l’autre compris. Le seuil estimé est de {floor:.1f} dB à partir des liaisons "
-               f"de {len(margins)} répéteurs.") if to_score else
+               f"de {len(margins)} répéteurs.") if rf["method"] == "link-probability" else
               "Marge estimée avec le modèle de signal ajusté sur les liaisons décodées."),
-            P("flow", "Traffic continuity", s_flow, None,
+            P("coverage", "Resident coverage",
+              (f"Mean probability that a resident reaches the mesh with a handheld in the street: {cov['people_expected'] * 100:.0f}% "
+               f"over {cov['residents']:,} residents; {cov['people_50'] * 100:.0f}% live where it is at least 50%.")
+              if cov.get("people_expected") is not None else "Coverage map or population grid unavailable.",
+              {key: cov.get(key) for key in ("people_expected", "people_50", "residents")},
+              (f"Probabilité moyenne qu’un habitant joigne le maillage avec une radio portative dans la rue : {cov['people_expected'] * 100:.0f} % "
+               f"sur {cov['residents']:,} habitants ; {cov['people_50'] * 100:.0f} % vivent là où elle atteint au moins 50 %.".replace(",", "\u202f"))
+              if cov.get("people_expected") is not None else "Carte de couverture ou grille de population indisponible."),
+            P("congestion", "Airtime & congestion",
+              f"p90 repeater TX duty cycle (last hour, observed lower bound) {p90_dc * 100:.2f}% vs configured limit {limit * 100:.0f}%."
+              if p90_dc is not None else "Insufficient data on regional transmissions.",
+              {"p90_duty": p90_dc, "duty_limit": limit},
+              f"Le 90e centile du temps en émission observé sur la dernière heure est de {p90_dc * 100:.2f} %, "
+              f"pour une limite configurée de {limit * 100:.0f} %." if p90_dc is not None else "Données insuffisantes sur les émissions régionales."),
+            P("flow", "Traffic continuity",
               (f"Regional relays over {traffic['recent_hours']} complete hours: {traffic['last3h_region_relays']:.0f} vs baseline {traffic['baseline3h'] or 0:.0f} ({traffic['baseline_kind']}). "
                f"{(relayed or 0) * 100:.0f}% of region floods relayed at least once.") if ratio is not None else "Baseline not available yet.",
               {"ratio": ratio, "relayed_share": relayed},
               f"{traffic['last3h_region_relays']:.0f} relais régionaux sur {traffic['recent_hours']} h complètes, contre "
               f"{traffic['baseline3h'] or 0:.0f} attendus. {(relayed or 0) * 100:.0f} % des diffusions ont été relayées."),
-            P("congestion", "Airtime & congestion", s_cong, None,
-              (f"p90 repeater TX duty cycle (last hour, observed lower bound) {p90_dc * 100:.2f}% vs configured limit {limit * 100:.0f}%. "
-               f"Median flood hops: {med_hops}.") if s_cong is not None else "Insufficient data on regional transmissions and floods.",
-              {"p90_duty": p90_dc, "median_hops": med_hops, "duty_limit": limit},
-              (f"Le 90e centile du temps en émission observé sur la dernière heure est de {p90_dc * 100:.2f} %, "
-               f"pour une limite configurée de {limit * 100:.0f} %. Un chemin de diffusion compte {med_hops:g} sauts en médiane.")
-              if s_cong is not None else "Données insuffisantes sur les émissions et les diffusions régionales."),
         ]
 
     # ---------------------------------------------------------------- signal
@@ -2448,7 +2470,7 @@ class Analyzer:
         }
 
     # --------------------------------------------------------------- insights
-    def insights(self, nodes, topo, collisions, clock, traffic, signal, observers, pillars):
+    def insights(self, nodes, topo, collisions, clock, traffic, signal, observers):
         out = []
         byk = {n["pk"]: n for n in nodes}
         reg = [n for n in nodes if n["region"]]
@@ -2785,7 +2807,9 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
                     (report["meta"]["generated"], report["score"]["value"],
                      json.dumps(report["score"]["pillars"]),
                      json.dumps({"counts": report["meta"]["counts"], "ci": report["score"]["ci"],
-                                 "score_method": report["score"].get("method")})))
+                                 "score_method": report["score"].get("method"),
+                                 **({"areas": {code: a["value"] for code, a in areas.items()}}
+                                    if (areas := report.get("areas")) else {})})))
     c.executemany("""INSERT INTO node_history VALUES (?,?,?,?,?,?,?,?)
                      ON CONFLICT(run_id, pubkey) DO UPDATE SET p_alive=excluded.p_alive,
                        relays_1h=excluded.relays_1h, relays_24h=excluded.relays_24h, tx_index=excluded.tx_index,
@@ -2836,14 +2860,16 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
         WHERE id IN (SELECT MAX(id) FROM runs GROUP BY ts ORDER BY ts DESC LIMIT 400)
         ORDER BY ts DESC
     """).fetchall()
-    report["score"]["history"] = [
-        {"ts": r[0], "score": r[1], "pillars": {p["key"]: p["value"] for p in json.loads(r[2] or "[]")},
-         "method": json.loads(r[3] or "{}").get("score_method", "legacy-signal")} for r in reversed(hist)
-    ]
-    series = report["score"]["history"]
-    report["score"]["prev"] = next(
-        (r["score"] for r in reversed(series[:-1])
-         if r["ts"] < series[-1]["ts"] and r["method"] == series[-1]["method"] and r["score"] is not None),
-        None,
-    )
+    report["score"]["history"] = series = []
+    for r in reversed(hist):
+        summary = json.loads(r[3] or "{}")
+        series.append({"ts": r[0], "score": r[1], "pillars": {p["key"]: p["value"] for p in json.loads(r[2] or "[]")},
+                       "method": summary.get("score_method", "legacy-signal"),
+                       **({"areas": summary["areas"]} if summary.get("areas") else {})})
+    earlier = [r for r in series[:-1] if r["ts"] < series[-1]["ts"] and r["method"] == series[-1]["method"]]
+    report["score"]["prev"] = next((r["score"] for r in reversed(earlier) if r["score"] is not None), None)
+    # a drop of an area's score below its usual level (health.alarm): the alerts read it
+    for code, area in report.get("areas", {}).items():
+        area["alert"] = H.alarm([(r["ts"], r.get("areas", {}).get(code)) for r in earlier],
+                                area["value"], area["ci"], series[-1]["ts"])
     return run_id

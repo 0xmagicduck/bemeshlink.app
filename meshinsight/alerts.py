@@ -43,6 +43,12 @@ def alert_snapshot(report):
         alerts.append({"id": "low-score", "view": "overview",
                        "fr": f"Le score réseau est sous 55/100 ({score:g}).",
                        "en": f"The mesh score is below 55/100 ({score:g})."})
+    # an area's score below its usual level by more than its noise (health.alarm, set by persist)
+    for code, area in (report.get("areas") or {}).items():
+        if drop := area.get("alert"):
+            alerts.append({"id": "area:" + code, "view": "regions",
+                           "fr": f"Santé en baisse · {area['name_fr']} : {area['value']:g}/100, habituellement {drop['baseline']:g}.",
+                           "en": f"Health dropping · {area['name']}: {area['value']:g}/100, usually {drop['baseline']:g}."})
     # compact per-repeater state for watched repeaters when the dashboard polls locally
     # (region only: the file is fetched every minute, and watches follow the instance scope)
     states = {n["pk"]: [n.get("status"), n.get("gap_h")] for n in report["nodes"]

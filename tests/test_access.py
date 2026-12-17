@@ -318,6 +318,16 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(watch_message({**value["nodes"][0], "status": "down", "gap_h": 0.05}, "en"),
                          "Moris is down (silent for 3 min).")
 
+    def test_an_area_whose_health_drops_raises_an_alert_on_the_regions_view(self):
+        value = report()
+        value["areas"] = {"be-wlx": {"name": "Luxembourg (province)", "name_fr": "Luxembourg (province)", "value": 41.0,
+                                     "alert": {"baseline": 70.0, "threshold": 6.0}},
+                          "be-wna": {"name": "Namur", "name_fr": "Namur", "value": None, "alert": None}}
+        alerts = {a["id"]: a for a in alert_snapshot(value)["alerts"]}
+        self.assertEqual(alerts["area:be-wlx"]["view"], "regions")
+        self.assertEqual(alerts["area:be-wlx"]["fr"], "Santé en baisse · Luxembourg (province) : 41/100, habituellement 70.")
+        self.assertNotIn("area:be-wna", alerts)
+
     def test_alert_transitions_and_expired_subscription(self):
         state = alert_snapshot(report())
         self.assertEqual(len(active_alerts(state, 1100)), 2)
