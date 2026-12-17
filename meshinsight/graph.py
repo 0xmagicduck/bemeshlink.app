@@ -26,8 +26,9 @@ def components(adj: dict[str, set[str]], nodes=None) -> list[set[str]]:
     return comps
 
 
-def articulation_points(adj: dict[str, set[str]]) -> tuple[set[str], set[tuple[str, str]]]:
-    """Iterative Tarjan: cut vertices and bridges of an undirected graph."""
+def articulation_points(adj: dict[str, set[str]], *, blocks: list[set[str]] | None = None
+                        ) -> tuple[set[str], set[tuple[str, str]]]:
+    """Iterative Tarjan: cut vertices, bridges and optionally blocks with two independent paths."""
     disc: dict[str, int] = {}
     low: dict[str, int] = {}
     aps: set[str] = set()
@@ -38,6 +39,7 @@ def articulation_points(adj: dict[str, set[str]]) -> tuple[set[str], set[tuple[s
             continue
         disc[root] = low[root] = t
         t += 1
+        pending = []
         children = 0
         stack = [(root, None, iter(sorted(adj[root])))]
         while stack:
@@ -49,6 +51,8 @@ def articulation_points(adj: dict[str, set[str]]) -> tuple[set[str], set[tuple[s
                 if v not in disc:
                     disc[v] = low[v] = t
                     t += 1
+                    if blocks is not None:
+                        pending.append(v)
                     if u == root:
                         children += 1
                     stack.append((v, u, iter(sorted(adj[v]))))
@@ -64,9 +68,37 @@ def articulation_points(adj: dict[str, set[str]]) -> tuple[set[str], set[tuple[s
                     bridges.add(tuple(sorted((parent, u))))
                 if parent != root and low[u] >= disc[parent]:
                     aps.add(parent)
+                if blocks is not None and low[u] >= disc[parent]:
+                    # Descendants already popped belong to other blocks. Keep the parent
+                    # for the next block: an articulation vertex can belong to several.
+                    block = {parent}
+                    while True:
+                        v = pending.pop()
+                        block.add(v)
+                        if v == u:
+                            break
+                    if len(block) >= 3:  # a bridge alone does not provide a second route
+                        blocks.append(block)
         if children > 1:
             aps.add(root)
     return aps, bridges
+
+
+def peer_connectivity(comps, blocks, peers: set[str]) -> dict[str, tuple[float, float]]:
+    """Per peer, fractions of all other peers reachable by one and by two internally
+    vertex-disjoint paths. Transit can be outside the region. Blocks overlap in at most
+    one vertex, so no pair is counted twice. Isolated peers remain in the denominator."""
+    if len(peers) < 2:
+        return {}
+    reachable = dict.fromkeys(peers, 0)
+    redundant = dict.fromkeys(peers, 0)
+    for parts, counts in ((comps, reachable), (blocks, redundant)):
+        for part in parts:
+            members = peers & part
+            for u in members:
+                counts[u] += len(members) - 1
+    n = len(peers) - 1
+    return {u: (reachable[u] / n, redundant[u] / n) for u in peers}
 
 
 def betweenness(adj: dict[str, set[str]]) -> dict[str, float]:
@@ -102,16 +134,15 @@ def betweenness(adj: dict[str, set[str]]) -> dict[str, float]:
     return {k: v / norm for k, v in bc.items()}
 
 
-def isolation_impact(adj: dict[str, set[str]], aps: set[str], focus: set[str] | None = None) -> dict[str, list[str]]:
+def isolation_impact(adj: dict[str, set[str]], aps: set[str], focus: set[str] | None = None,
+                     *, main: set[str] | None = None) -> dict[str, list[str]]:
     """For each cut vertex: which (focus) nodes lose their path to the main component."""
     out = {}
-    base = components(adj)
-    if not base:
-        return out
-    main = base[0]
-    for a in aps:
-        sub = {k: {v for v in vs if v != a} for k, vs in adj.items() if k != a}
-        comps = components(sub)
+    if main is None:
+        main = min(components(adj), key=lambda c: (-len(c), -len(c & (focus or set())), min(c)), default=set())
+    # A vertex cannot disconnect a node that was already outside the main mesh.
+    for a in aps & main:
+        comps = components(adj, main - {a})
         if not comps:
             continue
         # the surviving "main" component is the one overlapping most with the original main;

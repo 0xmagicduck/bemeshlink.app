@@ -13,7 +13,7 @@
   const EXPERT_ONLY = new Set(["validation", "packets", "traffic", "radio", "planner", "observers", "quality"]);
   // per-area scores exist only on a Belgian instance with areas below it
   const AREAS = Object.keys(D.areas || {}).length > 0;
-  if (!AREAS) document.querySelector('nav.tabs [data-tab="regions"]')?.remove();
+  if (!AREAS) document.querySelectorAll('nav.tabs [data-tab="regions"]').forEach((b) => b.remove());
   const ROUTES = new Set(["overview", "repeaters", "map", "join", "help", "wardrive", ...EXPERT_ONLY, ...(AREAS ? ["regions"] : [])]);
   const MODE_AWARE = new Set(["map"]);          // one panel, drawn differently per mode
   const route = { view: "overview", params: {}, node: null };

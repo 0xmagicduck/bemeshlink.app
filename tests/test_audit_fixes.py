@@ -96,7 +96,7 @@ class TestRfPillar(unittest.TestCase):
         rep = Analyzer(st, cfg(), now=T_END).run()
         rf = next(p for p in rep["score"]["pillars"] if p["key"] == "rf")
         self.assertEqual(rf["inputs"]["method"], "link-probability")
-        self.assertEqual(rep["score"]["method"], "hierarchical")   # the composite's method (health.py)
+        self.assertEqual(rep["score"]["method"], "hierarchical-paths")   # the composite's method (health.py)
         self.assertTrue(0.0 <= rf["value"] <= 100.0)
 
 

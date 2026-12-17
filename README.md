@@ -200,14 +200,22 @@ Le planificateur utilise la distance, les effets radio estimés et le profil d�
 | Pilier | Poids | Mesure |
 |---|---|---|
 | Vivacité | 20 | P(vivant) moyenne pondérée par l'importance (centralité, relais, impact d'isolement) |
-| Fiabilité | 15 | Part des 7 derniers jours passée en service (`up7`), pondérée par l'importance |
-| Résilience | 15 | ≥ 2 voisins vivants, nœuds suspendus à un point de coupure, taille du composant principal |
+| Fiabilité | 15 | Part du temps connu passée en service sur 7 jours, pondérée par l’importance et les heures observées |
+| Résilience | 15 | Moyenne des parts de paires de relais reliées par au moins un chemin et par deux chemins sans relais intermédiaire commun |
 | RF | 15 | Probabilité qu'un récepteur moyen situé à 5 km ait une liaison qui fonctionne avec le répéteur, obstacles et ombrage compris (`p_link` du modèle censuré), en médiane pondérée par l'importance des répéteurs mesurés |
 | Couverture | 15 | Probabilité moyenne qu'un habitant de la zone joigne le maillage avec une radio portative dans la rue (carte de couverture × grille de population) |
 | Congestion | 10 | p90 du taux d'occupation radio par répéteur sur la dernière heure (formule Semtech) par rapport à la limite légale de 10 % |
-| Flux | 10 | Relais régionaux des 3 dernières heures par rapport à la référence horaire (historique persistant) ; part des floods relayés. Réseau entier seulement |
+| Flux | 10 | Volume de relais et part des diffusions relayées dans la région sur les 3 dernières heures complètes. Réseau entier seulement |
 
-Le score est une moyenne géométrique pondérée des piliers, la méthode de l'IDH des Nations unies : un pilier effondré n'est pas compensé par un pilier solide. Chaque pilier compte au moins 1, et les poids se renormalisent sur les piliers disponibles. Les intervalles à 90 % viennent de la dispersion des répéteurs rapportée à leur effectif efficace (Kish). Les bornes du score combinent celles des piliers comme s'ils variaient ensemble. Les poids se règlent dans la configuration.
+Le score est une moyenne géométrique pondérée des piliers disponibles, chacun compté au minimum pour 1. Les poids du tableau sont configurables. Le tableau de bord affiche les poids après renormalisation. Le score décrit l’état observé du réseau. Il ne donne pas la probabilité de livraison d’un message.
+
+**Fiabilité.** Chaque répéteur compte en proportion de son importance et de ses heures connues (`known7_h`). Le poids du pilier est lui-même multiplié par la fraction des 168 heures documentée sur le parc, pondérée par l’importance (`history_share`). Avec une demi-semaine connue pour tout le parc, la fiabilité dispose de 7,5 points de poids sur les 15 prévus, avant renormalisation. Les heures inconnues ne comptent ni en succès ni en panne.
+
+**Résilience.** Sur le graphe non orienté des liaisons observées, une paire de relais vaut 0 sans chemin, 50 avec un chemin et 100 avec deux chemins sans intermédiaire commun. Un pont unique n’offre aucun secours. Un relais actif doit avoir une liaison retenue ou un relais de paquet attribué avec au moins 60 % de confiance. Un relais isolé reste donc au dénominateur s’il a relayé. Une simple annonce ne suffit pas. Le calcul demande deux relais actifs dans l’instance. Pour chaque zone, les départs sont locaux et les destinations couvrent toute l’instance. Les trajets peuvent passer par des relais actifs à l’étranger. Ces chemins ont été déduits des observations de la fenêtre, sans garantie de simultanéité ni de fonctionnement dans les deux sens.
+
+**Flux.** Le volume apporte 70 points au maximum, atteints à 80 % du volume de référence. Les diffusions apportent les 30 autres, atteints quand 90 % ont un relais local attribué. Sans diffusion, seul le volume compte. Une heure complète sans aucun paquet capté sur le réseau rend le pilier indisponible.
+
+Les fourchettes à 90 % sont indicatives. Elles utilisent la dispersion des répéteurs rapportée à leur effectif efficace de Kish (`n_eff`). Le calcul combine les bornes comme si les piliers variaient ensemble. Il ne modélise ni les dépendances entre chemins, ni l’incertitude de la carte de couverture, du flux ou de la congestion. [Exemple de lecture du score](docs/screenshots/score.png).
 
 Sur une instance belge, le même score est calculé pour chaque région (Bruxelles, Flandre, Wallonie) et chaque province (`report.areas`, vue Régions). Les provinces suivent une estimation pour petits domaines de type Fay–Herriot, comme les instituts statistiques pour les petites communes :
 
@@ -216,9 +224,9 @@ Sur une instance belge, le même score est calculé pour chaque région (Bruxell
 - la variance d'échantillonnage d'une province vient de la dispersion de sa région divisée par son effectif efficace ;
 - une province d'un seul répéteur montre surtout le niveau de sa région, sauf si l'écart dépasse nettement le bruit ;
 - le niveau de preuve (`solid`, `partial`, `weak`) dit quelle part de la valeur est mesurée sur place ;
-- une zone sans répéteur en service n'a pas de score (« Pas de réseau ») mais garde sa couverture.
+- une zone sans répéteur en service garde sa couverture et affiche « Sans score ».
 
-Chaque exécution enregistre le score de chaque zone. Une baisse ne devient une alerte (`area:<code>`, notification push) que si elle dure au moins deux exécutions et dépasse à la fois le bruit habituel (3 × MAD), l'intervalle du score et 5 points. La référence est la médiane des exécutions vieilles d'au moins 24 h, pour ne pas partager de données avec la fenêtre courante. Le graphique distingue les méthodes et présente la variation par rapport à la dernière exécution calculée avec la même méthode (`hierarchical` depuis la 2.58).
+Chaque exécution enregistre le score de chaque zone. Une baisse ne devient une alerte (`area:<code>`, notification push) que si elle dure au moins deux exécutions et dépasse à la fois le bruit habituel (3 × MAD), la demi-largeur de la fourchette et 5 points. La référence est la médiane des exécutions vieilles d’au moins 24 h. Les variations, tendances régionales et alertes utilisent uniquement les exécutions de même méthode (`hierarchical-paths` depuis la 2.59).
 
 ## Utilisation
 

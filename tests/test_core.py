@@ -194,6 +194,57 @@ class TestGraph(unittest.TestCase):
         self.assertAlmostEqual(bc["b"], 1.0)
         self.assertAlmostEqual(bc["a"], 0.0)
 
+    def test_peer_paths_match_removing_each_relay_and_link(self):
+        # A redundant pair must remain connected after any one other node or edge fails.
+        rng = random.Random(12)
+        for n in range(3, 12):
+            for _ in range(12):
+                adj = {v: set() for v in range(n)}
+                for a in adj:
+                    for b in range(a):
+                        if rng.random() < 0.35:
+                            adj[a].add(b)
+                            adj[b].add(a)
+                peers = set(adj) - {0}  # a transit relay outside the region
+                blocks = []
+                graph.articulation_points(adj, blocks=blocks)
+                paths = graph.peer_connectivity(graph.components(adj), blocks, peers)
+                for a in peers:
+                    others = peers - {a}
+                    def reached(g, nodes):
+                        return next(c for c in graph.components(g, nodes) if a in c) & others
+                    connected = reached(adj, set(adj))
+                    safe = connected.copy()
+                    for v in set(adj) - {a}:
+                        safe &= reached(adj, set(adj) - {v}) | {v}
+                    # Adjacent peers also need a second route around their direct link.
+                    for b in adj[a] & others:
+                        sub = {**adj, a: adj[a] - {b}, b: adj[b] - {a}}
+                        if b not in reached(sub, set(adj)):
+                            safe.discard(b)
+                    self.assertEqual(paths[a], (len(connected) / len(others), len(safe) / len(others)), adj)
+
+    def test_peer_paths_distinguish_a_chain_a_ring_and_a_partition(self):
+        def paths(edges):
+            adj = {k: set() for k in "abcdef"}
+            for a, b in edges:
+                adj[a].add(b)
+                adj[b].add(a)
+            blocks = []
+            graph.articulation_points(adj, blocks=blocks)
+            return graph.peer_connectivity(graph.components(adj), blocks, set(adj))
+        self.assertEqual(set(paths(["ab", "bc", "cd", "de", "ef"]).values()), {(1, 0)})
+        self.assertEqual(set(paths(["ab", "bc", "cd", "de", "ef", "fa"]).values()), {(1, 1)})
+        self.assertEqual(set(paths(["ab", "bc", "ca", "de", "ef", "fd"]).values()), {(0.4, 0.4)})
+        self.assertEqual(paths(["ab", "bc", "ca"])["f"], (0, 0))
+        self.assertEqual(graph.peer_connectivity([], [], {"a"}), {})
+
+    def test_cut_does_not_claim_nodes_already_off_the_main_mesh(self):
+        adj = {"a": {"b"}, "b": {"a", "c"}, "c": {"b", "d"}, "d": {"c"},
+               "x": {"y"}, "y": {"x", "z"}, "z": {"y"}}
+        aps, _ = graph.articulation_points(adj)
+        self.assertEqual(graph.isolation_impact(adj, aps), {"b": ["a"], "c": ["d"]})
+
     def test_isolation_impact(self):
         adj = {"a": {"b", "c", "f"}, "b": {"a", "c", "f"}, "f": {"a", "b"}, "c": {"a", "b", "d"}, "d": {"c", "e"}, "e": {"d"}}
         aps, _ = graph.articulation_points(adj)

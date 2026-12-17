@@ -210,12 +210,13 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
                     repairs7.append(i["end"] - i["start"])
         days_ = daily(segs, now, days, tz)
         per_node[pk] = {"up7": None if up7 is None else round(up7, 4), "up30": None if up30 is None else round(up30, 4),
+                        "known7_h": round(known7 / 3600, 1),
                         "incidents30": len(inc30), "days7": days_[-7:]}
         files[pk] = {
             "days": days_, "hours": hourly(segs, now), "heatmap": heatmap(segs, now, 28, tz),
             "incidents": [{"start": round(i["start"]), "end": None if i["end"] is None else round(i["end"]),
                            "runs": i["runs"], "worst": i["worst"]} for i in inc30[-MAX_INCIDENTS:]],
-            "up7": per_node[pk]["up7"], "up30": per_node[pk]["up30"], "known7_h": round(known7 / 3600, 1),
+            "up7": per_node[pk]["up7"], "up30": per_node[pk]["up30"], "known7_h": per_node[pk]["known7_h"],
         }
     covered = 0.0
     for a, b, _ in segments(times, [None] * len(times)):

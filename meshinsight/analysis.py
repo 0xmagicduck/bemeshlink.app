@@ -983,16 +983,25 @@ class Analyzer:
         adj = dict(adj)
         bc = G.betweenness(adj) if adj else {}
         core = G.core_number(adj) if adj else {}
-        # resilience is judged on live region repeaters (+ their live neighbours as transit)
-        live_adj = {u: {v for v in vs if (v in alive or v not in self.region_relays)} for u, vs in adj.items()
-                    if u in alive or u not in self.region_relays}
-        aps, bridges = G.articulation_points(live_adj) if live_adj else (set(), set())
-        impact = G.isolation_impact(live_adj, aps, focus=alive) if live_adj else {}
-        comps = G.components(live_adj) if live_adj else []
-        main = comps[0] if comps else set()
+        # A listener can hear two relays without forwarding between them. Neighbours across
+        # the border must also have a relay role and pass the same liveness test.
+        outside = self.liveness(nodes=(wide & self.nodes.keys()) - self.region_relays)
+        transit = alive | {pk for pk, lv in outside.items()
+                           if self.nodes[pk].adv_type in (2, 3, None) and lv["p_alive"] >= 0.5}
+        live_adj = {u: vs & transit for u, vs in adj.items() if u in transit}
+        blocks = []
+        aps, bridges = G.articulation_points(live_adj, blocks=blocks)
         region_alive = alive & self.region_relays
+        comps = G.components(live_adj)
+        main = min(comps, key=lambda c: (-len(c), -len(c & region_alive), min(c)), default=set())
+        impact = G.isolation_impact(live_adj, aps, focus=region_alive, main=main)
+        # A beacon alone tells us nothing about relaying. Include isolated forwarders,
+        # even when none of their links cleared the topology's two-packet threshold.
+        peers = {pk for pk in region_alive if live_adj.get(pk) or
+                 any(cf >= CONF_CERTAIN for _, cf, _ in self.relay_events.get(pk, {}).values())}
+        paths = G.peer_connectivity(comps, blocks, peers)
         in_main = len(region_alive & main)
-        deg2 = sum(1 for pk in region_alive if len([v for v in live_adj.get(pk, ()) if v in alive or v not in self.region_relays]) >= 2)
+        deg2 = sum(len(live_adj.get(pk, ())) >= 2 for pk in region_alive)
         exposed = set()
         for a, cut in impact.items():
             exposed |= set(cut) & region_alive
@@ -1002,6 +1011,7 @@ class Analyzer:
             "deg2_share": deg2 / len(region_alive) if region_alive else 0.0,
             "exposed_share": len(exposed) / len(region_alive) if region_alive else 0.0,
             "exposed": exposed, "n_region_alive": len(region_alive), "wide": wide,
+            "outside": outside, "peer_paths": paths, "n_peers": len(peers),
             "live_adj": live_adj, "alive": alive, "region_alive": region_alive, "main": main,
         }
 
@@ -1908,7 +1918,7 @@ class Analyzer:
             n = self.nodes.get(pk)
             meta = self.node_meta.get(pk, {})
             in_reg = pk in self.region_relays
-            lv = live.get(pk) or (self.liveness(nodes={pk})[pk])
+            lv = live.get(pk) or topo["outside"][pk]
             evs = self.relay_events.get(pk, {})
             r1 = sum(cf for (t, cf, _o) in evs.values() if t >= h1)
             r24 = sum(cf for (_t, cf, _o) in evs.values())
@@ -2027,7 +2037,7 @@ class Analyzer:
                 "weights": weights,
             },
             # health_section fills it once the availability history is known
-            "score": {"value": None, "ci": [None, None], "pillars": [], "method": "hierarchical"},
+            "score": {"value": None, "ci": [None, None], "pillars": [], "method": H.METHOD},
             "insights": insights,
             "nodes": nodes_out,
             "edges": edges_out,
@@ -2097,6 +2107,7 @@ class Analyzer:
                   "region_airtime_s": bins(), "region_floods": bins()}
         type_mix, route_mix, hops_hist, hs_mix, fan_hist = Counter(), Counter(), Counter(), Counter(), Counter()
         relayed_once = total_floods = 0
+        local_floods = bins()
         for ps in self.pkt_stats:
             k = int(ps["ts"] // 3600) - first_hour
             if not 0 <= k < H:
@@ -2115,6 +2126,8 @@ class Analyzer:
                 fan_hist[_fan_bin(ps["fanout"])] += 1
                 total_floods += 1
                 relayed_once += ps["hops"] >= 1
+                # A path heard in the region can have all its hops abroad.
+                local_floods[k] += ps["region_relays"] > 0
         for pk in self.region_relays:
             for (t, s) in self.airtime.get(pk, ()):
                 k = int(t // 3600) - first_hour
@@ -2124,23 +2137,29 @@ class Analyzer:
         base = self._baseline(hours, "region_relays_utc")
         recent = [i for i in range(max(0, H - 4), H - 1) if hours[i] >= self.t0]
         last3 = sum(series["region_relays"][i] for i in recent)
+        floods = int(sum(series["region_floods"][i] for i in recent))
+        relayed = int(sum(local_floods[i] for i in recent))
+        # A silent feed cannot distinguish a regional outage from missing observations.
+        missing = sum(not series["network_packets"][i] for i in recent)
         base3 = sum(base[i] for i in recent) if base and recent and all(base[i] is not None for i in recent) else None
         if base3 is None:
             # Compare with earlier complete hours. Including the same hours leaks the
             # activity being scored into its own reference and masks a slowdown.
             full = [x for i, x in enumerate(series["region_relays"][:-1])
-                    if hours[i] >= self.t0 and i not in recent]
+                    if hours[i] >= self.t0 and i not in recent and series["network_packets"][i]]
             base3 = statistics.fmean(full) * len(recent) if full and recent else None
             base_kind = "window-mean"
         else:
             base_kind = "same-hours-previous-days"
-        ratio = (last3 / base3) if base3 else None
+        ratio = (last3 / base3) if base3 and not missing else None
         hop_vals = [h for h, c in hops_hist.items() for _ in range(c)]
         return {
             "hours": hours, "series": {k: [round(x, 2) for x in v] for k, v in series.items()},
             "baseline_region_relays": base, "baseline_kind": base_kind,
             "last3h_region_relays": round(last3, 1), "baseline3h": _r(base3, 1), "flow_ratio": _r(ratio, 3),
             "recent_hours": len(recent),
+            "missing_hours": missing, "recent_floods": floods, "recent_relayed": relayed,
+            "recent_relayed_share": relayed / floods if floods else None,
             "type_mix": dict(type_mix.most_common()), "route_mix": dict(route_mix),
             "hops_hist": {str(k): v for k, v in sorted(hops_hist.items())},
             "hash_size_mix": {str(k): v for k, v in sorted(hs_mix.items())},
@@ -2248,6 +2267,7 @@ class Analyzer:
         use_radio = bool(base_m)
         if not use_radio:
             base_m = self.ref_margins(model)
+        base_m = {pk: m for pk, m in base_m.items() if live[pk]["basis"] != "none"}
         wmed = lambda ms: self._wmedian([(v, importance.get(k, 0.2)) for k, v in ms.items()])
         base_rf = self.rf_score(base_m, importance, to_score)
         base_rf_db = wmed(base_m)
@@ -2266,6 +2286,7 @@ class Analyzer:
             else:
                 legacy, _ = self.signal_model(exclude_rx=oid)
                 m2 = self.ref_margins(legacy) if legacy.get("ok") else {}
+            m2 = {pk: m for pk, m in m2.items() if lv2[pk]["basis"] != "none"}
             s_rf = self.rf_score(m2, importance, to_score) if m2 else None
             naive2 = _median([x for o, xs in naive_by_obs.items() if o != oid for x in xs])
             degraded = sum(1 for pk in self.region_relays if live[pk]["status"] == "up" and lv2[pk]["status"] != "up")
@@ -2322,20 +2343,21 @@ class Analyzer:
               "threshold_db": self.radio["model"]["c"] if refm else self.floor}
         if not refm:
             refm = self.ref_margins(model)
+        refm = {pk: m for pk, m in refm.items() if live[pk]["basis"] != "none"}
         scale = to_score or (lambda m: 100.0 * _clip((m - 3.0) / 12.0))
         rf["margins"] = refm
         rf["median_margin_db"] = _r(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]), 2)
         nodes = {n["pk"]: n for n in report["nodes"]}
-        alive, live_adj = topo["alive"], topo["live_adj"]
+        paths = topo["peer_paths"]
         rows = []
         for pk in sorted(self.region_relays) if self.n_obs else ():
             n, lv = nodes.get(pk, {}), live[pk]
-            res = None
-            if pk in topo["region_alive"]:      # the shares topology() publishes, one repeater at a time
-                deg2 = len([v for v in live_adj.get(pk, ()) if v in alive or v not in self.region_relays]) >= 2
-                res = 0.4 * deg2 + 0.3 * (pk not in topo["exposed"]) + 0.3 * (pk in topo["main"])
+            # A pair contributes 0 without a path, half with a single path, and
+            # full credit with two paths that share no intermediate repeater.
+            res = sum(paths[pk]) / 2 if pk in paths else None
             rows.append({"area": n.get("area"), "w": importance.get(pk, 0.2), "serving": lv["basis"] != "none",
                          "up": lv["status"] == "up", "liveness": lv["p_alive"], "reliability": n.get("up7"),
+                         "known7_h": n.get("known7_h", 0.0),
                          "resilience": res, "rf": scale(refm[pk]) if pk in refm else None,
                          "duty": n.get("duty_1h") if lv["status"] in ("up", "uncertain") else None})
         # the area tree: the instance's area, its regions, their provinces
@@ -2360,13 +2382,12 @@ class Analyzer:
                     cover[a] = (COV.inside_share(cov["grid"], rings, population=pop) or {}).get("people_expected")
         cover = {a: None if v is None else 100.0 * v for a, v in cover.items()}
         t = report["traffic"]
-        ratio, relayed = t["flow_ratio"], t["relayed_share"]
-        flow = 100.0 * (0.7 * _clip(ratio / 0.8) + 0.3 * _clip((relayed or 0) / 0.9)) if ratio is not None and self.n_obs else None
+        flow = H.continuity(t["flow_ratio"], t["recent_relayed_share"]) if self.n_obs else None
         weights = self.cfg["weights"]
         scores = H.evaluate(groups, parent, shrink, cover, {"flow": flow}, weights,
                             float(self.cfg.get("duty_cycle_limit", 0.10)))
         top = scores[root]
-        report["score"] = {"value": top["value"], "ci": top["ci"], "method": "hierarchical",
+        report["score"] = {"value": top["value"], "ci": top["ci"], "method": H.METHOD,
                            "pillars": self.pillars(live, topo, t, report, top["pillars"], rf, rows)}
         report["areas"] = {
             a: {"name": REGIONS[a]["en"], "name_fr": REGIONS[a]["fr"], "parent": parent[a] or None,
@@ -2382,9 +2403,13 @@ class Analyzer:
         retired = len(self.region_relays) - len(keys)
         st = Counter(live[pk]["status"] for pk in keys)
         margins, floor = rf["margins"], rf["threshold_db"]
-        ratio, relayed = traffic["flow_ratio"], traffic["relayed_share"]
+        ratio, relayed = traffic["flow_ratio"], traffic["recent_relayed_share"]
+        paths = topo["peer_paths"]
+        reach, backup = (statistics.fmean(col) for col in zip(*paths.values())) if paths else (None, None)
+        reach_fr, backup_fr = (f"{(v or 0) * 100:.1f}".replace(".", ",") for v in (reach, backup))
         up = report.get("uptime") or {}
         measured = sum(1 for r in rows if r["serving"] and r["reliability"] is not None)
+        known = sum(r["known7_h"] for r in rows if r["serving"] and r["reliability"] is not None)
         cov = (self.coverage or {}).get("inside") or {}
         duties = [r["duty"] for r in rows if r["duty"] is not None]
         p90_dc = _pct(duties, 0.9)
@@ -2392,7 +2417,8 @@ class Analyzer:
         def P(key, name, detail, inputs, detail_fr):
             p = values.get(key) or {}
             return {"key": key, "name": name, "weight": w.get(key, 0), "value": p.get("value"), "ci": p.get("ci"),
-                    "detail": detail, "detail_fr": detail_fr, "inputs": inputs}
+                    "detail": detail, "detail_fr": detail_fr, "inputs": inputs,
+                    **{k: p[k] for k in ("n_eff", "history_share") if k in p}}
         return [
             P("liveness", "Repeater liveness",
               f"Importance-weighted P(alive) over {len(keys)} in-service repeaters ({st.get('up', 0)} up, {st.get('uncertain', 0)} uncertain, "
@@ -2402,20 +2428,22 @@ class Analyzer:
               f"{st['uncertain']} sont incertains et {st['likely-down'] + st['down']} présentent une panne possible. "
               f"{retired} répéteurs inactifs depuis au moins 72 h sont exclus."),
             P("reliability", "Repeater reliability",
-              f"Importance-weighted share of the last 7 days spent in service, over {measured} repeaters with stored history. "
+              f"Availability weighted by importance and known time over 7 days ({measured} repeaters, {known:.0f} repeater-hours). "
               f"{up.get('incidents_7d', 0)} outages in 7 days; mean time between failures {up.get('mtbf_h') or '—'} h, "
               f"mean time to repair {up.get('mttr_h') or '—'} h.",
-              {"repeaters": measured, "incidents_7d": up.get("incidents_7d"), "mtbf_h": up.get("mtbf_h"), "mttr_h": up.get("mttr_h")},
-              f"Part des 7 derniers jours passée en service, pondérée par l’importance, sur {measured} répéteurs dont l’historique est conservé. "
+              {"repeaters": measured, "known_hours": round(known, 1), "incidents_7d": up.get("incidents_7d"),
+               "mtbf_h": up.get("mtbf_h"), "mttr_h": up.get("mttr_h")},
+              f"Disponibilité sur 7 jours pondérée par l’importance et la durée connue ({measured} répéteurs, {known:.0f} heures cumulées). "
               f"{up.get('incidents_7d', 0)} pannes en 7 jours ; {up.get('mtbf_h') or '—'} h en moyenne entre deux pannes, "
               f"{up.get('mttr_h') or '—'} h en moyenne pour un retour en service."),
             P("resilience", "Topology resilience",
-              f"{topo['deg2_share'] * 100:.0f}% of live repeaters have ≥2 live neighbours; {topo['exposed_share'] * 100:.0f}% hang on a single cut vertex; "
-              f"{topo['main_share'] * 100:.0f}% in the main component.",
-              {"deg2_share": topo["deg2_share"], "exposed_share": topo["exposed_share"], "main_share": topo["main_share"]},
-              f"{topo['deg2_share'] * 100:.0f} % des répéteurs en service ont au moins deux voisins en service. "
-              f"{topo['exposed_share'] * 100:.0f} % dépendent d’un point d’articulation et {topo['main_share'] * 100:.0f} % "
-              "appartiennent au maillage principal."),
+              (f"Among {len(paths)} active relays, {reach:.1%} of pairs have an observed path and {backup:.1%} have two "
+               "paths with no intermediate relay in common. Both shares count equally.") if paths else "Too few active relays.",
+              {"deg2_share": topo["deg2_share"], "exposed_share": topo["exposed_share"], "main_share": topo["main_share"],
+               "peers": topo["n_peers"], "reachable_share": reach, "redundant_share": backup},
+              (f"Sur {len(paths)} relais actifs, {reach_fr} % des paires ont un chemin observé et {backup_fr} % "
+               "en ont deux sans relais intermédiaire commun. Les deux parts comptent autant.")
+              if paths else "Trop peu de relais actifs."),
             P("rf", "RF link margin",
               (f"Importance-weighted probability that an average receiver {self.REF_KM:.0f} km away has a working link with the repeater, "
                f"obstacles and link-to-link variation included. Based on {len(margins)} repeaters with measured links and a {floor:.1f} dB threshold.")
@@ -2442,11 +2470,14 @@ class Analyzer:
               f"Le 90e centile du temps en émission observé sur la dernière heure est de {p90_dc * 100:.2f} %, "
               f"pour une limite configurée de {limit * 100:.0f} %." if p90_dc is not None else "Données insuffisantes sur les émissions régionales."),
             P("flow", "Traffic continuity",
-              (f"Regional relays over {traffic['recent_hours']} complete hours: {traffic['last3h_region_relays']:.0f} vs baseline {traffic['baseline3h'] or 0:.0f} ({traffic['baseline_kind']}). "
-               f"{(relayed or 0) * 100:.0f}% of region floods relayed at least once.") if ratio is not None else "Baseline not available yet.",
-              {"ratio": ratio, "relayed_share": relayed},
-              f"{traffic['last3h_region_relays']:.0f} relais régionaux sur {traffic['recent_hours']} h complètes, contre "
-              f"{traffic['baseline3h'] or 0:.0f} attendus. {(relayed or 0) * 100:.0f} % des diffusions ont été relayées."),
+              (f"Regional relays over {traffic['recent_hours']} complete hours: {traffic['last3h_region_relays']:.0f} vs baseline {traffic['baseline3h']:.0f}. "
+               + (f"{traffic['recent_relayed']} of {traffic['recent_floods']} floods relayed locally." if relayed is not None else
+                  "No floods observed. Only relay volume counts.")) if ratio is not None else "Incomplete observations or missing baseline.",
+              {"ratio": ratio, "relayed_share": relayed, "floods": traffic["recent_floods"], "missing_hours": traffic["missing_hours"]},
+              (f"{traffic['last3h_region_relays']:.0f} relais régionaux sur {traffic['recent_hours']} h complètes, contre "
+               f"{traffic['baseline3h']:.0f} attendus. " + (f"{traffic['recent_relayed']} diffusions relayées localement sur {traffic['recent_floods']}."
+               if relayed is not None else "Aucune diffusion observée. Seul le volume de relais compte."))
+              if ratio is not None else "Observations incomplètes ou référence indisponible."),
         ]
 
     # ---------------------------------------------------------------- signal
@@ -2822,7 +2853,7 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
     hourly = []
     for i, h in enumerate(t["hours"]):
         hr = h // 3600
-        if hr >= cur_hour or h < analyzer.t0 or not analyzer.n_obs:
+        if hr >= cur_hour or h < analyzer.t0 or not t["series"]["network_packets"][i]:
             continue
         for metric, scope, key in (
             ("network_packets", "network", "packets"), ("region_packets", "region", "region_packets"),
