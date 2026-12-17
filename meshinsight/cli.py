@@ -16,7 +16,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import load_config
 from .geo import haversine_km
-from .render import WEB, render, render_api
+from .render import MAP_ASSETS, WEB, render, render_api
 from .store import Store
 
 
@@ -164,7 +164,11 @@ def cmd_analyze(args, cfg):
                 (stage / name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             else:
                 shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, "alerts.json", "history.json", "packets.json", "report.json", "openapi.json", "api.en.html", "api.html",
+        (stage / "vendor").mkdir()
+        (out / "vendor").mkdir(exist_ok=True)
+        for name in MAP_ASSETS.values():
+            shutil.copyfile(WEB / name, stage / name)
+        for name in (*pwa, *MAP_ASSETS.values(), "alerts.json", "history.json", "packets.json", "report.json", "openapi.json", "api.en.html", "api.html",
                      "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]

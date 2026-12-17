@@ -13,6 +13,10 @@ from .api import MCP_PATH, PREFIX, openapi
 from .belgium import PORTAL
 
 WEB = Path(__file__).with_name("web")
+# Map libraries the dashboard loads on demand, served beside index.html (cli.py copies them):
+# MapLibre's CSP build runs its worker from a file, as the production policy allows no blob: worker.
+MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/maplibre-gl-5.24.2-csp-worker.js",
+              "pmtiles": "vendor/pmtiles-4.5.0.js"}
 
 
 def theme_css() -> str:

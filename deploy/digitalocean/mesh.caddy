@@ -10,8 +10,10 @@
 		Cache-Control "public, max-age=60, must-revalidate"
 	}
 	# The street scan page (api.py) sends its own policy, which adds the scan bucket to connect-src.
+	# The dashboard loads its map library from /vendor/ (MapLibre's worker is a file there, never a blob:),
+	# and MapLibre fetches the OpenStreetMap tiles and the /tiles/ basemap instead of using <img>.
 	@not_scan not path /scan.html /scan.en.html /scan-viewer.html
-	header @not_scan Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; base-uri 'none'; worker-src 'self'; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'"
+	header @not_scan Content-Security-Policy "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org; base-uri 'none'; worker-src 'self'; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'"
 	@api path /api/v1 /api/v1/* /api.html /api.en.html /openapi.json /wardrive-api.php/* /scan.html /scan.en.html /scan-viewer.html
 	handle @api {
 		header Cache-Control no-cache
@@ -21,7 +23,7 @@
 			flush_interval -1
 		}
 	}
-	@public path /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png
+	@public path /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png /vendor/* /tiles/*
 	handle @public {
 		@manifest path /manifest.webmanifest /manifest.en.webmanifest
 		header @manifest Content-Type "application/manifest+json"
