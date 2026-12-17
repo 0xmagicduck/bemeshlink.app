@@ -295,8 +295,8 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertIn('font-family: Geologica;', css)
         self.assertIn('data:font/woff2;base64,d09GMg', css)
         self.assertNotIn('__GEOLOGICA__', css)
-        self.assertIn('--page: #17141f;', css)
-        self.assertIn('--accent: #ffb25c;', css)
+        self.assertIn('--page: #090e16;', css)
+        self.assertIn('--accent: #70bcff;', css)
 
     def test_api_reference_is_fully_translated(self):
         messages = json.loads((Path(__file__).parent.parent / "meshinsight" / "web" / "api.fr.json").read_text(encoding="utf-8"))

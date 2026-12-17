@@ -16,25 +16,25 @@ Comparaison qualitative des interfaces publiques consultées le 8 décembre 2026
 
 BeMeshLink est un instrument de veille radio, vu de nuit. L’accueil répond dans l’ordre à trois questions : le réseau fonctionne-t-il, où puis-je me connecter et qu’est-ce qui mérite une vérification ? La phrase d’état, le relief radio et la bande de trois chiffres organisent cette lecture.
 
-Le relief est l’élément mémorable de l’interface ; le reste reste sobre. Il reprend la grille de couverture du rapport. Chaque ligne de la grille devient une crête dont la hauteur est la probabilité qu’un portable dans la rue atteigne le réseau. Les seuils de 20, 50 et 80 % de la carte éclaircissent la ligne. Les répéteurs se dressent en mâts dont le symbole reprend la forme et la couleur d’état de la carte. Les liens actifs forment des arcs. Des impulsions ambre parcourent les liens, choisis selon leur nombre de paquets, à un rythme tiré des relais de la dernière heure. Un répéteur en panne clignote lentement : c’est la seule animation continue destinée à attirer l’œil. La montée du relief au chargement est le seul moment orchestré. À l’échelle du pays, le relief prend la silhouette de la Belgique : seules les crêtes à l’intérieur des frontières sont tracées, les limites des provinces s’y posent, une échelle remplace les cercles de distance et seuls les liens les plus chargés restent dessinés. Sous la phrase d’état, une ligne par région donne les répéteurs en service, la longueur de la barre suivant la part du réseau qu’elle porte.
+Le relief est l’élément mémorable de l’interface ; le reste reste sobre. Il reprend la grille de couverture du rapport. Chaque ligne de la grille devient une crête dont la hauteur est la probabilité qu’un portable dans la rue atteigne le réseau. Les seuils de 20, 50 et 80 % de la carte éclaircissent la ligne. Les répéteurs se dressent en mâts dont le symbole reprend la forme et la couleur d’état de la carte. Les liens actifs forment des arcs. Des impulsions ambre parcourent les liens, choisis selon leur nombre de paquets, à un rythme tiré des relais de la dernière heure. Un répéteur en panne clignote lentement : c’est la seule animation continue destinée à attirer l’œil. On peut figer le mouvement, changer le zoom et restaurer le cadrage initial. La préférence système de réduction des animations désactive aussi les transitions de vue. À l’échelle du pays, le relief prend la silhouette de la Belgique : seules les crêtes à l’intérieur des frontières sont tracées, les limites des provinces s’y posent, une échelle remplace les cercles de distance et seuls les liens les plus chargés restent dessinés. Sous la phrase d’état, une ligne par région donne les répéteurs en service, la longueur de la barre suivant la part du réseau qu’elle porte.
 
 | Rôle | Sombre | Clair |
 | --- | --- | --- |
-| Fond | `#17141f` | `#f3f1f7` |
-| Rail et scène | `#110f18` · `#0e0c15` | `#e8e5ef` · `#ebe8f2` |
-| Surface | `#1e1a29` | `#ffffff` |
-| Surface secondaire | `#282335` | `#eeebf4` |
-| Texte | `#efeaf7` | `#1c1830` |
-| Texte secondaire | `#ada5c3` | `#575070` |
-| Séparateur | `#352f47` | `#d4cfe0` |
-| Signal (couverture, séries) | `#74e0cf` | `#0b7a6e` |
-| Balise (sélection, actions) | `#ffb25c` | `#a14f0a` |
+| Fond | `#090e16` | `#f4f7fb` |
+| Rail et scène | `#0c131e` · `#080f1c` | `#e9eff6` · `#eef5ff` |
+| Surface | `#101a29` | `#ffffff` |
+| Surface secondaire | `#19263a` | `#eaf1fa` |
+| Texte | `#eef5ff` | `#102039` |
+| Texte secondaire | `#9eafc6` | `#475c75` |
+| Séparateur | `#26364b` | `#cbd8e7` |
+| Signal (couverture, séries) | `#69caff` | `#006994` |
+| Balise (sélection, actions) | `#70bcff` | `#095eab` |
 
-Le turquoise désigne ce que le réseau porte ou ce que le modèle estime. L’ambre désigne ce que le lecteur choisit ou peut faire. Les états de santé gardent vert, jaune, orange, rose et gris, et la forme des symboles complète la couleur.
+Le bleu clair marque les sélections et les actions. Sur le relief, le cyan souligne la couverture et l’ambre suit les messages. Les états de santé gardent vert, jaune, orange, rose et gris, et la forme des symboles complète la couleur.
 
 Une seule famille, Geologica, est intégrée en base64 dans chaque page. Les grands chiffres et les titres utilisent une graisse légère (240 à 300) avec l’axe de netteté au maximum. Le corps de texte est en 400 avec cet axe à zéro. Les chiffres sont tabulaires. La monospace système reste réservée aux clés et aux empreintes de paquets.
 
-Les rayons suivent la hiérarchie : 22 px pour la scène, 14 px pour les cartes, 10 px pour les contrôles et des pilules pour les bascules. Les ombres ne servent qu’aux éléments superposés (menu, fiche, recherche). Les mouvements répondent aux actions : glissement du repère du rail, ouverture de la fiche, dépliage des points à surveiller.
+Les rayons suivent la hiérarchie : 10 px pour la scène et les cartes du tableau de bord, 8 px pour les contrôles et 5 px pour les boutons des bascules. Les ombres ne servent qu’aux éléments superposés (menu, fiche, recherche). Les mouvements répondent aux actions : glissement du repère du rail, ouverture de la fiche, dépliage des points à surveiller.
 
 ## Parcours et composants
 
@@ -55,13 +55,32 @@ L’interface cible un contraste de texte d’au moins 4,5:1 et des cibles princ
 
 Le moteur Python intègre les styles et les scripts à chaque page. Les fonds de carte Leaflet et les données de rapport constituent les visuels de production. Les langues et variantes régionales utilisent les mêmes composants et jetons de couleur.
 
+## Module 3D et transitions
+
+Le moteur Python intègre `web/vendor/atlas.js` dans le tableau de bord. Three.js calcule la rotation de la scène, Canvas 2D dessine les projections et Motion anime les changements de vue. Pour reconstruire le module, exécuter depuis la racine du dépôt dans un environnement avec npm :
+
+```sh
+vendor="$PWD/meshinsight/web/vendor"
+(
+  set -e
+  cd "$(mktemp -d)"
+  npm install --ignore-scripts three@0.180.0 motion@12.43.0 esbuild@0.28.2
+  cat > atlas.js <<'JS'
+export { Matrix4 } from "three/src/math/Matrix4.js"; export { Vector3 } from "three/src/math/Vector3.js";
+export { animate } from "motion/mini";
+JS
+  node_modules/.bin/esbuild atlas.js --bundle --minify --format=iife --global-name=Atlas --outfile="$vendor/atlas.js"
+  cat node_modules/three/LICENSE node_modules/{motion,framer-motion,motion-dom,motion-utils}/LICENSE.md > "$vendor/atlas-LICENSE.txt"
+)
+```
+
 ## Vérification visuelle
 
 Les maquettes générées servent de référence pour la composition et la hiérarchie. Les captures Chromium utilisent le rapport public de Bruxelles. La session du scan et le visualiseur utilisent des données de test.
 
 | Élément comparé | Décision validée dans le navigateur |
 | --- | --- |
-| Navigation et titre | Repère ambre qui glisse dans le rail, marque en tête du rail et titre à gauche. En mode Simple sur téléphone, les destinations restent accessibles en bas de l’écran. |
+| Navigation et titre | Repère bleu qui glisse dans le rail, marque en tête du rail et titre à gauche. En mode Simple sur téléphone, les destinations restent accessibles en bas de l’écran. |
 | Indicateurs et libellés | Trois mesures réelles dans la bande. La fraîcheur, le périmètre et les actions correspondent à la vue active. |
 | Carte et légende | Fond OpenStreetMap avec couche de couverture calculée, états par forme et légende séparée. Le cadrage régional s’adapte à la fenêtre et les touches Entrée et Espace ouvrent le relais sélectionné. |
 | Diagnostic | La série de trafic et le détail relais reprennent les couleurs, la grille et les chiffres alignés. Les graphiques exposent aussi leur tableau de valeurs. |

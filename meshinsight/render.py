@@ -29,10 +29,12 @@ def icon_uri() -> str:
 def bundle_js() -> str:
     """The dashboard script: every module of web/js in file-name order, in one strict-mode
     function scope (no ES modules, so the page keeps working from a single file)."""
-    parts = []
+    vendor = WEB / "vendor"
+    licenses = (vendor / "atlas-LICENSE.txt").read_text(encoding="utf-8")
+    parts = [f"/*! {licenses} */\n", (vendor / "atlas.js").read_text(encoding="utf-8") + "\n"]
     for path in sorted((WEB / "js").glob("*.js")):
         parts.append(f"  /* {path.name} */\n" + path.read_text(encoding="utf-8").rstrip() + "\n")
-    return '/* BeMeshLink dashboard: vanilla JS + SVG. Data: <script id="report"> */\n(function () {\n  "use strict";\n' + "".join(parts) + "})();\n"
+    return '/* BeMeshLink dashboard: JS, SVG and Canvas. Data: <script id="report"> */\n(function () {\n  "use strict";\n' + "".join(parts) + "})();\n"
 
 
 def _script_json(value):

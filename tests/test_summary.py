@@ -116,6 +116,19 @@ class TestReportSummary(unittest.TestCase):
                 self.assertIn('id="tab-home"', page)
                 self.assertNotIn('id="tab-signal"', page)
 
+    def test_relief_controls_and_runtime_are_embedded_in_both_languages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "index.html"
+            for lang, pause in (("fr", "Suspendre l’animation"), ("en", "Pause animation")):
+                with self.subTest(lang=lang):
+                    render(self.rep, path, lang)
+                    page = path.read_text(encoding="utf-8")
+                    self.assertIn(f'id="motion-toggle" title="{pause}" aria-label="{pause}"', page)
+                    for control in ("closer", "farther", "recenter"):
+                        self.assertEqual(page.count(f'id="{control}"'), 1)
+                    self.assertLess(page.index("var Atlas="), page.index("new Atlas.Matrix4()"))
+                    self.assertNotIn('<script src=', page)
+
     def test_home_map_links_have_localized_labels_and_routes(self):
         labels = {
             "fr": ("Carte du réseau", "Ouvrir la carte", "Puis-je me connecter ici ?"),

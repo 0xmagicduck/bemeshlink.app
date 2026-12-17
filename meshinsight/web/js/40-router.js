@@ -86,6 +86,7 @@
       b.setAttribute("aria-selected", selected);
       b.tabIndex = selected ? 0 : -1;
     }
+    const entering = !$(`#tab-${panel}`).classList.contains("active");
     for (const p of document.querySelectorAll("main > .panel")) p.classList.toggle("active", p.id === `tab-${panel}`);
     const activeTab = visibleTabs().find((b) => b.dataset.tab === id);
     const viewLabel = (activeTab || allTabs.find((b) => b.dataset.tab === id))?.textContent.trim();
@@ -95,6 +96,12 @@
     if (drawn[panel] !== key) {
       drawn[panel] = key;
       VIEWS[panel]();
+    }
+    if (entering && Element.prototype.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const blocks = Array.from($(`#tab-${panel}`).children).slice(0, 4);
+      blocks.forEach((block, i) => Atlas.animate(block, {
+        opacity: [0.35, 1], transform: ["translateY(7px)", "none"],
+      }, { duration: 0.32, delay: i * 0.055, ease: "easeOut" }));
     }
     if (id === "map" && LMAP) LMAP.invalidateSize();
     if (id === "planner" && PMAP) PMAP.invalidateSize();

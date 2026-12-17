@@ -8,7 +8,7 @@ __CANONICAL__
 <link rel="icon" type="image/svg+xml" href="__ICON__">
 <link rel="manifest" href="__MANIFEST__">
 <link rel="apple-touch-icon" href="app-192.png">
-<meta name="theme-color" content="#110f18">
+<meta name="theme-color" content="#0c131e">
 <meta name="color-scheme" content="light dark">
 <script data-dashboard>__THEME_JS__</script>
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
@@ -110,7 +110,13 @@ __CANONICAL__
       <h2 class="sr" id="home-map-title">Network map</h2>
       <div class="stage-status" id="home-status" aria-live="polite"></div>
       <div class="stage-switch" role="group" aria-label="Map style">
-        <button type="button" data-home-view="relief" aria-pressed="true">Relief</button><button type="button" data-home-view="plan" aria-pressed="false">Plan</button>
+        <button type="button" data-home-view="relief" aria-pressed="true"><svg class="ui-icon" aria-hidden="true"><use href="#i-packets"/></svg>Relief</button><button type="button" data-home-view="plan" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Plan</button>
+      </div>
+      <div class="camera-tools" role="group" aria-label="3D view">
+        <button type="button" id="closer" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+        <button type="button" id="farther" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button type="button" id="recenter" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M4 10V4m0 6h6M4 10a8 8 0 1 1 1 7"/></svg></button>
+        <button type="button" id="motion-toggle" title="Pause animation" aria-label="Pause animation"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg></button>
       </div>
       <div class="relief" id="home-relief"></div>
       <div id="home-map" class="home-map" role="region" aria-labelledby="home-map-title" hidden></div>
