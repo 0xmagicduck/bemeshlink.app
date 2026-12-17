@@ -1,0 +1,8 @@
+# meshcore_py and its dependencies for python:3.12-slim on x86_64, pinned with their hashes.
+meshcore==2.3.25 --hash=sha256:7e0f8b0285dacae7c7c01c1fca68b864d586e503c8880f3f612d869f5f223c7a
+bleak==3.1.0 --hash=sha256:3cb08e03039f6e477c276252540416b287d4e3de63a86732780ff93a2f6e73ef
+dbus-fast==5.2.0 --hash=sha256:236327794a5957238e83c363809903b6a47d1f4fecd64831a29fd09458d90f0e
+pycayennelpp==2.4.0 --hash=sha256:a3e69ea4da9e2971a44d1e275d5555617b2345eea752325f28c0356f64901d62
+pycryptodome==4.8.0 --hash=sha256:5e9e11bd78cd597c1b1c77097f5538c769de9fe3197619a83d089042359ba7d4
+pyserial==3.5 --hash=sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0
+pyserial-asyncio-fast==0.16 --hash=sha256:88939d94e341a04c0c8bc3c1ed4e874439cb5a1e21ccfb0fd7315a8e45df1687

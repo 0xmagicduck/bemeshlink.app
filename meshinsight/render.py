@@ -87,6 +87,9 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
                   if french else {"workers": "Workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"})
         links = "".join(f'<a href="{url}">{labels[board]}</a>\n          ' for url, board in PAGES.items() if board in boards)
         out = out.replace('<a class="menu-api"', links + '<a class="menu-api"', 1)
+    bbs = region_meta.get("bbs_url") or ""
+    if bbs.startswith("https://"):  # optional link to the separate BBS service, off unless configured
+        out = out.replace('<a class="menu-api"', f'<a href="{html.escape(bbs)}" rel="noopener">BBS</a>\n          <a class="menu-api"', 1)
     assets = {
         "__TITLE__": html.escape(title),
         "__REGION__": html.escape(region),
