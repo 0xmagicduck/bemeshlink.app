@@ -1,4 +1,4 @@
-# meshinsight : santé du maillage MeshCore bruxellois, au niveau du paquet
+# BeMeshLink (`meshinsight`) : santé du maillage MeshCore belge, au niveau du paquet
 
 [![ci](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml)
 [![meshinsight](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/pages.yml)
@@ -6,7 +6,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dépendances](https://img.shields.io/badge/d%C3%A9pendances-biblioth%C3%A8que%20standard-brightgreen)
 
-`meshinsight` est la refonte « analyste de données » de [BruMesh Health](https://github.com/01010101001/brumeshhealth.github.io).
+`meshinsight` est la refonte « analyste de données » de [BruMesh Health](https://github.com/01010101001/brumeshhealth.github.io). Le produit publié s'appelle **BeMeshLink** depuis la version 2.35.3 (domaine `bemeshlink.app`) ; le paquet Python garde le nom `meshinsight`. La configuration par défaut décrit Bruxelles, mais l'analyse tourne aussi en instance nationale belge (`be`) et en instances régionales (Flandre, Wallonie, provinces…), définies dans `meshinsight/belgium-regions.json`.
 
 L'original lit les résumés de l'analyseur ON8AR (CoreScope) et en tire un score. Ici, on **récupère les paquets bruts**, on les **redécode soi-même** et on **reconstruit** à partir des octets :
 
@@ -28,7 +28,7 @@ python3 -m http.server -d site 8000        # puis http://localhost:8000
 
 Les tuiles OpenStreetMap exigent une page servie en http(s). Ouverte directement depuis le disque (`file://`), la page fonctionne, mais la carte n'a pas de fond.
 
-Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. La page embarque tout, y compris Leaflet 1.9.4 (vérifié par empreinte SRI) : la seule ressource externe est le fond de carte OpenStreetMap.
+Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`) s'installent à la demande, voir `pyproject.toml`. La version courante est **2.56.1** (voir [CHANGELOG.md](CHANGELOG.md)). La page embarque tout, y compris Leaflet 1.9.4 (vérifié par empreinte SRI) : la seule ressource externe est le fond de carte OpenStreetMap.
 
 ---
 
@@ -71,15 +71,23 @@ meshinsight/
   history.py      disponibilité par répéteur (7 et 30 jours, jours, heures, pannes, grille jour × heure), MTBF et MTTR
   coverage.py     « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal par appareil, grille de couverture
   summary.py      synthèse en langage clair (niveau ok/warn/bad, phrase, chiffres clés) et action suggérée par constat
+  radio.py        modèle radio censuré et hiérarchique ; learn.py/ml.py couche apprise (arbres boostés)
+  localization.py estimation des coordonnées des répéteurs (stations fixes, wardriving), planner.py sites de répéteurs et d'observateurs
+  assurance.py    calibration publique, livraison conditionnelle et coût observé des floods
+  api.py · mcp.py API JSON /api/v1 (OpenAPI 3.1, flux SSE /live), serveur MCP en lecture seule (stdio et HTTP)
+  compute/        calcul communautaire : file, baux et vérification des tuiles, workers bénévoles ou de confiance, /admin
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
   web/            index.html (gabarit de la page), js/NN-*.js (modules assemblés dans l'ordre par render.py :
                   graphiques SVG, routeur #vue?k=v et #node=<clé>, recherche Ctrl+K), style.css (clair et sombre),
                   fr.json (traductions, vérifiées par tests/test_i18n.py)
+bbs/              service BBS séparé : tableau d'affichage texte sur le web et par message direct MeshCore (voir plus bas)
 tests/            décodeur sur paquets réels, RFC 8032, temps d'antenne Semtech, résolveur, graphes,
                   modèle de signal, scénarios de bout en bout (vraie panne vs panne d'observateur)
-scripts/          run.sh (cron), compare_original.py (rejoue l'heuristique d'origine)
-deploy/           unités systemd (service + minuterie), digitalocean/ (production : Terraform, Caddy, install.sh)
-docs/             architecture.md (carte du code), audit-brumeshhealth.md
+scripts/          run.sh (cron), live.sh (flux continu), build_population.py, compare_original.py (rejoue l'heuristique d'origine)
+deploy/           home/ (production actuelle sur serveur maison : PostgreSQL et Garage S3 auto-hébergés, sauvegarde NAS),
+                  compute/ (workers), bbs/ (conteneur du BBS) ; digitalocean/ et doks/ sont les anciens déploiements, que la production n'utilise plus depuis la 2.56.1
+docs/             architecture.md (carte du code), audit-brumeshhealth.md, etude-modele-radio.md, modele-production.md,
+                  observateurs-prives.md, scan-de-rue.md
 ```
 
 ### 1. Décodage et contrôle d'intégrité
@@ -210,7 +218,10 @@ python3 -m meshinsight run --out site
 
 python3 -m meshinsight status                    # état du magasin
 python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
+python3 -m meshinsight backfill --since 2026-12-01T00:00:00Z --until 2026-12-02T00:00:00Z  # historique CoreScope par tranches de 6 h (reprenable)
+python3 -m meshinsight live                      # collecte continue pour le flux en direct (/api/v1/live)
 python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des liens du résolveur
+python3 -m meshinsight snapshot data/snapshots   # archive vérifiée du magasin (restore pour la relire)
 python3 scripts/compare_original.py              # chiffres de l'audit
 python3 -m unittest discover -s tests            # suite complète
 ```
@@ -274,7 +285,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ## Tableau de bord, API et MCP
 
-Le tableau de bord s’ouvre en français, en mode **Simple** et en thème sombre. L’accueil réunit la disponibilité des répéteurs, la couverture estimée, les relais de la dernière heure et les alertes. Sélectionnez un répéteur sur la carte pour ouvrir sa fiche. Le mode **Expert** donne accès aux mesures et à la topologie. Les boutons **EN** et de thème permettent de changer de langue et de passer au thème clair. Après la génération, le serveur local sert le tableau de bord et l’API avec la même URL.
+Le tableau de bord s’ouvre en français, en mode **Simple** et en thème sombre. L’accueil réunit la disponibilité des répéteurs, la couverture estimée, les relais de la dernière heure et les alertes ; en mode Simple, les trois chiffres clés (disponibilité, couverture, évolution horaire des messages relayés) précèdent la carte depuis la 2.55.1. Le relief radio interactif (2.56.0) permet de zoomer, de retrouver le cadrage initial et de suspendre l’animation. Sélectionnez un répéteur sur la carte pour ouvrir sa fiche. Le mode **Expert** donne accès aux mesures et à la topologie. Les boutons **EN** et de thème permettent de changer de langue et de passer au thème clair. Après la génération, le serveur local sert le tableau de bord et l’API avec la même URL.
 
 ```bash
 python3 -m meshinsight analyze --out site
@@ -291,7 +302,7 @@ La route `/api/v1/prefixes/suggest?lat=50.84&lon=4.36&prefix=a1b2` propose des p
 
 Les routes `/api/v1/packets?node=<clé ou préfixe>&type=ADVERT` et `/api/v1/packets/<hash>` listent les derniers paquets passés par la région et détaillent chacun : transmissions avec le répéteur retenu, sa confiance et le second candidat, réceptions avec délai, SNR et RSSI. Les mêmes données sont publiées dans `packets.json`.
 
-La route `/api/v1/history/<clé>` renvoie l’historique de disponibilité d’un répéteur (30 jours, 168 heures, pannes et grille jour × heure), publié aussi dans `history.json`. L’historique vient de la base du collecteur DigitalOcean.
+La route `/api/v1/history/<clé>` renvoie l’historique de disponibilité d’un répéteur (30 jours, 168 heures, pannes et grille jour × heure), publié aussi dans `history.json`. L’historique vient de la base du collecteur du serveur maison (PostgreSQL auto-hébergé depuis la 2.56.1).
 
 La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `window` ou `roof`) indique la probabilité qu’une radio à cet endroit joigne le maillage principal, les répéteurs les plus susceptibles de répondre et un conseil. Le serveur ne journalise jamais les paramètres de requête. Le tableau de bord fait le même calcul dans le navigateur, sans envoyer la position.
 
@@ -385,6 +396,17 @@ Le cœur reste en Python standard : sans dépendance, tout tourne comme avant (G
 Mesures sur le serveur maison (i7 12 fils, RTX 2070 SUPER), instance nationale `be` sur l'instantané du 4 décembre et la grille de relief : 1 040 s en Python pur (dont 818 s pour centrer la couche apprise et 96 s pour une carte à 5 km), **131 s** avec le GPU pour une carte à 250 m de 1,48 million de cases. La couche apprise passe de 84 à 11 s sur les liens bruxellois, avec le même gain hors échantillon (0,020 à 0,021 nat par lien) : sur un seul jour de liens, ajouter des arbres n'apporte presque rien, c'est l'historique qui compte. Le planificateur du Brabant flamand passe de 65 à 24 s. Un verrou (`MESHINSIGHT_GPU_LOCK`, par défaut `/tmp/meshinsight-gpu.lock`) fait passer les instances régionales lancées en parallèle l'une après l'autre sur la carte graphique.
 
 **Entraînement déporté sur Modal.** Les instances régionales réentraînent leur couche apprise dans la même heure, et une nouvelle version de la couche les réentraîne toutes ensemble : à douze sur une carte et douze cœurs, l'entraînement prenait de 750 à 1 000 s au lieu de 85 s seul. Avec `"learned": {"remote": "modal"}`, `meshinsight/remote.py` envoie chaque entraînement (environ 3 Mo compressés : modèle radio, historique des liens, positions, grilles, liens de rue) à une fonction [Modal](https://modal.com) facturée à la seconde, et relit le résultat en JSON. Si le paquet `modal` ou son jeton manque, si l'appel échoue ou si la fonction déployée porte une autre version, l'entraînement se fait sur place, comme avant. Le rapport indique le moteur utilisé (`learned.remote`). Mesuré sur 17 jours bruxellois (10 000 liens) : 69 s sur 8 cœurs, avec les mêmes nombres qu'en local (environ 0,0075 $ par entraînement) ; 80 s sur un T4 avec 4 cœurs (environ 0,0175 $). Avec si peu de données, la carte passe son temps à lancer des noyaux, d'où les 8 cœurs par défaut.
+
+## Calcul communautaire, workers de confiance et administration
+
+Le calcul lourd peut sortir du serveur maison (`meshinsight/compute/`, voir [deploy/compute/README.md](deploy/compute/README.md) et [COMMUNITY.md](deploy/compute/COMMUNITY.md)) :
+
+- **Tuiles de couverture bénévoles.** La carte nationale est découpée en tuiles (`coverage-tile-v1`) que des workers bénévoles calculent dans un conteneur isolé. Chaque tuile reçue est revérifiée par recalcul d’un échantillon secret et par une copie d’un second worker ; une tuile fausse part en quarantaine et compte une faute. Un point est gagné par centaine de cellules validées, comme sur Folding@home. L’installation tient en une commande (`curl -fsSL https://bemeshlink.app/worker-install | sh`) : le worker s’inscrit seul, sans secret du propriétaire, sur Linux, macOS ou WSL. Le dispatch (2.51) choisit la tâche la plus prioritaire que la machine peut tenir (mémoire, mémoire GPU, cœurs déclarés) avant l’échéance de la tuile.
+- **Workers de confiance.** Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : entraînement de la couche apprise (`learned-fit-v1`), sites du planificateur (`plan-sites-v1`) et reconstruction des scans de rue (`street-recon-v1`). La chaîne de repli se règle par fournisseur, par exemple `"worker,modal"` ou `"remote": "worker,modal"` : worker de confiance d’abord, puis Modal, puis la machine du site. Le site vérifie l’empreinte SHA-256 du résultat, refuse tout écart et supprime l’entrée et le résultat dès lecture. Ces tâches ne vont jamais aux bénévoles ; repasser un worker en bénévole renvoie ses tâches privées en file.
+- **Classements obligatoires.** Chaque worker et chaque radio de wardriving figurent au classement de leur domaine (calcul ou wardriving), sous un alias aléatoire ou un pseudo choisi. Le retrait est refusé.
+- **Salle de contrôle.** La page privée `/admin` (2.50) dit en une ligne si tout fonctionne ou liste les points à vérifier (service en retard, worker silencieux, tâches en échec ou en quarantaine), montre chaque worker en unité de rack avec ses slots, et pilote les files CPU/GPU et les inscriptions par interrupteurs.
+
+Le coordinateur se pilote en ligne de commande : `python3 -m meshinsight.compute migrate`, `enqueue`, `assemble`, `maintain` (production) ou `cycle` (contrôle qualité), et `offload` pour exécuter une tâche privée sur un worker de confiance. Sans worker ni Modal, tout se calcule sur place comme avant, et un échec du calcul distribué laisse le dernier rapport local en service.
 
 ## Relief et bâti pour toute la Belgique
 
@@ -529,6 +551,19 @@ sous-bande reste inconnue, sans affectation automatique d’une limite réglemen
 La carte permet d’activer séparément positions déclarées, mesures de terrain,
 positions prédites et couverture prédite. Les positions prédites sont désactivées
 par défaut. Les champs historiques restent compatibles ; `meta.field_sources` précise la provenance des métriques mélangées dans ces objets.
+
+## Pilotes désactivés par défaut
+
+Deux pilotes expérimentaux restent éteints tant qu’on ne les allume pas :
+
+- **Observateurs privés** (`privobs.py`, [docs/observateurs-prives.md](docs/observateurs-prives.md)) : un broker MQTT privé alimente une base séparée (`private-ingest`), puis `private-compare` mesure ce que ces observateurs changent face à ON8AR seul, sur des blocs mis de côté.
+- **Scan de rue** (`scan.py`, `scanwork.py`, [docs/scan-de-rue.md](docs/scan-de-rue.md)) : des photos de rue envoyées depuis un téléphone confrontent le modèle de couverture au terrain, dans leur propre base `scan.db`. Tant que `"street_scan": {"enabled": false}` (défaut), le serveur ne sert ni la page ni les routes du scan, et aucun résultat n’entre dans le modèle public. La reconstruction 3D (`recon.py`) peut partir chez un worker GPU de confiance ou sur Modal (chaîne `worker,modal`).
+
+## BBS : tableau d’affichage MeshCore
+
+Le BBS (2.55.0, dossier `bbs/`) est un service séparé de l’analyse : un tableau d’affichage en texte, lisible sur le web (terminal rétro en français, clavier et mobile) et par message direct MeshCore depuis une radio Heltec V3 dédiée en firmware Companion USB. Il ne partage avec BeMeshLink ni base, ni cookies, ni identifiants, et il tourne dans son propre conteneur Docker avec sa base SQLite, ses secrets et ses sauvegardes vérifiées (voir [deploy/bbs/README.md](deploy/bbs/README.md)).
+
+Par radio, en message direct seulement, les commandes `MENU`, `NEWS`, `READ` et `POST` lisent et publient des messages ; `POST` demande une confirmation explicite, puis une modération si `BBS_MODERATION` est activée. `METEO [ville]` donne la météo de 13 villes belges et `RSS [source] [page]` les titres de flux (RTBF Info, VRT NWS, titres MeshCore). Les réponses radio sont limitées en taille, avec limites de débit et anti-doublons. La clé `"bbs_url"` de la configuration ajoute un lien « BBS » au menu du tableau de bord ; sans elle, rien ne change.
 
 ## Contribuer
 
