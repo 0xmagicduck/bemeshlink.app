@@ -332,9 +332,11 @@ class Worker:
 
     def run_once(self, stop, slot=0):
         answer = self.claim()
-        kernel = (answer.get("kernels") or {}).get(grid.CATEGORY)
-        if kernel and kernel != grid.KERNEL and self.backend is not None:
-            mark_update(kernel)
+        theirs = answer.get("kernels") or {}
+        for category, mine in self.caps["kernels"].items():
+            if theirs.get(category) and theirs[category] != mine:
+                mark_update(theirs[category])
+                break
         job = answer["job"]
         if not job:
             return False
@@ -451,7 +453,7 @@ class Worker:
 def mark_update(kernel):
     try:
         if not UPDATE.exists():
-            log(f"le coordinateur utilise le noyau {kernel[:12]} (ici {grid.KERNEL[:12]}) : mise à jour demandée")
+            log(f"le coordinateur utilise le noyau {kernel[:32]}, pas celui d’ici : mise à jour demandée")
         UPDATE.write_text(kernel + "\n")
     except OSError:
         pass

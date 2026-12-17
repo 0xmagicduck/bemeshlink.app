@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 from .. import database
 from ..s3 import S3, S3Error
 from . import grid, tasks
-from .store import CREDENTIAL, JOB_ID, QueueError, Store, private_result_key
+from .store import (CREDENTIAL, JOB_ID, PRIVATE_CATEGORIES, QueueError, Store, private_kernel,
+                    private_result_key)
 
 ADMIN = "/admin"
 WORKER = "/api/compute/v1"
@@ -200,8 +201,10 @@ class Service:
                 if job.get("private"):      # a trusted worker uploads its result for the whole runtime
                     job["result_url"] = self.artifacts.presign("PUT", private_result_key(job["id"], job["lease"]),
                                                                job["max_seconds"] + 60, now=now)
-            # The tile kernel in service: a worker built from other code knows to update.
-            handler._respond(200, {"job": job, "kernels": {grid.CATEGORY: grid.KERNEL}}, headers=HEADERS)
+            # The kernels in service: a worker built from other code knows to update. Private ones
+            # follow the release, so a trusted worker left on an older one gets no training or plan.
+            kernels = {grid.CATEGORY: grid.KERNEL, **{c: private_kernel(c) for c in PRIVATE_CATEGORIES}}
+            handler._respond(200, {"job": job, "kernels": kernels}, headers=HEADERS)
             return
         job, lease = body.get("id"), body.get("lease")
         if (not isinstance(job, str) or not JOB_ID.fullmatch(job) or not isinstance(lease, str)

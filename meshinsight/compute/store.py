@@ -105,6 +105,9 @@ def private_result_key(job, lease):
     return f"{PRIVATE_PREFIX}{job}.{tasks.digest(lease.encode())[:16]}.result"
 
 
+PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1", "street-recon-v1")
+
+
 def private_kernel(category):
     """A trusted-only category's kernel id: the code version, per category (a worker may run one only)."""
     from .. import __version__

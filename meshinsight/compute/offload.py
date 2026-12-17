@@ -40,6 +40,7 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
             log(f"{category} : charge de {len(payload) >> 20} Mo, au-delà de la limite")
             return None
         if store.trusted_workers(kernel) == 0:
+            log(f"{category} : aucun worker de confiance n’annonce {kernel}")
             return None
         start = waiting = clock()         # the upload counts: the caller's own timeout includes it
         digest = sha256(payload).hexdigest()
