@@ -68,7 +68,7 @@
     const host = $("#wd-map");
     if (WMAP) { WMAP.remove(); WMAP = null; }
     host.innerHTML = "";
-    if (!window.L) { host.innerHTML = tr('<p class="cap map-missing">The map library did not load.</p>'); return; }
+    if (!leaflet()) { host.innerHTML = tr('<p class="cap map-missing">The map library did not load.</p>'); return; }
     const map = newMap(host, { preferCanvas: true });
     WMAP = map;
     const reg = D.meta.region;

@@ -20,7 +20,7 @@
     ]);
     const host = $("#planmap");
     host.innerHTML = "";
-    if (!window.L) { host.innerHTML = tr('<p class="cap map-missing">The map library did not load.</p>'); return; }
+    if (!leaflet()) { host.innerHTML = tr('<p class="cap map-missing">The map library did not load.</p>'); return; }
     const map = newMap(host, { preferCanvas: true });
     PMAP = map;
     const reg = D.meta.region;

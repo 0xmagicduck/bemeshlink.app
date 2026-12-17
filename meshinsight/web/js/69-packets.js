@@ -118,6 +118,7 @@
   function drawPacketMap(P, p, depth, rxCount) {
     const host = $("#pk-map");
     if (!packetMap) {
+      leaflet();
       packetMap = newMap(host);
       addTiles(packetMap, host);
       packetLayer = L.layerGroup().addTo(packetMap);

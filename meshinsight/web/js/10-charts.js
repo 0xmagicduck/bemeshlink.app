@@ -287,7 +287,7 @@
       sort.type = "button";
       sort.className = "table-sort";
       sort.textContent = c.name;
-      if (c.num) th.className = "num";
+      th.className = [c.num ? "num" : "", c.cls || ""].join(" ").trim();
       if (c.title) th.title = c.title;
       sort.addEventListener("click", () => { dir = sortK === c.key ? -dir : -1; sortK = c.key; draw(); o.onSort?.(sortK, dir); });
       th.append(sort);
@@ -304,7 +304,7 @@
         const val = col.sortv || ((r) => r[col.key]);
         rs.sort((a, b) => { const x = val(a), y = val(b); if (x === y) return 0; if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1; return (x < y ? -1 : 1) * dir; });
       }
-      tb.innerHTML = rs.map((r) => `<tr ${o.onClick ? 'tabindex="0" class="clickable"' : ""} data-k="${esc(r[o.key || "pk"] || "")}">${cols.map((c) => `<td class="${c.num ? "num" : ""}">${c.html ? c.html(r) : esc(r[c.key] ?? "—")}</td>`).join("")}</tr>`).join("");
+      tb.innerHTML = rs.map((r) => `<tr ${o.onClick ? 'tabindex="0" class="clickable"' : ""} data-k="${esc(r[o.key || "pk"] || "")}">${cols.map((c) => `<td class="${c.num ? "num" : ""}${c.cls ? " " + c.cls : ""}">${c.html ? c.html(r) : esc(r[c.key] ?? "—")}</td>`).join("")}</tr>`).join("");
       if (!rs.length) tb.innerHTML = tr`<tr><td class="muted" colspan="${cols.length}">No results</td></tr>`;
     }
     draw();

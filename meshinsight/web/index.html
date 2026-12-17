@@ -1,21 +1,22 @@
 <!DOCTYPE html>
-<html lang="__LANG__">
+<html lang="__LANG__" class="atlas">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>__TITLE__</title>
 __CANONICAL__
 <link rel="icon" type="image/svg+xml" href="__ICON__">
 <link rel="manifest" href="__MANIFEST__">
 <link rel="apple-touch-icon" href="app-192.png">
-<meta name="theme-color" content="#0c131e">
+<meta name="theme-color" content="#ece9df">
 <meta name="color-scheme" content="light dark">
-<script data-dashboard>__THEME_JS__</script>
+<script data-dashboard data-system>__THEME_JS__</script>
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
 <meta name="description" content="Packet-level, observer-debiased health analysis of the __REGION__ MeshCore mesh">
-<style>__LEAFLET_CSS__</style>
+<style>__FONTS_CSS__</style>
 <style>__THEME_CSS__</style>
 <style>__CSS__</style>
+<style>__LEAFLET_CSS__</style>
 </head>
 <body class="dashboard">
 <a class="skip" href="#content">Skip to content</a>
@@ -36,26 +37,31 @@ __CANONICAL__
   <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.3 4.7 3 18a1.8 1.8 0 0 0 1.6 2.7h14.8a1.8 1.8 0 0 0 1.6-2.7L13.7 4.7a2 2 0 0 0-3.4 0zM12 9v4m0 4h.01"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
 </svg>
-<div class="dashboard-shell">
+<div class="dashboard-shell" data-surface="map">
   <header class="top">
     <a class="brand" href="#overview">
-      <img class="brand-mark" src="__ICON__" alt="" width="44" height="44">
+      <img class="brand-mark" src="__ICON__" alt="" width="28" height="28">
       <strong>__BRAND__</strong>
     </a>
-    <p class="header-context">MeshCore network health</p>
+    <div class="freshness" id="freshness">
+      <a class="age" id="live" href="#packets" hidden></a>
+      <span class="age" id="age" aria-live="polite"></span>
+      <span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span>
+    </div>
     <div class="header-tools">
-      <button class="btn search-open" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K /"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+      <button class="btn search-open" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K /"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       <div class="mode-switch" role="group" aria-label="Display mode">
         <button type="button" data-mode="simple" aria-pressed="true" title="Plain language, the essentials">Simple</button><button type="button" data-mode="expert" aria-pressed="false" title="Every measurement and model">Expert</button>
       </div>
       <a class="btn icon locale" id="language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
-      <button class="btn icon" type="button" id="theme" aria-label="Dark theme" title="Toggle light and dark theme"><svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg></button>
+      <button class="btn icon" type="button" id="theme" aria-label="Dark theme" title="Toggle light and dark theme"><svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg></button>
       <div class="menu">
-        <button class="btn icon" type="button" id="menu-button" aria-expanded="false" aria-controls="menu-list" aria-label="More"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.6" fill="currentColor"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/><circle cx="13" cy="8" r="1.6" fill="currentColor"/></svg></button>
+        <button class="btn icon" type="button" id="menu-button" aria-expanded="false" aria-controls="menu-list" aria-label="More"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="13" cy="8" r="1.4" fill="currentColor"/></svg></button>
         <div class="menu-list" id="menu-list" hidden>
           <button type="button" id="install" hidden>Install the app</button>
           <button type="button" id="alerts" aria-pressed="false" hidden>Alerts</button>
           <button type="button" data-action="search">Search</button>
+          <a class="menu-language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__">__OTHER_LABEL__</a>
           <a href="#join">Join the mesh</a>
           <a href="#help">Help and glossary</a>
           <a href="#method">Method</a>
@@ -72,7 +78,6 @@ __CANONICAL__
   <aside class="dashboard-rail">
     <button class="btn icon rail-toggle" type="button" id="rail-toggle" aria-expanded="true" aria-label="Collapse menu" title="Collapse menu"><svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
     <nav class="tabs" role="tablist" aria-label="Dashboard views">
-      <span class="rail-indicator" aria-hidden="true"></span>
       <button data-tab="overview" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg><span>Home</span></button>
       <button data-tab="regions" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-coverage"/></svg><span>Regions</span></button>
       <button data-tab="map" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><span>Map</span></button>
@@ -81,7 +86,7 @@ __CANONICAL__
       <button data-tab="wardrive" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-wardrive"/></svg><span>Measure</span></button>
       <button data-tab="help" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg><span>Help</span></button>
       <button data-tab="overview" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</button>
-      <button data-tab="regions" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Regions</button>
+      <button data-tab="regions" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-coverage"/></svg>Regions</button>
       <button data-tab="map" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Map &amp; topology</button>
       <button data-tab="repeaters" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-repeaters"/></svg>Repeaters</button>
       <button data-tab="packets" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-packets"/></svg>Packets</button>
@@ -94,56 +99,62 @@ __CANONICAL__
       <button data-tab="quality" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-quality"/></svg>Data quality</button>
       <button data-tab="help" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg>Help &amp; method</button>
     </nav>
-    <a class="regional-link" href="__NETWORK_LINK__"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><span>__NETWORK_LABEL__</span><svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    <a class="regional-link" href="__NETWORK_LINK__"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><span>__NETWORK_LABEL__</span></a>
   </aside>
-  <div class="workspace">
-  <div class="workspace-heading">
-    <div class="view-heading"><h1 id="view-title">Network status</h1><p>__REGION__ · MeshCore</p></div>
-    <div class="freshness"><a class="age" id="live" href="#packets" hidden></a><span class="age" id="age" aria-live="polite"></span><span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span></div>
-  </div>
-  <p class="notification-status" id="alert-status" role="status" hidden></p>
-  <div class="stale-banner" id="stale" role="status" hidden></div>
 
-  <main id="content">
-  <noscript><p class="card">Enable JavaScript to view the dashboard. <a href="report.json">Download report JSON</a></p></noscript>
-  <section class="panel" id="tab-home">
-    <section class="kpis home-kpis" id="home-kpis" aria-label="Key figures"></section>
-    <section class="stage" aria-labelledby="home-map-title">
-      <h2 class="sr" id="home-map-title">Network map</h2>
-      <div class="stage-status" id="home-status" aria-live="polite"></div>
+  <section class="atlas-stage" id="atlas" aria-labelledby="atlas-title" data-assets="__MAP_ASSETS__">
+    <h2 class="sr" id="atlas-title">Network map</h2>
+    <div class="atlas-map" id="atlas-map" role="region" aria-labelledby="atlas-title" aria-describedby="atlas-summary"></div>
+    <p class="sr" id="atlas-summary"></p>
+    <div class="relief" id="home-relief" hidden></div>
+    <p class="atlas-hint" id="relief-hint" hidden>Drag to turn the relief. Tap a mast to open its repeater.</p>
+    <div class="atlas-legend" id="atlas-legend" aria-label="Map key"></div>
+    <div class="atlas-tools">
       <div class="stage-switch" role="group" aria-label="Map style">
-        <button type="button" data-home-view="relief" aria-pressed="true"><svg class="ui-icon" aria-hidden="true"><use href="#i-packets"/></svg>Relief</button><button type="button" data-home-view="plan" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Plan</button>
+        <button type="button" data-home-view="plan" aria-pressed="true">Plan</button><button type="button" data-home-view="relief" aria-pressed="false">Relief</button>
       </div>
-      <div class="camera-tools" role="group" aria-label="3D view">
+      <fieldset class="atlas-layers" id="atlas-layers" hidden><legend>Layers</legend></fieldset>
+      <div class="camera-tools" role="group" aria-label="Map controls">
         <button type="button" id="closer" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
         <button type="button" id="farther" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M5 12h14"/></svg></button>
         <button type="button" id="recenter" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M4 10V4m0 6h6M4 10a8 8 0 1 1 1 7"/></svg></button>
         <button type="button" id="motion-toggle" title="Pause animation" aria-label="Pause animation"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg></button>
       </div>
-      <div class="relief" id="home-relief"></div>
-      <div id="home-map" class="home-map" role="region" aria-labelledby="home-map-title" hidden></div>
-      <p class="stage-hint" id="relief-hint">Drag to turn the relief. Tap a mast to open its repeater.</p>
-    </section>
-    <div class="home-grid">
-      <section class="home-block" id="home-findings" aria-labelledby="home-findings-title">
-        <h2 id="home-findings-title">What needs attention</h2>
-        <ul class="insights" id="home-problems"></ul>
-      </section>
-      <section class="home-block home-key" aria-labelledby="home-key-title">
-        <h2 id="home-key-title">How to read the relief</h2>
-        <dl class="relief-key">
-          <div><dt><i class="key-ridge" aria-hidden="true"></i>Height of the ridges</dt><dd>Chance that a handheld radio in the street reaches the mesh there. The brighter the line, the surer the connection.</dd></div>
-          <div><dt><i class="key-mast" aria-hidden="true"></i>Masts</dt><dd>The repeaters of the mesh. The symbol on top gives their state.</dd></div>
-          <div><dt><i class="key-pulse" aria-hidden="true"></i>Moving dots</dt><dd>Messages crossing the busiest links. Their pace follows the relays of the last hour.</dd></div>
-        </dl>
-        <div class="legend" id="home-legend"></div>
-        <div class="home-actions">
-          <a class="btn primary" href="#map?reach=1">Can I connect here?</a>
-          <a class="btn" href="#map">Open the map</a>
-        </div>
-      </section>
     </div>
-    <div class="home-next"><button class="btn quiet" type="button" data-mode-go="expert">Expert mode: every measurement<svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+    <p class="atlas-credit" id="atlas-credit"></p>
+  </section>
+
+  <div class="workspace" id="workspace">
+  <div class="workspace-heading">
+    <div class="view-heading"><h1 id="view-title">Network status</h1><p>__REGION__ · MeshCore</p></div>
+  </div>
+  <p class="notification-status" id="alert-status" role="status" hidden></p>
+  <div class="stale-banner" id="stale" role="status" hidden></div>
+
+  <main id="content" tabindex="-1">
+  <noscript><p class="card">Enable JavaScript to view the dashboard. <a href="report.json">Download report JSON</a></p></noscript>
+  <section class="panel" id="tab-home">
+    <div class="instruments">
+      <section class="cartouche" aria-labelledby="cartouche-title">
+        <h2 class="place" id="cartouche-title">__REGION__</h2>
+        <p class="state" id="home-state" data-level="__HOME_LEVEL__">__HOME_STATE__</p>
+        <dl class="readouts" id="home-kpis">
+          <div class="readout"><dt>Repeaters in service</dt><dd class="figure">__HOME_UP__<small>/ __HOME_IN_SERVICE__</small></dd><dd class="readout-note"></dd></div>
+          <div class="readout"><dt>Residents covered</dt><dd class="figure">__HOME_COVERAGE__</dd><dd class="readout-note"></dd></div>
+          <div class="readout"><dt>Relays in the last hour</dt><dd class="figure">__HOME_RELAYS__</dd><dd class="readout-note"></dd></div>
+        </dl>
+        <div id="home-areas"></div>
+        <dl class="sheet-data" id="home-radio"></dl>
+      </section>
+      <section class="findings" id="home-findings" aria-labelledby="home-findings-title">
+        <h2 id="home-findings-title">What needs attention</h2>
+        <ul class="finding-list" id="home-problems">__HOME_FINDINGS__</ul>
+      </section>
+      <div class="home-actions">
+        <a class="btn primary" href="#map?reach=1">Can I connect here?</a>
+        <a class="btn" href="#map">Open the map</a>
+      </div>
+    </div>
   </section>
 
   <section class="panel" id="tab-overview">
@@ -173,61 +184,32 @@ __CANONICAL__
       <p class="cap">Each area gets the same score as the whole network, on its own repeaters and residents. A province borrows from its region in proportion to how little it measures: with one repeater it mostly shows its region's level, with a hundred its own. Pillars are combined by a weighted geometric mean, so a collapsed pillar is not bought back by a strong one. Traffic continuity is only scored for the whole network.</p></div>
   </section>
 
-  <section class="panel" id="tab-relays">
-    <div class="card">
-      <h2>Repeaters of the region</h2>
-      <p class="cap">Problems first, then quiet repeaters, then the ones working normally. Tap a repeater for its detail.</p>
-      <div class="toolbar"><input type="search" id="rel-q" placeholder="Search a repeater…" aria-label="Search a repeater"></div>
-      <p id="rel-count" class="muted" role="status"></p>
-      <div id="rel-list" class="relay-groups"></div>
-    </div>
-  </section>
-
   <section class="panel" id="tab-repeaters">
-    <div class="card">
-      <h2>Repeater directory</h2>
+    <div class="sheet-head">
       <div class="toolbar">
         <input type="search" id="rep-q" placeholder="Filter by name or key prefix…" aria-label="Filter repeaters">
-        <select id="rep-scope" class="btn" aria-label="Scope"><option value="region">Region only</option><option value="all">Region + neighbours</option></select>
-        <span id="rep-chips" class="chips"></span>
+        <select id="rep-scope" class="btn" aria-label="Scope" data-for="expert"><option value="region">Region only</option><option value="all">Region + neighbours</option></select>
       </div>
-      <p id="rep-count" class="muted" role="status"></p><div id="rep-table"></div>
+      <div id="rep-chips" class="chips" role="group" aria-label="Show repeaters by state"></div>
+      <p id="rep-count" class="muted" role="status"></p>
     </div>
+    <div id="rep-table" class="precision"></div>
   </section>
 
   <section class="panel" id="tab-map">
-    <div class="plan-grid map-grid">
-    <div class="card mapbox">
-      <h2 data-for="expert">Relay graph inferred from packet paths</h2>
-      <h2 data-for="simple">Repeaters of the region</h2>
-      <div class="mapctl" data-for="expert"><button class="btn" id="map-region">Region</button><button class="btn" id="map-reset">Whole graph</button></div>
-      <div id="mapview" role="region" aria-label="Network map"></div>
-      <div class="legend">
-        <span><i class="lg-up"></i>Up</span><span><i class="lg-uncertain"></i>Uncertain</span>
-        <span><i class="lg-likely-down"></i>Likely down</span><span><i class="lg-down"></i>Down</span>
-        <span><i class="lg-idle"></i>Advert only</span>
-        <span><i class="lg-outside"></i>Outside the region</span>
-        <span data-for="expert"><i class="lg-bridge"></i>Bridge link</span><span data-for="expert"><i class="lg-observer"></i>Observer (not a node)</span>
-      </div>
-      <div class="legend cov-legend" id="cov-legend" hidden><span>Handheld in the street, chance of reaching the mesh:</span><span><i class="cov-hi"></i>80% or more</span><span><i class="cov-mid"></i>50 to 80%</span><span><i class="cov-lo"></i>20 to 50%</span></div>
-      <details class="map-guide">
-        <summary>Read the map</summary>
-        <p class="cap" data-for="simple">Each symbol is a repeater, coloured by its state: tap one for its detail. The shaded areas show where a handheld radio in the street is likely to reach the mesh; tap anywhere else to check that place. The layer switch on the map adds the links between repeaters.</p>
-        <p class="cap" data-for="expert">Links are consecutive hops seen in paths, weighted by packets that crossed them. The orange lines are bridges (a single link holding part of the mesh). Ringed nodes are cut vertices. The dashed circle is the analysed region. Hover a node to highlight its links, click it to open it; click elsewhere to check whether a radio there reaches the mesh.</p>
-      </details>
+    <div class="instruments">
+      <aside class="reach" id="reach-card" aria-labelledby="reach-title">
+        <h2 id="reach-title">Can I connect here?</h2>
+        <p class="cap">Tap the map where you want to use a MeshCore radio, or use your position. The calculation runs in your browser: your position is not sent anywhere.</p>
+        <div class="reach-tools">
+          <button class="btn primary" id="reach-locate" type="button">Use my position</button>
+          <label>Device <select id="reach-device" class="btn"><option value="street">Handheld in the street</option><option value="window">At a window or on a balcony</option><option value="roof">Antenna on the roof</option></select></label>
+        </div>
+        <div id="reach-result" class="reach-result" aria-live="polite"><p class="muted">Tap the map or use your position to see the chance of reaching the mesh from there.</p></div>
+        <p class="cap reach-note">Estimated from the radio model fitted on the region’s packets, terrain at 1 km resolution and, around Brussels, LiDAR buildings and trees every 200 m; single buildings in the path are not modelled. <a href="#help">How it works</a></p>
+      </aside>
+      <section class="cuts" data-for="expert" aria-labelledby="cuts-title"><h2 id="cuts-title">Single points of failure</h2><p class="cap">Cut vertices among live repeaters: removing one disconnects these nodes from the main mesh.</p><ul class="finding-list" id="cuts"></ul></section>
     </div>
-    <aside class="card reach" id="reach-card" aria-labelledby="reach-title">
-      <h2 id="reach-title">Can I connect here?</h2>
-      <p class="cap">Tap the map where you want to use a MeshCore radio, or use your position. The calculation runs in your browser: your position is not sent anywhere.</p>
-      <div class="reach-tools">
-        <button class="btn primary" id="reach-locate" type="button">Use my position</button>
-        <label>Device <select id="reach-device" class="btn"><option value="street">Handheld in the street</option><option value="window">At a window or on a balcony</option><option value="roof">Antenna on the roof</option></select></label>
-      </div>
-      <div id="reach-result" class="reach-result" aria-live="polite"><p class="muted">Tap the map or use your position to see the chance of reaching the mesh from there.</p></div>
-      <p class="cap reach-note">Estimated from the radio model fitted on the region’s packets, terrain at 1 km resolution and, around Brussels, LiDAR buildings and trees every 200 m; single buildings in the path are not modelled. <a href="#help">How it works</a></p>
-    </aside>
-    </div>
-    <div class="card" data-for="expert"><h2>Single points of failure</h2><p class="cap">Cut vertices among live repeaters: removing one disconnects these nodes from the main mesh.</p><ul class="insights" id="cuts"></ul></div>
   </section>
 
   <section class="panel" id="tab-validation">
@@ -473,9 +455,9 @@ __METHOD__
     <p class="muted search-help">↑ ↓ to choose · Enter to open · Esc to close</p>
   </form>
 </dialog>
-<dialog class="drawer" id="drawer" aria-label="Repeater detail"></dialog>
+<dialog class="record" id="drawer" aria-label="Repeater detail"></dialog>
 <script id="report" type="application/json">__DATA__</script>
-<script>__LEAFLET_JS__</script>
+<script type="text/plain" id="leaflet-source">__LEAFLET_JS__</script>
 <script id="translations" type="application/json">__TRANSLATIONS__</script>
 <script>__JS__</script>
 </body>

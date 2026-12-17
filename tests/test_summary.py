@@ -1,5 +1,6 @@
 """Plain-language summary and Simple mode: status rules, a suggested action for every finding, and a
 page that opens in Simple mode unless the reader chose Expert."""
+import html
 import os
 import re
 import tempfile
@@ -106,7 +107,7 @@ class TestReportSummary(unittest.TestCase):
                 path = Path(d) / f"{lang}.html"
                 render(self.rep, path, lang)
                 page = path.read_text(encoding="utf-8")
-                script = re.search(r"<script data-dashboard>(.*?)</script>", page, re.DOTALL)
+                script = re.search(r"<script data-dashboard[^>]*>(.*?)</script>", page, re.DOTALL)
                 self.assertIsNotNone(script)
                 self.assertIn('localStorage.getItem("mi-mode")', script.group(1))
                 self.assertIn('mode === "expert" ? "expert" : "simple"', script.group(1))
@@ -140,11 +141,30 @@ class TestReportSummary(unittest.TestCase):
                 with self.subTest(lang=lang):
                     render(self.rep, path, lang)
                     page = path.read_text(encoding="utf-8")
-                    self.assertLess(page.index('id="home-kpis"'), page.index('id="home-map-title"'))
-                    self.assertIn(f'<h2 class="sr" id="home-map-title">{title}</h2>', page)
-                    self.assertIn('role="region" aria-labelledby="home-map-title"', page)
+                    self.assertIn(f'<h2 class="sr" id="atlas-title">{title}</h2>', page)
+                    self.assertIn('role="region" aria-labelledby="atlas-title"', page)
                     self.assertIn(f'<a class="btn" href="#map">{open_map}</a>', page)
                     self.assertIn(f'<a class="btn primary" href="#map?reach=1">{reach}</a>', page)
+
+    def test_home_first_paint_carries_the_summary(self):
+        """The cartouche is written into the page, so its figures and findings paint before the report is parsed."""
+        s = self.rep["summary"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "index.html"
+            for lang in ("fr", "en"):
+                with self.subTest(lang=lang):
+                    render(self.rep, path, lang)
+                    page = path.read_text(encoding="utf-8")
+                    head = page[:page.index('id="report"')]
+                    group = "\u202f" if lang == "fr" else ","
+                    figure = lambda v: f"{v:,}".replace(",", group)
+                    self.assertIn(f'<dd class="figure">{figure(s["repeaters_up"])}<small>/ {figure(s["repeaters_in_service"])}</small></dd>', head)
+                    self.assertIn(f'<dd class="figure">{figure(s["relays_1h"])}</dd>', head)
+                    self.assertIn(f'data-level="{s["level"]}"', head)
+                    for problem in s["problems"]:
+                        title = problem["simple_title_fr" if lang == "fr" else "simple_title"]
+                        self.assertIn(html.escape(title), head)
+                    self.assertNotIn("__HOME_", page)
 
 
 if __name__ == "__main__":
