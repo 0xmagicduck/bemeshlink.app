@@ -4,11 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
-## 2.54.1 — Déploiement : stockage auto-hébergé, fin de DigitalOcean
+## 2.55.1 — Déploiement : stockage auto-hébergé, fin de DigitalOcean
 
 - La production ne dépend plus de DigitalOcean : PostgreSQL 17 et Garage (S3) tournent sur le serveur maison (`deploy/home/storage/`), sur un miroir de SSD, avec une sauvegarde nocturne sur un disque dédié et sur le NAS.
 - Compute : `BEMESH_COMPUTE_S3_ADDRESSING=path` adresse un bucket servi sous un seul nom d’hôte, et le relais de sortie des workers accepte un hôte S3 hors `digitaloceanspaces.com`.
 - Le workflow DOKS (registre et Kubernetes DigitalOcean) est retiré.
+
+## 2.55.0 — BBS : tableau d'affichage MeshCore, web et radio
+
+- Nouveau service séparé `bbs/` : un BBS en texte, lisible sur le web (terminal rétro en français, clavier et mobile) et par message direct MeshCore via une Heltec V3 en Companion USB (`meshcore_py`). Commandes radio `MENU`, `NEWS`, `READ`, `POST` avec confirmation explicite puis modération. L'écriture radio est ouverte à tous avec `BBS_RADIO_WRITERS=*` ou réservée à une liste de clés ; la modération se règle avec `BBS_MODERATION` (sans elle, publication dès le `OUI`, 10 messages par contact et 100 en tout par 24 h ; avec elle, 3 en attente par contact et 50 en tout). Commandes `METEO [ville]` (Open-Meteo, 13 villes belges) et `RSS [source] [page]` (titres MeshCore, RTBF Info, VRT NWS, filtrables par source), avec les onglets Météo et Flux sur le web. Réponses en message direct seulement, coupées à 150 octets, avec limites de débit, anti-doublons persistant et reconnexion sans rejeu.
+- Déploiement dans son propre conteneur Docker (`deploy/bbs/`) : base SQLite, secrets et sauvegardes vérifiées à part, limites CPU et mémoire, santé distincte du web (`/healthz`) et de la radio (`/healthz/radio`), interrupteur des réponses radio, restauration et retour arrière qui ne touchent qu'au BBS.
+- Tableau de bord : la clé de configuration `bbs_url` ajoute un lien « BBS » au menu. Sans elle, rien ne change.
 
 ## 2.54.0 — Couche apprise : modèle de production centré sur le wardriving
 
