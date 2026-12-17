@@ -1,19 +1,23 @@
   // ---------------------------------------------------------------------- hero
   const scoreBand = (v) => v == null ? [tr("No data"), "--idle"] : v >= 75 ? [tr("Healthy"), "--good"] : v >= 55 ? [tr("Degraded"), "--warning"] : v >= 35 ? [tr("Impaired"), "--serious"] : [tr("Critical"), "--critical"];
+  const pillarWeight = (p) => p.value == null ? 0 : Math.max(0, p.weight) * (p.history_share ?? 1);
   // one expandable bar per pillar: {key, name, weight, value, ci, detail}
   function pillarRows(box, pillars, prefix = "pillar") {
     box.innerHTML = "";
+    const total = pillars.reduce((sum, p) => sum + pillarWeight(p), 0);
     for (const p of pillars) {
+      const share = total ? 100 * pillarWeight(p) / total : 0;
       const d = document.createElement("button");
       d.type = "button";
       d.className = "pillar";
       d.setAttribute("aria-expanded", "false");
       d.setAttribute("aria-controls", `${prefix}-${p.key}`);
-      d.innerHTML = `<span class="pname">${esc(tr(p.name))}<small>${tr`${p.weight}% weight`}${p.ci ? tr` · 90% CI ${fmt(p.ci[0], 0)}–${fmt(p.ci[1], 0)}` : ""}</small></span><span class="m"></span><span class="pval">${fmt(p.value, 0)}</span>`;
+      d.innerHTML = `<span class="pname">${esc(tr(p.name))}<small>${tr`${fmt(share, share < 1 ? 2 : 1)}% weight`}${p.ci ? tr` · range ${fmt(p.ci[0], 0)}–${fmt(p.ci[1], 0)}` : ""}</small></span><span class="m"></span><span class="pval">${fmt(p.value, 0)}</span>`;
       const det = document.createElement("div");
       det.className = "pillar-detail";
       det.id = `${prefix}-${p.key}`;
-      det.textContent = p.detail;
+      det.textContent = p.detail + (p.n_eff > 0 ? " " + tr`Effective number of local repeaters after weighting: ${fmt(p.n_eff, 1)}.` : "");
+      if (p.history_share != null) det.textContent += " " + tr`The available history covers ${pct(p.history_share, 1)} of the week. The weight reflects that share.`;
       box.appendChild(d);
       box.appendChild(det);
       d.addEventListener("click", () => d.setAttribute("aria-expanded", d.classList.toggle("open")));
@@ -29,9 +33,9 @@
     const v = sc.value;
     const state = scoreBand(v);
     const dlt = Number.isFinite(v) && Number.isFinite(sc.prev) ? v - sc.prev : null;
-    const measured = sc.pillars.filter((p) => p.value !== null).reduce((sum, p) => sum + p.weight, 0);
+    const measured = sc.pillars.reduce((sum, p) => sum + pillarWeight(p), 0);
     const total = sc.pillars.reduce((sum, p) => sum + p.weight, 0);
-    const ci = sc.ci.every(Number.isFinite) ? tr`90% interval ${fmt(sc.ci[0], 1)}–${fmt(sc.ci[1], 1)}` : "";
+    const ci = sc.ci.every(Number.isFinite) ? tr`Approx. 90% range ${fmt(sc.ci[0], 1)}–${fmt(sc.ci[1], 1)}` : "";
     $("#score").innerHTML = tr`
       <h2>Network health</h2>
       <div class="gauge" style="--score:${v ?? 0}%;--score-color:var(${state[1]})"><div class="gauge-inner">
@@ -39,7 +43,7 @@
       </div></div>
       <div class="state">${dot(state[1])}${state[0]}</div>
       <div class="ci">${ci}${dlt === null ? "" : ` · <span class="${dlt > 0.05 ? "delta-up" : dlt < -0.05 ? "delta-down" : "delta-flat"}">${tr`${fmtS(dlt, 1)} vs previous`}</span>`}</div>
-      <div class="score-coverage">${v === null ? tr("No measured score in this window.") : tr`${measured} of ${total} weight points measured`}</div>`;
+      <div class="score-coverage">${v === null ? tr("No measured score in this window.") : tr`${fmt(measured, 1)} of ${total} weight points measured`}</div>`;
     pillarRows($("#pillars"), sc.pillars.map((p) => ({ ...p,
       detail: p.value == null ? tr("Not available for this window.") : french ? p.detail_fr || p.detail : p.detail })));
   }
@@ -80,7 +84,8 @@
     const h = D.score.history || [];
     if (h.length >= 2) {
       const methods = [
-        ["hierarchical", "--ink", tr("Hierarchical score")],
+        ["hierarchical-paths", "--ink", tr("Observed paths")],
+        ["hierarchical", "--s1", tr("Hierarchical score")],
         ["link-probability", "--s2", tr("Link probability")],
         ["terrain-radio", "--s3", tr("Terrain-adjusted radio")],
         ["censored-radio", "--s1", tr("Censored radio")],

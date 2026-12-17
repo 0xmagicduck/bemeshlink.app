@@ -146,6 +146,8 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(a["incidents30"], 1)                   # down in this run only: not an incident yet
         self.assertEqual(len(a["days7"]), 7)
         f = out["file"]["nodes"]["a"]
+        self.assertEqual(a["known7_h"], 72)
+        self.assertEqual(a["known7_h"], f["known7_h"])
         self.assertEqual(len(f["days"]), H.DAYS)
         self.assertEqual(len(f["hours"]), H.HOURS)
         self.assertEqual(len(f["heatmap"]), 168)

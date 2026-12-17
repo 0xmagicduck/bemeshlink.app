@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from meshinsight.analysis import Analyzer, persist
+from meshinsight import health
 from meshinsight.config import DEFAULT_CONFIG
 from meshinsight.render import render
 from meshinsight.store import Store
@@ -151,6 +152,48 @@ class TestScenarios(unittest.TestCase):
         self.assertEqual(traffic["series"]["region_relays"][-3:], [1, 2, 2])
         self.assertEqual(traffic["last3h_region_relays"], 3)
         self.assertEqual(traffic["recent_hours"], 3)
+
+    def test_continuity_separates_local_blackout_from_a_missing_feed(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        an = Analyzer(store, cfg(), now=T_END + 60)
+        an.data_now, an.airtime, an.region_relays = an.now, {}, set()
+        # Older and partial hours have plenty of local relays. In the last three
+        # complete hours the only hops heard here were all outside the region.
+        an.pkt_stats = [{"ts": T_END + h * 3600 + 1, "region": True,
+                         "region_relays": 0 if -3 <= h < 0 else 4,
+                         "type": 5, "route": 1, "hops": 4, "fanout": 1, "hash_size": 1}
+                        for h in range(-23, 1)]
+        t = an.traffic()
+        self.assertEqual(t["relayed_share"], 1.0)   # whole-window diagnostic is unchanged
+        self.assertEqual((t["recent_floods"], t["recent_relayed"], t["recent_relayed_share"]), (3, 0, 0.0))
+        self.assertEqual(health.continuity(t["flow_ratio"], t["recent_relayed_share"]), 0)
+        an.pkt_stats.pop(-2)
+        t = an.traffic()
+        self.assertEqual(t["missing_hours"], 1)
+        self.assertIsNone(t["flow_ratio"])
+
+    def test_listener_and_failed_external_repeater_cannot_join_two_islands(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        for i, key in enumerate("ABCD"):
+            role = 1 if key == "C" else 2
+            store.seed_node(PK[key], key, role, 50.85, 4.42 + i * 0.01, T_END - 5 * 86400, "seed:test")
+        an = Analyzer(store, cfg(), now=T_END)
+        an.load()
+        an.evidence()
+        an.region_relays = {PK["A"], PK["B"]}
+        for key in "CD":
+            for other in "AB":
+                for h in ("first", "second"):
+                    an._edge(PK[key], PK[other], 1, h, T_END)
+        live = {k: {"p_alive": 1.0} for k in an.region_relays}
+        an.own_tx[PK["C"]].append((T_END, set()))
+        before = an.topology(live)
+        self.assertFalse(any(before["live_adj"].values()))
+        an.own_tx[PK["D"]].append((T_END, set()))
+        after = an.topology(live)
+        self.assertEqual(after["peer_paths"][PK["A"]], (1, 0))
 
     def test_topology_and_render(self):
         st, an, rep, n = self.run_case()

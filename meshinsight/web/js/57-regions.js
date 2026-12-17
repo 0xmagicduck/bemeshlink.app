@@ -1,13 +1,14 @@
   // ------------------------------------------------------------------- regions
   // One health score per Belgian area (health.py). A province borrows from its region in
   // proportion to how little it measures, and says how much it borrowed.
-  const EVIDENCE = { solid: tr("Measured"), partial: tr("Partly borrowed"), weak: tr("Mostly borrowed"), none: tr("No network") };
+  const EVIDENCE = { solid: tr("Measured"), partial: tr("Partly borrowed"), weak: tr("Mostly borrowed"), none: tr("No score") };
   const areaName = (a) => (french ? a.name_fr : a.name);
   function regionsView() {
     const A = D.areas || {};
     const codes = Object.keys(A);
     let current = A[route.params.area] ? route.params.area : codes.filter((c) => A[c].value != null).sort((a, b) => A[a].value - A[b].value)[0] || codes[0];
-    const trend = (code) => (D.score.history || []).map((h) => h.areas?.[code]).filter(Number.isFinite);
+    const history = (D.score.history || []).filter((h) => h.method === D.score.method);
+    const trend = (code) => history.map((h) => h.areas?.[code]).filter(Number.isFinite);
     // choropleth: equirectangular at Belgium's latitude, holes (Brussels in Flemish Brabant) filled even-odd
     const k = Math.cos((50.5 * Math.PI) / 180);
     const leaves = codes.filter((c) => A[c].outline);
@@ -52,16 +53,17 @@
       const up = a.parent && A[a.parent] ? areaName(A[a.parent]) : areaName({ name: D.meta.region.name, name_fr: D.meta.region.name_fr || D.meta.region.name });
       const state = scoreBand(a.value);
       box.innerHTML = `<h2>${esc(areaName(a))}</h2>
-        <p class="area-score">${dot(state[1])}<b>${fmt(a.value, 1)}</b> ${esc(a.value == null ? EVIDENCE.none : state[0])}${a.ci[0] != null ? ` · ${tr`90% interval ${fmt(a.ci[0], 1)}–${fmt(a.ci[1], 1)}`}` : ""} · ${esc(EVIDENCE[a.evidence])}</p>
+        <p class="area-score">${dot(state[1])}<b>${fmt(a.value, 1)}</b> ${esc(a.value == null ? EVIDENCE.none : state[0])}${a.ci[0] != null ? ` · ${tr`Approx. 90% range ${fmt(a.ci[0], 1)}–${fmt(a.ci[1], 1)}`}` : ""}${a.value == null ? "" : " · " + esc(EVIDENCE[a.evidence])}</p>
         ${a.alert ? `<p class="area-alert">${esc(tr`Health dropping: usually ${fmt(a.alert.baseline, 0)}, now below it by more than ${fmt(a.alert.threshold, 0)} points.`)}</p>` : ""}
         <div class="pillars" id="regions-pillars"></div>`;
       const named = Object.fromEntries(D.score.pillars.map((p) => [p.key, p.name]));
       pillarRows($("#regions-pillars"), Object.entries(a.pillars).map(([key, p]) => ({
-        key, name: named[key] || key, weight: D.meta.weights?.[key] ?? 0, value: p.value, ci: p.ci,
+        ...p, key, name: named[key] || key, weight: D.meta.weights?.[key] ?? 0,
         detail: key === "coverage" ? tr("Mean probability that a resident of the area reaches the mesh with a handheld radio in the street.")
-          : p.gamma == null ? tr("Measured on the repeaters of the area.")
+          : (key === "resilience" ? tr("Paths from local relays to the whole network. Two routes with no shared intermediate relay earn full credit.") + " " : "")
+          + (p.gamma == null ? tr("Measured on the repeaters of the area.")
           : p.direct == null ? tr`No repeater of the area is measured for this pillar: the level of ${up}.`
-          : tr`Measured here: ${fmt(p.direct, 0)}. ${pct(1 - p.gamma)} of the value comes from ${up}, as the area has few repeaters.`,
+          : tr`Measured here: ${fmt(p.direct, 0)}. ${pct(1 - p.gamma)} of the value comes from ${up}, as the area has few repeaters.`),
       })), "area-pillar");
     }
     detail();

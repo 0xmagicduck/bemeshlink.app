@@ -4,6 +4,33 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.59.0 — Score : résilience mesurée sur les chemins observés, fiabilité pondérée par l'historique connu
+
+- Résilience :
+  - pour chaque relais actif, on mesure la part des autres relais actifs joignables par au moins un chemin observé, puis la part joignable par deux chemins sans relais intermédiaire commun (blocs biconnexes, `graph.peer_connectivity`). Le pilier est la moyenne de ces deux parts ;
+  - ce calcul remplace les critères « au moins deux voisins », « point d'articulation » et « composant principal » ;
+  - les trajets peuvent passer par des relais actifs à l'étranger. Un compagnon qui écoute ou un répéteur jugé en panne ne relie plus deux îlots ;
+  - un point de coupure ne compte plus les nœuds qui étaient déjà hors du maillage principal.
+- Fiabilité :
+  - chaque répéteur compte selon son importance et ses heures connues sur 7 jours (`known7_h`, désormais dans `report.nodes`) ;
+  - le poids du pilier est multiplié par la part de la semaine documentée (`history_share`) ;
+  - les heures inconnues ne comptent ni comme service ni comme panne.
+- RF : les répéteurs retirés (sans activité depuis 72 h) sortent des marges, pour le score comme pour le diagnostic des observateurs.
+- Flux :
+  - la part relayée ne porte plus que sur les 3 dernières heures complètes, et une diffusion compte si un relais de la région l'a relayée ;
+  - sans diffusion, seul le volume compte ;
+  - une heure complète sans aucun paquet capté rend le pilier indisponible : une coupure du flux n'est plus prise pour une panne régionale ;
+  - les références horaires ignorent ces heures.
+- Tableau de bord :
+  - la vue « Régions » a son onglet en mode Simple (elle n'était accessible qu'en mode Expert ou depuis l'accueil) ;
+  - les poids sont affichés après renormalisation ;
+  - les intervalles deviennent une « fourchette indicative à 90 % » ;
+  - le détail d'un pilier donne l'effectif efficace et la part d'historique ;
+  - « Sans score » remplace « Pas de réseau » ;
+  - les tendances régionales n'utilisent que les runs de même méthode ;
+  - cache du service worker v8.
+- **Rupture de série** : la méthode devient `hierarchical-paths`. Sur le rejeu du magasin local, le score national passe de 60,7 à 54,6 et la résilience de 78,3 à 69,3. Les alertes par zone redémarrent environ 30 h après le déploiement.
+
 ## 2.58.1 — Compute : les workers de confiance suivent les versions
 
 - Le coordinateur annonce aussi ses noyaux privés (entraînement de la couche apprise, planificateur, reconstruction de rue). Un worker de confiance resté sur une version antérieure demande sa mise à jour, au lieu de ne plus recevoir aucune tâche privée pendant que le site se rabat sur Modal.

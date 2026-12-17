@@ -60,7 +60,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `radio.py` | Calibration des récepteurs et modèle de lien censuré et hiérarchique |
 | `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens (ombrage Student-t des liens entendus, `scale_nodes`), puis un second étage sur les liens rue des discoveries et des échos `TX` MeshMapper (`street_stage`), avec un effet de rue par répéteur (`street_levels`). Voir [le modèle de production](modele-production.md) |
 | `remote.py` | Entraînement de la couche apprise dans un conteneur Modal (`"learned": {"remote": "modal"}`, application `deploy/digitalocean/modal_learned.py`), sur place si l'appel échoue |
-| `graph.py` | Topologie : Brandes, Tarjan (articulations, ponts), composantes, k-core, impact d'isolement |
+| `graph.py` | Brandes, Tarjan (articulations, ponts et composantes biconnexes), connectivité et redondance entre relais, k-core et impact d’isolement |
 | `clock.py` | Santé des horloges, à partir des horodatages signés des annonces (dérive, redémarrages) |
 | `history.py` | Disponibilité par répéteur sur 7 et 30 jours, pannes, MTBF, MTTR |
 | `coverage.py` | « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal |

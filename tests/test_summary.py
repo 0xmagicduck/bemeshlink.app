@@ -112,7 +112,7 @@ class TestReportSummary(unittest.TestCase):
                 self.assertIn('mode === "expert" ? "expert" : "simple"', script.group(1))
                 self.assertIn(f'data-for="simple" role="tab">', page)
                 self.assertIn(f"<span>{home}</span></button>", page)
-                self.assertEqual(len(re.findall(r'data-for="simple" role="tab"', page)), 6)
+                self.assertEqual(len(re.findall(r'data-for="simple" role="tab"', page)), 7)   # Regions included; the router drops it without areas
                 self.assertIn('id="tab-home"', page)
                 self.assertNotIn('id="tab-signal"', page)
 

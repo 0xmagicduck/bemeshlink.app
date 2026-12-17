@@ -15,7 +15,7 @@ WEIGHTS = {"liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "cover
 def rows(area, n, rng, **fixed):
     """n repeaters of ``area`` drawn from one distribution: provinces with no real difference."""
     return [{"area": area, "w": rng.uniform(0.2, 1.0), "serving": True, "up": True,
-             "liveness": rng.uniform(0.6, 1.0), "reliability": rng.uniform(0.7, 1.0),
+             "liveness": rng.uniform(0.6, 1.0), "reliability": rng.uniform(0.7, 1.0), "known7_h": 168.0,
              "resilience": rng.choice([0.3, 0.6, 0.7, 1.0]), "rf": rng.uniform(10, 90),
              "duty": rng.uniform(0.0, 0.03), **fixed} for _ in range(n)]
 
@@ -70,6 +70,41 @@ class TestShrinkage(unittest.TestCase):
 
 
 class TestComposite(unittest.TestCase):
+    def test_reliability_uses_known_repeater_hours_and_excludes_retired_rf(self):
+        data = rows("a", 3, random.Random(1), w=1.0, reliability=1.0, rf=60)
+        data[1].update(reliability=0.0, known7_h=1.0)
+        data[2].update(serving=False, w=10.0, reliability=0.0, rf=0)
+        direct = H.direct(data, 0.1)
+        self.assertAlmostEqual(direct["reliability"][0], 100 * 168 / 169)
+        self.assertAlmostEqual(direct["reliability"][2], 169**2 / (168**2 + 1))
+        self.assertEqual(direct["rf"][0], 60)
+        data[0].update(known7_h=0.0)
+        data[1].update(reliability=None)
+        self.assertNotIn("reliability", H.direct(data, 0.1))
+
+    def test_volume_alone_when_no_recent_floods(self):
+        self.assertEqual(H.continuity(0, None), 0)
+        self.assertEqual(H.continuity(0.4, None), 50)
+        self.assertEqual(H.continuity(1.0, 0.0), 70)
+        self.assertEqual(H.continuity(1.0, 1.0), 100)
+        self.assertIsNone(H.continuity(None, 1.0))
+
+    def test_partial_week_scales_the_weight_not_the_uptime(self):
+        data = rows("a", 3, random.Random(1), w=1.0, liveness=0.25, reliability=1.0, known7_h=84)
+        data[1].update(reliability=None, known7_h=0)
+        data[2].update(serving=False)
+        result = H.evaluate({"a": data}, {"a": None}, set(), {}, {}, {"liveness": 1, "reliability": 1}, 0.1)["a"]
+        self.assertEqual(result["pillars"]["reliability"]["history_share"], 0.25)
+        self.assertEqual(result["pillars"]["reliability"]["value"], 100)
+        self.assertEqual(result["value"], round(25 ** 0.8 * 100 ** 0.2, 1))
+
+    def test_borrowed_history_has_only_the_parents_observed_time(self):
+        out = wallonia(reliability=None, known7_h=0)
+        small = out["be-wlx"]["pillars"]["reliability"]
+        self.assertEqual(small["gamma"], 0)
+        self.assertEqual(small["n_eff"], 0)
+        self.assertEqual(small["history_share"], out["be-wal"]["pillars"]["reliability"]["history_share"])
+
     def test_composite_is_a_weighted_geometric_mean(self):
         p = lambda v, var=None: {"value": v, "var": var}
         self.assertAlmostEqual(H.composite({"a": p(100.0), "b": p(1.0)}, {"a": 1, "b": 1})[0], 10.0)
@@ -125,7 +160,7 @@ class TestBelgianInstance(unittest.TestCase):
         self.assertEqual(areas["be-wal"]["evidence"], "none")
         self.assertIn("outline", areas["be-vbr"])
         self.assertNotIn("outline", areas["be-vlg"])
-        self.assertEqual(rep["score"]["method"], "hierarchical")
+        self.assertEqual(rep["score"]["method"], "hierarchical-paths")
         liveness = next(p for p in rep["score"]["pillars"] if p["key"] == "liveness")
         expected = an._liveness_pillar(an.liveness(), an._report_importance(an._topo))[0]
         self.assertAlmostEqual(liveness["value"], round(expected, 1))
@@ -133,15 +168,27 @@ class TestBelgianInstance(unittest.TestCase):
     def test_score_history_keeps_area_scores_and_flags_a_sustained_drop(self):
         st, an, rep = self.run_be()
         ts = rep["meta"]["generated"]
-        old = '{"score_method":"hierarchical","areas":{"be-bru":80.0}}'
+        old = '{"score_method":"hierarchical-paths","areas":{"be-bru":80.0}}'
         st.conn.executemany("INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,?,?,?)",
                             [(ts - 2 * 86400 + i * 600, 70.0, "[]", old) for i in range(30)]
-                            + [(ts - 900, 60.0, "[]", '{"score_method":"hierarchical","areas":{"be-bru":40.0}}')])
+                            + [(ts - 900, 60.0, "[]", '{"score_method":"hierarchical-paths","areas":{"be-bru":40.0}}')])
         rep["areas"]["be-bru"].update(value=40.0, ci=[38.0, 42.0])
         persist(st, an, rep)
         self.assertEqual(rep["score"]["history"][-1]["areas"]["be-bru"], 40.0)
         self.assertEqual(rep["areas"]["be-bru"]["alert"]["baseline"], 80.0)
         self.assertIsNone(rep["areas"]["be-vbr"]["alert"])
+
+    def test_change_of_method_cannot_trigger_a_drop_or_a_delta(self):
+        st, an, rep = self.run_be()
+        ts = rep["meta"]["generated"]
+        old = '{"score_method":"hierarchical","areas":{"be-bru":90.0}}'
+        st.conn.executemany("INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,?,?,?)",
+                            [(ts - 2 * 86400 + i * 600, 90.0, "[]", old) for i in range(30)]
+                            + [(ts - 900, 50.0, "[]", '{"score_method":"hierarchical","areas":{"be-bru":40.0}}')])
+        rep["areas"]["be-bru"].update(value=40.0, ci=[38.0, 42.0])
+        persist(st, an, rep)
+        self.assertIsNone(rep["score"]["prev"])
+        self.assertIsNone(rep["areas"]["be-bru"]["alert"])
 
 
 if __name__ == "__main__":
