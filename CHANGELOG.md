@@ -4,6 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.55.1 — Tableau de bord
+
+- En mode simple, les trois chiffres clés précèdent la carte. Sur grand écran, le bilan régional accompagne le résumé en vue Plan. Sur mobile, la dernière réception dispose de sa propre ligne. L’onglet actif est surligné dans les deux modes.
+
 ## 2.55.0 — BBS : tableau d'affichage MeshCore, web et radio
 
 - Nouveau service séparé `bbs/` : un BBS en texte, lisible sur le web (terminal rétro en français, clavier et mobile) et par message direct MeshCore via une Heltec V3 en Companion USB (`meshcore_py`). Commandes radio `MENU`, `NEWS`, `READ`, `POST` avec confirmation explicite puis modération. L'écriture radio est ouverte à tous avec `BBS_RADIO_WRITERS=*` ou réservée à une liste de clés ; la modération se règle avec `BBS_MODERATION` (sans elle, publication dès le `OUI`, 10 messages par contact et 100 en tout par 24 h ; avec elle, 3 en attente par contact et 50 en tout). Commandes `METEO [ville]` (Open-Meteo, 13 villes belges) et `RSS [source] [page]` (titres MeshCore, RTBF Info, VRT NWS, filtrables par source), avec les onglets Météo et Flux sur le web. Réponses en message direct seulement, coupées à 150 octets, avec limites de débit, anti-doublons persistant et reconnexion sans rejeu.
