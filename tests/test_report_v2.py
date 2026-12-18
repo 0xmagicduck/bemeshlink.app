@@ -243,6 +243,15 @@ class TestReportV2(unittest.TestCase):
             elif 'retired' in (status.get(e['a']), status.get(e['b'])):
                 self.assertFalse(e['live'], e)
 
+    def test_bemesh_check_covers_regional_repeaters(self):
+        b = self.rep['bemesh']
+        repeaters = {n['pk'] for n in self.rep['nodes'] if n['region'] and n['type'] == 'repeater'}
+        self.assertTrue(repeaters)
+        self.assertEqual(set(b['nodes']), repeaters)
+        self.assertEqual(sum(b['summary'].values()), len(repeaters))
+        for a in b['nodes'].values():
+            self.assertEqual(a['checks']['location'][0], 'ok')
+
     def test_compact_nodes(self):
         for n in self.rep['nodes']:
             self.assertLess(len(json.dumps(n, separators=(',', ':'))), 1200, n['name'])
