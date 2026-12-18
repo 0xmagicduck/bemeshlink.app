@@ -35,6 +35,11 @@ class AssessTest(unittest.TestCase):
         self.assertEqual(set(states(r).values()), {"ok"})
         self.assertEqual(r["checks"]["advert_interval"][1], 47.0)
 
+    def test_clock_and_flood_max_do_not_set_the_verdict(self):
+        flood = [(k * 47 * H, 2, "be") for k in range(4)]
+        r = BM.assess(flood, zero_hop=1, direct=True, relays=100, deep=30, located=True, collision=None, clock="unset")
+        self.assertEqual((r["checks"]["clock"][0], r["checks"]["flood_max"][0], r["state"]), ("warn", "warn", "ok"))
+
     def test_old_defaults_warn(self):
         flood = [(k * 12 * H, 1, None) for k in range(10)]
         r = BM.assess(flood, zero_hop=40, direct=True, relays=100, deep=30, located=False, collision="dead", clock="unset")

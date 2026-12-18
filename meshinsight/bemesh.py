@@ -57,6 +57,7 @@ def assess(flood, zero_hop: int, direct: bool, relays: int, deep: int, located: 
         ("prefix", "warn" if collision else "ok", collision),
         ("clock", "unknown" if clock is None else "ok" if clock == "ok" else "warn", clock),
     ]
-    states = {s for _k, s, _v in checks}
+    # Shown but kept out of the verdict: clock is not a #BEmesh rule, flood_max is inferred from resolved paths.
+    states = {s for k, s, _v in checks if k not in ("clock", "flood_max")}
     return {"state": "warn" if "warn" in states else "ok" if "ok" in states else "unknown",
             "checks": {k: [s, v] for k, s, v in checks}}
