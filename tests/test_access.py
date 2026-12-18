@@ -297,8 +297,8 @@ class TestPublishedAccess(unittest.TestCase):
 
     def test_not_found_page_is_self_contained_and_links_home(self):
         page = render_404("Mesh <Belgique>")
-        self.assertIn('href="/"', page)
-        self.assertIn('href="/en"', page)
+        for path in ("", "nl", "en"):
+            self.assertIn(f'href="https://bemeshlink.app/{path}"', page)
         self.assertIn("Mesh &lt;Belgique&gt;", page)
         self.assertNotIn("<link rel=\"stylesheet\"", page)
 

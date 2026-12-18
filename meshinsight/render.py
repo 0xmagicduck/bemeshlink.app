@@ -377,8 +377,8 @@ def render_feedback(lang="fr", brand="BeMeshLink"):
 
 
 def render_404(brand="BeMeshLink"):
-    """The page Caddy serves for unknown paths: self-contained (the origin CSP allows inline styles only),
-    and light: system fonts rather than the embedded face."""
+    """The page Caddy (and GitHub Pages) serves for unknown paths: self-contained, with system fonts rather
+    than the embedded face. Links are absolute because a 404 can answer at any depth, on any host."""
     brand = html.escape(brand)
     return f"""<!DOCTYPE html>
 <html lang="fr">
@@ -396,10 +396,11 @@ main {{ max-width: 40rem; margin: 0 auto; padding: 0 var(--gutter) 48px; }}
 </head>
 <body>
 <main>
-  <header class="page-bar"><a class="page-brand" href="/"><img src="{icon_uri()}" width="36" height="36" alt=""><strong>{brand}</strong></a></header>
+  <header class="page-bar"><a class="page-brand" href="{PORTAL}"><img src="{icon_uri()}" width="36" height="36" alt=""><strong>{brand}</strong></a></header>
   <h1 class="page-title">Page introuvable</h1>
-  <p>Cette adresse ne mène nulle part. <a href="/">Retour à la carte du réseau</a>.</p>
-  <p lang="en">Page not found. <a href="/en" hreflang="en">Back to the network map</a>.</p>
+  <p>Cette adresse ne mène nulle part. <a href="{PORTAL}">Retour à la carte du réseau</a>.</p>
+  <p lang="nl">Pagina niet gevonden. <a href="{PORTAL}nl" hreflang="nl">Terug naar de netwerkkaart</a>.</p>
+  <p lang="en">Page not found. <a href="{PORTAL}en" hreflang="en">Back to the network map</a>.</p>
 </main>
 </body>
 </html>
