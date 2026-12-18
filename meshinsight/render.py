@@ -13,13 +13,78 @@ from .api import MCP_PATH, PREFIX, openapi
 from .belgium import PORTAL
 
 WEB = Path(__file__).with_name("web")
+# Map libraries the dashboard loads on demand, served beside index.html (cli.py copies them):
+# MapLibre's CSP build runs its worker from a file, as the production policy allows no blob: worker.
+MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/maplibre-gl-5.24.2-csp-worker.js",
+              "pmtiles": "vendor/pmtiles-4.5.0.js"}
 
 
-def theme_css() -> str:
+def theme_css(font: bool = True) -> str:
     """Shared tokens and base rules, with the Geologica face (SIL OFL, web/vendor) embedded so
-    every page stays a single file."""
-    font = base64.b64encode((WEB / "vendor" / "geologica.woff2").read_bytes()).decode("ascii")
-    return (WEB / "theme.css").read_text(encoding="utf-8").replace("__GEOLOGICA__", font)
+    every page stays a single file. The dashboard sets its own faces (fonts_css) and leaves it out."""
+    css = (WEB / "theme.css").read_text(encoding="utf-8")
+    if not font:
+        return re.sub(r"@font-face \{[^}]*\}\s*", "", css, count=1)
+    return css.replace("__GEOLOGICA__", base64.b64encode((WEB / "vendor" / "geologica.woff2").read_bytes()).decode("ascii"))
+
+
+# The dashboard's two voices (SIL OFL, subset to Latin, web/vendor): Source Serif 4 for titles, names
+# and prose (a text cut with weights 400-620 and a display cut for large sizes), B612 Mono, drawn for
+# cockpit displays, for every figure, key and time. In the mono, U+202F (the fr-BE thousands
+# separator), U+2009, the comma and the full stop are narrowed so a grouped figure reads as one number.
+FONTS = (("Atlas Text", "source-serif-4-text.woff2", "400 620"), ("Atlas Display", "source-serif-4-display.woff2", "520"),
+         ("Atlas Mono", "b612-mono.woff2", "400"))
+
+
+def fonts_css() -> str:
+    return "".join(
+        f'@font-face{{font-family:"{family}";src:url(data:font/woff2;base64,'
+        f'{base64.b64encode((WEB / "vendor" / name).read_bytes()).decode("ascii")}) format("woff2");'
+        f"font-weight:{weight};font-style:normal;font-display:swap}}" for family, name, weight in FONTS)
+
+
+def _figure(value, french, digits=0):
+    """A figure as the dashboard's Intl formatter writes it (fr-BE groups with U+202F)."""
+    if value is None:
+        return "—"
+    text = f"{value:,.{digits}f}"
+    return text.replace(",", "\u202f").replace(".", ",") if french else text
+
+
+def _percent(value, french):
+    if value is None:
+        return "—"
+    whole = int(value * 100 + 0.5)
+    return f"{whole}\u202f%" if french else f"{whole}%"
+
+
+HOME_LEVELS = {"ok": "Working well", "warn": "Some problems", "bad": "Badly disrupted"}
+
+
+def _home_first_paint(report, messages, french):
+    """The title block and findings of the home view, written into the page so they paint before the
+    report (several MB) has arrived and been parsed; 50-home.js redraws them with the same figures."""
+    tr = lambda text: html.escape(messages.get(text, text))
+    s = report.get("summary") or {}
+    level = s.get("level") if s.get("level") in HOME_LEVELS else "warn"
+    people = s.get("coverage_people")
+    findings = "".join(
+        f'<li class="finding is-{"critical" if p.get("severity") == "critical" else "warning"}"><details><summary>'
+        f'<span class="finding-mark" aria-hidden="true"></span><span class="finding-title">'
+        f'{html.escape(p.get("simple_title_fr" if french else "simple_title") or "")}</span></summary></details></li>'
+        for p in s.get("problems") or [])
+    if s and not findings:
+        findings = (f'<li class="finding is-good"><b>{tr("Nothing needs attention")}</b>'
+                    f'<p>{tr("No problem that concerns everyone right now.")}</p></li>')
+    return {
+        "__HOME_LEVEL__": level,
+        "__HOME_STATE__": tr(HOME_LEVELS[level]) if s else "",
+        "__HOME_UP__": _figure(s.get("repeaters_up"), french),
+        "__HOME_IN_SERVICE__": _figure(s.get("repeaters_in_service"), french),
+        "__HOME_COVERAGE__": _percent(people if people is not None else s.get("coverage_share"), french),
+        "__HOME_RELAYS__": _figure(s.get("relays_1h"), french),
+        "__HOME_FINDINGS__": findings,
+    }
 
 
 def icon_uri() -> str:
@@ -113,7 +178,9 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__COMPUTE__": str(m.get("compute_s", "")),
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": "manifest.webmanifest" if french else "manifest.en.webmanifest",
-        "__THEME_CSS__": theme_css(),
+        "__MAP_ASSETS__": html.escape(json.dumps(MAP_ASSETS)),
+        "__FONTS_CSS__": fonts_css(),
+        "__THEME_CSS__": theme_css(font=False),
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
         "__CSS__": css,
         "__LEAFLET_CSS__": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
@@ -121,6 +188,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__TRANSLATIONS__": _script_json(messages),
         "__JS__": js.replace("</script", "<\\/script"),
         "__DATA__": data,
+        **_home_first_paint(report, messages, french),
     }
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
     out = re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)

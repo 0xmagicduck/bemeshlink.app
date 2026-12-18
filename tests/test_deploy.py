@@ -4,6 +4,7 @@ from pathlib import Path
 
 from meshinsight.api import forwarded_client
 from meshinsight.belgium import DOMAIN, REGIONS
+from meshinsight.render import MAP_ASSETS, WEB
 
 DEPLOY = Path(__file__).resolve().parent.parent / "deploy" / "digitalocean"
 
@@ -27,6 +28,14 @@ class RelayCaddyfileTest(unittest.TestCase):
         text = (DEPLOY / "Caddyfile.home").read_text(encoding="utf-8")
         self.assertIn("default_bind 10.77.0.2", text)
         self.assertIn(f"http://brumesh.{DOMAIN} {{", text)
+
+    def test_dashboard_loads_its_map_library_from_the_origin(self):
+        text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
+        self.assertRegex(text, r"@public path [^\n]* /vendor/\* /tiles/\*")
+        self.assertIn("script-src 'self' 'unsafe-inline';", text)
+        self.assertIn("worker-src 'self';", text)        # MapLibre's CSP build: a worker file, never blob:
+        for path in MAP_ASSETS.values():
+            self.assertTrue((WEB / path).is_file(), path)
 
     def test_origin_trusts_the_relay_for_the_visitor_address(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")

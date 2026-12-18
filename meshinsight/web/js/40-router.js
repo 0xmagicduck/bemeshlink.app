@@ -4,18 +4,22 @@
   // Two modes share the URLs: Simple (default) shows plain-language panels, Expert every model.
   // A view that only exists in Expert switches to it, with a notice and a way back.
   const VIEWS = {
-    home, overview, relays: relaysView, repeaters, map: mapView, join: joinView, help: helpView,
+    home, overview, repeaters, map: mapView, join: joinView, help: helpView,
     radio: () => { radioView(); signalView(); }, planner: plannerView, wardrive: wardriveView, traffic: trafficView,
     validation: assuranceView, observers: observersView, quality: qualityView, packets: packetsView, regions: regionsView,
   };
-  const PANELS = { overview: { simple: "home", expert: "overview" }, repeaters: { simple: "relays", expert: "repeaters" } };
+  const PANELS = { overview: { simple: "home", expert: "overview" } };
+  // what a panel stands on: "map" floats its instruments over the atlas, "dock" lays a paper sheet
+  // beside it, "sheet" covers it (the atlas then stops drawing)
+  const SURFACE = { home: "map", map: "map" };
+  const surfaceOf = (panel) => SURFACE[panel] || (panel === "repeaters" && mode === "simple" ? "dock" : "sheet");
   const ALIASES = { signal: "radio", method: "help", home: "overview", relays: "repeaters" };
   const EXPERT_ONLY = new Set(["validation", "packets", "traffic", "radio", "planner", "observers", "quality"]);
   // per-area scores exist only on a Belgian instance with areas below it
   const AREAS = Object.keys(D.areas || {}).length > 0;
   if (!AREAS) document.querySelectorAll('nav.tabs [data-tab="regions"]').forEach((b) => b.remove());
   const ROUTES = new Set(["overview", "repeaters", "map", "join", "help", "wardrive", ...EXPERT_ONLY, ...(AREAS ? ["regions"] : [])]);
-  const MODE_AWARE = new Set(["map"]);          // one panel, drawn differently per mode
+  const MODE_AWARE = new Set(["map", "repeaters"]);   // one panel, drawn differently per mode
   const route = { view: "overview", params: {}, node: null };
   const drawn = {};          // panel -> what it was drawn with
   const allTabs = [...document.querySelectorAll("nav.tabs button")];
@@ -40,8 +44,7 @@
     return "#" + view + (q.toString() ? "?" + q : "");
   }
   function syncLanguage() {
-    const language = $("#language");
-    if (language) language.hash = location.hash.replace(/^#/, "");
+    for (const language of document.querySelectorAll("#language, .menu-language")) language.hash = location.hash.replace(/^#/, "");
   }
   // keep a view's own state (filters, sort, layers) in the URL without a new history entry
   function setParams(patch) {
@@ -57,7 +60,7 @@
     syncLanguage();
   }
   function navigate(view, params = {}, replace = false) {
-    if (view !== route.view) window.scrollTo(0, 0);
+    if (view !== route.view) { window.scrollTo(0, 0); $("#workspace").scrollTop = 0; }
     history[replace ? "replaceState" : "pushState"](null, "", hashFor(view, params));
     applyRoute();
   }
@@ -90,6 +93,10 @@
       b.tabIndex = selected ? 0 : -1;
     }
     const entering = !$(`#tab-${panel}`).classList.contains("active");
+    const surface = surfaceOf(panel);
+    $(".dashboard-shell").dataset.surface = surface;
+    $(".dashboard-shell").dataset.panel = panel;
+    if (entering) $("#workspace").scrollTop = 0;
     for (const p of document.querySelectorAll("main > .panel")) p.classList.toggle("active", p.id === `tab-${panel}`);
     const activeTab = visibleTabs().find((b) => b.dataset.tab === id);
     const viewLabel = (activeTab || allTabs.find((b) => b.dataset.tab === id))?.textContent.trim();
@@ -100,15 +107,9 @@
       drawn[panel] = key;
       VIEWS[panel]();
     }
-    if (entering && Element.prototype.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const blocks = Array.from($(`#tab-${panel}`).children).slice(0, 4);
-      blocks.forEach((block, i) => Atlas.animate(block, {
-        opacity: [0.35, 1], transform: ["translateY(7px)", "none"],
-      }, { duration: 0.32, delay: i * 0.055, ease: "easeOut" }));
-    }
-    if (id === "map" && LMAP) LMAP.invalidateSize();
+    if (surface === "sheet") atlasHide();
+    else atlasShow(panel);
     if (id === "planner" && PMAP) PMAP.invalidateSize();
-    if (panel === "home" && HMAP) HMAP.invalidateSize();
     activeTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
     syncLanguage();
   }

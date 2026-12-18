@@ -252,7 +252,7 @@ class TestPublishedAccess(unittest.TestCase):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
-            self.assertIn(f'<html lang="{lang}">', page)
+            self.assertIn(f'<html lang="{lang}" class="atlas">', page)
             self.assertIn(f'>{tab}</button>', page)
             self.assertIn(f'href="{target}"', page)
             self.assertIn(f'href="{api_path}">API</a>', page)

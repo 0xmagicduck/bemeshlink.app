@@ -1,7 +1,7 @@
   // ---------------------------------------------------------- can I connect here?
   // reachAt (30-models.js) runs on the report's own radio model and terrain: the position stays in
   // this browser. It is neither sent anywhere nor written into the address.
-  let REACH, reachLast = null, reachLayer = null;
+  let REACH, reachLast = null;
   const DEVICE_LABEL = { street: tr("In the street"), window: tr("At a window"), roof: tr("On the roof") };
   const TOWARDS = {
     N: tr("to the north"), NE: tr("to the north-east"), E: tr("to the east"), SE: tr("to the south-east"),
@@ -48,20 +48,7 @@
       ${outside ? `<p class="note">${esc(tr("This point is outside the analysed region, where repeaters are less well known: the estimate is rough."))}</p>` : ""}
       <div class="reach-devices" role="group" aria-label="${esc(tr("Chance by device"))}">${tiles}</div>
       ${best}`;
-    drawReach();
-  }
-  // a pin at the point and dashed lines to the repeaters most likely to answer
-  function drawReach() {
-    if (!LMAP || !reachLast) return;
-    if (!reachLayer || !LMAP.hasLayer(reachLayer)) reachLayer = L.layerGroup().addTo(LMAP);
-    reachLayer.clearLayers();
-    const R = reachModel(), [lat, lon] = reachLast.point;
-    const where = new Map(R.nodes.map((n) => [n.pk, [n.lat, n.lon]]));
-    for (const b of reachLast.r.best) {
-      if (where.has(b.pk)) L.polyline([[lat, lon], where.get(b.pk)], { color: cssv("--s1"), weight: 1.5 + 3 * b.p, opacity: 0.9, dashArray: "6 5", interactive: false }).addTo(reachLayer);
-    }
-    L.circleMarker([lat, lon], { radius: 9, color: cssv("--surface"), weight: 3, fillColor: cssv("--s1"), fillOpacity: 1, interactive: false }).addTo(reachLayer)
-      .bindTooltip(`<b>${pct(reachLast.r.p)}</b> · ${esc(verdict(reachLast.r.p))}`, { permanent: true, direction: "top", offset: [0, -10], className: "mi-tip reach-tip" });
+    atlasReach(reachLast);
   }
   $("#reach-device").addEventListener("change", () => { if (reachLast) reachCheck(...reachLast.point); });
   $("#reach-result").addEventListener("click", (ev) => {
@@ -79,7 +66,7 @@
     reachMessage(tr("Looking for your position…"));
     navigator.geolocation.getCurrentPosition((pos) => {
       const { latitude: lat, longitude: lon } = pos.coords;
-      if (LMAP) LMAP.setView([lat, lon], Math.max(LMAP.getZoom(), 13));
+      atlasCenter(lat, lon, 12.5);
       reachCheck(lat, lon);
     }, () => reachMessage(tr("Your position is not available (permission refused or no signal). Tap the map instead.")),
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });

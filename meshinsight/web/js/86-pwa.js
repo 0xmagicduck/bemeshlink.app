@@ -28,6 +28,10 @@
     freshness.seen = (ts) => {
       if (!Number.isFinite(ts) || (gen !== null && ts <= gen)) return;
       gen = ts;
+      // one blink of the status dot per newer reception (CSS: .age.seen)
+      el.classList.remove("seen");
+      void el.offsetWidth;
+      el.classList.add("seen");
       const date = new Date(gen * 1000);
       t.textContent = date.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
       t.dateTime = t.title = date.toISOString();

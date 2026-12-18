@@ -1,6 +1,20 @@
   // ----------------------------------------------------------- repeater detail
+  // A record docked beside the atlas (a sheet from the bottom on phones), not a modal: the map
+  // stays live, flies to the repeater and rings its links, and another repeater opens in place.
   const drawer = $("#drawer");
-  drawer.addEventListener("close", leaveNode);
+  let drawerOpener = null;
+  drawer.addEventListener("close", () => {
+    atlasFocus(null);
+    leaveNode();
+    if (drawerOpener?.isConnected) drawerOpener.focus({ preventScroll: true });
+    drawerOpener = null;
+  });
+  // Escape closes it from anywhere, unless a menu, the search or a pinned tooltip takes it first
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || !drawer.open || ev.defaultPrevented) return;
+    if (!$("#menu-list").hidden || $("#search")?.open || !$("#tip").hidden) return;
+    drawer.close();
+  });
   function closeNodePanel() {
     if (drawer.open) drawer.close();
   }
@@ -8,7 +22,7 @@
   // history.json is fetched once, the first time a repeater is opened (about 50 KB).
   let HISTORY = null;
   const loadHistory = () => (HISTORY ||= fetch("history.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
-  const dayClass = (v) => (v === null || v === undefined ? "d-none" : v >= 0.99 ? "d-ok" : v >= 0.9 ? "d-mostly" : v >= 0.5 ? "d-part" : "d-bad");
+  const dayClass = (v) => (v === null || v === undefined ? "d-none" : v >= 0.99 ? "d-ok" : v >= 0.5 ? "d-part" : "d-bad");
   const HOUR_STATUS = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
   function span(seconds) {
     if (seconds < 3600) return tr`${fmt(seconds / 60, 0)} min`;
@@ -27,11 +41,11 @@
     const iso = (i) => { const d = new Date(base); d.setDate(base.getDate() + i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
     const cells = days.map((v, i) => {
       const text = `${dayLabel(iso(i))}: ${v === null ? tr("no record") : pct(v, v > 0.99 && v < 1 ? 1 : 0)}`;
-      return `<li class="day ${dayClass(v)}" title="${esc(text)}"><span class="sr">${esc(text)}</span></li>`;
+      return `<li class="day ${dayClass(v)}" style="--v:${v ?? 0}" title="${esc(text)}"><span class="sr">${esc(text)}</span></li>`;
     }).join("");
     return `<ol class="days" aria-label="${esc(tr("Availability per day over 30 days"))}">${cells}</ol>
       <div class="axis-row"><span>${esc(dayLabel(iso(0), { day: "numeric", month: "short" }))}</span><span>${esc(tr("today"))}</span></div>
-      <div class="legend"><span><i class="d-ok"></i>${esc(tr("99% or more"))}</span><span><i class="d-mostly"></i>${esc(tr("90 to 99%"))}</span><span><i class="d-part"></i>${esc(tr("50 to 90%"))}</span><span><i class="d-bad"></i>${esc(tr("under 50%"))}</span><span><i class="d-none"></i>${esc(tr("no record"))}</span></div>`;
+      <div class="legend days-key"><span>${esc(tr("Bar height: share of the day in service"))}</span><span><i class="d-ok"></i>${esc(tr("99% or more"))}</span><span><i class="d-part"></i>${esc(tr("50 to 99%"))}</span><span><i class="d-bad"></i>${esc(tr("under 50%"))}</span><span><i class="d-none"></i>${esc(tr("no record"))}</span></div>`;
   }
   function hoursHtml(hours, generated, tz) {
     const last = Math.floor(generated / 3600), first = last - hours.length + 1;
@@ -47,7 +61,7 @@
     const body = [...rows.entries()].slice(-7).map(([day, cells]) => `<div class="hrow"><span>${esc(dayLabel(day, { weekday: "short", day: "numeric" }))}</span>${cells.map((c) =>
       `<i${HOUR_STATUS[c] ? ` style="background:var(${st(HOUR_STATUS[c]).color})"` : ""}></i>`).join("")}</div>`).join("");
     return `<div class="hours" role="img" aria-label="${esc(tr`Hour by hour over 7 days. ${summary || tr("no record")}`)}">${body}
-      <div class="hrow axis"><span></span>${[0, 6, 12, 18].map((h) => `<b style="grid-column:${h + 2}">${h} h</b>`).join("")}</div></div>`;
+      <div class="hrow axis"><span></span>${[0, 3, 6, 9, 12, 15, 18, 21].map((h) => `<b style="grid-column:${h + 2}">${h}</b>`).join("")}</div></div>`;
   }
   function heatHtml(heat) {
     const monday = new Date("2026-01-05T12:00:00");
@@ -95,24 +109,28 @@
   function renderNode(pk) {
     const n = NODES.get(pk);
     const dr = drawer;
-    if (!dr.open) dr.showModal();
+    if (!dr.open) {
+      drawerOpener = document.activeElement !== document.body ? document.activeElement : null;
+      dr.show();
+    }
+    dr.scrollTop = 0;
+    atlasFocus(NODES.has(pk) ? pk : null);
     if (!n) {
       const o = OBS.get(pk);
-      dr.innerHTML = tr`<button class="btn close" id="dclose">Close</button><h2>${esc(o ? o.name : pk.slice(0, 12))}</h2><p class="muted">Not a regional repeater in this window.</p>`;
+      dr.innerHTML = tr`<header class="record-head"><h2 id="drawer-title">${esc(o ? o.name : pk.slice(0, 12))}</h2><button class="btn icon close" id="dclose" aria-label="Close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><p class="muted">Not a regional repeater in this window.</p>`;
     } else {
       const link = D.meta.node_link_template ? D.meta.node_link_template.replace("{pubkey}", encodeURIComponent(pk)) : null;
       const why = n.basis === "packets" ? tr`Last relay ${ago(n.gap_h)} ago; that silence spans ${fmt(n.expected_missing, 1)} of its typical gaps (measured in packets captured by the observers that usually hear it).` : n.basis === "advert-only" ? tr("No relay seen in the window, but a recent advert.") : tr("No evidence in the window.");
-      const avail = (v) => (v === null || v === undefined ? "—" : pct(v, v > 0.99 && v < 1 ? 1 : 0));
-      dr.innerHTML = tr`<button class="btn close" id="dclose">Close</button>
-        <h2>${esc(n.name)}</h2><div class="mono">${esc(pk)}</div>
-        <div class="node-state">${pill(n.status)} <span class="muted" data-for="expert">${tr("P(alive)")} ${fmt(n.p_alive, 3)}</span></div>
+      dr.innerHTML = tr`<header class="record-head"><h2 id="drawer-title">${esc(n.name)}</h2><button class="btn icon close" id="dclose" aria-label="Close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <p class="record-key">${esc(pk)}</p>
+        <p class="node-state" data-s="${esc(n.status)}">${glyph(n.status, 14)}<b>${esc(st(n.status).label)}</b><span class="muted" data-for="expert">${tr("P(alive)")} <data value="${n.p_alive}">${fmt(n.p_alive, 3)}</data></span></p>
         <p class="node-story">${esc(relayStory(n))}</p>
-        <div class="node-facts">
-          <div><span>Available, last 7 days</span><b>${avail(n.up7)}</b></div>
-          <div><span>Last 30 days</span><b>${avail(n.up30)}</b></div>
-          <div><span>Outages in 30 days</span><b>${n.incidents30 ?? "—"}</b></div>
-          <div><span>Last relay</span><b>${ago(n.gap_h)}</b></div>
-        </div>
+        <dl class="node-facts">
+          <div><dt>Available, last 7 days</dt><dd>${avail(n.up7)}</dd></div>
+          <div><dt>Last 30 days</dt><dd>${avail(n.up30)}</dd></div>
+          <div><dt>Outages in 30 days</dt><dd>${n.incidents30 ?? "—"}</dd></div>
+          <div><dt>Last relay</dt><dd>${ago(n.gap_h)}</dd></div>
+        </dl>
         <section class="node-section"><h3>Availability</h3><div id="d-hist"><p class="muted">${tr("Loading the availability record…")}</p></div></section>
         <details class="node-more"${mode === "expert" ? " open" : ""}><summary>${tr("All measurements")}</summary>
         <p class="muted small">${esc(why)}</p>
@@ -150,7 +168,8 @@
       ], (NEIGH.get(pk) || []).slice().sort((x, y) => y.w - x.w).slice(0, 25), { sort: "w", onClick: (k) => NODES.has(k) && openNode(k) });
     }
     $("#dclose").onclick = () => dr.close();
-    $("#dclose").focus();
+    dr.setAttribute("aria-labelledby", "drawer-title");
+    $("#dclose").focus({ preventScroll: true });
     $("#dcopy")?.addEventListener("click", async (ev) => {
       const url = location.href;
       try { await navigator.clipboard.writeText(url); ev.target.textContent = tr("Link copied"); }

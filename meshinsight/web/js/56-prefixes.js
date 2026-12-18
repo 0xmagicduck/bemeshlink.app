@@ -98,6 +98,7 @@
     if (!X) { card.hidden = true; return; }
     card.hidden = false;
     if (!XMAP) {
+      leaflet();
       XMAP = newMap($("#px-map"));
       addTiles(XMAP, $("#px-map"));
       const R = D.meta.region;

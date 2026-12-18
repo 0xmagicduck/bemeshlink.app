@@ -4,6 +4,27 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.60.0 — Tableau de bord : atlas cartographique, carte MapLibre en plein écran et tableau des répéteurs
+
+- Carte :
+  - l'accueil, la vue « Carte » et la vue « Répéteurs » partagent une seule carte en plein écran, MapLibre GL 5.24.2 (WebGL) chargée seulement sur ces vues ; Leaflet reste le repli sans WebGL ou en `file:` (et donc pour `meshinsight serve` tant que Caddy ne sert pas `/vendor/`) ;
+  - fond de carte PMTiles belge auto-hébergé (`tiles/belgium.pmtiles`, construit par `scripts/build_basemap.sh`, non versionné) ; à défaut, tuiles OpenStreetMap désaturées ;
+  - chaque répéteur a un symbole par état (rond plein, losange, triangle, croix, cercle vide) ; une onde dont la cadence suit ses relais de la dernière heure (échelle logarithmique) ; rien ne bouge en mouvement réduit, onglet masqué ou bouton pause ;
+  - ouvrir une fiche centre la carte sur le nœud, assombrit le reste et trace ses liaisons ; survoler une ligne du tableau désigne le répéteur sur la carte, et les filtres du tableau filtrent la carte ;
+  - la couverture prédite est dessinée en trois classes (80, 50 et 20 %) au lieu d'un dégradé ; le cercle de 152 km disparaît.
+- Accueil :
+  - un cartouche donne l'état, les répéteurs en service, les habitants couverts, les relais de l'heure avec leurs 24 dernières heures, l'état par région, les paramètres radio et « À surveiller », sans répéter les mêmes chiffres ;
+  - les chiffres et les titres « À surveiller » sont écrits par `render.py` : ils s'affichent avant la lecture du rapport (LCP mesuré à 0,36 s en 4G simulée, contre 2,96 s).
+- Répéteurs :
+  - un tableau de précision, problèmes en tête : état (symbole et libellé), dernier relais, relais 24 h en barres horaires, disponibilité 7 jours ; le mode Expert ajoute le rythme habituel, la dernière heure et les colonnes du modèle ;
+  - les puces de filtre donnent le compte de chaque état ; sur téléphone, chaque ligne tient sur deux rangs.
+- Fiche d'un nœud : elle ne bloque plus la page (`dialog.show()`), se ferme avec Échap et rend le focus ; la hauteur des barres de disponibilité donne la part du jour en service, avec une classe « 50 à 99 % » ; les heures ont un repère toutes les 3 heures.
+- Présentation :
+  - une couche de jetons documentée en tête de `style.css` (papier, encre, vert, brun, bleu, signal ; échelle typographique ; espacements ; mouvement), en clair et en sombre, contrastes AA mesurés ;
+  - polices auto-hébergées et intégrées à la page : Source Serif 4 (texte et titres, OFL) et B612 Mono (données, OFL, espaces fines resserrées pour les nombres français) ;
+  - filets plutôt que cartes, sans ombres ni dégradés ; sur téléphone, une barre d'onglets en bas en mode Simple et un en-tête d'une ligne.
+- Service : Caddy sert `/vendor/` et `/tiles/`, et la CSP autorise les scripts du site et les tuiles OSM ; `cli.py` copie MapLibre et PMTiles à côté de la page.
+
 ## 2.59.0 — Score : résilience mesurée sur les chemins observés, fiabilité pondérée par l'historique connu
 
 - Résilience :

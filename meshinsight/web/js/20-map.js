@@ -1,4 +1,16 @@
   // --------------------------------------------------------------- map helpers
+  // Leaflet ships inside the page as inert text and runs the first time a view needs it: pages
+  // that never open a Leaflet view skip parsing its 147 KB.
+  function leaflet() {
+    const source = $("#leaflet-source");
+    if (!window.L && source) {
+      const run = document.createElement("script");
+      run.textContent = source.textContent;
+      document.head.appendChild(run);
+      source.remove();
+    }
+    return !!window.L;
+  }
   function shapeSvg(shape, col, ring, size = 16) {
     // status is carried by shape as well as colour (colour-blind safe), drawn in a 16 px box
     const c = 8;

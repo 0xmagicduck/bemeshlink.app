@@ -1,54 +1,68 @@
   // ---------------------------------------------------------------- simple home
+  // A title block over the atlas, like the cartouche of a printed map: the area, its state, three
+  // readings and what needs attention. render.py writes the same figures into the page so they
+  // show before the report is parsed; this redraws them with their notes.
   const LEVEL = {
-    ok: { label: tr("Working well"), color: "--good" },
-    warn: { label: tr("Some problems"), color: "--warning" },
-    bad: { label: tr("Badly disrupted"), color: "--critical" },
+    ok: { label: tr("Working well"), status: "up" },
+    warn: { label: tr("Some problems"), status: "uncertain" },
+    bad: { label: tr("Badly disrupted"), status: "down" },
   };
-  let HMAP = null;
   function home() {
     const S = D.summary;
     $("#home-findings").hidden = !S;
     if (!S) {
-      $("#home-status").innerHTML = emptyNote(tr("No summary in this report."));
-      homeMap();
-      homeView();
+      $("#home-state").textContent = tr("No summary in this report.");
+      $("#home-kpis").innerHTML = "";
+      homeStageSwitch();
       return;
     }
-    const level = LEVEL[S.level] || LEVEL.warn;
-    $("#home-status").innerHTML = `<span class="health-state" style="--health:var(${level.color})"><i class="beacon" aria-hidden="true"></i>${esc(level.label)}</span>
-      <p class="home-sentence">${esc(french ? S.sentence_fr : S.sentence)}</p>${homeAreas(S.areas)}
-      <a class="btn primary check-coverage" href="#map?reach=1"><svg class="ui-icon" aria-hidden="true"><use href="#i-planner"/></svg>${esc(tr("Check my coverage"))}</a>`;
-    // Ratios use a fixed full circle. Traffic uses one bar per report hour.
-    function chart(icon) {
-      if (icon === "traffic") {
-        const series = D.traffic?.series?.region_relays || [];
-        if (!series.length) return "";
-        const peak = Math.max(1, ...series);
-        return `<span class="hour-bars" role="img" aria-label="${esc(tr("Hourly relays"))}" title="${esc(tr("Hourly relays"))}">${series.map(v => `<i style="height:${100 * v / peak}%"></i>`).join("")}</span>`;
-      }
-      const ratio = icon === "repeaters" ? S.repeaters_up / S.repeaters_in_service : S.coverage_people ?? S.coverage_share;
-      if (!Number.isFinite(ratio)) return "";
-      return `<span class="metric-ring" aria-hidden="true" style="--ratio:${ratio}"><svg class="ui-icon"><use href="#i-${icon}"/></svg></span>`;
-    }
-    const big = (icon, label, value, note) => `<div class="kpi home-kpi" data-metric="${icon}">
-      <div class="v">${value}${chart(icon)}</div><div class="k">${label}</div><div class="n">${esc(note)}</div></div>`;
+    const level = LEVEL[S.level] ? S.level : "warn";
+    const state = $("#home-state");
+    state.dataset.level = level;
+    state.innerHTML = `${glyph(LEVEL[level].status, 14)}<span>${esc(LEVEL[level].label)}</span>`;
+    const readout = (label, figure, note, extra = "") => `<div class="readout"><dt>${label}</dt><dd class="figure">${figure}</dd><dd class="readout-note">${note}</dd>${extra}</div>`;
+    const people = S.coverage_people != null;
     $("#home-kpis").innerHTML = [
-      big("repeaters", `${term("repeater", tr("Repeaters"))} ${esc(tr("in service"))}`,
-        `${fmt(S.repeaters_up, 0)} <span class="metric-total">/ ${fmt(S.repeaters_in_service, 0)}</span>`,
-        S.repeaters_down ? tr`${S.repeaters_down} probably down · ${S.repeaters_uncertain} quieter than usual` : S.repeaters_uncertain ? tr`${S.repeaters_uncertain} quieter than usual` : tr("All the others work normally")),
+      readout(`${term("repeater", tr("Repeaters"))} ${esc(tr("in service"))}`, `${fmt(S.repeaters_up, 0)}<small>/ ${fmt(S.repeaters_in_service, 0)}</small>`,
+        esc(S.repeaters_down ? tr`${S.repeaters_down} probably down, ${S.repeaters_uncertain} quieter than usual` : S.repeaters_uncertain ? tr`${S.repeaters_uncertain} quieter than usual` : tr("All the others work normally"))),
       // residents first where the population grid covers the area: people, not fields, carry radios
-      S.coverage_people != null
-        ? big("coverage", term("coverage", tr("Residents covered")), pct(S.coverage_people), tr`Live where a handheld in the street reaches the mesh · ${pct(S.coverage_share)} of the area`)
-        : big("coverage", term("coverage", tr("Estimated coverage")), pct(S.coverage_share), S.coverage_scope === "inside" ? tr("Share of the area where a handheld in the street reaches the mesh") : tr("For a handheld radio at street level")),
-      big("traffic", esc(tr("Relays in the last hour")), compact(S.relays_1h), tr("By the repeaters of the mesh")),
+      readout(term("coverage", people ? tr("Residents covered") : tr("Estimated coverage")), pct(people ? S.coverage_people : S.coverage_share),
+        esc(people ? tr`${pct(S.coverage_share)} of the area, for a handheld in the street` : tr("For a handheld radio at street level"))),
+      readout(esc(tr("Relays in the last hour")), fmt(S.relays_1h, 0), esc(tr("By the repeaters of the mesh")), hourBars()),
     ].join("");
-    $("#home-problems").innerHTML = S.problems.length ? S.problems.map((p, index) => `<li class="home-finding ${p.severity === "critical" ? "is-critical" : "is-warning"}">
-      <details${index === 0 ? " open" : ""}><summary><span class="finding-mark" aria-hidden="true">!</span>${esc(french ? p.simple_title_fr : p.simple_title)}</summary>
-      <div class="finding-body"><p>${esc(french ? p.action_fr : p.action)}</p>${p.nodes.length ? `<div class="finding-links">${p.nodes.slice(0, 6).map((pk) => `<button type="button" class="nlink tag" data-pk="${esc(pk)}">${esc(nameOf(pk))}</button>`).join(" ")}</div>` : ""}</div></details></li>`).join("")
-      : `<li class="home-finding is-good"><b>${esc(tr("Nothing needs attention"))}</b><p>${esc(tr("No problem that concerns everyone right now."))}</p></li>`;
+    $("#home-areas").innerHTML = homeAreas(S.areas);
+    $("#home-radio").innerHTML = radioSheet();
+    // the findings render.py wrote stay in place and only gain their bodies: the titles are the
+    // largest text of the first paint, and redrawing them would repaint it once the report is read
+    const list = $("#home-problems"), title = (p) => (french ? p.simple_title_fr : p.simple_title);
+    const body = (p) => `<div class="finding-body"><p>${esc(french ? p.action_fr : p.action)}</p>${p.nodes.length ? `<ul class="finding-links">${p.nodes.slice(0, 6).map((pk) => `<li><button type="button" class="nlink" data-pk="${esc(pk)}">${glyph(NODES.get(pk)?.status || "idle", 11)}${esc(nameOf(pk))}</button></li>`).join("")}</ul>` : ""}</div>`;
+    const painted = [...list.children];
+    if (S.problems.length && painted.length === S.problems.length && painted.every((li, i) => li.querySelector(".finding-title")?.textContent === title(S.problems[i]))) {
+      painted.forEach((li, i) => { li.querySelector(".finding-body")?.remove(); li.querySelector("details").insertAdjacentHTML("beforeend", body(S.problems[i])); });
+    } else {
+      list.innerHTML = S.problems.length ? S.problems.map((p) => `<li class="finding ${p.severity === "critical" ? "is-critical" : "is-warning"}">
+        <details><summary><span class="finding-mark" aria-hidden="true"></span><span class="finding-title">${esc(title(p))}</span></summary>${body(p)}</details></li>`).join("")
+        : `<li class="finding is-good"><b>${esc(tr("Nothing needs attention"))}</b><p>${esc(tr("No problem that concerns everyone right now."))}</p></li>`;
+    }
     $("#home-problems").onclick = (ev) => { const b = ev.target.closest("button[data-pk]"); if (b) openNode(b.dataset.pk); };
-    homeMap();
-    homeView();
+    homeStageSwitch();
+  }
+  // relays per hour over the report window (traffic.series.region_relays), the last bar is now
+  function hourBars() {
+    const series = D.traffic?.series?.region_relays || [];
+    if (series.length < 2) return "";
+    const peak = Math.max(1, ...series), w = 4, gap = 1, h = 26;
+    const bars = series.map((v, i) => `<rect x="${i * (w + gap)}" y="${(h - h * v / peak).toFixed(1)}" width="${w}" height="${(h * v / peak).toFixed(1)}"/>`).join("");
+    return `<dd class="hour-bars"><svg viewBox="0 0 ${series.length * (w + gap) - gap} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(tr`Relays per hour over the last ${series.length} hours, peak ${fmt(peak, 0)}`)}">${bars}</svg>
+      <span>${esc(tr`${series.length} h ago`)}</span><span>${esc(tr`peak ${fmt(peak, 0)} / h`)}</span><span>${esc(tr("now"))}</span></dd>`;
+  }
+  // the radio settings the analysis decoded, set in the margin like a chart's projection note
+  function radioSheet() {
+    const p = D.meta.radio?.preset;
+    if (!p) return "";
+    const item = (label, value) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`;
+    return item(tr("Frequency"), `${fmt(p.mhz, 3)} MHz`) + item(tr("Bandwidth"), `${fmt(p.bw_khz, 1)} kHz`) +
+      item(tr("Spreading factor"), `SF${p.sf}`) + item(tr("Coding rate"), `4/${p.cr}`) + item(tr("Window"), `${fmt(D.meta.window_h, 0)} h`);
   }
   // Where the repeaters are, one level below the area the site covers (the three regions for
   // Belgium): the country-wide figures hide that most of the mesh lives in a few places.
@@ -56,59 +70,33 @@
     if (!areas?.length || areas.length < 2) return "";
     const most = Math.max(...areas.map((a) => a.in_service));
     // the area's health score (health.py), opening its detail in the Regions view
-    const score = (a) => { const s = D.areas?.[a.code]; return s?.value == null ? "" : `<a class="area-score-link" href="#regions?area=${encodeURIComponent(a.code)}" title="${esc(tr("Health score"))}">${dot(scoreBand(s.value)[1])}${fmt(s.value, 0)}</a>`; };
-    return `<table class="home-areas"><caption>${esc(D.meta.region.code === "be" ? tr("Repeaters up by region") : tr("Repeaters up by province"))}</caption><tbody>${areas.map((a) => `<tr>
+    const score = (a) => { const s = D.areas?.[a.code]; return s?.value == null ? "" : `<a class="area-score-link" href="#regions?area=${encodeURIComponent(a.code)}" title="${esc(tr("Health score"))}">${fmt(s.value, 0)}</a>`; };
+    return `<table class="home-areas"><caption>${esc(D.meta.region.code === "be" ? tr("Repeaters up by region") : tr("Repeaters up by province"))}</caption>
+      <thead><tr><td></td><td></td><th scope="col" class="num">${esc(tr("Up"))}</th><th scope="col" class="num">${esc(tr("Health score"))}</th></tr></thead><tbody>${areas.map((a) => `<tr>
       <th scope="row">${esc(french ? a.name_fr : a.name)}</th>
       <td><span class="area-bar" style="--total:${(a.in_service / most).toFixed(3)};--up:${(a.up / a.in_service).toFixed(3)}" aria-hidden="true"></span></td>
-      <td class="num">${fmt(a.up, 0)} <span class="metric-total">/ ${fmt(a.in_service, 0)}</span></td><td class="num">${score(a)}</td></tr>`).join("")}</tbody></table>`;
+      <td class="num">${fmt(a.up, 0)}<small>/ ${fmt(a.in_service, 0)}</small></td><td class="num">${score(a)}</td></tr>`).join("")}</tbody></table>`;
   }
-  // Relief (3D, drawn from the coverage grid) or Plan (the Leaflet map, keyboard reachable):
-  // the reader's choice is kept between visits.
-  function homeView(choice = prefs.get("home-view", "relief")) {
-    const plan = choice === "plan" || !D.coverage?.ok;
-    prefs.set("home-view", plan ? "plan" : "relief");
+  // Plan (the atlas) or Relief (3D, drawn from the coverage grid): the reader's choice is kept
+  // between visits; Plan stays the keyboard route to every repeater.
+  const homeStage = () => (D.coverage?.ok && prefs.get("stage") === "relief" ? "relief" : "plan");
+  function homeStageSwitch() {
+    const plan = homeStage() === "plan";
     for (const b of document.querySelectorAll("[data-home-view]")) {
       b.setAttribute("aria-pressed", String((b.dataset.homeView === "plan") === plan));
       b.disabled = b.dataset.homeView === "relief" && !D.coverage?.ok;
     }
-    $("#home-map").hidden = !plan;
-    $("#home-relief").hidden = plan;
-    $("#relief-hint").hidden = plan;
-    $(".stage").classList.toggle("is-plan", plan);
-    if (plan) { RELIEF.stop?.(); if (HMAP) HMAP.invalidateSize(); }
-    else relief($("#home-relief"));
   }
-  for (const b of document.querySelectorAll("[data-home-view]")) b.addEventListener("click", () => homeView(b.dataset.homeView));
-  function homeMap() {
-    const host = $("#home-map"), legend = $("#home-legend");
-    if (HMAP) { HMAP.remove(); HMAP = null; }
-    host.innerHTML = "";
-    legend.innerHTML = "";
-    if (!window.L) { host.innerHTML = tr('<p class="cap map-missing">The map library did not load.</p>'); return; }
-    const map = newMap(host, { zoomSnap: 0.25, maxZoom: 14, keyboard: true });
-    HMAP = map;
-    addTiles(map, host);
-    const reg = D.meta.region;
-    const hasCoverage = D.coverage?.ok;
-    if (hasCoverage) coverageLayer(D.coverage.grid).addTo(map);
-    L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), opacity: 0.62, weight: 1.4,
-      dashArray: "4 5", fill: false, interactive: false }).addTo(map);
-    const statuses = new Set();
-    for (const n of D.nodes) {
-      if (!n.region || n.status === "retired" || !Number.isFinite(n.lat) || !Number.isFinite(n.lon) || Math.abs(n.lat) < 0.01) continue;
-      const status = st(n.status), color = cssv(status.color);
-      statuses.add(n.status);
-      const icon = L.divIcon({ className: "mi-node home-marker", html: shapeSvg(status.shape, color, false, 20), iconSize: [20, 20], iconAnchor: [10, 10] });
-      const label = `${n.name} · ${status.label}`;
-      const marker = L.marker([n.lat, n.lon], { icon, title: label, riseOnHover: true });
-      marker.bindTooltip(esc(label), { direction: "top", offset: [0, -9] });
-      bindNodeMarker(marker, n).addTo(map);
-    }
-    legend.innerHTML = Object.entries(STATUS).filter(([key]) => statuses.has(key))
-      .map(([key, status]) => `<span><i class="lg-${key}"></i>${esc(status.label)}</span>`).join("");
-    if (hasCoverage) legend.insertAdjacentHTML("beforeend", `<span>${swatch("var(--coverage)", "home-coverage-key")}${esc(tr("Estimated coverage"))}</span>`);
-    const fit = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2000), { padding: [14, 14], maxZoom: 13 });
-    fitWhenVisible(map, fit);
-    homeControl(map, fit);
-    L.control.scale({ imperial: false }).addTo(map);
+  function homeStageApply() {
+    const shown = ATLAS.view === "home" && homeStage() === "relief";
+    $("#home-relief").hidden = !shown;
+    $("#relief-hint").hidden = !shown;
+    $("#atlas").classList.toggle("is-relief", shown);
+    if (shown) relief($("#home-relief"));
+    else { RELIEF.stop?.(); atlasControls(); }
   }
+  for (const b of document.querySelectorAll("[data-home-view]")) b.addEventListener("click", () => {
+    prefs.set("stage", b.dataset.homeView);
+    homeStageSwitch();
+    homeStageApply();
+  });
