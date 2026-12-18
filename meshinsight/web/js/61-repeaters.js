@@ -13,13 +13,28 @@
   }
   const avail = (v) => (v === null || v === undefined ? "—" : pct(v, v > 0.99 && v < 1 ? 1 : 0));
   let repTable;
+  // "Near me": the reader's position and the radio model's chance from there (reachProbability,
+  // 30-models.js); like the reach check it stays in this browser, out of the address
+  let repNear = null;
+  function repNearAt(lat, lon) {
+    const R = reachModel();
+    let chance = null;
+    if (R) {
+      chance = new Map(R.nodes.map((n) => [n.pk, 0]));
+      for (const b of reachProbability(R, lat, lon, "street", 5, Infinity).best) chance.set(b.pk, b.p);
+    }
+    repNear = { lat, lon, chance };
+    atlasCenter(lat, lon, 11);
+    setParams({ sort: "km", dir: "1" });
+    repeaters();
+  }
   function repeaters() {
     const expert = mode === "expert";
     const cols = [
       { key: "status", name: tr("State"), cls: "c-state", sortv: (r) => SEVERITY[r.status] ?? 9,
         html: (r) => `<span class="state-cell" data-s="${esc(r.status)}">${glyph(r.status)}<span>${esc(st(r.status).label)}</span></span>` },
       { key: "name", name: tr("Repeater"), cls: "c-name", sortv: (r) => r.name.toLowerCase(),
-        html: (r) => `<b>${esc(r.name)}</b><span class="key">${esc(r.pk.slice(0, 8))}</span>${expert && r.articulation ? tr('<span class="tag" title="cut vertex: its failure isolates part of the mesh">cut</span>') : ""}${expert && r.id_source?.startsWith("seed") ? tr('<span class="tag" title="identity from the analyzer directory, no advert decoded yet">seed</span>') : ""}` },
+        html: (r) => `<b>${esc(r.name)}</b><span class="key">${esc(r.pk.slice(0, 8))}</span>${expert && r.articulation ? tr('<span class="tag" title="cut vertex: its failure isolates part of the mesh">cut</span>') : ""}${expert && r.id_source?.startsWith("seed") ? tr('<span class="tag" title="identity from the analyzer directory, no advert decoded yet">seed</span>') : ""}${bemeshOf(r.pk)?.state === "warn" ? `<span class="tag" title="${esc(tr`#BEmesh check, to fix: ${bemeshWarnings(bemeshOf(r.pk)).join(", ")}`)}">#BEmesh</span>` : ""}` },
       { key: "gap_h", name: tr("Last relay"), num: true, cls: "c-gap", html: (r) => ago(r.gap_h), title: tr("Time since the last relayed packet") },
       { key: "relays_24h", name: tr("Relays, 24 h"), num: true, cls: "c-spark", html: (r) => `<span class="spark-cell">${bars24(r.spark)}<span>${compact(r.relays_24h)}</span></span>` },
       { key: "up7", name: tr("Up 7 d"), num: true, cls: "c-up", html: (r) => avail(r.up7), sortv: (r) => r.up7 ?? -1, title: tr("Share of the last 7 days the repeater was in service; collector gaps are left out") },
@@ -38,6 +53,14 @@
       { key: "betweenness", name: tr("Centrality"), num: true, html: (r) => fmt(r.betweenness * 100, 1) },
       { key: "duty_1h", name: tr("TX duty 1 h"), num: true, html: (r) => pct(r.duty_1h, 2), title: tr("Observed lower bound of transmit airtime share") },
       { key: "clock", name: tr("Clock"), html: (r) => clockCell(clockOf(r.pk)), sortv: (r) => { const c = clockOf(r.pk); return c ? ["ok", "drift", "reset", "wrong", "unset"].indexOf(c.category) * 1e10 + Math.abs(c.offset_s) : -1; }, title: tr("From the time signed in its adverts over the last 7 days (observer clocks calibrated). Hover for the detail.") });
+    if (repNear) {
+      const km = (r) => (Number.isFinite(r.lat) && Number.isFinite(r.lon) ? haversineKm(repNear.lat, repNear.lon, r.lat, r.lon) : null);
+      cols.splice(2, 0, { key: "km", name: tr("Distance"), num: true, cls: "c-km", sortv: km,
+        html: (r) => (km(r) === null ? "—" : `${fmt(km(r), 1)} km`), title: tr("Straight-line distance from your position") });
+      if (repNear.chance) cols.splice(3, 0, { key: "chance", name: tr("Chance from here"), num: true, cls: "c-chance",
+        sortv: (r) => repNear.chance.get(r.pk) ?? null, html: (r) => pct(repNear.chance.get(r.pk)),
+        title: tr("Chance that a handheld in the street at your position reaches this repeater, from the radio model") });
+    }
     // filters, scope and sort live in the URL: #repeaters?q=…&scope=all&hide=retired,idle&sort=gap_h&dir=1
     const statuses = Object.keys(SEVERITY);
     const P = route.params;
@@ -73,6 +96,16 @@
     };
     $("#rep-q").oninput = (e) => { q = searchKey(e.target.value.trim()); setParams({ q: e.target.value.trim() }); refresh(); };
     $("#rep-scope").onchange = (e) => { scope = e.target.value; setParams({ scope: scope === "all" ? "all" : "" }); refresh(); atlasApply(); };
+    const near = $("#rep-near");
+    near.setAttribute("aria-pressed", String(!!repNear));
+    near.onclick = () => {
+      if (repNear) { repNear = null; setParams({ sort: "", dir: "" }); repeaters(); return; }
+      if (!navigator.geolocation) { $("#rep-count").textContent = tr("This browser cannot give your position."); return; }
+      $("#rep-count").textContent = tr("Looking for your position…");
+      navigator.geolocation.getCurrentPosition((pos) => repNearAt(pos.coords.latitude, pos.coords.longitude),
+        () => { $("#rep-count").textContent = tr("Your position is not available (permission refused or no signal)."); },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    };
     const host = $("#rep-table");
     host.onpointerover = (ev) => atlasHover(ev.target.closest("tr[data-k]")?.dataset.k || null);
     host.onpointerleave = () => atlasHover(null);

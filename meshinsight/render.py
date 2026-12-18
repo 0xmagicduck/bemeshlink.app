@@ -41,25 +41,26 @@ def fonts_css() -> str:
         f"font-weight:{weight};font-style:normal;font-display:swap}}" for family, name, weight in FONTS)
 
 
-def _figure(value, french, digits=0):
-    """A figure as the dashboard's Intl formatter writes it (fr-BE groups with U+202F)."""
+def _figure(value, lang, digits=0):
+    """A figure as the dashboard's Intl formatter writes it (fr-BE groups with U+202F, nl-BE with a dot)."""
     if value is None:
         return "—"
     text = f"{value:,.{digits}f}"
-    return text.replace(",", "\u202f").replace(".", ",") if french else text
+    group = {"fr": "\u202f", "nl": "."}.get(lang)
+    return text.replace(",", "\0").replace(".", ",").replace("\0", group) if group else text
 
 
-def _percent(value, french):
+def _percent(value, lang):
     if value is None:
         return "—"
     whole = int(value * 100 + 0.5)
-    return f"{whole}\u202f%" if french else f"{whole}%"
+    return f"{whole}\u202f%" if lang == "fr" else f"{whole}%"
 
 
 HOME_LEVELS = {"ok": "Working well", "warn": "Some problems", "bad": "Badly disrupted"}
 
 
-def _home_first_paint(report, messages, french):
+def _home_first_paint(report, messages, lang):
     """The title block and findings of the home view, written into the page so they paint before the
     report (several MB) has arrived and been parsed; 50-home.js redraws them with the same figures."""
     tr = lambda text: html.escape(messages.get(text, text))
@@ -69,7 +70,7 @@ def _home_first_paint(report, messages, french):
     findings = "".join(
         f'<li class="finding is-{"critical" if p.get("severity") == "critical" else "warning"}"><details><summary>'
         f'<span class="finding-mark" aria-hidden="true"></span><span class="finding-title">'
-        f'{html.escape(p.get("simple_title_fr" if french else "simple_title") or "")}</span></summary></details></li>'
+        f'{html.escape(p.get("simple_title_fr" if lang == "fr" else "simple_title") or "")}</span></summary></details></li>'
         for p in s.get("problems") or [])
     if s and not findings:
         findings = (f'<li class="finding is-good"><b>{tr("Nothing needs attention")}</b>'
@@ -77,10 +78,10 @@ def _home_first_paint(report, messages, french):
     return {
         "__HOME_LEVEL__": level,
         "__HOME_STATE__": tr(HOME_LEVELS[level]) if s else "",
-        "__HOME_UP__": _figure(s.get("repeaters_up"), french),
-        "__HOME_IN_SERVICE__": _figure(s.get("repeaters_in_service"), french),
-        "__HOME_COVERAGE__": _percent(people if people is not None else s.get("coverage_share"), french),
-        "__HOME_RELAYS__": _figure(s.get("relays_1h"), french),
+        "__HOME_UP__": _figure(s.get("repeaters_up"), lang),
+        "__HOME_IN_SERVICE__": _figure(s.get("repeaters_in_service"), lang),
+        "__HOME_COVERAGE__": _percent(people if people is not None else s.get("coverage_share"), lang),
+        "__HOME_RELAYS__": _figure(s.get("relays_1h"), lang),
         "__HOME_FINDINGS__": findings,
     }
 
@@ -121,12 +122,50 @@ def _localize_template(template, messages):
         r'\b(?:aria-label|title|placeholder|content|data-copied|data-failed)="(?P<text>[^"]+)"', translated, template))
 
 
+# Dashboard languages: label in the language itself, page and PWA manifest. French is the default page.
+LANGUAGES = {"fr": ("Français", "index.html", "manifest.webmanifest"),
+             "nl": ("Nederlands", "index.nl.html", "manifest.nl.webmanifest"),
+             "en": ("English", "index.en.html", "manifest.en.webmanifest")}
+
+
+def _language_links(lang, menu=False):
+    """Links to the dashboard in the other languages: short codes in the header, full names in the menu."""
+    return "".join(
+        f'<a class="menu-language" href="{page}" hreflang="{code}" lang="{code}">{name}</a>' if menu else
+        f'<a class="btn icon locale language" href="{page}" hreflang="{code}" lang="{code}" aria-label="{name}">{code.upper()}</a>'
+        for code, (name, page, _) in LANGUAGES.items() if code != lang)
+
+
+# Report fields the dashboard script (web/js) never reads; report.json keeps them for the API, MCP and downloads.
+UNREAD = {"nodes": ("days7", "adverts_seen", "own_tx_24h", "sig_bad", "known7_h", "location_estimate"),
+          "edges": ("prediction_source", "last_h")}
+SHOWN = 200  # rows 68-assurance.js lists per table: the lists are already sorted and it shows their head
+# section: (lists capped to SHOWN, keys dropped)
+SECTION_TRIM = {"delivery": (("links", "emitters"), ("paths",)), "airtime_accounting": (("repeaters",), ()),
+                "link_margins": (("links",), ()), "evidence_layers": ((), ("declared",))}
+
+
+def dashboard_view(report: dict) -> dict:
+    """The report as the dashboard reads it, embedded in index*.html and published as dashboard.json:
+    the whole report.json (8 MB) is too heavy for a phone in the field. Idempotent; leaves the report as is."""
+    view = dict(report)
+    for key, unread in UNREAD.items():
+        if isinstance(rows := report.get(key), list):
+            view[key] = [{k: v for k, v in row.items() if k not in unread} for row in rows]
+    for key, (capped, dropped) in SECTION_TRIM.items():
+        if isinstance(section := report.get(key), dict):
+            view[key] = {k: v[:SHOWN] if k in capped and isinstance(v, list) else v
+                         for k, v in section.items() if k not in dropped}
+    return view
+
+
 def render(report: dict, path: str | Path, lang: str = "fr"):
     french = lang == "fr"
-    messages = json.loads((WEB / "fr.json").read_text(encoding="utf-8")) if french else {}
+    dutch = lang == "nl"
+    messages = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
     css = (WEB / "style.css").read_text(encoding="utf-8")
     js = bundle_js()
-    data = _script_json(report)
+    data = _script_json(dashboard_view(report))
     m = report["meta"]
     gen_dt = datetime.fromtimestamp(m["generated"], tz=timezone.utc)
     gen = gen_dt.strftime("%Y-%m-%d %H:%M UTC")
@@ -135,24 +174,27 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
     region = region_meta["name"]
     if french:
         region = region_meta.get("name_fr", "Bruxelles" if region == "Brussels" else region)
+    if dutch:
+        region = region_meta.get("name_nl", "Brussel" if region == "Brussels" else region)
     brand = region_meta.get("brand", "BeMeshLink")
-    title = f"{brand} · MeshCore · {region}" if french else f"{brand} · {region} MeshCore health"
-    other = "en" if french else "fr"
+    title = f"{brand} · {region} MeshCore health" if lang == "en" else f"{brand} · MeshCore · {region}"
     network_link, network_label = PORTAL, "Belgian networks"
     canonical = ""
     if region_meta.get("code") == "be":
         network_link, network_label = ("scan.html" if french else "scan.en.html"), "Street scan"
-        canonical = f'<link rel="canonical" href="{PORTAL if french else PORTAL + "en"}">'
+        canonical = f'<link rel="canonical" href="{PORTAL if french else PORTAL + lang}">'
     template = (WEB / "index.html").read_text(encoding="utf-8")
-    out = _localize_template(template, messages) if french else template
+    out = _localize_template(template, messages) if messages else template
     if region_meta.get("code") == "be":
         from .compute.community import PAGES, enabled
         boards = enabled()
-        labels = ({"workers": "Workers", "compute": "Classement calcul", "wardrive": "Classement wardriving"}
-                  if french else {"workers": "Workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"})
+        labels = {"fr": {"workers": "Workers", "compute": "Classement calcul", "wardrive": "Classement wardriving"},
+                  "nl": {"workers": "Workers", "compute": "Klassement rekenwerk", "wardrive": "Klassement wardriving"},
+                  "en": {"workers": "Workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"}}[lang]
         links = "".join(f'<a href="{url}">{labels[board]}</a>\n          ' for url, board in PAGES.items() if board in boards)
         if environ.get("BEMESH_FEEDBACK") == "1":   # the ideas and bugs board (feedback.py), served by the same origin
-            links = (f'<a href="{"/idees" if french else "/ideas"}">{"Idées et bugs" if french else "Ideas and bugs"}</a>'
+            idea_label = {"fr": "Idées et bugs", "nl": "Ideeën en bugs", "en": "Ideas and bugs"}[lang]
+            links = (f'<a href="{"/idees" if french else "/ideas"}">{idea_label}</a>'
                      "\n          " + links)
         out = out.replace('<a class="menu-api"', links + '<a class="menu-api"', 1)
     bbs = region_meta.get("bbs_url") or ""
@@ -166,19 +208,19 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__NETWORK_LINK__": network_link,
         "__NETWORK_LABEL__": html.escape(messages.get(network_label, network_label)),
         "__LANG__": lang,
-        "__OTHER_LANG__": other,
-        "__OTHER_LANG_SHORT__": other.upper(),
-        "__OTHER_LABEL__": "English" if french else "Français",
-        "__OTHER_PAGE__": "index.en.html" if french else "index.html",
+        "__ALTERNATES__": "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">'
+                                  for code, (_, page, _) in LANGUAGES.items() if code != lang),
+        "__LANGUAGE_BUTTONS__": _language_links(lang),
+        "__LANGUAGE_MENU__": _language_links(lang, menu=True),
         "__API_PAGE__": "api.html" if french else "api.en.html",
         "__ICON__": icon_uri(),
         "__GENERATED_ISO__": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "__GENERATED__": gen if m.get("last_reception", m["generated"]) is not None else "—",
         "__WINDOW__": f"{m['window_h']:g}",
-        "__SOURCES__": html.escape(sources or ("base locale" if french else "local store")),
+        "__SOURCES__": html.escape(sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang]),
         "__COMPUTE__": str(m.get("compute_s", "")),
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
-        "__MANIFEST__": "manifest.webmanifest" if french else "manifest.en.webmanifest",
+        "__MANIFEST__": LANGUAGES[lang][2],
         "__MAP_ASSETS__": html.escape(json.dumps(MAP_ASSETS)),
         "__FONTS_CSS__": fonts_css(),
         "__THEME_CSS__": theme_css(font=False),
@@ -189,7 +231,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__TRANSLATIONS__": _script_json(messages),
         "__JS__": js.replace("</script", "<\\/script"),
         "__DATA__": data,
-        **_home_first_paint(report, messages, french),
+        **_home_first_paint(report, messages, lang),
     }
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
     out = re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)

@@ -15,6 +15,7 @@ const searchKey = (s) => s.toLowerCase();
 const PACKET_TYPE = { ADVERT: "Advert", TXT_MSG: "Direct message" };
 const packetType = (type) => PACKET_TYPE[type] || type;
 const clockDay = String, clockTime = String;
+const heardFeed = () => {};
 let D = { meta: { generated: 1000 }, nodes: [], edges: [], observers: [] };
 const OBS = new Map([["obs1", { id: "obs1", name: "Moniteur" }]]);
 const indexed = [];
@@ -35,11 +36,14 @@ const renderNode = (pk) => nodePanels.push(pk);
 let PACKETS = { packets: [] }, packetsLoaded = { x: 1 }, HISTORY = { y: 2 };
 const scrolls = [];
 const window = { scrollY: 4242, scrollTo: (x, y) => scrolls.push([x, y]), setInterval() {} };
-let fetches = 0;
+let fetches = 0, served = 2000, slimMissing = false;
+const fetched = [];
 const fetch = async (url) => {
   fetches += 1;
-  ok(url === "report.json", `unexpected fetch ${url}`);
-  return { ok: true, json: async () => ({ meta: { generated: 2000 }, nodes: [], edges: [], observers: [] }) };
+  fetched.push(url);
+  ok(url === "dashboard.json" || url === "report.json", `unexpected fetch ${url}`);
+  if (slimMissing && url === "dashboard.json") return { ok: false, status: 404 };
+  return { ok: true, status: 200, json: async () => ({ meta: { generated: served }, nodes: [], edges: [], observers: [] }) };
 };
 class FakeEventSource {
   constructor(url) { this.url = url; this.handlers = {}; FakeEventSource.last = this; }
@@ -48,7 +52,7 @@ class FakeEventSource {
   static CLOSED = 2;
 }
 const stubs = { $, esc, fmt, tr, searchKey, PACKET_TYPE, packetType, clockDay, clockTime, D, OBS,
-  indexReport, hero, kpis, atlasRefresh, freshness, drawn, route, show, renderNode, PACKETS, packetsLoaded, HISTORY,
+  indexReport, hero, kpis, atlasRefresh, freshness, drawn, route, show, renderNode, PACKETS, packetsLoaded, HISTORY, heardFeed,
   window, fetch, EventSource: FakeEventSource };
 const api = new Function(...Object.keys(stubs), fs.readFileSync(scriptPath, "utf8") +
   `; return { liveState, liveReport, liveFeed, get D() { return D; }, get PACKETS() { return PACKETS; },
@@ -91,7 +95,8 @@ ok($("#pk-live-status").textContent === "Live feed unavailable", "terminal failu
 await api.liveReport(1000);
 ok(fetches === 0, "older or equal snapshots are not fetched");
 await api.liveReport(2000);
-ok(fetches === 1 && api.D.meta.generated === 2000 && indexed.length === 1, "new snapshot is swapped and indexed");
+ok(fetches === 1 && fetched[0] === "dashboard.json" && api.D.meta.generated === 2000 && indexed.length === 1,
+  "new snapshot is swapped from the slim view and indexed");
 ok(api.PACKETS === null && api.packetsLoaded === null && api.HISTORY === null, "lazy caches are cleared");
 ok(calls.includes("hero") && calls.includes("kpis") && calls.includes("freshness"), "header summaries redraw");
 ok(calls.includes("atlas"), "the atlas redraws its layers from the new report");
@@ -101,6 +106,11 @@ ok(JSON.stringify(scrolls) === JSON.stringify([[0, 4242]]), "scroll is preserved
 ok(api.liveState.packets.length === 2, "snapshot updates preserve the live journal");
 source.emit("hello", { generated: 2000, reset: true, packets: [{ ...first, hash: "cc".repeat(32) }] });
 ok(api.liveState.packets.length === 1 && api.liveState.packets[0].hash.startsWith("cc"), "a replaced stream resets old IDs");
+served = 3000;
+slimMissing = true;
+await api.liveReport(3000);
+ok(JSON.stringify(fetched.slice(1)) === JSON.stringify(["dashboard.json", "report.json"]) && api.D.meta.generated === 3000,
+  "without dashboard.json (older deploys) the full report is fetched");
 
 if (failures.length) {
   fs.writeFileSync(failuresPath, failures.join("\n") + "\n");

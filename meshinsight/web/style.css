@@ -479,6 +479,10 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 #pk-live-scroll { max-block-size: 24rem; overscroll-behavior: contain; }
 #pk-live-scroll th { position: sticky; inset-block-start: 0; z-index: 1; background: var(--surface); }
 #pk-live-scroll td:nth-child(4) { min-inline-size: 7rem; max-inline-size: 16rem; overflow-wrap: anywhere; }
+#heard-scroll { max-block-size: 32rem; overscroll-behavior: contain; }
+#heard-scroll td:nth-child(3) { min-inline-size: 9rem; overflow-wrap: anywhere; }
+#heard-rows tr.is-new td { background: var(--accent-wash); }
+#heard-rows tr.is-new td:first-child { box-shadow: inset 3px 0 0 var(--good); }
 
 .px-chips { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .px-chip { width: 100%; text-align: left; display: grid; gap: 2px; padding: 10px 12px;  border: 1px solid var(--grid); background: var(--surface-2); color: var(--ink); cursor: pointer; font: inherit; }
@@ -529,6 +533,7 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .method p, .method li { color: var(--ink); line-height: 1.55; }
 .method p { max-width: 83ch; }
 .method code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; font-size: .82rem; }
+.cli { margin: var(--s-3) 0; padding: var(--s-2) var(--s-3); background: var(--surface-2); font: 400 var(--t-xs)/1.6 var(--mono); overflow-x: auto; user-select: all; }
 
 /* Public validation summaries share the dashboard table and theme tokens. */
 .assurance-totals { max-width: 42rem; margin: 16px 0; }
@@ -665,6 +670,7 @@ dialog.record h3 { margin: var(--s-5) 0 var(--s-2); font-size: var(--t-l); }
 .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-4); margin: var(--s-3) 0; }
 .kv div { font: 400 var(--t-xs)/1.4 var(--mono); font-variant-numeric: tabular-nums; }
 .kv div span { display: block; color: var(--ink-2); font: 400 var(--t-xs)/1.3 var(--sans); }
+.kv div span.dot { display: inline-block; margin-right: var(--s-1); }
 .note { padding: var(--s-2) var(--s-3); border-left: 3px solid var(--brown); background: var(--paper-2); font-size: var(--t-s); }
 .note h3 { margin: 0 0 var(--s-1) !important; font-size: var(--t-m) !important; }
 
@@ -729,6 +735,9 @@ svg .clickable { cursor: pointer; }
 .search li span { font-size: var(--t-xs); text-align: right; color: var(--ink-2); }
 .search li[aria-selected="true"] { background: var(--paper-2); box-shadow: inset 2px 0 0 var(--ink); }
 .search-help { margin: 0; padding: 8px 16px 10px; border-top: 1px solid var(--rule); font-size: var(--t-xs); }
+.watched h2 { margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--rule); font-size: var(--t-l); }
+.watched li { align-items: center; cursor: default; }
+.watched li a { flex: 1; overflow-wrap: anywhere; }
 
 /* ================================================================== can I connect here? */
 .reach-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: var(--s-3) 0; }
@@ -848,7 +857,7 @@ svg .clickable { cursor: pointer; }
 @media (max-width: 960px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 680px) {
   header.top { gap: var(--s-2); padding: var(--s-2) var(--s-3); }
-  .brand strong, .freshness .sub, .search-open span, .search-open kbd, #language { display: none; }
+  .brand strong, .freshness .sub, .search-open span, .search-open kbd, .language { display: none; }
   .freshness { margin-left: 0; }
   .age { font-size: 0; gap: 0; }   /* the dot alone; the words stay for screen readers */
   .menu-list .menu-language { display: block; }

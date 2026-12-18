@@ -11,7 +11,7 @@ __CANONICAL__
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="light dark">
 <script data-dashboard data-system>__THEME_JS__</script>
-<link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
+__ALTERNATES__
 <meta name="description" content="Packet-level, observer-debiased health analysis of the __REGION__ MeshCore mesh">
 <style>__FONTS_CSS__</style>
 <style>__THEME_CSS__</style>
@@ -54,15 +54,16 @@ __CANONICAL__
       <div class="mode-switch" role="group" aria-label="Display mode">
         <button type="button" data-mode="simple" aria-pressed="true" title="Plain language, the essentials">Simple</button><button type="button" data-mode="expert" aria-pressed="false" title="Every measurement and model">Expert</button>
       </div>
-      <a class="btn icon locale" id="language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
+      __LANGUAGE_BUTTONS__
       <button class="btn icon" type="button" id="theme" aria-label="Dark theme" title="Toggle light and dark theme"><svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg></button>
       <div class="menu">
         <button class="btn icon" type="button" id="menu-button" aria-expanded="false" aria-controls="menu-list" aria-label="More"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="13" cy="8" r="1.4" fill="currentColor"/></svg></button>
         <div class="menu-list" id="menu-list" hidden>
           <button type="button" id="install" hidden>Install the app</button>
           <button type="button" id="alerts" aria-pressed="false" hidden>Alerts</button>
+          <button type="button" id="watched-open" data-action="watched" hidden>My alerts</button>
           <button type="button" data-action="search">Search</button>
-          <a class="menu-language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__">__OTHER_LABEL__</a>
+          __LANGUAGE_MENU__
           <a href="#join">Join the mesh</a>
           <a href="#help">Help and glossary</a>
           <a href="#method">Method</a>
@@ -151,6 +152,7 @@ __CANONICAL__
         </section>
         <div class="home-actions">
           <a class="btn primary" href="#map?reach=1">Can I connect here?</a>
+          <a class="btn" href="#heard">Am I heard?</a>
           <a class="btn" href="#map">Open the map</a>
         </div>
       </section>
@@ -198,6 +200,7 @@ __CANONICAL__
       <div class="toolbar">
         <input type="search" id="rep-q" placeholder="Filter by name or key prefix…" aria-label="Filter repeaters">
         <select id="rep-scope" class="btn" aria-label="Scope" data-for="expert"><option value="region">Region only</option><option value="all">Region + neighbours</option></select>
+        <button type="button" class="btn" id="rep-near" aria-pressed="false">Near me</button>
       </div>
       <div id="rep-chips" class="chips" role="group" aria-label="Show repeaters by state"></div>
       <p id="rep-count" class="muted" role="status"></p>
@@ -417,6 +420,25 @@ __CANONICAL__
     <div class="card"><h2>Repeater clocks</h2><p class="cap">Offset between the time signed in each advert and when it was received, observer clocks calibrated against each other. The series is split wherever the clock jumps by more than an hour, and the current stretch is summarised by the median of its last adverts. One advert sent at boot with a reset clock therefore reads as a reboot, not as a broken clock. Thresholds match CoreScope (ON8AR): ≤5 min ok, ≤1 h drift. <span id="q-clock-cap"></span></p><div id="q-clock"></div></div>
   </section>
 
+  <section class="panel" id="tab-heard">
+    <div class="card">
+      <h2>Am I heard?</h2>
+      <p class="cap">Choose your node, send an advert from it, and watch which observers hear it, through which repeaters and how well. Your choice stays in this browser.</p>
+      <div class="toolbar">
+        <input type="search" id="heard-q" list="heard-nodes" placeholder="Node name or first characters of its public key…" aria-label="Your node" autocomplete="off">
+        <datalist id="heard-nodes"></datalist>
+        <button type="button" class="btn primary" id="heard-sent">I just sent an advert</button>
+      </div>
+      <p class="cap" id="heard-status" role="status" aria-live="polite"></p>
+      <div class="tscroll" id="heard-scroll" tabindex="0" role="region" aria-label="Receptions of your adverts" hidden>
+        <table class="data">
+          <thead><tr><th scope="col">Time</th><th scope="col">Observer</th><th scope="col">Path</th><th scope="col" class="num">SNR</th><th scope="col" class="num">RSSI</th></tr></thead>
+          <tbody id="heard-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <section class="panel" id="tab-join">
     <div class="card join-preset" id="join-preset"></div>
     <div class="card"><h2>Join in six steps</h2><ol class="steps" id="join-steps"></ol></div>
@@ -441,6 +463,22 @@ __CANONICAL__
       <p class="muted small">Sources: MeshCore command reference and configuration tool. <a href="https://docs.meshcore.io/cli_commands" target="_blank" rel="noopener noreferrer">docs.meshcore.io ↗</a> <a href="https://config.meshcore.io/" target="_blank" rel="noopener noreferrer">config.meshcore.io ↗</a></p>
     </div>
     <div class="card" id="join-hash"></div>
+    <div class="card">
+      <h2>#BEmesh repeater settings</h2>
+      <p class="cap">The settings the Belgian community agreed on in 2026 (#BEmesh, NodeNet.be, Radio-Actief). Type them in the repeater’s command line, then reboot it. Firmware 1.16 or later.</p>
+      <pre class="cli" id="join-cli"></pre>
+      <p class="node-links"><button type="button" class="btn" id="join-cli-copy">Copy the commands</button></p>
+      <p class="muted small">Then give the repeater the region scope be, with its province below it (be-vwv, be-bru…), as the Radio-Actief guide explains. Each repeater’s detail shows what its packets reveal of these settings.</p>
+      <h3>Community</h3>
+      <ul class="plain-list">
+        <li><a href="https://radio-actief.be/meshcore/" target="_blank" rel="noopener noreferrer">Radio-Actief #BEmesh ↗</a></li>
+        <li><a href="https://meshmap.radio-actief.be" target="_blank" rel="noopener noreferrer">Node map and claims ↗</a></li>
+        <li><a href="https://meshconfigurator.radio-actief.be" target="_blank" rel="noopener noreferrer">Configurator ↗</a></li>
+        <li><a href="https://nodenet.be/instellingen/repeater-instellingen/" target="_blank" rel="noopener noreferrer">NodeNet repeater guide ↗</a></li>
+        <li><a href="https://meshpot.be/en/resources" target="_blank" rel="noopener noreferrer">meshpot resources ↗</a></li>
+        <li><a href="https://analyzer.on8ar.eu" target="_blank" rel="noopener noreferrer">ON8AR analyzer ↗</a></li>
+      </ul>
+    </div>
   </section>
 
   <section class="panel" id="tab-help">
@@ -465,6 +503,14 @@ __METHOD__
   </form>
 </dialog>
 <dialog class="record" id="drawer" aria-label="Repeater detail"></dialog>
+<dialog class="search watched" id="watched" aria-labelledby="watched-title">
+  <form method="dialog" class="search-box">
+    <h2 id="watched-title">My alerts</h2>
+    <ul id="watched-list"></ul>
+    <p class="muted search-help" id="watched-empty">No repeater watched yet. Open a repeater and choose “Alert me if it goes down”.</p>
+    <p class="search-help"><button class="btn" type="submit">Close</button></p>
+  </form>
+</dialog>
 <script id="report" type="application/json">__DATA__</script>
 <script type="text/plain" id="leaflet-source">__LEAFLET_JS__</script>
 <script id="translations" type="application/json">__TRANSLATIONS__</script>

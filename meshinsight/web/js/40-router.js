@@ -4,7 +4,7 @@
   // Two modes share the URLs: Simple (default) shows plain-language panels, Expert every model.
   // A view that only exists in Expert switches to it, with a notice and a way back.
   const VIEWS = {
-    home, overview, repeaters, map: mapView, join: joinView, help: helpView,
+    home, overview, repeaters, map: mapView, join: joinView, heard: heardView, help: helpView,
     radio: () => { radioView(); signalView(); }, planner: plannerView, wardrive: wardriveView, traffic: trafficView,
     validation: assuranceView, observers: observersView, quality: qualityView, packets: packetsView, regions: regionsView,
   };
@@ -18,7 +18,7 @@
   // per-area scores exist only on a Belgian instance with areas below it
   const AREAS = Object.keys(D.areas || {}).length > 0;
   if (!AREAS) document.querySelectorAll('nav.tabs [data-tab="regions"]').forEach((b) => b.remove());
-  const ROUTES = new Set(["overview", "repeaters", "map", "join", "help", "wardrive", ...EXPERT_ONLY, ...(AREAS ? ["regions"] : [])]);
+  const ROUTES = new Set(["overview", "repeaters", "map", "join", "heard", "help", "wardrive", ...EXPERT_ONLY, ...(AREAS ? ["regions"] : [])]);
   const MODE_AWARE = new Set(["map", "repeaters"]);   // one panel, drawn differently per mode
   const route = { view: "overview", params: {}, node: null };
   const drawn = {};          // panel -> what it was drawn with
@@ -39,7 +39,7 @@
     return "#" + view + (q.toString() ? "?" + q : "");
   }
   function syncLanguage() {
-    for (const language of document.querySelectorAll("#language, .menu-language")) language.hash = location.hash.replace(/^#/, "");
+    for (const language of document.querySelectorAll(".language, .menu-language")) language.hash = location.hash.replace(/^#/, "");
   }
   // keep a view's own state (filters, sort, layers) in the URL without a new history entry
   function setParams(patch) {
@@ -95,7 +95,7 @@
     for (const p of document.querySelectorAll("main > .panel")) p.classList.toggle("active", p.id === `tab-${panel}`);
     const activeTab = visibleTabs().find((b) => b.dataset.tab === id);
     const viewLabel = (activeTab || allTabs.find((b) => b.dataset.tab === id))?.textContent.trim();
-    $("#view-title").textContent = panel === "home" ? tr("Network status") : viewLabel;
+    $("#view-title").textContent = panel === "home" ? tr("Network status") : viewLabel || $(`#tab-${panel} h2`)?.textContent;
     $(`#tab-${panel}`).setAttribute("aria-labelledby", activeTab?.id || "view-title");
     const key = drawKey(id, params);
     if (drawn[panel] !== key) {

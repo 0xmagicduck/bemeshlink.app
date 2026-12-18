@@ -4,6 +4,15 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.65.0 — L'outil des utilisateurs MeshCore belges : néerlandais, « Suis-je entendu ? », contrôle #BEmesh
+
+- Langues : le tableau de bord existe en néerlandais (`index.nl.html`, `web/nl.json`, `manifest.nl.webmanifest`, servi sur `/nl`). L'en-tête et le menu proposent les deux autres langues ; `test_i18n` exige que `nl.json` couvre chaque clé de `fr.json`. La méthode, l'API, le scan, les idées et les notifications push restent en anglais sur la page néerlandaise.
+- « Suis-je entendu ? » (`#heard`, `54-heard.js`) : on choisit son nœud (nom ou préfixe de clé), on envoie une annonce et on voit en direct quels observateurs l'entendent, par quels répéteurs et avec quel SNR, plus les réceptions des 7 derniers jours. Nouvel appel en lecture seule `GET /api/v1/heard?node=<8 à 64 hex>` (200 réceptions au plus) ; le flux en direct porte l'émetteur des annonces.
+- Répéteurs : bouton « Près de moi » (distance et chance de joindre chaque répéteur depuis sa position, d'après le modèle radio ; la position reste dans le navigateur).
+- Contrôle #BEmesh (`bemesh.py`, section `bemesh` du rapport) : pour chaque répéteur belge, ce que ses paquets montrent des réglages convenus par la communauté (hash de chemin de 2 octets, intervalle des annonces en flood, annonces zéro saut, portée `be`, position, préfixe partagé), avec la commande à taper. Horloge et limite des floods sans portée sont affichées sans compter dans le verdict. L'onglet Rejoindre donne les commandes recommandées à copier et les liens de la communauté (Radio-Actief, NodeNet, meshpot, ON8AR).
+- Alertes : un répéteur suivi envoie aussi « de nouveau en service » une fois par panne ; tout répéteur mesuré peut être suivi, plus seulement ceux de la région ; « Mes alertes » liste et retire les suivis. Sur iPhone et iPad, une aide explique l'ajout à l'écran d'accueil. Les manifestes parlent du réseau belge.
+- Poids : la page n'embarque plus que ce que le tableau de bord lit (`render.dashboard_view`, publié aussi en `dashboard.json` que le direct recharge). Sur le rapport du 18 décembre, la page passe de 9,2 à 5,4 Mo (2,1 à 1,6 Mo compressés) ; `report.json` reste complet.
+
 ## 2.63.0 — Idées et bugs : une page pour proposer, voter et suivre
 
 - Nouvelle page publique `/idees` (français) et `/ideas` (anglais), désactivée par défaut (`serve --feedback-db`, `meshinsight/feedback.py`). Chacun y propose une idée ou signale un bug sans compte, vote et commente.

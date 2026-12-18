@@ -1,4 +1,4 @@
-"""Every dashboard string has a French translation, and fr.json holds no dead keys.
+"""Every dashboard string has a French translation, and fr.json holds no dead keys; nl.json has the same keys.
 
 The dashboard translates with tr("text"), tr('text') and tr`text ${value}`: a template's key is its
 literal parts joined with {0}, {1}…; markup is translated piece by piece (the text between tags and
@@ -17,6 +17,7 @@ from meshinsight.render import bundle_js
 
 WEB = Path(__file__).resolve().parent.parent / "meshinsight" / "web"
 MESSAGES = json.loads((WEB / "fr.json").read_text(encoding="utf-8"))
+DUTCH = json.loads((WEB / "nl.json").read_text(encoding="utf-8"))
 
 # Values translated outside literal markup and tr calls.
 DYNAMIC_KEYS = {
@@ -154,9 +155,16 @@ class TestTranslations(unittest.TestCase):
     def test_dynamic_keys_exist(self):
         self.assertEqual(sorted(DYNAMIC_KEYS - set(MESSAGES)), [])
 
+    def test_dutch_has_every_french_key_and_no_other(self):
+        # fr.json is checked for coverage and dead keys above, so the same key set holds nl.json to both rules
+        self.assertEqual(sorted(set(MESSAGES) - set(DUTCH)), [], "add these to web/nl.json")
+        self.assertEqual(sorted(set(DUTCH) - set(MESSAGES)), [], "remove from web/nl.json")
+
     def test_placeholders_match(self):
-        for key, value in MESSAGES.items():
-            self.assertEqual(sorted(re.findall(r"\{\d+\}", key)), sorted(re.findall(r"\{\d+\}", value)), key)
+        tokens = r"\{\d+\}|</?[a-z][^<>]*>|__[A-Z_]+__"
+        for messages in (MESSAGES, DUTCH):
+            for key, value in messages.items():
+                self.assertEqual(sorted(re.findall(tokens, key)), sorted(re.findall(tokens, value)), key)
 
 
 class TestBundle(unittest.TestCase):

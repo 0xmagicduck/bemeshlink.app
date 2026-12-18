@@ -63,6 +63,7 @@
         liveState.latest = Math.max(liveState.latest, p.ts);
       }
       liveState.packets = [...byId.values()].sort((a, b) => b.ts - a.ts || b.id - a.id).slice(0, LIVE_LIMIT);
+      heardFeed(packets);
     }
     if (liveState.latest) freshness.seen?.(liveState.latest);
     liveStatus();
@@ -77,7 +78,9 @@
     }
     liveState.swapping = true;
     try {
-      const response = await fetch("report.json", { cache: "no-cache" });
+      // the slim view the page embeds (render.py: dashboard_view); older deploys publish only report.json
+      let response = await fetch("dashboard.json", { cache: "no-cache" });
+      if (response.status === 404) response = await fetch("report.json", { cache: "no-cache" });
       if (!response.ok) return;
       const next = await response.json();
       if (!next || !next.meta || !(next.meta.generated > D.meta.generated)) return;

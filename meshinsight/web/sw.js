@@ -1,8 +1,8 @@
 /* Each installation has its own cache, including on hosted project subpaths. */
 const root = new URL(self.registration.scope);
 const prefix = `brumesh:${root.pathname}:`;
-const cacheName = prefix + "v9";
-const shell = ["index.html", "index.en.html", "manifest.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
+const cacheName = prefix + "v10";
+const shell = ["index.html", "index.nl.html", "index.en.html", "manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
 const asset = (path) => new URL(path, root).href;
 
 self.addEventListener("install", (event) => {
@@ -21,9 +21,9 @@ self.addEventListener("fetch", (event) => {
   const request = event.request, url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) return;
   const path = url.pathname.slice(root.pathname.length);
-  const page = request.mode === "navigate" && ["", "index.html", "index.en.html"].includes(path);
+  const page = request.mode === "navigate" && ["", "index.html", "index.nl.html", "index.en.html"].includes(path);
   // the map library (vendor/) is cached once fetched, so the map opens offline too; basemap tiles are not
-  if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !["report.json", "history.json", "packets.json"].includes(path)) return;
+  if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !["dashboard.json", "report.json", "history.json", "packets.json"].includes(path)) return;
   const key = asset(path || "index.html");
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);

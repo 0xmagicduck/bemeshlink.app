@@ -2,7 +2,7 @@
   let D = JSON.parse(document.getElementById("report").textContent);
   const messages = JSON.parse(document.getElementById("translations").textContent);
   const french = document.documentElement.lang === "fr";
-  const locale = french ? "fr-BE" : "en-GB";
+  const locale = { fr: "fr-BE", nl: "nl-BE" }[document.documentElement.lang] || "en-GB";
   const NS = "http://www.w3.org/2000/svg";
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

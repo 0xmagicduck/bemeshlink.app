@@ -1,0 +1,69 @@
+"""The dashboard's slim view of the report (render.dashboard_view): it keeps what web/js reads and drops the rest."""
+import copy
+import re
+import unittest
+
+from meshinsight.render import SECTION_TRIM, SHOWN, UNREAD, bundle_js, dashboard_view
+
+
+def synthetic_report():
+    pk = lambda i: f"{i:064x}"
+    return {
+        "meta": {"generated": 1.0},
+        "nodes": [{"pk": pk(i), "name": f"n{i}", "status": "up", "spark": [1, 2], "days7": [1.0] * 7,
+                   "adverts_seen": 3, "own_tx_24h": 1, "sig_bad": 0, "known7_h": 1.0,
+                   "location_estimate": {"lat": 50.8}} for i in range(3)],
+        "edges": [{"a": pk(0), "b": pk(1), "w": 2.0, "live": True, "source": "measured",
+                   "prediction_source": "predicted", "last_h": 0.5}],
+        "delivery": {"method": "conditional",
+                     "links": [{"tx": pk(i), "rx": pk(i + 1), "attempts": 9, "pdr": 0.5, "ci95": [0.2, 0.8],
+                                "source": "measured"} for i in range(SHOWN + 50)],
+                     "emitters": [{"tx": pk(i), "pdr": 0.5, "receivers": 3, "redundancy_receivers": 2}
+                                  for i in range(SHOWN + 50)],
+                     "paths": [{"nodes": [pk(0), pk(1)], "p": 0.4}]},
+        "airtime_accounting": {"floods": 4, "total_s": 1.5,
+                               "repeaters": [{"pk": pk(i), "subband": "g3", "duty_1h": 0.01, "duty_window": 0.02}
+                                             for i in range(SHOWN + 1)]},
+        "link_margins": {"threshold_db": -7.5, "links": [{"tx": pk(0), "rx": pk(1), "median_db": 3.0}] * (SHOWN + 1)},
+        "evidence_layers": {"declared": {"nodes": [{"pk": pk(0)}]}, "measured": {"cells": {"rows": [[1, 2]]}}},
+        "summary": {"level": "ok"},
+    }
+
+
+class DashboardViewTest(unittest.TestCase):
+    def test_keeps_read_fields_and_drops_the_rest(self):
+        report = synthetic_report()
+        before = copy.deepcopy(report)
+        view = dashboard_view(report)
+        self.assertEqual(report, before)  # report.json stays whole
+        self.assertEqual(view, dashboard_view(view))
+        self.assertEqual(view["meta"], report["meta"])
+        self.assertEqual(view["summary"], report["summary"])
+        self.assertEqual(view["nodes"], [{"pk": n["pk"], "name": n["name"], "status": "up", "spark": [1, 2]}
+                                         for n in report["nodes"]])
+        self.assertEqual(view["edges"], [{"a": report["edges"][0]["a"], "b": report["edges"][0]["b"], "w": 2.0,
+                                          "live": True, "source": "measured"}])
+        delivery = view["delivery"]
+        self.assertNotIn("paths", delivery)
+        self.assertEqual(delivery["method"], "conditional")
+        self.assertEqual(delivery["links"], report["delivery"]["links"][:SHOWN])  # same head, same order
+        self.assertEqual(delivery["emitters"], report["delivery"]["emitters"][:SHOWN])
+        self.assertEqual(view["airtime_accounting"]["repeaters"], report["airtime_accounting"]["repeaters"][:SHOWN])
+        self.assertEqual(view["airtime_accounting"]["floods"], 4)
+        self.assertEqual(len(view["link_margins"]["links"]), SHOWN)
+        self.assertEqual(view["link_margins"]["threshold_db"], -7.5)
+        self.assertEqual(view["evidence_layers"], {"measured": {"cells": {"rows": [[1, 2]]}}})
+
+    def test_missing_sections_stay_missing(self):
+        self.assertEqual(dashboard_view({"meta": {"generated": 1.0}}), {"meta": {"generated": 1.0}})
+
+    def test_dashboard_script_reads_no_dropped_field(self):
+        js = bundle_js()
+        dropped = [name for names in UNREAD.values() for name in names]
+        dropped += [name for _, names in SECTION_TRIM.values() for name in names]
+        for name in dropped:
+            self.assertIsNone(re.search(r"\.\s*" + name + r"\b", js), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

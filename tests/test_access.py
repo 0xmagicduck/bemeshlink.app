@@ -247,7 +247,8 @@ class TestPublishedAccess(unittest.TestCase):
         value["meta"]["region"]["name"] = "Example __DATA__ <script>"
         for lang, tab, target, api_path, mcp_label in (
             ("fr", "Vue d’ensemble", "index.en.html", "api.html", "Installer le MCP"),
-            ("en", "Overview", "index.html", "api.en.html", "Install MCP"),
+            ("nl", "Overzicht", "index.html", "api.en.html", "MCP installeren"),
+            ("en", "Overview", "index.nl.html", "api.en.html", "Install MCP"),
         ):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
@@ -283,6 +284,7 @@ class TestPublishedAccess(unittest.TestCase):
         value["meta"]["sources"] = []
         value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", brand="Mesh Belgique")
         for lang, suffix, page_name, label in (("fr", "", "scan.html", "Scan de rue"),
+                                                ("nl", "nl", "scan.en.html", "Straatscan"),
                                                 ("en", "en", "scan.en.html", "Street scan")):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
@@ -404,17 +406,43 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(len(sent), 1)  # the ongoing outage counts as seen, like grouped alerts
         value["nodes"][0]["status"] = "up"
         push.publish(value, 1200)
-        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[1]["body"], "Moris is back up.")  # its recovery is still news
         value["nodes"][0].update(status="down", gap_h=2.5)
         push.publish(value, 1300)
-        self.assertEqual(len(sent), 3)
-        individual = sent[2]
+        self.assertEqual(len(sent), 4)
+        individual = sent[3]
         self.assertEqual((individual["title"], individual["view"], individual["node"], individual["lang"]),
                          ("Moris", "node", "a1", "en"))
         self.assertEqual(individual["body"], "Moris is down (silent for 2.5 h).")
-        self.assertTrue(all("node" not in p or p["node"] == "a1" for p in sent))  # b2 is outside the region
-        push.publish(value, 1400)
-        self.assertEqual(len(sent), 3)
+        self.assertTrue(all("node" not in p or p["node"] == "a1" for p in sent))  # b2 stays up
+        # an uncertain spell is neither a recovery nor a new outage: one notice each way
+        for status in ("uncertain", "likely-down", "uncertain"):
+            value["nodes"][0]["status"] = status
+            push.publish(value, 1400)
+        value["nodes"][0]["status"] = "up"
+        push.publish(value, 1500)
+        push.publish(value, 1600)
+        watched = [p for p in sent[4:] if "node" in p]  # the grouped alert comes back on its own
+        self.assertEqual([p["body"] for p in watched], ["Moris is back up."])
+        self.assertEqual(watched[0]["tag"], individual["tag"])  # the recovery replaces the outage notice
+
+    def test_watch_covers_repeaters_outside_the_region(self):
+        value = report()
+        value["nodes"][1].update(status="down", basis="packets", gap_h=3.0)
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        self.assertEqual(alert_snapshot(value)["repeaters"]["b2"], ["down", 3.0])
+        self.assertNotIn("b2", alert_snapshot(value)["alerts"][0]["id"])  # the grouped alert stays regional
+        subscription, key = self.subscription(lang="fr", watch=["b2"])
+        sent = []
+        push = Push(self.directory / "push.db", "https://mesh.example.org", key,
+                    lambda s, p: (sent.append(p), "sent")[1])
+        push.change(subscription, Snapshot(self.path))
+        value["nodes"][1]["status"] = "up"
+        push.publish(value, 1100)
+        self.assertEqual(sent[-1]["body"], "Nord est de nouveau en service.")
+        value["nodes"][1]["status"] = "down"
+        push.publish(value, 1200)
+        self.assertEqual(sent[-1]["body"], "Nord est en panne (silence depuis 3,0 h).")
 
     def test_watch_expired_subscription_is_dropped(self):
         value = report()
@@ -427,14 +455,14 @@ class TestPublishedAccess(unittest.TestCase):
         push = Push(self.directory / "push.db", "https://mesh.example.org", key, send)
         push.change(subscription, Snapshot(self.path))
         value["nodes"][0]["status"] = "up"
-        push.publish(value, 1200)
+        push.publish(value, 1200)  # the recovery notice finds the subscription gone
         value["nodes"][0]["status"] = "down"
         push.publish(value, 1300)
-        self.assertEqual([("node" in p) for p in sent], [False, False, True])
+        self.assertEqual([("node" in p) for p in sent], [False, True])
         with closing(push.connect()) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM subscriptions").fetchone()[0], 0)
         push.publish(value, 1400)
-        self.assertEqual(len(sent), 3)
+        self.assertEqual(len(sent), 2)
 
     def test_watch_migrates_subscriptions_without_the_column(self):
         import sqlite3

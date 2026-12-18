@@ -51,7 +51,7 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import MAP_ASSETS, WEB, render
+    from meshinsight.render import MAP_ASSETS, WEB, dashboard_view, render
 
     folder = site('be')
     path = folder / 'report.json'
@@ -64,7 +64,9 @@ def refresh_dashboard():
     report['meta']['region']['brand'] = REGIONS['be']['brand']
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
+        (stage / 'dashboard.json').write_text(json.dumps(dashboard_view(report), separators=(',', ':')), encoding='utf-8')
         render(report, stage / 'index.html')
+        render(report, stage / 'index.nl.html', lang='nl')
         render(report, stage / 'index.en.html', lang='en')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         assets = ('app-192.png', 'app-512.png', *MAP_ASSETS.values())
@@ -74,7 +76,7 @@ def refresh_dashboard():
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
         (folder / 'vendor').mkdir(exist_ok=True)
-        for name in (*assets, 'index.en.html', 'index.html'):
+        for name in (*assets, 'dashboard.json', 'index.nl.html', 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
 
 
@@ -139,8 +141,7 @@ def caddy(tunnel=False):
         file_server
     }}
     handle /nl {{
-        root * {GENERATED}
-        rewrite * /belgium.nl.html
+        rewrite * /index.nl.html
         file_server
     }}
     import mesh-dashboard {site('be')} {national}
@@ -179,8 +180,7 @@ http://{DEFAULT_HOST}:8780 {{
         file_server
     }}
     handle /nl {{
-        root * {GENERATED}
-        rewrite * /belgium.nl.html
+        rewrite * /index.nl.html
         file_server
     }}
     import mesh-dashboard {site('be')} {national}
@@ -222,15 +222,6 @@ http://{DEFAULT_HOST}:8780 {{
 def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'retire-sw.js').write_bytes(Path('deploy/doks/pages/sw.js').read_bytes())
-    (GENERATED / 'belgium.nl.html').write_text('''<!doctype html>
-<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Het MeshCore-netwerk in België</title></head><body><main>
-<h1>Het MeshCore-netwerk in België</h1>
-<p>Bekijk repeaters, dekking en MeshCore-activiteit op één kaart voor heel België.</p>
-<ul><li><a href="/" hreflang="fr" lang="fr">Carte nationale en français</a></li>
-<li><a href="/en" hreflang="en" lang="en">National map in English</a></li></ul>
-</main></body></html>
-''')
 
 
 def api_args(code, port, scan_enabled):

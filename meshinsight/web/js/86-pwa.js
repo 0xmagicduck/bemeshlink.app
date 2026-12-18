@@ -39,23 +39,26 @@
     };
   }
   // ------------------------------------------------------- watched repeaters
-  // Which watched repeaters are down right now, and which just went down. Pure (states
-  // maps a public key to [status, gap_h]) so the bundled logic stays testable.
+  // Which watched repeaters are down right now, which just went down, which came back up, and
+  // which outages stay seen (down, or uncertain since the outage notice). Pure (states maps a
+  // public key to [status, gap_h]) so the bundled logic stays testable.
   function watchTransitions(watch, seen, states, nodes) {
-    const down = [];
+    const known = new Set(seen), down = [], back = [], seenNow = [];
     for (const pk of watch) {
       const entry = states[pk];
       const status = entry ? entry[0] : (nodes.get(pk) || {}).status;
       if (status === "down" || status === "likely-down") down.push(pk);
+      else if (known.has(pk) && status === "up") back.push(pk);
+      if (down.includes(pk) || (known.has(pk) && status !== "up")) seenNow.push(pk);
     }
-    const known = new Set(seen);
-    return { down, fresh: down.filter((pk) => !known.has(pk)) };
+    return { down, fresh: down.filter((pk) => !known.has(pk)), back, seen: seenNow };
   }
   // set by pwa() once alerts can work: the repeater drawer talks through it
-  let repeaterWatch = null;
+  let repeaterWatch = null, lastStates = {};
   function pwa() {
     if (!isSecureContext || !("serviceWorker" in navigator)) return;
     const alertButton = $("#alerts"), installButton = $("#install"), status = $("#alert-status");
+    const watchedButton = $("#watched-open"), watchedDialog = $("#watched");
     const lang = french ? "fr" : "en", settingsKey = "mi-alerts:" + new URL(".", location.href).pathname;
     const registration = navigator.serviceWorker.register("sw.js");
     const feedback = (text) => { status.textContent = text; status.hidden = !text; };
@@ -68,13 +71,24 @@
       try { localStorage.setItem(settingsKey, JSON.stringify({ ...getSettings(), ...patch })); }
       catch { /* private mode */ }
     };
+    // iPhone and iPad have no install prompt, and Web Push only reaches the installed app there
+    const iosBrowser = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
+      && !navigator.standalone && !matchMedia("(display-mode: standalone)").matches;
+    const iosHint = () => notice(tr("To install the app, tap Share, then Add to Home Screen. On iPhone and iPad, alerts only work in the installed app."));
+    if (iosBrowser) {
+      installButton.hidden = false;
+      if (!getSettings().iosHint) {
+        saveSettings({ iosHint: true });
+        iosHint();
+      }
+    }
     addEventListener("beforeinstallprompt", (event) => {
       event.preventDefault();
       installPrompt = event;
       installButton.hidden = false;
     });
     installButton.onclick = async () => {
-      if (!installPrompt) return;
+      if (!installPrompt) return iosBrowser && iosHint();
       await installPrompt.prompt();
       installPrompt = null;
       installButton.hidden = true;
@@ -91,6 +105,7 @@
         const active = !data.last_reception || Date.now() / 1000 - data.last_reception > data.stale_after
           ? [data.stale] : data.alerts;
         const settings = getSettings();
+        lastStates = data.repeaters || {};
         const seen = new Set(settings.seen || []);
         const fresh = active.filter((alert) => !seen.has(alert.id));
         const reg = await registration;
@@ -101,7 +116,7 @@
         // watched repeaters get their own notification, which opens that repeater
         const states = data.repeaters || {};
         const watched = watchTransitions(settings.watch || [], settings.seenWatch || [], states, NODES);
-        if (watched.fresh.length && !initial && enabled) {
+        if (!initial && enabled) {
           for (const pk of watched.fresh) {
             const n = NODES.get(pk) || {};
             const entry = states[pk];
@@ -109,8 +124,12 @@
             await reg.showNotification(n.name || pk.slice(0, 8), { body: story,
               tag: "mesh-" + pk.slice(0, 16), icon: "app-192.png", data: { lang, view: "node", node: pk } });
           }
+          for (const pk of watched.back) {
+            await reg.showNotification(nameOf(pk), { body: tr`${nameOf(pk)} is back up.`,
+              tag: "mesh-" + pk.slice(0, 16), icon: "app-192.png", data: { lang, view: "node", node: pk } });
+          }
         }
-        if (enabled) saveSettings({ enabled: true, seen: active.map((a) => a.id), seenWatch: watched.down });
+        if (enabled) saveSettings({ enabled: true, seen: active.map((a) => a.id), seenWatch: watched.seen });
       } catch {
         // A temporary disconnect is retried at the next poll.
       } finally {
@@ -143,7 +162,7 @@
       const sub = await reg.pushManager?.getSubscription();
       remote = Boolean(sub);
       enabled = Notification.permission === "granted" && (remote || Boolean(getSettings().enabled));
-      alertButton.hidden = false;
+      alertButton.hidden = watchedButton.hidden = false;
       alertButton.setAttribute("aria-pressed", enabled);
       if (remote) changeSubscription(reg, sub, false).catch(() => {});
       else if (enabled) checkAlerts();
@@ -229,7 +248,8 @@
             return;
           }
         } catch {
-          notice(tr("Alerts are unavailable in this browser."));
+          if (iosBrowser) iosHint();
+          else notice(tr("Alerts are unavailable in this browser."));
           return;
         }
         saveSettings({ watch: [...(getSettings().watch || []), pk] });
@@ -240,4 +260,31 @@
         syncWatch();
       },
     };
+    // "My alerts": every watched repeater with its latest state, and a way to stop each watch
+    function paintWatched() {
+      const watch = getSettings().watch || [];
+      $("#watched-empty").hidden = watch.length > 0;
+      $("#watched-list").innerHTML = watch.map((pk) => {
+        const state = lastStates[pk]?.[0] ?? NODES.get(pk)?.status;
+        return `<li><a href="#node=${encodeURIComponent(pk)}">${esc(nameOf(pk))}</a>${state ? `<span>${pill(state)}</span>` : ""}
+          <button class="btn" type="button" data-pk="${esc(pk)}" aria-label="${esc(tr`Stop alerts for ${nameOf(pk)}`)}">${esc(tr("Remove"))}</button></li>`;
+      }).join("");
+    }
+    watchedButton.addEventListener("click", async () => {
+      paintWatched();
+      watchedDialog.showModal();
+      try {
+        const response = await fetch("alerts.json", { cache: "no-store" });
+        if (response.ok) lastStates = (await response.json()).repeaters || {};
+        if (watchedDialog.open) paintWatched();
+      } catch { /* offline: the page's own states stay shown */ }
+    });
+    $("#watched-list").addEventListener("click", async (ev) => {
+      if (ev.target.closest("a")) return watchedDialog.close();
+      const button = ev.target.closest("button[data-pk]");
+      if (!button) return;
+      await repeaterWatch.toggle(button.dataset.pk, null);
+      paintWatched();
+      $("#watched-list button, #watched form > p button")?.focus();
+    });
   }

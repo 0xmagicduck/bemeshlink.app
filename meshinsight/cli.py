@@ -16,7 +16,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import load_config
 from .geo import haversine_km
-from .render import MAP_ASSETS, WEB, render, render_api
+from .render import MAP_ASSETS, WEB, dashboard_view, render, render_api
 from .store import Store
 
 
@@ -142,7 +142,10 @@ def cmd_analyze(args, cfg):
         stage = Path(temp)
         (stage / "report.json").write_text(
             json.dumps(report, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+        (stage / "dashboard.json").write_text(
+            json.dumps(dashboard_view(report), default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
         render(report, stage / "index.html")
+        render(report, stage / "index.nl.html", lang="nl")
         render(report, stage / "index.en.html", lang="en")
         (stage / "api.html").write_text(render_api("fr", origin, brand), encoding="utf-8")
         (stage / "api.en.html").write_text(render_api("en", origin, brand), encoding="utf-8")
@@ -153,11 +156,11 @@ def cmd_analyze(args, cfg):
         (stage / "packets.json").write_text(
             json.dumps(getattr(an, "packets_file", None) or {"nodes": [], "observers": [], "packets": []},
                        separators=(",", ":"), ensure_ascii=False, allow_nan=False), encoding="utf-8")
-        pwa = ("manifest.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "sw.js")
+        pwa = ("manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "sw.js")
         for name in pwa:
             if code and name.endswith(".webmanifest"):
                 manifest = json.loads((WEB / name).read_text(encoding="utf-8"))
-                region_name = cfg["region"]["name_fr" if manifest["lang"] == "fr" else "name"]
+                region_name = cfg["region"].get(f"name_{manifest['lang']}", cfg["region"]["name"])
                 manifest.update(name=f"{brand}", short_name=brand, description=f"MeshCore · {region_name}")
                 if code == "be" and manifest["lang"] == "fr":
                     manifest["start_url"] = "index.html"
@@ -168,8 +171,8 @@ def cmd_analyze(args, cfg):
         (out / "vendor").mkdir(exist_ok=True)
         for name in MAP_ASSETS.values():
             shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, *MAP_ASSETS.values(), "alerts.json", "history.json", "packets.json", "report.json", "openapi.json", "api.en.html", "api.html",
-                     "index.en.html", "index.html"):
+        for name in (*pwa, *MAP_ASSETS.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "openapi.json", "api.en.html", "api.html",
+                     "index.nl.html", "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]
     print(f"Health {s['value']}/100 (90% CI {s['ci'][0]}–{s['ci'][1]}) · "

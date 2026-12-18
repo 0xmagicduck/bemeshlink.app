@@ -17,6 +17,14 @@
     $("#join-copy").onclick = async (ev) => {
       try { await navigator.clipboard.writeText(line); ev.target.textContent = tr("Copied"); } catch { ev.target.textContent = line; }
     };
+    // #BEmesh repeater settings (2026): EU/UK Narrow, 2-byte path hashes, 17 dBm, 10 % duty cycle,
+    // flood adverts every 47 h, no zero-hop advert, unscoped floods kept to 4 hops
+    const cli = ["set radio 869.618,62.5,8,8", "set path.hash.mode 1", "set tx 17", "set dutycycle 10", "set loop.detect moderate",
+      "set flood.advert.interval 47", "set advert.interval 0", "set flood.max.unscoped 4"].join("\n");
+    $("#join-cli").textContent = cli;
+    $("#join-cli-copy").onclick = async (ev) => {
+      try { await navigator.clipboard.writeText(cli); ev.target.textContent = tr("Copied"); } catch { ev.target.textContent = tr("Select the commands above to copy them"); }
+    };
     const reg = D.nodes.filter((n) => n.region && n.status !== "retired");
     const named = reg.filter((n) => /^BE-[A-Z0-9]+-/i.test(n.name));
     const example = (named.filter((n) => /^BE-BRU-/i.test(n.name)).sort((a, b) => b.importance - a.importance)[0] || named[0])?.name;
@@ -26,7 +34,7 @@
       [tr("Set the radio"), esc(tr`Enter the settings above (${line}) in the app or in the repeater settings.`)],
       [tr("Choose a name"), esc(named.length >= reg.length / 3 && example ? tr`${named.length} of the ${reg.length} repeaters in the region follow the BE-AREA-NAME pattern, for example ${example}. Following it makes your node easy to place.` : tr("Pick a name that says where the node is, so others can place it."))],
       [tr("Repeaters: pick a free prefix"), `${esc(tr("Before installing a repeater, give it a key whose first bytes no repeater nearby uses."))} <button type="button" class="link" id="join-to-prefix">${esc(tr("Pick a prefix below"))}</button>`],
-      [tr("Check that you are heard"), esc(tr("Send an advert. If an observer hears it, your node appears here at the next update (every 15 minutes): search for it with Ctrl+K."))],
+      [tr("Check that you are heard"), `${esc(tr("Send an advert. If an observer hears it, your node appears here at the next update (every 15 minutes): search for it with Ctrl+K."))} <a href="#heard">${esc(tr("Or follow it live: Am I heard?"))}</a>`],
     ];
     $("#join-steps").innerHTML = steps.map(([title, body]) => `<li><b>${esc(title)}</b><span>${body}</span></li>`).join("");
     $("#join-to-prefix").onclick = () => { $("#join-prefix").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); $("#px-locate").focus({ preventScroll: true }); };

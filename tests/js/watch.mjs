@@ -1,6 +1,7 @@
 // Regression test for the watch logic of meshinsight/web/js/86-pwa.js, run by
 // tests/test_watch.py: a watched repeater that just went down is reported once,
-// from the fresh poll first and from the snapshot when the poll does not know it.
+// from the fresh poll first and from the snapshot when the poll does not know it,
+// and reported back up once when it recovers.
 import fs from "node:fs";
 
 const [, , scriptPath, failuresPath] = process.argv;
@@ -25,6 +26,13 @@ ok(JSON.stringify(r.down) === '["bb","cc"]', `unknown keys fall back to the snap
 ok(JSON.stringify(r.fresh) === '["bb","cc"]', "down and likely-down both report, missing nodes are skipped");
 r = watchTransitions([], ["aa"], { aa: ["down", 3] }, nodes);
 ok(r.down.length === 0 && r.fresh.length === 0, "nothing watched, nothing reported");
+// recovery: an outage seen earlier reports once when the repeater is up again, and stays
+// seen while it is only uncertain or missing from the data
+r = watchTransitions(["aa", "bb", "cc", "zz"], ["aa", "bb", "zz"], { aa: ["up", 0.1], bb: ["uncertain", 2] }, nodes);
+ok(JSON.stringify(r.back) === '["aa"]', `a seen outage that is up again is reported back, got ${JSON.stringify(r.back)}`);
+ok(JSON.stringify(r.seen) === '["bb","cc","zz"]', `uncertain and missing outages stay seen, got ${JSON.stringify(r.seen)}`);
+r = watchTransitions(["aa"], [], { aa: ["up", 0.1] }, nodes);
+ok(r.back.length === 0 && r.seen.length === 0, "a repeater that was never down is not reported back");
 
 if (failures.length) {
   fs.writeFileSync(failuresPath, failures.join("\n") + "\n");

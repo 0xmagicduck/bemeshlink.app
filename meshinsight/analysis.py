@@ -22,6 +22,7 @@ from .belgium import province as belgian_province
 from .belgium import REGIONS, leaves, subareas
 from . import __version__
 from . import accel as ACC
+from . import bemesh as BM
 from . import clock as CK
 from . import coverage as COV
 from . import graph as G
@@ -38,7 +39,7 @@ from . import radio as RM
 from . import signal as S
 from . import summary as SUM
 from . import wardrive as WD
-from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, parse_radio
+from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, decode, parse_radio
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
 from .resolve import DIST_EDGES, LinkPrior, NodeInfo, Resolver
 from .clutter import Clutter
@@ -1990,6 +1991,7 @@ class Analyzer:
             })
         # ---------------- collisions among relay-capable nodes near the region
         collisions = self.collisions()
+        bemesh = self.bemesh_check(nodes_out, collisions)
         # ---------------- traffic
         traffic = self.traffic()
         # ---------------- clock
@@ -2066,6 +2068,7 @@ class Analyzer:
                 "n_region_alive": topo["n_region_alive"],
             },
             "collisions": collisions,
+            "bemesh": bemesh,
             "clock": clock,
             "quality": q,
             "radio": radio,
@@ -2108,6 +2111,48 @@ class Analyzer:
         n2 = sum(1 for pk in region_list if len(groups[2][pk[:4]]) > 1)
         return {"pairs": pairs[:200], "region_relays_sharing_1byte": n1, "region_relays_sharing_2byte": n2,
                 "region_relays": len(region_list), "nearby_relay_capable": len(near)}
+
+    def bemesh_check(self, nodes_out, collisions):
+        """#BEmesh check (bemesh.py) of every regional repeater, by key: its own adverts over the
+        clock week, its relays of unscoped floods in the window, its prefix and its clock."""
+        pks = {n["pk"] for n in nodes_out if n["region"] and n["type"] == "repeater"}
+        c = self.store.conn
+        since, until = self.data_now - self.CLOCK_DAYS * 86400, self.now + 300
+        flood, zero_hop = defaultdict(list), Counter()
+        for pk, seen, route, size, raw in c.execute(
+                "SELECT a.pubkey, a.first_seen, p.route_type, p.hash_size, CASE WHEN p.transport = 1 THEN p.raw_hex END "
+                "FROM adverts a JOIN packets p ON p.hash = a.hash WHERE a.first_seen >= ? AND a.first_seen <= ? "
+                "AND (a.sig_ok IS NULL OR a.sig_ok = 1)", (since, until)):
+            if pk not in pks:
+                continue
+            if route in (2, 3):                 # zero-hop adverts go out direct with an empty path
+                zero_hop[pk] += 1
+                continue
+            pkt = decode(raw) if raw else None
+            flood[pk].append((seen, size, pkt and BM.scope_of(pkt.payload_type, pkt.payload, pkt.transport_codes[0])))
+        direct = {pk for (pk,) in c.execute(
+            "SELECT DISTINCT a.pubkey FROM adverts a JOIN observations o ON o.hash = a.hash "
+            "WHERE a.first_seen >= ? AND a.first_seen <= ? AND o.hops = 0", (since, until))}
+        relays, deep = defaultdict(set), defaultdict(set)
+        for h, p in self.packets.items():
+            if p["route"] != 1:                 # unscoped floods only (route 0 carries a scope)
+                continue
+            for key, (pk, cf, _nc) in p.get("res_tree", {}).items():
+                if pk in pks and cf >= BM.CONFIDENT:
+                    relays[pk].add(h)
+                    if len(key) > BM.FLOOD_MAX:
+                        deep[pk].add(h)
+        shared = {}
+        for q in collisions["pairs"]:
+            if q["bytes"] == 2 and q["risk"] != "low":
+                shared.setdefault(q["a"], q["prefix"])
+                shared.setdefault(q["b"], q["prefix"])
+        out = {n["pk"]: BM.assess(
+            sorted(flood[n["pk"]], key=lambda a: a[0]), zero_hop[n["pk"]], n["pk"] in direct,
+            len(relays[n["pk"]]), len(deep[n["pk"]]),
+            n["lat"] is not None and n["lon"] is not None and (n["lat"], n["lon"]) != (0, 0),
+            shared.get(n["pk"]), self.clock_state.get(n["pk"], {}).get("category")) for n in nodes_out if n["pk"] in pks}
+        return {"nodes": out, "summary": dict(Counter(a["state"] for a in out.values()))}
 
     # --------------------------------------------------------------- traffic
     def traffic(self):
