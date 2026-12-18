@@ -135,7 +135,7 @@ La carte de la maison (RTX 2070 SUPER, 8 Go) oblige à entraîner la scène à 9
 
 ## Visualiseur privé
 
-`https://bemeshlink.app/scan-viewer.html`, seulement sur brumesh (`serve --scan-admin`), derrière `MESHINSIGHT_SCAN_ADMIN_TOKEN` (32 caractères au moins, dans `/etc/brumesh/scan.env`). Sans ce jeton, le visualiseur reste fermé et le scan continue de fonctionner.
+`https://bemeshlink.app/scan-viewer.html`, seulement sur brumesh (`serve --scan-admin`), derrière `MESHINSIGHT_SCAN_ADMIN_TOKEN` (32 caractères au moins, dans le `runtime.env` de l’origine). Sans ce jeton, le visualiseur reste fermé et le scan continue de fonctionner.
 
 - La carte montre chaque marche traitée, colorée selon la reconstruction (verte : fiable, orange : non fiable, bleue : photos seules).
 - La vue 3D s’ouvre sur la première capture. ← et → passent à la capture précédente ou suivante, glisser fait regarder autour, ZQSD ou WASD déplacent (R/F pour monter ou descendre), la molette zoome. La photo floutée de la capture s’affiche en vignette.
@@ -188,12 +188,12 @@ N’utilisez pas le Space d’archives `brumesh-arborisis-history` : il est vers
    s3cmd setcors deploy/digitalocean/scan-cors.xml s3://brumesh-arborisis-street-scan
    s3cmd setlifecycle deploy/digitalocean/scan-lifecycle.xml s3://brumesh-arborisis-street-scan
    ```
-4. Ajoutez le bloc de `deploy/digitalocean/scan-config.example.json` à `/etc/brumesh/config.json` en remplaçant le nom du bucket. Copiez `scan.env.example` vers `/etc/brumesh/scan.env` (`root:root`, `0600`) et renseignez la clé limitée.
-5. Installez la version (`install.sh` redémarre aussi les API régionales, qui lisent `scan.env`), puis `systemctl restart brumesh-api` et `systemctl enable --now brumesh-scan-worker brumesh-scan-cleanup.timer`.
-6. Reconstruction sur Modal (facultatif) : avec `/etc/brumesh/modal.env` (voir `deploy/digitalocean/README.md`), `install.sh` déploie `modal_scan.py` (application `brumesh-scan`) à chaque version. Le premier déploiement compile gsplat, ce qui prend environ dix minutes. Ajoutez ensuite à `reconstruct_cmd` les options `--remote modal --modal-python /opt/brumesh/gpu-venv/bin/python --gpu-lock /srv/brumesh/data/gpu.lock`, et `"reconstruct_locks_gpu": true` à côté (voir `scan-config.example.json`). Le worker charge le jeton (`EnvironmentFile=-/etc/brumesh/modal.env`).
+4. Ajoutez le bloc de `deploy/digitalocean/scan-config.example.json` au `config.json` de l’origine (`~/.local/share/brumesh-home/config.json`, monté en `/etc/brumesh/config.json`) en remplaçant le nom du bucket. Reportez les variables de `scan.env.example` (clé limitée, jeton du visualiseur) dans `runtime.env`, dans le même dossier.
+5. Redémarrez l’origine avec `sh deploy/home/start.sh` (voir [deploy/home/README.md](../deploy/home/README.md)) ou relancez `deploy.yml`. Avec `street_scan.enabled`, l’origine lance elle-même le worker de scan et, toutes les 30 minutes, le nettoyage.
+6. Reconstruction sur Modal (facultatif) : déployez `modal_scan.py` à la main sous le nom donné par `BRUMESH_HOME_SCAN_APP` (voir [deploy/home/README.md](../deploy/home/README.md)). Le premier déploiement compile gsplat, ce qui prend environ dix minutes. Ajoutez ensuite à `reconstruct_cmd` l’option `--remote modal`, et `"reconstruct_locks_gpu": true` à côté (voir `scan-config.example.json`). Le jeton Modal est lu dans `runtime.env`.
 7. Vérifiez : `curl https://bemeshlink.app/api/v1/scan` répond `"enabled": true`, et la page `https://bemeshlink.app/scan.html` s’ouvre avec son en-tête `Content-Security-Policy` qui nomme le bucket.
 
-Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brumesh-api 'brumesh-region-api@*'`, `systemctl disable --now brumesh-scan-worker brumesh-scan-cleanup.timer`, et un dernier `scan-cleanup` lancé à la main supprime les originaux.
+Pour revenir en arrière : `street_scan.enabled: false` dans `config.json`, puis redémarrez l’origine (`start.sh`) : le worker et le nettoyage ne sont plus lancés. Un dernier `docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json scan-cleanup --scan-db /srv/brumesh/scan/scan.db`, lancé avant le redémarrage, supprime les originaux.
 
 ## Premier scan
 
@@ -201,7 +201,7 @@ Pour revenir en arrière : `street_scan.enabled: false`, `systemctl restart brum
 2. Sur le téléphone, ouvrez `scan.html` dans Safari (iPhone) ou Chrome (Android). Lisez la page, cochez le consentement, autorisez la caméra et la position (et la boussole sur iPhone).
 3. Démarrer, puis marchez la rue dans un sens et revenez dans l’autre, caméra vers les façades, page au premier plan et écran allumé. Arrêter.
 4. La page affiche reçu → en attente → en traitement → terminé ou à rescanner.
-5. Sur le serveur : `python3 -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/scan/scan.db` et `journalctl -u brumesh-scan-worker`. Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
+5. Sur le serveur : `docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/scan/scan.db` et les journaux de l’origine (`docker exec brumesh-origin tail -f /tmp/bemeshlink-runtime.log`). Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
 
 ## Tests
 

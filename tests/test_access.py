@@ -39,6 +39,7 @@ class TestPublishedAccess(unittest.TestCase):
 
     def test_api_filters_details_and_refresh(self):
         self.assertIn("/api/v1/nodes/{id}", openapi()["paths"])
+        self.assertIn("/api/v1/bemesh", openapi()["paths"])   # report["bemesh"] was missing from the API
         first = section_data(self.snapshot, "nodes", {"limit": 1})["data"]
         self.assertEqual(first["items"][0]["pk"], "a1")
         self.assertEqual(first["next_offset"], 1)

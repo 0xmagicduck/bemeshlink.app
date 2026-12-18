@@ -9,7 +9,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 ┌───────────────┐       ┌─────────────┐        ┌──────────────────┐       ┌────────────────────────┐
 │ CoreScope     │       │ SQLite      │        │ Analyzer.run()   │       │ report.json            │
 │ MQTT          │ hex → │ packets     │ ─────→ │  modèles         │ ────→ │ index.html (fr)        │
-│ compagnon     │       │ observations│        │  spécialisés     │ dict  │ index.en.html          │
+│ compagnon     │       │ observations│        │  spécialisés     │ dict  │ index.nl.html, .en.html│
 │ JSONL         │       │ nodes …     │ ←───── │  persist()       │       │ api*.html, openapi.json│
 └───────────────┘       └─────────────┘ mémoire└──────────────────┘       │ history/packets/alerts │
        decoder.py (hachage vérifié)            (scores, liens, séries)    └───────────┬────────────┘
@@ -21,7 +21,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`.
 3. **Analyse.** `parallel.py` répartit les résolutions par paquet, les évaluations des candidats du planificateur et les lots de couverture CPU dans des processus `spawn` ; seuls les modèles nécessaires y sont copiés, jamais le magasin SQLite. Les résultats reviennent dans leur ordre initial. `workers`/`--workers`/`MESHINSIGHT_WORKERS` règlent le nombre de processus (`0` automatique, `1` séquentiel).
 
-    `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → localization → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner → coverage → report → history → prefixes → packets`. Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires, la mémoire des liens du résolveur, l'état de la couche apprise, son registre d'entraînements (`model_registry`) et les pings prospectifs (`wardrive_prospective`) : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
+    `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → localization → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner ∥ report_observers → coverage → report → history → health → prefixes → packets → assurance` (`report_observers`, les diagnostics « sans cet observateur », tourne en parallèle du planificateur). Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires, la mémoire des liens du résolveur, l'état de la couche apprise, son registre d'entraînements (`model_registry`) et les pings prospectifs (`wardrive_prospective`) : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
 4. **Sortie.** `cmd_analyze` prépare tous les fichiers dans un dossier temporaire, puis les échange atomiquement avec `--out`. Un lecteur ne voit jamais un site à moitié écrit.
 5. **Service.** `api.py` et `mcp.py` sont des vues en lecture seule sur un `report.json` publié. Ils le relisent quand le collecteur le remplace. Seule exception : l'API reçoit les envois de wardriving dans une base séparée, `wardrive.db`, que `analyze` lit ensuite à côté de `mesh.db`.
 
@@ -30,8 +30,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 - **Bibliothèque standard uniquement** pour le cœur. Les extras (`mqtt`, `companion`, `push`) sont importés paresseusement.
 - **Le temps est une entrée.** L'analyseur reçoit `now`. Pour rejouer un magasin hors ligne, passez `now = max(observations.ts)`.
 - **La vivacité se mesure en exposition des observateurs**, pas en heures murales : un répéteur n'est pas « en panne » parce que l'observateur qui l'entendait s'est tu.
-- **Le rapport est un contrat.** `schema_version` (actuellement 2) change seulement en cas d'incompatibilité. Le tableau de bord, l'API, le MCP et les instances régionales lisent tous le même dictionnaire.
-- **Le tableau de bord est autonome** : un seul fichier HTML, données comprises, utilisable depuis GitHub Pages ou hors ligne (PWA).
+- **Le rapport est un contrat.** `schema_version` (actuellement 2) change seulement en cas d'incompatibilité. Le tableau de bord, l'API et le MCP lisent tous le même dictionnaire.
+- **Le tableau de bord est autonome** : un seul fichier HTML, données comprises, utilisable hors ligne (PWA).
 
 ## Carte des modules
 
@@ -90,16 +90,16 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `terrain.py` | Grille d'altitude Copernicus en cache et diffraction sur arête unique |
 | `clutter.py` | Bâtiments et arbres autour d'un appareil (LiDAR), perte au niveau de la rue |
 | `landscape.py` | Grille de 250 m sur toute la Belgique : sol, hauteur des obstacles, couverture |
-| `belgium.py` | Zones administratives belges utilisées pour les instances régionales |
+| `belgium.py` | Zones administratives belges : le site national (code `be`) note chaque région et province ; `analyze --region-code` analyse une seule zone |
 
 ### Sortie et service
 
 | Module | Rôle |
 |---|---|
-| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `push-keys`, `mqtt`, `companion`, `import`, `private-ingest`, `private-compare`) |
+| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
 | `render.py` | Page HTML autonome : remplace `__JS__`, `__DATA__`, `__CSS__`, `__LEAFLET_JS__`… dans `web/index.html`. `__DATA__` reçoit `dashboard_view(report)`, le rapport réduit à ce que lit le tableau de bord, aussi publié en `dashboard.json` |
-| `directory.py` | Annuaire belge, construit à partir du registre utilisé par le déploiement |
+| `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
 
@@ -109,7 +109,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 |---|---|
 | `brussels-eudem.json` | Relief de Bruxelles, 49 × 49 points à 1 km (Copernicus EU-DEM v1.1) |
 | `brussels-clutter.json` | Bâti et végétation de Bruxelles |
-| `belgium-boundaries.json`, `belgium-regions.json` | Limites administratives et définition des instances régionales |
+| `belgium-boundaries.json`, `belgium-regions.json` | Limites administratives et définition des zones belges (régions, provinces) |
 | `belgium-population.json.gz` | Habitants par hexagone H3 (Kontur Population, CC BY 4.0), produit par `scripts/build_population.py` |
 
 `cmd_analyze` choisit les grilles dans cet ordre : un chemin explicite (`--terrain` / `--clutter` ou la configuration), `terrain.json` / `clutter.json` à côté de la base, la grille belge (`landscape.py`, `belgium-landscape.json.gz` à côté de la base ou de celle du collecteur, construite sur le serveur et non commitée), puis les grilles bruxelloises embarquées, seulement si la région configurée a la taille de Bruxelles et y est centrée.
@@ -133,9 +133,11 @@ web/js/10-…  → 99-main.js   un module par vue, concaténés dans l'ordre des
 web/style.css           thèmes clair et sombre
 web/fr.json             traductions françaises (langue par défaut)
 web/nl.json             traductions néerlandaises (index.nl.html), mêmes clés que fr.json
-web/vendor/             Leaflet 1.9.4 (vérifié par empreinte SRI)
+web/vendor/             Leaflet 1.9.4 (vérifié par empreinte SRI), MapLibre GL JS, PMTiles, atlas.js, polices
 web/sw.js, manifest*    PWA hors ligne
-web/api.*, belgium.*    page API et annuaire belge
+web/api.*               page API
+web/belgium.*           ancien annuaire belge (directory.py), plus servi en production
+web/feedback.*          page « Idées et bugs » (servie par l’API)
 web/method.*.html       page méthodologie
 web/scan.*              page mobile du pilote « Scan de rue » (servie par l’API)
 web/scan-viewer.*       visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin

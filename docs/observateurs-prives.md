@@ -95,7 +95,7 @@ L’exposition d’un observateur vient uniquement de ses heartbeats. Elle couvr
 
 ## Mise en place
 
-1. **Broker.** En production, `deploy/digitalocean/private-broker.sh` installe Mosquitto sur le serveur d’origine, à l’écoute de la boucle locale seulement : les observateurs passent par `wss://bemeshlink.app/mqtt` (TLS sur le Droplet, WireGuard, puis Caddy), l’ingestion par `127.0.0.1:1883`. Voir [deploy/digitalocean/README.md](../deploy/digitalocean/README.md). Ailleurs, un Mosquitto privé en TLS, un compte par observateur et un compte pour l’ingestion, avec une ACL qui limite chacun à son sujet :
+1. **Broker.** En production, Mosquitto tourne dans le conteneur de l’origine (`brumesh-origin`), à l’écoute de la boucle locale seulement : les observateurs passent par `wss://mqtt.bemeshlink.app/mqtt` (Cloudflare Tunnel, puis Caddy), l’ingestion par `127.0.0.1:1883`. Les comptes et l’ACL sont dans `broker/` sous `~/.local/share/brumesh-home`. Voir [deploy/home/README.md](../deploy/home/README.md). Ailleurs, un Mosquitto privé en TLS, un compte par observateur et un compte pour l’ingestion, avec une ACL qui limite chacun à son sujet :
    ```
    user heltec-terrasse
    topic write brumesh/private/bru-terrasse-heltec/#

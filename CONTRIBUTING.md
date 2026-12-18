@@ -81,7 +81,7 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 
 - Quatre espaces, `snake_case` pour les fonctions, variables et modules, `PascalCase` pour les classes.
 - `from __future__ import annotations` en tête des modules, annotations de type sur les signatures publiques.
-- **Bibliothèque standard uniquement dans le cœur.** Une dépendance tierce n'est acceptable que derrière un extra facultatif (`[project.optional-dependencies]` dans `pyproject.toml`), importée paresseusement, avec un repli en Python pur. GitHub Pages et les tests tournent sans aucun extra.
+- **Bibliothèque standard uniquement dans le cœur.** Une dépendance tierce n'est acceptable que derrière un extra facultatif (`[project.optional-dependencies]` dans `pyproject.toml`), importée paresseusement, avec un repli en Python pur. La CI et les tests tournent sans aucun extra.
 - Chaque module commence par une docstring qui dit ce qu'il calcule et d'où viennent ses données.
 - Les commentaires expliquent le *pourquoi* (hypothèse physique, biais corrigé, cas limite), pas le *quoi*.
 - Les dates sont des secondes Unix (UTC) partout : magasin, rapport, API.
@@ -203,13 +203,14 @@ Les questions générales sur MeshCore ont plutôt leur place dans la communaut�
 | `area: models` | résolution des sauts, vivacité, signal, radio, topologie, couche apprise |
 | `area: dashboard` | interface web, traductions, PWA |
 | `area: api` | API HTTP, OpenAPI, MCP |
-| `area: deploy` | serveur maison, GitHub Pages |
+| `area: deploy` | serveur maison, `deploy.yml`, redirection GitHub Pages |
 | `area: wardrive` | wardriving et couverture terrain |
 | `good first issue`, `help wanted` | pour les nouveaux venus et les coups de main |
 
 ## Publication et déploiement
 
 - L’origine de [BeMeshLink](https://bemeshlink.app) tourne sur le serveur maison. Cloudflare termine le HTTPS ; PostgreSQL et Garage (S3) conservent les données sur ce même serveur. Voir le [guide de déploiement](deploy/home/README.md).
+- Chaque push sur `main` lance `.github/workflows/deploy.yml` : la suite de tests, puis la reconstruction de l’image et le redémarrage de l’origine sur le runner auto-hébergé du serveur maison, suivis d’un contrôle du site.
 - **GitHub Pages** publie la redirection vers la carte Belgique lors d’un changement à cette page ou au workflow `pages.yml`.
 
 Ne commitez jamais `data/`, `site/`, `config.json`, `.env`, ni les fichiers `*.tfstate` et `*.tfplan`.
@@ -221,5 +222,5 @@ Ne commitez jamais `data/`, `site/`, `config.json`, `.env`, ni les fichiers `*.t
 | code, identifiants, commentaires, docstrings | anglais |
 | messages de commit, titres de PR | anglais |
 | README, guides, CHANGELOG | français |
-| interface du tableau de bord | anglais dans le code, français via `web/fr.json` (langue par défaut) |
+| interface du tableau de bord | anglais dans le code, français via `web/fr.json` (langue par défaut), néerlandais via `web/nl.json` |
 | issues et discussions | français ou anglais, au choix |
