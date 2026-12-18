@@ -459,12 +459,15 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     implausible = []
     if bw_khz:
         for L in links:
-            if L["y"]:
-                med = statistics.median(L["y"])
+            # censored values when the link has no other, as learn.history_baseline: they are lower
+            # bounds (a front end compressing at -45 dBm, 21.7 km away, stayed in the fit at 60 dB)
+            vals = L["y"] or L["rc"]
+            if vals:
+                med = statistics.median(vals)
                 ceiling = snr_ceiling(L["d"], bw_khz)
                 if med > ceiling + PLAUSIBLE_MARGIN_DB:
                     implausible.append({"tx": L["tx"], "rx": L["rx"], "d_km": round(L["d"], 2), "snr_median": round(med, 1),
-                                        "ceiling": round(ceiling, 1), "n": len(L["y"])})
+                                        "ceiling": round(ceiling, 1), "n": len(vals)})
         if implausible:
             out = {(r["tx"], r["rx"]) for r in implausible}
             links = [L for L in links if (L["tx"], L["rx"]) not in out]

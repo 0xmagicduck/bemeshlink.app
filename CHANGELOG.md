@@ -4,6 +4,13 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.60.2 — Modèle radio : sondes « succès seulement » écartées, filtre de plausibilité complété
+
+- Wardriving : certaines installations de MeshMapper n'envoient jamais les découvertes restées sans réponse. Leur journée se lit alors comme 100 % de réussite, avec des pauses de deux ou trois périodes à la place des échecs. `wardrive.success_only` repère ces journées (aucun échec envoyé et plus de 10 % de pauses anormales) et `wardrive.probes` les écarte des résultats : validation prospective, décalage des portables, champ de correction et liens de rue de la couche apprise. Sur l'instance nationale au 18 décembre : 475 découvertes sur 1 530, et un taux de réussite réel de 50 % au lieu de 72 %. Le rapport les compte dans `wardrive.counts.success_only`.
+- Validation prospective : les lignes déjà notées sont recalculées à partir des cartes figées conservées (état en version 4). Sur l'instance nationale, les scores publiés (Brier 0,39, AUC 0,36) venaient de 66 sondes dont 58 de ces journées ; il reste 8 sondes (Brier 0,06). La comparaison prospective physique/couche apprise repart de zéro.
+- Couche apprise : version 9, réentraînée à la première analyse sur les liens de rue corrigés.
+- Modèle physique : un lien qui n'a que des lectures saturées (bornes inférieures) passe désormais le filtre de plausibilité de `radio.fit`, comme dans `learn.history_baseline`. Un lien à 60 dB pour 21,7 km restait dans l'ajustement de la fenêtre.
+
 ## 2.60.1 — Tableau de bord : corrections sur téléphone
 
 - La vue « Régions » et l’aperçu Expert repassent sur une colonne sous 680 px : la carte des zones et le détail des piliers ne sont plus côte à côte, le texte n’est plus coupé et la page ne défile plus de côté (553 px de large sur un écran de 390 px).

@@ -148,6 +148,10 @@ class TestRadioFit(unittest.TestCase):
         self.assertAlmostEqual(m["path_loss_exponent"], clean["path_loss_exponent"], delta=0.15)
         unchecked = R.fit([dict(L) for L in pairs if (L["tx"], L["rx"]) != ("t0", "r0")] + [bad], -11, boot=0)
         self.assertNotIn(("t0", "r0"), {(r["tx"], r["rx"]) for r in unchecked["implausible"]})
+        # the same link with pinned readings only (right-censored lower bounds) is no more plausible
+        pinned = {**bad, "y": [], "rc": [66.0] * 600}
+        m = R.fit([dict(L) for L in pairs if (L["tx"], L["rx"]) != ("t0", "r0")] + [pinned], -11, boot=0, bw_khz=62.5)
+        self.assertEqual((m["n_implausible"], m["implausible"][0]["n"]), (1, 600))
 
     def test_single_link_node_with_contradicting_counts_converges(self):
         # a transmitter heard on one link only, 17 decodes logged but none of 4 counted attempts
