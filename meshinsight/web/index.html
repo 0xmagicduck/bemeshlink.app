@@ -152,6 +152,7 @@ __ALTERNATES__
         </section>
         <div class="home-actions">
           <a class="btn primary" href="#map?reach=1">Can I connect here?</a>
+          <a class="btn" href="#heard">Am I heard?</a>
           <a class="btn" href="#map">Open the map</a>
         </div>
       </section>
@@ -199,6 +200,7 @@ __ALTERNATES__
       <div class="toolbar">
         <input type="search" id="rep-q" placeholder="Filter by name or key prefix…" aria-label="Filter repeaters">
         <select id="rep-scope" class="btn" aria-label="Scope" data-for="expert"><option value="region">Region only</option><option value="all">Region + neighbours</option></select>
+        <button type="button" class="btn" id="rep-near" aria-pressed="false">Near me</button>
       </div>
       <div id="rep-chips" class="chips" role="group" aria-label="Show repeaters by state"></div>
       <p id="rep-count" class="muted" role="status"></p>
@@ -416,6 +418,25 @@ __ALTERNATES__
     <div class="card"><h2>Hash collisions near the region</h2><p class="cap" id="q-coll-cap"></p><div id="q-coll"></div></div>
     <div class="card"><h2>Prefix occupancy</h2><p class="cap"><span id="q-prefix-cap"></span> <a href="#join">Pick a prefix for a given site</a></p><div id="q-prefix"></div><div id="q-prefix-detail" aria-live="polite"></div></div>
     <div class="card"><h2>Repeater clocks</h2><p class="cap">Offset between the time signed in each advert and when it was received, observer clocks calibrated against each other. The series is split wherever the clock jumps by more than an hour, and the current stretch is summarised by the median of its last adverts. One advert sent at boot with a reset clock therefore reads as a reboot, not as a broken clock. Thresholds match CoreScope (ON8AR): ≤5 min ok, ≤1 h drift. <span id="q-clock-cap"></span></p><div id="q-clock"></div></div>
+  </section>
+
+  <section class="panel" id="tab-heard">
+    <div class="card">
+      <h2>Am I heard?</h2>
+      <p class="cap">Choose your node, send an advert from it, and watch which observers hear it, through which repeaters and how well. Your choice stays in this browser.</p>
+      <div class="toolbar">
+        <input type="search" id="heard-q" list="heard-nodes" placeholder="Node name or first characters of its public key…" aria-label="Your node" autocomplete="off">
+        <datalist id="heard-nodes"></datalist>
+        <button type="button" class="btn primary" id="heard-sent">I just sent an advert</button>
+      </div>
+      <p class="cap" id="heard-status" role="status" aria-live="polite"></p>
+      <div class="tscroll" id="heard-scroll" tabindex="0" role="region" aria-label="Receptions of your adverts" hidden>
+        <table class="data">
+          <thead><tr><th scope="col">Time</th><th scope="col">Observer</th><th scope="col">Path</th><th scope="col" class="num">SNR</th><th scope="col" class="num">RSSI</th></tr></thead>
+          <tbody id="heard-rows"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <section class="panel" id="tab-join">

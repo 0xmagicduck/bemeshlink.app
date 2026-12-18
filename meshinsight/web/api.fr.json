@@ -90,5 +90,7 @@
   "Conditional multi-observer link and emitter PDR with intervals": "PDR conditionnel par liaison et émetteur avec intervalles",
   "Measured median and lower-decile SNR margins per link": "Marges SNR médianes et déciles bas mesurés par liaison",
   "Observed flood airtime, relay overhead and per-band duty": "Temps d’antenne des inondations, surcoût des relais et duty-cycle par bande",
-  "Strictly separate declared, measured and predicted map data": "Données cartographiques déclaré, mesuré et prédit strictement séparées"
+  "Strictly separate declared, measured and predicted map data": "Données cartographiques déclaré, mesuré et prédit strictement séparées",
+  "Latest receptions of one node's adverts over 7 days, newest first (needs the live store)": "Dernières réceptions des annonces d’un nœud sur 7 jours, les plus récentes d’abord (demande la base en direct)",
+  "The node's public key or its first bytes": "La clé publique du nœud ou ses premiers octets"
 }

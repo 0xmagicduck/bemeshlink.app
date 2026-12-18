@@ -32,6 +32,8 @@ HISTORY_PATH = f"{PREFIX}/history"
 PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
 PACKETS_PATH = f"{PREFIX}/packets"
 LIVE_PATH = f"{PREFIX}/live"               # GET: Server-Sent Events (recent packets + new snapshot)
+HEARD_PATH = f"{PREFIX}/heard"             # GET: latest receptions of one node's adverts (live store)
+HEARD_DAYS, HEARD_LIMIT = 7, 200
 WARDRIVE_PATH = f"{PREFIX}/wardrive"          # POST: MeshMapper's Custom API Endpoint; GET: the report section
 MESHMAPPER_PATH = "/wardrive-api.php/"        # the MeshMapper app's own API, for a build pointed here
 SCAN_PATH = f"{PREFIX}/scan"                  # street scan pilot (scan.py), only with street_scan.enabled
@@ -211,29 +213,34 @@ class LiveFeed:
         return int(row["id"])
 
     def recent(self, through_id, limit=50):
-        return list(reversed(self._packets("o.id <= ?", "DESC", through_id, limit)))
+        return list(reversed(self._packets("o.id <= ?", "DESC", (through_id,), limit)))
 
     def since(self, last_id, limit=100):
-        return self._packets("o.id > ?", "ASC", last_id, limit)
+        return self._packets("o.id > ?", "ASC", (last_id,), limit)
+
+    def heard(self, prefix, since, limit=HEARD_LIMIT):
+        """Receptions of the adverts whose public key starts with ``prefix`` (lowercase hex), newest first."""
+        return self._packets("o.hash IN (SELECT hash FROM adverts WHERE pubkey >= ? AND pubkey < ? AND first_seen >= ?)",
+                             "DESC", (prefix, prefix + "g", since), limit)
 
     @staticmethod
     def _signal(value):
         return float(value) if value is not None and math.isfinite(value) else None
 
-    def _packets(self, condition, order, cursor, limit):
+    def _packets(self, condition, order, args, limit):
         rows = self.conn.execute(
             f"""SELECT o.id, o.hash, o.ts, o.observer, o.snr, o.rssi, o.hops, o.path, o.direction, o.source,
-                       p.payload_type, observers.name AS observer_name
+                       p.payload_type, p.origin, observers.name AS observer_name
                 FROM observations o LEFT JOIN packets p ON p.hash = o.hash
                 LEFT JOIN observers ON observers.id = o.observer
-                WHERE {condition} ORDER BY o.id {order} LIMIT ?""", (cursor, limit)).fetchall()
+                WHERE {condition} ORDER BY o.id {order} LIMIT ?""", (*args, limit)).fetchall()
         return [{
             "id": int(r["id"]), "hash": r["hash"], "ts": self._signal(r["ts"]),
             "observer": r["observer"], "observer_name": r["observer_name"],
             "snr": self._signal(r["snr"]), "rssi": self._signal(r["rssi"]), "hops": int(r["hops"]),
             "path": r["path"], "direction": r["direction"],
             "source": "mqtt" if r["source"].startswith("mqtt:") else "collector",
-            "type": decoder.PAYLOAD_NAMES.get(r["payload_type"]),
+            "type": decoder.PAYLOAD_NAMES.get(r["payload_type"]), "origin": r["origin"],
         } for r in rows]
 
 
@@ -285,6 +292,9 @@ class SharedFeed:
 
     def recent(self, through_id, limit=50):
         return self._call(lambda feed: feed.recent(through_id, limit))
+
+    def heard(self, prefix, since, limit=HEARD_LIMIT):
+        return self._call(lambda feed: feed.heard(prefix, since, limit))
 
     def since(self, last_id, limit=100):
         def work(feed):
@@ -579,6 +589,11 @@ def openapi(origin="/", brand="BeMeshLink"):
          {**parameter("lon", "Longitude in degrees", {"type": "number", "minimum": -180, "maximum": 180}), "required": True},
          parameter("device", "Handheld in the street, at a window, or antenna on the roof",
                    {"type": "string", "enum": list(COV.DEVICES), "default": "street"})])
+    paths[HEARD_PATH] = operation(
+        f"Latest receptions of one node's adverts over {HEARD_DAYS} days, newest first (needs the live store)",
+        {"type": "object", "properties": {"node": {"type": "string"}, "days": integer, "data": obj}},
+        [{**parameter("node", "The node's public key or its first bytes",
+                      {"type": "string", "pattern": "^[0-9a-fA-F]{8,64}$"}), "required": True}])
     paths[PACKETS_PATH] = operation(
         "Latest packets that touched the region, newest first", envelope(page),
         [parameter("node", "A public key or its first bytes: packets this node originated or relayed",
@@ -1071,6 +1086,18 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 with live_state["lock"]:
                     live_state["streams"] -= 1
 
+        def _heard(self, params, head=False):
+            if not live_stores:
+                raise APIError(404, "Live feed unavailable")
+            node = params.get("node", "")
+            if params.keys() - {"node"} or not 8 <= len(node) <= 64 or any(c not in "0123456789abcdefABCDEF" for c in node):
+                raise APIError(400, "heard takes node: 8 to 64 hexadecimal characters of a public key")
+            since = time() - HEARD_DAYS * 86400
+            items = sorted(({**packet, "feed": name} for name, feed in live_feeds.items()
+                            for packet in feed.heard(node.lower(), since)), key=lambda p: -p["ts"])[:HEARD_LIMIT]
+            self._respond(200, {"node": node.lower(), "days": HEARD_DAYS, "data": {"items": items}}, head,
+                          headers={"Cache-Control": "no-store"})
+
         def _stream_live(self):
             feeds = live_feeds
             try:
@@ -1163,6 +1190,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     self._mcp(head)
                 elif path == LIVE_PATH:
                     self._live(head)
+                elif path == HEARD_PATH:
+                    self._heard({k: v[0] for k, v in query.items()}, head)
                 elif path.removeprefix("/") == SCAN_VIEWER:
                     if SCAN_VIEWER not in scan_pages:
                         raise APIError(404, "Unknown endpoint")
@@ -1194,7 +1223,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 elif path == PREFIX and not query:
                     self._respond(200, {"version": "v1", "report": f"{PREFIX}/report",
                                        "openapi": OPENAPI_PATH, "documentation": "/api.html",
-                                       "mcp": MCP_PATH, "live": LIVE_PATH, "sections": SECTIONS}, head)
+                                       "mcp": MCP_PATH, "live": LIVE_PATH, "heard": HEARD_PATH, "sections": SECTIONS}, head)
                 elif path in (OPENAPI_PATH, "/openapi.json") and not query:
                     self._respond(200, openapi(public_origin or "/", brand), head)
                 elif path.startswith(PREFIX + "/"):
