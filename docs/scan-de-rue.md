@@ -193,7 +193,7 @@ N’utilisez pas le Space d’archives `brumesh-arborisis-history` : il est vers
 6. Reconstruction sur Modal (facultatif) : déployez `modal_scan.py` à la main sous le nom donné par `BRUMESH_HOME_SCAN_APP` (voir [deploy/home/README.md](../deploy/home/README.md)). Le premier déploiement compile gsplat, ce qui prend environ dix minutes. Ajoutez ensuite à `reconstruct_cmd` l’option `--remote modal`, et `"reconstruct_locks_gpu": true` à côté (voir `scan-config.example.json`). Le jeton Modal est lu dans `runtime.env`.
 7. Vérifiez : `curl https://bemeshlink.app/api/v1/scan` répond `"enabled": true`, et la page `https://bemeshlink.app/scan.html` s’ouvre avec son en-tête `Content-Security-Policy` qui nomme le bucket.
 
-Pour revenir en arrière : `street_scan.enabled: false` dans `config.json`, puis redémarrez l’origine (`start.sh`) : le worker et le nettoyage ne sont plus lancés. Un dernier `docker exec brumesh-origin python -m meshinsight scan-cleanup --scan-db /srv/brumesh/scan/scan.db`, lancé avant le redémarrage, supprime les originaux.
+Pour revenir en arrière : `street_scan.enabled: false` dans `config.json`, puis redémarrez l’origine (`start.sh`) : le worker et le nettoyage ne sont plus lancés. Un dernier `docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json scan-cleanup --scan-db /srv/brumesh/scan/scan.db`, lancé avant le redémarrage, supprime les originaux.
 
 ## Premier scan
 
@@ -201,7 +201,7 @@ Pour revenir en arrière : `street_scan.enabled: false` dans `config.json`, puis
 2. Sur le téléphone, ouvrez `scan.html` dans Safari (iPhone) ou Chrome (Android). Lisez la page, cochez le consentement, autorisez la caméra et la position (et la boussole sur iPhone).
 3. Démarrer, puis marchez la rue dans un sens et revenez dans l’autre, caméra vers les façades, page au premier plan et écran allumé. Arrêter.
 4. La page affiche reçu → en attente → en traitement → terminé ou à rescanner.
-5. Sur le serveur : `docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/scan/scan.db` et les journaux de l’origine (`journalctl CONTAINER_TAG=brumesh-origin`). Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
+5. Sur le serveur : `docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/scan/scan.db` et les journaux de l’origine (`docker exec brumesh-origin tail -f /tmp/bemeshlink-runtime.log`). Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
 
 ## Tests
 
