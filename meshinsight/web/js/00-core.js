@@ -116,7 +116,12 @@
     tip.hidden = false;
     placeTip(ev.clientX, ev.clientY);
   }
-  const hideTip = () => { tip.hidden = true; pinned = null; };
+  const hideTip = () => {
+    tip.hidden = true;
+    if (pinned?.matches?.(".term")) pinned.setAttribute("aria-expanded", "false");
+    tip.removeAttribute("aria-live");   // only a glossary definition is announced, never a hover tip
+    pinned = null;
+  };
   function bindTip(el, content, onLeave) {
     el.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse" && !pinned) showTip(ev, content(ev)); });
     el.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse" && !pinned) { hideTip(); onLeave?.(); } });

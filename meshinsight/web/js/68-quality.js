@@ -17,7 +17,7 @@
     $("#q-coll-cap").textContent = tr`${C.region_relays_sharing_1byte}/${C.region_relays} regional repeaters share their 1-byte hash, ${C.region_relays_sharing_2byte} share their 2-byte hash with a relay-capable node within ${D.meta.region.radius_km + 25} km.`;
     table($("#q-coll"), [
       { key: "bytes", name: tr("Hash"), html: (r) => tr`${r.bytes} B` }, { key: "prefix", name: tr("Prefix"), html: (r) => `<span class="mono">${esc(r.prefix.toUpperCase())}</span>` },
-      { key: "a", name: tr("Node A"), html: (r) => esc(nameOf(r.a)), sortv: (r) => nameOf(r.a) }, { key: "b", name: tr("Node B"), html: (r) => esc(nameOf(r.b)), sortv: (r) => nameOf(r.b) },
+      { key: "a", name: tr("Node A"), open: true, html: (r) => esc(nameOf(r.a)), sortv: (r) => nameOf(r.a) }, { key: "b", name: tr("Node B"), html: (r) => esc(nameOf(r.b)), sortv: (r) => nameOf(r.b) },
       { key: "d", name: tr("Distance"), num: true, html: (r) => (r.d === null ? "—" : fmt(r.d, 1) + " km") },
       { key: "risk", name: tr("Risk"), html: (r) => `<span class="pill">${dot(r.risk === "high" ? "--serious" : r.risk === "medium" ? "--warning" : "--idle")}${esc(({ high: tr("High"), medium: tr("Medium"), low: tr("Low") })[r.risk] || r.risk)}</span>` },
     ], C.pairs.map((p, i) => ({ ...p, k: i })), { sort: "bytes", key: "a", onClick: openNode });

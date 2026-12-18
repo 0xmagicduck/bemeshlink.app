@@ -273,6 +273,7 @@
   }
   // ------------------------------------------------------------ sortable table
   // o.sort / o.dir: initial order; o.onSort(key, dir) reports a change (kept in the URL by views)
+  // o.onClick(key) opens a row: the cell of the column flagged open (else the first) becomes its button
   function table(host, cols, rows, o = {}) {
     host.innerHTML = "";
     const t = document.createElement("table");
@@ -294,6 +295,11 @@
       thead.appendChild(th);
     });
     const tb = t.createTBody();
+    const opener = o.onClick ? (cols.find((c) => c.open) || cols[0]) : null;
+    const cell = (c, r) => {
+      const h = c.html ? c.html(r) : esc(r[c.key] ?? "—");
+      return c === opener && !/<(a|button)\b/.test(h) ? `<button type="button" class="row-open">${h}</button>` : h;
+    };
     function draw() {
       [...thead.children].forEach((th, i) => {
         th.setAttribute("aria-sort", cols[i].key === sortK ? (dir > 0 ? "ascending" : "descending") : "none");
@@ -304,18 +310,13 @@
         const val = col.sortv || ((r) => r[col.key]);
         rs.sort((a, b) => { const x = val(a), y = val(b); if (x === y) return 0; if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1; return (x < y ? -1 : 1) * dir; });
       }
-      tb.innerHTML = rs.map((r) => `<tr ${o.onClick ? 'tabindex="0" class="clickable"' : ""} data-k="${esc(r[o.key || "pk"] || "")}">${cols.map((c) => `<td class="${c.num ? "num" : ""}${c.cls ? " " + c.cls : ""}">${c.html ? c.html(r) : esc(r[c.key] ?? "—")}</td>`).join("")}</tr>`).join("");
+      tb.innerHTML = rs.map((r) => `<tr ${o.onClick ? 'class="clickable"' : ""} data-k="${esc(r[o.key || "pk"] || "")}">${cols.map((c) => `<td class="${c.num ? "num" : ""}${c.cls ? " " + c.cls : ""}">${cell(c, r)}</td>`).join("")}</tr>`).join("");
       if (!rs.length) tb.innerHTML = tr`<tr><td class="muted" colspan="${cols.length}">No results</td></tr>`;
     }
     draw();
     if (o.onClick) {
-      tb.onclick = (ev) => { const r = ev.target.closest("tr[data-k]"); if (r && !ev.target.closest("a,button")) o.onClick(r.dataset.k); };
-      tb.onkeydown = (ev) => {
-        if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches("tr[data-k]")) {
-          ev.preventDefault();
-          o.onClick(ev.target.dataset.k);
-        }
-      };
+      // the row button gives Enter and Space; its click bubbles here
+      tb.onclick = (ev) => { const r = ev.target.closest("tr[data-k]"); if (r && !ev.target.closest("a,button:not(.row-open)")) o.onClick(r.dataset.k); };
     }
     const box = document.createElement("div");
     box.className = "tscroll";

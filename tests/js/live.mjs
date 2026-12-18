@@ -4,7 +4,7 @@ import fs from "node:fs";
 const [, , scriptPath, failuresPath] = process.argv;
 const failures = [];
 const ok = (cond, what) => { if (!cond) failures.push(what); };
-const ids = ["live", "pk-live-filter", "pk-live-type", "pk-live-pause", "pk-live-status",
+const ids = ["live", "pk-live-filter", "pk-live-type", "pk-live-pause", "pk-live-status", "pk-live-last",
   "pk-live-rows", "pk-live-scroll", "pk-live-count"];
 const hosts = Object.fromEntries(ids.map((id) => ["#" + id, { hidden: true, innerHTML: "", textContent: "", value: "" }]));
 const $ = (s) => hosts[s] || null;
@@ -70,6 +70,8 @@ ok($("#pk-live-rows").innerHTML.includes("Moniteur"), "hello displays recent his
 ok($("#pk-live-rows").innerHTML.includes("-90 dBm"), "RSSI is shown");
 ok($("#pk-live-rows").innerHTML.includes("12 ab"), "the observed path is shown");
 ok($("#pk-live-rows").innerHTML.includes("MQTT"), "the broker source is shown");
+ok($("#pk-live-status").textContent === "Feed connected" && $("#pk-live-last").textContent === `· last reception ${now - 1}`,
+  "the live region holds the state, the reception time sits beside it");
 
 $("#pk-live-pause").onclick();
 source.emit("packets", { packets: [first, second] });
@@ -88,6 +90,7 @@ ok($("#pk-live-scroll").hidden, "search and type filter combine");
 source.readyState = 0;
 source.emit("error", {});
 ok($("#live").hidden && $("#pk-live-status").textContent.includes("reconnecting"), "temporary failures show reconnecting");
+ok($("#pk-live-last").textContent === "", "the reception time goes with the connection");
 source.readyState = FakeEventSource.CLOSED;
 source.emit("error", {});
 ok($("#pk-live-status").textContent === "Live feed unavailable", "terminal failures show unavailable");

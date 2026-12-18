@@ -139,7 +139,7 @@
     const nm = (pk) => esc(nameOf(pk));
     table($("#pl-greedy"), [
       { key: "k", name: tr("Step"), num: true, html: (r) => r.k + 1 },
-      { key: "near", name: tr("Where"), html: (r) => `${where(r.near)}<div class="mono">${fmt(r.lat, 5)}, ${fmt(r.lon, 5)}</div>`, sortv: (r) => r.k },
+      { key: "near", name: tr("Where"), open: true, html: (r) => `${where(r.near)}<div class="mono">${fmt(r.lat, 5)}, ${fmt(r.lon, 5)}</div>`, sortv: (r) => r.k },
       { key: "p_connected", name: tr("P(joins)"), num: true, html: (r) => pct(r.p_connected) },
       { key: "resilience", name: tr("Resilience"), num: true, html: (r) => `${fmt(r.resilience, 1)} <span class="muted">(${fmt(r.exposed_fixed, 1)} / ${fmt(r.joined_main, 1)} / ${fmt(r.second_neighbour, 1)})</span>`, title: tr("Expected 3 × repeaters off a single point of failure + 4 × joined to the main mesh + 1 × given a second neighbour") },
       { key: "coverage_people", name: tr("Coverage"), num: true, html: (r) => (r.coverage_people === null ? "" : tr`${fmt(r.coverage_people, 0)} residents · `) + fmt(r.coverage_km2, 1) + " km²", sortv: (r) => r.coverage_people ?? r.coverage_km2 },

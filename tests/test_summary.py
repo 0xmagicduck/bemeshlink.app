@@ -144,7 +144,9 @@ class TestReportSummary(unittest.TestCase):
                     render(self.rep, path, lang)
                     page = path.read_text(encoding="utf-8")
                     self.assertIn(f'<h2 class="sr" id="atlas-title">{title}</h2>', page)
-                    self.assertIn('role="region" aria-labelledby="atlas-title"', page)
+                    # one "Network map" region: the section, not also the map inside it
+                    self.assertIn('id="atlas" aria-labelledby="atlas-title" aria-describedby="atlas-summary"', page)
+                    self.assertIn('<div class="atlas-map" id="atlas-map"></div>', page)
                     self.assertIn(f'<a class="btn" href="#map">{open_map}</a>', page)
                     self.assertIn(f'<a class="btn primary" href="#map?reach=1">{reach}</a>', page)
 
