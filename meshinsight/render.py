@@ -136,13 +136,36 @@ def _language_links(lang, menu=False):
         for code, (name, page, _) in LANGUAGES.items() if code != lang)
 
 
+# Report fields the dashboard script (web/js) never reads; report.json keeps them for the API, MCP and downloads.
+UNREAD = {"nodes": ("days7", "adverts_seen", "own_tx_24h", "sig_bad", "known7_h", "location_estimate"),
+          "edges": ("prediction_source", "last_h")}
+SHOWN = 200  # rows 68-assurance.js lists per table: the lists are already sorted and it shows their head
+# section: (lists capped to SHOWN, keys dropped)
+SECTION_TRIM = {"delivery": (("links", "emitters"), ("paths",)), "airtime_accounting": (("repeaters",), ()),
+                "link_margins": (("links",), ()), "evidence_layers": ((), ("declared",))}
+
+
+def dashboard_view(report: dict) -> dict:
+    """The report as the dashboard reads it, embedded in index*.html and published as dashboard.json:
+    the whole report.json (8 MB) is too heavy for a phone in the field. Idempotent; leaves the report as is."""
+    view = dict(report)
+    for key, unread in UNREAD.items():
+        if isinstance(rows := report.get(key), list):
+            view[key] = [{k: v for k, v in row.items() if k not in unread} for row in rows]
+    for key, (capped, dropped) in SECTION_TRIM.items():
+        if isinstance(section := report.get(key), dict):
+            view[key] = {k: v[:SHOWN] if k in capped and isinstance(v, list) else v
+                         for k, v in section.items() if k not in dropped}
+    return view
+
+
 def render(report: dict, path: str | Path, lang: str = "fr"):
     french = lang == "fr"
     dutch = lang == "nl"
     messages = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
     css = (WEB / "style.css").read_text(encoding="utf-8")
     js = bundle_js()
-    data = _script_json(report)
+    data = _script_json(dashboard_view(report))
     m = report["meta"]
     gen_dt = datetime.fromtimestamp(m["generated"], tz=timezone.utc)
     gen = gen_dt.strftime("%Y-%m-%d %H:%M UTC")

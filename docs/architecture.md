@@ -94,7 +94,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 |---|---|
 | `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `push-keys`, `mqtt`, `companion`, `import`, `private-ingest`, `private-compare`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
-| `render.py` | Page HTML autonome : remplace `__JS__`, `__DATA__`, `__CSS__`, `__LEAFLET_JS__`… dans `web/index.html` |
+| `render.py` | Page HTML autonome : remplace `__JS__`, `__DATA__`, `__CSS__`, `__LEAFLET_JS__`… dans `web/index.html`. `__DATA__` reçoit `dashboard_view(report)`, le rapport réduit à ce que lit le tableau de bord, aussi publié en `dashboard.json` |
 | `directory.py` | Annuaire belge, construit à partir du registre utilisé par le déploiement |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |

@@ -77,7 +77,9 @@
     }
     liveState.swapping = true;
     try {
-      const response = await fetch("report.json", { cache: "no-cache" });
+      // the slim view the page embeds (render.py: dashboard_view); older deploys publish only report.json
+      let response = await fetch("dashboard.json", { cache: "no-cache" });
+      if (response.status === 404) response = await fetch("report.json", { cache: "no-cache" });
       if (!response.ok) return;
       const next = await response.json();
       if (!next || !next.meta || !(next.meta.generated > D.meta.generated)) return;

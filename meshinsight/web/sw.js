@@ -23,7 +23,7 @@ self.addEventListener("fetch", (event) => {
   const path = url.pathname.slice(root.pathname.length);
   const page = request.mode === "navigate" && ["", "index.html", "index.nl.html", "index.en.html"].includes(path);
   // the map library (vendor/) is cached once fetched, so the map opens offline too; basemap tiles are not
-  if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !["report.json", "history.json", "packets.json"].includes(path)) return;
+  if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !["dashboard.json", "report.json", "history.json", "packets.json"].includes(path)) return;
   const key = asset(path || "index.html");
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);

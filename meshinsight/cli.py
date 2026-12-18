@@ -16,7 +16,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import load_config
 from .geo import haversine_km
-from .render import MAP_ASSETS, WEB, render, render_api
+from .render import MAP_ASSETS, WEB, dashboard_view, render, render_api
 from .store import Store
 
 
@@ -142,6 +142,8 @@ def cmd_analyze(args, cfg):
         stage = Path(temp)
         (stage / "report.json").write_text(
             json.dumps(report, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+        (stage / "dashboard.json").write_text(
+            json.dumps(dashboard_view(report), default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
         render(report, stage / "index.html")
         render(report, stage / "index.nl.html", lang="nl")
         render(report, stage / "index.en.html", lang="en")
@@ -169,7 +171,7 @@ def cmd_analyze(args, cfg):
         (out / "vendor").mkdir(exist_ok=True)
         for name in MAP_ASSETS.values():
             shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, *MAP_ASSETS.values(), "alerts.json", "history.json", "packets.json", "report.json", "openapi.json", "api.en.html", "api.html",
+        for name in (*pwa, *MAP_ASSETS.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "openapi.json", "api.en.html", "api.html",
                      "index.nl.html", "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]
