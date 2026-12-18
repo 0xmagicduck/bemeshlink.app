@@ -848,7 +848,7 @@ svg .clickable { cursor: pointer; }
 @media (max-width: 960px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 680px) {
   header.top { gap: var(--s-2); padding: var(--s-2) var(--s-3); }
-  .brand strong, .freshness .sub, .search-open span, .search-open kbd, #language { display: none; }
+  .brand strong, .freshness .sub, .search-open span, .search-open kbd, .language { display: none; }
   .freshness { margin-left: 0; }
   .age { font-size: 0; gap: 0; }   /* the dot alone; the words stay for screen readers */
   .menu-list .menu-language { display: block; }

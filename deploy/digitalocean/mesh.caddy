@@ -29,9 +29,9 @@
 		root * /srv/basemap
 		file_server
 	}
-	@public path /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png /vendor/*
+	@public path /index.html /index.nl.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.nl.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png /vendor/*
 	handle @public {
-		@manifest path /manifest.webmanifest /manifest.en.webmanifest
+		@manifest path /manifest.webmanifest /manifest.nl.webmanifest /manifest.en.webmanifest
 		header @manifest Content-Type "application/manifest+json"
 		file_server
 	}

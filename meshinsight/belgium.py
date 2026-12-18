@@ -87,7 +87,7 @@ def configure(cfg: dict, code: str) -> dict:
     step = max(1.0, math.ceil(radius / 35))
     return {
         **cfg,
-        "region": {"code": code, "name": item["en"], "name_fr": item["fr"], "brand": item["brand"],
+        "region": {"code": code, "name": item["en"], "name_fr": item["fr"], "name_nl": item["nl"], "brand": item["brand"],
                    "lat": lat, "lon": lon, "radius_km": radius},
         "planner": {**cfg["planner"], "grid_km": max(step, cfg["planner"]["grid_km"])},
         "coverage": {**cfg.get("coverage", {}), "grid_km": step},
