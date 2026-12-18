@@ -64,6 +64,12 @@ PATH_MEMORY_S = 7 * 86400.0   # the path count also takes a link last seen this 
 STREET_OFFSET_SE_DB = 4.0  # error of a street offset no ping has checked: the pings moved the national one by 3.8 dB
 CHANNEL_KM = 15.0         # without a channel model, a repeater takes the load heard by an observer this near
 CHANNEL_MIN_R = 0.7       # the model stands in for that rule only when it follows the measures this well
+# Relative error of the modelled channel load of one province, beside the scale every area shares.
+# A site left out is predicted to within 0.4 (log ratio); the relays of a province average part of
+# that. Across halves of the observers (18 December 2026, ten provinces) the congestion pillar of
+# a province moved 1.76 times its published standard error without this term (Limburg 3.4,
+# Brussels 2.9, Liege 2.6), 0.85 times with it.
+CHANNEL_LOCAL_ERROR = 0.2
 EVIDENCE_MIN_P = 0.2      # a rarer link still joins the planner's relay graph when the radio model gives it this much
 FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must have happened *during* the silence,
                              # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
@@ -2622,7 +2628,20 @@ class Analyzer:
                                         if r["congestion"] is not None])["congestion"][0]
             rel = fit["se"] / fit["slope"] if fit["slope"] else 0.0
             if any(r["congestion"] is not None and r["serving"] for r in rows):
-                systematic["congestion"] = ((level(1 - rel) - level(1 + rel)) / 2) ** 2
+                shared = ((level(1 - rel) - level(1 + rel)) / 2) ** 2
+                # ... and each province's load to +- CHANNEL_LOCAL_ERROR of itself, one province
+                # apart from the next: d(100 exp(-2 load)) = -score ln(score / 100) x relative error
+                by_leaf = defaultdict(list)
+                for r in rows:
+                    if r["serving"] and r["congestion"] is not None:
+                        by_leaf[r["area"]].append((r["congestion"], r["w"]))
+                leaf = {a: (sum(c * w for c, w in v) / sw, sw) for a, v in by_leaf.items() if (sw := sum(w for _c, w in v)) > 0}
+
+                def local(a):
+                    mine = [leaf[x] for x in leaf if a == root or x in leaves(a)]
+                    total = sum(sw for _m, sw in mine)
+                    return sum((sw / total * m * math.log(max(m, 1e-9) / 100.0) * CHANNEL_LOCAL_ERROR) ** 2 for m, sw in mine) if total else 0.0
+                systematic["congestion"] = {a: shared + local(a) for a in parent}
         scores = H.evaluate(groups, parent, shrink, cover, {"flow": flow}, weights, systematic)
         top = scores[root]
         report["score"] = {"value": top["value"], "ci": top["ci"], "method": H.METHOD,

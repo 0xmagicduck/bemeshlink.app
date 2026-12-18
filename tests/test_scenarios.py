@@ -1,11 +1,13 @@
 """End-to-end scenarios on a synthetic mesh: the liveness model must catch a real
 outage and must NOT turn an observer outage into repeater outages."""
 import copy
+import math
 import os
 import random
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
 from meshinsight.analysis import Analyzer, persist
 from meshinsight import health, radio
@@ -298,6 +300,12 @@ class TestScenarios(unittest.TestCase):
         an = Modelled(st, cfg(), now=T_END)
         rep = an.run()
         pillar = next(p for p in rep["score"]["pillars"] if p["key"] == "congestion")
+        # the scale is exact here; the range still holds the model's own error where these repeaters are
+        with mock.patch("meshinsight.analysis.CHANNEL_LOCAL_ERROR", 0.0):
+            bare = next(p for p in Modelled(st, cfg(), now=T_END).run()["score"]["pillars"] if p["key"] == "congestion")
+        se, se0 = ((p["ci"][1] - p["ci"][0]) / 2 / health.Z90 for p in (pillar, bare))
+        self.assertEqual(bare["value"], pillar["value"])
+        self.assertAlmostEqual(math.sqrt(se ** 2 - se0 ** 2), -pillar["value"] * math.log(pillar["value"] / 100) * 0.2, delta=0.15)
         self.assertEqual(pillar["inputs"]["model"], {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0})
         self.assertIsNone(pillar["inputs"]["radius_km"])
         self.assertEqual(pillar["measured_share"], 1.0)

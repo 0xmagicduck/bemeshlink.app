@@ -49,7 +49,7 @@ def direct(rows: list[dict]) -> dict:
     """Each pillar measured on one area's rows alone: {key: (value 0-100, row variance, n_eff)}.
     Row keys: w (importance), serving, liveness (P alive), reliability (up7), known7_h, resilience (0-1,
     None when not alive), rf (0-100), congestion (0-100: how often a transmission finds the channel
-    free where the nearest observer that logs every copy listens, None when none is near)."""
+    free at the repeater, None when its channel load is unknown)."""
     serving = [r for r in rows if r["serving"]]
     out = {}
     if m := _moments([(100.0 * r["liveness"], r["w"]) for r in serving]):
