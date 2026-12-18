@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.60.1 — Tableau de bord : corrections sur téléphone
+
+- La vue « Régions » et l’aperçu Expert repassent sur une colonne sous 680 px : la carte des zones et le détail des piliers ne sont plus côte à côte, le texte n’est plus coupé et la page ne défile plus de côté (553 px de large sur un écran de 390 px).
+- Ouvrir une fiche ou filtrer le tableau pendant le chargement de la carte ne lève plus d’erreur ; sur téléphone, la vue « Répéteurs » charge la carte cachée et la fiche s’interrompait à mi-chemin.
+- Sur la vue « Carte », les boutons de zoom ne recouvrent plus le crédit OpenStreetMap.
+
 ## 2.60.0 — Tableau de bord : atlas cartographique, carte MapLibre en plein écran et tableau des répéteurs
 
 - Carte :
