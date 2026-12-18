@@ -16,7 +16,8 @@
     "sat_snr": 10.0,
     "max_pair_km": 60.0,
     "sigma_tx_db": 4.0,
-    "sigma_rx_db": 6.0
+    "sigma_rx_db": 6.0,
+    "relay_links": true
   },
   "localization": { "enabled": true, "apply": true, "max_radius_km": 3.0, "wardrive": true },
   "planner": {

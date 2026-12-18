@@ -214,7 +214,8 @@ def merge_days(rows, cap: int = MERGED_SAMPLE) -> list[dict]:
     and successes are scaled by the share of its readings that were kept, so that the truncation
     term (decodes no attempt counted) and the failure term stay balanced day by day. Failures of
     days without a decode are scaled like the rest of the link, and capped for pairs that never
-    decoded at all."""
+    decoded at all. Relay days (decodes counted in the flood trees, no value) keep their attempts
+    and decodes whole."""
     import json
     by: dict[tuple, list] = defaultdict(list)
     for r in rows:
@@ -234,9 +235,13 @@ def merge_days(rows, cap: int = MERGED_SAMPLE) -> list[dict]:
             n = n_y + n_rc
             if n == 0:
                 if a:
-                    silent_att += a
                     att = (att or 0.0)
                     succ = (succ or 0.0)
+                    if sc:                 # a relay day: decodes without values
+                        att += a
+                        succ += sc
+                    else:
+                        silent_att += a
                 continue
             quota = max(1, round(cap * n / total)) if total > cap else n
             ys, rcs = json.loads(ys), json.loads(rcs)
@@ -254,7 +259,10 @@ def merge_days(rows, cap: int = MERGED_SAMPLE) -> list[dict]:
                 succ = (succ or 0.0) + (sc or 0) * share
         if silent_att:
             scale = kept_total / total if total else 1.0
-            att += min(SILENT_ATT_CAP, silent_att * scale) if total else min(SILENT_ATT_CAP, silent_att)
+            if total or succ:
+                att += min(SILENT_ATT_CAP, silent_att * scale) if total else silent_att
+            else:
+                att += min(SILENT_ATT_CAP, silent_att)
         if not y and not rc and not att:
             continue
         out.append({"tx": tx, "rx": rx, "d": d, "y": y, "rc": rc, "att": att, "succ": succ,
@@ -310,7 +318,7 @@ def history_baseline(model: dict, links: list[dict], sweeps: int = 3, max_d_km: 
     new_rx = {r for r in design.rx_idx if r not in model["rx"]}
     stats = [link_stats(L) for L in links]
     rho = [model["rho"].get(r, 0.8) for r in rx]
-    pi = [1.0 - p_open(model, L["d"]) for L in links]
+    pi = [1.0 - p_open(model, L["d"], "relay" in L["kinds"]) for L in links]
     t2 = tau * tau
     post = []
     arrays = None
@@ -907,7 +915,8 @@ def _fold(key: str, k: int) -> int:
 
 
 def link_rx_height(kinds) -> float:
-    return OBSERVER_HEIGHT_M if list(kinds) in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
+    kinds = [k for k in kinds if k != "relay"]          # relay counts do not say what the receiver is
+    return OBSERVER_HEIGHT_M if kinds in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
 
 
 def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None = None, prior: dict | None = None,
@@ -954,7 +963,7 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     L_ = [by_key[k] for k in keys]
     stats = [link_stats(L) for L in L_]
     rho = [model["rho"].get(k[1], 0.8) for k in keys]
-    pi = [1.0 - p_open(model, L["d"]) for L in L_]
+    pi = [1.0 - p_open(model, L["d"], "relay" in L["kinds"]) for L in L_]
     secs = [(sector(locs[tx], locs[rx]), sector(locs[rx], locs[tx])) for tx, rx in keys]
     eta_post = [model["eta"][k] for k in keys]
     n = len(idx_all)

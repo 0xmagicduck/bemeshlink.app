@@ -107,6 +107,16 @@ class TestScenarios(unittest.TestCase):
             self.assertEqual(n[k]["status"], "up", (k, n[k]))
         self.assertGreater(rep["quality"]["share_confident"], 0.95)
 
+    def test_floods_give_relay_attempts_between_repeaters(self):
+        _, an, _, _ = self.run_case()
+        links = {(L["tx"], L["rx"]): L for L in an.radio["links"] if "relay" in L["kinds"]}
+        ab, ac = links[PK["A"], PK["B"]], links[PK["A"], PK["C"]]
+        self.assertGreater(ab["succ"], 100)
+        self.assertEqual(ab["att"], ab["succ"])                 # B always relays A's copy
+        self.assertEqual(ac["succ"], 0)                         # C never does: it waits for B's
+        self.assertGreater(ac["att"], 100)
+        self.assertNotIn((PK["E"], PK["F"]), links)             # known only through F's own relay
+
     def test_real_outage_is_detected(self):
         st, an, rep, n = self.run_case(dead_node="D", dead_from=T_END - 3 * 3600)
         self.assertIn(n["D"]["status"], ("down", "likely-down"), n["D"])

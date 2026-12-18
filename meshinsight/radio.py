@@ -27,7 +27,9 @@ space is 2 and towns 3-4) and make every margin optimistic. This module:
 
    and, because most candidate pairs never decode at all, a blocked / open mixture as in
    LOS / NLOS channel models: a pair is blocked with probability pi(d) = logistic(a0 + a1 x)
-   and then never decodes, whatever the budget;
+   and then never decodes, whatever the budget. Links counted between repeaters (tree_attempts)
+   have their own level, a0 + a2: 44 % of observer pairs are blocked at the mean distance of the
+   national links, almost no repeater pair;
 5. fits it by EM accelerated with SQUAREM: each link mean eta_i = m_i + u_i gets its posterior
    moments under its own truncated / censored likelihood (quadrature for links with few
    packets, a closed probit-normal form for silent pairs), the Student-t weights and the
@@ -72,6 +74,7 @@ BLOCK_PRIOR_VAR = 2.5 ** 2       # prior variance of the blockage logits a0, a1
 T_ROUNDS = 2                    # link posterior / t weight rounds per E-step
 NOISE_FIGURE_DB = 6.0           # SX126x / SX127x receiver noise figure, roughly
 MAX_PAIR_KM = 60.0              # never-decoded pairs farther apart than this are not modelled
+RELAY_MIN_ATT = 10              # a relay pair counts from this many transmissions, decoded or not
 Z90 = ND.inv_cdf(0.9)
 
 
@@ -204,11 +207,43 @@ def decode_threshold(snrs, datasheet_floor: float, q: float = 0.003) -> float:
 
 
 # --------------------------------------------------------------------- link model
+def tree_attempts(tree: dict, seen: dict, origin: str | None = None) -> tuple[set, set]:
+    """(decoded, missed) ordered pairs (tx, rx) of one flood, read off its path tree.
+
+    ``tree`` maps each observed path prefix (a tuple of hops) to the node that relayed at that
+    place, or None when the hop is unknown or ambiguous; ``seen`` counts the observations whose
+    path starts with each prefix (the empty one included); ``origin`` is the sender when known.
+
+    A node relays the first copy it decodes, and its path says whose copy that was: the hop
+    before it. Every hop further up had transmitted earlier still, and the node did not decode
+    that transmission, or it would have relayed that copy instead. So the hop before is a decoded
+    attempt, each earlier hop a missed one. Nodes on other branches say nothing: nobody knows who
+    transmitted first.
+
+    An attempt counts only when the transmission is known from elsewhere than the receiver's own
+    branch (``seen`` larger at the transmitter than at the receiver): a transmission known only
+    because this receiver relayed it would always count as decoded. One bias remains: a node that
+    no copy reached at all shows nothing, so the misses of badly connected nodes are undercounted."""
+    decoded, missed = set(), set()
+    for key, rx in tree.items():
+        if not rx:
+            continue
+        k, below = len(key), seen.get(key, 0)
+        for i in range(k):
+            tx = tree.get(key[:i]) if i else origin
+            if tx and tx != rx and seen.get(key[:i], 0) > below:
+                (decoded if i == k - 1 else missed).add((tx, rx))
+    return decoded, missed - decoded
+
+
 class RadioLinks:
     """Per directed link: de-saturated SNR values, right-censored values, distance, kinds, and
-    (for receivers that log every copy) attempts / successes."""
+    attempts / successes: for receivers that log every copy, and between repeaters as the flood
+    trees show them (``relay``, see tree_attempts)."""
 
     def __init__(self):
+        self.relay_att: dict[tuple, int] = defaultdict(int)
+        self.relay_succ: dict[tuple, int] = defaultdict(int)
         self.y: dict[tuple, list[float]] = defaultdict(list)
         self.rc: dict[tuple, list[float]] = defaultdict(list)
         self.kinds: dict[tuple, set] = defaultdict(set)
@@ -235,17 +270,37 @@ class RadioLinks:
         if self.dist.get(k) is None:
             self.dist[k] = d
 
-    def links(self) -> list[dict]:
-        keys = set(self.y) | set(self.rc) | {k for k, a in self.att.items() if a > 0}
+    def relay(self, tx, rx, ok: bool, d):
+        """One transmission of tx in a flood that reached rx: rx relayed that very copy (ok), or
+        a later one."""
+        if tx == rx:
+            return
+        k = (tx, rx)
+        self.relay_att[k] += 1
+        self.relay_succ[k] += 1 if ok else 0
+        if self.dist.get(k) is None:
+            self.dist[k] = d
+
+    def links(self, max_pair_km: float = MAX_PAIR_KM) -> list[dict]:
+        keys = set(self.y) | set(self.rc) | {k for k, a in self.att.items() if a > 0} | set(self.relay_att)
         out = []
         for k in sorted(keys):
             y, rc = self.y.get(k, []), self.rc.get(k, [])
             att = self.att.get(k) if k[1] in self.censor_rx else None
+            succ = self.succ.get(k, 0) if att is not None else None
+            kinds = set(self.kinds.get(k, ()))
+            if att is None and k in self.relay_att:
+                # a receiver that logs every copy already counts these transmissions itself
+                ra, rs, d = self.relay_att[k], self.relay_succ[k], self.dist.get(k)
+                # the same floor whether it decoded or not: keeping every pair with one decode
+                # and dropping the quiet ones below the floor would count luck as reach
+                if ra >= RELAY_MIN_ATT and d is not None and (rs or d <= max_pair_km):
+                    att, succ = ra, rs
+                    kinds.add("relay")
             if not y and not rc and not att:
                 continue
             out.append({"tx": k[0], "rx": k[1], "d": self.dist.get(k), "y": y, "rc": rc,
-                        "att": att, "succ": self.succ.get(k, 0) if att is not None else None,
-                        "kinds": sorted(self.kinds.get(k, ())) or ["attempts"]})
+                        "att": att, "succ": succ, "kinds": sorted(kinds) or ["attempts"]})
         return out
 
 
@@ -444,6 +499,8 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     pi(d) = logistic(a0 + a1 (log10 d - xbar)), never decoding, or *open* with the Gaussian
     model. A pair that decoded even once is open; a silent pair is blocked with responsibility
     pi Z_blocked / (pi + (1 - pi) Z_open), and only the open share of it weighs on the fit.
+    Relay links ("relay" in their kinds) shift the blockage logit by ``block_relay``, estimated
+    when the fit has counted links of both kinds.
 
     ``init`` (from :func:`export_state` of an earlier fit) starts EM from those parameters instead
     of a fixed-effects cold start: consecutive 24 h windows share most of their links, so a warm
@@ -509,6 +566,10 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     resp = [0.0] * n                          # P(blocked | data)
     share_silent = sum(silent[i] for i in counted) / len(counted) if counted else 0.0
     use_mix = mixture and share_silent > 0.02
+    # relay counts are between repeaters on their masts, observers often sit lower and indoors:
+    # blockage gets its own level for relay links (a2) once both kinds are counted
+    relay = [1.0 if "relay" in (L.get("kinds") or ()) else 0.0 for L in links]
+    use_cls = use_mix and 0 < sum(relay[i] for i in counted) < len(counted)
     if use_mix:
         for i in range(n):
             resp[i] = 0.5 if silent[i] else 0.0
@@ -549,12 +610,13 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
         """One EM iteration: E-step at P (link posteriors, blockage responsibilities, t weights),
         then M-step. The E-step caches (eta, v, resp, lam) are left at P."""
         mu, beta, tau, a0, a1 = P["mu"], P["beta"], P["tau"], P["a0"], P["a1"]
+        a2 = P.get("a2", 0.0) if use_cls else 0.0          # a warm start may carry a level this fit cannot estimate
         e, b, rho_rx = defaultdict(float, P["e"]), defaultdict(float, P["b"]), P["rho"]
         m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(n)]
         rho = [rho_rx.get(r, 0.8) for r in rx]
         for i, (eta[i], v[i], mode_[i], lam[i], Z) in enumerate(posteriors(m, tau, rho, warm)):
             if use_mix and silent[i]:
-                pi = _logistic(a0 + a1 * xc[i])
+                pi = _logistic(a0 + a1 * xc[i] + a2 * relay[i])
                 resp[i] = pi / (pi + (1.0 - pi) * Z) if pi > 0 else 0.0
         for i in range(n):
             w[i] = lam[i] * (1.0 - resp[i])
@@ -567,7 +629,7 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
             for _ in range(4):
                 g0 = g1 = h00 = h01 = h11 = 0.0
                 for i in counted:
-                    p_ = _logistic(a0 + a1 * xc[i])
+                    p_ = _logistic(a0 + a1 * xc[i] + a2 * relay[i])
                     r_ = resp[i] - p_
                     wv = p_ * (1 - p_)
                     g0 += r_
@@ -589,6 +651,14 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
                     break
                 a0 += (h11 * g0 - h01 * g1) / det
                 a1 = max(a1 + (h00 * g1 - h01 * g0) / det, 0.0)   # blockage never gets rarer with distance
+                if use_cls:                                       # then the relay level, the other two held
+                    g2, h22 = -a2 / BLOCK_PRIOR_VAR, 1.0 / BLOCK_PRIOR_VAR
+                    for i in counted:
+                        if relay[i]:
+                            p_ = _logistic(a0 + a1 * xc[i] + a2)
+                            g2 += resp[i] - p_
+                            h22 += p_ * (1 - p_)
+                    a2 = _clip(a2 + g2 / h22, -30.0, 30.0)
         # receiver availability (collisions, own transmissions, upload gaps): on links that should decode
         num, den = defaultdict(float), defaultdict(float)
         for i, L in enumerate(links):
@@ -602,16 +672,16 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
                     den[rx[i]] += g_ * L["att"] * pr
         fb = _clip(statistics.median([num[r] / den[r] for r in den if den[r] >= 20] or [0.8]), 0.2, 0.98)
         rho_rx = {r: _clip(num[r] / den[r], 0.2, 0.98) if den.get(r, 0) >= 20 else fb for r in rx_idx}
-        return {"mu": mu, "beta": beta, "tau": tau, "a0": a0, "a1": a1, "e": dict(e), "b": dict(b), "rho": rho_rx}
+        return {"mu": mu, "beta": beta, "tau": tau, "a0": a0, "a1": a1, "a2": a2, "e": dict(e), "b": dict(b), "rho": rho_rx}
 
     def pack(P):
         return ([P["mu"], P["beta"], math.log(P["tau"]), P["a0"], P["a1"]]
                 + [P["e"].get(k, 0.0) for k in tx_keys] + [P["b"].get(k, 0.0) for k in rx_keys])
 
-    def unpack(vec, rho):
-        return {"mu": vec[0], "beta": _clip(vec[1], *BETA_RANGE), "tau": _clip(math.exp(_clip(vec[2], -5, 5)), 1.0, 15.0),
+    def unpack(vec, Q):
+        return {"a2": Q.get("a2", 0.0), "mu": vec[0], "beta": _clip(vec[1], *BETA_RANGE), "tau": _clip(math.exp(_clip(vec[2], -5, 5)), 1.0, 15.0),
                 "a0": _clip(vec[3], -30.0, 30.0), "a1": _clip(vec[4], 0.0, 30.0),
-                "e": dict(zip(tx_keys, vec[5:5 + nt])), "b": dict(zip(rx_keys, vec[5 + nt:])), "rho": rho}
+                "e": dict(zip(tx_keys, vec[5:5 + nt])), "b": dict(zip(rx_keys, vec[5 + nt:])), "rho": Q["rho"]}
 
     def head(P):
         return (P["mu"], P["beta"], P["tau"], P["a0"], P["a1"])
@@ -623,7 +693,8 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
         moves = [abs(P["mu"] - Q["mu"]) / S["mu"], abs(P["beta"] - Q["beta"]) / S["beta"],
                  abs(math.log(P["tau"] / Q["tau"])) / S["log_tau"]]
         if use_mix:
-            moves += [abs(P["a0"] - Q["a0"]) / S["a0"], abs(P["a1"] - Q["a1"]) / S["a1"]]
+            moves += [abs(P["a0"] - Q["a0"]) / S["a0"], abs(P["a1"] - Q["a1"]) / S["a1"],
+                      abs(P.get("a2", 0.0) - Q.get("a2", 0.0)) / S["a0"]]
         moves.append(max((abs(P["e"].get(k, 0.0) - Q["e"].get(k, 0.0)) for k in tx_keys), default=0.0) / S["effects"])
         moves.append(max((abs(P["b"].get(k, 0.0) - Q["b"].get(k, 0.0)) for k in rx_keys), default=0.0) / S["effects"])
         return max(moves)
@@ -655,7 +726,7 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
             alpha = min(alpha, -1.0)
             if alpha == -stepmax:
                 stepmax *= 4.0
-            P3 = em(unpack([x - 2 * alpha * a + alpha * alpha * q for x, a, q in zip(t0, r, vv)], P2["rho"]))
+            P3 = em(unpack([x - 2 * alpha * a + alpha * alpha * q for x, a, q in zip(t0, r, vv)], P2))
             evals += 1
             if not all(math.isfinite(x) for x in head(P3)):
                 P3 = P2
@@ -671,6 +742,7 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
     P = em(P)                                  # leave the E-step caches and parameters consistent
     evals += 1
     mu, beta, tau, a0, a1 = head(P)
+    a2 = P.get("a2", 0.0)
     e, b, rho_rx = defaultdict(float, P["e"]), defaultdict(float, P["b"]), P["rho"]
     it = evals
     m = [mu + e[tx[i]] + b[rx[i]] + beta * xc[i] - losses[i] for i in range(n)]
@@ -694,6 +766,7 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
         "ok": True, "mu": mu, "beta": beta, "xbar": xbar, "c": c, "tau": tau, "omega": omega,
         "sigma_tx": math.sqrt(s2e), "sigma_rx": math.sqrt(s2b),
         "block_a0": a0 if use_mix else None, "block_a1": a1 if use_mix else None,
+        "block_relay": a2 if use_cls else None,
         "path_loss_exponent": -beta / 10.0,
         "exponent_ci": [-_q(betas, 0.95) / 10.0, -_q(betas, 0.05) / 10.0] if betas else None,
         "r2": r2, "iterations": it, "converged": converged, "warm_start": warm,
@@ -728,19 +801,20 @@ def _start_from(init, tx_keys, rx_keys, use_mix):
         mu, beta, tau = float(init["mu"]), float(init["beta"]), float(init["tau"])
         a0 = float(init.get("a0") if init.get("a0") is not None else -40.0)
         a1 = float(init.get("a1") or 0.0)
+        a2 = float(init.get("a2") or 0.0)
         e_in, b_in, rho_in = init.get("e") or {}, init.get("b") or {}, init.get("rho") or {}
         e = {k: float(e_in.get(k, 0.0)) for k in tx_keys}
         b = {k: float(b_in.get(k, 0.0)) for k in rx_keys}
         rho = {k: _clip(float(rho_in.get(k, 0.8)), 0.2, 0.98) for k in rx_keys}
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
-    head = [mu, beta, tau, a0, a1, *e.values(), *b.values()]
+    head = [mu, beta, tau, a0, a1, a2, *e.values(), *b.values()]
     if not all(math.isfinite(x) for x in head) or not 1.0 <= tau <= 15.0:
         return None
     if not use_mix:
         a0, a1 = -40.0, 0.0
     return {"mu": mu, "beta": _clip(beta, *BETA_RANGE), "tau": tau, "a0": _clip(a0, -30.0, 30.0) if use_mix else a0,
-            "a1": _clip(a1, 0.0, 30.0), "e": e, "b": b, "rho": rho}
+            "a1": _clip(a1, 0.0, 30.0), "a2": _clip(a2, -30.0, 30.0) if use_mix else 0.0, "e": e, "b": b, "rho": rho}
 
 
 def export_state(model: dict) -> dict | None:
@@ -749,7 +823,7 @@ def export_state(model: dict) -> dict | None:
         return None
     r = lambda x, nd=4: None if x is None else round(float(x), nd)
     return {"mu": r(model["mu"]), "beta": r(model["beta"]), "tau": r(model["tau"]),
-            "a0": r(model.get("block_a0")), "a1": r(model.get("block_a1")),
+            "a0": r(model.get("block_a0")), "a1": r(model.get("block_a1")), "a2": r(model.get("block_relay")),
             "e": {k: r(v, 3) for k, v in model["tx"].items()}, "b": {k: r(v, 3) for k, v in model["rx"].items()},
             "rho": {k: r(v, 3) for k, v in model["rho"].items()}}
 
@@ -807,12 +881,13 @@ def mean_snr(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float
     return model["mu"] + tx_eff + rx_eff + model["beta"] * x
 
 
-def p_open(model: dict, d_km: float | None) -> float:
-    """Probability that nothing blocks a path of this length."""
+def p_open(model: dict, d_km: float | None, relay: bool = False) -> float:
+    """Probability that nothing blocks a path of this length; ``relay``: between two repeaters
+    (the level of the links counted in the flood trees) rather than towards an observer."""
     if model.get("block_a0") is None:
         return 1.0
     x = (math.log10(max(d_km, 0.3)) - model["xbar"]) if d_km is not None else 0.0
-    return 1.0 - _logistic(model["block_a0"] + model["block_a1"] * x)
+    return 1.0 - _logistic(model["block_a0"] + model["block_a1"] * x + (model.get("block_relay") or 0.0) * relay)
 
 
 def p_link(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0,

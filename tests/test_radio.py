@@ -101,6 +101,61 @@ class TestLinkModel(unittest.TestCase):
         self.assertIsNone(pair['att'])
         self.assertFalse(R.fit([pair], -10)['ok'])
 
+    def test_tree_attempts_reads_decodes_and_misses_off_a_flood(self):
+        # origin O -> A -> B -> C, and A -> D: observers heard A, C and D
+        tree = {('a',): 'A', ('a', 'b'): 'B', ('a', 'b', 'c'): 'C', ('a', 'd'): 'D'}
+        seen = {(): 3, ('a',): 3, ('a', 'b'): 1, ('a', 'b', 'c'): 1, ('a', 'd'): 1}
+        decoded, missed = R.tree_attempts(tree, seen, 'O')
+        # B -> C is known only because C relayed it: no attempt; neither is O -> A
+        self.assertEqual(decoded, {('A', 'B'), ('A', 'D')})
+        self.assertEqual(missed, {('O', 'B'), ('O', 'D'), ('O', 'C'), ('A', 'C')})
+        # an unknown hop breaks nothing: its neighbours keep the attempts that do not involve it
+        tree[('a', 'b')] = None
+        decoded, missed = R.tree_attempts(tree, seen, None)
+        self.assertEqual((decoded, missed), ({('A', 'D')}, {('A', 'C')}))
+
+    def test_relay_attempts_fill_links_no_observer_counts(self):
+        links = R.RadioLinks()
+        links.censor_rx = {'obs'}
+        n = R.RELAY_MIN_ATT
+        for k in range(n):
+            links.relay('a', 'b', k < 4, 3.0)
+            links.relay('a', 'far', False, 3.0)
+            links.relay('a', 'beyond', False, 90.0)                # silent and past the pair range
+            links.relay('a', 'lift', k < 1, 90.0)                  # decoded once: kept at any range
+        for ok in (True, False, False):
+            links.relay('a', 'lucky', ok, 3.0)                     # below the floor, decoded or not
+        links.relay('a', 'obs', True, 3.0)
+        links.attempt('a', 'obs', False, 3.0, count=5)             # the observer's own count wins
+        got = {L['rx']: L for L in links.links()}
+        self.assertEqual(set(got), {'b', 'far', 'lift', 'obs'})
+        self.assertEqual((got['b']['att'], got['b']['succ'], got['b']['kinds']), (n, 4, ['relay']))
+        self.assertEqual((got['far']['att'], got['far']['succ']), (n, 0))
+        self.assertEqual((got['obs']['att'], got['obs']['succ'], got['obs']['kinds']), (5, 0, ['attempts']))
+
+    def test_relay_links_get_their_own_blockage_level(self):
+        # same distances, same silence towards observers; between repeaters most pairs decode
+        rng = random.Random(3)
+        links = R.RadioLinks()
+        links.censor_rx = {f'o{j}' for j in range(6)}
+        for i in range(40):
+            tx = f't{i}'
+            for j in range(6):
+                d = rng.uniform(1.0, 20.0)
+                if rng.random() < 0.2:
+                    for _ in range(20):
+                        links.add(tx, f'o{j}', rng.gauss(5.0, 2.0), False, 'obs', d)
+                        links.attempt(tx, f'o{j}', True, d)
+                else:
+                    links.attempt(tx, f'o{j}', False, d, count=40)
+                ok = 20 if rng.random() < 0.8 else 0
+                for k in range(20):
+                    links.relay(tx, f'r{j}', k < ok, d)
+        m = R.fit(links.links(), -10, boot=0)
+        self.assertTrue(m['ok'])
+        self.assertLess(m['block_relay'], -1.0)
+        self.assertGreater(R.p_open(m, 5.0, relay=True), R.p_open(m, 5.0) + 0.3)
+
     def test_calibration_curve_is_monotone(self):
         curve = R._isotonic([(0.1, 1, 10), (0.4, 8, 10), (0.8, 6, 10)])
         values = [R._interpolate(curve, x / 100) for x in range(101)]

@@ -250,6 +250,87 @@ Par ordre de gain attendu :
 4. **Effets des nœuds prédits** pour le planificateur : un nouveau répéteur n'a pas d'effet propre. Le prédire à partir de la hauteur, de l'environnement et du matériel déclaré réduirait l'incertitude des emplacements proposés.
 5. **Champ spatial conditionné par direction** (NeSh par secteur), seulement si les attributions deviennent assez propres pour qu'un champ puisse être estimé.
 
+## 10. Étude du 18 décembre : ce qui limite le modèle (version 2.62)
+
+La question posée était de repartir de zéro. Trois refontes ont été construites et mesurées sur le magasin national ; une seule améliore ce que la production calcule.
+
+### 10.1 Banc d'essai
+
+Le magasin national du 18 décembre contient 28 jours d'historique de liens (164 174 lignes lien-jour) et 6,1 millions d'observations. Chaque modèle est entraîné sur les 21 premiers jours par le chemin de production (`radio.fit` sur le dernier jour, `history_baseline`, `learn.fit`), puis il prédit les 7 jours suivants. Les paires distantes de moins de 100 m sont écartées. Deux populations sont notées :
+
+- les liens vers un observateur qui compte ses copies (46 108 lien-jours de test), par la log-perte de « entendu au moins une fois dans la journée », la log-perte par paquet, le score de Brier et l'AUC ;
+- les liens entre répéteurs lus dans les arbres de diffusion (section 10.3 ; 25 770 paires avec au moins 20 transmissions en 7 jours), par la probabilité qu'un paquet passe et celle que le lien « fonctionne » (plus de 20 % des transmissions décodées).
+
+Ce banc mesure la prévision de liens nouveaux, ce que font la carte et le planificateur. La validation croisée par paire de la section 7.1 ne le mesure pas : elle mélange les jours.
+
+### 10.2 Deux refontes écartées
+
+**Modèle hiérarchique par lien-jour.** La moyenne d'une paire, un écart par jour (1,6 dB, plus des levées sporadiques de propagation dont la fréquence croît avec la distance) et l'évanouissement par paquet, estimés par vraisemblance profilée sur une grille. C'est le point 3 de la feuille de route. Il corrige un vrai défaut : la production suppose les tentatives d'un jour indépendantes et prédit « entendu » pour 75 % des lien-jours des paires connues, contre 56 % observés (log-perte par jour 1,53 ; 0,45 avec le modèle lien-jour). Mais la probabilité par paquet ne s'améliore pas (0,317 → 0,332) et l'erreur de SNR à peine (2,36 → 2,22 dB), et les paires nouvelles n'y gagnent rien (0,0843 contre 0,0830 avec les arbres). La carte, le planificateur et le score RF calculent des probabilités par paquet. Le modèle n'est pas retenu : il coûterait un second cœur d'estimation dans les trois moteurs pour une grandeur qu'aucun écran n'affiche.
+
+**Effets des nœuds prédits par le site.** C'est le point 4 de la feuille de route. En validation « émetteurs entiers retirés » (5 plis, 13 587 paires), les arbres sur la géométrie gagnent 0,0536 nat par paire sur la physique. Y ajouter la proéminence du site à 1, 3 et 10 km, le bâti autour du site, le rôle déclaré et les mots du nom ne gagne que 0,0008 nat de plus. L'effet propre d'un répéteur ne se devine pas depuis la carte : il faut l'avoir écouté.
+
+### 10.3 La limite était la quantité de liens
+
+Le modèle n'apprenait que des liens qui finissent chez un observateur : 1 681 paires entendues en 28 jours, autour de 64 observateurs. Les arbres de diffusion contiennent bien plus. Un répéteur relaie la première copie qu'il décode, et son chemin dit de qui elle venait : le saut précédent est une transmission décodée, chaque saut plus haut une transmission que le répéteur a manquée, puisqu'il aurait sinon relayé cette copie-là. Avec les préfixes de 2 et 3 octets, 94 % des sauts n'ont qu'un candidat.
+
+Deux biais sont traités, un troisième reste :
+
+- un décodage connu seulement parce que le récepteur l'a relayé compterait toujours comme réussi. Une tentative ne compte que si la transmission est attestée ailleurs que par la branche du récepteur ; la règle retire 30 % des décodages (4,49 → 3,14 millions) et la moitié des paires « entendues » ;
+- garder toute paire qui a décodé une fois, mais seulement les paires muettes au-delà d'un seuil, compterait la chance comme de la portée. Le seuil est le même pour toutes : 10 transmissions dans la fenêtre ;
+- un répéteur qu'aucune copie n'atteint n'apparaît pas dans l'arbre : ses échecs ne sont pas comptés. Les taux des nœuds mal reliés sont donc optimistes.
+
+La règle se vérifie sur les 27 répéteurs qui sont aussi des observateurs et journalisent chaque copie reçue. Quand l'arbre dit « manqué », le récepteur avait reçu la copie dans 0,1 % des cas (946 381 tentatives). Quand il dit « décodé », il l'a journalisée dans 86 % des cas, le reste correspondant aux trous de remontée des observateurs.
+
+Sur 28 jours : 17,6 millions de tentatives, 3,1 millions de décodages, 12 986 paires avec au moins un décodage, soit huit fois les paires entendues par les observateurs. Part des paires qui fonctionnent, parmi celles qui ont au moins 30 tentatives :
+
+| Distance | < 1 km | 1–2 | 2–5 | 5–10 | 10–20 | 20–40 | 40–80 | 80–150 |
+|---|---|---|---|---|---|---|---|---|
+| Entre répéteurs | 98 % | 87 % | 63 % | 41 % | 20 % | 6 % | 1,6 % | 0,3 % |
+| Vers un observateur (entendu au moins une fois) | 67 % | 40 % | 32 % | 19 % | 6 % | 2 % | 1 % | — |
+
+Les deux populations ne se ressemblent pas : à distance égale, un lien entre répéteurs fonctionne deux fois plus souvent. Mélangées sans précaution dans un seul blocage π(d), elles rendent le modèle physique trop optimiste pour les observateurs (log-perte 0,094 → 0,225 sur leurs liens jamais vus). Le blocage reçoit donc un niveau propre aux liens de relais, `block_relay`, estimé à −5,3 en logit : presque aucune paire de répéteurs n'est masquée au-delà de ce que la distance et le relief expliquent, contre 44 % des paires vers un observateur à la distance moyenne.
+
+### 10.4 Résultats (entraînement 21 jours, test 7 jours)
+
+| | 2.60 physique | 2.60 arbres | 2.62 physique | **2.62 arbres** |
+|---|---|---|---|---|
+| Observateurs, paires jamais vues : log-perte par jour | 0,0942 | 0,0830 | 0,0820 | **0,0689** (−17 %) |
+| — log-perte par paquet | 0,0830 | 0,0720 | 0,0824 | **0,0594** (−18 %) |
+| — score de Brier | 0,0250 | 0,0223 | 0,0227 | **0,0179** |
+| — AUC | 0,953 | 0,935 | 0,955 | 0,953 |
+| Répéteurs, paires jamais vues : log-perte « fonctionne » | 0,185 | 0,267 | **0,159** | 0,200 |
+| — AUC | 0,928 | 0,848 | **0,947** | 0,916 |
+| Répéteurs, paires déjà vues, mémoire de la paire : AUC | 0,924 | — | **0,979** | 0,972 |
+| — score de Brier | 0,051 | — | **0,022** | 0,028 |
+| — log-perte par paquet | 0,344 | — | **0,146** | 0,164 |
+
+Les lignes « répéteurs, paires jamais vues » couvrent toutes les distances jusqu'à 150 km. À moins de 60 km, la portée que la carte et le planificateur utilisent, et sans la mémoire de la paire (14 890 paires, dont 1 345 jamais vues) :
+
+| Liens entre répéteurs à moins de 60 km | 2.60 physique | 2.60 arbres | 2.62 physique | **2.62 arbres** |
+|---|---|---|---|---|
+| Toutes les paires : AUC « fonctionne » | 0,884 | 0,880 | 0,946 | **0,967** |
+| — log-perte « fonctionne » | 0,286 | 0,334 | 0,207 | **0,169** (−49 %) |
+| — score de Brier | 0,086 | 0,092 | 0,062 | **0,050** |
+| — log-perte par paquet | 0,485 | 0,484 | 0,339 | **0,291** |
+| Paires jamais vues : AUC | 0,888 | 0,879 | 0,920 | **0,926** |
+| — log-perte « fonctionne » | 0,287 | 0,366 | **0,243** | 0,266 |
+| — score de Brier | 0,082 | 0,088 | 0,072 | **0,070** |
+| Au-delà de 60 km (10 880 paires) : log-perte « fonctionne » | 0,030 | 0,137 | 0,033 | 0,112 |
+
+Ce que disent ces chiffres :
+
+- **Les liens d'observateurs jamais vus gagnent 17 %**, alors que les observateurs n'ont pas une mesure de plus. Le gain vient des effets des nœuds : un émetteur se mesure maintenant sur tous les répéteurs qui l'entendent (écart-type des effets d'émission 1,3 → 2,4 dB, ils étaient écrasés vers zéro faute de liens), et 529 récepteurs ont un effet de réception au lieu de 255.
+- **Ces effets sont réels.** Le wardriving mesure dans la rue ce qu'un répéteur entend d'un appareil ; le modèle radio ne voit pas ces données. La corrélation de rang entre ce résidu de rue et l'effet de réception du répéteur passe de 0,31 (p = 0,13) à 0,62 (p = 0,001) sur 25 répéteurs.
+- **Entre répéteurs, la mémoire de la paire existe enfin** : 12 986 paires ont une postérieure au lieu de n'avoir que la loi de distance.
+- **La couche apprise de la 2.60 n'aidait pas les liens entre répéteurs** : entraînée sur les seuls observateurs, elle ne se transpose pas (AUC 0,884 → 0,880 à moins de 60 km). En 2.62 elle les améliore (0,946 → 0,967). Au-delà de 60 km elle les dégrade dans les deux versions (section 10.5), ce qui explique les lignes « toutes distances » du premier tableau.
+
+### 10.5 Limites
+
+1. **Au-delà de 60 km, les arbres n'ont vu que des paires qui ont décodé** (les paires muettes s'arrêtent à `max_pair_km`), et ils ajoutent environ 6 dB aux liens lointains. L'artefact existait déjà pour les liens d'observateurs ; il est maintenant mesurable. Garder les paires de relais muettes à toute distance le supprime, mais force la loi de distance à une seule pente à expliquer l'au-delà de l'horizon : la physique se dégrade alors sur les observateurs (0,082 → 0,105). La bonne correction est une perte de diffraction au-delà de l'horizon dans `terrain.py`, pas une sélection de données.
+2. **La carte et le planificateur gardent le blocage des observateurs**, y compris pour les liens entre un site proposé et les répéteurs existants. À 10 km ils prédisent 21 % là où 30 % des paires de répéteurs fonctionnent. Passer ces liens au niveau `block_relay` demande de toucher les trois moteurs (Python, tableaux, JavaScript) et de revalider les sites proposés.
+3. **La calibration par jour des paires connues** reste celle de la 2.60 (section 10.2), faute d'usage.
+4. Les points 1 et 5 de la section 9 restent ouverts. Les liens de relais n'utilisent que les sauts à un seul candidat : la boucle résolution ↔ modèle radio en ferait entrer davantage.
+
 ## Références
 
 - Agrawal, P., Patwari, N. « Correlated link shadow fading in multi-hop wireless networks ». *IEEE Trans. Wireless Commun.* 8(8), 2009.
