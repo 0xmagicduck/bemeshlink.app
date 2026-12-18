@@ -380,7 +380,7 @@
     const onVisibility = () => { if (!document.hidden) wake(); };
     document.addEventListener("visibilitychange", onVisibility);
     canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", tr`Relief of the estimated coverage around ${D.meta.region.name_fr && french ? D.meta.region.name_fr : D.meta.region.name}, with ${masts.length} repeaters`);
+    canvas.setAttribute("aria-label", tr`Relief of the estimated coverage around ${placeName(D.meta.region)}, with ${masts.length} repeaters`);
     function nearest(ev) {
       const box = canvas.getBoundingClientRect();
       const x = (ev.clientX - box.left) * dpr, y = (ev.clientY - box.top) * dpr;

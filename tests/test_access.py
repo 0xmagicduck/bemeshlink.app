@@ -282,7 +282,7 @@ class TestPublishedAccess(unittest.TestCase):
     def test_national_dashboard_links_to_scans_and_its_canonical_address(self):
         value = report()
         value["meta"]["sources"] = []
-        value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", brand="Mesh Belgique")
+        value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", name_nl="België", brand="Mesh Belgique")
         for lang, suffix, page_name, label in (("fr", "", "scan.html", "Scan de rue"),
                                                 ("nl", "nl", "scan.en.html", "Straatscan"),
                                                 ("en", "en", "scan.en.html", "Street scan")):
@@ -291,6 +291,8 @@ class TestPublishedAccess(unittest.TestCase):
             page = path.read_text(encoding="utf-8")
             self.assertIn(f'<link rel="canonical" href="https://bemeshlink.app/{suffix}">', page)
             self.assertIn(f'<a href="{page_name}">{label}</a>', page)
+            if lang == "nl":
+                self.assertIn("<title>Mesh Belgique · MeshCore · België</title>", page)
 
     def test_theme_embeds_the_font_and_chirp_palette(self):
         css = theme_css()
@@ -319,6 +321,8 @@ class TestPublishedAccess(unittest.TestCase):
                          "Moris est probablement en panne (silence depuis 5,2 h).")
         self.assertEqual(watch_message({**value["nodes"][0], "status": "down", "gap_h": 0.05}, "en"),
                          "Moris is down (silent for 3 min).")
+        self.assertEqual(watch_message(value["nodes"][0], "nl"),
+                         "Moris is waarschijnlijk uitgevallen (stil sinds 5,2 h).")
 
     def test_an_area_whose_health_drops_raises_an_alert_on_the_regions_view(self):
         value = report()
@@ -390,6 +394,9 @@ class TestPublishedAccess(unittest.TestCase):
         with closing(push.connect()) as db:
             row = db.execute("SELECT lang, watch FROM subscriptions").fetchone()
         self.assertEqual((row[0], json.loads(row[1])), ("fr", ["a1", "b2"]))
+        push.change({**changed, "lang": "nl"}, self.snapshot)
+        with closing(push.connect()) as db:
+            self.assertEqual(db.execute("SELECT lang FROM subscriptions").fetchone()[0], "nl")
         push.change({**value, "watch": []}, self.snapshot)
         with closing(push.connect()) as db:
             row = db.execute("SELECT watch FROM subscriptions").fetchone()

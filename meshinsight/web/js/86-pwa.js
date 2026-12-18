@@ -59,7 +59,7 @@
     if (!isSecureContext || !("serviceWorker" in navigator)) return;
     const alertButton = $("#alerts"), installButton = $("#install"), status = $("#alert-status");
     const watchedButton = $("#watched-open"), watchedDialog = $("#watched");
-    const lang = french ? "fr" : "en", settingsKey = "mi-alerts:" + new URL(".", location.href).pathname;
+    const lang = document.documentElement.lang, settingsKey = "mi-alerts:" + new URL(".", location.href).pathname;
     const registration = navigator.serviceWorker.register("sw.js");
     const feedback = (text) => { status.textContent = text; status.hidden = !text; };
     let installPrompt, enabled = false, remote = false, polling = false;
@@ -110,7 +110,7 @@
         const fresh = active.filter((alert) => !seen.has(alert.id));
         const reg = await registration;
         if (fresh.length && !initial && enabled) {
-          await reg.showNotification((D.meta.region.brand || "BeMeshLink"), { body: fresh.map((a) => a[lang]).join("\n"),
+          await reg.showNotification((D.meta.region.brand || "BeMeshLink"), { body: fresh.map((a) => a[lang] || a.en).join("\n"),
             tag: "mesh", icon: "app-192.png", data: { lang, view: fresh[0].view } });
         }
         // watched repeaters get their own notification, which opens that repeater

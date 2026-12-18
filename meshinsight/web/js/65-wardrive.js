@@ -155,7 +155,7 @@
     $("#wd-survey-share").textContent = tr`${pct(S.measured_share, 1)} of the ${compact(S.residents)} residents live in a square where someone has measured: ${compact(S.measured_squares)} of ${compact(S.squares)} inhabited squares.`;
     const A = D.areas || {};
     table($("#wd-survey-list"), [
-      { key: "area", name: tr("Area"), html: (r) => esc(A[r.area] ? (french ? A[r.area].name_fr : A[r.area].name) : "—") },
+      { key: "area", name: tr("Area"), html: (r) => esc(A[r.area] ? placeName(A[r.area]) : "—") },
       { key: "where", name: tr("Centre of the square"), html: (r) => `${fmt(r.lat, 4)}, ${fmt(r.lon, 4)}` },
       { key: "residents", name: tr("Residents"), num: true, html: (r) => compact(r.residents) },
       { key: "p_model", name: tr("Predicted chance"), num: true, html: (r) => pct(r.p_model) },

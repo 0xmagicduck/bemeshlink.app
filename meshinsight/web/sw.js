@@ -1,8 +1,9 @@
 /* Each installation has its own cache, including on hosted project subpaths. */
 const root = new URL(self.registration.scope);
 const prefix = `brumesh:${root.pathname}:`;
-const cacheName = prefix + "v10";
-const shell = ["index.html", "index.nl.html", "index.en.html", "manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
+const cacheName = prefix + "v11";
+// the pages (~1.5 MB each) are not precached: the fetch handler keeps the one actually opened
+const shell = ["manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
 const asset = (path) => new URL(path, root).href;
 
 self.addEventListener("install", (event) => {
@@ -14,6 +15,14 @@ self.addEventListener("activate", (event) => {
     const keys = await caches.keys();
     await Promise.all(keys.filter((name) => name.startsWith(prefix) && name !== cacheName).map((name) => caches.delete(name)));
     await self.clients.claim();
+    // the page that registered the worker loaded before it, so the fetch handler never saw it: keep it now
+    const cache = await caches.open(cacheName);
+    for (const client of await self.clients.matchAll({ type: "window" })) {
+      const url = new URL(client.url), path = url.pathname.slice(root.pathname.length) || "index.html";
+      if (url.pathname.startsWith(root.pathname) && ["index.html", "index.nl.html", "index.en.html"].includes(path)) {
+        await cache.add(asset(path)).catch(() => {});
+      }
+    }
   })());
 });
 
@@ -51,7 +60,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const { lang, view, node } = event.notification.data || {};
-  const page = lang === "en" ? "index.en.html" : "index.html";
+  const page = ({ en: "index.en.html", nl: "index.nl.html" })[lang] || "index.html";
   const target = new URL(page, root);
   target.hash = node ? "node=" + encodeURIComponent(node) : ["repeaters", "regions"].includes(view) ? view : "overview";
   event.waitUntil((async () => {

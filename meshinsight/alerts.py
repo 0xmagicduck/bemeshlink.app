@@ -39,7 +39,8 @@ def alert_snapshot(report):
         names = ", ".join(n["name"][:64] for n in failing[:3])
         count = len(failing)
         alerts.append({"id": "repeaters:" + ",".join(sorted(n["pk"] for n in failing)), "view": "repeaters",
-                       "fr": f"Pannes possibles ({count}) · {names}", "en": f"Possible repeater outages ({count}) · {names}"})
+                       "fr": f"Pannes possibles ({count}) · {names}", "en": f"Possible repeater outages ({count}) · {names}",
+                       "nl": f"Mogelijke uitval van repeaters ({count}) · {names}"})
     # key repeaters (top quarter by importance, as analysis.insights) alert from a 1 % outage chance,
     # once silent past the 15 min floor below which liveness never downgrades a repeater
     reg = [n for n in report["nodes"] if n.get("region") and isinstance(n.get("pk"), str)]
@@ -52,18 +53,21 @@ def alert_snapshot(report):
         names = ", ".join(n["name"][:64] for n in odd[:3])
         alerts.append({"id": "anomaly:" + ",".join(sorted(n["pk"] for n in odd)), "view": "repeaters",
                        "fr": f"Silence inhabituel sur répéteur clé ({len(odd)}) · {names}",
-                       "en": f"Unusual silence on key repeater ({len(odd)}) · {names}"})
+                       "en": f"Unusual silence on key repeater ({len(odd)}) · {names}",
+                       "nl": f"Ongewone stilte bij sleutelrepeater ({len(odd)}) · {names}"})
     score = report["score"]["value"]
     if score is not None and score < 55:
         alerts.append({"id": "low-score", "view": "overview",
                        "fr": f"Le score réseau est sous 55/100 ({score:g}).",
-                       "en": f"The mesh score is below 55/100 ({score:g})."})
+                       "en": f"The mesh score is below 55/100 ({score:g}).",
+                       "nl": f"De meshscore ligt onder 55/100 ({score:g})."})
     # an area's score below its usual level by more than its noise (health.alarm, set by persist)
     for code, area in (report.get("areas") or {}).items():
         if drop := area.get("alert"):
             alerts.append({"id": "area:" + code, "view": "regions",
                            "fr": f"Santé en baisse · {area['name_fr']} : {area['value']:g}/100, habituellement {drop['baseline']:g}.",
-                           "en": f"Health dropping · {area['name']}: {area['value']:g}/100, usually {drop['baseline']:g}."})
+                           "en": f"Health dropping · {area['name']}: {area['value']:g}/100, usually {drop['baseline']:g}.",
+                           "nl": f"Gezondheid daalt · {area.get('name_nl', area['name'])}: {area['value']:g}/100, gewoonlijk {drop['baseline']:g}."})
     # compact per-repeater state for watched repeaters when the dashboard polls locally
     # (only measured ones: the file is fetched every minute)
     states = {n["pk"]: [n.get("status"), n.get("gap_h")] for n in report["nodes"]
@@ -71,7 +75,7 @@ def alert_snapshot(report):
     return {"last_reception": last, "stale_after": STALE_AFTER, "alerts": alerts,
             "repeaters": states,
             "stale": {"id": "stale", "view": "overview", "fr": "Aucune réception récente du réseau.",
-                      "en": "No recent mesh reception."}}
+                      "en": "No recent mesh reception.", "nl": "Geen recente ontvangst van de mesh."}}
 
 
 def _ago(hours, lang):
@@ -85,7 +89,7 @@ def _ago(hours, lang):
         text = f"{hours:.1f} h"
     else:
         text = f"{hours / 24:.1f}{' j' if lang == 'fr' else ' d'}"
-    return text.replace(".", ",") if lang == "fr" else text
+    return text.replace(".", ",") if lang in ("fr", "nl") else text
 
 
 def watch_message(node, lang):
@@ -93,13 +97,16 @@ def watch_message(node, lang):
     if lang == "fr":
         label = "est en panne" if node["status"] == "down" else "est probablement en panne"
         return f"{name} {label} (silence depuis {_ago(node.get('gap_h'), lang)})."
+    if lang == "nl":
+        label = "is uitgevallen" if node["status"] == "down" else "is waarschijnlijk uitgevallen"
+        return f"{name} {label} (stil sinds {_ago(node.get('gap_h'), lang)})."
     label = "is down" if node["status"] == "down" else "is probably down"
     return f"{name} {label} (silent for {_ago(node.get('gap_h'), lang)})."
 
 
 def recovery_message(node, lang):
     name = node["name"][:64]
-    return f"{name} est de nouveau en service." if lang == "fr" else f"{name} is back up."
+    return {"fr": f"{name} est de nouveau en service.", "nl": f"{name} is weer in dienst."}.get(lang, f"{name} is back up.")
 
 
 def active_alerts(snapshot, now):
@@ -204,7 +211,7 @@ class Push:
             general = [a["id"] for a in active_alerts(alert_snapshot(report), time.time())]
             failing = {n["pk"] for n in failing_repeaters(report, region=False)}
             watch = _watch_list(value)
-            lang = "en" if value.get("lang") == "en" else "fr"
+            lang = value.get("lang") if value.get("lang") in ("en", "nl") else "fr"
             row = db.execute("SELECT seen, watch FROM subscriptions WHERE endpoint=? AND credentials=?",
                              (endpoint, encoded)).fetchone()
             if row is None:
@@ -235,7 +242,7 @@ class Push:
                 seen = set(json.loads(previous))
                 pending = [a for a in alerts if a["id"] not in seen]
                 if pending:
-                    payload = {"body": "\n".join(a[lang] for a in pending), "tag": "mesh",
+                    payload = {"body": "\n".join(a.get(lang, a["en"]) for a in pending), "tag": "mesh",
                                "view": pending[0]["view"], "lang": lang}
                     result = self.send(json.loads(credentials), payload)
                     if result == "expired":

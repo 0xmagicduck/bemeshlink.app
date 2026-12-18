@@ -70,7 +70,7 @@ def _home_first_paint(report, messages, lang):
     findings = "".join(
         f'<li class="finding is-{"critical" if p.get("severity") == "critical" else "warning"}"><details><summary>'
         f'<span class="finding-mark" aria-hidden="true"></span><span class="finding-title">'
-        f'{html.escape(p.get("simple_title_fr" if lang == "fr" else "simple_title") or "")}</span></summary></details></li>'
+        f'{html.escape(p.get("simple_title_" + lang) or p.get("simple_title") or "")}</span></summary></details></li>'
         for p in s.get("problems") or [])
     if s and not findings:
         findings = (f'<li class="finding is-good"><b>{tr("Nothing needs attention")}</b>'
