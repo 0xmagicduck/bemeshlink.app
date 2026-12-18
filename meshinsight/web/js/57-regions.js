@@ -22,7 +22,7 @@
       for (const c of leaves) {
         const d = A[c].outline.map((ring) => "M" + ring.map(([lat, lon]) => `${(lon * k - x0).toFixed(4)},${(-lat - y0).toFixed(4)}`).join("L") + "Z").join("");
         const path = svg("path", { d, "fill-rule": "evenodd", fill: `var(${scoreBand(A[c].value)[1]})`, "data-area": c, tabindex: 0,
-          "fill-opacity": { solid: 0.9, partial: 0.7, weak: 0.5, none: 0.35 }[A[c].evidence], class: c === current ? "on" : "" }, s);
+          class: c === current ? "on" : "" }, s);
         svg("title", {}, path).textContent = `${areaName(A[c])} · ${A[c].value == null ? EVIDENCE.none : fmt(A[c].value, 0)}`;
       }
       s.onclick = (ev) => { const p = ev.target.closest("[data-area]"); if (p) select(p.dataset.area); };

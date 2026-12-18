@@ -4,18 +4,21 @@
   const heard = { pk: null, rows: new Map(), sent: 0, state: "idle", timer: null, ticks: 0, hops: new Map(), hopsOf: null };
   const HEARD_DAYS = 7;
   const HEARD_LIVE = "https://bemeshlink.app/#heard";
-  // the search box holds a name of the directory or the first characters of a public key
+  // the search box holds a name of the directory or the first characters of a public key;
+  // names only match nodes still in service, and false means several of them share the name
   function heardPick(text) {
     const q = searchKey(text.trim());
     if (!q) return null;
-    const named = D.nodes.filter((n) => searchKey(n.name) === q);
+    const live = D.nodes.filter((n) => n.status !== "retired");
+    const named = live.filter((n) => searchKey(n.name) === q);
     if (named.length === 1) return named[0].pk;
     if (/^[0-9a-f]{8,64}$/.test(q)) {
       const keyed = D.nodes.filter((n) => n.pk.startsWith(q));
       return keyed.length === 1 ? keyed[0].pk : q;
     }
-    const close = D.nodes.filter((n) => searchKey(n.name).includes(q));
-    return close.length === 1 ? close[0].pk : null;
+    if (named.length > 1) return false;
+    const close = live.filter((n) => searchKey(n.name).includes(q));
+    return close.length === 1 ? close[0].pk : close.length > 1 ? false : null;
   }
   // a path hop is the first bytes of a repeater's key: named when one repeater holds them
   function heardHop(hex) {
@@ -53,6 +56,7 @@
       return;
     }
     if (heard.state === "error") text = tr("The receptions could not be loaded. Try again in a moment.");
+    else if (heard.state === "ambiguous") text = tr("Several nodes have this name: pick one from the list.");
     else if (heard.state === "unknown") text = tr("No node matches. Pick one from the list or paste the first 8 characters or more of its public key.");
     else if (heard.state === "loading") text = tr`Loading the receptions of ${name}…`;
     else if (heard.sent && fresh.length) text = tr`${name} is heard. Since you sent it: ${observers(fresh)} observers, ${fresh.length} receptions.`;
@@ -96,7 +100,7 @@
     heard.rows.clear();
     heard.sent = 0;
     clearInterval(heard.timer);
-    if (!pk) { heard.state = "unknown"; heardShow(); return; }
+    if (!pk) { heard.state = pk === false ? "ambiguous" : "unknown"; heardShow(); return; }
     prefs.set("heard", pk);
     if (route.view === "heard") setParams({ node: pk });
     heardLoad();

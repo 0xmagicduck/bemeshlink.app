@@ -145,6 +145,7 @@ __ALTERNATES__
     <div class="instruments home">
       <section class="cartouche" aria-labelledby="cartouche-title">
         <h2 class="place" id="cartouche-title">__REGION__</h2>
+        <p class="lede">__BRAND__ follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.</p>
         <p class="state" id="home-state" data-level="__HOME_LEVEL__">__HOME_STATE__</p>
         <section class="findings" id="home-findings" aria-labelledby="home-findings-title">
           <h3 id="home-findings-title">What needs attention</h3>
@@ -323,13 +324,14 @@ __ALTERNATES__
   <section class="panel" id="tab-wardrive">
     <div class="card" id="wd-live" hidden></div>
     <section class="kpis" id="wd-kpis"></section>
+    <section class="kpis" id="wd-kpis-x" data-for="expert"></section>
     <div id="wd-body">
     <div class="grid2">
       <div class="card mapbox"><h2>Prediction against reality, on the ground</h2>
         <p class="cap">One square per place where wardrivers sent pings. Fill: share of pings a repeater answered. Ring: what “Can I connect here?” predicted for a handheld in the street. A dark fill in a pale ring is a place the model underrates; a pale fill in a dark ring, one it overrates.</p>
         <div class="toolbar"><label class="muted">Ring <select id="wd-ring" class="btn"><option value="model">Model as assumed</option><option value="calibrated">Model corrected by the pings</option></select></label></div>
         <div id="wd-map"></div></div>
-      <div class="stack">
+      <div class="stack" data-for="expert">
         <div class="card"><h2>Is the predicted chance right?</h2>
           <p class="cap">Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Grey: the model as assumed. Blue: corrected, each group of squares predicted from the others.</p>
           <div class="legend"><span><i class="sw-ink-2"></i>Model as assumed</span><span><i class="sw-s1"></i>Corrected</span></div>
@@ -426,7 +428,7 @@ __ALTERNATES__
 
   <section class="panel" id="tab-heard">
     <div class="card">
-      <h2>Am I heard?</h2>
+      <h2 class="sr">Am I heard?</h2>
       <p class="cap">Choose your node, send an advert from it, and watch which observers hear it, through which repeaters and how well. Your choice stays in this browser.</p>
       <div class="toolbar">
         <input type="search" id="heard-q" list="heard-nodes" placeholder="Node name or first characters of its public key…" aria-label="Your node" autocomplete="off">
