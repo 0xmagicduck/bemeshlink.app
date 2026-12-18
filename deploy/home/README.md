@@ -6,13 +6,24 @@ PostgreSQL conserve les paquets, les historiques régionaux, les sessions de war
 
 ## Construire et démarrer
 
-Construisez l’image de la version à déployer sur le serveur maison.
+`deploy.yml` construit l’image et redémarre l’origine à chaque push sur `main` (voir [Déploiement automatique](#déploiement-automatique)). À la main, construisez l’image du commit à déployer sur le serveur maison, puis passez-la à `start.sh`, qui exige `BRUMESH_HOME_IMAGE`.
 
 ```sh
-docker build --target home -t bemeshlink-home:2.39.0 -f deploy/doks/Dockerfile .
-BRUMESH_MODAL_APP=bemeshlink-analysis-2-37-0 modal deploy deploy/digitalocean/modal_learned.py
-BRUMESH_SCAN_APP=bemeshlink-scan-2-37-0 modal deploy deploy/digitalocean/modal_scan.py
+docker build --target home -t "bemeshlink-home:$(git rev-parse HEAD)" -f deploy/doks/Dockerfile .
+docker rm -f brumesh-origin
+BRUMESH_HOME_IMAGE="bemeshlink-home:$(git rev-parse HEAD)" sh deploy/home/start.sh
 ```
+
+Les applications Modal se déploient à la main, une par version (`<version>` : la version du paquet, points remplacés par des tirets) :
+
+```sh
+BRUMESH_MODAL_APP=bemeshlink-analysis-<version> modal deploy deploy/digitalocean/modal_learned.py
+BRUMESH_SCAN_APP=bemeshlink-scan-<version> modal deploy deploy/digitalocean/modal_scan.py
+```
+
+L’origine les appelle sous les noms donnés par `BRUMESH_HOME_MODAL_APP` et `BRUMESH_HOME_SCAN_APP` dans l’environnement qui lance `start.sh`.
+
+Journaux de l’origine : `journalctl CONTAINER_TAG=brumesh-origin`.
 
 Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}` et `vapid/vapid.pem` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de scan, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
 

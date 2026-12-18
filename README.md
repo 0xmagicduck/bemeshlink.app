@@ -1,12 +1,12 @@
 # BeMeshLink (`meshinsight`) : santé du maillage MeshCore belge, au niveau du paquet
 
 [![ci](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml)
-[![meshinsight](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/pages.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/pages.yml)
+[![deploy](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/deploy.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/deploy.yml)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dépendances](https://img.shields.io/badge/d%C3%A9pendances-biblioth%C3%A8que%20standard-brightgreen)
 
-`meshinsight` est la refonte « analyste de données » de [BruMesh Health](https://github.com/01010101001/brumeshhealth.github.io). Le produit publié s'appelle **BeMeshLink** depuis la version 2.35.3 (domaine `bemeshlink.app`) ; le paquet Python garde le nom `meshinsight`. La configuration par défaut décrit Bruxelles, mais l'analyse tourne aussi en instance nationale belge (`be`) et en instances régionales (Flandre, Wallonie, provinces…), définies dans `meshinsight/belgium-regions.json`.
+`meshinsight` est la refonte « analyste de données » de [BruMesh Health](https://github.com/01010101001/brumeshhealth.github.io). Le produit publié s'appelle **BeMeshLink** depuis la version 2.35.3 (domaine `bemeshlink.app`) ; le paquet Python garde le nom `meshinsight`. La configuration par défaut décrit Bruxelles. La production publie un seul site national (code `be`) qui note chaque région et chaque province ; les zones sont définies dans `meshinsight/belgium-regions.json`, et `analyze --region-code` reste disponible en ligne de commande pour analyser une seule zone.
 
 L'original lit les résumés de l'analyseur ON8AR (CoreScope) et en tire un score. Ici, on **récupère les paquets bruts**, on les **redécode soi-même** et on **reconstruit** à partir des octets :
 
@@ -28,7 +28,7 @@ python3 -m http.server -d site 8000        # puis http://localhost:8000
 
 Les tuiles OpenStreetMap exigent une page servie en http(s). Ouverte directement depuis le disque (`file://`), la page fonctionne, mais la carte n'a pas de fond.
 
-Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`) s'installent à la demande, voir `pyproject.toml`. La version courante est **2.56.1** (voir [CHANGELOG.md](CHANGELOG.md)). La page embarque tout, y compris Leaflet 1.9.4 (vérifié par empreinte SRI) : la seule ressource externe est le fond de carte OpenStreetMap.
+Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`) s'installent à la demande, voir `pyproject.toml`. La version courante et l'historique des versions sont dans [CHANGELOG.md](CHANGELOG.md). La page embarque tout, y compris Leaflet 1.9.4 (vérifié par empreinte SRI) ; MapLibre GL JS et PMTiles (`meshinsight/web/vendor/`) sont servis à côté d'elle. Le fond de carte est un extrait vectoriel Protomaps auto-hébergé (`tiles/belgium.pmtiles`, données OpenStreetMap, construit par `scripts/build_basemap.sh`) ; sans lui, la carte charge les tuiles OpenStreetMap en ligne.
 
 ---
 
@@ -74,6 +74,9 @@ meshinsight/
   radio.py        modèle radio censuré et hiérarchique ; learn.py/ml.py couche apprise (arbres boostés)
   localization.py estimation des coordonnées des répéteurs (stations fixes, wardriving), planner.py sites de répéteurs et d'observateurs
   assurance.py    calibration publique, livraison conditionnelle et coût observé des floods
+  bemesh.py       contrôle #BEmesh : écart de chaque répéteur aux réglages communautaires belges
+  health.py       score de santé d'une zone et de chaque zone belge en dessous (Fay–Herriot, moyenne géométrique)
+  feedback.py     tableau public « Idées et bugs » (serve --feedback-db, /idees, /ideas)
   api.py · mcp.py API JSON /api/v1 (OpenAPI 3.1, flux SSE /live), serveur MCP en lecture seule (stdio et HTTP)
   compute/        calcul communautaire : file, baux et vérification des tuiles, workers bénévoles ou de confiance, /admin
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
@@ -121,7 +124,7 @@ La probabilité d'un silence aussi long chez un nœud en marche se calcule à pa
 
 Pour qu'un nœud soit tombé, une panne doit s'être produite **pendant** le silence. L'a priori de panne vaut donc 1 − exp(−λ·t), où t est la durée murale du silence et λ une panne par répéteur et par mois (réglable : `"liveness": {"failures_per_day": …}`). Une accalmie de 20 minutes chez un répéteur très actif n'est plus une alerte ; des heures de silence chez un nœud qui relaie toutes les trois minutes en restent une.
 
-Statuts : up, uncertain, likely-down, down, advert-only, retired (30 jours sans relais pour un nœud qui a un historique, 72 h sans preuve sinon).
+Statuts : up, uncertain, likely-down, down, idle (vu seulement par ses annonces), retired (30 jours sans relais pour un nœud qui a un historique, 72 h sans preuve sinon).
 
 Alerte « Silence inhabituel sur répéteur clé » : pour le quart le plus important des répéteurs, dès que P(en service) ≤ 0,99 (1 % de risque de panne) après au moins 15 minutes de silence.
 
@@ -314,7 +317,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ## Tableau de bord, API et MCP
 
-Le tableau de bord s’ouvre en français, en mode **Simple** et en thème sombre. L’accueil réunit la disponibilité des répéteurs, la couverture estimée, les relais de la dernière heure et les alertes ; en mode Simple, les trois chiffres clés (disponibilité, couverture, évolution horaire des messages relayés) précèdent la carte depuis la 2.55.1. Le relief radio interactif (2.56.0) permet de zoomer, de retrouver le cadrage initial et de suspendre l’animation. Sélectionnez un répéteur sur la carte pour ouvrir sa fiche. Le mode **Expert** donne accès aux mesures et à la topologie. Les boutons **EN** et de thème permettent de changer de langue et de passer au thème clair. Après la génération, le serveur local sert le tableau de bord et l’API avec la même URL.
+Le tableau de bord s’ouvre en français, en mode **Simple** et en thème sombre. L’accueil réunit la disponibilité des répéteurs, la couverture estimée, les relais de la dernière heure et les alertes ; en mode Simple, les trois chiffres clés (disponibilité, couverture, évolution horaire des messages relayés) précèdent la carte depuis la 2.55.1. Le relief radio interactif (2.56.0) permet de zoomer, de retrouver le cadrage initial et de suspendre l’animation. Sélectionnez un répéteur sur la carte pour ouvrir sa fiche. Le mode **Expert** donne accès aux mesures et à la topologie. Les boutons **FR / NL / EN** et de thème permettent de changer de langue et de passer au thème clair. Après la génération, le serveur local sert le tableau de bord et l’API avec la même URL.
 
 ```bash
 python3 -m meshinsight analyze --out site
@@ -334,6 +337,14 @@ Les routes `/api/v1/packets?node=<clé ou préfixe>&type=ADVERT` et `/api/v1/pac
 La route `/api/v1/history/<clé>` renvoie l’historique de disponibilité d’un répéteur (30 jours, 168 heures, pannes et grille jour × heure), publié aussi dans `history.json`. L’historique vient de la base du collecteur du serveur maison (PostgreSQL auto-hébergé depuis la 2.56.1).
 
 La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `window` ou `roof`) indique la probabilité qu’une radio à cet endroit joigne le maillage principal, les répéteurs les plus susceptibles de répondre et un conseil. Le serveur ne journalise jamais les paramètres de requête. Le tableau de bord fait le même calcul dans le navigateur, sans envoyer la position.
+
+**Langues.** Le tableau de bord existe en français (`index.html`), en néerlandais (`index.nl.html`, servi aussi sous `/nl`) et en anglais (`index.en.html`, sous `/en`). Les traductions sont dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ; `tests/test_i18n.py` vérifie qu’il n’en manque aucune.
+
+**« Suis-je entendu ? »** Pour un nœud donné, la page suit en direct les réceptions de ses annonces par les observateurs. La route `/api/v1/heard?node=<8 à 64 caractères hexadécimaux de la clé>` renvoie ces réceptions sur 7 jours (200 au plus), depuis le flux en direct de l’origine.
+
+**Contrôle #BEmesh.** `meshinsight/bemesh.py` compare chaque répéteur belge aux réglages convenus par la communauté (#BEmesh, NodeNet.be, Radio-Actief) à partir de ses propres paquets : taille du hachage de chemin, intervalle des annonces, portée, position, préfixe, horloge. La fiche du répéteur donne la commande à taper pour corriger. Le résultat est publié dans la section `bemesh` du rapport et sous `/api/v1/bemesh`.
+
+**Idées et bugs.** `serve --feedback-db <base>` ouvre un tableau public d’idées et de bugs (`/idees`, `/ideas`) : chacun propose, vote et commente sans compte, et le propriétaire répond avec son jeton. Sur l’origine maison, l’option `BEMESH_FEEDBACK=1` l’active (voir [deploy/home/README.md](deploy/home/README.md#page--idées-et-bugs-)).
 
 Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. La carte Belgique publie le rapport `report.json`, la page API et la spécification `openapi.json`.
 
@@ -406,8 +417,7 @@ postérieurs des liaisons et le répartit entre les fils CPU, et la carte de cou
 parcourt la forêt de la couche apprise en code compilé (`forestfast.py`, douze fois plus vite). Les petits lots restent séquentiels
 pour éviter le coût de démarrage. Chaque processus
 possède une copie des modèles et du relief : réduisez ce nombre si la mémoire est limitée
-ou si plusieurs analyses tournent simultanément. Le job national DOKS utilise deux processus,
-les autres jobs un seul. Sur l’origine maison, le job national utilise les processeurs de
+ou si plusieurs analyses tournent simultanément. Sur l’origine maison, le job national utilise les processeurs de
 l’hôte, et le planificateur peut travailler sur Modal pendant les diagnostics d’observateurs.
 Le GPU calcule la grille dans un seul processus et NumPy la répartit par lots sur CPU.
 Le gain total dépend du temps passé dans les
@@ -415,7 +425,7 @@ Le gain total dépend du temps passé dans les
 
 ## Calcul sur GPU (et sur NumPy)
 
-Le cœur reste en Python standard : sans dépendance, tout tourne comme avant (GitHub Pages, tests). Quand NumPy est installé (`pip install .[fast]`), et mieux encore CuPy avec une carte NVIDIA (`pip install .[gpu]`), les calculs lourds passent sur des tableaux (`meshinsight/accel.py` ; `MESHINSIGHT_ACCEL=auto|gpu|cpu|off`). Les résultats sont ceux du chemin Python, aux arrondis près : les tests `test_fastgrid.py` et `test_learnfast.py` comparent les deux.
+Le cœur reste en Python standard : sans dépendance, tout tourne comme avant (tests, CI). Quand NumPy est installé (`pip install .[fast]`), et mieux encore CuPy avec une carte NVIDIA (`pip install .[gpu]`), les calculs lourds passent sur des tableaux (`meshinsight/accel.py` ; `MESHINSIGHT_ACCEL=auto|gpu|cpu|off`). Les résultats sont ceux du chemin Python, aux arrondis près : les tests `test_fastgrid.py` et `test_learnfast.py` comparent les deux.
 
 - **Cartes de couverture** (`meshinsight/fastgrid.py`) : visibilité et dégagement radio de chaque répéteur vers chaque case, à partir de la grille de relief belge. Sur le GPU, chaque profil de relief est un fil CUDA qui parcourt le terrain en registres (en simple précision, coordonnées en indices de grille : moins de 0,002 dB d'écart), les arbres de la couche apprise sont évalués pour tous les liens à la fois, et le meilleur lien par secteur est un maximum réparti. La carte devient bien plus fine et plus juste : mailles de 250 m (100 m pour Bruxelles) au lieu de 1 à 5 km, relief à 250 m au lieu de 500 m, profils de 320 échantillons (un tous les 125 m jusqu'à 40 km) au lieu de 160, quadrature à 5 nœuds comme le contrôle d'un point. Au-delà de 20 000 cases, la grille du rapport est compressée (`"encoding": "zlib-up"`) et décompressée dans le navigateur.
 - **Planificateur** : les profils des sites candidats sont calculés en lot, en double précision, si bien que les sites choisis sont identiques à l'octet près.
@@ -490,10 +500,10 @@ L'onglet *Mesurer* (*Wardriving* en mode Expert) wardrive directement depuis la 
 
 Deux portes d'entrée sont disponibles sur le serveur Python (`serve --wardrive-db`) :
 
-- **`POST /api/v1/wardrive`**, au format du *Custom API Endpoint* de l'application (`{"data": [...]}`, en-tête `X-API-Key`). L'application officielle fonctionne telle quelle, et tout le monde peut contribuer. Dans MeshMapper, ouvrez *Settings > API Endpoints*, puis saisissez `https://bemeshlink.app/api/v1/wardrive` et la clé publique du tableau de bord (`brumesh` à Bruxelles, `lggmesh` à Liège…). Vous pouvez aussi importer `meshmapper://custom-api?url=bemeshlink.app/api/v1/wardrive&key=brumesh` avec *Import from Clipboard*. L'application ne transmet un envoi qu'une fois que meshmapper.net l'a accepté : le contributeur doit donc se trouver dans une région MeshMapper active.
+- **`POST /api/v1/wardrive`**, au format du *Custom API Endpoint* de l'application (`{"data": [...]}`, en-tête `X-API-Key`). L'application officielle fonctionne telle quelle, et tout le monde peut contribuer. Dans MeshMapper, ouvrez *Settings > API Endpoints*, puis saisissez `https://bemeshlink.app/api/v1/wardrive` et la clé publique du tableau de bord (`mesh`). Vous pouvez aussi importer `meshmapper://custom-api?url=bemeshlink.app/api/v1/wardrive&key=mesh` avec *Import from Clipboard*. L'application ne transmet un envoi qu'une fois que meshmapper.net l'a accepté : le contributeur doit donc se trouver dans une région MeshMapper active.
 - **`/wardrive-api.php/{status,auth,wardrive}`**, l'API propre de l'application, pour une version de l'application pointée vers ce serveur. Elle fournit la vérification de zone, des sessions `BRU-AAAAMMJJ-NNNN` avec une clé de *wire tag* par session, les battements de cœur et les envois, avec les réponses que l'application lit.
 
-L'application refuse une clé vide. Chaque tableau de bord affiche donc sa propre clé publique : le nom d'hôte de son instance belge (`brumesh`, `lggmesh`, `vlimesh`, `mesh` pour la Belgique), ou `"wardrive": {"public_key": …}` (`null` pour n'en afficher aucune). Le serveur accepte toutes ces clés (ou la liste `"wardrive": {"public_keys": […]}`), à raison de 30 envois par minute et par client. Tous les envois vont dans la même base, et chaque instance en lit ce qui tombe dans sa zone. La clé utilisée est enregistrée comme contributeur, ce qui indique de quel tableau de bord vient un envoi. La clé de contact de la radio distingue les appareils. Des clés nominatives peuvent s'ajouter dans `MESHINSIGHT_WARDRIVE_KEYS` (`nom=clé,nom2=clé2`, au moins 16 caractères), avec une limite de 120 envois par minute. La zone de l'API native se règle dans `"wardrive": {"zone": {"code": "BRU", "name": …, "lat": …, "lon": …, "radius_km": 200}}`. Les éléments sont enregistrés dans `wardrive.db`, à côté de la base de paquets. Le rapport n'en publie que des agrégats (mailles de 300 m, compteurs, résidus par répéteur), jamais une trace, une heure ou un contributeur. Une session hors ligne exportée en JSON s'importe avec la commande suivante.
+L'application refuse une clé vide. Chaque tableau de bord affiche donc sa propre clé publique : le nom d'hôte de son instance belge (`mesh` pour la carte nationale ; les anciennes clés régionales `brumesh`, `lggmesh`, `vlimesh`… restent acceptées), ou `"wardrive": {"public_key": …}` (`null` pour n'en afficher aucune). Le serveur accepte toutes ces clés (ou la liste `"wardrive": {"public_keys": […]}`), à raison de 30 envois par minute et par client. Tous les envois vont dans la même base, et chaque instance en lit ce qui tombe dans sa zone. La clé utilisée est enregistrée comme contributeur, ce qui indique de quel tableau de bord vient un envoi. La clé de contact de la radio distingue les appareils. Des clés nominatives peuvent s'ajouter dans `MESHINSIGHT_WARDRIVE_KEYS` (`nom=clé,nom2=clé2`, au moins 16 caractères), avec une limite de 120 envois par minute. La zone de l'API native se règle dans `"wardrive": {"zone": {"code": "BRU", "name": …, "lat": …, "lon": …, "radius_km": 200}}`. Les éléments sont enregistrés dans `wardrive.db`, à côté de la base de paquets. Le rapport n'en publie que des agrégats (mailles de 300 m, compteurs, résidus par répéteur), jamais une trace, une heure ou un contributeur. Une session hors ligne exportée en JSON s'importe avec la commande suivante.
 
 ```bash
 python3 -m meshinsight wardrive-import export-meshmapper.json --contributor moi
@@ -612,10 +622,14 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | Élément | Fichier | Source et licence |
 |---|---|---|
 | Leaflet 1.9.4 | `meshinsight/web/vendor/` | © Vladimir Agafonkin, CloudMade, licence BSD-2-Clause |
+| MapLibre GL JS 5.24.2 | `meshinsight/web/vendor/maplibre-*` | © contributeurs MapLibre, licence BSD-3-Clause (`maplibre-LICENSE.txt`) |
+| PMTiles 4.5.0 | `meshinsight/web/vendor/pmtiles-4.5.0.js` | © Protomaps, licence BSD-3-Clause (`pmtiles-LICENSE.txt`) |
+| Atlas (three.js, Motion) | `meshinsight/web/vendor/atlas.js` | © auteurs de three.js et Motion B.V., licence MIT (`atlas-LICENSE.txt`) |
+| Polices Archivo, B612 Mono, Geologica | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |
 | Population | `meshinsight/belgium-population.json.gz` | Kontur Population 2023-11-01, CC BY 4.0 |
 | Limites administratives | `meshinsight/belgium-boundaries.json` | Statbel, via [belgium-topojson](https://github.com/bmesuere/belgium-topojson) |
-| Fond de carte (chargé en ligne) | — | © les contributeurs d'OpenStreetMap, ODbL |
+| Fond vectoriel Protomaps (PMTiles auto-hébergé ; tuiles OpenStreetMap en ligne à défaut) | `tiles/belgium.pmtiles` | © les contributeurs d'OpenStreetMap, ODbL |
 
 Si vous redistribuez ces fichiers de données, conservez leur attribution.
