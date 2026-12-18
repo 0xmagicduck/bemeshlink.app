@@ -787,7 +787,38 @@ class Field:
                    {(int(i), int(j)): float(v) for i, j, v in data.get("cells", ())})
 
 
-def probes(samples: list[dict], gap_s: float = 4.0, near_m: float = 150.0) -> list[dict]:
+HOLE_GAP = 1.6                  # a pause this many times the usual one between discoveries is a missing one
+HOLE_SHARE = 0.1                # honest days show up to 7 % of such pauses (traffic lights, tunnels), the others 19-37 %
+SESSION_GAP_S = 600.0           # a longer pause is another outing
+
+
+def success_only(discoveries: list[dict]) -> set[tuple]:
+    """{(contributor, UTC day)} whose discoveries cannot count as outcomes: no unanswered discovery
+    uploaded that day, and holes in the cadence where they would be.
+
+    MeshMapper probes at a fixed pace (37 s). Some setups never upload a discovery nobody answered:
+    their day then reads as 100 % success, with pauses of two or three periods where the failures
+    were. On the national instance (2026-12-18) that was 475 of 1,530 discoveries, 9 days of 2
+    contributors and 1 of 2 others: the prospective validation scored them 28 successes out of 28
+    where the map said 6 to 17 %, and the handheld offset was fitted on them."""
+    by = defaultdict(list)
+    for g in discoveries:
+        by[(g.get("contact") or g["contributor"], int(g["ts"] // 86400))].append(g)
+    out = set()
+    for key, gs in by.items():
+        if any(not g["ok"] for g in gs):
+            continue
+        ts = sorted(g["ts"] for g in gs)
+        gaps = sorted(b - a for a, b in zip(ts, ts[1:]) if b - a < SESSION_GAP_S)
+        if not gaps:
+            continue
+        holes = sum(1 for x in gaps if x > HOLE_GAP * gaps[len(gaps) // 2])
+        if holes >= 3 and holes > HOLE_SHARE * len(gaps):
+            out.add(key)
+    return out
+
+
+def probes(samples: list[dict], gap_s: float = 4.0, near_m: float = 150.0, counts: dict | None = None) -> list[dict]:
     """DISC items -> one probe per discovery, shaped like a TX ping.
 
     MeshMapper's discovery mode sends a zero-hop request and uploads one DISC item per repeater
@@ -795,7 +826,11 @@ def probes(samples: list[dict], gap_s: float = 4.0, near_m: float = 150.0) -> li
     request's time and place. An answer is a link that works both ways with a repeater, the
     coverage model's event, so a discovery counts as a ping that succeeded when anyone answered.
     Items of one contributor within ``gap_s`` seconds and ``near_m`` metres of the first are one
-    discovery."""
+    discovery. The days of a contributor who uploads answered discoveries only (success_only) are
+    left out, and counted in ``counts["success_only"]``.
+
+    shortcut: their SNRs are dropped with them; keep them as decodes without an attempt count
+    (learn.posterior's truncation term) if street links get scarce."""
     out, open_ = [], {}
     for s in sorted((s for s in samples if s["type"] == "DISC" and s.get("ok") is not None),
                     key=lambda s: (s["ts"], s.get("id", 0))):
@@ -807,7 +842,11 @@ def probes(samples: list[dict], gap_s: float = 4.0, near_m: float = 150.0) -> li
         else:
             g["ok"] = max(g["ok"], int(s["ok"]))
             g["hears"] += s.get("hears") or ()
-    return out
+    biased = success_only(out)
+    kept = [g for g in out if (g.get("contact") or g["contributor"], int(g["ts"] // 86400)) not in biased]
+    if counts is not None:
+        counts["success_only"] = len(out) - len(kept)
+    return kept
 
 
 def kept_samples(samples: list[dict], center, radius_km: float, band: tuple | None, margin_km: float):
@@ -1049,7 +1088,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
 
     # ---- TX pings and DISC probes: what the coverage model predicted, and what happened
     tx = [s for s in kept if s["type"] == "TX" and s["ok"] is not None]
-    disc = probes(kept, o["probe_gap_s"], o["probe_near_m"])
+    disc = probes(kept, o["probe_gap_s"], o["probe_near_m"], counts)
     kinds = {"TX": len(tx), "DISC": len(disc)}
     tx = sorted(tx + disc, key=lambda s: (s["ts"], s.get("id", 0)))
     groups = defaultdict(int)
@@ -1385,7 +1424,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     return section
 
 
-PROSPECTIVE_VERSION = 1
+PROSPECTIVE_VERSION = 2         # 2: rows recorded from success-only uploads are dropped
 
 
 def _ping_uid(g) -> str:

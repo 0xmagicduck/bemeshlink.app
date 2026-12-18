@@ -362,6 +362,20 @@ class TestModelCheck(unittest.TestCase):
         two = [{**disc[0], "id": 1}, {**disc[0], "id": 2, "ts": disc[0]["ts"] + 60}]
         self.assertEqual(len(WD.probes(two)), 2)
 
+    def test_success_only_uploads_are_left_out(self):
+        # a discovery every 37 s; "silent" never uploads the ones nobody answered (one in three),
+        # "honest" uploads them as failures: only the honest day can count as outcomes
+        base = {"type": "DISC", "lat": 50.85, "lon": 4.35, "contact": None, "hears": []}
+        day = 86400 * 20800
+        honest = [{**base, "id": k, "contributor": "honest", "ts": day + 37 * k, "ok": int(k % 3 != 0)} for k in range(30)]
+        silent = [{**base, "id": 100 + k, "contributor": "silent", "ts": day + 37 * k, "ok": 1} for k in range(30) if k % 3]
+        steady = [{**base, "id": 200 + k, "contributor": "steady", "ts": day + 37 * k, "ok": 1} for k in range(30)]
+        self.assertEqual(WD.success_only(WD.probes(honest + steady)), set())
+        counts = {}
+        kept = WD.probes(honest + silent + steady, counts=counts)
+        self.assertEqual({g["contributor"] for g in kept}, {"honest", "steady"})     # all answered, no hole: kept
+        self.assertEqual(counts["success_only"], len(silent))
+
     def test_filters(self):
         samples = self.pings(-20.0, 10)
         samples[0]["lat"] = 52.0                              # far outside the region

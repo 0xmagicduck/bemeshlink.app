@@ -82,8 +82,12 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
     window/roof remain unavailable rather than borrowing street measurements.
     """
     state = state or {}
-    if state.get('version') not in (2, 3):
+    if state.get('version') not in (2, 3, 4):
         state = {}
+    if state.get('version') != 4:
+        # Rows scored before success-only uploads were left out (wardrive.success_only): the
+        # frozen grids are kept and the probes still in the wardrive window are scored again.
+        state = {**state, 'rows': []}
     scope = {'region': {k: report['meta']['region'][k] for k in ('lat', 'lon', 'radius_km')}, 'band': band}
     if state.get('scope') and state['scope'] != json_scope(scope):
         state = {}
@@ -169,7 +173,7 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
         anchors.append({'computed_at': cutoff,
                         'grid': {key: grid[key] for key in ('size', 'step_km', 'data', 'encoding') if key in grid},
                         'nodes': [proj.xy(nodes[k][0], nodes[k][1]) for k in cov['main'] if k in nodes]})
-    return out, {'version': 3, 'rows': rows, 'anchors': anchors, 'scope': json_scope(scope)}
+    return out, {'version': 4, 'rows': rows, 'anchors': anchors, 'scope': json_scope(scope)}
 
 
 def delivery(links: list[dict]) -> dict:

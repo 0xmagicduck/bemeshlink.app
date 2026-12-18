@@ -61,7 +61,7 @@ from . import ml
 from .radio import SQRT2, _link_posterior, _silent_moments, mean_snr, p_open
 from .terrain import HANDHELD_HEIGHT_M, REPEATER_HEIGHT_M, OBSERVER_HEIGHT_M
 
-VERSION = 8                      # 8: infer missing TX echoes within each repeater’s own reach
+VERSION = 9                      # 9: street links without the discoveries of success-only uploads
 FEATURES = ("logd", "terrain_loss", "h_rx", "e_tx", "b_rx", "te_tx", "te_rx", "clh_tx", "clc_tx", "clh_rx", "clc_rx",
             "cl_cover", "cl_height", "near_tx", "near_rx")
 SECTORS = 8
