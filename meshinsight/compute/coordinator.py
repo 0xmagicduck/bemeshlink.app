@@ -115,7 +115,8 @@ class Distributor:
             engine = ArrayReach(backend, reach, terrain=terrain, max_samples=max_samples)
 
             def evaluate(points_):
-                got = engine.probability([c[1] for c in points_], [c[2] for c in points_], device, quad)
+                # engine is deleted after the loop that calls this, which pyflakes reads as undefined
+                got = engine.probability([c[1] for c in points_], [c[2] for c in points_], device, quad)  # noqa: F821
                 return got.tolist()
 
             while len(values) < len(parts):

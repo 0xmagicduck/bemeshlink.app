@@ -198,7 +198,7 @@ def _build_tree(cols, binner, g, h, rows, feats, p) -> tuple[Tree, dict]:
                         hl += hh[b]
                         if hl == 0.0:
                             continue
-                        gr, hr = G - gl - g_nan, H - hl - h_nan
+                        hr = H - hl - h_nan
                         if hr <= 0.0:
                             break
                         for nan_left in ((True, False) if h_nan > 0 else (True,)):

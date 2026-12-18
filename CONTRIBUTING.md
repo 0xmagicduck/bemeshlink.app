@@ -45,6 +45,8 @@ Options facultatives, à n'installer que si vous touchez au code concerné :
 | `companion` | `pip install -e '.[companion]'` | radio compagnon comme observateur |
 | `push` | `pip install -e '.[push]'` | notifications Web Push du serveur |
 
+Les autres extras (`fast`, `gpu`, `radio-fast`, `remote`, `postgres`) sont déclarés dans `pyproject.toml`.
+
 **Node.js** est facultatif : `tests/test_wardrive_live.py` l'utilise pour exécuter le client de wardriving du navigateur et se met en pause (`skipped`) sans lui. Installez-le si vous modifiez `meshinsight/web/js/65-wardrive-live.js`.
 
 Configuration locale : copiez `config.example.json` vers `config.json` (ignoré par git) et passez-le **avant** la sous-commande :
@@ -66,8 +68,12 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 | modifier le tableau de bord | `meshinsight/web/` (`index.html`, `js/NN-*.js`, `style.css`, `fr.json`, `nl.json`) et `render.py` |
 | modifier l'API ou le MCP | `meshinsight/api.py`, `meshinsight/mcp.py` |
 | ajouter une sous-commande | `meshinsight/cli.py` |
-| toucher à la production | `deploy/digitalocean/` (voir son README) |
+| toucher au calcul communautaire | `meshinsight/compute/`, `deploy/compute/` |
+| toucher au BBS MeshCore | `bbs/`, `deploy/bbs/` (service séparé de `meshinsight`) |
+| toucher à la production | `deploy/home/` (voir son README) |
 | comprendre un choix de modélisation | le [README](README.md) et [`docs/audit-brumeshhealth.md`](docs/audit-brumeshhealth.md) |
+
+**Agents de code** (Claude Code, Codex, Copilot…) : leurs consignes sont dans [`AGENTS.md`](AGENTS.md), que `CLAUDE.md` se contente d'importer. Modifiez `AGENTS.md` seulement.
 
 ## Conventions de code
 
@@ -94,6 +100,8 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 
 `.editorconfig` fixe l'indentation, l'encodage (UTF-8) et les fins de ligne (LF). La plupart des éditeurs l'appliquent automatiquement.
 
+`ruff check` signale les imports inutilisés et les noms non définis (règles pyflakes seulement, configurées dans `pyproject.toml`). Lancez-le avec `uvx ruff check` ou `pipx run ruff check` ; la CI le fait aussi. Il n'y a pas de formateur : ne reformatez pas le code que vous ne modifiez pas.
+
 ## Tests
 
 ```bash
@@ -106,13 +114,13 @@ python3 -m unittest tests.test_resolve.TestX.test_y         # un test
 - Pas de réseau : utilisez les paquets réels de `tests/fixtures/` ou des données synthétiques à graine fixe (`random.Random(42)`).
 - Tout changement de décodage, de vivacité, de topologie, de score ou de rendu s'accompagne d'un test de régression ciblé.
 - Un bug corrigé = un test qui échouait avant la correction.
-- La CI exécute la suite sur Python 3.10 à 3.13 pour chaque pull request. Le workflow DOKS la relance avant le déploiement.
+- La CI exécute la suite sur Python 3.10 à 3.13 pour chaque pull request. Le workflow `deploy.yml` la relance sur `main` avant le déploiement.
 
 ## Branches, commits et versions
 
 ### Branches
 
-Chaque push sur `main` déclenche le déploiement DOKS. La branche est **protégée** : on n'y pousse pas directement, tout passe par une pull request dont la CI est verte, et ni l'historique réécrit (`push --force`) ni la suppression ne sont acceptés. Travaillez sur une branche nommée `<domaine>/<sujet-court>`, en minuscules et avec des tirets :
+Chaque push sur `main` déploie la production sur le serveur maison (`.github/workflows/deploy.yml`). La branche est **protégée** : on n'y pousse pas directement, tout passe par une pull request dont la CI est verte, et ni l'historique réécrit (`push --force`) ni la suppression ne sont acceptés. Travaillez sur une branche nommée `<domaine>/<sujet-court>`, en minuscules et avec des tirets :
 
 | Préfixe | Usage | Exemple |
 |---|---|---|
@@ -161,7 +169,7 @@ Chaque changement versionné ajoute son entrée en tête de [CHANGELOG.md](CHANG
 2. Gardez la PR centrée sur un seul sujet. Une refonte et une correction font deux PR.
 3. Remplissez le modèle : **Summary** (ce qui change et pourquoi), **Checks** (commandes lancées, résultats, mesures), captures d'écran pour tout changement visible du tableau de bord (clair et sombre si le style change).
 4. La CI doit être verte : les cinq vérifications (`tests (Python 3.10)` à `tests (Python 3.13)` et `package`) sont obligatoires pour fusionner.
-5. Mettez à jour la documentation concernée : README pour un comportement visible, `deploy/digitalocean/README.md` pour la production, `CHANGELOG.md` pour un changement versionné.
+5. Mettez à jour la documentation concernée : README pour un comportement visible, `deploy/home/README.md` pour la production, `CHANGELOG.md` pour un changement versionné.
 6. Liez l'issue (`Closes #12`).
 
 Le mainteneur relit, demande des changements au besoin, puis fusionne. La branche de la PR est supprimée automatiquement après la fusion. Pour la reprendre, recréez-la depuis `main`.
@@ -195,13 +203,13 @@ Les questions générales sur MeshCore ont plutôt leur place dans la communaut�
 | `area: models` | résolution des sauts, vivacité, signal, radio, topologie, couche apprise |
 | `area: dashboard` | interface web, traductions, PWA |
 | `area: api` | API HTTP, OpenAPI, MCP |
-| `area: deploy` | GitHub Pages, DigitalOcean, instances régionales |
+| `area: deploy` | serveur maison, GitHub Pages |
 | `area: wardrive` | wardriving et couverture terrain |
 | `good first issue`, `help wanted` | pour les nouveaux venus et les coups de main |
 
 ## Publication et déploiement
 
-- L’origine de [BeMeshLink](https://bemeshlink.app) tourne sur le serveur maison. Cloudflare termine le HTTPS et DigitalOcean conserve les données. Voir le [guide de déploiement](deploy/home/README.md).
+- L’origine de [BeMeshLink](https://bemeshlink.app) tourne sur le serveur maison. Cloudflare termine le HTTPS ; PostgreSQL et Garage (S3) conservent les données sur ce même serveur. Voir le [guide de déploiement](deploy/home/README.md).
 - **GitHub Pages** publie la redirection vers la carte Belgique lors d’un changement à cette page ou au workflow `pages.yml`.
 
 Ne commitez jamais `data/`, `site/`, `config.json`, `.env`, ni les fichiers `*.tfstate` et `*.tfplan`.

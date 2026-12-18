@@ -14,7 +14,7 @@ from unittest import mock
 from meshinsight import wardrive as WD
 from meshinsight.api import Snapshot, openapi, serve
 from meshinsight.coverage import Reach
-from meshinsight.radio import Phi, mean_snr, p_open
+from meshinsight.radio import mean_snr, p_open
 
 NOW = 1796400000.0
 KEY = "k" * 24

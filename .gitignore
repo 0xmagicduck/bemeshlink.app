@@ -20,3 +20,12 @@ venv/
 *.swp
 .DS_Store
 node_modules/
+.ruff_cache/
+uv.lock
+# personal agent tooling; the shared agent instructions are in AGENTS.md
+.claude/
+.agents/
+.codex/
+_bmad/
+_bmad-output/
+skills-lock.json

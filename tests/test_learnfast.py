@@ -2,11 +2,10 @@
 every kind of link, the score and the Newton objective, XGBoost's trees read back as ml trees,
 and learn.fit end to end. Skipped without NumPy and XGBoost."""
 import math
-import os
 import random
 import unittest
 
-from meshinsight import accel, learn as LR, ml
+from meshinsight import learn as LR, ml
 
 try:
     from meshinsight import learnfast as LF
@@ -94,8 +93,6 @@ class TestPosterior(unittest.TestCase):
 
 class TestTrees(unittest.TestCase):
     def test_xgboost_trees_read_back_exactly(self):
-        import numpy as np
-        import xgboost as xgb
         rng = random.Random(3)
         X = [[rng.uniform(0, 3), rng.choice([None, rng.gauss(0, 2)]), rng.uniform(-5, 5)] for _ in range(800)]
         y = [(2.0 if r[0] > 1.4 else -1.0) + (1.5 if r[1] is None else 0.3 * r[1]) + rng.gauss(0, 0.3) for r in X]

@@ -38,6 +38,15 @@ jobs:
           pip install '.[radio-fast]'
           python -m unittest tests.test_radio.TestLinkModel.test_compiled_posteriors_match_scalar_fit
 
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pyflakes rules (unused imports, undefined names), configured in pyproject.toml
+        run: pipx run ruff==0.17.8 check
+
   package:
     name: package
     runs-on: ubuntu-latest

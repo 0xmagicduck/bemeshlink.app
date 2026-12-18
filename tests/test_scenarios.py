@@ -4,7 +4,6 @@ import copy
 import math
 import os
 import random
-import struct
 import tempfile
 import unittest
 from unittest import mock

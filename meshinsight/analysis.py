@@ -726,7 +726,6 @@ class Analyzer:
             if origin:
                 self.own_tx[origin].append((first_ts, {o[0] for o in p["obs"] if not o[4]} or {o[0] for o in p["obs"]}))
             if ptype == PT_TRACE:
-                hops = fields.get("trace_hops") or []
                 snrs = fields.get("hop_snr") or []
                 res = p.get("res_chain", [])
                 pairs = p.get("pair_chain", [])
@@ -2052,7 +2051,6 @@ class Analyzer:
     def build_report(self, live, topo, model, links, importance, observers=None) -> dict:
         now = self.data_now
         cfg = self.cfg
-        region = self.region_nodes
         weights = cfg["weights"]
         h1 = now - 3600
         bc = topo["betweenness"]
@@ -3035,8 +3033,6 @@ class Analyzer:
 
     def radio_insights(self, out, radio, plan):
         m = radio["model"]
-        nm = lambda pk: (self.nodes[pk].name if pk in self.nodes and self.nodes[pk].name else None) or \
-            self.observers.get(pk, {}).get("name") or pk[:8]
         if m.get("ok") and radio.get("naive_exponent") is not None:
             ci = m.get("exponent_ci") or [None, None]
             out.append({"kind": "radio_exponent", "severity": "info", "title": f"Distance slope: path-loss exponent {m['path_loss_exponent']:.1f} once censoring is modelled "

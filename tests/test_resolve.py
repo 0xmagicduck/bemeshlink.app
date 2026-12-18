@@ -116,7 +116,7 @@ class TestExactInference(unittest.TestCase):
         self.assertGreater(differ, 0, "no tree where the joint path differs from the per-hop argmax")
 
     def test_version_1_interface(self):
-        parents, hexes, anchors, origin, heard = [-1, 0, 1], ["a1", "b2", "c3"], {2: [at(5, 5)]}, None, {}
+        parents, hexes, anchors = [-1, 0, 1], ["a1", "b2", "c3"], {2: [at(5, 5)]}
         self.assertEqual(self.R.resolve_tree(parents, hexes, anchors), self.R.solve(parents, hexes, anchors).hops)
 
 
