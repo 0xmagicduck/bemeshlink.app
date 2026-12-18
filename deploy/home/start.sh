@@ -25,6 +25,11 @@ if [ "${BRUMESH_HOME_GPU:-1}" = 1 ]; then
     set -- "$@" --gpus all
 fi
 
+# Vector basemap (scripts/build_basemap.sh): Caddy serves it at /tiles/; without it the map uses OSM rasters
+if [ -d "$config/basemap" ]; then
+    set -- "$@" --mount "type=bind,src=$config/basemap,dst=/srv/basemap,readonly"
+fi
+
 exec docker run "$@" --name brumesh-origin --network host --read-only \
     --security-opt no-new-privileges --cap-drop ALL \
     --tmpfs /srv/brumesh:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=8g \

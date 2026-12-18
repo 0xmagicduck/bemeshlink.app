@@ -1,21 +1,21 @@
 #!/bin/sh
 # Belgian vector basemap for the dashboard map: a PMTiles extract of the Protomaps daily build and
-# the Noto Sans glyphs its place names use, written to <site>/tiles/. Caddy serves that folder at
-# /tiles/ (mesh.caddy) and the analysis never touches it, so one build lasts until the next one.
-# Without it the map falls back to the OpenStreetMap raster tiles.
+# the Noto Sans glyphs its place names use, written to <basemap dir>. Caddy serves /srv/basemap at
+# /tiles/ (mesh.caddy); the home origin mounts $BRUMESH_HOME_CONFIG/basemap there (start.sh), so
+# deploys keep it and one build lasts until the next one. Without it the map falls back to the
+# OpenStreetMap raster tiles. Restart the origin after the first build so the folder gets mounted.
 #
-#   scripts/build_basemap.sh /srv/brumesh/site            # yesterday's build
-#   scripts/build_basemap.sh /srv/brumesh/site 20261215   # a given day
+#   scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap            # yesterday's build
+#   scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap 20261215   # a given day
 #
 # Needs the pmtiles CLI (https://github.com/protomaps/go-pmtiles/releases) and curl. About
 # 100 to 200 MB at zoom 14. Map data © OpenStreetMap contributors (ODbL), tiles by Protomaps.
 set -eu
 
-site=${1:?usage: build_basemap.sh <site dir> [YYYYMMDD]}
+tiles=${1:?usage: build_basemap.sh <basemap dir> [YYYYMMDD]}
 day=${2:-$(date -u -d yesterday +%Y%m%d)}
 command -v pmtiles >/dev/null || { echo "pmtiles CLI not found: https://github.com/protomaps/go-pmtiles/releases" >&2; exit 1; }
 
-tiles="$site/tiles"
 mkdir -p "$tiles"
 # Belgium with a margin for the links that cross the border
 pmtiles extract "https://build.protomaps.com/$day.pmtiles" "$tiles/belgium.pmtiles.part" \

@@ -31,7 +31,10 @@ class RelayCaddyfileTest(unittest.TestCase):
 
     def test_dashboard_loads_its_map_library_from_the_origin(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
-        self.assertRegex(text, r"@public path [^\n]* /vendor/\* /tiles/\*")
+        self.assertRegex(text, r"@public path [^\n]* /vendor/\*\n")
+        # the basemap lives outside the site (a tmpfs at home) and start.sh mounts it where Caddy looks
+        self.assertIn("handle_path /tiles/* {\n\t\troot * /srv/basemap", text)
+        self.assertIn("dst=/srv/basemap,readonly", (DEPLOY.parent / "home" / "start.sh").read_text(encoding="utf-8"))
         self.assertIn("script-src 'self' 'unsafe-inline';", text)
         self.assertIn("worker-src 'self';", text)        # MapLibre's CSP build: a worker file, never blob:
         for path in MAP_ASSETS.values():
