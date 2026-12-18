@@ -188,6 +188,10 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         with http_servers(self.service, self.artifacts, self.boards) as port:
             for page in ("/workers", "/classement-calcul", "/classement-wardriving"):
                 self.assertEqual(call(port, page)[0], 200)
+            status, headers, raw = call(port, "/community-theme.css")
+            self.assertEqual((status, headers["Content-Type"]), (200, "text/css; charset=utf-8"))
+            self.assertIn(b"font/woff2;base64,", raw)
+            self.assertIn("font-src 'self' data:;", headers["Content-Security-Policy"])
             status, headers, raw = call(port, API + "/workers")
             self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
             self.assertEqual(set(json.loads(raw)), {"updated_at", "workers", "tasks"})
