@@ -39,7 +39,7 @@ __ALTERNATES__
 </svg>
 <div class="dashboard-shell" data-surface="map">
   <header class="top">
-    <a class="brand" href="#overview">
+    <a class="brand" href="#overview" aria-label="__BRAND__">
       <img class="brand-mark" src="__ICON__" alt="" width="28" height="28">
       <strong>__BRAND__</strong>
       <svg class="brand-frame" viewBox="0 0 200 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 16L10 0M10 16L20 0M20 16L30 0M30 16L40 0M40 16L50 0M50 16L60 0M60 16L70 0M70 16L80 0M80 0L90 16M90 0L100 16M100 11.88L107.42 0M107.42 16L110 11.88M110 9.69L116.05 0M116.05 16L120 9.69M120 11.19L126.99 0M126.99 16L130 11.19M130 9.69L136.05 0M136.05 16L140 9.69M140 8.81L145.51 0M145.51 16L150 8.81M150 9.50L155.94 0M155.94 16L160 9.50M160 11.25L167.03 0M167.03 16L170 11.25M170 9.44L175.90 0M175.90 16L180 9.44M180 9.12L185.70 0M185.70 16L190 9.12M190 9.31L195.82 0M195.82 16L200 9.31"/></svg>
@@ -50,7 +50,7 @@ __ALTERNATES__
       <span class="sub">Last packet <time id="gen" datetime="__GENERATED_ISO__">__GENERATED__</time></span>
     </div>
     <div class="header-tools">
-      <button class="btn search-open" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K /"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+      <button class="btn search-open" type="button" id="search-open" aria-label="Search a repeater or a view" title="Search (Ctrl+K)" aria-keyshortcuts="Control+K"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       <div class="mode-switch" role="group" aria-label="Display mode">
         <button type="button" data-mode="simple" aria-pressed="true" title="Plain language, the essentials">Simple</button><button type="button" data-mode="expert" aria-pressed="false" title="Every measurement and model">Expert</button>
       </div>
@@ -110,9 +110,9 @@ __ALTERNATES__
     </nav>
   </aside>
 
-  <section class="atlas-stage" id="atlas" aria-labelledby="atlas-title" data-assets="__MAP_ASSETS__">
+  <section class="atlas-stage" id="atlas" aria-labelledby="atlas-title" aria-describedby="atlas-summary" data-assets="__MAP_ASSETS__">
     <h2 class="sr" id="atlas-title">Network map</h2>
-    <div class="atlas-map" id="atlas-map" role="region" aria-labelledby="atlas-title" aria-describedby="atlas-summary"></div>
+    <div class="atlas-map" id="atlas-map"></div>
     <p class="sr" id="atlas-summary"></p>
     <div class="relief" id="home-relief" hidden></div>
     <p class="atlas-hint" id="relief-hint" hidden>Drag to turn the relief. Tap a mast to open its repeater.</p>
@@ -133,13 +133,12 @@ __ALTERNATES__
   </section>
 
   <div class="workspace" id="workspace">
+  <main id="content" tabindex="-1">
   <div class="workspace-heading">
     <div class="view-heading"><h1 id="view-title">Network status</h1><p>__REGION__ · MeshCore</p></div>
   </div>
   <p class="notification-status" id="alert-status" role="status" hidden></p>
   <div class="stale-banner" id="stale" role="status" hidden></div>
-
-  <main id="content" tabindex="-1">
   <noscript><p class="card">Enable JavaScript to view the dashboard. <a href="report.json">Download report JSON</a></p></noscript>
   <section class="panel" id="tab-home">
     <div class="instruments home">
@@ -371,7 +370,7 @@ __ALTERNATES__
   <section class="panel" id="tab-packets">
     <div class="card" id="pk-live">
       <h2>Live packets</h2>
-      <p class="cap" id="pk-live-status" role="status">Connecting to the live feed…</p>
+      <p class="cap"><span id="pk-live-status" role="status">Connecting to the live feed…</span> <span id="pk-live-last"></span></p>
       <div class="toolbar">
         <select id="pk-live-type" class="btn" aria-label="Packet type"></select>
         <input type="search" id="pk-live-filter" placeholder="Observer, path or packet hash…" aria-label="Filter live packets">

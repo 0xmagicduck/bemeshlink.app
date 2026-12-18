@@ -40,13 +40,14 @@
       badge.textContent = tr("Live");
     }
     if (!status) return;
+    // only the state is a live region: the reception time changes with every batch and stays silent
     let label = tr("Connecting to the live feed…");
-    if (online) label = liveState.latest
-      ? tr`Feed connected · last reception ${clockDay(liveState.latest)}`
-      : tr("Feed connected · awaiting traffic");
+    if (online) label = liveState.latest ? tr("Feed connected") : tr("Feed connected · awaiting traffic");
     if (liveState.status === "retrying") label = tr("Connection interrupted · reconnecting…");
     if (liveState.status === "unavailable") label = tr("Live feed unavailable");
-    status.textContent = label;
+    if (status.textContent !== label) status.textContent = label;
+    const last = $("#pk-live-last");
+    if (last) last.textContent = online && liveState.latest ? tr`· last reception ${clockDay(liveState.latest)}` : "";
   }
 
   function livePackets(packets, reset = false) {

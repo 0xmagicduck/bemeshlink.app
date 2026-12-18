@@ -253,8 +253,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: va
   [data-surface="sheet"] .workspace { padding-inline: max(var(--s-5), calc((100% - 1400px) / 2)); }
   /* map: the workspace lets the atlas through, its instruments take the pointer */
   [data-surface="map"] .workspace { display: flex; flex-direction: column; background: transparent; pointer-events: none; padding: var(--s-3); overflow: hidden; scrollbar-gutter: auto; }
-  [data-surface="map"] #content { flex: 1; min-height: 0; }
-  [data-surface="map"] .panel.active { height: 100%; grid-template-rows: minmax(0, 1fr); }
+  [data-surface="map"] #content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  [data-surface="map"] .panel.active { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
   [data-surface="map"] .workspace-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [data-surface="map"] :is(.instruments, .stale-banner, .notification-status, noscript, footer) { pointer-events: auto; }
   [data-surface="map"] footer { display: none; }
@@ -563,10 +563,12 @@ table.data td.num { font-family: var(--mono); font-variant-numeric: tabular-nums
 table.data th[aria-sort="ascending"] .table-sort::after { content: " ↑"; }
 table.data th[aria-sort="descending"] .table-sort::after { content: " ↓"; }
 table.data th[aria-sort]:not([aria-sort="none"]) { color: var(--ink); }
-.table-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.table-sort, .row-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
 table.data tbody tr.clickable { cursor: pointer; }
-table.data tbody tr:hover, table.data tbody tr:focus-visible { background: var(--paper-2); }
-table.data tbody tr:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+table.data tbody tr:hover, table.data tbody tr:has(.row-open:focus-visible) { background: var(--paper-2); }
+/* the row button opens the record; the ring goes round the whole row */
+table.data tbody tr:has(.row-open:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; }
+table.data tbody tr:has(.row-open:focus-visible) .row-open { outline: none; }
 table.data.mini { margin-top: 6px; font-size: var(--t-xs); }
 table.data.mini th { position: static; }
 .tscroll { max-width: 100%; max-height: 640px; overflow: auto; }
@@ -590,7 +592,7 @@ td .mono { display: inline-block; max-width: 24ch; overflow: hidden; text-overfl
 :root[data-mode="expert"] .precision th { white-space: normal; vertical-align: bottom; }
 :root[data-mode="expert"] .precision td.c-state .state-cell span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :root[data-mode="expert"] .precision td:last-child { white-space: normal; }
-.precision tr:has([data-s="retired"]) :is(b, td.num) { color: var(--ink-3); font-weight: 400; }
+.precision tr:has([data-s="retired"]) :is(b, td.num) { color: var(--ink-2); font-weight: 400; }
 .spark-cell { display: inline-flex; align-items: center; gap: var(--s-2); }
 .spark-cell span { min-width: 4ch; text-align: right; }
 .bars24 { display: block; width: 60px; height: 14px; fill: var(--green); border-bottom: 1px solid var(--rule); }
@@ -827,6 +829,8 @@ svg .clickable { cursor: pointer; }
    Below 1024 px: one header row, the views as tabs (a bar at the bottom in Simple on phones),
    the atlas across the top of map views and the instruments as a sheet that scrolls over it. */
 @media (max-width: 1023px) {
+  /* keep focused controls clear of the sticky header and rail (98px, as the atlas inset) */
+  html { scroll-padding-top: 98px; }
   header.top { position: sticky; top: 0; z-index: 30; }
   .dashboard-rail { position: sticky; top: 53px; z-index: 29; }
   .freshness { margin-left: var(--s-2); }
@@ -879,6 +883,7 @@ svg .clickable { cursor: pointer; }
   .pillar { grid-template-columns: minmax(0, 1.25fr) minmax(38px, 1fr) 34px; gap: 8px; }
   /* Simple on a phone: the views as a bar at the bottom of the screen */
   :root[data-mode="simple"] .dashboard-shell { padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
+  :root[data-mode="simple"] { scroll-padding-top: 53px; scroll-padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
   :root[data-mode="simple"] .dashboard-rail { position: fixed; inset: auto 0 0; top: auto; z-index: 35; border-top: 1px solid var(--ink); }
   :root[data-mode="simple"] nav.tabs { padding: 0 0 env(safe-area-inset-bottom); border: 0; }
   :root[data-mode="simple"] nav.tabs button { flex: 1 1 0; display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; min-height: 56px;
