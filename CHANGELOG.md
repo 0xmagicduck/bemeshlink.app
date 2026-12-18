@@ -4,6 +4,22 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.62.0 — Modèle radio : liens entre répéteurs lus dans les arbres de diffusion
+
+- Liens de relais (`radio.tree_attempts`, `Analyzer.radio_links`) :
+  - un répéteur relaie la première copie qu'il décode : le saut qui le précède dans son chemin est une transmission décodée, chaque saut plus haut une transmission manquée. Le modèle radio reçoit ainsi les tentatives et les décodages de toutes les paires de répéteurs que les diffusions traversent, et non des seules paires qui ont un observateur au bout ;
+  - seuls comptent les sauts à un seul candidat et les transmissions attestées ailleurs que par la branche du récepteur (sans cette règle, 30 % des décodages ne sont connus que parce qu'ils ont réussi) ; une paire compte à partir de 10 transmissions dans la fenêtre, décodées ou non, et les paires muettes s'arrêtent à `max_pair_km` ;
+  - contrôle sur 27 répéteurs-observateurs qui journalisent chaque copie : quand l'arbre dit « manqué », le récepteur avait reçu la copie dans 0,1 % des cas (946 000 tentatives) ; quand il dit « décodé », dans 86 % ;
+  - sur la fenêtre nationale d'un jour, le modèle passe de 6 172 à 11 970 liens et de 255 à 529 récepteurs avec un effet de réception ; `relay_links: false` (`radio_model`) revient aux seuls observateurs.
+- Blocage par classe : les liens de relais ont leur propre niveau de blocage (`block_relay`, estimé à −5,3 en logit). Presque aucune paire de répéteurs n'est masquée au-delà de ce que la distance et le relief expliquent, contre 44 % des paires vers un observateur à la distance moyenne. `p_open(model, d, relay=True)` donne ce niveau ; la carte et le planificateur gardent celui des observateurs.
+- Historique des liens : les jours de relais gardent leurs tentatives et leurs décodages entiers (`merge_days`), et la couche apprise s'entraîne aussi sur les liens entre répéteurs. L'historique déjà stocké n'a pas ces lignes : elles s'accumulent à partir du déploiement.
+- Mesures, entraînement sur 21 jours et prévision des 7 suivants (magasin national, chemin de production) :
+  - liens d'observateurs jamais vus : log-perte par jour 0,083 → 0,069, score de Brier 0,0223 → 0,0179, AUC 0,935 → 0,953 ; modèle physique seul 0,094 → 0,082 ;
+  - liens entre répéteurs à moins de 60 km, sans la mémoire de la paire : AUC « le lien fonctionne » 0,880 → 0,967, log-perte 0,334 → 0,169 ; paires jamais vues 0,879 → 0,926 ;
+  - liens entre répéteurs déjà vus, avec la mémoire de la paire : AUC 0,924 → 0,979, score de Brier 0,051 → 0,022 ;
+  - les effets de réception des répéteurs suivent ce que le wardriving mesure dans la rue, données que le modèle ne voit pas : corrélation de rang 0,31 → 0,62 sur 25 répéteurs.
+- Coût : avec les moteurs à tableaux, l'ajustement du modèle radio national passe de 11 à 26 s et l'entraînement de la couche apprise de 107 à 145 s (21 jours d'historique). En Python pur, l'analyse du magasin bruxellois passe de 74 à 152 s, et de 108 à 274 s quand la couche apprise se réentraîne.
+- Limite connue : au-delà de 60 km, les arbres n'ont vu que des paires qui ont décodé et ajoutent environ 6 dB aux liens entre répéteurs ; l'artefact existait déjà en 2.60. Détail et essais écartés dans `docs/etude-modele-radio.md`, section 10.
 ## 2.61.0 — Identité : marque « Chirp », zinc, noir et jaune
 
 - Marque : le logo est un symbole LoRa tel qu'on le voit sur un spectrogramme, une diagonale montante qui reboucle en haut de la bande. Sous le nom, une trame complète écrit « BeMeshLink » : huit chirps de préambule, deux chirps de synchronisation, puis un symbole par lettre. Nouvelles icônes d'application (`favicon.svg`, `app-192.png`, `app-512.png`).

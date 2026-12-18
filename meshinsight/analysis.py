@@ -1121,7 +1121,11 @@ class Analyzer:
         DISCOVER_RESP). Attempts: for observers that log every copy they hear, each transmission
         of a located node within ``max_pair_km`` that some *other* receiver witnessed (directly or
         through a later hop) while the observer was online is an attempt; not logging it is a
-        failure. Pairs that never decoded enter the fit with their failures only."""
+        failure. Pairs that never decoded enter the fit with their failures only.
+
+        Relay attempts (``relay_links``): between repeaters, what each flood's path tree shows
+        (radio.tree_attempts): the hop before a relay is a transmission it decoded, the hops
+        further up transmissions it missed. No SNR, but every repeater pair the floods cross."""
         rc = self.cfg.get("radio_model", {})
         pair_km = float(rc.get("max_pair_km", RM.MAX_PAIR_KM))
         cal, all_snr, c, thermal, nf, sat = self.receiver_calibration()
@@ -1141,6 +1145,7 @@ class Analyzer:
         counting = {o for o, sh in dup.items() if sh >= self.DUP_SHARE and pairs[o] >= 300 and self.loc_of(o)}
         RL = RM.RadioLinks()
         RL.censor_rx = set(counting)
+        relay = bool(rc.get("relay_links", True))
         cache: dict[str, dict] = {}
 
         def cands(tx):
@@ -1167,12 +1172,21 @@ class Analyzer:
             if p["route"] not in (0, 1) or p["type"] == PT_TRACE or "res_tree" not in p:
                 continue
             origin, tree = self._origin(p), p["res_tree"]
-            exact, wit = defaultdict(list), defaultdict(set)
+            exact, wit, seen = defaultdict(list), defaultdict(set), Counter()
             for ob in p["obs"]:
                 tp = tuple(ob[4])
                 exact[tp].append(ob)
                 for k in range(len(tp) + 1):
                     wit[tp[:k]].add(ob[0])
+                    seen[tp[:k]] += 1
+            if relay:
+                # hops with a single candidate only: the resolver ranks the others by distance,
+                # and links chosen that way would teach the radio model its own prior
+                sure = {key: r[0] if r[0] and r[2] == 1 and self.loc_of(r[0]) else None for key, r in tree.items()}
+                decoded, missed = RM.tree_attempts(sure, seen, origin if origin and self.loc_of(origin) else None)
+                for ok, pairs_ in ((True, decoded), (False, missed)):
+                    for a, b in pairs_:
+                        RL.relay(a, b, ok, self.dist(a, b))
             if not wit:
                 continue
             interval = int(p["obs"][0][1] // 600)
@@ -1210,7 +1224,7 @@ class Analyzer:
             if RM.valid_snr(snr):
                 v, cens = RM.true_snr(snr, None, None, sat)
                 RL.add(tx, rx, v, cens, kind, self.dist(tx, rx))
-        links = RL.links()
+        links = RL.links(pair_km)
         self._link_terrain(links)
         return {"links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
                 "band": band, "off": off, "dup": dup, "pairs": pairs, "counting": counting, "all_snr": all_snr}
@@ -1223,7 +1237,7 @@ class Analyzer:
             from .fastgrid import Engine
             E = Engine(B, self.terrain_links)
             for rx_height in (OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M):
-                todo = [L for L in links if (OBSERVER_HEIGHT_M if L["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M) == rx_height]
+                todo = [L for L in links if LR.link_rx_height(L["kinds"]) == rx_height]
                 ok = [L for L in todo if L.get("d") is not None and self.loc_of(L["tx"]) and self.loc_of(L["rx"])]
                 for L in todo:
                     L["terrain_loss_db"] = None
@@ -1240,7 +1254,7 @@ class Analyzer:
             B.free()
             return
         for link in links:
-            rx_height = OBSERVER_HEIGHT_M if link["kinds"] in (["obs"], ["attempts"]) else REPEATER_HEIGHT_M
+            rx_height = LR.link_rx_height(link["kinds"])
             link["terrain_loss_db"] = self.terrain_links.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
                                                         hb=rx_height)
 
@@ -1731,7 +1745,7 @@ class Analyzer:
         m = R["model"]
         keep = ("ok", "reason", "mu", "beta", "xbar", "c", "tau", "omega", "sigma_tx", "sigma_rx", "path_loss_exponent",
                 "exponent_ci", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
-                "n_never_decoded", "blocked_expected", "attempts", "failures", "downweighted", "block_a0", "block_a1",
+                "n_never_decoded", "blocked_expected", "attempts", "failures", "downweighted", "block_a0", "block_a1", "block_relay",
                 "n_excluded_no_distance", "n_terrain_links", "n_terrain_obstructed", "n_implausible")
         mo = {k: (_r(m.get(k), 3) if isinstance(m.get(k), float) else m.get(k)) for k in keep if k in m}
         if m.get("implausible"):
@@ -1776,7 +1790,7 @@ class Analyzer:
                 scatter.append([round(L["d"], 2), round(eta, 1), round(sd, 1), code, len(L["y"]) + len(L["rc"]),
                                 L["att"] if L["att"] is not None else -1, L["succ"] if L["succ"] is not None else -1, round(blk, 2), _r(L.get("terrain_loss_db"), 1)])
             # every measured link, then never-decoded pairs thinned evenly to the display budget
-            heard = [r for r in scatter if r[3] != 2]
+            heard = sorted((r for r in scatter if r[3] != 2), key=lambda r: r[4] == 0)   # links with values first, relay counts after
             silent = sorted((r for r in scatter if r[3] == 2), key=lambda r: r[0])
             room = max(0, self.SCATTER_MAX - len(heard))
             step = len(silent) / room if room and len(silent) > room else 1.0

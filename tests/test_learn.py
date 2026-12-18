@@ -207,6 +207,14 @@ class TestLinkHistory(unittest.TestCase):
         # gives one value
         self.assertEqual(len(L["y"]), LR.DAY_SAMPLE + 1)
 
+    def test_relay_days_keep_their_decodes_and_misses(self):
+        relay = {**self.link(0), "att": 400, "succ": 100, "kinds": ["relay"]}
+        quiet = {**self.link(0), "att": 500, "succ": 0, "kinds": ["relay"]}
+        rows = [(NOW - 86400 * k, *LR.compact_link(L)) for k, L in enumerate([relay, quiet, quiet])]
+        (L,) = LR.merge_days(rows)
+        # the pair decoded: nothing caps the misses of its quiet days
+        self.assertEqual((L["y"], L["att"], L["succ"]), ([], 1400.0, 100.0))
+
     def test_a_pair_that_never_decoded_keeps_capped_failures(self):
         rows = [(NOW - 86400 * k, *LR.compact_link({**self.link(0), "att": 500, "succ": 0})) for k in range(3)]
         (L,) = LR.merge_days(rows)
