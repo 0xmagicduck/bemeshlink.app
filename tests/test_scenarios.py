@@ -307,6 +307,22 @@ class TestScenarios(unittest.TestCase):
         self.assertGreater(max(own) - min(own), 0.1)        # not one level for all
         self.assertTrue(min(own) - 0.05 <= pillar["value"] <= max(own) + 0.05)
 
+    def test_the_rf_pillar_keeps_the_terrain_of_the_past_weeks(self):
+        st, an, rep, n = self.run_case()
+        rf = lambda r: next(p for p in r["score"]["pillars"] if p["key"] == "rf")
+        self.assertEqual(rf(rep)["inputs"]["method"], "link-probability")
+        # no past: the window's own fit, an average repeater in the middle of the curve
+        curve = an.persist_out["rf_environment"]["curve"]
+        self.assertAlmostEqual(curve[20], 100 * radio.p_link(an.radio["model"], an.REF_KM))
+        self.assertEqual(curve, sorted(curve))
+
+        def with_past(age):
+            st.put_state("rf_environment", {"t": T_END - age, "curve": [40.0] * 41})
+            return rf(Analyzer(st, cfg(), now=T_END).run())["value"]
+        self.assertEqual(with_past(0), 40.0)                                    # the past runs all said 40
+        self.assertAlmostEqual(with_past(7 * 86400), (40.0 + rf(rep)["value"]) / 2, delta=0.11)   # a week on, half of it
+        self.assertEqual(with_past(-900), rf(rep)["value"])                     # a state from the future is not a past
+
     def test_topology_and_render(self):
         st, an, rep, n = self.run_case()
         self.assertGreaterEqual(n["C"]["degree"], 2)

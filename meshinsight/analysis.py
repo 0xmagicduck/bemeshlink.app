@@ -123,6 +123,7 @@ class Analyzer:
         c = self.store.conn
         self._distances.clear()
         self._calibration = None
+        self._rf_past = None
         self._obs_clock_arrays.clear()
         self.locations = {}
         self._location_training_blocks = set()
@@ -1094,8 +1095,43 @@ class Analyzer:
                    for pk in self.region_relays if measured.get(pk, 0) and pk in fit["tx"]}
         if not margins:
             return margins, None
+        m0 = RM.mean_snr(radio, self.REF_KM) - radio["c"]      # the margin of an average repeater in this fit
         p_open, tau = RM.p_open(radio, self.REF_KM), radio["tau"]
-        return margins, (lambda m: 100.0 * p_open * RM.t4_cdf(m / tau))
+        fresh = lambda m: 100.0 * p_open * RM.t4_cdf(m / tau)
+        keep, past = self.rf_past(lambda e: fresh(m0 + e))
+        if not keep:
+            return margins, fresh
+
+        def to_score(m):
+            x = min(max(m - m0 - self.RF_EFFECTS[0], 0.0), len(past) - 1.0)
+            i = min(int(x), len(past) - 2)
+            return keep * (past[i] + (past[i + 1] - past[i]) * (x - i)) + (1.0 - keep) * fresh(m)
+        return margins, to_score
+
+    RF_EFFECTS = range(-20, 21)             # transmit effects (dB) at which the past RF curve is kept
+    RF_ENVIRONMENT_S = 7 * 86400.0          # half-life of the environment behind the RF pillar
+
+    def rf_past(self, fresh) -> tuple:
+        """(keep, past): the RF score of a repeater by transmit effect (RF_EFFECTS) as the past runs
+        had it, and the weight it keeps against this run's (``fresh``, a function of the effect):
+        a half-life of a week. (0.0, None) on a first run. Stores the blend for the next run.
+
+        The level, slope, blockage and shadowing of the radio model describe the terrain, which does
+        not change from one run to the next; their fit does, with the observers that are up. Seen
+        by 75, 50 and 25 % of the observers (18 December 2026, three draws each), the pillar moved
+        by 6.0, 11.4 and 23.4 points (RMS) on the window's own fit, and by 0.5, 1.3 and 0.7 with
+        the environment of the full fit: the repeaters' transmit effects hold, the environment does
+        not. A change of the whole fleet at once shows within weeks; one repeater's, at once."""
+        if self._rf_past is None:
+            keep, past, curve = 0.0, None, [fresh(e) for e in self.RF_EFFECTS]
+            state = self.store.get_state("rf_environment")
+            if isinstance(state, dict) and isinstance(state.get("t"), (int, float)) and state["t"] <= self.now \
+                    and len(state.get("curve") or ()) == len(curve):
+                keep, past = 0.5 ** ((self.now - state["t"]) / self.RF_ENVIRONMENT_S), state["curve"]
+                curve = [keep * a + (1.0 - keep) * b for a, b in zip(past, curve)]
+            self.persist_out["rf_environment"] = {"t": self.now, "curve": curve}
+            self._rf_past = keep, past
+        return self._rf_past
 
     def rf_score(self, margins: dict[str, float], importance: dict[str, float], to_score=None):
         m = self._wmedian([(v, importance.get(pk, 0.2)) for pk, v in margins.items()])
@@ -2612,9 +2648,12 @@ class Analyzer:
         ref = ref_fr = ""
         if "reference_se_db" in rf:
             ref = (f" The average receiver is known through {rf['reference_receivers']} observers (± {rf['reference_se_db']:.1f} dB): "
-                   "the range includes what another set of observers would change.")
+                   "the range includes what another set of observers would change. The terrain behind the probability "
+                   "(level, slope, blocked paths, shadowing) is averaged over the past weeks, so an observer going down does not move it.")
             ref_fr = (f" Le récepteur moyen n’est connu qu’à travers {rf['reference_receivers']} observateurs "
-                      f"(± {rf['reference_se_db']:.1f}".replace(".", ",") + " dB) : la fourchette inclut ce qu’un autre jeu d’observateurs changerait.")
+                      f"(± {rf['reference_se_db']:.1f}".replace(".", ",") + " dB) : la fourchette inclut ce qu’un autre jeu d’observateurs changerait."
+                      " Le terrain derrière la probabilité (niveau, pente, trajets masqués, dispersion) est moyenné sur les semaines passées :"
+                      " un observateur qui tombe ne le déplace pas.")
         n_hung = topo.get("n_hung", 0)
         hung = f" {n_hung} relays seen too rarely to place their links count by their single best link." if n_hung else ""
         hung_fr = f" {n_hung} relais vus trop rarement pour situer leurs liens comptent par leur seul meilleur lien." if n_hung else ""

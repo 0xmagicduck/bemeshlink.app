@@ -57,6 +57,7 @@ class TestRfPillar(unittest.TestCase):
         an = Analyzer.__new__(Analyzer)
         an.radio = {"model": model}
         an.region_relays = {"a", "b", "c"}
+        an._rf_past = (0.0, None)           # a first run: no past environment
         return an
 
     def test_score_is_the_link_probability_of_the_weighted_median_repeater(self):
