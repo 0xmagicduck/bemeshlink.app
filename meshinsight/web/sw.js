@@ -15,6 +15,14 @@ self.addEventListener("activate", (event) => {
     const keys = await caches.keys();
     await Promise.all(keys.filter((name) => name.startsWith(prefix) && name !== cacheName).map((name) => caches.delete(name)));
     await self.clients.claim();
+    // the page that registered the worker loaded before it, so the fetch handler never saw it: keep it now
+    const cache = await caches.open(cacheName);
+    for (const client of await self.clients.matchAll({ type: "window" })) {
+      const url = new URL(client.url), path = url.pathname.slice(root.pathname.length) || "index.html";
+      if (url.pathname.startsWith(root.pathname) && ["index.html", "index.nl.html", "index.en.html"].includes(path)) {
+        await cache.add(asset(path)).catch(() => {});
+      }
+    }
   })());
 });
 
