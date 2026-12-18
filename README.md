@@ -117,11 +117,13 @@ Un relais est crédité de sa probabilité, jamais d'un comptage de préfixe. Da
 
 L'horloge ne compte pas en heures murales mais en **exposition**, c'est-à-dire le volume de paquets que captaient les observateurs qui entendent habituellement ce nœud. Si ces observateurs se taisent, le temps s'arrête pour le nœud.
 
-La probabilité d'un silence aussi long chez un nœud en marche se calcule à partir de **ses propres intervalles** (résidu empirique pondéré par la longueur, avec une queue lissée).
+La probabilité d'un silence aussi long chez un nœud en marche se calcule à partir de **ses propres intervalles** (résidu empirique pondéré par la longueur, avec une queue lissée). On retient la plus grande de deux estimations : la fenêtre de 24 h (en exposition) et **tout l'historique stocké du nœud** (table `hourly`, une ligne par heure suivie, jamais purgée, en heures). Un répéteur qui se tait chaque nuit n'est donc pas déclaré en panne à 3 h du matin, et un répéteur silencieux depuis plus de 24 h reste jugé sur ses relais passés au lieu de disparaître des pannes.
 
 Pour qu'un nœud soit tombé, une panne doit s'être produite **pendant** le silence. L'a priori de panne vaut donc 1 − exp(−λ·t), où t est la durée murale du silence et λ une panne par répéteur et par mois (réglable : `"liveness": {"failures_per_day": …}`). Une accalmie de 20 minutes chez un répéteur très actif n'est plus une alerte ; des heures de silence chez un nœud qui relaie toutes les trois minutes en restent une.
 
-Statuts : up, uncertain, likely-down, down, advert-only, retired (≥ 72 h sans preuve).
+Statuts : up, uncertain, likely-down, down, advert-only, retired (30 jours sans relais pour un nœud qui a un historique, 72 h sans preuve sinon).
+
+Alerte « Silence inhabituel sur répéteur clé » : pour le quart le plus important des répéteurs, dès que P(en service) ≤ 0,99 (1 % de risque de panne) après au moins 15 minutes de silence.
 
 ### 3 bis. Horloges des répéteurs
 

@@ -17,6 +17,7 @@ STALE_AFTER = 7200
 PUSH_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com",
               "push.apple.com", "wns2-par02p.notify.windows.com"}
 FAILING = ("likely-down", "down")
+ANOMALY_P_ALIVE = 0.99   # 1 % chance of outage
 # followed repeaters ride inside the subscription body, capped at 4 KB by the API
 WATCH_LIMIT = 40
 
@@ -39,6 +40,19 @@ def alert_snapshot(report):
         count = len(failing)
         alerts.append({"id": "repeaters:" + ",".join(sorted(n["pk"] for n in failing)), "view": "repeaters",
                        "fr": f"Pannes possibles ({count}) · {names}", "en": f"Possible repeater outages ({count}) · {names}"})
+    # key repeaters (top quarter by importance, as analysis.insights) alert from a 1 % outage chance,
+    # once silent past the 15 min floor below which liveness never downgrades a repeater
+    reg = [n for n in report["nodes"] if n.get("region") and isinstance(n.get("pk"), str)]
+    imps = sorted(n.get("importance", 0) for n in reg)
+    cut = imps[(len(imps) - 1) * 3 // 4] if imps else 0
+    odd = sorted((n for n in reg if n.get("importance", 0) >= cut and n.get("basis") == "packets"
+                  and n.get("status") not in FAILING and (n.get("p_alive") or 1) <= ANOMALY_P_ALIVE
+                  and (n.get("gap_h") or 0) >= 0.25), key=lambda n: (-n.get("importance", 0), n["pk"]))
+    if odd:
+        names = ", ".join(n["name"][:64] for n in odd[:3])
+        alerts.append({"id": "anomaly:" + ",".join(sorted(n["pk"] for n in odd)), "view": "repeaters",
+                       "fr": f"Silence inhabituel sur répéteur clé ({len(odd)}) · {names}",
+                       "en": f"Unusual silence on key repeater ({len(odd)}) · {names}"})
     score = report["score"]["value"]
     if score is not None and score < 55:
         alerts.append({"id": "low-score", "view": "overview",

@@ -330,6 +330,16 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(alerts["area:be-wlx"]["fr"], "Santé en baisse · Luxembourg (province) : 41/100, habituellement 70.")
         self.assertNotIn("area:be-wna", alerts)
 
+    def test_key_repeater_alerts_from_one_percent(self):
+        def node(pk, importance, p_alive, gap_h):
+            return {"pk": pk, "name": pk, "region": True, "status": "up", "basis": "packets",
+                    "importance": importance, "p_alive": p_alive, "gap_h": gap_h}
+        value = report()
+        value["nodes"] = [node("key", 0.9, 0.985, 1.0), node("short", 0.9, 0.95, 0.1),
+                          node("calm", 0.9, 0.995, 2.0), node("minor", 0.2, 0.5, 3.0)]
+        ids = [a["id"] for a in alert_snapshot(value)["alerts"]]
+        self.assertIn("anomaly:key", ids)
+
     def test_alert_transitions_and_expired_subscription(self):
         state = alert_snapshot(report())
         self.assertEqual(len(active_alerts(state, 1100)), 2)

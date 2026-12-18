@@ -74,6 +74,8 @@ EVIDENCE_MIN_P = 0.2      # a rarer link still joins the planner's relay graph w
 FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must have happened *during* the silence,
                              # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
 SETTLE_S = 300.0          # late observations keep arriving: judge silences up to 5 min before data end
+HIST_MIN_ACTIVE = 6       # stored active hours a repeater needs before its history judges a silence
+RETIRE_S = 30 * 86400.0   # silent this long (no relay, no advert): retired, no longer an outage
 MIN_SILENCE_S = 900.0     # never downgrade a repeater on a silence shorter than this: the dashboard refreshes
                           # every 15-30 min, and very regular busy nodes otherwise flap on a few quiet minutes
 
@@ -107,6 +109,7 @@ class Analyzer:
         if not math.isfinite(self.W) or self.W <= 0:
             raise ValueError("window_hours must be a positive finite number")
         self.t0 = self.now - self.W * 3600
+        self._hist = None
         r = cfg["radio"]
         self.sf, self.bw, self.cr = int(r["sf"]), float(r["bw_khz"]), int(r["cr"])
         self.floor = SNR_FLOOR.get(self.sf, -10.0)
@@ -889,6 +892,41 @@ class Analyzer:
         rate = float(self.cfg.get("liveness", {}).get("failures_per_day", FAILURES_PER_DAY))
         return 1.0 - math.exp(-rate * max(silence_s, 0.0) / 86400.0)
 
+    def _silence_history(self) -> dict[str, dict]:
+        """Each repeater's whole stored history before this window (store.hourly 'events', one row
+        per tracked hour, never pruned): its silent runs (tracked empty hours between two active
+        hours, the current silence excluded), its tracked and active hours, its last active hour."""
+        # shortcut: rescans all of hourly each run (~5 s for 400 repeaters x 1 year on SQLite),
+        # keep a per-node running summary in model_state if that grows past what a run can afford
+        if self._hist is None:
+            self._hist = {}
+            if self.store is not None:
+                first = int(self.t0 // 3600)
+                c = self.store.conn
+                tracked = dict(c.execute("SELECT scope, COUNT(*) FROM hourly WHERE metric='events' AND hour < ? "
+                                         "GROUP BY scope", (first,)).fetchall())
+                for pk, run, n, last in c.execute("""
+                        WITH r AS (SELECT scope, hour, value, ROW_NUMBER() OVER (PARTITION BY scope ORDER BY hour) AS rn
+                                   FROM hourly WHERE metric='events' AND hour < ?),
+                             a AS (SELECT scope, hour, rn - LAG(rn) OVER (PARTITION BY scope ORDER BY hour) - 1 AS run
+                                   FROM r WHERE value > 0)
+                        SELECT scope, run, COUNT(*), MAX(hour) FROM a GROUP BY scope, run""", (first,)).fetchall():
+                    h = self._hist.setdefault(pk, {"runs": {}, "active": 0, "last": 0, "hours": tracked.get(pk, 0)})
+                    h["active"] += n
+                    h["last"] = max(h["last"], last)
+                    if run:
+                        h["runs"][run] = n
+        return self._hist
+
+    @staticmethod
+    def _p_quiet_hist(h, x_h: float) -> float:
+        """P(alive repeater already silent x_h hours) over its stored silent runs, length-biased with a
+        smooth tail like the window's estimate (hour-binned: a run of L empty hours counts as L hours)."""
+        runs = h["runs"]
+        m = (sum(L * c for L, c in runs.items()) / sum(runs.values())) if runs else 1.0
+        tail = max(m, *runs) if runs else m
+        return (sum(c * max(L - x_h, 0.0) for L, c in runs.items()) + m * math.exp(-x_h / tail)) / (h["hours"] + m)
+
     def liveness(self, exclude_observer: str | None = None, nodes=None) -> dict[str, dict]:
         """P(alive) from the silence since the last evidence, measured in *observer exposure*
         rather than wall-clock time: a silence only counts against a node if the observers that
@@ -934,6 +972,10 @@ class Analyzer:
                     expected = rate * x
                     n_eff = max(1.0, min(n, 10.0))
                     p_quiet = (1.0 + expected / n_eff) ** (-n_eff)
+                hist = self._silence_history().get(pk)
+                if hist and hist["active"] >= HIST_MIN_ACTIVE:
+                    # silences this repeater already had on any stored day, not only in this window
+                    p_quiet = max(p_quiet, self._p_quiet_hist(hist, max(self.data_now - SETTLE_S - last, 0.0) / 3600.0))
                 q = self._p_failed(self.data_now - last)
                 alive = (1 - q) * p_quiet
                 p = alive / (alive + q) if q else 1.0
@@ -945,7 +987,17 @@ class Analyzer:
             else:
                 expected = None
                 adv_age = (self.data_now - last_adv) / 3600.0 if last_adv else None
-                if adv_age is not None and adv_age <= 50:
+                hist = self._silence_history().get(pk)
+                hist_last = (hist["last"] + 1) * 3600.0 if hist else None
+                if hist and hist["active"] >= HIST_MIN_ACTIVE and self.data_now - hist_last <= RETIRE_S:
+                    # silent for the whole window: judge the silence against the stored history
+                    # instead of dropping the repeater to idle/retired after one day
+                    last = max(hist_last, last_adv or 0.0)
+                    silence = max(self.data_now - SETTLE_S - last, 0.0)
+                    q = self._p_failed(silence)
+                    alive = (1 - q) * self._p_quiet_hist(hist, silence / 3600.0)
+                    p, basis = (alive / (alive + q) if q else 1.0), "packets"
+                elif adv_age is not None and adv_age <= 50:
                     p, basis = 0.6, "advert-only"
                 elif adv_age is not None and adv_age <= 72:
                     p, basis = 0.3, "advert-only"
