@@ -1,8 +1,9 @@
 /* Each installation has its own cache, including on hosted project subpaths. */
 const root = new URL(self.registration.scope);
 const prefix = `brumesh:${root.pathname}:`;
-const cacheName = prefix + "v10";
-const shell = ["index.html", "index.nl.html", "index.en.html", "manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
+const cacheName = prefix + "v11";
+// the pages (~1.5 MB each) are not precached: the fetch handler keeps the one actually opened
+const shell = ["manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
 const asset = (path) => new URL(path, root).href;
 
 self.addEventListener("install", (event) => {
@@ -51,7 +52,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const { lang, view, node } = event.notification.data || {};
-  const page = lang === "en" ? "index.en.html" : "index.html";
+  const page = ({ en: "index.en.html", nl: "index.nl.html" })[lang] || "index.html";
   const target = new URL(page, root);
   target.hash = node ? "node=" + encodeURIComponent(node) : ["repeaters", "regions"].includes(view) ? view : "overview";
   event.waitUntil((async () => {

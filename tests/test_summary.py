@@ -47,6 +47,7 @@ class TestLevel(unittest.TestCase):
         many = SUM.annotate([{"kind": "repeaters_down", "n": 3, "title": "t", "severity": "critical"}])[0]
         self.assertEqual(one["simple_title"], "1 important repeater seems to be down")
         self.assertEqual(many["simple_title_fr"], "3 répéteurs importants semblent en panne")
+        self.assertEqual(one["simple_title_nl"], "1 belangrijke repeater lijkt uitgevallen")
 
 
 class TestGuide(unittest.TestCase):
@@ -56,11 +57,12 @@ class TestGuide(unittest.TestCase):
         self.assertEqual(kinds, set(SUM.GUIDE))
 
     def test_every_guide_entry_is_complete(self):
-        for kind, (audience, en, fr, action, action_fr) in SUM.GUIDE.items():
+        for kind, (audience, en, fr, nl, action, action_fr, action_nl) in SUM.GUIDE.items():
             self.assertIn(audience, ("simple", "expert"), kind)
-            self.assertTrue(action and action_fr, kind)
+            self.assertTrue(action and action_fr and action_nl, kind)
             self.assertEqual(en is None, fr is None, kind)
-            for pair in filter(None, (en, fr)):
+            self.assertEqual(en is None, nl is None, kind)
+            for pair in filter(None, (en, fr, nl)):
                 self.assertEqual(len(pair), 2, kind)
 
 
@@ -83,7 +85,7 @@ class TestReportSummary(unittest.TestCase):
         self.assertTrue(self.rep["insights"])
         for i in self.rep["insights"]:
             self.assertIn(i["audience"], ("simple", "expert"), i["kind"])
-            for key in ("simple_title", "simple_title_fr", "action", "action_fr"):
+            for key in ("simple_title", "simple_title_fr", "simple_title_nl", "action", "action_fr", "action_nl"):
                 self.assertTrue(i[key], (i["kind"], key))
                 self.assertNotIn("{", i[key])
 
@@ -98,7 +100,7 @@ class TestReportSummary(unittest.TestCase):
         simple = {i["kind"] for i in self.rep["insights"] if i["audience"] == "simple" and i["severity"] in ("critical", "warning")}
         for p in s["problems"]:
             self.assertIn(p["kind"], simple)
-            self.assertTrue(p["action"] and p["action_fr"])
+            self.assertTrue(p["action"] and p["action_fr"] and p["action_nl"] and p["simple_title_nl"])
         self.assertEqual(s["level"] == "ok", not s["reasons"])
 
     def test_page_opens_in_simple_mode_by_default(self):
@@ -151,18 +153,18 @@ class TestReportSummary(unittest.TestCase):
         s = self.rep["summary"]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "index.html"
-            for lang in ("fr", "en"):
+            for lang in ("fr", "nl", "en"):
                 with self.subTest(lang=lang):
                     render(self.rep, path, lang)
                     page = path.read_text(encoding="utf-8")
                     head = page[:page.index('id="report"')]
-                    group = "\u202f" if lang == "fr" else ","
+                    group = {"fr": "\u202f", "nl": "."}.get(lang, ",")
                     figure = lambda v: f"{v:,}".replace(",", group)
                     self.assertIn(f'<dd class="figure">{figure(s["repeaters_up"])}<small>/ {figure(s["repeaters_in_service"])}</small></dd>', head)
                     self.assertIn(f'<dd class="figure">{figure(s["relays_1h"])}</dd>', head)
                     self.assertIn(f'data-level="{s["level"]}"', head)
                     for problem in s["problems"]:
-                        title = problem["simple_title_fr" if lang == "fr" else "simple_title"]
+                        title = problem.get("simple_title_" + lang, problem["simple_title"])
                         self.assertIn(html.escape(title), head)
                     self.assertNotIn("__HOME_", page)
 

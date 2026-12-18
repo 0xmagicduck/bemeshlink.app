@@ -2188,7 +2188,7 @@ class Analyzer:
                 "computed_at": self.now, "window_h": self.W, "version": __version__, "schema_version": 2,
                 "region": {"name": cfg["region"]["name"], "lat": self.region_center[0], "lon": self.region_center[1],
                            "radius_km": self.region_radius,
-                           **{key: cfg["region"][key] for key in ("code", "name_fr", "brand") if key in cfg["region"]},
+                           **{key: cfg["region"][key] for key in ("code", "name_fr", "name_nl", "brand") if key in cfg["region"]},
                            **({"bbs_url": cfg["bbs_url"]} if cfg.get("bbs_url") else {}),
                            **({"outline": outline} if (outline := self.region_outline()) else {})},
                 "radio": {"sf": self.sf, "bw_khz": self.bw, "cr": self.cr, "snr_floor": self.floor,
@@ -2718,7 +2718,7 @@ class Analyzer:
         report["score"] = {"value": top["value"], "ci": top["ci"], "method": H.METHOD,
                            "pillars": self.pillars(live, topo, t, report, top["pillars"], rf, rows)}
         report["areas"] = {
-            a: {"name": REGIONS[a]["en"], "name_fr": REGIONS[a]["fr"], "parent": parent[a] or None,
+            a: {"name": REGIONS[a]["en"], "name_fr": REGIONS[a]["fr"], "name_nl": REGIONS[a]["nl"], "parent": parent[a] or None,
                 "in_service": sum(r["serving"] for r in groups[a]), "up": sum(r["up"] for r in groups[a]),
                 **scores[a], "alert": None,
                 **({} if subareas(a) else {"outline": belgian_outline(a, 1.0)})}
@@ -2879,6 +2879,7 @@ class Analyzer:
     # --------------------------------------------------------------- insights
     def insights(self, nodes, topo, collisions, clock, traffic, signal, observers):
         out = []
+        pl, c1 = SUM._plural, _fr1
         byk = {n["pk"]: n for n in nodes}
         reg = [n for n in nodes if n["region"]]
         imp_cut = _pct([n["importance"] for n in reg], 0.75) or 0
@@ -2888,8 +2889,8 @@ class Analyzer:
                         "detail": "; ".join(f"{n['name']} (P(alive)={n['p_alive']:.2f}, silent {n['gap_h']:.1f} h vs {n['rate_h']:.1f} relays/h usual)" for n in down[:5]),
                         "nodes": [n["pk"] for n in down]})
             out[-1].update(
-                title_fr=f"{len(down)} répéteur(s) important(s) probablement en panne",
-                detail_fr=" · ".join(f"{n['name']} (P(en service) {n['p_alive']:.2f}, silence de {n['gap_h']:.1f} h, rythme habituel {n['rate_h']:.1f} relais/h)" for n in down[:5]),
+                title_fr=pl(len(down), "{n} répéteur important probablement en panne", "{n} répéteurs importants probablement en panne"),
+                detail_fr=" · ".join(f"{n['name']} (en service à {round(n['p_alive'] * 100)} %, silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in down[:5]),
             )
         unc = [n for n in reg if n["status"] == "uncertain" and n["importance"] >= imp_cut]
         if unc:
@@ -2897,8 +2898,8 @@ class Analyzer:
                         "detail": "; ".join(f"{n['name']} (silent {n['gap_h']:.1f} h, usual {n['rate_h']:.1f}/h)" for n in unc[:5]),
                         "nodes": [n["pk"] for n in unc]})
             out[-1].update(
-                title_fr=f"{len(unc)} répéteur(s) important(s) inhabituellement silencieux",
-                detail_fr=" · ".join(f"{n['name']} (silence de {n['gap_h']:.1f} h, rythme habituel {n['rate_h']:.1f} relais/h)" for n in unc[:5]),
+                title_fr=pl(len(unc), "{n} répéteur important inhabituellement silencieux", "{n} répéteurs importants inhabituellement silencieux"),
+                detail_fr=" · ".join(f"{n['name']} (silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in unc[:5]),
             )
         cuts = list(self._spof(topo).items())
         if cuts:
@@ -2908,8 +2909,8 @@ class Analyzer:
                         "detail": f"Worst: if {nm(a)} fails, {len(c)} node(s) lose their only path to the main mesh ({', '.join(nm(x) for x in c[:6])}{'…' if len(c) > 6 else ''}).",
                         "nodes": [a] + list(c)})
             out[-1].update(
-                title_fr=f"{len(cuts)} point(s) unique(s) de défaillance dans le graphe",
-                detail_fr=f"La perte de {nm(a)} isolerait {len(c)} nœud(s) du maillage principal, dont {', '.join(nm(x) for x in c[:6])}.",
+                title_fr=pl(len(cuts), "{n} point unique de défaillance dans le graphe", "{n} points uniques de défaillance dans le graphe"),
+                detail_fr=f"La perte de {nm(a)} isolerait {pl(len(c), '{n} nœud', '{n} nœuds')} du maillage principal, dont {', '.join(nm(x) for x in c[:6])}.",
             )
         hs = traffic.get("hash_size_mix", {})
         tot = sum(hs.values())
@@ -2930,7 +2931,7 @@ class Analyzer:
                         "detail": "; ".join(f"{nm2(p['a'])} / {nm2(p['b'])} share {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) +
                                   ". Only 3-byte path hashes separate them.", "nodes": [x for p in two[:4] for x in (p["a"], p["b"])]})
             out[-1].update(
-                title_fr=f"{len(two)} paire(s) partagent un préfixe même sur deux octets",
+                title_fr=pl(len(two), "{n} paire partage un préfixe même sur deux octets", "{n} paires partagent un préfixe même sur deux octets"),
                 detail_fr=" · ".join(f"{nm2(p['a'])} et {nm2(p['b'])} partagent {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) + ". Leurs préfixes diffèrent à trois octets.",
             )
         ck = defaultdict(list)
@@ -2950,7 +2951,8 @@ class Analyzer:
                                   "Sync the clock from the companion app after each reboot, or fit an RTC/GPS.",
                         "nodes": [r["pk"] for r in rs]})
             out[-1].update(
-                title_fr=f"{len(rs)} répéteur(s) régional(aux) dont l’horloge est restée à la date du micrologiciel",
+                title_fr=pl(len(rs), "{n} répéteur régional dont l’horloge est restée à la date du micrologiciel",
+                            "{n} répéteurs régionaux dont l’horloge est restée à la date du micrologiciel"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". Après un redémarrage, des annonces datées avant celles déjà enregistrées peuvent être ignorées par les compagnons.",
             )
         if ck["wrong"]:
@@ -2963,7 +2965,7 @@ class Analyzer:
                                    if ahead else ""),
                         "nodes": [r["pk"] for r in rs]})
             out[-1].update(
-                title_fr=f"{len(rs)} répéteur(s) régional(aux) avec plus d’une heure d’écart d’horloge",
+                title_fr=pl(len(rs), "{n} répéteur régional avec plus d’une heure d’écart d’horloge", "{n} répéteurs régionaux avec plus d’une heure d’écart d’horloge"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". Une annonce datée dans le futur peut retarder la prise en compte des annonces suivantes, même après correction de l’horloge.",
             )
         if ck["reset"]:
@@ -2975,7 +2977,7 @@ class Analyzer:
                                   "soon; the next advert will tell. Until then, companions that already know it ignore its adverts as replays.",
                         "nodes": [r["pk"] for r in rs]})
             out[-1].update(
-                title_fr=f"{len(rs)} répéteur(s) régional(aux) ont perdu l’heure au redémarrage",
+                title_fr=pl(len(rs), "{n} répéteur régional a perdu l’heure au redémarrage", "{n} répéteurs régionaux ont perdu l’heure au redémarrage"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". L’annonce de démarrage utilise la date du micrologiciel. Une nouvelle annonce permettra de vérifier si l’heure a été réglée.",
             )
         flaky = sorted([r for r in clock["nodes"] if r["reboots"] >= 2], key=lambda r: -r["reboots"])
@@ -2986,7 +2988,7 @@ class Analyzer:
                                   "(solar or battery brown-outs) or a crashing firmware.",
                         "nodes": [r["pk"] for r in flaky]})
             out[-1].update(
-                title_fr=f"{len(flaky)} répéteur(s) régional(aux) ont redémarré plusieurs fois cette semaine",
+                title_fr=pl(len(flaky), "{n} répéteur régional a redémarré plusieurs fois cette semaine", "{n} répéteurs régionaux ont redémarré plusieurs fois cette semaine"),
                 detail_fr=" · ".join(f"{r['name']} ({r['reboots']}×)" for r in flaky[:6]) + ". Les remises à zéro de l’horloge signée peuvent signaler une alimentation instable ou un problème de micrologiciel.",
             )
         weak = [n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] <= -5
@@ -2998,8 +3000,8 @@ class Analyzer:
                                   ". Radio-model transmit effect, corrected for distance, terrain and who is listening: look at antenna, cable, height or TX power.",
                         "nodes": [n["pk"] for n in weak]})
             out[-1].update(
-                title_fr=f"{len(weak)} répéteur(s) reçus au moins 5 dB sous la valeur attendue",
-                detail_fr=" · ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{1.96 * n['tx_se']:.1f})" for n in weak[:5]) + ". Effet d’émission du modèle radio, corrigé de la distance, du relief et des récepteurs : vérifiez l’antenne, le câble, la hauteur ou la puissance.",
+                title_fr=pl(len(weak), "{n} répéteur reçu au moins 5 dB sous la valeur attendue", "{n} répéteurs reçus au moins 5 dB sous la valeur attendue"),
+                detail_fr=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in weak[:5]) + ". Effet d’émission du modèle radio, corrigé de la distance, du relief et des récepteurs : vérifiez l’antenne, le câble, la hauteur ou la puissance.",
             )
         strong = sorted([n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] >= 2
                          and n["tx_index"] - 1.96 * (n["tx_se"] or 99) > 0], key=lambda n: -n["tx_index"])[:4]
@@ -3009,7 +3011,7 @@ class Analyzer:
                                   " above an average node at the same distance.", "nodes": [n["pk"] for n in strong]})
             out[-1].update(
                 title_fr="Répéteurs les mieux reçus après correction du biais des observateurs",
-                detail_fr=" · ".join(f"{n['name']} ({n['tx_index']:+.1f} dB ±{1.96 * n['tx_se']:.1f})" for n in strong) + " par rapport à un nœud moyen à la même distance.",
+                detail_fr=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in strong) + " par rapport à un nœud moyen à la même distance.",
             )
         hot = sorted([n for n in reg if n["duty_1h"] >= 0.05], key=lambda n: -n["duty_1h"])
         if hot:
@@ -3017,8 +3019,8 @@ class Analyzer:
                         "detail": "; ".join(f"{n['name']} {n['duty_1h'] * 100:.1f}%" for n in hot[:5]) + " (observed lower bound; legal limit 10%).",
                         "nodes": [n["pk"] for n in hot]})
             out[-1].update(
-                title_fr=f"{len(hot)} répéteur(s) en émission plus de 5 % du temps",
-                detail_fr=" · ".join(f"{n['name']} ({n['duty_1h'] * 100:.1f} %)" for n in hot[:5]) + ". Borne inférieure calculée sur la dernière heure.",
+                title_fr=pl(len(hot), "{n} répéteur en émission plus de 5 % du temps", "{n} répéteurs en émission plus de 5 % du temps"),
+                detail_fr=" · ".join(f"{n['name']} ({c1(n['duty_1h'] * 100)} %)" for n in hot[:5]) + ". Borne inférieure calculée sur la dernière heure.",
             )
         loo = signal.get("loo", {}).get("items", [])
         if loo:
@@ -3029,7 +3031,7 @@ class Analyzer:
                                   f"and the debiased per-repeater margin by up to {abs(wo['rf_delta_db'] or 0):.1f} dB ({wo['name']}). See the Signal tab.", "nodes": []})
             out[-1].update(
                 title_fr="Sensibilité des mesures au retrait d’un observateur",
-                detail_fr=f"Le retrait d’un observateur déplace le SNR brut médian de {abs(wn['naive_snr_delta'] or 0):.1f} dB au maximum ({wn['name']}) et la marge corrigée de {abs(wo['rf_delta_db'] or 0):.1f} dB ({wo['name']}).",
+                detail_fr=f"Le retrait d’un observateur déplace le SNR brut médian de {c1(abs(wn['naive_snr_delta'] or 0))} dB au maximum ({wn['name']}) et la marge corrigée de {c1(abs(wo['rf_delta_db'] or 0))} dB ({wo['name']}).",
             )
             dep = max(loo, key=lambda x: x["repeaters_degraded"])
             if dep["repeaters_degraded"] > 0:
@@ -3038,7 +3040,7 @@ class Analyzer:
                                       f"A second observer near those repeaters would remove this blind spot.", "nodes": []})
                 out[-1].update(
                     title_fr=f"Observateur dont dépend le plus le réseau · {dep['name']}",
-                    detail_fr=f"Sans lui, {dep['repeaters_degraded']} répéteur(s) perdraient le statut « En service ». Variation du score de disponibilité de {dep['liveness_delta']:+.1f} points.",
+                    detail_fr=f"Sans lui, {pl(dep['repeaters_degraded'], '{n} répéteur perdrait', '{n} répéteurs perdraient')} le statut « En service ». Variation du score de disponibilité de {c1(dep['liveness_delta'], '+')} points.",
                 )
         fl = traffic.get("flow_ratio")
         if fl is not None and fl < 0.6:
@@ -3055,6 +3057,7 @@ class Analyzer:
 
     def radio_insights(self, out, radio, plan):
         m = radio["model"]
+        pl, c1 = SUM._plural, _fr1
         if m.get("ok") and radio.get("naive_exponent") is not None:
             ci = m.get("exponent_ci") or [None, None]
             out.append({"kind": "radio_exponent", "severity": "info", "title": f"Distance slope: path-loss exponent {m['path_loss_exponent']:.1f} once censoring is modelled "
@@ -3065,8 +3068,8 @@ class Analyzer:
                                   f"packet-to-packet fading σ {m['omega']:.1f} dB, decoding stops near {radio['decode_threshold']:.1f} dB SNR. "
                                   f"See the Radio model tab.", "nodes": []})
             out[-1].update(
-                title_fr=f"Exposant d’atténuation de {m['path_loss_exponent']:.1f} après prise en compte des mesures censurées",
-                detail_fr=f"Le modèle brut donne {radio['naive_exponent']:.1f}. Le modèle censuré considère {m['failures']} échecs sur {m['attempts']} tentatives et {m['n_never_decoded']} paires jamais décodées. Intervalle à 90 % de {ci[0]} à {ci[1]}.",
+                title_fr=f"Exposant d’atténuation de {c1(m['path_loss_exponent'])} après prise en compte des mesures censurées",
+                detail_fr=f"Le modèle brut donne {c1(radio['naive_exponent'])}. Le modèle censuré considère {m['failures']} échecs sur {m['attempts']} tentatives et {m['n_never_decoded']} paires jamais décodées. Intervalle à 90 % de {str(ci[0]).replace('.', ',')} à {str(ci[1]).replace('.', ',')}.",
             )
         deaf = sorted([r for r in radio["receivers"] if r["noise_basis"] == "rssi" and (r["desense_db"] or 0) >= 10 and r["n"] >= 200],
                       key=lambda r: -r["desense_db"])
@@ -3077,7 +3080,8 @@ class Analyzer:
                                   f"nearby transmitter costs range dB for dB; a filter, another spot or a feed-line choke usually helps. "
                                   f"RSSI calibration varies by a few dB between boards.", "nodes": []})
             out[-1].update(
-                title_fr=f"{len(deaf)} observateur(s) avec un bruit local supérieur d’au moins 10 dB au plancher thermique",
+                title_fr=pl(len(deaf), "{n} observateur avec un bruit local supérieur d’au moins 10 dB au plancher thermique",
+                            "{n} observateurs avec un bruit local supérieur d’au moins 10 dB au plancher thermique"),
                 detail_fr=" · ".join(f"{r['name']} ({r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB)" for r in deaf[:5]) + ". L’étalonnage du RSSI varie selon le matériel.",
             )
         if radio["off_band"]:
@@ -3085,7 +3089,7 @@ class Analyzer:
                         "detail": "; ".join(f"{o['name']} ({o['radio']})" for o in radio["off_band"][:4]) +
                                   ". Kept out of the radio model; their paths come from a different network.", "nodes": []})
             out[-1].update(
-                title_fr=f"{len(radio['off_band'])} observateur(s) déclarent un autre profil radio",
+                title_fr=pl(len(radio["off_band"]), "{n} observateur déclare un autre profil radio", "{n} observateurs déclarent un autre profil radio"),
                 detail_fr=" · ".join(f"{o['name']} ({o['radio']})" for o in radio['off_band'][:4]) + ". Le filtrage utilise en priorité le profil déclaré par chaque réception.",
             )
         if plan.get("ok"):
@@ -3106,8 +3110,8 @@ class Analyzer:
                                       + ", ".join(parts) + ". See the Planner tab for the predicted links and assumptions.",
                             "nodes": [x[0] for x in s0["links"][:6]]})
                 out[-1].update(
-                    title_fr=f"Site le mieux classé pour un répéteur · à {near.get('km', '?')} km de {near.get('name') or '?'}",
-                    detail_fr=f"À {s0['lat']:.4f}, {s0['lon']:.4f}, un nouveau répéteur pourrait relier {s0['n_links']} nœud(s) et ajouter environ {s0['coverage_km2']:.0f} km² de couverture portative. Voir la planification pour le détail.",
+                    title_fr=f"Site le mieux classé pour un répéteur · à {str(near.get('km', '?')).replace('.', ',')} km de {near.get('name') or '?'}",
+                    detail_fr=f"À {s0['lat']:.4f}, {s0['lon']:.4f}, un nouveau répéteur pourrait relier {pl(s0['n_links'], '{n} nœud', '{n} nœuds')} et ajouter environ {s0['coverage_km2']:.0f} km² de couverture portative. Voir la planification pour le détail.",
                 )
             ups = [u for u in plan.get("upgrades", []) if u["score"] > 0]
             if ups:
@@ -3118,7 +3122,7 @@ class Analyzer:
                                       + f" and ~{u['coverage_km2']:.0f} km² of handheld coverage.", "nodes": [u["pk"]] + [x[0] for x in u["new_links"][:5]]})
                 out[-1].update(
                     title_fr=f"Répéteur le mieux classé pour une amélioration · {u['name']}",
-                    detail_fr=f"Un gain de {plan['assumptions']['upgrade_db']:g} dB ajouterait {len(u['new_links'])} liaison(s) et environ {u['coverage_km2']:.0f} km² de couverture portative.",
+                    detail_fr=f"Un gain de {plan['assumptions']['upgrade_db']:g} dB ajouterait {pl(len(u['new_links']), '{n} liaison', '{n} liaisons')} et environ {u['coverage_km2']:.0f} km² de couverture portative.",
                 )
         rank = {"critical": 0, "warning": 1, "info": 2, "good": 3}
         out.sort(key=lambda x: rank[x["severity"]])
@@ -3138,6 +3142,11 @@ def _fan_bin(n: int) -> int:
 
 def _r(v, nd=1):
     return None if v is None else round(v, nd)
+
+
+def _fr1(x, sign=""):
+    """One decimal with a French decimal comma (sign="+" keeps the sign of positive values)."""
+    return f"{x:{sign}.1f}".replace(".", ",")
 
 
 def _ago_h(h):
