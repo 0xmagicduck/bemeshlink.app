@@ -782,7 +782,7 @@ svg .clickable { cursor: pointer; }
   .camera-tools { grid-auto-flow: column; }
   .camera-tools button + button { border-top: 0; border-left: 1px solid var(--rule); }
   .atlas-legend { display: none; }
-  [data-panel="map"] .atlas-tools { top: auto; bottom: var(--s-4); }
+  [data-panel="map"] .atlas-tools { top: auto; bottom: 28px; }   /* above the map credit */
   .atlas-layers { max-height: 40dvh; overflow: auto; }
   dialog.record { inset: auto 0 0; width: 100%; height: auto; max-height: 72dvh; padding: 0 var(--s-4) var(--s-5);
     border-left: 0; border-top: 1px solid var(--ink); }
@@ -816,6 +816,8 @@ svg .clickable { cursor: pointer; }
   .px-cell { padding: 5px 0; font-size: .56rem; }
   .glossary div { grid-template-columns: minmax(0, 1fr); }
   .val-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+  .pillar { grid-template-columns: minmax(0, 1.25fr) minmax(38px, 1fr) 34px; gap: 8px; }
   /* Simple on a phone: the views as a bar at the bottom of the screen */
   :root[data-mode="simple"] .dashboard-shell { padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
   :root[data-mode="simple"] .dashboard-rail { position: fixed; inset: auto 0 0; top: auto; z-index: 35; border-top: 1px solid var(--ink); }

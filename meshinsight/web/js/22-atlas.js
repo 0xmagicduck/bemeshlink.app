@@ -425,6 +425,7 @@
   function atlasOverlay() {
     const map = ATLAS.map;
     if (!map || ATLAS.kind !== "maplibre") return leafletOverlay();
+    if (!map.getSource("focus")) return;   // the style is still loading: atlasApply draws this once it is in
     const pos = ATLAS.data.pos, feat = (pk, extra = {}) => {
       const n = NODES.get(pk);
       return n && pos.has(pk) ? { type: "Feature", properties: { pk, status: n.status, z: (PROBLEM.has(n.status) ? 2e6 : 0) + (n.importance || 0), ...extra }, geometry: { type: "Point", coordinates: pos.get(pk) } } : null;
@@ -548,6 +549,7 @@
     const map = ATLAS.map;
     if (!map || !last) return;
     if (ATLAS.kind === "leaflet") return leafletReach();
+    if (!map.getSource("reach")) return;
     const [lat, lon] = last.point, where = new Map(reachModel().nodes.map((n) => [n.pk, [n.lon, n.lat]]));
     const lines = last.r.best.filter((b) => where.has(b.pk)).map((b) => ({ type: "Feature", properties: { p: b.p }, geometry: { type: "LineString", coordinates: [[lon, lat], where.get(b.pk)] } }));
     map.getSource("reach").setData({ type: "FeatureCollection", features: [...lines, { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [lon, lat] } }] });
