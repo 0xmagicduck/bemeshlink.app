@@ -1106,7 +1106,7 @@
   "No advert from {0} was heard over the last {1} days. Send one, then press the button.": "Aucune annonce de {0} n’a été entendue ces {1} derniers jours. Envoyez-en une, puis appuyez sur le bouton.",
   "No known repeater holds this prefix": "Aucun répéteur connu ne porte ce préfixe",
   "No node matches. Pick one from the list or paste the first 8 characters or more of its public key.": "Aucun nœud ne correspond. Choisissez-en un dans la liste ou collez au moins les 8 premiers caractères de sa clé publique.",
-  "Several nodes have this name: pick one from the list.": "Plusieurs nœuds portent ce nom : choisissez-en un dans la liste.",
+  "Several nodes match: pick one from the list.": "Plusieurs nœuds correspondent : choisissez-en un dans la liste.",
   "Nothing heard from {0} for 3 minutes. Check the radio settings in Join, then send an advert from higher up or outdoors.": "Rien entendu de {0} depuis 3 minutes. Vérifiez les réglages radio dans Rejoindre, puis envoyez une annonce depuis plus haut ou en extérieur.",
   "Open it on the live site": "L’ouvrir sur le site en direct",
   "Or follow it live: Am I heard?": "Ou suivez-le en direct : Suis-je entendu ?",

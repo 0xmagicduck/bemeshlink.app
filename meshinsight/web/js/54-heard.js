@@ -5,7 +5,7 @@
   const HEARD_DAYS = 7;
   const HEARD_LIVE = "https://bemeshlink.app/#heard";
   // the search box holds a name of the directory or the first characters of a public key;
-  // names only match nodes still in service, and false means several of them share the name
+  // names only match nodes still in service, and false means several of them match
   function heardPick(text) {
     const q = searchKey(text.trim());
     if (!q) return null;
@@ -56,7 +56,7 @@
       return;
     }
     if (heard.state === "error") text = tr("The receptions could not be loaded. Try again in a moment.");
-    else if (heard.state === "ambiguous") text = tr("Several nodes have this name: pick one from the list.");
+    else if (heard.state === "ambiguous") text = tr("Several nodes match: pick one from the list.");
     else if (heard.state === "unknown") text = tr("No node matches. Pick one from the list or paste the first 8 characters or more of its public key.");
     else if (heard.state === "loading") text = tr`Loading the receptions of ${name}…`;
     else if (heard.sent && fresh.length) text = tr`${name} is heard. Since you sent it: ${observers(fresh)} observers, ${fresh.length} receptions.`;

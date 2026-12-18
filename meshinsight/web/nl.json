@@ -1104,7 +1104,7 @@
   "No advert from {0} was heard over the last {1} days. Send one, then press the button.": "Geen advert van {0} gehoord in de laatste {1} dagen. Stuur er een en druk dan op de knop.",
   "No known repeater holds this prefix": "Geen bekende repeater heeft dit prefix",
   "No node matches. Pick one from the list or paste the first 8 characters or more of its public key.": "Geen knooppunt gevonden. Kies er een uit de lijst of plak minstens de eerste 8 tekens van de publieke sleutel.",
-  "Several nodes have this name: pick one from the list.": "Meerdere knooppunten hebben deze naam: kies er een uit de lijst.",
+  "Several nodes match: pick one from the list.": "Meerdere knooppunten komen overeen: kies er een uit de lijst.",
   "Nothing heard from {0} for 3 minutes. Check the radio settings in Join, then send an advert from higher up or outdoors.": "Al 3 minuten niets gehoord van {0}. Controleer de radio-instellingen bij Meedoen en stuur dan een advert van hoger of buiten.",
   "Open it on the live site": "Open het op de live site",
   "Or follow it live: Am I heard?": "Of volg het live: Word ik gehoord?",
