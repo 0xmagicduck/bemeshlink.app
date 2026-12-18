@@ -35,7 +35,10 @@
     const r = b.getBoundingClientRect();
     hideTip();   // un-expands a term pinned before
     tip.setAttribute("aria-live", "polite");
-    showTip({ clientX: r.left, clientY: r.bottom - 6 }, `<b>${esc(name)}</b><div>${esc(text)}</div>`);
+    const html = `<b>${esc(name)}</b><div>${esc(text)}</div>`;
+    showTip({ clientX: r.left, clientY: r.bottom - 6 }, html);
     b.setAttribute("aria-expanded", "true");
     pinned = b;
+    // a live region that appears with its content stays silent: write it again once it is in the tree
+    setTimeout(() => { if (pinned === b) tip.innerHTML = html; }, 100);
   });
