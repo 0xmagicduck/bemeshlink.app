@@ -1,5 +1,4 @@
 """BBS: radio protocol, storage, backups, web access control, and the MeshCore adapter against a fake companion."""
-import asyncio
 import json
 import sqlite3
 import sys

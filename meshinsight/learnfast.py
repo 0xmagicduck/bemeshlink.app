@@ -230,7 +230,7 @@ class Links:
 
     def _gauss(self, mu, tau: float):
         """learn._gauss_posterior for every link: (E, Var, log marginal, P(blocked))."""
-        np, S, om, c = self.np, self.S, self.omega, self.c
+        np, S = self.np, self.S
         mu = np.asarray(mu, dtype=np.float64)
         t2 = tau * tau
         E = np.zeros(self.n)

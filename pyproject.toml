@@ -26,6 +26,10 @@ postgres = ["psycopg[binary]>=3.2"]
 bemeshlink = "meshinsight.cli:main"
 meshinsight = "meshinsight.cli:main"
 
+[tool.ruff.lint]
+# pyflakes only: real errors (unused imports, undefined names), no style rule
+select = ["F"]
+
 [tool.setuptools.packages.find]
 include = ["meshinsight*"]
 
