@@ -1080,5 +1080,11 @@
   "Traffic": "Verkeer",
   "Models": "Modellen",
   "Data": "Gegevens",
-  "Key figures": "Kerncijfers"
+  "Key figures": "Kerncijfers",
+  "My alerts": "Mijn meldingen",
+  "No repeater watched yet. Open a repeater and choose “Alert me if it goes down”.": "Je volgt nog geen repeater. Open een repeater en kies “Meld het me als hij uitvalt”.",
+  "Remove": "Verwijderen",
+  "Stop alerts for {0}": "Geen meldingen meer voor {0}",
+  "To install the app, tap Share, then Add to Home Screen. On iPhone and iPad, alerts only work in the installed app.": "Om de app te installeren, tik op Delen en daarna op Zet op beginscherm. Op iPhone en iPad werken meldingen alleen in de geïnstalleerde app.",
+  "{0} is back up.": "{0} werkt weer."
 }
