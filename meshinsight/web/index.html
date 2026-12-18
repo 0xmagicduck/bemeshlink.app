@@ -8,7 +8,7 @@ __CANONICAL__
 <link rel="icon" type="image/svg+xml" href="__ICON__">
 <link rel="manifest" href="__MANIFEST__">
 <link rel="apple-touch-icon" href="app-192.png">
-<meta name="theme-color" content="#ece9df">
+<meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="light dark">
 <script data-dashboard data-system>__THEME_JS__</script>
 <link rel="alternate" hreflang="__OTHER_LANG__" href="__OTHER_PAGE__">
@@ -42,6 +42,7 @@ __CANONICAL__
     <a class="brand" href="#overview">
       <img class="brand-mark" src="__ICON__" alt="" width="28" height="28">
       <strong>__BRAND__</strong>
+      <svg class="brand-frame" viewBox="0 0 200 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 16L10 0M10 16L20 0M20 16L30 0M30 16L40 0M40 16L50 0M50 16L60 0M60 16L70 0M70 16L80 0M80 0L90 16M90 0L100 16M100 11.88L107.42 0M107.42 16L110 11.88M110 9.69L116.05 0M116.05 16L120 9.69M120 11.19L126.99 0M126.99 16L130 11.19M130 9.69L136.05 0M136.05 16L140 9.69M140 8.81L145.51 0M145.51 16L150 8.81M150 9.50L155.94 0M155.94 16L160 9.50M160 11.25L167.03 0M167.03 16L170 11.25M170 9.44L175.90 0M175.90 16L180 9.44M180 9.12L185.70 0M185.70 16L190 9.12M190 9.31L195.82 0M195.82 16L200 9.31"/></svg>
     </a>
     <div class="freshness" id="freshness">
       <a class="age" id="live" href="#packets" hidden></a>
@@ -76,7 +77,6 @@ __CANONICAL__
   </header>
 
   <aside class="dashboard-rail">
-    <button class="btn icon rail-toggle" type="button" id="rail-toggle" aria-expanded="true" aria-label="Collapse menu" title="Collapse menu"><svg class="ui-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
     <nav class="tabs" role="tablist" aria-label="Dashboard views">
       <button data-tab="overview" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg><span>Home</span></button>
       <button data-tab="regions" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-coverage"/></svg><span>Regions</span></button>
@@ -85,21 +85,28 @@ __CANONICAL__
       <button data-tab="join" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-join"/></svg><span>Join</span></button>
       <button data-tab="wardrive" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-wardrive"/></svg><span>Measure</span></button>
       <button data-tab="help" data-for="simple" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg><span>Help</span></button>
-      <button data-tab="overview" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</button>
-      <button data-tab="regions" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-coverage"/></svg>Regions</button>
-      <button data-tab="map" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Map &amp; topology</button>
-      <button data-tab="repeaters" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-repeaters"/></svg>Repeaters</button>
-      <button data-tab="packets" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-packets"/></svg>Packets</button>
-      <button data-tab="traffic" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-traffic"/></svg>Traffic &amp; airtime</button>
-      <button data-tab="validation" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-coverage"/></svg>Model validation</button>
-      <button data-tab="radio" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-radio"/></svg>Radio &amp; signal</button>
-      <button data-tab="planner" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-planner"/></svg>Planner</button>
-      <button data-tab="wardrive" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-wardrive"/></svg>Wardriving</button>
-      <button data-tab="observers" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-observers"/></svg>Observers</button>
-      <button data-tab="quality" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-quality"/></svg>Data quality</button>
-      <button data-tab="help" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg>Help &amp; method</button>
+      <div class="tab-group" data-for="expert" role="presentation"><a class="tab-group-label" href="#overview" tabindex="-1" aria-hidden="true">Network</a><div class="tab-sub" role="presentation">
+        <button data-tab="overview" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"/></svg>Overview</button>
+        <button data-tab="regions" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-coverage"/></svg>Regions</button>
+        <button data-tab="map" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg>Map &amp; topology</button>
+        <button data-tab="repeaters" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-repeaters"/></svg>Repeaters</button>
+      </div></div>
+      <div class="tab-group" data-for="expert" role="presentation"><a class="tab-group-label" href="#packets" tabindex="-1" aria-hidden="true">Traffic</a><div class="tab-sub" role="presentation">
+        <button data-tab="packets" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-packets"/></svg>Packets</button>
+        <button data-tab="traffic" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-traffic"/></svg>Traffic &amp; airtime</button>
+        <button data-tab="observers" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-observers"/></svg>Observers</button>
+      </div></div>
+      <div class="tab-group" data-for="expert" role="presentation"><a class="tab-group-label" href="#radio" tabindex="-1" aria-hidden="true">Models</a><div class="tab-sub" role="presentation">
+        <button data-tab="radio" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-radio"/></svg>Radio &amp; signal</button>
+        <button data-tab="validation" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-coverage"/></svg>Model validation</button>
+        <button data-tab="planner" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-planner"/></svg>Planner</button>
+        <button data-tab="wardrive" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-wardrive"/></svg>Wardriving</button>
+      </div></div>
+      <div class="tab-group" data-for="expert" role="presentation"><a class="tab-group-label" href="#quality" tabindex="-1" aria-hidden="true">Data</a><div class="tab-sub" role="presentation">
+        <button data-tab="quality" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-quality"/></svg>Data quality</button>
+        <button data-tab="help" data-for="expert" role="tab"><svg class="ui-icon" aria-hidden="true"><use href="#i-help"/></svg>Help &amp; method</button>
+      </div></div>
     </nav>
-    <a class="regional-link" href="__NETWORK_LINK__"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"/></svg><span>__NETWORK_LABEL__</span></a>
   </aside>
 
   <section class="atlas-stage" id="atlas" aria-labelledby="atlas-title" data-assets="__MAP_ASSETS__">
@@ -134,10 +141,20 @@ __CANONICAL__
   <main id="content" tabindex="-1">
   <noscript><p class="card">Enable JavaScript to view the dashboard. <a href="report.json">Download report JSON</a></p></noscript>
   <section class="panel" id="tab-home">
-    <div class="instruments">
+    <div class="instruments home">
       <section class="cartouche" aria-labelledby="cartouche-title">
         <h2 class="place" id="cartouche-title">__REGION__</h2>
         <p class="state" id="home-state" data-level="__HOME_LEVEL__">__HOME_STATE__</p>
+        <section class="findings" id="home-findings" aria-labelledby="home-findings-title">
+          <h3 id="home-findings-title">What needs attention</h3>
+          <ul class="finding-list" id="home-problems">__HOME_FINDINGS__</ul>
+        </section>
+        <div class="home-actions">
+          <a class="btn primary" href="#map?reach=1">Can I connect here?</a>
+          <a class="btn" href="#map">Open the map</a>
+        </div>
+      </section>
+      <section class="ledger" aria-label="Key figures">
         <dl class="readouts" id="home-kpis">
           <div class="readout"><dt>Repeaters in service</dt><dd class="figure">__HOME_UP__<small>/ __HOME_IN_SERVICE__</small></dd><dd class="readout-note"></dd></div>
           <div class="readout"><dt>Residents covered</dt><dd class="figure">__HOME_COVERAGE__</dd><dd class="readout-note"></dd></div>
@@ -146,14 +163,6 @@ __CANONICAL__
         <div id="home-areas"></div>
         <dl class="sheet-data" id="home-radio"></dl>
       </section>
-      <section class="findings" id="home-findings" aria-labelledby="home-findings-title">
-        <h2 id="home-findings-title">What needs attention</h2>
-        <ul class="finding-list" id="home-problems">__HOME_FINDINGS__</ul>
-      </section>
-      <div class="home-actions">
-        <a class="btn primary" href="#map?reach=1">Can I connect here?</a>
-        <a class="btn" href="#map">Open the map</a>
-      </div>
     </div>
   </section>
 

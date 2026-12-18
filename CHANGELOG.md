@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.61.0 — Identité : marque « Chirp », zinc, noir et jaune
+
+- Marque : le logo est un symbole LoRa tel qu'on le voit sur un spectrogramme, une diagonale montante qui reboucle en haut de la bande. Sous le nom, une trame complète écrit « BeMeshLink » : huit chirps de préambule, deux chirps de synchronisation, puis un symbole par lettre. Nouvelles icônes d'application (`favicon.svg`, `app-192.png`, `app-512.png`).
+- Couleurs : le tricolore belge sur le zinc des toits qui portent les répéteurs. La colonne de marque est noire dans les deux thèmes, le jaune marque la vue ouverte et l'action principale (toujours sous du texte noir ou sur le noir, jamais sur le zinc), le rouge reste réservé aux pannes. Vert, brun et bleu gardent leur sens ; tous les textes dépassent 4,5:1.
+- Typographie : une seule famille, Archivo (OFL, graisse et largeur variables), remplace Source Serif 4 et Geologica sur le tableau de bord, l'API, l'annuaire et le scan. La largeur fait le travail d'une seconde police : élargie pour le nom du lieu et la marque, semi-élargie pour les titres. Les chiffres passent dans la même famille, en chiffres tabulaires ; B612 Mono ne sert plus qu'aux clés publiques et au code.
+- Structure, sur ordinateur :
+  - un bandeau noir en haut remplace la colonne de gauche (et son bouton de repli) : marque, vues, fraîcheur des données, outils. La carte et les pages gagnent 216 px de large ;
+  - en Expert, les treize vues sont rangées en quatre familles (Réseau, Trafic, Modèles, Données) ; le bandeau nomme les familles et une bande dessous liste les vues de la famille ouverte. Les flèches du clavier parcourent toujours les treize vues ;
+  - l'accueil se lit en deux temps : un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres sous la carte (répéteurs en service, habitants couverts, relais de l'heure, régions, paramètres radio) ;
+  - les pages Expert gardent une largeur de lecture (1 400 px au plus) au lieu de s'étirer sur tout l'écran.
+- Sous 1 024 px, la navigation ne change pas (onglets, barre du bas en Simple sur téléphone). Les symboles d'état et la carte ne changent pas. L'administration du calcul garde son habillage.
 ## 2.60.3 — Tableau de bord : la carte principale s'affiche de nouveau
 
 - Le fond PMTiles déclarait ses polices avec une adresse où `{fontstack}` et `{range}` étaient encodés (`%7B…%7D`). MapLibre refusait tout le style et la carte restait vide sur l'accueil, la vue « Carte » et la vue « Répéteurs ».

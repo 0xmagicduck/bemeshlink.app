@@ -3,14 +3,14 @@
   function applyTheme(theme) {
     document.documentElement.dataset.theme = theme;
     themeBtn.setAttribute("aria-pressed", theme === "dark");
-    $('meta[name="theme-color"]').content = cssv("--paper");
+    $('meta[name="theme-color"]').content = cssv("--slab");
     // maps take their marker and tile colours from the theme when drawn
     atlasRefresh();
     invalidate("map", "planner", "home", "repeaters");
     if (["map", "planner", "overview", "repeaters"].includes(route.view) && !route.node) show(route.view, route.params);
   }
   themeBtn.setAttribute("aria-pressed", isDark());
-  $('meta[name="theme-color"]').content = cssv("--paper");
+  $('meta[name="theme-color"]').content = cssv("--slab");
   themeBtn.addEventListener("click", () => {
     const theme = isDark() ? "light" : "dark";
     prefs.set("theme", theme);
@@ -42,25 +42,3 @@
     b.setAttribute("aria-pressed", b.dataset.mode === mode);
     b.addEventListener("click", () => switchMode(b.dataset.mode));
   }
-  // folding the rail (desktop): icons only, the labels survive as tooltips and accessible
-  // names, and the choice is kept between visits
-  const shell = $(".dashboard-shell"), railToggle = $("#rail-toggle");
-  function applyRail(collapsed) {
-    shell.classList.toggle("rail-collapsed", collapsed);
-    prefs.set("rail", collapsed ? "folded" : "open");
-    railToggle.setAttribute("aria-expanded", String(!collapsed));
-    const label = collapsed ? tr("Expand menu") : tr("Collapse menu");
-    railToggle.setAttribute("aria-label", label);
-    railToggle.title = label;
-    for (const b of document.querySelectorAll("nav.tabs button")) {
-      if (collapsed) b.title = b.textContent.trim();
-      else b.removeAttribute("title");
-    }
-    const link = $(".regional-link");
-    if (link) {
-      if (collapsed) link.title = link.textContent.trim();
-      else link.removeAttribute("title");
-    }
-  }
-  railToggle.addEventListener("click", () => applyRail(!shell.classList.contains("rail-collapsed")));
-  if (prefs.get("rail") === "folded") applyRail(true);

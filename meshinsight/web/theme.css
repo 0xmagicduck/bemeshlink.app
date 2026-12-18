@@ -1,82 +1,84 @@
 @layer theme {
   @font-face {
-    font-family: Geologica;
-    src: url("data:font/woff2;base64,__GEOLOGICA__") format("woff2");
+    font-family: Chirp;
+    src: url("data:font/woff2;base64,__ARCHIVO__") format("woff2");
     font-style: normal;
     font-weight: 100 900;
+    font-stretch: 62% 125%;
     font-display: swap;
   }
   :root {
     color-scheme: light;
-    --page: #f4f7fb;
-    --chrome: #e9eff6;
-    --stage: #eef5ff;
-    --surface: #ffffff;
-    --surface-2: #eaf1fa;
-    --ink: #102039;
-    --ink-2: #475c75;
-    --grid: #e0e9f2;
-    --axis: #596e87;
-    --ring: #cbd8e7;
-    --s1: #006994;
-    --s2: #a14f0a;
-    --s3: #6740a0;
-    --s1-wash: #d4edf9;
-    --accent: #095eab;
-    --terrain: #3673c4;
-    --land: #d3e6fc;
-    --accent-wash: #dbeeff;
-    --on-accent: #ffffff;
-    --good: #127052;
-    --warning: #87540c;
-    --serious: #a64c27;
-    --critical: #ab3046;
-    --idle: #586760;
-    --retired: #657369;
+    --page: #e3e7e9;
+    --chrome: #d3d9dc;
+    --stage: #e3e7e9;
+    --surface: #eef1f2;
+    --surface-2: #d3d9dc;
+    --ink: #000000;
+    --ink-2: #3d464c;
+    --grid: #bfc7cc;
+    --axis: #3d464c;
+    --ring: #bfc7cc;
+    --s1: #006b4f;
+    --s2: #8f4700;
+    --s3: #1c57a5;
+    --s1-wash: #cfe0db;
+    --accent: #000000;
+    --terrain: #006b4f;
+    --land: #d3d9dc;
+    --accent-wash: #d3d9dc;
+    --on-accent: #e3e7e9;
+    --good: #006b4f;
+    --warning: #8f4700;
+    --serious: #c20f2b;
+    --critical: #c20f2b;
+    --idle: #3d464c;
+    --retired: #66717a;
     --on-strong: #ffffff;
     --on-warning: #ffffff;
-    --map: #e8e4ed;
+    --sun: #fdda24; --on-sun: #000000;
+    --map: #e3e7e9;
     --coverage: var(--s1);
-    --backdrop: #0c131e99;
+    --backdrop: #00000099;
     --shadow: 0 16px 48px #080f1c40;
-    --radius: 14px;
+    --radius: 4px;
     --gutter: clamp(16px, 2.5vw, 36px);
     --ease: cubic-bezier(.2, .75, .3, 1);
-    --sans: Geologica, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --sans: Chirp, system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
     --title: clamp(2rem, 3.6vw, 3.25rem);
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --page: #090e16;
-    --chrome: #0c131e;
-    --stage: #080f1c;
-    --surface: #101a29;
-    --surface-2: #19263a;
-    --ink: #eef5ff;
-    --ink-2: #9eafc6;
-    --grid: #1d2c40;
-    --axis: #9aaec9;
-    --ring: #26364b;
-    --s1: #69caff;
-    --s2: #ffb25c;
-    --s3: #c6adff;
-    --s1-wash: #13324a;
-    --accent: #70bcff;
-    --terrain: #438afa;
-    --land: #0e2345;
-    --accent-wash: #142f4b;
-    --on-accent: #04192e;
-    --good: #52e4b0;
-    --warning: #ffc069;
-    --serious: #ffa47d;
-    --critical: #ff91a1;
-    --idle: #a4b1a7;
-    --retired: #829187;
+    --page: #16191b;
+    --chrome: #000000;
+    --stage: #16191b;
+    --surface: #1d2124;
+    --surface-2: #2a3034;
+    --ink: #f3f5f5;
+    --ink-2: #b1bbc0;
+    --grid: #30373b;
+    --axis: #b1bbc0;
+    --ring: #30373b;
+    --s1: #4fd1a5;
+    --s2: #f0a35e;
+    --s3: #82b4f2;
+    --s1-wash: #173d32;
+    --accent: #f3f5f5;
+    --terrain: #4fd1a5;
+    --land: #22272a;
+    --accent-wash: #2a3034;
+    --on-accent: #16191b;
+    --good: #4fd1a5;
+    --warning: #f0a35e;
+    --serious: #ff6b7a;
+    --critical: #ff6b7a;
+    --idle: #b1bbc0;
+    --retired: #808b92;
     --on-strong: #101e1b;
     --on-warning: #231608;
-    --map: #152134;
-    --backdrop: #080f1cc2;
+    --map: #16191b;
+    --backdrop: #000000c2;
   }
   :root {
     --good-ink: var(--good);
@@ -99,13 +101,13 @@
 }
 .page-brand {
   display: inline-flex; gap: 10px; align-items: center; color: var(--ink);
-  text-decoration: none; font-size: 1.25rem; font-weight: 780; letter-spacing: -.042em;
+  text-decoration: none; font-size: 1.15rem; font-weight: 800; font-stretch: 125%; letter-spacing: -.02em;
 }
 .page-brand img { display: block; width: 36px; height: 36px; }
-.page-brand span { color: var(--s1); }
+.page-brand span { color: inherit; }
 .page-bar nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .page-bar nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 40px;
   padding: 6px 10px; border-radius: 7px; color: var(--ink-2); text-decoration: none; font-weight: 650; }
 .page-bar nav a:hover { background: var(--surface-2); color: var(--ink); }
 .page-bar nav a[aria-current] { background: var(--s1-wash); color: var(--s1); }
-.page-title { margin: 0; font-size: var(--title); line-height: 1.05; letter-spacing: -.052em; font-weight: 790; }
+.page-title { margin: 0; font-size: var(--title); line-height: 1.05; letter-spacing: -.03em; font-weight: 800; font-stretch: 125%; }

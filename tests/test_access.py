@@ -290,13 +290,13 @@ class TestPublishedAccess(unittest.TestCase):
             self.assertIn(f'<link rel="canonical" href="https://bemeshlink.app/{suffix}">', page)
             self.assertIn(f'<a href="{page_name}">{label}</a>', page)
 
-    def test_theme_embeds_the_font_and_night_radio_palette(self):
+    def test_theme_embeds_the_font_and_chirp_palette(self):
         css = theme_css()
-        self.assertIn('font-family: Geologica;', css)
+        self.assertIn('font-family: Chirp;', css)
         self.assertIn('data:font/woff2;base64,d09GMg', css)
-        self.assertNotIn('__GEOLOGICA__', css)
-        self.assertIn('--page: #090e16;', css)
-        self.assertIn('--accent: #70bcff;', css)
+        self.assertNotIn('__ARCHIVO__', css)
+        self.assertIn('--page: #16191b;', css)
+        self.assertIn('--sun: #fdda24;', css)
 
     def test_api_reference_is_fully_translated(self):
         messages = json.loads((Path(__file__).parent.parent / "meshinsight" / "web" / "api.fr.json").read_text(encoding="utf-8"))
@@ -466,14 +466,12 @@ class TestPublishedAccess(unittest.TestCase):
             self.assertEqual('<a href="https://bbs.example.org/" rel="noopener">BBS</a>' in page, shown, url)
             self.assertNotIn('href="javascript:', page)
 
-    def test_render_embeds_rail_toggle_and_repeater_watch(self):
+    def test_render_embeds_view_families_and_repeater_watch(self):
         value = report()
         value["meta"]["sources"] = []
         path = self.directory / "watched.html"
         render(value, path, "fr")
         page = path.read_text(encoding="utf-8")
-        self.assertIn('id="rail-toggle"', page)
-        self.assertIn('aria-label="Réduire le menu"', page)
-        self.assertIn("rail-collapsed", page)
+        self.assertIn('<a class="tab-group-label" href="#packets" tabindex="-1" aria-hidden="true">Trafic</a>', page)
         self.assertIn("repeaterWatch", page)
         self.assertIn("dwatch", page)

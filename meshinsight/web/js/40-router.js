@@ -22,12 +22,7 @@
   const MODE_AWARE = new Set(["map", "repeaters"]);   // one panel, drawn differently per mode
   const route = { view: "overview", params: {}, node: null };
   const drawn = {};          // panel -> what it was drawn with
-  const allTabs = [...document.querySelectorAll("nav.tabs button")];
-  const tabList = $("nav.tabs");
-  const railLayout = matchMedia("(min-width: 1024px)");
-  const updateTabOrientation = () => tabList.setAttribute("aria-orientation", railLayout.matches ? "vertical" : "horizontal");
-  railLayout.addEventListener?.("change", updateTabOrientation);
-  updateTabOrientation();
+  const allTabs = [...document.querySelectorAll("nav.tabs button[data-tab]")];
   let mode = document.documentElement.dataset.mode === "expert" ? "expert" : "simple";
   const visibleTabs = () => allTabs.filter((b) => b.dataset.for === mode);
   const panelOf = (view, m = mode) => (PANELS[view] && PANELS[view][m]) || view;
@@ -174,13 +169,11 @@
     b.addEventListener("click", () => { if (route.view !== b.dataset.tab || route.node) navigate(b.dataset.tab); });
     b.addEventListener("keydown", (e) => {
       const tabs = visibleTabs(), i = tabs.indexOf(b);
-      const next = { [railLayout.matches ? "ArrowDown" : "ArrowRight"]: (i + 1) % tabs.length,
-        [railLayout.matches ? "ArrowUp" : "ArrowLeft"]: (i + tabs.length - 1) % tabs.length,
-        Home: 0, End: tabs.length - 1 }[e.key];
+      const next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
       if (next === undefined) return;
       e.preventDefault();
-      tabs[next].focus();
       navigate(tabs[next].dataset.tab);
+      tabs[next].focus();   // after the move: its family is only laid out once it holds the open view
     });
   }
   document.addEventListener("click", (ev) => {

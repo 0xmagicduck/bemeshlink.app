@@ -1020,8 +1020,6 @@
   "Feed connected · awaiting traffic": "Flux connecté · en attente de trafic",
   "Connection interrupted · reconnecting…": "Connexion interrompue · reconnexion…",
   "Live feed unavailable": "Flux direct indisponible",
-  "Collapse menu": "Réduire le menu",
-  "Expand menu": "Déployer le menu",
   "Alert me if it goes down": "Me prévenir en cas de panne",
   "Outage alerts on": "Alerte de panne activée",
   "You will be notified if {0} goes down.": "Vous serez prévenu si {0} tombe en panne.",
@@ -1077,5 +1075,10 @@
   "Repeaters in service": "Répéteurs en service",
   "Show repeaters by state": "Afficher les répéteurs par état",
   "Usual pace": "Rythme habituel",
-  "Usual interval between two relays, from its own history": "Intervalle habituel entre deux relais, tiré de son propre historique"
+  "Usual interval between two relays, from its own history": "Intervalle habituel entre deux relais, tiré de son propre historique",
+  "Network": "Réseau",
+  "Traffic": "Trafic",
+  "Models": "Modèles",
+  "Data": "Données",
+  "Key figures": "Chiffres clés"
 }
