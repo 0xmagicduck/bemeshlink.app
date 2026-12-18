@@ -247,7 +247,8 @@ class TestPublishedAccess(unittest.TestCase):
         value["meta"]["region"]["name"] = "Example __DATA__ <script>"
         for lang, tab, target, api_path, mcp_label in (
             ("fr", "Vue d’ensemble", "index.en.html", "api.html", "Installer le MCP"),
-            ("en", "Overview", "index.html", "api.en.html", "Install MCP"),
+            ("nl", "Overzicht", "index.html", "api.en.html", "MCP installeren"),
+            ("en", "Overview", "index.nl.html", "api.en.html", "Install MCP"),
         ):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
@@ -283,6 +284,7 @@ class TestPublishedAccess(unittest.TestCase):
         value["meta"]["sources"] = []
         value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", brand="Mesh Belgique")
         for lang, suffix, page_name, label in (("fr", "", "scan.html", "Scan de rue"),
+                                                ("nl", "nl", "scan.en.html", "Straatscan"),
                                                 ("en", "en", "scan.en.html", "Street scan")):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)

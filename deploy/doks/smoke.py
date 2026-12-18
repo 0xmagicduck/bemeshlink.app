@@ -61,7 +61,7 @@ def check_region(code, region, ip, home=False):
         if code == 'be-bru' or home:
             check(host, '/api/v1/scan/admin/scans', ip, expected=401)
         if code == 'be':
-            check(host, '/nl', ip, contents=b'<html lang="nl">')
+            check(host, '/nl', ip, contents=b'<html lang="nl"')
             check(host, '/en', ip, contents=title)
         return None
     except (ValueError, subprocess.CalledProcessError) as error:

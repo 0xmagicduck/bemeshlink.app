@@ -39,7 +39,7 @@
     return "#" + view + (q.toString() ? "?" + q : "");
   }
   function syncLanguage() {
-    for (const language of document.querySelectorAll("#language, .menu-language")) language.hash = location.hash.replace(/^#/, "");
+    for (const language of document.querySelectorAll(".language, .menu-language")) language.hash = location.hash.replace(/^#/, "");
   }
   // keep a view's own state (filters, sort, layers) in the URL without a new history entry
   function setParams(patch) {

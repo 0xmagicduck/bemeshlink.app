@@ -63,7 +63,7 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 |---|---|
 | ajouter ou corriger une source de paquets | `meshinsight/sources/`, `decoder.py`, `store.py` |
 | changer un modèle (vivacité, signal, radio, topologie…) | le module dédié (`resolve.py`, `signal.py`, `radio.py`, `graph.py`…) puis `analysis.py` qui assemble le rapport |
-| modifier le tableau de bord | `meshinsight/web/` (`index.html`, `js/NN-*.js`, `style.css`, `fr.json`) et `render.py` |
+| modifier le tableau de bord | `meshinsight/web/` (`index.html`, `js/NN-*.js`, `style.css`, `fr.json`, `nl.json`) et `render.py` |
 | modifier l'API ou le MCP | `meshinsight/api.py`, `meshinsight/mcp.py` |
 | ajouter une sous-commande | `meshinsight/cli.py` |
 | toucher à la production | `deploy/digitalocean/` (voir son README) |
@@ -87,7 +87,7 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 - Deux espaces, `camelCase` pour les fonctions, JavaScript « vanilla » sans framework ni étape de build.
 - `render.py` concatène `web/js/*.js` **dans l'ordre des noms de fichiers**, à l'intérieur d'une seule fonction en mode strict : le préfixe numérique (`00-core.js`, `20-map.js`, `99-main.js`…) fixe l'ordre de chargement, et tous les modules partagent la même portée. Pas de modules ES, pas d'`import`.
 - La page doit rester **autonome** : un seul fichier HTML avec CSS, JS, données et Leaflet intégrés. Aucune ressource externe, à part les tuiles OpenStreetMap.
-- Toute chaîne visible passe par `tr(...)` et sa traduction française va dans `web/fr.json`. `tests/test_i18n.py` échoue si une chaîne n'a pas de traduction ou si `fr.json` contient une clé morte.
+- Toute chaîne visible passe par `tr(...)` et ses traductions française et néerlandaise vont dans `web/fr.json` et `web/nl.json`. `tests/test_i18n.py` échoue si une chaîne n'a pas de traduction, si `fr.json` contient une clé morte ou si `nl.json` n'a pas exactement les mêmes clés.
 - La page doit fonctionner en thème clair et sombre, sur mobile et au clavier.
 
 ### Fichiers
@@ -171,7 +171,7 @@ Le mainteneur relit, demande des changements au besoin, puis fusionne. La branch
 - Les chiffres publiés changent-ils ? Si oui, la PR le dit et donne une mesure.
 - Le rapport garde-t-il ses champs existants ?
 - Le cœur reste-t-il en bibliothèque standard ?
-- Les chaînes visibles sont-elles traduites dans `fr.json` ?
+- Les chaînes visibles sont-elles traduites dans `fr.json` et `nl.json` ?
 - La page reste-t-elle autonome et sans ressource externe ?
 - Aucune donnée locale (`data/`, `site/`, `config.json`, `.env`, état Terraform) n'est commitée ?
 

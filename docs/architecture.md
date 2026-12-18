@@ -128,6 +128,7 @@ web/js/00-core.js       données, tr(), utilitaires partagés
 web/js/10-…  → 99-main.js   un module par vue, concaténés dans l'ordre des noms
 web/style.css           thèmes clair et sombre
 web/fr.json             traductions françaises (langue par défaut)
+web/nl.json             traductions néerlandaises (index.nl.html), mêmes clés que fr.json
 web/vendor/             Leaflet 1.9.4 (vérifié par empreinte SRI)
 web/sw.js, manifest*    PWA hors ligne
 web/api.*, belgium.*    page API et annuaire belge
@@ -140,7 +141,7 @@ web/scan-viewer.*       visualiseur privé des marches (carte, vue 3D WebGL2), b
 
 1. créez `web/js/6X-ma-vue.js` avec un préfixe qui le place après ses dépendances ;
 2. ajoutez le bouton d'onglet (`data-tab`) et sa `<section class="panel" id="tab-…">` dans `web/index.html`, puis enregistrez la vue dans `VIEWS` et `ROUTES` de `40-router.js` (et dans `EXPERT_ONLY` si elle n'existe qu'en mode Expert) ;
-3. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `web/fr.json` ;
+3. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `web/fr.json` et `web/nl.json` ;
 4. lancez `python3 -m unittest tests.test_i18n tests.test_report_v2`, puis `analyze --out site` pour vérifier la page dans un navigateur, en thème clair et sombre.
 
 ## Déploiements

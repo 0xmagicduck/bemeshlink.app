@@ -77,7 +77,7 @@ def publish(out: Path):
                           + (f"<ul>{members}</ul>" if members else "") + "</section>")
         values = {**{key.upper(): html.escape(value) for key, value in COPY[lang].items()},
                   **assets, "LANG": lang, "SELF": ROUTES[lang], "COUNTRY": REGIONS["be"][lang],
-                  "NATIONAL_URL": "/index.en.html" if lang == "en" else "/index.html",
+                  "NATIONAL_URL": {"en": "/index.en.html", "nl": "/index.nl.html"}.get(lang, "/index.html"),
                   "DIRECTORY": "".join(groups),
                   **{f"{other.upper()}_CURRENT": 'aria-current="page"' if lang == other else "" for other in ROUTES}}
         target = out / name

@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 from deploy.digitalocean.spaces import client
 from deploy.doks.runtime import ROOT, site
 
-PUBLIC = ('index.html', 'index.en.html', 'report.json', 'history.json', 'packets.json', 'alerts.json',
-          'manifest.webmanifest', 'manifest.en.webmanifest', 'sw.js', 'app-192.png', 'app-512.png')
+PUBLIC = ('index.html', 'index.nl.html', 'index.en.html', 'report.json', 'history.json', 'packets.json', 'alerts.json',
+          'manifest.webmanifest', 'manifest.nl.webmanifest', 'manifest.en.webmanifest', 'sw.js', 'app-192.png', 'app-512.png')
 ASSETS = ('data/belgium-landscape.json.gz', 'data/brussels-clutter.json', 'data/archived.json',
           'models/egoblur/ego_blur_face_gen2.jit', 'models/egoblur/ego_blur_lp_gen2.jit', 'mqtt/mosquitto.db')
 

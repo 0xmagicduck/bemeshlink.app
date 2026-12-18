@@ -181,7 +181,7 @@
   const gridCorners = (south, west, north, east) => [[west, north], [east, north], [east, south], [west, south]];
   // ---------------------------------------------------------------- MapLibre style
   function vectorBase(C) {
-    const name = french ? ["coalesce", ["get", "name:fr"], ["get", "name"]] : ["coalesce", ["get", "name:en"], ["get", "name"]];
+    const name = ["coalesce", ["get", "name:" + locale.slice(0, 2)], ["get", "name"]];
     return [
       { id: "earth", type: "fill", source: "base", "source-layer": "earth", paint: { "fill-color": C.paper } },
       { id: "urban", type: "fill", source: "base", "source-layer": "landuse", filter: ["in", ["get", "kind"], ["literal", ["residential", "urban_area", "industrial", "commercial"]]],
