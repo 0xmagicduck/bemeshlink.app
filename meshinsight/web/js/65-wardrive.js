@@ -72,12 +72,14 @@
     const map = newMap(host, { preferCanvas: true });
     WMAP = map;
     const reg = D.meta.region;
-    const goRegion = () => map.fitBounds(L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2300), { padding: [10, 10] });
+    // the region's own border when it has one, else the analysis circle
+    const edge = (reg.outline ? L.polyline(reg.outline, { color: cssv("--s1"), weight: 1.2, dashArray: "4 4", interactive: false })
+      : L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), weight: 1.2, dashArray: "4 4", fill: false, interactive: false })).addTo(map);
+    const goRegion = () => map.fitBounds(reg.outline ? edge.getBounds() : L.latLng(reg.lat, reg.lon).toBounds(reg.radius_km * 2300), { padding: [10, 10] });
     map.setView([reg.lat, reg.lon], 10);
     fitWhenVisible(map, goRegion);
     homeControl(map, goRegion);
     addTiles(map, host);
-    L.circle([reg.lat, reg.lon], { radius: reg.radius_km * 1000, color: cssv("--s1"), weight: 1.2, dashArray: "4 4", fill: false, interactive: false }).addTo(map);
     const layer = L.layerGroup().addTo(map);
     const cells = W.cells || { rows: [], step_m: 300 };
     const ring = $("#wd-ring").value === "calibrated" ? 5 : 4;
@@ -171,6 +173,7 @@
     wdRender();
     if (!W.ok) {
       $("#wd-kpis").innerHTML = "";
+      $("#wd-kpis-x").innerHTML = "";
       $("#wd-body").innerHTML = `<div class="card"><p class="muted">${esc(WD_REASON[W.reason] || W.reason || "")}</p></div>`;
       return;
     }
@@ -179,6 +182,9 @@
     $("#wd-kpis").innerHTML = kpiHtml([
       [tr("Pings in the region"), compact(T.n || 0), tr`over ${W.days} days · ${W.contributors} contributor(s) · last ${days(W.last_ts)}`],
       [tr("Answered by a repeater"), pct(T.n ? T.success / T.n : NaN), tr`the model expected ${pct(S.model?.predicted)}`],
+    ]);
+    // the calibration figures: Expert mode only (the element is hidden in Simple)
+    $("#wd-kpis-x").innerHTML = kpiHtml([
       [tr("Handheld in the street"), `${fmtS(C.fitted_offset_db, 1)} dB`, tr`fitted on the pings (± ${fmt(C.se_db, 1)} dB), against ${fmtS(W.assumed_db, 0)} dB assumed · ${WD_CAL[C.reason] || C.reason}`
         + (C.external_shift_db != null ? " · " + tr`external antenna ${fmtS(W.assumed_db + C.external_shift_db, 1)} dB` : "")],
       [tr("Log loss, squares left out"), cv ? `${fmt(cv.model.log_loss, 3)} → ${fmt(cv.calibrated.log_loss, 3)}` : "—", tr("model as assumed → corrected")],

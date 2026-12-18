@@ -416,6 +416,23 @@ class TestLiveJs(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertFalse(errors.exists(), errors.read_text() if errors.exists() else "")
 
+    def test_heard_pick_skips_retired_and_flags_shared_names(self):
+        script = """
+const fs = require("fs");
+const D = { nodes: [
+  { pk: "aa11", name: "BE-X-R3", status: "retired" }, { pk: "bb22", name: "BE-X-R3", status: "up" },
+  { pk: "cc33", name: "BE-Y", status: "up" }, { pk: "dd44", name: "BE-Y", status: "down" },
+  { pk: "ee55aa11", name: "Old", status: "retired" }] };
+const pick = new Function("D", "searchKey", fs.readFileSync(process.argv[1], "utf8") + "; return heardPick;")(
+  D, (s) => String(s).toLowerCase());
+console.log(JSON.stringify([pick("be-x-r3"), pick("BE-Y"), pick("nothing"), pick("ee55aa11")]));
+"""
+        run = subprocess.run([NODE, "-e", script, str(ROOT / "meshinsight/web/js/54-heard.js")],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        # a retired namesake is ignored, two live namesakes are ambiguous, keys still reach retired nodes
+        self.assertEqual(json.loads(run.stdout), ["bb22", False, None, "ee55aa11"])
+
 
 if __name__ == "__main__":
     unittest.main()
