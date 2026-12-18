@@ -4,6 +4,10 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.60.3 — Tableau de bord : la carte principale s'affiche de nouveau
+
+- Le fond PMTiles déclarait ses polices avec une adresse où `{fontstack}` et `{range}` étaient encodés (`%7B…%7D`). MapLibre refusait tout le style et la carte restait vide sur l'accueil, la vue « Carte » et la vue « Répéteurs ».
+
 ## 2.60.2 — Modèle radio : sondes « succès seulement » écartées, filtre de plausibilité complété
 
 - Wardriving : certaines installations de MeshMapper n'envoient jamais les découvertes restées sans réponse. Leur journée se lit alors comme 100 % de réussite, avec des pauses de deux ou trois périodes à la place des échecs. `wardrive.success_only` repère ces journées (aucun échec envoyé et plus de 10 % de pauses anormales) et `wardrive.probes` les écarte des résultats : validation prospective, décalage des portables, champ de correction et liens de rue de la couche apprise. Sur l'instance nationale au 18 décembre : 475 découvertes sur 1 530, et un taux de réussite réel de 50 % au lieu de 72 %. Le rapport les compte dans `wardrive.counts.success_only`.

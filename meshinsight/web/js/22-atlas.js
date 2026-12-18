@@ -254,7 +254,7 @@
         paint: { "circle-radius": 6, "circle-color": C.ink, "circle-stroke-color": C.paper, "circle-stroke-width": 2.5 } },
     );
     const style = { version: 8, sources, layers };
-    if (ATLAS.base === "vector") style.glyphs = new URL("tiles/fonts/{fontstack}/{range}.pbf", location.href).href;
+    if (ATLAS.base === "vector") style.glyphs = new URL("tiles/fonts/", location.href).href + "{fontstack}/{range}.pbf";  // URL() would encode the braces
     return style;
   }
   // ---------------------------------------------------------------- ripples (WebGL)
