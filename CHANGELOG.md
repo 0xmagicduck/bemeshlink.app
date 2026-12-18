@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.67.0 — Vivacité : tout l'historique de chaque répéteur, alerte à 1 % pour les répéteurs clés
+
+- Vivacité : le statut en service n'apprend plus seulement sur la fenêtre de 24 h. Les silences de chaque répéteur sont relus dans tout son historique stocké (`hourly`, une ligne par heure suivie, jamais purgée) ; la probabilité d'un silence aussi long retient la plus grande des deux estimations, fenêtre et historique. Un répéteur qui se tait chaque nuit reste en service la nuit ; un répéteur toujours actif reste signalé.
+- Un répéteur silencieux pendant toute la fenêtre reste jugé sur ses relais passés (statut en panne, silence réel affiché) au lieu de passer « idle » ou « retired » et de sortir des alertes de panne au bout d'un jour. Il n'est retiré qu'après 30 jours sans relais ni annonce.
+- Alertes : « Silence inhabituel sur répéteur clé » pour le quart le plus important des répéteurs dès que P(en service) ≤ 0,99, après au moins 15 minutes de silence (push et tableau de bord).
+
 ## 2.66.0 — Score : moins dépendant des observateurs, congestion mesurée sur le canal ; wardriving : où mesurer en priorité
 
 - Contrôle de représentativité : le même réseau est rescoré avec six moitiés aléatoires des observateurs (magasin national, carte de couverture et fiabilité exclues). Un pilier représentatif ne doit pas bouger. Avant : la vivacité tenait (± 0,6 point), la résilience perdait 4,5 points, le pilier RF allait de 58,6 à 72,8 pour une fourchette publiée de ± 2,5, et la congestion valait 100 partout.
