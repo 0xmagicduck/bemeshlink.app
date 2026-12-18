@@ -62,6 +62,22 @@ VALIDATION_MAX = 400      # packets of the built-in validation (2-3 byte hops tr
 EDGE_MIN_W = 2.0          # expected packets for a link to count in topology
 PATH_MEMORY_S = 7 * 86400.0   # the path count also takes a link last seen this long ago at most
 STREET_OFFSET_SE_DB = 4.0  # error of a street offset no ping has checked: the pings moved the national one by 3.8 dB
+
+
+def street_offset_error(cal: dict | None) -> tuple[float, str]:
+    """(standard error in dB, basis) of the street handheld's offset behind the coverage map.
+    "fitted": the pings' correction is applied, with its own error. "checked": a correction was
+    fitted and left aside (it does not predict the squares left out better), so the assumed
+    offset is off by that shift, itself known to its error: on 18 December 2026 in production,
+    +1.3 dB +- 1.6, where the pillar still published the 4 dB of an offset nobody had checked.
+    "assumed": no fit, or one that says less than the assumption."""
+    cal = cal or {}
+    se = cal.get("se_db")
+    if se and cal.get("applied"):
+        return se, "fitted"
+    if se and cal.get("shift_db") is not None and (off := math.hypot(cal["shift_db"], se)) < STREET_OFFSET_SE_DB:
+        return off, "checked"
+    return STREET_OFFSET_SE_DB, "assumed"
 CHANNEL_KM = 15.0         # without a channel model, a repeater takes the load heard by an observer this near
 CHANNEL_MIN_R = 0.7       # the model stands in for that rule only when it follows the measures this well
 # Error of the modelled channel load of one province, beside the scale every area shares, as a
@@ -2647,12 +2663,12 @@ class Analyzer:
             # assumed. Moved by that much, every cell moves on the logit scale.
             # shortcut: slope 1.702 / spread, the logistic reading of the normal link curve; point
             # evaluations give a fifth more (the sectors add up), so the range is a little narrow.
-            cal = (self.wardrive or {}).get("calibration") or {}
-            se = cal["se_db"] if cal.get("applied") and cal.get("se_db") else STREET_OFFSET_SE_DB
+            se, basis = street_offset_error((self.wardrive or {}).get("calibration"))
             tau = (cov.get("learned") or {}).get("tau") or self.radio["model"]["tau"]
             shift = H.Z90 * se * 1.702 / math.hypot(tau, cov["sigma_db"], cov["devices"]["street"]["spread_db"])
             moved = COV.shift_grid(raw, -shift), COV.shift_grid(raw, shift)
             cov["street_offset_se_db"] = _r(se, 2)       # published with the map (the report holds this dict)
+            cov["street_offset_basis"] = basis
             for a in parent:
                 rings = [list(ring) for ring in (self.region_outline() if a == root else belgian_outline(a))]
                 mask = COV.inside_mask(grid, rings) if rings else None
@@ -2745,11 +2761,17 @@ class Analyzer:
                     if checked is not None else "")
         street_se = (self.coverage or {}).get("street_offset_se_db")
         if street_se is not None:
-            fitted = ((self.wardrive or {}).get("calibration") or {}).get("applied")
+            basis = self.coverage.get("street_offset_basis")
             field += (f" The range is what ± {street_se:.1f} dB on the street handheld's offset changes: "
-                      + ("it is fitted on the pings." if fitted else "it is an assumption until pings check it."))
+                      + {"fitted": "it is fitted on the pings.",
+                         "checked": "the pings put the assumed offset that close; their correction is left aside, "
+                                    "it does not predict the squares left out better."}.get(
+                             basis, "it is an assumption until pings check it."))
             field_fr += (f" La fourchette est ce que change ± {street_se:.1f}".replace(".", ",") + " dB sur l’écart d’un portable dans la rue : "
-                         + ("il est ajusté sur les pings." if fitted else "c’est une hypothèse tant que des pings ne la vérifient pas."))
+                         + {"fitted": "il est ajusté sur les pings.",
+                            "checked": "les pings situent l’écart supposé à cette distance ; leur correction est laissée de côté, "
+                                       "elle ne prédit pas mieux les carrés mis à part."}.get(
+                                basis, "c’est une hypothèse tant que des pings ne la vérifient pas."))
         busy, fit = sorted(self.channel.values()), self.channel_fit
         busy_fr = [f"{x * 100:.1f}".replace(".", ",") for x in (statistics.median(busy), busy[-1])] if busy else None
         def P(key, name, detail, inputs, detail_fr):

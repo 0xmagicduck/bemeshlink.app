@@ -427,6 +427,17 @@ class TestSurvey(unittest.TestCase):
         self.assertEqual((out["measured_squares"], out["measured_share"]), (1, round(1000 / 7000, 4)))
         self.assertEqual(out["targets"][0][2], 900)
 
+    def test_pings_that_confirm_the_assumed_street_offset_narrow_its_error(self):
+        from meshinsight.analysis import street_offset_error
+        self.assertEqual(street_offset_error(None), (4.0, "assumed"))
+        self.assertEqual(street_offset_error({"applied": True, "se_db": 1.18, "shift_db": 3.8}), (1.18, "fitted"))
+        # fitted and left aside: the assumed offset is off by the shift, known to its error
+        se, basis = street_offset_error({"applied": False, "se_db": 1.61, "shift_db": 1.34, "reason": "no-gain"})
+        self.assertEqual((round(se, 2), basis), (2.09, "checked"))
+        # a fit that says less than the assumption, or none (too few pings), leaves the assumption
+        self.assertEqual(street_offset_error({"applied": False, "se_db": 3.0, "shift_db": 5.0}), (4.0, "assumed"))
+        self.assertEqual(street_offset_error({"applied": False, "reason": "too-few", "se_db": None, "shift_db": None}), (4.0, "assumed"))
+
     def test_an_instance_that_takes_uploads_publishes_the_survey_before_the_first_ping(self):
         from meshinsight.analysis import Analyzer
         from tests.test_scenarios import T_END, cfg, make_store

@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.67.1 — Score : la fourchette de la couverture tient compte des pings qui confirment l'écart de rue
+
+- Constat en production le 18 décembre, au premier calcul de la 2.66 : score 65,7 [52,9 ; 73,2], couverture 15,0 [4,7 ; 25,3]. La correction tirée des pings n'était pas appliquée ce soir-là (elle ne prédisait pas mieux les carrés mis à part), et le pilier retombait sur les ± 4 dB d'un écart de rue que personne n'aurait vérifié. Or les pings le situaient : +1,3 dB ± 1,6 par rapport à l'écart supposé.
+- Une correction ajustée puis laissée de côté compte maintenant (`street_offset_error`, `coverage.street_offset_basis` = `checked`) : l'écart supposé est faux de ce décalage, lui-même connu à son erreur près, soit ± 2,1 dB ce soir-là. Sans ajustement, ou si l'ajustement en dit moins que l'hypothèse, les ± 4 dB restent (`assumed`) ; une correction appliquée garde sa propre erreur (`fitted`).
+- Le texte du pilier dit lequel des trois cas s'applique.
+
 ## 2.67.0 — Vivacité : tout l'historique de chaque répéteur, alerte à 1 % pour les répéteurs clés
 
 - Vivacité : le statut en service n'apprend plus seulement sur la fenêtre de 24 h. Les silences de chaque répéteur sont relus dans tout son historique stocké (`hourly`, une ligne par heure suivie, jamais purgée) ; la probabilité d'un silence aussi long retient la plus grande des deux estimations, fenêtre et historique. Un répéteur qui se tait chaque nuit reste en service la nuit ; un répéteur toujours actif reste signalé.
