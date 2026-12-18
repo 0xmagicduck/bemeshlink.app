@@ -8,8 +8,8 @@ Procrastinate fournit les files, les verrous, la concurrence et les signaux de v
 
 ### Préparer le coordinateur maison
 
-- Utiliser la base PostgreSQL DigitalOcean existante avec le DSN de l’origine et TLS `verify-full`. Les workers ne reçoivent aucun DSN. Employer un Space **privé dédié** avec une clé limitée à ce Space, puis renseigner les variables de [coordinator.env.example](coordinator.env.example) dans le `runtime.env` de l’origine.
-- Créer le schéma avec `python -m meshinsight.compute migrate` dans l’image de l’origine. Pour le faire avant activation, lancer l’image ponctuellement avec le même `runtime.env` et le certificat PostgreSQL monté au chemin du DSN. L’option `BEMESH_COMPUTE_SQLITE` accepte un fichier sur une partition persistante pour une répétition locale.
+- Utiliser la base PostgreSQL locale de l’origine (`MESHINSIGHT_POSTGRES_DSN`, `127.0.0.1`, `sslmode=disable`). Les workers ne reçoivent aucun DSN. Employer un bucket **privé dédié** avec une clé limitée à ce Space, puis renseigner les variables de [coordinator.env.example](coordinator.env.example) dans le `runtime.env` de l’origine.
+- Créer le schéma avec `python -m meshinsight.compute migrate` dans l’image de l’origine. Pour le faire avant activation, lancer l’image ponctuellement avec le même `runtime.env` et le réseau de l’hôte. L’option `BEMESH_COMPUTE_SQLITE` accepte un fichier sur une partition persistante pour une répétition locale.
 - Générer le secret propriétaire avec `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Activer `BEMESH_COMPUTE_ENABLED=1` et indiquer le domaine dédié dans `BEMESH_COMPUTE_WORKER_HOST`. Le serveur refuse le démarrage du pilote si son API écoute hors boucle locale.
 - Ajouter le domaine dédié au tunnel Cloudflare de l’origine et le faire pointer sur `http://127.0.0.1:8780`, avec le nom public conservé dans `Host`. Caddy ne sert que `/api/compute/v1/*` sur ce domaine. Sur le domaine du site, `/admin` demande le login HTTP Basic `owner` et le secret configuré. Si le propriétaire utilise Cloudflare Access, limiter aussi `/admin` et `/admin/*` à son identité. Vérifier la redirection HTTP vers HTTPS et le contournement du cache sur les routes privées.
 - Depuis la 2.47, il n’y a plus d’invitation : ouvrir le mode bénévole dans `/admin`, puis installer les workers avec `curl -fsSL https://bemeshlink.app/worker-install | sh`, qui s’inscrit seul (voir [COMMUNITY.md](COMMUNITY.md)). Le mode bénévole s’ouvre et se ferme uniquement par action du propriétaire.
@@ -34,7 +34,7 @@ Le profil GPU expérimental utilise le même lot de contrôle avec CuPy. Constru
 
 ### Soumettre un instantané et contrôler le résultat
 
-Lancer depuis l’origine, avec les variables du coordinateur et le rapport national déjà publié sur cet hôte.
+Lancer dans le conteneur de l’origine (`docker exec -it brumesh-origin sh`), qui porte les variables du coordinateur et le rapport national publié.
 
 ```sh
 report=/srv/brumesh/regions/be/site/report.json

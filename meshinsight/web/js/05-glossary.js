@@ -24,7 +24,7 @@
     idle: tr("Announces itself (adverts) but no relayed message from it has been seen."),
     retired: tr("No sign of life for 72 hours or more: switched off, moved or renamed."),
   };
-  const term = (key, label) => `<button type="button" class="term" data-term="${key}" aria-label="${esc(tr`${label}: definition`)}">${esc(label)}</button>`;
+  const term = (key, label) => `<button type="button" class="term" data-term="${key}" aria-expanded="false" aria-label="${esc(tr`${label}: definition`)}">${esc(label)}</button>`;
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest?.(".term");
     if (!b) return;
@@ -33,6 +33,12 @@
     const [name, text] = GLOSSARY[b.dataset.term] || [b.textContent, ""];
     if (pinned === b) { hideTip(); return; }
     const r = b.getBoundingClientRect();
-    showTip({ clientX: r.left, clientY: r.bottom - 6 }, `<b>${esc(name)}</b><div>${esc(text)}</div>`);
+    hideTip();   // un-expands a term pinned before
+    tip.setAttribute("aria-live", "polite");
+    const html = `<b>${esc(name)}</b><div>${esc(text)}</div>`;
+    showTip({ clientX: r.left, clientY: r.bottom - 6 }, html);
+    b.setAttribute("aria-expanded", "true");
     pinned = b;
+    // a live region that appears with its content stays silent: write it again once it is in the tree
+    setTimeout(() => { if (pinned === b) tip.innerHTML = html; }, 100);
   });

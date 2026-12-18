@@ -21,7 +21,7 @@ WORKER = "/api/compute/v1"
 HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';"
-                               " font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                               " font-src 'self' data:; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
 }

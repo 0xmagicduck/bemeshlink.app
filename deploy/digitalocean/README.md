@@ -1,8 +1,10 @@
 # BruMesh Insight sur DigitalOcean
 
+> Historique : la production n’utilise plus DigitalOcean depuis la 2.56.1 ; elle tourne sur le serveur maison, voir [deploy/home/README.md](../home/README.md). Le Droplet, Terraform et les unités systemd décrits ici ne servent plus. Restent utilisés : `mesh.caddy`, `regions.py`, `spaces.py` et `check.py` (copiés dans l’image de l’origine), les applications Modal `modal_learned.py` et `modal_scan.py`, et les fichiers du pilote de scan (`scan-cors.xml`, `scan-lifecycle.xml`, `scan-config.example.json`).
+
 La migration de l’origine maison vers DOKS et sa procédure de bascule sont décrites dans le [guide Kubernetes](../doks/README.md).
 
-Le site public est [brumesh.bemeshlink.app](https://brumesh.bemeshlink.app). Le fichier Terraform décrit un Droplet Ubuntu 24.04 à Amsterdam avec 4 vCPU et 8 Gio de mémoire, une IP réservée, un pare-feu, un volume ext4 de 50 Gio et le Space privé versionné `brumesh-arborisis-history`. Caddy gère le certificat HTTPS. Le pare-feu ouvre HTTP et HTTPS et limite SSH au CIDR d'administration fourni à Terraform.
+Le site public était [brumesh.bemeshlink.app](https://brumesh.bemeshlink.app). Le fichier Terraform décrit un Droplet Ubuntu 24.04 à Amsterdam avec 4 vCPU et 8 Gio de mémoire, une IP réservée, un pare-feu, un volume ext4 de 50 Gio et le Space privé versionné `brumesh-arborisis-history`. Caddy gère le certificat HTTPS. Le pare-feu ouvre HTTP et HTTPS et limite SSH au CIDR d'administration fourni à Terraform.
 
 ## Collecte et historique
 

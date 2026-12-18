@@ -106,6 +106,7 @@
     const covers = [...document.querySelectorAll(".panel.active .instruments > :not([hidden])")];
     if ($(".dashboard-shell").dataset.surface === "dock") covers.push($("#workspace"));
     if (drawer.open) covers.push(drawer);
+    covers.push($("#atlas-legend"));   // hidden on narrow screens: a zero box, skipped below
     for (const el of covers) {
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) continue;
@@ -601,7 +602,7 @@
     for (const f of [...data.nodes.features].sort((a, b) => a.properties.z - b.properties.z)) {
       const n = NODES.get(f.properties.pk), s = st(n.status);
       const icon = L.divIcon({ className: "mi-node", html: shapeSvg(s.shape, cssv(s.color), false, 14), iconSize: [14, 14], iconAnchor: [7, 7] });
-      const marker = L.marker([n.lat, n.lon], { icon, keyboard: true, title: `${n.name} · ${s.label}` });
+      const marker = L.marker([n.lat, n.lon], { icon, keyboard: false, title: `${n.name} · ${s.label}` });
       marker.bindTooltip(nodeTip(n), { className: "mi-tip", direction: "top", offset: [0, -8] });
       bindNodeMarker(marker, n).addTo(n.source === "predicted" ? g.estimated : g.nodes);
     }

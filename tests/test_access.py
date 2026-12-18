@@ -14,7 +14,7 @@ from unittest.mock import patch
 from meshinsight.alerts import Push, active_alerts, alert_snapshot, failing_repeaters, watch_message
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
 from meshinsight.mcp import serve_stdio
-from meshinsight.render import render, render_api, theme_css
+from meshinsight.render import render, render_404, render_api, theme_css
 
 
 def report():
@@ -39,6 +39,7 @@ class TestPublishedAccess(unittest.TestCase):
 
     def test_api_filters_details_and_refresh(self):
         self.assertIn("/api/v1/nodes/{id}", openapi()["paths"])
+        self.assertIn("/api/v1/bemesh", openapi()["paths"])   # report["bemesh"] was missing from the API
         first = section_data(self.snapshot, "nodes", {"limit": 1})["data"]
         self.assertEqual(first["items"][0]["pk"], "a1")
         self.assertEqual(first["next_offset"], 1)
@@ -278,11 +279,16 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertIn("Copier le prompt", french)
         self.assertIn("Set up in ChatGPT", english)
         self.assertNotRegex(french, r"__[A-Z_]+__")
+        self.assertIn('<link rel="canonical" href="https://bemeshlink.app/api.html">', french)
+        self.assertIn('<link rel="alternate" hreflang="en" href="https://bemeshlink.app/api.en.html">', french)
+        self.assertNotIn('rel="canonical"', english)  # no published origin: a relative alternate only
+        self.assertIn('<link rel="alternate" hreflang="fr" href="api.html">', english)
+        self.assertIn('aria-label="FR – Français">FR</a>', english)
 
     def test_national_dashboard_links_to_scans_and_its_canonical_address(self):
         value = report()
         value["meta"]["sources"] = []
-        value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", brand="Mesh Belgique")
+        value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", name_nl="België", brand="Mesh Belgique")
         for lang, suffix, page_name, label in (("fr", "", "scan.html", "Scan de rue"),
                                                 ("nl", "nl", "scan.en.html", "Straatscan"),
                                                 ("en", "en", "scan.en.html", "Street scan")):
@@ -290,7 +296,19 @@ class TestPublishedAccess(unittest.TestCase):
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
             self.assertIn(f'<link rel="canonical" href="https://bemeshlink.app/{suffix}">', page)
+            self.assertIn(f'<meta property="og:url" content="https://bemeshlink.app/{suffix}">', page)
+            for code, path_suffix in (("fr", ""), ("nl", "nl"), ("en", "en"), ("x-default", "")):
+                self.assertIn(f'<link rel="alternate" hreflang="{code}" href="https://bemeshlink.app/{path_suffix}">', page)
             self.assertIn(f'<a href="{page_name}">{label}</a>', page)
+            if lang == "nl":
+                self.assertIn("<title>Mesh Belgique · Kaart en gezondheid van het MeshCore-netwerk · België</title>", page)
+
+    def test_not_found_page_is_self_contained_and_links_home(self):
+        page = render_404("Mesh <Belgique>")
+        for path in ("", "nl", "en"):
+            self.assertIn(f'href="https://bemeshlink.app/{path}"', page)
+        self.assertIn("Mesh &lt;Belgique&gt;", page)
+        self.assertNotIn("<link rel=\"stylesheet\"", page)
 
     def test_theme_embeds_the_font_and_chirp_palette(self):
         css = theme_css()
@@ -319,6 +337,8 @@ class TestPublishedAccess(unittest.TestCase):
                          "Moris est probablement en panne (silence depuis 5,2 h).")
         self.assertEqual(watch_message({**value["nodes"][0], "status": "down", "gap_h": 0.05}, "en"),
                          "Moris is down (silent for 3 min).")
+        self.assertEqual(watch_message(value["nodes"][0], "nl"),
+                         "Moris is waarschijnlijk uitgevallen (stil sinds 5,2 h).")
 
     def test_an_area_whose_health_drops_raises_an_alert_on_the_regions_view(self):
         value = report()
@@ -390,6 +410,9 @@ class TestPublishedAccess(unittest.TestCase):
         with closing(push.connect()) as db:
             row = db.execute("SELECT lang, watch FROM subscriptions").fetchone()
         self.assertEqual((row[0], json.loads(row[1])), ("fr", ["a1", "b2"]))
+        push.change({**changed, "lang": "nl"}, self.snapshot)
+        with closing(push.connect()) as db:
+            self.assertEqual(db.execute("SELECT lang FROM subscriptions").fetchone()[0], "nl")
         push.change({**value, "watch": []}, self.snapshot)
         with closing(push.connect()) as db:
             row = db.execute("SELECT watch FROM subscriptions").fetchone()

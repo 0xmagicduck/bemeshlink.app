@@ -2,7 +2,7 @@
 
 ## Versions maintenues
 
-Seule la dernière version de `main` est maintenue. C'est elle qui tourne sur GitHub Pages et en production ([bemeshlink.app](https://bemeshlink.app)). Les corrections ne sont pas reportées sur les versions précédentes.
+Seule la dernière version de `main` est maintenue. C'est elle qui tourne en production ([bemeshlink.app](https://bemeshlink.app)). Les corrections ne sont pas reportées sur les versions précédentes.
 
 ## Signaler une vulnérabilité
 
@@ -12,7 +12,7 @@ Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis 
 
 Indiquez si possible :
 
-- le composant concerné (API, serveur MCP, envois de wardriving, tableau de bord, déploiement) ;
+- le composant concerné (API, serveur MCP, envois de wardriving, tableau de bord, idées et bugs, calcul communautaire, déploiement) ;
 - la version (`meta.version` dans `report.json` ou `/api/v1/meta`) ;
 - les étapes pour reproduire et l'impact constaté.
 
@@ -26,7 +26,10 @@ Sont concernés en particulier :
 - le serveur MCP sur stdio (`meshinsight/mcp.py`) ;
 - le décodage de paquets venant de sources non fiables (`decoder.py`, `sources/`) ;
 - le rendu du tableau de bord : injection HTML ou script à partir de noms de nœuds ou de champs d'annonces ;
-- les fichiers de déploiement (`deploy/`) : configuration Caddy, unités systemd, scripts d'installation.
+- la page « Idées et bugs » (`meshinsight/feedback.py`, `/idees`, `/ideas`, `/api/v1/feedback`) : écritures anonymes, votes, jeton du propriétaire ;
+- le calcul communautaire (`meshinsight/compute/`) : coordinateur, API des workers, administration `/admin` ;
+- le pilote « Scan de rue » (`meshinsight/scan.py`) : URL présignées d'envoi des photos ;
+- les fichiers de déploiement : `deploy/home/` (`start.sh`, stockage PostgreSQL et Garage) et ce qu'il reprend des anciens dossiers (configuration Caddy `deploy/digitalocean/mesh.caddy`, `deploy/doks/runtime.py`, `Dockerfile`).
 
 Ne sont pas concernés :
 
@@ -37,6 +40,6 @@ Ne sont pas concernés :
 ## Bonnes pratiques pour les contributeurs
 
 - Ne commitez jamais de secrets : `.env`, `config.json`, clés VAPID, clés de wardriving, état Terraform (`*.tfstate`, `*.tfplan`).
-- Les secrets de production vivent sur le serveur (`/etc/brumesh/*.env`), jamais dans le dépôt.
+- Les secrets de production vivent sur le serveur maison (`runtime.env` sous `~/.local/share/brumesh-home`), jamais dans le dépôt.
 - Toute donnée venant d'un paquet, d'une annonce ou d'une source externe est hostile par défaut : échappez-la avant de l'afficher (`esc()` côté tableau de bord, `html.escape` côté Python).
 - Le serveur ne journalise pas les paramètres de requête qui contiennent une position (`/api/v1/reach`). Gardez cette propriété.

@@ -11,8 +11,12 @@
     const C = planContext(P, LIVE_EDGES);
     const { adj, region, nodes, base } = C;
     const nR = region.size, cov = P.coverage, ppl = P.unit === "people";
+    // the fine coverage map inside the border, as on the home page; the planner's coarse grid over the circle otherwise
+    const ins = D.coverage?.inside, near = ins?.people_50 != null
+      ? { share: ins.people_50, expected: ins.people_expected * ins.residents, total: ins.residents }
+      : { share: cov.people_share_50, expected: cov.people_expected, total: cov.people_total };
     $("#pl-kpis").innerHTML = kpiHtml([
-      ppl ? [tr("Residents within handheld reach"), pct(cov.people_share_50), tr`live in a cell where a handheld at street level reaches the main mesh with P ≥ 50% · expected ${fmt(cov.people_expected, 0)} of ${fmt(cov.people_total, 0)}`]
+      ppl ? [tr("Residents within handheld reach"), pct(near.share), tr`live in a cell where a handheld at street level reaches the main mesh with P ≥ 50% · expected ${fmt(near.expected, 0)} of ${fmt(near.total, 0)}`]
         : [tr("Handheld coverage"), pct(cov.share_50), tr`of the region with P(link) ≥ 50% · expected ${fmt(cov.expected_km2, 0)} of ${fmt(cov.area_km2, 0)} km²`],
       [tr("Hanging on one repeater"), `${P.base.exposed} / ${nR}`, tr("live regional repeaters in the main mesh cut off if a single repeater fails")],
       [tr("Outside the main mesh"), `${nR - P.base.in_main}`, tr("live regional repeaters with no path to the largest component")],
@@ -61,7 +65,8 @@
       linkLines(s.lat, s.lon, s.links || []);
       L.circleMarker([s.lat, s.lon], { radius: 9, color: cssv("--s1"), weight: 2.5, fill: false, interactive: false }).addTo(sel);
       const height = elevation(P.terrain, s.lat, s.lon);
-      const people = s.coverage_people === null || s.coverage_people === undefined ? "" : tr`<div><span>Residents gained (expected)</span>${fmt(s.coverage_people, 0)}</div><div><span>Residents brought above 50%</span>${fmt(s.people_50, 0)}</div>`;
+      const people = s.coverage_people === null || s.coverage_people === undefined ? "" : tr`<div><span>Residents gained (expected)</span>${fmt(s.coverage_people, 0)}</div>`
+        + (s.people_50 > 0 ? tr`<div><span>Residents brought above 50%</span>${fmt(s.people_50, 0)}</div>` : "");
       const warn = s.p_connected < A.p_join ? `<p class="muted">${tr`Less likely than not to join the main mesh from an average site: aim for ${siteDb(s.offset_p50_db)}.`}</p>` : "";
       side.innerHTML = tr`<h3>${esc(title)}</h3><p class="muted">${where(s.near)} · <span class="mono">${fmt(s.lat, 5)}, ${fmt(s.lon, 5)}</span>${height === null ? "" : ` · ${fmt(height, 0)} m`}</p>
         <div class="kv">
@@ -134,7 +139,7 @@
     const nm = (pk) => esc(nameOf(pk));
     table($("#pl-greedy"), [
       { key: "k", name: tr("Step"), num: true, html: (r) => r.k + 1 },
-      { key: "near", name: tr("Where"), html: (r) => `${where(r.near)}<div class="mono">${fmt(r.lat, 5)}, ${fmt(r.lon, 5)}</div>`, sortv: (r) => r.k },
+      { key: "near", name: tr("Where"), open: true, html: (r) => `${where(r.near)}<div class="mono">${fmt(r.lat, 5)}, ${fmt(r.lon, 5)}</div>`, sortv: (r) => r.k },
       { key: "p_connected", name: tr("P(joins)"), num: true, html: (r) => pct(r.p_connected) },
       { key: "resilience", name: tr("Resilience"), num: true, html: (r) => `${fmt(r.resilience, 1)} <span class="muted">(${fmt(r.exposed_fixed, 1)} / ${fmt(r.joined_main, 1)} / ${fmt(r.second_neighbour, 1)})</span>`, title: tr("Expected 3 × repeaters off a single point of failure + 4 × joined to the main mesh + 1 × given a second neighbour") },
       { key: "coverage_people", name: tr("Coverage"), num: true, html: (r) => (r.coverage_people === null ? "" : tr`${fmt(r.coverage_people, 0)} residents · `) + fmt(r.coverage_km2, 1) + " km²", sortv: (r) => r.coverage_people ?? r.coverage_km2 },

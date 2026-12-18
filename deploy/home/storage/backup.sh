@@ -10,12 +10,13 @@ keep_nas=${BEMESHLINK_KEEP_NAS_DAYS:-60}
 day=$(date +%Y%m%d)
 
 mountpoint -q "$local" || { echo "$local is not mounted" >&2; exit 1; }
-mkdir -p "$local/postgres" "$local/garage"
+mkdir -p "$local/postgres" "$local/garage/.deleted"
 
 docker compose -f "$storage/compose.yml" exec -T postgres \
     pg_dump -U postgres -d brumesh -Fc -Z 6 > "$local/postgres/brumesh-$day.dump.part"
 docker compose -f "$storage/compose.yml" exec -T postgres pg_restore --list < "$local/postgres/brumesh-$day.dump.part" >/dev/null
 mv "$local/postgres/brumesh-$day.dump.part" "$local/postgres/brumesh-$day.dump"
+chmod 600 "$local/postgres/"brumesh-*.dump  # private data; rsync -a carries the mode to the NAS
 find "$local/postgres" -name 'brumesh-*.dump' -mtime +"$keep_local" -delete
 
 env=$(mktemp); trap 'rm -f "$env"' EXIT
@@ -27,8 +28,11 @@ env=$(mktemp); trap 'rm -f "$env"' EXIT
 } > "$env"
 for bucket in brumesh-arborisis-history bemeshlink-compute-ams3 brumesh-arborisis-street-scan; do
     docker run --rm --network host --env-file "$env" -v "$local/garage:/backup" rclone/rclone:1 \
-        sync "g:$bucket" "/backup/$bucket" --checksum --transfers 8 -q
+        sync "g:$bucket" "/backup/$bucket" --checksum --transfers 8 -q \
+        --backup-dir "/backup/.deleted/$day/$bucket"
 done
+# Moved files keep their old mtime, so history is pruned by day folder.
+find "$local/garage/.deleted" -mindepth 1 -maxdepth 1 -type d -mtime +"$keep_local" -exec rm -rf {} +
 date +%s > "$local/last-success"
 
 # Listing the folder triggers the NFS automount; a real mount shows a different device from its parent.

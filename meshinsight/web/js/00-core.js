@@ -2,6 +2,8 @@
   let D = JSON.parse(document.getElementById("report").textContent);
   const messages = JSON.parse(document.getElementById("translations").textContent);
   const french = document.documentElement.lang === "fr";
+  // a place in the page language: name_fr / name_nl when the report carries it, else the English name
+  const placeName = (o) => o["name_" + document.documentElement.lang] || o.name;
   const locale = { fr: "fr-BE", nl: "nl-BE" }[document.documentElement.lang] || "en-GB";
   const NS = "http://www.w3.org/2000/svg";
   const $ = (s, r = document) => r.querySelector(s);
@@ -114,7 +116,12 @@
     tip.hidden = false;
     placeTip(ev.clientX, ev.clientY);
   }
-  const hideTip = () => { tip.hidden = true; pinned = null; };
+  const hideTip = () => {
+    tip.hidden = true;
+    if (pinned?.matches?.(".term")) pinned.setAttribute("aria-expanded", "false");
+    tip.removeAttribute("aria-live");   // only a glossary definition is announced, never a hover tip
+    pinned = null;
+  };
   function bindTip(el, content, onLeave) {
     el.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse" && !pinned) showTip(ev, content(ev)); });
     el.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse" && !pinned) { hideTip(); onLeave?.(); } });

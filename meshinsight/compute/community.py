@@ -36,7 +36,9 @@ CREATE INDEX IF NOT EXISTS wardrive_score_discoveries ON samples(type,received);
 FLAGS = {"workers": "BEMESH_PUBLIC_WORKERS", "wardrive": "BEMESH_WARDRIVE_RANKING"}
 PAGES = {"/workers": "workers", "/classement-calcul": "compute", "/classement-wardriving": "wardrive"}
 API = "/api/community/v1"
-ASSETS = {"/community.js": ("community.js", "text/javascript"), "/community.css": ("community.css", "text/css")}
+# /community-theme.css is not a file: render.theme_css() with the Archivo face embedded (the CSP allows data: fonts).
+ASSETS = {"/community.js": ("community.js", "text/javascript"), "/community.css": ("community.css", "text/css"),
+          "/theme.js": ("theme.js", "text/javascript"), "/community-theme.css": (None, "text/css")}
 MIN_CELLS = 3
 PERIODS = {"week", "month"}
 
@@ -294,7 +296,12 @@ class Community:
                 raise QueueError(429, "Trop de requêtes")
             if read and path in ASSETS:
                 file, content_type = ASSETS[path]
-                handler._send(200, (WEB / file).read_bytes(), content_type + "; charset=utf-8", head, headers=HEADERS)
+                if file is None:
+                    from ..render import theme_css
+                    body = theme_css().encode("utf-8")
+                else:
+                    body = (WEB / file).read_bytes()
+                handler._send(200, body, content_type + "; charset=utf-8", head, headers=HEADERS)
                 return
             if read and path in PAGES and PAGES[path] in self.boards:
                 handler._send(200, (WEB / "community.html").read_bytes(), "text/html; charset=utf-8", head, headers=HEADERS)
@@ -325,5 +332,7 @@ class Community:
             handler._respond(200, data, head, headers=HEADERS)
         except QueueError as exc:
             handler._respond(exc.status, {"error": str(exc)}, head, headers=HEADERS)
+        except (BrokenPipeError, ConnectionResetError):
+            return  # the client left: nothing to answer
         except (OSError,) + database.errors():
             handler._respond(503, {"error": "Service communautaire indisponible"}, head, headers=HEADERS)

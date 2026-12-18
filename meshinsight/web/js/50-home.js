@@ -34,8 +34,8 @@
     $("#home-radio").innerHTML = radioSheet();
     // the findings render.py wrote stay in place and only gain their bodies: the titles are the
     // largest text of the first paint, and redrawing them would repaint it once the report is read
-    const list = $("#home-problems"), title = (p) => (french ? p.simple_title_fr : p.simple_title);
-    const body = (p) => `<div class="finding-body"><p>${esc(french ? p.action_fr : p.action)}</p>${p.nodes.length ? `<ul class="finding-links">${p.nodes.slice(0, 6).map((pk) => `<li><button type="button" class="nlink" data-pk="${esc(pk)}">${glyph(NODES.get(pk)?.status || "idle", 11)}${esc(nameOf(pk))}</button></li>`).join("")}</ul>` : ""}</div>`;
+    const list = $("#home-problems"), title = (p) => p["simple_title_" + document.documentElement.lang] || p.simple_title;
+    const body = (p) => `<div class="finding-body"><p>${esc(p["action_" + document.documentElement.lang] || p.action)}</p>${p.nodes.length ? `<ul class="finding-links">${p.nodes.slice(0, 6).map((pk) => `<li><button type="button" class="nlink" data-pk="${esc(pk)}">${glyph(NODES.get(pk)?.status || "idle", 11)}${esc(nameOf(pk))}</button></li>`).join("")}</ul>` : ""}</div>`;
     const painted = [...list.children];
     if (S.problems.length && painted.length === S.problems.length && painted.every((li, i) => li.querySelector(".finding-title")?.textContent === title(S.problems[i]))) {
       painted.forEach((li, i) => { li.querySelector(".finding-body")?.remove(); li.querySelector("details").insertAdjacentHTML("beforeend", body(S.problems[i])); });
@@ -62,7 +62,7 @@
     if (!p) return "";
     const item = (label, value) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`;
     return item(tr("Frequency"), `${fmt(p.mhz, 3)} MHz`) + item(tr("Bandwidth"), `${fmt(p.bw_khz, 1)} kHz`) +
-      item(tr("Spreading factor"), `SF${p.sf}`) + item(tr("Coding rate"), `4/${p.cr}`) + item(tr("Window"), `${fmt(D.meta.window_h, 0)} h`);
+      item(tr("Spreading factor"), `SF${p.sf}`) + item(tr("Coding rate"), `CR${p.cr}`) + item(tr("Window"), `${fmt(D.meta.window_h, 0)} h`);
   }
   // Where the repeaters are, one level below the area the site covers (the three regions for
   // Belgium): the country-wide figures hide that most of the mesh lives in a few places.
@@ -73,7 +73,7 @@
     const score = (a) => { const s = D.areas?.[a.code]; return s?.value == null ? "" : `<a class="area-score-link" href="#regions?area=${encodeURIComponent(a.code)}" title="${esc(tr("Health score"))}">${fmt(s.value, 0)}</a>`; };
     return `<table class="home-areas"><caption>${esc(D.meta.region.code === "be" ? tr("Repeaters up by region") : tr("Repeaters up by province"))}</caption>
       <thead><tr><td></td><td></td><th scope="col" class="num">${esc(tr("Up"))}</th><th scope="col" class="num">${esc(tr("Health score"))}</th></tr></thead><tbody>${areas.map((a) => `<tr>
-      <th scope="row">${esc(french ? a.name_fr : a.name)}</th>
+      <th scope="row">${esc(placeName(a))}</th>
       <td><span class="area-bar" style="--total:${(a.in_service / most).toFixed(3)};--up:${(a.up / a.in_service).toFixed(3)}" aria-hidden="true"></span></td>
       <td class="num">${fmt(a.up, 0)}<small>/ ${fmt(a.in_service, 0)}</small></td><td class="num">${score(a)}</td></tr>`).join("")}</tbody></table>`;
   }

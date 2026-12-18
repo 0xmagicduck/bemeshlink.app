@@ -2,7 +2,7 @@
   // One health score per Belgian area (health.py). A province borrows from its region in
   // proportion to how little it measures, and says how much it borrowed.
   const EVIDENCE = { solid: tr("Measured"), partial: tr("Partly borrowed"), weak: tr("Mostly borrowed"), none: tr("No score") };
-  const areaName = (a) => (french ? a.name_fr : a.name);
+  const areaName = placeName;
   function regionsView() {
     const A = D.areas || {};
     const codes = Object.keys(A);
@@ -22,7 +22,7 @@
       for (const c of leaves) {
         const d = A[c].outline.map((ring) => "M" + ring.map(([lat, lon]) => `${(lon * k - x0).toFixed(4)},${(-lat - y0).toFixed(4)}`).join("L") + "Z").join("");
         const path = svg("path", { d, "fill-rule": "evenodd", fill: `var(${scoreBand(A[c].value)[1]})`, "data-area": c, tabindex: 0,
-          "fill-opacity": { solid: 0.9, partial: 0.7, weak: 0.5, none: 0.35 }[A[c].evidence], class: c === current ? "on" : "" }, s);
+          class: c === current ? "on" : "" }, s);
         svg("title", {}, path).textContent = `${areaName(A[c])} · ${A[c].value == null ? EVIDENCE.none : fmt(A[c].value, 0)}`;
       }
       s.onclick = (ev) => { const p = ev.target.closest("[data-area]"); if (p) select(p.dataset.area); };
@@ -50,7 +50,7 @@
       const a = A[current];
       const box = $("#regions-detail");
       if (!a) { box.innerHTML = emptyNote(tr("No area below this one.")); return; }
-      const up = a.parent && A[a.parent] ? areaName(A[a.parent]) : areaName({ name: D.meta.region.name, name_fr: D.meta.region.name_fr || D.meta.region.name });
+      const up = a.parent && A[a.parent] ? areaName(A[a.parent]) : areaName(D.meta.region);
       const state = scoreBand(a.value);
       box.innerHTML = `<h2>${esc(areaName(a))}</h2>
         <p class="area-score">${dot(state[1])}<b>${fmt(a.value, 1)}</b> ${esc(a.value == null ? EVIDENCE.none : state[0])}${a.ci[0] != null ? ` · ${tr`Approx. 90% range ${fmt(a.ci[0], 1)}–${fmt(a.ci[1], 1)}`}` : ""}${a.value == null ? "" : " · " + esc(EVIDENCE[a.evidence])}</p>

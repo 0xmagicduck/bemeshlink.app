@@ -1,5 +1,5 @@
   // -------------------------------------------------------------------- search
-  // Ctrl+K, "/" or the header button: repeaters by name or key prefix, observers, views, packets by hash.
+  // Ctrl+K (Cmd+K) or the header button: repeaters by name or key prefix, observers, views, packets by hash.
   const searchBox = $("#search"), searchInput = $("#search-q"), searchList = $("#search-results");
   let searchHits = [], searchIndex = 0;
   function searchEntries() {
@@ -64,8 +64,7 @@
   searchBox.addEventListener("click", (ev) => { if (ev.target === searchBox) searchBox.close(); });
   $("#search-open").addEventListener("click", openSearch);
   document.addEventListener("keydown", (ev) => {
-    const typing = ev.target.closest?.("input, textarea, select, [contenteditable]");
-    if ((ev.key === "k" && (ev.ctrlKey || ev.metaKey)) || (ev.key === "/" && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey)) {
+    if (ev.key === "k" && (ev.ctrlKey || ev.metaKey)) {
       ev.preventDefault();
       openSearch();
     }

@@ -1,6 +1,6 @@
 # Shared by Caddyfile (public Droplet) and Caddyfile.home (behind the relay).
 (mesh-dashboard) {
-	root * {args.0}
+	root * {args[0]}
 	encode zstd gzip
 	header {
 		X-Content-Type-Options nosniff
@@ -17,7 +17,7 @@
 	@api path /api/v1 /api/v1/* /api.html /api.en.html /openapi.json /wardrive-api.php/* /scan.html /scan.en.html /scan-viewer.html /idees /ideas
 	handle @api {
 		header Cache-Control no-cache
-		reverse_proxy 127.0.0.1:{args.1} {
+		reverse_proxy 127.0.0.1:{args[1]} {
 			# The Droplet relays visitors to the home origin (Caddyfile.edge): keep their address.
 			trusted_proxies 10.77.0.1/32
 			flush_interval -1
@@ -35,8 +35,9 @@
 		header @manifest Content-Type "application/manifest+json"
 		file_server
 	}
+	# An error, not a response, so a site's handle_errors can serve its 404 page.
 	handle {
-		respond 404
+		error 404
 	}
 }
 
@@ -59,13 +60,13 @@
 (mesh-regional-health) {
 	handle /healthz {
 		header Cache-Control no-store
-		reverse_proxy 127.0.0.1:{args.0}
+		reverse_proxy 127.0.0.1:{args[0]}
 	}
 }
 
 (mesh-home) {
 	handle / {
-		rewrite * /{args.0}
+		rewrite * /{args[0]}
 		file_server
 	}
 }

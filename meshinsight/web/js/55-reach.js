@@ -30,18 +30,28 @@
     if (!ok) reachMessage(tr("The radio model is not available in this snapshot, so this check is off."));
     else if (reachLast) reachCheck(...reachLast.point);
   }
+  // even-odd over the region's rings, as the relief draws them (21-relief.js)
+  function inOutline(rings, lat, lon) {
+    let odd = false;
+    for (const ring of rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [yi, xi] = ring[i], [yj, xj] = ring[j];
+      if ((yi > lat) !== (yj > lat) && lon < xi + ((lat - yi) * (xj - xi)) / (yj - yi)) odd = !odd;
+    }
+    return odd;
+  }
   function reachCheck(lat, lon) {
     const R = reachModel();
     if (!R) return;
     const device = $("#reach-device").value;
     const r = reachAt(R, lat, lon, device);
     reachLast = { point: [lat, lon], r };
-    const outside = r.km > D.meta.region.radius_km + 3;
+    const reg = D.meta.region;
+    const outside = reg.outline ? !inOutline(reg.outline, lat, lon) : r.km > reg.radius_km + 3;
     const tiles = Object.keys(R.devices).map((k) => `<button type="button" class="reach-dev" data-device="${esc(k)}" aria-pressed="${k === device}"><span>${esc(DEVICE_LABEL[k] || k)}</span><b>${pct(r.byDevice[k])}</b></button>`).join("");
     const best = r.best.length ? `<h3>${esc(tr("Repeaters most likely to answer"))}</h3><ol class="reach-best">${r.best.map((b) =>
       `<li><button type="button" class="nlink" data-pk="${esc(b.pk)}">${esc(nameOf(b.pk))}</button><span class="muted">${esc(tr`${fmt(b.km, 1)} km ${TOWARDS[b.dir]}`)} · ${pct(b.p)}</span></li>`).join("")}</ol>` : "";
     $("#reach-result").innerHTML = `
-      <div class="reach-verdict"><span class="reach-pct">${pct(r.p)}</span><div><b>${esc(verdict(r.p))}</b><span class="muted">${esc(DEVICE_LABEL[device] || device)} · ${esc(tr`${fmt(r.km, 1)} km from the centre`)}</span></div></div>
+      <div class="reach-verdict"><span class="reach-pct">${pct(r.p)}</span><div><b>${esc(verdict(r.p))}</b><span class="muted">${esc(DEVICE_LABEL[device] || device)}${reg.outline ? "" : ` · ${esc(tr`${fmt(r.km, 1)} km from the centre`)}`}</span></div></div>
       <div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * r.p)}%"></i></div>
       <p>${esc(ADVICE_TEXT[r.advice])}${r.advice === "repeater" ? ` <a href="#planner">${esc(tr("Open the Planner"))}</a>` : ""}</p>
       ${r.clutter ? `<p class="muted">${esc(tr`Around this point, buildings and trees cover ${pct(r.clutter.cover)} of the ground, ${fmt(r.clutter.height, 0)} m tall on average: ${fmtS(r.offsetDb[device], 0)} dB for this device against a rooftop node (${fmtS(R.devices[device].db, 0)} dB in a typical place).`)}</p>` : ""}

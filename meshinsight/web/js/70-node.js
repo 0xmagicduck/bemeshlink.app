@@ -33,7 +33,8 @@
     clock: [tr("Clock"), null, (s, v) => (s === "unknown" ? tr("No signed advert in 7 days") : CLOCK[v]?.label || v)],
   };
   const bemeshOf = (pk) => D.bemesh?.nodes?.[pk];
-  const bemeshWarnings = (b) => Object.entries(b?.checks || {}).filter(([, c]) => c[0] === "warn").map(([k]) => BEMESH[k]?.[0] || k);
+  // clock and flood_max are shown but stay out of the verdict (bemesh.py), so out of the count too
+  const bemeshWarnings = (b) => Object.entries(b?.checks || {}).filter(([k, c]) => c[0] === "warn" && k !== "clock" && k !== "flood_max").map(([k]) => BEMESH[k]?.[0] || k);
   function bemeshHtml(b) {
     if (!b) return "";
     const warn = bemeshWarnings(b).length;

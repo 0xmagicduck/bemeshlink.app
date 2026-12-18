@@ -1,5 +1,5 @@
 const pages = {
-  "/workers": ["workers", "Workers"],
+  "/workers": ["workers", "Calculateurs bénévoles"],
   "/classement-calcul": ["compute", "Classement calcul"],
   "/classement-wardriving": ["wardrive", "Classement wardriving"],
 };

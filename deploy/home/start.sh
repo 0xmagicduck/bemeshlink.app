@@ -2,13 +2,15 @@
 set -eu
 
 config=${BRUMESH_HOME_CONFIG:-"$HOME/.local/share/brumesh-home"}
-image=${BRUMESH_HOME_IMAGE:-bemeshlink-home:2.39.0}
+image=${BRUMESH_HOME_IMAGE:?set BRUMESH_HOME_IMAGE}
 workers=${BRUMESH_HOME_WORKERS:-$(getconf _NPROCESSORS_ONLN)}
 mode=${1:-production}
 
 case "$mode" in
     production)
-        set -- --detach --restart unless-stopped --log-driver none
+        # journald keeps the logs in the host journal across the container removal of each deploy:
+        # journalctl CONTAINER_TAG=brumesh-origin
+        set -- --detach --restart unless-stopped --log-driver journald --log-opt tag=brumesh-origin
         rehearsal=0
         ;;
     rehearsal)
@@ -48,9 +50,4 @@ exec docker run "$@" --name brumesh-origin --network host --read-only \
     --mount "type=bind,src=$config/broker,dst=/etc/brumesh-broker-auth,readonly" \
     --mount "type=bind,src=$config/vapid,dst=/etc/brumesh-vapid,readonly" \
     --mount "type=bind,src=$config/pg-ca.crt,dst=/etc/brumesh/pg-ca.crt,readonly" \
-    --entrypoint /usr/bin/tini "$image" -g -- sh -c '
-        if [ "$BRUMESH_REHEARSAL" = 0 ]; then
-            exec python deploy/home/run.py >/tmp/bemeshlink-runtime.log 2>&1
-        fi
-        exec python deploy/home/run.py
-    '
+    --entrypoint /usr/bin/tini "$image" -g -- python deploy/home/run.py

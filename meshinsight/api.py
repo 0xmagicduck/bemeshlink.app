@@ -69,6 +69,7 @@ SECTIONS = {
     "models": "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory",
     "wardrive": "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater",
     "learned": "Learned radio layer: boosted trees on the censored link likelihood, out-of-fold scores against the physical model, sector residuals",
+    "bemesh": "#BEmesh check: how far each Belgian repeater follows the community settings (path hash size, advert interval, scope, position, prefix), with the command to fix it",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
 IDENTIFIERS = {"nodes": "pk", "observers": "id"}
@@ -700,8 +701,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     live_state = {"streams": 0, "lock": Lock()}
     live_feeds = {name: SharedFeed(path, live_poll) for name, path in live_stores.items()}
 
-    docs = {"api.html": render_api("fr", brand=brand).encode("utf-8"),
-            "api.en.html": render_api("en", brand=brand).encode("utf-8")}
+    page_origin = (public_origin or "").rstrip("/")  # the national origin gets the canonical address (render_api)
+    docs = {"api.html": render_api("fr", page_origin, brand).encode("utf-8"),
+            "api.en.html": render_api("en", page_origin, brand).encode("utf-8")}
     scan_pages = {name: render_scan(lang, brand=brand).encode("utf-8") for name, lang in SCAN_PAGES.items()} if scan else {}
     if scan is not None and scan.admin_token:
         from .render import render_scan_viewer
