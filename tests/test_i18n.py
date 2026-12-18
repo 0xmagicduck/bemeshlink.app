@@ -122,7 +122,7 @@ def template_texts():
     texts += [html.unescape(t) for t in re.findall(
         r"\b(?:aria-label|title|placeholder|content|data-copied|data-failed)=\"([^\"]+)\"", page)]
     return [t for t in texts if re.search(r"[A-Za-z]", t) and not re.fullmatch(r"[\s\W]*__[A-Z_]+__[\s\W]*", t)
-            and t not in UNTRANSLATED and not re.fullmatch(r"#[0-9a-f]{6}|width=.*|light dark", t)]
+            and t not in UNTRANSLATED and not re.fullmatch(r"#[0-9a-f]{6}|width=.*|light dark|website|summary|https://\S+", t)]
 
 
 class TestTranslations(unittest.TestCase):

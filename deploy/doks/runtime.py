@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from meshinsight.belgium import DOMAIN, REGIONS, origin
+from meshinsight.belgium import DOMAIN, PORTAL, REGIONS, origin
 from meshinsight.config import load_config
 
 ROOT = Path('/srv/brumesh')
@@ -136,6 +136,16 @@ def caddy(tunnel=False):
                                     "/workers /classement-calcul /classement-wardriving /community.css /community.js ")
         blocks = [global_options, shared, f'''http://{DOMAIN}:8780 {{
 {compute_routes}
+    @seo path /robots.txt /sitemap.xml
+    handle @seo {{
+        root * {GENERATED}
+        file_server
+    }}
+    handle_errors 404 {{
+        root * {site('be')}
+        rewrite * /404.html
+        file_server
+    }}
     handle /en {{
         rewrite * /index.en.html
         file_server
@@ -221,6 +231,14 @@ http://{DEFAULT_HOST}:8780 {{
 
 def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
+    (GENERATED / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {PORTAL}sitemap.xml\n')
+    pages = ['', 'nl', 'en', 'api.html', 'api.en.html']
+    if os.environ.get('BEMESH_FEEDBACK') == '1':  # the ideas board exists only when feedback.py is on
+        pages += ['idees', 'ideas']
+    urls = ''.join(f'  <url><loc>{PORTAL}{page}</loc></url>\n' for page in pages)
+    (GENERATED / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
+                                           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                                           f'{urls}</urlset>\n')
     (GENERATED / 'retire-sw.js').write_bytes(Path('deploy/doks/pages/sw.js').read_bytes())
 
 

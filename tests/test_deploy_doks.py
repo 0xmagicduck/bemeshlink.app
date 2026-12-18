@@ -17,6 +17,8 @@ class DoksTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'GENERATED', Path(tmp)):
             runtime.caddy(tunnel=True)
             caddyfile = (Path(tmp) / 'Caddyfile').read_text()
+            self.assertIn('Sitemap: https://bemeshlink.app/sitemap.xml', (Path(tmp) / 'robots.txt').read_text())
+            self.assertIn('<loc>https://bemeshlink.app/en</loc>', (Path(tmp) / 'sitemap.xml').read_text())
         sites = [line for line in caddyfile.splitlines() if line.startswith('http://')]
         self.assertEqual(sites, ['http://bemeshlink.app:8780 {', 'http://mqtt.bemeshlink.app:8780 {'])
         mqtt_site = caddyfile.partition(sites[1])[2]
@@ -24,6 +26,7 @@ class DoksTests(unittest.TestCase):
         self.assertIn('respond 404', mqtt_site)
         self.assertNotIn('file_server', mqtt_site)
         self.assertIn('import mesh-private-mqtt', caddyfile)
+        self.assertIn('handle_errors 404', caddyfile.partition(sites[1])[0])
 
     def test_restart_publishes_the_map_library_with_the_page(self):
         from meshinsight.render import MAP_ASSETS
