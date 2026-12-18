@@ -18,6 +18,34 @@
   function closeNodePanel() {
     if (drawer.open) drawer.close();
   }
+  // ------------------------------------------------------------- #BEmesh check
+  // report.bemesh.nodes[pk] (bemesh.py): each Belgian community setting as the repeater's own packets show
+  // it, with the command that fixes a warning
+  const BEMESH_STATE = { ok: [tr("follows the rule"), "--good"], warn: [tr("to fix"), "--warning"], unknown: [tr("not measured"), "--idle"] };
+  const BEMESH = {
+    path_hash: [tr("Path hashes"), "set path.hash.mode 1", (s, v) => (s === "unknown" ? tr("No flood advert in 7 days") : tr`${v}-byte hashes in its adverts`)],
+    advert_interval: [tr("Flood advert interval"), "set flood.advert.interval 47", (s, v) => (s === "unknown" ? tr("Fewer than 3 flood adverts in 7 days") : tr`About every ${fmt(v, 0)} h (23 h minimum)`)],
+    zero_hop: [tr("Zero-hop adverts"), "set advert.interval 0", (s, v) => (s === "unknown" ? tr("No observer hears it directly") : tr`${v} in 7 days`)],
+    scope: [tr("Region scope"), null, (s, v) => (s === "unknown" ? tr("No flood advert in 7 days") : s === "ok" ? tr`Its adverts carry the ${v} scope` : v ? tr("Its adverts carry a scope from outside Belgium") : tr("Its adverts carry no scope: set be, then the province"))],
+    flood_max: [tr("Unscoped flood limit"), "set flood.max.unscoped 4", (s, v) => (s === "unknown" ? tr("No unscoped flood relayed in 24 h") : tr`${v[0]} of ${v[1]} unscoped floods relayed past 4 hops`)],
+    location: [tr("Position"), null, (s) => (s === "ok" ? tr("In its advert") : tr("Its advert carries no position"))],
+    prefix: [tr("Key prefix"), null, (s, v) => (s === "ok" ? tr("No nearby repeater shares its first 2 bytes") : tr`A nearby repeater also starts with ${v}`)],
+    clock: [tr("Clock"), null, (s, v) => (s === "unknown" ? tr("No signed advert in 7 days") : CLOCK[v]?.label || v)],
+  };
+  const bemeshOf = (pk) => D.bemesh?.nodes?.[pk];
+  const bemeshWarnings = (b) => Object.entries(b?.checks || {}).filter(([, c]) => c[0] === "warn").map(([k]) => BEMESH[k]?.[0] || k);
+  function bemeshHtml(b) {
+    if (!b) return "";
+    const warn = bemeshWarnings(b).length;
+    const rows = Object.entries(b.checks).map(([key, [state, value]]) => {
+      const [label, fix, why] = BEMESH[key] || [key, null, () => ""];
+      const [stateText, color] = BEMESH_STATE[state] || BEMESH_STATE.unknown;
+      return `<div><span>${dot(color)}<span class="sr">${esc(stateText)}: </span>${esc(label)}</span>${esc(why(state, value))}${state === "warn" && fix ? ` <code>${esc(fix)}</code>` : ""}</div>`;
+    }).join("");
+    return `<section class="node-section"><h3>${esc(tr("#BEmesh check"))}</h3>
+      <p class="cap">${esc(warn ? tr`${warn} of the Belgian community settings to fix, as its packets show.` : tr("No setting to fix among those its packets show."))} <a href="#join">${esc(tr("Recommended settings"))}</a></p>
+      <div class="kv">${rows}</div></section>`;
+  }
   // ------------------------------------------------------ availability record
   // history.json is fetched once, the first time a repeater is opened (about 50 KB).
   let HISTORY = null;
@@ -131,6 +159,7 @@
           <div><dt>Outages in 30 days</dt><dd>${n.incidents30 ?? "—"}</dd></div>
           <div><dt>Last relay</dt><dd>${ago(n.gap_h)}</dd></div>
         </dl>
+        ${bemeshHtml(bemeshOf(pk))}
         <section class="node-section"><h3>Availability</h3><div id="d-hist"><p class="muted">${tr("Loading the availability record…")}</p></div></section>
         <details class="node-more"${mode === "expert" ? " open" : ""}><summary>${tr("All measurements")}</summary>
         <p class="muted small">${esc(why)}</p>
