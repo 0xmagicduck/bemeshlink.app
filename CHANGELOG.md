@@ -4,6 +4,38 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.68.0 — Accessibilité, page néerlandaise, référencement, documentation et déploiement
+
+- Accessibilité :
+  - le focus ne passe plus sous l'en-tête collant ni sous la barre d'onglets du téléphone ; les lignes cliquables des tableaux s'ouvrent par un vrai bouton (le nom du répéteur) ;
+  - le flux en direct n'annonce plus que les changements d'état ; les termes du glossaire annoncent leur définition et indiquent s'ils sont ouverts (aria-expanded) ;
+  - le titre h1 et les bandeaux d'état passent dans `<main>`, la carte n'est plus déclarée deux fois comme région et le logo garde un nom accessible sur téléphone ;
+  - sans WebGL, la carte de secours ne met plus ~700 marqueurs dans l'ordre de tabulation, et le cadrage laisse de la place à la légende (Bastogne et Arlon ne sont plus cachés) ;
+  - les tableaux défilants de la page Assurance sont atteignables au clavier, les répéteurs retirés sont plus contrastés et le raccourci « / » est supprimé (Ctrl/Cmd+K reste). Le nom accessible des liens de langue contient le code affiché.
+- Page néerlandaise :
+  - le titre, la description et l'en-tête affichent « België », et les régions et provinces portent leur nom néerlandais (`name_nl` dans report.json) ;
+  - les problèmes signalés et les actions conseillées de l'accueil sont traduits (`simple_title_nl`, `action_nl`) dès le premier affichage ;
+  - un abonnement aux alertes push depuis la page NL reçoit les messages en néerlandais (repli sur l'anglais) et un clic ouvre index.nl.html ;
+  - le service worker ne précharge plus les trois pages de langue (environ 4,4 Mo de moins à la première visite) et garde la page ouverte dès son activation ;
+  - constats experts en français : accords sans « (s) », virgule décimale, « en service à 3 % » ; le taux de codage s'écrit CR5 sur l'accueil.
+- Référencement : hreflang absolus (/, /nl, /en, x-default), og:url, balises Open Graph et twitter:card, titres et descriptions réécrits par langue. robots.txt et sitemap.xml sont générés à côté du Caddyfile. Une page 404 à l'image du site (FR, NL, EN) remplace la réponse vide ; le 404 générique de `mesh.caddy` devient une erreur pour que `handle_errors` la serve.
+- Tableau de bord :
+  - « Perturbé » a sa propre couleur, distincte de « Critique », et la carte des régions n'atténue plus les zones selon les preuves ;
+  - l'accueil explique en une phrase ce que sont BeMeshLink et MeshCore ; sur téléphone, le point « live » sans libellé est masqué ;
+  - en mode Simple, l'onglet Mesurer ne montre plus la calibration, les scores, l'historique, l'écart de rue ni la log loss ;
+  - « Suis-je entendu ? » ignore les nœuds retirés, signale quand plusieurs nœuds correspondent et n'affiche plus son titre deux fois ;
+  - le planificateur affiche la couverture des habitants de l'accueil ; le compte #BEmesh exclut l'horloge et flood_max, comme le verdict ;
+  - « Puis-je me connecter ici ? » et la carte de wardriving utilisent la frontière de la région au lieu d'un cercle de 152 km.
+- Pages secondaires : la page API retrouve le style Chirp (marges, thème clair ou sombre, méta description, canonique et hreflang absolus, aussi sur la page servie par l'API). Les pages communautaires (/workers, classements) reprennent le thème BeMeshLink ; « Workers » devient « Calculateurs bénévoles ». Les liens et le focus suivent la couleur du texte au lieu du vert des états. Un client qui se déconnecte ne produit plus de faux 503 dans les journaux.
+- API : la section `bemesh` (contrôle #BEmesh) est servie sous `/api/v1/bemesh` et exposée au MCP.
+- Documentation : pages de méthode à jour de la 2.66 (congestion `exp(−2 × charge)`, fourchettes, analyses toutes les 30 minutes) ; README sans instances régionales ni DOKS, avec les langues, « Suis-je entendu ? », #BEmesh et « Idées et bugs » ; carte des modules complétée ; CONTRIBUTING, SECURITY et les guides décrivent l'origine maison ; deploy/digitalocean et deploy/doks portent un avertissement « Historique ».
+- Déploiement :
+  - image Docker : les dépendances sont installées avant le code, un commit ne reconstruit plus que la couche de code (environ 7 Go de moins par déploiement) ; le projet tourne depuis /app via PYTHONPATH ;
+  - deploy.yml supprime les anciennes images `bemeshlink-home` après le contrôle du site et garde les trois plus récentes ;
+  - les journaux de l'origine passent par journald et survivent aux déploiements (`journalctl CONTAINER_TAG=brumesh-origin`) ; `start.sh` exige `BRUMESH_HOME_IMAGE` ;
+  - Caddy : `{args.N}` devient `{args[N]}` ;
+  - sauvegardes : dumps PostgreSQL en mode 600, copié vers le NAS ; le miroir Garage garde 14 jours d'objets supprimés ou remplacés.
+
 ## 2.67.1 — Score : la fourchette de la couverture tient compte des pings qui confirment l'écart de rue
 
 - Constat en production le 18 décembre, au premier calcul de la 2.66 : score 65,7 [52,9 ; 73,2], couverture 15,0 [4,7 ; 25,3]. La correction tirée des pings n'était pas appliquée ce soir-là (elle ne prédisait pas mieux les carrés mis à part), et le pilier retombait sur les ± 4 dB d'un écart de rue que personne n'aurait vérifié. Or les pings le situaient : +1,3 dB ± 1,6 par rapport à l'écart supposé.

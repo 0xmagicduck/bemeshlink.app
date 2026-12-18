@@ -6,7 +6,7 @@ PostgreSQL conserve les paquets, les historiques régionaux, les sessions de war
 
 ## Construire et démarrer
 
-`deploy.yml` construit l’image et redémarre l’origine à chaque push sur `main` (voir [Déploiement automatique](#déploiement-automatique)). À la main, construisez l’image du commit à déployer sur le serveur maison, puis passez-la à `start.sh` par `BRUMESH_HOME_IMAGE` (sans elle, `start.sh` prend l’ancienne image `bemeshlink-home:2.39.0`).
+`deploy.yml` construit l’image et redémarre l’origine à chaque push sur `main` (voir [Déploiement automatique](#déploiement-automatique)). À la main, construisez l’image du commit à déployer sur le serveur maison, puis passez-la à `start.sh` par `BRUMESH_HOME_IMAGE` : `start.sh` refuse de démarrer sans elle.
 
 ```sh
 docker build --target home -t "bemeshlink-home:$(git rev-parse HEAD)" -f deploy/doks/Dockerfile .
@@ -23,13 +23,13 @@ BRUMESH_SCAN_APP=bemeshlink-scan-<version> modal deploy deploy/digitalocean/moda
 
 L’origine les appelle sous les noms donnés par `BRUMESH_HOME_MODAL_APP` et `BRUMESH_HOME_SCAN_APP` dans l’environnement qui lance `start.sh`.
 
-Journaux de l’origine : le conteneur tourne sans pilote de journaux (`--log-driver none`) et écrit dans `/tmp/bemeshlink-runtime.log`, en mémoire, perdu au redémarrage : `docker exec brumesh-origin tail -f /tmp/bemeshlink-runtime.log`.
+Journaux de l’origine : en production, ils vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. En répétition, le conteneur tourne sans pilote de journaux.
 
 Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}` et `vapid/vapid.pem` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de scan, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
 
 Le calcul national utilise les processeurs logiques de l’hôte et le GPU NVIDIA via NVIDIA Container Toolkit. `BRUMESH_HOME_WORKERS` fixe le nombre de processus et de fils de calcul radio. `BRUMESH_HOME_GPU=0` permet le démarrage sur un hôte sans GPU. Le planificateur part pendant les diagnostics d’observateurs vers un worker GPU de confiance s’il y en a un (`worker`). Il repart sur le serveur si aucun ne le prend. `BRUMESH_HOME_PLANNER_REMOTE=worker,modal` ajoute Modal entre les deux ; l’application Modal doit alors tourner la même version que le site, sinon elle refuse chaque tâche tout en étant facturée. `BRUMESH_HOME_PLANNER_REMOTE=` force le calcul local. `meta.compute.planner` indique le moteur distant et `meta.timings.report_observers` indique la durée des diagnostics exécutés en parallèle.
 
-Démarrez `BRUMESH_HOME_IMAGE=bemeshlink-home:2.39.0 sh deploy/home/start.sh rehearsal` pour vérifier l’origine avec la base de répétition et sans lancer les tâches périodiques. `start.sh` refuse de démarrer sans `BRUMESH_HOME_IMAGE`. Arrêtez cette instance avant de configurer la base de production et de lancer `BRUMESH_HOME_IMAGE=bemeshlink-home:2.39.0 sh deploy/home/start.sh`. En production, les journaux de l’origine vont dans le journal de l’hôte et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. Le connecteur `cloudflared` utilise le réseau hôte et son jeton de connecteur. La route web Cloudflare sert `bemeshlink.app` sur `http://127.0.0.1:8780`.
+Démarrez `BRUMESH_HOME_IMAGE=bemeshlink-home:<sha> sh deploy/home/start.sh rehearsal` pour vérifier l’origine avec la base de répétition et sans lancer les tâches périodiques. Arrêtez cette instance avant de configurer la base de production et de lancer `BRUMESH_HOME_IMAGE=bemeshlink-home:<sha> sh deploy/home/start.sh`. Le connecteur `cloudflared` utilise le réseau hôte et son jeton de connecteur. La route web Cloudflare sert `bemeshlink.app` sur `http://127.0.0.1:8780`.
 
 Le fond de carte vectoriel du tableau de bord se construit avec `scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap` (CLI `pmtiles` et `curl`, 100 à 200 Mo). `start.sh` monte ce répertoire en lecture seule sur `/srv/basemap`, que Caddy sert sous `/tiles/`. Il survit donc aux déploiements, contrairement au site qui vit dans un `tmpfs`. Redémarrez l’origine après la première construction pour créer le montage. Sans ce répertoire, la carte affiche les tuiles OpenStreetMap.
 

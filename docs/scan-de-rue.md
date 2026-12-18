@@ -201,7 +201,7 @@ Pour revenir en arrière : `street_scan.enabled: false` dans `config.json`, puis
 2. Sur le téléphone, ouvrez `scan.html` dans Safari (iPhone) ou Chrome (Android). Lisez la page, cochez le consentement, autorisez la caméra et la position (et la boussole sur iPhone).
 3. Démarrer, puis marchez la rue dans un sens et revenez dans l’autre, caméra vers les façades, page au premier plan et écran allumé. Arrêter.
 4. La page affiche reçu → en attente → en traitement → terminé ou à rescanner.
-5. Sur le serveur : `docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/scan/scan.db` et les journaux de l’origine (`docker exec brumesh-origin tail -f /tmp/bemeshlink-runtime.log`). Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
+5. Sur le serveur : `docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json scan-status --scan-db /srv/brumesh/scan/scan.db` et les journaux de l’origine (`journalctl CONTAINER_TAG=brumesh-origin`). Le rapport complet est dans `s3://<bucket>/street-scan/results/<scan>/qc.json` (bucket privé).
 
 ## Tests
 

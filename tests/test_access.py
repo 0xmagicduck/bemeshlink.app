@@ -301,7 +301,7 @@ class TestPublishedAccess(unittest.TestCase):
                 self.assertIn(f'<link rel="alternate" hreflang="{code}" href="https://bemeshlink.app/{path_suffix}">', page)
             self.assertIn(f'<a href="{page_name}">{label}</a>', page)
             if lang == "nl":
-                self.assertIn("<title>Mesh Belgique · MeshCore · België</title>", page)
+                self.assertIn("<title>Mesh Belgique · Kaart en gezondheid van het MeshCore-netwerk · België</title>", page)
 
     def test_not_found_page_is_self_contained_and_links_home(self):
         page = render_404("Mesh <Belgique>")
