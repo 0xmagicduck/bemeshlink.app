@@ -29,7 +29,7 @@ Tests:
 - `tests/test_i18n.py` fails if a dashboard string lacks a French translation in `web/fr.json` or if `fr.json` holds a dead key.
 - Offline replays of a copied store must pass `now = max(observations.ts)`, or liveness and windows look empty.
 
-Environment variables: `MESHINSIGHT_ACCEL` (`auto` | `gpu` | `cpu` | `off`), `MESHINSIGHT_GPU_LOCK` (file lock that serialises GPU maps across processes), `MESHINSIGHT_MCP_TOKEN`, `MESHINSIGHT_MQTT_PASSWORD`, `MESHINSIGHT_VAPID_*`, `MESHINSIGHT_WARDRIVE_KEYS`.
+Environment variables: `MESHINSIGHT_ACCEL` (`auto` | `gpu` | `cpu` | `off`), `MESHINSIGHT_GPU_LOCK` (file lock that serialises GPU maps across processes), `MESHINSIGHT_MCP_TOKEN`, `MESHINSIGHT_MQTT_PASSWORD`, `MESHINSIGHT_VAPID_*`, `MESHINSIGHT_WARDRIVE_KEYS`, `BEMESH_FEEDBACK` and `BEMESH_FEEDBACK_ADMIN_TOKEN` (ideas and bugs board).
 
 ## Architecture
 
@@ -43,6 +43,7 @@ The pipeline is **sources → store → Analyzer → report dict → renderers**
 - **Output** (`cli.py: cmd_analyze`): stages every file in a temp dir and swaps it into `--out` atomically: `report.json`, French `index.html` and English `index.en.html`, `api*.html`, `openapi.json`, `alerts.json`, `history.json`, `packets.json`, PWA files.
 - **Dashboard** (`render.py`, `web/`): `render.py` produces a self-contained HTML page by substituting `__JS__`, `__DATA__`, `__LEAFLET_JS__`, etc. into `web/index.html`. `web/js/NN-*.js` files are concatenated **in filename order** inside one IIFE (`bundle_js`), so the numeric prefix sets load order and all modules share one scope. Strings are translated via `tr(...)`; French is the default language, applied at render time from `fr.json`. `directory.py` renders the Belgian directory page (`web/belgium.*`).
 - **Serving** (`api.py`, `mcp.py`): read-only views over a published `report.json` (reloaded when the collector replaces it). The API also accepts wardriving uploads (MeshMapper Custom API and the browser client in `65-wardrive-live.js`) into a separate `wardrive.db`, which `analyze` picks up from beside `mesh.db`.
+- **Ideas and bugs board** (`feedback.py`, `web/feedback.*`): `serve --feedback-db` serves `/idees` and `/ideas` plus `/api/v1/feedback`; visitors post, vote and comment without an account, the owner answers and moderates with a bearer token. Off by default (`BEMESH_FEEDBACK=1` on the home origin).
 - **Bundled data**: terrain, clutter, Belgian boundaries/regions (`belgium.py`) and population (`belgium-population.json.gz`, built by `scripts/build_population.py`).
 
 ## Deployment

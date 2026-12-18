@@ -53,6 +53,9 @@ def loop():
     if mqtt_db is not None:
         api += ['--live-mqtt-db', str(mqtt_db)]
     api += ['--wardrive-db', str(runtime.DATA / 'wardrive.db'), '--scan-admin']
+    if os.environ.get('BEMESH_FEEDBACK') == '1':
+        # Ideas and bugs board (/idees, /ideas): its tables live in the PostgreSQL schema "feedback".
+        api += ['--feedback-db', str(runtime.DATA / 'feedback.db')]
     services = []
     children = []
 

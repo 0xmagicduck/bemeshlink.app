@@ -480,12 +480,21 @@ def cmd_api(args, cfg):
         community = Community(store_from_env(), boards, wardrive,
                               os.environ.get("BEMESH_WARDRIVE_SCORE_SECRET", "").encode(),
                               compute.worker_host if compute else None)
+    feedback = None
+    if args.feedback_db:
+        from .feedback import from_environment as feedback_from_environment
+        try:
+            feedback = feedback_from_environment(args.feedback_db, args.brand)
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            # like the pilots: a board that cannot start never takes the dashboard down
+            print(f"Ideas and bugs board disabled: {exc}", file=sys.stderr)
     if (compute or community) and args.host not in ("127.0.0.1", "::1"):
         sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
-              live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community)
+              live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
+              feedback=feedback)
     except KeyboardInterrupt:
         pass
 
@@ -741,6 +750,8 @@ def main(argv=None):
                    "(keys in MESHINSIGHT_WARDRIVE_KEYS)")
     p.add_argument("--scan-db", type=Path, help="street scan pilot (street_scan.enabled, keys in MESHINSIGHT_SCAN_KEY_ID / "
                    "MESHINSIGHT_SCAN_SECRET): sessions and queue in this database")
+    p.add_argument("--feedback-db", type=Path, help="public board of ideas and bugs (/idees, /ideas) in this database; "
+                   "the owner's token is BEMESH_FEEDBACK_ADMIN_TOKEN, else BEMESH_COMPUTE_ADMIN_SECRET")
     p.add_argument("--region-code", choices=sorted(REGIONS), help="regional instance: the region scans are checked against")
     p.add_argument("--scan-admin", action="store_true", help="also serve the private viewer of the walks "
                    "(scan-viewer.html, token in MESHINSIGHT_SCAN_ADMIN_TOKEN)")
