@@ -655,7 +655,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.en.html": "text
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
-          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None):
+          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan
 
@@ -779,6 +779,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             if community is not None and community.is_route(path):
                 self.connection.settimeout(20)
                 community.serve(self, path, head)
+                return True
+            if feedback is not None and feedback.is_route(path):
+                feedback.serve(self, path, head)
                 return True
             return False
 

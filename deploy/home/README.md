@@ -36,6 +36,10 @@ Le fond de carte vectoriel du tableau de bord se construit avec `scripts/build_b
 4. Renseignez `MESHINSIGHT_MQTT_USER` et `MESHINSIGHT_MQTT_PASSWORD` dans le fichier privé `runtime.env`, puis redémarrez l’origine avec la nouvelle image. Le journal en direct affiche les réceptions CoreScope ainsi qu’un jour de réceptions MQTT. Les analyses s’appuient sur le flux CoreScope.
 5. Contrôlez l’abonnement et la première réception depuis l’onglet **Paquets**. Une réception MQTT affiche la source **MQTT**. L’adresse `https://mqtt.bemeshlink.app/` répond 404 et `/mqtt` attend une mise à niveau WebSocket.
 
+## Page « Idées et bugs »
+
+Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l’API sert `/idees` et `/ideas`, le menu du tableau de bord y renvoie au rendu suivant, et le schéma PostgreSQL `feedback` est créé au démarrage (il entre dans le `pg_dump` nocturne). Le jeton du propriétaire est `BEMESH_FEEDBACK_ADMIN_TOKEN` (24 caractères au moins) ; à défaut, c’est `BEMESH_COMPUTE_ADMIN_SECRET`, le mot de passe de `/admin`. Sur la page, « Accès propriétaire » en bas de la liste demande ce jeton et ouvre la réponse officielle, le changement d’étape et le masquage. Pour retirer la page, remettez l’option à `0` : les tables restent en place.
+
 ## Stockage
 
 `deploy/home/storage/compose.yml` démarre PostgreSQL 17 et Garage, un stockage compatible S3, sous `~/.local/share/bemeshlink-storage` avec `pg.env`, `garage.toml` (modèle `garage.toml.example`) et une clé Garage par usage (`key-*.txt`, mode 0600). Les données sont sur `/srv/bemeshlink`, un miroir RAID 1 de deux SSD (`/dev/md/bemeshlink`, `LABEL=bemeshlink`). Les deux services n’écoutent que sur `127.0.0.1`.

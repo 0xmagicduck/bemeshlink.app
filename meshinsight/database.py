@@ -24,6 +24,7 @@ def schema_for(path, *, required=True):
         ("data", "wardrive.db"): "wardrive",
         ("data", "push.db"): "push",
         ("data", "private.db"): "private_obs",
+        ("data", "feedback.db"): "feedback",
         ("scan", "scan.db"): "scan",
     }
     if parts in schemas:

@@ -5,6 +5,7 @@ import base64
 import html
 import json
 import re
+from os import environ
 from urllib.parse import quote
 from datetime import datetime, timezone
 from pathlib import Path
@@ -150,6 +151,9 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         labels = ({"workers": "Workers", "compute": "Classement calcul", "wardrive": "Classement wardriving"}
                   if french else {"workers": "Workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"})
         links = "".join(f'<a href="{url}">{labels[board]}</a>\n          ' for url, board in PAGES.items() if board in boards)
+        if environ.get("BEMESH_FEEDBACK") == "1":   # the ideas and bugs board (feedback.py), served by the same origin
+            links = (f'<a href="{"/idees" if french else "/ideas"}">{"Idées et bugs" if french else "Ideas and bugs"}</a>'
+                     "\n          " + links)
         out = out.replace('<a class="menu-api"', links + '<a class="menu-api"', 1)
     bbs = region_meta.get("bbs_url") or ""
     if bbs.startswith("https://"):  # optional link to the separate BBS service, off unless configured
@@ -293,5 +297,31 @@ def render_scan(lang="fr", brand="BeMeshLink"):
         "__CSS__": (WEB / "scan.css").read_text(encoding="utf-8"),
         "__TRANSLATIONS__": _script_json(messages),
         "__JS__": (WEB / "scan.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+    }
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+
+
+def render_feedback(lang="fr", brand="BeMeshLink"):
+    """The ideas and bugs board (feedback.py): one self-contained file, French or English."""
+    french = lang == "fr"
+    messages = json.loads((WEB / "feedback.fr.json").read_text(encoding="utf-8")) if french else {}
+    template = (WEB / "feedback.html").read_text(encoding="utf-8")
+    out = _localize_template(template, messages) if french else template
+    title = "Idées et bugs" if french else "Ideas and bugs"
+    assets = {
+        "__LANG__": lang,
+        "__TITLE__": html.escape(f"{title} · {brand}"),
+        "__BRAND__": html.escape(brand),
+        "__ICON__": icon_uri(),
+        "__OTHER_LANG__": "en" if french else "fr",
+        "__OTHER_LANG_SHORT__": "EN" if french else "FR",
+        "__OTHER_PAGE__": "/ideas" if french else "/idees",
+        "__OTHER_LABEL__": "English" if french else "Français",
+        "__DASHBOARD__": "/" if french else "/en",
+        "__THEME_CSS__": theme_css(),
+        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
+        "__CSS__": (WEB / "feedback.css").read_text(encoding="utf-8"),
+        "__TRANSLATIONS__": _script_json(messages),
+        "__JS__": (WEB / "feedback.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)

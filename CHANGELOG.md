@@ -4,6 +4,16 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.63.0 — Idées et bugs : une page pour proposer, voter et suivre
+
+- Nouvelle page publique `/idees` (français) et `/ideas` (anglais), désactivée par défaut (`serve --feedback-db`, `meshinsight/feedback.py`). Chacun y propose une idée ou signale un bug sans compte, vote et commente.
+- Un seul champ cherche et crée : ce qu'on écrit filtre d'abord les messages existants, toutes étapes confondues, pour qu'un doublon devienne un vote. S'il n'y a rien de semblable, le même texte devient le titre du nouveau message.
+- Chaque message suit un trajet en quatre étapes (Reçu, Prévu, En cours, Livré) ou est écarté avec une raison. La fiche montre ce trajet et la chronologie complète : commentaires, réponses du propriétaire, changements d'étape et leur note. Les cinq étapes servent à la fois de compteurs et de filtre.
+- Propriétaire : un jeton (`BEMESH_FEEDBACK_ADMIN_TOKEN`, à défaut `BEMESH_COMPUTE_ADMIN_SECRET`) déverrouille, sur la même page, la réponse officielle, le changement d'étape, le reclassement idée/bug et le masquage d'un message ou d'un commentaire. Le masquage est réversible ; rien n'est supprimé.
+- Abus : un vote par visiteur, 6 envois par minute et 30 par jour par adresse, 400 par jour pour toute la page, champ piège pour les robots, texte brut uniquement (les liens portent `nofollow`). Le visiteur est reconnu par une empreinte chiffrée de son adresse, jamais par l'adresse.
+- Stockage : SQLite (`feedback.db`) ou le schéma PostgreSQL `feedback`, créé au démarrage. Sur l'origine, `BEMESH_FEEDBACK=1` active la page et ajoute son lien au menu du tableau de bord ; Caddy relaie `/idees` et `/ideas` vers l'API.
+- Identité « Chirp » : bandeau et dalle noirs, votes et action principale en jaune, une seule famille de caractères. Vérifié à 1 440 px et 390 px, thèmes clair et sombre.
+
 ## 2.62.0 — Modèle radio : liens entre répéteurs lus dans les arbres de diffusion
 
 - Liens de relais (`radio.tree_attempts`, `Analyzer.radio_links`) :
