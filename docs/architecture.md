@@ -48,6 +48,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `sources/jsonl.py` | Journaux JSON ligne par ligne, de n'importe quel outil de capture |
 | `sources/common.py` | Fonctions partagées par les collecteurs de flux |
 | `archive.py` | Instantanés SQLite cohérents, avec somme de contrôle et restauration testée |
+| `database.py` | PostgreSQL pour les bases applicatives, sous une racine configurée explicitement |
 
 ### Modèles
 
@@ -68,12 +69,15 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `prefixes.py` | Préfixes de hachage de chemin libres pour un nouveau répéteur |
 | `packets.py` | Explorateur des derniers paquets régionaux et de leur arbre résolu (`packets.json`) |
 | `wardrive.py` | Envois compatibles MeshMapper, liens rue pour la couche apprise (`device_links`), confrontation du modèle de couverture au terrain et verdict prospectif entre la physique et la couche apprise (`prospective_rows`) |
-| `accel.py`, `fastgrid.py`, `learnfast.py`, `forestfast.py` | Moteurs de tableaux facultatifs (NumPy, CuPy, XGBoost, Numba) des chemins chauds ; `forestfast.py` compile sur CPU la forêt de la couche apprise, avec les sommes de `ml.GBDT.predict` bit pour bit |
+| `accel.py`, `fastgrid.py`, `learnfast.py`, `forestfast.py`, `radiofast.py` | Moteurs de tableaux facultatifs (NumPy, CuPy, XGBoost, Numba) des chemins chauds ; `forestfast.py` compile sur CPU la forêt de la couche apprise, avec les sommes de `ml.GBDT.predict` bit pour bit, et `radiofast.py` les postérieurs de liens indépendants du modèle physique. `accel.backend()` renvoie `None` sans les extras et chaque appelant garde son chemin en Python pur, qui reste la référence : un moteur de tableaux doit reproduire ses chiffres (le noyau de terrain est compilé sans contraction FMA pour cette raison). `meta.compute` indique le moteur utilisé |
 | `compute/` | Pilote de calcul communautaire : file et baux (`store.py`), routes des workers et de `/admin` (`service.py`), worker multi-slots (`worker.py`), classements (`community.py`), et la carte nationale partagée en tuiles vérifiées par échantillonnage (`grid.py` pour le calcul d'une tuile, dont le code fait l'empreinte du noyau, `coordinator.py` pour le partage et les contrôles côté site, voir [COMMUNITY.md](../deploy/compute/COMMUNITY.md)) |
 | `feedback.py` | Page « Idées et bugs » (`/idees`, `/ideas`, `serve --feedback-db`), désactivée par défaut : messages, votes et commentaires sans compte dans `feedback.db` (schéma PostgreSQL `feedback`), réponses, étapes et masquage réservés au propriétaire (`BEMESH_FEEDBACK_ADMIN_TOKEN`), limites par visiteur et par jour |
 | `summary.py` | Synthèse en langage clair et action suggérée pour chaque constat |
 | `health.py` | Score de santé de chaque zone : piliers par zone, emprunt des provinces à leur région (Fay–Herriot), moyenne géométrique pondérée, alerte de baisse |
 | `alerts.py` | Règles d'alerte partagées, suivis individuels par répéteur et Web Push facultatif (`alerts.json`) |
+| `assurance.py` | Calibration publique, livraison conditionnelle et coût observé des floods : seules des sondes futures notent les grilles de couverture figées |
+| `bemesh.py` | Contrôle #BEmesh : à quel point un répéteur suit les réglages de la communauté belge, lu dans ses propres paquets (`ok`, `warn` ou `unknown` par contrôle) |
+| `wardrive_dataset.py` | Instantanés d'entraînement privés et versionnés des pings de wardriving tentés |
 | `privobs.py` | Pilote « Observateurs privés », désactivé par défaut : publication MQTT du collecteur Companion ou du firmware observateur MQTT, `private.db` séparée, rapprochement paquet / émission / réception, comparaison avec ON8AR sur des blocs mis de côté (voir [observateurs-prives.md](observateurs-prives.md)) |
 | `scan.py`, `scanwork.py`, `s3.py` | Pilote « Scan de rue », désactivé par défaut : sessions, URL présignées vers un Space privé, file SQLite (`scan.db`), worker et rétention (voir [scan-de-rue.md](scan-de-rue.md)) |
 | `recon.py`, `blur.py` | Reconstruction 3D d’une marche, hors du cœur et dans leurs propres environnements GPU : floutage EgoBlur Gen2, COLMAP, Gaussian splatting, recalage GPS ; lancés par le worker via `reconstruct_cmd`. Avec `--remote modal`, seul le floutage reste local : la reconstruction tourne au profil `hd` sur une carte Modal (`deploy/digitalocean/modal_scan.py`), avec repli local |
@@ -108,7 +112,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `belgium-boundaries.json`, `belgium-regions.json` | Limites administratives et définition des instances régionales |
 | `belgium-population.json.gz` | Habitants par hexagone H3 (Kontur Population, CC BY 4.0), produit par `scripts/build_population.py` |
 
-`cmd_analyze` ne se replie sur les grilles bruxelloises que si la région configurée a la taille de Bruxelles et y est centrée.
+`cmd_analyze` choisit les grilles dans cet ordre : un chemin explicite (`--terrain` / `--clutter` ou la configuration), `terrain.json` / `clutter.json` à côté de la base, la grille belge (`landscape.py`, `belgium-landscape.json.gz` à côté de la base ou de celle du collecteur, construite sur le serveur et non commitée), puis les grilles bruxelloises embarquées, seulement si la région configurée a la taille de Bruxelles et y est centrée.
 
 ### Localisation des répéteurs
 
@@ -146,14 +150,9 @@ web/scan-viewer.*       visualiseur privé des marches (carte, vue 3D WebGL2), b
 
 ## Déploiements
 
-| | GitHub Pages | Serveur maison (production) |
-|---|---|---|
-| Déclencheur | cron toutes les 15 min, push sur `main` | boucle de `deploy/home/run.py` |
-| Historique | cache Actions (`data/`) | PostgreSQL et Garage (S3) locaux, sauvegardes nocturnes sur disque et NAS |
-| Définition | `.github/workflows/pages.yml` | `deploy/home/` (`start.sh`, `storage/`) |
-| Instances régionales | non | oui (`regions.py`, `brumesh-region-api@.service`) |
+La production tourne sur le serveur maison (`deploy/home/`, voir [son guide](../deploy/home/README.md)). Chaque push sur `main` lance `.github/workflows/deploy.yml`, qui rejoue les tests, reconstruit l'image, redémarre l'origine et vérifie le site. L'historique vit dans PostgreSQL et Garage (S3) sur ce serveur, avec des sauvegardes nocturnes sur disque et NAS.
 
-Les deux historiques sont indépendants : leurs chiffres peuvent légèrement différer.
+GitHub Pages ne publie plus qu'une redirection vers la carte nationale (`.github/workflows/pages.yml`, `deploy/doks/pages/`).
 
 Le BBS MeshCore (`bbs/`, déployé par `deploy/bbs/`) est un service à part sur le serveur maison : son conteneur, sa base SQLite et ses secrets ne dépendent pas de `meshinsight`. Le tableau de bord ne fait qu'afficher un lien vers lui quand la clé `bbs_url` est configurée (voir [deploy/bbs/README.md](../deploy/bbs/README.md)).
 

@@ -1,36 +1,57 @@
-# Repository Guidelines
+# AGENTS.md
 
-The full contributor guide is `CONTRIBUTING.md` (in French); `docs/architecture.md` maps every module. This file is the short version for coding agents.
+Instructions for coding agents, whatever the tool. `CLAUDE.md` only imports this file: edit here.
 
-## Project Structure & Module Organization
+<!-- bmad:context -->
+<!-- Verified 2026-12-18 against 8a515ea. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
-`meshinsight/` collects raw MeshCore packets and turns them into a health dashboard for the Brussels mesh. Source adapters live in `meshinsight/sources/`, packet decoding in `decoder.py`, SQLite persistence in `store.py`, and report generation in `analysis.py` and `render.py`. Edit dashboard JavaScript and CSS in `meshinsight/web/`, which also contains vendored Leaflet assets. Tests and packet fixtures live in `tests/` and `tests/fixtures/`. Look in `scripts/` for local automation, `deploy/` for deployment files, `.github/workflows/pages.yml` for GitHub Pages publishing and `.github/workflows/ci.yml` for the pull request checks.
+## BeMeshLink (`meshinsight`)
 
-## Build, Test, and Development Commands
+Collects raw MeshCore packets and turns them into the health dashboard of the Belgian mesh (https://bemeshlink.app). Python 3.10+, standard library only in the core, SQLite locally and PostgreSQL in production, a vanilla JavaScript dashboard embedded in one HTML page. The pipeline is sources → store → `Analyzer` → report dict → renderers. `docs/architecture.md` maps every module and `CONTRIBUTING.md` is the full contributor guide (both in French); `README.md` explains the modelling choices.
 
-Run these commands from the repository root with Python 3.10 or later. The core uses the standard library.
+## Policy
 
-- `python3 -m meshinsight run --out site` collects packets and builds `site/index.html` and `site/report.json`.
-- `python3 -m meshinsight analyze --out site` rebuilds the dashboard from the local SQLite store.
-- `python3 -m http.server -d site 8000` serves the dashboard locally so the map can load its tiles.
-- `python3 -m unittest discover -s tests` runs the full suite, as in the Pages workflow.
+- Never push to `main`: it is protected. Branch from a freshly fetched `origin/main` as `<area>/<short-topic>` (`fix/`, `perf/`, `deploy/`, `docs/`, `chore/`, `experiment/`, or a domain such as `wardrive/`) and open a pull request; the five required checks (`tests (Python 3.10)` to `3.13`, `package`) must be green.
+- Finish a change by committing it, pushing the branch and opening the pull request. Never merge it unless asked: every push to `main` deploys production (`deploy.yml` rebuilds the image and restarts the home origin). After a merge, check the `deploy` run and the live site.
+- `main` moves often: `git fetch origin && git rebase origin/main` before pushing, and never force-push over someone else's work.
+- Never commit `data/`, `site/`, `config.json`, `.env`, `*.tfstate` or `*.tfplan`. Start local configuration from `config.example.json`.
+- Never add a third-party dependency to the core. Put it behind an optional extra in `pyproject.toml`, import it lazily and keep a pure Python fallback: the tests and CI run with no extra installed.
+- Write code, comments, docstrings, commit messages and pull request titles in English. Write the README, the guides (`CONTRIBUTING.md`, `docs/`, `deploy/*/README.md`) and `CHANGELOG.md` in French.
+- A versioned change bumps the version in both `meshinsight/__init__.py` and `pyproject.toml` (CI fails when they differ) and adds an entry at the top of `CHANGELOG.md`: minor for a feature or changed published figures, patch for a fix, major only for an incompatible `schema_version`. Docs, CI and deploy-only changes take no version.
+- Treat `report.json` as a public contract (dashboard, API, MCP read it): adding a field is safe; renaming or removing one means adapting every reader and saying so in the pull request.
 
-## Coding Style & Naming Conventions
+## Where things are
 
-Use four spaces and `snake_case` for Python functions, variables, and modules. Use two spaces in dashboard JavaScript and CSS, and `camelCase` for JavaScript functions. Keep the dashboard compatible with the Python renderer, which embeds its assets directly in the HTML.
+- Every subcommand: `meshinsight/cli.py: main`. Orchestrator: `meshinsight/analysis.py: Analyzer.run()`, then `persist()`.
+- Dashboard: `meshinsight/web/` and `meshinsight/render.py`. Adding a view? Follow the steps in `docs/architecture.md`, section « Le tableau de bord ». Changing its look? Read `DESIGN.md`.
+- API and MCP: `meshinsight/api.py`, `meshinsight/mcp.py`. Community compute: `meshinsight/compute/`, `deploy/compute/`.
+- `bbs/` is a separate service (deployed by `deploy/bbs/`): share no code or data between it and `meshinsight`.
+- Production runs from `deploy/home/` (see its README). Do not extend the Terraform, systemd and Kubernetes parts of `deploy/digitalocean/` and `deploy/doks/`, which are history; those folders stay for what the home image and workflows still use (`spaces.py`, `runtime.py`, `Dockerfile`, `smoke.py`, the Modal apps, the Pages redirect).
+- Environment variables (`MESHINSIGHT_*`, `BEMESH_*`): documented in `README.md` and `deploy/home/README.md`.
 
-## Testing Guidelines
+## Running and verifying
 
-Use `unittest.TestCase` with `test_*.py` files and descriptive `test_*` methods. Use packet fixtures or seeded synthetic data so tests run without live feeds. Add focused regression cases for changes to decoding, liveness, topology, or rendering. The Pages workflow requires the suite to pass before publishing.
+- Test with `python3 -m unittest discover -s tests` (unittest, not pytest). The full suite takes about 4.5 minutes: run one module while iterating (`python3 -m unittest tests.test_clock`) and the whole suite before pushing.
+- Lint with `ruff check` (pyflakes rules only, configured in `pyproject.toml`); CI runs it. There is no build step and no formatter: do not reformat code you are not changing.
+- Put global options before the subcommand: `python3 -m meshinsight --config config.json --db data/mesh.db analyze --out site`.
+- `python3 -m meshinsight run --out site` collects then analyzes; `analyze --out site` rebuilds from the local store without collecting; `serve` serves the dashboard and the API on :8081.
+- View the built page over HTTP (`python3 -m http.server -d site 8000`): the map does not load from `file://`.
+- A green local run may have skipped tests: `tests/test_wardrive_live.py` needs Node.js, `tests/test_fastgrid.py` and `tests/test_learnfast.py` need NumPy (and XGBoost), and the GPU is tested only when CuPy finds one.
+- `tests/test_i18n.py` fails when a dashboard string lacks a translation in `web/fr.json`, when `fr.json` holds a dead key, or when `web/nl.json` does not hold exactly the same keys.
+- Replaying a copied store offline? Pass `now = max(observations.ts)`, or liveness and windows look empty.
 
-## Commit & Pull Request Guidelines
+## Conventions that differ from defaults
 
-Follow Git history with descriptive subjects that name the affected area and behavior. Use the commit body to explain the motivation and impact of broader changes. Name branches `<area>/<short-topic>` (`fix/`, `perf/`, `deploy/`, `docs/`, `chore/`, `experiment/`, or a domain such as `wardrive/`). Versioned changes use the subject `<Area> <version>: <summary>` (for example `Wardrive 2.12: wardrive from the browser, without MeshMapper`), bump the version in both `meshinsight/__init__.py` and `pyproject.toml` (minor for a feature or changed published figures, patch for a fix, major only for an incompatible `schema_version`), and add an entry at the top of `CHANGELOG.md`. In pull requests, fill in the template: summarize behavior changes under `## Summary`, report checks run under `## Checks`, link related issues when available, and include screenshots for visible dashboard changes.
+- Python: four spaces, `snake_case`, `from __future__ import annotations`, a module docstring saying what the module computes and where its data comes from. Comments explain why, not what.
+- Dashboard JavaScript and CSS: two spaces, `camelCase`, no framework, no ES modules, no `import`. `render.py: bundle_js` concatenates `web/js/NN-*.js` in filename order inside one strict-mode function, so the numeric prefix sets the load order and every module shares one scope.
+- Keep the page self-contained: one HTML file with CSS, JavaScript, data and Leaflet embedded, no external resource except map tiles.
+- Pass every visible string through `tr(...)` and add its translations to `web/fr.json` and `web/nl.json`.
+- Times are Unix seconds (UTC) everywhere. Never read the wall clock in a computation: the analyzer receives `now`.
+- Measure liveness in observer exposure, not wall-clock hours: a repeater is not down because the observer that heard it went silent.
+- The pure Python path is the reference. An array engine (`accel.py`, `fastgrid.py`, `learnfast.py`, `forestfast.py`, `radiofast.py`) must reproduce its numbers, and every caller keeps the pure path for when `accel.backend()` returns `None`.
+- Results depend on accumulated history, not only on the current window: `persist()` writes scores, hourly baselines, link memory and the learned layer's link history back to the store.
+- Tests use no network: real packets from `tests/fixtures/` or seeded synthetic data (`random.Random(42)`). A bug fix comes with a test that failed before it; a change to decoding, liveness, topology, score or rendering comes with a focused regression test.
+- Commit subjects: English, present tense, no final period, about 72 characters, naming the area and the behaviour; `<Area> <version>: <summary>` for a versioned change (`Wardrive 2.12: wardrive from the browser, without MeshMapper`). The body says why, and gives a before/after measure when published figures change.
+- Pull requests: fill in the template (`## Summary`, `## Checks`), link the issue, add screenshots (light and dark) for a visible dashboard change.
 
-## Local Configuration
-
-Start from `config.example.json` and pass local overrides with `--config config.json` before the subcommand. Keep credentials, the generated `site/` directory, and the local `data/` store out of commits.
-
-## Push & Deployment
-
-Finish every repository change by committing and pushing it to GitHub, deploying it to production, and verifying the live site. Follow `deploy/home/README.md` for the release on the home server and check the GitHub Pages workflow triggered by the push to `main`.
+<!-- /bmad:context -->

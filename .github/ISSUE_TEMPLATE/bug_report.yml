@@ -18,7 +18,7 @@ body:
         - API HTTP / OpenAPI
         - MCP
         - Wardriving
-        - Déploiement (GitHub Pages, DigitalOcean)
+        - Déploiement (serveur maison, GitHub Pages)
         - Autre
     validations:
       required: true
