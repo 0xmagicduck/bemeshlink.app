@@ -278,6 +278,11 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertIn("Copier le prompt", french)
         self.assertIn("Set up in ChatGPT", english)
         self.assertNotRegex(french, r"__[A-Z_]+__")
+        self.assertIn('<link rel="canonical" href="https://bemeshlink.app/api.html">', french)
+        self.assertIn('<link rel="alternate" hreflang="en" href="https://bemeshlink.app/api.en.html">', french)
+        self.assertNotIn('rel="canonical"', english)  # no published origin: a relative alternate only
+        self.assertIn('<link rel="alternate" hreflang="fr" href="api.html">', english)
+        self.assertIn('aria-label="FR – Français">FR</a>', english)
 
     def test_national_dashboard_links_to_scans_and_its_canonical_address(self):
         value = report()

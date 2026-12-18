@@ -1,4 +1,4 @@
-.api-wrap { max-width: 1240px; }
+.api-wrap { max-width: 1240px; margin-inline: auto; padding-inline: var(--gutter, clamp(16px, 4vw, 32px)); }
 .api-intro { padding: clamp(24px, 4vw, 48px) 0 24px; border-bottom: 1px solid var(--ring); margin-bottom: 24px; }
 .api-intro p { margin: 10px 0 18px; color: var(--ink-2); font-size: 1.06rem; }
 .api-actions { display: flex; flex-wrap: wrap; gap: 8px; }

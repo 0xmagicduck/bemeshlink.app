@@ -132,7 +132,7 @@ def _language_links(lang, menu=False):
     """Links to the dashboard in the other languages: short codes in the header, full names in the menu."""
     return "".join(
         f'<a class="menu-language" href="{page}" hreflang="{code}" lang="{code}">{name}</a>' if menu else
-        f'<a class="btn icon locale language" href="{page}" hreflang="{code}" lang="{code}" aria-label="{name}">{code.upper()}</a>'
+        f'<a class="btn icon locale language" href="{page}" hreflang="{code}" lang="{code}" aria-label="{code.upper()} – {name}">{code.upper()}</a>'
         for code, (name, page, _) in LANGUAGES.items() if code != lang)
 
 
@@ -188,9 +188,9 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
     if region_meta.get("code") == "be":
         from .compute.community import PAGES, enabled
         boards = enabled()
-        labels = {"fr": {"workers": "Workers", "compute": "Classement calcul", "wardrive": "Classement wardriving"},
-                  "nl": {"workers": "Workers", "compute": "Klassement rekenwerk", "wardrive": "Klassement wardriving"},
-                  "en": {"workers": "Workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"}}[lang]
+        labels = {"fr": {"workers": "Calculateurs bénévoles", "compute": "Classement calcul", "wardrive": "Classement wardriving"},
+                  "nl": {"workers": "Vrijwillige rekenaars", "compute": "Klassement rekenwerk", "wardrive": "Klassement wardriving"},
+                  "en": {"workers": "Volunteer workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"}}[lang]
         links = "".join(f'<a href="{url}">{labels[board]}</a>\n          ' for url, board in PAGES.items() if board in boards)
         if environ.get("BEMESH_FEEDBACK") == "1":   # the ideas and bugs board (feedback.py), served by the same origin
             idea_label = {"fr": "Idées et bugs", "nl": "Ideeën en bugs", "en": "Ideas and bugs"}[lang]
@@ -281,9 +281,17 @@ def render_api(lang="fr", origin="", brand="BeMeshLink"):
             f'<div class="api-fields">{fields}</div>'
             f'<button type="submit" class="btn" hidden>{open_response}</button></form></details>'
         )
+    pages = {"fr": "api.html", "en": "api.en.html"}
+    if origin + "/" == PORTAL:  # the national site: absolute canonical and alternates, as on the dashboard
+        links = f'<link rel="canonical" href="{PORTAL}{pages[lang]}">' + "".join(
+            f'<link rel="alternate" hreflang="{code}" href="{PORTAL}{page}">' for code, page in pages.items())
+    else:
+        other = "en" if french else "fr"
+        links = f'<link rel="alternate" hreflang="{other}" href="{pages[other]}">'
     assets = {
         "__BRAND__": html.escape(brand),
         "__LANG__": lang,
+        "__LINKS__": links,
         "__OTHER_LANG__": "en" if french else "fr",
         "__OTHER_LANG_SHORT__": "EN" if french else "FR",
         "__OTHER_LABEL__": "English" if french else "Français",
@@ -350,8 +358,11 @@ def render_feedback(lang="fr", brand="BeMeshLink"):
     template = (WEB / "feedback.html").read_text(encoding="utf-8")
     out = _localize_template(template, messages) if french else template
     title = "Idées et bugs" if french else "Ideas and bugs"
+    pages = {"fr": "idees", "en": "ideas"}  # served by the national origin only (BEMESH_FEEDBACK)
     assets = {
         "__LANG__": lang,
+        "__LINKS__": f'<link rel="canonical" href="{PORTAL}{pages[lang]}">' + "".join(
+            f'<link rel="alternate" hreflang="{code}" href="{PORTAL}{page}">' for code, page in pages.items()),
         "__TITLE__": html.escape(f"{title} · {brand}"),
         "__BRAND__": html.escape(brand),
         "__ICON__": icon_uri(),
