@@ -1,6 +1,6 @@
   // ---------------------------------------------------------------------- hero
   const scoreBand = (v) => v == null ? [tr("No data"), "--idle"] : v >= 75 ? [tr("Healthy"), "--good"] : v >= 55 ? [tr("Degraded"), "--warning"] : v >= 35 ? [tr("Impaired"), "--serious"] : [tr("Critical"), "--critical"];
-  const pillarWeight = (p) => p.value == null ? 0 : Math.max(0, p.weight) * (p.history_share ?? 1);
+  const pillarWeight = (p) => p.value == null ? 0 : Math.max(0, p.weight) * (p.history_share ?? p.measured_share ?? 1);
   // one expandable bar per pillar: {key, name, weight, value, ci, detail}
   function pillarRows(box, pillars, prefix = "pillar") {
     box.innerHTML = "";
@@ -18,6 +18,7 @@
       det.id = `${prefix}-${p.key}`;
       det.textContent = p.detail + (p.n_eff > 0 ? " " + tr`Effective number of local repeaters after weighting: ${fmt(p.n_eff, 1)}.` : "");
       if (p.history_share != null) det.textContent += " " + tr`The available history covers ${pct(p.history_share, 1)} of the week. The weight reflects that share.`;
+      if (p.measured_share != null) det.textContent += " " + tr`Measured on ${pct(p.measured_share, 0)} of the fleet in service. The weight reflects that share.`;
       box.appendChild(d);
       box.appendChild(det);
       d.addEventListener("click", () => d.setAttribute("aria-expanded", d.classList.toggle("open")));
@@ -84,7 +85,8 @@
     const h = D.score.history || [];
     if (h.length >= 2) {
       const methods = [
-        ["hierarchical-paths", "--ink", tr("Observed paths")],
+        ["hierarchical-evidence", "--ink", tr("Weighted by evidence")],
+        ["hierarchical-paths", "--s2", tr("Observed paths")],
         ["hierarchical", "--s1", tr("Hierarchical score")],
         ["link-probability", "--s2", tr("Link probability")],
         ["terrain-radio", "--s3", tr("Terrain-adjusted radio")],

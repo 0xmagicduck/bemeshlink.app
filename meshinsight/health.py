@@ -11,11 +11,11 @@ from __future__ import annotations
 import math
 import statistics
 
-METHOD = "hierarchical-paths"
+METHOD = "hierarchical-evidence"
 Z90 = 1.6449           # published intervals are 5-95 %
 K_MAX = 20.0           # an area with 20 effective repeaters keeps at least half of its own value
 FLOOR = 1.0            # a pillar at 0 must not erase the whole geometric mean
-SHRUNK = ("liveness", "reliability", "resilience", "rf")
+SHRUNK = ("liveness", "reliability", "resilience", "rf", "congestion")
 EVIDENCE = ((0.8, "solid"), (0.4, "partial"), (0.0, "weak"))
 BASE_AGE_S = 86400.0   # analysis windows are 24 h: younger runs share data with the current one
 BASE_MIN = 24          # runs in the baseline before a drop can be called
@@ -45,10 +45,11 @@ def _moments(pairs):
     return m, sum(w * (x - m) ** 2 for x, w in pairs) / sw, sw * sw / sum(w * w for _, w in pairs)
 
 
-def direct(rows: list[dict], limit: float) -> dict:
+def direct(rows: list[dict]) -> dict:
     """Each pillar measured on one area's rows alone: {key: (value 0-100, row variance, n_eff)}.
     Row keys: w (importance), serving, liveness (P alive), reliability (up7), known7_h, resilience (0-1,
-    None when not alive), rf (0-100), duty (TX duty, None unless up or uncertain)."""
+    None when not alive), rf (0-100), congestion (0-100: how often a transmission finds the channel
+    free at the repeater, None when its channel load is unknown)."""
     serving = [r for r in rows if r["serving"]]
     out = {}
     if m := _moments([(100.0 * r["liveness"], r["w"]) for r in serving]):
@@ -64,13 +65,11 @@ def direct(rows: list[dict], limit: float) -> dict:
     if m := _moments(pairs):
         # shortcut: normal-theory variance of a median (pi/2 that of the mean); exact for normal rows only
         out["rf"] = (wmedian(pairs), m[1] * math.pi / 2, m[2])
-    duties = sorted(r["duty"] for r in rows if r["duty"] is not None)
-    if duties and limit > 0:
-        k = (len(duties) - 1) * 0.9
-        f = int(k)
-        p90 = duties[f] + (duties[min(f + 1, len(duties) - 1)] - duties[f]) * (k - f)
-        start = min(0.02, limit * 0.2)
-        out["congestion"] = (100.0 * (1 - max(0.0, min(1.0, (p90 - start) / (limit - start)))), None, len(duties))
+    pairs = [(r["congestion"], r["w"]) for r in serving if r["congestion"] is not None]
+    if m := _moments(pairs):
+        # relays near the same observer share its one measure of the channel: the sites count
+        # shortcut: a region heard from a single site gets no interval, more sites give it one
+        out["congestion"] = (m[0], m[1], min(m[2], len({x for x, _ in pairs})))
     return out
 
 
@@ -90,6 +89,13 @@ def _known_share(rows):
     possible = 168.0 * sum(r["w"] for r in serving)
     known = sum(r["w"] * r["known7_h"] for r in serving if r["reliability"] is not None)
     return min(1.0, known / possible) if possible else 0.0
+
+
+def _measured_share(rows, key):
+    """Importance share of the in-service fleet a pillar was measured on."""
+    serving = [r for r in rows if r["serving"]]
+    total = sum(r["w"] for r in serving)
+    return sum(r["w"] for r in serving if r[key] is not None) / total if total else 0.0
 
 
 def _tau2(items: list[tuple[float, float]]) -> float:
@@ -127,13 +133,20 @@ def composite(pillars: dict, weights: dict):
     return mean(lambda p: p["value"]), [mean(lambda p: ci[id(p)][0]), mean(lambda p: ci[id(p)][1])]
 
 
-def evaluate(groups: dict, parent: dict, shrink: set, cover: dict, network: dict, weights: dict, limit: float) -> dict:
+def evaluate(groups: dict, parent: dict, shrink: set, cover: dict, network: dict, weights: dict,
+             systematic: dict | None = None) -> dict:
     """Score every area. ``groups``: {code: rows}; ``parent``: {code: parent code, None at the top};
     ``shrink``: the codes that borrow from their parent (provinces); ``cover``: {code: resident
-    coverage 0-100 or None}; ``network``: {key: value} pillars of the top area only.
-    Returns {code: {"value", "ci", "evidence", "pillars": {key: {"value", "ci", ["direct", "gamma"]}}}}."""
-    est = {c: direct(rows, limit) for c, rows in groups.items()}
-    history = {c: _known_share(rows) for c, rows in groups.items()}
+    coverage 0-100 or None}; ``network``: {key: value} pillars of the top area only;
+    ``systematic``: {key: variance, or {code: variance}} of an error that more repeaters do not
+    average out (the RF reference receiver, the street offset of the coverage map).
+    Returns {code: {"value", "ci", "ci_sampling", "evidence", "pillars": {key: {"value", "ci",
+    ["direct", "gamma"]}}}}: ``ci`` includes the systematic errors, ``ci_sampling`` is the spread
+    of the repeaters alone, what a change from one run to the next is judged against."""
+    est = {c: direct(rows) for c, rows in groups.items()}
+    # the share of the fleet behind a pillar, as [own key, {code: share}]: its weight follows it
+    shares = {"reliability": ("history_share", {c: _known_share(rows) for c, rows in groups.items()}),
+              **{k: ("measured_share", {c: _measured_share(rows, k) for c, rows in groups.items()}) for k in ("rf", "congestion")}}
     out = {}
     for c in groups:
         if c not in shrink:
@@ -159,8 +172,6 @@ def evaluate(groups: dict, parent: dict, shrink: set, cover: dict, network: dict
             else:       # repeaters in service but none measured for this pillar: the region's level, less sure
                 res[k] = {"value": up[k]["value"], "var": up[k]["var"] + t2, "rowvar": up[k]["rowvar"],
                           "direct": None, "gamma": 0.0}
-        if "congestion" in own:
-            res["congestion"] = {"value": own["congestion"][0], "var": None}
         out[c] = res
     result = {}
     for c in groups:
@@ -170,24 +181,31 @@ def evaluate(groups: dict, parent: dict, shrink: set, cover: dict, network: dict
         if parent.get(c) is None:
             ps.update({k: {"value": v, "var": None} for k, v in network.items() if v is not None})
         # A first hour can already give a precise-looking 100% uptime. Give it only
-        # 1/168 of the weekly weight. Borrow evidence in the same proportion as uptime.
+        # 1/168 of the weekly weight; the RF margin is known for the repeaters an observer hears
+        # directly and the channel load near an observer that logs every copy, so each speaks
+        # for its share of the fleet. Borrow evidence as the value does.
         used = dict(weights)
-        if "reliability" in ps:
-            local = ps["reliability"].get("gamma", 1.0)
-            share = local * history[c] + (1 - local) * history.get(parent[c], 0.0)
-            ps["reliability"]["history_share"] = share
-            used["reliability"] = weights.get("reliability", 0.0) * share
+        for k, (name, share_of) in shares.items():
+            if k in ps:
+                local = ps[k].get("gamma", 1.0)
+                ps[k][name] = share = local * share_of[c] + (1 - local) * share_of.get(parent[c], 0.0)
+                used[k] = weights.get(k, 0.0) * share
         # no repeater in service: nothing to score, not a dead network (coverage still shown)
-        value, ci = composite(ps, used) if "liveness" in ps else (None, [None, None])
+        value, noise = composite(ps, used) if "liveness" in ps else (None, [None, None])
+        for k, v in (systematic or {}).items():
+            v = v.get(c) if isinstance(v, dict) else v
+            if k in ps and v is not None:
+                ps[k]["var"] = (ps[k].get("var") or 0.0) + v
+        ci = composite(ps, used)[1] if value is not None else noise
         g = [(used.get(k, 0.0), ps[k].get("gamma", 1.0)) for k in SHRUNK if k in ps]
         total = sum(w for w, _ in g)
         gamma = sum(w * x for w, x in g) / total if total else 1.0
         result[c] = {
-            "value": _r(value), "ci": [_r(x) for x in ci],
+            "value": _r(value), "ci": [_r(x) for x in ci], "ci_sampling": [_r(x) for x in noise],
             "evidence": "none" if value is None else next(label for floor, label in EVIDENCE if gamma >= floor),
             "pillars": {k: {"value": _r(p["value"]), "ci": [_r(x) for x in b] if (b := _bounds(p)) else None,
                             **({"n_eff": _r(est[c][k][2]) if k in est[c] else 0} if k in SHRUNK else {}),
-                            **({"history_share": round(p["history_share"], 6)} if "history_share" in p else {}),
+                            **{name: round(p[name], 6) for name in ("history_share", "measured_share") if name in p},
                             **({"direct": _r(p["direct"]), "gamma": round(p["gamma"], 2)} if "gamma" in p else {})}
                         for k, p in ps.items()},
         }

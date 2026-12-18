@@ -17,18 +17,22 @@ def rows(area, n, rng, **fixed):
     return [{"area": area, "w": rng.uniform(0.2, 1.0), "serving": True, "up": True,
              "liveness": rng.uniform(0.6, 1.0), "reliability": rng.uniform(0.7, 1.0), "known7_h": 168.0,
              "resilience": rng.choice([0.3, 0.6, 0.7, 1.0]), "rf": rng.uniform(10, 90),
-             "duty": rng.uniform(0.0, 0.03), **fixed} for _ in range(n)]
+             "congestion": rng.uniform(70.0, 95.0), **fixed} for _ in range(n)]
 
 
 def wallonia(**wlx):
+    return wallonia_with(**wlx)
+
+
+def wallonia_with(systematic=None, **wlx):
     rng = random.Random(3)
     leaf = {"be-wlg": rows("be-wlg", 100, rng), "be-wht": rows("be-wht", 30, rng), "be-wbr": rows("be-wbr", 10, rng, rf=None),
-            "be-wlx": rows("be-wlx", 1, rng, **wlx), "be-wna": rows("be-wna", 1, rng, serving=False, up=False, duty=None)}
+            "be-wlx": rows("be-wlx", 1, rng, **wlx), "be-wna": rows("be-wna", 1, rng, serving=False, up=False, congestion=None)}
     every = [r for rs in leaf.values() for r in rs]
     groups = {"be": every, "be-wal": every, **leaf}
     parent = {"be": None, "be-wal": "be", **{c: "be-wal" for c in leaf}}
     cover = {c: 20.0 for c in groups}
-    return H.evaluate(groups, parent, set(leaf), cover, {"flow": 90.0}, WEIGHTS, 0.10)
+    return H.evaluate(groups, parent, set(leaf), cover, {"flow": 90.0}, WEIGHTS, systematic)
 
 
 class TestShrinkage(unittest.TestCase):
@@ -74,13 +78,13 @@ class TestComposite(unittest.TestCase):
         data = rows("a", 3, random.Random(1), w=1.0, reliability=1.0, rf=60)
         data[1].update(reliability=0.0, known7_h=1.0)
         data[2].update(serving=False, w=10.0, reliability=0.0, rf=0)
-        direct = H.direct(data, 0.1)
+        direct = H.direct(data)
         self.assertAlmostEqual(direct["reliability"][0], 100 * 168 / 169)
         self.assertAlmostEqual(direct["reliability"][2], 169**2 / (168**2 + 1))
         self.assertEqual(direct["rf"][0], 60)
         data[0].update(known7_h=0.0)
         data[1].update(reliability=None)
-        self.assertNotIn("reliability", H.direct(data, 0.1))
+        self.assertNotIn("reliability", H.direct(data))
 
     def test_volume_alone_when_no_recent_floods(self):
         self.assertEqual(H.continuity(0, None), 0)
@@ -93,10 +97,23 @@ class TestComposite(unittest.TestCase):
         data = rows("a", 3, random.Random(1), w=1.0, liveness=0.25, reliability=1.0, known7_h=84)
         data[1].update(reliability=None, known7_h=0)
         data[2].update(serving=False)
-        result = H.evaluate({"a": data}, {"a": None}, set(), {}, {}, {"liveness": 1, "reliability": 1}, 0.1)["a"]
+        result = H.evaluate({"a": data}, {"a": None}, set(), {}, {}, {"liveness": 1, "reliability": 1})["a"]
         self.assertEqual(result["pillars"]["reliability"]["history_share"], 0.25)
         self.assertEqual(result["pillars"]["reliability"]["value"], 100)
         self.assertEqual(result["value"], round(25 ** 0.8 * 100 ** 0.2, 1))
+
+    def test_congestion_counts_the_sites_that_heard_the_channel_not_the_relays_near_them(self):
+        # eight relays near two observers: two measures of the channel, and a fifth of the fleet has none
+        data = rows("a", 10, random.Random(1), w=1.0, congestion=90.0)
+        for r in data[:4]:
+            r.update(congestion=70.0)
+        for r in data[8:]:
+            r.update(congestion=None)
+        value, _var, sites = H.direct(data)["congestion"]
+        self.assertEqual((value, sites), (80.0, 2))
+        pillar = H.evaluate({"a": data}, {"a": None}, set(), {}, {}, {"liveness": 1, "congestion": 1})["a"]["pillars"]["congestion"]
+        self.assertEqual(pillar["measured_share"], 0.8)
+        self.assertEqual(pillar["ci"], [round(80 - H.Z90 * 10 / 2 ** 0.5, 1), round(80 + H.Z90 * 10 / 2 ** 0.5, 1)])
 
     def test_borrowed_history_has_only_the_parents_observed_time(self):
         out = wallonia(reliability=None, known7_h=0)
@@ -104,6 +121,26 @@ class TestComposite(unittest.TestCase):
         self.assertEqual(small["gamma"], 0)
         self.assertEqual(small["n_eff"], 0)
         self.assertEqual(small["history_share"], out["be-wal"]["pillars"]["reliability"]["history_share"])
+
+    def test_rf_weighs_by_the_share_of_the_fleet_it_was_measured_on(self):
+        data = rows("a", 4, random.Random(1), w=1.0, liveness=0.25, rf=100.0)
+        for r in data[1:]:
+            r.update(rf=None)
+        result = H.evaluate({"a": data}, {"a": None}, set(), {}, {}, {"liveness": 1, "rf": 1})["a"]
+        self.assertEqual(result["pillars"]["rf"]["measured_share"], 0.25)
+        self.assertEqual(result["value"], round(25 ** 0.8 * 100 ** 0.2, 1))
+
+    def test_an_error_shared_by_every_area_widens_each_interval_without_moving_a_value(self):
+        plain, shared = wallonia(), wallonia_with(systematic={"rf": 36.0, "coverage": {"be-wlg": 4.0}})
+        for code in ("be", "be-wal", "be-wlg"):
+            a, b = plain[code]["pillars"]["rf"], shared[code]["pillars"]["rf"]
+            self.assertEqual(a["value"], b["value"])
+            self.assertGreater(b["ci"][1] - b["ci"][0], 2 * H.Z90 * 6.0 - 0.2)
+            self.assertGreater(shared[code]["ci"][1] - shared[code]["ci"][0], plain[code]["ci"][1] - plain[code]["ci"][0])
+            # a drop is judged against the repeaters' own spread, which the shared errors leave alone
+            self.assertEqual(shared[code]["ci_sampling"], plain[code]["ci"])
+        self.assertEqual(shared["be-wlg"]["pillars"]["coverage"]["ci"], [round(20 - 2 * H.Z90, 1), round(20 + 2 * H.Z90, 1)])
+        self.assertIsNone(shared["be-wal"]["pillars"]["coverage"]["ci"])
 
     def test_composite_is_a_weighted_geometric_mean(self):
         p = lambda v, var=None: {"value": v, "var": var}
@@ -160,7 +197,7 @@ class TestBelgianInstance(unittest.TestCase):
         self.assertEqual(areas["be-wal"]["evidence"], "none")
         self.assertIn("outline", areas["be-vbr"])
         self.assertNotIn("outline", areas["be-vlg"])
-        self.assertEqual(rep["score"]["method"], "hierarchical-paths")
+        self.assertEqual(rep["score"]["method"], H.METHOD)
         liveness = next(p for p in rep["score"]["pillars"] if p["key"] == "liveness")
         expected = an._liveness_pillar(an.liveness(), an._report_importance(an._topo))[0]
         self.assertAlmostEqual(liveness["value"], round(expected, 1))
@@ -168,10 +205,10 @@ class TestBelgianInstance(unittest.TestCase):
     def test_score_history_keeps_area_scores_and_flags_a_sustained_drop(self):
         st, an, rep = self.run_be()
         ts = rep["meta"]["generated"]
-        old = '{"score_method":"hierarchical-paths","areas":{"be-bru":80.0}}'
+        old = '{"score_method":"%s","areas":{"be-bru":80.0}}' % H.METHOD
         st.conn.executemany("INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,?,?,?)",
                             [(ts - 2 * 86400 + i * 600, 70.0, "[]", old) for i in range(30)]
-                            + [(ts - 900, 60.0, "[]", '{"score_method":"hierarchical-paths","areas":{"be-bru":40.0}}')])
+                            + [(ts - 900, 60.0, "[]", '{"score_method":"%s","areas":{"be-bru":40.0}}' % H.METHOD)])
         rep["areas"]["be-bru"].update(value=40.0, ci=[38.0, 42.0])
         persist(st, an, rep)
         self.assertEqual(rep["score"]["history"][-1]["areas"]["be-bru"], 40.0)

@@ -396,3 +396,80 @@ class TestModelCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSurvey(unittest.TestCase):
+    """Where to measure next: unmeasured squares by residents x p (1 - p), spaced apart."""
+
+    def survey(self, measured=(), **kw):
+        from types import SimpleNamespace
+        from meshinsight.coverage import GRID_NODATA, encode_grid
+        from meshinsight.planner import Proj
+        P = Proj(50.0, 4.0)
+        # a 4 x 4 grid of 5 km cells: P = 0.5 in the west half, 0.96 in the east, no data in the north row
+        raw = bytes([GRID_NODATA] * 4 + [125, 125, 240, 240] * 3)
+        (south, west), (north, east) = P.ll(-10, -10), P.ll(10, 10)
+        grid = {"size": 4, "bounds": [[south, west], [north, east]], **encode_grid(raw, 4)}
+        at = lambda x, y, n: (*P.ll(x, y), float(n))
+        people = [at(-7, -7, 1000), at(-6, -7, 900), at(-7, 2, 100),      # where the model hesitates
+                  at(7, -7, 5000), at(7, 8, 9999)]                        # nearly sure, and outside the map
+        return WD.survey(grid, SimpleNamespace(points=people), measured, P, lambda lat, lon: "be-x", **kw), P
+
+    def test_targets_are_where_people_live_and_the_model_hesitates(self):
+        out, P = self.survey()
+        self.assertEqual((out["residents"], out["squares"], out["measured_squares"], out["measured_share"]), (7000, 4, 0, 0.0))
+        # 1000 x 0.25 beats 5000 x 0.96 x 0.04; the neighbour 1 km away is skipped, the far small one kept
+        self.assertEqual([t[2:] for t in out["targets"]], [[1000, 0.5, "be-x"], [5000, 0.96, "be-x"], [100, 0.5, "be-x"]])
+        self.assertLess(haversine_m(out["targets"][0][:2], P.ll(-7, -7)), 5)
+
+    def test_a_measured_square_leaves_the_list_and_counts_its_residents(self):
+        out, P = self.survey(measured=[[*P_LL(-7, -7), 3, 2, 0.5, 0.5]])
+        self.assertEqual((out["measured_squares"], out["measured_share"]), (1, round(1000 / 7000, 4)))
+        self.assertEqual(out["targets"][0][2], 900)
+
+    def test_an_instance_that_takes_uploads_publishes_the_survey_before_the_first_ping(self):
+        from meshinsight.analysis import Analyzer
+        from tests.test_scenarios import T_END, cfg, make_store
+        st = make_store(":memory:")
+        self.addCleanup(st.close)
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        rep = Analyzer(st, {**cfg(), "wardrive_db": str(Path(work.name) / "wardrive.db")}, now=T_END).run()
+        self.assertFalse(rep["wardrive"]["ok"])
+        survey = rep["wardrive"]["survey"]
+        self.assertEqual((survey["measured_squares"], survey["measured_share"]), (0, 0.0))
+        self.assertTrue(survey["targets"])
+        coverage = next(p for p in rep["score"]["pillars"] if p["key"] == "coverage")
+        self.assertEqual(coverage["inputs"]["field_measured_share"], 0.0)
+        # no ping yet: the street offset is an assumption, and the range says what its error allows
+        self.assertEqual(coverage["inputs"]["street_offset_se_db"], 4.0)
+        self.assertLess(coverage["ci"][0], coverage["value"])
+        self.assertLess(coverage["value"], coverage["ci"][1])
+        self.assertLessEqual(rep["score"]["ci"][0], rep["score"]["value"])
+        self.assertNotIn("survey", Analyzer(st, cfg(), now=T_END).run()["wardrive"])     # no uploads taken: no plan
+
+    def test_a_shifted_grid_moves_every_cell_on_the_logit_scale_and_keeps_the_ends(self):
+        from meshinsight.coverage import GRID_NODATA, shift_grid
+        raw = bytes([0, 25, 125, 225, 250, GRID_NODATA])
+        up, down = shift_grid(raw, 1.0), shift_grid(raw, -1.0)
+        self.assertEqual((up[0], up[4], up[5]), (0, 250, GRID_NODATA))
+        self.assertEqual(up[2], round(250 / (1 + math.exp(-1.0))))
+        self.assertTrue(all(d < r < u for d, r, u in zip(down[1:4], raw[1:4], up[1:4])))
+        self.assertEqual(shift_grid(raw, 0.0), raw)
+
+    def test_no_resident_on_the_map_gives_no_survey(self):
+        from types import SimpleNamespace
+        from meshinsight.coverage import encode_grid
+        from meshinsight.planner import Proj
+        grid = {"size": 1, "bounds": [[0.0, 0.0], [1.0, 1.0]], **encode_grid(bytes([100]), 1)}
+        self.assertIsNone(WD.survey(grid, SimpleNamespace(points=[(50.0, 4.0, 10.0)]), (), Proj(50.0, 4.0)))
+
+
+def P_LL(x, y):
+    from meshinsight.planner import Proj
+    return Proj(50.0, 4.0).ll(x, y)
+
+
+def haversine_m(a, b):
+    from meshinsight.geo import haversine_km
+    return 1000 * haversine_km(a[0], a[1], b[0], b[1])

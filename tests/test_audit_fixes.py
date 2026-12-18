@@ -57,6 +57,7 @@ class TestRfPillar(unittest.TestCase):
         an = Analyzer.__new__(Analyzer)
         an.radio = {"model": model}
         an.region_relays = {"a", "b", "c"}
+        an._rf_past = (0.0, None)           # a first run: no past environment
         return an
 
     def test_score_is_the_link_probability_of_the_weighted_median_repeater(self):
@@ -96,7 +97,7 @@ class TestRfPillar(unittest.TestCase):
         rep = Analyzer(st, cfg(), now=T_END).run()
         rf = next(p for p in rep["score"]["pillars"] if p["key"] == "rf")
         self.assertEqual(rf["inputs"]["method"], "link-probability")
-        self.assertEqual(rep["score"]["method"], "hierarchical-paths")   # the composite's method (health.py)
+        self.assertEqual(rep["score"]["method"], "hierarchical-evidence")   # the composite's method (health.py)
         self.assertTrue(0.0 <= rf["value"] <= 100.0)
 
 

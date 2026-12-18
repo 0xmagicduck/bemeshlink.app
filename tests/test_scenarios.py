@@ -1,14 +1,17 @@
 """End-to-end scenarios on a synthetic mesh: the liveness model must catch a real
 outage and must NOT turn an observer outage into repeater outages."""
 import copy
+import math
 import os
 import random
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
 from meshinsight.analysis import Analyzer, persist
-from meshinsight import health
+from meshinsight import health, radio
+from meshinsight.geo import haversine_km
 from meshinsight.config import DEFAULT_CONFIG
 from meshinsight.render import render
 from meshinsight.store import Store
@@ -204,6 +207,135 @@ class TestScenarios(unittest.TestCase):
         an.own_tx[PK["D"]].append((T_END, set()))
         after = an.topology(live)
         self.assertEqual(after["peer_paths"][PK["A"]], (1, 0))
+
+    def test_a_forwarder_seen_too_rarely_hangs_on_its_best_link_instead_of_being_cut_off(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        for i, key in enumerate("ABCD"):
+            store.seed_node(PK[key], key, 2, 50.85, 4.42 + i * 0.01, T_END - 5 * 86400, "seed:test")
+        an = Analyzer(store, cfg(), now=T_END)
+        an.load()
+        an.evidence()
+        an.region_relays = {PK[k] for k in "ABCD"}
+        for u, v in ("AB", "BC", "CA"):                     # a ring well above the two-packet threshold
+            for h in ("first", "second", "third"):
+                an._edge(PK[u], PK[v], 1, h, T_END)
+        an._edge(PK["D"], PK["A"], 0.4, "weak", T_END)      # D relayed once, through A or B
+        an._edge(PK["D"], PK["B"], 0.9, "once", T_END)
+        an.relay_events[PK["D"]]["once"] = (T_END, 1.0, None)
+        topo = an.topology({k: {"p_alive": 1.0} for k in an.region_relays})
+        self.assertNotIn(PK["D"], topo["live_adj"])          # the map and the cut vertices keep the threshold
+        self.assertEqual(topo["n_hung"], 1)
+        self.assertEqual(topo["peer_paths"][PK["D"]], (1, 0))            # reachable, with no second route
+        self.assertEqual(topo["peer_paths"][PK["A"]], (1, 2 / 3))
+
+    def test_a_link_seen_this_week_still_counts_as_a_second_route(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        for i, key in enumerate("ABCD"):
+            store.seed_node(PK[key], key, 2, 50.85, 4.42 + i * 0.01, T_END - 5 * 86400, "seed:test")
+        an = Analyzer(store, cfg(), now=T_END)
+        an.load()
+        an.evidence()
+        an.region_relays = {PK[k] for k in "ABCD"}
+        for u, v in ("AB", "BC", "CA", "DA"):               # today's floods reached D through A only
+            for h in ("first", "second", "third"):
+                an._edge(PK[u], PK[v], 1, h, T_END)
+        alive = {k: {"p_alive": 1.0} for k in an.region_relays}
+        self.assertEqual(an.topology(alive)["peer_paths"][PK["D"]], (1, 0))
+        an.link_memory = {(PK["B"], PK["D"]): 5.0}          # the resolver saw B-D on other days
+        for age_d, second_route in ((3, 1), (8, 0)):
+            an.link_seen = {(PK["B"], PK["D"]): T_END - age_d * 86400}
+            topo = an.topology(alive)
+            self.assertEqual(topo["n_recalled"], second_route)
+            self.assertEqual(topo["peer_paths"][PK["D"]], (1, second_route))
+            self.assertNotIn(PK["B"], topo["live_adj"][PK["D"]])     # the map shows today's links only
+
+    def test_congestion_is_the_channel_load_heard_near_each_repeater(self):
+        st, an, rep, n = self.run_case()
+        load = an.channel_load()
+        self.assertTrue(load)                               # observers that log every copy
+        self.assertTrue(all(0 < g < 1 for g in load.values()))
+        pillar = next(p for p in rep["score"]["pillars"] if p["key"] == "congestion")
+        self.assertEqual(pillar["inputs"]["observers"], len(load))
+        self.assertEqual(pillar["measured_share"], 1.0)     # every repeater is within reach of one
+        free = [100 * health.math.exp(-2 * g) for g in load.values()]
+        self.assertTrue(min(free) - 0.05 <= pillar["value"] <= max(free) + 0.05)
+        self.assertLess(pillar["value"], 100)
+
+    def test_the_channel_model_adds_up_the_transmitters_and_takes_its_scale_from_the_observers(self):
+        st, an, rep, n = self.run_case()
+        m, raw = an.radio["model"], an.channel_raw()
+        sites = list(OBS_ID.values())
+        # by hand at one observer: each repeater's share of the day on air x the chance it is heard there
+        o, by_hand = sites[2], 0.0
+        for k in LON:
+            on_air = sum(seconds for _ts, seconds in an.airtime.get(PK[k], ())) / (24 * 3600)
+            by_hand += on_air * radio.p_link(m, haversine_km(50.85, LON[k], 50.851, OBS["O3"]), m["tx"].get(PK[k], 0.0), 1.5)
+        self.assertGreater(by_hand, 0)
+        self.assertAlmostEqual(raw(o, 1.5), by_hand)
+        self.assertGreater(raw(PK["C"], 3.0), raw(PK["C"], -3.0))               # a better receiver hears more of it
+        # observers that hear half of what the model says: the model is halved, with nothing left over
+        own = {o: raw(o, m["rx"].get(o, 0.0)) for o in sites}
+        heard, fit = an.channel_model({o: 0.5 * own[o] for o in sites})
+        self.assertEqual(fit, {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0, "local": 0.0})
+        self.assertAlmostEqual(heard(PK["C"], 0.0), 0.5 * raw(PK["C"], 0.0))
+        # no scale from two sites, from measures that go against the model, or from one site alone
+        self.assertEqual(an.channel_model({o: 0.1 for o in sites[:2]}), (None, None))
+        against = dict(zip(sorted(sites, key=own.get), sorted((0.5 * v for v in own.values()), reverse=True)))
+        self.assertEqual(an.channel_model(against), (None, None))
+        an.channel_raw = lambda: (lambda site, rx: 0.2 if site == sites[0] else 0.0)
+        self.assertEqual(an.channel_model({o: 0.1 * (k + 1) for k, o in enumerate(sites)}), (None, None))
+
+    def test_with_a_channel_model_every_repeater_gets_the_load_at_its_own_receiver(self):
+        class Modelled(Analyzer):                           # three observers that log every copy
+            OFF = (1.0, 1.0, 1.0)                           # what each hears, against what the model says
+            def channel_load(self):
+                raw, rx = self.channel_raw(), self.radio["model"]["rx"]
+                return {o: 0.5 * off * raw(o, rx.get(o, 0.0)) for o, off in zip(OBS_ID.values(), self.OFF)}
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.addCleanup(lambda: [os.path.exists(p) and os.remove(p) for p in (path, path + "-wal", path + "-shm")])
+        st = make_store(path)
+        self.addCleanup(st.close)
+        an = Modelled(st, cfg(), now=T_END)
+        rep = an.run()
+        pillar = next(p for p in rep["score"]["pillars"] if p["key"] == "congestion")
+        self.assertEqual(pillar["inputs"]["model"], {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0, "local": 0.0})
+        # observers the model misses by a quarter: the range holds half of that miss for where these repeaters are
+        Modelled.OFF = (0.8, 1.0, 1.25)
+        congestion = lambda: next(p for p in Modelled(st, cfg(), now=T_END).run()["score"]["pillars"] if p["key"] == "congestion")
+        missed = congestion()
+        with mock.patch("meshinsight.analysis.CHANNEL_LOCAL_SHARE", 0.0):
+            bare = congestion()
+        se, se0 = ((p["ci"][1] - p["ci"][0]) / 2 / health.Z90 for p in (missed, bare))
+        local = missed["inputs"]["model"]["local"]
+        self.assertGreater(local, 0.15)
+        self.assertEqual(bare["value"], missed["value"])
+        self.assertAlmostEqual(math.sqrt(se ** 2 - se0 ** 2), -missed["value"] * math.log(missed["value"] / 100) * 0.5 * local, delta=0.15)
+        self.assertIsNone(pillar["inputs"]["radius_km"])
+        self.assertEqual(pillar["measured_share"], 1.0)
+        self.assertIn("correlation 1.00 over 3 sites", pillar["detail"])
+        raw, rx = an.channel_raw(), an.radio["model"]["rx"]
+        own = [100 * health.math.exp(-2 * 0.5 * raw(PK[k], rx.get(PK[k], 0.0))) for k in LON]
+        self.assertGreater(max(own) - min(own), 0.1)        # not one level for all
+        self.assertTrue(min(own) - 0.05 <= pillar["value"] <= max(own) + 0.05)
+
+    def test_the_rf_pillar_keeps_the_terrain_of_the_past_weeks(self):
+        st, an, rep, n = self.run_case()
+        rf = lambda r: next(p for p in r["score"]["pillars"] if p["key"] == "rf")
+        self.assertEqual(rf(rep)["inputs"]["method"], "link-probability")
+        # no past: the window's own fit, an average repeater in the middle of the curve
+        curve = an.persist_out["rf_environment"]["curve"]
+        self.assertAlmostEqual(curve[20], 100 * radio.p_link(an.radio["model"], an.REF_KM))
+        self.assertEqual(curve, sorted(curve))
+
+        def with_past(age):
+            st.put_state("rf_environment", {"t": T_END - age, "curve": [40.0] * 41})
+            return rf(Analyzer(st, cfg(), now=T_END).run())["value"]
+        self.assertEqual(with_past(0), 40.0)                                    # the past runs all said 40
+        self.assertAlmostEqual(with_past(7 * 86400), (40.0 + rf(rep)["value"]) / 2, delta=0.11)   # a week on, half of it
+        self.assertEqual(with_past(-900), rf(rep)["value"])                     # a state from the future is not a past
 
     def test_topology_and_render(self):
         st, an, rep, n = self.run_case()

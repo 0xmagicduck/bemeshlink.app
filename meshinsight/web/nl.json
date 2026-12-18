@@ -1154,5 +1154,14 @@
   "Radio-Actief #BEmesh ↗": "Radio-Actief #BEmesh ↗",
   "The settings the Belgian community agreed on in 2026 (#BEmesh, NodeNet.be, Radio-Actief). Type them in the repeater’s command line, then reboot it. Firmware 1.16 or later.": "De instellingen waarover de Belgische gemeenschap het in 2026 eens werd (#BEmesh, NodeNet.be, Radio-Actief). Typ ze in de opdrachtregel van de repeater en herstart hem. Firmware 1.16 of later.",
   "Then give the repeater the region scope be, with its province below it (be-vwv, be-bru…), as the Radio-Actief guide explains. Each repeater’s detail shows what its packets reveal of these settings.": "Geef de repeater daarna de regioscope be, met zijn provincie eronder (be-vwv, be-bru…), zoals de gids van Radio-Actief uitlegt. De fiche van elke repeater toont wat zijn pakketten over deze instellingen verraden.",
-  "meshpot resources ↗": "meshpot-bronnen ↗"
+  "meshpot resources ↗": "meshpot-bronnen ↗",
+  "Weighted by evidence": "Gewogen naar metingen",
+  "Measured on {0} of the fleet in service. The weight reflects that share.": "Gemeten op {0} van de repeaters in dienst. Het gewicht volgt dat aandeel.",
+  "Where to measure next": "Waar eerst meten",
+  "Squares of 1 km where nobody has measured yet, ranked by what a ping there would teach: many residents, and a model that hesitates between yes and no. They are far enough apart not to be one town, and circled on the map above. Click a row to go there.": "Vakken van 1 km waar nog niemand gemeten heeft, gerangschikt volgens wat een ping er zou leren: veel inwoners, en een model dat twijfelt tussen ja en nee. Ze liggen ver genoeg uit elkaar om niet in dezelfde stad te vallen, en zijn omcirkeld op de kaart hierboven. Klik op een rij om erheen te gaan.",
+  "{0} of the {1} residents live in a square where someone has measured: {2} of {3} inhabited squares.": "{0} van de {1} inwoners wonen in een vak waar iemand gemeten heeft: {2} van {3} bewoonde vakken.",
+  "Centre of the square": "Midden van het vak",
+  "Predicted chance": "Voorspelde kans",
+  "Residents": "Inwoners",
+  "To measure": "Te meten"
 }
