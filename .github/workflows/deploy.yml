@@ -45,3 +45,6 @@ jobs:
           BRUMESH_HOME_IMAGE="bemeshlink-home:$GITHUB_SHA" sh deploy/home/start.sh
       - name: Check the national site
         run: python3 deploy/doks/smoke.py --home --attempts 12
+      # Keeps the three newest images for a rollback; Docker refuses to remove the one in use.
+      - name: Drop old images
+        run: docker images bemeshlink-home --no-trunc --format '{{.ID}}' | awk '!s[$0]++' | tail -n +4 | xargs -r docker rmi || true
