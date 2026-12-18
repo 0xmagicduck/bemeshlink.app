@@ -21,9 +21,10 @@ FAILING = ("likely-down", "down")
 WATCH_LIMIT = 40
 
 
-def failing_repeaters(report):
-    """Regional repeaters out of service (or probably so), most important first."""
-    return sorted((n for n in report["nodes"] if n.get("region") and n.get("status") in FAILING
+def failing_repeaters(report, region=True):
+    """Repeaters out of service (or probably so), most important first: regional ones for the
+    grouped alert, every listed one for watches (a repeater the instance cannot place still counts)."""
+    return sorted((n for n in report["nodes"] if (n.get("region") or not region) and n.get("status") in FAILING
                    and n.get("basis") == "packets" and isinstance(n.get("pk"), str)),
                   key=lambda n: (-n.get("importance", 0), n["pk"]))
 
@@ -50,9 +51,9 @@ def alert_snapshot(report):
                            "fr": f"Santé en baisse · {area['name_fr']} : {area['value']:g}/100, habituellement {drop['baseline']:g}.",
                            "en": f"Health dropping · {area['name']}: {area['value']:g}/100, usually {drop['baseline']:g}."})
     # compact per-repeater state for watched repeaters when the dashboard polls locally
-    # (region only: the file is fetched every minute, and watches follow the instance scope)
+    # (only measured ones: the file is fetched every minute)
     states = {n["pk"]: [n.get("status"), n.get("gap_h")] for n in report["nodes"]
-              if n.get("region") and isinstance(n.get("pk"), str)}
+              if (n.get("region") or n.get("basis") == "packets") and isinstance(n.get("pk"), str)}
     return {"last_reception": last, "stale_after": STALE_AFTER, "alerts": alerts,
             "repeaters": states,
             "stale": {"id": "stale", "view": "overview", "fr": "Aucune réception récente du réseau.",
@@ -80,6 +81,11 @@ def watch_message(node, lang):
         return f"{name} {label} (silence depuis {_ago(node.get('gap_h'), lang)})."
     label = "is down" if node["status"] == "down" else "is probably down"
     return f"{name} {label} (silent for {_ago(node.get('gap_h'), lang)})."
+
+
+def recovery_message(node, lang):
+    name = node["name"][:64]
+    return f"{name} est de nouveau en service." if lang == "fr" else f"{name} is back up."
 
 
 def active_alerts(snapshot, now):
@@ -182,7 +188,7 @@ class Push:
                 return
             report = snapshot.read()
             general = [a["id"] for a in active_alerts(alert_snapshot(report), time.time())]
-            failing = {n["pk"] for n in failing_repeaters(report)}
+            failing = {n["pk"] for n in failing_repeaters(report, region=False)}
             watch = _watch_list(value)
             lang = "en" if value.get("lang") == "en" else "fr"
             row = db.execute("SELECT seen, watch FROM subscriptions WHERE endpoint=? AND credentials=?",
@@ -207,7 +213,8 @@ class Push:
     def publish(self, report, now):
         alerts = active_alerts(alert_snapshot(report), now)
         active = [a["id"] for a in alerts]
-        failing = {n["pk"]: n for n in failing_repeaters(report)}
+        failing = {n["pk"]: n for n in failing_repeaters(report, region=False)}
+        nodes = {n["pk"]: n for n in report["nodes"] if isinstance(n.get("pk"), str)}
         with closing(self.connect()) as db:
             rows = db.execute("SELECT endpoint, credentials, lang, seen, watch FROM subscriptions").fetchall()
             for endpoint, credentials, lang, previous, stored_watch in rows:
@@ -232,10 +239,16 @@ class Push:
                     watch = []
                 expired = False
                 for pk in watch:
-                    node = failing.get(pk)
-                    if node is None or "watch:" + pk in seen:
+                    # "watch:pk" stays in seen from the outage notice until the recovery notice
+                    node, down = failing.get(pk), "watch:" + pk in seen
+                    if node is not None and not down:
+                        body = watch_message(node, lang)
+                    elif node is None and down and nodes.get(pk, {}).get("status") == "up":
+                        node = nodes[pk]
+                        body = recovery_message(node, lang)
+                    else:
                         continue
-                    payload = {"title": node["name"][:64], "body": watch_message(node, lang),
+                    payload = {"title": node["name"][:64], "body": body,
                                "tag": "mesh-" + pk[:16], "view": "node", "node": pk, "lang": lang}
                     result = self.send(json.loads(credentials), payload)
                     if result == "expired":
@@ -245,11 +258,11 @@ class Push:
                         break
                     if result != "sent":
                         break  # the rest is retried at the next publish
-                    seen.add("watch:" + pk)
+                    seen ^= {"watch:" + pk}  # toggle: the outage notice marks it, the recovery clears it
                 if expired:
                     continue
-                current = set(active) | {"watch:" + pk for pk in watch
-                                         if pk in failing and "watch:" + pk in seen}
+                # an outage stays seen while the repeater is uncertain or missing: one notice each way
+                current = set(active) | {"watch:" + pk for pk in watch if "watch:" + pk in seen}
                 if current != set(json.loads(previous)):
                     with db:
                         db.execute("UPDATE subscriptions SET seen=? WHERE endpoint=? AND credentials=? AND seen=?",

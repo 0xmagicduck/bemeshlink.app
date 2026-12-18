@@ -2,7 +2,7 @@
   "id": "./index.en.html",
   "name": "BeMeshLink",
   "short_name": "BeMeshLink",
-  "description": "Health and map of the Brussels MeshCore network",
+  "description": "Health and map of the Belgian MeshCore network",
   "lang": "en",
   "start_url": "./index.en.html",
   "scope": "./",

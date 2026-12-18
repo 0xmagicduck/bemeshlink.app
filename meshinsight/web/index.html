@@ -61,6 +61,7 @@ __CANONICAL__
         <div class="menu-list" id="menu-list" hidden>
           <button type="button" id="install" hidden>Install the app</button>
           <button type="button" id="alerts" aria-pressed="false" hidden>Alerts</button>
+          <button type="button" id="watched-open" data-action="watched" hidden>My alerts</button>
           <button type="button" data-action="search">Search</button>
           <a class="menu-language" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__">__OTHER_LABEL__</a>
           <a href="#join">Join the mesh</a>
@@ -465,6 +466,14 @@ __METHOD__
   </form>
 </dialog>
 <dialog class="record" id="drawer" aria-label="Repeater detail"></dialog>
+<dialog class="search watched" id="watched" aria-labelledby="watched-title">
+  <form method="dialog" class="search-box">
+    <h2 id="watched-title">My alerts</h2>
+    <ul id="watched-list"></ul>
+    <p class="muted search-help" id="watched-empty">No repeater watched yet. Open a repeater and choose “Alert me if it goes down”.</p>
+    <p class="search-help"><button class="btn" type="submit">Close</button></p>
+  </form>
+</dialog>
 <script id="report" type="application/json">__DATA__</script>
 <script type="text/plain" id="leaflet-source">__LEAFLET_JS__</script>
 <script id="translations" type="application/json">__TRANSLATIONS__</script>
