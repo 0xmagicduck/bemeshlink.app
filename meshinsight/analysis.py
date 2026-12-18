@@ -64,12 +64,12 @@ PATH_MEMORY_S = 7 * 86400.0   # the path count also takes a link last seen this 
 STREET_OFFSET_SE_DB = 4.0  # error of a street offset no ping has checked: the pings moved the national one by 3.8 dB
 CHANNEL_KM = 15.0         # without a channel model, a repeater takes the load heard by an observer this near
 CHANNEL_MIN_R = 0.7       # the model stands in for that rule only when it follows the measures this well
-# Relative error of the modelled channel load of one province, beside the scale every area shares.
-# A site left out is predicted to within 0.4 (log ratio); the relays of a province average part of
-# that. Across halves of the observers (18 December 2026, ten provinces) the congestion pillar of
-# a province moved 1.76 times its published standard error without this term (Limburg 3.4,
-# Brussels 2.9, Liege 2.6), 0.85 times with it.
-CHANNEL_LOCAL_ERROR = 0.2
+# Error of the modelled channel load of one province, beside the scale every area shares, as a
+# share of the error the model makes on a site it has not seen (the fit's "local": 0.4 in log
+# ratio on 18 December 2026); the relays of a province average part of that. Across halves of the
+# observers (ten provinces) the congestion pillar of a province moved 1.76 times its published
+# standard error without this term (Limburg 3.4, Brussels 2.9, Liege 2.6), 0.85 times with it.
+CHANNEL_LOCAL_SHARE = 0.5
 EVIDENCE_MIN_P = 0.2      # a rarer link still joins the planner's relay graph when the radio model gives it this much
 FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must have happened *during* the silence,
                              # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
@@ -2533,7 +2533,11 @@ class Analyzer:
         r = statistics.correlation(x, y)
         if r < CHANNEL_MIN_R or se >= slope:
             return None, None
-        return (lambda site, rx: slope * raw(site, rx)), {"slope": _r(slope, 3), "se": _r(se, 3), "sites": n, "r": _r(r, 2)}
+        # how far off the model is on a site it has not seen: log(measured / predicted without it)
+        off = [math.log(b / (s * a)) for a, b, s in zip(x, y, left) if a > 0 and b > 0 and s > 0]
+        local = math.sqrt(statistics.fmean(v * v for v in off)) if off else 0.0
+        return (lambda site, rx: slope * raw(site, rx)), {"slope": _r(slope, 3), "se": _r(se, 3), "sites": n, "r": _r(r, 2),
+                                                           "local": _r(local, 3)}
 
     def health_section(self, report, live, topo, model, importance):
         """The health score of the area and of each Belgian area below it (health.py), from one row
@@ -2629,8 +2633,9 @@ class Analyzer:
             rel = fit["se"] / fit["slope"] if fit["slope"] else 0.0
             if any(r["congestion"] is not None and r["serving"] for r in rows):
                 shared = ((level(1 - rel) - level(1 + rel)) / 2) ** 2
-                # ... and each province's load to +- CHANNEL_LOCAL_ERROR of itself, one province
+                # ... and each province's load to a share of the error on an unseen site, one province
                 # apart from the next: d(100 exp(-2 load)) = -score ln(score / 100) x relative error
+                rel_local = CHANNEL_LOCAL_SHARE * fit["local"]
                 by_leaf = defaultdict(list)
                 for r in rows:
                     if r["serving"] and r["congestion"] is not None:
@@ -2640,7 +2645,7 @@ class Analyzer:
                 def local(a):
                     mine = [leaf[x] for x in leaf if a == root or x in leaves(a)]
                     total = sum(sw for _m, sw in mine)
-                    return sum((sw / total * m * math.log(max(m, 1e-9) / 100.0) * CHANNEL_LOCAL_ERROR) ** 2 for m, sw in mine) if total else 0.0
+                    return sum((sw / total * m * math.log(max(m, 1e-9) / 100.0) * rel_local) ** 2 for m, sw in mine) if total else 0.0
                 systematic["congestion"] = {a: shared + local(a) for a in parent}
         scores = H.evaluate(groups, parent, shrink, cover, {"flow": flow}, weights, systematic)
         top = scores[root]

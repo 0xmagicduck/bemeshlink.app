@@ -278,7 +278,7 @@ class TestScenarios(unittest.TestCase):
         # observers that hear half of what the model says: the model is halved, with nothing left over
         own = {o: raw(o, m["rx"].get(o, 0.0)) for o in sites}
         heard, fit = an.channel_model({o: 0.5 * own[o] for o in sites})
-        self.assertEqual(fit, {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0})
+        self.assertEqual(fit, {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0, "local": 0.0})
         self.assertAlmostEqual(heard(PK["C"], 0.0), 0.5 * raw(PK["C"], 0.0))
         # no scale from two sites, from measures that go against the model, or from one site alone
         self.assertEqual(an.channel_model({o: 0.1 for o in sites[:2]}), (None, None))
@@ -289,9 +289,10 @@ class TestScenarios(unittest.TestCase):
 
     def test_with_a_channel_model_every_repeater_gets_the_load_at_its_own_receiver(self):
         class Modelled(Analyzer):                           # three observers that log every copy
+            OFF = (1.0, 1.0, 1.0)                           # what each hears, against what the model says
             def channel_load(self):
                 raw, rx = self.channel_raw(), self.radio["model"]["rx"]
-                return {o: 0.5 * raw(o, rx.get(o, 0.0)) for o in OBS_ID.values()}
+                return {o: 0.5 * off * raw(o, rx.get(o, 0.0)) for o, off in zip(OBS_ID.values(), self.OFF)}
         fd, path = tempfile.mkstemp(suffix=".db")
         os.close(fd)
         self.addCleanup(lambda: [os.path.exists(p) and os.remove(p) for p in (path, path + "-wal", path + "-shm")])
@@ -300,13 +301,18 @@ class TestScenarios(unittest.TestCase):
         an = Modelled(st, cfg(), now=T_END)
         rep = an.run()
         pillar = next(p for p in rep["score"]["pillars"] if p["key"] == "congestion")
-        # the scale is exact here; the range still holds the model's own error where these repeaters are
-        with mock.patch("meshinsight.analysis.CHANNEL_LOCAL_ERROR", 0.0):
-            bare = next(p for p in Modelled(st, cfg(), now=T_END).run()["score"]["pillars"] if p["key"] == "congestion")
-        se, se0 = ((p["ci"][1] - p["ci"][0]) / 2 / health.Z90 for p in (pillar, bare))
-        self.assertEqual(bare["value"], pillar["value"])
-        self.assertAlmostEqual(math.sqrt(se ** 2 - se0 ** 2), -pillar["value"] * math.log(pillar["value"] / 100) * 0.2, delta=0.15)
-        self.assertEqual(pillar["inputs"]["model"], {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0})
+        self.assertEqual(pillar["inputs"]["model"], {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0, "local": 0.0})
+        # observers the model misses by a quarter: the range holds half of that miss for where these repeaters are
+        Modelled.OFF = (0.8, 1.0, 1.25)
+        congestion = lambda: next(p for p in Modelled(st, cfg(), now=T_END).run()["score"]["pillars"] if p["key"] == "congestion")
+        missed = congestion()
+        with mock.patch("meshinsight.analysis.CHANNEL_LOCAL_SHARE", 0.0):
+            bare = congestion()
+        se, se0 = ((p["ci"][1] - p["ci"][0]) / 2 / health.Z90 for p in (missed, bare))
+        local = missed["inputs"]["model"]["local"]
+        self.assertGreater(local, 0.15)
+        self.assertEqual(bare["value"], missed["value"])
+        self.assertAlmostEqual(math.sqrt(se ** 2 - se0 ** 2), -missed["value"] * math.log(missed["value"] / 100) * 0.5 * local, delta=0.15)
         self.assertIsNone(pillar["inputs"]["radius_km"])
         self.assertEqual(pillar["measured_share"], 1.0)
         self.assertIn("correlation 1.00 over 3 sites", pillar["detail"])
