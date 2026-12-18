@@ -529,6 +529,12 @@ td .mono { display: inline-block; max-width: 24ch; overflow: hidden; text-overfl
 .precision td.c-name { min-width: 15em; }
 .precision td.c-name b { font-weight: 600; }
 .precision td.c-name .key { margin-left: var(--s-2); color: var(--ink-2); font-size: 10.5px; }
+/* Expert reads 16 columns: the headers wrap, the state is its glyph alone (its name stays for
+   screen readers and in the row's record), so the table fits a 1440 px screen */
+:root[data-mode="expert"] .precision :is(th, td) { padding-inline: 5px; }
+:root[data-mode="expert"] .precision th { white-space: normal; vertical-align: bottom; }
+:root[data-mode="expert"] .precision td.c-state .state-cell span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-mode="expert"] .precision td:last-child { white-space: normal; }
 .precision tr:has([data-s="retired"]) :is(b, td.num) { color: var(--ink-3); font-weight: 400; }
 .spark-cell { display: inline-flex; align-items: center; gap: var(--s-2); }
 .spark-cell span { min-width: 4ch; text-align: right; }
