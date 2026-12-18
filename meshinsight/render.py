@@ -20,20 +20,17 @@ MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/
 
 
 def theme_css(font: bool = True) -> str:
-    """Shared tokens and base rules, with the Geologica face (SIL OFL, web/vendor) embedded so
+    """Shared tokens and base rules, with the Archivo face (SIL OFL, web/vendor) embedded so
     every page stays a single file. The dashboard sets its own faces (fonts_css) and leaves it out."""
     css = (WEB / "theme.css").read_text(encoding="utf-8")
     if not font:
         return re.sub(r"@font-face \{[^}]*\}\s*", "", css, count=1)
-    return css.replace("__GEOLOGICA__", base64.b64encode((WEB / "vendor" / "geologica.woff2").read_bytes()).decode("ascii"))
+    return css.replace("__ARCHIVO__", base64.b64encode((WEB / "vendor" / "archivo.woff2").read_bytes()).decode("ascii"))
 
 
-# The dashboard's two voices (SIL OFL, subset to Latin, web/vendor): Source Serif 4 for titles, names
-# and prose (a text cut with weights 400-620 and a display cut for large sizes), B612 Mono, drawn for
-# cockpit displays, for every figure, key and time. In the mono, U+202F (the fr-BE thousands
-# separator), U+2009, the comma and the full stop are narrowed so a grouped figure reads as one number.
-FONTS = (("Atlas Text", "source-serif-4-text.woff2", "400 620"), ("Atlas Display", "source-serif-4-display.woff2", "520"),
-         ("Atlas Mono", "b612-mono.woff2", "400"))
+# The dashboard's faces (SIL OFL, subset to Latin, web/vendor): Archivo, variable in weight and width,
+# sets everything; B612 Mono only sets public keys and code.
+FONTS = (("Chirp", "archivo.woff2", "100 900;font-stretch:62% 125%"), ("Chirp Key", "b612-mono.woff2", "400"))
 
 
 def fonts_css() -> str:

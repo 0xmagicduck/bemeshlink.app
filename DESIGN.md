@@ -18,23 +18,26 @@ BeMeshLink est un instrument de veille radio, vu de nuit. L’accueil répond da
 
 Le relief est l’élément mémorable de l’interface ; le reste reste sobre. Il reprend la grille de couverture du rapport. Chaque ligne de la grille devient une crête dont la hauteur est la probabilité qu’un portable dans la rue atteigne le réseau. Les seuils de 20, 50 et 80 % de la carte éclaircissent la ligne. Les répéteurs se dressent en mâts dont le symbole reprend la forme et la couleur d’état de la carte. Les liens actifs forment des arcs. Des impulsions ambre parcourent les liens, choisis selon leur nombre de paquets, à un rythme tiré des relais de la dernière heure. Un répéteur en panne clignote lentement : c’est la seule animation continue destinée à attirer l’œil. On peut figer le mouvement, changer le zoom et restaurer le cadrage initial. La préférence système de réduction des animations désactive aussi les transitions de vue. À l’échelle du pays, le relief prend la silhouette de la Belgique : seules les crêtes à l’intérieur des frontières sont tracées, les limites des provinces s’y posent, une échelle remplace les cercles de distance et seuls les liens les plus chargés restent dessinés. Sous la phrase d’état, une ligne par région donne les répéteurs en service, la longueur de la barre suivant la part du réseau qu’elle porte.
 
-| Rôle | Sombre | Clair |
+L'identité « Chirp » (2.61) vient de la radio elle-même. Sur un spectrogramme, un symbole LoRa est une diagonale montante qui reboucle en haut de la bande : c'est le logo. Une trame entière (préambule, synchronisation, puis les octets du nom) forme la bande sous la marque. C'est le seul élément décoratif, et il se lit comme un vrai signal.
+
+| Rôle | Clair | Sombre |
 | --- | --- | --- |
-| Fond | `#090e16` | `#f4f7fb` |
-| Rail et scène | `#0c131e` · `#080f1c` | `#e9eff6` · `#eef5ff` |
-| Surface | `#101a29` | `#ffffff` |
-| Surface secondaire | `#19263a` | `#eaf1fa` |
-| Texte | `#eef5ff` | `#102039` |
-| Texte secondaire | `#9eafc6` | `#475c75` |
-| Séparateur | `#26364b` | `#cbd8e7` |
-| Signal (couverture, séries) | `#69caff` | `#006994` |
-| Balise (sélection, actions) | `#70bcff` | `#095eab` |
+| Zinc (fond) · plaque | `#e3e7e9` · `#d3d9dc` | `#16191b` · `#22272a` |
+| Encre · secondaire | `#000000` · `#3d464c` | `#f3f5f5` · `#b1bbc0` |
+| Filets | `#bfc7cc` · `#76818a` | `#30373b` · `#6f7a81` |
+| Vert (en service, couverture) | `#006b4f` | `#4fd1a5` |
+| Brun (incertain) | `#8f4700` | `#f0a35e` |
+| Bleu (observateurs) | `#1c57a5` | `#82b4f2` |
+| Rouge (panne, ponts) | `#c20f2b` | `#ff6b7a` |
+| Jaune de marque · dalle noire | `#fdda24` · `#000000` | identiques |
 
-Le bleu clair marque les sélections et les actions. Sur le relief, le cyan souligne la couverture et l’ambre suit les messages. Les états de santé gardent vert, jaune, orange, rose et gris, et la forme des symboles complète la couleur.
+Le jaune est un aplat : il porte du texte noir (bouton principal) ou se pose sur la dalle noire (repère de la vue ouverte, trame). Il ne sert jamais de couleur de texte ni d'aplat sur le zinc, où il ne se lit pas. Le rouge n'apparaît que pour ce qui est en panne. La forme des symboles double toujours la couleur.
 
-Une seule famille, Geologica, est intégrée en base64 dans chaque page. Les grands chiffres et les titres utilisent une graisse légère (240 à 300) avec l’axe de netteté au maximum. Le corps de texte est en 400 avec cet axe à zéro. Les chiffres sont tabulaires. La monospace système reste réservée aux clés et aux empreintes de paquets.
+Une seule famille, Archivo, est intégrée en base64 sous le nom « Chirp ». Sa largeur variable remplace une seconde police : élargie (125 %, graisse 800) pour le nom du lieu et la marque, semi-élargie (112 %, 700) pour les titres, normale pour la lecture. Les chiffres sont tabulaires. B612 Mono (« Chirp Key ») reste réservée aux clés publiques et au code.
 
-Les rayons suivent la hiérarchie : 10 px pour la scène et les cartes du tableau de bord, 8 px pour les contrôles et 5 px pour les boutons des bascules. Les ombres ne servent qu’aux éléments superposés (menu, fiche, recherche). Les mouvements répondent aux actions : glissement du repère du rail, ouverture de la fiche, dépliage des points à surveiller.
+Sur ordinateur, un bandeau noir porte la marque, les vues et les outils ; en Expert il nomme quatre familles (Réseau, Trafic, Modèles, Données) et une bande dessous liste les vues de la famille ouverte. L'accueil pose un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres à son pied.
+
+Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent par un filet d'encre. Les mouvements répondent aux actions du lecteur ou portent une donnée.
 
 ## Parcours et composants
 
