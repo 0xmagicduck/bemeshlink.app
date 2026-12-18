@@ -20,6 +20,8 @@ Le calcul national utilise les processeurs logiques de l’hôte et le GPU NVIDI
 
 Démarrez `sh deploy/home/start.sh rehearsal` pour vérifier l’origine avec la base de répétition et sans lancer les tâches périodiques. Arrêtez cette instance avant de configurer la base de production et de lancer `sh deploy/home/start.sh`. Le connecteur `cloudflared` utilise le réseau hôte et son jeton de connecteur. La route web Cloudflare sert `bemeshlink.app` sur `http://127.0.0.1:8780`.
 
+Le fond de carte vectoriel du tableau de bord se construit avec `scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap` (CLI `pmtiles` et `curl`, 100 à 200 Mo). `start.sh` monte ce répertoire en lecture seule sur `/srv/basemap`, que Caddy sert sous `/tiles/`. Il survit donc aux déploiements, contrairement au site qui vit dans un `tmpfs`. Redémarrez l’origine après la première construction pour créer le montage. Sans ce répertoire, la carte affiche les tuiles OpenStreetMap.
+
 ## Déploiement automatique
 
 `.github/workflows/deploy.yml` se déclenche à chaque push sur `main` (et à la demande, via `workflow_dispatch`). Après la suite de tests, le job `deploy` s’exécute sur un runner GitHub auto-hébergé installé sur le serveur maison avec le libellé `brumesh-home`. Il construit l’image `home` étiquetée par le SHA, remplace le conteneur `brumesh-origin` avec `start.sh` puis exécute `python3 deploy/doks/smoke.py --home`. Le workflow échoue si ce contrôle échoue.

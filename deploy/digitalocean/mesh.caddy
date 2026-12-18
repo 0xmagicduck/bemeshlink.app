@@ -23,7 +23,13 @@
 			flush_interval -1
 		}
 	}
-	@public path /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png /vendor/* /tiles/*
+	# The vector basemap (scripts/build_basemap.sh) sits outside the site: the home origin keeps the site in a
+	# tmpfs, so a deploy would erase it there. Without the folder the dashboard draws OpenStreetMap rasters.
+	handle_path /tiles/* {
+		root * /srv/basemap
+		file_server
+	}
+	@public path /index.html /index.en.html /report.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png /vendor/*
 	handle @public {
 		@manifest path /manifest.webmanifest /manifest.en.webmanifest
 		header @manifest Content-Type "application/manifest+json"
