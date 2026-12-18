@@ -205,6 +205,75 @@ class TestScenarios(unittest.TestCase):
         after = an.topology(live)
         self.assertEqual(after["peer_paths"][PK["A"]], (1, 0))
 
+    def test_a_forwarder_seen_too_rarely_hangs_on_its_best_link_instead_of_being_cut_off(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        for i, key in enumerate("ABCD"):
+            store.seed_node(PK[key], key, 2, 50.85, 4.42 + i * 0.01, T_END - 5 * 86400, "seed:test")
+        an = Analyzer(store, cfg(), now=T_END)
+        an.load()
+        an.evidence()
+        an.region_relays = {PK[k] for k in "ABCD"}
+        for u, v in ("AB", "BC", "CA"):                     # a ring well above the two-packet threshold
+            for h in ("first", "second", "third"):
+                an._edge(PK[u], PK[v], 1, h, T_END)
+        an._edge(PK["D"], PK["A"], 0.4, "weak", T_END)      # D relayed once, through A or B
+        an._edge(PK["D"], PK["B"], 0.9, "once", T_END)
+        an.relay_events[PK["D"]]["once"] = (T_END, 1.0, None)
+        topo = an.topology({k: {"p_alive": 1.0} for k in an.region_relays})
+        self.assertNotIn(PK["D"], topo["live_adj"])          # the map and the cut vertices keep the threshold
+        self.assertEqual(topo["n_hung"], 1)
+        self.assertEqual(topo["peer_paths"][PK["D"]], (1, 0))            # reachable, with no second route
+        self.assertEqual(topo["peer_paths"][PK["A"]], (1, 2 / 3))
+
+    def test_a_link_seen_this_week_still_counts_as_a_second_route(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        for i, key in enumerate("ABCD"):
+            store.seed_node(PK[key], key, 2, 50.85, 4.42 + i * 0.01, T_END - 5 * 86400, "seed:test")
+        an = Analyzer(store, cfg(), now=T_END)
+        an.load()
+        an.evidence()
+        an.region_relays = {PK[k] for k in "ABCD"}
+        for u, v in ("AB", "BC", "CA", "DA"):               # today's floods reached D through A only
+            for h in ("first", "second", "third"):
+                an._edge(PK[u], PK[v], 1, h, T_END)
+        alive = {k: {"p_alive": 1.0} for k in an.region_relays}
+        self.assertEqual(an.topology(alive)["peer_paths"][PK["D"]], (1, 0))
+        an.link_memory = {(PK["B"], PK["D"]): 5.0}          # the resolver saw B-D on other days
+        for age_d, second_route in ((3, 1), (8, 0)):
+            an.link_seen = {(PK["B"], PK["D"]): T_END - age_d * 86400}
+            topo = an.topology(alive)
+            self.assertEqual(topo["n_recalled"], second_route)
+            self.assertEqual(topo["peer_paths"][PK["D"]], (1, second_route))
+            self.assertNotIn(PK["B"], topo["live_adj"][PK["D"]])     # the map shows today's links only
+
+    def test_congestion_is_the_channel_load_heard_near_each_repeater(self):
+        st, an, rep, n = self.run_case()
+        load = an.channel_load()
+        self.assertTrue(load)                               # observers that log every copy
+        self.assertTrue(all(0 < g < 1 for g in load.values()))
+        pillar = next(p for p in rep["score"]["pillars"] if p["key"] == "congestion")
+        self.assertEqual(pillar["inputs"]["observers"], len(load))
+        self.assertEqual(pillar["measured_share"], 1.0)     # every repeater is within reach of one
+        free = [100 * health.math.exp(-2 * g) for g in load.values()]
+        self.assertTrue(min(free) - 0.05 <= pillar["value"] <= max(free) + 0.05)
+        self.assertLess(pillar["value"], 100)
+
+    def test_the_channel_model_is_scaled_to_what_the_observers_measured(self):
+        st, an, rep, n = self.run_case()
+        rx = an.radio["model"]["rx"]
+        sites = list(OBS_ID.values())
+        heard, fit = an.channel_model({o: 0.01 * (k + 1) for k, o in enumerate(sites)})
+        self.assertEqual(fit["sites"], 3)
+        raw = {o: heard(o, rx.get(o, 0.0)) / fit["slope"] for o in sites}      # the model before scaling
+        self.assertEqual(len(set(raw.values())), 3)
+        # observers that hear half of what the model says: the model is halved, with nothing left over
+        heard, fit = an.channel_model({o: 0.5 * raw[o] for o in sites})
+        self.assertEqual((fit["slope"], fit["se"], fit["r"]), (0.5, 0.0, 1.0))
+        self.assertGreater(heard(PK["C"], 3.0), heard(PK["C"], -3.0))            # a better receiver hears more of it
+        self.assertEqual(an.channel_model({o: 0.1 for o in sites[:2]}), (None, None))   # two sites do not make a scale
+
     def test_topology_and_render(self):
         st, an, rep, n = self.run_case()
         self.assertGreaterEqual(n["C"]["degree"], 2)

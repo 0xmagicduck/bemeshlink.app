@@ -215,6 +215,8 @@ class TestMemory(unittest.TestCase):
         persist(self.store, an2, rep2)
         w2 = sum(w for w, _u in self.store.decayed_links(T_END + 3600, MEMORY_HALF_LIFE_S).values())
         self.assertAlmostEqual(w2, w1 * 0.5 ** (3600 / MEMORY_HALF_LIFE_S), delta=1e-6 * w1)
+        # a link that got nothing keeps the time it was last seen
+        self.assertEqual(set(self.store.link_last_seen().values()), {T_END})
         # the memory never shapes what pass A counts: a planted link and a reset cursor change nothing
         self.store.add_link_evidence({tuple(sorted(first)[0]): (500.0, 0.0)}, T_END, MEMORY_HALF_LIFE_S)
         self.store.set_cursor("analysis:memory", "0.0")

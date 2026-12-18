@@ -9,7 +9,6 @@
   "window_hours": 24,
   "retention_days": 7,
   "radio": { "sf": 8, "bw_khz": 62.5, "cr": 8 },
-  "duty_cycle_limit": 0.10,
   "liveness": { "failures_per_day": 0.0333 },
   "radio_model": {
     "noise_figure_db": 6.0,

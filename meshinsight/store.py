@@ -177,22 +177,31 @@ class Store:
             out[(tx, rx)] = (w * k, uniq * k)
         return out
 
+    def link_last_seen(self) -> dict[tuple[str, str], float]:
+        return {(tx, rx): last for tx, rx, last in self.conn.execute("SELECT tx, rx, last_ts FROM link_memory")}
+
     def add_link_evidence(self, counts: dict, now: float, half_life_s: float, floor: float = 0.05):
-        """Decay every stored link to ``now``, add ``counts`` {(a, b): (w, uniq)} and drop links
-        whose weight fell under ``floor``."""
-        old = self.decayed_links(now, half_life_s)
-        merged = dict(old)
+        """Add ``counts`` {(a, b): (w, uniq)} to the stored links, each decayed to ``now`` first, and
+        drop the links whose weight fell under ``floor``. A link that gets nothing keeps its row
+        as it is: ``last_ts`` is when the link was last seen, and its weight decays from there."""
+        rows = {(tx, rx): (w, uniq, n, last) for tx, rx, w, uniq, n, last in
+                self.conn.execute("SELECT tx, rx, w, uniq, n, last_ts FROM link_memory")}
+        decay = lambda last: 0.5 ** (max(0.0, now - last) / half_life_s)
+        added: dict[tuple[str, str], list] = {}
         for (a, b), (w, uniq) in counts.items():
-            key = (a, b) if a < b else (b, a)
-            w0, u0 = merged.get(key, (0.0, 0.0))
-            merged[key] = (w0 + w, u0 + uniq)
-        added = {((a, b) if a < b else (b, a)) for a, b in counts}
-        rows = self.conn.execute("SELECT tx, rx, n FROM link_memory").fetchall()
-        n_of = {(r[0], r[1]): r[2] for r in rows}
-        self.conn.execute("DELETE FROM link_memory")
+            got = added.setdefault((a, b) if a < b else (b, a), [0.0, 0.0])
+            got[0] += w
+            got[1] += uniq
+        upserts = []
+        for key, (w, uniq) in added.items():
+            w0, u0, n0, last = rows.get(key, (0.0, 0.0, 0, now))
+            k = decay(last)
+            upserts.append((*key, w0 * k + w, u0 * k + uniq, n0 + 1, now))
         self.conn.executemany(
-            "INSERT INTO link_memory(tx, rx, w, uniq, n, last_ts) VALUES (?,?,?,?,?,?)",
-            [(a, b, w, u, n_of.get((a, b), 0) + ((a, b) in added), now) for (a, b), (w, u) in merged.items() if w >= floor])
+            "INSERT INTO link_memory(tx, rx, w, uniq, n, last_ts) VALUES (?,?,?,?,?,?) ON CONFLICT(tx, rx) DO UPDATE SET "
+            "w=excluded.w, uniq=excluded.uniq, n=excluded.n, last_ts=excluded.last_ts", [u for u in upserts if u[2] >= floor])
+        self.conn.executemany("DELETE FROM link_memory WHERE tx=? AND rx=?",
+                              [key for key, (w, _u, _n, last) in rows.items() if key not in added and w * decay(last) < floor])
 
     def clear_link_memory(self):
         self.conn.execute("DELETE FROM link_memory")

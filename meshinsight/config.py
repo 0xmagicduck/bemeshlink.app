@@ -22,7 +22,6 @@ DEFAULT_CONFIG = {
     "window_hours": 24.0,
     "retention_days": 7.0,
     "radio": {"sf": 8, "bw_khz": 62.5, "cr": 8},
-    "duty_cycle_limit": 0.10,
     "liveness": {"failures_per_day": 1 / 30},   # prior outage rate per repeater (see analysis.liveness)
     # censored radio model (radio.py): receiver noise figure, SNR above which RSSI replaces it,
     # farthest never-decoded pair modelled, prior spread of transmitter / receiver effects

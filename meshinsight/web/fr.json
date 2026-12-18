@@ -1043,9 +1043,11 @@
   "Health score": "Score de santé",
   "Hierarchical score": "Score hiérarchique",
   "Observed paths": "Chemins observés",
+  "Weighted by evidence": "Pondéré par les mesures",
   "Paths from local relays to the whole network. Two routes with no shared intermediate relay earn full credit.": "Chemins entre les relais de la zone et le reste du réseau. Deux chemins sans relais intermédiaire commun donnent le maximum de points.",
   "Effective number of local repeaters after weighting: {0}.": "Après pondération, l’effectif local équivaut à {0} répéteurs.",
   "The available history covers {0} of the week. The weight reflects that share.": "L’historique disponible couvre {0} de la semaine. Le poids tient compte de cette part.",
+  "Measured on {0} of the fleet in service. The weight reflects that share.": "Mesuré sur {0} de la flotte en service. Le poids tient compte de cette part.",
   "Mean probability that a resident of the area reaches the mesh with a handheld radio in the street.": "Probabilité moyenne qu’un habitant de la zone joigne le maillage avec une radio portative dans la rue.",
   "Measured": "Mesuré",
   "Measured here: {0}. {1} of the value comes from {2}, as the area has few repeaters.": "Mesuré ici : {0}. {1} de la valeur vient de {2}, car la zone compte peu de répéteurs.",
@@ -1154,5 +1156,12 @@
   "Radio-Actief #BEmesh ↗": "Radio-Actief #BEmesh ↗",
   "The settings the Belgian community agreed on in 2026 (#BEmesh, NodeNet.be, Radio-Actief). Type them in the repeater’s command line, then reboot it. Firmware 1.16 or later.": "Les réglages convenus par la communauté belge en 2026 (#BEmesh, NodeNet.be, Radio-Actief). Tapez-les dans la ligne de commande du répéteur, puis redémarrez-le. Firmware 1.16 ou plus récent.",
   "Then give the repeater the region scope be, with its province below it (be-vwv, be-bru…), as the Radio-Actief guide explains. Each repeater’s detail shows what its packets reveal of these settings.": "Donnez ensuite au répéteur la portée régionale be, avec sa province en dessous (be-vwv, be-bru…), comme l’explique le guide de Radio-Actief. La fiche de chaque répéteur montre ce que ses paquets révèlent de ces réglages.",
-  "meshpot resources ↗": "Ressources meshpot ↗"
+  "meshpot resources ↗": "Ressources meshpot ↗",
+  "Where to measure next": "Où mesurer en priorité",
+  "Squares of 1 km where nobody has measured yet, ranked by what a ping there would teach: many residents, and a model that hesitates between yes and no. They are far enough apart not to be one town, and circled on the map above. Click a row to go there.": "Carrés de 1 km où personne n’a encore mesuré, classés selon ce qu’un ping y apprendrait : beaucoup d’habitants, et un modèle qui hésite entre oui et non. Ils sont assez espacés pour ne pas tous tomber dans la même ville, et entourés sur la carte ci-dessus. Cliquez sur une ligne pour y aller.",
+  "{0} of the {1} residents live in a square where someone has measured: {2} of {3} inhabited squares.": "{0} des {1} habitants vivent dans un carré où quelqu’un a mesuré : {2} carrés habités sur {3}.",
+  "Centre of the square": "Centre du carré",
+  "Predicted chance": "Chance prédite",
+  "Residents": "Habitants",
+  "To measure": "À mesurer"
 }

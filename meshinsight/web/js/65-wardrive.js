@@ -89,6 +89,15 @@
         color: cssv("--ink"), weight: 0.6 + 2 * p, opacity: 0.12 + 0.6 * p, fillColor: good, fillOpacity: 0.06 + 0.7 * share,
       }).bindTooltip(`<b>${esc(tr`${ok} of ${n} pings answered`)}</b>${row(tr("Answered"), pct(share))}${row(tr("Model as assumed"), pct(r[4]))}${row(tr("Corrected"), pct(r[5]))}`, { className: "mi-tip", direction: "top" }).addTo(layer);
     }
+    const S = W.survey, half = S ? S.cell_km * 500 : 0;
+    for (const [la, lo, people, p] of S ? S.targets : []) {
+      const dy = half / 110574, dx = half / (111320 * Math.cos((la * Math.PI) / 180));
+      const tip = `<b>${esc(tr("To measure"))}</b>${row(tr("Residents"), compact(people))}${row(tr("Predicted chance"), pct(p))}`;
+      // the square is a dot from afar: a marker of fixed size keeps it in sight at every zoom
+      for (const shape of [L.rectangle([[la - dy, lo - dx], [la + dy, lo + dx]], { color: cssv("--s2"), weight: 1.5, dashArray: "4 4", fillOpacity: 0.04 }),
+                           L.circleMarker([la, lo], { radius: 5, color: cssv("--s2"), weight: 1.5, fillOpacity: 0.15 })])
+        shape.bindTooltip(tip, { className: "mi-tip", direction: "top" }).addTo(layer);
+    }
   }
   const WD_LEARN = {
     applied: tr("applied: it predicts the squares left out better"),
@@ -138,9 +147,27 @@
     const g = [...gain].reverse().find(Number.isFinite);
     $("#wd-history-cap").textContent = g === undefined ? "" : tr`Latest gain of the street trees on the squares left out: ${fmtS(g, 3)} nats per link.`;
   }
+  // where a ping would teach the most (wardrive.survey): squares nobody measured, by residents x p (1 - p)
+  function wdSurvey(W) {
+    const S = W.survey;
+    $("#wd-survey").hidden = !S;
+    if (!S) return;
+    $("#wd-survey-share").textContent = tr`${pct(S.measured_share, 1)} of the ${compact(S.residents)} residents live in a square where someone has measured: ${compact(S.measured_squares)} of ${compact(S.squares)} inhabited squares.`;
+    const A = D.areas || {};
+    table($("#wd-survey-list"), [
+      { key: "area", name: tr("Area"), html: (r) => esc(A[r.area] ? (french ? A[r.area].name_fr : A[r.area].name) : "—") },
+      { key: "where", name: tr("Centre of the square"), html: (r) => `${fmt(r.lat, 4)}, ${fmt(r.lon, 4)}` },
+      { key: "residents", name: tr("Residents"), num: true, html: (r) => compact(r.residents) },
+      { key: "p_model", name: tr("Predicted chance"), num: true, html: (r) => pct(r.p_model) },
+    ], S.targets.map(([lat, lon, residents, p_model, area], k) => ({ lat, lon, residents, p_model, area, k: String(k) })), {
+      key: "k",       // table() hands the row's key to onClick, not the row
+      onClick: (k) => { if (WMAP) { WMAP.setView(S.targets[+k].slice(0, 2), 14); $("#wd-map").scrollIntoView({ block: "center" }); } },
+    });
+  }
   function wardriveView() {
     const W = D.wardrive || { ok: false, reason: "not-configured" };
     wardriveJoin(W);
+    wdSurvey(W);
     wdRender();
     if (!W.ok) {
       $("#wd-kpis").innerHTML = "";

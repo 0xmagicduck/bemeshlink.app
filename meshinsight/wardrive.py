@@ -1542,6 +1542,46 @@ def candidates(pings, preds, P, o) -> dict:
             "withheld": withheld, "rows": rows}
 
 
+def survey(grid: dict, population, measured, P, province=None, *, cell_km: float = 1.0, top: int = 30,
+           spacing_km: float = 3.0) -> dict | None:
+    """Where the campaign stands and where a ping would teach the most. Residents
+    (population.Population points) are grouped in squares of ``cell_km`` on the projection ``P``,
+    each with the street chance of the coverage ``grid`` where they live; ``measured`` are the
+    published wardrive cells ([lat, lon, ...]). A square counts as measured once it holds a ping.
+    The others are ranked by residents x p (1 - p): a ping tells most where the model hesitates
+    and counts most where people live. Targets keep ``spacing_km`` between them so the list is
+    not one town. Only model output and census counts: nothing about a contributor."""
+    from .coverage import GRID_NODATA, grid_bytes
+    raw, n = grid_bytes(grid), grid["size"]
+    (south, west), (north, east) = grid["bounds"]
+    def key(lat, lon):
+        x, y = P.xy(lat, lon)
+        return round(x / cell_km), round(y / cell_km)
+    squares = defaultdict(lambda: [0.0, 0.0])       # residents, residents x P
+    for lat, lon, people in population.points:
+        r, c = int((north - lat) / (north - south) * n), int((lon - west) / (east - west) * n)
+        if 0 <= r < n and 0 <= c < n and raw[r * n + c] != GRID_NODATA:
+            sq = squares[key(lat, lon)]
+            sq[0] += people
+            sq[1] += people * raw[r * n + c] / 250
+    total = sum(sq[0] for sq in squares.values())
+    if total <= 0:
+        return None
+    done = {key(row[0], row[1]) for row in measured} & squares.keys()
+    targets = []
+    for gain, (i, j) in sorted(((sq[1] * (1 - sq[1] / sq[0]), k) for k, sq in squares.items() if k not in done), reverse=True):
+        if gain <= 0 or len(targets) >= top:
+            break
+        if all(math.hypot(i - a, j - b) * cell_km >= spacing_km for a, b, *_ in targets):
+            people, expected = squares[(i, j)]
+            lat, lon = P.ll(i * cell_km, j * cell_km)
+            targets.append((i, j, round(lat, 4), round(lon, 4), round(people), round(expected / people, 2),
+                            province(lat, lon) if province else None))
+    return {"cell_km": cell_km, "residents": round(total), "squares": len(squares), "measured_squares": len(done),
+            "measured_share": round(sum(squares[k][0] for k in done) / total, 4),
+            "columns": ["lat", "lon", "residents", "p_model", "area"], "targets": [list(t[2:]) for t in targets]}
+
+
 def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes) -> dict:
     """The spatial correction (Field): what the pings still say once each device class's offset is
     fitted, checked on held-out squares (the field of the other folds, the offsets of the other
