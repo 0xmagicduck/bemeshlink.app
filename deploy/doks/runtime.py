@@ -51,7 +51,7 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import WEB, render
+    from meshinsight.render import MAP_ASSETS, WEB, render
 
     folder = site('be')
     path = folder / 'report.json'
@@ -66,12 +66,15 @@ def refresh_dashboard():
         stage = Path(temp)
         render(report, stage / 'index.html')
         render(report, stage / 'index.en.html', lang='en')
-        icons = ('app-192.png', 'app-512.png')
-        for name in icons:
+        # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
+        assets = ('app-192.png', 'app-512.png', *MAP_ASSETS.values())
+        (stage / 'vendor').mkdir()
+        for name in assets:
             shutil.copyfile(WEB / name, stage / name)
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
-        for name in (*icons, 'index.en.html', 'index.html'):
+        (folder / 'vendor').mkdir(exist_ok=True)
+        for name in (*assets, 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
 
 

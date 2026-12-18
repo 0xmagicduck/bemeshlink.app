@@ -25,6 +25,17 @@ class DoksTests(unittest.TestCase):
         self.assertNotIn('file_server', mqtt_site)
         self.assertIn('import mesh-private-mqtt', caddyfile)
 
+    def test_restart_publishes_the_map_library_with_the_page(self):
+        from meshinsight.render import MAP_ASSETS
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
+                patch('meshinsight.render.render', lambda report, path, lang='fr': path.write_text(lang)):
+            folder = runtime.site('be')
+            folder.mkdir(parents=True)
+            (folder / 'report.json').write_text('{"meta": {"region": {}}}')
+            runtime.refresh_dashboard()
+            for name in ('index.html', 'index.en.html', *MAP_ASSETS.values()):
+                self.assertTrue((folder / name).is_file(), name)
+
     def test_modal_prune_keeps_recent_releases_of_each_family(self):
         def app(i, name, created, state='deployed'):
             return {'app_id': f'ap-{i}', 'description': name, 'state': state, 'created_at': created}
