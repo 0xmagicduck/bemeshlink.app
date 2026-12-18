@@ -479,6 +479,10 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 #pk-live-scroll { max-block-size: 24rem; overscroll-behavior: contain; }
 #pk-live-scroll th { position: sticky; inset-block-start: 0; z-index: 1; background: var(--surface); }
 #pk-live-scroll td:nth-child(4) { min-inline-size: 7rem; max-inline-size: 16rem; overflow-wrap: anywhere; }
+#heard-scroll { max-block-size: 32rem; overscroll-behavior: contain; }
+#heard-scroll td:nth-child(3) { min-inline-size: 9rem; overflow-wrap: anywhere; }
+#heard-rows tr.is-new td { background: var(--accent-wash); }
+#heard-rows tr.is-new td:first-child { box-shadow: inset 3px 0 0 var(--good); }
 
 .px-chips { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .px-chip { width: 100%; text-align: left; display: grid; gap: 2px; padding: 10px 12px;  border: 1px solid var(--grid); background: var(--surface-2); color: var(--ink); cursor: pointer; font: inherit; }

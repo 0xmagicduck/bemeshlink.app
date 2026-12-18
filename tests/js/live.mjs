@@ -15,6 +15,7 @@ const searchKey = (s) => s.toLowerCase();
 const PACKET_TYPE = { ADVERT: "Advert", TXT_MSG: "Direct message" };
 const packetType = (type) => PACKET_TYPE[type] || type;
 const clockDay = String, clockTime = String;
+const heardFeed = () => {};
 let D = { meta: { generated: 1000 }, nodes: [], edges: [], observers: [] };
 const OBS = new Map([["obs1", { id: "obs1", name: "Moniteur" }]]);
 const indexed = [];
@@ -48,7 +49,7 @@ class FakeEventSource {
   static CLOSED = 2;
 }
 const stubs = { $, esc, fmt, tr, searchKey, PACKET_TYPE, packetType, clockDay, clockTime, D, OBS,
-  indexReport, hero, kpis, atlasRefresh, freshness, drawn, route, show, renderNode, PACKETS, packetsLoaded, HISTORY,
+  indexReport, hero, kpis, atlasRefresh, freshness, drawn, route, show, renderNode, PACKETS, packetsLoaded, HISTORY, heardFeed,
   window, fetch, EventSource: FakeEventSource };
 const api = new Function(...Object.keys(stubs), fs.readFileSync(scriptPath, "utf8") +
   `; return { liveState, liveReport, liveFeed, get D() { return D; }, get PACKETS() { return PACKETS; },

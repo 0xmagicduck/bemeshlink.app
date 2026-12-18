@@ -268,6 +268,46 @@ class TestLiveFeed(unittest.TestCase):
         self.addCleanup(feed.close)
         self.assertEqual([p["id"] for p in feed.since(0)], [2, 3])
 
+    def test_heard_lists_receptions_of_one_nodes_adverts(self):
+        now = time.time()
+        mine, other = "ab12cd34" + "00" * 28, "ab12cd35" + "00" * 28
+        for hash_, pk, ts in (("11" * 32, mine, now - 60), ("22" * 32, other, now - 30),
+                              ("33" * 32, mine, now - 9 * 86400)):
+            seed_packet(self.db_path, hash_, ts=ts)
+            seed_packet(self.db_path, hash_, observer="obs2", ts=ts + 1)
+            conn = sqlite3.connect(self.db_path)
+            conn.execute("UPDATE packets SET origin = ? WHERE hash = ?", (pk, hash_))
+            conn.execute("INSERT INTO adverts(hash, pubkey, first_seen) VALUES (?, ?, ?)", (hash_, pk, ts))
+            conn.commit()
+            conn.close()
+        seed_packet(self.db_path, "44" * 32, ts=now, payload_type=2)
+        port = self.start_server()
+
+        def get(query):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/api/v1/heard" + query)
+            response = conn.getresponse()
+            body = json.loads(response.read())
+            conn.close()
+            return response.status, body
+
+        status, body = get("?node=AB12CD34")
+        self.assertEqual(status, 200)
+        items = body["data"]["items"]
+        # the old advert is out of the window, the other node's key only shares a prefix
+        self.assertEqual([(p["observer"], p["hash"]) for p in items], [("obs2", "11" * 32), ("obs1", "11" * 32)])
+        self.assertEqual({p["origin"] for p in items}, {mine})
+        self.assertEqual(items[0]["feed"], "collector")
+        for query in ("", "?node=ab12cd", "?node=zz12cd34", "?node=ab12cd34&limit=5", "?node=" + "a" * 65):
+            self.assertEqual(get(query)[0], 400, query)
+
+    def test_heard_unavailable_without_store(self):
+        port = self.start_server(live_db=False)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", "/api/v1/heard?node=ab12cd34")
+        self.assertEqual(conn.getresponse().status, 404)
+        conn.close()
+
 
 class StubSource:
     name = "stub"

@@ -63,6 +63,7 @@
         liveState.latest = Math.max(liveState.latest, p.ts);
       }
       liveState.packets = [...byId.values()].sort((a, b) => b.ts - a.ts || b.id - a.id).slice(0, LIVE_LIMIT);
+      heardFeed(packets);
     }
     if (liveState.latest) freshness.seen?.(liveState.latest);
     liveStatus();
