@@ -63,6 +63,7 @@ EDGE_MIN_W = 2.0          # expected packets for a link to count in topology
 PATH_MEMORY_S = 7 * 86400.0   # the path count also takes a link last seen this long ago at most
 STREET_OFFSET_SE_DB = 4.0  # error of a street offset no ping has checked: the pings moved the national one by 3.8 dB
 CHANNEL_KM = 15.0         # without a channel model, a repeater takes the load heard by an observer this near
+CHANNEL_MIN_R = 0.7       # the model stands in for that rule only when it follows the measures this well
 EVIDENCE_MIN_P = 0.2      # a rarer link still joins the planner's relay graph when the radio model gives it this much
 FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must have happened *during* the silence,
                              # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
@@ -2446,33 +2447,40 @@ class Analyzer:
         counting = self.radio["counting"]
         for p in self.packets.values():
             head = 2 + (4 if p["transport"] else 0) + p["payload_len"]
-            hop = 1 if p["type"] == PT_TRACE else self._hash_size_of(p, None)
+            trace = p["type"] == PT_TRACE       # no stored path: one SNR byte per hop done
+            hop = 1 if trace else self._hash_size_of(p, None)
             for o, ts, _snr, _rssi, path in p["obs"]:
                 if o in counting:
-                    air[o] += self.toa(head + len(path) * hop)
+                    air[o] += self.toa(head + (len(p["fields"].get("hop_snr") or ()) if trace else len(path)) * hop)
                     online[o].add(int(ts // 600))
         return {o: air[o] / (600.0 * len(online[o])) for o in air}
 
+    def channel_raw(self):
+        """raw(site, rx): the channel load a receiver of effect ``rx`` would hear at ``site`` from
+        who transmits, before any scaling: each transmitter's share of the window on air x P(link
+        to the site) (radio model)."""
+        m = self.radio["model"]
+        on_air = [(tx, sum(s for _t, s in sent) / (self.W * 3600.0)) for tx, sent in self.airtime.items() if self.loc_of(tx)]
+        reach = float(self.cfg.get("radio_model", {}).get("max_pair_km", RM.MAX_PAIR_KM))
+        return lambda site, rx: sum(share * RM.p_link(m, max(d, 0.1), m["tx"].get(tx, 0.0), rx) for tx, share in on_air
+                                    if tx != site and (d := self.dist(tx, site)) is not None and d <= reach)
+
     def channel_model(self, load: dict):
-        """(heard, fit). ``heard(site, rx)`` is the channel load a receiver of effect ``rx`` hears at
-        ``site``, from who transmits: each transmitter's share of time on air x P(link to the site)
-        (radio model), scaled to what the copy-logging observers measured (``load``). ``fit`` is
-        {"slope", "se", "r", "sites"}; (None, None) under three located sites or without a model.
-        On 18 December 2026, 19 sites: r = 0.90, slope 0.68; with a site left out the error is
-        0.036 for a spread of 0.067. With an average receiver in place of the observer's, r = 0.69."""
+        """(heard, fit). ``heard(site, rx)`` is channel_raw scaled to what the copy-logging observers
+        measured (``load``); ``fit`` is {"slope", "se", "r", "sites"}. (None, None) without a
+        radio model, under three located sites, or when the model does not follow the measures
+        (CHANNEL_MIN_R, a scale known to less than its own size): the nearest observer then
+        speaks. On 18 December 2026, 19 sites: r = 0.92, slope 0.79; 0.88 to 0.94 on halves of
+        the observers. With an average receiver in place of the observer's, r = 0.69."""
         m = self.radio["model"]
         sites = [o for o in load if self.loc_of(o)]
         if not m.get("ok") or len(sites) < 3:
             return None, None
-        on_air = [(tx, sum(s for _t, s in sent) / (self.W * 3600.0)) for tx, sent in self.airtime.items() if self.loc_of(tx)]
-        reach = float(self.cfg.get("radio_model", {}).get("max_pair_km", RM.MAX_PAIR_KM))
-
-        def raw(site, rx):
-            return sum(share * RM.p_link(m, max(d, 0.1), m["tx"].get(tx, 0.0), rx) for tx, share in on_air
-                       if tx != site and (d := self.dist(tx, site)) is not None and d <= reach)
+        raw = self.channel_raw()
         x, y = [raw(o, m["rx"].get(o, 0.0)) for o in sites], [load[o] for o in sites]
         sxx = sum(a * a for a in x)
-        if not sxx or len(set(x)) < 2 or len(set(y)) < 2:
+        # a site that carries all of the prediction leaves nothing to check the scale against
+        if not sxx or min(sxx - a * a for a in x) <= 1e-6 * sxx or len(set(y)) < 2:
             return None, None
         sxy, n = sum(a * b for a, b in zip(x, y)), len(sites)
         slope = sxy / sxx
@@ -2480,8 +2488,10 @@ class Analyzer:
         # and the least-squares error read a third less
         left = [(sxy - a * b) / (sxx - a * a) for a, b in zip(x, y)]
         se = math.sqrt((n - 1) / n * sum((v - statistics.fmean(left)) ** 2 for v in left))
-        return (lambda site, rx: slope * raw(site, rx)), {"slope": _r(slope, 3), "se": _r(se, 3), "sites": len(sites),
-                                                           "r": _r(statistics.correlation(x, y), 2)}
+        r = statistics.correlation(x, y)
+        if r < CHANNEL_MIN_R or se >= slope:
+            return None, None
+        return (lambda site, rx: slope * raw(site, rx)), {"slope": _r(slope, 3), "se": _r(se, 3), "sites": n, "r": _r(r, 2)}
 
     def health_section(self, report, live, topo, model, importance):
         """The health score of the area and of each Belgian area below it (health.py), from one row

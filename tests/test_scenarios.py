@@ -8,7 +8,8 @@ import tempfile
 import unittest
 
 from meshinsight.analysis import Analyzer, persist
-from meshinsight import health
+from meshinsight import health, radio
+from meshinsight.geo import haversine_km
 from meshinsight.config import DEFAULT_CONFIG
 from meshinsight.render import render
 from meshinsight.store import Store
@@ -260,19 +261,51 @@ class TestScenarios(unittest.TestCase):
         self.assertTrue(min(free) - 0.05 <= pillar["value"] <= max(free) + 0.05)
         self.assertLess(pillar["value"], 100)
 
-    def test_the_channel_model_is_scaled_to_what_the_observers_measured(self):
+    def test_the_channel_model_adds_up_the_transmitters_and_takes_its_scale_from_the_observers(self):
         st, an, rep, n = self.run_case()
-        rx = an.radio["model"]["rx"]
+        m, raw = an.radio["model"], an.channel_raw()
         sites = list(OBS_ID.values())
-        heard, fit = an.channel_model({o: 0.01 * (k + 1) for k, o in enumerate(sites)})
-        self.assertEqual(fit["sites"], 3)
-        raw = {o: heard(o, rx.get(o, 0.0)) / fit["slope"] for o in sites}      # the model before scaling
-        self.assertEqual(len(set(raw.values())), 3)
+        # by hand at one observer: each repeater's share of the day on air x the chance it is heard there
+        o, by_hand = sites[2], 0.0
+        for k in LON:
+            on_air = sum(seconds for _ts, seconds in an.airtime.get(PK[k], ())) / (24 * 3600)
+            by_hand += on_air * radio.p_link(m, haversine_km(50.85, LON[k], 50.851, OBS["O3"]), m["tx"].get(PK[k], 0.0), 1.5)
+        self.assertGreater(by_hand, 0)
+        self.assertAlmostEqual(raw(o, 1.5), by_hand)
+        self.assertGreater(raw(PK["C"], 3.0), raw(PK["C"], -3.0))               # a better receiver hears more of it
         # observers that hear half of what the model says: the model is halved, with nothing left over
-        heard, fit = an.channel_model({o: 0.5 * raw[o] for o in sites})
-        self.assertEqual((fit["slope"], fit["se"], fit["r"]), (0.5, 0.0, 1.0))
-        self.assertGreater(heard(PK["C"], 3.0), heard(PK["C"], -3.0))            # a better receiver hears more of it
-        self.assertEqual(an.channel_model({o: 0.1 for o in sites[:2]}), (None, None))   # two sites do not make a scale
+        own = {o: raw(o, m["rx"].get(o, 0.0)) for o in sites}
+        heard, fit = an.channel_model({o: 0.5 * own[o] for o in sites})
+        self.assertEqual(fit, {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0})
+        self.assertAlmostEqual(heard(PK["C"], 0.0), 0.5 * raw(PK["C"], 0.0))
+        # no scale from two sites, from measures that go against the model, or from one site alone
+        self.assertEqual(an.channel_model({o: 0.1 for o in sites[:2]}), (None, None))
+        against = dict(zip(sorted(sites, key=own.get), sorted((0.5 * v for v in own.values()), reverse=True)))
+        self.assertEqual(an.channel_model(against), (None, None))
+        an.channel_raw = lambda: (lambda site, rx: 0.2 if site == sites[0] else 0.0)
+        self.assertEqual(an.channel_model({o: 0.1 * (k + 1) for k, o in enumerate(sites)}), (None, None))
+
+    def test_with_a_channel_model_every_repeater_gets_the_load_at_its_own_receiver(self):
+        class Modelled(Analyzer):                           # three observers that log every copy
+            def channel_load(self):
+                raw, rx = self.channel_raw(), self.radio["model"]["rx"]
+                return {o: 0.5 * raw(o, rx.get(o, 0.0)) for o in OBS_ID.values()}
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.addCleanup(lambda: [os.path.exists(p) and os.remove(p) for p in (path, path + "-wal", path + "-shm")])
+        st = make_store(path)
+        self.addCleanup(st.close)
+        an = Modelled(st, cfg(), now=T_END)
+        rep = an.run()
+        pillar = next(p for p in rep["score"]["pillars"] if p["key"] == "congestion")
+        self.assertEqual(pillar["inputs"]["model"], {"slope": 0.5, "se": 0.0, "sites": 3, "r": 1.0})
+        self.assertIsNone(pillar["inputs"]["radius_km"])
+        self.assertEqual(pillar["measured_share"], 1.0)
+        self.assertIn("correlation 1.00 over 3 sites", pillar["detail"])
+        raw, rx = an.channel_raw(), an.radio["model"]["rx"]
+        own = [100 * health.math.exp(-2 * 0.5 * raw(PK[k], rx.get(PK[k], 0.0))) for k in LON]
+        self.assertGreater(max(own) - min(own), 0.1)        # not one level for all
+        self.assertTrue(min(own) - 0.05 <= pillar["value"] <= max(own) + 0.05)
 
     def test_topology_and_render(self):
         st, an, rep, n = self.run_case()
