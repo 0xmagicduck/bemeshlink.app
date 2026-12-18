@@ -14,7 +14,7 @@ from unittest.mock import patch
 from meshinsight.alerts import Push, active_alerts, alert_snapshot, failing_repeaters, watch_message
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
 from meshinsight.mcp import serve_stdio
-from meshinsight.render import render, render_api, theme_css
+from meshinsight.render import render, render_404, render_api, theme_css
 
 
 def report():
@@ -290,9 +290,19 @@ class TestPublishedAccess(unittest.TestCase):
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
             self.assertIn(f'<link rel="canonical" href="https://bemeshlink.app/{suffix}">', page)
+            self.assertIn(f'<meta property="og:url" content="https://bemeshlink.app/{suffix}">', page)
+            for code, path_suffix in (("fr", ""), ("nl", "nl"), ("en", "en"), ("x-default", "")):
+                self.assertIn(f'<link rel="alternate" hreflang="{code}" href="https://bemeshlink.app/{path_suffix}">', page)
             self.assertIn(f'<a href="{page_name}">{label}</a>', page)
             if lang == "nl":
                 self.assertIn("<title>Mesh Belgique · MeshCore · België</title>", page)
+
+    def test_not_found_page_is_self_contained_and_links_home(self):
+        page = render_404("Mesh <Belgique>")
+        for path in ("", "nl", "en"):
+            self.assertIn(f'href="https://bemeshlink.app/{path}"', page)
+        self.assertIn("Mesh &lt;Belgique&gt;", page)
+        self.assertNotIn("<link rel=\"stylesheet\"", page)
 
     def test_theme_embeds_the_font_and_chirp_palette(self):
         css = theme_css()

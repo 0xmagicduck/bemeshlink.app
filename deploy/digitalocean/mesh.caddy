@@ -35,8 +35,9 @@
 		header @manifest Content-Type "application/manifest+json"
 		file_server
 	}
+	# An error, not a response, so a site's handle_errors can serve its 404 page.
 	handle {
-		respond 404
+		error 404
 	}
 }
 

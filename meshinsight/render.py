@@ -177,12 +177,20 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
     if dutch:
         region = region_meta.get("name_nl", "Brussel" if region == "Brussels" else region)
     brand = region_meta.get("brand", "BeMeshLink")
-    title = f"{brand} · {region} MeshCore health" if lang == "en" else f"{brand} · MeshCore · {region}"
+    title = {"fr": f"{brand} · Carte et santé du réseau MeshCore · {region}",
+             "nl": f"{brand} · Kaart en gezondheid van het MeshCore-netwerk · {region}",
+             "en": f"{brand} · {region} MeshCore network map and health"}[lang]
     network_link, network_label = PORTAL, "Belgian networks"
     canonical = ""
+    alternates = "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">'
+                         for code, (_, page, _) in LANGUAGES.items() if code != lang)
     if region_meta.get("code") == "be":
         network_link, network_label = ("scan.html" if french else "scan.en.html"), "Street scan"
-        canonical = f'<link rel="canonical" href="{PORTAL if french else PORTAL + lang}">'
+        # Absolute URLs matching the clean paths Caddy serves (/, /nl, /en), self-reference and x-default included.
+        urls = {"fr": PORTAL, "nl": PORTAL + "nl", "en": PORTAL + "en", "x-default": PORTAL}
+        canonical = (f'<link rel="canonical" href="{urls[lang]}">\n'
+                     f'<meta property="og:url" content="{urls[lang]}">')
+        alternates = "".join(f'<link rel="alternate" hreflang="{code}" href="{url}">' for code, url in urls.items())
     template = (WEB / "index.html").read_text(encoding="utf-8")
     out = _localize_template(template, messages) if messages else template
     if region_meta.get("code") == "be":
@@ -208,8 +216,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__NETWORK_LINK__": network_link,
         "__NETWORK_LABEL__": html.escape(messages.get(network_label, network_label)),
         "__LANG__": lang,
-        "__ALTERNATES__": "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">'
-                                  for code, (_, page, _) in LANGUAGES.items() if code != lang),
+        "__ALTERNATES__": alternates,
         "__LANGUAGE_BUTTONS__": _language_links(lang),
         "__LANGUAGE_MENU__": _language_links(lang, menu=True),
         "__API_PAGE__": "api.html" if french else "api.en.html",
@@ -367,3 +374,34 @@ def render_feedback(lang="fr", brand="BeMeshLink"):
         "__JS__": (WEB / "feedback.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+
+
+def render_404(brand="BeMeshLink"):
+    """The page Caddy (and GitHub Pages) serves for unknown paths: self-contained, with system fonts rather
+    than the embedded face. Links are absolute because a 404 can answer at any depth, on any host."""
+    brand = html.escape(brand)
+    return f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Page introuvable · {brand}</title>
+<link rel="icon" type="image/svg+xml" href="{icon_uri()}">
+<script>{(WEB / "theme.js").read_text(encoding="utf-8")}</script>
+<style>{theme_css(font=False)}
+main {{ max-width: 40rem; margin: 0 auto; padding: 0 var(--gutter) 48px; }}
+.page-bar {{ margin-bottom: 32px; }}</style>
+</head>
+<body>
+<main>
+  <header class="page-bar"><a class="page-brand" href="{PORTAL}"><img src="{icon_uri()}" width="36" height="36" alt=""><strong>{brand}</strong></a></header>
+  <h1 class="page-title">Page introuvable</h1>
+  <p>Cette adresse ne mène nulle part. <a href="{PORTAL}">Retour à la carte du réseau</a>.</p>
+  <p lang="nl">Pagina niet gevonden. <a href="{PORTAL}nl" hreflang="nl">Terug naar de netwerkkaart</a>.</p>
+  <p lang="en">Page not found. <a href="{PORTAL}en" hreflang="en">Back to the network map</a>.</p>
+</main>
+</body>
+</html>
+"""

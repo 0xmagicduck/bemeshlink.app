@@ -242,7 +242,7 @@
   "P(joins the main mesh)": "P(sluit aan op de hoofdmesh)",
   "Packet hash recomputed locally differs from the server's": "Lokaal herberekende pakkethash verschilt van die van de server",
   "Packet types": "Pakkettypes",
-  "Packet-level, observer-debiased health analysis of the __REGION__ MeshCore mesh": "Gezondheidsanalyse op pakketniveau, gecorrigeerd voor observers, van de __REGION__ MeshCore-mesh",
+  "Live map of the __REGION__ MeshCore network: repeaters, radio coverage and packet-level health corrected for observer bias": "Live kaart van het MeshCore-netwerk in __REGION__: repeaters, radiodekking en gezondheid op pakketniveau, gecorrigeerd voor observers",
   "Packets": "Pakketten",
   "Packets analysed": "Geanalyseerde pakketten",
   "Packets heard": "Gehoorde pakketten",

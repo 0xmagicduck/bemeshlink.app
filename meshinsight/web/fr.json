@@ -242,7 +242,7 @@
   "P(joins the main mesh)": "P(raccordement au maillage principal)",
   "Packet hash recomputed locally differs from the server's": "L’empreinte recalculée localement diffère de celle de la source",
   "Packet types": "Types de paquets",
-  "Packet-level, observer-debiased health analysis of the __REGION__ MeshCore mesh": "Analyse de la santé du réseau MeshCore de __REGION__ à partir des paquets bruts et corrigée des biais d’observation",
+  "Live map of the __REGION__ MeshCore network: repeaters, radio coverage and packet-level health corrected for observer bias": "Carte en direct du réseau MeshCore de __REGION__ : répéteurs, couverture radio et santé mesurée paquet par paquet, corrigée des biais d’observation",
   "Packets": "Paquets",
   "Packets analysed": "Paquets analysés",
   "Packets heard": "Paquets reçus",
