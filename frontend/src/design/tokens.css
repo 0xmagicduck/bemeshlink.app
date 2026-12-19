@@ -113,6 +113,19 @@
   .atlas-key-coverage i:nth-child(1) { background: color-mix(in srgb, var(--green) 42%, var(--paper)); }
   .atlas-key-coverage i:nth-child(2) { background: color-mix(in srgb, var(--green) 24%, var(--paper)); }
   .atlas-key-coverage i:nth-child(3) { background: color-mix(in srgb, var(--green) 11%, var(--paper)); }
+  /* charts (design/charts): axis text in the mono figures, grid in hairlines */
+  .chart svg text { fill: var(--ink-2); font: 400 10.5px var(--mono); font-variant-numeric: tabular-nums; }
+  .chart .grid line { stroke: var(--rule); stroke-width: 1; }
+  /* mini-maps (lib/engines/minimap.js): zoom and region controls, the two-finger hint */
+  .minimap-tools { position: absolute; top: 8px; left: 8px; z-index: 2; display: grid; border: 1px solid var(--rule-2); background: var(--paper); }
+  .minimap-tools button { display: grid; place-items: center; width: 36px; height: 36px; color: var(--ink); }
+  .minimap-tools button + button { border-top: 1px solid var(--rule); }
+  .minimap-tools button:hover { background: var(--paper-2); }
+  .minimap-tools button:focus-visible { outline-offset: -3px; }
+  @media (pointer: coarse) { .minimap-tools button { width: 44px; height: 44px; } }
+  .minimap-hint { position: absolute; inset: auto 0 40%; z-index: 3; margin: auto; width: max-content; max-width: 80%; padding: 6px 10px;
+    background: var(--ink); color: var(--paper); font-size: 0.8125rem; opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease, ease); }
+  .minimap-hint.show { opacity: 1; }
   .relief canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 
   /* The part of maplibre-gl.css (BSD-3-Clause, © MapLibre contributors, web/vendor/maplibre-LICENSE.txt)

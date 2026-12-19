@@ -56,7 +56,8 @@ function loadScript(src) {
 }
 
 let library = null;
-function maplibre() {
+/** MapLibre GL from vendor/, once; resolves to the basemap: "vector" (tiles/belgium.pmtiles) or "raster". */
+export function maplibre() {
   return (library ||= (async () => {
     const assets = JSON.parse(document.documentElement.dataset.mapAssets || "{}");
     if (!window.maplibregl) {
@@ -123,7 +124,7 @@ function atlasData(D) {
 }
 
 // the region's frame: its outline when it has one, else the analysis disc
-function regionBounds(reg) {
+export function regionBounds(reg) {
   let s = 90, n = -90, w = 180, e = -180;
   if (Array.isArray(reg.outline) && reg.outline.length) {
     for (const ring of reg.outline) for (const [la, lo] of ring) { s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo); }
@@ -154,13 +155,13 @@ function padding(container) {
 }
 
 // ---------------------------------------------------------------- colours and symbols
-function palette() {
+export function palette() {
   const c = (name) => cssv(name);
   return { paper: c("--paper"), paper2: c("--paper-2"), ink: c("--ink"), ink2: c("--ink-2"), ink3: c("--ink-3"), rule: c("--rule"),
     rule2: c("--rule-2"), green: c("--green"), brown: c("--brown"), blue: c("--blue"), signal: c("--signal"), water: c("--water") };
 }
 // the status symbols, drawn once per theme at twice the pixel density
-function statusImage(status) {
+export function statusImage(status) {
   const s = st(status), size = 32, k = size / 16, cv = document.createElement("canvas");
   cv.width = cv.height = size;
   const x = cv.getContext("2d"), col = cssv(s.color), paper = cssv("--paper");
@@ -184,7 +185,7 @@ function outsideImage() {
   return { width: size, height: size, data: x.getImageData(0, 0, size, size).data };
 }
 // P(reach the main mesh) for a handheld in the street, in three classes of the coverage ink
-async function coverageCanvas(grid) {
+export async function coverageCanvas(grid) {
   const bytes = await gridBytes(grid), n = grid.size, cv = document.createElement("canvas");
   cv.width = cv.height = n;
   const x = cv.getContext("2d");
@@ -201,7 +202,7 @@ async function coverageCanvas(grid) {
   x.putImageData(img, 0, 0);
   return cv;
 }
-function elevationCanvas(grid) {
+export function elevationCanvas(grid) {
   const [cols, rows] = grid.size, cv = document.createElement("canvas");
   cv.width = cols; cv.height = rows;
   const x = cv.getContext("2d"), z = grid.elevation_m, min = Math.min(...z), max = Math.max(...z), brown = cssv("--brown");
@@ -212,7 +213,7 @@ function elevationCanvas(grid) {
   }
   return cv;
 }
-const gridCorners = (south, west, north, east) => [[west, north], [east, north], [east, south], [west, south]];
+export const gridCorners = (south, west, north, east) => [[west, north], [east, north], [east, south], [west, south]];
 
 // ---------------------------------------------------------------- MapLibre style
 function vectorBase(C) {
@@ -237,13 +238,9 @@ function vectorBase(C) {
       paint: { "text-color": C.ink2, "text-halo-color": C.paper, "text-halo-width": 1.4 } },
   ];
 }
-function atlasStyle(C, D, data, cov, base) {
-  const geo = (d) => ({ type: "geojson", data: d });
-  const empty = { type: "FeatureCollection", features: [] };
-  const sources = { nodes: geo(data.nodes), outside: geo(data.outside), links: geo(data.links), observers: geo(data.observers),
-    measured: geo(data.measured), areas: geo(data.areas), border: geo(data.border), focus: geo(empty), focuslinks: geo(empty), reach: geo(empty),
-    veil: geo({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } }) };
-  const layers = [{ id: "paper", type: "background", paint: { "background-color": C.paper } }];
+/** The paper and the basemap under the data, as a style: the atlas and the mini-maps share it. */
+export function basemapStyle(C, base) {
+  const sources = {}, layers = [{ id: "paper", type: "background", paint: { "background-color": C.paper } }];
   if (base === "vector") {
     sources.base = { type: "vector", url: "pmtiles://" + new URL("tiles/belgium.pmtiles", location.href).href, attribution: "© OpenStreetMap · Protomaps" };
     layers.push(...vectorBase(C));
@@ -254,6 +251,17 @@ function atlasStyle(C, D, data, cov, base) {
       ? { "raster-saturation": -1, "raster-brightness-min": 0.92, "raster-brightness-max": 0.06, "raster-contrast": -0.2, "raster-opacity": 0.6 }
       : { "raster-saturation": -1, "raster-contrast": -0.25, "raster-brightness-min": 0.3, "raster-opacity": 0.5 } });
   }
+  const style = { version: 8, sources, layers };
+  if (base === "vector") style.glyphs = new URL("tiles/fonts/", location.href).href + "{fontstack}/{range}.pbf";  // URL() would encode the braces
+  return style;
+}
+function atlasStyle(C, D, data, cov, base) {
+  const geo = (d) => ({ type: "geojson", data: d });
+  const empty = { type: "FeatureCollection", features: [] };
+  const style = basemapStyle(C, base), { sources, layers } = style;
+  Object.assign(sources, { nodes: geo(data.nodes), outside: geo(data.outside), links: geo(data.links), observers: geo(data.observers),
+    measured: geo(data.measured), areas: geo(data.areas), border: geo(data.border), focus: geo(empty), focuslinks: geo(empty), reach: geo(empty),
+    veil: geo({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } }) });
   if (cov) {
     sources.coverage = { type: "canvas", canvas: cov, animate: false, coordinates: gridCorners(...D.coverage.grid.bounds[0], ...D.coverage.grid.bounds[1]) };
     layers.push({ id: "coverage", type: "raster", source: "coverage", paint: { "raster-opacity": 1, "raster-fade-duration": 0, "raster-resampling": "nearest" } });
@@ -283,8 +291,6 @@ function atlasStyle(C, D, data, cov, base) {
     { id: "reach-point", type: "circle", source: "reach", filter: ["==", ["geometry-type"], "Point"],
       paint: { "circle-radius": 6, "circle-color": C.ink, "circle-stroke-color": C.paper, "circle-stroke-width": 2.5 } },
   );
-  const style = { version: 8, sources, layers };
-  if (base === "vector") style.glyphs = new URL("tiles/fonts/", location.href).href + "{fontstack}/{range}.pbf";  // URL() would encode the braces
   return style;
 }
 
