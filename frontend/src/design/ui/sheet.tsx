@@ -1,5 +1,6 @@
 // A sheet laid over the map (a repeater's detail, the menu on a phone). Radix Dialog for focus and
 // Escape; Motion for the slide, which rests under reduced motion.
+import { useRef } from "react";
 import { Dialog } from "radix-ui";
 import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
@@ -21,6 +22,8 @@ type Props = {
 export function Sheet({ open, onOpenChange, title, side = "right", origin, className, children }: Props) {
   const from = side === "right" ? { x: 24, opacity: 0 } : { y: 24, opacity: 0 };
   // the panel's own corner is not known before it is drawn: its edge on the side it docks to stands in
+  // with no Dialog.Trigger Radix sends focus to <body> on close: return it to what had it on open (a table row)
+  const opener = useRef<Element | null>(null);
   const grow = origin && { transformOrigin: side === "right" ? `${origin.x - innerWidth + Math.min(544, innerWidth)}px ${origin.y}px` : `${origin.x}px 0px` };
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -31,7 +34,12 @@ export function Sheet({ open, onOpenChange, title, side = "right", origin, class
               <motion.div className="fixed inset-0 z-40 bg-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }} transition={{ duration: DUR.base }} />
             </Dialog.Overlay>
-            <Dialog.Content asChild forceMount aria-describedby={undefined}>
+            <Dialog.Content asChild forceMount aria-describedby={undefined}
+              onOpenAutoFocus={() => { opener.current = document.activeElement; }}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault();
+                if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+              }}>
               <motion.div
                 className={cn("fixed z-50 flex flex-col bg-page text-ink border-ink",
                   side === "right" ? "inset-y-0 right-0 w-full max-w-[34rem] border-l" : "inset-x-0 bottom-0 max-h-[88dvh] border-t",
