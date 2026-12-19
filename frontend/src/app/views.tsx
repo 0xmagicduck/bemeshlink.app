@@ -3,6 +3,7 @@
 import { Home } from "@/views/home/Home";
 import { MapView } from "@/views/map/MapView";
 import { WardriveView } from "@/views/wardrive/Wardrive";
+import { Repeaters } from "@/views/repeaters/Repeaters";
 import {
   Activity, ArrowLeftRight, Crosshair, Eye, House, LayoutGrid, LifeBuoy, Map as MapIcon, MapPin,
   Package, RadioTower, ShieldCheck, UserPlus, Waypoints, type LucideIcon,
@@ -53,6 +54,7 @@ export const EXPERT_FAMILIES: { label: () => string; views: ViewId[] }[] = [
 const PORTED: Partial<Record<ViewId, React.ComponentType>> = {
   map: MapView,
   wardrive: WardriveView,
+  repeaters: Repeaters,
 };
 
 const pending = new Map<ViewId, React.ComponentType>();

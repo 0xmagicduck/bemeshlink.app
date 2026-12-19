@@ -68,14 +68,43 @@ export function readJson<T>(id: string, fallback: T): T {
   return JSON.parse(text) as T;
 }
 
+/** A repeater's clock from its signed adverts (report.clock.nodes[], clock.py). */
+export interface Clock {
+  pk: string;
+  category: string;
+  offset_s: number | null;
+  drift_s_day?: number | null;
+  reboots?: number;
+  uptime_h?: number | null;
+  good_before?: number | null;
+}
+
+/** A link seen from one end: out = from that node (report.edges[], both ways). */
+export interface Neighbour { pk: string; w: number; d: number; snr_out: number | null; snr_in: number | null; pred_out: number | null; pred_in: number | null }
+
 let NODES = new Map<string, Node>();
 let OBSERVERS = new Map<string, Report["observers"][number]>();
+let CLOCKS = new Map<string, Clock>();
+let NEIGH = new Map<string, Neighbour[]>();
 
 /** Index the current snapshot; called again when the live feed swaps in a newer report. */
 export function indexReport(report: Report) {
   NODES = new Map(report.nodes.map((n) => [n.pk, n]));
   OBSERVERS = new Map((report.observers || []).map((o) => [o.id, o]));
+  CLOCKS = new Map(((report.clock as { nodes?: Clock[] } | undefined)?.nodes || []).map((c) => [c.pk, c]));
+  NEIGH = new Map();
+  const add = (pk: string, n: Neighbour) => { if (!NEIGH.has(pk)) NEIGH.set(pk, []); NEIGH.get(pk)!.push(n); };
+  for (const e of report.edges as { a: string; b: string; w: number; d: number; [k: string]: number | null | string }[]) {
+    const n = (pk: string, out: string, inn: string) => ({ pk, w: e.w, d: e.d, snr_out: e["snr_" + out] as number | null, snr_in: e["snr_" + inn] as number | null,
+      pred_out: e["pred_" + out] as number | null, pred_in: e["pred_" + inn] as number | null });
+    add(e.a, n(e.b, "ab", "ba"));
+    add(e.b, n(e.a, "ba", "ab"));
+  }
 }
+
+export const clockOf = (pk: string) => CLOCKS.get(pk) || null;
+export const neighboursOf = (pk: string) => NEIGH.get(pk) || [];
+export const observerOf = (pk: string) => OBSERVERS.get(pk);
 
 export const nodeOf = (pk: string) => NODES.get(pk);
 

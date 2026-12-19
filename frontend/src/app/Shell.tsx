@@ -12,6 +12,7 @@ import { DUR, EASE } from "@/design/motion";
 import { ChirpFrame, ChirpMark } from "./Brand";
 import { hashFor, useRoute, type ViewId } from "./route";
 import { EXPERT_FAMILIES, PHONE_BAR, SIMPLE_NAV, VIEWS } from "./views";
+import { Search } from "./Search";
 
 type Props = { shell: ShellData; hasAreas?: boolean; children: React.ReactNode };
 
@@ -140,6 +141,7 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
           {tr("Last packet")} <time dateTime={shell.generatedIso} className="text-on-slab">{shell.generated}</time>
         </p>
         <div className="flex-1" />
+        <Search />
         <Segmented tone="slab" label={tr("Display mode")} value={route.mode} onChange={(m) => route.setMode(m as "simple" | "expert")}
           options={[{ value: "simple", label: tr("Simple"), title: tr("Plain language, the essentials") },
             { value: "expert", label: tr("Expert"), title: tr("Every measurement and model") }]} />
