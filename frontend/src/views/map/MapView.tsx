@@ -36,6 +36,8 @@ export function MapView({ report = REPORT }: { report?: Report }) {
   const { mode, params } = useRoute();
   return (
     <div className="pointer-events-none max-lg:pt-[56dvh] lg:absolute lg:inset-0">
+      {/* the map is the view; the heading names it for screen readers and takes focus after navigation */}
+      <h1 className="sr-only">{tr("Map & topology")}</h1>
       <div data-atlas-cover
         className="pointer-events-auto relative z-[3] bg-surface px-5 py-5 max-lg:border-t max-lg:border-ink lg:absolute lg:top-4 lg:left-4 lg:max-h-[calc(100%-2rem)] lg:w-[24rem] lg:overflow-y-auto lg:rounded lg:border lg:border-ink">
         <ReachCard report={report} focus={params.reach === "1"} />

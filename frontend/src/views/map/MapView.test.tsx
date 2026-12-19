@@ -57,3 +57,8 @@ test("without a radio model the reach check says it is off and the map click doe
   act(() => onPoint(50.85, 4.35));
   expect(e.reach).not.toHaveBeenCalled();
 });
+
+test("the map view names itself with a heading, so a link to it gives focus a place to land", () => {
+  open("#map");
+  expect(screen.getByRole("heading", { level: 1, name: "Map & topology" })).toBeTruthy();
+});

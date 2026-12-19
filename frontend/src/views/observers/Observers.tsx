@@ -22,7 +22,7 @@ const columns = (): Column<Row>[] => [
   { key: "name", name: tr("Observer"), value: (r) => r.name.toLowerCase(), cell: (r) => (
     <>
       <b>{r.name}</b>
-      {r.region && <span className="ml-1.5 rounded border border-grid px-1 text-xs text-ink-2">{tr("in region")}</span>}
+      {r.region && <span className="ml-1.5 inline-block whitespace-nowrap rounded border border-grid px-1 text-xs text-ink-2">{tr("in region")}</span>}
       <div className="text-xs text-ink-2 [font-family:var(--mono)]">{`${r.iata || ""} · ${(r.firmware || "").slice(0, 32)}`}</div>
     </>
   ) },
