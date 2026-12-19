@@ -1,1 +1,76 @@
+/* The Chirp tokens of meshinsight/web/theme.css (inlined by render.py, light and dark) exposed to
+   Tailwind. No colour exists here that theme.css does not define. */
 @import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant expert (&:where([data-mode="expert"], [data-mode="expert"] *));
+
+@theme inline {
+  --color-*: initial;
+  --color-page: var(--page);
+  --color-chrome: var(--chrome);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-grid: var(--grid);
+  --color-axis: var(--axis);
+  --color-good: var(--good);
+  --color-warning: var(--warning);
+  --color-serious: var(--serious);
+  --color-critical: var(--critical);
+  --color-idle: var(--idle);
+  --color-observer: var(--s3);
+  --color-sun: var(--sun);
+  --color-on-sun: var(--on-sun);
+  --color-slab: #000000;
+  --color-on-slab: #f3f5f5;
+  --color-backdrop: var(--backdrop);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-sans: var(--sans);
+  --font-key: "Chirp Key", var(--mono);
+
+  /* six sizes: label, body, lead, title, display, place */
+  --text-xs: 0.75rem;   --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;    --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;   --text-lg--line-height: 1.6rem;
+  --text-xl: 1.75rem;   --text-xl--line-height: 2.1rem;
+  --text-2xl: 2.75rem;  --text-2xl--line-height: 1.05;
+
+  --radius-sm: 4px;
+  --radius: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-full: 9999px;
+
+  --ease-chirp: cubic-bezier(0.2, 0.75, 0.3, 1);
+  --shadow-*: initial;
+}
+
+@layer base {
+  html, body { background: var(--page); color: var(--ink); }
+  body { font-family: var(--sans); font-size: 0.875rem; line-height: 1.45; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  #root { min-height: 100dvh; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  /* widths of the one variable family: the place name, titles, reading */
+  .type-place { font-stretch: 125%; font-weight: 800; letter-spacing: -0.01em; }
+  .type-title { font-stretch: 112%; font-weight: 700; }
+  .type-key { font-family: "Chirp Key", var(--mono); }
+  /* the first paint render.py writes, replaced by the app on mount */
+  .first-paint { padding: 24px 16px; max-width: 40rem; }
+  .first-paint-state { font-stretch: 112%; font-weight: 700; font-size: 1.25rem; margin: 0 0 12px; }
+  .first-paint-findings { list-style: none; padding: 0; margin: 0 0 16px; }
+  .first-paint-figures { display: flex; gap: 24px; margin: 0; }
+  .first-paint-figures dd { margin: 0; font-size: 1.75rem; font-stretch: 112%; font-weight: 700; }
+  .first-paint-figures dt { font-size: 0.75rem; color: var(--ink-2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
+}
+
+@keyframes expand { from { height: 0; opacity: 0; } to { height: var(--radix-accordion-content-height); opacity: 1; } }
+@keyframes collapse { from { height: var(--radix-accordion-content-height); opacity: 1; } to { height: 0; opacity: 0; } }
