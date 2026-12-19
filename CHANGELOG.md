@@ -15,7 +15,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
   - quand le direct apporte un nouveau rapport, les chiffres de l'accueil glissent vers leur nouvelle valeur au lieu de recharger la page ; la carte des paquets en direct revient dans Paquets, et « Suis-je entendu ? » écoute le flux, avec une interrogation toutes les 15 s seulement s'il est coupé ;
   - l'en-tête indique l'heure du dernier paquet reçu et un bandeau prévient quand les données sont en retard ;
   - les longs tableaux (paquets, répéteurs) sont virtualisés et triables au clavier ; après une navigation, le focus passe au titre de la vue ; la réduction des animations met tout au repos.
-- Poids : 314,6 Ko gzip pour le JavaScript et le CSS de l'application, sous le budget de 320 Ko (`npm --prefix frontend run size`), soit à peu près le poids de l'ancienne page avec Leaflet.
+- Poids : 314,7 Ko gzip pour le JavaScript et le CSS de l'application, sous le budget de 320 Ko (`npm --prefix frontend run size`), soit à peu près le poids de l'ancienne page avec Leaflet.
 
 ## 2.68.0 — Accessibilité, page néerlandaise, référencement, documentation et déploiement
 
