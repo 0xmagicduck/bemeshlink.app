@@ -21,7 +21,7 @@ export function Figure({ value, format, style, ...rest }: Props) {
       return;
     }
     const controls = animate(from, value, { duration: DUR.slow * 2, ease: EASE, onUpdate: (v) => { el.textContent = format(v); } });
-    return () => controls.stop();
-  });
+    return () => { controls.stop(); el.textContent = format(value); };   // never left mid-glide
+  }, [value, calm]);
   return <span ref={ref} {...rest} style={{ fontVariantNumeric: "tabular-nums", ...style }}>{initial}</span>;
 }

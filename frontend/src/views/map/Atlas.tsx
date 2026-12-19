@@ -87,12 +87,6 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
     return () => { atlas.destroy(); engine.current = null; };
   }, [available]);
 
-  useEffect(() => {
-    const e = engine.current;
-    if (!e) return;
-    if (atlasView) e.show({ view: atlasView, mode, params });
-    else e.hide();
-  }, [atlasView, mode, params]);
 
   // the inks follow the theme: the atlas restyles, the relief is drawn again (keyed below)
   useEffect(() => {
@@ -112,6 +106,14 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
 
   const calm = useCalm();
   const reliefShown = atlasView === "home" && stage === "relief" && canRelief;
+
+  // the relief covers the plan map: hide it so it stops drawing underneath
+  useEffect(() => {
+    const e = engine.current;
+    if (!e) return;
+    if (atlasView && !reliefShown) e.show({ view: atlasView, mode, params });
+    else e.hide();
+  }, [atlasView, reliefShown, mode, params]);
   const setStage = useCallback((next: Stage) => { store("mi-stage", next); setStageState(next); }, []);
   const setPaused = useCallback((on: boolean) => { store("mi-motion", on ? "paused" : "on"); setPausedState(on); }, []);
 
@@ -133,7 +135,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
       <div ref={ground} aria-hidden={atlasView ? undefined : true}
         className={cn("atlas-stage absolute inset-x-0 top-0 z-0 h-[calc(100dvh-3.5rem)] max-lg:h-[56dvh]", !atlasView && "invisible", reliefShown && "is-relief")}>
         {(!available || failed) && atlasView && (
-          <p role="status" className="absolute inset-x-4 top-4 z-10 max-w-md border border-ink bg-surface px-3 py-2 text-sm">
+          <p role="status" className="absolute inset-x-4 top-4 z-10 max-w-md lg:left-auto border border-ink bg-surface px-3 py-2 text-sm">
             {available ? tr("The map library did not load.") : tr("This browser cannot draw the map (WebGL is off).")}
           </p>
         )}
@@ -161,7 +163,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   );
 }
 
-const TOOL = "grid size-9 place-items-center text-ink hover:bg-[var(--paper-2)] disabled:cursor-default disabled:opacity-40 focus-visible:-outline-offset-3";
+const TOOL = "grid size-11 lg:size-9 place-items-center text-ink hover:bg-[var(--paper-2)] disabled:cursor-default disabled:opacity-40 focus-visible:-outline-offset-3";
 
 /** Zoom, reset and the one pause control for every animation on the map ground. */
 function AtlasTools({ api, calm }: { api: AtlasApi; calm: boolean }) {

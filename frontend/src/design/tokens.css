@@ -50,6 +50,9 @@
   --shadow-*: initial;
 }
 
+/* unlayered on purpose: beats theme.css's legacy `html { font: 14px }`, so 1rem is the browser's 16px */
+:root { font-size: 100%; }
+
 @layer base {
   html, body { background: var(--page); color: var(--ink); }
   body { font-family: var(--sans); font-size: 0.875rem; line-height: 1.45; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }

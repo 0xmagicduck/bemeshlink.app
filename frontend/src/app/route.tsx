@@ -18,7 +18,9 @@ export const surfaceOf = (view: ViewId, mode: Mode) => (view === "overview" && m
 type Parsed = { view: ViewId; params: Params; anchor: string | null } | { node: string } | null;
 
 export function parseHash(hash: string, hasAreas = true): Parsed {
-  const raw = decodeURIComponent(hash.replace(/^#/, ""));
+  const bare = hash.replace(/^#/, "");
+  let raw = bare;
+  try { raw = decodeURIComponent(bare); } catch { /* a stray % in a shared link: read it as typed */ }
   if (raw === "content") return null;   // skip link: stay where we are
   if (raw.startsWith("node=")) return { node: raw.slice(5) };
   const [path, query = ""] = raw.split("?");

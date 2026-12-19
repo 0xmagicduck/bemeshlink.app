@@ -28,3 +28,12 @@ test("under reduced motion a new value shows at once", () => {
   act(() => rerender(<Figure value={42} format={fmt} />));
   expect(screen.getByText("42")).toBeInTheDocument();
 });
+
+test("a re-render in the middle of a glide still lands on the new value", async () => {
+  reducedMotion(false);
+  const { rerender } = render(<Figure value={1} format={fmt} />);
+  act(() => rerender(<Figure value={100} format={fmt} />));
+  act(() => rerender(<Figure value={100} format={fmt} className="x" />));
+  await act(() => new Promise((r) => setTimeout(r, 1500)));
+  expect(screen.getByText("100")).toBeInTheDocument();
+});

@@ -131,7 +131,7 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
       <header className="col-span-full flex h-14 items-center gap-2 bg-slab pl-3 pr-2 text-on-slab sm:gap-3 sm:pl-4">
         <a href={hashFor("overview")} className="flex items-center gap-2.5 rounded pr-2" aria-label={shell.brand}>
           <ChirpMark size={28} />
-          <span className="flex flex-col">
+          <span className="hidden flex-col sm:flex">
             <strong className="type-place text-base leading-none">{shell.brand}</strong>
             <ChirpFrame className="mt-1 hidden h-2 w-full text-sun sm:block" />
           </span>

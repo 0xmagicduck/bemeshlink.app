@@ -42,9 +42,9 @@ export function FigureBand({ report }: { report: Report }) {
           <HourBars series={series} />
         </Readout>
       </dl>
-      <div className="min-w-0 lg:max-w-[24rem] lg:min-w-[16rem] lg:flex-1"><AreaLines report={report} /></div>
+      <div className="min-w-0 lg:max-w-[24rem] lg:min-w-[16rem] lg:flex-1 lg:max-xl:hidden"><AreaLines report={report} /></div>
       {preset && (
-        <dl className="grid shrink-0 grid-cols-[auto_auto] gap-x-3 text-xs max-xl:hidden">
+        <dl className="grid shrink-0 grid-cols-[auto_auto] gap-x-3 text-xs max-2xl:hidden">
           {([
             [tr("Frequency"), `${fmt(preset.mhz, 3)} MHz`], [tr("Bandwidth"), `${fmt(preset.bw_khz, 1)} kHz`],
             [tr("Spreading factor"), `SF${preset.sf}`], [tr("Coding rate"), `CR${preset.cr}`], [tr("Window"), `${fmt(report.meta.window_h, 0)} h`],

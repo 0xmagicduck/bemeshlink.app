@@ -345,6 +345,7 @@
   "The analysis window contains no receptions.": "La fenêtre d’analyse ne contient aucune réception.",
   "The latest reception is {0} old. This dashboard reflects the mesh as it was then.": "La dernière réception remonte à {0}. Les indicateurs décrivent le réseau à cette date.",
   "The map library did not load.": "La carte n’a pas pu être chargée.",
+  "This view could not be drawn.": "Cette vue n’a pas pu s’afficher.",
   "This window": "Fenêtre analysée",
   "Toggle light and dark theme": "Basculer entre les thèmes clair et sombre",
   "Topology resilience": "Résilience de la topologie",

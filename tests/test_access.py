@@ -276,6 +276,16 @@ class TestPublishedAccess(unittest.TestCase):
             self.assertIn("Example __DATA__ &lt;script&gt;", page)
             self.assertNotIn("__SHELL__", page)
 
+    def test_react_page_sizes_from_the_browser_root_not_the_legacy_14px(self):
+        # theme.css pins html to 14px for the old pages; the React design is drawn in rem from 16px
+        value = report()
+        value["meta"]["sources"] = []
+        path = self.directory / "root.html"
+        render(value, path, "en")
+        page = path.read_text(encoding="utf-8")
+        self.assertIn("font: 14px", theme_css(font=False))
+        self.assertRegex(page, r":root\{font-size:100%\}")
+
     def test_api_reference_uses_openapi_paths_and_published_origin(self):
         english = render_api("en")
         french = render_api("fr", PUBLIC_ORIGIN)

@@ -53,3 +53,7 @@ test("a repeater opens over the current view and closes back to it", () => {
   expect(result.current.node).toBeNull();
   expect(location.hash).toBe("#map");
 });
+
+test("a malformed escape in a shared link still lands on its view", () => {
+  expect(parseHash("#map?x=50%")).toMatchObject({ view: "map" });
+});

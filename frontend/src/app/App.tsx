@@ -1,4 +1,5 @@
-import { Suspense } from "react";
+import { Component, Suspense, type ReactNode } from "react";
+import { tr } from "@/lib/i18n";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { HAS_AREAS, SHELL } from "@/lib/page";
 import { TooltipProvider } from "@/design/ui/tooltip";
@@ -7,6 +8,20 @@ import { RouteProvider, surfaceOf, useRoute } from "./route";
 import { Shell } from "./Shell";
 import { viewComponent } from "./views";
 import { AtlasStage } from "@/views/map/Atlas";
+
+// one broken view must not blank the page: the shell and its navigation stay usable
+class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <p role="alert" className="pointer-events-auto m-4 max-w-md border border-ink bg-surface px-3 py-2 text-sm">
+        {tr("This view could not be drawn.")} <a href="#overview" className="underline">{tr("Back to the map")}</a>
+      </p>
+    );
+  }
+}
 
 function Workspace() {
   const { view, mode } = useRoute();
@@ -19,7 +34,7 @@ function Workspace() {
           <motion.div key={`${view}:${mode}`} className={sheet ? "relative z-10 min-h-full bg-page" : "pointer-events-none relative z-10 lg:absolute lg:inset-0"}
             initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
             transition={{ duration: DUR.base, ease: EASE }}>
-            <Suspense fallback={null}>{View && <View />}</Suspense>
+            <ViewBoundary><Suspense fallback={null}>{View && <View />}</Suspense></ViewBoundary>
           </motion.div>
         </AnimatePresence>
       </AtlasStage>

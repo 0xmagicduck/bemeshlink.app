@@ -12,7 +12,7 @@ export function Segmented({ value, onChange, options, label, tone = "page", clas
       className={cn("inline-flex rounded border p-0.5", tone === "slab" ? "border-white/30" : "border-ink/70", className)}>
       {options.map((o) => (
         <G.Item key={o.value} value={o.value} title={o.title}
-          className={cn("h-8 rounded-[3px] px-3 text-xs font-semibold transition-colors duration-150",
+          className={cn("h-10 rounded-[3px] px-3 lg:h-8 text-xs font-semibold transition-colors duration-150",
             tone === "slab"
               ? "text-on-slab/75 hover:text-on-slab data-[state=on]:bg-sun data-[state=on]:text-on-sun"
               : "text-ink-2 hover:text-ink data-[state=on]:bg-ink data-[state=on]:text-page")}>

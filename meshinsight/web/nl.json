@@ -345,6 +345,7 @@
   "The analysis window contains no receptions.": "Het analysevenster bevat geen ontvangsten.",
   "The latest reception is {0} old. This dashboard reflects the mesh as it was then.": "De laatste ontvangst is {0} oud. Dit dashboard toont de mesh zoals hij toen was.",
   "The map library did not load.": "De kaartbibliotheek is niet geladen.",
+  "This view could not be drawn.": "Deze weergave kon niet worden getoond.",
   "This window": "Dit venster",
   "Toggle light and dark theme": "Wisselen tussen licht en donker thema",
   "Topology resilience": "Veerkracht van de topologie",
