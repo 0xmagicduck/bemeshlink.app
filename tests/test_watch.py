@@ -1,5 +1,5 @@
 """Watched repeaters: the dashboard decides locally which watched repeater just went
-down (tests/js/watch.mjs runs the bundled watchTransitions against stub states)."""
+down (tests/js/watch.mjs runs watchTransitions of frontend/src/lib/logic/pwa.js against stub states)."""
 import shutil
 import subprocess
 import tempfile
@@ -16,7 +16,7 @@ class TestWatchJs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             errors = Path(directory) / "failures.txt"
             run = subprocess.run([NODE, str(ROOT / "tests/js/watch.mjs"),
-                                  str(ROOT / "meshinsight/web/js/86-pwa.js"), str(errors)],
+                                  str(ROOT / "frontend/src/lib/logic/pwa.js"), str(errors)],
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertFalse(errors.exists(), errors.read_text() if errors.exists() else "")

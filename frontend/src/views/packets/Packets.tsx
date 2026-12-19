@@ -11,6 +11,7 @@ import { DataTable, type Column } from "@/design/DataTable";
 import { Section, ViewPage } from "@/design/ViewPage";
 import { clockTime, packetDepths, packetMatches, packetType, pNode, searchKey, span, usePackets, type Packet, type PacketsDoc, type Place } from "./data";
 import { PacketDetail } from "./PacketDetail";
+import { LivePackets } from "./LivePackets";
 
 type Row = { h: string; t: number; type: string; route: string; origin: Place | null; hops: number; tx: number; rx: number; hs: number; conf: number | null };
 
@@ -28,8 +29,8 @@ const field = "min-h-10 rounded border border-[var(--rule-2)] bg-surface px-2 te
 export function Packets({ report = REPORT }: { report?: Report }) {
   const P = usePackets();
   const title = tr("Packets");
-  if (P === undefined) return <ViewPage title={title}><p role="status" className="text-sm text-ink-2">{tr("Loading the packet list…")}</p></ViewPage>;
-  if (!P) return <ViewPage title={title}><p className="text-sm text-ink-2">{tr("The packet list is not available in this snapshot.")}</p></ViewPage>;
+  if (P === undefined) return <ViewPage title={title}><LivePackets /><p role="status" className="text-sm text-ink-2">{tr("Loading the packet list…")}</p></ViewPage>;
+  if (!P) return <ViewPage title={title}><LivePackets /><p className="text-sm text-ink-2">{tr("The packet list is not available in this snapshot.")}</p></ViewPage>;
   return <PacketList P={P} report={report} />;
 }
 
@@ -58,6 +59,7 @@ function PacketList({ P, report }: { P: PacketsDoc; report: Report }) {
 
   return (
     <ViewPage title={tr("Packets")}>
+      <LivePackets />
       <Section title={tr("Recent packets")}>
         <p className="mb-3 max-w-[80ch] text-xs text-ink-2">{tr`The ${P.count} latest packets that touched the region, over the last ${span(covered)}. Traces are always kept, adverts make up at most a third. Each hop shows the repeater on the most probable path, its confidence and the runner-up.`}</p>
         <div className="mb-3 flex flex-wrap gap-2">

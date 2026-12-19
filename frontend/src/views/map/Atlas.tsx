@@ -3,7 +3,7 @@
 // useAtlas(): camera, motion, focus and filter, and projectNode for animations that start on a node.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createAtlas, webglAvailable } from "@/lib/engines/atlas";
-import { REPORT } from "@/lib/page";
+import { REPORT, useReportVersion } from "@/lib/page";
 import { tr } from "@/lib/i18n";
 import { cn } from "@/design/cn";
 import { surfaceOf, useRoute } from "@/app/route";
@@ -104,6 +104,10 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
 
   useEffect(() => { engine.current?.setPaused(paused); }, [paused]);
 
+  // a newer report from the live feed: the atlas redraws its layers, the relief is drawn again (keyed below)
+  const version = useReportVersion();
+  useEffect(() => { if (version) engine.current?.refresh(REPORT); }, [version]);
+
   const calm = useCalm();
   const reliefShown = atlasView === "home" && stage === "relief" && canRelief;
 
@@ -139,7 +143,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
             {available ? tr("The map library did not load.") : tr("This browser cannot draw the map (WebGL is off).")}
           </p>
         )}
-        {reliefShown && <Relief key={theme} report={REPORT} paused={paused} onNode={openNode} handle={relief} onLimits={setLimits} />}
+        {reliefShown && <Relief key={`${theme}:${version}`} report={REPORT} paused={paused} onNode={openNode} handle={relief} onLimits={setLimits} />}
         {available && !failed && atlasView && (
           <>
             {!reliefShown && <AtlasLegend report={REPORT} state={{ view: atlasView, mode, params }} ripples={!calm} />}

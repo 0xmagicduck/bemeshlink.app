@@ -5,6 +5,8 @@
 import { useEffect, useState } from "react";
 import { fmt } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
+import { loadPackets as sharedLoad, resetPackets } from "@/lib/packets";
+export { clockTime, packetType } from "@/lib/packets";
 
 type Row = [string, string, number | null, number | null];   // key or id, name, lat, lon
 /** [parent, hash, node, confidence %, candidates, runner-up node, runner-up %] */
@@ -18,13 +20,10 @@ export type Packet = {
 export type PacketsDoc = { generated: number; count: number; nodes: Row[]; observers: Row[]; packets: Packet[] };
 export type Place = { pk: string; name: string; lat: number | null; lon: number | null };
 
-let loading: Promise<PacketsDoc | null> | null = null;
-/** The packet list, fetched once; `fresh` fetches it again (a newer snapshot). */
+/** The packet list, fetched once for the whole page (lib/packets.ts); `fresh` fetches it again. */
 export function loadPackets(fresh = false) {
-  if (fresh || !loading) {
-    loading = fetch("packets.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  }
-  return loading;
+  if (fresh) resetPackets();
+  return sharedLoad() as unknown as Promise<PacketsDoc | null>;
 }
 
 /** The packet list once loaded: undefined while it loads, null when there is none. */
@@ -37,13 +36,6 @@ export function usePackets() {
   }, []);
   return doc;
 }
-
-const PACKET_TYPE = (): Record<string, string> => ({
-  ADVERT: tr("Advert"), GRP_TXT: tr("Channel message"), GRP_DATA: tr("Channel data"), TXT_MSG: tr("Direct message"),
-  ACK: tr("Acknowledgement"), PATH: tr("Path return"), REQ: tr("Request"), RESPONSE: tr("Response"),
-  ANON_REQ: tr("Anonymous request"), TRACE: tr("Trace"), CONTROL: tr("Control"), MULTIPART: tr("Multipart"), RAW_CUSTOM: tr("Custom"),
-});
-export const packetType = (t: string) => PACKET_TYPE()[t] || t;
 
 export const pNode = (P: PacketsDoc, i: number | null | undefined): Place | null =>
   i === null || i === undefined ? null : { pk: P.nodes[i][0], name: P.nodes[i][1], lat: P.nodes[i][2], lon: P.nodes[i][3] };
@@ -64,7 +56,6 @@ export function packetMatches(P: PacketsDoc, p: Packet, q: string) {
   return [p.o, ...p.tx.map((t) => t[2])].some((i) => i !== null && i !== undefined && (P.nodes[i][0].startsWith(q) || searchKey(P.nodes[i][1]).includes(q)));
 }
 
-export const clockTime = (t: number) => new Date(t * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 export const clockDay = (t: number) => new Date(t * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** A time span given in seconds (span() in web/js/70-node.js). */

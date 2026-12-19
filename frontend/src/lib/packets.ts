@@ -18,11 +18,14 @@ export const packetsLoaded = () => arrived;
 /** Forget the list (a newer report came in, or a test starts over). */
 export const resetPackets = () => { pending = null; arrived = null; };
 
-export const packetType = (t: string) => ({
+const PACKET_TYPE = (): Record<string, string> => ({
   ADVERT: tr("Advert"), GRP_TXT: tr("Channel message"), GRP_DATA: tr("Channel data"), TXT_MSG: tr("Direct message"),
   ACK: tr("Acknowledgement"), PATH: tr("Path return"), REQ: tr("Request"), RESPONSE: tr("Response"),
   ANON_REQ: tr("Anonymous request"), TRACE: tr("Trace"), CONTROL: tr("Control"), MULTIPART: tr("Multipart"), RAW_CUSTOM: tr("Custom"),
-} as Record<string, string>)[t] || t;
+});
+/** Every MeshCore payload type, by its wire name. */
+export const PACKET_TYPES = Object.keys(PACKET_TYPE());
+export const packetType = (t: string) => PACKET_TYPE()[t] || t;
 
 export const clockTime = (t: number) => new Date(t * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 

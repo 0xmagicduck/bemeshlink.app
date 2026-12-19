@@ -2,7 +2,7 @@
 // ways in) and a band of figures at its foot. On phones both follow the map strip.
 import { useEffect, useRef } from "react";
 import { motion } from "motion/react";
-import { REPORT, SHELL, FIRST_PAINT } from "@/lib/page";
+import { SHELL, FIRST_PAINT, useReport } from "@/lib/page";
 import { tr } from "@/lib/i18n";
 import { placeName, type Report } from "@/lib/report";
 import { Button } from "@/design/ui/button";
@@ -17,7 +17,10 @@ const enter = (delay = 0) => (FIRST_PAINT ? {} : {
   initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: DUR.slow, ease: EASE, delay },
 });
 
-export function Home({ report = REPORT }: { report?: Report }) {
+export function Home({ report: given }: { report?: Report }) {
+  // the live feed may swap in a newer report: the figures then glide to its values
+  const current = useReport();
+  const report = given ?? current;
   const s = report.summary;
   const band = useRef<HTMLDivElement>(null);
   // the band's height, as --atlas-foot: the map's key, scale and credit and the cartouche stay above it

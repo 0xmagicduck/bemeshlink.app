@@ -11,6 +11,7 @@ import { statusOf } from "@/lib/status";
 import { avail, relayStory, type Repeater } from "@/lib/relays";
 import { clockTime, loadPackets, packetHas, packetType, type Packets } from "@/lib/packets";
 import { surfaceOf, useRoute } from "@/app/route";
+import { usePwa } from "@/app/pwa";
 import { Sheet } from "@/design/ui/sheet";
 import { StatusMark } from "@/design/StatusMark";
 import { ClockCell, clockTitle } from "@/design/ClockCell";
@@ -82,6 +83,19 @@ function CopyLink() {
     try { await navigator.clipboard.writeText(url); setText(tr("Link copied")); } catch { setText(url); }
   };
   return <button type="button" onClick={copy} className="h-10 rounded border border-axis px-3 text-sm font-semibold hover:bg-surface-2">{text || tr("Copy link")}</button>;
+}
+
+/** Outage alerts for this repeater (the PWA watch); offered only where alerts can work. */
+function Watch({ pk }: { pk: string }) {
+  const [pwa, app] = usePwa();
+  if (!pwa.supported) return null;
+  const on = pwa.watch.includes(pk);
+  return (
+    <button type="button" aria-pressed={on} onClick={() => app.toggleWatch(pk)}
+      className="h-10 rounded border border-axis px-3 text-sm font-semibold hover:bg-surface-2 aria-pressed:border-ink aria-pressed:bg-surface-2">
+      {on ? tr("Outage alerts on") : tr("Alert me if it goes down")}
+    </button>
+  );
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -160,6 +174,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
       {expert && <NodePackets pk={pk} />}
       <p className="mt-6 flex flex-wrap items-center gap-3">
         <CopyLink />
+        <Watch pk={pk} />
         {link && <a href={link} target="_blank" rel="noopener noreferrer" className="underline">{tr("Open in the analyzer ↗")}</a>}
       </p>
     </div>

@@ -51,7 +51,7 @@ test("the latest packets, newest first, with the time span they cover", async ()
 test("a shared link lands on the same type, filter and packet; changing them rewrites the link", async () => {
   const e = await show("#packets?type=TXT_MSG&q=gent&h=a1b2c3d4e5f60718", packetsDoc());
   expect(bodyRows(await list())).toHaveLength(1);
-  expect(screen.getByRole("combobox", { name: "Packet type" })).toHaveValue("TXT_MSG");
+  expect(within(screen.getByRole("region", { name: "Recent packets" })).getByRole("combobox", { name: "Packet type" })).toHaveValue("TXT_MSG");
   expect(screen.getByRole("searchbox", { name: "Filter packets" })).toHaveValue("gent");
 
   const detail = screen.getByRole("region", { name: /^Direct message · / });
@@ -66,7 +66,7 @@ test("a shared link lands on the same type, filter and packet; changing them rew
   const drawn = e.set.mock.calls.at(-1)![1] as { type: string; tip?: string }[];
   expect(drawn.find((f) => f.tip?.startsWith("Brugge Zuid · BB22 · 92%"))).toMatchObject({ type: "point", lat: 51.19, lon: 3.22 });
 
-  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Packet type" }), "");
+  await userEvent.selectOptions(within(screen.getByRole("region", { name: "Recent packets" })).getByRole("combobox", { name: "Packet type" }), "");
   expect(location.hash).toBe("#packets?q=gent&h=a1b2c3d4e5f60718");
   expect(bodyRows(await list())).toHaveLength(2);
   await userEvent.clear(screen.getByRole("searchbox", { name: "Filter packets" }));

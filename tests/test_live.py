@@ -1,5 +1,5 @@
 """Live feed: the SSE stream of /api/v1/live, the continuous collect loop, and the
-dashboard code that consumes the stream (tests/js/live.mjs)."""
+dashboard logic that consumes the stream (frontend/src/lib/logic/live.js, run by tests/js/live.mjs)."""
 import http.client
 import json
 import shutil
@@ -412,7 +412,7 @@ class TestLiveJs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             errors = Path(directory) / "failures.txt"
             run = subprocess.run([NODE, str(ROOT / "tests/js/live.mjs"),
-                                  str(ROOT / "meshinsight/web/js/87-live.js"), str(errors)],
+                                  str(ROOT / "frontend/src/lib/logic/live.js"), str(errors)],
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertFalse(errors.exists(), errors.read_text() if errors.exists() else "")

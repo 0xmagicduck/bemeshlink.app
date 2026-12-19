@@ -1,15 +1,16 @@
 // « Am I heard? »: the receptions of one node's adverts from api/v1/heard. The logic is in
 // lib/logic/heard.js (run under Node by tests/test_live.py). The chosen node stays in this browser
 // and in the address (#heard?node=<key>).
-// shortcut: without the live feed (87-live.js, Task 17) the endpoint is read again every 15 s while
-// listening; advertsOf() is there for the feed to add receptions as they arrive.
+// While listening, the live feed adds the node's adverts as they arrive; without it (a static copy, a
+// dropped connection) the endpoint is read again every 15 s.
 import { useEffect, useRef, useState } from "react";
 import { REPORT } from "@/lib/page";
-import { heardPick, heardStatus, hopHolder, pathHops } from "@/lib/logic/heard.js";
+import { advertsOf, heardPick, heardStatus, hopHolder, pathHops } from "@/lib/logic/heard.js";
 import { fmt } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
 import { nodeOf, type Report } from "@/lib/report";
 import { useRoute } from "@/app/route";
+import { liveNow, onLivePackets } from "@/app/live";
 import { DataTable, type Column } from "@/design/DataTable";
 import { Button } from "@/design/ui/button";
 import { ViewPage } from "@/design/ViewPage";
@@ -94,6 +95,12 @@ export function Heard({ report = REPORT }: { report?: Report }) {
   }
   const pickTyped = () => { const v = input.current!.value; if (v.trim()) choose(heardPick(report.nodes, v)); };
 
+  // the feed's receptions of the chosen node's adverts join the table as they arrive
+  useEffect(() => onLivePackets((batch) => {
+    const fresh = current.current ? advertsOf(batch, current.current) as Reception[] : [];
+    if (fresh.length) setRows((old) => new Map([...old, ...fresh.map((p) => [`${p.feed || "collector"}:${p.id}`, p] as const)]));
+  }), []);
+
   // a shared #heard?node=<key>, else the node chosen last time in this browser
   useEffect(() => {
     const start = String(params.node || store.get() || "").toLowerCase();
@@ -115,7 +122,7 @@ export function Heard({ report = REPORT }: { report?: Report }) {
     clearInterval(timer.current);
     timer.current = setInterval(() => {
       ticks += 1;
-      if (ticks % 3 === 0 && stateNow.current !== "offline") load(node);
+      if (ticks % 3 === 0 && liveNow().status !== "online" && stateNow.current !== "offline") load(node);
       else setTick(ticks);
       if (ticks >= 120) clearInterval(timer.current);
     }, 5000);
