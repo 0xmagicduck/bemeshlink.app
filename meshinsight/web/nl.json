@@ -566,7 +566,6 @@
   "What needs attention": "Wat aandacht vraagt",
   "With 1 byte, many repeaters share the same address, so routes are ambiguous. 2 bytes remove almost all of the confusion.": "Met 1 byte delen veel repeaters hetzelfde adres, dus routes zijn dubbelzinnig. Met 2 bytes verdwijnt bijna alle verwarring.",
   "Working well": "Werkt goed",
-  "in service": "in dienst",
   "By the repeaters of the mesh": "Door de repeaters van de mesh",
   "Repeaters up by region": "Repeaters in dienst per regio",
   "Residents covered": "Gedekte inwoners",
@@ -1172,5 +1171,6 @@
   "Light theme": "Licht thema",
   "Main destinations": "Hoofdbestemmingen",
   "This view is being rebuilt.": "Deze weergave wordt opnieuw opgebouwd.",
-  "This browser cannot draw the map (WebGL is off).": "Deze browser kan de kaart niet tekenen (WebGL staat uit)."
+  "This browser cannot draw the map (WebGL is off).": "Deze browser kan de kaart niet tekenen (WebGL staat uit).",
+  "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} volgt het Belgische MeshCore-netwerk live: tekstberichten zonder internet of mobiel netwerk, doorgegeven door LoRa-repeaters van vrijwilligers."
 }

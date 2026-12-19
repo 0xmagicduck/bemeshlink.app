@@ -15,3 +15,6 @@ setLanguage(lang, readJson("translations", {}));
 indexReport(REPORT);
 
 export const HAS_AREAS = Object.keys(REPORT.areas || {}).length > 0;
+
+/** Whether render.py painted the home before the app mounted: then nothing makes an entrance twice. */
+export const FIRST_PAINT = !!document.querySelector("#root .first-paint");

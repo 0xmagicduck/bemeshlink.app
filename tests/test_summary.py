@@ -57,6 +57,19 @@ class TestFirstPaintFigures(unittest.TestCase):
         self.assertEqual(_percent(0.684, "fr"), "68\u00a0%")
         self.assertEqual(_percent(0.684, "nl"), "68%")
 
+    def test_first_paint_matches_the_react_home_fixture(self):
+        # frontend/src/test holds one report and the strings the server writes for it; Home.test.tsx
+        # checks the React home shows the same ones, so the figures do not jump when the app mounts
+        import json
+        from meshinsight.render import WEB, _home_first_paint
+        fixtures = ANALYSIS.parent.parent / "frontend" / "src" / "test"
+        report = json.loads((fixtures / "home-report.json").read_text(encoding="utf-8"))
+        expected = json.loads((fixtures / "home-first-paint.json").read_text(encoding="utf-8"))
+        for lang, strings in expected.items():
+            messages = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
+            painted = _home_first_paint(report, messages, lang)
+            self.assertEqual({key: painted[key] for key in strings}, strings, lang)
+
 
 class TestGuide(unittest.TestCase):
     def test_every_kind_emitted_by_the_analysis_has_guidance(self):

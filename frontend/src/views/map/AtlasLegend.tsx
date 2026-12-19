@@ -21,7 +21,7 @@ export function AtlasLegend({ report, state, ripples }: { report: Report; state:
       <p className="sr-only">{tr`${up} of ${total} repeaters relay normally. Open the Repeaters view for the full list.`}</p>
       {total > 0 && (
         <div role="group" aria-label={tr("Map key")} data-atlas-cover
-          className="absolute right-3 bottom-8 z-[2] max-w-[300px] border border-[var(--rule-2)] bg-[var(--paper)] px-3 py-2 text-xs max-lg:hidden">
+          className="absolute right-3 bottom-[calc(var(--atlas-foot,0px)+2rem)] z-[2] max-w-[300px] border border-[var(--rule-2)] bg-[var(--paper)] px-3 py-2 text-xs max-lg:hidden">
           <ul>
             {statuses.map((s) => (
               <li key={s} className="grid min-h-5 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-2">

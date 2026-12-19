@@ -11,6 +11,7 @@ import { useCalm } from "@/design/motion";
 import { Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
 import { Relief, type ReliefHandle } from "./Relief";
 import { AtlasLegend } from "./AtlasLegend";
+import { Segmented } from "@/design/ui/toggle-group";
 
 type Stage = "plan" | "relief";
 type Reach = { point: [number, number]; p: number; label: string; best: { p: number; lat: number; lon: number }[] } | null;
@@ -140,7 +141,18 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
         {available && !failed && atlasView && (
           <>
             {!reliefShown && <AtlasLegend report={REPORT} state={{ view: atlasView, mode, params }} ripples={!calm} />}
-            <AtlasTools api={api} calm={calm} />
+            <div className="absolute top-3 right-3 z-[4] flex flex-col items-end gap-2 max-lg:flex-row-reverse max-lg:items-start">
+              <AtlasTools api={api} calm={calm} />
+              {atlasView === "home" && canRelief && (
+                <Segmented label={tr("Map style")} value={stage} onChange={(v) => setStage(v as Stage)}
+                  className="bg-[var(--paper)]" options={[{ value: "plan", label: tr("Plan") }, { value: "relief", label: tr("Relief") }]} />
+              )}
+            </div>
+            {reliefShown && (
+              <p className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--atlas-foot,0px)+0.75rem)] z-[2] text-center text-xs text-ink-2 max-lg:hidden">
+                {tr("Drag to turn the relief. Tap a mast to open its repeater.")}
+              </p>
+            )}
           </>
         )}
       </div>
@@ -157,7 +169,7 @@ function AtlasTools({ api, calm }: { api: AtlasApi; calm: boolean }) {
   const motionLabel = still ? tr("Play animation") : tr("Pause animation");
   return (
     <div role="group" aria-label={tr("Map controls")}
-      className="absolute top-3 right-3 z-[2] grid divide-y divide-[var(--rule)] border border-[var(--rule-2)] bg-[var(--paper)] max-lg:grid-flow-col max-lg:divide-x max-lg:divide-y-0">
+      className="grid divide-y divide-[var(--rule)] border border-[var(--rule-2)] bg-[var(--paper)] max-lg:grid-flow-col max-lg:divide-x max-lg:divide-y-0">
       <button type="button" className={TOOL} aria-label={tr("Zoom in")} title={tr("Zoom in")} disabled={!api.limits.closer} onClick={api.closer}><Plus className="size-4" aria-hidden /></button>
       <button type="button" className={TOOL} aria-label={tr("Zoom out")} title={tr("Zoom out")} disabled={!api.limits.farther} onClick={api.farther}><Minus className="size-4" aria-hidden /></button>
       <button type="button" className={TOOL} aria-label={tr("Reset view")} title={tr("Reset view")} onClick={api.recenter}><RotateCcw className="size-4" aria-hidden /></button>

@@ -16,7 +16,7 @@ function Workspace() {
     <div className="relative min-h-[calc(100dvh-3.5rem)]">
       <AtlasStage>
         <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div key={`${view}:${mode}`} className={sheet ? "relative z-10 min-h-full bg-page" : "relative z-10"}
+          <motion.div key={`${view}:${mode}`} className={sheet ? "relative z-10 min-h-full bg-page" : "pointer-events-none relative z-10 lg:absolute lg:inset-0"}
             initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
             transition={{ duration: DUR.base, ease: EASE }}>
             <Suspense fallback={null}>{View && <View />}</Suspense>

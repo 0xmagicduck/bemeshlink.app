@@ -4,9 +4,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { animate } from "motion";
 import { DUR, EASE, useCalm } from "./motion";
 
-type Props = { value: number | null | undefined; format: (n: number) => string; className?: string };
+type Props = { value: number | null | undefined; format: (n: number) => string } & Omit<React.ComponentProps<"span">, "children">;
 
-export function Figure({ value, format, className }: Props) {
+export function Figure({ value, format, style, ...rest }: Props) {
   const text = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : format(v));
   const [initial] = useState(() => text(value));   // React never touches the text after mount
   const ref = useRef<HTMLSpanElement>(null);
@@ -23,5 +23,5 @@ export function Figure({ value, format, className }: Props) {
     const controls = animate(from, value, { duration: DUR.slow * 2, ease: EASE, onUpdate: (v) => { el.textContent = format(v); } });
     return () => controls.stop();
   });
-  return <span ref={ref} className={className} style={{ fontVariantNumeric: "tabular-nums" }}>{initial}</span>;
+  return <span ref={ref} {...rest} style={{ fontVariantNumeric: "tabular-nums", ...style }}>{initial}</span>;
 }

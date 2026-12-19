@@ -566,7 +566,6 @@
   "What needs attention": "À surveiller",
   "With 1 byte, many repeaters share the same address, so routes are ambiguous. 2 bytes remove almost all of the confusion.": "Avec 1 octet, de nombreux répéteurs partagent la même adresse et les chemins sont ambigus. Avec 2 octets, la confusion disparaît presque entièrement.",
   "Working well": "Fonctionne bien",
-  "in service": "en service",
   "By the repeaters of the mesh": "Par les répéteurs du réseau",
   "Repeaters up by region": "Répéteurs en service par région",
   "Residents covered": "Habitants couverts",
@@ -1172,5 +1171,6 @@
   "Light theme": "Thème clair",
   "Main destinations": "Destinations principales",
   "This view is being rebuilt.": "Cette vue est en cours de refonte.",
-  "This browser cannot draw the map (WebGL is off).": "Ce navigateur ne peut pas dessiner la carte (WebGL est désactivé)."
+  "This browser cannot draw the map (WebGL is off).": "Ce navigateur ne peut pas dessiner la carte (WebGL est désactivé).",
+  "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} suit en direct le réseau MeshCore belge : des messages texte sans internet ni réseau mobile, relayés par les répéteurs LoRa de bénévoles."
 }
