@@ -21,7 +21,6 @@
   "Approx. 90% range {0}–{1}": "Bereik bij ca. 90% {0}–{1}",
   "90% interval {0}–{1} · naive fit {2}": "90%-interval {0}–{1} · naïeve fit {2}",
   "95% interval": "95%-interval",
-  "<span class=\"muted\">no ({0})</span>": "<span class=\"muted\">nee ({0})</span>",
   "A single neighbour": "Eén enkele buur",
   "Above thermal + NF": "Boven thermische ruis + NF",
   "Advert only": "Alleen advert",
@@ -415,7 +414,6 @@
   "well connected,": "goed verbonden,",
   "what was not (failed attempts, saturated readings, pairs that never decoded). Black: fitted distance law. Dashed orange: the naive fit on decoded links only, flattened because weak links are never seen.": "wat niet gedecodeerd werd (mislukte pogingen, verzadigde metingen, paren die nooit gedecodeerd werden). Zwart: gefitte afstandswet. Oranje stippellijn: de naïeve fit op enkel gedecodeerde verbindingen, afgevlakt omdat zwakke verbindingen nooit gezien worden.",
   "wrong": "fout",
-  "yes <span class=\"muted\">({0})</span>": "ja <span class=\"muted\">({0})</span>",
   "{0} B": "{0} B",
   "{0} ago": "{0} geleden",
   "{0} hanging on one repeater · {1} in the main mesh · {2} km² covered": "{0} afhankelijk van één repeater · {1} in de hoofdmesh · {2} km² gedekt",
@@ -1173,5 +1171,8 @@
   "Main destinations": "Hoofdbestemmingen",
   "This view is being rebuilt.": "Deze weergave wordt opnieuw opgebouwd.",
   "This browser cannot draw the map (WebGL is off).": "Deze browser kan de kaart niet tekenen (WebGL staat uit).",
-  "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} volgt het Belgische MeshCore-netwerk live: tekstberichten zonder internet of mobiel netwerk, doorgegeven door LoRa-repeaters van vrijwilligers."
+  "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} volgt het Belgische MeshCore-netwerk live: tekstberichten zonder internet of mobiel netwerk, doorgegeven door LoRa-repeaters van vrijwilligers.",
+  "yes": "ja",
+  "no": "nee",
+  "Selected site": "Geselecteerde locatie"
 }

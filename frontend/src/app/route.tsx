@@ -26,7 +26,7 @@ export function parseHash(hash: string, hasAreas = true): Parsed {
   const [path, query = ""] = raw.split("?");
   const named = (ALIASES[path] || path) as ViewId;
   const known = VIEW_IDS.includes(named) && (named !== "regions" || hasAreas);
-  return { view: known ? named : "overview", params: Object.fromEntries(new URLSearchParams(query)), anchor: path === "method" ? "method" : null };
+  return { view: known ? named : "overview", params: Object.fromEntries(new URLSearchParams(query)), anchor: path === "method" || path === "signal" ? path : null };
 }
 
 export function hashFor(view: ViewId, params: Params = {}) {

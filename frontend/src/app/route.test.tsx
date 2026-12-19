@@ -11,8 +11,8 @@ test.each([
   expect(parseHash(hash)).toMatchObject(expected);
 });
 
-test("#method opens help at the method anchor", () => {
-  expect(parseHash("#method")).toMatchObject({ view: "help", anchor: "method" });
+test.each([["#method", "help", "method"], ["#signal", "radio", "signal"]])("%s opens its view at its anchor", (hash, view, anchor) => {
+  expect(parseHash(hash)).toMatchObject({ view, anchor });
 });
 
 test("a repeater link carries its decoded key", () => {

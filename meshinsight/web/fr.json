@@ -21,7 +21,6 @@
   "Approx. 90% range {0}–{1}": "Fourchette indicative à 90 % {0}–{1}",
   "90% interval {0}–{1} · naive fit {2}": "Intervalle à 90 % {0}–{1} · modèle brut {2}",
   "95% interval": "Intervalle à 95 %",
-  "<span class=\"muted\">no ({0})</span>": "<span class=\"muted\">non ({0})</span>",
   "A single neighbour": "Moins de deux voisins",
   "Above thermal + NF": "Au-dessus du plancher thermique et du facteur de bruit",
   "Advert only": "Annonce seule",
@@ -415,7 +414,6 @@
   "well connected,": "bien connectés,",
   "what was not (failed attempts, saturated readings, pairs that never decoded). Black: fitted distance law. Dashed orange: the naive fit on decoded links only, flattened because weak links are never seen.": "des données censurées (échecs, mesures saturées et paires sans décodage). Le trait plein montre le modèle ajusté. Le pointillé orange se limite aux liaisons décodées, ce qui aplatit la pente.",
   "wrong": "Décalée",
-  "yes <span class=\"muted\">({0})</span>": "oui <span class=\"muted\">({0})</span>",
   "{0} B": "{0} o",
   "{0} ago": "il y a {0}",
   "{0} hanging on one repeater · {1} in the main mesh · {2} km² covered": "{0} dépendants d’un seul répéteur · {1} dans le maillage principal · {2} km² couverts",
@@ -1173,5 +1171,8 @@
   "Main destinations": "Destinations principales",
   "This view is being rebuilt.": "Cette vue est en cours de refonte.",
   "This browser cannot draw the map (WebGL is off).": "Ce navigateur ne peut pas dessiner la carte (WebGL est désactivé).",
-  "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} suit en direct le réseau MeshCore belge : des messages texte sans internet ni réseau mobile, relayés par les répéteurs LoRa de bénévoles."
+  "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} suit en direct le réseau MeshCore belge : des messages texte sans internet ni réseau mobile, relayés par les répéteurs LoRa de bénévoles.",
+  "yes": "oui",
+  "no": "non",
+  "Selected site": "Site sélectionné"
 }
