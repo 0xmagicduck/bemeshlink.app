@@ -7,15 +7,12 @@ title/aria-label values). The page template (web/index.html) is translated the s
 import html
 import json
 import re
-import shutil
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
-from meshinsight.render import bundle_js
-
-WEB = Path(__file__).resolve().parent.parent / "meshinsight" / "web"
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "meshinsight" / "web"
+FRONTEND = ROOT / "frontend"
 MESSAGES = json.loads((WEB / "fr.json").read_text(encoding="utf-8"))
 DUTCH = json.loads((WEB / "nl.json").read_text(encoding="utf-8"))
 
@@ -116,19 +113,29 @@ def needed(kind, key, parts):
 
 
 def template_texts():
-    page = (WEB / "index.html").read_text(encoding="utf-8")
+    # the old template stays until every view it lays out is ported to React (its texts are their keys)
+    pages = [FRONTEND / "index.html", *[p for p in [WEB / "index.html"] if p.exists()]]
+    page = "\n".join(p.read_text(encoding="utf-8") for p in pages)
     page = re.sub(r"<script>.*?</script>", "", page, flags=re.S)
     texts = [html.unescape(t.strip()) for t in re.findall(r">([^<>]+)<", page)]
     texts += [html.unescape(t) for t in re.findall(
         r"\b(?:aria-label|title|placeholder|content|data-copied|data-failed)=\"([^\"]+)\"", page)]
-    return [t for t in texts if re.search(r"[A-Za-z]", t) and not re.fullmatch(r"[\s\W]*__[A-Z_]+__[\s\W]*", t)
+    return [t for t in texts if re.search(r"[A-Za-z]", t) and not re.fullmatch(r"[\s\W]*(?:__[A-Z_]+__[\s\W]*)+", t)
             and t not in UNTRANSLATED and not re.fullmatch(r"#[0-9a-f]{6}|width=.*|light dark|website|summary|https://\S+", t)]
+
+
+def dashboard_sources():
+    """The React app's sources (tests excluded) and the old modules still waiting to be ported."""
+    paths = [p for p in sorted((FRONTEND / "src").rglob("*")) if p.suffix in (".ts", ".tsx", ".js")
+             and not p.name.endswith((".test.ts", ".test.tsx")) and "test" not in p.parts]
+    paths += sorted((WEB / "js").glob("*.js"))
+    return "\n".join(p.read_text(encoding="utf-8") for p in paths)
 
 
 class TestTranslations(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.src = bundle_js()
+        cls.src = dashboard_sources()
         cls.calls = calls(cls.src)
 
     def test_extraction_finds_nested_templates(self):
@@ -165,38 +172,6 @@ class TestTranslations(unittest.TestCase):
         for messages in (MESSAGES, DUTCH):
             for key, value in messages.items():
                 self.assertEqual(sorted(re.findall(tokens, key)), sorted(re.findall(tokens, value)), key)
-
-
-class TestBundle(unittest.TestCase):
-    def test_no_duplicate_top_level_names(self):
-        names = {}
-        for path in sorted((WEB / "js").glob("*.js")):
-            for m in re.finditer(r"^  (?:const|let|function|async function)\s+([\w$]+)|^  const \{([^}]+)\} =",
-                                 path.read_text(encoding="utf-8"), re.M):
-                for name in ([m[1]] if m[1] else [n.split(":")[-1].strip() for n in m[2].split(",")]):
-                    self.assertNotIn(name, names, f"{name} in {path.name} and {names.get(name)}")
-                    names[name] = path.name
-            for m in re.finditer(r"^  (?:const|let) ([\w$]+ = [^;]*?, [\w$]+ = .*)$", path.read_text(encoding="utf-8"), re.M):
-                for name in re.findall(r"(?:^|, )([\w$]+) =", m[1]):
-                    names.setdefault(name, path.name)
-
-    def test_modules_are_indented_and_ordered(self):
-        files = sorted((WEB / "js").glob("*.js"))
-        self.assertEqual(files[0].name, "00-core.js")
-        self.assertEqual(files[-1].name, "99-main.js")
-        for path in files:
-            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                self.assertTrue(not line or line.startswith("  "), f"{path.name}:{n} is outside the bundle indent")
-
-    @unittest.skipUnless(shutil.which("node"), "node is not installed")
-    def test_bundle_parses(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
-            f.write(bundle_js())
-        try:
-            result = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-        finally:
-            Path(f.name).unlink()
 
 
 if __name__ == "__main__":

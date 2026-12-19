@@ -2,6 +2,7 @@ import base64
 import http.client
 import io
 import json
+import re
 import socket
 import tempfile
 import threading
@@ -27,6 +28,15 @@ def report():
         "observers": [{"id": "test:radio", "name": "Moniteur", "region": True}],
     }
 
+
+
+def json_script(page, element_id):
+    """The JSON a page embeds in <script id=element_id type="application/json">."""
+    return json.loads(re.search(rf'<script id="{element_id}" type="application/json">(.*?)</script>', page, re.S)[1])
+
+
+def shell_of(page):
+    return json_script(page, "shell")
 
 class TestPublishedAccess(unittest.TestCase):
     def setUp(self):
@@ -246,22 +256,25 @@ class TestPublishedAccess(unittest.TestCase):
         value = report()
         value["meta"]["sources"] = []
         value["meta"]["region"]["name"] = "Example __DATA__ <script>"
-        for lang, tab, target, api_path, mcp_label in (
-            ("fr", "Vue d’ensemble", "index.en.html", "api.html", "Installer le MCP"),
-            ("nl", "Overzicht", "index.html", "api.en.html", "MCP installeren"),
-            ("en", "Overview", "index.nl.html", "api.en.html", "Install MCP"),
+        for lang, overview, target, api_path in (
+            ("fr", "Vue d’ensemble", "index.en.html", "api.html"),
+            ("nl", "Overzicht", "index.html", "api.en.html"),
+            ("en", "Overview", "index.nl.html", "api.en.html"),
         ):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
-            self.assertIn(f'<html lang="{lang}" class="atlas">', page)
-            self.assertIn(f'>{tab}</button>', page)
-            self.assertIn(f'href="{target}"', page)
-            self.assertIn(f'href="{api_path}">API</a>', page)
-            self.assertIn(f'href="{api_path}#mcp">{mcp_label}</a>', page)
+            shell = shell_of(page)
+            self.assertIn(f'<html lang="{lang}"', page)
+            self.assertEqual(shell["lang"], lang)
+            self.assertEqual(json_script(page, "translations").get("Overview", "Overview"), overview)
+            self.assertIn(target, [link["href"] for link in shell["languages"]])
+            self.assertEqual(shell["apiPage"], api_path)
+            self.assertEqual(shell["region"], "Example __DATA__ <script>")
             self.assertIn('rel="manifest"', page)
             self.assertIn('rel="icon" type="image/svg+xml"', page)
             self.assertIn("Example __DATA__ &lt;script&gt;", page)
+            self.assertNotIn("__SHELL__", page)
 
     def test_api_reference_uses_openapi_paths_and_published_origin(self):
         english = render_api("en")
@@ -299,7 +312,7 @@ class TestPublishedAccess(unittest.TestCase):
             self.assertIn(f'<meta property="og:url" content="https://bemeshlink.app/{suffix}">', page)
             for code, path_suffix in (("fr", ""), ("nl", "nl"), ("en", "en"), ("x-default", "")):
                 self.assertIn(f'<link rel="alternate" hreflang="{code}" href="https://bemeshlink.app/{path_suffix}">', page)
-            self.assertIn(f'<a href="{page_name}">{label}</a>', page)
+            self.assertEqual(shell_of(page)["networkLink"], {"href": page_name, "label": label})
             if lang == "nl":
                 self.assertIn("<title>Mesh Belgique · Kaart en gezondheid van het MeshCore-netwerk · België</title>", page)
 
@@ -524,15 +537,6 @@ class TestPublishedAccess(unittest.TestCase):
                 value["meta"]["region"]["bbs_url"] = url
             render(value, path, "fr")
             page = path.read_text(encoding="utf-8")
-            self.assertEqual('<a href="https://bbs.example.org/" rel="noopener">BBS</a>' in page, shown, url)
-            self.assertNotIn('href="javascript:', page)
-
-    def test_render_embeds_view_families_and_repeater_watch(self):
-        value = report()
-        value["meta"]["sources"] = []
-        path = self.directory / "watched.html"
-        render(value, path, "fr")
-        page = path.read_text(encoding="utf-8")
-        self.assertIn('<a class="tab-group-label" href="#packets" tabindex="-1" aria-hidden="true">Trafic</a>', page)
-        self.assertIn("repeaterWatch", page)
-        self.assertIn("dwatch", page)
+            links = shell_of(page)["links"]
+            self.assertEqual({"href": "https://bbs.example.org/", "label": "BBS"} in links, shown, url)
+            self.assertNotIn("javascript:", json.dumps(links))

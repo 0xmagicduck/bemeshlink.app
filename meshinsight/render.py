@@ -90,15 +90,11 @@ def icon_uri() -> str:
     return "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip())
 
 
-def bundle_js() -> str:
-    """The dashboard script: every module of web/js in file-name order, in one strict-mode
-    function scope (no ES modules, so the page keeps working from a single file)."""
+def atlas_js() -> str:
+    """The vendored 3D helpers (three.js maths, MIT) the relief engine reads as the global Atlas."""
     vendor = WEB / "vendor"
     licenses = (vendor / "atlas-LICENSE.txt").read_text(encoding="utf-8")
-    parts = [f"/*! {licenses} */\n", (vendor / "atlas.js").read_text(encoding="utf-8") + "\n"]
-    for path in sorted((WEB / "js").glob("*.js")):
-        parts.append(f"  /* {path.name} */\n" + path.read_text(encoding="utf-8").rstrip() + "\n")
-    return '/* BeMeshLink dashboard: JS, SVG and Canvas. Data: <script id="report"> */\n(function () {\n  "use strict";\n' + "".join(parts) + "})();\n"
+    return f"/*! {licenses} */\n" + (vendor / "atlas.js").read_text(encoding="utf-8").replace("</script", "<\\/script")
 
 
 def _script_json(value):
@@ -128,12 +124,9 @@ LANGUAGES = {"fr": ("Français", "index.html", "manifest.webmanifest"),
              "en": ("English", "index.en.html", "manifest.en.webmanifest")}
 
 
-def _language_links(lang, menu=False):
-    """Links to the dashboard in the other languages: short codes in the header, full names in the menu."""
-    return "".join(
-        f'<a class="menu-language" href="{page}" hreflang="{code}" lang="{code}">{name}</a>' if menu else
-        f'<a class="btn icon locale language" href="{page}" hreflang="{code}" lang="{code}" aria-label="{code.upper()} – {name}">{code.upper()}</a>'
-        for code, (name, page, _) in LANGUAGES.items() if code != lang)
+def _languages(lang):
+    """The dashboard in the other languages, for the header and the menu."""
+    return [{"code": code, "href": page, "label": name} for code, (name, page, _) in LANGUAGES.items() if code != lang]
 
 
 # Report fields the dashboard script (web/js) never reads; report.json keeps them for the API, MCP and downloads.
@@ -159,13 +152,29 @@ def dashboard_view(report: dict) -> dict:
     return view
 
 
+def _shell_links(region_meta, lang):
+    """Menu links that depend on the deployment: the ideas board, the community leaderboards, the BBS."""
+    links = []
+    if region_meta.get("code") == "be":
+        from .compute.community import PAGES, enabled
+        boards = enabled()
+        labels = {"fr": {"workers": "Calculateurs bénévoles", "compute": "Classement calcul", "wardrive": "Classement wardriving"},
+                  "nl": {"workers": "Vrijwillige rekenaars", "compute": "Klassement rekenwerk", "wardrive": "Klassement wardriving"},
+                  "en": {"workers": "Volunteer workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"}}[lang]
+        if environ.get("BEMESH_FEEDBACK") == "1":   # the ideas and bugs board (feedback.py), served by the same origin
+            links.append({"href": "/idees" if lang == "fr" else "/ideas",
+                          "label": {"fr": "Idées et bugs", "nl": "Ideeën en bugs", "en": "Ideas and bugs"}[lang]})
+        links += [{"href": url, "label": labels[board]} for url, board in PAGES.items() if board in boards]
+    bbs = region_meta.get("bbs_url") or ""
+    if bbs.startswith("https://"):  # optional link to the separate BBS service, off unless configured
+        links.append({"href": bbs, "label": "BBS"})
+    return links
+
+
 def render(report: dict, path: str | Path, lang: str = "fr"):
     french = lang == "fr"
     dutch = lang == "nl"
     messages = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
-    css = (WEB / "style.css").read_text(encoding="utf-8")
-    js = bundle_js()
-    data = _script_json(dashboard_view(report))
     m = report["meta"]
     gen_dt = datetime.fromtimestamp(m["generated"], tz=timezone.utc)
     gen = gen_dt.strftime("%Y-%m-%d %H:%M UTC")
@@ -191,53 +200,37 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         canonical = (f'<link rel="canonical" href="{urls[lang]}">\n'
                      f'<meta property="og:url" content="{urls[lang]}">')
         alternates = "".join(f'<link rel="alternate" hreflang="{code}" href="{url}">' for code, url in urls.items())
-    template = (WEB / "index.html").read_text(encoding="utf-8")
+    template_path = WEB / "app" / "index.html"
+    if not template_path.exists():
+        raise FileNotFoundError(f"{template_path} is missing: build it with `npm --prefix frontend run build`")
+    template = template_path.read_text(encoding="utf-8")
     out = _localize_template(template, messages) if messages else template
-    if region_meta.get("code") == "be":
-        from .compute.community import PAGES, enabled
-        boards = enabled()
-        labels = {"fr": {"workers": "Calculateurs bénévoles", "compute": "Classement calcul", "wardrive": "Classement wardriving"},
-                  "nl": {"workers": "Vrijwillige rekenaars", "compute": "Klassement rekenwerk", "wardrive": "Klassement wardriving"},
-                  "en": {"workers": "Volunteer workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"}}[lang]
-        links = "".join(f'<a href="{url}">{labels[board]}</a>\n          ' for url, board in PAGES.items() if board in boards)
-        if environ.get("BEMESH_FEEDBACK") == "1":   # the ideas and bugs board (feedback.py), served by the same origin
-            idea_label = {"fr": "Idées et bugs", "nl": "Ideeën en bugs", "en": "Ideas and bugs"}[lang]
-            links = (f'<a href="{"/idees" if french else "/ideas"}">{idea_label}</a>'
-                     "\n          " + links)
-        out = out.replace('<a class="menu-api"', links + '<a class="menu-api"', 1)
-    bbs = region_meta.get("bbs_url") or ""
-    if bbs.startswith("https://"):  # optional link to the separate BBS service, off unless configured
-        out = out.replace('<a class="menu-api"', f'<a href="{html.escape(bbs)}" rel="noopener">BBS</a>\n          <a class="menu-api"', 1)
+    shell = {
+        "lang": lang, "brand": brand, "region": region, "links": _shell_links(region_meta, lang),
+        "languages": _languages(lang), "apiPage": "api.html" if french else "api.en.html",
+        "networkLink": {"href": network_link, "label": messages.get(network_label, network_label)},
+        "generated": gen if m.get("last_reception", m["generated"]) is not None else "—",
+        "generatedIso": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "window": f"{m['window_h']:g}",
+        "sources": sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang],
+        "compute": str(m.get("compute_s", "")),
+    }
     assets = {
         "__TITLE__": html.escape(title),
         "__REGION__": html.escape(region),
         "__BRAND__": html.escape(brand),
         "__CANONICAL__": canonical,
-        "__NETWORK_LINK__": network_link,
-        "__NETWORK_LABEL__": html.escape(messages.get(network_label, network_label)),
         "__LANG__": lang,
         "__ALTERNATES__": alternates,
-        "__LANGUAGE_BUTTONS__": _language_links(lang),
-        "__LANGUAGE_MENU__": _language_links(lang, menu=True),
-        "__API_PAGE__": "api.html" if french else "api.en.html",
         "__ICON__": icon_uri(),
-        "__GENERATED_ISO__": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "__GENERATED__": gen if m.get("last_reception", m["generated"]) is not None else "—",
-        "__WINDOW__": f"{m['window_h']:g}",
-        "__SOURCES__": html.escape(sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang]),
-        "__COMPUTE__": str(m.get("compute_s", "")),
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": LANGUAGES[lang][2],
         "__MAP_ASSETS__": html.escape(json.dumps(MAP_ASSETS)),
-        "__FONTS_CSS__": fonts_css(),
-        "__THEME_CSS__": theme_css(font=False),
+        "__HEAD_STYLES__": f"<style>{fonts_css()}</style>\n<style>{theme_css(font=False)}</style>",
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__CSS__": css,
-        "__LEAFLET_CSS__": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
-        "__LEAFLET_JS__": (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+        "__ATLAS_JS__": atlas_js(),
         "__TRANSLATIONS__": _script_json(messages),
-        "__JS__": js.replace("</script", "<\\/script"),
-        "__DATA__": data,
+        "__SHELL__": _script_json(shell),
+        "__DATA__": _script_json(dashboard_view(report)),
         **_home_first_paint(report, messages, lang),
     }
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
