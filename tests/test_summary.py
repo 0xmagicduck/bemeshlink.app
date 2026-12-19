@@ -50,6 +50,14 @@ class TestLevel(unittest.TestCase):
         self.assertEqual(one["simple_title_nl"], "1 belangrijke repeater lijkt uitgevallen")
 
 
+class TestFirstPaintFigures(unittest.TestCase):
+    def test_percent_matches_the_browser_intl_spacing(self):
+        # Intl fr-BE writes "68\u00a0%" (no-break space), the React home redraws it: no jump on hydration
+        from meshinsight.render import _percent
+        self.assertEqual(_percent(0.684, "fr"), "68\u00a0%")
+        self.assertEqual(_percent(0.684, "nl"), "68%")
+
+
 class TestGuide(unittest.TestCase):
     def test_every_kind_emitted_by_the_analysis_has_guidance(self):
         kinds = set(re.findall(r'"kind": "(\w+)"', ANALYSIS.read_text(encoding="utf-8")))

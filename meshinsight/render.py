@@ -54,7 +54,7 @@ def _percent(value, lang):
     if value is None:
         return "—"
     whole = int(value * 100 + 0.5)
-    return f"{whole}\u202f%" if lang == "fr" else f"{whole}%"
+    return f"{whole}\u00a0%" if lang == "fr" else f"{whole}%"   # Intl fr-BE: no-break space
 
 
 HOME_LEVELS = {"ok": "Working well", "warn": "Some problems", "bad": "Badly disrupted"}
