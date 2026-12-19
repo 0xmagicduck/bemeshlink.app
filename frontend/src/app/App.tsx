@@ -6,6 +6,7 @@ import { DUR, EASE } from "@/design/motion";
 import { RouteProvider, surfaceOf, useRoute } from "./route";
 import { Shell } from "./Shell";
 import { viewComponent } from "./views";
+import { AtlasStage } from "@/views/map/Atlas";
 
 function Workspace() {
   const { view, mode } = useRoute();
@@ -13,14 +14,15 @@ function Workspace() {
   const sheet = surfaceOf(view, mode) === "sheet";
   return (
     <div className="relative min-h-[calc(100dvh-3.5rem)]">
-      {/* the map ground (Task 7) stays mounted under every view */}
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div key={`${view}:${mode}`} className={sheet ? "relative z-10 min-h-full bg-page" : "relative z-10"}
-          initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-          transition={{ duration: DUR.base, ease: EASE }}>
-          <Suspense fallback={null}>{View && <View />}</Suspense>
-        </motion.div>
-      </AnimatePresence>
+      <AtlasStage>
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div key={`${view}:${mode}`} className={sheet ? "relative z-10 min-h-full bg-page" : "relative z-10"}
+            initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+            transition={{ duration: DUR.base, ease: EASE }}>
+            <Suspense fallback={null}>{View && <View />}</Suspense>
+          </motion.div>
+        </AnimatePresence>
+      </AtlasStage>
     </div>
   );
 }

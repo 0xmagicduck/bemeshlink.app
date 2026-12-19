@@ -1171,5 +1171,6 @@
   "Expert views": "Expertweergaven",
   "Light theme": "Licht thema",
   "Main destinations": "Hoofdbestemmingen",
-  "This view is being rebuilt.": "Deze weergave wordt opnieuw opgebouwd."
+  "This view is being rebuilt.": "Deze weergave wordt opnieuw opgebouwd.",
+  "This browser cannot draw the map (WebGL is off).": "Deze browser kan de kaart niet tekenen (WebGL staat uit)."
 }

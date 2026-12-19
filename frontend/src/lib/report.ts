@@ -80,3 +80,7 @@ export function indexReport(report: Report) {
 export const nodeOf = (pk: string) => NODES.get(pk);
 
 export const nameOf = (pk: string) => NODES.get(pk)?.name || OBSERVERS.get(pk)?.name || pk.slice(0, 8) || "?";
+
+/** A place's name in the page language (region, area), as render.py localizes it. */
+export const placeName = (o: Record<string, unknown>) =>
+  String(o["name_" + document.documentElement.lang] || o.name || "");

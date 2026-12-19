@@ -17,3 +17,6 @@ export function statusOf(s: string | undefined) {
   const known = STATES[s as Status];
   return known ? { ...known, label: tr(known.label) } : { label: s ?? "?", color: "--idle", shape: "circle" as Shape };
 }
+
+/** Every state, in the order a key lists them. */
+export const STATUSES = Object.keys(STATES) as Status[];

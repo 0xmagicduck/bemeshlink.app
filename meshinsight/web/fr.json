@@ -1171,5 +1171,6 @@
   "Expert views": "Vues Expert",
   "Light theme": "Thème clair",
   "Main destinations": "Destinations principales",
-  "This view is being rebuilt.": "Cette vue est en cours de refonte."
+  "This view is being rebuilt.": "Cette vue est en cours de refonte.",
+  "This browser cannot draw the map (WebGL is off).": "Ce navigateur ne peut pas dessiner la carte (WebGL est désactivé)."
 }
