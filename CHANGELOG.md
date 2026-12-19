@@ -4,6 +4,19 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.69.0 — Tableau de bord réécrit en React
+
+- Pile : la page principale (FR, NL, EN) est une application React 19 en TypeScript strict, stylée avec Tailwind CSS 4 à partir des jetons Chirp et compilée par Vite en un seul fichier HTML (`meshinsight/web/app/index.html`, versionné : pip et les tests Python n'ont pas besoin de Node.js). Les composants s'appuient sur Radix, TanStack Table et Virtual, visx, cmdk et Motion. Les calculs partagés avec Python restent en JavaScript pur (`frontend/src/lib/logic/`) et les tests Python les exécutent toujours sous Node. L'ancienne page (`web/index.html`, `web/js/`, `web/style.css`) est supprimée.
+- Vues : les quinze vues sont portées à parité (accueil, carte et topologie, régions, répéteurs, rejoindre, « Suis-je entendu ? », aide, mesurer, et en Expert vue d'ensemble, radio et signal, planificateur, trafic, paquets, validation, observateurs, qualité), avec la fiche d'un relais, la recherche Ctrl/Cmd+K et les modes Simple et Expert. Les adresses (`#vue?clé=valeur`, `#node=<clé>`, anciennes ancres `#signal`, `#method`) ne changent pas.
+- Design : les règles de `DESIGN.md` vivent maintenant dans des composants partagés (`frontend/src/design/`) : rayon 4 px, filets d'encre sans ombre, six tailles de texte, états dont la forme double la couleur. Toutes les cartes passent sur MapLibre ; Leaflet n'est plus chargé par la page principale.
+- Pour les lecteurs :
+  - en Expert, les vues se rangent en quatre familles dans une colonne latérale ; sur téléphone, elles défilent dans une bande qui garde la vue ouverte visible ;
+  - la fiche d'un relais s'ouvre par-dessus la vue en cours, depuis sa ligne ou son marqueur, et se ferme par Retour ; le bouton « Me prévenir en cas de panne » y revient, et « Mes alertes » liste les relais surveillés ;
+  - quand le direct apporte un nouveau rapport, les chiffres de l'accueil glissent vers leur nouvelle valeur au lieu de recharger la page ; la carte des paquets en direct revient dans Paquets, et « Suis-je entendu ? » écoute le flux, avec une interrogation toutes les 15 s seulement s'il est coupé ;
+  - l'en-tête indique l'heure du dernier paquet reçu et un bandeau prévient quand les données sont en retard ;
+  - les longs tableaux (paquets, répéteurs) sont virtualisés et triables au clavier ; après une navigation, le focus passe au titre de la vue ; la réduction des animations met tout au repos.
+- Poids : 314,6 Ko gzip pour le JavaScript et le CSS de l'application, sous le budget de 320 Ko (`npm --prefix frontend run size`), soit à peu près le poids de l'ancienne page avec Leaflet.
+
 ## 2.68.0 — Accessibilité, page néerlandaise, référencement, documentation et déploiement
 
 - Accessibilité :
