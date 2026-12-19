@@ -9,9 +9,11 @@ import { useRoute } from "@/app/route";
 import { StatusMark } from "@/design/StatusMark";
 import { Section, ViewPage } from "@/design/ViewPage";
 
+// an unrendered page still holds the token; the pattern keeps the literal token out of the bundle, where
+// render.py would substitute the whole method text inside a JS string
 const methodHtml = () => {
   const html = document.querySelector<HTMLTemplateElement>("template#method-text")?.innerHTML.trim();
-  return html && html !== "__METHOD__" ? html : null;
+  return html && !/^__[A-Z_]+__$/.test(html) ? html : null;
 };
 
 const ENTRY = "grid gap-x-6 gap-y-1 border-b border-grid py-3 sm:grid-cols-[14rem_1fr]";

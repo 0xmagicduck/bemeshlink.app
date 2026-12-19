@@ -15,7 +15,7 @@ from unittest.mock import patch
 from meshinsight.alerts import Push, active_alerts, alert_snapshot, failing_repeaters, watch_message
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
 from meshinsight.mcp import serve_stdio
-from meshinsight.render import render, render_404, render_api, theme_css
+from meshinsight.render import WEB, render, render_404, render_api, theme_css
 
 
 def report():
@@ -275,6 +275,24 @@ class TestPublishedAccess(unittest.TestCase):
             self.assertIn('rel="icon" type="image/svg+xml"', page)
             self.assertIn("Example __DATA__ &lt;script&gt;", page)
             self.assertNotIn("__SHELL__", page)
+
+    def test_render_tokens_stay_out_of_the_app_script(self):
+        # a token replaced inside the bundle copies its content into a JS string: the method text doubled the
+        # page, and one backtick or ${ in it would have been a syntax error blanking the dashboard
+        value = report()
+        value["meta"]["sources"] = []
+        template = (WEB / "app" / "index.html").read_text(encoding="utf-8")
+        module = re.compile(r'<script type="module"[^>]*>(.*?)</script>', re.S)
+        for lang, method_file in (("en", "method.en.html"), ("fr", "method.fr.html"), ("nl", "method.en.html")):
+            heading = re.search(r"<h3>(.*?)</h3>", (WEB / method_file).read_text(encoding="utf-8"))[1]
+            path = self.directory / f"method-{lang}.html"
+            render(value, path, lang)
+            page = path.read_text(encoding="utf-8")
+            app = module.search(page)[1]
+            self.assertEqual(app, module.search(template)[1])
+            self.assertNotIn(heading, app)
+            method = re.search(r'<template id="method-text">(.*?)</template>', page, re.S)[1]
+            self.assertIn(f"<h3>{heading}</h3>", method)
 
     def test_react_page_sizes_from_the_browser_root_not_the_legacy_14px(self):
         # theme.css pins html to 14px for the old pages; the React design is drawn in rem from 16px

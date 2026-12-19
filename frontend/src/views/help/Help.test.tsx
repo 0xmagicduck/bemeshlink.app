@@ -50,3 +50,9 @@ test("in French the glossary is translated; a page without the method says so", 
   expect(screen.getByRole("region", { name: fr["Glossary"] })).toHaveTextContent(fr["Single point of failure"]);
   expect(screen.getByText(fr["The method is not included in this copy of the page." as keyof typeof fr])).toBeInTheDocument();
 });
+
+test("an unrendered page (its token still in place) says the method is missing", () => {
+  withMethod("__METHOD__");
+  show("#help");
+  expect(screen.getByText("The method is not included in this copy of the page.")).toBeInTheDocument();
+});
