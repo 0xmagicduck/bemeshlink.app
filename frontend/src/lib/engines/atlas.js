@@ -9,7 +9,10 @@ import { cssv, esc, isDark, gridBytes, located, pointerTip, reducedMotion, st, t
 const OSM = { tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], attribution: "© OpenStreetMap" };
 const PROBLEM = new Set(["down", "likely-down"]);
 
-/** The map layers: key, label, on by default in Simple, in Expert. */
+/**
+ * The map layers: key, label, on by default in Simple, in Expert.
+ * @returns {[string, string, boolean, boolean][]}
+ */
 export const atlasLayers = () => [
   ["cov", tr("Predicted coverage"), true, false],
   ["links", tr("Links between repeaters"), false, true],
@@ -19,7 +22,12 @@ export const atlasLayers = () => [
   ["relief", tr("Elevation data"), false, false],
 ];
 
-/** Whether a layer shows: home draws coverage only, the map view follows the URL, else the mode's default. */
+/**
+ * Whether a layer shows: home draws coverage only, the map view follows the URL, else the mode's default.
+ * @param {string} key
+ * @param {{view: string, mode: string, params?: Record<string, string>}} state
+ * @returns {boolean}
+ */
 export function layerOn(key, { view, mode, params = {} }) {
   if (view === "home") return key === "cov";
   if (view === "repeaters") return false;
