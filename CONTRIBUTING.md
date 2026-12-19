@@ -47,7 +47,7 @@ Options facultatives, à n'installer que si vous touchez au code concerné :
 
 Les autres extras (`fast`, `gpu`, `radio-fast`, `remote`, `postgres`) sont déclarés dans `pyproject.toml`.
 
-**Node.js** est facultatif : `tests/test_wardrive_live.py` l'utilise pour exécuter le client de wardriving du navigateur et se met en pause (`skipped`) sans lui. Installez-le si vous modifiez `meshinsight/web/js/65-wardrive-live.js`.
+**Node.js** est facultatif : `tests/test_wardrive_live.py` l'utilise pour exécuter le client de wardriving du navigateur et se met en pause (`skipped`) sans lui. Installez-le si vous modifiez `frontend/src/lib/logic/wardrive-live.js`.
 
 Configuration locale : copiez `config.example.json` vers `config.json` (ignoré par git) et passez-le **avant** la sous-commande :
 
