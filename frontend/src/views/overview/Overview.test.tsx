@@ -1,0 +1,79 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { setLanguage } from "@/lib/i18n";
+import { indexReport, type Report } from "@/lib/report";
+import { RouteProvider } from "@/app/route";
+import { bareModelsReport, modelsReport } from "@/test/fixtures";
+import fr from "../../../../meshinsight/web/fr.json";
+import { Overview } from "./Overview";
+
+function show(report: Report) {
+  indexReport(report);
+  return render(<RouteProvider><Overview report={report} /></RouteProvider>);
+}
+const figure = (label: string) => screen.getAllByRole("listitem").find((li) => li.firstChild?.textContent === label)!;
+
+afterEach(() => {
+  setLanguage("en", {});
+  document.documentElement.lang = "en";
+  history.replaceState(null, "", "#");
+});
+
+test("the score, its pillars and the key figures read as the legacy overview on the production report", async () => {
+  show(modelsReport());
+  const health = screen.getByRole("region", { name: "Network health" });
+  expect(within(health).getByTestId("score-value")).toHaveTextContent("63.8");
+  expect(health).toHaveTextContent("Degraded");
+  expect(health).toHaveTextContent("Approx. 90% range 62.9–64.8 · −0.9 vs previous");
+  expect(health).toHaveTextContent("99 of 100 weight points measured");
+  const pillar = screen.getByRole("button", { name: /Repeater reliability/ });
+  expect(pillar).toHaveTextContent("14.1% weight · range 93–95");
+  expect(pillar).toHaveTextContent(/94$/);
+  expect(pillar).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(pillar);
+  expect(pillar).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText(/The available history covers 93.2% of the week/)).toBeVisible();
+
+  expect(figure("Repeaters up")).toHaveTextContent("Repeaters up81 / 923 retired · 2 uncertain");
+  expect(figure("Packets analysed")).toHaveTextContent("24.3k237.4k observations · 24 h");
+  expect(figure("Regional relays")).toHaveTextContent("219.3k23,393 relays over 3 complete h");
+  expect(figure("Hops resolved ≥90%")).toHaveTextContent("93%mean posterior 0.96");
+  expect(figure("Identities from own adverts")).toHaveTextContent("98%");
+  expect(figure("Availability, 7 days")).toHaveTextContent("92%one outage every 5.4 days per repeater · repaired in 11.1 h on average");
+});
+
+test("four findings show, the rest fold away, and a named repeater opens its record", async () => {
+  show(modelsReport());
+  const findings = screen.getByRole("region", { name: "Network findings" });
+  const shown = within(findings).getAllByRole("listitem");
+  expect(shown[0]).toHaveTextContent("3 important repeater(s) probably down");
+  expect(within(findings).getByText("More findings")).toBeInTheDocument();
+  expect(within(findings).getAllByRole("img", { name: "Critical" })).toHaveLength(1);
+  await userEvent.click(within(shown[0]).getByRole("button", { name: "2e25f39b" }));
+  expect(location.hash).toMatch(/^#node=2e25f39b/);
+});
+
+test("findings read in French when the page is French", () => {
+  setLanguage("fr", fr);
+  document.documentElement.lang = "fr";
+  show(modelsReport());
+  expect(screen.getByRole("region", { name: "Constats sur le réseau" })).toHaveTextContent(/probablement/);
+});
+
+test("the status bar counts the regional repeaters and the history charts each method", () => {
+  show(modelsReport());
+  const status = screen.getByRole("region", { name: "Repeater status" });
+  expect(status).toHaveTextContent("Up · 81 (85%)");
+  expect(status).toHaveTextContent("Retired (≥72 h) · 3");
+  const history = screen.getByRole("region", { name: "Composite score over time" });
+  expect(within(history).getAllByText("Observed paths")[0]).toBeInTheDocument();
+});
+
+test("a fresh store without score, findings or traffic shows each part's empty state", () => {
+  show(bareModelsReport());
+  expect(screen.getByRole("region", { name: "Network health" })).toHaveTextContent("No measured score in this window.");
+  expect(screen.getByRole("region", { name: "What drives the score" })).toHaveTextContent("Not available for this window.");
+  expect(screen.getByRole("region", { name: "Network findings" })).toHaveTextContent("No notable event.");
+  expect(screen.getByRole("region", { name: "Composite score over time" })).toHaveTextContent("History appears after the second run (0 so far).");
+  expect(figure("Packets analysed")).toHaveTextContent("Packets analysed—");
+});

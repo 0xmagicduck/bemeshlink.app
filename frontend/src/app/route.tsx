@@ -1,0 +1,141 @@
+// URLs: #view?key=value… (filters, sort, layers) · #node=<public key> (a repeater over the current
+// view). Old anchors (#overview, #repeaters, #signal, #method) keep working: links circulate.
+// Two modes share the URLs: Simple (default) shows plain-language panels, Expert every model; a view
+// that only exists in Expert switches to it, with a notice and a way back.
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+
+export const VIEW_IDS = ["overview", "regions", "map", "repeaters", "join", "heard", "help", "wardrive",
+  "packets", "traffic", "observers", "radio", "validation", "planner", "quality"] as const;
+export type ViewId = (typeof VIEW_IDS)[number];
+export type Mode = "simple" | "expert";
+export type Params = Record<string, string>;
+
+export const EXPERT_ONLY = new Set<ViewId>(["validation", "packets", "traffic", "radio", "planner", "observers", "quality"]);
+const ALIASES: Record<string, ViewId> = { signal: "radio", method: "help", home: "overview", relays: "repeaters" };
+// what a view stands on: "map" floats its instruments over the atlas, any other view is a sheet over it
+export const surfaceOf = (view: ViewId, mode: Mode) => (view === "overview" && mode === "simple") || view === "map" ? "map" : "sheet";
+
+type Parsed = { view: ViewId; params: Params; anchor: string | null } | { node: string } | null;
+
+export function parseHash(hash: string, hasAreas = true): Parsed {
+  const bare = hash.replace(/^#/, "");
+  let raw = bare;
+  try { raw = decodeURIComponent(bare); } catch { /* a stray % in a shared link: read it as typed */ }
+  if (raw === "content") return null;   // skip link: stay where we are
+  if (raw.startsWith("node=")) return { node: raw.slice(5) };
+  const [path, query = ""] = raw.split("?");
+  const named = (ALIASES[path] || path) as ViewId;
+  const known = VIEW_IDS.includes(named) && (named !== "regions" || hasAreas);
+  return { view: known ? named : "overview", params: Object.fromEntries(new URLSearchParams(query)), anchor: path === "method" || path === "signal" ? path : null };
+}
+
+export function hashFor(view: ViewId, params: Params = {}) {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v !== null && v !== undefined));
+  return "#" + view + (q.toString() ? "?" + q : "");
+}
+
+const store = {
+  get(key: string) { try { return localStorage.getItem("mi-" + key); } catch { return null; } },
+  set(key: string, value: string) { try { localStorage.setItem("mi-" + key, value); } catch { /* private mode */ } },
+};
+
+type Route = {
+  view: ViewId; params: Params; node: string | null; anchor: string | null; mode: Mode;
+  notice: string | null;
+  navigate(view: ViewId, params?: Params, replace?: boolean): void;
+  setParams(patch: Record<string, string | number | boolean | null | undefined>): void;
+  openNode(pk: string): void;
+  leaveNode(): void;
+  setMode(mode: Mode): void;
+  dismissNotice(): void;
+};
+
+const RouteContext = createContext<Route | null>(null);
+
+export function useRoute() {
+  const route = useContext(RouteContext);
+  if (!route) throw new Error("useRoute outside RouteProvider");
+  return route;
+}
+
+function initial(hasAreas: boolean) {
+  const parsed = parseHash(location.hash, hasAreas);
+  return parsed && "view" in parsed ? parsed : { view: "overview" as ViewId, params: {}, anchor: null };
+}
+
+export function RouteProvider({ children, hasAreas = true }: { children: React.ReactNode; hasAreas?: boolean }) {
+  const [state, setState] = useState(() => {
+    const parsed = parseHash(location.hash, hasAreas);
+    return { ...initial(hasAreas), node: parsed && "node" in parsed ? parsed.node : null };
+  });
+  const [mode, setModeState] = useState<Mode>(() => (document.documentElement.dataset.mode === "expert" ? "expert" : "simple"));
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const applyMode = useCallback((next: Mode) => {
+    document.documentElement.dataset.mode = next;
+    store.set("mode", next);
+    setModeState(next);
+  }, []);
+
+  // an Expert-only view opened in Simple mode turns Expert on and says so
+  useEffect(() => {
+    if (EXPERT_ONLY.has(state.view) && mode === "simple") {
+      applyMode("expert");
+      setNotice("expert-switched");
+    }
+  }, [state.view, mode, applyMode]);
+
+  useEffect(() => {
+    const apply = () => {
+      const parsed = parseHash(location.hash, hasAreas);
+      if (!parsed) return;
+      if ("node" in parsed) setState((s) => ({ ...s, node: parsed.node }));
+      else setState({ ...parsed, node: null });
+    };
+    addEventListener("hashchange", apply);
+    addEventListener("popstate", apply);
+    return () => { removeEventListener("hashchange", apply); removeEventListener("popstate", apply); };
+  }, [hasAreas]);
+
+  const value = useMemo<Route>(() => ({
+    ...state, mode, notice,
+    navigate(view, params = {}, replace = false) {
+      history[replace ? "replaceState" : "pushState"](null, "", hashFor(view, params));
+      scrollTo(0, 0);
+      setState({ view, params, anchor: null, node: null });
+    },
+    setParams(patch) {
+      const params = { ...state.params };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === "" || v === null || v === undefined || v === false) delete params[k];
+        else params[k] = String(v);
+      }
+      if (!state.node) history.replaceState(history.state, "", hashFor(state.view, params));
+      setState((s) => ({ ...s, params }));
+    },
+    openNode(pk) {
+      if (!pk || state.node === pk) return;
+      history[state.node ? "replaceState" : "pushState"]({ node: true }, "", "#node=" + encodeURIComponent(pk));
+      setState((s) => ({ ...s, node: pk }));
+    },
+    leaveNode() {
+      if (!state.node) return;
+      // Back closes a detail this page opened; a shared #node= link has no page to go back to
+      if (history.state?.node) history.back();
+      history.replaceState(null, "", hashFor(state.view, state.params));
+      setState((s) => ({ ...s, node: null }));
+    },
+    setMode(next) {
+      if (next === mode) return;
+      applyMode(next);
+      setNotice(null);
+      if (EXPERT_ONLY.has(state.view) && next === "simple") {
+        history.replaceState(null, "", hashFor("overview"));
+        setState({ view: "overview", params: {}, anchor: null, node: null });
+      }
+    },
+    dismissNotice() { setNotice(null); },
+  }), [state, mode, notice, applyMode]);
+
+  return <RouteContext.Provider value={value}>{children}</RouteContext.Provider>;
+}

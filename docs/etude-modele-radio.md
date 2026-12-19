@@ -8,7 +8,7 @@ Ce document répond à trois questions :
 2. Qu'existe-t-il comme modèles de propagation pour ce problème (LoRa à 869,6 MHz, maillage de répéteurs sur les toits, appareils dans la rue), dans la littérature et dans les outils ?
 3. Quel modèle mettre en production, et que gagne-t-on, mesuré hors échantillon ?
 
-Le code de référence est en Python standard (`radio.py`, `learn.py`, `ml.py`), avec des versions tableaux facultatives (`learnfast.py`, `fastgrid.py`) et un portage JavaScript pour le tableau de bord (`web/js/30-models.js`). Toute proposition doit rester compatible avec ces trois exécutions.
+Le code de référence est en Python standard (`radio.py`, `learn.py`, `ml.py`), avec des versions tableaux facultatives (`learnfast.py`, `fastgrid.py`) et un portage JavaScript pour le tableau de bord (`frontend/src/lib/logic/models.js`). Toute proposition doit rester compatible avec ces trois exécutions.
 
 ---
 

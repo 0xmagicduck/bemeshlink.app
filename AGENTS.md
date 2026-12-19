@@ -7,7 +7,7 @@ Instructions for coding agents, whatever the tool. `CLAUDE.md` only imports this
 
 ## BeMeshLink (`meshinsight`)
 
-Collects raw MeshCore packets and turns them into the health dashboard of the Belgian mesh (https://bemeshlink.app). Python 3.10+, standard library only in the core, SQLite locally and PostgreSQL in production, a vanilla JavaScript dashboard embedded in one HTML page. The pipeline is sources → store → `Analyzer` → report dict → renderers. `docs/architecture.md` maps every module and `CONTRIBUTING.md` is the full contributor guide (both in French); `README.md` explains the modelling choices.
+Collects raw MeshCore packets and turns them into the health dashboard of the Belgian mesh (https://bemeshlink.app). Python 3.10+, standard library only in the core, SQLite locally and PostgreSQL in production, a React dashboard compiled into one HTML page that `render.py` fills with the report. The pipeline is sources → store → `Analyzer` → report dict → renderers. `docs/architecture.md` maps every module and `CONTRIBUTING.md` is the full contributor guide (both in French); `README.md` explains the modelling choices.
 
 ## Policy
 
@@ -23,7 +23,7 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 ## Where things are
 
 - Every subcommand: `meshinsight/cli.py: main`. Orchestrator: `meshinsight/analysis.py: Analyzer.run()`, then `persist()`.
-- Dashboard: `meshinsight/web/` and `meshinsight/render.py`. Adding a view? Follow the steps in `docs/architecture.md`, section « Le tableau de bord ». Changing its look? Read `DESIGN.md`.
+- Dashboard: sources in `frontend/src/`, compiled page `meshinsight/web/app/index.html`, filled by `meshinsight/render.py`. Adding a view? Follow the steps in `docs/architecture.md`, section « Le tableau de bord ». Changing its look? Read `DESIGN.md`.
 - API and MCP: `meshinsight/api.py`, `meshinsight/mcp.py`. Community compute: `meshinsight/compute/`, `deploy/compute/`.
 - `bbs/` is a separate service (deployed by `deploy/bbs/`): share no code or data between it and `meshinsight`.
 - Production runs from `deploy/home/` (see its README). Do not extend the Terraform, systemd and Kubernetes parts of `deploy/digitalocean/` and `deploy/doks/`, which are history; those folders stay for what the home image and workflows still use (`spaces.py`, `runtime.py`, `Dockerfile`, `smoke.py`, the Modal apps, the Pages redirect).
@@ -32,7 +32,7 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 ## Running and verifying
 
 - Test with `python3 -m unittest discover -s tests` (unittest, not pytest). The full suite takes about 4.5 minutes: run one module while iterating (`python3 -m unittest tests.test_clock`) and the whole suite before pushing.
-- Lint with `ruff check` (pyflakes rules only, configured in `pyproject.toml`); CI runs it. There is no build step and no formatter: do not reformat code you are not changing.
+- Lint with `ruff check` (pyflakes rules only, configured in `pyproject.toml`); CI runs it. There is no formatter: do not reformat code you are not changing. The only build step is the dashboard's (below).
 - Put global options before the subcommand: `python3 -m meshinsight --config config.json --db data/mesh.db analyze --out site`.
 - `python3 -m meshinsight run --out site` collects then analyzes; `analyze --out site` rebuilds from the local store without collecting; `serve` serves the dashboard and the API on :8081.
 - View the built page over HTTP (`python3 -m http.server -d site 8000`): the map does not load from `file://`.
@@ -43,8 +43,10 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 ## Conventions that differ from defaults
 
 - Python: four spaces, `snake_case`, `from __future__ import annotations`, a module docstring saying what the module computes and where its data comes from. Comments explain why, not what.
-- Dashboard JavaScript and CSS: two spaces, `camelCase`, no framework, no ES modules, no `import`. `render.py: bundle_js` concatenates `web/js/NN-*.js` in filename order inside one strict-mode function, so the numeric prefix sets the load order and every module shares one scope.
-- Keep the page self-contained: one HTML file with CSS, JavaScript, data and Leaflet embedded, no external resource except map tiles.
+- Dashboard: React 19, TypeScript strict, Tailwind 4, two spaces, `camelCase`. `frontend/src/app/` holds the shell, hash router and view registry, `design/` the tokens and shared components, `views/<view>/` one folder per view, `lib/` data, `tr()` and the map engines.
+- `frontend/src/lib/logic/` stays pure JavaScript (no JSX, no TypeScript, no React, JSDoc types allowed): the Python tests run these modules under Node through `tests/js/*.mjs`.
+- Change the dashboard with `npm --prefix frontend test`, then `npm --prefix frontend run build` and commit the rebuilt `meshinsight/web/app/index.html` with the sources (CI fails when it differs from a fresh build; pip and the Python jobs need no Node.js). `npm --prefix frontend run size` must stay under 320 KB gzip.
+- Keep the page self-contained: one HTML file with its CSS, JavaScript, fonts and data inline; MapLibre and PMTiles load from `web/vendor/` beside it; no external resource except map tiles.
 - Pass every visible string through `tr(...)` and add its translations to `web/fr.json` and `web/nl.json`.
 - Times are Unix seconds (UTC) everywhere. Never read the wall clock in a computation: the analyzer receives `now`.
 - Measure liveness in observer exposure, not wall-clock hours: a repeater is not down because the observer that heard it went silent.

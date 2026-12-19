@@ -1,9 +1,10 @@
-"""The dashboard's slim view of the report (render.dashboard_view): it keeps what web/js reads and drops the rest."""
+"""The dashboard's slim view of the report (render.dashboard_view): it keeps what the React app (frontend/src) reads and drops the rest."""
 import copy
 import re
 import unittest
 
-from meshinsight.render import SECTION_TRIM, SHOWN, UNREAD, bundle_js, dashboard_view
+from meshinsight.render import SECTION_TRIM, SHOWN, UNREAD, dashboard_view
+from tests.test_i18n import dashboard_sources
 
 
 def synthetic_report():
@@ -58,7 +59,7 @@ class DashboardViewTest(unittest.TestCase):
         self.assertEqual(dashboard_view({"meta": {"generated": 1.0}}), {"meta": {"generated": 1.0}})
 
     def test_dashboard_script_reads_no_dropped_field(self):
-        js = bundle_js()
+        js = dashboard_sources()
         dropped = [name for names in UNREAD.values() for name in names]
         dropped += [name for _, names in SECTION_TRIM.values() for name in names]
         for name in dropped:

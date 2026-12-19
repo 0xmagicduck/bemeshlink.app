@@ -17,6 +17,7 @@ from meshinsight.analysis import Analyzer
 from meshinsight.api import APIError, Snapshot, openapi, prefixes_data
 from meshinsight.mcp import serve_stdio
 from tests.test_scenarios import T_END, cfg, make_store
+from tests.js_models import HARNESS
 
 WEB = Path(__file__).resolve().parent.parent / "meshinsight" / "web"
 CENTER = (50.85, 4.35)
@@ -195,14 +196,14 @@ class TestJavaScriptParity(unittest.TestCase):
         sec = section(occ)
         points = [at(rng.uniform(-25, 25), rng.uniform(-25, 25)) for _ in range(8)]
         expected = [PX.suggest(sec, lat, lon, 8) for lat, lon in points]
-        harness = (WEB / "js" / "30-models.js").read_text(encoding="utf-8") + """
+        harness = HARNESS + """
   const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   console.log(JSON.stringify(input.points.map(([lat, lon]) => prefixSuggest(input.sec, lat, lon, 8))));
 """
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "h.mjs").write_text(harness, encoding="utf-8")
             (Path(d) / "in.json").write_text(json.dumps({"sec": sec, "points": points}))
-            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+            out = subprocess.run(["node", str(Path(d) / "h.mjs"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
         for js, py in zip(json.loads(out.stdout), expected):
             self.assertEqual(js["counts"], py["counts"])
             self.assertEqual([e["prefix"] for e in js["oneByte"]], [e["prefix"] for e in py["one_byte"]])

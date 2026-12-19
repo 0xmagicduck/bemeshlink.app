@@ -19,6 +19,7 @@ from meshinsight.mcp import serve_stdio
 from meshinsight.planner import Proj
 from meshinsight.radio import p_link
 from tests.test_scenarios import T_END, cfg, make_store
+from tests.js_models import HARNESS
 
 WEB = Path(__file__).resolve().parent.parent / "meshinsight" / "web"
 CENTER = (50.85, 4.35)
@@ -210,16 +211,16 @@ class TestJavaScriptParity(unittest.TestCase):
         report["planner"]["terrain"] = {**terrain, "mhz": 869.6}
         points = [Proj(*CENTER).ll(rng.uniform(-18, 18), rng.uniform(-18, 18)) for _ in range(12)]
         expected = [C.reach_from_report(report, lat, lon, dev) for (lat, lon), dev in zip(points, ["street", "window", "roof"] * 4)]
-        harness = (WEB / "js" / "30-models.js").read_text(encoding="utf-8") + """
+        harness = HARNESS + """
   const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const R = reachContext(input.planner, input.coverage);
   console.log(JSON.stringify(input.points.map(([lat, lon, dev]) => reachAt(R, lat, lon, dev))));
 """
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "h.mjs").write_text(harness, encoding="utf-8")
             (Path(d) / "in.json").write_text(json.dumps({"planner": report["planner"], "coverage": report["coverage"],
                                                          "points": [[lat, lon, e["device"]] for (lat, lon), e in zip(points, expected)]}))
-            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+            out = subprocess.run(["node", str(Path(d) / "h.mjs"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
         got = json.loads(out.stdout)
         for js, py in zip(got, expected):
             for dev, p in py["by_device"].items():
@@ -260,16 +261,16 @@ class TestJavaScriptParity(unittest.TestCase):
         plain = {**report, "coverage": {**report["coverage"], "learned": None, "field": None}}
         self.assertNotEqual([e["by_device"] for e in expected], [C.reach_from_report(plain, lat, lon, e["device"])["by_device"]
                                                                 for (lat, lon), e in zip(points, expected)])
-        harness = (WEB / "js" / "30-models.js").read_text(encoding="utf-8") + """
+        harness = HARNESS + """
   const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const R = reachContext(input.planner, input.coverage);
   console.log(JSON.stringify(input.points.map(([lat, lon, dev]) => reachAt(R, lat, lon, dev))));
 """
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "h.mjs").write_text(harness, encoding="utf-8")
             (Path(d) / "in.json").write_text(json.dumps({"planner": report["planner"], "coverage": report["coverage"],
                                                          "points": [[lat, lon, e["device"]] for (lat, lon), e in zip(points, expected)]}))
-            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+            out = subprocess.run(["node", str(Path(d) / "h.mjs"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
         for js, py in zip(json.loads(out.stdout), expected):
             for dev, p in py["by_device"].items():
                 self.assertAlmostEqual(js["byDevice"][dev], p, delta=6e-4)
@@ -285,10 +286,10 @@ class TestJavaScriptParity(unittest.TestCase):
         for a, b in zip(expected, expected2):
             self.assertEqual(a["by_device"]["roof"], b["by_device"]["roof"])
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "h.mjs").write_text(harness, encoding="utf-8")
             (Path(d) / "in.json").write_text(json.dumps({"planner": report2["planner"], "coverage": report2["coverage"],
                                                          "points": [[lat, lon, e["device"]] for (lat, lon), e in zip(points, expected2)]}))
-            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+            out = subprocess.run(["node", str(Path(d) / "h.mjs"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
         for js, py in zip(json.loads(out.stdout), expected2):
             for dev, p in py["by_device"].items():
                 self.assertAlmostEqual(js["byDevice"][dev], p, delta=6e-4)

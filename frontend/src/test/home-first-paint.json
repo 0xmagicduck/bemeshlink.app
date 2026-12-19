@@ -1,0 +1,18 @@
+{
+  "en": {
+    "__HOME_LEVEL__": "warn",
+    "__HOME_STATE__": "Some problems",
+    "__HOME_UP__": "1,234",
+    "__HOME_IN_SERVICE__": "1,300",
+    "__HOME_COVERAGE__": "68%",
+    "__HOME_RELAYS__": "5,678"
+  },
+  "fr": {
+    "__HOME_LEVEL__": "warn",
+    "__HOME_STATE__": "Quelques probl\u00e8mes",
+    "__HOME_UP__": "1\u202f234",
+    "__HOME_IN_SERVICE__": "1\u202f300",
+    "__HOME_COVERAGE__": "68\u00a0%",
+    "__HOME_RELAYS__": "5\u202f678"
+  }
+}

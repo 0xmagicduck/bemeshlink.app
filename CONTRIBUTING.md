@@ -47,7 +47,7 @@ Options facultatives, à n'installer que si vous touchez au code concerné :
 
 Les autres extras (`fast`, `gpu`, `radio-fast`, `remote`, `postgres`) sont déclarés dans `pyproject.toml`.
 
-**Node.js** est facultatif : `tests/test_wardrive_live.py` l'utilise pour exécuter le client de wardriving du navigateur et se met en pause (`skipped`) sans lui. Installez-le si vous modifiez `meshinsight/web/js/65-wardrive-live.js`.
+**Node.js** est facultatif : `tests/test_wardrive_live.py` l'utilise pour exécuter le client de wardriving du navigateur et se met en pause (`skipped`) sans lui. Installez-le si vous modifiez `frontend/src/lib/logic/wardrive-live.js`.
 
 Configuration locale : copiez `config.example.json` vers `config.json` (ignoré par git) et passez-le **avant** la sous-commande :
 
@@ -65,7 +65,7 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 |---|---|
 | ajouter ou corriger une source de paquets | `meshinsight/sources/`, `decoder.py`, `store.py` |
 | changer un modèle (vivacité, signal, radio, topologie…) | le module dédié (`resolve.py`, `signal.py`, `radio.py`, `graph.py`…) puis `analysis.py` qui assemble le rapport |
-| modifier le tableau de bord | `meshinsight/web/` (`index.html`, `js/NN-*.js`, `style.css`, `fr.json`, `nl.json`) et `render.py` |
+| modifier le tableau de bord | `frontend/src/` (React), `meshinsight/web/fr.json` et `nl.json`, puis `render.py` qui remplit la page compilée `meshinsight/web/app/index.html` |
 | modifier l'API ou le MCP | `meshinsight/api.py`, `meshinsight/mcp.py` |
 | ajouter une sous-commande | `meshinsight/cli.py` |
 | toucher au calcul communautaire | `meshinsight/compute/`, `deploy/compute/` |
@@ -88,11 +88,12 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 - Le rapport (`report.json`) est un contrat public : l'API, le MCP, le tableau de bord et les instances régionales le lisent. Ajouter un champ est sans risque. Renommer ou supprimer un champ exige d'adapter tous les lecteurs et d'en parler dans la PR.
 - Aucun calcul ne doit dépendre de l'heure murale de la machine : l'analyseur reçoit `now`, ce qui permet de rejouer un magasin hors ligne.
 
-### Tableau de bord (JavaScript, CSS, HTML)
+### Tableau de bord (React, TypeScript, Tailwind)
 
-- Deux espaces, `camelCase` pour les fonctions, JavaScript « vanilla » sans framework ni étape de build.
-- `render.py` concatène `web/js/*.js` **dans l'ordre des noms de fichiers**, à l'intérieur d'une seule fonction en mode strict : le préfixe numérique (`00-core.js`, `20-map.js`, `99-main.js`…) fixe l'ordre de chargement, et tous les modules partagent la même portée. Pas de modules ES, pas d'`import`.
-- La page doit rester **autonome** : un seul fichier HTML avec CSS, JS, données et Leaflet intégrés. Aucune ressource externe, à part les tuiles OpenStreetMap.
+- React 19, TypeScript strict, Tailwind CSS 4, deux espaces, `camelCase`. `frontend/src/app/` contient la coquille, le routeur et le registre des vues, `design/` les jetons et composants partagés, `views/<vue>/` une vue par dossier, `lib/` les données, `tr()` et les moteurs de carte. [`docs/architecture.md`](docs/architecture.md#le-tableau-de-bord) explique comment ajouter une vue.
+- `frontend/src/lib/logic/` reste en **JavaScript pur** (ni JSX, ni TypeScript, ni React ; types JSDoc permis) : les tests Python exécutent ces modules sous Node via `tests/js/*.mjs`.
+- Node.js 22 est nécessaire pour modifier le tableau de bord : `npm --prefix frontend ci` une fois, puis `npm --prefix frontend test` (Vitest), `npm --prefix frontend run build` et `npm --prefix frontend run size`. Versionnez la page recompilée `meshinsight/web/app/index.html` avec les sources : la CI échoue si elle diffère d'une compilation fraîche. Le poids de la page reste sous 320 Ko gzip.
+- La page doit rester **autonome** : un seul fichier HTML avec CSS, JS, polices et données intégrés ; MapLibre et PMTiles se chargent depuis `web/vendor/` à côté d'elle. Aucune ressource externe, à part les tuiles de carte.
 - Toute chaîne visible passe par `tr(...)` et ses traductions française et néerlandaise vont dans `web/fr.json` et `web/nl.json`. `tests/test_i18n.py` échoue si une chaîne n'a pas de traduction, si `fr.json` contient une clé morte ou si `nl.json` n'a pas exactement les mêmes clés.
 - La page doit fonctionner en thème clair et sombre, sur mobile et au clavier.
 

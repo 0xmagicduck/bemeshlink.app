@@ -50,6 +50,38 @@ class TestLevel(unittest.TestCase):
         self.assertEqual(one["simple_title_nl"], "1 belangrijke repeater lijkt uitgevallen")
 
 
+class TestFirstPaintFigures(unittest.TestCase):
+    def test_percent_matches_the_browser_intl_spacing(self):
+        # Intl fr-BE writes "68\u00a0%" (no-break space), the React home redraws it: no jump on hydration
+        from meshinsight.render import _percent
+        self.assertEqual(_percent(0.684, "fr"), "68\u00a0%")
+        self.assertEqual(_percent(0.684, "nl"), "68%")
+
+    def test_first_paint_matches_the_react_home_fixture(self):
+        # frontend/src/test holds one report and the strings the server writes for it; Home.test.tsx
+        # checks the React home shows the same ones, so the figures do not jump when the app mounts
+        import json
+        from meshinsight.render import WEB, _home_first_paint
+        fixtures = ANALYSIS.parent.parent / "frontend" / "src" / "test"
+        report = json.loads((fixtures / "home-report.json").read_text(encoding="utf-8"))
+        expected = json.loads((fixtures / "home-first-paint.json").read_text(encoding="utf-8"))
+        for lang, strings in expected.items():
+            messages = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
+            painted = _home_first_paint(report, messages, lang)
+            self.assertEqual({key: painted[key] for key in strings}, strings, lang)
+
+
+class TestLocalizeTemplate(unittest.TestCase):
+    def test_markup_is_translated_and_scripts_are_left_alone(self):
+        """render.py translates the page's markup; the inlined app (675 KB) carries its own tr() and stays as built."""
+        from meshinsight.render import _localize_template
+        page = ('<p title="Repeaters">Repeaters</p><script type="module">h(">Repeaters<", {title="Repeaters"})</script>'
+                '<template id="method-text"><h2>Repeaters</h2></template>')
+        out = _localize_template(page, {"Repeaters": "Répéteurs"})
+        self.assertEqual(out, '<p title="Répéteurs">Répéteurs</p><script type="module">h(">Repeaters<", {title="Repeaters"})</script>'
+                              '<template id="method-text"><h2>Répéteurs</h2></template>')
+
+
 class TestGuide(unittest.TestCase):
     def test_every_kind_emitted_by_the_analysis_has_guidance(self):
         kinds = set(re.findall(r'"kind": "(\w+)"', ANALYSIS.read_text(encoding="utf-8")))
@@ -105,7 +137,7 @@ class TestReportSummary(unittest.TestCase):
 
     def test_page_opens_in_simple_mode_by_default(self):
         with tempfile.TemporaryDirectory() as d:
-            for lang, home in (("fr", "Accueil"), ("en", "Home")):
+            for lang in ("fr", "en"):
                 path = Path(d) / f"{lang}.html"
                 render(self.rep, path, lang)
                 page = path.read_text(encoding="utf-8")
@@ -113,42 +145,20 @@ class TestReportSummary(unittest.TestCase):
                 self.assertIsNotNone(script)
                 self.assertIn('localStorage.getItem("mi-mode")', script.group(1))
                 self.assertIn('mode === "expert" ? "expert" : "simple"', script.group(1))
-                self.assertIn('data-for="simple" role="tab">', page)
-                self.assertIn(f"<span>{home}</span></button>", page)
-                self.assertEqual(len(re.findall(r'data-for="simple" role="tab"', page)), 7)   # Regions included; the router drops it without areas
-                self.assertIn('id="tab-home"', page)
-                self.assertNotIn('id="tab-signal"', page)
 
-    def test_relief_controls_and_runtime_are_embedded_in_both_languages(self):
+    def test_map_runtime_is_embedded_and_nothing_loads_from_elsewhere(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "index.html"
-            for lang, pause in (("fr", "Suspendre l’animation"), ("en", "Pause animation")):
-                with self.subTest(lang=lang):
-                    render(self.rep, path, lang)
-                    page = path.read_text(encoding="utf-8")
-                    self.assertIn(f'id="motion-toggle" title="{pause}" aria-label="{pause}"', page)
-                    for control in ("closer", "farther", "recenter"):
-                        self.assertEqual(page.count(f'id="{control}"'), 1)
-                    self.assertLess(page.index("var Atlas="), page.index("new Atlas.Matrix4()"))
-                    self.assertNotIn('<script src=', page)
-
-    def test_home_map_links_have_localized_labels_and_routes(self):
-        labels = {
-            "fr": ("Carte du réseau", "Ouvrir la carte", "Puis-je me connecter ici ?"),
-            "en": ("Network map", "Open the map", "Can I connect here?"),
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "index.html"
-            for lang, (title, open_map, reach) in labels.items():
-                with self.subTest(lang=lang):
-                    render(self.rep, path, lang)
-                    page = path.read_text(encoding="utf-8")
-                    self.assertIn(f'<h2 class="sr" id="atlas-title">{title}</h2>', page)
-                    # one "Network map" region: the section, not also the map inside it
-                    self.assertIn('id="atlas" aria-labelledby="atlas-title" aria-describedby="atlas-summary"', page)
-                    self.assertIn('<div class="atlas-map" id="atlas-map"></div>', page)
-                    self.assertIn(f'<a class="btn" href="#map">{open_map}</a>', page)
-                    self.assertIn(f'<a class="btn primary" href="#map?reach=1">{reach}</a>', page)
+            render(self.rep, path, "fr")
+            page = path.read_text(encoding="utf-8")
+            # a classic script, so it runs before the deferred app module
+            self.assertRegex(page, r"<script>/\*![^<]*?\*/\s*var Atlas=")
+            self.assertNotIn('<script src=', page)
+            self.assertNotIn('<link rel="stylesheet"', page)
+            # every token of the page template is filled (libraries in the bundle have __NAMES__ of their own)
+            template = (Path(__file__).resolve().parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+            for token in set(re.findall(r"__[A-Z]+(?:_[A-Z]+)*__", template)):
+                self.assertNotIn(token, re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", page, flags=re.S))
 
     def test_home_first_paint_carries_the_summary(self):
         """The cartouche is written into the page, so its figures and findings paint before the report is parsed."""
@@ -162,8 +172,8 @@ class TestReportSummary(unittest.TestCase):
                     head = page[:page.index('id="report"')]
                     group = {"fr": "\u202f", "nl": "."}.get(lang, ",")
                     figure = lambda v: f"{v:,}".replace(",", group)
-                    self.assertIn(f'<dd class="figure">{figure(s["repeaters_up"])}<small>/ {figure(s["repeaters_in_service"])}</small></dd>', head)
-                    self.assertIn(f'<dd class="figure">{figure(s["relays_1h"])}</dd>', head)
+                    self.assertIn(f'<dd>{figure(s["repeaters_up"])} / {figure(s["repeaters_in_service"])}</dd>', head)
+                    self.assertIn(f'<dd>{figure(s["relays_1h"])}</dd>', head)
                     self.assertIn(f'data-level="{s["level"]}"', head)
                     for problem in s["problems"]:
                         title = problem.get("simple_title_" + lang, problem["simple_title"])

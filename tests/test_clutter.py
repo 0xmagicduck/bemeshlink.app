@@ -14,7 +14,8 @@ from pathlib import Path
 from meshinsight import clutter as K
 from meshinsight import coverage as C
 from meshinsight.planner import Proj
-from tests.test_coverage import CENTER, MODEL, WEB, fake_report, place
+from tests.test_coverage import CENTER, MODEL, fake_report, place
+from tests.js_models import HARNESS
 
 NODES = place({"n": (0, 3, 0, 0), "e": (4, 0, 2, -1), "s": (0, -2, -1, 1), "w": (-5, 0.5, 0, 0)})
 
@@ -231,16 +232,16 @@ class TestJavaScriptParity(unittest.TestCase):
         report["coverage"] = {**report["coverage"], "clutter": C.build(plan, NODES, CENTER, 3.0, sigma_db=4.0, clutter=g)["clutter"]}
         points = [CENTER, P.ll(0.2, 0), P.ll(-0.2, 0), P.ll(0, -0.2), P.ll(0, 0.2), P.ll(3, 1)]
         expected = [C.reach_from_report(report, lat, lon, dev) for (lat, lon), dev in zip(points, ["street", "window", "roof"] * 2)]
-        harness = (WEB / "js" / "30-models.js").read_text(encoding="utf-8") + """
+        harness = HARNESS + """
   const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const R = reachContext(input.planner, input.coverage);
   console.log(JSON.stringify(input.points.map(([lat, lon, dev]) => reachAt(R, lat, lon, dev))));
 """
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "h.mjs").write_text(harness, encoding="utf-8")
             (Path(d) / "in.json").write_text(json.dumps({"planner": report["planner"], "coverage": report["coverage"],
                                                          "points": [[lat, lon, e["device"]] for (lat, lon), e in zip(points, expected)]}))
-            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+            out = subprocess.run(["node", str(Path(d) / "h.mjs"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
         for js, py in zip(json.loads(out.stdout), expected):
             for dev, p in py["by_device"].items():
                 self.assertAlmostEqual(js["byDevice"][dev], p, delta=6e-4)
