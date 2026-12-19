@@ -1,6 +1,7 @@
 // Every view of the dashboard: its label, icon and place in the navigation. Views not yet ported to
 // React show <Pending> (phases 3–5 of docs/superpowers/specs/2026-12-19-frontend-react-design.md).
-import { lazy } from "react";
+import { Home } from "@/views/home/Home";
+import { MapView } from "@/views/map/MapView";
 import {
   Activity, ArrowLeftRight, Crosshair, Eye, House, LayoutGrid, LifeBuoy, Map as MapIcon, MapPin,
   Package, RadioTower, ShieldCheck, UserPlus, Waypoints, type LucideIcon,
@@ -46,12 +47,19 @@ export const EXPERT_FAMILIES: { label: () => string; views: ViewId[] }[] = [
   { label: () => tr("Data"), views: ["quality", "help"] },
 ];
 
-const Home = lazy(() => import("@/views/home/Home").then((m) => ({ default: m.Home })));
-const MapView = lazy(() => import("@/views/map/MapView").then((m) => ({ default: m.MapView })));
+// One line per ported view; Simple "overview" is the home, an Expert "overview" entry is the Expert overview.
+// (No lazy(): the page is a single file, splitting buys nothing.)
+const PORTED: Partial<Record<ViewId, React.ComponentType>> = {
+  map: MapView,
+};
 
-/** The component drawing a view in a mode; `null` when the view only stands on the map. */
+const pending = new Map<ViewId, React.ComponentType>();
+
+/** The component drawing a view in a mode; stable per view so React never remounts it needlessly. */
 export function viewComponent(view: ViewId, mode: "simple" | "expert"): React.ComponentType | null {
   if (view === "overview" && mode === "simple") return Home;
-  if (view === "map") return MapView;
-  return () => <Pending view={view} />;
+  const ported = PORTED[view];
+  if (ported) return ported;
+  if (!pending.has(view)) pending.set(view, () => <Pending view={view} />);
+  return pending.get(view)!;
 }
