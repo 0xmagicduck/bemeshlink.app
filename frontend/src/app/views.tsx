@@ -2,6 +2,10 @@
 // React show <Pending> (phases 3–5 of docs/superpowers/specs/2026-12-19-frontend-react-design.md).
 import { Home } from "@/views/home/Home";
 import { MapView } from "@/views/map/MapView";
+import { Join } from "@/views/join/Join";
+import { Heard } from "@/views/heard/Heard";
+import { Help } from "@/views/help/Help";
+import { Regions } from "@/views/regions/Regions";
 import {
   Activity, ArrowLeftRight, Crosshair, Eye, House, LayoutGrid, LifeBuoy, Map as MapIcon, MapPin,
   Package, RadioTower, ShieldCheck, UserPlus, Waypoints, type LucideIcon,
@@ -51,6 +55,10 @@ export const EXPERT_FAMILIES: { label: () => string; views: ViewId[] }[] = [
 // (No lazy(): the page is a single file, splitting buys nothing.)
 const PORTED: Partial<Record<ViewId, React.ComponentType>> = {
   map: MapView,
+  join: Join,
+  heard: Heard,
+  help: Help,
+  regions: Regions,
 };
 
 const pending = new Map<ViewId, React.ComponentType>();
