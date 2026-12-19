@@ -12,12 +12,16 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   title: React.ReactNode;
   side?: "right" | "bottom";
+  /** A point in the viewport the sheet grows from (a map marker); by default it slides in from its side. */
+  origin?: { x: number; y: number } | null;
   className?: string;
   children: React.ReactNode;
 };
 
-export function Sheet({ open, onOpenChange, title, side = "right", className, children }: Props) {
+export function Sheet({ open, onOpenChange, title, side = "right", origin, className, children }: Props) {
   const from = side === "right" ? { x: 24, opacity: 0 } : { y: 24, opacity: 0 };
+  // the panel's own corner is not known before it is drawn: its edge on the side it docks to stands in
+  const grow = origin && { transformOrigin: side === "right" ? `${origin.x - innerWidth + Math.min(544, innerWidth)}px ${origin.y}px` : `${origin.x}px 0px` };
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <AnimatePresence>
@@ -32,7 +36,8 @@ export function Sheet({ open, onOpenChange, title, side = "right", className, ch
                 className={cn("fixed z-50 flex flex-col bg-page text-ink border-ink",
                   side === "right" ? "inset-y-0 right-0 w-full max-w-[34rem] border-l" : "inset-x-0 bottom-0 max-h-[88dvh] border-t",
                   className)}
-                initial={from} animate={{ x: 0, y: 0, opacity: 1 }} exit={from} transition={{ duration: DUR.slow, ease: EASE }}>
+                style={grow || undefined} initial={grow ? { scale: 0.6, opacity: 0 } : from} animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+                exit={from} transition={{ duration: DUR.slow, ease: EASE }}>
                 <div className="flex items-start gap-3 border-b border-grid px-5 py-4">
                   <Dialog.Title className="type-title min-w-0 flex-1 text-lg">{title}</Dialog.Title>
                   <Dialog.Close className="grid size-10 place-items-center rounded hover:bg-surface-2" aria-label={tr("Close")}>

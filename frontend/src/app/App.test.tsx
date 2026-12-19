@@ -16,3 +16,10 @@ test("a view that throws leaves the shell standing with a way back", async () =>
   expect(screen.getByRole("alert")).toHaveTextContent("This view could not be drawn.");
   spy.mockRestore(); quiet.mockRestore();
 });
+
+test("#node=<pk> opens the repeater sheet over the view, whoever set it (a finding, a cut, a marker)", () => {
+  history.replaceState(null, "", "#node=feedc0ffee01");
+  render(<App />);
+  expect(screen.getByRole("dialog", { name: "feedc0ffee01" })).toHaveTextContent("Not a regional repeater in this window.");
+  history.replaceState(null, "", "#");
+});

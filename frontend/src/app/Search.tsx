@@ -1,0 +1,121 @@
+// The search palette (old web/js/80-search.js) on cmdk: Ctrl+K (⌘K), / or the header button. Repeaters
+// by name or key prefix, observers, views, and packets by hash once packets.json is in. It ranks as
+// the old one did: a name or key that starts with the query first, the region's busiest repeaters first.
+import { useEffect, useState } from "react";
+import { Command } from "cmdk";
+import { Dialog } from "radix-ui";
+import { Search as SearchIcon } from "lucide-react";
+import { REPORT, HAS_AREAS } from "@/lib/page";
+import { tr } from "@/lib/i18n";
+import { nodeOf, type Report } from "@/lib/report";
+import { statusOf } from "@/lib/status";
+import { searchKey, type Repeater } from "@/lib/relays";
+import { clockTime, loadPackets, packetsLoaded, packetType } from "@/lib/packets";
+import { EXPERT_ONLY, VIEW_IDS, useRoute, type ViewId } from "./route";
+import { EXPERT_FAMILIES, SIMPLE_NAV, VIEWS } from "./views";
+
+type Entry = { kind: "view" | "node" | "observer" | "packet"; id: string; name: string; sub: string; rank?: number };
+
+function entries(report: Report, mode: string): Entry[] {
+  // views of the current mode first, under the names its navigation gives them; the others stay findable
+  const nav = mode === "simple" ? SIMPLE_NAV.map((n) => ({ view: n.view, label: n.label() }))
+    : EXPERT_FAMILIES.flatMap((f) => f.views).map((v) => ({ view: v, label: VIEWS[v].label() }));
+  const seen = new Set<ViewId>();
+  const views: Entry[] = [...nav, ...VIEW_IDS.map((v) => ({ view: v, label: VIEWS[v].label() }))]
+    .filter((v) => (v.view !== "regions" || HAS_AREAS) && !seen.has(v.view) && !!seen.add(v.view))
+    .map((v, i) => ({ kind: "view", id: v.view, name: v.label,
+      sub: i < nav.length || !EXPERT_ONLY.has(v.view) ? tr("View") : tr("View · Expert mode") }));
+  const nodes = (report.nodes as Repeater[]).map((n): Entry => ({ kind: "node", id: n.pk, name: n.name,
+    sub: `${statusOf(n.status).label} · ${n.pk.slice(0, 8)}${n.region ? "" : " · " + tr("outside the region")}`, rank: (n.region ? 2 : 1) + n.importance }));
+  const observers = (report.observers || []).filter((o) => !nodeOf(o.id)).map((o): Entry => ({ kind: "observer", id: o.id, name: o.name || o.id.slice(0, 8),
+    sub: tr("Observer") + " · " + o.id.slice(0, 8), rank: 0.5 }));
+  const P = packetsLoaded();
+  const packets = P?.packets ? P.packets.map((p): Entry => ({ kind: "packet", id: p.h, name: `${packetType(p.type)} · ${clockTime(p.t)}`, sub: tr("Packet") + " · " + p.h.slice(0, 12), rank: 0 })) : [];
+  return [...views, ...nodes, ...observers, ...packets];
+}
+
+function hits(all: Entry[], query: string) {
+  const q = searchKey(query.trim());
+  const score = (e: Entry) => {
+    if (!q) return e.kind === "view" ? 1 : 0;
+    const name = searchKey(e.name);
+    if (name.startsWith(q) || e.id.startsWith(q)) return 3 + (e.rank || 0);
+    if (name.includes(q)) return 2 + (e.rank || 0);
+    return 0;
+  };
+  return all.map((e) => [score(e), e] as const).filter(([v]) => v > 0).sort((a, b) => b[0] - a[0]).slice(0, 12).map(([, e]) => e);
+}
+
+const editable = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+
+export function Search({ report = REPORT }: { report?: Report }) {
+  const { mode, navigate, openNode } = useRoute();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [, setArrived] = useState(0);
+  const [chosen, setChosen] = useState<Entry | null>(null);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const k = ev.key.toLowerCase() === "k" && (ev.ctrlKey || ev.metaKey);
+      const slash = ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !editable(ev.target);
+      if (!k && !slash) return;
+      ev.preventDefault();
+      setQuery("");
+      setOpen(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  // a packet hash: the packet list is fetched on demand, then the search runs again
+  useEffect(() => {
+    if (open && !packetsLoaded() && /^[0-9a-f]{6,}$/.test(searchKey(query.trim()))) loadPackets().then((P) => P && setArrived((n) => n + 1));
+  }, [open, query]);
+
+  const found = open ? hits(entries(report, mode), query) : [];
+  const key = (e: Entry) => `${e.kind}:${e.id}`;
+  const choose = (e: Entry) => {
+    setChosen(e);
+    setOpen(false);
+    if (e.kind === "view") navigate(e.id as ViewId);
+    else if (e.kind === "packet") navigate("packets", { h: e.id });
+    else openNode(e.id);
+  };
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (o) { setQuery(""); setChosen(null); } }}>
+      <Dialog.Trigger aria-label={tr("Search a repeater or a view")} title={tr("Search (Ctrl+K)")} aria-keyshortcuts="Control+K"
+        className="flex h-10 items-center gap-2 rounded px-2.5 text-sm text-on-slab hover:bg-white/10 sm:border sm:border-white/25">
+        <SearchIcon size={16} aria-hidden />
+        <span className="hidden md:inline">{tr("Search")}</span>
+        <kbd aria-hidden className="hidden rounded-sm border border-white/25 px-1 text-[10px] text-on-slab/70 lg:inline">{tr("Ctrl K")}</kbd>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-backdrop" />
+        <Dialog.Content aria-describedby={undefined}
+          // a repeater's sheet takes the focus itself; give it back to the button only otherwise
+          onCloseAutoFocus={(ev) => { if (chosen && chosen.kind !== "view") ev.preventDefault(); }}
+          className="fixed inset-x-3 top-[10dvh] z-50 mx-auto max-w-xl rounded border border-ink bg-page text-ink">
+          <Dialog.Title className="sr-only">{tr("Search")}</Dialog.Title>
+          <Command label={tr("Search")} shouldFilter={false} loop>
+            <Command.Input value={query} onValueChange={setQuery} aria-label={tr("Search")} autoComplete="off" spellCheck={false}
+              placeholder={tr("Repeater name, key prefix or view…")}
+              className="h-12 w-full border-b border-grid bg-transparent px-4 text-base outline-none placeholder:text-ink-2" />
+            <Command.List label={tr("Results")} className="max-h-[50dvh] overflow-y-auto p-1.5">
+              <Command.Empty className="px-3 py-2 text-ink-2">{tr("No results")}</Command.Empty>
+              {found.map((e) => (
+                <Command.Item key={key(e)} value={key(e)} onSelect={() => choose(e)}
+                  className="flex min-h-11 cursor-pointer flex-col justify-center rounded px-3 py-1.5 data-[selected=true]:bg-surface-2">
+                  <b className="font-semibold">{e.name}</b>
+                  <span className="text-xs text-ink-2">{e.sub}</span>
+                </Command.Item>
+              ))}
+            </Command.List>
+          </Command>
+          <p className="border-t border-grid px-4 py-2 text-xs text-ink-2">{tr("↑ ↓ to choose · Enter to open · Esc to close")}</p>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

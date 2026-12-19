@@ -8,6 +8,7 @@ import { RouteProvider, surfaceOf, useRoute } from "./route";
 import { Shell } from "./Shell";
 import { viewComponent } from "./views";
 import { AtlasStage } from "@/views/map/Atlas";
+import { NodeSheet } from "@/views/node/NodeSheet";
 
 // one broken view must not blank the page: the shell and its navigation stay usable
 class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -37,6 +38,7 @@ function Workspace() {
             <ViewBoundary><Suspense fallback={null}>{View && <View />}</Suspense></ViewBoundary>
           </motion.div>
         </AnimatePresence>
+        <NodeSheet />
       </AtlasStage>
     </div>
   );
