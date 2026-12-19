@@ -71,6 +71,17 @@ class TestFirstPaintFigures(unittest.TestCase):
             self.assertEqual({key: painted[key] for key in strings}, strings, lang)
 
 
+class TestLocalizeTemplate(unittest.TestCase):
+    def test_markup_is_translated_and_scripts_are_left_alone(self):
+        """render.py translates the page's markup; the inlined app (675 KB) carries its own tr() and stays as built."""
+        from meshinsight.render import _localize_template
+        page = ('<p title="Repeaters">Repeaters</p><script type="module">h(">Repeaters<", {title="Repeaters"})</script>'
+                '<template id="method-text"><h2>Repeaters</h2></template>')
+        out = _localize_template(page, {"Repeaters": "Répéteurs"})
+        self.assertEqual(out, '<p title="Répéteurs">Répéteurs</p><script type="module">h(">Repeaters<", {title="Repeaters"})</script>'
+                              '<template id="method-text"><h2>Répéteurs</h2></template>')
+
+
 class TestGuide(unittest.TestCase):
     def test_every_kind_emitted_by_the_analysis_has_guidance(self):
         kinds = set(re.findall(r'"kind": "(\w+)"', ANALYSIS.read_text(encoding="utf-8")))

@@ -371,7 +371,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     cancelAnimationFrame(clock);
     let last = 0;
     const tick = (now) => {
-      if (!S.map || !S.view || still() || document.hidden) { clock = 0; return; }
+      if (S.dead || !S.map || !S.view || still() || document.hidden) { clock = 0; return; }
       if (now - last > 32) { last = now; S.map.triggerRepaint(); }
       clock = requestAnimationFrame(tick);
     };
@@ -429,24 +429,34 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       return;
     }
     if (S.dead) return;
-    const ml = window.maplibregl;
-    S.data = atlasData(S.report);
-    const cov = await coverage();
-    const map = new ml.Map({
-      container: host, style: atlasStyle(palette(), S.report, S.data, cov, S.base), bounds: regionBounds(S.report.meta.region),
-      fitBoundsOptions: { padding: padding(container) }, attributionControl: false, dragRotate: false, pitchWithRotate: false,
-      touchPitch: false, maxZoom: 16, minZoom: 5, renderWorldCopies: false, fadeDuration: 0,
-    });
-    map.touchZoomRotate.disableRotation();
-    images(map);
-    S.map = map;
-    map.addControl(new ml.ScaleControl({ unit: "metric", maxWidth: 110 }), "bottom-left");
-    // the style, not every tile: layers can be switched before the basemap finishes loading
-    await new Promise((ok) => map.once("style.load", ok));
-    map.addLayer(rippleLayer(S.data.ripples, still), "nodes");
-    events(map);
-    const text = S.base === "vector" ? "© OpenStreetMap · Protomaps" : "© OpenStreetMap";
-    credit.innerHTML = `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
+    // destroy() may come during any await below: each one checks before touching the map again
+    try {
+      const ml = window.maplibregl;
+      S.data = atlasData(S.report);
+      const cov = await coverage();
+      if (S.dead) return;
+      const map = new ml.Map({
+        container: host, style: atlasStyle(palette(), S.report, S.data, cov, S.base), bounds: regionBounds(S.report.meta.region),
+        fitBoundsOptions: { padding: padding(container) }, attributionControl: false, dragRotate: false, pitchWithRotate: false,
+        touchPitch: false, maxZoom: 16, minZoom: 5, renderWorldCopies: false, fadeDuration: 0,
+        locale: { "Map.Title": tr("Network map") },
+      });
+      map.touchZoomRotate.disableRotation();
+      images(map);
+      S.map = map;
+      map.addControl(new ml.ScaleControl({ unit: "metric", maxWidth: 110 }), "bottom-left");
+      // the style, not every tile: layers can be switched before the basemap finishes loading
+      await new Promise((ok) => map.once("style.load", ok));
+      if (S.dead) return;
+      map.addLayer(rippleLayer(S.data.ripples, still), "nodes");
+      events(map);
+      const text = S.base === "vector" ? "© OpenStreetMap · Protomaps" : "© OpenStreetMap";
+      credit.innerHTML = `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
+    } catch (error) {
+      // the library loaded but the map could not be built (no WebGL context, a bad style): say so
+      console.warn("atlas:", error);
+      onError?.();
+    }
   }
   const ready = build();
 
@@ -517,8 +527,10 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     if (!map) return;
     S.data = atlasData(S.report);
     const cov = await coverage();
+    if (S.dead) return;
     map.setStyle(atlasStyle(palette(), S.report, S.data, cov, S.base), { diff: false });
     await new Promise((ok) => map.once("style.load", ok));
+    if (S.dead) return;
     map.addLayer(rippleLayer(S.data.ripples, still), "nodes");
     apply();
     drawReach();
@@ -573,6 +585,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       motion.removeEventListener?.("change", rippleLoop);
       S.reachLabel?.remove();
       S.map?.remove();
+      S.map = null;
       tip.remove();
       host.remove();
       credit.remove();

@@ -114,8 +114,13 @@ def _localize_template(template, messages):
         right = value[len(value.rstrip()):]
         return match.group()[:start - offset] + left + html.escape(messages[key]) + right + match.group()[end - offset:]
 
-    return re.sub(r'(>)(?P<text>[^<>]+)(<)', translated, re.sub(
-        r'\b(?:aria-label|title|placeholder|content|data-copied|data-failed)="(?P<text>[^"]+)"', translated, template))
+    def markup(part):
+        return re.sub(r'(>)(?P<text>[^<>]+)(<)', translated, re.sub(
+            r'\b(?:aria-label|title|placeholder|content|data-copied|data-failed)="(?P<text>[^"]+)"', translated, part))
+
+    # only the markup: a script (the dashboard's whole bundle) carries its own translations
+    parts = re.split(r"(<script\b[^>]*>.*?</script>)", template, flags=re.S)
+    return "".join(part if i % 2 else markup(part) for i, part in enumerate(parts))
 
 
 # Dashboard languages: label in the language itself, page and PWA manifest. French is the default page.

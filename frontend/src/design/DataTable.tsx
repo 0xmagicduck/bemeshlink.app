@@ -3,7 +3,7 @@
 // DOM, spacer rows keep the scroll height, aria-rowcount/rowindex keep the count for screen readers.
 // Sorting is the old one, not TanStack's: a new column sorts descending first, missing values stay
 // last in both directions, and the view can keep the order in the URL (sort, dir).
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { tableFeatures, useTable, type ColumnDef, type RowData } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { tr } from "@/lib/i18n";
@@ -80,10 +80,19 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
   const rows = table.getRowModel().rows;
 
   const scroller = useRef<HTMLDivElement>(null);
+  // rows are as tall as they are drawn (a packet row wraps to ~80 px on a phone): the first one sets the estimate
+  const [rowH, setRowH] = useState(ROW_H);
+  const estimateSize = useCallback(() => rowH, [rowH]);
   const virtualizer = useVirtualizer({
     count: virtual ? rows.length : 0, enabled: virtual, getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_H, overscan: 12, initialRect: { width: 0, height: 640 },
+    estimateSize, overscan: 12, initialRect: { width: 0, height: 640 },
   });
+  useLayoutEffect(() => {
+    if (!virtual) return;
+    const h = scroller.current?.querySelector("tbody > tr[aria-rowindex]")?.getBoundingClientRect().height;
+    if (h && Math.abs(h - rowH) > 1) setRowH(h);
+  });
+  useLayoutEffect(() => { if (virtual && rowH !== ROW_H) virtualizer.measure(); }, [virtual, rowH, virtualizer]);
   const items = virtual ? virtualizer.getVirtualItems() : null;
   const shown = items ? items.map((v) => v.index) : rows.map((_, i) => i);
   const padTop = items?.length ? items[0].start : 0;

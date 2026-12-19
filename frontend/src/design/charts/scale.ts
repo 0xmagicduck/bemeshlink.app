@@ -20,3 +20,9 @@ export const barRight = (x: number, y: number, w: number, h: number) => {
   const r = Math.min(4, w / 2);
   return `M${x},${y} h${w - r} a${r},${r} 0 0 1 ${r},${r} v${h - 2 * r} a${r},${r} 0 0 1 -${r},${r} h-${w - r} Z`;
 };
+
+/** The width of a chart label: about 6.5 px a character at the charts' 10.5 px mono figures (tokens.css). */
+export const textW = (s: string) => s.length * 6.5;
+
+/** A left margin wide enough for the longest y tick label, never under the usual 44 px. */
+export const leftFor = (labels: string[]) => Math.max(44, Math.ceil(Math.max(0, ...labels.map(textW))) + 10);

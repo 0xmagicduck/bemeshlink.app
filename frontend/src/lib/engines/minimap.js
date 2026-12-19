@@ -243,19 +243,26 @@ export function createMiniMap(container, { region, onFeature, onPoint, onError }
       return;
     }
     if (S.dead) return;
-    const map = new window.maplibregl.Map({
-      container: host, style: style(), bounds: regionBounds(region), attributionControl: false, dragRotate: false, pitchWithRotate: false,
-      touchPitch: false, maxZoom: 17, minZoom: 4, renderWorldCopies: false, fadeDuration: 0, scrollZoom: false, dragPan: !touch,
-    });
-    map.touchZoomRotate.disableRotation();
-    S.map = map;
-    events(map);
-    await new Promise((ok) => map.once("style.load", ok));
-    if (S.dead) return;
-    const text = S.base === "vector" ? "© OpenStreetMap · Protomaps" : "© OpenStreetMap";
-    credit.innerHTML = `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
-    await drawAll();
-    settle();
+    try {
+      const map = new window.maplibregl.Map({
+        container: host, style: style(), bounds: regionBounds(region), attributionControl: false, dragRotate: false, pitchWithRotate: false,
+        touchPitch: false, maxZoom: 17, minZoom: 4, renderWorldCopies: false, fadeDuration: 0, scrollZoom: false, dragPan: !touch,
+        locale: { "Map.Title": tr("Map") },
+      });
+      map.touchZoomRotate.disableRotation();
+      S.map = map;
+      events(map);
+      await new Promise((ok) => map.once("style.load", ok));
+      if (S.dead) return;
+      const text = S.base === "vector" ? "© OpenStreetMap · Protomaps" : "© OpenStreetMap";
+      credit.innerHTML = `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
+      await drawAll();
+      settle();
+    } catch (error) {
+      // the library loaded but the map could not be built (no WebGL context, a bad style): say so
+      console.warn("minimap:", error);
+      onError?.(error);
+    }
   }
   const ready = build();
 
@@ -296,14 +303,17 @@ export function createMiniMap(container, { region, onFeature, onPoint, onError }
       S.live = false;
       map.setStyle(style(), { diff: false });
       await new Promise((ok) => map.once("style.load", ok));
+      if (S.dead) return;
       await drawAll();
     },
     destroy() {
       S.dead = true;
+      S.live = false;
       watch?.disconnect();
       clearTimeout(hintTimer);
       document.removeEventListener("keydown", onKey);
       S.map?.remove();
+      S.map = null;
       tip.remove();
       for (const el of [host, credit, bar, hint]) el?.remove();
     },

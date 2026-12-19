@@ -373,7 +373,9 @@ export function createRelief(host, { report: D, paused = false, regionName, onNo
     frame(now);
     if (!still && visible && !document.hidden) raf = requestAnimationFrame(loop);
   }
-  function wake() { if (!raf) { last = 0; raf = requestAnimationFrame(loop); } }
+  // a grid that arrives after destroy() must not start the loop again on a removed canvas
+  let dead = false;
+  function wake() { if (!raf && !dead) { last = 0; raf = requestAnimationFrame(loop); } }
   const ro = new ResizeObserver(() => { resize(); wake(); });
   ro.observe(host);
   const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; if (visible) wake(); });
@@ -444,6 +446,7 @@ export function createRelief(host, { report: D, paused = false, regionName, onNo
       syncMotion();
     },
     destroy() {
+      dead = true;
       cancelAnimationFrame(raf); raf = 0;
       reduced.removeEventListener("change", syncMotion);
       ro.disconnect(); io.disconnect();

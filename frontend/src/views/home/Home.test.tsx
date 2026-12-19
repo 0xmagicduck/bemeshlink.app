@@ -62,3 +62,15 @@ test("the region lines show each region's repeaters up out of in service", () =>
   expect(flanders).toHaveTextContent("403/ 465");
   expect(within(flanders).getByRole("link", { name: /70/ })).toHaveAttribute("href", "#regions?area=be-vlg");
 });
+
+// was test_home_map_links_have_localized_labels_and_routes (the map's own name: lib/engines/atlas.test.ts)
+test.each([
+  ["en", "Open the map", "Can I connect here?"],
+  ["fr", "Ouvrir la carte", "Puis-je me connecter ici ?"],
+] as [Lang, string, string][])("the home's ways into the map are labelled in the page language (%s)", (lang, open, reach) => {
+  setLanguage(lang, lang === "fr" ? fr : {});
+  show(fullReport());
+  expect(screen.getByRole("link", { name: open })).toHaveAttribute("href", "#map");
+  expect(screen.getByRole("link", { name: reach })).toHaveAttribute("href", "#map?reach=1");
+  expect(screen.getByRole("link", { name: lang === "fr" ? "Suis-je entendu ?" : "Am I heard?" })).toHaveAttribute("href", "#heard");
+});

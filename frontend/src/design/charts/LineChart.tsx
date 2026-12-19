@@ -3,8 +3,8 @@ import { useState, type ReactNode } from "react";
 import { compact, fmt } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { TipRow, useTip } from "../Tip";
-import { Chart, ChartData, ChartEmpty, frame, useWidth } from "./frame";
-import { lin, niceTicks } from "./scale";
+import { Chart, ChartData, ChartEmpty, MARGIN, frame, useWidth } from "./frame";
+import { leftFor, lin, niceTicks, textW } from "./scale";
 
 type Value = number | null | undefined;
 export type Series = { name: string; values: Value[]; color: string; area?: boolean };
@@ -43,12 +43,15 @@ export function LineChart(o: Props) {
   const fy = (v: Value) => (v === null || v === undefined ? "—" : o.fmtY ? o.fmtY(v) : fmt(v));
   const last = (se: Series) => [...se.values].reverse().find(finite);
   const label = o.label || o.series.map((se) => `${se.name}: ${tr("latest")} ${fy(last(se))}, ${tr("max")} ${fy(Math.max(...se.values.filter(finite)))}`).join(" · ");
-  const { H, m, iw, ih } = frame(W, o.height || 220);
   const yMin = o.yMin ?? 0;
   const yTop = o.yMaxFixed ?? (Math.max(yMin, ...all) * 1.08 || 1);
-  const X = lin(xs[0], xs[xs.length - 1], m.l, m.l + iw), Y = lin(yMin, yTop, m.t + ih, m.t);
   const ticks = niceTicks(yMin, yTop, 4);
-  const nx = Math.min(iw < 380 ? 3 : 6, xs.length);
+  const yLabel = (t: number) => (o.fmtY ? o.fmtY(t) : compact(t));
+  const { H, m, iw, ih } = frame(W, o.height || 220, { ...MARGIN, l: leftFor(ticks.map(yLabel)) });
+  const X = lin(xs[0], xs[xs.length - 1], m.l, m.l + iw), Y = lin(yMin, yTop, m.t + ih, m.t);
+  // as many x labels as fit: the ends hug the axis, the middle ones are centred (1.5 widths apart)
+  const xw = Math.max(textW(o.fmtX(xs[0])), textW(o.fmtX(xs[xs.length - 1])));
+  const nx = Math.min(iw < 380 ? 3 : 6, xs.length, Math.max(2, Math.floor(iw / (1.5 * xw + 8)) + 1));
   const xLabels = Array.from({ length: nx }, (_, i) => Math.round((i * (xs.length - 1)) / Math.max(1, nx - 1)));
   const bandPts = o.band ? xs.map((x, i) => (o.band![i] === null ? null : `${X(x)},${Y(o.band![i] as number)}`)).filter(Boolean) : [];
 
@@ -80,7 +83,7 @@ export function LineChart(o: Props) {
       {tip}
     </>}>
       <g className="grid">{ticks.map((t) => <line key={t} x1={m.l} x2={m.l + iw} y1={Y(t)} y2={Y(t)} />)}</g>
-      {ticks.map((t) => <text key={t} x={m.l - 6} y={Y(t) + 4} textAnchor="end">{o.fmtY ? o.fmtY(t) : compact(t)}</text>)}
+      {ticks.map((t) => <text key={t} x={m.l - 6} y={Y(t) + 4} textAnchor="end">{yLabel(t)}</text>)}
       {xLabels.map((k, i) => (
         <text key={i} x={X(xs[k])} y={H - 6} textAnchor={i === 0 ? "start" : i === nx - 1 ? "end" : "middle"}>{o.fmtX(xs[k])}</text>
       ))}

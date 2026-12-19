@@ -5,7 +5,7 @@ import { compact, fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { TipRow, useTip } from "@/design/Tip";
 import { Chart, ChartEmpty, frame, useWidth } from "@/design/charts/frame";
-import { lin, niceTicks } from "@/design/charts/scale";
+import { lin, niceTicks, textW } from "@/design/charts/scale";
 
 type Fit = { ok?: boolean; mu: number; beta: number; xbar: number };
 /** [km, posterior mean SNR, its sd, kind (0 observer, 1 repeater, 2 never decoded), heard, attempts, decoded, P(blocked), terrain loss] */
@@ -69,10 +69,23 @@ type Mark = { x: number; label: string; color: string; dash?: string; right?: bo
 export function Histogram({ bins, marks, step = 0.5 }: { bins: [number, number][]; marks: Mark[]; step?: number }) {
   const [box, W] = useWidth();
   const [tip, bind] = useTip();
-  const { H, m, iw, ih } = frame(W, 220, { l: 44, r: 14, t: 22, b: 26 });
   const xs = bins.map((b) => b[0]);
   const x0 = Math.min(...xs, ...marks.map((k) => k.x)) - 1, x1 = Math.max(...xs, ...marks.map((k) => k.x)) + 1.5;
   const max = Math.max(...bins.map((b) => b[1]), 1);
+  // the marks' labels on as many rows above the plot as they need: a label takes the first row where it
+  // overlaps none, on its side of the line, turned to the other side where it would leave the chart
+  const px = lin(x0, x1, 44, W - 14);
+  const rows: [number, number][][] = [];
+  const placed = marks.map((k) => {
+    const w = textW(k.label), at = px(k.x);
+    const right = k.right ? at + 4 + w <= W : at - 4 - w < 0;
+    const span: [number, number] = right ? [at + 4, at + 4 + w] : [at - 4 - w, at - 4];
+    let row = rows.findIndex((r) => r.every(([a, b]) => span[1] + 6 < a || b + 6 < span[0]));
+    if (row < 0) row = rows.push([]) - 1;
+    rows[row].push(span);
+    return { right, row };
+  });
+  const { H, m, iw, ih } = frame(W, 208 + 12 * rows.length, { l: 44, r: 14, t: 10 + 12 * rows.length, b: 26 });
   const X = lin(x0, x1, m.l, m.l + iw), Y = lin(0, max * 1.08, m.t + ih, m.t);
   const bw = Math.max(1, X(x0 + step) - X(x0) - 1);
   return (
@@ -87,7 +100,7 @@ export function Histogram({ bins, marks, step = 0.5 }: { bins: [number, number][
       {marks.map((k, i) => (
         <Fragment key={i}>
           <line x1={X(k.x)} x2={X(k.x)} y1={m.t - 4} y2={m.t + ih} stroke={k.color} strokeWidth={1.5} strokeDasharray={k.dash} />
-          <text x={X(k.x) + (k.right ? 4 : -4)} y={m.t - 8 + (i % 2) * 12} textAnchor={k.right ? "start" : "end"}>{k.label}</text>
+          <text x={X(k.x) + (placed[i].right ? 4 : -4)} y={20 + placed[i].row * 12} textAnchor={placed[i].right ? "start" : "end"}>{k.label}</text>
         </Fragment>
       ))}
       <line x1={m.l} x2={m.l + iw} y1={m.t + ih} y2={m.t + ih} stroke="var(--axis)" />

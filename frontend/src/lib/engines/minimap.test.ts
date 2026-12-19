@@ -2,10 +2,13 @@
 // setTheme, destroy) reaches the map, survives a new style, and leaves nothing behind.
 import { vi } from "vitest";
 import { createMiniMap, regionEdge } from "./minimap";
+import { setLanguage } from "../i18n";
 
 type Handler = (arg?: unknown) => void;
 class FakeMap {
   static last: FakeMap;
+  static hold = false;   // the style stays loading until the test fires style.load
+  static fail = false;   // the constructor throws, as MapLibre does without a WebGL context
   handlers: Record<string, Handler[]> = {};
   sources: Record<string, { data?: unknown; setData: (d: unknown) => void }> = {};
   layers: { id: string }[] = [];
@@ -15,11 +18,15 @@ class FakeMap {
   fitBounds = vi.fn(); jumpTo = vi.fn(); easeTo = vi.fn(); zoomIn = vi.fn(); zoomOut = vi.fn(); resize = vi.fn(); remove = vi.fn();
   setStyle = vi.fn((style: { layers: { id: string }[] }) => { this.load(style); });
   queryRenderedFeatures = vi.fn((): unknown[] => []);
-  constructor(public options: { style: { layers: { id: string }[] } }) { FakeMap.last = this; this.load(options.style); }
+  constructor(public options: { style: { layers: { id: string }[] }; locale?: Record<string, string> }) {
+    if (FakeMap.fail) throw new Error("Failed to initialize WebGL");
+    FakeMap.last = this;
+    this.load(options.style);
+  }
   load(style: { layers: { id: string }[] }) {
     this.sources = {};
     this.layers = [...style.layers];
-    queueMicrotask(() => this.fire("style.load"));
+    if (!FakeMap.hold) queueMicrotask(() => this.fire("style.load"));
   }
   on(ev: string, fn: Handler) { (this.handlers[ev] ||= []).push(fn); return this; }
   once(ev: string, fn: Handler) { const once = (a?: unknown) => { this.handlers[ev] = this.handlers[ev].filter((h) => h !== once); fn(a); }; return this.on(ev, once); }
@@ -54,7 +61,7 @@ beforeEach(() => {
   (window as unknown as { maplibregl: unknown }).maplibregl = { Map: FakeMap };
   vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));   // no vector basemap
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); FakeMap.hold = FakeMap.fail = false; setLanguage("en", {}); });
 
 test("the handle draws groups, frames the region, follows the theme and cleans up", async () => {
   const container = host();
@@ -133,4 +140,39 @@ test("the region's edge is its outline, else its analysis disc", () => {
   const disc = regionEdge(region)[0];
   expect(disc.path).toHaveLength(65);
   expect(disc.path[0][0]).toBeCloseTo(50.85 + 20 / 111, 3);
+});
+
+test("the map's canvas is named in the page language", async () => {
+  setLanguage("fr", { Map: "Carte" });
+  const map = createMiniMap(host(), { region });
+  await map.ready;
+  expect(FakeMap.last.options.locale?.["Map.Title"]).toBe("Carte");
+  map.destroy();
+});
+
+test("a map that cannot be built once the library is in says so", async () => {
+  FakeMap.fail = true;
+  const onError = vi.fn();
+  const quiet = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const map = createMiniMap(host(), { region, onError });
+  await map.ready;
+  expect(onError).toHaveBeenCalled();
+  quiet.mockRestore();
+  map.destroy();
+});
+
+test("destroyed while a new theme loads, the map draws nothing more", async () => {
+  const map = createMiniMap(host(), { region });
+  map.set("sites", [{ type: "point", lat: 50.8, lon: 4.3 }]);
+  await map.ready;
+  await flush();
+  const fake = FakeMap.last;
+  FakeMap.hold = true;
+  const restyled = map.setTheme();
+  map.destroy();
+  const added = vi.spyOn(fake, "addSource");
+  fake.fire("style.load");
+  await restyled;
+  map.set("sites", [{ type: "point", lat: 50.9, lon: 4.4 }]);
+  expect(added).not.toHaveBeenCalled();
 });

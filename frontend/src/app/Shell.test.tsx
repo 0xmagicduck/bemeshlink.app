@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Shell } from "./Shell";
 import { RouteProvider } from "./route";
@@ -37,4 +37,61 @@ test("Simple mode lists its destinations, Expert its four families", async () =>
   await userEvent.click(screen.getByRole("radio", { name: "Expert" }));
   expect(within(nav).getByRole("link", { name: "Packets" })).toBeInTheDocument();
   expect(within(nav).getByText("Traffic")).toBeInTheDocument();
+});
+
+// was test_render_embeds_view_families_and_repeater_watch (the watch: app/pwa.test.tsx)
+test("Expert groups its views in families, in the page language", async () => {
+  const { setLanguage } = await import("@/lib/i18n");
+  const fr = (await import("../../../meshinsight/web/fr.json")).default;
+  setLanguage("fr", fr);
+  document.documentElement.dataset.mode = "expert";
+  try {
+    renderShell();
+    const nav = screen.getByRole("navigation", { name: "Vues du tableau de bord" });
+    const traffic = within(nav).getByText("Trafic").parentElement!;
+    expect(within(traffic).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["#packets", "#traffic", "#observers"]);
+    expect(within(traffic).getByRole("link", { name: "Paquets" })).toBeInTheDocument();
+  } finally {
+    setLanguage("en", {});
+    document.documentElement.dataset.mode = "simple";
+  }
+});
+
+test("the Expert notice leaves after 9 s, as the old one did", async () => {
+  const { vi } = await import("vitest");
+  const { act } = await import("@testing-library/react");
+  document.documentElement.dataset.mode = "simple";
+  history.replaceState(null, "", "#packets");
+  // motion's own frames need real timers: catch the notice's timer and run it by hand
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  try {
+    renderShell();
+    expect(screen.getByRole("button", { name: "Back to Simple mode" })).toBeInTheDocument();
+    const call = timers.mock.calls.find(([, ms]) => ms === 9000);
+    expect(call).toBeDefined();
+    act(() => { (call![0] as () => void)(); });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Back to Simple mode" })).toBeNull());
+  } finally {
+    timers.mockRestore();
+    history.replaceState(null, "", "#");
+    document.documentElement.dataset.mode = "simple";
+  }
+});
+
+test("the Expert strip brings the current view into sight when the view changes, not on every render", async () => {
+  const { vi } = await import("vitest");
+  const spy = vi.spyOn(Element.prototype, "scrollIntoView");
+  document.documentElement.dataset.mode = "expert";
+  try {
+    renderShell();
+    const first = spy.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: /theme/ }));   // a re-render, same view
+    expect(spy.mock.calls.length).toBe(first);
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Expert views" })).getByRole("link", { name: "Packets" }));
+    expect(spy.mock.calls.length).toBe(first + 1);
+  } finally {
+    spy.mockRestore();
+    document.documentElement.dataset.mode = "simple";
+    history.replaceState(null, "", "#");
+  }
 });

@@ -1,5 +1,6 @@
 // Parity with the old charts: the same inputs give the same ticks, labels and data table as
 // meshinsight/web/js/10-charts.js (src/test/legacy-charts.json was written by running it under jsdom).
+import { vi } from "vitest";
 import { render } from "@testing-library/react";
 import { setLanguage } from "@/lib/i18n";
 import { fmt, pct } from "@/lib/format";
@@ -78,4 +79,28 @@ test("sparkline draws the same polyline, named when given a label", () => {
   expect(container.querySelector("polyline")!.getAttribute("points")).toBe(legacyPoints);
   expect(container.querySelector("svg")).toHaveAttribute("aria-label", "Relays per day");
   expect(render(<Sparkline values={[]} />).container.innerHTML).toBe("");
+});
+
+// ≈ 6.5 px a character at the charts' 10.5 px mono figures (tokens.css .chart svg text)
+const extent = (t: Element) => {
+  const x = Number(t.getAttribute("x")), w = (t.textContent || "").length * 6.5, a = t.getAttribute("text-anchor");
+  return a === "end" ? [x - w, x] : a === "middle" ? [x - w / 2, x + w / 2] : [x, x + w];
+};
+
+test("the left margin fits the longest tick label (no clipped \"10,000 s\")", () => {
+  const { container } = render(<LineChart x={[0, 1, 2]} series={[{ name: "Airtime", values: [0, 5000, 10000], color: "var(--s1)" }]}
+    fmtX={fx} fmtY={(v) => `${fmt(v, 0)} s`} />);
+  const tick = [...container.querySelectorAll("svg text")].find((t) => t.textContent === "10,000 s")!;
+  expect(extent(tick)[0]).toBeGreaterThanOrEqual(0);
+});
+
+test("date labels on the x axis never overlap at 540 px", () => {
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(540);
+  const xs = Array.from({ length: 40 }, (_, i) => 1797590061 + i * 3600);
+  const { container } = render(<LineChart x={xs} series={[{ name: "Score", values: xs.map((_, i) => 60 + (i % 5)), color: "var(--s1)" }]}
+    fmtX={() => "18/12, 11:40"} yMin={0} yMaxFixed={100} />);
+  width.mockRestore();
+  const labels = [...container.querySelectorAll("svg text")].filter((t) => t.textContent === "18/12, 11:40").map(extent);
+  expect(labels.length).toBeGreaterThanOrEqual(2);
+  for (let i = 1; i < labels.length; i++) expect(labels[i][0]).toBeGreaterThan(labels[i - 1][1]);
 });

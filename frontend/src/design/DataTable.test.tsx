@@ -69,3 +69,18 @@ test("5,000 rows draw only a window of them, and say how many there are", () => 
   expect(table).toHaveAttribute("aria-rowcount", "5001");
   expect(drawn[0]).toHaveAttribute("aria-rowindex", "2");
 });
+
+test("a long list sizes its scroll from the rows as drawn (a packet row on a phone is ~80 px, not 33)", () => {
+  for (const side of ["client", "offset"] as const) {
+    vi.spyOn(HTMLElement.prototype, `${side}Height`, "get").mockReturnValue(640);
+    vi.spyOn(HTMLElement.prototype, `${side}Width`, "get").mockReturnValue(390);
+  }
+  vi.spyOn(HTMLTableRowElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 80, width: 390 } as DOMRect);
+  const many = Array.from({ length: 5000 }, (_, i) => ({ pk: `k${i}`, name: `Node ${i}`, km: i }));
+  render(<DataTable label="Packets" columns={columns} data={many} rowKey={(r) => r.pk} virtual />);
+  const table = screen.getByRole("table", { name: "Packets" });
+  const drawn = within(table).getAllByRole("row").filter((r) => Number(r.getAttribute("aria-rowindex")) > 1);
+  const last = Number(drawn.at(-1)!.getAttribute("aria-rowindex")) - 2;
+  const spacer = table.querySelector("tbody > tr[aria-hidden]:last-of-type td") as HTMLElement;
+  expect(parseFloat(spacer.style.height)).toBe((5000 - last - 1) * 80);
+});
