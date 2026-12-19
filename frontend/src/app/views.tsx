@@ -9,6 +9,10 @@ import { Packets } from "@/views/packets/Packets";
 import { Quality } from "@/views/quality/Quality";
 import { Traffic } from "@/views/traffic/Traffic";
 import { Validation } from "@/views/validation/Validation";
+import { Join } from "@/views/join/Join";
+import { Heard } from "@/views/heard/Heard";
+import { Help } from "@/views/help/Help";
+import { Regions } from "@/views/regions/Regions";
 import {
   Activity, ArrowLeftRight, Crosshair, Eye, House, LayoutGrid, LifeBuoy, Map as MapIcon, MapPin,
   Package, RadioTower, ShieldCheck, UserPlus, Waypoints, type LucideIcon,
@@ -65,6 +69,10 @@ const PORTED: Partial<Record<ViewId, React.ComponentType>> = {
   quality: Quality,
   validation: Validation,
   packets: Packets,
+  join: Join,
+  heard: Heard,
+  help: Help,
+  regions: Regions,
 };
 
 const pending = new Map<ViewId, React.ComponentType>();

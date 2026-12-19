@@ -12,7 +12,7 @@ import { TipRow } from "@/design/Tip";
 import { BarsH, LineChart } from "@/design/charts";
 import { CLOCK_ORDER, ClockCell, fmtOffset } from "@/design/ClockCell";
 import type { Clock } from "@/lib/report";
-import { PrefixOverview, type Prefixes } from "./PrefixOverview";
+import { PrefixOverview } from "@/views/prefixes/Prefixes";
 
 type Reliability = { confidence: number; accuracy: number; n: number };
 type Check = { ok: boolean; packets: number; hops: number; ambiguous_share: number; accuracy_map: number; accuracy_legacy: number;
@@ -162,7 +162,7 @@ export function Quality({ report = REPORT }: { report?: Report }) {
       <Section title={tr("Hash collisions near the region")}>
         <CollisionTable C={report.collisions as Collisions | undefined} radius={meta.region.radius_km || 0} />
       </Section>
-      <PrefixOverview X={report.prefixes as Prefixes | undefined} nodes={report.nodes} />
+      <PrefixOverview report={report} />
       <Section title={tr("Repeater clocks")}><ClockTable CK={report.clock as Clocks | undefined} /></Section>
     </ViewPage>
   );

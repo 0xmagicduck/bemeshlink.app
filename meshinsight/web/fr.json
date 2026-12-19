@@ -1176,5 +1176,9 @@
   "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} suit en direct le réseau MeshCore belge : des messages texte sans internet ni réseau mobile, relayés par les répéteurs LoRa de bénévoles.",
   "Not in this snapshot.": "Absent de cet instantané.",
   "Prospective scores": "Scores prospectifs",
-  "{0}× reboot": "{0}× redémarrage"
+  "{0}× reboot": "{0}× redémarrage",
+  "Area detail": "Détail de la zone",
+  "Health pillars": "Piliers de la santé",
+  "The method is not included in this copy of the page.": "La méthode n’est pas incluse dans cette copie de la page.",
+  "The radio settings are not in this snapshot yet.": "Les réglages radio ne figurent pas encore dans cet instantané."
 }
