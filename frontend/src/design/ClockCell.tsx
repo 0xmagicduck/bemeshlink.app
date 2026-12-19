@@ -9,7 +9,10 @@ const COLOR: Record<string, string> = { ok: "--good", drift: "--warning", wrong:
 export const clockLabel = (category: string) =>
   ({ ok: tr("ok"), drift: tr("drift"), wrong: tr("wrong"), reset: tr("reset at reboot"), unset: tr("never set") } as Record<string, string>)[category] ?? category;
 
-function fmtOffset(s: number | null | undefined) {
+/** Categories in their sort order, best first. */
+export const CLOCK_ORDER = ["ok", "drift", "reset", "wrong", "unset"];
+
+export function fmtOffset(s: number | null | undefined) {
   if (s === null || s === undefined) return "—";
   const a = Math.abs(s), side = s > 0 ? tr("ahead") : tr("behind");
   if (a >= 365 * 86400) return `${fmt(a / 86400 / 365, 1)}${tr(" y")} ${side}`;
@@ -25,7 +28,7 @@ export function clockTitle(c: Clock) {
   return tr`Median of its last adverts: ${fmtOffset(c.offset_s)}${c.drift_s_day !== null && c.drift_s_day !== undefined ? ` · drift ${fmtS(c.drift_s_day, 1)} s/day` : ""}`;
 }
 
-export function ClockCell({ clock: c }: { clock: Clock | null }) {
+export function ClockCell({ clock: c }: { clock: Clock | null | undefined }) {
   if (!c) return <span className="text-ink-2" title={tr("No signed advert in the last 7 days")}>—</span>;
   const color = COLOR[c.category] || "--idle";
   const text = c.category === "drift" || c.category === "wrong" ? fmtOffset(c.offset_s) : clockLabel(c.category);

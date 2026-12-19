@@ -4,6 +4,11 @@ import { Home } from "@/views/home/Home";
 import { MapView } from "@/views/map/MapView";
 import { WardriveView } from "@/views/wardrive/Wardrive";
 import { Repeaters } from "@/views/repeaters/Repeaters";
+import { Observers } from "@/views/observers/Observers";
+import { Packets } from "@/views/packets/Packets";
+import { Quality } from "@/views/quality/Quality";
+import { Traffic } from "@/views/traffic/Traffic";
+import { Validation } from "@/views/validation/Validation";
 import {
   Activity, ArrowLeftRight, Crosshair, Eye, House, LayoutGrid, LifeBuoy, Map as MapIcon, MapPin,
   Package, RadioTower, ShieldCheck, UserPlus, Waypoints, type LucideIcon,
@@ -55,6 +60,11 @@ const PORTED: Partial<Record<ViewId, React.ComponentType>> = {
   map: MapView,
   wardrive: WardriveView,
   repeaters: Repeaters,
+  traffic: Traffic,
+  observers: Observers,
+  quality: Quality,
+  validation: Validation,
+  packets: Packets,
 };
 
 const pending = new Map<ViewId, React.ComponentType>();

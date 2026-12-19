@@ -1174,5 +1174,7 @@
   "This view is being rebuilt.": "Cette vue est en cours de refonte.",
   "This browser cannot draw the map (WebGL is off).": "Ce navigateur ne peut pas dessiner la carte (WebGL est désactivé).",
   "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} suit en direct le réseau MeshCore belge : des messages texte sans internet ni réseau mobile, relayés par les répéteurs LoRa de bénévoles.",
+  "Not in this snapshot.": "Absent de cet instantané.",
+  "Prospective scores": "Scores prospectifs",
   "{0}× reboot": "{0}× redémarrage"
 }
