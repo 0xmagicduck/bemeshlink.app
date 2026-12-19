@@ -96,6 +96,8 @@ export function Repeaters({ report = REPORT }: { report?: Report }) {
   // stays in this browser, out of the address
   const [near, setNear] = useState<Near | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // the box keeps what is typed (a space included), the address keeps it trimmed
+  const [text, setText] = useState(P.q || "");
   const nodes = report.nodes as Repeater[];
 
   const hidden = new Set((P.hide || "").split(",").filter((x) => x in SEVERITY));
@@ -137,7 +139,7 @@ export function Repeaters({ report = REPORT }: { report?: Report }) {
     <ViewPage title={tr("Repeaters")}>
       <div className="grid gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <input type="search" value={P.q || ""} onChange={(e) => setParams({ q: e.target.value.trim() })}
+          <input type="search" value={text} onChange={(e) => { setText(e.target.value); setParams({ q: e.target.value.trim() }); }}
             placeholder={tr("Filter by name or key prefix…")} aria-label={tr("Filter repeaters")} className={cn(control, "min-w-0 flex-1 sm:max-w-xs")} />
           {expert && (
             <select aria-label={tr("Scope")} value={scope} onChange={(e) => setParams({ scope: e.target.value === "all" ? "all" : "" })} className={control}>

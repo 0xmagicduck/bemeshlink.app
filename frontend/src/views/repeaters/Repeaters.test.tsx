@@ -106,3 +106,12 @@ test("5,000 repeaters stay a virtual list", () => {
   expect(rows().filter((row) => row.getAttribute("aria-rowindex")).length).toBeLessThan(80);
   vi.restoreAllMocks();
 });
+
+test("the filter takes a name with a space, typed key by key", async () => {
+  open("#repeaters");
+  const box = screen.getByRole("searchbox", { name: "Filter repeaters" });
+  await userEvent.type(box, "Roeselare OBS2");
+  expect(box).toHaveValue("Roeselare OBS2");
+  expect(names()).toEqual(["Roeselare OBS2"]);
+  expect(location.hash).toBe("#repeaters?q=Roeselare+OBS2");
+});
