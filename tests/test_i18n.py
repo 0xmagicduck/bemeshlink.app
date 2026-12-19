@@ -1,8 +1,9 @@
 """Every dashboard string has a French translation, and fr.json holds no dead keys; nl.json has the same keys.
 
-The dashboard translates with tr("text"), tr('text') and tr`text ${value}`: a template's key is its
-literal parts joined with {0}, {1}…; markup is translated piece by piece (the text between tags and
-title/aria-label values). The page template (web/index.html) is translated the same way by render.py.
+The dashboard (frontend/src: TypeScript, TSX and the plain-JS logic modules) translates with tr("text"),
+tr('text') and tr`text ${value}`: a template's key is its literal parts joined with {0}, {1}…; markup is
+translated piece by piece (the text between tags and title/aria-label values). The page template
+(frontend/index.html, compiled to web/app/index.html) is translated by render.py the same way.
 """
 import html
 import json
@@ -113,9 +114,7 @@ def needed(kind, key, parts):
 
 
 def template_texts():
-    # the old template stays until every view it lays out is ported to React (its texts are their keys)
-    pages = [FRONTEND / "index.html", *[p for p in [WEB / "index.html"] if p.exists()]]
-    page = "\n".join(p.read_text(encoding="utf-8") for p in pages)
+    page = (FRONTEND / "index.html").read_text(encoding="utf-8")
     page = re.sub(r"<script>.*?</script>", "", page, flags=re.S)
     texts = [html.unescape(t.strip()) for t in re.findall(r">([^<>]+)<", page)]
     texts += [html.unescape(t) for t in re.findall(
@@ -125,10 +124,9 @@ def template_texts():
 
 
 def dashboard_sources():
-    """The React app's sources (tests excluded) and the old modules still waiting to be ported."""
+    """The React app's sources, tests excluded."""
     paths = [p for p in sorted((FRONTEND / "src").rglob("*")) if p.suffix in (".ts", ".tsx", ".js")
              and not p.name.endswith((".test.ts", ".test.tsx")) and "test" not in p.parts]
-    paths += sorted((WEB / "js").glob("*.js"))
     return "\n".join(p.read_text(encoding="utf-8") for p in paths)
 
 

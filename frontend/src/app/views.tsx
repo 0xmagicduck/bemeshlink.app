@@ -1,5 +1,4 @@
-// Every view of the dashboard: its label, icon and place in the navigation. Views not yet ported to
-// React show <Pending> (phases 3–5 of docs/superpowers/specs/2026-12-19-frontend-react-design.md).
+// Every view of the dashboard: its label, icon, place in the navigation and component.
 import { Home } from "@/views/home/Home";
 import { MapView } from "@/views/map/MapView";
 import { WardriveView } from "@/views/wardrive/Wardrive";
@@ -21,7 +20,6 @@ import {
   Package, RadioTower, ShieldCheck, UserPlus, Waypoints, type LucideIcon,
 } from "lucide-react";
 import type { ViewId } from "./route";
-import { Pending } from "./Pending";
 import { tr } from "@/lib/i18n";
 
 type View = { label: () => string; icon: LucideIcon };
@@ -61,9 +59,9 @@ export const EXPERT_FAMILIES: { label: () => string; views: ViewId[] }[] = [
   { label: () => tr("Data"), views: ["quality", "help"] },
 ];
 
-// One line per ported view; Simple "overview" is the home, an Expert "overview" entry is the Expert overview.
+// One line per view; Simple "overview" is the home, the "overview" entry is the Expert overview.
 // (No lazy(): the page is a single file, splitting buys nothing.)
-const PORTED: Partial<Record<ViewId, React.ComponentType>> = {
+const VIEW_COMPONENTS: Record<ViewId, React.ComponentType> = {
   map: MapView,
   wardrive: WardriveView,
   repeaters: Repeaters,
@@ -81,13 +79,8 @@ const PORTED: Partial<Record<ViewId, React.ComponentType>> = {
   planner: Planner,
 };
 
-const pending = new Map<ViewId, React.ComponentType>();
-
 /** The component drawing a view in a mode; stable per view so React never remounts it needlessly. */
 export function viewComponent(view: ViewId, mode: "simple" | "expert"): React.ComponentType | null {
   if (view === "overview" && mode === "simple") return Home;
-  const ported = PORTED[view];
-  if (ported) return ported;
-  if (!pending.has(view)) pending.set(view, () => <Pending view={view} />);
-  return pending.get(view)!;
+  return VIEW_COMPONENTS[view] ?? null;
 }

@@ -1,4 +1,4 @@
-"""The dashboard's slim view of the report (render.dashboard_view): it keeps what web/js reads and drops the rest."""
+"""The dashboard's slim view of the report (render.dashboard_view): it keeps what the React app (frontend/src) reads and drops the rest."""
 import copy
 import re
 import unittest

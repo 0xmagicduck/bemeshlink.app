@@ -62,7 +62,8 @@ HOME_LEVELS = {"ok": "Working well", "warn": "Some problems", "bad": "Badly disr
 
 def _home_first_paint(report, messages, lang):
     """The title block and findings of the home view, written into the page so they paint before the
-    report (several MB) has arrived and been parsed; 50-home.js redraws them with the same figures."""
+    report (several MB) has arrived and been parsed; the React home (frontend/src/views/home) then
+    draws them with the same figures."""
     tr = lambda text: html.escape(messages.get(text, text))
     s = report.get("summary") or {}
     level = s.get("level") if s.get("level") in HOME_LEVELS else "warn"
@@ -134,7 +135,7 @@ def _languages(lang):
     return [{"code": code, "href": page, "label": name} for code, (name, page, _) in LANGUAGES.items() if code != lang]
 
 
-# Report fields the dashboard script (web/js) never reads; report.json keeps them for the API, MCP and downloads.
+# Report fields the dashboard (frontend/src) never reads; report.json keeps them for the API, MCP and downloads.
 UNREAD = {"nodes": ("days7", "adverts_seen", "own_tx_24h", "sig_bad", "known7_h", "location_estimate"),
           "edges": ("prediction_source", "last_h")}
 SHOWN = 200  # rows the validation view lists per table: the lists are already sorted and it shows their head
@@ -308,7 +309,6 @@ def render_api(lang="fr", origin="", brand="BeMeshLink"):
         "__ICON__": icon_uri(),
         "__THEME_CSS__": theme_css(),
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__CSS__": (WEB / "style.css").read_text(encoding="utf-8"),
         "__API_CSS__": (WEB / "api.css").read_text(encoding="utf-8"),
         "__API_JS__": (WEB / "api.js").read_text(encoding="utf-8"),
     }
