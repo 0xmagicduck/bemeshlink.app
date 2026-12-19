@@ -2,6 +2,7 @@
 // in tests/test_summary.py) and a stripped copy with no summary, areas, coverage or links.
 import type { Report } from "@/lib/report";
 import home from "./home-report.json";
+import expert from "./expert-report.json";
 
 export const fullReport = () => structuredClone(home) as unknown as Report;
 
@@ -11,5 +12,21 @@ export function strippedReport(): Report {
   delete r.areas;
   delete r.coverage;
   r.edges = [];
+  return r as unknown as Report;
+}
+
+// The Expert data sections (traffic, observers, quality, validation…) cut from a production report
+// (data/prod, 2026-12-18): a few rows per list, the nodes they name.
+
+export const expertReport = () => ({ ...fullReport(), ...structuredClone(expert) }) as unknown as Report;
+
+/** A small regional instance or a fresh store: none of the Expert data sections. */
+export function bareReport(): Report {
+  const r = expertReport() as unknown as Record<string, unknown>;
+  for (const k of ["traffic", "quality", "validation", "collisions", "clock", "delivery", "airtime_accounting", "link_margins", "models", "prefixes", "signal"]) delete r[k];
+  r.observers = [];
+  const meta = r.meta as Record<string, unknown>;
+  meta.sources = [];
+  delete meta.receptions_excluded;
   return r as unknown as Report;
 }

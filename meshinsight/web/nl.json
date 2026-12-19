@@ -1173,5 +1173,8 @@
   "Main destinations": "Hoofdbestemmingen",
   "This view is being rebuilt.": "Deze weergave wordt opnieuw opgebouwd.",
   "This browser cannot draw the map (WebGL is off).": "Deze browser kan de kaart niet tekenen (WebGL staat uit).",
-  "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} volgt het Belgische MeshCore-netwerk live: tekstberichten zonder internet of mobiel netwerk, doorgegeven door LoRa-repeaters van vrijwilligers."
+  "{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers’ LoRa repeaters.": "{0} volgt het Belgische MeshCore-netwerk live: tekstberichten zonder internet of mobiel netwerk, doorgegeven door LoRa-repeaters van vrijwilligers.",
+  "Not in this snapshot.": "Niet in deze momentopname.",
+  "Prospective scores": "Prospectieve scores",
+  "{0}× reboot": "{0}× herstart"
 }

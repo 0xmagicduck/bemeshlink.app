@@ -132,7 +132,7 @@ def _languages(lang):
 # Report fields the dashboard script (web/js) never reads; report.json keeps them for the API, MCP and downloads.
 UNREAD = {"nodes": ("days7", "adverts_seen", "own_tx_24h", "sig_bad", "known7_h", "location_estimate"),
           "edges": ("prediction_source", "last_h")}
-SHOWN = 200  # rows 68-assurance.js lists per table: the lists are already sorted and it shows their head
+SHOWN = 200  # rows the validation view lists per table: the lists are already sorted and it shows their head
 # section: (lists capped to SHOWN, keys dropped)
 SECTION_TRIM = {"delivery": (("links", "emitters"), ("paths",)), "airtime_accounting": (("repeaters",), ()),
                 "link_margins": (("links",), ()), "evidence_layers": ((), ("declared",))}
