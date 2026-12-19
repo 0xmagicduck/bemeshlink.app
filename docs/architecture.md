@@ -98,7 +98,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 |---|---|
 | `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
-| `render.py` | Page HTML autonome : remplace `__JS__`, `__DATA__`, `__CSS__`, `__LEAFLET_JS__`… dans `web/index.html`. `__DATA__` reçoit `dashboard_view(report)`, le rapport réduit à ce que lit le tableau de bord, aussi publié en `dashboard.json` |
+| `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`, `__ATLAS_JS__`… dans la page compilée `web/app/index.html`. `__DATA__` reçoit `dashboard_view(report)`, le rapport réduit à ce que lit le tableau de bord, aussi publié en `dashboard.json` |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
@@ -127,28 +127,38 @@ Le rapport `nodes[].location_estimate` donne le statut et, selon les données di
 ## Le tableau de bord
 
 ```
-web/index.html          gabarit (__LANG__, __TITLE__, __CSS__, __JS__, __DATA__…)
-web/js/00-core.js       données, tr(), utilitaires partagés
-web/js/10-…  → 99-main.js   un module par vue, concaténés dans l'ordre des noms
-web/style.css           thèmes clair et sombre
-web/fr.json             traductions françaises (langue par défaut)
-web/nl.json             traductions néerlandaises (index.nl.html), mêmes clés que fr.json
-web/vendor/             Leaflet 1.9.4 (vérifié par empreinte SRI), MapLibre GL JS, PMTiles, atlas.js, polices
-web/sw.js, manifest*    PWA hors ligne
-web/api.*               page API
-web/belgium.*           ancien annuaire belge (directory.py), plus servi en production
-web/feedback.*          page « Idées et bugs » (servie par l’API)
-web/method.*.html       page méthodologie
-web/scan.*              page mobile du pilote « Scan de rue » (servie par l’API)
-web/scan-viewer.*       visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin
+frontend/                   application React (package.json, vite.config.ts, tsconfig, index.html)
+  src/app/                  coquille (Shell.tsx), routeur hash (route.tsx), registre des vues (views.tsx),
+                            direct (live.ts), alertes PWA (pwa.ts)
+  src/design/               jetons Chirp (tokens.css), composants restylés (ui/), graphiques (charts/),
+                            tableaux virtualisés (DataTable), chiffres animés (Figure)
+  src/views/<vue>/          une vue par dossier, avec ses tests Vitest
+  src/lib/                  données du rapport (page.ts), tr() (i18n.ts), moteurs de carte et de relief (engines/)
+  src/lib/logic/            calculs en JavaScript pur, chargés aussi par Node depuis tests/js/ :
+                            modèles, direct, « Suis-je entendu ? », surveillance PWA, client de wardriving
+meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jetons (__DATA__, __TRANSLATIONS__, __TITLE__…)
+meshinsight/web/fr.json     traductions françaises (langue par défaut)
+meshinsight/web/nl.json     traductions néerlandaises (index.nl.html), mêmes clés que fr.json
+meshinsight/web/vendor/     MapLibre GL JS, PMTiles, atlas.js (relief), polices ; Leaflet pour le visualiseur du scan
+meshinsight/web/sw.js, manifest*   PWA hors ligne
+meshinsight/web/theme.*     thème partagé des pages secondaires
+meshinsight/web/api.*       page API
+meshinsight/web/belgium.*   ancien annuaire belge (directory.py), plus servi en production
+meshinsight/web/feedback.*  page « Idées et bugs » (servie par l’API)
+meshinsight/web/method.*.html   page méthodologie
+meshinsight/web/scan.*      page mobile du pilote « Scan de rue » (servie par l’API)
+meshinsight/web/scan-viewer.*   visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin
 ```
 
-`render.py: bundle_js()` enveloppe tous les fichiers `web/js/*.js` dans une seule fonction en mode strict. Ils partagent donc la même portée, et un module peut utiliser ce qu'un module de préfixe inférieur a défini. Pour ajouter une vue :
+Vite compile `frontend/` en un seul fichier HTML (JavaScript et CSS en ligne) : `meshinsight/web/app/index.html`. Ce fichier est versionné, si bien que pip et les tests Python n'ont pas besoin de Node.js. `render.py: render()` le lit et remplace ses jetons en une passe. La tâche CI `frontend` recompile la page et échoue si le fichier versionné diffère du résultat. `frontend/src/lib/logic/` reste en JavaScript pur (ni JSX, ni TypeScript, ni React) parce que les tests Python l'exécutent sous Node.
 
-1. créez `web/js/6X-ma-vue.js` avec un préfixe qui le place après ses dépendances ;
-2. ajoutez le bouton d'onglet (`data-tab`) et sa `<section class="panel" id="tab-…">` dans `web/index.html`, puis enregistrez la vue dans `VIEWS` et `ROUTES` de `40-router.js` (et dans `EXPERT_ONLY` si elle n'existe qu'en mode Expert) ;
-3. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `web/fr.json` et `web/nl.json` ;
-4. lancez `python3 -m unittest tests.test_i18n tests.test_report_v2`, puis `analyze --out site` pour vérifier la page dans un navigateur, en thème clair et sombre.
+Pour ajouter une vue :
+
+1. créez `frontend/src/views/ma-vue/` avec le composant et son test Vitest (`MaVue.test.tsx`) ;
+2. ajoutez son identifiant à `VIEW_IDS` dans `src/app/route.tsx` (et à `EXPERT_ONLY` si elle n'existe qu'en mode Expert), puis enregistrez-la dans `VIEWS` (libellé, icône), `VIEW_COMPONENTS` et, pour une vue Expert, une famille de `EXPERT_FAMILIES` dans `src/app/views.tsx` ;
+3. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ;
+4. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html`), `npm --prefix frontend run size` (320 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
+5. vérifiez la page dans un navigateur (`analyze --out site`, puis `python3 -m http.server -d site`), en thème clair et sombre, à 1 440 et 390 px.
 
 ## Déploiements
 
@@ -160,4 +170,4 @@ Le BBS MeshCore (`bbs/`, déployé par `deploy/bbs/`) est un service à part sur
 
 ## Tests
 
-`tests/` contient un fichier par domaine (`test_resolve.py`, `test_liveness.py`, `test_radio.py`…). Il contient aussi des scénarios de bout en bout (`test_scenarios.py` : vraie panne contre panne d'observateur), les contrôles de déploiement (`test_deploy.py`) et de traduction (`test_i18n.py`). Les paquets réels servant aux tests sont dans `tests/fixtures/`. `tests/js/` contient le banc Node.js du client de wardriving.
+`tests/` contient un fichier par domaine (`test_resolve.py`, `test_liveness.py`, `test_radio.py`…). Il contient aussi des scénarios de bout en bout (`test_scenarios.py` : vraie panne contre panne d'observateur), les contrôles de déploiement (`test_deploy.py`) et de traduction (`test_i18n.py`). Les paquets réels servant aux tests sont dans `tests/fixtures/`. `tests/js/` exécute sous Node.js les modules de `frontend/src/lib/logic/` (client de wardriving, direct, surveillance PWA). Les tests du tableau de bord lui-même sont des tests Vitest, à côté de chaque composant (`npm --prefix frontend test`).

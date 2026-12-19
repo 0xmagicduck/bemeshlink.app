@@ -28,7 +28,7 @@ python3 -m http.server -d site 8000        # puis http://localhost:8000
 
 Les tuiles OpenStreetMap exigent une page servie en http(s). Ouverte directement depuis le disque (`file://`), la page fonctionne, mais la carte n'a pas de fond.
 
-Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`) s'installent à la demande, voir `pyproject.toml`. La version courante et l'historique des versions sont dans [CHANGELOG.md](CHANGELOG.md). La page embarque tout, y compris Leaflet 1.9.4 (vérifié par empreinte SRI) ; MapLibre GL JS et PMTiles (`meshinsight/web/vendor/`) sont servis à côté d'elle. Le fond de carte est un extrait vectoriel Protomaps auto-hébergé (`tiles/belgium.pmtiles`, données OpenStreetMap, construit par `scripts/build_basemap.sh`) ; sans lui, la carte charge les tuiles OpenStreetMap en ligne.
+Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`) s'installent à la demande, voir `pyproject.toml`. La version courante et l'historique des versions sont dans [CHANGELOG.md](CHANGELOG.md). Le tableau de bord est une application React compilée en une seule page (`frontend/`, voir [CONTRIBUTING.md](CONTRIBUTING.md)), qui embarque son JavaScript, ses styles, ses polices et les données ; MapLibre GL JS et PMTiles (`meshinsight/web/vendor/`) sont servis à côté d'elle. Le fond de carte est un extrait vectoriel Protomaps auto-hébergé (`tiles/belgium.pmtiles`, données OpenStreetMap, construit par `scripts/build_basemap.sh`) ; sans lui, la carte charge les tuiles OpenStreetMap en ligne.
 
 ---
 
@@ -80,9 +80,10 @@ meshinsight/
   api.py · mcp.py API JSON /api/v1 (OpenAPI 3.1, flux SSE /live), serveur MCP en lecture seule (stdio et HTTP)
   compute/        calcul communautaire : file, baux et vérification des tuiles, workers bénévoles ou de confiance, /admin
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
-  web/            index.html (gabarit de la page), js/NN-*.js (modules assemblés dans l'ordre par render.py :
-                  graphiques SVG, routeur #vue?k=v et #node=<clé>, recherche Ctrl+K), style.css (clair et sombre),
-                  fr.json (traductions, vérifiées par tests/test_i18n.py)
+  web/            app/index.html (page React compilée depuis frontend/, versionnée), fr.json et nl.json
+                  (traductions, vérifiées par tests/test_i18n.py), vendor/ (MapLibre, PMTiles, polices), pages secondaires
+frontend/         sources du tableau de bord : React 19, TypeScript, Tailwind 4, Vite (routeur #vue?k=v et #node=<clé>,
+                  recherche Ctrl+K, thèmes clair et sombre) ; src/lib/logic/ en JavaScript pur, testé aussi sous Node
 bbs/              service BBS séparé : tableau d'affichage texte sur le web et par message direct MeshCore (voir plus bas)
 tests/            décodeur sur paquets réels, RFC 8032, temps d'antenne Semtech, résolveur, graphes,
                   modèle de signal, scénarios de bout en bout (vraie panne vs panne d'observateur)
