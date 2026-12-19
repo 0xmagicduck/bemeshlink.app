@@ -131,9 +131,10 @@ class TestReportSummary(unittest.TestCase):
             self.assertRegex(page, r"<script>/\*![^<]*?\*/\s*var Atlas=")
             self.assertNotIn('<script src=', page)
             self.assertNotIn('<link rel="stylesheet"', page)
-            # every template token filled (the embedded JSON may quote tokens: translations of old templates)
-            markup = re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", page, flags=re.S)
-            self.assertEqual(set(re.findall(r"__[A-Z]+(?:_[A-Z]+)*__", markup)) - {"__REACT_DEVTOOLS_GLOBAL_HOOK__"}, set())
+            # every token of the page template is filled (libraries in the bundle have __NAMES__ of their own)
+            template = (Path(__file__).resolve().parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+            for token in set(re.findall(r"__[A-Z]+(?:_[A-Z]+)*__", template)):
+                self.assertNotIn(token, re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", page, flags=re.S))
 
     def test_home_first_paint_carries_the_summary(self):
         """The cartouche is written into the page, so its figures and findings paint before the report is parsed."""
