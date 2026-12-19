@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { DataTable, type Column } from "./DataTable";
@@ -70,7 +70,7 @@ test("5,000 rows draw only a window of them, and say how many there are", () => 
   expect(drawn[0]).toHaveAttribute("aria-rowindex", "2");
 });
 
-test("a long list sizes its scroll from the rows as drawn (a packet row on a phone is ~80 px, not 33)", () => {
+test("a long list measures its rows as drawn (a packet row on a phone is ~80 px, not 33)", () => {
   for (const side of ["client", "offset"] as const) {
     vi.spyOn(HTMLElement.prototype, `${side}Height`, "get").mockReturnValue(640);
     vi.spyOn(HTMLElement.prototype, `${side}Width`, "get").mockReturnValue(390);
@@ -80,7 +80,44 @@ test("a long list sizes its scroll from the rows as drawn (a packet row on a pho
   render(<DataTable label="Packets" columns={columns} data={many} rowKey={(r) => r.pk} virtual />);
   const table = screen.getByRole("table", { name: "Packets" });
   const drawn = within(table).getAllByRole("row").filter((r) => Number(r.getAttribute("aria-rowindex")) > 1);
-  const last = Number(drawn.at(-1)!.getAttribute("aria-rowindex")) - 2;
-  const spacer = table.querySelector("tbody > tr[aria-hidden]:last-of-type td") as HTMLElement;
-  expect(parseFloat(spacer.style.height)).toBe((5000 - last - 1) * 80);
+  // 640 px of 80 px rows and 12 rows of overscan: a 33 px estimate would draw 32 rows
+  expect(drawn.length).toBeLessThanOrEqual(640 / 80 + 12 + 1);
+  expect(drawn[0]).toHaveAttribute("data-index", "0");
+});
+
+test("rows of different heights scroll to the end without a render loop, each measured as drawn", () => {
+  for (const side of ["client", "offset"] as const) {
+    vi.spyOn(HTMLElement.prototype, `${side}Height`, "get").mockReturnValue(640);
+    vi.spyOn(HTMLElement.prototype, `${side}Width`, "get").mockReturnValue(390);
+  }
+  // a repeater's name wraps on a phone: rows are 33, 57 or 81 px tall
+  const tall = (i: number) => 33 + (i % 3) * 24;
+  vi.spyOn(HTMLTableRowElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLTableRowElement) {
+    return { height: tall(Number(this.getAttribute("aria-rowindex")) - 2), width: 390 } as DOMRect;
+  });
+  let top = 0;
+  vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(() => top);
+  // a browser reports each observed row's size once it is laid out, scrolling or not
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private report: ResizeObserverCallback) {}
+    observe(target: Element) { this.report([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+    unobserve() {}
+    disconnect() {}
+  });
+  const many = Array.from({ length: 700 }, (_, i) => ({ pk: `k${i}`, name: `Node ${i}`, km: i }));
+  render(<DataTable label="Repeaters" columns={columns} data={many} rowKey={(r) => r.pk} virtual />);
+  const table = screen.getByRole("table", { name: "Repeaters" });
+  const scroller = table.parentElement!;
+  const total = many.reduce((s, _, i) => s + tall(i), 0);
+  for (top = 0; top < total; top += 400) act(() => { scroller.dispatchEvent(new Event("scroll")); });
+  top = total - 640;
+  act(() => { scroller.dispatchEvent(new Event("scroll")); });
+  const drawn = within(table).getAllByRole("row").filter((r) => Number(r.getAttribute("aria-rowindex")) > 1);
+  expect(drawn.at(-1)).toHaveAttribute("aria-rowindex", "701");
+  expect(drawn[0]).toHaveAttribute("data-index");
+  const spacers = [...table.querySelectorAll<HTMLElement>("tbody > tr[aria-hidden] td")].map((td) => parseFloat(td.style.height));
+  const first = Number(drawn[0].getAttribute("aria-rowindex")) - 2;
+  // the space above the drawn rows is the sum of their measured heights, not a guess
+  expect(spacers[0]).toBe(many.slice(0, first).reduce((s, _, i) => s + tall(i), 0));
+  vi.unstubAllGlobals();
 });

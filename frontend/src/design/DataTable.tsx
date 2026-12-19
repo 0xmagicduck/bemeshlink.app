@@ -3,7 +3,7 @@
 // DOM, spacer rows keep the scroll height, aria-rowcount/rowindex keep the count for screen readers.
 // Sorting is the old one, not TanStack's: a new column sorts descending first, missing values stay
 // last in both directions, and the view can keep the order in the URL (sort, dir).
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { tableFeatures, useTable, type ColumnDef, type RowData } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { tr } from "@/lib/i18n";
@@ -42,7 +42,7 @@ type Props<T extends RowData> = {
 };
 
 const features = tableFeatures({});
-const ROW_H = 33;   // estimated row height: a line of text and its padding
+const ROW_H = 33;   // estimated height of a row not yet drawn: a line of text and its padding
 
 const at = (row: unknown, key: string) => (row as Record<string, unknown>)[key];
 
@@ -80,19 +80,12 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
   const rows = table.getRowModel().rows;
 
   const scroller = useRef<HTMLDivElement>(null);
-  // rows are as tall as they are drawn (a packet row wraps to ~80 px on a phone): the first one sets the estimate
-  const [rowH, setRowH] = useState(ROW_H);
-  const estimateSize = useCallback(() => rowH, [rowH]);
+  // rows are as tall as they are drawn (a packet row wraps to ~80 px on a phone): each drawn row is measured
   const virtualizer = useVirtualizer({
     count: virtual ? rows.length : 0, enabled: virtual, getScrollElement: () => scroller.current,
-    estimateSize, overscan: 12, initialRect: { width: 0, height: 640 },
+    estimateSize: () => ROW_H, measureElement: (el) => el.getBoundingClientRect().height || ROW_H,   // a hidden table measures 0
+    overscan: 12, initialRect: { width: 0, height: 640 },
   });
-  useLayoutEffect(() => {
-    if (!virtual) return;
-    const h = scroller.current?.querySelector("tbody > tr[aria-rowindex]")?.getBoundingClientRect().height;
-    if (h && Math.abs(h - rowH) > 1) setRowH(h);
-  });
-  useLayoutEffect(() => { if (virtual && rowH !== ROW_H) virtualizer.measure(); }, [virtual, rowH, virtualizer]);
   const items = virtual ? virtualizer.getVirtualItems() : null;
   const shown = items ? items.map((v) => v.index) : rows.map((_, i) => i);
   const padTop = items?.length ? items[0].start : 0;
@@ -134,7 +127,7 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
           {shown.map((i) => {
             const row = rows[i];
             return (
-              <tr key={row.id} aria-rowindex={i + 2} onClick={onRow ? (ev) => open(ev, row.id, row.original) : undefined}
+              <tr key={row.id} aria-rowindex={i + 2} data-index={items ? i : undefined} ref={items ? virtualizer.measureElement : undefined} onClick={onRow ? (ev) => open(ev, row.id, row.original) : undefined}
                 className={cn("hover:bg-surface-2", onRow && "cursor-pointer has-[[data-row-open]:focus-visible]:outline-2 has-[[data-row-open]:focus-visible]:-outline-offset-2 has-[[data-row-open]:focus-visible]:outline-ink")}>
                 {row.getAllCells().map((cell, k) => {
                   const c = columns[k];
