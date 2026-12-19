@@ -481,7 +481,7 @@ Les découvertes `DISC` avec une clé publique complète et les réceptions `RX`
 
 ### Depuis le navigateur, sans MeshMapper
 
-L'onglet *Mesurer* (*Wardriving* en mode Expert) wardrive directement depuis la page (`meshinsight/web/js/65-wardrive-live.js`), sans application ni compte, et sans dépendre d'une région meshmapper.net. La page se connecte en Web Bluetooth à la radio compagnon MeshCore (service UART Nordic `6e400001-…`) et lit la position du téléphone. Elle fonctionne dans Chrome et Edge sur Android et sur ordinateur. Safari ne gère pas le Web Bluetooth : sur iPhone, il faut le navigateur Bluefy.
+L'onglet *Mesurer* (*Wardriving* en mode Expert) wardrive directement depuis la page (`frontend/src/lib/logic/wardrive-live.js`), sans application ni compte, et sans dépendre d'une région meshmapper.net. La page se connecte en Web Bluetooth à la radio compagnon MeshCore (service UART Nordic `6e400001-…`) et lit la position du téléphone. Elle fonctionne dans Chrome et Edge sur Android et sur ordinateur. Safari ne gère pas le Web Bluetooth : sur iPhone, il faut le navigateur Bluefy.
 
 - La page ajoute le canal `#brumesh-wardrive` dans un emplacement libre de la radio, sans jamais en écraser un autre.
 - Un ping est un message `bm <jeton>` envoyé sur ce canal. Il ne contient aucune position.
