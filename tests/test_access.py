@@ -2,6 +2,7 @@ import base64
 import http.client
 import io
 import json
+import re
 import socket
 import tempfile
 import threading
@@ -14,7 +15,7 @@ from unittest.mock import patch
 from meshinsight.alerts import Push, active_alerts, alert_snapshot, failing_repeaters, watch_message
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
 from meshinsight.mcp import serve_stdio
-from meshinsight.render import render, render_404, render_api, theme_css
+from meshinsight.render import WEB, render, render_404, render_api, theme_css
 
 
 def report():
@@ -27,6 +28,15 @@ def report():
         "observers": [{"id": "test:radio", "name": "Moniteur", "region": True}],
     }
 
+
+
+def json_script(page, element_id):
+    """The JSON a page embeds in <script id=element_id type="application/json">."""
+    return json.loads(re.search(rf'<script id="{element_id}" type="application/json">(.*?)</script>', page, re.S)[1])
+
+
+def shell_of(page):
+    return json_script(page, "shell")
 
 class TestPublishedAccess(unittest.TestCase):
     def setUp(self):
@@ -246,22 +256,53 @@ class TestPublishedAccess(unittest.TestCase):
         value = report()
         value["meta"]["sources"] = []
         value["meta"]["region"]["name"] = "Example __DATA__ <script>"
-        for lang, tab, target, api_path, mcp_label in (
-            ("fr", "Vue d’ensemble", "index.en.html", "api.html", "Installer le MCP"),
-            ("nl", "Overzicht", "index.html", "api.en.html", "MCP installeren"),
-            ("en", "Overview", "index.nl.html", "api.en.html", "Install MCP"),
+        for lang, overview, target, api_path in (
+            ("fr", "Vue d’ensemble", "index.en.html", "api.html"),
+            ("nl", "Overzicht", "index.html", "api.en.html"),
+            ("en", "Overview", "index.nl.html", "api.en.html"),
         ):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
-            self.assertIn(f'<html lang="{lang}" class="atlas">', page)
-            self.assertIn(f'>{tab}</button>', page)
-            self.assertIn(f'href="{target}"', page)
-            self.assertIn(f'href="{api_path}">API</a>', page)
-            self.assertIn(f'href="{api_path}#mcp">{mcp_label}</a>', page)
+            shell = shell_of(page)
+            self.assertIn(f'<html lang="{lang}"', page)
+            self.assertEqual(shell["lang"], lang)
+            self.assertEqual(json_script(page, "translations").get("Overview", "Overview"), overview)
+            self.assertIn(target, [link["href"] for link in shell["languages"]])
+            self.assertEqual(shell["apiPage"], api_path)
+            self.assertEqual(shell["region"], "Example __DATA__ <script>")
             self.assertIn('rel="manifest"', page)
             self.assertIn('rel="icon" type="image/svg+xml"', page)
             self.assertIn("Example __DATA__ &lt;script&gt;", page)
+            self.assertNotIn("__SHELL__", page)
+
+    def test_render_tokens_stay_out_of_the_app_script(self):
+        # a token replaced inside the bundle copies its content into a JS string: the method text doubled the
+        # page, and one backtick or ${ in it would have been a syntax error blanking the dashboard
+        value = report()
+        value["meta"]["sources"] = []
+        template = (WEB / "app" / "index.html").read_text(encoding="utf-8")
+        module = re.compile(r'<script type="module"[^>]*>(.*?)</script>', re.S)
+        for lang, method_file in (("en", "method.en.html"), ("fr", "method.fr.html"), ("nl", "method.en.html")):
+            heading = re.search(r"<h3>(.*?)</h3>", (WEB / method_file).read_text(encoding="utf-8"))[1]
+            path = self.directory / f"method-{lang}.html"
+            render(value, path, lang)
+            page = path.read_text(encoding="utf-8")
+            app = module.search(page)[1]
+            self.assertEqual(app, module.search(template)[1])
+            self.assertNotIn(heading, app)
+            method = re.search(r'<template id="method-text">(.*?)</template>', page, re.S)[1]
+            self.assertIn(f"<h3>{heading}</h3>", method)
+
+    def test_react_page_sizes_from_the_browser_root_not_the_legacy_14px(self):
+        # theme.css pins html to 14px for the old pages; the React design is drawn in rem from 16px
+        value = report()
+        value["meta"]["sources"] = []
+        path = self.directory / "root.html"
+        render(value, path, "en")
+        page = path.read_text(encoding="utf-8")
+        self.assertIn("font: 14px", theme_css(font=False))
+        self.assertRegex(page, r":root\{font-size:100%\}")
 
     def test_api_reference_uses_openapi_paths_and_published_origin(self):
         english = render_api("en")
@@ -299,7 +340,7 @@ class TestPublishedAccess(unittest.TestCase):
             self.assertIn(f'<meta property="og:url" content="https://bemeshlink.app/{suffix}">', page)
             for code, path_suffix in (("fr", ""), ("nl", "nl"), ("en", "en"), ("x-default", "")):
                 self.assertIn(f'<link rel="alternate" hreflang="{code}" href="https://bemeshlink.app/{path_suffix}">', page)
-            self.assertIn(f'<a href="{page_name}">{label}</a>', page)
+            self.assertEqual(shell_of(page)["networkLink"], {"href": page_name, "label": label})
             if lang == "nl":
                 self.assertIn("<title>Mesh Belgique · Kaart en gezondheid van het MeshCore-netwerk · België</title>", page)
 
@@ -524,15 +565,6 @@ class TestPublishedAccess(unittest.TestCase):
                 value["meta"]["region"]["bbs_url"] = url
             render(value, path, "fr")
             page = path.read_text(encoding="utf-8")
-            self.assertEqual('<a href="https://bbs.example.org/" rel="noopener">BBS</a>' in page, shown, url)
-            self.assertNotIn('href="javascript:', page)
-
-    def test_render_embeds_view_families_and_repeater_watch(self):
-        value = report()
-        value["meta"]["sources"] = []
-        path = self.directory / "watched.html"
-        render(value, path, "fr")
-        page = path.read_text(encoding="utf-8")
-        self.assertIn('<a class="tab-group-label" href="#packets" tabindex="-1" aria-hidden="true">Trafic</a>', page)
-        self.assertIn("repeaterWatch", page)
-        self.assertIn("dwatch", page)
+            links = shell_of(page)["links"]
+            self.assertEqual({"href": "https://bbs.example.org/", "label": "BBS"} in links, shown, url)
+            self.assertNotIn("javascript:", json.dumps(links))

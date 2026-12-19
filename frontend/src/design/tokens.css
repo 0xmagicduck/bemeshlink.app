@@ -1,0 +1,152 @@
+/* The Chirp tokens of meshinsight/web/theme.css (inlined by render.py, light and dark) exposed to
+   Tailwind. No colour exists here that theme.css does not define. */
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant expert (&:where([data-mode="expert"], [data-mode="expert"] *));
+
+@theme inline {
+  --color-*: initial;
+  --color-page: var(--page);
+  --color-chrome: var(--chrome);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-grid: var(--grid);
+  --color-axis: var(--axis);
+  --color-good: var(--good);
+  --color-warning: var(--warning);
+  --color-serious: var(--serious);
+  --color-critical: var(--critical);
+  --color-idle: var(--idle);
+  --color-observer: var(--s3);
+  --color-sun: var(--sun);
+  --color-on-sun: var(--on-sun);
+  --color-slab: #000000;
+  --color-on-slab: #f3f5f5;
+  --color-backdrop: var(--backdrop);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-sans: var(--sans);
+  --font-key: "Chirp Key", var(--mono);
+
+  /* six sizes: label, body, lead, title, display, place */
+  --text-xs: 0.75rem;   --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;    --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;   --text-lg--line-height: 1.6rem;
+  --text-xl: 1.75rem;   --text-xl--line-height: 2.1rem;
+  --text-2xl: 2.75rem;  --text-2xl--line-height: 1.05;
+
+  --radius-sm: 4px;
+  --radius: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-full: 9999px;
+
+  --ease-chirp: cubic-bezier(0.2, 0.75, 0.3, 1);
+  --shadow-*: initial;
+}
+
+/* unlayered on purpose: beats theme.css's legacy `html { font: 14px }`, so 1rem is the browser's 16px */
+:root { font-size: 100%; }
+
+@layer base {
+  html, body { background: var(--page); color: var(--ink); }
+  body { font-family: var(--sans); font-size: 0.875rem; line-height: 1.45; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  #root { min-height: 100dvh; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  /* widths of the one variable family: the place name, titles, reading */
+  .type-place { font-stretch: 125%; font-weight: 800; letter-spacing: -0.01em; }
+  .type-title { font-stretch: 112%; font-weight: 700; }
+  .type-key { font-family: "Chirp Key", var(--mono); }
+  /* the first paint render.py writes, replaced by the app on mount */
+  .first-paint { padding: 24px 16px; max-width: 40rem; }
+  .first-paint-state { font-stretch: 112%; font-weight: 700; font-size: 1.25rem; margin: 0 0 12px; }
+  .first-paint-findings { list-style: none; padding: 0; margin: 0 0 16px; }
+  .first-paint-figures { display: flex; gap: 24px; margin: 0; }
+  .first-paint-figures dd { margin: 0; font-size: 1.75rem; font-stretch: 112%; font-weight: 700; }
+  .first-paint-figures dt { font-size: 0.75rem; color: var(--ink-2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
+}
+
+@keyframes expand { from { height: 0; opacity: 0; } to { height: var(--radix-accordion-content-height); opacity: 1; } }
+@keyframes collapse { from { height: var(--radix-accordion-content-height); opacity: 1; } to { height: 0; opacity: 0; } }
+
+/* The atlas inks (the map's own palette, as web/style.css :root.atlas had it): the engines read
+   them with getComputedStyle, so they stay plain custom properties. */
+:root {
+  --paper: #e3e7e9; --paper-2: #d3d9dc; --ink-3: #66717a; --rule: #bfc7cc; --rule-2: #76818a;
+  --green: #006b4f; --brown: #8f4700; --blue: #1c57a5; --signal: #c20f2b; --water: #c2ced6;
+  --ripple-fast: 1s; --ripple-slow: 4s;
+}
+:root[data-theme="dark"] {
+  --paper: #16191b; --paper-2: #22272a; --ink-3: #808b92; --rule: #30373b; --rule-2: #6f7a81;
+  --green: #4fd1a5; --brown: #f0a35e; --blue: #82b4f2; --signal: #ff6b7a; --water: #0d1011;
+}
+
+@layer components {
+  .atlas-stage { background: var(--paper); }
+  /* MapLibre sets .maplibregl-map relative: the stage keeps its map filling it */
+  .atlas-stage > .atlas-map { position: absolute; inset: 0; }
+  .atlas-stage.is-relief > :is(.atlas-map, .atlas-credit) { visibility: hidden; }
+  .atlas-credit { position: absolute; right: 8px; bottom: calc(var(--atlas-foot, 0px) + 6px); z-index: 2; font-size: 0.6875rem; color: var(--ink-2); }
+  .atlas-credit a { color: inherit; }
+  .engine-tip { position: absolute; top: 0; left: 0; z-index: 20; max-width: min(320px, calc(100vw - 16px)); padding: 6px 9px;
+    pointer-events: none; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); font-size: 0.75rem; }
+  .engine-tip-name { display: block; margin-bottom: 2px; font-size: 0.875rem; font-weight: 600; line-height: 1.3; }
+  .engine-tip-row { display: flex; justify-content: space-between; gap: 16px; }
+  .engine-tip-row > :last-child { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .reach-label { padding: 2px 8px; background: var(--ink); color: var(--paper); font-size: 0.75rem; white-space: nowrap; pointer-events: none; }
+  .reach-label b { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 400; }
+  .atlas-key-link { height: 0; border-top: 1.5px solid color-mix(in srgb, var(--ink-2) 60%, transparent); }
+  .atlas-key-link.bridge { border-top: 2px solid var(--signal); }
+  .atlas-key-ripple { position: relative; justify-self: center; width: 14px; height: 14px; border: 1.2px solid var(--green); border-radius: 50%; }
+  .atlas-key-ripple::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--green); }
+  .atlas-key-coverage { display: flex; height: 10px; }
+  .atlas-key-coverage i { flex: 1; }
+  .atlas-key-coverage i:nth-child(1) { background: color-mix(in srgb, var(--green) 42%, var(--paper)); }
+  .atlas-key-coverage i:nth-child(2) { background: color-mix(in srgb, var(--green) 24%, var(--paper)); }
+  .atlas-key-coverage i:nth-child(3) { background: color-mix(in srgb, var(--green) 11%, var(--paper)); }
+  /* charts (design/charts): axis text in the mono figures, grid in hairlines */
+  .chart svg text { fill: var(--ink-2); font: 400 10.5px var(--mono); font-variant-numeric: tabular-nums; }
+  .chart .grid line { stroke: var(--rule); stroke-width: 1; }
+  /* mini-maps (lib/engines/minimap.js): zoom and region controls, the two-finger hint */
+  .minimap-tools { position: absolute; top: 8px; left: 8px; z-index: 2; display: grid; border: 1px solid var(--rule-2); background: var(--paper); }
+  .minimap-tools button { display: grid; place-items: center; width: 36px; height: 36px; color: var(--ink); }
+  .minimap-tools button + button { border-top: 1px solid var(--rule); }
+  .minimap-tools button:hover { background: var(--paper-2); }
+  .minimap-tools button:focus-visible { outline-offset: -3px; }
+  @media (pointer: coarse) { .minimap-tools button { width: 44px; height: 44px; } }
+  .minimap-hint { position: absolute; inset: auto 0 40%; z-index: 3; margin: auto; width: max-content; max-width: 80%; padding: 6px 10px;
+    background: var(--ink); color: var(--paper); font-size: 0.8125rem; opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease, ease); }
+  .minimap-hint.show { opacity: 1; }
+  .relief canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+
+  /* The part of maplibre-gl.css (BSD-3-Clause, © MapLibre contributors, web/vendor/maplibre-LICENSE.txt)
+     that the atlas uses: canvas, pointer states, control corners, scale and markers. */
+  .maplibregl-map { position: relative; overflow: hidden; -webkit-tap-highlight-color: transparent; font: inherit; }
+  .maplibregl-canvas { position: absolute; left: 0; top: 0; }
+  .maplibregl-canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .maplibregl-canvas-container.maplibregl-interactive { cursor: grab; user-select: none; }
+  .maplibregl-canvas-container.maplibregl-interactive:active { cursor: grabbing; }
+  .maplibregl-canvas-container.maplibregl-touch-zoom-rotate, .maplibregl-canvas-container.maplibregl-touch-zoom-rotate .maplibregl-canvas { touch-action: pan-x pan-y; }
+  .maplibregl-canvas-container.maplibregl-touch-drag-pan, .maplibregl-canvas-container.maplibregl-touch-drag-pan .maplibregl-canvas { touch-action: pinch-zoom; }
+  .maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan,
+  .maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan .maplibregl-canvas { touch-action: none; }
+  .maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { position: absolute; z-index: 2; pointer-events: none; }
+  .maplibregl-ctrl-top-left { top: 0; left: 0; } .maplibregl-ctrl-top-right { top: 0; right: 0; }
+  .maplibregl-ctrl-bottom-left { bottom: var(--atlas-foot, 0px); left: 0; } .maplibregl-ctrl-bottom-right { right: 0; bottom: var(--atlas-foot, 0px); }
+  .maplibregl-ctrl { clear: both; pointer-events: auto; transform: translate(0, 0); }
+  .maplibregl-ctrl-bottom-left .maplibregl-ctrl { float: left; margin: 0 0 8px 8px; }
+  .maplibregl-ctrl-scale { padding: 0 4px; border: 1px solid var(--ink); border-top: 0; background: color-mix(in srgb, var(--paper) 85%, transparent);
+    color: var(--ink); font: 400 10px/1.5 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; box-sizing: border-box; }
+  .maplibregl-marker { position: absolute; top: 0; left: 0; will-change: transform; }
+  .maplibregl-boxzoom { position: absolute; top: 0; left: 0; width: 0; height: 0; border: 1px dashed var(--ink); background: color-mix(in srgb, var(--paper) 50%, transparent); }
+  .maplibregl-cooperative-gesture-screen { display: none; }
+}

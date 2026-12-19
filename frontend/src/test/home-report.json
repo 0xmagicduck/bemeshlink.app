@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "generated": 1766053800, "window_h": 24,
+    "region": { "code": "be", "name": "Belgium", "name_fr": "Belgique", "name_nl": "België", "lat": 50.5, "lon": 4.47, "radius_km": 152 },
+    "radio": { "preset": { "mhz": 869.618, "bw_khz": 62.5, "sf": 8, "cr": 8 } }
+  },
+  "summary": {
+    "level": "warn",
+    "repeaters_up": 1234, "repeaters_in_service": 1300, "repeaters_down": 3, "repeaters_uncertain": 5,
+    "coverage_people": 0.684, "coverage_share": 0.052, "relays_1h": 5678.4,
+    "areas": [
+      { "code": "be-bru", "name": "Brussels", "name_fr": "Bruxelles", "name_nl": "Brussel", "up": 51, "in_service": 54 },
+      { "code": "be-vlg", "name": "Flanders", "name_fr": "Flandre", "name_nl": "Vlaanderen", "up": 403, "in_service": 465 },
+      { "code": "be-wal", "name": "Wallonia", "name_fr": "Wallonie", "name_nl": "Wallonië", "up": 35, "in_service": 40 }
+    ],
+    "problems": [
+      { "kind": "uncertain", "severity": "warning", "simple_title": "5 repeaters are quieter than usual", "simple_title_fr": "5 répéteurs sont plus discrets que d’habitude",
+        "action": "Nothing to do yet.", "action_fr": "Rien à faire pour l’instant.", "nodes": [] },
+      { "kind": "repeaters_down", "severity": "critical", "simple_title": "3 important repeaters seem to be down", "simple_title_fr": "3 répéteurs importants semblent en panne",
+        "action": "If one is yours, check its power and antenna.", "action_fr": "Si l’un d’eux est à vous, vérifiez l’alimentation.", "nodes": ["aa11", "bb22"] }
+    ]
+  },
+  "areas": {
+    "be": { "name": "Belgium", "value": 68.6 },
+    "be-bru": { "name": "Brussels", "parent": "be", "value": 73.6 },
+    "be-vlg": { "name": "Flanders", "parent": "be", "value": 70.2 },
+    "be-wal": { "name": "Wallonia", "parent": "be", "value": null }
+  },
+  "coverage": { "ok": true },
+  "traffic": { "series": { "region_relays": [3870.58, 10776.62, 15741.02, 7659.92, 8791.12, 5678.4] } },
+  "nodes": [
+    { "pk": "aa11", "name": "Gent Noord", "status": "down", "region": "be-vlg", "lat": 51.07, "lon": 3.72 },
+    { "pk": "bb22", "name": "Leuven Oost", "status": "likely-down", "region": "be-vlg", "lat": 50.88, "lon": 4.72 }
+  ],
+  "edges": [{ "a": "aa11", "b": "bb22", "w": 4 }],
+  "observers": []
+}

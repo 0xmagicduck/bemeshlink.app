@@ -1,14 +1,15 @@
-// Regression test for the watch logic of meshinsight/web/js/86-pwa.js, run by
+// Regression test for the watch logic of frontend/src/lib/logic/pwa.js, run by
 // tests/test_watch.py: a watched repeater that just went down is reported once,
 // from the fresh poll first and from the snapshot when the poll does not know it,
 // and reported back up once when it recovers.
 import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const [, , scriptPath, failuresPath] = process.argv;
 const failures = [];
 const ok = (cond, what) => { if (!cond) failures.push(what); };
 
-const { watchTransitions } = new Function(`${fs.readFileSync(scriptPath, "utf8")}; return { watchTransitions };`)();
+const { watchTransitions } = await import(pathToFileURL(scriptPath).href);
 
 const nodes = new Map([
   ["aa", { status: "up" }],

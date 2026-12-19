@@ -1,4 +1,4 @@
-"""The browser wardriving client (web/js/65-wardrive-live.js) against a simulated companion radio,
+"""The browser wardriving client (frontend/src/lib/logic/wardrive-live.js) against a simulated companion radio,
 then its uploads through the server's public door. Needs Node.js; skipped without it."""
 
 import json
@@ -20,7 +20,7 @@ class TestWardriveLive(unittest.TestCase):
     def test_session_reaches_the_model(self):
         with tempfile.TemporaryDirectory() as tmp:
             items_path = Path(tmp) / "items.json"
-            run = subprocess.run([NODE, str(ROOT / "tests/js/wardrive_live.mjs"), str(ROOT / "meshinsight/web/js/65-wardrive-live.js"), str(items_path)],
+            run = subprocess.run([NODE, str(ROOT / "tests/js/wardrive_live.mjs"), str(ROOT / "frontend/src/lib/logic/wardrive-live.js"), str(items_path)],
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             items = json.loads(items_path.read_text())

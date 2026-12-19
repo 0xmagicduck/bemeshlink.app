@@ -35,7 +35,7 @@ Le jaune est un aplat : il porte du texte noir (bouton principal) ou se pose sur
 
 Une seule famille, Archivo, est intégrée en base64 sous le nom « Chirp ». Sa largeur variable remplace une seconde police : élargie (125 %, graisse 800) pour le nom du lieu et la marque, semi-élargie (112 %, 700) pour les titres, normale pour la lecture. Les chiffres sont tabulaires. B612 Mono (« Chirp Key ») reste réservée aux clés publiques et au code.
 
-Sur ordinateur, un bandeau noir porte la marque, les vues et les outils ; en Expert il nomme quatre familles (Réseau, Trafic, Modèles, Données) et une bande dessous liste les vues de la famille ouverte. L'accueil pose un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres à son pied.
+Un bandeau noir porte la marque, la recherche, la fraîcheur des données et les outils. À partir de 1 024 px, une colonne latérale liste les vues ; en Expert elle les range en quatre familles (Réseau, Trafic, Modèles, Données) et un repère jaune glisse jusqu'à la vue ouverte. L'accueil pose un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres à son pied.
 
 Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent par un filet d'encre. Les mouvements répondent aux actions du lecteur ou portent une donnée.
 
@@ -52,15 +52,33 @@ Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent p
 | API et MCP | Référence des routes avec paramètres dépliables. Connexion MCP accessible à côté de la référence sur grand écran et par lien direct sur téléphone. |
 | Scan de rue | Consentement avec des détails dépliables, puis prise de vue, compteur de session et suivi d’envoi. Le visualiseur privé associe la liste des parcours à la carte et ouvre les mesures de la capture. |
 
-À partir de 1 024 px, les vues du tableau de bord se trouvent dans une colonne latérale. En dessous, les onglets Expert défilent horizontalement. En mode Simple sur téléphone, les destinations principales occupent le bas de l’écran. Les indicateurs passent en rangées et le panneau d’état suit la carte à mesure que l’espace se réduit. Les tableaux larges défilent dans leur propre cadre.
+À partir de 1 024 px, les vues du tableau de bord se trouvent dans la colonne latérale. En dessous, les vues Expert défilent horizontalement dans une bande qui garde la vue ouverte visible. En mode Simple sur téléphone, les destinations principales occupent le bas de l’écran. Les indicateurs passent en rangées et le panneau d’état suit la carte à mesure que l’espace se réduit. Les tableaux larges défilent dans leur propre cadre.
 
 L’interface cible un contraste de texte d’au moins 4,5:1 et des cibles principales de 44 px sur téléphone. Le focus est visible au clavier. Les états vides et périmés gardent un libellé explicite. Le réglage de réduction des animations s’applique aux transitions. [Contraste WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Taille des cibles WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
 
-Le moteur Python intègre les styles et les scripts à chaque page. Les fonds de carte Leaflet et les données de rapport constituent les visuels de production. Les langues et variantes régionales utilisent les mêmes composants et jetons de couleur.
+Le moteur Python remplit la page compilée (`meshinsight/web/app/index.html`) avec le rapport, les traductions et les polices. Les fonds de carte vectoriels MapLibre et les données du rapport constituent les visuels de production. Les langues utilisent les mêmes composants et jetons de couleur.
+
+## Système de composants (React, 2.69)
+
+Le tableau de bord est une application React 19 compilée par Vite en une seule page. Les règles ci-dessus restent la référence ; voici où elles vivent dans `frontend/src/` :
+
+| Élément | Où | Règle |
+| --- | --- | --- |
+| Jetons | `design/tokens.css` | Les couleurs de `web/theme.css` exposées à Tailwind 4 (`@theme`). Aucune teinte hors du tableau ci-dessus ; six tailles de texte (libellé, corps, accroche, titre, affichage, lieu). |
+| Composants de base | `design/ui/` | Primitives Radix (feuille, info-bulle, popover, accordéon, bascules) restylées : rayon 4 px, filet d'encre, pas d'ombre. |
+| États | `design/StatusMark.tsx` | La forme double la couleur, comme sur la carte. |
+| Chiffres | `design/Figure.tsx` | Chiffres tabulaires ; ils glissent vers la nouvelle valeur quand le direct apporte un rapport, jamais au premier affichage. |
+| Tableaux | `design/DataTable.tsx` | TanStack Table et Virtual : tri au clavier, en-tête collant, longues listes virtualisées dans leur propre cadre. |
+| Graphiques | `design/charts/` | visx, grille et axes des jetons ; la marge gauche suit la largeur des libellés et chaque graphique expose son tableau de valeurs. |
+| Termes | `design/Term.tsx`, `Tip.tsx` | Le glossaire s'ouvre depuis le mot mesuré et annonce s'il est ouvert. |
+| Mouvement | `design/motion.ts` | Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne. Avec la réduction des animations, tout est au repos. |
+| Carte et relief | `lib/engines/` | MapLibre, minicarte et relief en JavaScript sans React, enveloppés par un composant ; ils s'arrêtent proprement quand la vue se ferme. |
+
+Une vue tient dans `views/<vue>/` et se compose de ces pièces ; une couleur, une ombre ou une durée qui n'existe pas dans les jetons n'a pas sa place dans une vue.
 
 ## Module 3D et transitions
 
-Le moteur Python intègre `web/vendor/atlas.js` dans le tableau de bord. Three.js calcule la rotation de la scène, Canvas 2D dessine les projections et Motion anime les changements de vue. Pour reconstruire le module, exécuter depuis la racine du dépôt dans un environnement avec npm :
+Le moteur Python intègre `web/vendor/atlas.js` dans le tableau de bord, où le relief de l'accueil (`lib/engines/relief.js`) l'utilise : Three.js calcule la rotation de la scène et Canvas 2D dessine les projections. Les transitions des vues React passent par `motion/react`, compilé avec l'application. Pour reconstruire le module, exécuter depuis la racine du dépôt dans un environnement avec npm :
 
 ```sh
 vendor="$PWD/meshinsight/web/vendor"
@@ -83,11 +101,11 @@ Les maquettes générées servent de référence pour la composition et la hiér
 
 | Élément comparé | Décision validée dans le navigateur |
 | --- | --- |
-| Navigation et titre | Repère bleu qui glisse dans le rail, marque en tête du rail et titre à gauche. En mode Simple sur téléphone, les destinations restent accessibles en bas de l’écran. |
+| Navigation et titre | Repère jaune qui glisse dans la colonne latérale, marque dans le bandeau noir et titre à gauche. En mode Simple sur téléphone, les destinations restent accessibles en bas de l’écran. |
 | Indicateurs et libellés | Trois mesures réelles dans la bande. La fraîcheur, le périmètre et les actions correspondent à la vue active. |
-| Carte et légende | Fond OpenStreetMap avec couche de couverture calculée, états par forme et légende séparée. Le cadrage régional s’adapte à la fenêtre et les touches Entrée et Espace ouvrent le relais sélectionné. |
+| Carte et légende | Fond vectoriel MapLibre avec couche de couverture calculée, états par forme et légende séparée. Le cadrage régional s’adapte à la fenêtre et les touches Entrée et Espace ouvrent le relais sélectionné. |
 | Diagnostic | La série de trafic et le détail relais reprennent les couleurs, la grille et les chiffres alignés. Les graphiques exposent aussi leur tableau de valeurs. |
 | Référence API et pages de scan | Les routes et le panneau MCP suivent les mêmes surfaces. Les consignes se déplient sur le téléphone. Le formulaire du visualiseur met l’action d’accès au premier plan. |
 | Répertoire belge | Les libellés et les couleurs permettent de relier Bruxelles, la Flandre et la Wallonie à leurs entrées dans le répertoire. |
 
-Le contrôle couvre 1 487 × 1 058 px sur ordinateur et 390 × 844 px en émulation mobile. Il vérifie les vues Simple et Expert, les thèmes sombre et clair, les langues, l’absence de débordement horizontal et l’ouverture des fiches, de la recherche et des couches.
+Le contrôle couvre 1 440 px sur ordinateur et 390 × 844 px en émulation mobile (captures `docs/screenshots/react-*`). Il vérifie les vues Simple et Expert, les thèmes sombre et clair, les langues, l’absence de débordement horizontal et l’ouverture des fiches, de la recherche et des couches.

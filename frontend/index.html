@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="__LANG__" data-map-assets="__MAP_ASSETS__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>__TITLE__</title>
+__CANONICAL__
+<link rel="icon" type="image/svg+xml" href="__ICON__">
+<link rel="manifest" href="__MANIFEST__">
+<link rel="apple-touch-icon" href="app-192.png">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="light dark">
+<script data-dashboard data-system>__THEME_JS__</script>
+__ALTERNATES__
+<meta name="description" content="Live map of the __REGION__ MeshCore network: repeaters, radio coverage and packet-level health corrected for observer bias">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="__BRAND__">
+<meta property="og:title" content="__TITLE__">
+<meta property="og:description" content="Live map of the __REGION__ MeshCore network: repeaters, radio coverage and packet-level health corrected for observer bias">
+<meta property="og:image" content="https://bemeshlink.app/app-512.png">
+<meta name="twitter:card" content="summary">
+__HEAD_STYLES__
+</head>
+<body>
+<div id="root"><div class="first-paint" data-level="__HOME_LEVEL__"><p class="first-paint-state">__HOME_STATE__</p><ul class="first-paint-findings">__HOME_FINDINGS__</ul><dl class="first-paint-figures"><div><dt>Repeaters in service</dt><dd>__HOME_UP__ / __HOME_IN_SERVICE__</dd></div><div><dt>Residents covered</dt><dd>__HOME_COVERAGE__</dd></div><div><dt>Relays in the last hour</dt><dd>__HOME_RELAYS__</dd></div></dl></div></div>
+<template id="method-text">__METHOD__</template>
+<script id="report" type="application/json">__DATA__</script>
+<script id="translations" type="application/json">__TRANSLATIONS__</script>
+<script id="shell" type="application/json">__SHELL__</script>
+<script>__ATLAS_JS__</script>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

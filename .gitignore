@@ -29,3 +29,5 @@ uv.lock
 _bmad/
 _bmad-output/
 skills-lock.json
+.superpowers/
+frontend/node_modules/

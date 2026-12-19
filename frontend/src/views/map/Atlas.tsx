@@ -1,0 +1,189 @@
+// The map ground: one atlas engine for the app's lifetime, under every view (hidden behind sheet
+// views), and the radio relief over it on home when the reader picks it. Views reach both through
+// useAtlas(): camera, motion, focus and filter, and projectNode for animations that start on a node.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createAtlas, webglAvailable } from "@/lib/engines/atlas";
+import { REPORT, useReportVersion } from "@/lib/page";
+import { tr } from "@/lib/i18n";
+import { cn } from "@/design/cn";
+import { surfaceOf, useRoute } from "@/app/route";
+import { useCalm } from "@/design/motion";
+import { Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
+import { Relief, type ReliefHandle } from "./Relief";
+import { AtlasLegend } from "./AtlasLegend";
+import { Segmented } from "@/design/ui/toggle-group";
+
+type Stage = "plan" | "relief";
+type Reach = { point: [number, number]; p: number; label: string; best: { p: number; lat: number; lon: number }[] } | null;
+
+export interface AtlasHandle {
+  ready: Promise<void>;
+  show(state: { view: string; mode: string; params: Record<string, string> }): void;
+  hide(): void;
+  focus(pk: string | null): void;
+  filter(pks: Set<string> | null): void;
+  hover(pk: string | null): void;
+  center(lat: number, lon: number, zoom: number): void;
+  reach(r: Reach): void;
+  fit(animate?: boolean): void;
+  zoomIn(): void;
+  zoomOut(): void;
+  setPaused(on: boolean): void;
+  refresh(report: unknown): Promise<void>;
+  setTheme(): Promise<void>;
+  project(pk: string): { x: number; y: number } | null;
+  destroy(): void;
+}
+
+interface AtlasApi {
+  stage: Stage;
+  setStage(stage: Stage): void;
+  /** Whether the relief can be drawn at all (it needs the coverage grid). */
+  canRelief: boolean;
+  paused: boolean;
+  setPaused(on: boolean): void;
+  closer(): void;
+  farther(): void;
+  recenter(): void;
+  limits: { closer: boolean; farther: boolean };
+  /** The engine, for focus, filter, hover, center and reach; null until built or without WebGL. */
+  atlas(): AtlasHandle | null;
+  /** A repeater's point in the viewport, or null when the map does not show it. */
+  projectNode(pk: string): { x: number; y: number } | null;
+  /** Called with the point clicked on an empty part of the map view. */
+  onPoint: { current: ((lat: number, lon: number) => void) | null };
+}
+
+const AtlasContext = createContext<AtlasApi | null>(null);
+export const useAtlas = () => useContext(AtlasContext);
+
+const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const store = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
+
+export function AtlasStage({ children }: { children?: ReactNode }) {
+  const { view, mode, params, openNode } = useRoute();
+  const atlasView = surfaceOf(view, mode) === "map" ? (view === "map" ? "map" : "home") : null;
+  const [available] = useState(webglAvailable);
+  const [failed, setFailed] = useState(false);
+  const canRelief = !!(REPORT as { coverage?: { ok?: boolean } }).coverage?.ok;
+  const [stage, setStageState] = useState<Stage>(() => (canRelief && stored("mi-stage") === "relief" ? "relief" : "plan"));
+  const [paused, setPausedState] = useState(() => stored("mi-motion") === "paused");
+  const [limits, setLimits] = useState({ closer: true, farther: true });
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme);
+  const ground = useRef<HTMLDivElement>(null);
+  const engine = useRef<AtlasHandle | null>(null);
+  const relief = useRef<ReliefHandle | null>(null);
+  const onPoint = useRef<((lat: number, lon: number) => void) | null>(null);
+  const live = useRef({ openNode, paused });
+  live.current = { openNode, paused };
+
+  useEffect(() => {
+    if (!available || !ground.current) return;
+    const atlas = createAtlas(ground.current, {
+      report: REPORT, paused: live.current.paused, onNode: (pk: string) => live.current.openNode(pk),
+      onPoint: (lat: number, lon: number) => onPoint.current?.(lat, lon), onError: () => setFailed(true),
+    }) as AtlasHandle;
+    engine.current = atlas;
+    return () => { atlas.destroy(); engine.current = null; };
+  }, [available]);
+
+
+  // the inks follow the theme: the atlas restyles, the relief is drawn again (keyed below)
+  useEffect(() => {
+    let current = document.documentElement.dataset.theme;
+    const watch = new MutationObserver(() => {
+      const next = document.documentElement.dataset.theme;
+      if (next === current) return;
+      current = next;
+      engine.current?.setTheme();
+      setTheme(next);
+    });
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => watch.disconnect();
+  }, []);
+
+  useEffect(() => { engine.current?.setPaused(paused); }, [paused]);
+
+  // a newer report from the live feed: the atlas redraws its layers, the relief is drawn again (keyed below)
+  const version = useReportVersion();
+  useEffect(() => { if (version) engine.current?.refresh(REPORT); }, [version]);
+
+  const calm = useCalm();
+  const reliefShown = atlasView === "home" && stage === "relief" && canRelief;
+
+  // the relief covers the plan map: hide it so it stops drawing underneath
+  useEffect(() => {
+    const e = engine.current;
+    if (!e) return;
+    if (atlasView && !reliefShown) e.show({ view: atlasView, mode, params });
+    else e.hide();
+  }, [atlasView, reliefShown, mode, params]);
+  const setStage = useCallback((next: Stage) => { store("mi-stage", next); setStageState(next); }, []);
+  const setPaused = useCallback((on: boolean) => { store("mi-motion", on ? "paused" : "on"); setPausedState(on); }, []);
+
+  const api = useMemo<AtlasApi>(() => ({
+    stage, setStage, canRelief, paused, setPaused, onPoint,
+    limits: reliefShown ? limits : { closer: true, farther: true },
+    closer: () => (reliefShown ? relief.current && setLimits(relief.current.zoom(0.3)) : engine.current?.zoomIn()),
+    farther: () => (reliefShown ? relief.current && setLimits(relief.current.zoom(-0.3)) : engine.current?.zoomOut()),
+    recenter: () => (reliefShown ? relief.current && setLimits(relief.current.recenter()) : engine.current?.fit()),
+    atlas: () => engine.current,
+    projectNode: (pk) => {
+      const at = engine.current?.project(pk), box = ground.current?.getBoundingClientRect();
+      return at && box ? { x: box.left + at.x, y: box.top + at.y } : null;
+    },
+  }), [stage, setStage, canRelief, paused, setPaused, limits, reliefShown]);
+
+  return (
+    <AtlasContext.Provider value={api}>
+      <div ref={ground} aria-hidden={atlasView ? undefined : true}
+        className={cn("atlas-stage absolute inset-x-0 top-0 z-0 h-[calc(100dvh-3.5rem)] max-lg:h-[56dvh]", !atlasView && "invisible", reliefShown && "is-relief")}>
+        {(!available || failed) && atlasView && (
+          <p role="status" className="absolute inset-x-4 top-4 z-10 max-w-md lg:left-auto border border-ink bg-surface px-3 py-2 text-sm">
+            {available ? tr("The map library did not load.") : tr("This browser cannot draw the map (WebGL is off).")}
+          </p>
+        )}
+        {reliefShown && <Relief key={`${theme}:${version}`} report={REPORT} paused={paused} onNode={openNode} handle={relief} onLimits={setLimits} />}
+        {available && !failed && atlasView && (
+          <>
+            {!reliefShown && <AtlasLegend report={REPORT} state={{ view: atlasView, mode, params }} ripples={!calm} />}
+            <div className="absolute top-3 right-3 z-[4] flex flex-col items-end gap-2 max-lg:flex-row-reverse max-lg:items-start">
+              <AtlasTools api={api} calm={calm} />
+              {atlasView === "home" && canRelief && (
+                <Segmented label={tr("Map style")} value={stage} onChange={(v) => setStage(v as Stage)}
+                  className="bg-[var(--paper)]" options={[{ value: "plan", label: tr("Plan") }, { value: "relief", label: tr("Relief") }]} />
+              )}
+            </div>
+            {reliefShown && (
+              <p className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--atlas-foot,0px)+0.75rem)] z-[2] text-center text-xs text-ink-2 max-lg:hidden">
+                {tr("Drag to turn the relief. Tap a mast to open its repeater.")}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {children}
+    </AtlasContext.Provider>
+  );
+}
+
+const TOOL = "grid size-11 lg:size-9 place-items-center text-ink hover:bg-[var(--paper-2)] disabled:cursor-default disabled:opacity-40 focus-visible:-outline-offset-3";
+
+/** Zoom, reset and the one pause control for every animation on the map ground. */
+function AtlasTools({ api, calm }: { api: AtlasApi; calm: boolean }) {
+  const still = api.paused;
+  const motionLabel = still ? tr("Play animation") : tr("Pause animation");
+  return (
+    <div role="group" aria-label={tr("Map controls")}
+      className="grid divide-y divide-[var(--rule)] border border-[var(--rule-2)] bg-[var(--paper)] max-lg:grid-flow-col max-lg:divide-x max-lg:divide-y-0">
+      <button type="button" className={TOOL} aria-label={tr("Zoom in")} title={tr("Zoom in")} disabled={!api.limits.closer} onClick={api.closer}><Plus className="size-4" aria-hidden /></button>
+      <button type="button" className={TOOL} aria-label={tr("Zoom out")} title={tr("Zoom out")} disabled={!api.limits.farther} onClick={api.farther}><Minus className="size-4" aria-hidden /></button>
+      <button type="button" className={TOOL} aria-label={tr("Reset view")} title={tr("Reset view")} onClick={api.recenter}><RotateCcw className="size-4" aria-hidden /></button>
+      {!calm && (
+        <button type="button" className={TOOL} aria-label={motionLabel} title={motionLabel} aria-pressed={still} onClick={() => api.setPaused(!still)}>
+          {still ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
+        </button>
+      )}
+    </div>
+  );
+}

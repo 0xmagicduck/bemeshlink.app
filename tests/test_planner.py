@@ -10,6 +10,7 @@ from pathlib import Path
 from meshinsight import planner as P
 from meshinsight.population import DEFAULT, Population
 from meshinsight.terrain import Terrain
+from tests.js_models import HARNESS
 
 
 class FakePopulation:
@@ -221,17 +222,17 @@ class TestJavaScriptParity(unittest.TestCase):
                      terrain=terrain, population=crowd, evidence=[("n03", "n11")])
         sites = res['sites']['balanced'] + res['sites']['coverage'] + res['sites']['resilience']
         self.assertTrue(sites)
-        harness = (Path(__file__).resolve().parent.parent / "meshinsight" / "web" / "js" / "30-models.js").read_text(encoding="utf-8") + """
+        harness = HARNESS + """
   const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const C = planContext(input.planner, input.edges);
   console.log(JSON.stringify(input.sites.map(([lat, lon]) => planSite(C, lat, lon, input.off))));
 """
         edges = sorted({tuple(sorted((u, v))) for u, vs in adj.items() for v in vs})
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "h.js").write_text(harness, encoding="utf-8")
+            (Path(d) / "h.mjs").write_text(harness, encoding="utf-8")
             (Path(d) / "in.json").write_text(json.dumps({"planner": json.loads(json.dumps(res)), "edges": edges,
                                                          "sites": [[s['lat'], s['lon']] for s in sites], "off": 0.0}))
-            out = subprocess.run(["node", str(Path(d) / "h.js"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
+            out = subprocess.run(["node", str(Path(d) / "h.mjs"), str(Path(d) / "in.json")], capture_output=True, text=True, check=True)
         for js, py in zip(json.loads(out.stdout), sites):
             self.assertAlmostEqual(js["p_connected"], py["p_connected"], delta=2e-3)
             # published positions are rounded to about a metre, which moves a street-level knife-edge

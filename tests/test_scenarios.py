@@ -351,7 +351,7 @@ class TestScenarios(unittest.TestCase):
         self.assertNotIn("__DATA__", html)
         self.assertNotIn("__JS__", html)
         self.assertIn('id="report"', html)
-        self.assertIn("Leaflet 1.9.4", html)              # map library inlined, no external script
+        self.assertIn("vendor/maplibre-gl-", html)        # MapLibre loads from the site's own vendor/, never a CDN
         self.assertNotIn("<script src=", html)
         self.assertEqual(len(rep["score"]["history"]), 1)
 
