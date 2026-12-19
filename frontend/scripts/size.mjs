@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
-const BUDGET = 250 * 1024;
+// 320 KB: all 15 views, TanStack Table and cmdk in one page; the legacy page plus Leaflet weighed about as much
+const BUDGET = 320 * 1024;
 const page = readFileSync(new URL("../../meshinsight/web/app/index.html", import.meta.url), "utf8");
 const inline = [...page.matchAll(/<(script|style)\b[^>]*>([\s\S]*?)<\/\1>/g)]
   .map((m) => m[2]).filter((body) => !/^\s*__[A-Z_]+__\s*$/.test(body)).join("\n");
