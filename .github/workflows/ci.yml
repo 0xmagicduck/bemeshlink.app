@@ -62,13 +62,37 @@ jobs:
           /tmp/venv/bin/pip install --quiet .
           cd /tmp
           /tmp/venv/bin/meshinsight --help > /dev/null
-          /tmp/venv/bin/python -c "from meshinsight import render, __version__; assert render.bundle_js(); print('meshinsight', __version__)"
+          /tmp/venv/bin/python -c "from meshinsight import render, __version__; assert render.atlas_js() and (render.WEB / 'app' / 'index.html').is_file(); print('meshinsight', __version__)"
       - name: Versions agree
         run: |
           init=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('meshinsight/__init__.py').read())[1])")
           toml=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           echo "meshinsight/__init__.py: $init, pyproject.toml: $toml"
           test "$init" = "$toml"
+
+  # The dashboard page is built from frontend/ and committed (meshinsight/web/app/index.html), so
+  # pip and the Python jobs need no Node.js. This job checks the committed build matches the sources.
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: The committed page is the build of these sources
+        run: git diff --exit-code meshinsight/web/app/index.html
+      - run: npm run size
+        working-directory: frontend
 
   doks:
     name: DOKS chart and image
