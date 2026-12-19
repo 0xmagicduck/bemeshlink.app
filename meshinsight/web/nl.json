@@ -21,7 +21,6 @@
   "Approx. 90% range {0}–{1}": "Bereik bij ca. 90% {0}–{1}",
   "90% interval {0}–{1} · naive fit {2}": "90%-interval {0}–{1} · naïeve fit {2}",
   "95% interval": "95%-interval",
-  "<span class=\"muted\">no ({0})</span>": "<span class=\"muted\">nee ({0})</span>",
   "A single neighbour": "Eén enkele buur",
   "Above thermal + NF": "Boven thermische ruis + NF",
   "Advert only": "Alleen advert",
@@ -415,7 +414,6 @@
   "well connected,": "goed verbonden,",
   "what was not (failed attempts, saturated readings, pairs that never decoded). Black: fitted distance law. Dashed orange: the naive fit on decoded links only, flattened because weak links are never seen.": "wat niet gedecodeerd werd (mislukte pogingen, verzadigde metingen, paren die nooit gedecodeerd werden). Zwart: gefitte afstandswet. Oranje stippellijn: de naïeve fit op enkel gedecodeerde verbindingen, afgevlakt omdat zwakke verbindingen nooit gezien worden.",
   "wrong": "fout",
-  "yes <span class=\"muted\">({0})</span>": "ja <span class=\"muted\">({0})</span>",
   "{0} B": "{0} B",
   "{0} ago": "{0} geleden",
   "{0} hanging on one repeater · {1} in the main mesh · {2} km² covered": "{0} afhankelijk van één repeater · {1} in de hoofdmesh · {2} km² gedekt",
@@ -1180,5 +1178,8 @@
   "Area detail": "Details van het gebied",
   "Health pillars": "Pijlers van de gezondheid",
   "The method is not included in this copy of the page.": "De methode staat niet in deze kopie van de pagina.",
-  "The radio settings are not in this snapshot yet.": "De radio-instellingen staan nog niet in deze momentopname."
+  "The radio settings are not in this snapshot yet.": "De radio-instellingen staan nog niet in deze momentopname.",
+  "yes": "ja",
+  "no": "nee",
+  "Selected site": "Geselecteerde locatie"
 }

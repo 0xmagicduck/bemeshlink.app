@@ -13,6 +13,9 @@ import { Join } from "@/views/join/Join";
 import { Heard } from "@/views/heard/Heard";
 import { Help } from "@/views/help/Help";
 import { Regions } from "@/views/regions/Regions";
+import { Overview } from "@/views/overview/Overview";
+import { Radio } from "@/views/radio/Radio";
+import { Planner } from "@/views/planner/Planner";
 import {
   Activity, ArrowLeftRight, Crosshair, Eye, House, LayoutGrid, LifeBuoy, Map as MapIcon, MapPin,
   Package, RadioTower, ShieldCheck, UserPlus, Waypoints, type LucideIcon,
@@ -73,6 +76,9 @@ const PORTED: Partial<Record<ViewId, React.ComponentType>> = {
   heard: Heard,
   help: Help,
   regions: Regions,
+  overview: Overview,
+  radio: Radio,
+  planner: Planner,
 };
 
 const pending = new Map<ViewId, React.ComponentType>();

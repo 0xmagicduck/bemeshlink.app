@@ -5,7 +5,7 @@ import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 
 export type Pillar = {
-  key: string; name: string; weight: number; value: number | null; ci?: [number, number] | null; detail: string;
+  key: string; name: string; weight: number; value: number | null; ci?: [number, number] | null; detail: string; detail_fr?: string;
   n_eff?: number; history_share?: number | null; measured_share?: number | null;
 };
 
@@ -14,7 +14,8 @@ export const scoreBand = (v: number | null | undefined): [string, string] =>
   v == null ? [tr("No data"), "--idle"] : v >= 75 ? [tr("Healthy"), "--good"] : v >= 55 ? [tr("Degraded"), "--warning"]
     : v >= 35 ? [tr("Impaired"), "--serious"] : [tr("Critical"), "--critical"];
 
-const pillarWeight = (p: Pillar) => p.value == null ? 0 : Math.max(0, p.weight) * (p.history_share ?? p.measured_share ?? 1);
+/** A pillar's effective weight: none without a value, scaled by the share it covers. */
+export const pillarWeight = (p: Pick<Pillar, "value" | "weight" | "history_share" | "measured_share">) => p.value == null ? 0 : Math.max(0, p.weight) * (p.history_share ?? p.measured_share ?? 1);
 
 function Row({ p, share }: { p: Pillar; share: number }) {
   const [open, setOpen] = useState(false);
