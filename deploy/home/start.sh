@@ -32,6 +32,11 @@ if [ -d "$config/basemap" ]; then
     set -- "$@" --mount "type=bind,src=$config/basemap,dst=/srv/basemap,readonly"
 fi
 
+# BeMeshLink T-Deck firmware releases (deploy/home/README.md): Caddy serves them at /firmware/; without the folder, 404
+if [ -d "$config/firmware" ]; then
+    set -- "$@" --mount "type=bind,src=$config/firmware,dst=/srv/firmware,readonly"
+fi
+
 exec docker run "$@" --name brumesh-origin --network host --read-only \
     --security-opt no-new-privileges --cap-drop ALL \
     --tmpfs /srv/brumesh:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=8g \

@@ -33,6 +33,17 @@ Démarrez `BRUMESH_HOME_IMAGE=bemeshlink-home:<sha> sh deploy/home/start.sh rehe
 
 Le fond de carte vectoriel du tableau de bord se construit avec `scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap` (CLI `pmtiles` et `curl`, 100 à 200 Mo). `start.sh` monte ce répertoire en lecture seule sur `/srv/basemap`, que Caddy sert sous `/tiles/`. Il survit donc aux déploiements, contrairement au site qui vit dans un `tmpfs`. Redémarrez l’origine après la première construction pour créer le montage. Sans ce répertoire, la carte affiche les tuiles OpenStreetMap.
 
+## Firmware du T-Deck
+
+Les T-Deck BeMeshLink cherchent leurs mises à jour sur `https://bemeshlink.app/firmware/tdeck-plus/<canal>/manifest.json` (canaux `stable` et `beta`). Caddy sert ce chemin depuis `/srv/firmware` (`mesh.caddy`), que `start.sh` monte en lecture seule depuis `~/.local/share/brumesh-home/firmware`. Comme le fond de carte, ce dossier vit hors du site et survit aux déploiements. Sans lui, `/firmware/` répond 404 et les appareils affichent « Aucune version publiée ».
+
+- Créez le dossier une fois (`mkdir -p ~/.local/share/brumesh-home/firmware`), puis redémarrez l'origine pour créer le montage.
+- Publier une version : `tools/release/release.py` (dépôt `bemeshlink-tdeck`, voir `docs/RELEASES.md`) écrit `dist/firmware/tdeck-plus/<canal>/` avec l'image `bemeshlink-tdeck-plus-<version>.bin` et `manifest.json`. Copiez l'arborescence telle quelle, l'image avant le manifeste : `rsync -av dist/firmware/ ops@<serveur>:~/.local/share/brumesh-home/firmware/`. Aucun redémarrage n'est nécessaire.
+- Les images ne changent jamais (un nom par version, mises en cache un an) ; le manifeste est servi en `no-cache` pour que les appareils voient tout de suite une nouvelle version.
+- Retirer une version : remettez le manifeste précédent. Les appareils qui l'ont déjà installée la gardent (jamais de retour en arrière), les autres ne la voient plus.
+- Le serveur n'est pas une garantie d'intégrité : chaque appareil vérifie la signature Ed25519 du manifeste avec la clé publique compilée dans son firmware, puis le SHA-256 de l'image. Un manifeste ou une image modifiés sur le serveur sont refusés. La clé privée reste sur la machine qui signe les versions, jamais sur ce serveur.
+- Gardez les anciennes images quelques semaines : un appareil qui a commencé un téléchargement doit pouvoir le terminer.
+
 ## Déploiement automatique
 
 `.github/workflows/deploy.yml` se déclenche à chaque push sur `main` (et à la demande, via `workflow_dispatch`). Après la suite de tests, le job `deploy` s’exécute sur un runner GitHub auto-hébergé installé sur le serveur maison avec le libellé `brumesh-home`. Il construit l’image `home` étiquetée par le SHA, remplace le conteneur `brumesh-origin` avec `start.sh` puis exécute `python3 deploy/doks/smoke.py --home`. Le workflow échoue si ce contrôle échoue. S’il réussit, il supprime les anciennes images `bemeshlink-home` et garde les trois plus récentes pour un retour arrière.
