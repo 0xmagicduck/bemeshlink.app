@@ -25,6 +25,7 @@
 	}
 	# The vector basemap (scripts/build_basemap.sh) sits outside the site: the home origin keeps the site in a
 	# tmpfs, so a deploy would erase it there. Without the folder the dashboard draws OpenStreetMap rasters.
+	# The T-Deck's raster packs live in its device/ subfolder (scripts/build_device_tiles.sh).
 	handle_path /tiles/* {
 		root * /srv/basemap
 		file_server
