@@ -40,6 +40,12 @@ class RelayCaddyfileTest(unittest.TestCase):
         for path in MAP_ASSETS.values():
             self.assertTrue((WEB / path).is_file(), path)
 
+    def test_firmware_releases_are_served_outside_the_site(self):
+        text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
+        self.assertIn("handle_path /firmware/* {\n\t\troot * /srv/firmware", text)
+        self.assertIn("header @manifest Cache-Control no-cache", text)
+        self.assertIn("dst=/srv/firmware,readonly", (DEPLOY.parent / "home" / "start.sh").read_text(encoding="utf-8"))
+
     def test_origin_trusts_the_relay_for_the_visitor_address(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
         self.assertIn("trusted_proxies 10.77.0.1/32", text)
