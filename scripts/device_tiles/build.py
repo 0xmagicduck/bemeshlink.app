@@ -263,7 +263,7 @@ def main(argv=None):
     ap.add_argument("--renderer", default="http://127.0.0.1:8099/styles/" + STYLE + "/256/{z}/{x}/{y}.png")
     ap.add_argument("--regions", default=os.path.join(HERE, "regions.json"))
     ap.add_argument("--only", nargs="*", help="region ids to build (default: all)")
-    ap.add_argument("--bbox", help="west,south,east,north: build this box as region 'custom' instead")
+    ap.add_argument("--bbox", help="west,south,east,north: build only this box's bundles (no pack, manifest untouched)")
     ap.add_argument("--zooms", default="10-16", help="with --bbox: min-max zoom")
     ap.add_argument("--workers", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--force", action="store_true", help="render bundles that already exist again")
@@ -307,10 +307,13 @@ def main(argv=None):
                 print(f"{reg['id']} z{z}: {len(bundles)} bundles, {size / 1e6:.1f} MB", file=sys.stderr)
             entry["bundles"] = len(keys)
             entry["bytes"] = sum(v["bytes"] for v in entry["zooms"].values())
-            if not args.dry_run and not args.no_packs:
+            if not args.dry_run and not args.no_packs and not args.bbox:
                 entry["pack"] = write_pack(args.out, reg["id"], keys)
             known[reg["id"]] = entry
 
+    if args.bbox:   # a test box: bundles only, so devices never list a "Custom" zone
+        print(f"done in {time.time() - started:.0f} s (test box, manifest untouched)", file=sys.stderr)
+        return 0
     if args.dry_run:
         for r in known.values():
             print(r["id"], r.get("bundles"), file=sys.stderr)
