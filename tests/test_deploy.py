@@ -44,6 +44,8 @@ class RelayCaddyfileTest(unittest.TestCase):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
         self.assertIn("handle_path /firmware/* {\n\t\troot * /srv/firmware", text)
         self.assertIn("header @manifest Cache-Control no-cache", text)
+        # a missing image must not answer an immutable 404 (the edge cached one for 0.4.0)
+        self.assertIn("@image {\n\t\t\tpath *.bin\n\t\t\tfile\n\t\t}", text)
         self.assertIn("dst=/srv/firmware,readonly", (DEPLOY.parent / "home" / "start.sh").read_text(encoding="utf-8"))
 
     def test_origin_trusts_the_relay_for_the_visitor_address(self):
