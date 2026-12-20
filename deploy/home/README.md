@@ -33,6 +33,8 @@ Démarrez `BRUMESH_HOME_IMAGE=bemeshlink-home:<sha> sh deploy/home/start.sh rehe
 
 Le fond de carte vectoriel du tableau de bord se construit avec `scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap` (CLI `pmtiles` et `curl`, 100 à 200 Mo). `start.sh` monte ce répertoire en lecture seule sur `/srv/basemap`, que Caddy sert sous `/tiles/`. Il survit donc aux déploiements, contrairement au site qui vit dans un `tmpfs`. Redémarrez l’origine après la première construction pour créer le montage. Sans ce répertoire, la carte affiche les tuiles OpenStreetMap.
 
+Les cartes hors ligne du T-Deck (firmware BeMeshLink) se construisent ensuite avec `scripts/build_device_tiles.sh ~/.local/share/brumesh-home/basemap` (podman ou docker, `python3`). Le script lance tileserver-gl dans un conteneur, dessine les tuiles en style Chirp sombre et écrit des paquets de 4 × 4 tuiles QOI dans `basemap/device/`, avec `manifest.json` et une archive `.tar` par région (`scripts/device_tiles/regions.json`). Caddy les sert donc déjà sous `/tiles/device/`, sans nouvelle route. Une construction interrompue reprend où elle s’était arrêtée ; comptez 1 à 1,5 Go et une à deux heures sur 8 cœurs pour les quatre régions.
+
 ## Firmware du T-Deck
 
 Les T-Deck BeMeshLink cherchent leurs mises à jour sur `https://bemeshlink.app/firmware/tdeck-plus/<canal>/manifest.json` (canaux `stable` et `beta`). Caddy sert ce chemin depuis `/srv/firmware` (`mesh.caddy`), que `start.sh` monte en lecture seule depuis `~/.local/share/brumesh-home/firmware`. Comme le fond de carte, ce dossier vit hors du site et survit aux déploiements. Sans lui, `/firmware/` répond 404 et les appareils affichent « Aucune version publiée ».
