@@ -1,0 +1,5 @@
+{
+  "options": {"paths": {"root": "/data", "fonts": "base/fonts", "styles": "styles", "pmtiles": "base"}},
+  "styles": {"chirp-dark": {"style": "chirp-dark.json"}},
+  "data": {"belgium": {"pmtiles": "belgium.pmtiles"}}
+}
