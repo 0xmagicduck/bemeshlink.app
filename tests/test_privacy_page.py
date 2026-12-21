@@ -124,3 +124,11 @@ class TestPrivacyPage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrivacyLocalizedValues(unittest.TestCase):
+    def test_free_text_values_follow_the_page_language(self):
+        cfg = {**DEFAULT_CONFIG, "legal": {**DEFAULT_LEGAL, "log_retention": {"fr": "30 jours", "en": "30 days"}}}
+        self.assertEqual(privacy_values("fr", cfg)["log_retention"], "30 jours")
+        self.assertEqual(privacy_values("nl", cfg)["log_retention"], "30 days")   # missing language: English
+

@@ -469,6 +469,8 @@ def privacy_values(lang, cfg):
     legal = cfg.get("legal") or {}
     for key in DEFAULT_LEGAL:
         value = legal.get(key)
+        if isinstance(value, dict):   # free text in the page's language: {"fr": …, "nl": …, "en": …}
+            value = value.get(lang) or value.get("en")
         if key == "company_number":   # only where the publisher has one: no marker, nothing shown when unset
             values[key] = f", {COMPANY[lang]} {html.escape(str(value))}" if value else ""
         elif not value:
