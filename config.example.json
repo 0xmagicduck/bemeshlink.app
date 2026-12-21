@@ -38,5 +38,13 @@
   "node_link_template": "https://analyzer.on8ar.eu/#/nodes/{pubkey}",
   "wardrive": { "zone": { "code": "BRU", "radius_km": 200 }, "days": 30, "min_pings": 200, "apply": true },
   "weights": { "liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10 },
-  "street_scan": { "enabled": false }
+  "street_scan": { "enabled": false },
+  "legal": {
+    "controller": null,
+    "email": null,
+    "address": null,
+    "company_number": null,
+    "log_retention": null,
+    "transfers": null
+  }
 }

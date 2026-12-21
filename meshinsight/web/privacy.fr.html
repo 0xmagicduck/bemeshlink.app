@@ -1,0 +1,158 @@
+<h1 class="page-title">Vie privée et mentions légales</h1>
+<p class="pv-date">Dernière mise à jour : 21 décembre 2026. Cette page couvre bemeshlink.app et ses sous-domaines (mesh., brumesh., mqtt., s3., bbs. et les adresses régionales, qui redirigent ici) : le site, son API, l'application web installable, le BBS, l'application Android BeMeshLink et le firmware BeMeshLink pour T-Deck distribué par le site.</p>
+
+<section class="pv-brief" id="summary" aria-label="En bref">
+  <ul>
+    <li>BeMeshLink observe le réseau radio MeshCore belge à partir de ce que les radios diffusent publiquement sur les ondes.</li>
+    <li>Pas de compte pour consulter, pas de publicité, pas de mesure d'audience, pas de traceur, sur le site comme dans l'application. Le site lui-même ne dépose aucun cookie.</li>
+    <li>Le nom, la clé publique et la position qu'une radio annonce sont publics par nature. Nous en publions une partie, surtout pour les répéteurs.</li>
+    <li>Pour toute question ou demande (accès, effacement, opposition…) : {{email}}.</li>
+  </ul>
+</section>
+
+<nav aria-label="Sommaire">
+  <ul class="pv-toc">
+    <li><a href="#controller">Responsable du traitement</a></li>
+    <li><a href="#radio">Données radio MeshCore</a></li>
+    <li><a href="#site">Visite du site et de l'API</a></li>
+    <li><a href="#storage">Stockage dans le navigateur</a></li>
+    <li><a href="#app">Application Android</a></li>
+    <li><a href="#alerts">Alertes</a></li>
+    <li><a href="#wardrive">Wardriving</a></li>
+    <li><a href="#contributors">Observateurs et calculateurs</a></li>
+    <li><a href="#feedback">Idées et bugs</a></li>
+    <li><a href="#scan">Scan de rue</a></li>
+    <li><a href="#bbs">BBS</a></li>
+    <li><a href="#recipients">Prestataires et transferts</a></li>
+    <li><a href="#hosting">Hébergement et sauvegardes</a></li>
+    <li><a href="#rights">Vos droits</a></li>
+    <li><a href="#legal">Mentions légales</a></li>
+  </ul>
+</nav>
+
+<h2 id="controller">Responsable du traitement</h2>
+<p>{{controller}}, {{address}}. Contact pour toute question sur vos données : {{email}}.</p>
+<p>BeMeshLink est un projet communautaire indépendant, sans but commercial. Aucune donnée n'est vendue, louée ni utilisée pour de la publicité.</p>
+
+<h2 id="radio">Données radio MeshCore</h2>
+<p>Une radio MeshCore diffuse régulièrement une annonce en clair : sa clé publique, le nom choisi par son propriétaire, son type (compagnon, répéteur, salon, capteur), l'heure de son horloge et, si son propriétaire l'a réglée, sa position GPS. Toute personne à portée peut la recevoir : c'est le fonctionnement du protocole. Les messages, eux, sont chiffrés ; mais le canal public et les canaux « hashtag » utilisent des clés connues de tous.</p>
+<p>Des stations d'écoute (les observateurs) reçoivent ces paquets et notent, pour chaque réception, l'heure, la qualité du signal (SNR, RSSI) et le chemin de relais. BeMeshLink les reçoit de l'analyseur CoreScope d'ON8AR (<code>analyzer.on8ar.eu</code>), qui est un responsable de traitement distinct, et des observateurs reliés à notre serveur MQTT.</p>
+<dl class="pv-facts">
+  <dt>Données</dt><dd>Les paquets bruts tels qu'ils ont été émis, y compris le contenu chiffré des messages, qui n'est jamais déchiffré ; chaque réception (observateur, heure, SNR, RSSI, chemin) ; un répertoire des nœuds (clé publique, nom, type, position annoncée, dates de première et dernière annonce) ; les observateurs (identifiant, nom, position, modèle, firmware) ; des données dérivées par nœud (disponibilité, activité, liaisons radio avec leur SNR, dérive d'horloge et, pour les répéteurs, une position estimée à partir des réceptions, à moins de 3 km de la position annoncée).</dd>
+  <dt>Finalité</dt><dd>Mesurer la santé du réseau (relais en service, couverture, modèle radio, alertes de panne) et publier le tableau de bord et l'API.</dd>
+  <dt>Base légale</dt><dd>Intérêt légitime (art. 6.1.f RGPD) : documenter un réseau radio communautaire à partir de ce que ses utilisateurs diffusent eux-mêmes publiquement. Nous ne savons pas qui se cache derrière une clé : cette page tient lieu d'information (art. 14.5.b RGPD).</dd>
+  <dt>Durée</dt><dd>Réceptions et paquets bruts : {{retention_observations}}. Annonces (le paquet d'annonce brut, avec son heure de réception, la vérification de sa signature et l'heure de l'horloge) : {{retention_adverts}}. Journal des réceptions en direct reçues par MQTT : 1 jour. Répertoire des nœuds, observateurs, historique de disponibilité et historique quotidien des liaisons : sans limite de durée, car cet historique est l'objet même de l'observatoire.</dd>
+  <dt>Publié</dt><dd>Sans connexion, sur le site, dans <code>report.json</code>, l'API et le serveur MCP : les répéteurs et salons (clé, nom, position annoncée ou estimée, état, activité, liaisons) ; les radios compagnon et capteurs qui prennent part à des liaisons radio mesurées, par exemple comme origine d'un chemin résolu ou comme observateur (clé, nom, type, position annoncée, activité, liaisons) ; et les observateurs (nom, position, modèle, firmware). L'explorateur de paquets (les 250 derniers paquets de la région) et le flux en direct montrent le type, le chemin et les observateurs de chaque paquet, et pour une annonce la clé, le nom et la position du nœud émetteur, ce qui peut inclure une radio compagnon. « Suis-je entendu ? » montre, pour une clé d'au moins 8 caractères, les réceptions de ses annonces sur 7 jours. Le contenu des messages n'est jamais publié.</dd>
+</dl>
+<p>Les paquets bruts conservés contiennent les messages sous forme chiffrée. Nous ne les déchiffrons pas, mais les messages du canal public et des canaux hashtag pourraient l'être par quiconque accède à la base de données ; cet accès est réservé à l'éditeur.</p>
+<h3>Faire retirer un nœud</h3>
+<p>Il n'existe pas de réglage pour masquer un nœud, et l'observatoire ne tient pas encore de liste de clés bloquées. Écrivez à {{email}} en indiquant sa clé publique : nous répondons dans le mois et effaçons ce qui est conservé à son sujet. Nous pouvons vous demander de prouver que la radio est la vôtre, par exemple en changeant brièvement son nom. Mais tant que la radio émet, ses nouvelles annonces sont reçues et publiées à nouveau, ici comme partout ailleurs : nous ne pouvons pas encore garantir qu'un nœud reste masqué. Le plus sûr est de ne pas annoncer de position, ou une position approximative, et de choisir un nom qui ne vous identifie pas.</p>
+
+<h2 id="site">Visite du site et de l'API</h2>
+<dl class="pv-facts">
+  <dt>Données</dt><dd>Adresse IP, adresse demandée, en-têtes du navigateur.</dd>
+  <dt>Finalité</dt><dd>Acheminer les pages, protéger le service contre les abus, le faire fonctionner.</dd>
+  <dt>Base légale</dt><dd>Intérêt légitime (art. 6.1.f RGPD).</dd>
+  <dt>Durée</dt><dd>Le serveur web n'écrit aucun journal d'accès. L'API note la méthode, le chemin sans paramètres, le code de réponse et la taille, sans votre adresse IP ; ces journaux sont gardés {{log_retention}}. Pour limiter les abus, l'adresse IP est comptée en mémoire par fenêtres de 60 secondes, jamais écrite.</dd>
+  <dt>Destinataires</dt><dd>Cloudflare, qui achemine tout le trafic (voir <a href="#recipients">prestataires</a>).</dd>
+</dl>
+<ul>
+  <li>Aucun outil de mesure d'audience, aucune publicité. Polices et bibliothèques sont servies par le site ; le seul code tiers est le script de détection des robots de Cloudflare (voir <a href="#storage">stockage dans le navigateur</a>).</li>
+  <li>Le fond de carte est servi par le site. S'il manque, la carte charge les tuiles d'OpenStreetMap (<code>tile.openstreetmap.org</code>, Royaume-Uni) : votre navigateur leur envoie alors votre adresse IP et la zone affichée.</li>
+  <li>« Puis-je me connecter ici ? » et les autres boutons « Utiliser ma position » du site calculent dans votre navigateur : la position n'est pas envoyée.</li>
+  <li>« Suis-je entendu ? » envoie la clé recherchée dans l'adresse de la requête ; le serveur ne la note pas.</li>
+  <li>Le firmware BeMeshLink pour T-Deck, une fois en Wi-Fi, lit les mêmes données publiques que le site (état du réseau, carte, « Suis-je entendu ? », recherche de mise à jour) et indique sa version dans les en-têtes de la requête. Il n'envoie des mesures de wardriving que si vous le réglez pour cela (voir <a href="#wardrive">wardriving</a>).</li>
+</ul>
+
+<h2 id="storage">Stockage dans le navigateur</h2>
+<p>Le site lui-même ne dépose aucun cookie. Il garde dans le stockage local de votre navigateur uniquement ce qu'il faut pour un service que vous utilisez, ce qui ne demande pas de consentement (art. 5.3 de la directive 2002/58/CE) :</p>
+<ul>
+  <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code> et l'état des vues : vos choix d'affichage ;</li>
+  <li><code>mi-heard</code> : la clé que vous avez cherchée dans « Suis-je entendu ? » ;</li>
+  <li><code>mi-alerts:…</code> : alertes activées et répéteurs suivis ;</li>
+  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code> : mesures de wardriving en attente d'envoi et réglages ;</li>
+  <li><code>fb-name</code>, <code>fb-owner</code> : nom affiché et accès propriétaire du tableau d'idées ;</li>
+  <li>le cache du service worker, qui garde les fichiers publics du site pour l'usage hors ligne.</li>
+</ul>
+<p>Rien de tout cela ne quitte votre appareil, sauf les mesures de wardriving au moment où elles sont envoyées. Pour tout effacer, supprimez les données du site dans votre navigateur. Cloudflare, qui transporte le trafic, ajoute aux pages un script de détection des robots : il s'exécute dans votre navigateur, y lit des signaux techniques et peut déposer les cookies de sécurité <code>__cf_bm</code> et <code>cf_clearance</code>. Son seul but est de protéger le service contre les abus et les robots, ce qui est strictement nécessaire et ne demande pas de consentement ; voir la <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">politique de cookies de Cloudflare</a> (en anglais).</p>
+
+<h2 id="app">Application Android BeMeshLink</h2>
+<p>L'application montre l'état du réseau à partir des données publiques de bemeshlink.app et, si vous avez une radio compagnon MeshCore, permet d'envoyer et de recevoir des messages par cette radio. Pas de compte, pas de publicité, pas de mesure d'audience, pas de rapport de plantage, pas de traceur.</p>
+<ul>
+  <li><strong>Données publiques.</strong> L'application télécharge les données publiques du réseau (API et fichier des alertes) en HTTPS. Comme pour une page web, le serveur et Cloudflare voient l'adresse IP du téléphone et l'adresse demandée. Aucun identifiant, cookie ni information sur l'appareil n'est envoyé.</li>
+  <li><strong>Test de couverture.</strong> Quand vous le demandez à votre position, l'application lit votre position une fois et envoie ses coordonnées à <code>/api/v1/reach</code> pour calculer la réponse. Vous pouvez aussi choisir un point sur la carte. L'outil de préfixes envoie de la même façon des coordonnées arrondies à environ 100 m. Le serveur ne conserve pas ces coordonnées et ne les note pas dans ses journaux ; Cloudflare les voit passer dans l'adresse de la requête.</li>
+  <li><strong>Position de votre radio.</strong> Si vous choisissez d'en donner une à votre radio, l'application l'écrit dans la radio par Bluetooth ; la radio peut alors l'inclure dans ses annonces publiques (voir <a href="#radio">données radio</a>). La position n'est jamais lue en arrière-plan. Sur Android 11 et versions antérieures, Android exige l'autorisation de localisation pour chercher des appareils Bluetooth ; l'application ne lit pas votre position pour cette recherche.</li>
+  <li><strong>Bluetooth et messages.</strong> L'application se connecte uniquement à la radio compagnon que vous choisissez. Messages, contacts et canaux sont enregistrés sur le téléphone et dans la radio ; ils voyagent par radio sur le réseau MeshCore et ne passent jamais par bemeshlink.app.</li>
+  <li><strong>Notifications.</strong> Si vous les activez, l'application relit régulièrement le fichier public des alertes et le compare, sur le téléphone, aux répéteurs que vous suivez. Il n'y a pas de serveur de notifications et la liste des répéteurs suivis n'est pas envoyée telle quelle. Mais quand un répéteur suivi tombe ou revient, l'application demande son nom au serveur : cette requête porte la clé publique du répéteur, si bien que Cloudflare, qui voit votre adresse IP, et le journal du serveur, qui note l'adresse demandée (voir <a href="#site">site</a>), peuvent relier ce répéteur à la requête.</li>
+  <li><strong>Conservation.</strong> Toutes les données de l'application restent sur le téléphone, sans sauvegarde Android dans le cloud. Pour tout effacer, videz les données de l'application ou désinstallez-la. Les messages restent aussi dans votre radio et chez leurs destinataires.</li>
+</ul>
+<p>Base légale : l'exécution du service que vous demandez et notre intérêt légitime à le fournir (art. 6.1.b et 6.1.f RGPD). L'application ne s'adresse pas spécialement aux enfants.</p>
+
+<h2 id="alerts">Alertes du site</h2>
+<p>Les alertes de l'application web, quand la page est ouverte, sont calculées dans votre navigateur. Pour recevoir les alertes page fermée (notifications push), vous les activez et votre navigateur vous demande l'autorisation.</p>
+<dl class="pv-facts">
+  <dt>Données</dt><dd>L'adresse d'abonnement fournie par le service push de votre navigateur et ses clés de chiffrement, la langue, les clés des répéteurs suivis, les alertes déjà envoyées.</dd>
+  <dt>Base légale</dt><dd>Consentement (art. 6.1.a RGPD), retiré à tout moment en désactivant les alertes.</dd>
+  <dt>Durée</dt><dd>Jusqu'à la désactivation, ou jusqu'à ce que le service push signale l'abonnement expiré.</dd>
+  <dt>Destinataires</dt><dd>Le service push de votre navigateur (Google, Mozilla, Apple ou Microsoft), qui transporte chaque alerte chiffrée.</dd>
+</dl>
+
+<h2 id="wardrive">Wardriving</h2>
+<p>Le wardriving consiste à se déplacer avec sa radio pour mesurer où le réseau répond. Vous pouvez y contribuer avec l'application MeshMapper (meshmapper.net, service indépendant) réglée vers notre serveur, depuis le tableau de bord par Bluetooth, ou depuis le firmware BeMeshLink sur un T-Deck, qui envoie les mêmes mesures avec sa clé d'envoi.</p>
+<dl class="pv-facts">
+  <dt>Données</dt><dd>Pour chaque mesure : position (latitude, longitude, altitude, précision) et heure, répéteurs entendus avec leur signal, réglages radio, 8 premiers caractères de la clé publique de votre radio et la clé d'envoi utilisée. Pour l'application MeshMapper : la clé publique complète de la radio et un nom facultatif. Mises bout à bout, ces mesures forment un trajet.</dd>
+  <dt>Finalité</dt><dd>Vérifier et calibrer la carte de couverture, entraîner le modèle radio, établir un classement des contributeurs.</dd>
+  <dt>Base légale</dt><dd>Intérêt légitime (art. 6.1.f RGPD), pour une contribution que vous choisissez d'envoyer.</dd>
+  <dt>Durée</dt><dd>Pas de suppression automatique ; les analyses n'utilisent que les 30 à 90 derniers jours. Effacement sur demande.</dd>
+  <dt>Publié</dt><dd>Seulement des agrégats : cases de couverture, comptes, zones candidates (au moins deux contributeurs sur deux jours). Le classement montre un pseudonyme (choisi ou attribué au hasard) et des points ; on ne peut pas le quitter depuis la page, écrivez-nous pour vous y opposer.</dd>
+</dl>
+<p>Depuis le tableau de bord, chaque mesure est aussi un court message émis par votre radio sur le canal public <code>#brumesh-wardrive</code> : il porte le nom de votre radio et toute personne à portée peut le lire.</p>
+
+<h2 id="contributors">Observateurs et calculateurs bénévoles</h2>
+<h3>Observateurs</h3>
+<p>Si vous reliez une station d'écoute à notre serveur MQTT (<code>mqtt.bemeshlink.app</code>), nous gardons votre compte (identifiant, mot de passe haché, droits), la clé, le nom et la position de la station tels que vous les envoyez, et les paquets qu'elle reçoit (voir <a href="#radio">données radio</a>). Les sessions inactives expirent après 14 jours. Le serveur MQTT note chaque connexion (identifiant du compte, identifiant client MQTT, heure) dans le journal du serveur, gardé {{log_retention}}. Le compte est gardé, sans suppression automatique, jusqu'à ce que vous demandiez sa suppression ou que l'éditeur le retire. Les stations du pilote d'observateurs privés, s'il est actif, sont gardées à part, ne sont pas publiées et n'ont pas de suppression automatique. Base légale : l'accord passé avec l'opérateur (art. 6.1.b RGPD).</p>
+<h3>Calculateurs</h3>
+<p>Un calculateur bénévole s'inscrit sans donnée personnelle. Nous gardons un alias aléatoire ou le pseudonyme choisi, les capacités de la machine (processeur, mémoire, carte graphique), son activité et ses points, sans suppression automatique ; l'adresse IP ne sert qu'à limiter les abus, en mémoire. La liste et le classement sont publics ; écrivez-nous pour vous y opposer. Un calculateur bénévole ne reçoit que des données publiques.</p>
+
+<h2 id="feedback">Idées et bugs</h2>
+<p>Sur le tableau d'idées, quand il est ouvert, les titres, messages, commentaires et le nom facultatif sont publics : n'y mettez pas de données personnelles. Pour compter un vote par personne et freiner les abus, nous gardons une empreinte à clé (HMAC) de votre adresse IP, jamais l'adresse elle-même. Base légale : intérêt légitime (art. 6.1.f RGPD). Pas de suppression automatique ; l'éditeur peut masquer un message et vous pouvez en demander l'effacement.</p>
+
+<h2 id="scan">Scan de rue (pilote)</h2>
+<p>Quand ce pilote est ouvert, un volontaire photographie la rue en marchant pour comparer la carte de couverture aux bâtiments réels.</p>
+<dl class="pv-facts">
+  <dt>Données</dt><dd>Les photos (qui peuvent montrer des passants, des plaques, des façades), réencodées sans métadonnées EXIF ; pour chaque photo, la position, la précision, l'heure, le cap et la vitesse ; la version du navigateur ; une empreinte de l'adresse IP qui change chaque jour.</dd>
+  <dt>Base légale</dt><dd>Votre consentement, donné avant le départ (art. 6.1.a RGPD). Pour les personnes visibles : intérêt légitime (art. 6.1.f RGPD), avec floutage automatique des visages et des plaques avant tout traitement hors du serveur (le floutage peut en manquer).</dd>
+  <dt>Durée</dt><dd>Photos originales : {{scan_originals}}. Copies floutées, scènes 3D et résultats : {{scan_results}}. Journal des événements : 90 jours. Les positions par photo et la version du navigateur n'ont pas de suppression automatique.</dd>
+  <dt>Destinataires</dt><dd>Aucune photo n'est publiée ; l'éditeur les consulte dans un visualiseur privé. Les copies floutées et leurs positions peuvent être envoyées à Modal ou à un calculateur de confiance pour la reconstruction 3D. Le serveur demande aux services géographiques de la Région flamande (<code>geo.api.vlaanderen.be</code>) les relevés LiDAR du rectangle parcouru.</dd>
+</dl>
+
+<h2 id="bbs">BBS</h2>
+<p>Le BBS (<code>bbs.bemeshlink.app</code>) publie sur le web et par radio les messages qu'on lui envoie par radio, après une confirmation qui prévient que le texte devient public. L'expéditeur est gardé sous la forme des 12 premiers caractères de sa clé publique et n'est jamais affiché. Messages : jusqu'à leur suppression par l'administrateur ; brouillons : 1 heure ; empreintes anti-doublon : 14 jours ; sauvegardes : les 14 dernières. Les journaux ne contiennent ni texte, ni clé, ni adresse IP. Le seul cookie (<code>__Host-bbs</code>) sert à la connexion de l'administrateur. Base légale : consentement (art. 6.1.a RGPD), donné par la confirmation.</p>
+
+<h2 id="recipients">Prestataires et transferts hors de l'Union européenne</h2>
+<ul>
+  <li><strong>Cloudflare, Inc.</strong> (États-Unis) : achemine tout le trafic du site, de l'API, de l'application, du serveur MQTT et du stockage des photos par un tunnel, et y termine le chiffrement HTTPS. Il voit donc les adresses IP et les adresses complètes des requêtes.</li>
+  <li><strong>Modal Labs, Inc.</strong> (États-Unis) : calcul à distance du modèle radio appris et du planificateur (historique des liaisons avec les clés des nœuds, positions, liaisons de rue issues du wardriving) et reconstruction 3D des scans (copies floutées et positions).</li>
+  <li><strong>Calculateurs</strong> : les machines des bénévoles ne reçoivent que des données publiques. Les travaux qui contiennent des données personnelles ne vont qu'aux machines que l'éditeur a explicitement marquées de confiance ; l'éditeur peut louer des machines de calcul chez Vast.ai ou DigitalOcean.</li>
+  <li><strong>Hugging Face, Inc.</strong> (États-Unis) : héberge un instantané public quotidien de la validation du modèle, tiré de <code>report.json</code>. Il contient surtout des agrégats, mais la liste des liaisons radio jugées invraisemblables peut y faire figurer des clés et des noms de répéteurs. L'historique de ces instantanés est conservé.</li>
+  <li><strong>GitHub, Inc.</strong> (États-Unis) : héberge le code source, les tickets et l'ancienne adresse du site, qui redirige ici, et exécute la tâche qui prépare l'instantané Hugging Face.</li>
+  <li>Destinataires indépendants : la fondation OpenStreetMap (tuiles de secours), les services push des navigateurs, MeshMapper si vous l'utilisez.</li>
+</ul>
+<p>Garanties pour les transferts hors de l'Union européenne : {{transfers}}.</p>
+
+<h2 id="hosting">Hébergement, sécurité et sauvegardes</h2>
+<p>Le site, l'API, les bases de données et le stockage des photos tournent sur un serveur exploité par l'éditeur en Belgique ; les bases n'écoutent que sur la machine elle-même. Une sauvegarde chaque nuit va sur un disque dédié (14 jours) et sur un NAS de l'éditeur (60 jours) : une donnée effacée disparaît des sauvegardes au plus tard 60 jours après.</p>
+
+<h2 id="rights">Vos droits</h2>
+<p>Vous pouvez demander l'accès à vos données, leur rectification, leur effacement, la limitation de leur traitement et leur portabilité, et vous opposer à un traitement fondé sur l'intérêt légitime. Vous pouvez retirer un consentement à tout moment, sans effet sur ce qui a été fait avant. Écrivez à {{email}} ; pour des données radio, indiquez la clé publique concernée et voyez les limites expliquées sous <a href="#radio">données radio</a>. Nous répondons dans le mois. Aucune décision automatisée produisant des effets juridiques n'est prise à votre sujet.</p>
+<p>Vous pouvez aussi introduire une plainte auprès de l'Autorité de protection des données, rue de la Presse 35, 1000 Bruxelles, <a href="https://www.autoriteprotectiondonnees.be">www.autoriteprotectiondonnees.be</a> (en néerlandais : <a href="https://www.gegevensbeschermingsautoriteit.be" hreflang="nl">www.gegevensbeschermingsautoriteit.be</a>).</p>
+
+<h2 id="legal">Mentions légales</h2>
+<dl class="pv-facts">
+  <dt>Éditeur</dt><dd>{{controller}}{{company_number}}, {{address}}, {{email}}.</dd>
+  <dt>Hébergement</dt><dd>Serveur exploité par l'éditeur en Belgique, joint par le tunnel de Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, États-Unis.</dd>
+  <dt>Code source</dt><dd>Publié sous licence MIT : <a href="https://github.com/0xmagicduck/bemeshlink.app">github.com/0xmagicduck/bemeshlink.app</a>.</dd>
+  <dt>Données</dt><dd>Données radio reçues par les observateurs d'ON8AR et de la communauté. Fond de carte © contributeurs OpenStreetMap (ODbL), tuiles Protomaps. Population : Statbel.</dd>
+</dl>
+<p>BeMeshLink est un projet communautaire indépendant. Il n'est ni affilié au projet MeshCore ni approuvé par ses auteurs ; le nom MeshCore désigne ici le protocole radio. Les chiffres publiés sont des estimations statistiques, fournies sans garantie.</p>
+<p>Si cette page change, la nouvelle version est publiée ici avec sa date.</p>

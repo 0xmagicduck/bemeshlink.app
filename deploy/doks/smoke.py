@@ -63,6 +63,7 @@ def check_region(code, region, ip, home=False):
         if code == 'be':
             check(host, '/nl', ip, contents=b'<html lang="nl"')
             check(host, '/en', ip, contents=title)
+            check(host, '/privacy', ip, contents=b'id="legal"')   # the policy URL the Play listing gives
         return None
     except (ValueError, subprocess.CalledProcessError) as error:
         return f'{host}: {error}'

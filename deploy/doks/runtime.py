@@ -51,7 +51,8 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, WEB, dashboard_view, render, render_flash
+    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, render,
+                                    render_flash, render_privacy)
 
     folder = site('be')
     path = folder / 'report.json'
@@ -68,8 +69,12 @@ def refresh_dashboard():
         render(report, stage / 'index.html')
         render(report, stage / 'index.nl.html', lang='nl')
         render(report, stage / 'index.en.html', lang='en')
+        brand = report['meta']['region'].get('brand', 'BeMeshLink')
         for lang, page in FLASH_PAGES.items():   # the menu links to the T-Deck flasher
-            (stage / page).write_text(render_flash(lang, report['meta']['region'].get('brand', 'BeMeshLink')), encoding='utf-8')
+            (stage / page).write_text(render_flash(lang, brand), encoding='utf-8')
+        cfg = load_config(CONFIG)
+        for lang, page in PRIVACY_PAGES.items():   # and to the privacy page, which /privacy serves
+            (stage / page).write_text(render_privacy(lang, cfg, brand), encoding='utf-8')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         assets = ('app-192.png', 'app-512.png', *MAP_ASSETS.values(), ESPTOOL)
         (stage / 'vendor').mkdir()
@@ -78,7 +83,7 @@ def refresh_dashboard():
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
         (folder / 'vendor').mkdir(exist_ok=True)
-        for name in (*assets, *FLASH_PAGES.values(), 'dashboard.json', 'index.nl.html', 'index.en.html', 'index.html'):
+        for name in (*assets, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'index.nl.html', 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
 
 
@@ -234,7 +239,7 @@ http://{DEFAULT_HOST}:8780 {{
 def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {PORTAL}sitemap.xml\n')
-    pages = ['', 'nl', 'en', 'api.html', 'api.en.html']
+    pages = ['', 'nl', 'en', 'api.html', 'api.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
     if os.environ.get('BEMESH_FEEDBACK') == '1':  # the ideas board exists only when feedback.py is on
         pages += ['idees', 'ideas']
     urls = ''.join(f'  <url><loc>{PORTAL}{page}</loc></url>\n' for page in pages)

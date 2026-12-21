@@ -1,0 +1,134 @@
+"""The privacy policy and legal notice: one page per dashboard language, built with the site, linked from every
+public page, served at /privacy, and carrying no placeholder beyond the owner's config.legal keys."""
+import contextlib
+import http.client
+import io
+import json
+import re
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from meshinsight.api import Snapshot, serve
+from meshinsight.config import DEFAULT_CONFIG, load_config
+from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, legal_footer, privacy_values, render_api,
+                                render_feedback, render_flash, render_privacy, render_scan)
+
+ROOT = Path(__file__).resolve().parent.parent
+COMPUTED = {"retention_observations", "retention_adverts", "scan_originals", "scan_results"}   # set from the deployment's config
+
+
+class TestPrivacyPage(unittest.TestCase):
+    def test_tokens_are_the_documented_placeholders_and_languages_match(self):
+        sections = {}
+        for lang in PRIVACY_PAGES:
+            body = (WEB / f"privacy.{lang}.html").read_text(encoding="utf-8")
+            self.assertLessEqual(set(re.findall(r"\{\{(\w+)\}\}", body)), set(DEFAULT_LEGAL) | COMPUTED, lang)
+            sections[lang] = re.findall(r'id="([\w-]+)"', body)
+            for anchor in re.findall(r'href="#([\w-]+)"', body):
+                self.assertIn(anchor, sections[lang], lang)
+        self.assertEqual(sections["fr"], sections["en"])
+        self.assertEqual(sections["fr"], sections["nl"])
+        self.assertIn("legal", sections["fr"])
+
+    def test_unset_owner_values_show_a_visible_marker(self):
+        for lang, page in PRIVACY_PAGES.items():
+            out = render_privacy(lang, DEFAULT_CONFIG)
+            self.assertIn(f'<html lang="{lang}">', out)
+            self.assertNotRegex(out, r"\{\{|__[A-Z_]+__")
+            for key in set(DEFAULT_LEGAL) - {"company_number"}:   # optional: shown only when set
+                self.assertIn(f"legal.{key}</mark>", out)
+            self.assertNotIn("legal.company_number", out)
+            self.assertIn(f'<link rel="canonical" href="{"privacy" if lang == "fr" else page}">', out)
+            self.assertIn('hreflang="fr" href="privacy"', out)   # the sitemap's /privacy is in its own set
+            self.assertIn('class="legal-foot"', out)
+            self.assertIn(f'href="{page}" hreflang="{lang}" lang="{lang}" aria-current="page"', out)
+            self.assertIn("autoriteprotectiondonnees.be" if lang != "nl" else "gegevensbeschermingsautoriteit.be", out)
+            self.assertNotIn("<script src", out)   # self-contained: nothing fetched from elsewhere
+
+    def test_owner_values_and_retention_come_from_the_config(self):
+        cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+        cfg["legal"].update(controller="Jeanne <Test>", company_number="BE 0123.456.789", email="privacy@example.org", address="Rue X 1, 1000 Bruxelles",
+                            log_retention="30 jours", transfers="clauses types")
+        cfg["retention_days"] = None
+        cfg["street_scan"] = {"retention_days": 3, "results_retention_days": 90.0}
+        out = render_privacy("fr", cfg)
+        self.assertNotIn('class="todo"', out)
+        self.assertIn("Jeanne &lt;Test&gt;", out)
+        self.assertIn('<a href="mailto:privacy@example.org">privacy@example.org</a>', out)
+        self.assertIn("sans limite de durée", out)
+        self.assertIn("3 jours", out)
+        self.assertIn("90 jours", out)
+        self.assertIn("Annonces (le paquet", out)
+        self.assertIn("BE 0123.456.789", out)
+        default = render_privacy("fr", DEFAULT_CONFIG)
+        self.assertIn("Réceptions et paquets bruts : 7 jours", default)
+        self.assertIn("vérification de sa signature et l'heure de l'horloge) : 60 jours", default)
+        cfg.update(retention_days=0, street_scan={"retention_days": 0, "results_retention_days": 0})
+        zero = privacy_values("en", cfg)   # 0 deletes at once (prune, scanwork); only results keep 0 = never purged
+        self.assertEqual((zero["retention_observations"], zero["scan_originals"]), ("0 days", "0 days"))
+        self.assertEqual(zero["retention_adverts"], "60 days")
+        self.assertIn("without a time limit", zero["scan_results"])
+
+    def test_owner_placeholders_are_listed_in_the_example_config(self):
+        example = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(example["legal"]), set(DEFAULT_LEGAL))
+        self.assertEqual(load_config(None)["legal"], DEFAULT_LEGAL)
+
+    def test_every_public_page_links_to_it(self):
+        for page in (render_flash("fr"), render_api("fr"), render_feedback("fr"), render_scan("fr")):
+            self.assertIn(legal_footer("fr"), page)
+        for page in (render_flash("en"), render_api("en"), render_feedback("en"), render_scan("en")):
+            self.assertIn('<a href="privacy.en.html#legal">Legal notice</a>', page)
+        for lang, page in PRIVACY_PAGES.items():
+            links = _shell_links({"code": "be"}, lang) + _shell_links({}, lang)
+            self.assertEqual([link["href"] for link in links].count(page), 2)
+        self.assertIn('href="/privacy.html"', (WEB / "community.html").read_text(encoding="utf-8"))
+        self.assertIn("__LEGAL_LINKS__", (WEB / "belgium.html").read_text(encoding="utf-8"))
+
+    def test_built_by_analyze_and_served(self):
+        from meshinsight.cli import main
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            main(["--quiet", "--db", str(Path(tmp) / "mesh.db"), "analyze", "--out", str(Path(tmp) / "site")])
+            for page in PRIVACY_PAGES.values():
+                self.assertIn("legal.controller", (Path(tmp) / "site" / page).read_text(encoding="utf-8"))
+            self.assertEqual(self._get(Path(tmp) / "site" / "report.json", "/privacy"),
+                             (Path(tmp) / "site" / "privacy.html").read_bytes())
+        caddy = (ROOT / "deploy" / "digitalocean" / "mesh.caddy").read_text(encoding="utf-8")
+        public = re.search(r"@public path ([^\n]*)", caddy)[1].split()
+        for page in PRIVACY_PAGES.values():
+            self.assertIn(f"/{page}", public)
+        self.assertRegex(caddy, r"handle /privacy \{\s*rewrite \* /privacy\.html")
+
+    def _get(self, report, path):
+        """GET path from `meshinsight serve` over report (the API serves the site's pages without Caddy)."""
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        threading.Thread(target=serve, args=(Snapshot(report), "127.0.0.1", port), daemon=True).start()
+        for _ in range(100):
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request("GET", path)
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Content-Type"), "text/html; charset=utf-8")
+                return response.read()
+            except OSError:
+                time.sleep(0.05)
+        self.fail("API did not start")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class PrivacyLocalizedValues(unittest.TestCase):
+    def test_free_text_values_follow_the_page_language(self):
+        cfg = {**DEFAULT_CONFIG, "legal": {**DEFAULT_LEGAL, "log_retention": {"fr": "30 jours", "en": "30 days"}}}
+        self.assertEqual(privacy_values("fr", cfg)["log_retention"], "30 jours")
+        self.assertEqual(privacy_values("nl", cfg)["log_retention"], "30 days")   # missing language: English
+

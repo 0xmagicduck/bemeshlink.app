@@ -664,6 +664,8 @@ def openapi(origin="/", brand="BeMeshLink"):
 
 PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text/html; charset=utf-8",
                 "index.en.html": "text/html; charset=utf-8",
+                "privacy.html": "text/html; charset=utf-8", "privacy.nl.html": "text/html; charset=utf-8",
+                "privacy.en.html": "text/html; charset=utf-8",
                 "manifest.webmanifest": "application/manifest+json", "manifest.nl.webmanifest": "application/manifest+json",
                 "manifest.en.webmanifest": "application/manifest+json", "sw.js": "text/javascript; charset=utf-8",
                 "app-192.png": "image/png", "app-512.png": "image/png",
@@ -1208,6 +1210,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     self._send(200, docs[path.removeprefix("/")], "text/html; charset=utf-8", head)
                 elif not path or path.removeprefix("/") in PUBLIC_FILES:
                     self._static(path.removeprefix("/") or "index.html", head)
+                elif path == "/privacy":   # the address the Android app links to (Caddy rewrites it the same way)
+                    self._static("privacy.html", head)
                 elif path.startswith(HISTORY_PATH + "/"):
                     key = unquote(path[len(HISTORY_PATH) + 1:])
                     self._respond(200, history_data(snapshot, key, {k: v[0] for k, v in query.items()}), head)
