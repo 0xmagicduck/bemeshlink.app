@@ -4,6 +4,13 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.71.0 — Vie privée et mentions légales
+
+- Site : nouvelle page `privacy.html` (`privacy.nl.html`, `privacy.en.html`), servie aussi à l'adresse `/privacy` que donnent l'application Android et sa fiche Google Play. Elle décrit, traitement par traitement, les données, la finalité, la base légale, la durée de conservation et les destinataires : données radio MeshCore (ce que l'observatoire garde et publie, comment demander le retrait d'un nœud), visite du site et de l'API, stockage dans le navigateur (aucun cookie), application Android, alertes, wardriving, observateurs et calculateurs, idées et bugs, scan de rue, BBS, prestataires et transferts hors de l'UE (Cloudflare, Modal, Hugging Face, GitHub), sauvegardes, droits et plainte auprès de l'Autorité de protection des données. Les mentions légales (éditeur, hébergement, licence MIT, absence de lien avec MeshCore) sont en bas de la même page.
+- Configuration : ce que seul le propriétaire sait (responsable, adresse électronique, adresse postale, durée des journaux, garanties des transferts) se remplit une fois dans la clé `legal` ; une valeur absente s'affiche comme un repère « à compléter », jamais inventé. Les durées de conservation des réceptions et du scan de rue sont lues dans `retention_days` et `street_scan`.
+- Liens : « Vie privée et mentions légales » dans le menu du tableau de bord, et un pied de page discret sur les pages API, installateur T-Deck, idées et bugs, scan de rue, contributions et l'annuaire.
+- La page est autonome (thème Chirp, police intégrée, aucune ressource externe) et se lit sans JavaScript.
+
 ## 2.70.0 — Installer BeMeshLink sur un T-Deck depuis le navigateur
 
 - Firmware : nouvelle page `flash.html` (`flash.en.html` en anglais), liée depuis le menu du tableau de bord. Elle lit le manifeste `stable` de `/firmware/`, télécharge l'image d'usine (chargeur, table des partitions et application fusionnés, champ `factory` publié par `release.py` du dépôt `bemeshlink-tdeck`), vérifie sa taille et son SHA-256, puis l'écrit par USB avec esptool-js 0.7.1 (Web Serial, Chrome, Edge ou Opera sur ordinateur). Une case permet de tout effacer avant, pour un T-Deck venu de Meshtastic ou de MeshCore.

@@ -12,8 +12,10 @@ from pathlib import Path
 
 from .api import MCP_PATH, PREFIX, openapi
 from .belgium import PORTAL
+from .config import DEFAULT_CONFIG
 
 WEB = Path(__file__).with_name("web")
+DEFAULT_LEGAL = DEFAULT_CONFIG["legal"]   # the owner placeholders of the privacy page, listed once
 # Map libraries the dashboard loads on demand, served beside index.html (cli.py copies them):
 # MapLibre's CSP build runs its worker from a file, as the production policy allows no blob: worker.
 MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/maplibre-gl-5.24.2-csp-worker.js",
@@ -176,6 +178,7 @@ def _shell_links(region_meta, lang):
     bbs = region_meta.get("bbs_url") or ""
     if bbs.startswith("https://"):  # optional link to the separate BBS service, off unless configured
         links.append({"href": bbs, "label": "BBS"})
+    links.append({"href": PRIVACY_PAGES[lang], "label": PRIVACY_TITLES[lang]})
     return links
 
 
@@ -313,6 +316,7 @@ def render_api(lang="fr", origin="", brand="BeMeshLink"):
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
         "__API_CSS__": (WEB / "api.css").read_text(encoding="utf-8"),
         "__API_JS__": (WEB / "api.js").read_text(encoding="utf-8"),
+        "__LEGAL__": legal_footer(lang),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
 
@@ -354,6 +358,7 @@ def render_scan(lang="fr", brand="BeMeshLink"):
         "__CSS__": (WEB / "scan.css").read_text(encoding="utf-8"),
         "__TRANSLATIONS__": _script_json(messages),
         "__JS__": (WEB / "scan.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+        "__LEGAL__": legal_footer(lang),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
 
@@ -383,6 +388,7 @@ def render_feedback(lang="fr", brand="BeMeshLink"):
         "__CSS__": (WEB / "feedback.css").read_text(encoding="utf-8"),
         "__TRANSLATIONS__": _script_json(messages),
         "__JS__": (WEB / "feedback.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+        "__LEGAL__": legal_footer(lang),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
 
@@ -415,8 +421,87 @@ def render_flash(lang="fr", brand="BeMeshLink"):
         "__CSS__": (WEB / "flash.css").read_text(encoding="utf-8"),
         "__TRANSLATIONS__": _script_json(messages),
         "__JS__": (WEB / "flash.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+        "__LEGAL__": legal_footer(lang),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+
+
+# Privacy policy and legal notice, one page per dashboard language. /privacy (Caddy, api.py) is the French
+# page: the address the Android app and its Play listing give.
+PRIVACY_PAGES = {"fr": "privacy.html", "nl": "privacy.nl.html", "en": "privacy.en.html"}
+PRIVACY_TITLES = {"fr": "Vie privée et mentions légales", "nl": "Privacy en wettelijke vermeldingen",
+                  "en": "Privacy and legal notice"}
+LEGAL_LINKS = {"fr": ("Vie privée", "Mentions légales"), "nl": ("Privacy", "Wettelijke vermeldingen"),
+               "en": ("Privacy", "Legal notice")}
+TODO = {"fr": "à compléter\u00a0:", "nl": "in te vullen:", "en": "to be completed:"}
+DAYS = {"fr": "{} jours", "nl": "{} dagen", "en": "{} days"}
+FOREVER = {"fr": "sans limite de durée\u00a0: aucune suppression automatique n'est réglée",
+           "nl": "zonder termijn: er is geen automatische verwijdering ingesteld",
+           "en": "without a time limit: no automatic deletion is set"}
+
+
+def legal_links(lang):
+    """Links to the privacy page and its legal notice: relative, as every page sits at the site root."""
+    page = PRIVACY_PAGES.get(lang, PRIVACY_PAGES["en"])
+    privacy, legal = LEGAL_LINKS.get(lang, LEGAL_LINKS["en"])
+    return f'<a href="{page}">{privacy}</a><a href="{page}#legal">{legal}</a>'
+
+
+def legal_footer(lang):
+    """The discreet footer every standalone page carries."""
+    return f'<footer class="legal-foot">{legal_links(lang)}</footer>'
+
+
+def privacy_values(lang, cfg):
+    """{{key}} values of web/privacy.<lang>.html: the owner's config.legal entries (a visible marker while
+    empty, never an invented value) and the retention periods this deployment's config actually sets."""
+    from .scan import DEFAULTS as SCAN
+
+    def days(value):
+        return html.escape(DAYS[lang].format(f"{value:g}")) if value else html.escape(FOREVER[lang])
+
+    values = {}
+    legal = cfg.get("legal") or {}
+    for key in DEFAULT_LEGAL:
+        value = legal.get(key)
+        if not value:
+            values[key] = f'<mark class="todo">{TODO[lang]} legal.{key}</mark>'
+        elif key == "email":
+            values[key] = f'<a href="mailto:{html.escape(value, quote=True)}">{html.escape(value)}</a>'
+        else:
+            values[key] = html.escape(str(value))
+    scan = {**SCAN, **(cfg.get("street_scan") or {})}
+    values.update(retention_observations=days(cfg.get("retention_days")),
+                  scan_originals=days(scan["retention_days"]), scan_results=days(scan["results_retention_days"]))
+    return values
+
+
+CURRENT = ' aria-current="page"'
+
+
+def render_privacy(lang="fr", cfg=None, brand="BeMeshLink"):
+    """The privacy policy and legal notice: web/privacy.<lang>.html in the page shell, one self-contained file
+    readable without JavaScript."""
+    values = privacy_values(lang, DEFAULT_CONFIG if cfg is None else cfg)
+    body = (WEB / f"privacy.{lang}.html").read_text(encoding="utf-8")
+    body = re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], body)   # KeyError: a token the page must not carry
+    assets = {
+        "__LANG__": lang,
+        "__TITLE__": html.escape(f"{PRIVACY_TITLES[lang]} · {brand}"),
+        "__LINKS__": "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in PRIVACY_PAGES.items()),
+        "__BRAND__": html.escape(brand),
+        "__ICON__": icon_uri(),
+        "__DASHBOARD__": LANGUAGES[lang][1],
+        "__LANGUAGES__": "".join(
+            f'<a href="{page}" hreflang="{code}" lang="{code}"{CURRENT if code == lang else ""}>{code.upper()}</a>'
+            for code, page in PRIVACY_PAGES.items()),
+        "__THEME_CSS__": theme_css(),
+        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
+        "__CSS__": (WEB / "privacy.css").read_text(encoding="utf-8"),
+        "__CONTENT__": body,
+        "__LEGAL__": legal_footer(lang),
+    }
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), (WEB / "privacy.html").read_text(encoding="utf-8"))
 
 
 def render_404(brand="BeMeshLink"):

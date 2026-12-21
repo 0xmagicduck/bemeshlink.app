@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .belgium import BOUNDARIES, REGIONS, leaves, origin
-from .render import WEB, _script_json, icon_uri, theme_css
+from .render import WEB, _script_json, icon_uri, legal_links, theme_css
 
 COPY = {
     "fr": {
@@ -78,7 +78,7 @@ def publish(out: Path):
         values = {**{key.upper(): html.escape(value) for key, value in COPY[lang].items()},
                   **assets, "LANG": lang, "SELF": ROUTES[lang], "COUNTRY": REGIONS["be"][lang],
                   "NATIONAL_URL": {"en": "/index.en.html", "nl": "/index.nl.html"}.get(lang, "/index.html"),
-                  "DIRECTORY": "".join(groups),
+                  "DIRECTORY": "".join(groups), "LEGAL_LINKS": legal_links(lang),
                   **{f"{other.upper()}_CURRENT": 'aria-current="page"' if lang == other else "" for other in ROUTES}}
         target = out / name
         stage = target.with_suffix(".tmp")

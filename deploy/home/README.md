@@ -47,6 +47,10 @@ Les T-Deck BeMeshLink cherchent leurs mises à jour sur `https://bemeshlink.app/
 - L'installateur web `https://bemeshlink.app/flash.html` (`flash.en.html` en anglais) écrit sur un T-Deck branché en USB l'image d'usine du canal `stable` (champ `factory` du manifeste, `bemeshlink-tdeck-plus-<version>-factory.bin`, écrite par `release.py`) avec esptool-js (Web Serial : Chrome, Edge ou Opera sur ordinateur). Sans ce champ, la page affiche la version mais n'installe rien.
 - Gardez les anciennes images quelques semaines : un appareil qui a commencé un téléchargement doit pouvoir le terminer.
 
+## Vie privée et mentions légales
+
+La page `https://bemeshlink.app/privacy` (`privacy.nl.html`, `privacy.en.html`) est l'adresse de politique de confidentialité donnée par l'application Android et sa fiche Google Play. Elle est réécrite à chaque analyse nationale et au redémarrage de l'origine. Ce que seul le propriétaire sait se remplit une fois dans la clé `legal` de `config.json` : `controller` (responsable du traitement), `email`, `address`, `log_retention` (durée de conservation du journal de l'hôte, par exemple `"30 jours"`) et `transfers` (garanties des transferts hors de l'UE : Cloudflare, Modal, Hugging Face, GitHub). Tant qu'une valeur manque, la page affiche un repère jaune « à compléter » au lieu d'inventer. Les durées de conservation des réceptions et du scan de rue viennent de `retention_days` et `street_scan` de la même configuration.
+
 ## Déploiement automatique
 
 `.github/workflows/deploy.yml` se déclenche à chaque push sur `main` (et à la demande, via `workflow_dispatch`). Après la suite de tests, le job `deploy` s’exécute sur un runner GitHub auto-hébergé installé sur le serveur maison avec le libellé `brumesh-home`. Il construit l’image `home` étiquetée par le SHA, remplace le conteneur `brumesh-origin` avec `start.sh` puis exécute `python3 deploy/doks/smoke.py --home`. Le workflow échoue si ce contrôle échoue. S’il réussit, il supprime les anciennes images `bemeshlink-home` et garde les trois plus récentes pour un retour arrière.

@@ -38,6 +38,15 @@ DEFAULT_CONFIG = {
     "street_scan": {"enabled": False},
     # private observers pilot (privobs.py): off; see privobs.DEFAULTS for every key
     "private_observers": {"enabled": False},
+    # privacy policy and legal notice (render.render_privacy): what only the site's owner knows, filled in once.
+    # An empty value shows a visible "to be completed" marker on the page instead of inventing it.
+    "legal": {
+        "controller": None,      # name of the publisher and data controller
+        "email": None,           # contact address for privacy requests
+        "address": None,         # postal address of the controller
+        "log_retention": None,   # how long the server journal keeps the origin's logs, e.g. "30 jours"
+        "transfers": None,       # safeguards for transfers outside the EU (Cloudflare, Modal, Hugging Face, GitHub)
+    },
 }
 
 

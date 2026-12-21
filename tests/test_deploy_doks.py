@@ -29,14 +29,15 @@ class DoksTests(unittest.TestCase):
         self.assertIn('handle_errors 404', caddyfile.partition(sites[1])[0])
 
     def test_restart_publishes_the_map_library_with_the_page(self):
-        from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS
+        from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
                 patch('meshinsight.render.render', lambda report, path, lang='fr': path.write_text(lang)):
             folder = runtime.site('be')
             folder.mkdir(parents=True)
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
             runtime.refresh_dashboard()
-            for name in ('index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values()):
+            for name in ('index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(),
+                         *PRIVACY_PAGES.values()):
                 self.assertTrue((folder / name).is_file(), name)
 
     def test_modal_prune_keeps_recent_releases_of_each_family(self):
