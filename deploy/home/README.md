@@ -44,6 +44,7 @@ Les T-Deck BeMeshLink cherchent leurs mises à jour sur `https://bemeshlink.app/
 - Les images ne changent jamais (un nom par version, mises en cache un an) ; le manifeste est servi en `no-cache` pour que les appareils voient tout de suite une nouvelle version.
 - Retirer une version : remettez le manifeste précédent. Les appareils qui l'ont déjà installée la gardent (jamais de retour en arrière), les autres ne la voient plus.
 - Le serveur n'est pas une garantie d'intégrité : chaque appareil vérifie la signature Ed25519 du manifeste avec la clé publique compilée dans son firmware, puis le SHA-256 de l'image. Un manifeste ou une image modifiés sur le serveur sont refusés. La clé privée reste sur la machine qui signe les versions, jamais sur ce serveur.
+- L'installateur web `https://bemeshlink.app/flash.html` (`flash.en.html` en anglais) écrit sur un T-Deck branché en USB l'image d'usine du canal `stable` (champ `factory` du manifeste, `bemeshlink-tdeck-plus-<version>-factory.bin`, écrite par `release.py`) avec esptool-js (Web Serial : Chrome, Edge ou Opera sur ordinateur). Sans ce champ, la page affiche la version mais n'installe rien.
 - Gardez les anciennes images quelques semaines : un appareil qui a commencé un téléchargement doit pouvoir le terminer.
 
 ## Déploiement automatique

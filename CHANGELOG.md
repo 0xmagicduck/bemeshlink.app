@@ -4,6 +4,13 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.70.0 — Installer BeMeshLink sur un T-Deck depuis le navigateur
+
+- Firmware : nouvelle page `flash.html` (`flash.en.html` en anglais), liée depuis le menu du tableau de bord. Elle lit le manifeste `stable` de `/firmware/`, télécharge l'image d'usine (chargeur, table des partitions et application fusionnés, champ `factory` publié par `release.py` du dépôt `bemeshlink-tdeck`), vérifie sa taille et son SHA-256, puis l'écrit par USB avec esptool-js 0.7.1 (Web Serial, Chrome, Edge ou Opera sur ordinateur). Une case permet de tout effacer avant, pour un T-Deck venu de Meshtastic ou de MeshCore.
+- Sûreté : l'image est écrite en contournant la partition `nvs` (0x9000 à 0xE000), donc les réglages restent sauf si l'on coche « Tout effacer » ; chaque bloc écrit est relu et comparé par MD5 ; le redémarrage final envoie une impulsion EN que l'USB-Serial/JTAG de l'ESP32-S3 comprend, et si le port USB réapparaît après le passage en mode téléchargement, la page s'y reconnecte seule. Testé sur un T-Deck Plus réel, depuis l'app et depuis le mode téléchargement.
+- Déploiement : les pages et esptool-js sont aussi écrits au redémarrage de l'origine (`deploy/doks/runtime.py`), pour que le lien du menu ne mène pas à un 404 avant la prochaine analyse.
+- esptool-js est copié tel quel dans `web/vendor/` (licence Apache 2.0) et servi par le site, comme MapLibre : aucune ressource externe.
+
 ## 2.69.0 — Tableau de bord réécrit en React
 
 - Pile : la page principale (FR, NL, EN) est une application React 19 en TypeScript strict, stylée avec Tailwind CSS 4 à partir des jetons Chirp et compilée par Vite en un seul fichier HTML (`meshinsight/web/app/index.html`, versionné : pip et les tests Python n'ont pas besoin de Node.js). Les composants s'appuient sur Radix, TanStack Table et Virtual, visx, cmdk et Motion. Les calculs partagés avec Python restent en JavaScript pur (`frontend/src/lib/logic/`) et les tests Python les exécutent toujours sous Node. L'ancienne page (`web/index.html`, `web/js/`, `web/style.css`) est supprimée.
