@@ -44,6 +44,7 @@ DEFAULT_CONFIG = {
         "controller": None,      # name of the publisher and data controller
         "email": None,           # contact address for privacy requests
         "address": None,         # postal address of the controller
+        "company_number": None,  # enterprise number (BCE/KBO, also the VAT number) if the publisher has one, e.g. "BE 0123.456.789"
         "log_retention": None,   # how long the server journal keeps the origin's logs, e.g. "30 jours"
         "transfers": None,       # safeguards for transfers outside the EU (Cloudflare, Modal, Hugging Face, GitHub)
     },

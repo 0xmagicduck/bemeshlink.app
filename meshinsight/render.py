@@ -434,6 +434,9 @@ PRIVACY_TITLES = {"fr": "Vie privée et mentions légales", "nl": "Privacy en we
 LEGAL_LINKS = {"fr": ("Vie privée", "Mentions légales"), "nl": ("Privacy", "Wettelijke vermeldingen"),
                "en": ("Privacy", "Legal notice")}
 TODO = {"fr": "à compléter\u00a0:", "nl": "in te vullen:", "en": "to be completed:"}
+COMPANY = {"fr": "numéro d'entreprise", "nl": "ondernemingsnummer", "en": "enterprise number"}
+# head links: /privacy (the address the app, its Play listing and the sitemap give) is the French page's canonical
+PRIVACY_CANONICAL = {**PRIVACY_PAGES, "fr": "privacy"}
 DAYS = {"fr": "{} jours", "nl": "{} dagen", "en": "{} days"}
 FOREVER = {"fr": "sans limite de durée\u00a0: aucune suppression automatique n'est réglée",
            "nl": "zonder termijn: er is geen automatische verwijdering ingesteld",
@@ -457,22 +460,30 @@ def privacy_values(lang, cfg):
     empty, never an invented value) and the retention periods this deployment's config actually sets."""
     from .scan import DEFAULTS as SCAN
 
-    def days(value):
-        return html.escape(DAYS[lang].format(f"{value:g}")) if value else html.escape(FOREVER[lang])
+    from .store import Store
+
+    def days(value):   # None: no purge; 0 really deletes at once (Store.prune, scanwork)
+        return html.escape(FOREVER[lang] if value is None else DAYS[lang].format(f"{value:g}"))
 
     values = {}
     legal = cfg.get("legal") or {}
     for key in DEFAULT_LEGAL:
         value = legal.get(key)
-        if not value:
+        if key == "company_number":   # only where the publisher has one: no marker, nothing shown when unset
+            values[key] = f", {COMPANY[lang]} {html.escape(str(value))}" if value else ""
+        elif not value:
             values[key] = f'<mark class="todo">{TODO[lang]} legal.{key}</mark>'
         elif key == "email":
             values[key] = f'<a href="mailto:{html.escape(value, quote=True)}">{html.escape(value)}</a>'
         else:
             values[key] = html.escape(str(value))
     scan = {**SCAN, **(cfg.get("street_scan") or {})}
-    values.update(retention_observations=days(cfg.get("retention_days")),
-                  scan_originals=days(scan["retention_days"]), scan_results=days(scan["results_retention_days"]))
+    retention = cfg.get("retention_days")
+    values.update(retention_observations=days(retention),
+                  # prune keeps advert packets while their advert row lives (ADVERT_KEEP_DAYS); no prune without a limit
+                  retention_adverts=days(None if retention is None else max(retention, Store.ADVERT_KEEP_DAYS)),
+                  scan_originals=days(scan["retention_days"]),
+                  scan_results=days(scan["results_retention_days"] or None))   # 0: scanwork never purges results
     return values
 
 
@@ -488,7 +499,8 @@ def render_privacy(lang="fr", cfg=None, brand="BeMeshLink"):
     assets = {
         "__LANG__": lang,
         "__TITLE__": html.escape(f"{PRIVACY_TITLES[lang]} · {brand}"),
-        "__LINKS__": "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in PRIVACY_PAGES.items()),
+        "__LINKS__": f'<link rel="canonical" href="{PRIVACY_CANONICAL[lang]}">' + "".join(
+            f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in PRIVACY_CANONICAL.items()),
         "__BRAND__": html.escape(brand),
         "__ICON__": icon_uri(),
         "__DASHBOARD__": LANGUAGES[lang][1],

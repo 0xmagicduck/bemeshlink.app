@@ -43,6 +43,7 @@
     "controller": null,
     "email": null,
     "address": null,
+    "company_number": null,
     "log_retention": null,
     "transfers": null
   }

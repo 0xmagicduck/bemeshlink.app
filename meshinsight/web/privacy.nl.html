@@ -1,10 +1,10 @@
 <h1 class="page-title">Privacy en wettelijke vermeldingen</h1>
-<p class="pv-date">Laatst bijgewerkt: 21 december 2026. Deze pagina geldt voor de website bemeshlink.app, de API, de installeerbare webapp, het BBS en de Android-app BeMeshLink.</p>
+<p class="pv-date">Laatst bijgewerkt: 21 december 2026. Deze pagina geldt voor bemeshlink.app en zijn subdomeinen (mesh., brumesh., mqtt., s3., bbs. en de regionale adressen, die hierheen doorverwijzen): de website, de API, de installeerbare webapp, het BBS, de Android-app BeMeshLink en de BeMeshLink-firmware voor de T-Deck die de site verspreidt.</p>
 
 <section class="pv-brief" id="summary" aria-label="Kort">
   <ul>
     <li>BeMeshLink volgt het Belgische MeshCore-radionetwerk op basis van wat radio's openbaar uitzenden.</li>
-    <li>Geen account om te kijken, geen reclame, geen bezoekersmeting, geen trackers, op de website en in de app. De website plaatst geen cookies.</li>
+    <li>Geen account om te kijken, geen reclame, geen bezoekersmeting, geen trackers, op de website en in de app. De website zelf plaatst geen cookies.</li>
     <li>De naam, de publieke sleutel en de positie die een radio aankondigt, zijn van nature openbaar. We publiceren er een deel van, vooral voor repeaters.</li>
     <li>Voor elke vraag of elk verzoek (inzage, wissing, bezwaar…): {{email}}.</li>
   </ul>
@@ -41,12 +41,12 @@
   <dt>Gegevens</dt><dd>Ruwe pakketten zoals ze werden uitgezonden, met de versleutelde inhoud van berichten, die nooit wordt ontsleuteld; elke ontvangst (observer, tijd, SNR, RSSI, pad); een lijst van nodes (publieke sleutel, naam, type, aangekondigde positie, eerste en laatste aankondiging); observers (id, naam, positie, model, firmware); afgeleide gegevens per node (beschikbaarheid, activiteit, radioverbindingen met hun SNR, klokafwijking en, voor repeaters, een positie geschat uit de ontvangsten, binnen 3 km van de aangekondigde).</dd>
   <dt>Doel</dt><dd>De gezondheid van het netwerk meten (repeaters in dienst, dekking, radiomodel, storingsmeldingen) en het dashboard en de API publiceren.</dd>
   <dt>Rechtsgrond</dt><dd>Gerechtvaardigd belang (art. 6.1.f AVG): een radionetwerk van de gemeenschap documenteren op basis van wat de gebruikers zelf openbaar uitzenden. We weten niet wie achter een sleutel zit: deze pagina geldt als informatie (art. 14.5.b AVG).</dd>
-  <dt>Bewaartermijn</dt><dd>Ontvangsten en ruwe pakketten: {{retention_observations}}. Journaal van live ontvangsten via MQTT: 1 dag. Lijst van nodes, observers, beschikbaarheidsgeschiedenis en dagelijkse verbindingsgeschiedenis: zonder termijn, want die geschiedenis is het eigenlijke doel van het observatorium.</dd>
-  <dt>Gepubliceerd</dt><dd>Zonder aanmelding, op de website, in <code>report.json</code>, de API en de MCP-server: repeaters en rooms (sleutel, naam, aangekondigde of geschatte positie, toestand, activiteit, verbindingen) en observers (naam, positie, model, firmware). De pakketverkenner (de laatste 250 pakketten van de regio) en de live feed tonen type, pad en observers van elk pakket en, bij een aankondiging, sleutel, naam en positie van de verzendende node, wat een companionradio kan zijn. "Word ik gehoord?" toont voor een sleutel van minstens 8 tekens de ontvangsten van zijn aankondigingen over 7 dagen. De inhoud van berichten wordt nooit gepubliceerd.</dd>
+  <dt>Bewaartermijn</dt><dd>Ontvangsten en ruwe pakketten: {{retention_observations}}. Aankondigingen (het ruwe aankondigingspakket, met tijdstip van ontvangst, controle van de handtekening en tijd van de klok): {{retention_adverts}}. Journaal van live ontvangsten via MQTT: 1 dag. Lijst van nodes, observers, beschikbaarheidsgeschiedenis en dagelijkse verbindingsgeschiedenis: zonder termijn, want die geschiedenis is het eigenlijke doel van het observatorium.</dd>
+  <dt>Gepubliceerd</dt><dd>Zonder aanmelding, op de website, in <code>report.json</code>, de API en de MCP-server: repeaters en rooms (sleutel, naam, aangekondigde of geschatte positie, toestand, activiteit, verbindingen); companion- en sensorradio's die deelnemen aan gemeten radioverbindingen, bijvoorbeeld als oorsprong van een opgelost pad of als observer (sleutel, naam, type, aangekondigde positie, activiteit, verbindingen); en observers (naam, positie, model, firmware). De pakketverkenner (de laatste 250 pakketten van de regio) en de live feed tonen type, pad en observers van elk pakket en, bij een aankondiging, sleutel, naam en positie van de verzendende node, wat een companionradio kan zijn. "Word ik gehoord?" toont voor een sleutel van minstens 8 tekens de ontvangsten van zijn aankondigingen over 7 dagen. De inhoud van berichten wordt nooit gepubliceerd.</dd>
 </dl>
 <p>De bewaarde ruwe pakketten bevatten berichten in versleutelde vorm. We ontsleutelen ze niet, maar berichten op het openbare kanaal en de hashtag-kanalen kunnen ontsleuteld worden door wie toegang heeft tot de database; die toegang is voorbehouden aan de uitgever.</p>
 <h3>Een node laten verwijderen</h3>
-<p>Er bestaat geen automatische instelling om een node te verbergen. Schrijf naar {{email}} met de publieke sleutel: we behandelen elk verzoek tot wissing of bezwaar binnen een maand. We kunnen u vragen te bewijzen dat de radio van u is, bijvoorbeeld door zijn naam even te wijzigen. Zolang de radio uitzendt, worden zijn aankondigingen opnieuw ontvangen, hier zoals overal; het veiligst is geen positie aan te kondigen, of slechts een benaderende, en een naam te kiezen die u niet identificeert.</p>
+<p>Er bestaat geen instelling om een node te verbergen, en het observatorium houdt nog geen lijst van geblokkeerde sleutels bij. Schrijf naar {{email}} met de publieke sleutel: we antwoorden binnen een maand en wissen wat erover bewaard wordt. We kunnen u vragen te bewijzen dat de radio van u is, bijvoorbeeld door zijn naam even te wijzigen. Maar zolang de radio uitzendt, worden zijn nieuwe aankondigingen opnieuw ontvangen en gepubliceerd, hier zoals overal: we kunnen nog niet garanderen dat een node verborgen blijft. Het veiligst is geen positie aan te kondigen, of slechts een benaderende, en een naam te kiezen die u niet identificeert.</p>
 
 <h2 id="site">Bezoek aan de website en de API</h2>
 <dl class="pv-facts">
@@ -57,14 +57,15 @@
   <dt>Ontvangers</dt><dd>Cloudflare, dat al het verkeer doorgeeft (zie <a href="#recipients">dienstverleners</a>).</dd>
 </dl>
 <ul>
-  <li>Geen bezoekersmeting, geen reclame, geen ingesloten inhoud van derden. Lettertypes en bibliotheken komen van de site zelf.</li>
+  <li>Geen bezoekersmeting, geen reclame. Lettertypes en bibliotheken komen van de site zelf; de enige code van derden is het botdetectiescript van Cloudflare (zie <a href="#storage">opslag in de browser</a>).</li>
   <li>De achtergrondkaart komt van de site. Ontbreekt ze, dan laadt de kaart tegels van OpenStreetMap (<code>tile.openstreetmap.org</code>, Verenigd Koninkrijk): uw browser stuurt hun dan uw IP-adres en het getoonde gebied.</li>
   <li>"Kan ik hier verbinden?" en de andere knoppen "Mijn positie gebruiken" van de website rekenen in uw browser: de positie wordt niet verstuurd.</li>
   <li>"Word ik gehoord?" stuurt de gezochte sleutel mee in het adres van het verzoek; de server noteert hem niet.</li>
+  <li>De BeMeshLink-firmware voor de T-Deck leest, eenmaal op wifi, dezelfde openbare gegevens als de website (toestand van het netwerk, kaart, "Word ik gehoord?", zoeken naar updates) en vermeldt zijn versie in de headers van het verzoek. Hij verstuurt alleen wardrivingmetingen als u hem daarvoor instelt (zie <a href="#wardrive">wardriving</a>).</li>
 </ul>
 
 <h2 id="storage">Opslag in de browser</h2>
-<p>De website plaatst geen cookies. Ze bewaart in de lokale opslag van uw browser alleen wat nodig is voor een dienst die u gebruikt, waarvoor geen toestemming nodig is (art. 5.3 van richtlijn 2002/58/EG):</p>
+<p>De website zelf plaatst geen cookies. Ze bewaart in de lokale opslag van uw browser alleen wat nodig is voor een dienst die u gebruikt, waarvoor geen toestemming nodig is (art. 5.3 van richtlijn 2002/58/EG):</p>
 <ul>
   <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code> en de toestand van de weergaven: uw weergavekeuzes;</li>
   <li><code>mi-heard</code>: de sleutel die u zocht in "Word ik gehoord?";</li>
@@ -73,7 +74,7 @@
   <li><code>fb-name</code>, <code>fb-owner</code>: getoonde naam en eigenaarstoegang op het ideeënbord;</li>
   <li>de cache van de service worker, die de openbare bestanden van de site bewaart voor gebruik zonder verbinding.</li>
 </ul>
-<p>Niets daarvan verlaat uw toestel, behalve wardrivingmetingen op het moment dat ze verstuurd worden. Om alles te wissen, verwijdert u de gegevens van de site in uw browser. Cloudflare kan eigen technische beveiligingscookies plaatsen (bijvoorbeeld <code>__cf_bm</code>) als het verdacht verkeer ziet.</p>
+<p>Niets daarvan verlaat uw toestel, behalve wardrivingmetingen op het moment dat ze verstuurd worden. Om alles te wissen, verwijdert u de gegevens van de site in uw browser. Cloudflare, dat het verkeer vervoert, voegt een botdetectiescript aan de pagina's toe: het draait in uw browser, leest er technische signalen uit en kan de beveiligingscookies <code>__cf_bm</code> en <code>cf_clearance</code> plaatsen. Het enige doel is de dienst te beschermen tegen misbruik en bots, wat strikt noodzakelijk is en geen toestemming vraagt; zie het <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">cookiebeleid van Cloudflare</a> (in het Engels).</p>
 
 <h2 id="app">Android-app BeMeshLink</h2>
 <p>De app toont de toestand van het netwerk op basis van de openbare gegevens van bemeshlink.app en laat u, als u een MeshCore-companionradio hebt, berichten versturen en ontvangen via die radio. Geen account, geen reclame, geen bezoekersmeting, geen crashrapporten, geen trackers.</p>
@@ -82,8 +83,8 @@
   <li><strong>Bereiktest.</strong> Wanneer u die op uw positie vraagt, leest de app uw positie één keer en stuurt de coördinaten naar <code>/api/v1/reach</code> om het antwoord te berekenen. U kunt ook een punt op de kaart kiezen. Het prefixhulpmiddel stuurt op dezelfde manier coördinaten, afgerond op ongeveer 100 m. De server bewaart die coördinaten niet en noteert ze niet in zijn logs; Cloudflare ziet ze voorbijkomen in het adres van het verzoek.</li>
   <li><strong>Positie van uw radio.</strong> Als u uw radio een positie geeft, schrijft de app die via Bluetooth naar de radio; de radio kan ze dan opnemen in zijn openbare aankondigingen (zie <a href="#radio">radiogegevens</a>). De positie wordt nooit op de achtergrond gelezen. Op Android 11 en ouder vereist Android de locatietoestemming om Bluetooth-toestellen te zoeken; de app leest uw positie niet voor die zoektocht.</li>
   <li><strong>Bluetooth en berichten.</strong> De app maakt alleen verbinding met de companionradio die u kiest. Berichten, contacten en kanalen worden op de telefoon en in de radio bewaard; ze reizen via radio over het MeshCore-netwerk en komen nooit langs bemeshlink.app.</li>
-  <li><strong>Meldingen.</strong> Als u ze inschakelt, leest de app geregeld het openbare meldingenbestand en vergelijkt het, op de telefoon, met de repeaters die u volgt. Er is geen meldingenserver: de lijst van gevolgde repeaters verlaat de telefoon niet.</li>
-  <li><strong>Bewaring.</strong> Alle gegevens van de app blijven op de telefoon, zonder Android-back-up in de cloud. Om alles te wissen, wist u de gegevens van de app of verwijdert u ze. Berichten blijven ook in uw radio en bij hun ontvangers.</li>
+  <li><strong>Meldingen.</strong> Als u ze inschakelt, leest de app geregeld het openbare meldingenbestand en vergelijkt het, op de telefoon, met de repeaters die u volgt. Er is geen meldingenserver en de lijst van gevolgde repeaters wordt niet als zodanig verstuurd. Maar wanneer een gevolgde repeater uitvalt of terugkomt, vraagt de app zijn naam aan de server: dat verzoek bevat de publieke sleutel van de repeater, zodat Cloudflare, dat uw IP-adres ziet, en de log van de server, die het gevraagde adres noteert (zie <a href="#site">website</a>), die repeater aan het verzoek kunnen koppelen.</li>
+  <li><strong>Bewaring.</strong> Alle gegevens van de app blijven op de telefoon, zonder Android-back-up in de cloud. Om alles te wissen, wist u de gegevens van de app of verwijdert u de app. Berichten blijven ook in uw radio en bij hun ontvangers.</li>
 </ul>
 <p>Rechtsgrond: de dienst leveren waarom u vraagt en ons gerechtvaardigd belang om hem te leveren (art. 6.1.b en 6.1.f AVG). De app richt zich niet specifiek tot kinderen.</p>
 
@@ -97,7 +98,7 @@
 </dl>
 
 <h2 id="wardrive">Wardriving</h2>
-<p>Bij wardriving verplaatst u zich met uw radio om te meten waar het netwerk antwoordt. U kunt bijdragen met de app MeshMapper (meshmapper.net, een onafhankelijke dienst) ingesteld op onze server, of vanuit het dashboard via Bluetooth.</p>
+<p>Bij wardriving verplaatst u zich met uw radio om te meten waar het netwerk antwoordt. U kunt bijdragen met de app MeshMapper (meshmapper.net, een onafhankelijke dienst) ingesteld op onze server, vanuit het dashboard via Bluetooth, of vanuit de BeMeshLink-firmware op een T-Deck, die dezelfde metingen met zijn uploadsleutel verstuurt.</p>
 <dl class="pv-facts">
   <dt>Gegevens</dt><dd>Per meting: positie (breedte, lengte, hoogte, nauwkeurigheid) en tijd, gehoorde repeaters met hun signaal, radio-instellingen, de eerste 8 tekens van de publieke sleutel van uw radio en de gebruikte uploadsleutel. Voor de app MeshMapper: de volledige publieke sleutel van de radio en een optionele naam. Samen vormen die metingen een traject.</dd>
   <dt>Doel</dt><dd>De dekkingskaart controleren en kalibreren, het radiomodel trainen, een klassement van bijdragers opstellen.</dd>
@@ -109,7 +110,7 @@
 
 <h2 id="contributors">Observers en vrijwillige rekenaars</h2>
 <h3>Observers</h3>
-<p>Als u een luisterstation verbindt met onze MQTT-server (<code>mqtt.bemeshlink.app</code>), bewaren we uw account (gebruikersnaam, versleuteld wachtwoord, rechten), de sleutel, naam en positie van het station zoals u ze doorstuurt, en de pakketten die het ontvangt (zie <a href="#radio">radiogegevens</a>). Inactieve sessies vervallen na 14 dagen. Stations van de proef met private observers, als die actief is, worden apart bewaard, niet gepubliceerd en niet automatisch verwijderd. Rechtsgrond: de afspraak met de operator (art. 6.1.b AVG).</p>
+<p>Als u een luisterstation verbindt met onze MQTT-server (<code>mqtt.bemeshlink.app</code>), bewaren we uw account (gebruikersnaam, gehasht wachtwoord, rechten), de sleutel, naam en positie van het station zoals u ze doorstuurt, en de pakketten die het ontvangt (zie <a href="#radio">radiogegevens</a>). Inactieve sessies vervallen na 14 dagen. De MQTT-server noteert elke verbinding (gebruikersnaam, client-ID, tijdstip) in het journaal van de server, dat {{log_retention}} bewaard wordt. Het account wordt bewaard, zonder automatische verwijdering, tot u om verwijdering vraagt of de uitgever het verwijdert. Stations van de proef met private observers, als die actief is, worden apart bewaard, niet gepubliceerd en niet automatisch verwijderd. Rechtsgrond: de afspraak met de operator (art. 6.1.b AVG).</p>
 <h3>Rekenaars</h3>
 <p>Een vrijwillige rekenaar schrijft zich in zonder persoonsgegevens. We bewaren een willekeurige alias of het gekozen pseudoniem, de mogelijkheden van de machine (processor, geheugen, grafische kaart), haar activiteit en haar punten, zonder automatische verwijdering; het IP-adres dient alleen, in het geheugen, om misbruik te beperken. De lijst en het klassement zijn openbaar; schrijf ons om bezwaar te maken. Een vrijwillige rekenaar krijgt alleen openbare gegevens.</p>
 
@@ -135,7 +136,7 @@
   <li><strong>Rekenaars</strong>: machines van vrijwilligers krijgen alleen openbare gegevens. Taken met persoonsgegevens gaan alleen naar machines die de uitgever uitdrukkelijk als vertrouwd heeft aangeduid; de uitgever kan rekenmachines huren bij Vast.ai of DigitalOcean.</li>
   <li><strong>Hugging Face, Inc.</strong> (Verenigde Staten): host een dagelijkse openbare momentopname van de modelvalidatie, genomen uit <code>report.json</code>. Ze bevat vooral totalen, maar de lijst van onwaarschijnlijke radioverbindingen kan sleutels en namen van repeaters bevatten. De geschiedenis van die momentopnamen blijft bewaard.</li>
   <li><strong>GitHub, Inc.</strong> (Verenigde Staten): host de broncode, de tickets en het vroegere adres van de site, dat hierheen doorverwijst, en voert de taak uit die de momentopname voor Hugging Face voorbereidt.</li>
-  <li>Onafhankelijke ontvangers: ON8AR (bron van de radiogegevens), de OpenStreetMap Foundation (reservetegels), de pushdiensten van browsers, MeshMapper als u het gebruikt.</li>
+  <li>Onafhankelijke ontvangers: de OpenStreetMap Foundation (reservetegels), de pushdiensten van browsers, MeshMapper als u het gebruikt.</li>
 </ul>
 <p>Waarborgen voor doorgiften buiten de Europese Unie: {{transfers}}.</p>
 
@@ -143,12 +144,12 @@
 <p>De website, de API, de databases en de foto-opslag draaien op een server die de uitgever in België beheert; de databases luisteren alleen op de machine zelf. Elke nacht gaat een back-up naar een aparte schijf (14 dagen) en naar een NAS van de uitgever (60 dagen): gewiste gegevens verdwijnen uiterlijk 60 dagen later uit de back-ups.</p>
 
 <h2 id="rights">Uw rechten</h2>
-<p>U kunt inzage in uw gegevens vragen, rectificatie, wissing, beperking van de verwerking en overdraagbaarheid, en bezwaar maken tegen een verwerking op basis van gerechtvaardigd belang. U kunt een toestemming op elk moment intrekken, zonder gevolg voor wat ervoor gebeurde. Schrijf naar {{email}}; vermeld voor radiogegevens de betrokken publieke sleutel. We antwoorden binnen een maand. Er wordt geen geautomatiseerd besluit met rechtsgevolgen over u genomen.</p>
+<p>U kunt inzage in uw gegevens vragen, rectificatie, wissing, beperking van de verwerking en overdraagbaarheid, en bezwaar maken tegen een verwerking op basis van gerechtvaardigd belang. U kunt een toestemming op elk moment intrekken, zonder gevolg voor wat ervoor gebeurde. Schrijf naar {{email}}; vermeld voor radiogegevens de betrokken publieke sleutel en zie de grenzen die onder <a href="#radio">radiogegevens</a> uitgelegd worden. We antwoorden binnen een maand. Er wordt geen geautomatiseerd besluit met rechtsgevolgen over u genomen.</p>
 <p>U kunt ook een klacht indienen bij de Gegevensbeschermingsautoriteit, Drukpersstraat 35, 1000 Brussel, <a href="https://www.gegevensbeschermingsautoriteit.be">www.gegevensbeschermingsautoriteit.be</a>.</p>
 
 <h2 id="legal">Wettelijke vermeldingen</h2>
 <dl class="pv-facts">
-  <dt>Uitgever</dt><dd>{{controller}}, {{address}}, {{email}}.</dd>
+  <dt>Uitgever</dt><dd>{{controller}}{{company_number}}, {{address}}, {{email}}.</dd>
   <dt>Hosting</dt><dd>Server beheerd door de uitgever in België, bereikbaar via de tunnel van Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, Verenigde Staten.</dd>
   <dt>Broncode</dt><dd>Gepubliceerd onder de MIT-licentie: <a href="https://github.com/0xmagicduck/bemeshlink.app">github.com/0xmagicduck/bemeshlink.app</a>.</dd>
   <dt>Gegevens</dt><dd>Radiogegevens ontvangen door de observers van ON8AR en de gemeenschap. Achtergrondkaart © OpenStreetMap-bijdragers (ODbL), tegels van Protomaps. Bevolking: Statbel.</dd>
