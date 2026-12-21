@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Install the BeMeshLink firmware on a LilyGo T-Deck Plus from your browser, over USB.">
+<title>__TITLE__</title>
+<link rel="icon" href="__ICON__">
+<meta name="theme-color" content="#000000" data-fixed>
+__LINKS__
+<script data-system>__THEME_JS__</script>
+<style>__THEME_CSS__</style>
+<style>__CSS__</style>
+</head>
+<body>
+<header class="fl-band">
+  <a class="fl-brand" href="__DASHBOARD__"><img src="__ICON__" width="32" height="32" alt="">__BRAND__</a>
+  <a class="fl-lang" href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LANG_SHORT__ – __OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
+</header>
+<main class="fl-main">
+  <h1 class="page-title">Install BeMeshLink on a T-Deck</h1>
+  <p class="fl-lead">Plug a LilyGo T-Deck Plus into this computer with a USB-C data cable, then install the firmware from this page. Later versions arrive over Wi-Fi, from the device's Update app.</p>
+
+  <section class="fl-card" aria-labelledby="fl-release-h">
+    <h2 id="fl-release-h">Firmware</h2>
+    <p id="fl-release" role="status">Looking for the latest version…</p>
+    <p class="fl-notes" id="fl-notes" hidden></p>
+  </section>
+
+  <p class="fl-warn" id="fl-unsupported" hidden>This browser cannot talk to USB devices. Open this page in Chrome, Edge or Opera on a computer.</p>
+
+  <section class="fl-card" aria-labelledby="fl-install-h">
+    <h2 id="fl-install-h">Install</h2>
+    <ol class="fl-steps">
+      <li>Connect the T-Deck and switch it on.</li>
+      <li>Click Install, then choose the T-Deck in the list (USB JTAG/serial debug unit).</li>
+      <li>Keep the cable plugged in until the device restarts, about a minute.</li>
+    </ol>
+    <label class="fl-check"><input type="checkbox" id="fl-erase"> Erase everything first: contacts, channels, messages and settings. Tick it when the T-Deck comes from another firmware (Meshtastic, MeshCore).</label>
+    <button type="button" class="fl-btn" id="fl-go" disabled>Install</button>
+    <div class="fl-progress" id="fl-progress" hidden><div id="fl-bar"></div></div>
+    <p id="fl-state" role="status" aria-live="polite"></p>
+    <details class="fl-help">
+      <summary>The T-Deck is not found or does not answer</summary>
+      <p>Put it in download mode: switch it off, hold the trackball pressed down, switch it on, then release the trackball. The screen stays black. Click Install again.</p>
+      <p>Close any other program using the port (serial monitor, MeshCore app, another tab). Use a data cable, not a charging-only one.</p>
+      <p>On Linux, your user may need access to serial ports (dialout or uucp group).</p>
+    </details>
+    <details class="fl-help">
+      <summary>Log</summary>
+      <pre class="fl-log" id="fl-log"></pre>
+    </details>
+  </section>
+
+  <p class="fl-foot">The page writes the image published on this site after checking its SHA-256. Updates installed later by the device itself are signed and checked on the T-Deck.</p>
+</main>
+<script>const FLASH_MESSAGES = __TRANSLATIONS__;</script>
+<script>__JS__</script>
+</body>
+</html>

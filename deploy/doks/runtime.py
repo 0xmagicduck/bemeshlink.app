@@ -51,7 +51,7 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import MAP_ASSETS, WEB, dashboard_view, render
+    from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, WEB, dashboard_view, render, render_flash
 
     folder = site('be')
     path = folder / 'report.json'
@@ -68,15 +68,17 @@ def refresh_dashboard():
         render(report, stage / 'index.html')
         render(report, stage / 'index.nl.html', lang='nl')
         render(report, stage / 'index.en.html', lang='en')
+        for lang, page in FLASH_PAGES.items():   # the menu links to the T-Deck flasher
+            (stage / page).write_text(render_flash(lang, report['meta']['region'].get('brand', 'BeMeshLink')), encoding='utf-8')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
-        assets = ('app-192.png', 'app-512.png', *MAP_ASSETS.values())
+        assets = ('app-192.png', 'app-512.png', *MAP_ASSETS.values(), ESPTOOL)
         (stage / 'vendor').mkdir()
         for name in assets:
             shutil.copyfile(WEB / name, stage / name)
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
         (folder / 'vendor').mkdir(exist_ok=True)
-        for name in (*assets, 'dashboard.json', 'index.nl.html', 'index.en.html', 'index.html'):
+        for name in (*assets, *FLASH_PAGES.values(), 'dashboard.json', 'index.nl.html', 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
 
 

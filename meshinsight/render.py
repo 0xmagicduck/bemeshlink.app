@@ -171,6 +171,8 @@ def _shell_links(region_meta, lang):
             links.append({"href": "/idees" if lang == "fr" else "/ideas",
                           "label": {"fr": "Idées et bugs", "nl": "Ideeën en bugs", "en": "Ideas and bugs"}[lang]})
         links += [{"href": url, "label": labels[board]} for url, board in PAGES.items() if board in boards]
+        links.append({"href": "flash.en.html" if lang == "en" else "flash.html",
+                      "label": {"fr": "Installer sur un T-Deck", "nl": "Installeren op een T-Deck", "en": "Install on a T-Deck"}[lang]})
     bbs = region_meta.get("bbs_url") or ""
     if bbs.startswith("https://"):  # optional link to the separate BBS service, off unless configured
         links.append({"href": bbs, "label": "BBS"})
@@ -381,6 +383,38 @@ def render_feedback(lang="fr", brand="BeMeshLink"):
         "__CSS__": (WEB / "feedback.css").read_text(encoding="utf-8"),
         "__TRANSLATIONS__": _script_json(messages),
         "__JS__": (WEB / "feedback.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+    }
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+
+
+FLASH_PAGES = {"fr": "flash.html", "en": "flash.en.html"}
+ESPTOOL = "vendor/esptool-js-0.7.1.js"   # loaded by flash.js on the first install (Web Serial flasher)
+
+
+def render_flash(lang="fr", brand="BeMeshLink"):
+    """The T-Deck web flasher (flash.js): one self-contained file, French or English, plus ESPTOOL beside it."""
+    french = lang == "fr"
+    messages = json.loads((WEB / "flash.fr.json").read_text(encoding="utf-8")) if french else {}
+    out = _localize_template((WEB / "flash.html").read_text(encoding="utf-8"), messages) if french else (
+        WEB / "flash.html").read_text(encoding="utf-8")
+    title = "Installer BeMeshLink sur un T-Deck" if french else "Install BeMeshLink on a T-Deck"
+    other = "en" if french else "fr"
+    assets = {
+        "__LANG__": lang,
+        "__LINKS__": "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in FLASH_PAGES.items()),
+        "__TITLE__": html.escape(f"{title} · {brand}"),
+        "__BRAND__": html.escape(brand),
+        "__ICON__": icon_uri(),
+        "__OTHER_LANG__": other,
+        "__OTHER_LANG_SHORT__": other.upper(),
+        "__OTHER_PAGE__": FLASH_PAGES[other],
+        "__OTHER_LABEL__": "English" if french else "Français",
+        "__DASHBOARD__": "index.html" if french else "index.en.html",
+        "__THEME_CSS__": theme_css(),
+        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
+        "__CSS__": (WEB / "flash.css").read_text(encoding="utf-8"),
+        "__TRANSLATIONS__": _script_json(messages),
+        "__JS__": (WEB / "flash.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
 

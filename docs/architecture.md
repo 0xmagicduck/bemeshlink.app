@@ -145,6 +145,7 @@ meshinsight/web/theme.*     thème partagé des pages secondaires
 meshinsight/web/api.*       page API
 meshinsight/web/belgium.*   ancien annuaire belge (directory.py), plus servi en production
 meshinsight/web/feedback.*  page « Idées et bugs » (servie par l’API)
+meshinsight/web/flash.*     installateur web du T-Deck (flash.html, flash.en.html), avec vendor/esptool-js-*.js
 meshinsight/web/method.*.html   page méthodologie
 meshinsight/web/scan.*      page mobile du pilote « Scan de rue » (servie par l’API)
 meshinsight/web/scan-viewer.*   visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin
