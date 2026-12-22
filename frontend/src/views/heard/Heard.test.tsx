@@ -42,8 +42,8 @@ test("#heard?node=<key> loads that node's receptions, names the hops and opens a
   const table = screen.getByRole("table", { name: "Receptions of your adverts" });
   const rows = within(table).getAllByRole("row").slice(1);
   expect(rows.map((r) => within(r).getAllByRole("cell").slice(1).map((c) => c.textContent))).toEqual([
-    ["Observer Uccle", "Direct, no repeater", "—", "-101 dBm"],
-    ["Observer Ixelles", "BE-BRU-Gare → 77", "7.3 dB", "-96 dBm"],
+    ["Observer Uccle", "Direct, no repeater", "—", "−101 dBm"],
+    ["Observer Ixelles", "BE-BRU-Gare → 77", "7.3 dB", "−96 dBm"],
   ]);
   expect(within(rows[1]).getByTitle("No known repeater holds this prefix")).toHaveTextContent("77");
   await userEvent.click(within(rows[1]).getByRole("button", { name: "BE-BRU-Gare" }));

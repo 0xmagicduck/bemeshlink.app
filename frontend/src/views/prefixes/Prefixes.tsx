@@ -23,11 +23,12 @@ const tierName = (t: Tier) => ({
   free: tr("Free"), low: tr("Low risk"), medium: tr("Medium risk"), high: tr("Taken nearby"), reserved: tr("Reserved by MeshCore"),
 })[t];
 const TIERS: Tier[] = ["free", "low", "medium", "high", "reserved"];
+// one ink, deeper as the byte is harder to take: this grid says how busy a prefix is, not that anything is wrong
 const TIER_BG: Record<Tier, string> = {
-  free: "bg-[color-mix(in_srgb,var(--good)_48%,var(--surface))]",
-  low: "bg-[color-mix(in_srgb,var(--good)_18%,var(--surface))]",
-  medium: "bg-[color-mix(in_srgb,var(--warning)_35%,var(--surface))]",
-  high: "bg-[color-mix(in_srgb,var(--critical)_45%,var(--surface))]",
+  free: "bg-surface inset-ring inset-ring-grid",
+  low: "bg-[color-mix(in_srgb,var(--ink)_10%,var(--surface))]",
+  medium: "bg-[color-mix(in_srgb,var(--ink)_26%,var(--surface))]",
+  high: "bg-ink text-page",
   // a hatch, so reserved reads without colour
   reserved: "text-ink-2 bg-[repeating-linear-gradient(45deg,var(--surface-2)_0_3px,var(--grid)_3px_6px)]",
 };
@@ -80,10 +81,10 @@ export function PrefixDetail({ report, entry }: { report: Report; entry: Entry |
 export function PrefixGrid({ report, s, picked, onPick }: { report: Report; s: Suggestion; picked: string | null; onPick(prefix: string): void }) {
   return (
     <div>
-      <div role="group" aria-label={tr("All first bytes at this site")} className="my-2 grid grid-cols-16 gap-0.5">
+      <div role="group" aria-label={tr("All first bytes at this site")} className="my-2 grid grid-cols-8 gap-0.5 sm:grid-cols-16">
         {s.all.map((e) => (
           <button key={e.prefix} type="button" title={cellTitle(report, e)} aria-pressed={e.prefix === picked} onClick={() => onPick(e.prefix)}
-            className={cn("min-h-7 rounded-sm py-1.5 text-2xs font-semibold leading-none font-key aria-pressed:outline-2 aria-pressed:outline-offset-1 aria-pressed:outline-ink", TIER_BG[e.tier])}>
+            className={cn("min-h-7 rounded-sm max-sm:min-h-11 py-1.5 text-2xs font-semibold leading-none font-key aria-pressed:outline-2 aria-pressed:outline-offset-1 aria-pressed:outline-ink", TIER_BG[e.tier])}>
             {e.prefix.toUpperCase()}
           </button>
         ))}
@@ -181,14 +182,14 @@ export function PrefixPanel({ report }: { report: Report }) {
     map.ready.then(() => map.center(R.lat, R.lon, 10));
   }, [map]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    map?.set("site", [{ type: "point", lat: site[0], lon: site[1], radius: 8, color: "--surface", weight: 3, fill: "--s1", fillOpacity: 1 }]);
+    map?.set("site", [{ type: "point", lat: site[0], lon: site[1], radius: 8, color: "--surface", weight: 3, fill: "--data", fillOpacity: 1 }]);
   }, [map, site]);
   useEffect(() => {
     if (!map || !X) return;
     map.set("holders", (entry ? entry.holders : []).flatMap((h) => {
       const o = X.occupants.find((x) => x[0] === h.pk8);
       if (!o || o[1] === null) return [];
-      return [{ type: "point" as const, lat: o[1], lon: o[2]!, radius: 6, color: "--surface", weight: 2, fill: "--critical", fillOpacity: 0.9,
+      return [{ type: "point" as const, lat: o[1], lon: o[2]!, radius: 6, color: "--surface", weight: 2, fill: "--ink", fillOpacity: 0.9,
         tip: `<b>${esc(holderName(report, h))}</b><br>${esc(entry!.prefix.toUpperCase())} · ${h.km === null ? "" : fmt(h.km, 1) + " km"}` }];
     }));
   }, [map, X, entry, report]);

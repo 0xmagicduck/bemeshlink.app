@@ -265,7 +265,8 @@ def enrich(analyzer, report: dict) -> None:
         margin_links.append({'source': 'measured', 'tx': tx, 'rx': rx, 'n': len(margins),
                              'median_db': _q(margins, .5), 'p10_db': _q(margins, .1)})
     report['link_margins'] = {'source': 'measured', 'threshold_db': analyzer.floor,
-                              'method': 'received-snr-minus-configured-sf-floor', 'links': margin_links}
+                              'method': 'received-snr-minus-configured-sf-floor',
+                              'links': sorted(margin_links, key=lambda l: l['p10_db'])}   # the weakest first: the page shows the head
     band = analyzer.band
     subband = 'unknown'
     if band:

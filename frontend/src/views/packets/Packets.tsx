@@ -1,7 +1,7 @@
 // Packets (web/js/69-packets.js): the latest packets that touched the region, filtered by type and by
 // repeater name, key or packet hash; one opens with its path. Type, filter, sort and the open packet
 // live in the address (#packets?type=…&q=…&h=…) so a shared link lands on the same packet.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { REPORT } from "@/lib/page";
 import { pct } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
@@ -13,6 +13,7 @@ import { DataTable, type Column } from "@/design/DataTable";
 import { Empty, Loading } from "@/design/States";
 import { FilterBar, SearchField, SelectField } from "@/design/FilterBar";
 import { Section, ViewPage } from "@/design/ViewPage";
+import { Parts, usePart } from "@/design/Parts";
 import { clockTime, packetDepths, packetMatches, packetType, pNode, searchKey, span, usePackets, type Packet, type PacketsDoc, type Place } from "./data";
 import { PacketDetail } from "./PacketDetail";
 import { LivePackets } from "./LivePackets";
@@ -31,12 +32,20 @@ function packetRow(P: PacketsDoc, p: Packet): Row {
 
 export function Packets({ report = REPORT }: { report?: Report }) {
   const [P, retry] = usePackets();
-  const title = tr("Packets");
-  if (P === undefined) return <ViewPage title={title}><LivePackets /><Loading rows={6}>{tr("Loading the packet list…")}</Loading></ViewPage>;
-  if (P === FAILED) return <ViewPage title={title}><LivePackets /><LoadFailed retry={retry} /></ViewPage>;
-  if (!P) return <ViewPage title={title}><LivePackets /><Empty title={tr("The packet list is not available in this snapshot.")} /></ViewPage>;
+  const live = usePart(["", "live"]) === "live";
+  if (live) return <Page part="live"><LivePackets /></Page>;
+  if (P === undefined) return <Page><Loading rows={6}>{tr("Loading the packet list…")}</Loading></Page>;
+  if (P === FAILED) return <Page><LoadFailed retry={retry} /></Page>;
+  if (!P) return <Page><Empty title={tr("The packet list is not available in this snapshot.")} /></Page>;
   return <PacketList P={P} report={report} />;
 }
+
+const Page = ({ part = "", answer, children }: { part?: string; answer?: ReactNode; children: ReactNode }) => (
+  <ViewPage title={tr("Packets")} answer={answer}>
+    <Parts view="packets" at={part} items={[{ id: "", label: tr("Recent packets") }, { id: "live", label: tr("Live packets") }]} />
+    {children}
+  </ViewPage>
+);
 
 function PacketList({ P, report }: { P: PacketsDoc; report: Report }) {
   const { params, setParams } = useRoute();
@@ -46,6 +55,14 @@ function PacketList({ P, report }: { P: PacketsDoc; report: Report }) {
   const q = searchKey(text.trim());
   const rows = useMemo(() => P.packets.filter((p) => (!type || p.type === type) && packetMatches(P, p, q)).map((p) => packetRow(P, p)), [P, type, q]);
   const open = params.h ? P.packets.find((p) => p.h === params.h) : undefined;
+  // the list fills the screen: what a row opens sits under it, so it is brought up
+  const detail = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (open) { detail.current?.focus({ preventScroll: true }); detail.current?.scrollIntoView?.({ block: "start" }); } }, [open]);
+  const common = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const p of P.packets) n.set(p.type, (n.get(p.type) || 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1])[0];
+  }, [P]);
   const covered = P.packets.length ? Math.max(60, P.generated - P.packets[P.packets.length - 1].t) : 60;
 
   const columns: Column<Row>[] = [
@@ -62,10 +79,10 @@ function PacketList({ P, report }: { P: PacketsDoc; report: Report }) {
   ];
 
   return (
-    <ViewPage title={tr("Packets")}>
-      <LivePackets />
+    <Page answer={common && <><b>{tr`The ${P.count} latest packets that touched the region, over the last ${span(covered)}.`}</b>{" "}
+      {tr`The most common type: ${packetType(common[0])} (${common[1]}).`}</>}>
       <Section title={tr("Recent packets")}>
-        <p className="mb-3 max-w-[80ch] text-xs text-ink-2">{tr`The ${P.count} latest packets that touched the region, over the last ${span(covered)}. Traces are always kept, adverts make up at most a third. Each hop shows the repeater on the most probable path, its confidence and the runner-up.`}</p>
+        <p className="mb-3 max-w-[80ch] text-xs text-ink-2">{tr("Traces are always kept, adverts make up at most a third. Each hop shows the repeater on the most probable path, its confidence and the runner-up.")}</p>
         <FilterBar>
           <SelectField label={tr("Packet type")} value={type} onChange={(e) => setParams({ type: e.target.value })}>
             <option value="">{tr("All types")}</option>
@@ -78,7 +95,7 @@ function PacketList({ P, report }: { P: PacketsDoc; report: Report }) {
           sort={params.sort || "t"} dir={params.dir === "1" ? 1 : -1} onSort={(k, d) => setParams({ sort: k === "t" ? "" : k, dir: d > 0 ? "1" : "" })}
           onRow={(h) => setParams({ h })} />
       </Section>
-      {open && <PacketDetail key={open.h} P={P} p={open} region={report.meta.region as never} />}
-    </ViewPage>
+      {open && <div ref={detail} tabIndex={-1} className="scroll-mt-20 outline-none"><PacketDetail key={open.h} P={P} p={open} region={report.meta.region as never} /></div>}
+    </Page>
   );
 }

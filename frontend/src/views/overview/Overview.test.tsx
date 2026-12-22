@@ -88,3 +88,20 @@ test("a fresh store without score, findings or traffic shows each part's empty s
   expect(screen.getByRole("region", { name: "Composite score over time" })).toHaveTextContent("History appears after the second run (0 so far).");
   expect(figure("Packets analysed")).toHaveTextContent("Packets analysed—");
 });
+
+test("the answer counts the declared outages and names the last to go silent, where and since when", () => {
+  const report = modelsReport(), now = report.meta.generated;
+  report.areas = { "be-van": { name: "Antwerp" } } as unknown as Report["areas"];
+  report.summary = { repeaters_followed: 5, repeaters_followed_up: 2 } as unknown as Report["summary"];
+  const node = (name: string, more: object) => ({ pk: name, name, region: true, status: "down", area: "be-van", outage_start: now - 3000, ...more });
+  report.nodes = [node("Old", { silent_since: now - 90000 }), node("Last", { silent_since: now - 7200 }), node("Gone", { status: "retired", silent_since: now - 60 }),
+    node("Too rare", { measurable: false }), node("Abroad", { region: false }), node("Fine", { status: "up", outage_start: null })] as unknown as Report["nodes"];
+  const { unmount } = show(report);
+  const time = new Date((now - 7200) * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  expect(screen.getByRole("article")).toHaveTextContent(`2 of the 5 followed repeaters are in service. 2 are out, the last to go silent being Last (Antwerp) since ${time}.`);
+  expect(screen.getByRole("link", { name: "2 are out" })).toHaveAttribute("href", "#incidents");
+  unmount();
+  report.nodes = report.nodes.filter((n) => n.status === "up");
+  show(report);
+  expect(screen.queryByRole("link", { name: /out$/ })).toBeNull();
+});

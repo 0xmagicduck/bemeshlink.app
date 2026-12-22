@@ -50,13 +50,15 @@ const REASON = (): Record<string, string> => ({
 const CAL = (): Record<string, string> => ({
   applied: tr("applied to the coverage map and the planner"),
   "too-few-pings": tr("not applied yet: too few pings"),
+  "prospective-regression": tr("not applied: on the pings that came after, it predicted worse"),
   "no-gain": tr("not applied: it does not predict the squares left out better"),
   "one-fold": tr("not applied: the pings all fall in one group of squares and cannot be checked against others"),
   disabled: tr("not applied: switched off in the configuration"),
 });
-const LEARN = (): Record<string, string> => ({
+export const LEARN = (): Record<string, string> => ({
   applied: tr("applied: it predicts the squares left out better"),
   "too-few-pings": tr("waiting: too few pings to judge"),
+  "prospective-regression": tr("not applied: on the pings that came after, it predicted worse"),
   "no-gain": tr("not applied: it does not predict the squares left out better"),
   "one-fold": tr("waiting: the pings all fall in one group of squares and cannot be checked against others"),
   "no-held-out": tr("waiting: the street trees have no model left out of each group of squares yet (next training)"),

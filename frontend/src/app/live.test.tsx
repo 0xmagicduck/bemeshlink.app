@@ -52,7 +52,7 @@ test("the live card lists the streamed receptions, newest first, and pause freez
   expect(screen.getByRole("status")).toHaveTextContent("Feed connected");
   const table = () => screen.getByRole("table", { name: "Live packet receptions" });
   expect(within(table()).getByText("Observer Ixelles")).toBeInTheDocument();
-  expect(within(table()).getByText("-92 dBm")).toBeInTheDocument();
+  expect(within(table()).getByText("−92 dBm")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Pause" }));
   FakeEventSource.last.emit("packets", { packets: [reception(2, { type: "TXT_MSG", observer: "obs9", observer_name: "New monitor" })] });
   expect(within(table()).queryByText("New monitor")).toBeNull();
@@ -88,7 +88,7 @@ test("live receptions do not make an old analysis current: its age and its banne
   FakeEventSource.last.emit("hello", { generated: 0, reset: true, packets: [reception(1)] });
   expect(screen.getByText("Data delayed")).toBeInTheDocument();
   expect(screen.getByText(/The latest reception is 3 h old.*Only the live packets are current\./)).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Live" })).toHaveAttribute("href", "#packets");
+  expect(screen.getByRole("link", { name: "Live" })).toHaveAttribute("href", "#packets?part=live");
 });
 
 test("a newer analysis from the feed makes the home figures move to its values", async () => {

@@ -1,6 +1,6 @@
 // Bars of the old charts (barsH, columns, segBar, grouped in web/js/10-charts.js).
 import type { ReactNode } from "react";
-import { compact, fmt, fmtS, pct } from "@/lib/format";
+import { compact, fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { TipRow, useTip } from "../Tip";
 import { Chart, ChartData, frame, useWidth } from "./frame";
@@ -47,7 +47,7 @@ export function Columns({ items, xName = "", unit, height = 200 }: {
   const { H, m, iw, ih } = frame(W, height);
   const max = Math.max(...items.map((d) => d.value), 1);
   const Y = lin(0, max * 1.08, m.t + ih, m.t);
-  const ticks = niceTicks(0, max * 1.08, 4);
+  const ticks = niceTicks(0, max * 1.08, 4).filter(Number.isInteger);
   const slot = iw / items.length, bw = Math.min(24, slot - 2);
   const widest = Math.max(...items.map((d) => textW(String(d.label)))) + 6;
   const every = Math.max(1, Math.ceil(widest / slot));
@@ -102,36 +102,5 @@ export function SegBar({ parts }: { parts: { label: string; value: number; color
       </svg>
       {tip}
     </div>
-  );
-}
-
-/** Two bars per row (a, b) on one scale of dB, as absolute values. */
-export function Grouped({ items, names }: { items: { label: string; a: number | null; b: number | null; tip?: ReactNode }[]; names: [string, string] }) {
-  const [box, W] = useWidth();
-  const [tip, bind] = useTip();
-  const rh = 34;
-  const { H, m, iw, ih } = frame(W, items.length * rh + 34, { l: nameMargin(items.map((d) => d.label), W), r: 50, t: 6, b: 26 });
-  const max = Math.max(0.5, ...items.flatMap((d) => [Math.abs(d.a || 0), Math.abs(d.b || 0)]));
-  const X = lin(0, max * 1.1, m.l, m.l + iw);
-  const ticks = niceTicks(0, max * 1.1, 5);
-  return (
-    <Chart box={box} W={W} H={H} label={names.join(" / ")}
-      after={<><ChartData head={["", ...names]} rows={items.map((d) => [d.label, fmtS(d.a, 2) + " dB", fmtS(d.b, 2) + " dB"])} />{tip}</>}>
-      <g className="grid">{ticks.map((t) => <line key={t} x1={X(t)} x2={X(t)} y1={m.t} y2={m.t + ih} />)}</g>
-      {ticks.map((t) => <text key={t} x={X(t)} y={H - 8} textAnchor="middle">{fmt(t, 1) + " dB"}</text>)}
-      {items.map((d, i) => {
-        const y = m.t + i * rh + 4;
-        return (
-          <g key={i}>
-            <text x={m.l - 8} y={y + 15} textAnchor="end">{fitName(d.label, m.l)}</text>
-            {([[d.a, "var(--s2)", 0], [d.b, "var(--s1)", 13]] as const).map(([v, c, off]) => (
-              <path key={off} d={barRight(m.l, y + off, Math.max(1, X(Math.abs(v || 0)) - m.l), 11)} fill={c} />
-            ))}
-            <rect x={0} y={y - 2} width={W} height={rh} fill="transparent"
-              {...bind(() => <><b>{tr`Without ${d.label}`}</b><TipRow k={names[0]} v={fmtS(d.a, 2) + " dB"} /><TipRow k={names[1]} v={fmtS(d.b, 2) + " dB"} />{d.tip}</>)} />
-          </g>
-        );
-      })}
-    </Chart>
   );
 }

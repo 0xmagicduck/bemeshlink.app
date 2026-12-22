@@ -6,6 +6,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { tableFeatures, useTable, type ColumnDef, type RowData } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { fmt } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { cn } from "./cn";
 import { Scroller } from "./Scroller";
@@ -72,7 +73,8 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
     id: c.key,
     header: c.name,
     cell: ({ row }) => {
-      const content = c.cell ? c.cell(row.original) : String(at(row.original, c.key) ?? "—");
+      const raw = c.cell ? null : at(row.original, c.key);
+      const content = c.cell ? c.cell(row.original) : typeof raw === "number" ? fmt(raw, 2) : String(raw ?? "—");
       return c === opener ? (
         <button type="button" data-row-open className="inline-flex max-sm:min-h-11 items-center text-left outline-none">{content}</button>
       ) : content;

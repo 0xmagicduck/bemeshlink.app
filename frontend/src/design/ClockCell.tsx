@@ -5,8 +5,8 @@ import { tr } from "@/lib/i18n";
 import { StatusMark } from "./StatusMark";
 import type { Clock } from "@/lib/report";
 
-// the state marks double as severity: a drifting clock is doubtful, a wrong one failing, one never set out
-const MARK: Record<string, string> = { drift: "uncertain", wrong: "likely-down", reset: "idle", unset: "down" };
+// a repeater with a wrong clock still relays: the marks of an outage are not for it
+const MARK: Record<string, string> = { wrong: "uncertain", unset: "uncertain" };
 /** A category's label in the page language. */
 export const clockLabel = (category: string) =>
   ({ ok: tr("ok"), drift: tr("drift"), wrong: tr("wrong"), reset: tr("reset at reboot"), unset: tr("never set") } as Record<string, string>)[category] ?? category;
@@ -40,7 +40,7 @@ export function ClockCell({ clock: c }: { clock: Clock | null | undefined }) {
     <span className="whitespace-nowrap">
       {c.category === "ok" ? <span className="text-ink-2" title={clockTitle(c)}>{text}</span> : (
         <span className="inline-flex items-center gap-1.5" title={clockTitle(c)}>
-          <StatusMark status={MARK[c.category] || "idle"} decorative />{text}
+          <StatusMark status={MARK[c.category] || "idle"} decorative /><span className="self-baseline">{text}</span>
         </span>
       )}
       {reboots}
