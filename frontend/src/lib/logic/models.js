@@ -275,7 +275,8 @@ function planContext(P, liveEdges) {
   const link = (u, v) => { if (!adj.has(u)) adj.set(u, new Set()); if (!adj.has(v)) adj.set(v, new Set()); adj.get(u).add(v); adj.get(v).add(u); };
   liveEdges.forEach(([u, v]) => link(u, v));
   (P.evidence_edges || []).forEach(([u, v]) => link(u, v));
-  const region = new Set(P.region_alive);
+  const unobserved = new Set(P.unobserved || []);      // relaying where no observer listens: nothing to join
+  const region = new Set(P.region_alive.filter((pk) => !unobserved.has(pk)));
   const xy = (lat, lon) => [(lon - gr.lon0) * gr.kx, (lat - gr.lat0) * gr.ky];
   const nodes = Object.entries(P.nodes).map(([pk, n]) => ({ pk, lat: n[0], lon: n[1], tx: n[2], rx: n[3], region: !!n[4], xy: xy(n[0], n[1]) }));
   const tops = P.coverage.tops || [];

@@ -578,8 +578,10 @@ class ArrayReach:
         return loss, raw
 
     # ------------------------------------------------------------------ probability
-    def probability(self, lat, lon, device: str = "street", quad: int = 3, chunk: int | None = None):
-        """Reach.probability(lat, lon, device, quad)[0] for every point (numpy array on the host)."""
+    def probability(self, lat, lon, device: str = "street", quad: int = 3, chunk: int | None = None, tops: bool = False,
+                    exact: bool = False):
+        """Reach.probability(lat, lon, device, quad)[0] for every point (numpy array on the host), or
+        with ``tops`` Reach.tops: the best link per point, quadrature node and sector."""
         from .coverage import GH
         B, xp, R = self.B, self.xp, self.R
         np = B.np
@@ -594,10 +596,10 @@ class ArrayReach:
         weak = xp.minimum(self.ntx, self.nrx)
         x, y = (lon - R.P.lon0) * R.P.kx, (lat - R.P.lat0) * R.P.ky
         m = R.model
-        out = np.zeros(n)
+        out = np.zeros((n, len(nodes_q), SECTORS) if tops else n)
         nn = len(self.pk)
         if nn == 0 or n == 0:
-            return self._field(out, lat, lon, device)
+            return out if tops else self._field(out, lat, lon, device)
         chunk = chunk or max(1, (8_000_000 if B.gpu else 1_000_000) // nn)
         for a in range(0, n, chunk):
             b = min(n, a + chunk)
@@ -612,7 +614,7 @@ class ArrayReach:
             if ci.shape[0]:
                 dd = d[ci, ni]
                 plat, plon = lat[a:b][ci], lon[a:b][ci]
-                loss, _ = self.link_loss(plat, plon, ni, dd, height)
+                loss, _ = self.link_loss(plat, plon, ni, dd, height, exact)
                 sec = self.sector_of(dx[ci, ni], dy[ci, ni])
                 key = ci * SECTORS + sec
                 xl = xl[ci, ni]
@@ -626,11 +628,14 @@ class ArrayReach:
                     z2 = (m["mu"] + tx + e + bx - m["c"] - loss) / m["tau"]
                     p = po * self.M.Phi(xp.minimum(z1, z2))
                     _scatter_max(B, top[k], key, p)
+            if tops:
+                out[a:b] = B.asnumpy(top.reshape(len(nodes_q), b - a, SECTORS).transpose(1, 0, 2))
+                continue
             miss = (1.0 - top.reshape(len(nodes_q), b - a, SECTORS)).prod(axis=2)
             pc = sum(w * (1.0 - miss[k]) for k, (_, w) in enumerate(nodes_q))
             out[a:b] = B.asnumpy(xp.clip(pc, 0.0, 1.0))
         B.free()
-        return self._field(out, lat, lon, device)
+        return out if tops else self._field(out, lat, lon, device)
 
     def _field(self, out, lat, lon, device):
         R = self.R

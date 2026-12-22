@@ -151,7 +151,6 @@ class Analyzer:
         self._rf_past = None
         self._obs_clock_arrays.clear()
         self.locations = {}
-        self.misplaced = {}              # position_status, known after the topology
         self._location_training_blocks = set()
         self._wardrive_data = None
         self._wardrive_views = {}
@@ -365,6 +364,7 @@ class Analyzer:
 
     MOVE_KM = 2.0              # two declared positions farther apart than this are a move, not a correction
     MOVE_DAYS = 30.0
+    misplaced: dict = {}       # position_status, known after the topology
     DOUBTFUL_KM = 30.0         # every one of its links (DOUBTFUL_LINKS at least) longer than this: misplaced
     DOUBTFUL_LINKS = 5
 
@@ -1856,11 +1856,17 @@ class Analyzer:
         obs_count = {pk: live[pk]["observers"] for pk in topo["region_alive"] if pk in live}
         pop_file = self.cfg.get("population_file", POP.DEFAULT)
         population = POP.cached(str(pop_file)) if pop_file else None
+        # the handheld of "Can I connect here?", for the residents a site gains (planner._StreetResidents)
+        table = COV.devices({**self._street_cfg(), **self.cfg.get("coverage", {})})
+        ref = self.clutter.reference(self.region_center, self.region_radius, {"street": table["street"][1]}) if self.clutter else None
+        field = (self.wardrive or {}).get("field") or {}
+        street = {"device": list(table["street"]), "clutter": self.clutter.data if self.clutter else None, "clutter_ref": ref,
+                  "field": field if field.get("applied") else None}
         args = dict(model={k: model.get(k) for k in (*PL.MODEL_FIELDS, "ok", "sigma_tx")},
                     nodes=nodes, adj=topo["live_adj"], region_alive=topo["region_alive"], center=self.region_center,
                     radius_km=self.region_radius, cfg=self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx,
                     terrain=self.terrain, population=population, evidence=self._evidence_links(topo),
-                    workers=self.cfg.get("workers"))
+                    workers=self.cfg.get("workers"), street=street)
         if provider:      # "worker", "modal" or "worker,modal" (MESHINSIGHT_PLANNER_REMOTE)
             from . import remote
             result = remote.plan(args, provider)
