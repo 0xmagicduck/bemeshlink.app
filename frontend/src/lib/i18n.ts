@@ -13,7 +13,10 @@ export function setLanguage(next: Lang, table: Record<string, string>) {
 export const language = () => lang;
 export const locale = () => ({ fr: "fr-BE", nl: "nl-BE" } as Record<string, string>)[lang] || "en-GB";
 
-const lookup = (key: string) => (Object.hasOwn(messages, key) ? messages[key] : key);
+const lookup = (key: string) => {
+  const text = Object.hasOwn(messages, key) ? messages[key] : key;
+  return lang === "fr" ? text.replace(/ (?=[:;?!»])|(?<=«) /g, "\u00a0") : text;      // no line starts with a colon
+};
 
 export function tr(source: string | TemplateStringsArray, ...values: unknown[]): string {
   if (typeof source === "string") return lookup(source);

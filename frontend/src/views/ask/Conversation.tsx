@@ -211,7 +211,7 @@ export function Conversation({ panel }: { panel: boolean }) {
         )}
         <Field field={field} label={tr("Your question")} placeholder={started ? tr("Ask something else") : undefined} send={tr("Ask")} value={draft} max={MAX_QUESTION} note="ask-note"
           onChange={setDraft} onSend={() => submit(draft)} onStop={busy && (() => { stop(); focus(); })} />
-        <div className="mt-2 flex items-center justify-between gap-2 empty:hidden">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 empty:hidden">
           {HAS_SUPPORT && !(last && isOff(last)) && <Human />}
           {started && <Button type="button" variant="quiet" size="sm" className={cn(TAP, "first:-ml-2.5")} onClick={() => { reset(); focus(); }}>{tr("Clear the conversation")}</Button>}
         </div>

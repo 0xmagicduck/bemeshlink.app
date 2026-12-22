@@ -335,8 +335,8 @@ function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeo
           <span className="sr-only xl:not-sr-only">{label}</span>
         </span>
         {/* a phone has no room for the date: how old the analysis is says the same */}
-        {date && <span className="whitespace-nowrap tabular-nums md:hidden">{duration(state.now - date.getTime() / 1000)}</span>}
-        <span className="hidden md:inline">
+        {date && <span className="whitespace-nowrap tabular-nums lg:hidden">{duration(state.now - date.getTime() / 1000)}</span>}
+        <span className="hidden lg:inline">
           {tr("Analysis of")}{" "}
           <time dateTime={date?.toISOString() ?? shell.generatedIso} title={date?.toISOString()} className="text-on-slab">
             {date ? date.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : shell.generated}

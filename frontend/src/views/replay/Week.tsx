@@ -55,20 +55,20 @@ export function Week({ report, replay, fold, children }: { report: Report; repla
     <section aria-label={tr("The last 7 days")} className={cn("grid gap-x-6 gap-y-4 min-[74rem]:grid-cols-[11rem_minmax(0,1fr)]", children && "min-[90rem]:grid-cols-[11rem_minmax(0,1fr)_16rem]")}>
       {fold && !past && <Button size="touch" className="bg-surface px-3 max-[359px]:px-2 max-[359px]:text-xs lg:hidden" onClick={replay.toggle}><Play size={16} aria-hidden />{tr("Replay the week")}</Button>}
       {/* on a phone the player stays at hand, whatever the reader scrolls to */}
-      <div className={cn("flex items-center self-start gap-x-4 gap-y-2 max-[74rem]:flex-wrap min-[74rem]:flex-col min-[74rem]:items-stretch", fold && !past && "max-lg:hidden",
+      <div className={cn("flex items-center self-start gap-x-4 gap-y-2 max-[359px]:gap-x-2 max-[74rem]:flex-wrap min-[74rem]:flex-col min-[74rem]:items-stretch", fold && !past && "max-lg:hidden",
         past && "-mx-3 rounded bg-slab p-3 text-on-slab max-lg:fixed max-lg:inset-x-2 max-lg:bottom-[calc(4rem+env(safe-area-inset-bottom)+var(--bubble,0px))] max-lg:z-20 max-lg:mx-0 max-lg:border max-lg:border-sun max-lg:py-2 sm:max-lg:right-auto sm:max-lg:w-[26rem] min-[74rem]:-my-1 min-[74rem]:py-2")}>
         <div className={cn("min-w-0 max-[74rem]:flex-1", past && "max-lg:flex max-lg:basis-full max-lg:flex-wrap max-lg:items-baseline max-lg:justify-between max-lg:gap-x-3")}>
           <h2 className={cn("text-xs font-semibold", past ? "text-on-slab" : "text-ink-2")} role={past ? "status" : undefined}>{past ? tr("You are looking at the past") : tr("The last 7 days")}</h2>
           <p className={cn("type-title text-base leading-snug tabular-nums", past && "whitespace-nowrap max-lg:text-sm")}>{past ? hourName(at) : tr("When was it unwell?")}</p>
         </div>
-        <div className={cn("flex items-center gap-1.5", !past && "max-sm:order-3 max-sm:w-full")}>
+        <div className={cn("flex items-center gap-1.5 max-[359px]:gap-0.5", !past && "max-sm:order-3 max-sm:w-full")}>
           {step(-1, tr("One hour earlier"), ChevronLeft)}
           <Button variant={variant} size="touch" className="px-3 max-sm:flex-1 lg:h-9 lg:flex-1" onClick={replay.toggle}>
             {playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}<span className={past ? "max-lg:sr-only" : undefined}>{playing ? tr("Pause") : past ? tr("Play") : tr("Replay")}</span>
           </Button>
           {step(1, tr("One hour later"), ChevronRight, replay.atEnd)}
         </div>
-        {past && <Button variant="solid" size="touch" className="max-lg:ml-auto max-[359px]:px-2.5 lg:h-9" onClick={() => replay.pick(null)}>{tr("Back to now")}</Button>}
+        {past && <Button variant="solid" size="touch" className="max-lg:ml-auto max-[359px]:px-2 max-[359px]:text-xs lg:h-9" onClick={() => replay.pick(null)}>{tr("Back to now")}</Button>}
       </div>
       <div className={cn("min-w-0", fold && !past && "max-lg:hidden")}>
         {replay.gone !== null && <p role="status" className="mb-2 text-sm">{tr`The hour of this link, ${hourName(replay.gone)}, is no longer kept: only the last 7 days are. The map shows the present.`}</p>}

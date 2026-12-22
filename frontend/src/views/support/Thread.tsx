@@ -28,7 +28,7 @@ function Said({ m }: { m: Message }) {
   return (
     <li className={cn("border-t border-grid py-3 first:border-ink", human && "rounded border border-ink bg-surface px-3.5 first:border-ink [&+li]:border-t-0")}>
       <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-2">
-        {human ? <b className="flex items-center gap-1.5 text-ink"><span className="grid size-5 place-items-center rounded-full bg-sun text-on-sun"><UserRound size={13} aria-hidden /></span>{m.ai ? tr("Prepared with AI, read and sent by a person") : tr("Written by a person")} · {SHELL.brand}</b> : <b>{tr("You")}</b>}
+        {human ? <b className="flex items-center gap-1.5 text-ink"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-sun text-on-sun"><UserRound size={13} aria-hidden /></span>{m.ai ? tr("Prepared with AI, read and sent by a person") : tr("Written by a person")} · {SHELL.brand}</b> : <b>{tr("You")}</b>}
         <time dateTime={new Date(m.at * 1000).toISOString()}>{when(m.at)}</time>
       </p>
       <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">{m.text}</p>

@@ -64,10 +64,10 @@ test("a report without summary, areas or coverage still renders, with empty figu
 // was test_home_map_links_have_localized_labels_and_routes (the map's own name: lib/engines/atlas.test.ts)
 test.each([
   ["en", "Can I connect here?"],
-  ["fr", "Puis-je me connecter ici ?"],
+  ["fr", "Puis-je me connecter ici\u00a0?"],
 ] as [Lang, string][])("the home's ways into the map are labelled in the page language (%s)", (lang, reach) => {
   setLanguage(lang, lang === "fr" ? fr : {});
   show(fullReport());
   expect(screen.getByRole("link", { name: reach })).toHaveAttribute("href", "#map?reach=1");
-  expect(screen.getByRole("link", { name: lang === "fr" ? "Suis-je entendu ?" : "Am I heard?" })).toHaveAttribute("href", "#heard");
+  expect(screen.getByRole("link", { name: lang === "fr" ? "Suis-je entendu\u00a0?" : "Am I heard?" })).toHaveAttribute("href", "#heard");
 });

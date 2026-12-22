@@ -34,7 +34,8 @@ const LINK = "inline-flex min-h-11 items-center text-sm font-semibold underline 
 function Silent({ report, title, rows, now, past }: { report: Report; title: string; rows: { pk: string; since: number; status?: string }[]; now: number; past?: boolean }) {
   const { openNode } = useRoute();
   return (
-    <section className="mt-4">
+    // a short screen keeps the two latest, so that the ways on below them show without scrolling
+    <section className="mt-4 lg:[@media(max-height:820px)]:[&_li:nth-child(n+3)]:hidden">
       <h2 className="mb-1 text-xs font-semibold text-ink-2">{title}</h2>
       <List label={title}>
         {rows.map(({ pk, since, status }) => (
