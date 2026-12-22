@@ -346,6 +346,13 @@ class TestCiphertext(unittest.TestCase):
         self.assertNotIn(sender.hex(), raw + fields)
         self.assertEqual((raw, length), ("1d01aa55", 43))
 
+    def test_a_bogus_early_date_does_not_stall_the_first_passes(self):
+        self.put(5, b"\x01" + bytes(20), 1000.0)
+        old = self.put(5, b"\x02" + bytes(20), self.now - 40 * 86400)
+        self.store.ciphertext_days = 30
+        self.assertEqual(self.store.age_ciphertext(self.now), 2)
+        self.assertEqual(self.row(old)[0], "")
+
     def test_old_bytes_go_once_configured_and_the_row_stays(self):
         old, recent = self.now - 40 * 86400, self.now - 3600
         first = self.put(5, b"\x01" + bytes(20), old)
@@ -362,7 +369,7 @@ class TestCiphertext(unittest.TestCase):
         self.assertEqual([self.row(h)[0] == "" for h in (first, second, trace, login)], [True, False, False, True])
         self.assertEqual(json.loads(self.row(login)[1]), {"dest": "55"})
         self.assertEqual(self.row(first)[2], 21)
-        self.assertGreaterEqual(float(self.store.get_cursor("ciphertext")), self.now - 30 * 86400 - 1)
+        self.assertGreater(float(self.store.get_cursor("ciphertext")), old)
         late = self.put(5, b"\x03" + bytes(20), old)        # a backfill behind the cursor
         self.assertEqual(self.row(late)[0], "")
         self.put(5, b"\x02" + bytes(20), old)

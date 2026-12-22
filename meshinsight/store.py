@@ -401,12 +401,11 @@ class Store:
         if self.ciphertext_days is None:
             return 0
         cutoff, done = now - self.ciphertext_days * 86400, 0
-        cursor = self.get_cursor("ciphertext")
-        start = float(cursor) if cursor else self.conn.execute("SELECT MIN(first_seen) FROM packets").fetchone()[0]
-        if start is None:
-            return 0
+        start = float(self.get_cursor("ciphertext") or "-inf")
         for _ in range(self.AGE_SLICES):
-            if start >= cutoff:
+            # the next packet, not the next slice: one bogus early date must not cost months of empty passes
+            start = self.conn.execute("SELECT MIN(first_seen) FROM packets WHERE first_seen >= ?", (start,)).fetchone()[0]
+            if start is None or start >= cutoff:
                 break
             stop = min(start + self.AGE_SLICE_S, cutoff)
             for h, fields in self.conn.execute("SELECT hash, fields_json FROM packets WHERE first_seen >= ? AND first_seen < ?"

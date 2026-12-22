@@ -65,7 +65,7 @@ export function LiveCard() {
           ))}
         </ol>
       )}
-      <p className="mt-3 max-w-[70ch] text-xs text-ink-2">{tr("Keep this page open and the screen on: a browser stops reading the radio and the position in the background. The ping does not carry your position over the air; the server only publishes squares of a few hundred metres.")}</p>
+      <p className="mt-3 max-w-[70ch] text-xs text-ink-2">{tr("Keep this page open and the screen on: a browser stops reading the radio and the position in the background. The ping does not carry your position over the air; the server only publishes squares of a few hundred metres.")} {tr("Measurements appear on this page the next morning, never the same day, so that nobody can follow a drive as it happens.")}</p>
     </Section>
   );
 }

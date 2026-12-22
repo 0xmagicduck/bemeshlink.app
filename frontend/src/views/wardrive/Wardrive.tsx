@@ -95,7 +95,7 @@ function Join({ W }: { W: Wardrive }) {
         <li>{tr("Leave Include Contact Key on, and map as usual. Every upload MeshMapper accepts is also sent here.")}</li>
         <li>{tr("Discovery pings are the most useful: each answer names the repeater and the SNR it was heard at, and the learned model trains on them directly.")}</li>
       </ol>
-      <p className="mt-3 max-w-[70ch] text-xs text-ink-2">{tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export.")}</p>
+      <p className="mt-3 max-w-[70ch] text-xs text-ink-2">{tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export.")} {tr("Measurements appear on this page the next morning, never the same day, so that nobody can follow a drive as it happens.")}</p>
     </Section>
   );
 }

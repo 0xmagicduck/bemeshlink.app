@@ -2029,6 +2029,11 @@ class Analyzer:
                 self.plan = plan.result()
         else:
             self.plan = self._timed("planner", self.planner, live, topo)
+        # planned with the analysis positions; from here on public ones, for the map must not betray an
+        # estimate, volunteers compute its tiles, and the point check reads the same nodes
+        for pk, row in (self.plan.get("nodes") or {}).items():
+            if self.public_loc(pk) != self.loc_of(pk):
+                row[:2] = self.public_loc(pk)
         self.coverage = self._timed("coverage", self.coverage_section, topo)
         self.wardrive_survey()
         report = self._timed("report", self.build_report, live, topo, model, links, importance, observers)
@@ -2176,9 +2181,6 @@ class Analyzer:
         # ---------------- collisions among relay-capable nodes near the region
         collisions = self.collisions()
         bemesh = self.bemesh_check(nodes_out, collisions)
-        for pk, row in (self.plan.get("nodes") or {}).items():      # planned with the analysis positions, published with these
-            if self.public_loc(pk) != self.loc_of(pk):
-                row[:2] = self.public_loc(pk)
         # ---------------- traffic
         traffic = self.traffic()
         # ---------------- clock

@@ -1,4 +1,6 @@
+import contextlib
 import http.client
+import io
 import json
 import math
 import random
@@ -136,6 +138,24 @@ class TestServer(unittest.TestCase):
                 self.store.erase(**bad)
         self.assertEqual(self.store.erase(contact="a1b2c3d4" + "0" * 56), {"samples": 1, "sessions": 1})
         self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+
+    def test_the_owner_answers_a_request_from_the_command_line(self):
+        from meshinsight.cli import main
+        self.store.add([tx(contact="A1B2C3D4")], contributor="mesh", via="custom", now=NOW)
+
+        def run(command, *args, db="wardrive.db"):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(["--db", str(self.dir / "mesh.db"), command, "--contact", "a1b2c3d4", "--wardrive-db", str(self.dir / db), *args])
+            return json.loads(out.getvalue())
+        self.assertEqual(len(run("wardrive-mine")["data"]), 1)
+        self.assertEqual(run("wardrive-erase")["would_erase"], {"samples": 1, "sessions": 0})
+        self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+        self.assertEqual(run("wardrive-erase", "--yes"), {"erased": {"samples": 1, "sessions": 0}})
+        self.assertEqual(self.store.stats()["samples"], {})
+        with self.assertRaises(SystemExit):
+            run("wardrive-mine", db="typo.db")
+        self.assertFalse((self.dir / "typo.db").exists())
 
     def test_uploads_age_only_when_configured_and_never_while_still_read(self):
         from meshinsight.config import DEFAULT_CONFIG

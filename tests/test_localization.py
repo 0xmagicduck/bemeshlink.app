@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from meshinsight import packets
+from meshinsight import coverage as COV, packets
 from meshinsight.analysis import Analyzer
 from meshinsight.config import load_config
 from meshinsight.decoder import PT_ADVERT
@@ -188,7 +188,10 @@ class TestLocalization(unittest.TestCase):
         self.assertLess(haversine_km(*self.project.ll(*true_xy), *analyzer.loc_of(target)), 0.5)
         self.assertEqual(tuple(conn.execute("SELECT lat, lon FROM nodes WHERE pubkey=?", (target,)).fetchone()), reported)
 
-        report = Analyzer(store, cfg, now=now).run()
+        with patch("meshinsight.analysis.COV.build", wraps=COV.build) as mapped:
+            report = Analyzer(store, cfg, now=now).run()
+        # the coverage map, and the tiles volunteers compute, start from the published position too
+        self.assertEqual(tuple(mapped.call_args.args[0]["nodes"][target][:2]), reported)
         node = next(n for n in report["nodes"] if n["pk"] == target)
         self.assertEqual((node["lat"], node["lon"], node["source"]), (*reported, "declared"))
         self.assertTrue(node["location_estimate"]["applied"])

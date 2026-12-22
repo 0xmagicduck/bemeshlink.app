@@ -58,7 +58,7 @@ export function Mine({ door }: { door: string }) {
     if (!window.confirm(tr("Erase every measurement sent with this key, for good? Download a copy first if you want one."))) return;
     void run(async () => {
       const { erased } = await ask(mine, key.trim(), { method: "DELETE" });
-      return tr`${compact(erased.samples)} measurements erased. The map forgets them at its next update.`;
+      return tr`${compact(erased.samples)} measurements erased. The map forgets them within a day or two, once its model is trained again.`;
     });
   };
   const leave = () => run(async () => {

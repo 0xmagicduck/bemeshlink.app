@@ -612,14 +612,17 @@ def cmd_wardrive_import(args, cfg):
 def cmd_wardrive_person(args, cfg):
     """The owner's hand, for a request by mail: a copy of what one person sent, or its erasure."""
     from .wardrive import WardriveStore
-    store = WardriveStore(args.wardrive_db or cfg.get("wardrive_db") or Path(args.db).with_name("wardrive.db"))
+    path = args.wardrive_db or cfg.get("wardrive_db") or Path(args.db).with_name("wardrive.db")
+    if not database.exists(path):
+        sys.exit(f"{path} does not exist")      # an empty new store would answer "nothing stored" about anyone
+    store = WardriveStore(path)
     who = {"contributor": args.contributor} if args.contributor else {"contact": args.contact}
     try:
-        if args.command == "wardrive-erase" and args.yes:
+        if args.cmd == "wardrive-erase" and args.yes:
             print(json.dumps({"erased": store.erase(**who)}))
             return
         found = store.export_own(**who)
-        if args.command == "wardrive-mine":
+        if args.cmd == "wardrive-mine":
             print(json.dumps(found, ensure_ascii=False))
         else:
             print(json.dumps({"would_erase": {"samples": len(found["data"]), "sessions": len(found["sessions"])}, "confirm": "--yes"}))
