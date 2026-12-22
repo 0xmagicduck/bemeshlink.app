@@ -14,6 +14,7 @@ from .api import INCIDENTS_FEED, MCP_PATH, PREFIX, openapi
 from .assistant import NAME as MERLE, active as assistant_active
 from .belgium import PORTAL
 from .config import DEFAULT_CONFIG, enabled_sources, local_broker, source_label
+from .summary import declared, silent_from
 
 WEB = Path(__file__).with_name("web")
 DEFAULT_LEGAL = DEFAULT_CONFIG["legal"]   # the owner placeholders of the privacy page, listed once
@@ -67,9 +68,9 @@ HOME_OUTAGES = 4
 def followed_out(report):
     """The followed repeaters whose outage is declared, the latest to go silent first: the open ones of
     /statut (pages.py), as frontend/src/lib/relays.ts (outOf) counts them."""
-    since = lambda n: n["silent_since"] if n.get("silent_since") is not None else n["outage_start"]
+    now = report["meta"]["generated"]
     return sorted((n for n in report.get("nodes") or [] if n.get("region") and n.get("status") != "retired"
-                   and n.get("measurable") is not False and n.get("outage_start") is not None), key=lambda n: (-since(n), n["pk"]))
+                   and n.get("measurable") is not False and declared(n)), key=lambda n: (-silent_from(n, now), n["pk"]))
 
 
 def _home_sentence(report, tr, lang):
@@ -78,7 +79,7 @@ def _home_sentence(report, tr, lang):
     if not s:
         return ""
     now = report["meta"]["generated"]
-    fresh = sum(now - (n["silent_since"] if n.get("silent_since") is not None else n["outage_start"]) < 86400 for n in out)
+    fresh = sum(now - silent_from(n, now) < 86400 for n in out)
     fill = lambda text, *values: tr(text).format(*values)
     up, total = (s.get("repeaters_followed_up", s.get("repeaters_up")), s.get("repeaters_followed", s.get("repeaters_in_service")))
     parts = [fill("{0} of {1} followed repeaters are up.", _figure(up, lang), _figure(total, lang)),

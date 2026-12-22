@@ -503,8 +503,8 @@ class Wardrive:
         self.forget_profile = None      # compute/community.py: drop the ranking profile behind a key
         self.retention_days = None      # config wardrive.retention_days: uploads older than this are deleted
         self.rate = rate
-        self._hits: dict[str, list] = {}
-        self._hits_lock = threading.Lock()
+        from .api import RateLimiter        # api.py imports this module
+        self._limiter = RateLimiter(max(1, rate))
 
     def who(self, key) -> str | None:
         """The contributor a key stands for: a named key's owner, a public key itself, else None."""
@@ -540,18 +540,7 @@ class Wardrive:
     def allow(self, client: str, now: float | None = None, key=None) -> int:
         """Seconds to wait before this client may post again (0: go ahead): ``rate`` posts a minute,
         ``public_rate`` with the public key (or no known key)."""
-        now = time.time() if now is None else now
-        rate = self.rate if contributor_for(self.keys, key) else self.public_rate
-        with self._hits_lock:
-            if len(self._hits) > 10000:
-                self._hits.clear()
-            start, n = self._hits.get(client, (now, 0))
-            if now - start >= 60:
-                start, n = now, 0
-            if n >= rate:
-                return max(1, math.ceil(60 - (now - start)))
-            self._hits[client] = (start, n + 1)
-            return 0
+        return self._limiter.allow(client, now, rate=self.rate if contributor_for(self.keys, key) else self.public_rate)
 
     def custom(self, api_key, body, now: float | None = None):
         now = time.time() if now is None else now

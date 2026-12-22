@@ -389,24 +389,13 @@ class StreetScan:
         self.store, self.s3, self.o = store, s3, settings(cfg)
         self.region = region
         self.prefix = self.o["spaces"]["prefix"].strip("/")
-        self._hits: dict[str, tuple] = {}
-        self._hits_lock = threading.Lock()
+        from .api import RateLimiter        # it imports this package's services
+        self._limiter = RateLimiter(int(self.o["rate_per_minute"]))
         self._finalizing = threading.BoundedSemaphore(int(self.o["max_finalizing"]))
 
     # ---------------------------------------------------------------- helpers
     def allow(self, client: str, now: float | None = None) -> int:
-        now = time.time() if now is None else now
-        rate = int(self.o["rate_per_minute"])
-        with self._hits_lock:
-            if len(self._hits) > 10000:
-                self._hits.clear()
-            start, n = self._hits.get(client, (now, 0))
-            if now - start >= 60:
-                start, n = now, 0
-            if n >= rate:
-                return max(1, math.ceil(60 - (now - start)))
-            self._hits[client] = (start, n + 1)
-            return 0
+        return self._limiter.allow(client, now)
 
     def key(self, sid: str, idx: int) -> str:
         return f"{self.prefix}/incoming/{sid}/{idx:04d}.jpg"

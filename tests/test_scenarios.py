@@ -157,6 +157,39 @@ class TestScenarios(unittest.TestCase):
             self.assertEqual(n[k]["status"], "up", (k, n[k]))
         self.assertTrue(any("probably down" in i["title"] or "quiet" in i["title"] for i in rep["insights"]))
 
+    def test_the_critical_finding_counts_declared_outages_only(self):
+        _, an, rep, _ = self.run_case(dead_node="D", dead_from=T_END - 3 * 3600)
+        found = {i["kind"]: i for i in rep["insights"]}
+        self.assertNotIn("repeaters_down", found)                       # one analysis is not enough, as on every page
+        self.assertIn(PK["D"], found["repeaters_quiet"]["nodes"])
+        node = lambda pk, **kw: {"pk": pk, "name": pk, "region": True, "status": "down", "importance": 1.0, "measurable": True,
+                                 "gap_h": 5.0, "rate_h": 2.0, "outage_start": T_END - 3600, **kw}
+        down, quiet = an.outage_insights([node("told"), node("old", gap_h=55.4, rate_h=0.0), node("new", outage_start=None),
+                                          node("rare", measurable=False), node("gone", status="retired")])
+        self.assertEqual((down["nodes"], quiet["nodes"]), (["told", "old"], ["new"]))
+        self.assertEqual(down["detail"], "told (silent 5.0 h, usual 2.0 relays/h); old (silent 55.4 h)")      # no pace of zero
+        self.assertIn("old (silence de 55,4 h)", down["detail_fr"])
+
+    def test_no_published_length_gives_a_companion_away(self):
+        path = os.path.join(tempfile.mkdtemp(), "m.db")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        st = make_store(path)
+        self.addCleanup(st.close)
+        phone = OBS_ID["O3"]                                            # a companion that feeds an observer
+        st.seed_node(phone, "Phone", 1, 50.8537, 4.3862, T_END - 86400, "seed:test")
+        an = Analyzer(st, cfg(), now=T_END)
+        rep = an.run()
+        exact = {round(an.dist(phone, pk), 2) for pk in an.nodes if pk != phone}
+        at = {n["pk"]: (n["lat"], n["lon"]) for n in rep["nodes"]}
+        self.assertEqual(at[phone], (50.85, 4.39))
+        edges = [e for e in rep["edges"] if phone in (e["a"], e["b"])]
+        self.assertTrue(edges)
+        for e in edges:
+            self.assertEqual(e["d"], round(haversine_km(*at[e["a"]], *at[e["b"]]), 1))
+        lengths = {row[0] for section in ("signal", "radio") for row in rep[section]["scatter"]}
+        self.assertTrue(lengths)
+        self.assertFalse(lengths & exact)
+
     def test_observer_outage_is_not_a_repeater_outage(self):
         # O2 is the only observer that can hear G; it goes offline for the last 3 hours
         st, an, rep, n = self.run_case(obs_off="O2", obs_off_from=T_END - 3 * 3600)

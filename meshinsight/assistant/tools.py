@@ -19,6 +19,7 @@ from ..geo import haversine_km
 from ..pages import CHECKS, cause_text
 from ..privacy import redact
 from ..render import followed_out
+from ..summary import silent_from
 
 MAX_RESULT = 6000       # characters of one tool result
 NAME = 48
@@ -157,7 +158,7 @@ def counts(report):
     if s.get("repeaters_followed") is not None:
         # only these: totals with the rarely heard would contradict every page
         now, down = report["meta"]["generated"], outages(report)
-        recent = sum(now - (n.get("silent_since") or n["outage_start"]) < 86400 for n in down)
+        recent = sum(now - silent_from(n, now) < 86400 for n in down)
         out = {"followed": s["repeaters_followed"], "followed_up": s.get("repeaters_followed_up"), "followed_down": len(down),
                "followed_uncertain": max(0, s["repeaters_followed"] - (s.get("repeaters_followed_up") or 0) - len(down)),
                "heard_too_rarely_to_judge": s.get("repeaters_rarely_heard"), "down_silent_less_than_24h": recent, "down_silent_longer": len(down) - recent}

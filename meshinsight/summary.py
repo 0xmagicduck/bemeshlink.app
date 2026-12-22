@@ -186,6 +186,18 @@ GUIDE = {
 }
 
 
+def declared(n):
+    """Whether a repeater counts as out of service: a declared outage (history.py). A report written before that
+    field, which a new version serves until its first analysis, has only the state."""
+    return n["outage_start"] is not None if "outage_start" in n else n["status"] in FAILING
+
+
+def silent_from(n, now):
+    """When it fell silent: its last sign of life, else when its outage was declared, else what its silence says."""
+    start = n["silent_since"] if n.get("silent_since") is not None else n.get("outage_start")
+    return start if start is not None else now - (n.get("gap_h") or 0) * 3600
+
+
 def annotate(insights):
     """Add audience, simple_title(_fr, _nl) and action(_fr, _nl) to every finding (in place)."""
     for i in insights:
@@ -307,7 +319,7 @@ def build(report):
     followed = [n for n in in_service if n.get("measurable", True)] or in_service
     followed_up = sum(n["status"] == "up" for n in followed)
     # what the home and the status page count as out: a declared outage (history.py), not yet a doubtful silence
-    followed_down = sum(n["outage_start"] is not None if "outage_start" in n else n["status"] in FAILING for n in followed)
+    followed_down = sum(map(declared, followed))
     rare = len(in_service) - len(followed)
     failing = [n for n in in_service if n["status"] in FAILING]
     fresh = sorted((n for n in failing if (n.get("gap_h") or 0) < OUTAGE_NEW_H),

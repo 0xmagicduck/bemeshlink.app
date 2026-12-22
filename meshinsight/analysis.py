@@ -424,6 +424,14 @@ class Analyzer:
             return None, None
         return (round(at[0], 2), round(at[1], 2)) if n and n.adv_type in self.ROUNDED_TYPES else (at[0], at[1])
 
+    def public_dist(self, a: str, b: str):
+        """The length the report may show: from the rounded position of a companion or a sensor, whose place
+        exact lengths to known repeaters would give back to a few tens of metres."""
+        if not any(n and n.adv_type in self.ROUNDED_TYPES for n in map(self.nodes.get, (a, b))):
+            return self.dist(a, b)
+        la, lb = self.public_loc(a), self.public_loc(b)
+        return None if la[0] is None or lb[0] is None else haversine_km(*la, *lb)
+
     def dist(self, a: str | None, b: str | None):
         if not a or not b:
             return None
@@ -2138,6 +2146,8 @@ class Analyzer:
         """Diffraction loss between two located relays (repeater height at both ends), or 0."""
         if not self.terrain_links or d is None:
             return 0.0
+        if d != self.dist(a, b):        # public_dist: the prediction must not give the exact place back either
+            return self.terrain_links.loss(self.public_loc(a), self.public_loc(b), d) or 0.0
         return self.terrain_links.loss(self.loc_of(a), self.loc_of(b), d) or 0.0
 
     def _tx_ranges(self) -> dict[str, dict]:
@@ -2167,7 +2177,7 @@ class Analyzer:
         mo = {k: (_r(m.get(k), 3) if isinstance(m.get(k), float) else m.get(k)) for k in keep if k in m}
         if m.get("implausible"):
             name = lambda k: (self.nodes[k].name if k in self.nodes and self.nodes[k].name else None) or self.observers.get(k, {}).get("name") or k[:8]
-            mo["implausible"] = [{**r, "tx_name": name(r["tx"]), "rx_name": name(r["rx"])} for r in m["implausible"]]
+            mo["implausible"] = [{**r, "d_km": _r(self.public_dist(r["tx"], r["rx"]), 2), "tx_name": name(r["tx"]), "rx_name": name(r["rx"])} for r in m["implausible"]]
         if mo.get("exponent_ci"):
             mo["exponent_ci"] = [_r(x, 2) for x in mo["exponent_ci"]]
         noise_med = _median([cl["noise_dbm"] for cl in R["cal"].values() if cl["noise_basis"] == "rssi"])
@@ -2204,7 +2214,7 @@ class Analyzer:
                     continue
                 eta, sd, blk = posterior
                 code = 2 if not (L["y"] or L["rc"] or L["succ"]) else (1 if ("trace" in L["kinds"] or "discover" in L["kinds"]) else 0)
-                scatter.append([round(L["d"], 2), round(eta, 1), round(sd, 1), code, len(L["y"]) + len(L["rc"]),
+                scatter.append([round(self.public_dist(L["tx"], L["rx"]), 2), round(eta, 1), round(sd, 1), code, len(L["y"]) + len(L["rc"]),
                                 L["att"] if L["att"] is not None else -1, L["succ"] if L["succ"] is not None else -1, round(blk, 2), _r(L.get("terrain_loss_db"), 1)])
             # every measured link, then never-decoded pairs thinned evenly to the display budget
             heard = sorted((r for r in scatter if r[3] != 2), key=lambda r: r[4] == 0)   # links with values first, relay counts after
@@ -2305,6 +2315,7 @@ class Analyzer:
                      areas={n["pk"]: n["area"] for n in report["nodes"] if n["region"]})
         for n in report["nodes"]:
             n.update(h["report"].get(n["pk"], {}))
+        report["insights"] = self.outage_insights(report["nodes"]) + report["insights"]
         report["uptime"] = h["uptime"]
         self.history_file = h["file"]
 
@@ -2487,7 +2498,7 @@ class Analyzer:
             for v in vs:
                 if u < v:
                     e = self.edges[(u, v)]
-                    d = self.dist(u, v)
+                    d = self.public_dist(u, v)
                     mu_, mv_ = meas.get((u, v)), meas.get((v, u))
                     loss = self._terrain_loss(u, v, d)
                     edges_out.append({
@@ -3386,7 +3397,7 @@ class Analyzer:
         scatter = []
         for lk in links:
             if lk["d"] is not None and (lk["tx"] in self.region_nodes or lk["rx"] in self.region_nodes):
-                scatter.append([round(lk["d"], 2), round(lk["median"], 1), lk["n"], "trace" in lk["kinds"]])
+                scatter.append([round(self.public_dist(lk["tx"], lk["rx"]), 2), round(lk["median"], 1), lk["n"], "trace" in lk["kinds"]])
         m = {k: model.get(k) for k in ("ok", "mu", "beta", "sigma", "r2", "n_links", "path_loss_exponent", "xbar", "reason")}
         m["ref_km"] = self.REF_KM
         m["discover_samples"] = getattr(self, "discover_links", 0)
@@ -3397,35 +3408,50 @@ class Analyzer:
         }
 
     # --------------------------------------------------------------- insights
+    def outage_insights(self, nodes):
+        """The important repeaters out of service or doubtful, counted as every page does (summary.declared): only a
+        declared outage is one, and a repeater heard too rarely to judge is neither. Needs the history's fields."""
+        out = []
+        gap = lambda n: (self.data_now - SUM.silent_from(n, self.data_now)) / 3600 if n["gap_h"] is None else n["gap_h"]
+        pl, c1 = SUM._plural, _fr1
+        reg = [n for n in nodes if n["region"]]
+        imp_cut = _pct([n["importance"] for n in reg], 0.75) or 0
+        followed = [n for n in reg if n["status"] != "retired" and n["measurable"] and n["importance"] >= imp_cut]
+        down = sorted(filter(SUM.declared, followed), key=gap)     # what just fell first, not a hub dead for three weeks
+
+        def told(items, silent, usual):
+            # the pace is that of the window: after a longer silence it is zero, not the usual one
+            return [f"{n['name']} ({silent(n)}{usual(n) if gap(n) < self.W else ''})" for n in items[:5]]
+        if down:
+            out.append({"kind": "repeaters_down", "n": len(down), "severity": "critical", "title": f"{len(down)} important repeater(s) probably down",
+                        "detail": "; ".join(told(down, lambda n: f"silent {gap(n):.1f} h", lambda n: f", usual {n['rate_h']:.1f} relays/h")),
+                        "nodes": [n["pk"] for n in down]})
+            out[-1].update(
+                title_fr=pl(len(down), "{n} répéteur important probablement en panne", "{n} répéteurs importants probablement en panne"),
+                detail_fr=" · ".join(told(down, lambda n: f"silence de {c1(gap(n))} h", lambda n: f", rythme habituel {c1(n['rate_h'])} relais/h")),
+                title_nl=pl(len(down), "{n} belangrijke repeater waarschijnlijk uitgevallen", "{n} belangrijke repeaters waarschijnlijk uitgevallen"),
+                detail_nl=" · ".join(told(down, lambda n: f"{c1(gap(n))} u stil", lambda n: f", gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u")),
+            )
+        # a silence that looks like an outage stays doubtful until a second analysis finds it too
+        unc = [n for n in followed if n["status"] in ("uncertain", *SUM.FAILING) and not SUM.declared(n)]
+        if unc:
+            out.append({"kind": "repeaters_quiet", "n": len(unc), "severity": "warning", "title": f"{len(unc)} key repeater(s) unusually quiet",
+                        "detail": "; ".join(told(unc, lambda n: f"silent {gap(n):.1f} h", lambda n: f", usual {n['rate_h']:.1f}/h")),
+                        "nodes": [n["pk"] for n in unc]})
+            out[-1].update(
+                title_fr=pl(len(unc), "{n} répéteur important inhabituellement silencieux", "{n} répéteurs importants inhabituellement silencieux"),
+                detail_fr=" · ".join(told(unc, lambda n: f"silence de {c1(gap(n))} h", lambda n: f", rythme habituel {c1(n['rate_h'])} relais/h")),
+                title_nl=pl(len(unc), "{n} belangrijke repeater ongewoon stil", "{n} belangrijke repeaters ongewoon stil"),
+                detail_nl=" · ".join(told(unc, lambda n: f"{c1(gap(n))} u stil", lambda n: f", gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u")),
+            )
+        return SUM.annotate(out)
+
     def insights(self, nodes, topo, collisions, clock, traffic, signal, observers):
         out = []
         pl, c1 = SUM._plural, _fr1
         byk = {n["pk"]: n for n in nodes}
         reg = [n for n in nodes if n["region"]]
         imp_cut = _pct([n["importance"] for n in reg], 0.75) or 0
-        down = [n for n in reg if n["status"] in ("down", "likely-down") and n["importance"] >= imp_cut and n["basis"] == "packets"]
-        down.sort(key=lambda n: n["gap_h"])          # what just fell first, not a hub dead for three weeks
-        if down:
-            out.append({"kind": "repeaters_down", "n": len(down), "severity": "critical", "title": f"{len(down)} important repeater(s) probably down",
-                        "detail": "; ".join(f"{n['name']} (silent {n['gap_h']:.1f} h, usual {n['rate_h']:.1f} relays/h)" for n in down[:5]),
-                        "nodes": [n["pk"] for n in down]})
-            out[-1].update(
-                title_fr=pl(len(down), "{n} répéteur important probablement en panne", "{n} répéteurs importants probablement en panne"),
-                detail_fr=" · ".join(f"{n['name']} (silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in down[:5]),
-                title_nl=pl(len(down), "{n} belangrijke repeater waarschijnlijk uitgevallen", "{n} belangrijke repeaters waarschijnlijk uitgevallen"),
-                detail_nl=" · ".join(f"{n['name']} ({c1(n['gap_h'])} u stil, gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u)" for n in down[:5]),
-            )
-        unc = [n for n in reg if n["status"] == "uncertain" and n["importance"] >= imp_cut]
-        if unc:
-            out.append({"kind": "repeaters_quiet", "n": len(unc), "severity": "warning", "title": f"{len(unc)} key repeater(s) unusually quiet",
-                        "detail": "; ".join(f"{n['name']} (silent {n['gap_h']:.1f} h, usual {n['rate_h']:.1f}/h)" for n in unc[:5]),
-                        "nodes": [n["pk"] for n in unc]})
-            out[-1].update(
-                title_fr=pl(len(unc), "{n} répéteur important inhabituellement silencieux", "{n} répéteurs importants inhabituellement silencieux"),
-                detail_fr=" · ".join(f"{n['name']} (silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in unc[:5]),
-                title_nl=pl(len(unc), "{n} belangrijke repeater ongewoon stil", "{n} belangrijke repeaters ongewoon stil"),
-                detail_nl=" · ".join(f"{n['name']} ({c1(n['gap_h'])} u stil, gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u)" for n in unc[:5]),
-            )
         cuts = list(self._spof(topo).items())
         if cuts:
             a, c = cuts[0]

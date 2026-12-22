@@ -422,6 +422,8 @@ class Store:
         direction (sent or heard) already stored from another source is the same reception, whatever its
         time says (the servers stamp up to 10 s apart). It is not stored again and only fills what the first
         one lacked. Within one source, equal rows stay separate: some observers log every copy they hear.
+        shortcut: the first source to bring a path keeps it, so when two sources disagree on the number of copies
+        the order of arrival decides it; give the sources a rank the day a second one is on in production.
         """
         pkt = decoder.decode(raw_hex)
         if expected_hash and expected_hash.lower() != pkt.hash:

@@ -74,6 +74,7 @@ class TestOneReceptionOnce(SourcesTest):
         self.assertEqual(len(self.rows()), 3)
         for i in range(3):
             self.offer(SECOND, NOW + i, ext_id=str(i))
+        self.assertEqual({source for source, _ in self.rows()}, {FIRST})        # the first source keeps the path, copies are never mixed
         self.assertEqual(len(self.rows()), 3)
 
     def test_the_second_copy_fills_what_the_first_lacked(self):

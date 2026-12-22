@@ -36,7 +36,7 @@ def check(host, path, ip, expected=200, location='', contents=None, post_origin=
         raise ValueError(f'{path} clé VAPID absente')
 
 
-def check_region(code, region, ip, home=False):
+def check_region(code, region, ip, home=False, previous=False):
     host = region['host']
     if code == 'be' and home:
         host = 'bemeshlink.app'
@@ -64,7 +64,8 @@ def check_region(code, region, ip, home=False):
             check(host, '/nl', ip, contents=b'<html lang="nl"')
             check(host, '/en', ip, contents=title)
             check(host, '/privacy', ip, contents=b'id="legal"')   # the policy URL the Play listing gives
-            check(host, '/noeud', ip, contents=b'id="nd-form"')   # node rights (config privacy.self_service)
+            if not previous:    # new in 2.72: the image before it, which a rollback restores, answers 404
+                check(host, '/noeud', ip, contents=b'id="nd-form"')   # node rights (config privacy.self_service)
         return None
     except (ValueError, subprocess.CalledProcessError) as error:
         return f'{host}: {error}'
@@ -74,6 +75,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ip', help='send SNI and Host to a specific IPv4 address before DNS changes')
     parser.add_argument('--home', action='store_true', help='check the single national site at bemeshlink.app')
+    parser.add_argument('--previous', action='store_true', help='after a rollback: leave out the pages the previous image lacks')
     parser.add_argument('--attempts', type=int, default=1)
     args = parser.parse_args()
     if args.attempts < 1:
@@ -81,7 +83,7 @@ def main():
     targets = {'be': REGIONS['be']} if args.home else REGIONS
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         for attempt in range(args.attempts):
-            futures = {pool.submit(check_region, code, region, args.ip, args.home) for code, region in targets.items()}
+            futures = {pool.submit(check_region, code, region, args.ip, args.home, args.previous) for code, region in targets.items()}
             errors = sorted(error for item in futures if (error := item.result()))
             if not errors:
                 print(f'Carte nationale et services vérifiés sur {len(targets)} domaine(s) HTTPS')

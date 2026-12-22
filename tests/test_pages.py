@@ -13,6 +13,7 @@ from unittest import mock
 
 from meshinsight import api, privacy
 from meshinsight.mcp import _call
+from meshinsight.render import _home_sentence, followed_out
 from meshinsight.pages import FEED, FEED_ENTRIES, SHAPES, STATES, Pages, cause_text, lasted
 
 NOW = 1_797_000_000
@@ -231,6 +232,19 @@ class TestPages(PagesCase):
         self.assertIn("Network status", self.get("/status"))
         self.assertEqual(self.feed()[1], {})
         self.assertIn("Clé", self.get("/relais/" + C))
+
+    def test_before_the_first_analysis_the_old_report_still_says_who_is_down(self):
+        rep = report()
+        for n in rep["nodes"]:
+            for key in ("outage_start", "silent_since", "measurable"):
+                n.pop(key, None)
+            n["gap_h"] = 9.0
+        down = {n["pk"] for n in rep["nodes"] if n["region"] and n["status"] in ("down", "likely-down")}
+        self.assertTrue(down)
+        self.assertEqual({n["pk"] for n in followed_out(rep)}, down)
+        self.assertNotIn("None is out.", _home_sentence(rep, lambda text: text, "en"))
+        self.write(rep)
+        self.assertEqual(self.get("/status").count("<li>"), len(down))
 
     def test_mcp_lists_the_outages(self):
         got = _call(self.snapshot, {"name": "list_incidents", "arguments": {"open": True, "area": "be-wlg", "limit": 1}}, "2025-11-25")

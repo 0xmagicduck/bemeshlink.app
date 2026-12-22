@@ -3,18 +3,22 @@ key with one advert signed by the radio (privacy.py), without an account. The pu
 list (/admin/privacy) is served by the control room (compute/service.py)."""
 from __future__ import annotations
 
+import hmac
 import json
+import secrets
 import time
 from contextlib import closing
 from pathlib import Path
+from threading import Lock
 
 from . import database, privacy
-from .api import APIError, RateLimiter
+from .api import APIError, RateLimiter, network
 from .feedback import HEADERS, PAGE_HEADERS, Feedback
 
 API = "/api/v1/privacy"
 PAGES = {"fr": "/noeud", "nl": "/mijn-node", "en": "/node"}
 ALIASES = {"/mon-noeud": "fr"}
+PER_NETWORK = 10            # unproven requests one network may hold: its next one replaces its oldest
 EXPORT_ROWS = 50_000        # each list of a downloaded export; the publisher's command has no limit
 
 
@@ -31,6 +35,8 @@ class MyNode:
         pages = {lang: render_node(lang, cfg, brand, origin).encode("utf-8") for lang in PAGES}
         self.pages = {path: pages[lang] for lang, path in PAGES.items()} | {path: pages[lang] for path, lang in ALIASES.items()}
         self.reads, self.writes, self.exports = RateLimiter(120), RateLimiter(6), RateLimiter(3)
+        # who asked, in memory only and under a secret of this process: {request: (network's fingerprint, when)}
+        self.secret, self.asked, self.lock = secrets.token_bytes(32), {}, Lock()
 
     def connect(self):
         return privacy.connect(self.path)
@@ -59,7 +65,7 @@ class MyNode:
             return
         if handler.command not in ("GET", "HEAD", "POST"):
             raise APIError(405, "Only GET, HEAD and POST are supported")
-        parts, client, now = path[len(API):].strip("/").split("/"), handler._client(), time.time()
+        parts, client, now = path[len(API):].strip("/").split("/"), network(handler._client()), time.time()
         if (self.reads if read else self.writes).allow(client):
             raise APIError(429, "Too many requests")
         if parts == ["requests"] and not read:
@@ -70,12 +76,16 @@ class MyNode:
                 raise APIError(400, str(exc)) from None
             if body.get("action") not in privacy.ACTIONS:
                 raise APIError(400, "Invalid action")
-            with closing(self.connect()) as conn, conn:
+            who = hmac.digest(self.secret, client.encode(), "sha256")
+            with self.lock, closing(self.connect()) as conn, conn:
                 conn.execute("BEGIN IMMEDIATE")
+                self.asked = {i: seen for i, seen in self.asked.items() if now - seen[1] < privacy.CODE_TTL_S}
+                mine = [i for i, seen in self.asked.items() if seen[0] == who]      # oldest first
                 try:
-                    made = privacy.create_request(conn, key, body["action"], now, self.delay)
+                    made = privacy.create_request(conn, key, body["action"], now, self.delay, mine[:max(0, len(mine) - PER_NETWORK + 1)])
                 except OverflowError:
                     raise APIError(503, "Too many open requests, try again tomorrow") from None
+                self.asked[made["id"]] = who, now
             handler._respond(200, made, headers=HEADERS)
             return
         if read and len(parts) in (2, 3) and parts[0] == "requests" and parts[2:] in ([], ["export"]):

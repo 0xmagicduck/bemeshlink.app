@@ -29,6 +29,7 @@ from .render import HOMES as HOME
 from .render import _css, followed_out, head_links
 from .render import page as in_shell
 from .preview import draw, place
+from .summary import declared, silent_from
 
 RELAY = {"fr": "/relais", "nl": "/repeater", "en": "/relay"}
 STATUS = {"fr": "/statut", "nl": "/toestand", "en": "/status"}
@@ -231,7 +232,7 @@ def followed(report) -> tuple[list, list, list]:
     """The followed repeaters: in service, uncertain, and out, the latest to go silent first. The home page counts the
     same way (render.followed_out, frontend/src/lib/relays.ts): an outage counts once declared."""
     kept = [n for n in report["nodes"] if n.get("region") and n["status"] != "retired" and n.get("measurable") is not False]
-    live = [n for n in kept if n.get("outage_start") is None]
+    live = [n for n in kept if not declared(n)]
     return [n for n in live if n["status"] == "up"], [n for n in live if n["status"] != "up"], followed_out(report)
 
 
@@ -390,7 +391,7 @@ class Pages:
         said = [t["avail"].format(percent(up7, lang))] if up7 is not None else []
         if not n.get("measurable", True):
             return " ".join([*said, t["rare"]])
-        week = [i for i in kept.get("incidents") or [] if (i["end"] or now) > now - 7 * 86400 and (i["end"] is not None or n.get("outage_start") is not None)]
+        week = [i for i in kept.get("incidents") or [] if (i["end"] or now) > now - 7 * 86400 and (i["end"] is not None or declared(n))]
         lengths = [(i["end"] or now) - (i.get("last") or i["start"]) for i in week]
         if not week:
             said.append(t["w0"])
@@ -446,7 +447,7 @@ class Pages:
         for i in reversed(incidents[-OUTAGES:]):
             began = i.get("last") or i["start"]       # an older version's history has no last
             opened = i["end"] is None
-            if opened and n.get("outage_start") is None:       # retired: gone, not failing
+            if opened and not declared(n):       # retired: gone, not failing
                 continue
             rows.append(f'<tr><td>{self._time(began, lang, tz)}</td><td>{t["open"] if opened else self._time(i["end"], lang, tz)}</td>'
                         f'<td class="is-number">{lasted((now if opened else i["end"]) - began, lang)}</td></tr>')
@@ -460,8 +461,7 @@ class Pages:
         t, tz, s = T[lang], self.tz(report), report["summary"]
         now = report["meta"]["generated"]
         state, words = LEVELS[s["level"]][0], LEVELS[s["level"]][1][lang]
-        sec = report.get("incidents")
-        items = {x["pk"]: x for x in (sec or {"items": ()})["items"] if x["end"] is None}
+        items = {x["pk"]: x for x in (report.get("incidents") or {"items": ()})["items"] if x["end"] is None}
         well, unsure, out = followed(report)
         # a report published by an older version stays up until the first analysis of this one
         up, all_ = (s["repeaters_followed_up"], s["repeaters_followed"]) if "repeaters_followed_up" in s else (s["repeaters_up"], s["repeaters_in_service"])
@@ -471,30 +471,29 @@ class Pages:
         place_name = region.get("name_" + lang) or region["name"]
         dots = "".join("M{:.0f} {:.0f}h0".format(*place(n["lat"], n["lon"])) for n in located(well))
         marks = "".join(map(pin, [*located(unsure), *reversed(located(out))]))      # the latest outage on top
-        said = [*([t["unsure"]] if sec is not None and doubt else []), *([t["rarely"].format(number(rare, lang))] if (rare := s.get("repeaters_rarely_heard")) else [])]
+        said = [*([t["unsure"]] if doubt else []), *([t["rarely"].format(number(rare, lang))] if (rare := s.get("repeaters_rarely_heard")) else [])]
         figure = lambda label, value, state="": f'<div><dt>{mark(state) if state else ""}{label}</dt><dd>{value}</dd></div>'
         body = [f'<div class="rl-net"><div><p class="rl-kind">MeshCore · {esc(place_name)}</p><h1 class="page-title">{t["network"]}</h1>'
                 f'<section class="rl-now"><p class="rl-state">{mark(state)}{words}</p><p>{t["asof"].format(self._time(now, lang, tz))}</p>'
                 f'<p class="pg-actions"><a class="pg-btn is-primary" href="{HOME[lang]}">{t["map"]}</a></p></section>',
-                f'<dl class="pg-figures">{figure(t["followed"], ratio, "up")}{figure(t["outs"], "—" if sec is None else len(out), "down")}'
-                f'{figure(t["doubt"], "—" if sec is None else doubt, "uncertain")}{figure(t["now"], "—" if score is None else f"{round(score)} / 100")}</dl>'
+                f'<dl class="pg-figures">{figure(t["followed"], ratio, "up")}{figure(t["outs"], len(out), "down")}'
+                f'{figure(t["doubt"], doubt, "uncertain")}{figure(t["now"], "—" if score is None else f"{round(score)} / 100")}</dl>'
                 f'<p class="pg-help">{" ".join(said)}</p></div>',
-                chart(t["chart"].format(up, len(out), doubt), f'<path class="rl-dots" d="{dots}"/>{marks}') if sec is not None else "",
+                chart(t["chart"].format(up, len(out), doubt), f'<path class="rl-dots" d="{dots}"/>{marks}'),
                 '</div><div class="rl-net">']
-        if sec is not None:
-            body.append(f'<section><h2>{t["openlist"]}</h2>')
-            body.append('<ul class="rl-list">' + "".join(self._out(n, items.get(n["pk"]), now, lang, tz) for n in out[:LISTED]) + "</ul>" if out else f'<p>{t["opennone"]}</p>')
-            if len(out) > LISTED:
-                body.append(f'<p><a href="{HOME[lang]}#incidents">{t["more"].format(len(out) - LISTED)}</a></p>')
-            body.append("</section>")
-            rows = []
-            for code in [*leaves("be"), None]:         # None: so that the table adds up to the figures above
-                up_, unsure_, out_ = (sum((n.get("area") or None) == code for n in group) for group in (well, unsure, out))
-                if total := up_ + unsure_ + out_:
-                    rows.append(f'<tr><td>{esc(area_name(code, lang) or t["nowhere"])}</td><td class="is-number">{up_} / {total}</td><td class="is-number">{f"<b>{out_}</b>" if out_ else 0}</td></tr>')
-            if rows:
-                body.append(f'<section><h2>{t["provinces"]}</h2><table class="pg-table"><thead><tr><th scope="col">{t["province"]}</th>'
-                            f'<th scope="col" class="is-number">{t["up"]}</th><th scope="col" class="is-number">{t["outs"]}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></section>')
+        body.append(f'<section><h2>{t["openlist"]}</h2>')
+        body.append('<ul class="rl-list">' + "".join(self._out(n, items.get(n["pk"]), now, lang, tz) for n in out[:LISTED]) + "</ul>" if out else f'<p>{t["opennone"]}</p>')
+        if len(out) > LISTED:
+            body.append(f'<p><a href="{HOME[lang]}#incidents">{t["more"].format(len(out) - LISTED)}</a></p>')
+        body.append("</section>")
+        rows = []
+        for code in [*leaves("be"), None]:         # None: so that the table adds up to the figures above
+            up_, unsure_, out_ = (sum((n.get("area") or None) == code for n in group) for group in (well, unsure, out))
+            if total := up_ + unsure_ + out_:
+                rows.append(f'<tr><td>{esc(area_name(code, lang) or t["nowhere"])}</td><td class="is-number">{up_} / {total}</td><td class="is-number">{f"<b>{out_}</b>" if out_ else 0}</td></tr>')
+        if rows:
+            body.append(f'<section><h2>{t["provinces"]}</h2><table class="pg-table"><thead><tr><th scope="col">{t["province"]}</th>'
+                        f'<th scope="col" class="is-number">{t["up"]}</th><th scope="col" class="is-number">{t["outs"]}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></section>')
         body.append("</div>")
         feed = self._feed_url(None, lang)
         body.append(f'<p class="rl-feed"><a href="{html.escape(feed)}">{t["feed"]}</a></p>'
@@ -504,7 +503,7 @@ class Pages:
 
     def _out(self, n, item, now, lang, tz) -> str:
         """One line of the outages under way. An unknown cause is worth saying on the repeater's own page, not on every line."""
-        t, began, where = T[lang], n.get("silent_since") or n["outage_start"], area_name(n.get("area"), lang)
+        t, began, where = T[lang], silent_from(n, now), area_name(n.get("area"), lang)
         said = "" if item is None else self._cut(item, lang) if item["cause"]["code"] == "unknown" else self._why(item, lang, False)
         return (f'<li>{mark(n["status"])}<div><a href="{RELAY[lang]}/{n["pk"]}">{esc(n["name"])}</a>{" · " + esc(where) if where else ""}</div><b>{lasted(now - began, lang)}</b>'
                 f'<p>{t["silent"].format(self._time(began, lang, tz))}.{f"<br>{esc(said)}" if said else ""}</p></li>')
@@ -514,7 +513,7 @@ class Pages:
     def picture(report, n, lang) -> bytes:
         """The network, or one repeater on it: only what the page itself says."""
         t, s = T[lang], report["summary"]
-        dots = [(x["lat"], x["lon"], *STATES[x["status"]][:2], x.get("outage_start") is not None) for x in located(sum(followed(report), []))]
+        dots = [(x["lat"], x["lon"], *STATES[x["status"]][:2], declared(x)) for x in located(sum(followed(report), []))]
         if n is None:
             colour, shape, _words = STATES[LEVELS[s["level"]][0]]
             up, all_ = s.get("repeaters_followed_up", s.get("repeaters_up")), s.get("repeaters_followed", s.get("repeaters_in_service"))

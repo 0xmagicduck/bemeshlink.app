@@ -23,7 +23,7 @@ BRUMESH_SCAN_APP=bemeshlink-scan-<version> modal deploy deploy/digitalocean/moda
 
 L’origine les appelle sous les noms donnés par `BRUMESH_HOME_MODAL_APP` et `BRUMESH_HOME_SCAN_APP` dans l’environnement qui lance `start.sh`.
 
-Journaux de l’origine : en production, ils vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. En répétition, le conteneur tourne sans pilote de journaux.
+Journaux de l’origine : en production, ils vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. Caddy n’écrit aucun journal d’accès et ses avertissements ne portent plus la requête du visiteur (adresse IP, URL, en-têtes) depuis la 2.72 ; les lignes d’avant restent jusqu’à l’expiration du journal, ou jusqu’à un `journalctl --vacuum-time` lancé à la main. En répétition, le conteneur tourne sans pilote de journaux.
 
 Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}` et `vapid/vapid.pem` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de scan, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
 
@@ -107,7 +107,7 @@ Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l�
 
 ## Assistant
 
-Écrivez la clé Anthropic dans `~/.local/share/brumesh-home/anthropic.key` (lisible par l’UID 10001), puis redémarrez l’origine : Merle est allumé par défaut et n’attend que ce fichier. Pour le refuser, `"assistant": {"enabled": false}` dans `config.json`. Coûts, limites et arrêt : [docs/assistant.md](../../docs/assistant.md).
+Écrivez la clé Anthropic dans `~/.local/share/brumesh-home/anthropic.key` (`sudo chown 10001 anthropic.key && sudo chmod 400 anthropic.key` : le conteneur tourne sous l’UID 10001, et un fichier qu’il ne peut pas lire laisse Merle éteint avec une ligne « cannot be read » dans le journal), puis redémarrez l’origine : Merle est allumé par défaut et n’attend que ce fichier. Pour le refuser, `"assistant": {"enabled": false}` dans `config.json`. La recherche dans la documentation charge un modèle dans le processus de l’API : comptez environ 720 Mo de mémoire en plus (853 Mo au lieu de 129 pour ce processus, 4,1 Go au lieu de 3,2 en pointe pour le conteneur pendant un calcul national). Coûts, limites et arrêt : [docs/assistant.md](../../docs/assistant.md).
 
 ## Demandes des visiteurs
 

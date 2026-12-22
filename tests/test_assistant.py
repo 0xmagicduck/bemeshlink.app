@@ -804,6 +804,13 @@ class TestCache(Case):
             list(assistant.answer(question, "en", []))
         self.assertEqual(len(fake.calls), 4)
 
+    def test_a_kept_answer_goes_with_the_node_it_names(self):
+        assistant = self.assistant(Fake(("end_turn", [text("old")]), ("end_turn", [text("new")])))
+        list(assistant.answer("Up?", "en", []))
+        # an observer outside ``nodes``: their number does not change
+        assistant.snapshot.blocklist = NS(keys=lambda: frozenset({"ee" * 32}))
+        self.assertEqual(next(assistant.answer("Up?", "en", [])), ("text", {"t": "new"}))
+
     def test_a_pause_withdraws_the_kept_answers(self):
         assistant = self.assistant(Fake(("end_turn", [text("bad")]), ("end_turn", [text("good")])))
         list(assistant.answer("Up?", "en", []))
@@ -1155,6 +1162,12 @@ class TestSurroundings(Case):
             self.assertEqual((built.called, path.exists(), self.log.getvalue()), (False, False, ""))
             self.assertIsNone(from_config(snapshot, path, self.config(enabled=True)))
             self.assertIn("Assistant disabled: no key", self.log.getvalue())          # asked for: said
+            folder = self.dir / "unreadable"        # a file the container may not read, even with the switch left alone
+            folder.mkdir()
+            with mock.patch.dict("os.environ", MESHINSIGHT_ANTHROPIC_KEY_FILE=str(folder)):
+                for _ in range(2):
+                    self.assertIsNone(from_config(snapshot, path, cfg))
+            self.assertEqual(self.log.getvalue().count(f"{folder} exists but cannot be read"), 1)
             with mock.patch.dict("os.environ", ANTHROPIC_API_KEY="ours"):
                 self.assertTrue(active(self.config(enabled=True)))
                 self.assertFalse(active(load_config(ROOT / "config.example.json")))

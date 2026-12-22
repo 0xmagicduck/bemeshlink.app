@@ -264,8 +264,8 @@ class Assistant:
         report = self.snapshot.read()
         # the whole text: a character left out of the key would let one visitor write the answer another one gets
         words = " ".join(question.casefold().split()).rstrip(" ?!.")
-        # the number of nodes too: a node hidden between two analyses must not live on in a kept answer
-        return (words or question, lang, report["meta"]["generated"], len(report.get("nodes") or ()),
+        # the hidden keys too: a node or an observer hidden between two analyses must not live on in a kept answer
+        return (words or question, lang, report["meta"]["generated"], self.snapshot.hidden(),
                 *sorted((context or {}).items())) if question else None
 
     def _kept(self, key):

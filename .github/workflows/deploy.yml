@@ -57,7 +57,7 @@ jobs:
           docker logs --tail 100 brumesh-origin || true
           docker rm -f brumesh-origin || true
           BRUMESH_HOME_IMAGE="$PREVIOUS_IMAGE" sh deploy/home/start.sh
-          python3 deploy/doks/smoke.py --home --attempts 12
+          python3 deploy/doks/smoke.py --home --previous --attempts 12
       # Keeps the three newest images for a rollback; Docker refuses to remove the one in use.
       - name: Drop old images
         run: docker images bemeshlink-home --no-trunc --format '{{.ID}}' | awk '!s[$0]++' | tail -n +4 | xargs -r docker rmi || true

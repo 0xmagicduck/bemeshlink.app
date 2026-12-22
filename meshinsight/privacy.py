@@ -44,8 +44,7 @@ ACTIONS = ("hide", "show", "export", "erase")
 CODE_TTL_S = 48 * 3600.0          # an unused code
 EXPORT_TTL_S = 7 * 86400.0        # an export, once the key is proven
 KEEP_DONE_S = 30 * 86400.0        # a finished request
-OPEN_PER_KEY = 5                  # open requests per key and action: one stranger's request must not lock the owner out
-OPEN_ALL = 500                    # a flood of requests stops here
+OPEN_ALL = 5000                   # open requests of everybody; mynode.py keeps each network to a few of them
 LIST_TTL_S = 30.0                 # how long a process may work with the list it last read
 ALIAS_HEX = 6                     # what stays of a hidden key: the longest path hash, 3 bytes
 
@@ -378,15 +377,15 @@ def purge(conn, now: float):
                  (now, now - KEEP_DONE_S))
 
 
-def create_request(conn, key: str, action: str, now: float, delay_s: float = 0.0) -> dict:
-    """A new request, waiting for the key's signed advert. The private token follows it; only its hash is kept."""
+def create_request(conn, key: str, action: str, now: float, delay_s: float = 0.0, instead=()) -> dict:
+    """A new request, waiting for the key's signed advert. The private token follows it; only its hash is kept.
+    ``instead``: earlier requests of the same visitor it replaces, if still unproven. Nobody else's ever go:
+    anyone can ask for any key, and the owner's code must survive that."""
     purge(conn, now)
+    for old in instead:
+        conn.execute("DELETE FROM privacy_requests WHERE id=? AND state='open'", (old,))
     if conn.execute("SELECT COUNT(*) FROM privacy_requests WHERE state='open'").fetchone()[0] >= OPEN_ALL:
         raise OverflowError("too many open requests")
-    mine = [r[0] for r in conn.execute("SELECT id FROM privacy_requests WHERE pubkey=? AND action=? AND state='open' ORDER BY created",
-                                       (key, action))]
-    for old in mine[:max(0, len(mine) - OPEN_PER_KEY + 1)]:
-        conn.execute("DELETE FROM privacy_requests WHERE id=?", (old,))
     token, code = secrets.token_urlsafe(32), "BML-" + "".join(secrets.choice(ALPHABET) for _ in range(8))
     request = {"id": secrets.token_hex(8), "key": key, "action": action, "state": "open", "code": code,
                "created": now, "expires": now + CODE_TTL_S, "erase_after": None}

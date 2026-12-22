@@ -1,4 +1,12 @@
-import { relayStory, stateOf } from "./relays";
+import { groupOf, isDeclared, relayStory, stateOf, tally, type Repeater } from "./relays";
+
+test("a report written before outage_start: its state says who is out, never nobody", () => {
+  const old = ["up", "down", "likely-down", "uncertain", "retired"].map((status, i) => ({ pk: `${i}`, name: "x", region: true, status, importance: 0 })) as Repeater[];
+  expect(old.map(isDeclared)).toEqual([false, true, true, false, false]);
+  expect(old.map(groupOf)).toEqual(["up", "down", "down", "uncertain", "retired"]);
+  expect(tally(old)).toEqual({ followed: 4, up: 1, out: 2, quiet: 1, rare: 0 });
+  expect(isDeclared({ ...old[1], outage_start: null })).toBe(false);
+});
 
 test("a rarely heard repeater that is silent is not declared out of service", () => {
   expect(stateOf({ status: "down", measurable: false })).toEqual({ status: "uncertain", label: "Silent, rarely heard" });

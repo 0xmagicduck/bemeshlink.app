@@ -9,6 +9,8 @@ nothing here imports them at module level.
 from __future__ import annotations
 
 import os
+import sys
+from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -59,10 +61,20 @@ def api_key(conf):
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if key and conf["explicit"] is True:
         return key
+    path = os.environ.get("MESHINSIGHT_ANTHROPIC_KEY_FILE") or KEY_FILE
     try:
-        return Path(os.environ.get("MESHINSIGHT_ANTHROPIC_KEY_FILE") or KEY_FILE).read_text(encoding="utf-8").strip() or None
-    except OSError:
+        return Path(path).read_text(encoding="utf-8").strip() or None
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        _unreadable(path, exc.strerror)
+        return None
+
+
+@cache
+def _unreadable(path, reason):
+    """Said once per process: the owner did put a key there, and Merle would otherwise stay off without a word."""
+    print(f"Assistant: the key file {path} exists but cannot be read ({reason}), Merle stays off", file=sys.stderr, flush=True)
 
 
 def installed():

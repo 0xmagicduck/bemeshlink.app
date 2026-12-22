@@ -18,6 +18,7 @@ from sys import stderr
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
+from weakref import WeakSet
 
 from . import __version__, database, decoder
 from . import coverage as COV
@@ -220,7 +221,9 @@ class Snapshot:
         self.read()                  # an unreadable report answers 503 here as everywhere
         stamp, cached = self._cached[0], self._body
         if cached is None or cached[0] != stamp:
-            data = self.path.read_bytes()
+            data, hidden = self.path.read_bytes(), stamp[-1]
+            if hidden and PV.leaks(data.decode("utf-8"), hidden):       # not rewritten yet, or it could not be
+                data = json_bytes(self._cached[1])
             cached = self._body = stamp, data, '"' + hashlib.sha256(data).hexdigest() + '"'
         return cached[1:]
 
@@ -380,8 +383,10 @@ class SharedFeed:
 
 
 class RateLimiter:
-    """Fixed-window per-client limiter, same shape as the scan and wardriving ones:
-    ``allow`` returns the seconds to wait before retrying, or 0 to proceed."""
+    """Fixed-window per-client limiter: ``allow`` returns the seconds to wait before retrying, or 0 to proceed.
+    ``serve`` sweeps every limiter each minute: an address stays in memory for its window, as the privacy page says."""
+
+    everyone = WeakSet()
 
     def __init__(self, rate_per_minute):
         if rate_per_minute <= 0:
@@ -389,8 +394,10 @@ class RateLimiter:
         self.rate = rate_per_minute
         self._hits = {}
         self._lock = Lock()
+        RateLimiter.everyone.add(self)
 
-    def allow(self, client, now=None, cost=1):
+    def allow(self, client, now=None, cost=1, rate=None):
+        """``rate``: another limit than the usual one, for this client."""
         now = time() if now is None else now
         with self._lock:
             if len(self._hits) > 10000:
@@ -398,7 +405,7 @@ class RateLimiter:
             start, count = self._hits.get(client, (now, 0))
             if now - start >= 60:
                 start, count = now, 0
-            if count + cost > self.rate:
+            if count + cost > (self.rate if rate is None else rate):
                 return max(1, math.ceil(60 - (now - start)))
             self._hits[client] = (start, count + cost)
             return 0
@@ -858,8 +865,16 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             except Exception as exc:
                 print(f"[compute] {type(exc).__name__}: {exc}", file=stderr, flush=True)
 
+    unhidden = False        # whether the published files may still name a hidden node: /healthz says so
+
+    def forget_addresses():
+        while not stopped.wait(60):
+            for limiter in list(RateLimiter.everyone):
+                limiter.sweep(time())
+
     def hide():
         # Caddy serves the site's files itself: rewrite those that name a node hidden since the last analysis
+        nonlocal unhidden
         done = None
         while not stopped.wait(15):
             try:
@@ -868,7 +883,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     if changed := PV.scrub_site(snapshot.path.parent, hidden):
                         print(f"[privacy] hidden nodes removed from {', '.join(changed)}", file=sys.stderr, flush=True)
                     done = hidden, _file_stamp(snapshot.path)
+                unhidden = False
             except (OSError, ValueError, KeyError, TypeError) as exc:
+                unhidden = True
                 print(f"[privacy] published files not rewritten: {exc!r}", file=sys.stderr, flush=True)
     def housekeeping():
         wait = 60
@@ -1225,8 +1242,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                         and item["params"].get("name") in ("check_reach", "suggest_prefixes") for item in items)
             if not 0 < len(items) <= MAX_BATCH:      # refused as a whole by process_request
                 items, heavy = [None], 0
-            wait = mcp_limiter.allow(self._client(), cost=len(items)) or (
-                heavy_limiter.allow(self._client(), cost=heavy) if heavy else 0)
+            wait = mcp_limiter.allow(network(self._client()), cost=len(items)) or (
+                heavy_limiter.allow(network(self._client()), cost=heavy) if heavy else 0)
             if wait:
                 self._respond(429, {"error": "Too many MCP requests"}, head, headers={"Retry-After": str(wait)})
                 return
@@ -1293,7 +1310,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             if head:
                 self._send(405, b"", "text/plain", head, "GET")
                 return
-            client, clients = self._client(), live_state["clients"]
+            client, clients = network(self._client()), live_state["clients"]
             with live_state["lock"]:
                 full = live_state["streams"] >= live_max or clients.get(client, 0) >= LIVE_PER_CLIENT
                 if not full:
@@ -1404,7 +1421,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 if any(len(v) != 1 for v in query.values()):
                     raise APIError(400, "Filters cannot be repeated")
                 if path in (REACH_PATH, PREFIXES_PATH, HEARD_PATH):
-                    if wait := heavy_limiter.allow(self._client()):
+                    if wait := heavy_limiter.allow(network(self._client())):
                         self._respond(429, {"error": "Too many requests"}, head, headers={"Retry-After": str(wait)})
                         return
                 if path == "/healthz" and public_origin:
@@ -1419,6 +1436,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                         "last_reception": last, "reception_age_seconds": silence,
                         # apart from status: a feed that stops is no reason to roll a release back
                         "reception": "ok" if silence is not None and silence <= STALE_AFTER else "stale",
+                        "hidden_nodes": "failed" if unhidden else "ok",
                     }, head)
                 elif path == MCP_PATH:
                     self._mcp(head)
@@ -1524,6 +1542,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             Thread(target=sweep_compute, daemon=True).start()
         if getattr(snapshot, "blocklist", None) is not None:
             Thread(target=hide, daemon=True).start()
+        Thread(target=forget_addresses, daemon=True).start()
         if jobs:
             Thread(target=housekeeping, daemon=True).start()
         try:

@@ -13,7 +13,9 @@ import struct
 import tempfile
 import threading
 import time
+import types
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -22,7 +24,7 @@ from meshinsight import ed25519 as ED
 from meshinsight import privacy as PV
 from meshinsight.alerts import SCHEMA as PUSH_SCHEMA
 from meshinsight.analysis import Analyzer, persist
-from meshinsight.api import SECTIONS, Snapshot, serve
+from meshinsight.api import SECTIONS, RateLimiter, Snapshot, serve
 from meshinsight.cli import main
 from meshinsight.config import DEFAULT_CONFIG, load_config
 from meshinsight.mynode import ALIASES, PAGES, MyNode
@@ -358,8 +360,8 @@ class TestRequests(PrivacyCase):
         old = self.request(st, "hide", now=time.time() - PV.CODE_TTL_S - 1)
         self.heard(st, old["code"])
         self.assertEqual(PV.blocked(st.conn), {})
-        made = [self.request(st, "hide", now=time.time() + i) for i in range(PV.OPEN_PER_KEY + 1)]
-        self.assertIsNone(PV.request_of(st.conn, made[0]["id"], made[0]["token"]))      # the oldest makes room
+        made = [self.request(st, "hide", now=time.time() + i) for i in range(6)]
+        self.assertEqual(PV.request_of(st.conn, made[0]["id"], made[0]["token"])["state"], "open")   # strangers asking for the same key
         self.assertIsNone(PV.request_of(st.conn, made[1]["id"], made[2]["token"]))
         st.verify_signatures = False
         self.heard(st, made[1]["code"])
@@ -603,7 +605,7 @@ class TestService(PrivacyCase):
         site = self.dir / "site"
         site.mkdir(exist_ok=True)
         blocklist = PV.Blocklist(self.db, ttl=0.0)
-        mynode = MyNode(self.db, blocklist, cfg or load_config(None))
+        mynode = self.mynode = MyNode(self.db, blocklist, cfg or load_config(None))
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
@@ -676,6 +678,37 @@ class TestService(PrivacyCase):
         for _ in range(8):
             status = ask("hide")[0]
         self.assertEqual(status, 429)
+
+    def test_no_stranger_cancels_a_request_nor_fills_the_queue(self):
+        self.store().commit()
+        self.serve()
+        self.mynode.writes = RateLimiter(10_000)
+
+        def ask(address, key=KEY):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            conn.request("POST", "/api/v1/privacy/requests", json.dumps({"key": key, "action": "erase"}),
+                         {"Content-Type": "application/json", "X-Forwarded-For": address})
+            response = conn.getresponse()
+            return response.status, json.loads(response.read())
+
+        opened = lambda made: self.call("/api/v1/privacy/requests/" + made["id"], token=made["token"])[0]
+        owner = ask("203.0.113.7")[1]
+        for i in range(25):
+            status, last = ask(f"2001:db8:0:{i:x}::1", f"{i:064x}" if i % 2 else KEY)      # one /56
+            self.assertEqual(status, 200)
+        self.assertEqual((opened(owner), opened(last)), (200, 200))
+        with closing(PV.connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM privacy_requests").fetchone()[0], 1 + 10)
+
+    def test_the_raw_report_hides_a_node_even_when_its_file_cannot_be_rewritten(self):
+        self.store().commit()
+        path = self.dir / "report.json"
+        path.write_text(json.dumps({"meta": {"generated": 1}, "nodes": [{"pk": KEY, "name": "My node"}]}))
+        hidden = set()
+        snapshot = Snapshot(path, types.SimpleNamespace(keys=lambda: frozenset(hidden)))
+        self.assertEqual(snapshot.body()[0], path.read_bytes())
+        hidden.add(KEY)
+        self.assertNotIn(KEY.encode(), snapshot.body()[0])
 
     def test_switched_off(self):
         self.store().commit()

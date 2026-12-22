@@ -97,6 +97,11 @@ def refresh_dashboard():
             (stage / name).replace(folder / name)
 
 
+# Caddy writes no access log, but a warning about a visitor who left, or an upstream that failed, carries the whole
+# request: address, URL with its query, headers. The privacy page promises none of that is kept.
+CADDY_LOG = "\tlog {\n\t\tformat filter {\n\t\t\twrap json\n\t\t\tfields {\n\t\t\t\trequest delete\n\t\t\t}\n\t\t}\n\t}\n"
+
+
 def caddy(tunnel=False):
     shared = (DEPLOY / 'mesh.caddy').read_text()
     national_host = f"{REGIONS['be']['host']}.{DOMAIN}"
@@ -105,7 +110,7 @@ def caddy(tunnel=False):
     if tunnel:
         from meshinsight.sources.mqtt import DEFAULT_HOST
 
-        global_options = ("{\n\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
+        global_options = ("{\n" + CADDY_LOG + "\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
                           "\tservers {\n\t\ttrusted_proxies static 127.0.0.1/32\n"
                           "\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n")
         shared = shared.replace('trusted_proxies 10.77.0.1/32', 'header_up X-Forwarded-For {client_ip}')
@@ -187,7 +192,7 @@ http://{DEFAULT_HOST}:8780 {{
             blocks.append(worker_proxy)
         write_caddy(blocks)
         return
-    global_options = "{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
+    global_options = "{\n" + CADDY_LOG + "\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
     ready_port = 8080
     blocks = [global_options, f"http://:{ready_port} {{\n\trespond /runtime-ready 200\n}}\n", shared,
               f'''{national_host} {{

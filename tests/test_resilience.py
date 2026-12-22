@@ -164,6 +164,15 @@ class TestGreedyClients(ServerTest):
     def tool(i, name="check_reach", **arguments):
         return {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
 
+    def test_an_address_is_forgotten_once_its_minute_is_over(self):
+        from meshinsight import api
+        limiter = api.RateLimiter(5)
+        limiter.allow("203.0.113.7", now=time.time() - 61)
+        with patch.object(api.Event, "wait", lambda self, timeout=None: time.sleep(0.01)):
+            self.start()
+            time.sleep(0.2)
+        self.assertEqual(limiter._hits, {})
+
     def test_a_batch_is_capped(self):
         ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
         snapshot = Snapshot(self.path)
@@ -332,7 +341,8 @@ class TestDeployRollsBack(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         rollback = steps[order[3]]
         self.assertIn('BRUMESH_HOME_IMAGE="$PREVIOUS_IMAGE" sh deploy/home/start.sh', rollback)
-        self.assertIn("smoke.py --home", rollback)
+        self.assertIn("smoke.py --home --previous", rollback)     # the image before 2.72 has no /noeud
+        self.assertNotIn("--previous", steps[order[2]])
         self.assertNotIn("continue-on-error", text)          # the job stays red
 
 
