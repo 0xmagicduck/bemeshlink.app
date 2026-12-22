@@ -50,7 +50,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import database
-from . import __version__, decoder
+from . import __version__, decoder, privacy
 from .store import Store
 
 COLLECTOR = f"meshinsight-companion/{__version__}"
@@ -386,6 +386,7 @@ class PrivateStore:
             self.conn = sqlite3.connect(str(self.path), timeout=60)
             self.conn.row_factory = sqlite3.Row
             self.conn.executescript(SCHEMA)
+        self.blocklist = None       # privacy.Blocklist of the packet store: a hidden node is not kept here either
         self._radios: dict[str, str | None] = {}
 
     def close(self):
@@ -411,6 +412,10 @@ class PrivateStore:
                    antenna=excluded.antenna, gain_dbi=excluded.gain_dbi, updated=excluded.updated""",
                 (o["id"], o.get("name"), o.get("placement", "fixed"), _num(o.get("lat")), _num(o.get("lon")),
                  _num(o.get("height_m")), o.get("antenna"), _num(o.get("gain_dbi")), now if now is not None else time.time()))
+
+    def _hidden(self, pubkey, fields: dict) -> bool:
+        keys = self.blocklist.keys() if self.blocklist else ()
+        return bool(keys) and ((pubkey or "").lower() in keys or privacy.names(fields, keys))
 
     def _reject(self, reason: str) -> str:
         self._bump("rejected:" + reason)
@@ -449,6 +454,9 @@ class PrivateStore:
             key = f"{observer}:{session}:{seq}"
         else:
             return self._reject("seq")
+        if isinstance(msg.get("radio_pubkey"), str) and self._hidden(msg["radio_pubkey"], {}):
+            self._bump("ignored:hidden")
+            return "ignored"
         if kind == "rx":
             return self._rx(msg, key, seq, source, received)
         return self._status(msg, key, seq, source, received)
@@ -465,6 +473,9 @@ class PrivateStore:
             pkt = decoder.decode(raw)
         except decoder.DecodeError:
             return self._reject("decode")
+        if self._hidden(None, pkt.fields):
+            self._bump("ignored:hidden")
+            return "ignored"
         snr, rssi = _num(msg.get("snr")), _num(msg.get("rssi"))
         row = self.conn.execute("SELECT hash, ts, snr, rssi FROM receptions WHERE msg_key=?", (key,)).fetchone()
         if row is not None:
@@ -522,6 +533,9 @@ class PrivateStore:
         obs = firmware.get(pk.upper())
         if obs is None:
             return self._reject("unknown_observer")
+        if self._hidden(pk, {}):
+            self._bump("ignored:hidden")
+            return "ignored"
         ts = _iso_ts(msg.get("timestamp"))
         if ts is None or ts > received + MAX_FUTURE_S or ts < received - MAX_AGE_S:
             return self._reject("ts")
@@ -547,6 +561,9 @@ class PrivateStore:
             pkt = decoder.decode(raw)
         except decoder.DecodeError:
             return self._reject("decode")
+        if self._hidden(None, pkt.fields):
+            self._bump("ignored:hidden")
+            return "ignored"
         snr, rssi, raw_hex = _num(msg.get("SNR")), _num(msg.get("RSSI")), pkt.raw.hex()
         digest = hashlib.sha256(f"{msg.get('timestamp')}|{raw_hex}|{snr}|{rssi}".encode()).hexdigest()[:24]
         key = f"{obs['id']}:fw:{digest}"

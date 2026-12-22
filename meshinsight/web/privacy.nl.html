@@ -46,7 +46,12 @@
 </dl>
 <p>De bewaarde ruwe pakketten bevatten berichten in versleutelde vorm. We ontsleutelen ze niet, maar berichten op het openbare kanaal en de hashtag-kanalen kunnen ontsleuteld worden door wie toegang heeft tot de database; die toegang is voorbehouden aan de uitgever.</p>
 <h3>Een node laten verwijderen</h3>
-<p>Er bestaat geen instelling om een node te verbergen, en het observatorium houdt nog geen lijst van geblokkeerde sleutels bij. Schrijf naar {{email}} met de publieke sleutel: we antwoorden binnen een maand en wissen wat erover bewaard wordt. We kunnen u vragen te bewijzen dat de radio van u is, bijvoorbeeld door zijn naam even te wijzigen. Maar zolang de radio uitzendt, worden zijn nieuwe aankondigingen opnieuw ontvangen en gepubliceerd, hier zoals overal: we kunnen nog niet garanderen dat een node verborgen blijft. Het veiligst is geen positie aan te kondigen, of slechts een benaderende, en een naam te kiezen die u niet identificeert.</p>
+<p>{{node_how}}</p>
+<ul>
+  <li><strong>Verbergen.</strong> De sleutel komt op een lijst. Vanaf dan worden de pakketten van deze node niet meer bewaard, en verdwijnt hij binnen een tot twee minuten van de site, uit de API, de MCP-server en de live feed. Pakketten van anderen die via hem gaan, dragen de eerste 1 tot 3 bytes van zijn sleutel: hij staat er als onbekend relais in, zonder naam of positie.</li>
+  <li><strong>Wissen.</strong> {{node_erase}} De wissing omvat zijn fiche, zijn aankondigingen en hun ontvangsten, zijn eigen ontvangsten als hij observer is, zijn geschiedenis, zijn verbindingen, wat de modellen over hem geleerd hebben, de meldingen die hem volgen en de wardrivingmetingen die met hem verstuurd zijn. De sleutel blijft op de lijst, als enig bewaard spoor: zonder die lijst bracht het volgende pakket de node terug. De <a href="#hosting">back-ups</a> volgen hun eigen termijn.</li>
+</ul>
+<p>Uw aanvraag en het resultaat worden 30 dagen bewaard. Een ongebruikte code vervalt na 48 uur. Gebruik nooit een code die iemand anders u gestuurd heeft. Zolang de radio uitzendt, blijven andere sites die naar het netwerk luisteren hem zien. Om iedereen minder te vertellen, kondigt u geen positie aan, of slechts een benaderende, en kiest u een naam die u niet identificeert.</p>
 
 <h2 id="site">Bezoek aan de website en de API</h2>
 <dl class="pv-facts">

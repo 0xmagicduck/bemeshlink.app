@@ -49,7 +49,35 @@ Les T-Deck BeMeshLink cherchent leurs mises à jour sur `https://bemeshlink.app/
 
 ## Vie privée et mentions légales
 
-La page `https://bemeshlink.app/privacy` (`privacy.nl.html`, `privacy.en.html`) est l'adresse de politique de confidentialité donnée par l'application Android et sa fiche Google Play. Elle est réécrite à chaque analyse nationale et au redémarrage de l'origine. Ce que seul le propriétaire sait se remplit une fois dans la clé `legal` de `config.json` : `controller` (responsable du traitement), `email`, `address`, `company_number` (numéro d'entreprise BCE/KBO, qui sert aussi de numéro de TVA, s'il existe ; rien ne s'affiche s'il est vide), `log_retention` (durée de conservation du journal de l'hôte, par exemple `"30 jours"`) et `transfers` (garanties des transferts hors de l'UE : Cloudflare, Modal, Hugging Face, GitHub) ; ces deux textes libres acceptent aussi un objet par langue `{"fr": …, "nl": …, "en": …}`. Tant qu'une valeur manque, la page affiche un repère jaune « à compléter » au lieu d'inventer. Les durées de conservation des réceptions et du scan de rue viennent de `retention_days` et `street_scan` de la même configuration ; celle des annonces est le maximum de `retention_days` et de `Store.ADVERT_KEEP_DAYS` (60 jours). Points encore ouverts pour le propriétaire : il n'existe pas de liste de clés bloquées, donc une opposition au sujet d'un nœud ne tient que jusqu'à sa prochaine annonce (la page le dit) ; et l'application Android demande `/api/v1/nodes/<clé>` pour nommer un répéteur suivi dans une notification (la page le dit aussi), ce qu'une liste de noms en cache éviterait.
+La page `https://bemeshlink.app/privacy` (`privacy.nl.html`, `privacy.en.html`) est l'adresse de politique de confidentialité donnée par l'application Android et sa fiche Google Play. Elle est réécrite à chaque analyse nationale et au redémarrage de l'origine. Ce que seul le propriétaire sait se remplit une fois dans la clé `legal` de `config.json` : `controller` (responsable du traitement), `email`, `address`, `company_number` (numéro d'entreprise BCE/KBO, qui sert aussi de numéro de TVA, s'il existe ; rien ne s'affiche s'il est vide), `log_retention` (durée de conservation du journal de l'hôte, par exemple `"30 jours"`) et `transfers` (garanties des transferts hors de l'UE : Cloudflare, Modal, Hugging Face, GitHub) ; ces deux textes libres acceptent aussi un objet par langue `{"fr": …, "nl": …, "en": …}`. Tant qu'une valeur manque, la page affiche un repère jaune « à compléter » au lieu d'inventer. Les durées de conservation des réceptions et du scan de rue viennent de `retention_days` et `street_scan` de la même configuration ; celle des annonces est le maximum de `retention_days` et de `Store.ADVERT_KEEP_DAYS` (60 jours). Point encore ouvert pour le propriétaire : l'application Android demande `/api/v1/nodes/<clé>` pour nommer un répéteur suivi dans une notification (la page le dit aussi), ce qu'une liste de noms en cache éviterait.
+
+### Masquer, exporter ou effacer un nœud
+
+La table `mesh.blocked` tient la liste des clés masquées. Un nœud masqué n'est plus collecté, et il ne sort plus ni dans le rapport, ni dans l'API, le MCP ou le flux en direct. Trois chemins y mènent :
+
+- la page publique `/noeud` (`/mijn-node`, `/node`) : le propriétaire de la radio prouve sa clé par une annonce signée qui porte un code à usage unique ;
+- la section « Nœuds masqués et demandes » de `/admin` ;
+- la commande `node`, sur le serveur, à blanc tant que `--yes` manque :
+
+```bash
+docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db \
+    node erase <clé publique> --state-db /srv/brumesh/regions/be/data/state.db --yes
+```
+
+Les chemins complets comptent : ce sont eux qui désignent les schémas PostgreSQL. `node list` montre la liste et les demandes, `node block`, `unblock` et `export` font le reste. N'envoyez un export qu'à quelqu'un qui a prouvé que la clé est la sienne.
+
+La clé `privacy` de `config.json` règle le tout : `self_service` (vrai par défaut ; faux retire la page, et le contrôle de `/noeud` dans `smoke.py` échoue alors), `erase_delay_days` (7) et `erase_queue` (**faux par défaut**). Tant que `erase_queue` est faux, une demande d'effacement masque le nœud tout de suite mais ne supprime rien : lancez vous-même `node erase … --yes` dans le mois que la page annonce. À `true`, chaque calcul national exécute les effacements dont le délai est passé.
+
+Après la restauration d'une sauvegarde, la base ignore les masquages plus récents qu'elle. Remettez-les avant de redémarrer l'origine, à partir de `blocked-nodes.txt` que `backup.sh` écrit à côté des dumps, puis effacez ce qui est revenu :
+
+```bash
+sed "s/.*/INSERT INTO mesh.blocked SELECT '&', extract(epoch from now()), 'owner', (SELECT adv_type FROM mesh.nodes WHERE pubkey='&') ON CONFLICT DO NOTHING;/" \
+    /srv/backup/postgres/blocked-nodes.txt | docker compose exec -T postgres psql -U postgres -d brumesh   # dossier du stockage
+docker exec -i brumesh-origin python -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db \
+    node erase --from /dev/stdin --state-db /srv/brumesh/regions/be/data/state.db --yes < blocked-nodes.txt   # origine redémarrée
+```
+
+La seconde commande efface aussi les nœuds simplement masqués : retirez du fichier ceux dont l'historique doit rester.
 
 ## Déploiement automatique
 
@@ -76,6 +104,6 @@ Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l�
 - `runtime.env` : `MESHINSIGHT_POSTGRES_DSN=postgresql://brumesh_runtime:…@127.0.0.1:5432/brumesh?sslmode=disable` et `SPACES_ENDPOINT=http://127.0.0.1:3900`. Le rôle `brumesh_runtime` possède toutes les tables : il n’existe plus de compte d’administration séparé pour les migrations.
 - Le tunnel publie Garage sur `https://s3.bemeshlink.app` (route `http://127.0.0.1:3900`, `disableChunkedEncoding`). Le téléphone y envoie les photos du scan et les workers y lisent et y écrivent les tuiles par URL présignées. Une règle de configuration Cloudflare désactive le contrôle d’intégrité du navigateur sur ce nom, car les clients S3 n’envoient pas d’agent utilisateur de navigateur. Le compute utilise `BEMESH_COMPUTE_S3_ENDPOINT=https://s3.bemeshlink.app`, `BEMESH_COMPUTE_S3_REGION=us-east-1` et `BEMESH_COMPUTE_S3_ADDRESSING=path`. Le scan utilise les mêmes valeurs dans `street_scan.spaces` de `config.json`. Le CORS du bucket de scan est posé avec `put_bucket_cors`.
 - `backup.sh`, installé en `/usr/local/sbin/bemeshlink-backup` avec `bemeshlink-backup.timer` (03:30), écrit un `pg_dump` vérifié et un miroir fichier des trois buckets sur `/srv/backup` (disque dédié, 14 jours), puis les copie sur le partage NFS `BeMeshLink` du NAS monté sur `/srv/nas` (60 jours). `last-success` contient l’heure de la dernière sauvegarde réussie, suivie par Zabbix.
-- Restaurer : `pg_restore -U postgres -d brumesh --clean --if-exists --no-owner --role=brumesh_runtime /srv/backup/postgres/brumesh-AAAAMMJJ.dump`, puis `rclone sync` du dossier de bucket vers Garage.
+- Restaurer : `pg_restore -U postgres -d brumesh --clean --if-exists --no-owner --role=brumesh_runtime /srv/backup/postgres/brumesh-AAAAMMJJ.dump`, puis `rclone sync` du dossier de bucket vers Garage. Remettez ensuite la liste des nœuds masqués (`/srv/backup/postgres/blocked-nodes.txt`, voir « Masquer, exporter ou effacer un nœud »).
 
 Les sites se rechargent depuis Garage à chaque démarrage. Sur l’hôte, `docker exec brumesh-origin python deploy/home/run.py national` lance un calcul national et publie le résultat dans Garage après réussite. `curl https://bemeshlink.app/healthz` contrôle le rapport national.

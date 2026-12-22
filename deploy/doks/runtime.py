@@ -53,9 +53,14 @@ def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
     from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, render,
                                     render_flash, render_privacy)
+    from meshinsight.database import exists
+    from meshinsight.privacy import Blocklist, scrub_site
 
     folder = site('be')
     path = folder / 'report.json'
+    # the restored site may predate a hiding: no file of it is served before the list was applied
+    if path.exists() and exists(DATA / 'mesh.db') and (changed := scrub_site(folder, Blocklist(DATA / 'mesh.db').keys())):
+        print(f"[privacy] hidden nodes removed from {', '.join(changed)}", flush=True)
     try:
         with path.open() as stream:
             previous = os.fstat(stream.fileno())
@@ -63,6 +68,8 @@ def refresh_dashboard():
     except (FileNotFoundError, json.JSONDecodeError):
         return
     report['meta']['region']['brand'] = REGIONS['be']['brand']
+    cfg = load_config(CONFIG)
+    report['meta']['region']['node_page'] = cfg['privacy']['self_service'] is True
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
         (stage / 'dashboard.json').write_text(json.dumps(dashboard_view(report), separators=(',', ':')), encoding='utf-8')
@@ -72,7 +79,6 @@ def refresh_dashboard():
         brand = report['meta']['region'].get('brand', 'BeMeshLink')
         for lang, page in FLASH_PAGES.items():   # the menu links to the T-Deck flasher
             (stage / page).write_text(render_flash(lang, brand), encoding='utf-8')
-        cfg = load_config(CONFIG)
         for lang, page in PRIVACY_PAGES.items():   # and to the privacy page, which /privacy serves
             (stage / page).write_text(render_privacy(lang, cfg, brand), encoding='utf-8')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
@@ -240,6 +246,8 @@ def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {PORTAL}sitemap.xml\n')
     pages = ['', 'nl', 'en', 'api.html', 'api.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
+    if load_config(CONFIG)['privacy']['self_service'] is True:
+        pages += ['noeud', 'mijn-node', 'node']
     if os.environ.get('BEMESH_FEEDBACK') == '1':  # the ideas board exists only when feedback.py is on
         pages += ['idees', 'ideas']
     urls = ''.join(f'  <url><loc>{PORTAL}{page}</loc></url>\n' for page in pages)
@@ -252,6 +260,8 @@ def write_caddy(blocks):
 def api_args(code, port, scan_enabled):
     args = [*MESH, 'serve', '--port', str(port), '--report', str(site(code) / 'report.json'),
             '--live-db', str(DATA / 'mesh.db'), '--region-code', code]
+    if code != 'be-bru':     # Brussels keeps its state in the packet store itself
+        args += ['--state-db', str(site(code).parent / 'data/state.db')]
     if code == 'be-bru':
         args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--scan-admin',
                  '--public-origin', origin('be-bru')]

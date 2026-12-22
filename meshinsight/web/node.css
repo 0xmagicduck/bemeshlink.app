@@ -1,0 +1,30 @@
+/* My node: the plates of the T-Deck flasher (flash.css), plus a form and a one-time code. */
+.nd-langs { display: flex; gap: 2px; }
+.nd-langs .fl-lang[aria-current] { color: #fff; box-shadow: inset 0 -2px #fdda24; }
+.nd-label { display: block; margin-top: 4px; padding: 0; font-weight: 700; }
+.nd-key { display: block; width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--axis);
+  border-radius: var(--radius); background: var(--page); color: var(--ink); font: 14px/1.4 var(--mono); }
+.nd-key:user-invalid { border-color: var(--serious); }
+#nd-again { margin-top: 14px; }
+.nd-help { margin-top: 6px; color: var(--ink-2); font-size: .92rem; }
+.nd-actions { margin: 18px 0 0; padding: 0; border: 0; }
+.nd-actions label { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 10px 0;
+  border-top: 1px solid var(--grid); cursor: pointer; }
+.nd-actions legend + label { margin-top: 6px; }
+.nd-actions input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ink); }
+.nd-actions span { color: var(--ink-2); }
+.nd-actions b { display: block; color: var(--ink); }
+.nd-code { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 12px; }
+.nd-code code { padding: 8px 14px; border-radius: var(--radius); background: var(--sun); color: var(--on-sun);
+  font: 700 clamp(1.3rem, 5vw, 1.8rem)/1.2 var(--mono); letter-spacing: .04em; user-select: all; }
+.nd-copy { min-height: 44px; padding: 6px 16px; border: 1px solid var(--ink); border-radius: var(--radius);
+  background: transparent; color: var(--ink); font-weight: 650; cursor: pointer; }
+.nd-copy:hover { background: var(--surface-2); }
+#nd-proof .fl-steps { margin-top: 14px; }
+#nd-proof .fl-steps li + li { margin-top: 6px; }
+#nd-proof .fl-steps code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
+.nd-state { margin-top: 14px; font-weight: 650; }
+.nd-state:empty { display: none; }
+.nd-state[data-kind="error"] { color: var(--serious); }
+.fl-card:focus { outline: none; }
+.fl-main [hidden] { display: none; }

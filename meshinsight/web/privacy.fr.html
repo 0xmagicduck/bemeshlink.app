@@ -46,7 +46,12 @@
 </dl>
 <p>Les paquets bruts conservés contiennent les messages sous forme chiffrée. Nous ne les déchiffrons pas, mais les messages du canal public et des canaux hashtag pourraient l'être par quiconque accède à la base de données ; cet accès est réservé à l'éditeur.</p>
 <h3>Faire retirer un nœud</h3>
-<p>Il n'existe pas de réglage pour masquer un nœud, et l'observatoire ne tient pas encore de liste de clés bloquées. Écrivez à {{email}} en indiquant sa clé publique : nous répondons dans le mois et effaçons ce qui est conservé à son sujet. Nous pouvons vous demander de prouver que la radio est la vôtre, par exemple en changeant brièvement son nom. Mais tant que la radio émet, ses nouvelles annonces sont reçues et publiées à nouveau, ici comme partout ailleurs : nous ne pouvons pas encore garantir qu'un nœud reste masqué. Le plus sûr est de ne pas annoncer de position, ou une position approximative, et de choisir un nom qui ne vous identifie pas.</p>
+<p>{{node_how}}</p>
+<ul>
+  <li><strong>Masquer.</strong> La clé entre sur une liste. Dès lors, les paquets de ce nœud ne sont plus conservés, et il disparaît du site, de l'API, du serveur MCP et du flux en direct en une à deux minutes. Les paquets des autres qui passent par lui en gardent les 1 à 3 premiers octets de clé : il y figure comme relais inconnu, sans nom ni position.</li>
+  <li><strong>Effacer.</strong> {{node_erase}} L'effacement porte sur sa fiche, ses annonces et leurs réceptions, ses réceptions s'il est observateur, son historique, ses liaisons, ce que les modèles ont appris de lui, les alertes qui le suivent et les mesures de wardriving envoyées avec lui. La clé reste sur la liste, seule trace conservée : sans elle, le paquet suivant ramènerait le nœud. Les <a href="#hosting">sauvegardes</a> suivent leur propre délai.</li>
+</ul>
+<p>Votre demande et son résultat sont gardés 30 jours. Un code non utilisé expire après 48 heures. N'utilisez jamais un code qu'un autre vous a envoyé. Tant que la radio émet, les autres sites qui écoutent le réseau continuent de la voir. Pour en dire moins à tous, n'annoncez pas de position, ou une position approximative, et choisissez un nom qui ne vous identifie pas.</p>
 
 <h2 id="site">Visite du site et de l'API</h2>
 <dl class="pv-facts">

@@ -39,6 +39,7 @@
   "wardrive": { "zone": { "code": "BRU", "radius_km": 200 }, "days": 30, "min_pings": 200, "apply": true },
   "weights": { "liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10 },
   "street_scan": { "enabled": false },
+  "privacy": { "self_service": true, "erase_delay_days": 7, "erase_queue": false },
   "legal": {
     "controller": null,
     "email": null,

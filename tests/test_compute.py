@@ -56,7 +56,7 @@ class Artifacts:
 
 
 @contextmanager
-def http_servers(compute, artifacts, community=None, *, downloads=None):
+def http_servers(compute, artifacts, community=None, *, downloads=None, mynode=None):
     ready = Event()
     instances = []
     failures = []
@@ -69,7 +69,7 @@ def http_servers(compute, artifacts, community=None, *, downloads=None):
 
     def serve_api():
         try:
-            api.serve(None, "127.0.0.1", 0, compute=compute, community=community)
+            api.serve(None, "127.0.0.1", 0, compute=compute, community=community, mynode=mynode)
         except BaseException as exc:
             failures.append(exc)
             ready.set()
@@ -510,6 +510,32 @@ class QueueTests(QueueFixture, unittest.TestCase):
             self.assertEqual(headers["Cache-Control"], "no-store")
             self.assertEqual(json.loads(body), dict.fromkeys(
                 ("report", "reception", "wardrive", "scans"), {"status": "disabled"}))
+
+    def test_owner_hides_a_node_and_queues_an_erasure(self):
+        from meshinsight import privacy
+        from meshinsight.config import load_config
+        from meshinsight.mynode import MyNode
+        from meshinsight.store import Store as PacketStore
+        db, key = self.root / "mesh.db", "ab" * 32
+        PacketStore(db).close()
+        mynode = MyNode(db, privacy.Blocklist(db), load_config(None))
+        write = {"X-BeMesh-Admin": "1", "Origin": "https://bemeshlink.test"}
+        with http_servers(self.service, self.artifacts, mynode=mynode) as port:
+            self.assertEqual(call(port, "/admin/privacy")[0], 401)
+            self.assertEqual(call(port, "/admin/privacy", body={"action": "block", "key": key}, headers=write)[0], 401)
+            self.assertEqual(call(port, "/admin/privacy", basic=self.admin, body={"action": "block", "key": key})[0], 403)
+            for bad in ({"action": "block", "key": key[:8]}, {"action": "wipe", "key": key}, {}):
+                self.assertEqual(call(port, "/admin/privacy", basic=self.admin, body=bad, headers=write)[0], 400)
+            self.assertEqual(json.loads(call(port, "/admin/privacy", basic=self.admin)[2])["blocked"], [])
+            status, _, body = call(port, "/admin/privacy", basic=self.admin, body={"action": "erase", "key": key}, headers=write)
+            state = json.loads(body)
+            self.assertEqual((status, [b["key"] for b in state["blocked"]], state["erase_queue"]), (200, [key], False))
+            self.assertEqual([(r["action"], r["state"]) for r in state["requests"]], [("erase", "queued")])
+            self.assertEqual(mynode.blocklist.keys(), {key})
+            state = json.loads(call(port, "/admin/privacy", basic=self.admin, body={"action": "unblock", "key": key}, headers=write)[2])
+            self.assertEqual((state["blocked"], state["requests"][0]["state"]), ([], "cancelled"))
+        with http_servers(self.service, self.artifacts) as port:
+            self.assertEqual(call(port, "/admin/privacy", basic=self.admin)[2], b"{}")
 
     def test_http_owner_authentication_and_two_real_worker_clients(self):
         first, _ = self.enqueue("first")

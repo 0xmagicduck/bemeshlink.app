@@ -46,7 +46,12 @@
 </dl>
 <p>The stored raw packets hold messages in encrypted form. We do not decrypt them, but messages on the public channel and hashtag channels could be decrypted by anyone with access to the database; that access is restricted to the publisher.</p>
 <h3>Having a node removed</h3>
-<p>There is no setting to hide a node, and the observatory does not yet keep a list of blocked keys. Write to {{email}} with its public key: we answer within one month and delete what is stored about it. We may ask you to prove the radio is yours, for instance by briefly changing its name. However, as long as the radio transmits, its new adverts are received and published again, here as everywhere else: we cannot yet guarantee that a node stays hidden. The safest way is not to advertise a position, or only an approximate one, and to choose a name that does not identify you.</p>
+<p>{{node_how}}</p>
+<ul>
+  <li><strong>Hide.</strong> The key goes on a list. From then on the packets of this node are no longer kept, and it leaves the site, the API, the MCP server and the live feed within one or two minutes. Other people's packets relayed by it carry the first 1 to 3 bytes of its key: it appears there as an unknown relay, without name or position.</li>
+  <li><strong>Erase.</strong> {{node_erase}} The erasure covers its directory entry, its adverts and their receptions, its own receptions if it is an observer, its history, its links, what the models learned about it, the alerts that follow it and the wardriving measurements sent with it. The key stays on the list, the only trace kept: without it the next packet would bring the node back. <a href="#hosting">Backups</a> follow their own delay.</li>
+</ul>
+<p>Your request and its outcome are kept for 30 days. An unused code expires after 48 hours. Never use a code someone else sent you. As long as the radio transmits, other sites that listen to the network keep seeing it. To tell everyone less, do not advertise a position, or only an approximate one, and choose a name that does not identify you.</p>
 
 <h2 id="site">Visiting the website and the API</h2>
 <dl class="pv-facts">

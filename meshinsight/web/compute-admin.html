@@ -71,6 +71,22 @@
         <div class="pipeline" id="pipeline"></div>
         <div class="scroll" id="jobs"></div>
       </section>
+
+      <section class="flow" id="privacy" aria-labelledby="privacy-title" hidden>
+        <div class="bay-head">
+          <h2 id="privacy-title">Nœuds masqués et demandes</h2>
+          <p id="privacy-scope"></p>
+        </div>
+        <form class="key-form" id="privacy-form">
+          <label for="privacy-key">Clé publique complète</label>
+          <input id="privacy-key" required pattern="[0-9a-fA-F]{64}" maxlength="64" autocomplete="off" spellcheck="false">
+          <button type="submit" class="quiet" value="block">Masquer</button>
+          <button type="submit" class="danger" value="erase">Effacer</button>
+        </form>
+        <div class="scroll" id="privacy-blocked"></div>
+        <div class="scroll" id="privacy-requests"></div>
+        <p class="table-foot" id="privacy-queue"></p>
+      </section>
     </div>
   </main>
 </body>

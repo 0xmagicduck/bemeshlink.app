@@ -136,6 +136,9 @@ class Service:
             if path == ADMIN + "/site":
                 handler._respond(200, handler.site_status(), head, headers=HEADERS)
                 return
+            if path == ADMIN + "/privacy":
+                handler._respond(200, handler.privacy_admin() or {}, head, headers=HEADERS)
+                return
             if path == ADMIN + "/state":
                 handler._respond(200, self.store.dashboard(), head, headers=HEADERS)
                 return
@@ -146,12 +149,21 @@ class Service:
                 return
         # No invitations: workers enroll themselves (POST /api/compute/v1/enroll); the owner
         # keeps the kill switches (community flag, pauses) and per-worker suspend/revoke.
-        if handler.command == "POST" and path == ADMIN + "/control":
+        if handler.command == "POST" and path in (ADMIN + "/control", ADMIN + "/privacy"):
             # Reject browser cross-origin writes, including simple HTML form submissions.
             origin = handler.headers.get("Origin")
             if handler.headers.get("X-BeMesh-Admin") != "1" or (origin and origin != "https://" + handler.headers["Host"]):
                 raise QueueError(403, "Origine de l’action refusée")
             body = self.body(handler)
+            if path == ADMIN + "/privacy":
+                try:
+                    result = handler.privacy_admin(body)
+                except ValueError as exc:
+                    raise QueueError(400, "Donnez une clé publique complète et une action connue") from exc
+                if result is None:
+                    raise QueueError(404, "Aucune base de paquets sur ce serveur")
+                handler._respond(200, result, headers=HEADERS)
+                return
             action, target = body.get("action"), body.get("target")
             if not isinstance(action, str) or not isinstance(target, str) or len(target) > 64:
                 raise QueueError(400, "Paramètres d’action invalides")

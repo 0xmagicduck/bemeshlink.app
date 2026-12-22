@@ -64,6 +64,7 @@ def check_region(code, region, ip, home=False):
             check(host, '/nl', ip, contents=b'<html lang="nl"')
             check(host, '/en', ip, contents=title)
             check(host, '/privacy', ip, contents=b'id="legal"')   # the policy URL the Play listing gives
+            check(host, '/noeud', ip, contents=b'id="nd-form"')   # node rights (config privacy.self_service)
         return None
     except (ValueError, subprocess.CalledProcessError) as error:
         return f'{host}: {error}'
