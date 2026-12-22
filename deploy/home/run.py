@@ -123,7 +123,7 @@ def loop():
 
 def job(name):
     if name == 'compute':
-        subprocess.run([sys.executable, '-m', 'meshinsight.compute', 'maintain'], check=True)
+        subprocess.run([sys.executable, '-m', 'meshinsight.compute', 'maintain', '--config', runtime.CONFIG], check=True)
         return
     if name == 'national':
         # Self-service erasures that are due, only when the config turns privacy.erase_queue on. Before the

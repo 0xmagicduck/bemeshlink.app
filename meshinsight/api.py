@@ -37,6 +37,7 @@ LIVE_PATH = f"{PREFIX}/live"               # GET: Server-Sent Events (recent pac
 HEARD_PATH = f"{PREFIX}/heard"             # GET: latest receptions of one node's adverts (live store)
 HEARD_DAYS, HEARD_LIMIT = 7, 200
 WARDRIVE_PATH = f"{PREFIX}/wardrive"          # POST: MeshMapper's Custom API Endpoint; GET: the report section
+WARDRIVE_MINE = f"{WARDRIVE_PATH}/mine"       # GET, DELETE: what the holder of an individual key sent
 MESHMAPPER_PATH = "/wardrive-api.php/"        # the MeshMapper app's own API, for a build pointed here
 SCAN_PATH = f"{PREFIX}/scan"                  # street scan pilot (scan.py), only with street_scan.enabled
 SCAN_PAGES = {"scan.html": "fr", "scan.en.html": "en"}
@@ -639,6 +640,17 @@ def openapi(origin="/", brand="BeMeshLink"):
         "responses": {"200": response("Items stored", {"type": "object", "properties": {
             "success": {"type": "boolean"}, "accepted": integer, "duplicates": integer, "rejected": integer}}),
             "401": response("Missing or unknown key", error), "429": response("Too many uploads", error)}}}
+    mine = {"parameters": [{"name": "X-API-Key", "in": "header", "required": True, "schema": {"type": "string"},
+                            "description": "An individual key: a shared one does not prove whose measurements they are"}]}
+    refusals = {"401": response("Missing or unknown key", error), "403": response("The key is shared", error),
+                "429": response("Too many requests", error)}
+    paths[WARDRIVE_MINE] = {
+        "get": {"summary": "Everything stored about the holder of this key", **mine, "responses": {
+            "200": response("Items as uploaded, and sessions", {"type": "object", "properties": {
+                "data": {"type": "array", "items": wardrive_item}, "sessions": {"type": "array", "items": obj}}}), **refusals}},
+        "delete": {"summary": "Erase everything the holder of this key sent, and their ranking nickname", **mine, "responses": {
+            "200": response("Erased", {"type": "object", "properties": {"erased": {"type": "object", "properties": {
+                "samples": integer, "sessions": integer}}}}), **refusals}}}
     paths[PREFIXES_PATH] = operation(
         "Free path-hash prefixes for a new repeater at this point, and the risk of a given prefix there",
         envelope(obj),
@@ -690,7 +702,8 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None,
-          mynode=None):
+          mynode=None, jobs=()):
+    """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan
 
@@ -755,12 +768,24 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     done = hidden, _file_stamp(snapshot.path)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 print(f"[privacy] published files not rewritten: {exc!r}", file=sys.stderr, flush=True)
+    def housekeeping():
+        wait = 60
+        while not stopped.wait(wait):
+            wait = 3600
+            for run in jobs:
+                try:
+                    run()
+                except (APIError, OSError) + database.errors() as exc:
+                    print(f"[housekeeping] {exc}", file=sys.stderr, flush=True)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30    # a stalled client must not hold its thread: every body read and write is bounded
 
         def do_GET(self):
-            self._read()
+            if urlsplit(self.path).path == WARDRIVE_MINE:
+                self._mine()
+            else:
+                self._read()
 
         def do_HEAD(self):
             self._read(head=True)
@@ -913,8 +938,23 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self._scan(path)
             elif self.path == MCP_PATH:
                 self._mcp(head=False)
+            elif path == WARDRIVE_MINE:
+                self._mine(erase=True)
             else:
                 self._push(delete=True)
+
+        def _mine(self, erase=False):
+            key, private = self.headers.get("X-API-Key"), {"Cache-Control": "no-store"}
+            if wardrive is None:
+                status, value, headers = 404, {"error": "Wardriving uploads are not enabled on this server"}, {}
+            elif wait := wardrive.allow(self._client(), key=key):
+                status, value, headers = 429, {"error": "Too many requests"}, {"Retry-After": str(wait)}
+            else:
+                try:
+                    status, value, headers = wardrive.mine(key, erase)
+                except database.errors():
+                    status, value, headers = 503, {"error": "Storage unavailable"}, {"Retry-After": "30"}
+            self._respond(status, value, headers={**private, **headers})
 
         def _scan(self, path, head=False):
             """The street scan pilot: sessions, presigned uploads, finalization, status."""
@@ -1321,6 +1361,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             Thread(target=sweep_compute, daemon=True).start()
         if getattr(snapshot, "blocklist", None) is not None:
             Thread(target=hide, daemon=True).start()
+        if jobs:
+            Thread(target=housekeeping, daemon=True).start()
         try:
             server.serve_forever()
         finally:

@@ -308,6 +308,73 @@ class TestPrune(unittest.TestCase):
         left = {r[0] for r in st.conn.execute("SELECT hash FROM packets")}
         self.assertEqual(left, {"recent-advert"})
 
+    def test_a_live_journal_forgets_adverts_nodes_and_observers_too(self):
+        st = Store(temp_db(self), verify_signatures=False)
+        self.addCleanup(st.close)
+        now = time.time()
+        for name, t in (("old", now - 20 * 86400), ("new", now - 60)):
+            st.conn.execute("INSERT INTO packets(hash, first_seen, payload_type, raw_hex) VALUES (?, ?, 4, '')", (name, t))
+            st.conn.execute("INSERT INTO adverts(hash, pubkey, first_seen) VALUES (?, ?, ?)", (name, name, t))
+            st.conn.execute("INSERT INTO nodes(pubkey, first_seen, last_advert, source) VALUES (?, ?, ?, 'advert')", (name, t, t))
+            st.conn.execute("INSERT INTO observers(id, last_seen) VALUES (?, ?)", (name, t))
+            st.conn.execute("INSERT INTO observations(hash, observer, ts, source, ext_id) VALUES (?, ?, ?, 'mqtt', ?)", (name, name, t, name))
+        st.prune(1, preserve_latest=True, journal=True)
+        for table, column in (("packets", "hash"), ("adverts", "hash"), ("nodes", "pubkey"), ("observers", "id"), ("observations", "hash")):
+            self.assertEqual([r[0] for r in st.conn.execute(f"SELECT {column} FROM {table}")], ["new"], table)
+
+
+class TestCiphertext(unittest.TestCase):
+    """What an encrypted packet leaves behind: its sender's key never, its bytes for ``ciphertext_days``."""
+
+    def setUp(self):
+        self.store = Store(temp_db(self), verify_signatures=False)
+        self.addCleanup(self.store.close)
+        self.now = time.time()
+
+    def put(self, kind, body, ts):
+        raw = bytes([kind << 2 | 1, 1, 0xAA]) + body        # flood, one hop
+        self.store.ingest(raw.hex(), "observer", ts, 1.0, -90.0, "test")
+        return decode(raw).hash
+
+    def row(self, h):
+        return tuple(self.store.conn.execute("SELECT raw_hex, fields_json, payload_len FROM packets WHERE hash=?", (h,)).fetchone())
+
+    def test_a_login_keeps_no_sender_key(self):
+        sender = bytes(range(32))
+        h = self.put(7, b"\x55" + sender + b"mac+secret", self.now)
+        raw, fields, length = self.row(h)
+        self.assertNotIn(sender.hex(), raw + fields)
+        self.assertEqual((raw, length), ("1d01aa55", 43))
+
+    def test_a_bogus_early_date_does_not_stall_the_first_passes(self):
+        self.put(5, b"\x01" + bytes(20), 1000.0)
+        old = self.put(5, b"\x02" + bytes(20), self.now - 40 * 86400)
+        self.store.ciphertext_days = 30
+        self.assertEqual(self.store.age_ciphertext(self.now), 2)
+        self.assertEqual(self.row(old)[0], "")
+
+    def test_old_bytes_go_once_configured_and_the_row_stays(self):
+        old, recent = self.now - 40 * 86400, self.now - 3600
+        first = self.put(5, b"\x01" + bytes(20), old)
+        second = self.put(5, b"\x02" + bytes(20), recent)
+        trace = self.put(9, bytes(9) + b"\xaa", old)
+        login = self.put(7, b"\x55" + bytes(range(32)) + b"xx", old)
+        self.store.conn.execute("UPDATE packets SET raw_hex='1d01aa55ff', fields_json=? WHERE hash=?",
+                                (json.dumps({"dest": "55", "ephemeral_pubkey": "ff" * 32}), login))     # as 2.71 stored it
+        self.assertEqual(self.store.age_ciphertext(self.now), 0)        # off unless the configuration says so
+        self.assertTrue(self.row(first)[0])
+        self.store.ciphertext_days = 30
+        for _ in range(3):      # ten days a pass
+            self.store.age_ciphertext(self.now)
+        self.assertEqual([self.row(h)[0] == "" for h in (first, second, trace, login)], [True, False, False, True])
+        self.assertEqual(json.loads(self.row(login)[1]), {"dest": "55"})
+        self.assertEqual(self.row(first)[2], 21)
+        self.assertGreater(float(self.store.get_cursor("ciphertext")), old)
+        late = self.put(5, b"\x03" + bytes(20), old)        # a backfill behind the cursor
+        self.assertEqual(self.row(late)[0], "")
+        self.put(5, b"\x02" + bytes(20), old)
+        self.assertEqual(self.row(second)[0], "")
+
 
 class TestEscaping(unittest.TestCase):
     def test_map_tooltips_escape_node_names(self):

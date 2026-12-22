@@ -8,6 +8,7 @@
   "workers": 0,
   "window_hours": 24,
   "retention_days": 7,
+  "ciphertext_days": null,
   "radio": { "sf": 8, "bw_khz": 62.5, "cr": 8 },
   "liveness": { "failures_per_day": 0.0333 },
   "radio_model": {
@@ -36,9 +37,11 @@
     { "type": "corescope", "url": "https://corescope.example.org", "enabled": false }
   ],
   "node_link_template": "https://analyzer.on8ar.eu/#/nodes/{pubkey}",
-  "wardrive": { "zone": { "code": "BRU", "radius_km": 200 }, "days": 30, "min_pings": 200, "apply": true },
+  "wardrive": { "zone": { "code": "BRU", "radius_km": 200 }, "days": 30, "retention_days": null, "min_pings": 200, "apply": true },
   "weights": { "liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10 },
-  "street_scan": { "enabled": false },
+  "street_scan": { "enabled": false, "positions_retention_days": null },
+  "feedback": { "client_days": null, "vote_days": null },
+  "compute": { "retention_days": null },
   "privacy": { "self_service": true, "erase_delay_days": 7, "erase_queue": false },
   "legal": {
     "controller": null,

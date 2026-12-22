@@ -18,6 +18,7 @@ import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
 import { Calibration, type Bin } from "./Calibration";
 import { LiveCard } from "./LiveCard";
+import { Mine } from "./Mine";
 import { bootLive, setLiveReport } from "./live";
 
 type Score = { log_loss: number; brier?: number; predicted: number; observed: number };
@@ -94,7 +95,7 @@ function Join({ W }: { W: Wardrive }) {
         <li>{tr("Leave Include Contact Key on, and map as usual. Every upload MeshMapper accepts is also sent here.")}</li>
         <li>{tr("Discovery pings are the most useful: each answer names the repeater and the SNR it was heard at, and the learned model trains on them directly.")}</li>
       </ol>
-      <p className="mt-3 max-w-[70ch] text-xs text-ink-2">{tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export.")}</p>
+      <p className="mt-3 max-w-[70ch] text-xs text-ink-2">{tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export.")} {tr("Measurements appear on this page the next morning, never the same day, so that nobody can follow a drive as it happens.")}</p>
     </Section>
   );
 }
@@ -153,6 +154,7 @@ function History({ W }: { W: Wardrive }) {
   );
 }
 
+// a square never counts past 10 pings (wardrive.CELL_PINGS): there, only the share is right
 function cellBoxes(W: Wardrive, ring: 4 | 5, lat0: number): MiniFeature[] {
   const cells = W.cells || { rows: [], step_m: 300 };
   const dlat = cells.step_m / 2 / 110574, dlon = cells.step_m / 2 / (111320 * Math.cos((lat0 * Math.PI) / 180));
@@ -161,7 +163,7 @@ function cellBoxes(W: Wardrive, ring: 4 | 5, lat0: number): MiniFeature[] {
     return {
       type: "box", south: la - dlat, west: lo - dlon, north: la + dlat, east: lo + dlon,
       color: "--ink", width: 0.6 + 2 * p, opacity: 0.12 + 0.6 * p, fill: "--good", fillOpacity: 0.06 + 0.7 * share,
-      tip: `<b>${esc(tr`${ok} of ${n} pings answered`)}</b>${tipRow(tr("Answered"), pct(share))}${tipRow(tr("Model as assumed"), pct(r[4]))}${tipRow(tr("Corrected"), pct(r[5]))}`,
+      tip: `<b>${esc(n >= 10 ? tr("10 pings or more") : tr`${ok} of ${n} pings answered`)}</b>${tipRow(tr("Answered"), pct(share))}${tipRow(tr("Model as assumed"), pct(r[4]))}${tipRow(tr("Corrected"), pct(r[5]))}`,
     };
   });
 }
@@ -303,6 +305,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
         </Section>
       )}
       {W.upload_url && <Join W={W} />}
+      {W.upload_url && <Mine door={W.upload_url} />}
     </ViewPage>
   );
 }

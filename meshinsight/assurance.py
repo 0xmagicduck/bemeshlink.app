@@ -264,7 +264,7 @@ def enrich(analyzer, report: dict) -> None:
     report['validation'] = validation
     analyzer.persist_out['coverage_validation'] = state
     report['meta']['field_sources'] = {
-        'nodes': {'source': 'position provenance', 'status': 'predicted',
+        'nodes': {'source': 'declared position', 'status': 'predicted',
                   'radio_margin_db': 'predicted', 'duty_1h': 'measured'},
         'edges': {'snr_ab': 'measured', 'snr_ba': 'measured',
                   'pred_ab': 'predicted', 'pred_ba': 'predicted'},
@@ -275,15 +275,13 @@ def enrich(analyzer, report: dict) -> None:
                       'columns': ['lat', 'lon', 'pings', 'answered'],
                       'rows': [r[:4] for r in cells.get('rows', [])]}
     report['evidence_layers'] = {
-        'declared': {'source': 'declared', 'nodes': [{'source': 'declared', 'pk': n['pk'],
-            'lat': analyzer.nodes[n['pk']].lat, 'lon': analyzer.nodes[n['pk']].lon}
-            for n in report['nodes'] if n['pk'] in analyzer.nodes and analyzer.nodes[n['pk']].loc
-            and not analyzer.locations.get(n['pk'], {}).get('applied')]},
+        'declared': {'source': 'declared', 'nodes': [{'source': 'declared', 'pk': n['pk'], 'lat': n['lat'], 'lon': n['lon']}
+            for n in report['nodes'] if n['lat'] is not None]},
         'measured': {'source': 'measured', 'cells': measured_cells},
         'predicted': {'source': 'predicted', 'grid_ref': 'coverage.grid'},
     }
     for n in report['nodes']:
-        n['source'] = 'predicted' if n.get('location_estimate', {}).get('applied') else 'declared'
+        n['source'] = 'declared'    # Analyzer.public_loc: an estimated position is never published
 
     for e in report['edges']:
         e['source'] = 'measured'

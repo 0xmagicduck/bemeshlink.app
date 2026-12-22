@@ -17,8 +17,9 @@ SNR at both ends), TRACE, DEFER and SCOPES. Two doors take them in:
 
 Items go to their own SQLite file (``wardrive.db`` beside the packet store), never into the
 packet store: they are positions of people, kept on the server. The report only publishes
-aggregates (cells of ``cell_m``, counts, residuals per repeater), never a track, a time or a
-contributor.
+aggregates (cells of ``cell_m``, counts capped at ``CELL_PINGS``, residuals per repeater), never a
+track, a time or a contributor. A cell may come from one person: the analysis only reads whole
+days, from the next morning on (Analyzer._wardrive_samples), so it never says where someone is now.
 
 The analysis then asks, for every TX ping in the region (and every discovery, the DISC items of
 one request merged into a ping that succeeded when a repeater answered, see ``probes``): what did "Can I connect here?" predict
@@ -67,11 +68,13 @@ MAX_BODY = 256 * 1024
 MAX_ITEM_JSON = 4096
 SESSION_TTL_S = 300             # the app heartbeats one minute before expires_at
 MIN_KEY_LEN = 16
+CELL_PINGS = 10                 # a published square never counts higher: forty pings a day is somebody's street
 EARLIEST_TS = 1577836800        # 2020-01-01: offline sessions can be uploaded long after
 HEARD = re.compile(r"^\s*([0-9A-Fa-f]{2,8})\((-?\d+(?:\.\d+)?|null)\)\s*$")
 HEX64 = re.compile(r"^[0-9A-Fa-f]{64}$")
 DEFAULTS = {
     "days": 30,                 # pings older than this are left out (repeaters come and go)
+    "retention_days": None,     # the uploads themselves are deleted after this many days (None: kept)
     "margin_km": 2.0,           # pings this far beyond the region radius still count
     "min_pings": 50,            # handheld TX pings and DISC probes (effective, after de-duplication) before applying
     "probe_gap_s": 4.0,         # DISC answers this close in time and place are one discovery
@@ -377,6 +380,49 @@ class WardriveStore:
         with self.lock, self.conn:
             self.conn.execute("UPDATE sessions SET closed=? WHERE id=? AND closed IS NULL", (now, sid))
 
+    # what one person sent: theirs to take away and to erase
+    @staticmethod
+    def _of(contributor: str | None, contact: str | None):
+        """(samples filter, sessions filter) of one key's name, or of one radio (the contact it declares)."""
+        if (contributor is None) == (contact is None):
+            raise ValueError("give a contributor or a contact")
+        if contributor is not None:
+            return ("contributor=?", (contributor,)), ("contributor=?", (contributor,))
+        if not re.fullmatch(r"[0-9A-Fa-f]{8,64}", contact):
+            raise ValueError("a contact is at least the first 8 hex digits of the radio's public key")
+        return ("contact=?", (contact[:8].upper(),)), ("public_key LIKE ?", (contact[:8].lower() + "%",))
+
+    def export_own(self, *, contributor: str | None = None, contact: str | None = None) -> dict:
+        """Everything stored about them; ``data`` holds the items as uploaded, ready for ``wardrive-import``."""
+        (where, args), (swhere, sargs) = self._of(contributor, contact)
+        with self.lock:
+            rows = self.conn.execute(f"SELECT received, via, session, contact, item_json FROM samples WHERE {where} ORDER BY ts, id", args).fetchall()
+            sessions = self.conn.execute(f"SELECT id, public_key, who, created, expires, closed, meta_json FROM sessions WHERE {swhere}"
+                                         " ORDER BY created", sargs).fetchall()
+        return {"data": [{**json.loads(r["item_json"]), **({"contact": r["contact"]} if r["contact"] else {}),
+                          "received": r["received"], "via": r["via"], "session": r["session"]} for r in rows],
+                "sessions": [dict(s) for s in sessions]}
+
+    def erase(self, *, contributor: str | None = None, contact: str | None = None) -> dict:
+        """Delete everything stored about them. The next report is computed without it."""
+        (where, args), (swhere, sargs) = self._of(contributor, contact)
+        with self.lock, self.conn:
+            return {"samples": self._forget(where, args),
+                    "sessions": max(0, self.conn.execute(f"DELETE FROM sessions WHERE {swhere}", sargs).rowcount)}
+
+    def prune(self, now: float, days: float) -> int:
+        """Forget the uploads received more than ``days`` ago, and the sessions a week after they ended."""
+        with self.lock, self.conn:
+            self.conn.execute("DELETE FROM sessions WHERE expires<?", (now - 7 * 86400,))
+            return self._forget("received<?", (now - days * 86400,))
+
+    def _forget(self, where: str, args) -> int:
+        self.conn.execute(f"DELETE FROM hears WHERE sample_id IN (SELECT id FROM samples WHERE {where})", args)
+        # PostgreSQL cascades; SQLite only would with a pragma nobody sets, and may not have the table
+        if not self.schema and self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='wardrive_score_samples'").fetchone():
+            self.conn.execute(f"DELETE FROM wardrive_score_samples WHERE sample_id IN (SELECT id FROM samples WHERE {where})", args)
+        return max(0, self.conn.execute(f"DELETE FROM samples WHERE {where}", args).rowcount)
+
     # reading for the analysis
     def samples(self, center, radius_km: float, since: float, until: float) -> list[dict]:
         """Samples within radius_km of center between since and until, each with its hearings."""
@@ -446,6 +492,8 @@ class Wardrive:
         self.public_keys = {k: k for k in ([public_keys] if isinstance(public_keys, str) else public_keys) if k}
         self.public_rate = public_rate
         self.score_identity = None
+        self.forget_profile = None      # compute/community.py: drop the ranking profile behind a key
+        self.retention_days = None      # config wardrive.retention_days: uploads older than this are deleted
         self.rate = rate
         self._hits: dict[str, list] = {}
         self._hits_lock = threading.Lock()
@@ -456,6 +504,30 @@ class Wardrive:
         if name is None and self.public_keys:
             name = contributor_for(self.public_keys, key)
         return name
+
+    def personal(self, key) -> str | None:
+        """The contributor of a key only one person holds: neither public nor under a name two keys share."""
+        name = contributor_for(self.keys, key)
+        return None if name in self.public_keys or list(self.keys.values()).count(name) != 1 else name
+
+    def mine(self, key, erase: bool = False):
+        """What the holder of an individual key sent: a copy, or its erasure (``/api/v1/wardrive/mine``)."""
+        name = self.personal(key)
+        if name is None:
+            if self.who(key) is None:
+                return 401, {"error": "invalid or missing X-API-Key"}, {}
+            return 403, {"error": "This key is shared: it does not prove which measurements are yours. "
+                                  "Write to the address on the privacy page."}, {}
+        if not erase:
+            return 200, self.store.export_own(contributor=name), {}
+        erased = self.store.erase(contributor=name)
+        if self.forget_profile:
+            self.forget_profile(key)
+        return 200, {"erased": erased}, {}
+
+    def housekeeping(self, now: float | None = None):
+        if self.retention_days is not None:
+            self.store.prune(time.time() if now is None else now, self.retention_days)
 
     def allow(self, client: str, now: float | None = None, key=None) -> int:
         """Seconds to wait before this client may post again (0: go ahead): ``rate`` posts a minute,
@@ -614,8 +686,15 @@ def from_environment(path: str | Path, cfg: dict) -> Wardrive:
         raise ValueError("no public key and no MESHINSIGHT_WARDRIVE_KEYS (name=key, comma separated)")
     zone = {"code": "BRU", "name": region.get("name", "Region"), "lat": region["lat"], "lon": region["lon"], "radius_km": 200.0,
             **w.get("zone", {})}
-    return Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)), public_keys=public,
-                    public_rate=int(w.get("public_rate_per_minute", PUBLIC_RATE)))
+    keep = w.get("retention_days")
+    # the street model reads street_days, and a month's ranking the 90 days before it
+    least = max(121.0, *(float(w.get(k) or DEFAULTS[k]) for k in ("days", "street_days")))
+    if keep is not None and not least <= keep < math.inf:
+        raise ValueError(f"wardrive.retention_days must be null or at least {least:g}: younger uploads are still read")
+    out = Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)), public_keys=public,
+                   public_rate=int(w.get("public_rate_per_minute", PUBLIC_RATE)))
+    out.retention_days = keep
+    return out
 
 
 # --------------------------------------------------------------------------- model check
@@ -1058,8 +1137,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     resolve the hop prefixes heard; ``base_db``: the street device's offset; ``band``: the
     region's (MHz, kHz, SF); ``exclude``: whether a sample's block trained an applied location;
     ``engine``: the array backend that computes the link losses ahead ("auto": accel.backend(),
-    None: pure Python, the reference); ``trained``: when the learned layer of ``reach_learned`` was
-    trained, and ``prospective`` the stored state of the prospective comparison (``prospective_rows``):
+    None: pure Python, the reference); ``trained``: the time before which the learned layer of
+    ``reach_learned`` may have trained on a ping, and ``prospective`` the stored state of the prospective comparison (``prospective_rows``):
     the section then carries ``prospective`` and, under ``_prospective_state``, the state to keep."""
     from .coverage import GH, sector_of
     o = {**DEFAULTS, **(cfg or {})}
@@ -1073,7 +1152,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         by_type[s["type"]] += 1
     section = {"ok": False, "days": o["days"], "counts": {**counts, "by_type": dict(by_type)},
                "contributors": len({s.get("contact") or s["contributor"] for s in kept}),
-               "last_ts": max((s["ts"] for s in kept), default=None), "assumed_db": base_db}
+               # to the day: the exact second would date someone's last ping
+               "last_ts": max((s["ts"] // 86400 * 86400 for s in kept), default=None), "assumed_db": base_db}
     sigma = math.hypot(reach.sigma, spread_db)
     losses = {}
 
@@ -1353,7 +1433,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             c[2] += pb
             c[3] += g.p(shift, q5) if not g.ext else pb
         section["cells"] = {"step_m": o["cell_m"], "columns": ["lat", "lon", "pings", "answered", "p_model", "p_calibrated"],
-                            "rows": [[*(round(v, 5) for v in P.ll(i * cs, j * cs)), c[0], c[1], round(c[2] / c[0], 3), round(c[3] / c[0], 3)]
+                            "rows": [[*(round(v, 5) for v in P.ll(i * cs, j * cs)), min(c[0], CELL_PINGS),
+                                      c[1] if c[0] <= CELL_PINGS else round(CELL_PINGS * c[1] / c[0]), round(c[2] / c[0], 3), round(c[3] / c[0], 3)]
                                      for (i, j), c in sorted(cells.items())]}
         if o["candidates"]:
             section["candidates"] = candidates(pings, base_preds, P, o)

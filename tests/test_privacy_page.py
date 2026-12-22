@@ -18,7 +18,8 @@ from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links,
                                 render_feedback, render_flash, render_privacy, render_scan)
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPUTED = {"retention_observations", "retention_adverts", "scan_originals", "scan_results", "node_how", "node_erase"}   # set from the deployment's config
+COMPUTED = {"retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
+            "compute_inactive", "private_receptions", "scan_positions", "scan_originals", "scan_results", "node_how", "node_erase"}   # set from the deployment's config
 
 
 class TestPrivacyPage(unittest.TestCase):
@@ -72,6 +73,17 @@ class TestPrivacyPage(unittest.TestCase):
         self.assertEqual((zero["retention_observations"], zero["scan_originals"]), ("0 days", "0 days"))
         self.assertEqual(zero["retention_adverts"], "60 days")
         self.assertIn("without a time limit", zero["scan_results"])
+
+    def test_no_period_is_promised_before_the_configuration_sets_it(self):
+        aged = {"ciphertext_days": 30, "wardrive": {"retention_days": 125}, "feedback": {"client_days": 2, "vote_days": 91},
+                "compute": {"retention_days": 365}, "private_observers": {"retention_days": 181}, "street_scan": {"positions_retention_days": 182}}
+        for lang, word in (("fr", "jours"), ("nl", "dagen"), ("en", "days")):
+            unset, page = render_privacy(lang, {**DEFAULT_CONFIG, "retention_days": None}), render_privacy(lang, {**DEFAULT_CONFIG, "retention_days": None, **aged})
+            for days in (30, 125, 2, 91, 365, 181, 182):
+                self.assertIn(f": {days} {word}", page.replace("\u00a0", " "), (lang, days))
+                if days != 30:
+                    self.assertNotIn(f" {days} {word}", unset.replace("\u00a0", " "), (lang, days))
+        self.assertEqual(privacy_values("fr", {**DEFAULT_CONFIG, "retention_days": 7, "ciphertext_days": 30})["retention_ciphertext"], "7 jours")
 
     def test_owner_placeholders_are_listed_in_the_example_config(self):
         example = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))

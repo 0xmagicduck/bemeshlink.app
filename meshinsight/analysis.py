@@ -396,6 +396,21 @@ class Analyzer:
             return (o["lat"], o["lon"])
         return None
 
+    ROUNDED_TYPES = (1, 4)      # companions and sensors: carried by a person, or at their home
+
+    def public_loc(self, pk: str | None) -> tuple[float | None, float | None]:
+        """The position the report may show, (None, None) without one: the position the node declares,
+        never one estimated here, and to about 1 km (two decimals) for a companion or a sensor. Every
+        published position goes through here; the analysis itself works on ``loc_of``."""
+        n = self.nodes.get(pk)
+        loc = self.locations.get(pk) or {}
+        if loc.get("applied"):
+            return loc["reported"]["lat"], loc["reported"]["lon"]
+        at = self.loc_of(pk)
+        if not at:
+            return None, None
+        return (round(at[0], 2), round(at[1], 2)) if n and n.adv_type in self.ROUNDED_TYPES else (at[0], at[1])
+
     def dist(self, a: str | None, b: str | None):
         if not a or not b:
             return None
@@ -430,12 +445,15 @@ class Analyzer:
         for pk in self.aliases.values():     # a hidden node is not looked for
             self.locations.pop(pk, None)
         for pk, loc in self.locations.items():
-            loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted")
+            n = self.nodes[pk]
+            declared = LOC.valid_location(n.loc)
+            loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted" and declared)
             if not loc["applied"]:
+                if loc["status"] == "accepted" and not declared:
+                    loc["reason"] = "undeclared"    # its owner chose not to say where it is
                 continue
             self._location_training_blocks.update(used_blocks.get(pk, ()))
-            n = self.nodes[pk]
-            loc["reported"] = {"lat": n.lat, "lon": n.lon} if LOC.valid_location(n.loc) else None
+            loc["reported"] = {"lat": n.lat, "lon": n.lon}
             n.lat, n.lon = loc["lat"], loc["lon"]
             if self._in_region(n.name, n.loc):
                 self.region_nodes.add(pk)
@@ -1638,6 +1656,7 @@ class Analyzer:
                           "days_per_link": round(statistics.fmean(L["days"] for L in links), 2) if links else 0.0,
                           "nodes_from_history": base["new_nodes"], "implausible": base.get("implausible", 0)}
         out["trained"] = self.now
+        out["pings_until"] = self._wardrive_until()     # it may have trained on every ping before
         out["street_anchor"] = LR.street_anchor(model, device)
         out["drift"] = None
         out["retrain"] = {"trigger": trigger, "drift": drift}
@@ -1675,27 +1694,34 @@ class Analyzer:
         cards = (cards + [self.model_card(out)])[-self.REGISTRY_CARDS:]
         self.persist_out["model_registry"] = {"version": 1, "cards": cards}
 
+    WARDRIVE_DELAY_S = 6 * 3600.0
+
+    def _wardrive_until(self) -> float:
+        return (self.now - self.WARDRIVE_DELAY_S) // 86400 * 86400
+
     def _wardrive_samples(self, days: float | None = None):
         """Read a single snapshot of the uploads for localization, learning and evaluation: the
-        last ``days`` of it (``wardrive.days`` by default; the street links read ``street_days``)."""
+        last ``days`` of it (``wardrive.days`` by default; the street links read ``street_days``).
+
+        Whole UTC days only, each from 06:00 the next day: the report is rebuilt every few minutes,
+        and two reports would otherwise show the square someone is standing in."""
         path = self.cfg.get("wardrive_db")
         if not path:
             return None
         o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
+        until = self._wardrive_until()
         if self._wardrive_data is None:
             longest = max(float(o["days"]), float(o.get("street_days") or 0.0))
             try:
-                # Ingest tolerates advanced clocks. Defer those probes until their
-                # timestamps arrive so a fit cannot score its own future-dated inputs.
                 self._wardrive_data = WD.load(path, self.region_center, self.region_radius + float(o["margin_km"]),
-                                              self.now - longest * 86400, self.now)
+                                              until - longest * 86400, until)
             except (OSError, *database.errors()):
                 return None
             self._wardrive_views = {}
         days = float(o["days"] if days is None else days)
         view = self._wardrive_views.get(days)
         if view is None:
-            since = self.now - days * 86400
+            since = until - days * 86400
             view = self._wardrive_views[days] = [s for s in self._wardrive_data if s["ts"] >= since]
         return view
 
@@ -1908,7 +1934,8 @@ class Analyzer:
                           nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
                           base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
                           radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg(),
-                          exclude=exclude, trained=(self.learned or {}).get("trained") if learned is not None else None,
+                          exclude=exclude,
+                          trained=((self.learned or {}).get("pings_until") or self.learned.get("trained")) if learned is not None else None,
                           prospective=self.store.get_state("wardrive_prospective"))
         state = out.pop("_prospective_state", None)
         if state is not None:
@@ -2146,6 +2173,11 @@ class Analyzer:
                 self.plan = plan.result()
         else:
             self.plan = self._timed("planner", self.planner, live, topo)
+        # planned with the analysis positions; from here on public ones, for the map must not betray an
+        # estimate, volunteers compute its tiles, and the point check reads the same nodes
+        for pk, row in (self.plan.get("nodes") or {}).items():
+            if self.public_loc(pk) != self.loc_of(pk):
+                row[:2] = self.public_loc(pk)
         self.coverage = self._timed("coverage", self.coverage_section, topo)
         self.wardrive_survey()
         report = self._timed("report", self.build_report, live, topo, model, links, importance, observers)
@@ -2210,7 +2242,8 @@ class Analyzer:
             meta = self.node_meta.get(pk, {})
             last = max([meta.get("last_advert") or 0.0, meta.get("first_seen") or 0.0]
                        + [t for (t, _cf, _o) in self.relay_events.get(pk, {}).values()])
-            occupants.append({"pk": pk, "lat": n.lat if n.loc else None, "lon": n.lon if n.loc else None,
+            lat, lon = self.public_loc(pk) if n.loc else (None, None)
+            occupants.append({"pk": pk, "lat": lat, "lon": lon,
                               "a": PX.activity(p_alive.get(pk), last, now), "name": n.name})
         located = [{"lat": self.nodes[pk].lat, "lon": self.nodes[pk].lon} for pk in self.region_relays if self.nodes[pk].loc]
         return PX.section(occupants, center, R, located)
@@ -2295,12 +2328,15 @@ class Analyzer:
             obs_bias = (sum(b * n_ for b, n_ in bias_w) / sum(n_ for _, n_ in bias_w)) if bias_w else None
             measured = radio_fit.get("tx_measured", {}).get(pk, 0) if radio_fit.get("ok") else 0
             rng = ranges.get(pk, {})
+            lat, lon = self.public_loc(pk) if n and n.loc else (None, None)
             nodes_out.append({
                 "pk": pk, "name": (n.name if n else None) or pk[:8], "type": ADV_TYPES.get(n.adv_type if n else None, "?"),
-                "lat": n.lat if n else None, "lon": n.lon if n else None, "region": in_reg,
+                "lat": lat, "lon": lon, "region": in_reg,
                 # Belgian province code ("be-bru" = Brussels): the area whose health score the node counts in
                 "area": belgian_province(*loc) if (loc := self.loc_of(pk)) else None,
-                **({"location_estimate": self.locations[pk]} if pk in self.locations else {}),
+                # the coordinates found here stay here: only how sure they are, and how far from the declared ones
+                **({"location_estimate": {k: v for k, v in self.locations[pk].items() if k not in ("lat", "lon", "reported")}}
+                   if pk in self.locations else {}),
                 "id_source": meta.get("source"), "status": lv["status"], "p_alive": round(lv["p_alive"], 3),
                 "basis": lv["basis"], "gap_h": _r(lv["gap_h"], 2), "rate_h": _r(lv["rate_h"], 2),
                 # the last sign of life and what it was: a relay, the repeater's own advert, or only the
@@ -2752,8 +2788,9 @@ class Analyzer:
             last = max(o.get("last_seen") or 0.0, d["last"] or 0.0, usual.get(oid, {}).get("last", 0.0))
             rate = usual.get(oid, {}).get("rate_h")
             silence = max(0.0, self.data_now - last) / 3600
+            lat, lon = self.public_loc(oid)
             out.append({
-                "id": oid, "name": o.get("name") or oid[:8], "iata": o.get("iata"), "lat": o.get("lat"), "lon": o.get("lon"),
+                "id": oid, "name": o.get("name") or oid[:8], "iata": o.get("iata"), "lat": lat, "lon": lon,
                 "region": oid in self.region_observers, "observations": d["obs"], "packets": len(d["packets"]),
                 "unique_packets": uniq.get(oid, 0), "region_evidence": d["region_ev"],
                 "unique_region_evidence": d["unique_region_ev"],

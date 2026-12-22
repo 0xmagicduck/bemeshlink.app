@@ -542,9 +542,18 @@ def privacy_values(lang, cfg):
     values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg))
     scan = {**SCAN, **(cfg.get("street_scan") or {})}
     retention = cfg.get("retention_days")
+    limits = [v for v in (retention, cfg.get("ciphertext_days")) if v is not None]
     values.update(retention_observations=days(retention),
                   # prune keeps advert packets while their advert row lives (ADVERT_KEEP_DAYS); no prune without a limit
                   retention_adverts=days(None if retention is None else max(retention, Store.ADVERT_KEEP_DAYS)),
+                  # a packet's bytes go with the packet, or before it (Store.age_ciphertext)
+                  retention_ciphertext=days(min(limits, default=None)),
+                  wardrive_uploads=days((cfg.get("wardrive") or {}).get("retention_days")),
+                  feedback_clients=days((cfg.get("feedback") or {}).get("client_days")),
+                  feedback_votes=days((cfg.get("feedback") or {}).get("vote_days")),
+                  compute_inactive=days((cfg.get("compute") or {}).get("retention_days")),
+                  private_receptions=days((cfg.get("private_observers") or {}).get("retention_days")),
+                  scan_positions=days(scan["positions_retention_days"]),
                   scan_originals=days(scan["retention_days"]),
                   scan_results=days(scan["results_retention_days"] or None))   # 0: scanwork never purges results
     return values

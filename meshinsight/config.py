@@ -21,6 +21,8 @@ DEFAULT_CONFIG = {
     },
     "window_hours": 24.0,
     "retention_days": 7.0,
+    # days the bytes of the encrypted packets are kept (store.age_ciphertext); None: as long as the packet
+    "ciphertext_days": None,
     "radio": {"sf": 8, "bw_khz": 62.5, "cr": 8},
     "liveness": {"failures_per_day": 1 / 30},   # prior outage rate per repeater (see analysis.liveness)
     # censored radio model (radio.py): receiver noise figure, SNR above which RSSI replaces it,
@@ -36,6 +38,10 @@ DEFAULT_CONFIG = {
     "weights": {"liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10},
     # street scan pilot (scan.py, scanwork.py): off; see scan.DEFAULTS for every key
     "street_scan": {"enabled": False},
+    # ideas and bugs board (feedback.py): days the hashed addresses are kept on posts and comments, and on votes
+    "feedback": {"client_days": None, "vote_days": None},
+    # compute pool (compute maintain): a worker unseen this many days loses its machine description and nickname
+    "compute": {"retention_days": None},
     # private observers pilot (privobs.py): off; see privobs.DEFAULTS for every key
     "private_observers": {"enabled": False},
     # node rights (privacy.py): the "my node" page, and the erasures asked for there. A proven erasure hides the

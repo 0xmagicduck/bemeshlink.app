@@ -293,6 +293,15 @@ class TestFirmware(unittest.TestCase):
         self.assertEqual([r[0] for r in rows], [3, 1, 1])
         self.assertEqual(self.store.counters()["duplicate:rx"], 2)
 
+    def test_old_receptions_go_only_when_a_retention_is_set(self):
+        self.assertIsNone(fw_conf()["retention_days"])
+        with self.assertRaises(ValueError):
+            fw_conf(retention_days=0)
+        self.put(FW_PACKETS, fw_packet(T0, flood(1, ["aa11"])))
+        self.put(FW_PACKETS, fw_packet(T0 + 5 * 86400, flood(2, ["aa11"])), at=T0 + 5 * 86400)
+        self.assertEqual(self.store.prune(T0 + 6 * 86400, 3), 1)
+        self.assertEqual(self.store.conn.execute("SELECT COUNT(*) FROM receptions").fetchone()[0], 1)
+
     def test_own_transmissions_are_not_receptions(self):
         self.assertEqual(self.put(FW_PACKETS, fw_packet(T0, flood(1, []), direction="tx")), "ignored")
         self.assertEqual(self.store.conn.execute("SELECT COUNT(*) FROM receptions").fetchone()[0], 0)

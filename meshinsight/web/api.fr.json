@@ -94,5 +94,8 @@
   "Observed flood airtime, relay overhead and per-band duty": "Temps d’antenne des inondations, surcoût des relais et duty-cycle par bande",
   "Strictly separate declared, measured and predicted map data": "Données cartographiques déclaré, mesuré et prédit strictement séparées",
   "Latest receptions of one node's adverts over 7 days, newest first (needs the live store)": "Dernières réceptions des annonces d’un nœud sur 7 jours, les plus récentes d’abord (demande la base en direct)",
-  "The node's public key or its first bytes": "La clé publique du nœud ou ses premiers octets"
+  "The node's public key or its first bytes": "La clé publique du nœud ou ses premiers octets",
+  "Everything stored about the holder of this key": "Tout ce qui est gardé sur le détenteur de cette clé",
+  "Erase everything the holder of this key sent, and their ranking nickname": "Efface tout ce que le détenteur de cette clé a envoyé, ainsi que son pseudo au classement",
+  "An individual key: a shared one does not prove whose measurements they are": "Une clé individuelle : une clé partagée ne prouve pas à qui sont les mesures"
 }

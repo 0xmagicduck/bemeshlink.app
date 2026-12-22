@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import sqlite3
 import time
 from contextlib import closing
@@ -183,6 +184,32 @@ class Store:
             if not db.execute("UPDATE events SET hidden=? WHERE id=? AND item=?", (int(hidden), event, item)).rowcount:
                 raise APIError(404, "Unknown comment")
 
+    def delete(self, item, event=None):
+        """For good, unlike hiding: a post with its votes and comments, or one comment."""
+        with closing(self.connect()) as db, db:
+            if event is None:
+                db.execute("DELETE FROM votes WHERE item=?", (item,))
+                db.execute("DELETE FROM events WHERE item=?", (item,))
+                gone = db.execute("DELETE FROM items WHERE id=?", (item,)).rowcount
+            else:
+                gone = db.execute("DELETE FROM events WHERE id=? AND item=?", (event, item)).rowcount
+            if not gone:
+                raise APIError(404, "Unknown post" if event is None else "Unknown comment")
+
+    def age(self, now, client_days=None, vote_days=None):
+        """Forget the visitors' hashed addresses: on posts and comments after ``client_days`` (they only serve
+        the daily quota), on votes after ``vote_days``; the vote itself stays."""
+        with closing(self.connect()) as db, db:
+            if client_days is not None:
+                since = now - client_days * 86400
+                db.execute("UPDATE items SET client='' WHERE created<? AND client<>''", (since,))
+                db.execute("UPDATE events SET client='' WHERE ts<? AND client NOT IN ('','owner')", (since,))
+            if vote_days is not None:
+                # shortcut: a visitor whose vote was anonymised may vote again, an account would be needed to prevent it
+                for item, client in db.execute("SELECT item, client FROM votes WHERE ts<? AND substr(client,1,1)<>'x'",
+                                               (now - vote_days * 86400,)).fetchall():
+                    db.execute("UPDATE votes SET client=? WHERE item=? AND client=?", ("x" + secrets.token_hex(15), item, client))
+
 
 def _id(value):
     if not (value.isascii() and value.isdecimal() and len(value) <= 12):
@@ -212,7 +239,12 @@ class Feedback:
         # visitors are known by a keyed hash of their address, never the address: one vote each, daily quota
         self.key = hashlib.sha256(b"bemesh-feedback-client-v1\0" + token.encode()).digest()
         self.pages = {path: render_feedback(lang, brand).encode("utf-8") for path, lang in PAGES.items()}
+        self.ages = {}
         self.reads, self.writes, self.votes, self.owners = RateLimiter(240), RateLimiter(6), RateLimiter(40), RateLimiter(120)
+
+    def housekeeping(self):
+        if any(days is not None for days in self.ages.values()):
+            self.store.age(time.time(), **self.ages)
 
     @staticmethod
     def is_route(path):
@@ -274,6 +306,18 @@ class Feedback:
                 data = self.store.detail(_id(parts[0]), client, owner)
             else:
                 raise APIError(404, "Unknown endpoint")
+        elif handler.command == "DELETE":
+            if not owner:
+                raise APIError(401, "Owner token required")
+            if len(parts) == 1:
+                self.store.delete(_id(parts[0]))
+                data = {"ok": True}
+            elif len(parts) == 3 and parts[1] == "events":
+                item = _id(parts[0])
+                self.store.delete(item, _id(parts[2]))
+                data = self.store.detail(item, client, True)
+            else:
+                raise APIError(404, "Unknown endpoint")
         elif handler.command != "POST":
             raise APIError(405, "Only GET, HEAD and POST are supported")
         else:
@@ -312,10 +356,15 @@ class Feedback:
         handler._respond(200, data, head, headers=HEADERS)
 
 
-def from_environment(path, brand="BeMeshLink"):
+def from_environment(path, brand="BeMeshLink", cfg=None):
     """The board behind ``serve --feedback-db``. The owner's token doubles as the control room's secret
     when no dedicated one is set, so the owner keeps a single password."""
     token = environ.get("BEMESH_FEEDBACK_ADMIN_TOKEN") or environ.get("BEMESH_COMPUTE_ADMIN_SECRET") or ""
     if len(token) < 24:
         raise ValueError("set BEMESH_FEEDBACK_ADMIN_TOKEN (24 characters or more), the owner's key to answer and moderate")
-    return Feedback(Store(path), token, brand)
+    ages = {key: (cfg or {}).get("feedback", {}).get(key) for key in ("client_days", "vote_days")}
+    if any(days is not None and not 1 <= days < float("inf") for days in ages.values()):
+        raise ValueError("feedback.client_days and feedback.vote_days must be null or 1 or more: the daily limit reads a day")
+    board = Feedback(Store(path), token, brand)
+    board.ages = ages
+    return board

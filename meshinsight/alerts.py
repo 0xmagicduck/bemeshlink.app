@@ -88,6 +88,10 @@ def alert_snapshot(report):
               if (n.get("region") or n.get("basis") == "packets") and isinstance(n.get("pk"), str)}
     return {"last_reception": last, "stale_after": STALE_AFTER, "alerts": alerts,
             "repeaters": states,
+            # so that an app names the outage without asking the API about the repeater it follows; only
+            # those out now: every name would add 30 % to a file fetched every minute
+            "names": {n["pk"]: (n.get("name") or n["pk"][:8])[:64] for n in report["nodes"]
+                      if n.get("status") in FAILING and n.get("pk") in states},
             "stale": {"id": "stale", "view": "overview", "fr": "Aucune réception récente du réseau.",
                       "en": "No recent mesh reception.", "nl": "Geen recente ontvangst van de mesh."}}
 

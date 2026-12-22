@@ -22,9 +22,15 @@ from .render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashb
 from .store import Store
 
 
-def _store(args) -> Store:
+def _store(args, cfg=None) -> Store:
+    """The packet store; a command that ingests passes ``cfg``, whose ``ciphertext_days`` the store applies."""
+    days = (cfg or {}).get("ciphertext_days")
+    if days is not None and not 0 <= days < float("inf"):
+        sys.exit("ciphertext_days must be null or a number of days, 0 or more")
     Path(args.db).parent.mkdir(parents=True, exist_ok=True)
-    return Store(args.db, verify_signatures=not getattr(args, "no_verify", False))
+    st = Store(args.db, verify_signatures=not getattr(args, "no_verify", False))
+    st.ciphertext_days = days
+    return st
 
 
 def cmd_memory_rebuild(args, cfg):
@@ -55,7 +61,7 @@ def cmd_learn_history(args, cfg):
 
 def cmd_collect(args, cfg):
     from .sources.corescope import CoreScopeSource
-    st = _store(args)
+    st = _store(args, cfg)
     total = {}
     for src in cfg["sources"]:
         if src.get("type") != "corescope" or src.get("enabled", True) is False:
@@ -78,6 +84,7 @@ def cmd_collect(args, cfg):
     retention = cfg.get("retention_days", 7)
     if retention is not None:
         st.prune(float(retention))
+    st.age_ciphertext(time.time())
     st.close()
     print(json.dumps(total))
     return not total or any("error" not in results["packets"] for results in total.values())
@@ -207,7 +214,7 @@ def cmd_backfill(args, cfg):
         sys.exit("Backfill requires ordered ISO timestamps (--since and --until)")
     cs = CoreScopeSource(args.url, page_size=args.page_size, verbose=not args.quiet)
     key = f"{cs.name}:backfill:{start}:{end}"
-    st = _store(args)
+    st = _store(args, cfg)
     try:
         cur = float(st.get_cursor(key) or start)
         while cur < end:
@@ -226,7 +233,7 @@ def cmd_mqtt(args, cfg):
     port = args.port if args.port is not None else (443 if websocket_path and tls else 1883)
     if args.retention_days is not None and not 0 < args.retention_days < float("inf"):
         sys.exit("MQTT retention must be positive and finite")
-    st = _store(args)
+    st = _store(args, cfg)
     if args.blocklist_db:
         st.blocklist = privacy.Blocklist(args.blocklist_db)
     try:
@@ -258,9 +265,11 @@ def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_mi
             cycles += 1
             if log and (stats.get("new_packets") or stats.get("observations")):
                 log(f"{cs.name}: {stats['observations']} observations")
-        if retention_days is not None and time.monotonic() - last_prune >= prune_interval:
+        if time.monotonic() - last_prune >= prune_interval:
             try:
-                st.prune(float(retention_days))
+                if retention_days is not None:
+                    st.prune(float(retention_days))
+                st.age_ciphertext(time.time())
             except Exception as exc:
                 if log:
                     log(f"prune: {exc}")
@@ -284,7 +293,7 @@ def cmd_live(args, cfg):
         feeds.append((cs, bool(src.get("seed_nodes", True))))
     if not feeds:
         sys.exit("No enabled packet feed for the live collector")
-    st = _store(args)
+    st = _store(args, cfg)
     try:
         for cs, seed in feeds:
             tasks = [("observers", cs.sync_observers)] + ([("nodes", cs.seed_nodes)] if seed else [])
@@ -328,7 +337,7 @@ def cmd_companion(args, cfg):
                                                  ble=args.ble, duration_s=args.duration)))
         return
     from .sources.companion import run_companion
-    st = _store(args)
+    st = _store(args, cfg)
     n = run_companion(st, port=args.port, host=args.host, ble=args.ble, observer_id=args.observer_id,
                       lat=args.lat, lon=args.lon, duration_s=args.duration)
     st.close()
@@ -397,7 +406,7 @@ def cmd_private_compare(args, cfg):
 
 def cmd_import(args, cfg):
     from .sources.jsonl import import_jsonl
-    st = _store(args)
+    st = _store(args, cfg)
     ok, bad = import_jsonl(st, args.file, source=args.source, observer=args.observer)
     st.close()
     print(f"imported {ok} records ({bad} rejected)")
@@ -567,7 +576,7 @@ def cmd_api(args, cfg):
     if args.feedback_db:
         from .feedback import from_environment as feedback_from_environment
         try:
-            feedback = feedback_from_environment(args.feedback_db, args.brand)
+            feedback = feedback_from_environment(args.feedback_db, args.brand, cfg)
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             # like the pilots: a board that cannot start never takes the dashboard down
             print(f"Ideas and bugs board disabled: {exc}", file=sys.stderr)
@@ -586,7 +595,7 @@ def cmd_api(args, cfg):
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
-              feedback=feedback, mynode=mynode)
+              feedback=feedback, mynode=mynode, jobs=[part.housekeeping for part in (wardrive, feedback) if part])
     except KeyboardInterrupt:
         pass
 
@@ -679,6 +688,29 @@ def cmd_wardrive_import(args, cfg):
     store = WardriveStore(args.wardrive_db or Path(args.db).with_name("wardrive.db"))
     try:
         print(json.dumps(import_file(store, args.file, args.contributor)))
+    finally:
+        store.close()
+
+
+def cmd_wardrive_person(args, cfg):
+    """The owner's hand, for a request by mail: a copy of what one person sent, or its erasure."""
+    from .wardrive import WardriveStore
+    path = args.wardrive_db or cfg.get("wardrive_db") or Path(args.db).with_name("wardrive.db")
+    if not database.exists(path):
+        sys.exit(f"{path} does not exist")      # an empty new store would answer "nothing stored" about anyone
+    store = WardriveStore(path)
+    who = {"contributor": args.contributor} if args.contributor else {"contact": args.contact}
+    try:
+        if args.cmd == "wardrive-erase" and args.yes:
+            print(json.dumps({"erased": store.erase(**who)}))
+            return
+        found = store.export_own(**who)
+        if args.cmd == "wardrive-mine":
+            print(json.dumps(found, ensure_ascii=False))
+        else:
+            print(json.dumps({"would_erase": {"samples": len(found["data"]), "sessions": len(found["sessions"])}, "confirm": "--yes"}))
+    except ValueError as exc:
+        sys.exit(str(exc))
     finally:
         store.close()
 
@@ -896,6 +928,16 @@ def main(argv=None):
     p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")
     p.add_argument("--contributor", default="import", help="name recorded for items without a contact key")
     p.set_defaults(fn=cmd_wardrive_import)
+    for name, text in (("wardrive-mine", "print everything one person sent (a request for access)"),
+                       ("wardrive-erase", "erase everything one person sent (a request for erasure); counts only, without --yes")):
+        p = sub.add_parser(name, help=text)
+        who = p.add_mutually_exclusive_group(required=True)
+        who.add_argument("--contributor", help="the name of their individual key")
+        who.add_argument("--contact", help="their radio's public key, or its first 8 hex digits (uploads with a shared key)")
+        p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")
+        if name == "wardrive-erase":
+            p.add_argument("--yes", action="store_true", help="erase for good")
+        p.set_defaults(fn=cmd_wardrive_person)
     p = sub.add_parser("wardrive-export", help="export a private training snapshot as gzip-compressed JSON Lines")
     p.add_argument("--out", type=Path, required=True, help="destination .jsonl.gz file")
     p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")

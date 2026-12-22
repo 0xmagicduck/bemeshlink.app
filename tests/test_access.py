@@ -562,6 +562,8 @@ class TestPublishedAccess(unittest.TestCase):
         self.path.write_text(json.dumps(value), encoding="utf-8")
         self.assertEqual(alert_snapshot(value)["repeaters"]["b2"], ["down", 3.0])
         self.assertNotIn("down:b2", [a["id"] for a in alert_snapshot(value)["alerts"]])  # mesh alerts stay regional
+        self.assertEqual(set(alert_snapshot(value)["names"]), {n["pk"] for n in value["nodes"] if n.get("status") in ("likely-down", "down")
+                                                                and n["pk"] in alert_snapshot(value)["repeaters"]})
         subscription, key = self.subscription(lang="fr", watch=["b2"])
         sent = []
         push = Push(self.directory / "push.db", "https://mesh.example.org", key,
