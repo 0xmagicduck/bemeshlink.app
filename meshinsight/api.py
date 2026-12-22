@@ -901,7 +901,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     status, value, headers = wardrive.native(path[len(MESHMAPPER_PATH):].strip("/"), body)
                 else:
                     status, value, headers = wardrive.custom(self.headers.get("X-API-Key"), body)
-            except database.errors():
+            except (OSError, *database.errors()):
                 status, value, headers = 503, {"success": False, "error": "Storage unavailable"}, {"Retry-After": "30"}
             answer(status, value, headers)
 

@@ -168,7 +168,7 @@ def cmd_analyze(args, cfg):
                        separators=(",", ":"), ensure_ascii=False, allow_nan=False), encoding="utf-8")
         for page in ("report.json", "dashboard.json", "alerts.json", "history.json", "packets.json",
                      "index.html", "index.nl.html", "index.en.html"):
-            if hidden and (found := privacy.leaks((stage / page).read_text(encoding="utf-8"), hidden)):
+            if hidden and (found := privacy.leaks((stage / page).read_text(encoding="utf-8"), hidden, page.endswith(".html"))):
                 sys.exit(f"{page} still names the hidden node {found[:8]}: nothing published, the previous report stays")
         pwa = ("manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "sw.js")
         for name in pwa:
@@ -341,6 +341,8 @@ def cmd_private_ingest(args, cfg):
     path = _private_db(args, conf)
     path.parent.mkdir(parents=True, exist_ok=True)
     store = PrivateStore(path)
+    if database.exists(args.db):
+        store.blocklist = privacy.Blocklist(args.db)
     try:
         print(json.dumps(run_ingest(store, conf, args.duration, log=None if args.quiet else log)))
     finally:
@@ -418,6 +420,9 @@ def cmd_node(args, cfg):
                  if line.strip() and not line.startswith("#")]
     if keys and action in ("list", "run-queue") or not keys and action not in ("list", "run-queue"):
         sys.exit(f"node {action} takes " + ("no key" if keys else "at least one key, or --from"))
+    if action == "run-queue":
+        with closing(privacy.connect(args.db)) as conn, conn:
+            privacy.purge(conn, now)
     if action == "run-queue" and cfg["privacy"]["erase_queue"] is not True:
         print(json.dumps({"erase_queue": "off (privacy.erase_queue)"}))
         return
@@ -566,6 +571,8 @@ def cmd_api(args, cfg):
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             # like the pilots: a board that cannot start never takes the dashboard down
             print(f"Ideas and bugs board disabled: {exc}", file=sys.stderr)
+    if wardrive is not None:
+        wardrive.store.blocklist = blocklist
     mynode = None
     if args.live_db:
         from .mynode import MyNode

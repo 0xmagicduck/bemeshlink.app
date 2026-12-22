@@ -51,7 +51,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import database
-from . import accel, decoder
+from . import accel, decoder, privacy
 from .belgium import PORTAL
 from .ed25519 import verify as ed_verify
 from .geo import haversine_km
@@ -297,6 +297,7 @@ class WardriveStore:
         if not self.schema:
             self.conn.row_factory = sqlite3.Row
         self.lock = threading.Lock()
+        self.blocklist = None       # privacy.Blocklist of the packet store: a hidden repeater is not named here either
 
     def close(self):
         self.conn.close()
@@ -312,8 +313,10 @@ class WardriveStore:
             except Rejected as exc:
                 out["rejected"] += 1
                 out["reasons"][str(exc)] = out["reasons"].get(str(exc), 0) + 1
+        hidden = self.blocklist.keys() if self.blocklist else ()
         with self.lock, self.conn:
             for row, hears in rows:
+                privacy.mask_upload(row, hears, hidden)
                 sample_id = database.inserted_id(self.conn,
                     "INSERT INTO samples(uid, received, via, contributor, contact, session, type, ts, lat, lon, altitude,"
                     " altitude_ref, noisefloor, power_w, external_antenna, radio_freq, iata, ok, item_json)"

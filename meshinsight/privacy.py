@@ -245,7 +245,7 @@ def redact_packets(doc: dict, hidden) -> dict:
                 kept.append(row)
         return at, kept
 
-    aliases = {alias(k) for k in hidden}
+    aliases, hit = {alias(k) for k in hidden}, pattern(hidden).search
     node_at, nodes = table(doc.get("nodes") or [])
     obs_at, observers = table(doc.get("observers") or [])
     packets = []
@@ -261,14 +261,20 @@ def redact_packets(doc: dict, hidden) -> dict:
             tx.append([parent, shorten([hop], hidden)[0], node, 0 if node is None else conf, cands,
                        alt, 0 if alt is None else alt_conf])
         packets.append({**p, "o": node_at.get(p["o"]), "tx": tx, "rx": rx, "nobs": p["nobs"] - len(p["rx"]) + len(rx)})
+    # a neighbour whose name quotes the hidden key keeps its row, under the start of its own key
+    nodes, observers = ([[r[0], r[0][:ALIAS_HEX], *r[2:]] if hit(r[1] or "") else r for r in rows] for rows in (nodes, observers))
     out = {**doc, "nodes": nodes, "observers": observers, "packets": packets}
     if "count" in doc:
         out["count"] = len(packets)
     return out
 
 
-def leaks(text: str, hidden) -> str | None:
-    """The first hidden key (or its first 8 characters) a serialised document still names, or None."""
+def leaks(text: str, hidden, page: bool = False) -> str | None:
+    """The first hidden key (or its first 8 characters) a serialised document still names, or None. ``page``:
+    HTML, where only a full key counts: its colours and constants are 8 hex digits too, and anybody can make
+    a key that starts like one. The page holds the data of dashboard.json, checked in full."""
+    if page:
+        return next((k for k in hidden if k in text), None)
     match = pattern(hidden, text=True)
     found = match.search(text) if match else None
     return found[0].strip('"') if found else None
@@ -334,7 +340,7 @@ def scrub_site(folder: Path, hidden) -> list[str]:
                 swap(name, dumps(doc), stat)
         if report is None:
             views = [name for name in ("dashboard.json", "index.html", "index.nl.html", "index.en.html")
-                     if match.search(read(name)[1])]
+                     if leaks(read(name)[1], hidden, page=name.endswith(".html"))]
             report = json.loads(read("report.json")[1] or "null") if views else None
         if report is not None:
             stat = read("alerts.json")[0]
@@ -359,10 +365,15 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_request(conn, key: str, action: str, now: float, delay_s: float = 0.0) -> dict:
-    """A new request, waiting for the key's signed advert. The private token follows it; only its hash is kept."""
+def purge(conn, now: float):
+    """Forget the unused codes that expired and the requests finished KEEP_DONE_S ago, as the pages say."""
     conn.execute("DELETE FROM privacy_requests WHERE state='open' AND expires<? OR state IN ('done','cancelled') AND updated<?",
                  (now, now - KEEP_DONE_S))
+
+
+def create_request(conn, key: str, action: str, now: float, delay_s: float = 0.0) -> dict:
+    """A new request, waiting for the key's signed advert. The private token follows it; only its hash is kept."""
+    purge(conn, now)
     if conn.execute("SELECT COUNT(*) FROM privacy_requests WHERE state='open'").fetchone()[0] >= OPEN_ALL:
         raise OverflowError("too many open requests")
     mine = [r[0] for r in conn.execute("SELECT id FROM privacy_requests WHERE pubkey=? AND action=? AND state='open' ORDER BY created",
@@ -423,10 +434,10 @@ def requests(conn, limit: int = 200) -> list[dict]:
 
 
 def queue_erase(conn, key: str, now: float):
-    """The publisher's own erasure: hidden at once, erased by the next queue job."""
+    """The publisher's own erasure: hidden at once, erased by the next queue job. One already queued keeps its
+    date: its owner was told that "show" undoes it until then."""
     block(conn, key, "owner", now)
-    if conn.execute("UPDATE privacy_requests SET erase_after=?, updated=? WHERE pubkey=? AND state='queued'",
-                    (now, now, key)).rowcount:
+    if conn.execute("SELECT 1 FROM privacy_requests WHERE pubkey=? AND state='queued'", (key,)).fetchone():
         return
     conn.execute("INSERT INTO privacy_requests(id, pubkey, action, state, code, token_hash, created, expires, updated, erase_after)"
                  " VALUES (?,?,'erase','queued','','',?,?,?,?)", (secrets.token_hex(8), key, now, now, now, now))
@@ -542,6 +553,18 @@ def _erase_push(conn, key, apply, out):
         conn.commit()
 
 
+def _mask(item_json: str, key: str) -> str:
+    return re.sub(re.escape(key[:8]) + "[0-9a-f]*", key[:ALIAS_HEX], item_json, flags=re.I)
+
+
+def mask_upload(row: dict, hears: list[dict], hidden):
+    """A wardrive upload before it is stored: a hidden repeater it heard keeps the start of its key only."""
+    for h in hears:
+        if (key := h.get("pubkey")) in hidden:
+            h.update(pubkey=None, hop=h["hop"][:ALIAS_HEX])
+            row["item_json"] = _mask(row["item_json"], key)
+
+
 def _erase_wardrive(conn, key, apply, out):
     """The node as a repeater heard by a wardrive: the measure is the contributor's and stays, with the
     three bytes every path carries."""
@@ -551,12 +574,11 @@ def _erase_wardrive(conn, key, apply, out):
     ids |= {r[0] for r in conn.execute("SELECT id FROM samples WHERE LOWER(item_json) LIKE ?", (f"%{key[:16]}%",))}
     out["wardrive_measures_naming_it"] = len(ids)
     if apply:
-        full = re.compile(re.escape(key[:8]) + "[0-9a-f]*", re.I)
         for batch, marks in _batches(ids):
             conn.execute(f"UPDATE hears SET pubkey=NULL, hop=SUBSTR(hop,1,{ALIAS_HEX}) WHERE pubkey=? AND sample_id IN ({marks})",
                          (key, *batch))
             for i, item in conn.execute(f"SELECT id, item_json FROM samples WHERE id IN ({marks})", batch).fetchall():
-                conn.execute("UPDATE samples SET item_json=? WHERE id=?", (full.sub(key[:ALIAS_HEX], item), i))
+                conn.execute("UPDATE samples SET item_json=? WHERE id=?", (_mask(item, key), i))
             conn.commit()
 
 
@@ -587,13 +609,20 @@ def _erase_compute(key, apply, out):
 
 
 def _wardrive_own(path, key, method):
-    """What the node's owner uploaded with it (WardriveStore.erase and export_own, by the radio's key)."""
+    """What the node's owner uploaded with it (WardriveStore.erase and export_own, by the radio's key). An upload
+    declares 8 digits of the key only, which anybody can match with a key made for it: too little to hand over
+    somebody's movements. The export keeps the sessions opened with the full key and what they sent."""
     from .wardrive import WardriveStore
     if path is None or not database.exists(path) or not hasattr(WardriveStore, method):
         return None
     store = WardriveStore(path)
     try:
-        return getattr(store, method)(contact=key)
+        got = getattr(store, method)(contact=key)
+        if method == "export_own":
+            sessions = [s for s in got["sessions"] if s["public_key"].lower() == key]
+            ids = {s["id"] for s in sessions}
+            got = {"data": [d for d in got["data"] if d.get("session") in ids], "sessions": sessions}
+        return got
     finally:
         store.close()
 
@@ -601,12 +630,12 @@ def _wardrive_own(path, key, method):
 def _erase_private(conn, key, apply, out):
     if not has_table(conn, "receptions"):
         return
-    where = "radio_pubkey=? OR raw_hex LIKE ?"
-    args = (key, f"%{key}%")
-    out["private_receptions"] = conn.execute(f"SELECT COUNT(*) FROM receptions WHERE {where}", args).fetchone()[0]
-    if apply:
-        conn.execute(f"DELETE FROM receptions WHERE {where}", args)
-        conn.commit()
+    for table, where, args in (("receptions", "LOWER(radio_pubkey)=? OR raw_hex LIKE ?", (key, f"%{key}%")),
+                               ("heartbeats", "LOWER(detail_json) LIKE ?", (f"%{key}%",))):
+        out["private_" + table] = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", args).fetchone()[0]
+        if apply:
+            conn.execute(f"DELETE FROM {table} WHERE {where}", args)
+            conn.commit()
 
 
 def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, apply=False) -> dict:

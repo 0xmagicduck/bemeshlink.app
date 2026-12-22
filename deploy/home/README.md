@@ -71,7 +71,7 @@ La clé `privacy` de `config.json` règle le tout : `self_service` (vrai par dé
 Après la restauration d'une sauvegarde, la base ignore les masquages plus récents qu'elle. Remettez-les avant de redémarrer l'origine, à partir de `blocked-nodes.txt` que `backup.sh` écrit à côté des dumps, puis effacez ce qui est revenu :
 
 ```bash
-sed "s/.*/INSERT INTO mesh.blocked VALUES ('&', extract(epoch from now()), 'owner') ON CONFLICT DO NOTHING;/" \
+sed "s/.*/INSERT INTO mesh.blocked SELECT '&', extract(epoch from now()), 'owner', (SELECT adv_type FROM mesh.nodes WHERE pubkey='&') ON CONFLICT DO NOTHING;/" \
     /srv/backup/postgres/blocked-nodes.txt | docker compose exec -T postgres psql -U postgres -d brumesh   # dossier du stockage
 docker exec -i brumesh-origin python -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db \
     node erase --from /dev/stdin --state-db /srv/brumesh/regions/be/data/state.db --yes < blocked-nodes.txt   # origine redémarrée

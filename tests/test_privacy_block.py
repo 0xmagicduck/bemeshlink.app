@@ -252,6 +252,15 @@ class TestRedact(unittest.TestCase):
         self.assertEqual(PV.leaks('{"t":"12345678"}', {digits}), "12345678")
         self.assertIsNone(PV.leaks(f'{{"h":"{self.H[:8]}99887766"}}', {self.H}))     # a packet hash, by chance
 
+    def test_nobody_can_stop_the_publication_with_a_prefix(self):
+        # a name that quotes the hidden key, and a key made to start like a colour of the page
+        doc = {"nodes": [[self.A, "near ab12cd34", 1, 2]], "observers": [], "packets": []}
+        out = PV.redact_packets(doc, frozenset({self.H}))
+        self.assertEqual(out["nodes"], [[self.A, self.A[:6], 1, 2]])
+        self.assertIsNone(PV.leaks(json.dumps(out), {self.H}))
+        self.assertIsNone(PV.leaks(f"<style>a{{color:#{self.H[:8]}}}</style>", {self.H}, page=True))
+        self.assertEqual(PV.leaks(f"<script>{self.H}</script>", {self.H}, page=True), self.H)
+
     def test_packets_keep_consistent_indexes(self):
         H, A, B = self.H, self.A, self.B
         packet = lambda **kw: {"h": "x", "o": 1, "nobs": 2, "tx": [[-1, "ab12cd34", 0, 90, 2, 1, 10], [0, "11", 1, 80, 1, 0, 5]],
@@ -315,6 +324,42 @@ class TestRequests(PrivacyCase):
         self.assertEqual(PV.blocked(st.conn), {})
         with mock.patch.object(PV, "OPEN_ALL", 1), self.assertRaises(OverflowError):
             self.request(st, "hide")
+
+    def test_old_requests_go_without_a_new_one_and_a_promised_delay_holds(self):
+        st = self.store()
+        now = time.time()
+        self.request(st, "hide", now=now - PV.CODE_TTL_S - 1)
+        st.conn.execute("UPDATE privacy_requests SET pubkey=?", ("00" * 32,))
+        self.heard(st, self.request(st, "erase", delay=7 * 86400.0)["code"])
+        PV.queue_erase(st.conn, KEY, now)                                  # the publisher does not cut the delay short
+        st.conn.commit()
+        self.assertEqual(PV.due(st.conn, now + 6 * 86400), [])
+        self.cli("node", "run-queue")                                       # erasures off: the old requests still go
+        self.assertEqual([r["key"] for r in PV.requests(st.conn)], [KEY])
+
+    def test_private_observers_and_wardrives_do_not_keep_a_hidden_node(self):
+        from tests import test_privobs as TP
+        st = self.store()
+        PV.block(st.conn, KEY, "owner", time.time())
+        st.conn.commit()
+        private = TP.P.PrivateStore(self.dir / "private.db")
+        self.addCleanup(private.close)
+        firmware = TP.P.firmware_observers(TP.fw_conf())
+        put = lambda topic, text: private.ingest(topic, text, "test", TP.T0, None, firmware)
+        private.blocklist = PV.Blocklist(self.db, ttl=0.0)
+        self.assertEqual(put(TP.FW_PACKETS, TP.fw_packet(TP.T0, advert("My node"))), "ignored")
+        self.assertEqual(put(TP.FW_PACKETS, TP.fw_packet(TP.T0, SC.raw(b"\x11abcdefgh", ["a1"]))), "new")
+        PV.block(st.conn, TP.FW_PK.lower(), "owner", time.time())
+        st.conn.commit()
+        self.assertEqual(put(TP.FW_STATUS, TP.fw_status(TP.T0, 60, 1)), "ignored")
+        wd = WardriveStore(self.dir / "wardrive.db")
+        self.addCleanup(wd.close)
+        wd.blocklist = private.blocklist
+        now = time.time()
+        wd.add([{"type": "DISC", "lat": 50.85, "lon": 4.35, "timestamp": now - i, "repeater_id": k[:8], "public_key": k, "local_snr": 5}
+                for i, k in enumerate((KEY, "ab" * 32))], contributor="someone", via="test", now=now)
+        self.assertEqual({tuple(r) for r in wd.conn.execute("SELECT hop, pubkey FROM hears")}, {(KEY[:6], None), ("ab" * 4, "ab" * 32)})
+        self.assertNotIn(KEY[:8], " ".join(r[0] for r in wd.conn.execute("SELECT item_json FROM samples")))
 
     def test_journal_reads_the_list_of_the_store(self):
         st = self.store()
@@ -388,6 +433,30 @@ class TestEraseAndExport(PrivacyCase):
         self.assertEqual(json.loads(push.execute("SELECT seen FROM subscriptions").fetchone()[0]), ["low-score", f"repeaters:{SC.PK['B']}"])
         self.assertEqual(sqlite3.connect(self.dir / "wardrive.db").execute("SELECT hop, pubkey FROM hears").fetchone(), (KEY[:6], None))
         self.assertEqual(set(json.loads(self.cli("node", "erase", KEY))["rows"].values()), {0})
+
+    def test_an_export_holds_no_movements_known_by_eight_digits_only(self):
+        self.store().commit()
+        wd = WardriveStore(self.dir / "wardrive.db")
+        wd.close()
+        sessions = [{"id": "mine", "public_key": KEY.upper()}, {"id": "other", "public_key": KEY[:8] + "0" * 56}]
+        found = {"data": [{"session": "mine", "lat": 1}, {"session": "other", "lat": 2}, {"session": None, "lat": 3}], "sessions": sessions}
+        with mock.patch.object(WardriveStore, "export_own", lambda self, contact: found, create=True):
+            doc = PV.export(KEY, self.db, wardrive=self.dir / "wardrive.db")
+        self.assertEqual(doc["wardrive_uploads"], {"data": found["data"][:1], "sessions": sessions[:1]})
+
+    def test_erase_covers_an_observer_firmware(self):
+        from tests import test_privobs as TP
+        key = TP.FW_PK.lower()
+        private = TP.P.PrivateStore(self.dir / "private.db")
+        firmware = TP.P.firmware_observers(TP.fw_conf())
+        for topic, text in ((TP.FW_PACKETS, TP.fw_packet(TP.T0, SC.raw(b"\x11abcdefgh", ["a1"]))), (TP.FW_STATUS, TP.fw_status(TP.T0, 60, 1))):
+            self.assertEqual(private.ingest(topic, text, "test", TP.T0, None, firmware), "new")
+        private.close()
+        self.store().commit()
+        with mock.patch("time.sleep"):
+            rows = json.loads(self.cli("node", "erase", key, "--yes"))["rows"]
+        self.assertEqual((rows["private_receptions"], rows["private_heartbeats"]), (1, 1))      # it writes its key in capitals
+        self.assertNotIn(key, self.dump().lower().replace(f"blocked ('{key}'", "").replace(f"'{key}', 'erase'", ""))
 
     def test_erase_drops_the_shared_map_inputs_that_name_the_key(self):
         from meshinsight.compute import grid, service, store
