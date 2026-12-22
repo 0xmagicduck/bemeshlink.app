@@ -1,0 +1,201 @@
+{
+ "help": [
+  [
+   "glossary",
+   "Repeater",
+   [
+    "A fixed radio, usually on a roof, that passes messages on. The more repeaters hear each other, the further messages travel."
+   ]
+  ],
+  [
+   "glossary",
+   "Companion",
+   [
+    "The radio you carry, paired with the MeshCore app on your phone. It sends and receives your messages but does not relay other people’s."
+   ]
+  ],
+  [
+   "glossary",
+   "Observer",
+   [
+    "A receiver that forwards every packet it hears to the internet so this dashboard can analyse the mesh. It does not relay anything itself."
+   ]
+  ],
+  [
+   "glossary",
+   "Hop",
+   [
+    "One jump of a message from one radio to the next. Crossing a region often takes several hops."
+   ]
+  ],
+  [
+   "glossary",
+   "Flood",
+   [
+    "How MeshCore sends a message when no route is known yet: every repeater that hears it relays it once."
+   ]
+  ],
+  [
+   "glossary",
+   "Advert",
+   [
+    "A signed message a node sends now and then to announce its name, position and key."
+   ]
+  ],
+  [
+   "glossary",
+   "Path hash",
+   [
+    "The short address of each repeater a message went through, written into the message (1, 2 or 3 bytes). With 1 byte, many repeaters share the same address."
+   ]
+  ],
+  [
+   "glossary",
+   "SNR",
+   [
+    "Signal-to-noise ratio, in dB: how far a signal stands above the background noise. LoRa still decodes signals a little below the noise, down to about −12 dB here."
+   ]
+  ],
+  [
+   "glossary",
+   "Coverage",
+   [
+    "Share of the area, or of the residents who live there, where a handheld radio at street level has at least an even chance of reaching the main mesh, according to the radio model. Residents come from the Kontur population grid."
+   ]
+  ],
+  [
+   "glossary",
+   "P(alive)",
+   [
+    "Probability that a repeater works, from how regularly it usually relays and from what the observers that normally hear it receive now."
+   ]
+  ],
+  [
+   "glossary",
+   "Main mesh",
+   [
+    "The largest group of repeaters that can all reach each other."
+   ]
+  ],
+  [
+   "glossary",
+   "Single point of failure",
+   [
+    "A repeater that alone links part of the mesh: if it stops, the nodes behind it are cut off."
+   ]
+  ],
+  [
+   "glossary",
+   "Airtime",
+   [
+    "The share of time a radio spends transmitting. On this band each device may transmit at most 10% of the time."
+   ]
+  ],
+  [
+   "states",
+   "Up",
+   [
+    "Relays messages at its usual pace."
+   ]
+  ],
+  [
+   "states",
+   "Uncertain",
+   [
+    "Quieter than usual, but not long enough to conclude: often temporary."
+   ]
+  ],
+  [
+   "states",
+   "Likely down",
+   [
+    "Silent for much longer than its usual gaps, while the observers that normally hear it still receive other traffic."
+   ]
+  ],
+  [
+   "states",
+   "Down",
+   [
+    "Silent for so long that a failure is almost certain."
+   ]
+  ],
+  [
+   "states",
+   "Advert only",
+   [
+    "Announces itself (adverts) but no relayed message from it has been seen."
+   ]
+  ],
+  [
+   "states",
+   "Retired (≥72 h)",
+   [
+    "No sign of life for 72 hours or more: switched off, moved or renamed."
+   ]
+  ]
+ ],
+ "join": [
+  [
+   "Get a radio",
+   [
+    "A LoRa radio for the 868 MHz band that MeshCore supports. To chat from your phone, a small companion radio. To extend the mesh, a repeater installed outdoors and as high as possible."
+   ]
+  ],
+  [
+   "Install MeshCore",
+   [
+    "Use the official web flasher, linked from the MeshCore documentation: the companion firmware for a phone, the repeater firmware for a fixed site."
+   ]
+  ],
+  [
+   "Repeaters: pick a free prefix",
+   [
+    "Before installing a repeater, give it a key whose first bytes no repeater nearby uses."
+   ]
+  ],
+  [
+   "Choose a name",
+   [
+    "Pick a name that says where the node is, so others can place it."
+   ]
+  ],
+  [
+   "Check that you are heard",
+   [
+    "Send an advert. If an observer hears it, your node appears here at the next update (every 15 minutes): search for it with the magnifier (Ctrl+K)."
+   ]
+  ],
+  [
+   "Path hashes",
+   [
+    "With 1 byte, many repeaters share the same address, so routes are ambiguous. 2 bytes remove almost all of the confusion.",
+    "MeshCore 1.14 and later relay 2- and 3-byte path hashes; older repeaters drop those packets. Repeater owners: update first.",
+    "The sender chooses the size. In the companion app, the preferred path hash size is in the experimental settings. On a repeater, the command set path.hash.mode 1 makes its own adverts use 2 bytes."
+   ]
+  ],
+  [
+   "#BEmesh repeater settings",
+   [
+    "The settings the Belgian community agreed on in 2026 (#BEmesh, NodeNet.be, Radio-Actief). Type them in the repeater’s command line, then reboot it. Firmware 1.16 or later.",
+    "Then give the repeater the region scope be, with its province below it (be-vwv, be-bru…), as the Radio-Actief guide explains. Each repeater’s detail shows what its packets reveal of these settings."
+   ]
+  ],
+  [
+   "Radio settings used in the region",
+   [
+    "Every radio of the mesh must use exactly these values, or it will hear nothing."
+   ]
+  ]
+ ],
+ "radio": "869.618 MHz, 62.5 kHz, SF8, CR8",
+ "commands": [
+  "set radio 869.618,62.5,8,8",
+  "set path.hash.mode 1",
+  "set tx 17",
+  "set dutycycle 10",
+  "set loop.detect moderate",
+  "set flood.advert.interval 47",
+  "set advert.interval 0",
+  "set flood.max.unscoped 4"
+ ]
+}

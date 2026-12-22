@@ -16,7 +16,7 @@ import { StatusMark } from "@/design/StatusMark";
 import { DUR, EASE, useCalm } from "@/design/motion";
 import { ChirpFrame, ChirpMark } from "./Brand";
 import { hashFor, useRoute, type ViewId } from "./route";
-import { EXPERT_FAMILIES, PHONE_BAR, SIMPLE_NAV, VIEWS } from "./views";
+import { EXPERT_FAMILIES, PHONE_BAR, SIMPLE_NAV, VIEWS, present } from "./views";
 import { Search } from "./Search";
 import { notify, useNotice } from "./notice";
 import { usePwa } from "./pwa";
@@ -57,7 +57,7 @@ function NavLink({ view, label, compact = false }: { view: ViewId; label: string
 
 function Rail({ hasAreas }: { hasAreas: boolean }) {
   const { mode } = useRoute();
-  const keep = (view: ViewId) => view !== "regions" || hasAreas;
+  const keep = (view: ViewId) => present(view, hasAreas);
   return (
     <nav aria-label={tr("Dashboard views")} className="flex flex-col gap-1 p-3">
       {mode === "simple"
@@ -257,7 +257,7 @@ function ExpertStrip({ hasAreas }: { hasAreas: boolean }) {
   }, [route.view]);
   return (
     <nav ref={strip} aria-label={tr("Expert views")} className="flex gap-1 overflow-x-auto border-b border-grid bg-page px-2 py-1.5 lg:hidden">
-      {EXPERT_FAMILIES.flatMap((f) => f.views).filter((v) => v !== "regions" || hasAreas).map((v) => (
+      {EXPERT_FAMILIES.flatMap((f) => f.views).filter((v) => present(v, hasAreas)).map((v) => (
         <a key={v} href={hashFor(v)} aria-current={route.view === v ? "page" : undefined}
           onClick={(e) => { e.preventDefault(); route.navigate(v); }}
           className={cn("shrink-0 rounded px-3 py-2 text-xs font-semibold",

@@ -105,6 +105,10 @@ La seconde commande efface aussi les nœuds simplement masqués : retirez du fic
 
 Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l’API sert `/idees` et `/ideas`, le menu du tableau de bord y renvoie au rendu suivant, et le schéma PostgreSQL `feedback` est créé au démarrage (il entre dans le `pg_dump` nocturne). Le jeton du propriétaire est `BEMESH_FEEDBACK_ADMIN_TOKEN` (24 caractères au moins) ; à défaut, c’est `BEMESH_COMPUTE_ADMIN_SECRET`, le mot de passe de `/admin`. Sur la page, « Accès propriétaire » en bas de la liste demande ce jeton et ouvre la réponse officielle, le changement d’étape, le masquage et la suppression définitive. Pour retirer la page, remettez l’option à `0` : les tables restent en place.
 
+## Assistant
+
+Écrivez la clé Anthropic dans `~/.local/share/brumesh-home/anthropic.key` (lisible par l’UID 10001), mettez `"assistant": {"enabled": true}` dans `config.json`, puis redémarrez l’origine. Coûts, limites et arrêt : [docs/assistant.md](../../docs/assistant.md).
+
 ## Stockage
 
 `deploy/home/storage/compose.yml` démarre PostgreSQL 17 et Garage, un stockage compatible S3, sous `~/.local/share/bemeshlink-storage` avec `pg.env`, `garage.toml` (modèle `garage.toml.example`) et une clé Garage par usage (`key-*.txt`, mode 0600). Les données sont sur `/srv/bemeshlink`, un miroir RAID 1 de deux SSD (`/dev/md/bemeshlink`, `LABEL=bemeshlink`). Les deux services n’écoutent que sur `127.0.0.1`.

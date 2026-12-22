@@ -157,6 +157,8 @@ class TestReachAccess(unittest.TestCase):
         self.assertEqual(r["best"][0]["name"], "S")
         with self.assertRaises(ValueError):
             C.reach_from_report(self.report, 51.6, 4.35)    # 80 km north
+        national = {**self.report, "meta": {**self.report["meta"], "region": {**self.report["meta"]["region"], "radius_km": 160}}}
+        self.assertEqual(C.reach_from_report(national, 51.6, 4.35)["p"], 0)     # inside a national instance: an answer, not a refusal
         with self.assertRaises(LookupError):
             C.reach_from_report({**self.report, "coverage": {"ok": False}}, *CENTER)
 

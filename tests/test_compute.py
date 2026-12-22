@@ -509,7 +509,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(headers["Cache-Control"], "no-store")
             self.assertEqual(json.loads(body), dict.fromkeys(
-                ("report", "reception", "wardrive", "scans"), {"status": "disabled"}))
+                ("report", "reception", "wardrive", "scans", "assistant"), {"status": "disabled"}))
 
     def test_owner_hides_a_node_and_queues_an_erasure(self):
         from meshinsight import privacy

@@ -23,7 +23,7 @@
     <li><a href="#feedback">Ideas and bugs</a></li>
     <li><a href="#scan">Street scan</a></li>
     <li><a href="#bbs">BBS</a></li>
-    <li><a href="#recipients">Providers and transfers</a></li>
+{{assistant_toc}}    <li><a href="#recipients">Providers and transfers</a></li>
     <li><a href="#hosting">Hosting and backups</a></li>
     <li><a href="#rights">Your rights</a></li>
     <li><a href="#legal">Legal notice</a></li>
@@ -134,13 +134,13 @@
 <h2 id="bbs">BBS</h2>
 <p>The BBS (<code>bbs.bemeshlink.app</code>) publishes on the web and by radio the messages sent to it by radio, after a confirmation that warns the text becomes public. The sender is kept as the first 12 characters of their public key and is never shown. Posts: until the administrator deletes them; drafts: 1 hour; anti-duplicate fingerprints: 14 days; backups: the last 14. Logs contain no text, key or IP address. The only cookie (<code>__Host-bbs</code>) is for the administrator's login. Legal basis: consent (Art. 6(1)(a) GDPR), given by the confirmation.</p>
 
-<h2 id="recipients">Providers and transfers outside the European Union</h2>
+{{assistant}}<h2 id="recipients">Providers and transfers outside the European Union</h2>
 <ul>
   <li><strong>Cloudflare, Inc.</strong> (United States): carries all traffic of the website, the API, the app, the MQTT server and the picture storage through a tunnel, and terminates HTTPS encryption there. It therefore sees IP addresses and full request addresses.</li>
   <li><strong>Modal Labs, Inc.</strong> (United States): remote computation of the learned radio model and the planner (link history with node keys, positions, street links from wardriving) and 3D reconstruction of scans (blurred copies and positions).</li>
   <li><strong>Compute workers</strong>: volunteers' machines only receive public data. Jobs that contain personal data only go to machines the publisher has explicitly marked as trusted; the publisher may rent compute machines from Vast.ai or DigitalOcean.</li>
   <li><strong>Hugging Face, Inc.</strong> (United States): hosts a daily public snapshot of the model validation, taken from <code>report.json</code>. It holds aggregates and the coverage grid, without any node key. Snapshots published before 22 December 2026 still contain the keys of about 700 repeaters, until they are rewritten. The history is kept.</li>
-  <li><strong>GitHub, Inc.</strong> (United States): hosts the source code, the issues and the site's former address, which redirects here, and runs the job that prepares the Hugging Face snapshot.</li>
+{{assistant_recipient}}  <li><strong>GitHub, Inc.</strong> (United States): hosts the source code, the issues and the site's former address, which redirects here, and runs the job that prepares the Hugging Face snapshot.</li>
   <li>Independent recipients: the OpenStreetMap Foundation (fallback tiles), browsers' push services, MeshMapper if you use it.</li>
 </ul>
 <p>Safeguards for transfers outside the European Union: {{transfers}}.</p>

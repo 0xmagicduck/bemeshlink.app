@@ -12,6 +12,7 @@ import { LineChart, SegBar } from "@/design/charts";
 import { ChartEmpty } from "@/design/charts/frame";
 import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
+import { AiNote } from "@/views/ask/AiNote";
 
 type Num = number | null | undefined;
 export type Score = { value: Num; prev?: Num; ci: Num[]; method?: string; pillars: (Omit<Pillar, "detail"> & { detail?: string })[];
@@ -139,6 +140,7 @@ export function Overview({ report = REPORT }: { report?: Report }) {
     detail: p.value == null ? tr("Not available for this window.") : local(p, "detail") }));
   return (
     <ViewPage title={tr("Overview")}>
+      <AiNote generated={report.meta.generated} className="max-w-[80ch] border-t-0 pt-0" />
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Section title={tr("Network health")}><ScoreTile score={score} /></Section>
         <Section title={tr("What drives the score")}>

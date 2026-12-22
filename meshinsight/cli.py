@@ -179,9 +179,10 @@ def cmd_analyze(args, cfg):
         view = dashboard_view(report)
         for name, slim in (("dashboard.v2.json", pack(view)), ("dashboard.json", view)):
             (stage / name).write_text(json.dumps(slim, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-        render(report, stage / "index.html")
-        render(report, stage / "index.nl.html", lang="nl")
-        render(report, stage / "index.en.html", lang="en")
+        ask = bool(cfg["assistant"].get("enabled"))
+        render(report, stage / "index.html", ask=ask)
+        render(report, stage / "index.nl.html", lang="nl", ask=ask)
+        render(report, stage / "index.en.html", lang="en", ask=ask)
         (stage / "api.html").write_text(render_api("fr", origin, brand), encoding="utf-8")
         (stage / "api.en.html").write_text(render_api("en", origin, brand), encoding="utf-8")
         (stage / "404.html").write_text(render_404(brand), encoding="utf-8")
@@ -677,13 +678,20 @@ def cmd_api(args, cfg):
             mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand)
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Node self-service disabled: {exc}", file=sys.stderr)
+    assistant = None
+    if args.assistant_db:
+        from .assistant.service import from_config as assistant_from_config
+        try:
+            assistant = assistant_from_config(snapshot, args.assistant_db, cfg)
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Assistant disabled: {exc}", file=sys.stderr)
     if (compute or community) and args.host not in ("127.0.0.1", "::1"):
         sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
-              feedback=feedback, mynode=mynode, jobs=[part.housekeeping for part in (wardrive, feedback) if part])
+              feedback=feedback, mynode=mynode, assistant=assistant, jobs=[part.housekeeping for part in (wardrive, feedback) if part])
     except KeyboardInterrupt:
         pass
 
@@ -820,6 +828,14 @@ def cmd_wardrive_export(args, cfg):
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     print(json.dumps(summary))
+
+
+def cmd_assistant(args, cfg):
+    from .assistant.cli import main as assistant_main
+    try:
+        assistant_main(args, cfg)
+    except ValueError as exc:
+        sys.exit(f"Assistant: {exc}")
 
 
 def cmd_mcp(args, cfg):
@@ -983,6 +999,8 @@ def main(argv=None):
                    "MESHINSIGHT_SCAN_SECRET): sessions and queue in this database")
     p.add_argument("--feedback-db", type=Path, help="public board of ideas and bugs (/idees, /ideas) in this database; "
                    "the owner's token is BEMESH_FEEDBACK_ADMIN_TOKEN, else BEMESH_COMPUTE_ADMIN_SECRET")
+    p.add_argument("--assistant-db", type=Path, help="answer questions with Claude (assistant.enabled, key in ANTHROPIC_API_KEY or "
+                   "/etc/brumesh/anthropic.key): budget and usage totals in this database")
     p.add_argument("--region-code", choices=sorted(REGIONS), help="regional instance: the region scans are checked against")
     p.add_argument("--scan-admin", action="store_true", help="also serve the private viewer of the walks "
                    "(scan-viewer.html, token in MESHINSIGHT_SCAN_ADMIN_TOKEN)")
@@ -1038,6 +1056,16 @@ def main(argv=None):
     p = sub.add_parser("push-keys", help="generate a new VAPID pair for optional Web Push")
     p.add_argument("private_key", type=Path, help="new path for the private PEM key")
     p.set_defaults(fn=cmd_push_keys)
+    p = sub.add_parser("assistant", help="questions answered by Claude: state and cost, document index, AI insights, evaluation")
+    p.add_argument("action", choices=("status", "index", "insights", "eval", "pause", "resume"))
+    p.add_argument("--assistant-db", type=Path, default=Path("data/assistant.db"))
+    p.add_argument("--report", type=Path, default=Path("site/report.json"))
+    p.add_argument("--download", action="store_true", help="index: allow the one-time download of the embedding model")
+    p.add_argument("--out", type=Path, default=Path("data/assistant-eval.jsonl"), help="eval: results file, also the point to resume from")
+    p.add_argument("--case", action="append", help="eval: only this case (repeatable)")
+    p.add_argument("--reps", type=int, default=1, help="eval: times each question is asked")
+    p.add_argument("--yes", action="store_true", help="eval: really send the questions, which costs money")
+    p.set_defaults(fn=cmd_assistant)
     p = sub.add_parser("mcp", help="expose a published analysis snapshot over MCP stdio")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.set_defaults(fn=cmd_mcp)

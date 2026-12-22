@@ -105,6 +105,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
+| `assistant/` | Questions en langage courant (`POST /api/v1/ask`, vue « Demander ») et résumés par IA (`insights-ai.json`), éteints par défaut : outils sur le `Snapshot`, recherche dans la documentation, cache de prompt, budget. Voir [assistant.md](assistant.md) |
 
 ### Données embarquées
 

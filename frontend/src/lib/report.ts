@@ -59,6 +59,7 @@ export interface Shell {
   window: string;
   sources: string;
   compute: string;
+  ask?: boolean;    // the assistant answers on this server
 }
 
 /** The JSON of a <script type="application/json"> element; the fallback when absent or unfilled. */

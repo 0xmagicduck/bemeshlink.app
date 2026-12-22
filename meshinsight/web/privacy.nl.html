@@ -23,7 +23,7 @@
     <li><a href="#feedback">Ideeën en bugs</a></li>
     <li><a href="#scan">Straatscan</a></li>
     <li><a href="#bbs">BBS</a></li>
-    <li><a href="#recipients">Dienstverleners en doorgiften</a></li>
+{{assistant_toc}}    <li><a href="#recipients">Dienstverleners en doorgiften</a></li>
     <li><a href="#hosting">Hosting en back-ups</a></li>
     <li><a href="#rights">Uw rechten</a></li>
     <li><a href="#legal">Wettelijke vermeldingen</a></li>
@@ -134,13 +134,13 @@
 <h2 id="bbs">BBS</h2>
 <p>Het BBS (<code>bbs.bemeshlink.app</code>) publiceert op het web en via radio de berichten die het via radio ontvangt, na een bevestiging die waarschuwt dat de tekst openbaar wordt. De afzender wordt bewaard als de eerste 12 tekens van zijn publieke sleutel en wordt nooit getoond. Berichten: tot de beheerder ze verwijdert; concepten: 1 uur; vingerafdrukken tegen dubbels: 14 dagen; back-ups: de laatste 14. De logs bevatten geen tekst, sleutel of IP-adres. De enige cookie (<code>__Host-bbs</code>) dient voor de aanmelding van de beheerder. Rechtsgrond: toestemming (art. 6.1.a AVG), gegeven door de bevestiging.</p>
 
-<h2 id="recipients">Dienstverleners en doorgiften buiten de Europese Unie</h2>
+{{assistant}}<h2 id="recipients">Dienstverleners en doorgiften buiten de Europese Unie</h2>
 <ul>
   <li><strong>Cloudflare, Inc.</strong> (Verenigde Staten): geeft al het verkeer van de website, de API, de app, de MQTT-server en de foto-opslag door via een tunnel en beëindigt daar de HTTPS-versleuteling. Het ziet dus IP-adressen en volledige adressen van verzoeken.</li>
   <li><strong>Modal Labs, Inc.</strong> (Verenigde Staten): rekenwerk op afstand voor het aangeleerde radiomodel en de planner (verbindingsgeschiedenis met sleutels van nodes, posities, straatverbindingen uit wardriving) en 3D-reconstructie van scans (vervaagde kopieën en posities).</li>
   <li><strong>Rekenaars</strong>: machines van vrijwilligers krijgen alleen openbare gegevens. Taken met persoonsgegevens gaan alleen naar machines die de uitgever uitdrukkelijk als vertrouwd heeft aangeduid; de uitgever kan rekenmachines huren bij Vast.ai of DigitalOcean.</li>
   <li><strong>Hugging Face, Inc.</strong> (Verenigde Staten): host een dagelijkse openbare momentopname van de modelvalidatie, genomen uit <code>report.json</code>. Ze bevat totalen en het dekkingsraster, zonder sleutels van nodes. Momentopnamen van vóór 22 december 2026 bevatten nog de sleutels van ongeveer 700 repeaters, zolang ze niet herschreven zijn. De geschiedenis blijft bewaard.</li>
-  <li><strong>GitHub, Inc.</strong> (Verenigde Staten): host de broncode, de tickets en het vroegere adres van de site, dat hierheen doorverwijst, en voert de taak uit die de momentopname voor Hugging Face voorbereidt.</li>
+{{assistant_recipient}}  <li><strong>GitHub, Inc.</strong> (Verenigde Staten): host de broncode, de tickets en het vroegere adres van de site, dat hierheen doorverwijst, en voert de taak uit die de momentopname voor Hugging Face voorbereidt.</li>
   <li>Onafhankelijke ontvangers: de OpenStreetMap Foundation (reservetegels), de pushdiensten van browsers, MeshMapper als u het gebruikt.</li>
 </ul>
 <p>Waarborgen voor doorgiften buiten de Europese Unie: {{transfers}}.</p>

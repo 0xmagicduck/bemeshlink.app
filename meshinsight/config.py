@@ -53,6 +53,8 @@ DEFAULT_CONFIG = {
     # node rights (privacy.py): the "my node" page, and the erasures asked for there. A proven erasure hides the
     # node at once and waits erase_delay_days; nothing is ever deleted by itself unless erase_queue is true.
     "privacy": {"self_service": True, "erase_delay_days": 7.0, "erase_queue": False},
+    # questions answered by Claude and AI briefs (assistant/): off; see assistant.DEFAULTS and docs/assistant.md
+    "assistant": {"enabled": False},
     # privacy policy and legal notice (render.render_privacy): what only the site's owner knows, filled in once.
     # An empty value shows a visible "to be completed" marker on the page instead of inventing it.
     "legal": {

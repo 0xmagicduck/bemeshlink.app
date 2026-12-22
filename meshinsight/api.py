@@ -364,6 +364,11 @@ class RateLimiter:
             self._hits[client] = (start, count + cost)
             return 0
 
+    def sweep(self, now):
+        """Forget the addresses whose minute is over."""
+        with self._lock:
+            self._hits = {client: hit for client, hit in self._hits.items() if now - hit[0] < 60}
+
 
 def _integer(values, key, default, minimum, maximum):
     value = values.get(key, default)
@@ -712,12 +717,12 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
                 "alerts.json": "application/json", "report.json": "application/json", "dashboard.json": "application/json",
                 "dashboard.v2.json": "application/json",
                 "history.json": "application/json",
-                "packets.json": "application/json"}
+                "packets.json": "application/json", "insights-ai.json": "application/json"}
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None,
-          mynode=None, jobs=()):
+          mynode=None, assistant=None, jobs=()):
     """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
     from .alerts import STALE_AFTER
     from .mcp import MAX_BATCH, PROTOCOLS, process_request
@@ -863,7 +868,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return {"counts": [dict(row) for row in rows]}
 
             return {"report": probe(snapshot, published), "reception": probe(live_db, reception),
-                    "wardrive": probe(wardrive, uploads), "scans": probe(scan, scans)}
+                    "wardrive": probe(wardrive, uploads), "scans": probe(scan, scans),
+                    "assistant": probe(assistant, lambda: assistant.status())}
 
         def privacy_admin(self, body=None):
             """Hidden nodes and requests for the control room, or None on a server without a packet store."""
@@ -885,6 +891,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return True
             if mynode is not None and mynode.is_route(path):
                 mynode.serve(self, path, head)
+                return True
+            if assistant is not None and assistant.is_route(path):
+                assistant.serve(self, path, head)
                 return True
             return False
 

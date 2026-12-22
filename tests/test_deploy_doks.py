@@ -31,7 +31,7 @@ class DoksTests(unittest.TestCase):
     def test_restart_publishes_the_map_library_with_the_page(self):
         from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
-                patch('meshinsight.render.render', lambda report, path, lang='fr': path.write_text(lang)):
+                patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False: path.write_text(lang)):
             folder = runtime.site('be')
             folder.mkdir(parents=True)
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
