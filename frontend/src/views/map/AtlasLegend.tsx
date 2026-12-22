@@ -52,7 +52,7 @@ export function AtlasLegend({ report, state, ripples, codes = null }: { report: 
           ))}
         </ul>
         {(ripples || coverage || links || fragile) && (
-          <ul className={cn("mt-2 border-t border-[var(--rule)] pt-2", !counted && "max-xl:hidden")}>
+          <ul className={cn("mt-2 border-t border-[var(--rule)] pt-2", !counted && "max-[90rem]:hidden")}>
             {ripples && <li className={note}><i className="atlas-key-ripple" /><span>{tr("Ripples: relays in the last hour, faster when busier")}</span></li>}
             {coverage && (
               <li className={note}>

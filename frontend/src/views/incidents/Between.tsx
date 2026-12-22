@@ -11,6 +11,7 @@ import { List, ListRow } from "@/design/List";
 import { Empty } from "@/design/States";
 import { Section } from "@/design/ViewPage";
 import { Segmented } from "@/design/ui/toggle-group";
+import { useMark } from "./Incidents";
 import { Meter } from "./Stuck";
 
 type Scope = "unscoped" | "scoped";
@@ -26,6 +27,7 @@ export function reachOf(r: AreaReach, from: string, to: string, what: "text" | "
 
 export function Between({ report }: { report: Report }) {
   const { params, setParams, mode } = useRoute(), r = report.area_reach, expert = mode === "expert";
+  useMark(null);
   if (!r?.pairs.length) return <Empty title={tr("Nothing measured between provinces yet.")} />;
   const codes = Object.keys(r.areas), scope: Scope = params.scope === "scoped" ? "scoped" : "unscoped", what = expert && params.what === "all" ? "all" : "text";
   const from = params.area && codes.includes(params.area) ? params.area : codes.reduce((a, b) => (r.areas[b].sent > r.areas[a].sent ? b : a));
@@ -36,22 +38,23 @@ export function Between({ report }: { report: Report }) {
   return (
     <div className="grid gap-9">
       <div>
-        <div className="mb-4 flex flex-wrap items-center gap-2">
+        <p className="mb-4 text-sm">{tr("Do the messages of one province reach the others? One counts as arrived when at least one observer there received it.")}</p>
+        <div className="mb-6 flex flex-wrap items-center gap-2">
           <SelectField label={tr("Sent from")} value={from} onChange={(e) => setParams({ area: e.target.value })} className="w-full">
             {codes.map((c) => <option key={c} value={c}>{tr`From ${place(c)}`}</option>)}
           </SelectField>
           <Segmented label={tr("Region scope")} value={scope} onChange={(v) => setParams({ scope: v === "scoped" ? v : null })}
             options={[{ value: "unscoped", label: tr("Without region") }, { value: "scoped", label: tr("With a region") }]} />
           {expert && <Segmented label={tr("What was sent")} value={what} onChange={(v) => setParams({ what: v === "all" ? v : null })} options={[{ value: "text", label: tr("Messages") }, { value: "all", label: tr("Everything") }]} />}
+          <p className="w-full text-xs text-ink-2">{tr("A region scope keeps a message among the repeaters that carry that region.")}</p>
         </div>
-        <Section title={tr`Who hears ${place(from)}?`} aside={sent ? tr`${fmt(sent, 0)} sent in ${fmt(r.window_h, 0)} h` : undefined}>
-          <List label={tr`Who hears ${place(from)}?`}>
+        <Section title={tr("Where these messages arrive")} aside={sent ? tr`${fmt(sent, 0)} sent in ${fmt(r.window_h, 0)} h` : undefined}>
+          <List label={tr("Where these messages arrive")}>
             {rows.map(({ to, cell, why }) => (
               <ListRow key={to} title={to === from ? tr`${place(to)}, itself` : place(to)} trailing={cell ? <b className="inline-block min-w-12 text-base">{pct(cell.share)}</b> : undefined}
                 meta={cell ? <><Meter share={cell.share!} />{expert && <>{tr`${cell.heard} of ${cell.sent} heard`}{cell.ci95 && tr` · 95% range ${pct(cell.ci95[0])}–${pct(cell.ci95[1])}`}</>}</> : why} />
             ))}
           </List>
-          <p className="mt-3 text-sm text-ink-2">{tr("A message counts as heard when at least one observer of the province received it. A region scope keeps a message among the repeaters that carry that region.")}</p>
         </Section>
       </div>
       {expert && (

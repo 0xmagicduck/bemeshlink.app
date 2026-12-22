@@ -7,7 +7,7 @@ import { areaOf, causeText, checkText, followed, provinces, sharePage } from "@/
 import { nameOf, nodeOf, type Incident, type Problem, type Report, type UptimeWeek } from "@/lib/report";
 import type { Repeater } from "@/lib/relays";
 import { useRoute } from "@/app/route";
-import { Chips, FilterChip, SelectField } from "@/design/FilterBar";
+import { SelectField } from "@/design/FilterBar";
 import { Tag } from "@/design/List";
 import { Since } from "@/design/Since";
 import { Empty } from "@/design/States";
@@ -15,6 +15,7 @@ import { StatusMark } from "@/design/StatusMark";
 import { Section } from "@/design/ViewPage";
 import { Accordion, AccordionItem } from "@/design/ui/accordion";
 import { Button } from "@/design/ui/button";
+import { Segmented } from "@/design/ui/toggle-group";
 import type { Replay } from "@/views/replay/useReplay";
 import { hourName, outAt } from "@/views/replay/Week";
 import { Findings } from "./Findings";
@@ -22,6 +23,7 @@ import { useMark } from "./Incidents";
 
 const PAGE = 15;
 const fell = (i: Incident) => i.last ?? i.start;
+const known = (i: Incident) => followed(nodeOf(i.pk) as Repeater | undefined);
 const id = (i: Incident) => `${i.pk}:${i.start}`;
 
 /** Repeaters by name, each opening its record. */
@@ -42,7 +44,7 @@ const Point = ({ title, children }: { title: string; children: React.ReactNode }
   <div><dt className="text-xs font-semibold text-ink-2">{title}</dt><dd className="text-pretty">{children}</dd></div>
 );
 
-function Detail({ i, now }: { i: Incident; now: number }) {
+function Detail({ i }: { i: Incident }) {
   const { openNode, mode } = useRoute();
   const cut = i.impact.cut ?? [], n = i.impact.n_cut ?? 0, before = i.impact.relays_24h_before;
   const e = i.cause.evidence as { nodes?: string[]; observers?: string[] } | undefined, seen = e?.nodes ?? e?.observers;
@@ -68,12 +70,11 @@ function Detail({ i, now }: { i: Incident; now: number }) {
         <Button size="sm" className="max-lg:h-11" onClick={() => openNode(i.pk)}>{tr("Open its record")}</Button>
         <Button asChild size="sm" variant="quiet" className="max-lg:h-11"><a href={sharePage(i.pk)}>{tr("Page to share")}</a></Button>
       </div>
-      <span className="sr-only">{duration((i.end ?? now) - fell(i))}</span>
     </div>
   );
 }
 
-function Rows({ report, items, now, listed = items.length }: { report: Report; items: Incident[]; now: number; listed?: number }) {
+function Rows({ report, items, now, past, listed = items.length }: { report: Report; items: Incident[]; now: number; past?: boolean; listed?: number }) {
   const [shown, setShown] = useState(PAGE);
   return (
     <>
@@ -84,13 +85,13 @@ function Rows({ report, items, now, listed = items.length }: { report: Report; i
             <span className="flex items-start gap-3">
               <span className="mt-[3px] flex w-4 shrink-0 justify-center"><StatusMark status={i.end === null ? i.status : "up"} size={14} /></span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{nameOf(i.pk)} {n > 0 && <Tag>{n === 1 ? tr("cuts off 1") : tr`cuts off ${n}`}</Tag>}</span>
-                <span className="block text-xs text-ink-2">{area}{area && " · "}{i.end === null ? <>{tr("silent since")} <Since ts={fell(i)} now={now} /></> : <>{tr("heard again")} <Since ts={i.end} now={now} /></>}
+                <span className="block text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{nameOf(i.pk)} {n > 0 && <Tag>{n === 1 ? tr("cuts off 1") : tr`cuts off ${n}`}</Tag>}{!known(i) && <Tag>{tr("rarely heard")}</Tag>}</span>
+                <span className="block text-xs text-ink-2">{area}{area && " · "}{i.end === null ? <>{tr("silent since")} <Since ts={fell(i)} now={now} past={past} /></> : <>{tr("heard again")} <Since ts={i.end} now={now} /></>}
                   {i.cause.code !== "unknown" && <> · {tr("a possible cause")}</>}</span>
               </span>
               <span className="shrink-0 pt-px text-sm tabular-nums">{duration((i.end ?? now) - fell(i))}</span>
             </span>
-          }><Detail i={i} now={now} /></AccordionItem>
+          }><Detail i={i} /></AccordionItem>
         );
       })}
       {items.length > shown && <Button className="mt-3 max-lg:h-11" size="sm" onClick={() => setShown(shown + 40)}>{tr`Show ${Math.min(40, items.length - shown)} more of ${items.length - shown}`}</Button>}
@@ -126,7 +127,7 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
   const [open, setOpen] = useState("");
   const now = report.meta.generated, sec = report.incidents, at = replay.at;
   const area = params.area ?? "", state = params.state ?? "", rare = params.rare === "1";
-  const all = sec?.items ?? [], known = (i: Incident) => followed(nodeOf(i.pk) as Repeater | undefined);
+  const all = sec?.items ?? [];
   const here = all.filter((i) => !area || i.area === area);
   const seldom = here.filter((i) => i.end === null && !known(i));
   const live = here.filter((i) => i.end === null && (rare || known(i))).sort((a, b) => fell(b) - fell(a));
@@ -139,9 +140,8 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
   const count = !then || area ? then?.length ?? 0 : Math.max(total ?? 0, then.length);   // the report lists the main ones only
   const groups = (sec?.groups ?? []).filter((g) => (!area || g.area === area) && at === null);
   const item = all.find((i) => id(i) === open), group = groups.find((g) => `g${g.from}` === open);
-  useMark(item ? [item.pk, ...(item.impact.cut ?? [])] : group ? group.nodes : area ? (then ?? (state === "closed" ? ended : live)).map((i) => i.pk) : null);
+  useMark(item ? [item.pk, ...(item.impact.cut ?? [])] : group ? group.nodes : area ? (then ?? (state === "closed" ? ended : live)).map((i) => i.pk) : null, null, open + area);
   if (!sec) return <Empty title={tr("This report has no record of outages.")} />;
-  const toggle = (k: string) => setParams({ state: state === k ? null : k });
   return (
     <>
       <div className="mb-5 grid gap-2">
@@ -150,23 +150,22 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
           {provinces(report).map((code) => <option key={code} value={code}>{areaOf(report, code)}</option>)}
         </SelectField>
         {at === null && (
-          <Chips label={tr("State")}>
-            <FilterChip on={state !== "closed"} onToggle={() => toggle("closed")} count={live.length}>{tr("Under way")}</FilterChip>
-            <FilterChip on={state !== "open"} onToggle={() => toggle("open")} count={ended.length}>{tr("Ended")}</FilterChip>
-            {seldom.length > 0 && <FilterChip on={rare} onToggle={() => setParams({ rare: rare ? null : 1 })} count={seldom.length}>{tr("Rarely heard")}</FilterChip>}
-          </Chips>
+          <Segmented label={tr("State")} value={state || "all"} onChange={(v) => setParams({ state: v === "all" ? null : v })} className="flex max-w-full *:min-w-0 *:flex-auto *:px-1.5"
+            options={[{ value: "all", label: tr("All outages") }, { value: "open", label: <>{tr("Under way")} {live.length}</> }, { value: "closed", label: <>{tr("Ended")} {ended.length}</> }]} />
         )}
       </div>
       <Accordion type="single" collapsible value={open} onValueChange={setOpen}>
         {then ? (
-          <Section title={tr`Out on ${hourName(at!)}`} aside={dark ? undefined : tr`${count} outages`}>
-            {then.length && !dark ? <Rows key={area + at} report={report} items={then} now={at!} listed={count} /> : <Empty title={dark ? tr("Nothing was collected during this hour.") : tr("No outage on record at that hour.")} />}
+          <Section title={tr`Out on ${hourName(at!)}`} aside={dark ? undefined : count === 1 ? tr("One outage") : tr`${count} outages`}>
+            {then.length && !dark ? <Rows key={area + at} report={report} items={then} now={at!} past listed={count} /> : <Empty title={dark ? tr("Nothing was collected during this hour.") : tr("No outage on record at that hour.")} />}
           </Section>
         ) : <>
           {state !== "closed" && (
             <Section title={tr("Under way")} aside={tr("the latest to go silent first")}>
               {live.length ? <Rows key={area + rare} report={report} items={live} now={now} />
                 : <Empty good title={area ? tr`No followed repeater is out: ${areaOf(report, area)}` : tr("No followed repeater is out.")} />}
+              {seldom.length > 0 && <Button size="sm" variant="quiet" className="mt-2 -ml-3 max-lg:h-11" onClick={() => setParams({ rare: rare ? null : 1 })}>
+                {rare ? tr("Leave out the rarely heard") : tr`Also show the rarely heard (${seldom.length})`}</Button>}
             </Section>
           )}
           {groups.length > 0 && (

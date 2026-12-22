@@ -5,8 +5,8 @@ import { cn } from "@/design/cn";
 
 let owner: object | null = null;   // the leaving view fades out after the next one has set the map: it must not undo it
 
-export function Ground({ lead, rest, foot, past, wide, className }: {
-  lead: ReactNode; rest?: ReactNode; foot: ReactNode; /** The map shows an hour gone by. */ past: boolean; wide?: boolean; className?: string;
+export function Ground({ lead, rest, foot, past, wide, float, className }: {
+  lead: ReactNode; rest?: ReactNode; foot: ReactNode; /** The map shows an hour gone by. */ past: boolean; wide?: boolean; /** On a phone the foot sits on the map, a single button. */ float?: boolean; className?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null), base = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -17,7 +17,7 @@ export function Ground({ lead, rest, foot, past, wide, className }: {
       root.setProperty("--atlas-foot", desk ? `${base.current.offsetHeight}px` : "0px");
       root.setProperty("--atlas-top", desk ? "0px" : `${head.current.offsetHeight}px`);
       root.setProperty("--atlas-side", desk ? `${panel.current!.offsetWidth + 16}px` : "0px");
-      root.setProperty("--atlas-h", "max(17rem, 42dvh)");
+      root.setProperty("--atlas-h", wide ? "max(16rem, 32dvh)" : "max(17rem, 42dvh)");
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -29,7 +29,7 @@ export function Ground({ lead, rest, foot, past, wide, className }: {
     };
   }, []);
   return (
-    <div className="pointer-events-none max-lg:flex max-lg:flex-col lg:absolute lg:inset-0">
+    <div className={cn("pointer-events-none max-lg:relative max-lg:flex max-lg:flex-col lg:absolute lg:inset-0", past && "max-lg:pb-36")}>
       <div ref={panel} data-atlas-cover className={cn("pointer-events-auto max-lg:contents lg:absolute lg:top-4 lg:left-4 lg:z-[3] lg:max-h-[calc(100%-var(--atlas-foot,0px)-2rem)] lg:overflow-y-auto lg:overscroll-contain lg:rounded lg:border lg:border-ink lg:bg-surface",
         wide ? "lg:w-[25rem] min-[88rem]:w-[33rem]" : "lg:w-[24rem]", className)}>
         <div ref={head} className="pointer-events-auto order-1 border-b border-ink bg-surface p-5 lg:border-0">{lead}</div>
@@ -38,7 +38,8 @@ export function Ground({ lead, rest, foot, past, wide, className }: {
       <div aria-hidden className="relative order-2 h-[var(--atlas-h)] lg:absolute lg:inset-x-0 lg:top-0 lg:bottom-[var(--atlas-foot,0px)] lg:h-auto">
         {past && <i data-past className="absolute inset-0 z-[2] border-4 border-sun outline-1 -outline-offset-5 outline-ink" />}
       </div>
-      <div ref={base} data-atlas-cover className="pointer-events-auto relative z-[3] order-3 border-t border-ink bg-surface px-5 py-4 lg:absolute lg:inset-x-0 lg:bottom-0 lg:py-3">{foot}</div>
+      <div ref={base} data-atlas-cover={float && innerWidth < 1024 ? undefined : ""} className={cn("pointer-events-auto z-[3] order-3 lg:absolute lg:inset-x-0 lg:bottom-0 lg:border-t lg:border-ink lg:bg-surface lg:px-5 lg:py-3",
+        float ? "max-lg:absolute max-lg:top-[calc(var(--atlas-top)+.75rem)] max-lg:left-3" : "relative border-t border-ink bg-surface px-5 py-4")}>{foot}</div>
     </div>
   );
 }

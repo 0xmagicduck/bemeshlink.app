@@ -12,6 +12,9 @@ import { reachOf } from "./Between";
 import { Incidents } from "./Incidents";
 import { Weeks } from "./Outages";
 
+const map = vi.hoisted(() => ({ at: vi.fn(), highlight: vi.fn(), cut: vi.fn(), fit: vi.fn(), ready: { then: (go: () => void) => go() } }));
+vi.mock("@/views/map/Atlas", () => ({ useAtlas: () => ({ atlas: () => map }) }));
+
 const NOW = 1766053800, HOUR = 3600, LAST = NOW - (NOW % HOUR), T0 = LAST - 5 * HOUR;
 const incident = (pk: string, over: Partial<Incident>) => ({
   pk, area: "be-vov", last: NOW - 2 * HOUR, start: NOW - HOUR, end: null, status: "down", importance: 0.4,
@@ -48,19 +51,19 @@ const section = (name: string) => screen.getByRole("heading", { name }).closest(
 beforeEach(() => { resetHistory(); vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(history_())))); });
 afterEach(() => { vi.unstubAllGlobals(); setLanguage("en", {}); history.replaceState(null, "", "#"); });
 
-test("open outages come first, then the ended ones; the rarely heard wait behind their filter", async () => {
+test("open outages come first, then the ended ones; the rarely heard wait until asked for, and say so", async () => {
   show();
   const names = screen.getAllByRole("button", { name: /silent since|heard again/ }).map((b) => /Gent Noord|Leuven Oost|Back Again|Rarely Heard/.exec(b.textContent!)![0]);
   expect(names).toEqual(["Gent Noord", "Leuven Oost", "Back Again"]);
-  await userEvent.click(screen.getByRole("button", { name: /Rarely heard/ }));
-  expect(screen.getByRole("button", { name: /Rarely Heard.*silent since/ })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Also show the rarely heard (1)" }));
+  expect(screen.getByRole("button", { name: /Rarely Heard.*rarely heard.*silent since/ })).toBeInTheDocument();
   expect(location.hash).toContain("rare=1");
 });
 
 test("the province and the state are kept in the address and read from it", async () => {
   const { unmount } = show();
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Province" }), "be-vbr");
-  await userEvent.click(screen.getByRole("button", { name: /^Ended/ }));
+  await userEvent.click(screen.getByRole("radio", { name: "Under way 1" }));
   expect(location.hash).toBe("#incidents?area=be-vbr&state=open");
   unmount();
   show("#incidents?area=be-vbr&state=open");
@@ -101,6 +104,24 @@ test("a past hour lists the outages of that hour as they stood, and one button r
   await waitFor(() => expect(location.hash).toBe("#incidents"));
 });
 
+test("a link to an hour no longer kept says so instead of passing the present for it", async () => {
+  show(`#incidents?at=${T0 - 30 * HOUR}`);
+  expect(screen.getByRole("status")).toHaveTextContent(/is no longer kept.*The map shows the present/);
+  expect(screen.queryByText("You are looking at the past")).toBeNull();
+});
+
+test("the map frames the province, holds still while the hours pass, and shows the country without one", async () => {
+  map.fit.mockClear(); map.highlight.mockClear();
+  show(`#incidents?area=be-vbr&at=${T0 + 3 * HOUR}`);
+  await waitFor(() => expect(map.at).toHaveBeenCalledWith(expect.objectContaining({ ff66: "L" })));
+  await userEvent.click(screen.getByRole("button", { name: "One hour earlier" }));
+  await userEvent.click(screen.getByRole("button", { name: "One hour earlier" }));
+  expect(map.highlight.mock.calls.filter(([, o]) => o.fit)).toHaveLength(1);
+  expect(map.fit).not.toHaveBeenCalled();
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Province" }), "");
+  await waitFor(() => expect(map.fit).toHaveBeenCalled());
+});
+
 test("when the record cannot be fetched the map keeps the present and is not framed as the past", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
   const { container } = show(`#incidents?at=${T0 + 3 * HOUR}`);
@@ -115,7 +136,7 @@ test("an hour nobody collected is said unknown, not calm", () => {
   expect(screen.queryByRole("button", { name: /silent since/ })).toBeNull();
 });
 
-test("the replay runs from the first hour, slower with reduced motion, and stops at the last", async () => {
+test("the replay runs from the first hour, slower with reduced motion, and stops at the last whole one", async () => {
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: /reduced-motion/.test(q), media: q, addEventListener() {}, removeEventListener() {} }));
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
@@ -124,7 +145,7 @@ test("the replay runs from the first hour, slower with reduced motion, and stops
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(screen.getByText(`Out on ${hourName(T0)}`)).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
-    expect(screen.getByText(`Out on ${hourName(LAST)}`)).toBeInTheDocument();
+    expect(screen.getByText(`Out on ${hourName(LAST - HOUR)}`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
   } finally { vi.useRealTimers(); }
 });
@@ -137,9 +158,9 @@ test("the state of an hour: letters by repeater, old silences in lower case, the
   expect(stateAt(history_(), T0 + 4 * HOUR).codes.ff66).toBeUndefined();   // "." is unknown
 });
 
-test("the strip hatches an hour without packets, except the current one", () => {
+test("the strip hatches an hour without packets, and leaves the hour under way to the present", () => {
   const { hours, peak } = weekHours(report());
-  expect(hours.map((h) => h.value)).toEqual([0.5, 0.5, null, 1, 0.5, 1]);
+  expect(hours.map((h) => h.value)).toEqual([0.5, 0.5, null, 1, 0.5]);
   expect(peak).toBe(3);
 });
 

@@ -83,6 +83,9 @@ def _home_sentence(report, tr, lang):
     parts = [fill("{0} of {1} followed repeaters are up.", _figure(up, lang), _figure(total, lang)),
              tr("None is out.") if not out else tr("One is out.") if len(out) == 1
              else fill("{0} are out, {1} of them for less than a day.", len(out), fresh) if fresh else fill("{0} are out.", len(out))]
+    doubt = (total or 0) - (up or 0) - len(out)          # neither up nor out: the three add up to the total
+    if doubt > 0:
+        parts.append(tr("One is uncertain.") if doubt == 1 else fill("{0} are uncertain.", doubt))
     if "traffic_low" in s.get("reasons", ()):
         parts.append(fill("Relayed traffic is at {0} of its usual level.", _percent(s["flow_ratio"], lang)))
     if "low_score" in s.get("reasons", ()):

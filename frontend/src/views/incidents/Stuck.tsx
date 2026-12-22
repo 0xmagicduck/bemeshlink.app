@@ -27,7 +27,7 @@ export function Stuck({ report, replay }: { report: Report; replay: Replay }) {
   const { openNode, mode } = useRoute();
   const [open, setOpen] = useState(""), [every, setEvery] = useState(false);
   const b = report.bottlenecks, single = b?.single ?? [], expert = mode === "expert";
-  useMark([...(b?.busy ?? []), ...single].map((x) => x.pk), open || null, false);
+  useMark([...(b?.busy ?? []), ...single].map((x) => x.pk), open || null);
   if (!b) return <Empty title={tr("This report does not say where the network gets stuck.")} />;
   const busy = every || expert ? b.busy : b.busy.slice(0, 5), c = b.channel;
   const areas = Object.entries(c.areas).sort((x, y) => (y[1].load ?? -1) - (x[1].load ?? -1)), most = Math.max(0.01, ...areas.map(([, a]) => a.load ?? 0));
@@ -43,7 +43,8 @@ export function Stuck({ report, replay }: { report: Report; replay: Replay }) {
             ))}
           </List>
           {b.busy.length > busy.length && <Button size="sm" className="mt-3 max-lg:h-11" onClick={() => setEvery(true)}>{tr`Show all ${b.busy.length}`}</Button>}
-          <p className="mt-3 text-sm text-ink-2">{tr("Past the limit, a repeater may no longer transmit.")} {tr("If it is yours:")} {checkText("lower_traffic")}</p>
+          <p className="mt-3 text-sm text-ink-2">{tr("Past the limit, a repeater may no longer transmit.")}</p>
+          <dl className="mt-2 text-sm"><dt className="text-xs font-semibold text-ink-2">{tr("If it is yours")}</dt><dd>{checkText("lower_traffic")}</dd></dl>
         </> : <Empty good title={tr("No repeater comes close to the limit.")} />}
       </Section>
       <Section title={tr("Held by one repeater")} aside={tr("If it stops, those behind it lose the only path seen in 7 days.")}>

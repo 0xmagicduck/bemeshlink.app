@@ -16,16 +16,17 @@ import type { Replay } from "./useReplay";
 
 export const hourName = (ts: number) => new Date(ts * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-/** The followed repeaters out at a past hour; null when nobody collected it (the current hour has no traffic yet). */
+/** The followed repeaters out at a past hour; null when nobody collected it. */
 export function outAt(w: NonNullable<Report["hours"]>, ts: number): number | null {
   const i = (ts - w.t0) / 3600;
-  return i < w.out.length - 1 && w.packets[i] === null ? null : w.out[i] ?? null;
+  return w.packets[i] === null ? null : w.out[i] ?? null;
 }
 
+/** The whole hours only: the one under way is the present, which the page tells to the minute. */
 export function weekHours(report: Report): { hours: StripHour[]; peak: number } {
   const w = report.hours;
   if (!w) return { hours: [], peak: -1 };
-  const most = Math.max(1, ...w.out.map((v) => v ?? 0)), seen = w.out.map((_, i) => outAt(w, w.t0 + i * 3600));
+  const seen = w.out.slice(0, -1).map((_, i) => outAt(w, w.t0 + i * 3600)), most = Math.max(1, ...seen.map((v) => v ?? 0));
   return {
     peak: seen.reduce<number>((p, v, i) => (v !== null && v > (seen[p] ?? 0) ? i : p), -1),
     hours: seen.map((v, i) => ({
@@ -51,22 +52,26 @@ export function Week({ report, replay, fold, children }: { report: Report; repla
     <div className="grid gap-4 lg:min-h-36">{ready ? <p className="text-sm text-ink-2">{tr("The record of the week is not in this report.")}</p> : <SectionsNote />}{children}</div>
   );
   return (
-    <section aria-label={tr("The last 7 days")} className="grid gap-x-6 gap-y-4 min-[74rem]:grid-cols-[11rem_minmax(0,1fr)] min-[88rem]:grid-cols-[11rem_minmax(0,1fr)_15rem]">
-      <div className={cn("flex items-center self-start gap-x-4 gap-y-2 max-[74rem]:flex-wrap min-[74rem]:flex-col min-[74rem]:items-stretch", past && "-mx-3 rounded bg-slab p-3 text-on-slab min-[74rem]:-my-1 min-[74rem]:py-2")}>
-        <div className="min-w-0 max-[74rem]:flex-1">
+    <section aria-label={tr("The last 7 days")} className={cn("grid gap-x-6 gap-y-4 min-[74rem]:grid-cols-[11rem_minmax(0,1fr)]", children && "min-[90rem]:grid-cols-[11rem_minmax(0,1fr)_16rem]")}>
+      {fold && !past && <Button size="touch" className="bg-surface px-3 max-[359px]:px-2 max-[359px]:text-xs lg:hidden" onClick={replay.toggle}><Play size={16} aria-hidden />{tr("Replay the week")}</Button>}
+      {/* on a phone the player stays at hand, whatever the reader scrolls to */}
+      <div className={cn("flex items-center self-start gap-x-4 gap-y-2 max-[74rem]:flex-wrap min-[74rem]:flex-col min-[74rem]:items-stretch", fold && !past && "max-lg:hidden",
+        past && "-mx-3 rounded bg-slab p-3 text-on-slab max-lg:fixed max-lg:inset-x-2 max-lg:bottom-[calc(4rem+env(safe-area-inset-bottom)+var(--bubble,0px))] max-lg:z-20 max-lg:mx-0 max-lg:border max-lg:border-sun max-lg:py-2 sm:max-lg:right-auto sm:max-lg:w-[26rem] min-[74rem]:-my-1 min-[74rem]:py-2")}>
+        <div className={cn("min-w-0 max-[74rem]:flex-1", past && "max-lg:flex max-lg:basis-full max-lg:flex-wrap max-lg:items-baseline max-lg:justify-between max-lg:gap-x-3")}>
           <h2 className={cn("text-xs font-semibold", past ? "text-on-slab" : "text-ink-2")} role={past ? "status" : undefined}>{past ? tr("You are looking at the past") : tr("The last 7 days")}</h2>
-          <p className="type-title text-base leading-snug tabular-nums">{past ? hourName(at) : tr("When was it unwell?")}</p>
+          <p className={cn("type-title text-base leading-snug tabular-nums", past && "whitespace-nowrap max-lg:text-sm")}>{past ? hourName(at) : tr("When was it unwell?")}</p>
         </div>
-        <div className="flex items-center gap-1.5 max-sm:order-3 max-sm:w-full">
+        <div className={cn("flex items-center gap-1.5", !past && "max-sm:order-3 max-sm:w-full")}>
           {step(-1, tr("One hour earlier"), ChevronLeft)}
           <Button variant={variant} size="touch" className="px-3 max-sm:flex-1 lg:h-9 lg:flex-1" onClick={replay.toggle}>
-            {playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}{playing ? tr("Pause") : past ? tr("Play") : tr("Replay")}
+            {playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}<span className={past ? "max-lg:sr-only" : undefined}>{playing ? tr("Pause") : past ? tr("Play") : tr("Replay")}</span>
           </Button>
           {step(1, tr("One hour later"), ChevronRight, replay.atEnd)}
         </div>
-        {past && <Button variant="solid" size="touch" className="lg:h-9" onClick={() => replay.pick(null)}>{tr("Back to now")}</Button>}
+        {past && <Button variant="solid" size="touch" className="max-lg:ml-auto max-[359px]:px-2.5 lg:h-9" onClick={() => replay.pick(null)}>{tr("Back to now")}</Button>}
       </div>
       <div className={cn("min-w-0", fold && !past && "max-lg:hidden")}>
+        {replay.gone !== null && <p role="status" className="mb-2 text-sm">{tr`The hour of this link, ${hourName(replay.gone)}, is no longer kept: only the last 7 days are. The map shows the present.`}</p>}
         <TimeStrip label={tr("Followed repeaters out, hour by hour")} hours={hours} breaks={breaks} selected={at} onPick={replay.pick}
           rest={peak < 0 ? undefined : tr`Followed repeaters out, hour by hour. At most ${report.hours!.out[peak]}, ${hourName(hours[peak].ts)}.`} />
         {past && replay.file === FAILED && <LoadFailed retry={replay.retry} />}

@@ -32,7 +32,7 @@ export function stateAt(file: HistoryFile, at: number): Past {
 export function useReplay(report: Report) {
   const { params, setParams } = useRoute();
   const week = report.hours, atlas = useAtlas(), calm = useCalm();
-  const first = week?.t0 ?? 0, last = first + ((week?.out.length ?? 0) - 1) * HOUR;
+  const first = week?.t0 ?? 0, last = first + ((week?.out.length ?? 0) - 2) * HOUR;   // the hour under way is the present
   const [at, setAt] = useState<number | null>(() => Number(params.at) || null);
   const [playing, setPlaying] = useState(false);
   const [file, setFile] = useState<HistoryFile | null | undefined | Failed>(undefined);
@@ -65,6 +65,8 @@ export function useReplay(report: Report) {
 
   return {
     at: hour, past, file, playing,
+    /** The hour a link asked for, when it is too old to be kept. */
+    gone: at !== null && week && at < first ? at : null,
     pick: useCallback((ts: number | null) => { setAt(ts); if (ts === null) setPlaying(false); }, []),
     step: (by: number) => { setPlaying(false); setAt(Math.min(last, Math.max(first, (hour ?? last) + by * HOUR))); },
     toggle: () => { if (!playing && (hour === null || hour >= last)) setAt(first); setPlaying(!playing); },

@@ -59,15 +59,24 @@ export const checkText = (action: ActionCode) => ({
 export const sharePage = (pk: string) => ({ fr: "/relais/", nl: "/repeater/", en: "/relay/" })[language()] + pk;
 export const statusPage = () => ({ fr: "/statut", nl: "/toestand", en: "/status" })[language()];
 
+/** How many are out, and how many of them are news. */
+export function outLine(report: Report) {
+  const out = followedOut(report), fresh = out.filter((n) => report.meta.generated - silentSince(n) < 86400).length;
+  return !out.length ? tr("None is out.") : out.length === 1 ? tr("One is out.")
+    : fresh ? tr`${out.length} are out, ${fresh} of them for less than a day.` : tr`${out.length} are out.`;
+}
+
 /** Why the light has its colour, beyond the count of repeaters: one sentence each. */
 export function sentence(report: Report) {
-  const s = report.summary, out = followedOut(report), fresh = out.filter((n) => report.meta.generated - silentSince(n) < 86400).length;
+  const s = report.summary;
   if (!s) return "";
   const reasons = (s.reasons || []) as string[];
+  const total = (s.repeaters_followed ?? s.repeaters_in_service) as number, up = (s.repeaters_followed_up ?? s.repeaters_up) as number;
+  const doubt = total - up - followedOut(report).length;   // so that the three add up
   return [
-    tr`${fmt(s.repeaters_followed_up as number ?? s.repeaters_up, 0)} of ${fmt(s.repeaters_followed as number ?? s.repeaters_in_service, 0)} followed repeaters are up.`,
-    !out.length ? tr("None is out.") : out.length === 1 ? tr("One is out.")
-      : fresh ? tr`${out.length} are out, ${fresh} of them for less than a day.` : tr`${out.length} are out.`,
+    tr`${fmt(up, 0)} of ${fmt(total, 0)} followed repeaters are up.`,
+    outLine(report),
+    doubt > 0 && (doubt === 1 ? tr("One is uncertain.") : tr`${doubt} are uncertain.`),
     reasons.includes("traffic_low") && tr`Relayed traffic is at ${pct(s.flow_ratio as number)} of its usual level.`,
     reasons.includes("low_score") && tr("The health score is unusually low."),
   ].filter(Boolean).join(" ");
