@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from . import database
 from .api import APIError, json_bytes
+from .belgium import REGIONS
 
 STALE_AFTER = 7200
 PUSH_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com",
@@ -66,10 +67,14 @@ def alert_snapshot(report):
                        "fr": f"L’état du réseau se dégrade : {now['value']:g}/100, habituellement {drop['baseline']:g}.",
                        "en": f"The state of the mesh is dropping: {now['value']:g}/100, usually {drop['baseline']:g}.",
                        "nl": f"De toestand van de mesh verslechtert: {now['value']:g}/100, gewoonlijk {drop['baseline']:g}."})
-    for i in report.get("insights") or ():
-        if i.get("kind") == "area_traffic_low":
-            alerts.append({"id": "flow:" + ",".join(sorted(i["areas"])), "view": "regions", "fr": i["title_fr"] + ".",
-                           "en": i["title"] + ".", "nl": i["title_nl"] + "."})
+    # one alert per province: a joint one would be told again each time another province joins or leaves
+    for code, v in (report.get("traffic", {}).get("areas") or {}).items():
+        if v["low"]:
+            name, share = REGIONS[code], f"{v['ratio'] * 100:.0f}"
+            alerts.append({"id": "flow:" + code, "view": "regions",
+                           "fr": f"Trafic à {share} % de son niveau habituel · {name['fr']}.",
+                           "en": f"Traffic in {name['en']} is at {share}% of its usual level.",
+                           "nl": f"Verkeer op {share}% van het gewone niveau · {name['nl']}."})
     # an area's score below its usual level by more than its noise (health.alarm, set by persist)
     for code, area in (report.get("areas") or {}).items():
         if drop := area.get("alert"):

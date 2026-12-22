@@ -119,6 +119,16 @@ class TestHistoryLiveness(unittest.TestCase):
                 p = [lv["p_alive"] for lv in self.follow(events, events[-1] + 1800, 75)]
                 self.assertTrue(all(b <= a + 1e-4 for a, b in zip(p, p[1:])), p)
 
+    def test_an_outage_of_a_repeater_without_history_does_not_turn_into_advert_only(self):
+        """Heard for a few hours only, then silent: once its last packet left the window it went from
+        down to "advert only", and the outage left the list with nothing heard."""
+        events = [NOW - 5 * 86400 + 900 + 120 * i for i in range(120)]           # four busy hours
+        rows = self.follow(events, events[-1] + 1800, 96)
+        down = [i for i, lv in enumerate(rows) if lv["status"] == "down"]
+        self.assertGreater(len(down), 15)
+        self.assertEqual({lv["status"] for lv in rows[down[0]:24]}, {"down"})    # to 72 h of silence
+        self.assertEqual(rows[-1]["status"], "retired")
+
     def test_last_sign_of_life_stays_exact_after_it_left_the_window(self):
         events = [NOW - 20 * 86400 + h * 3600 + 777 for h in range(0, 14 * 24, 2)]
         rows = self.follow(events, events[-1] + 1800, 60)

@@ -1078,6 +1078,11 @@ class Analyzer:
                     # silent for the whole window: judge the silence against the stored history
                     # instead of dropping the repeater to idle/retired after one day
                     p, basis, per_s = p_after(self.data_now - last, 0.0), "packets", 0.0
+                elif (before and before[2] is not None and before[2] < 0.5 and abs(before[0] - last) < 1.0
+                      and self.data_now - last <= 72 * 3600):
+                    # too little history to judge by, but already found down in this same silence:
+                    # its last packet leaving the window is no sign of life
+                    p, basis, hist = before[2], "packets", None
                 elif adv_age is not None and adv_age <= 50:
                     p, basis = 0.6, "advert-only"
                 elif adv_age is not None and adv_age <= 72:
@@ -1118,7 +1123,9 @@ class Analyzer:
             }
         if main:
             self.persist_out["last_heard"] = {"rules": HI.RULES, "nodes": {
-                pk: [round(lv["last"], 1), lv["since_basis"], round(lv["p_alive"], 4), lv["last_relay"]]
+                # only an estimate is worth keeping: an advert-only default says nothing of a silence
+                pk: [round(lv["last"], 1), lv["since_basis"],
+                     round(lv["p_alive"], 4) if lv["basis"] == "packets" else None, lv["last_relay"]]
                 for pk, lv in out.items() if lv["last"] is not None}}
         return out
 

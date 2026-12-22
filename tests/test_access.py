@@ -448,11 +448,14 @@ class TestPublishedAccess(unittest.TestCase):
     def test_a_falling_state_and_a_quiet_province_alert(self):
         value = self.outages()
         value["score"].update(now={"value": 61.5}, alert={"baseline": 88.0, "threshold": 4.0})
-        value["insights"] = [{"kind": "area_traffic_low", "areas": ["be-wlg"], "title": "Traffic in Liège is at 20% of its usual level",
-                              "title_fr": "Trafic à 20 % · Liège", "title_nl": "Verkeer op 20% · Luik"}]
+        value["traffic"] = {"areas": {"be-wlg": {"ratio": 0.2, "low": True}, "be-wna": {"ratio": 0.3, "low": True},
+                                      "be-bru": {"ratio": 0.3, "low": False}, "be-wlx": {"ratio": None, "low": False}}}
         alerts = {a["id"]: a for a in alert_snapshot(value)["alerts"]}
         self.assertEqual(alerts["score-now"]["en"], "The state of the mesh is dropping: 61.5/100, usually 88.")
-        self.assertEqual((alerts["flow:be-wlg"]["view"], alerts["flow:be-wlg"]["nl"]), ("regions", "Verkeer op 20% · Luik."))
+        # one id per province, so a second one going quiet does not tell the first again
+        self.assertEqual({i for i in alerts if i.startswith("flow:")}, {"flow:be-wlg", "flow:be-wna"})
+        self.assertEqual((alerts["flow:be-wlg"]["view"], alerts["flow:be-wlg"]["en"], alerts["flow:be-wlg"]["nl"]),
+                         ("regions", "Traffic in Liège is at 20% of its usual level.", "Verkeer op 20% van het gewone niveau · Luik."))
 
     def test_alert_transitions_and_expired_subscription(self):
         state = alert_snapshot(report())
