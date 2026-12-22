@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from meshinsight import planner as P
 from meshinsight.population import DEFAULT, Population
@@ -154,6 +155,72 @@ class TestPlanner(unittest.TestCase):
         self.assertEqual(joined['evidence_edges'], [['b', 'q']])
         self.assertIn('q', joined['main'])
 
+    def test_joining_a_repeater_nobody_hears_relay_earns_nothing(self):
+        projection = P.Proj(*self.center)
+        nodes, adj = ring(projection, 2)
+        lat, lon = projection.ll(0.3, 0)
+        nodes["mute"] = dict(lat=lat, lon=lon, name="mute", tx=0, rx=0, region=True)
+        lat, lon = projection.ll(0, 40)
+        nodes["cut"] = dict(lat=lat, lon=lon, name="cut", tx=0, rx=0, region=True)
+        res = P.plan(self.model.copy(), nodes, adj, set(nodes), self.center, 6, {'grid_km': 1.5, 'margin_km': 0, 'spacing_km': 1})
+        self.assertEqual((res['unobserved'], res['base']['unobserved'], res['base']['region_alive']), (['mute'], 1, 10))
+        self.assertTrue(res['sites']['balanced'])
+        for s in res['sites']['balanced']:
+            self.assertLess(s['joined_main'], 0.5)            # "cut", at the very end of its range
+        self.assertNotIn('mute', {u['pk'] for u in res['upgrades']})
+
+    def street_plan(self, town_km, **kw):
+        """A mesh in the west, one town ``town_km`` east, a 5 km grid."""
+        projection = P.Proj(*self.center)
+        nodes, adj = ring(projection, 1.5)
+        pop = Population({"scale": 1.0, "points": [[*projection.ll(town_km + a, b), 100] for a in (-.6, 0, .6) for b in (-2, 0, 2)]})
+        model = {**self.model, 'mu': 14, 'sigma_tx': 3.0}
+        kw = {"street": {"device": [-20.0, 1.5, 6.0], "clutter": None, "clutter_ref": None, "field": None}, **kw}
+        return P.plan(model, nodes, adj, set(nodes), self.center, 10, {'grid_km': 5, 'margin_km': 0, 'picks': 2}, population=pop,
+                      **kw), pop, nodes, model
+
+    def test_residents_are_counted_where_they_live_not_by_the_cell(self):
+        res, pop, nodes, model = self.street_plan(5.0)
+        self.assertEqual(res["residents_basis"], "points")
+        best = res["greedy"][0]
+        # the same count by hand: "Can I connect here?" with and without the repeater, given that it joins
+        from meshinsight.coverage import GH, Reach
+        pts = {k: (n["lat"], n["lon"], n["tx"], n["rx"]) for k, n in nodes.items()}
+        table = {"street": (-20.0, 1.5, 6.0)}
+        gain = 0.0
+        for z, w in GH[3]:
+            new = {**pts, "new": (best["lat"], best["lon"], 3 * z, 3 * z)}
+            a, b = (Reach(model, x, set(x), self.center, sigma_db=3.0, table=table) for x in (pts, new))
+            gain += w * sum(n * (b.probability(la, lo, quad=3)[0] - a.probability(la, lo, quad=3)[0]) for la, lo, n in pop.points)
+        self.assertGreater(best["p_connected"], 0.9)
+        self.assertAlmostEqual(best["coverage_people"], gain, delta=0.12 * gain)
+        self.assertLess(best["people_50"], 900)               # not the town because its cell crossed a half
+        self.assertEqual(res["greedy"][-1]["after"]["people_gained"], sum(g["coverage_people"] for g in res["greedy"]))
+
+    def test_a_site_is_placed_inside_its_cell_and_each_province_gets_one(self):
+        res, *_ = self.street_plan(6.0)
+        x, _ = P.Proj(*self.center).xy(res["sites"]["coverage"][0]["lat"], res["sites"]["coverage"][0]["lon"])
+        self.assertNotEqual(round(x, 2) % 5, 0)               # nearer the town than the 5 km lattice allows
+        self.assertEqual(len({p["area"] for p in res["provinces"]}), len(res["provinces"]))
+        self.assertIn("be-bru", {p["area"] for p in res["provinces"]})
+        with mock.patch("meshinsight.accel.backend", return_value=None):
+            pure, *_ = self.street_plan(6.0)
+        self.assertEqual(pure["sites"], res["sites"])
+
+    def test_a_province_site_stays_in_its_province(self):
+        from meshinsight.belgium import province
+        res, *_ = self.street_plan(-4.0)                      # a town across the border from its cell's centre
+        self.assertGreater(len(res["provinces"]), 1)
+        for s in res["provinces"]:
+            self.assertEqual(province(s["lat"], s["lon"]), s["area"])
+
+    def test_places_tried_inside_a_cell_leave_the_rest_of_the_plan_alone(self):
+        obs = {k: 0 for k in list(ring(P.Proj(*self.center), 1.5)[0])[:3]}
+        fine, coarse = (self.street_plan(6.0, obs_count=obs, observer_rx=-8.0, **kw)[0] for kw in ({}, {"street": None}))
+        self.assertTrue(coarse["observer_sites"] and coarse["upgrades"])
+        self.assertEqual(fine["observer_sites"], coarse["observer_sites"])     # on the grid, not at the places tried
+        self.assertEqual(fine["upgrades"], coarse["upgrades"])                 # grid residents over the grid's best
+
     def test_lattice_is_stratified_per_sector(self):
         pts = P.lattice(31)
         for s in range(P.SECTORS):
@@ -212,9 +279,11 @@ class TestJavaScriptParity(unittest.TestCase):
                     if d < 3.2 and rng.random() < 0.6:
                         adj.setdefault(u, set()).add(v)
                         adj.setdefault(v, set()).add(u)
-        region = {k for k in keys if nodes[k]["region"]}
+        lat, lon = projection.ll(1.0, 1.0)
+        nodes["n99"] = dict(lat=round(lat, 5), lon=round(lon, 5), name="mute", tx=3.0, rx=3.0, region=True)   # heard by nobody
+        region = {k for k in nodes if nodes[k]["region"]}
         model = {'ok': True, 'mu': -38.5, 'beta': -28.3, 'xbar': 1.456, 'c': -12.8, 'tau': 8.07, 'sigma_tx': 4.0,
-                 'omega': 2, 'block_a0': -2.48, 'block_a1': 1.0, 'nu': 4}
+                 'omega': 2, 'block_a0': -1.2, 'block_a1': 1.0, 'block_relay': -2.5, 'nu': 4}
         crowd = FakePopulation(lambda i, j: 400 + 300 * ((i * 7 + j * 3) % 5))
         grid = json.loads((Path(__file__).resolve().parent.parent / "meshinsight" / "brussels-eudem.json").read_text())
         terrain = Terrain({**grid, "elevation_m": [round(z) for z in grid["elevation_m"]]})   # as published
@@ -222,6 +291,7 @@ class TestJavaScriptParity(unittest.TestCase):
                      terrain=terrain, population=crowd, evidence=[("n03", "n11")])
         sites = res['sites']['balanced'] + res['sites']['coverage'] + res['sites']['resilience']
         self.assertTrue(sites)
+        self.assertIn("n99", res["unobserved"])
         harness = HARNESS + """
   const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const C = planContext(input.planner, input.edges);

@@ -985,7 +985,7 @@
   "Distance to nearest main-mesh repeater": "Afstand tot de dichtstbijzijnde repeater van de hoofdmesh",
   "Grid probabilities are spatially quantized. Counts are deduplicated by contributor, 100 m square and UTC day. Confidence intervals are descriptive; nearby probes can remain correlated.": "Rasterkansen zijn ruimtelijk gekwantiseerd. Tellingen zijn ontdubbeld per bijdrager, vak van 100 m en UTC-dag. Betrouwbaarheidsintervallen zijn beschrijvend; nabije probes kunnen gecorreleerd blijven.",
   "PDR is conditional on another observer witnessing the transmission and on receiver activity. Transmissions missed by every observer are unknown. Receiver redundancy does not imply independent paths.": "PDR is voorwaardelijk op een andere observer die de uitzending waarneemt en op ontvangeractiviteit. Uitzendingen die door elke observer gemist worden, zijn onbekend. Ontvangerredundantie betekent geen onafhankelijke paden.",
-  "Up to 200 links shown; the API exposes all links and emitter aggregates.": "Maximaal 200 verbindingen getoond; de API geeft alle verbindingen en zenderaggregaten.",
+  "Up to 200 links shown, the most packets missing for their distance first. The API has every link that delivered a packet or was expected to.": "Tot 200 verbindingen getoond, eerst die waar voor hun afstand de meeste pakketten ontbreken. De API geeft elke verbinding die een pakket afleverde of dat had moeten doen.",
   "Received SNR minus the configured spreading-factor threshold; successfully received packets only.": "Ontvangen SNR min de geconfigureerde spreading-factor-drempel; enkel succesvol ontvangen pakketten.",
   "Median margin": "Mediane marge",
   "Lower decile": "Onderste deciel",

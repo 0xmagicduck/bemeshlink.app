@@ -17,6 +17,7 @@ from meshinsight.analysis import Analyzer
 from meshinsight.api import APIError, Snapshot, openapi, reach_data
 from meshinsight.mcp import serve_stdio
 from meshinsight.planner import Proj
+from meshinsight.population import Population
 from meshinsight.radio import p_link
 from tests.test_scenarios import T_END, cfg, make_store
 from tests.js_models import HARNESS
@@ -122,6 +123,17 @@ class TestReach(unittest.TestCase):
         self.assertLess(west, CENTER[1])
         self.assertGreater(east, CENTER[1])
 
+    def test_residents_are_read_where_they_live_not_at_their_cell(self):
+        r = self.reach()
+        lat, lon = r.P.ll(2.4, 0.0)
+        pop = Population({"scale": 1.0, "points": [[lat, lon, 100], [*r.P.ll(-1.4, 0.3), 50]]})
+        g = r.grid(6.0, 4.0, backend=None, workers=1)
+        at = C.residents(r, pop, 6.0, 3, None, None, None, 1)
+        for p, (la, lo, _) in zip(at, pop.points):
+            self.assertEqual(p, r.probability(la, lo, "street", 3)[0])
+        self.assertEqual(C.people_share(g, pop, at=at)["people_expected"], round((100 * at[0] + 50 * at[1]) / 150, 3))
+        self.assertNotEqual(C.people_share(g, pop, at=at), C.people_share(g, pop))
+
     def test_the_street_device_follows_the_planner_offset(self):
         self.assertEqual(C.devices({"companion_offset_db": -12})["street"], (-12.0, 1.5, 6.0))
         self.assertEqual(C.devices({"companion_offset_db": -12})["window"], (-6.0, 6.0, 4.0))
@@ -147,6 +159,13 @@ class TestReachAccess(unittest.TestCase):
             C.reach_from_report(self.report, 51.6, 4.35)    # 80 km north
         with self.assertRaises(LookupError):
             C.reach_from_report({**self.report, "coverage": {"ok": False}}, *CENTER)
+
+    def test_a_country_wide_region_answers_everywhere_in_it(self):
+        self.report["meta"]["region"]["radius_km"] = 152
+        P = Proj(*CENTER)
+        self.assertEqual(C.reach_from_report(self.report, *P.ll(0, 100))["p"], 0.0)
+        with self.assertRaisesRegex(ValueError, "152 km"):
+            C.reach_from_report(self.report, *P.ll(0, 160))
 
     def test_api_route_validates_and_answers(self):
         self.assertIn("/api/v1/reach", openapi()["paths"])

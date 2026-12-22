@@ -14,11 +14,13 @@ const Phi = (z) => {
 const RM = {
   x: (M, d) => Math.log10(Math.max(d, 0.3)) - M.xbar,
   mean: (M, d, e = 0, b = 0) => M.mu + e + b + M.beta * RM.x(M, d),
-  open: (M, d) => (M.block_a0 === null || M.block_a0 === undefined ? 1 : 1 - logistic(M.block_a0 + M.block_a1 * RM.x(M, d))),
+  // relay: between two repeaters (radio.p_open's relay); older reports carry no block_relay
+  open: (M, d, relay = false) => (M.block_a0 === null || M.block_a0 === undefined ? 1
+    : 1 - logistic(M.block_a0 + M.block_a1 * RM.x(M, d) + (relay ? M.block_relay || 0 : 0))),
   // normal: the Gaussian core of the shadowing, for devices (radio.p_link's normal)
-  link: (M, d, e = 0, b = 0, loss = 0, normal = false) => {
+  link: (M, d, e = 0, b = 0, loss = 0, normal = false, relay = false) => {
     const z = (RM.mean(M, d, e, b) - M.c - loss) / M.tau;
-    return RM.open(M, d) * (normal ? Phi(z) : t4(z));
+    return RM.open(M, d, relay) * (normal ? Phi(z) : t4(z));
   },
 };
 function elevation(grid, lat, lon) {
@@ -122,18 +124,6 @@ const GH = {
 };
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const sectorOf = (dx, dy) => Math.floor((((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360 + 22.5) / 45) % 8;
-function rangeKm(M, eff, p, lo = 0.1, hi = 200) {
-  // as radio.range_km: bisection in log-distance
-  if (RM.link(M, lo, eff) < p) return 0;
-  if (RM.link(M, hi, eff) >= p) return hi;
-  let a = Math.log10(lo), b = Math.log10(hi);
-  for (let i = 0; i < 40; i++) {
-    const mid = 0.5 * (a + b);
-    if (RM.link(M, 10 ** mid, eff) >= p) a = mid;
-    else b = mid;
-  }
-  return 10 ** (0.5 * (a + b));
-}
 // the clutter grid of the coverage section, decoded once (clutter.py's Clutter)
 function clutterGrid(c) {
   if (!c) return null;
@@ -213,8 +203,8 @@ function reachContext(P, C) {
   const learned = C.learned && C.learned.applied ? C.learned : null;
   const field = C.field ? { step: C.field.step_km, cells: new Map(C.field.cells.map(([i, j, v]) => [`${i},${j}`, v])) } : null;
   return { M: learned ? { ...P.model, tau: learned.tau } : P.model, terrain: P.terrain, sigma: Math.max(0, C.sigma_db),
-    devices: C.devices, nodes, gr, cuts: new Map(), learned, field,
-    maxEff: (nodes.length ? Math.max(...nodes.map((n) => Math.max(n.tx, n.rx))) : 0) + (learned ? Math.max(0, learned.max_up) : 0),
+    devices: C.devices, nodes, gr, learned, field,
+    up: learned ? Math.max(0, learned.max_up) + Math.max(0, learned.device_shift || 0) : 0,
     clutter: clutterGrid(C.clutter) };
 }
 function reachOffset(R, lat, lon, device) {
@@ -226,14 +216,12 @@ function reachProbability(R, lat, lon, device, quad = 5, keep = 0) {
   const sigma = Math.hypot(R.sigma, R.devices[device].spread_db || 0);
   const nodesQ = sigma > 0 ? GH[quad] : GH[1];
   const x = (lon - R.gr.lon0) * R.gr.kx, y = (lat - R.gr.lat0) * R.gr.ky;
-  const eff = dev + nodesQ[nodesQ.length - 1][0] * sigma + R.maxEff;
-  if (!R.cuts.has(eff)) R.cuts.set(eff, rangeKm(R.M, eff, 0.002));
-  const cut = R.cuts.get(eff);
+  const eMax = dev + nodesQ[nodesQ.length - 1][0] * sigma + R.up;
   const top = nodesQ.map(() => new Float64Array(8));
   const best = [];
   for (const n of R.nodes) {
     const dx = n.x - x, dy = n.y - y, d = Math.hypot(dx, dy);
-    if (d > cut) continue;
+    if (RM.link(R.M, d, eMax, Math.min(n.tx, n.rx), 0, true) < 0.002) continue;      // as coverage.Reach.tops
     const raw = R.terrain ? terrainLossRaw(R.terrain, [lat, lon], [n.lat, n.lon], d, height, 15) : null;
     const loss = (raw || 0) - (R.learned ? learnedResidual(R, [lat, lon], n, d, height, raw) : 0);
     const s = sectorOf(dx, dy);
@@ -287,7 +275,8 @@ function planContext(P, liveEdges) {
   const link = (u, v) => { if (!adj.has(u)) adj.set(u, new Set()); if (!adj.has(v)) adj.set(v, new Set()); adj.get(u).add(v); adj.get(v).add(u); };
   liveEdges.forEach(([u, v]) => link(u, v));
   (P.evidence_edges || []).forEach(([u, v]) => link(u, v));
-  const region = new Set(P.region_alive);
+  const unobserved = new Set(P.unobserved || []);      // relaying where no observer listens: nothing to join
+  const region = new Set(P.region_alive.filter((pk) => !unobserved.has(pk)));
   const xy = (lat, lon) => [(lon - gr.lon0) * gr.kx, (lat - gr.lat0) * gr.ky];
   const nodes = Object.entries(P.nodes).map(([pk, n]) => ({ pk, lat: n[0], lon: n[1], tx: n[2], rx: n[3], region: !!n[4], xy: xy(n[0], n[1]) }));
   const tops = P.coverage.tops || [];
@@ -318,7 +307,7 @@ function planSite(C, lat, lon, off) {
   for (const n of C.nodes) {
     const dx = n.xy[0] - x, dy = n.xy[1] - y, d = Math.hypot(dx, dy);
     if (d > A.max_link_km) continue;
-    const po = RM.open(M, d);
+    const po = RM.open(M, d, true);
     let z = m0(d) + Math.min(n.tx, n.rx);
     if (pz(po, z + deltas[K - 1]) < 0.01) continue;      // planner.LINK_FLOOR
     if (C.terrain) z -= terrainLoss(C.terrain, site, [n.lat, n.lon], d);
@@ -461,4 +450,4 @@ function prefixSuggest(X, lat, lon, limit = 8) {
   return { all, oneByte: ranked.slice(0, limit), twoByte: pairs, counts };
 }
 
-export { t4, logistic, Phi, RM, elevation, terrainLossRaw, terrainLoss, components, cutVertices, minKey, resilience, GH, COMPASS, sectorOf, rangeKm, clutterGrid, clutterAt, clutterShift, gbdtPredict, learnedSector, learnedPath, STREET_GATE_M, learnedResidual, reachContext, reachOffset, reachProbability, reachAt, planLattice, planContext, planGain, planSite, haversineKm, linkP, prefixKernel, prefixKappa, prefixRisks, prefixTier, prefixCell, prefixSuggest };
+export { t4, logistic, Phi, RM, elevation, terrainLossRaw, terrainLoss, components, cutVertices, minKey, resilience, GH, COMPASS, sectorOf, clutterGrid, clutterAt, clutterShift, gbdtPredict, learnedSector, learnedPath, STREET_GATE_M, learnedResidual, reachContext, reachOffset, reachProbability, reachAt, planLattice, planContext, planGain, planSite, haversineKm, linkP, prefixKernel, prefixKappa, prefixRisks, prefixTier, prefixCell, prefixSuggest };

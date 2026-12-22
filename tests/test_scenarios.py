@@ -1,9 +1,11 @@
 """End-to-end scenarios on a synthetic mesh: the liveness model must catch a real
 outage and must NOT turn an observer outage into repeater outages."""
 import copy
+import json
 import math
 import os
 import random
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -118,6 +120,33 @@ class TestScenarios(unittest.TestCase):
         self.assertEqual(ac["succ"], 0)                         # C never does: it waits for B's
         self.assertGreater(ac["att"], 100)
         self.assertNotIn((PK["E"], PK["F"]), links)             # known only through F's own relay
+
+    def test_a_travelling_repeater_has_no_place_in_the_radio_model(self):
+        path = os.path.join(tempfile.mkdtemp(), "m.db")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        st = make_store(path)
+        self.addCleanup(st.close)
+        places = {"D": [(50.85, 4.42), (51.40, 4.42), (50.85, 4.42)],         # 60 km away and back
+                  "E": [(51.40, 4.46), (50.85, 4.46)]}                        # moved once, to its final place
+        for k, locs in places.items():
+            for i, (lat, lon) in enumerate(locs):
+                h, seen = f"{k}{i}", T_END - (5 - i) * 86400
+                st.conn.execute("INSERT INTO adverts(hash, pubkey, first_seen, claimed_ts, sig_ok) VALUES (?,?,?,?,1)", (h, PK[k], seen, seen))
+                st.conn.execute("INSERT INTO packets(hash, first_seen, raw_hex, fields_json) VALUES (?,?,'',?)",
+                                (h, seen, json.dumps({"lat": lat, "lon": lon})))
+        an = Analyzer(st, cfg(), now=T_END)
+        rep = an.run()
+        self.assertEqual({n["name"][-1]: n["position_status"] for n in rep["nodes"] if "position_status" in n}, {"D": "mobile"})
+        self.assertFalse([L for L in an.radio["links"] if PK["D"] in (L["tx"], L["rx"]) and L["d"] is not None])
+        self.assertNotIn(PK["D"], rep["planner"]["nodes"])
+        self.assertIn(PK["E"], rep["planner"]["nodes"])
+        node = next(n for n in rep["nodes"] if n["pk"] == PK["D"])
+        self.assertIsNone(node["area"])
+        self.assertEqual(node["status"], "up")
+        an.nodes[PK["E"]].lat = 51.40                                         # every neighbour 60 km away
+        an._distances.clear()
+        an.DOUBTFUL_LINKS = 1
+        self.assertEqual(an.position_status(an._topo).get(PK["E"]), "doubtful")
 
     def test_real_outage_is_detected(self):
         st, an, rep, n = self.run_case(dead_node="D", dead_from=T_END - 3 * 3600)
@@ -333,7 +362,7 @@ class TestScenarios(unittest.TestCase):
         self.assertEqual(curve, sorted(curve))
 
         def with_past(age):
-            st.put_state("rf_environment", {"t": T_END - age, "curve": [40.0] * 41})
+            st.put_state("rf_environment", {"version": radio.FIT_VERSION, "t": T_END - age, "curve": [40.0] * 41})
             return rf(Analyzer(st, cfg(), now=T_END).run())["value"]
         self.assertEqual(with_past(0), 40.0)                                    # the past runs all said 40
         self.assertAlmostEqual(with_past(7 * 86400), (40.0 + rf(rep)["value"]) / 2, delta=0.11)   # a week on, half of it

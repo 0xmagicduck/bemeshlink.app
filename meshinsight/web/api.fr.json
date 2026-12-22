@@ -90,7 +90,7 @@
   "Repeaters announced on the MeshCore map that no observer has identified (only with that source enabled)": "Répéteurs annoncés sur la carte MeshCore qu'aucun observateur n'a identifiés (seulement si cette source est activée)",
   "#BEmesh check: how far each Belgian repeater follows the community settings (path hash size, advert interval, scope, position, prefix), with the command to fix it": "Contrôle #BEmesh : écart de chaque répéteur belge aux réglages de la communauté (taille du hachage de chemin, intervalle des annonces, portée, position, préfixe), avec la commande pour le corriger",
   "Prospective coverage validation against future wardriving campaigns": "Validation prospective de la couverture sur de futures campagnes de terrain",
-  "Conditional multi-observer link and emitter PDR with intervals": "PDR conditionnel par liaison et émetteur avec intervalles",
+  "Conditional multi-observer link and emitter PDR with intervals: every link that delivered a packet or was expected to, never_decoded counts the others": "PDR conditionnel par liaison et émetteur avec intervalles : chaque lien qui a livré un paquet ou qui aurait dû en livrer, never_decoded compte les autres",
   "Measured median and lower-decile SNR margins per link": "Marges SNR médianes et déciles bas mesurés par liaison",
   "Observed flood airtime, relay overhead and per-band duty": "Temps d’antenne des inondations, surcoût des relais et duty-cycle par bande",
   "Strictly separate declared, measured and predicted map data": "Données cartographiques déclaré, mesuré et prédit strictement séparées",

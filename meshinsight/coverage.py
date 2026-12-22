@@ -10,8 +10,8 @@ the diffraction loss over the terrain taken at the device's height, p_link with 
 of the shadowing (radio.p_link's ``normal``: the Student-t tail is there for mis-resolved hops
 between repeaters, and would leave a few percent to every hopeless link of a device). delta is the
 device's own unknown effect (site, clutter, antenna) and is common to all of its links:
-delta ~ N(0, sigma^2), sigma^2 = sigma_tx^2 + s_dev^2, sigma_tx the radio model's spread of
-transmit effects and s_dev the device's local spread (6 dB in the street, where a step round the
+delta ~ N(0, sigma^2), sigma^2 = s_site^2 + s_dev^2, s_site the spread of a site nobody measured
+(planner.site_sigma_db) and s_dev the device's local spread (6 dB in the street, where a step round the
 corner changes everything, 4 dB at a window, none on a roof).
 
 The device's offset against an average (mostly rooftop) node is -20 dB in the street (1.5 m
@@ -68,8 +68,8 @@ GRID_NODATA = 255              # grid byte outside the region; 0..250 encode P(r
 RAW_GRID_CELLS = 20_000        # up to this many cells the grid is plain base64, beyond zlib-compressed
 MAP_STEPS_KM = (0.1, 0.125, 0.2, 0.25, 0.4, 0.5, 1.0, 2.0, 2.5, 4.0, 5.0, 10.0)
 # the finest map each engine draws: (cells at most, step at least, quadrature nodes)
-MAP_PROFILE = {"gpu": (1_500_000, 0.1, 5), "cpu": (40_000, 0.25, 3), "python": (20_000, None, 3)}
-MAX_DISTANCE_KM = 60.0         # the API refuses points farther than this from the region centre
+MAP_PROFILE = {"gpu": (1_500_000, 0.1, 5), "cpu": (400_000, 0.25, 3), "python": (20_000, None, 3)}
+MAX_DISTANCE_KM = 60.0         # the API refuses points farther than this, and outside the region, from its centre
 ADVICE = ("street_good", "street_likely", "window", "roof", "repeater")
 
 
@@ -131,6 +131,10 @@ class Reach:
         main = set(main)
         self.nodes = [(pk, *self.P.xy(n[0], n[1]), n[0], n[1], n[2], n[3]) for pk, n in nodes.items() if pk in main]
         self.max_eff = max((max(n[5], n[6]) for n in self.nodes), default=0.0) + self.learned.max_up
+
+    def _up(self) -> float:
+        """The most dB the learned layer can add to a device link."""
+        return self.learned.max_up + max(0.0, self.learned.shift) if self.learned.applied else 0.0
 
     def _cut(self, dev_db: float, z_max: float, sigma: float) -> float:
         """Beyond this distance no link reaches P_FLOOR, even at the best quadrature node."""
@@ -199,12 +203,23 @@ class Reach:
 
     def probability(self, lat: float, lon: float, device: str = "street", quad: int = 5, keep: int = 0):
         """P(reach), and with keep > 0 the repeaters most likely to answer: [(p, pk, d, dx, dy)]."""
+        top, nodes_q, best = self.tops(lat, lon, device, quad, keep)
+        p = min(1.0, max(0.0, sum(w * (1.0 - math.prod(1.0 - q for q in top[k])) for k, (_, w) in enumerate(nodes_q))))
+        if self.field is not None and device == "street":
+            p = self.field.apply(p, lat, lon)
+        best.sort(key=lambda t: -t[0])
+        return p, best[:keep]
+
+    def tops(self, lat: float, lon: float, device: str = "street", quad: int = 5, keep: int = 0):
+        """(best link per sector at each quadrature node, the nodes, the ``keep`` candidates). A
+        link that could not reach P_FLOOR over open ground at the best node is left out before its
+        terrain profile: most of the pairs within the longest range of the strongest repeater."""
         _, height, spread = self.table[device]
         dev = self.offset(lat, lon, device)
         sigma = math.hypot(self.sigma, spread)
         nodes_q = GH[quad] if sigma > 0 else GH[1]
         x, y = self.P.xy(lat, lon)
-        cut = self._cut(dev, nodes_q[-1][0], sigma)
+        e_max = dev + nodes_q[-1][0] * sigma + self._up()
         top = [[0.0] * SECTORS for _ in nodes_q]     # best link per sector, per quadrature node
         best = []
         m = self.model
@@ -212,7 +227,7 @@ class Reach:
             pk, vx, vy, vlat, vlon, tx, rx = node
             dx, dy = vx - x, vy - y
             d = math.hypot(dx, dy)
-            if d > cut:
+            if p_link(m, d, e_max, min(tx, rx), normal=True) < P_FLOOR:
                 continue
             loss = self.link_loss(lat, lon, node, d, height)
             sector = sector_of(dx, dy)
@@ -226,11 +241,7 @@ class Reach:
                 avg += w * p
             if keep and avg >= 0.005:
                 best.append((avg, pk, d, dx, dy))
-        p = min(1.0, max(0.0, sum(w * (1.0 - math.prod(1.0 - q for q in top[k])) for k, (_, w) in enumerate(nodes_q))))
-        if self.field is not None and device == "street":
-            p = self.field.apply(p, lat, lon)
-        best.sort(key=lambda t: -t[0])
-        return p, best[:keep]
+        return top, nodes_q, best
 
     def at(self, lat: float, lon: float, device: str = "street", keep: int = 3) -> dict:
         """Everything the "Can I connect here?" card shows, for one point."""
@@ -299,7 +310,9 @@ class Reach:
         else:
             # GPU work stays in one process. CPU array batches and the pure Python path
             # share the same ordered scheduler, without serialising models for every cell.
-            batches = [cells[i:i + 64] for i in range(0, len(cells), 64)]
+            # Arrays earn their set-up on larger batches (a fine national map takes half the time).
+            size = 64 if B is None else max(64, min(1024, len(cells) // (8 * count)))
+            batches = [cells[i:i + size] for i in range(0, len(cells), size)]
             state = (self, device, quad, B is not None, terrain, max_samples, {})
             values = [p for batch in ordered_map(_grid_batch, state, batches, workers=count,
                                                  chunksize=1, minimum=2) for p in batch]
@@ -354,12 +367,11 @@ def shift_grid(raw: bytes, logit: float) -> bytes:
     """The grid's bytes with every P moved by ``logit`` on the logit scale: what a change of the
     device offset does to the map. Over 150 residents' points of the national report of 18
     December 2026, 1.9 dB moved each logit by 0.36 (0.32 to 0.46), 0.003 off per point."""
-    def moved(b):
-        if b in (0, 250) or b > 250:
-            return b
-        p = b / 250
-        return round(250 / (1 + (1 - p) / p * math.exp(-logit)))
-    return raw.translate(bytes(moved(b) for b in range(256)))
+    return raw.translate(bytes(b if b > 250 else round(250 * shift_p(b / 250, logit)) for b in range(256)))
+
+
+def shift_p(p: float, logit: float) -> float:
+    return p if p <= 0 or p >= 1 else 1 / (1 + (1 - p) / p * math.exp(-logit))
 
 
 def inside_mask(grid: dict, rings) -> bytearray:
@@ -380,7 +392,7 @@ def inside_mask(grid: dict, rings) -> bytearray:
     return mask
 
 
-def inside_share(grid: dict, rings, population=None) -> dict | None:
+def inside_share(grid: dict, rings, population=None, at=None) -> dict | None:
     """The grid's shares restricted to the cells inside ``rings`` (inside_mask): the headline
     coverage of a Belgian area, rather than of the disc around it that the grid spans. With a
     population.Population, also the share of the residents there: ``people_50`` / ``people_80``
@@ -396,18 +408,20 @@ def inside_share(grid: dict, rings, population=None) -> dict | None:
     out = {"share_50": share(0.5), "share_80": share(0.8), "expected_km2": round(sum(values) * step * step, 1),
            "area_km2": round(len(values) * step * step, 1)}
     if population is not None:
-        out.update(people_share(grid, population, mask, raw) or {})
+        out.update(people_share(grid, population, mask, raw, at) or {})
     return out
 
 
-def people_share(grid: dict, population, mask=None, raw=None) -> dict | None:
+def people_share(grid: dict, population, mask=None, raw=None, at=None) -> dict | None:
     """Residents (population.Population points) by the P of the grid cell they fall in, over the
-    cells with a value (and inside ``mask`` when given); None when no resident lands there."""
+    cells with a value (and inside ``mask`` when given); None when no resident lands there.
+    ``at``: P at each population point itself (residents), read instead of the cell's: a street
+    link changes within the hundreds of metres that one cell of the map spans."""
     raw = raw if raw is not None else grid_bytes(grid)
     n = grid["size"]
     (south, west), (north, east) = grid["bounds"]
     total = at50 = at80 = expected = 0.0
-    for lat, lon, people in population.points:
+    for n_point, (lat, lon, people) in enumerate(population.points):
         r = int((north - lat) / (north - south) * n)
         c = int((lon - west) / (east - west) * n)
         if not (0 <= r < n and 0 <= c < n):
@@ -415,7 +429,7 @@ def people_share(grid: dict, population, mask=None, raw=None) -> dict | None:
         k = r * n + c
         if raw[k] == GRID_NODATA or (mask is not None and not mask[k]):
             continue
-        p = raw[k] / 250
+        p = raw[k] / 250 if at is None or at[n_point] is None else at[n_point]
         total += people
         expected += people * p
         at50 += people if p >= 0.5 else 0.0
@@ -424,6 +438,15 @@ def people_share(grid: dict, population, mask=None, raw=None) -> dict | None:
         return None
     return {"people_50": round(at50 / total, 3), "people_80": round(at80 / total, 3),
             "people_expected": round(expected / total, 3), "residents": round(total)}
+
+
+def residents(reach: Reach, population, radius_km: float, quad: int, terrain, max_samples, backend, workers) -> list:
+    """P(reach) in the street at every population point of the region's disc (None outside)."""
+    out = [None] * len(population.points)
+    cells = [(k, lat, lon) for k, (lat, lon, _) in enumerate(population.points) if math.hypot(*reach.P.xy(lat, lon)) <= radius_km]
+    for (k, _, _), p in zip(cells, reach.grid_values(cells, "street", quad, terrain, max_samples, backend, workers)):
+        out[k] = p
+    return out
 
 
 def map_step(radius_km: float, base_km: float, engine: str, cfg: dict | None = None) -> tuple[float, int]:
@@ -452,10 +475,11 @@ def decode_grid(grid: dict) -> list[list[float | None]]:
 def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: dict | None = None,
           names: dict | None = None, clutter: Clutter | None = None, learned: dict | None = None,
           field: dict | None = None, terrain_map: Terrain | None = None, workers: int | None = None,
-          experiment=None, distribute=None) -> dict:
+          experiment=None, distribute=None, population=None) -> dict:
     """The report's coverage section, from the planner's published inputs. With an array backend
     the map is finer (map_step) and, given ``terrain_map``, drawn on that terrain (the Belgian
-    landscape at full resolution) rather than on the report's own crop."""
+    landscape at full resolution) rather than on the report's own crop. With ``population`` too,
+    ``_residents`` carries P at each population point, for people_share: not for the report."""
     if not plan.get("ok"):
         return {"ok": False, "reason": plan.get("reason", "radio model unavailable")}
     cfg = cfg or {}
@@ -485,8 +509,10 @@ def build(plan: dict, main, center, radius_km: float, *, sigma_db: float, cfg: d
     if terrain_map is not None and B is not None:
         grid["terrain"] = {"step_km": terrain_map.data.get("step_km"), "max_samples": terrain_map.max_samples,
                            "dataset": terrain_map.data.get("dataset")}
+    people = residents(reach, population, radius_km, quad, terrain_map, terrain_map.max_samples if terrain_map is not None else None,
+                       B, workers) if population is not None and B is not None else None
     return {
-        "ok": True, "sigma_db": round(reach.sigma, 2), "quadrature": {"point": 5, "grid": quad},
+        "ok": True, "_residents": people, "sigma_db": round(reach.sigma, 2), "quadrature": {"point": 5, "grid": quad},
         "devices": {k: {"db": v[0], "height_m": v[1], "spread_db": v[2]} for k, v in table.items()},
         "clutter": clutter_section(clutter, ref),
         "learned": learned,
@@ -546,8 +572,9 @@ def reach_from_report(report: dict, lat: float, lon: float, device: str = "stree
     reach = Reach(plan["model"], plan["nodes"], cov["main"], (reg["lat"], reg["lon"]), sigma_db=cov["sigma_db"],
                   terrain=terrain if terrain is not None else from_report(plan), table=table, names=names,
                   clutter=clutter, clutter_ref=ref, learned=cov.get("learned"), field=cov.get("field"))
-    if math.hypot(*reach.P.xy(lat, lon)) > MAX_DISTANCE_KM:
-        raise ValueError(f"point more than {MAX_DISTANCE_KM:g} km from the region centre")
+    limit = max(MAX_DISTANCE_KM, float(reg.get("radius_km") or 0.0))
+    if math.hypot(*reach.P.xy(lat, lon)) > limit:
+        raise ValueError(f"point more than {limit:g} km from the region centre")
     return reach.at(lat, lon, device)
 
 

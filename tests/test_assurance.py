@@ -16,6 +16,25 @@ class TestAssurance(unittest.TestCase):
         self.assertIsNone(metrics(rows[:1])['auc'])
         self.assertIsNone(metrics([])['brier'])
 
+    def test_a_constant_forecast_has_no_skill(self):
+        rows = [{'p': .7, 'y': int(k < 7), 'w': 1} for k in range(10)]
+        m = metrics(rows)
+        self.assertAlmostEqual(m['skill'], 0)
+        self.assertAlmostEqual(m['brier_reference'], .21)
+        self.assertGreater(metrics([{**r, 'p': .9 if r['y'] else .2} for r in rows])['skill'], 0)
+        self.assertIsNone(metrics(rows[:3])['skill'])          # one outcome only: no reference
+        self.assertIsNone(metrics([])['skill'])
+
+    def test_delivery_keeps_what_delivered_and_what_should_have(self):
+        model = {'ok': True, 'mu': 6., 'beta': -28., 'xbar': 0., 'c': -10., 'tau': 4., 'omega': 2., 'block_a0': None, 'nu': 4,
+                 'tx': {}, 'rx': {}, 'rho': {}}
+        L = lambda rx, d, k, **kw: {'tx': 'a', 'rx': rx, 'd': d, 'att': 10, 'succ': k, **kw}
+        d = delivery([L('far', 100, 0), L('lucky', 100, 1), L('good', 1, 8), L('deaf', 1, 0, kinds={'relay'})], model)
+        self.assertEqual([l['rx'] for l in d['links']], ['deaf', 'good', 'lucky'])      # most packets missing first
+        self.assertEqual((d['never_decoded'], d['links'][0]['kind'], d['links'][1]['kind']), (1, 'relay', 'observer'))
+        self.assertEqual(d['emitters'][0]['receivers'], 4)                              # emitters still count every pair
+        self.assertEqual(d['emitters'][0]['receiver_opportunities'], 40)
+
     def test_delivery_never_turns_decoded_only_samples_into_pdr(self):
         d = delivery([{'tx': 'a', 'rx': 'b', 'att': None, 'succ': None},
                       {'tx': 'a', 'rx': 'c', 'att': 10, 'succ': 7}])
@@ -57,6 +76,27 @@ class TestAssurance(unittest.TestCase):
         self.assertEqual(again['overall']['n'], 1)
         json.dumps(again, allow_nan=False)
         self.assertNotIn('contributor', json.dumps(again))
+
+    def test_the_forecast_is_also_scored_at_the_probe_itself(self):
+        from meshinsight.coverage import DEVICES, Reach
+        now = 1760000000
+        grid = {'size': 3, 'step_km': 1, **encode_grid(bytes([200] * 9), 3)}
+        model = {'mu': 6., 'beta': -28., 'xbar': 0., 'c': -10., 'tau': 4., 'block_a0': None, 'block_a1': None, 'nu': 4}
+        report = {'meta': {'region': {'lat': 50.85, 'lon': 4.35, 'radius_km': 2}},
+                  'coverage': {'ok': True, 'grid': grid, 'main': ['a'], 'sigma_db': 4.,
+                               'devices': {k: {'db': v[0], 'height_m': v[1], 'spread_db': v[2]} for k, v in DEVICES.items()}},
+                  'planner': {'model': model, 'nodes': {'a': [50.85, 4.35, 0, 0]}}}
+        _, state = temporal(report, [], None, now)
+        state = json.loads(json.dumps(state))
+        report['planner'] = {'model': {**model, 'mu': -40.}, 'nodes': {'a': [50.85, 4.35, 0, 0]}}     # today's model is not asked
+        sample = {'type': 'TX', 'ts': now + 1, 'ok': 1, 'lat': 50.855, 'lon': 4.35, 'contributor': 'tester', 'radio_freq': None}
+        out, state = temporal(report, [sample], state, now + 2)
+        p = Reach(model, {'a': [50.85, 4.35, 0, 0]}, ['a'], (50.85, 4.35), sigma_db=4.).probability(50.855, 4.35)[0]
+        self.assertAlmostEqual(out['point']['brier'], (1 - p) ** 2)
+        self.assertAlmostEqual(out['point']['grid']['brier'], .04)
+        del state['rows'][0]['p_point']                        # a row scored before 2.72 stays in the map's series
+        out, _ = temporal(report, [], state, now + 3)
+        self.assertEqual((out['overall']['n'], out['point']['n']), (1, 0))
 
     def test_late_upload_uses_the_forecast_before_emission(self):
         now = 1760000000

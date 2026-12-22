@@ -52,6 +52,7 @@ import random
 import statistics
 from collections import defaultdict
 
+FIT_VERSION = 2                 # of what earlier fits leave in the store (warm start, RF curve): 2, since fits converge
 SQRT2 = math.sqrt(2.0)
 INV_SQRT2PI = 1.0 / math.sqrt(2.0 * math.pi)
 ND = statistics.NormalDist()
@@ -71,6 +72,7 @@ BETA_RANGE = (-60.0, -15.0)     # distance slope, dB per decade: path-loss expon
                                 # outdoor 868 MHz link loses less than 15 dB per decade; on a
                                 # handful of links the fit could otherwise land on a flat law
 BLOCK_PRIOR_VAR = 2.5 ** 2       # prior variance of the blockage logits a0, a1
+RHO_PRIOR = 20.0                # expected decodes worth the typical receiver's availability
 T_ROUNDS = 2                    # link posterior / t weight rounds per E-step
 NOISE_FIGURE_DB = 6.0           # SX126x / SX127x receiver noise figure, roughly
 MAX_PAIR_KM = 60.0              # never-decoded pairs farther apart than this are not modelled
@@ -671,17 +673,19 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
                     num[rx[i]] += g_ * L["succ"]
                     den[rx[i]] += g_ * L["att"] * pr
         fb = _clip(statistics.median([num[r] / den[r] for r in den if den[r] >= 20] or [0.8]), 0.2, 0.98)
-        rho_rx = {r: _clip(num[r] / den[r], 0.2, 0.98) if den.get(r, 0) >= 20 else fb for r in rx_idx}
+        # shrunk towards the typical receiver by 20 packets, never switched at 20: a small receiver
+        # crossing a hard threshold on alternate steps kept the fit in a limit cycle
+        rho_rx = {r: _clip((num.get(r, 0.0) + RHO_PRIOR * fb) / (den.get(r, 0.0) + RHO_PRIOR), 0.2, 0.98) for r in rx_idx}
         return {"mu": mu, "beta": beta, "tau": tau, "a0": a0, "a1": a1, "a2": a2, "e": dict(e), "b": dict(b), "rho": rho_rx}
 
     def pack(P):
-        return ([P["mu"], P["beta"], math.log(P["tau"]), P["a0"], P["a1"]]
+        return ([P["mu"], P["beta"], math.log(P["tau"]), P["a0"], P["a1"], P.get("a2", 0.0)]
                 + [P["e"].get(k, 0.0) for k in tx_keys] + [P["b"].get(k, 0.0) for k in rx_keys])
 
     def unpack(vec, Q):
-        return {"a2": Q.get("a2", 0.0), "mu": vec[0], "beta": _clip(vec[1], *BETA_RANGE), "tau": _clip(math.exp(_clip(vec[2], -5, 5)), 1.0, 15.0),
-                "a0": _clip(vec[3], -30.0, 30.0), "a1": _clip(vec[4], 0.0, 30.0),
-                "e": dict(zip(tx_keys, vec[5:5 + nt])), "b": dict(zip(rx_keys, vec[5 + nt:])), "rho": Q["rho"]}
+        return {"mu": vec[0], "beta": _clip(vec[1], *BETA_RANGE), "tau": _clip(math.exp(_clip(vec[2], -5, 5)), 1.0, 15.0),
+                "a0": _clip(vec[3], -30.0, 30.0), "a1": _clip(vec[4], 0.0, 30.0), "a2": _clip(vec[5], -30.0, 30.0),
+                "e": dict(zip(tx_keys, vec[6:6 + nt])), "b": dict(zip(rx_keys, vec[6 + nt:])), "rho": Q["rho"]}
 
     def head(P):
         return (P["mu"], P["beta"], P["tau"], P["a0"], P["a1"])
@@ -845,7 +849,7 @@ def refit_without_rx(model: dict, rx: str, sweeps: int = 4) -> dict | None:
     left = defaultdict(int)
     for i in idx:
         left[design.tx[i]] += st["measured"][i]
-    return {**{k: model[k] for k in ("xbar", "c", "tau", "omega", "block_a0", "block_a1")},
+    return {**{k: model[k] for k in ("xbar", "c", "tau", "omega", "block_a0", "block_a1", "block_relay")},
             "ok": True, "mu": mu, "beta": beta, "rx": {k: v for k, v in b.items() if k != rx},
             "tx": {k: v for k, v in e.items() if left.get(k)}, "tx_measured": {k: n for k, n in left.items() if n}}
 
@@ -891,46 +895,49 @@ def p_open(model: dict, d_km: float | None, relay: bool = False) -> float:
 
 
 def p_link(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0,
-           normal: bool = False) -> float:
+           normal: bool = False, relay: bool = False) -> float:
     """Probability that a link never measured works: open, and its typical SNR clears the decode
     threshold over the unknown shadowing: (1 - pi(d)) T4((m - c) / tau), T4 the Student-t CDF.
 
     ``normal``: use the Gaussian core of the shadowing, Phi((m - c) / tau), instead. The Student-t
     tail is there for mis-resolved hops between repeaters; for a device that was never heard it
-    leaves a few percent to every hopeless link, and those long shots add up over directions."""
+    leaves a few percent to every hopeless link, and those long shots add up over directions.
+    ``relay``: between two repeaters (p_open)."""
     z = (mean_snr(model, d_km, tx_eff, rx_eff) - model["c"] - terrain_loss_db) / model["tau"]
-    return p_open(model, d_km) * (Phi(z) if normal else t4_cdf(z))
+    return p_open(model, d_km, relay) * (Phi(z) if normal else t4_cdf(z))
 
 
 _FADING_GRID = tuple(ND.inv_cdf((i + 0.5) / 32) for i in range(32))
 
 
-def p_packet(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0) -> float:
+def p_packet(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0,
+             relay: bool = False) -> float:
     """Expected share of packets decoded (blockage, shadowing and fading all unknown)."""
     m = mean_snr(model, d_km, tx_eff, rx_eff) - model["c"] - terrain_loss_db
     # Marginalize normal packet fading over the Student-t link shadowing.
-    return p_open(model, d_km) * statistics.fmean(
+    return p_open(model, d_km, relay) * statistics.fmean(
         t4_cdf((m + z * model["omega"]) / model["tau"]) for z in _FADING_GRID
     )
 
 
-def range_km(model: dict, tx_eff: float = 0.0, rx_eff: float = 0.0, p: float = 0.5, lo: float = 0.1, hi: float = 200.0):
+def range_km(model: dict, tx_eff: float = 0.0, rx_eff: float = 0.0, p: float = 0.5, lo: float = 0.1, hi: float = 200.0,
+             relay: bool = False):
     """Distance at which p_link falls to p (bisection in log-distance; p_link only falls with
-    distance). Cached on the summed effect, which is all it depends on."""
+    distance). Cached on the summed effect and the blockage level, which is all it depends on."""
     cache = model.setdefault("_range_cache", {})
-    key = (tx_eff + rx_eff, p, lo, hi)
+    key = (tx_eff + rx_eff, p, lo, hi, relay)
     r = cache.get(key)
     if r is None:
         eff = tx_eff + rx_eff
-        if p_link(model, lo, eff) < p:
+        if p_link(model, lo, eff, relay=relay) < p:
             r = 0.0
-        elif p_link(model, hi, eff) >= p:
+        elif p_link(model, hi, eff, relay=relay) >= p:
             r = hi
         else:
             a, b_ = math.log10(lo), math.log10(hi)
             for _ in range(40):
                 mid = 0.5 * (a + b_)
-                if p_link(model, 10 ** mid, eff) >= p:
+                if p_link(model, 10 ** mid, eff, relay=relay) >= p:
                     a = mid
                 else:
                     b_ = mid
@@ -957,6 +964,13 @@ def _interpolate(curve, probability):
     return curve[-1][1]
 
 
+def expected_share(model: dict, L: dict) -> float:
+    """Packets a link this long between these two nodes usually decodes, as a share of its attempts."""
+    return model["rho"].get(L["rx"], 0.8) * p_packet(
+        model, L.get("d"), model["tx"].get(L["tx"], 0.0), model["rx"].get(L["rx"], 0.0),
+        terrain_loss_db=L.get("terrain_loss_db") or 0.0, relay="relay" in (L.get("kinds") or ()))
+
+
 def calibration(model: dict, links: list[dict], bins: int = 10) -> list[dict]:
     """Compare fitted and calibrated packet rates, with the calibration cross-fitted by transmitter.
 
@@ -971,7 +985,7 @@ def calibration(model: dict, links: list[dict], bins: int = 10) -> list[dict]:
     for L in links:
         if not L.get("att") or not model.get("eta", {}).get((L["tx"], L["rx"])):
             continue
-        p = model["rho"].get(L["rx"], 0.8) * p_packet(model, L.get("d"), model["tx"].get(L["tx"], 0.0), model["rx"].get(L["rx"], 0.0), terrain_loss_db=L.get("terrain_loss_db") or 0.0)
+        p = expected_share(model, L)
         fold = int.from_bytes(hashlib.blake2s(L["tx"].encode(), digest_size=2).digest(), "big") % folds
         bucket = groups[fold][min(int(p * 50), 49)]
         n = L["att"]

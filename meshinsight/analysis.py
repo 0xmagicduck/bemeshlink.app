@@ -198,7 +198,8 @@ class Analyzer:
         # {observer: {source: its last reception there}} over the window: who supplies whom
         self.observer_sources: dict[str, dict[str, float]] = defaultdict(dict)
         for oid, source, last in self.store.sources_since(self.t0):
-            self.observer_sources[oid][source] = last
+            if oid not in self.hidden:
+                self.observer_sources[oid][source] = last
         # observers that are also nodes but unknown to the directory: add them (they are repeaters/rooms)
         for oid, o in self.observers.items():
             if oid not in self.nodes and len(oid) == 64:
@@ -425,6 +426,49 @@ class Analyzer:
             la, lb = self.loc_of(a), self.loc_of(b)
             self._distances[key] = haversine_km(*la, *lb) if la and lb else None
         return self._distances[key]
+
+    MOVE_KM = 2.0              # two declared positions farther apart than this are a move, not a correction
+    MOVE_DAYS = 30.0
+    misplaced: dict = {}       # position_status, known after the topology
+    DOUBTFUL_KM = 30.0         # every one of its links (DOUBTFUL_LINKS at least) longer than this: misplaced
+    DOUBTFUL_LINKS = 5
+
+    def position_status(self, topo) -> dict[str, str]:
+        """{pk: "mobile" | "doubtful"}: the relays whose declared position the radio model must not
+        use. Mobile: at least two moves in MOVE_DAYS of signed adverts (one is a repeater put in
+        its final place: 27 of the 31 that moved in the export of 18 December 2026). Doubtful: no
+        close neighbour at all. One travelling repeater left 65 km from its last advert took the
+        largest transmit effect of the country (+24 dB) and carried the coverage of a province."""
+        rows = self.store.conn.execute(
+            "SELECT a.pubkey, p.fields_json FROM adverts a JOIN packets p ON p.hash = a.hash "
+            "WHERE a.first_seen >= ? AND a.first_seen <= ? AND (a.sig_ok IS NULL OR a.sig_ok = 1) "
+            "ORDER BY a.pubkey, a.first_seen, a.hash", (self.now - self.MOVE_DAYS * 86400, self.now + 300))
+        last, moves = {}, Counter()
+        for pk, text in rows:
+            n = self.nodes.get(pk)
+            if n is None or n.adv_type not in (2, 3, None):
+                continue
+            f = json.loads(text) if text else {}
+            loc = (f.get("lat"), f.get("lon"))
+            if None in loc or not LOC.valid_location(loc):
+                continue
+            if pk in last and haversine_km(*last[pk], *loc) > self.MOVE_KM:
+                moves[pk] += 1
+            last[pk] = loc
+        out = {pk: "mobile" for pk, k in moves.items() if k >= 2}
+        for pk, vs in topo["live_adj"].items():
+            ds = [d for v in vs if (d := self.dist(pk, v)) is not None]
+            if len(ds) >= self.DOUBTFUL_LINKS and min(ds) > self.DOUBTFUL_KM:
+                out.setdefault(pk, "doubtful")
+        return out
+
+    def model_loc_of(self, pk: str | None):
+        """loc_of for the radio model and what rests on it (planner, coverage, areas): None for a
+        relay that is not where it says (position_status)."""
+        return None if pk in self.misplaced else self.loc_of(pk)
+
+    def model_dist(self, a: str | None, b: str | None):
+        return None if a in self.misplaced or b in self.misplaced else self.dist(a, b)
 
     def localize(self):
         opts = {**LOC.DEFAULTS, **self.cfg.get("localization", {})}
@@ -1361,11 +1405,12 @@ class Analyzer:
         if self._rf_past is None:
             keep, past, curve = 0.0, None, [fresh(e) for e in self.RF_EFFECTS]
             state = self.store.get_state("rf_environment")
-            if isinstance(state, dict) and isinstance(state.get("t"), (int, float)) and state["t"] <= self.now \
+            if isinstance(state, dict) and state.get("version") == RM.FIT_VERSION \
+                    and isinstance(state.get("t"), (int, float)) and state["t"] <= self.now \
                     and len(state.get("curve") or ()) == len(curve):
                 keep, past = 0.5 ** ((self.now - state["t"]) / self.RF_ENVIRONMENT_S), state["curve"]
                 curve = [keep * a + (1.0 - keep) * b for a, b in zip(past, curve)]
-            self.persist_out["rf_environment"] = {"t": self.now, "curve": curve}
+            self.persist_out["rf_environment"] = {"version": RM.FIT_VERSION, "t": self.now, "curve": curve}
             self._rf_past = keep, past
         return self._rf_past
 
@@ -1378,6 +1423,7 @@ class Analyzer:
     # ----------------------------------------------------------- radio model
     DUP_SHARE = 0.05      # observers with more duplicate receptions than this log every copy they hear
     RADIO_ANCHOR_S = 86400  # a cold radio fit re-anchors the warm starts at least once a day
+    EXPONENT_DAYS = 14    # daily cold fits whose path-loss exponents give the published range
     SCATTER_MAX = 2500    # links drawn in the radio-model scatter
 
     def radio_model(self):
@@ -1391,16 +1437,26 @@ class Analyzer:
         # between blockage and a steep slope (blockage logit -2.48 to -2.79 over 60 runs on
         # unchanged data, every run "converged"), so the parameters depended on the run history.
         anchor = self.store.get_state("radio_anchor")
-        init = None
-        if isinstance(anchor, dict) and isinstance(anchor.get("t"), (int, float)) \
-                and 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
-            init = anchor.get("state")
-        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
+        init, exponents = None, []
+        if isinstance(anchor, dict) and anchor.get("version") == RM.FIT_VERSION and isinstance(anchor.get("t"), (int, float)):
+            exponents = anchor.get("exponents") or []
+            if 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
+                init = anchor.get("state")
+        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 8.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
                        init=init, keep_state=True, bw_khz=self.bw, workers=self.cfg.get("workers"))
         if model.get("compute"):
             self.compute["radio"] = model["compute"]
-        if not model.get("warm_start") and model.get("ok"):
-            self.persist_out["radio_anchor"] = {"t": self.now, "state": RM.export_state(model)}
+        if model.get("ok") and not model["converged"]:
+            print(f"[radio] fit stopped after {model['iterations']} evaluations without converging "
+                  f"(last change {model['last_change']:.1f} times the tolerance)", file=sys.stderr)
+        elif model.get("ok") and not model["warm_start"]:
+            # an unfinished fit would seed every warm start of the day
+            exponents = [*exponents, [self.now, round(model["path_loss_exponent"], 3)]][-self.EXPONENT_DAYS:]
+            self.persist_out["radio_anchor"] = {"version": RM.FIT_VERSION, "t": self.now, "state": RM.export_state(model),
+                                                "exponents": exponents}
+        if len(exponents) >= self.EXPONENT_DAYS // 2:
+            # how far the daily fits disagree: exponent_ci holds the rest of the model fixed and covers little of it
+            model["exponent_range"] = [min(e for _, e in exponents), max(e for _, e in exponents)]
         self.radio = {"model": model, **R}
 
     def receiver_calibration(self):
@@ -1450,7 +1506,7 @@ class Analyzer:
                     pairs[o] += 1
                     multi[o] += k > 1
         dup = {o: multi[o] / n for o, n in pairs.items() if n}
-        counting = {o for o, sh in dup.items() if sh >= self.DUP_SHARE and pairs[o] >= 300 and self.loc_of(o)}
+        counting = {o for o, sh in dup.items() if sh >= self.DUP_SHARE and pairs[o] >= 300 and self.model_loc_of(o)}
         RL = RM.RadioLinks()
         RL.censor_rx = set(counting)
         relay = bool(rc.get("relay_links", True))
@@ -1460,10 +1516,10 @@ class Analyzer:
             v = cache.get(tx)
             if v is None:
                 v = cache[tx] = {}
-                if self.loc_of(tx):
+                if self.model_loc_of(tx):
                     for o in counting:
                         if o != tx:
-                            d = self.dist(tx, o)
+                            d = self.model_dist(tx, o)
                             if d is not None and d <= pair_km:
                                 v[o] = d
             return v
@@ -1490,11 +1546,11 @@ class Analyzer:
             if relay:
                 # hops with a single candidate only: the resolver ranks the others by distance,
                 # and links chosen that way would teach the radio model its own prior
-                sure = {key: r[0] if r[0] and r[2] == 1 and self.loc_of(r[0]) else None for key, r in tree.items()}
-                decoded, missed = RM.tree_attempts(sure, seen, origin if origin and self.loc_of(origin) else None)
+                sure = {key: r[0] if r[0] and r[2] == 1 and self.model_loc_of(r[0]) else None for key, r in tree.items()}
+                decoded, missed = RM.tree_attempts(sure, seen, origin if origin and self.model_loc_of(origin) else None)
                 for ok, pairs_ in ((True, decoded), (False, missed)):
                     for a, b in pairs_:
-                        RL.relay(a, b, ok, self.dist(a, b))
+                        RL.relay(a, b, ok, self.model_dist(a, b))
             if not wit:
                 continue
             interval = int(p["obs"][0][1] // 600)
@@ -1514,7 +1570,7 @@ class Analyzer:
                     heard.add(o)
                     if RM.valid_snr(snr):
                         v, cens = RM.true_snr(snr, rssi, cal.get(o), sat)
-                        RL.add(pk, o, v, cens, "obs", self.dist(pk, o))
+                        RL.add(pk, o, v, cens, "obs", self.model_dist(pk, o))
                 eligible = active.get(interval)
                 candidates = cands(pk)
                 if eligible and candidates:
@@ -1531,7 +1587,7 @@ class Analyzer:
         for tx, rx, snr, kind in self.rep_samples:
             if RM.valid_snr(snr):
                 v, cens = RM.true_snr(snr, None, None, sat)
-                RL.add(tx, rx, v, cens, kind, self.dist(tx, rx))
+                RL.add(tx, rx, v, cens, kind, self.model_dist(tx, rx))
         links = RL.links(pair_km)
         self._link_terrain(links)
         return {"links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
@@ -1546,13 +1602,13 @@ class Analyzer:
             E = Engine(B, self.terrain_links)
             for rx_height in (OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M):
                 todo = [L for L in links if LR.link_rx_height(L["kinds"]) == rx_height]
-                ok = [L for L in todo if L.get("d") is not None and self.loc_of(L["tx"]) and self.loc_of(L["rx"])]
+                ok = [L for L in todo if L.get("d") is not None and self.model_loc_of(L["tx"]) and self.model_loc_of(L["rx"])]
                 for L in todo:
                     L["terrain_loss_db"] = None
                 if not ok:
                     continue
-                a = [self.loc_of(L["tx"]) for L in ok]
-                b = [self.loc_of(L["rx"]) for L in ok]
+                a = [self.model_loc_of(L["tx"]) for L in ok]
+                b = [self.model_loc_of(L["rx"]) for L in ok]
                 xp = B.xp
                 got = B.asnumpy(E.terrain_loss(xp.asarray([p[0] for p in a]), xp.asarray([p[1] for p in a]),
                                                xp.asarray([p[0] for p in b]), xp.asarray([p[1] for p in b]),
@@ -1563,7 +1619,7 @@ class Analyzer:
             return
         for link in links:
             rx_height = LR.link_rx_height(link["kinds"])
-            link["terrain_loss_db"] = self.terrain_links.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
+            link["terrain_loss_db"] = self.terrain_links.loss(self.model_loc_of(link["tx"]), self.model_loc_of(link["rx"]), link["d"],
                                                         hb=rx_height)
 
     def link_history(self):
@@ -1625,7 +1681,7 @@ class Analyzer:
         links = LR.merge_days(rows)
         for L in links:
             # Use the same geometry for the historical baseline and for the terrain features.
-            L["d"] = self.dist(L["tx"], L["rx"])
+            L["d"] = self.model_dist(L["tx"], L["rx"])
         self._link_terrain(links)
         try:
             base = LR.history_baseline(model, links, nu=o.get("shadow_nu"), bw_khz=self.bw)
@@ -1633,7 +1689,7 @@ class Analyzer:
             for L in links:
                 for pk in (L["tx"], L["rx"]):
                     if pk not in locs:
-                        locs[pk] = self.loc_of(pk)
+                        locs[pk] = self.model_loc_of(pk)
             # only the settings the config names: learn.fit lays them over its own defaults, which
             # on the array path are learnfast.XGB_DEFAULTS (more and deeper trees); passing ``o``
             # pinned the pure Python settings (150 rounds) on the GPU too
@@ -1744,7 +1800,7 @@ class Analyzer:
         pks = {h["pubkey"] for s in samples for h in s["hears"] if h.get("pubkey")}
         if o.get("street_tx", True) and any(s["type"] == "TX" for s in samples):
             pks |= self._echo_candidates(float(o["disc_max_km"]))
-        locs = {pk: loc for pk in pks if (loc := self.loc_of(pk))}
+        locs = {pk: loc for pk in pks if (loc := self.model_loc_of(pk))}
         if not locs:
             return [], {}
         band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
@@ -1801,7 +1857,7 @@ class Analyzer:
         out = set()
         for pk in live:
             n = self.nodes.get(pk)
-            loc = self.loc_of(pk)
+            loc = self.model_loc_of(pk)
             if (n is None or n.adv_type in (2, None)) and loc and \
                     haversine_km(self.region_center[0], self.region_center[1], *loc) <= self.region_radius + reach_km:
                 out.add(pk)
@@ -1835,13 +1891,18 @@ class Analyzer:
         model = self.radio["model"]
         nodes = {}
         for pk in set(topo["live_adj"]) | topo["region_alive"]:
-            loc = self.loc_of(pk)
+            loc = self.model_loc_of(pk)
             if not loc:
                 continue
             n = self.nodes.get(pk)
             nodes[pk] = {"lat": loc[0], "lon": loc[1], "name": (n.name if n else None) or self.observers.get(pk, {}).get("name") or pk[:8],
                          "region": pk in self.region_relays, "tx": model["tx"].get(pk, 0.0), "rx": model["rx"].get(pk, 0.0)}
         return nodes
+
+    def _site_sigma(self) -> float:
+        """Spread (dB) of a site nobody measured, for the planner and the coverage map: a setting of its
+        own, so that the fit's prior on the nodes it did measure can change without it."""
+        return float(self.cfg.get("planner", {}).get("site_sigma_db", 4.0))
 
     def _street_cfg(self) -> dict:
         """The planner's settings, with the street handheld's offset learned from wardriving when applied."""
@@ -1892,7 +1953,7 @@ class Analyzer:
         hour = lambda r: int(r[0] // 3600)
         rows = sorted([r for r in rows if hour(r) != hour(row)] + [row], key=lambda r: r[0])
         rows = [r for r in rows if r[0] >= self.now - 365 * 86400]
-        self.persist_out["wardrive_history"] = {"columns": self.HISTORY_COLUMNS, "rows": rows}
+        self.persist_out["wardrive_history"] = {"columns": self.HISTORY_COLUMNS, "rows": rows, "served": wd.get("served")}
         recent = [r for r in rows if r[0] >= self.now - 7 * 86400]
         daily = {}
         for r in rows:
@@ -1923,12 +1984,12 @@ class Analyzer:
         ref = self.clutter.reference(self.region_center, self.region_radius,
                                      {k: v[1] for k, v in table.items() if k in COV.CLUTTER_DEVICES}) if self.clutter else None
         pts = {pk: [n["lat"], n["lon"], n["tx"], n["rx"]] for pk, n in nodes.items()}
-        reach = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+        reach = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref)
         learned = COV.learned_section(self.learned, main)
         reach_learned = None
         if learned is not None:
-            reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain,
+            reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain,
                                       table=table, clutter=self.clutter, clutter_ref=ref, learned=learned)
             reach_learned.centre_learned(self.region_radius)
         reach_folds = self._fold_reaches(learned, model, pts, main, table, ref) if reach_learned is not None else None
@@ -1942,7 +2003,8 @@ class Analyzer:
                           radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg(),
                           exclude=exclude,
                           trained=((self.learned or {}).get("pings_until") or self.learned.get("trained")) if learned is not None else None,
-                          prospective=self.store.get_state("wardrive_prospective"))
+                          prospective=self.store.get_state("wardrive_prospective"),
+                          served=(self.store.get_state("wardrive_history") or {}).get("served"))
         state = out.pop("_prospective_state", None)
         if state is not None:
             self.persist_out["wardrive_prospective"] = state
@@ -1959,7 +2021,7 @@ class Analyzer:
         for f, v in sf["folds"].items():
             lf = {**learned, "trees": {**trees, "trees": trees["trees"][:n1] + v["trees"]}, "max_up": v["max_up"],
                   "street_effects": v.get("street_effects") or {}}
-            r = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+            r = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref, learned=lf)
             r.centre_learned(self.region_radius)
             out[int(f)] = r
@@ -1974,7 +2036,13 @@ class Analyzer:
         obs_count = {pk: live[pk]["observers"] for pk in topo["region_alive"] if pk in live}
         pop_file = self.cfg.get("population_file", POP.DEFAULT)
         population = POP.cached(str(pop_file)) if pop_file else None
-        args = dict(model={k: model[k] for k in (*PL.MODEL_FIELDS, "ok", "sigma_tx")},
+        # the handheld of "Can I connect here?", for the residents a site gains (planner._StreetResidents)
+        table = COV.devices({**self._street_cfg(), **self.cfg.get("coverage", {})})
+        ref = self.clutter.reference(self.region_center, self.region_radius, {"street": table["street"][1]}) if self.clutter else None
+        field = (self.wardrive or {}).get("field") or {}
+        street = {"device": list(table["street"]), "clutter": self.clutter.data if self.clutter else None, "clutter_ref": ref,
+                  "field": field if field.get("applied") else None}
+        args = dict(model={**{k: model.get(k) for k in (*PL.MODEL_FIELDS, "ok")}, "sigma_tx": self._site_sigma()},
                     nodes=nodes, adj=topo["live_adj"], region_alive=topo["region_alive"], center=self.region_center,
                     radius_km=self.region_radius, cfg=self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx,
                     terrain=self.terrain, population=population,
@@ -1982,7 +2050,7 @@ class Analyzer:
                     evidence=sorted({*self._evidence_links(topo),
                                      *((u, v) for u, vs in topo["week_adj"].items() for v in vs
                                        if u < v and v not in topo["live_adj"].get(u, ()))}),
-                    workers=self.cfg.get("workers"))
+                    workers=self.cfg.get("workers"), street=street)
         if provider:      # "worker", "modal" or "worker,modal" (MESHINSIGHT_PLANNER_REMOTE)
             from . import remote
             result = remote.plan(args, provider)
@@ -2005,38 +2073,39 @@ class Analyzer:
                 continue
             if any(x in self.region_relays and x not in alive for x in (u, v)) or v in live.get(u, ()):
                 continue
-            d = self.dist(u, v)
+            d = self.model_dist(u, v)
             if d is None:
                 continue
             loss = self._terrain_loss(u, v, d)
-            p = min(RM.p_link(m, d, m["tx"].get(u, 0.0), m["rx"].get(v, 0.0), terrain_loss_db=loss),
-                    RM.p_link(m, d, m["tx"].get(v, 0.0), m["rx"].get(u, 0.0), terrain_loss_db=loss))
+            p = min(RM.p_link(m, d, m["tx"].get(u, 0.0), m["rx"].get(v, 0.0), terrain_loss_db=loss, relay=True),
+                    RM.p_link(m, d, m["tx"].get(v, 0.0), m["rx"].get(u, 0.0), terrain_loss_db=loss, relay=True))
             if p >= EVIDENCE_MIN_P:
                 out.append((u, v))
         return sorted(out)
 
     def coverage_section(self, topo):
         """"Can I connect here?": P(reach the main mesh) on a grid over the region (coverage.py)."""
-        model = self.radio["model"]
         if not self.plan.get("ok"):
             return {"ok": False, "reason": self.plan.get("reason", "radio model unavailable")}
         main = PL.main_mesh(topo["live_adj"], topo["region_alive"])
         names = {pk: n.name for pk, n in self.nodes.items() if n.name}
         # handhelds get the learned layer and the field's correction only once the pings back them
         wd = self.wardrive or {}
-        cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
+        pop_file = self.cfg.get("population_file", POP.DEFAULT)
+        pop = POP.cached(str(pop_file)) if pop_file else None
+        cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=self._site_sigma(),
                          cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
                               **self.cfg.get("coverage", {})}, workers=self.cfg.get("workers"), names=names, clutter=self.clutter,
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,
                          field=wd["field"] if wd.get("field", {}).get("applied") else None,
                          terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None,
-                         experiment=self.cfg.get("coverage_experiment"), distribute=community_map())
+                         experiment=self.cfg.get("coverage_experiment"), distribute=community_map(),
+                         population=pop)
+        self.residents_p = cov.pop("_residents", None)
         # a Belgian area also gets its shares inside its borders: the disc the grid spans spills
         # into the neighbouring countries (more than half of it for Belgium as a whole)
         if cov.get("ok") and (outline := self.region_outline()):
-            pop_file = self.cfg.get("population_file", POP.DEFAULT)
-            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline],
-                                             population=POP.cached(str(pop_file)) if pop_file else None)
+            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline], population=pop, at=self.residents_p)
         return cov
 
     def region_outline(self):
@@ -2056,26 +2125,27 @@ class Analyzer:
         return self.terrain_links.loss(self.loc_of(a), self.loc_of(b), d) or 0.0
 
     def _tx_ranges(self) -> dict[str, dict]:
-        """Per regional repeater with measured links: distance at which a link to an average node
-        works with probability 50 % / 90 %, and to a handheld at street level (radio model)."""
+        """Per regional repeater with measured links: distance at which a link to an average
+        repeater works with probability 50 % / 90 %, and to a handheld at street level, at the
+        offset the coverage map serves (radio model)."""
         m = self.radio["model"]
         if not m.get("ok"):
             return {}
-        comp = float({**PL.DEFAULTS, **self.cfg.get("planner", {})}["companion_offset_db"])
+        comp = float({**PL.DEFAULTS, **self._street_cfg()}["companion_offset_db"])
         out = {}
         for pk in self.region_relays:
             if not m.get("tx_measured", {}).get(pk):
                 continue
             e = m["tx"][pk]
-            out[pk] = {"range50_km": round(RM.range_km(m, e, 0.0, 0.5), 1), "range90_km": round(RM.range_km(m, e, 0.0, 0.9), 1),
-                       "handheld50_km": round(RM.range_km(m, e, comp, 0.5), 1)}
+            out[pk] = {"range50_km": round(RM.range_km(m, e, 0.0, 0.5, relay=True), 1), "range90_km": round(RM.range_km(m, e, 0.0, 0.9, relay=True), 1),
+                       "handheld50_km": round(RM.range_km(m, e, comp, 0.5), 2)}
         return out
 
     def radio_report(self, naive_model) -> dict:
         R = self.radio
         m = R["model"]
         keep = ("ok", "reason", "mu", "beta", "xbar", "c", "tau", "omega", "sigma_tx", "sigma_rx", "path_loss_exponent",
-                "exponent_ci", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
+                "exponent_ci", "exponent_range", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
                 "n_never_decoded", "blocked_expected", "attempts", "failures", "downweighted", "block_a0", "block_a1", "block_relay",
                 "n_excluded_no_distance", "n_terrain_links", "n_terrain_obstructed", "n_implausible")
         mo = {k: (_r(m.get(k), 3) if isinstance(m.get(k), float) else m.get(k)) for k in keep if k in m}
@@ -2164,6 +2234,7 @@ class Analyzer:
         live = self._timed("liveness", self.liveness)
         topo = self._timed("topology", self.topology, live)
         self._topo, self.live = topo, live
+        self.misplaced = self._timed("positions", self.position_status, topo)
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
         self._timed("link_history", self.link_history)
@@ -2341,10 +2412,11 @@ class Analyzer:
                 "pk": pk, "name": (n.name if n else None) or pk[:8], "type": ADV_TYPES.get(n.adv_type if n else None, "?"),
                 "lat": lat, "lon": lon, "region": in_reg,
                 # Belgian province code ("be-bru" = Brussels): the area whose health score the node counts in
-                "area": belgian_province(*loc) if (loc := self.loc_of(pk)) else None,
+                "area": belgian_province(*loc) if (loc := self.model_loc_of(pk)) else None,
                 # the coordinates found here stay here: only how sure they are, and how far from the declared ones
                 **({"location_estimate": {k: v for k, v in self.locations[pk].items() if k not in ("lat", "lon", "reported")}}
                    if pk in self.locations else {}),
+                **({"position_status": self.misplaced[pk]} if pk in self.misplaced else {}),
                 "id_source": meta.get("source"), "status": lv["status"], "p_alive": round(lv["p_alive"], 3),
                 "basis": lv["basis"], "gap_h": _r(lv["gap_h"], 2), "rate_h": _r(lv["rate_h"], 2),
                 # the last sign of life and what it was: a relay, the repeater's own advert, or only the
@@ -2503,7 +2575,7 @@ class Analyzer:
             return None      # a list no longer refreshed would keep what its owner removed from the map
         listed, items = 0, []
         for pk, e in state["nodes"].items():
-            if (e["sf"] is not None and e["sf"] != self.sf) or not self._in_region(e["name"], (e["lat"], e["lon"])):
+            if pk in self.hidden or (e["sf"] is not None and e["sf"] != self.sf) or not self._in_region(e["name"], (e["lat"], e["lon"])):
                 continue
             listed += 1
             age = self.now - e["claimed"]
@@ -2872,7 +2944,7 @@ class Analyzer:
             seen = {o: v for o, v in old.items() if self.now - OBSERVER_KEEP_S <= v["last"] <= self.data_now}
             total, heard = Counter(), defaultdict(Counter)
             for pk in self.region_relays:
-                area = belgian_province(*loc) if (loc := self.loc_of(pk)) else None
+                area = belgian_province(*loc) if (loc := self.model_loc_of(pk)) else None
                 for (_ts, cf, obss) in self.relay_events.get(pk, {}).values() if area else ():
                     total[area] += cf
                     for o in obss:
@@ -2930,10 +3002,10 @@ class Analyzer:
         who transmits, before any scaling: each transmitter's share of the window on air x P(link
         to the site) (radio model)."""
         m = self.radio["model"]
-        on_air = [(tx, sum(s for _t, s in sent) / (self.W * 3600.0)) for tx, sent in self.airtime.items() if self.loc_of(tx)]
+        on_air = [(tx, sum(s for _t, s in sent) / (self.W * 3600.0)) for tx, sent in self.airtime.items() if self.model_loc_of(tx)]
         reach = float(self.cfg.get("radio_model", {}).get("max_pair_km", RM.MAX_PAIR_KM))
         return lambda site, rx: sum(share * RM.p_link(m, max(d, 0.1), m["tx"].get(tx, 0.0), rx) for tx, share in on_air
-                                    if tx != site and (d := self.dist(tx, site)) is not None and d <= reach)
+                                    if tx != site and (d := self.model_dist(tx, site)) is not None and d <= reach)
 
     def channel_model(self, load: dict):
         """(heard, fit). ``heard(site, rx)`` is channel_raw scaled to what the copy-logging observers
@@ -2943,7 +3015,7 @@ class Analyzer:
         speaks. On 18 December 2026, 19 sites: r = 0.92, slope 0.79; 0.88 to 0.94 on halves of
         the observers. With an average receiver in place of the observer's, r = 0.69."""
         m = self.radio["model"]
-        sites = [o for o in load if self.loc_of(o)]
+        sites = [o for o in load if self.model_loc_of(o)]
         if not m.get("ok") or len(sites) < 3:
             return None, None
         raw = self.channel_raw()
@@ -2989,7 +3061,7 @@ class Analyzer:
             n, lv = nodes.get(pk, {}), live[pk]
             # the load at the repeater's own receiver; without a model, what the nearest observer hears
             if heard:
-                busy = heard(pk, rx_of.get(pk, 0.0)) if self.loc_of(pk) else None
+                busy = heard(pk, rx_of.get(pk, 0.0)) if self.model_loc_of(pk) else None
             else:
                 near = min(((d, o) for o in load if (d := self.dist(pk, o)) is not None and d <= CHANNEL_KM), default=None)
                 busy = load[near[1]] if near else None
@@ -3029,13 +3101,14 @@ class Analyzer:
             se, basis = street_offset_error((self.wardrive or {}).get("calibration"))
             tau = (cov.get("learned") or {}).get("tau") or self.radio["model"]["tau"]
             shift = H.Z90 * se * 1.702 / math.hypot(tau, cov["sigma_db"], cov["devices"]["street"]["spread_db"])
-            moved = COV.shift_grid(raw, -shift), COV.shift_grid(raw, shift)
+            at = getattr(self, "residents_p", None)
+            moved = [(COV.shift_grid(raw, s), at and [p if p is None else COV.shift_p(p, s) for p in at]) for s in (-shift, shift)]
             cov["street_offset_se_db"] = _r(se, 2)       # published with the map (the report holds this dict)
             cov["street_offset_basis"] = basis
             for a in parent:
                 rings = [list(ring) for ring in (self.region_outline() if a == root else belgian_outline(a))]
                 mask = COV.inside_mask(grid, rings) if rings else None
-                p, lo, hi = ((COV.people_share(grid, pop, mask, r) or {}).get("people_expected") for r in (raw, *moved))
+                p, lo, hi = ((COV.people_share(grid, pop, mask, r, a_) or {}).get("people_expected") for r, a_ in ((raw, at), *moved))
                 if p is not None:
                     cover[a], cover_var[a] = 100.0 * p, (100.0 * (hi - lo) / (2 * H.Z90)) ** 2
         t = report["traffic"]

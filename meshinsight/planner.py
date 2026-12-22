@@ -4,7 +4,9 @@ Everything rests on the censored radio model (radio.py): for two points d km apa
 transmit / receive effects of the nodes involved, P(link) = (1 - pi(d)) T4((m(d) - c - L) / tau)
 (radio.p_link) is the chance that a link never measured is open and clears the decode threshold
 over the unknown Student-t shadowing of the path, L the terrain diffraction loss when an
-elevation grid is loaded. A link works when it works both ways.
+elevation grid is loaded. A link works when it works both ways. Links between repeaters use the
+blockage level the flood trees gave them (``relay``), links to a handheld or an observer the
+level of the observers' links.
 
 A new repeater is never "average" for sure: its site (height, clutter, antenna) shifts all of its
 links by the same unknown delta ~ N(new_node_offset_db, sigma^2), sigma the radio model's spread
@@ -38,6 +40,17 @@ a day otherwise looks like an island, and the plan wasted its first repeater on 
 A repeater is exposed when it is in the main mesh and a single failure would cut it off; a
 repeater outside the main mesh is counted as such, not also as exposed.
 
+A live repeater nobody has heard relay is not cut off: with no link at all in the graph but a
+better than even chance, by the model, of reaching the main mesh today, it only relays where no
+observer listens. ``unobserved`` lists these repeaters; joining them earns nothing, or the plan
+spends its repeaters where the mesh is already densest.
+
+A handheld reaches a repeater over hundreds of metres, not over a 5 km cell. With ``street`` (what
+"Can I connect here?" knows of a handheld: device level and spread, clutter, wardriving field) the
+grid is only a shortlist: each listed site is tried at 25 places a fifth of a cell apart, and its
+residents are counted at the population points around, against today's links there
+(_StreetResidents). ``residents_basis`` says which of the two gave the figures.
+
 Sites are ranked per objective with a minimum spacing, and a greedy sequence picks the best
 balanced site (resilience / best resilience + residents / best residents), adds it to the mesh,
 and re-scores the rest. Each listed site also tells which site quality it needs to join with
@@ -53,14 +66,16 @@ from __future__ import annotations
 
 from .parallel import ordered_map
 
-MODEL_FIELDS = ("mu", "beta", "xbar", "c", "tau", "block_a0", "block_a1", "nu")
+MODEL_FIELDS = ("mu", "beta", "xbar", "c", "tau", "block_a0", "block_a1", "block_relay", "nu")
 
 import math
 from collections import defaultdict
 from functools import lru_cache
 
 from . import graph as G
-from .radio import mean_snr, p_link, p_open, range_km, t4_cdf
+from .belgium import province as belgian_province
+from .clutter import MAX_GAIN_DB_SHIFT, Clutter
+from .radio import Phi, mean_snr, p_link, p_open, range_km, t4_cdf
 from .terrain import HANDHELD_HEIGHT_M, OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
 
 DEFAULTS = {
@@ -87,6 +102,8 @@ SECTORS = 8
 # probabilists' Gauss-Hermite nodes and weights (as coverage.GH[3])
 GH3 = ((-math.sqrt(3), 1 / 6), (0.0, 2 / 3), (math.sqrt(3), 1 / 6))
 LATTICE_A = 3                    # primitive root of the default 31 draws: Korobov generator 3^s
+GREEDY_POOL = 4                  # cells refined to choose each step of the greedy sequence
+OFF_GRID = 10 ** 9               # grid index of the places tried inside a cell: no neighbour on the grid
 OFFSETS_DB = tuple(range(-10, 21))  # site qualities searched for the 50 % / 90 % joining offsets
 
 
@@ -268,12 +285,13 @@ def score_of(parts) -> float:
 def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive: set[str],
          center: tuple[float, float], radius_km: float, cfg: dict | None = None,
          obs_count: dict[str, int] | None = None, observer_rx: float = 0.0, terrain: Terrain | None = None,
-         population=None, evidence=None, workers: int | None = None) -> dict:
+         population=None, evidence=None, workers: int | None = None, street: dict | None = None) -> dict:
     """``nodes``: live, located nodes {pk: {lat, lon, name, region, tx, rx}} (tx / rx: radio-model
     effects in dB). ``adj``: live relay graph. ``obs_count``: observers capturing each regional
     repeater. ``observer_rx``: receive effect of a typical observer. ``population``: a
     population.Population, or None. ``evidence``: extra (u, v) relay links seen too rarely for
-    the topology but plausible."""
+    the topology but plausible. ``street``: {"device": [dB, height m, spread dB], "clutter",
+    "clutter_ref", "field"} as coverage.Reach takes them (JSON data), or None."""
     if not model.get("ok"):
         return {"ok": False, "reason": "radio model unavailable"}
     o = {**DEFAULTS, **(cfg or {})}
@@ -345,6 +363,25 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
     def loss(a, b, d, ha=REPEATER_HEIGHT_M, hb=REPEATER_HEIGHT_M):
         return (terrain.loss(P.ll(*a), P.ll(*b), d, ha, hb) or 0.0) if terrain else 0.0
 
+    # live repeaters without a link that the model already sees in the main mesh (module docstring)
+    alone = [n for n, k in enumerate(keys) if k in region_alive and k not in mesh0.main and not mesh0.g[k]]
+    unobserved = []
+    for n in alone:
+        miss = [0.0] * SECTORS
+        for v, k in enumerate(keys):
+            dx, dy = X[v] - X[n], Y[v] - Y[n]
+            d = math.hypot(dx, dy)
+            if k not in mesh0.main or d > max_km:
+                continue
+            po, z = p_open(model, d, relay=True), m0(d) + min(TX[n] + RX[v], TX[v] + RX[n])
+            s = sector_of(dx, dy)
+            if pz(po, z) > miss[s]:
+                miss[s] = max(miss[s], pz(po, z - loss((X[n], Y[n]), (X[v], Y[v]), d)))
+        if 1.0 - math.prod(1.0 - q for q in miss) >= 0.5:
+            unobserved.append(keys[n])
+    if unobserved:
+        mesh0 = Mesh(g0, region_alive - set(unobserved))
+
     # with an array backend the bulk of the profiles (today's coverage, every site's links, every
     # site's handheld neighbours) is computed in batches, in FP64 so that every number, and so
     # every choice, is the one the Python path makes (fastgrid.Engine.terrain_loss, exact=True)
@@ -407,7 +444,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         d = math.hypot(dx, dy)
         if d > max_km:
             return None
-        po = p_open(model, d)
+        po = p_open(model, d, relay=True)
         z = m0(d) + min(TX[n], RX[n])
         if pz(po, z + deltas[-1]) < LINK_FLOOR:      # even at the best site and with no obstruction
             return None
@@ -445,6 +482,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         return tab
 
     otab = offset_table()
+    n_grid = len(cells)
     # each site's handheld neighbours: the profile from neighbour cell cj to the site (one row a site)
     oloss = None
     if batch is not None and otab:
@@ -500,12 +538,13 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         o50, o90 = join_offsets(d["rows"])
         people_50 = None
         if people is not None:
-            people_50 = round(sum(people[cj] for cj, gn in d["cell_gain"].items() if p_now[cj] < 0.5 <= p_now[cj] + gn))
+            people_50 = c["people_50"] if "people_50" in c else \
+                sum(people[cj] for cj, gn in d["cell_gain"].items() if p_now[cj] < 0.5 <= p_now[cj] + gn)
         return {"lat": round(lat, 5), "lon": round(lon, 5), "score": None if score is None else round(score, 3),
                 "resilience": round(c["res"], 1), "exposed_fixed": round(fixed, 1), "joined_main": round(joined, 1),
                 "second_neighbour": round(deg_add, 1),
                 "coverage_km2": round(c["cov_a"], 1), "coverage_people": None if people is None else round(c["cov"]),
-                "people_50": people_50, "p_connected": round(c["p_conn"], 3),
+                "people_50": None if people_50 is None else round(people_50), "p_connected": round(c["p_conn"], 3),
                 "n_links": c["n_likely"], "expected_links": round(c["exp_links"], 1),
                 "links": [[pk, round(p, 2), round(dd, 1)] for pk, p, dd in c["links"][:10]],
                 "offset_p50_db": o50, "offset_p90_db": o90, "near": where(c["x"], c["y"])}
@@ -523,30 +562,92 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                 break
         return out
 
-    cands = list(ordered_map(_evaluate_site, (evaluate, mesh0, [], top0), range(len(cells)), workers=workers))
+    cands = list(ordered_map(_evaluate_site, (evaluate, mesh0, [], top0), range(n_grid), workers=workers))
     joins = lambda c: c["p_conn"] >= pj
     rmax = max((c["res"] for c in cands if joins(c)), default=0.0) or 1.0
     cmax = max((c["cov"] for c in cands if joins(c)), default=0.0) or 1.0
-    bal = lambda c: (c["res"] / rmax + c["cov"] / cmax) if joins(c) else 0.0
+    cmax_grid = cmax         # a cell's residents and those of a refined site (refine) are not the same count
+    bal = lambda c: (c["res"] / rmax + c["cov"] / (cmax if "cell" in c else cmax_grid)) if joins(c) else 0.0
     top_n = int(o["top"])
-    sites = {
-        "balanced": [entry(c, bal(c), mesh0, [], top0, base) for c in ranked(cands, bal, top_n)],
-        "resilience": [entry(c, c["res"], mesh0, [], top0, base)
-                       for c in ranked(cands, lambda c: (c["res"] + 1e-9 * c["cov"]) * joins(c), top_n)],
-        "coverage": [entry(c, c["cov"], mesh0, [], top0, base) for c in ranked(cands, lambda c: c["cov"], top_n)],
-    }
+    residents = _StreetResidents(street, population, model, nodes, keys, mesh0.main, center, radius_km, sigma, deltas, wq,
+                                 floor_c, terrain, batch) if street is not None and people is not None else None
+
+    def refine(chosen, mesh, extra, tops):
+        """The ``chosen`` cells' evaluations at the places a fifth of a cell apart inside each
+        (the cell's centre first) and in its province, residents counted at the population points.
+        km² stay the cell's."""
+        if residents is None:
+            return {c["ci"]: [c] for c in chosen}
+        out, new_ci = {}, []
+        for c in chosen:
+            own = out[c["ci"]] = [c["ci"]]
+            home = belgian_province(*P.ll(c["x"], c["y"]))
+            for a in range(-2, 3):
+                for b in range(-2, 3):
+                    if a or b:
+                        x, y = c["x"] + a * step / 5, c["y"] + b * step / 5
+                        if home and belgian_province(*P.ll(x, y)) != home:
+                            continue
+                        own.append(len(cells))
+                        new_ci.append(len(cells))
+                        cells.append((OFF_GRID, OFF_GRID, x, y, False))
+                        site_links.append([r for n in range(len(keys)) if (r := link_row(x, y, n, batch is None))])
+        if batch is not None:
+            flat = [(ci, k) for ci in new_ci for k in range(len(site_links[ci]))]
+            los = batch([(cells[ci][2], cells[ci][3]) for ci, _ in flat],
+                        [(X[site_links[ci][k][0]], Y[site_links[ci][k][0]]) for ci, k in flat],
+                        [site_links[ci][k][4] for ci, k in flat], REPEATER_HEIGHT_M, REPEATER_HEIGHT_M)
+            for (ci, k), lo in zip(flat, los):
+                n, s_, po, z, d = site_links[ci][k]
+                site_links[ci][k] = (n, s_, po, z - lo, d)
+        got = dict(zip(new_ci, ordered_map(_evaluate_site, (evaluate, mesh, extra, tops), new_ci, workers=workers)))
+        by_cell = {c["ci"]: c for c in chosen}
+        out = {ci: [{**got.get(k, by_cell[ci]), "cov_a": by_cell[ci]["cov_a"], "cell": ci} for k in own] for ci, own in out.items()}
+        flat = [c for own in out.values() for c in own]
+        for c, (gained, over) in zip(flat, residents.gains(flat)):
+            c["cov"], c["people_50"] = gained, over
+        return out
+
+    by_province = {}
+    for c in cands:
+        if joins(c) and cells[c["ci"]][4] and (area_ := belgian_province(*P.ll(c["x"], c["y"]))):
+            if area_ not in by_province or bal(c) > bal(by_province[area_]):
+                by_province[area_] = c
+    # twice the sites to list: counting residents where they live reorders the grid's shortlist
+    more = top_n if residents is None else 2 * top_n
+    lists = {"balanced": (ranked(cands, bal, more), bal),
+             "resilience": (ranked(cands, lambda c: (c["res"] + 1e-9 * c["cov"]) * joins(c), top_n), None),
+             "coverage": (ranked(cands, lambda c: c["cov"], more), lambda c: c["cov"])}
+    greedy_pool = ranked(cands, bal, GREEDY_POOL)
+    shortlist = {c["ci"]: c for cs in (*(v[0] for v in lists.values()), by_province.values(), greedy_pool) for c in cs}
+    fine = refine([shortlist[ci] for ci in sorted(shortlist)], mesh0, [], top0)
+    if residents is not None:
+        cmax = max((c["cov"] for own in fine.values() for c in own if joins(c)), default=0.0) or 1.0
+    best_in = lambda c, key: max(fine[c["ci"]], key=lambda f: (key(f), -f["ci"]))
+    sites = {}
+    for name, (cs, key) in lists.items():
+        if key is None:           # resilience does not depend on the street: the cell's own centre
+            sites[name] = [entry(f, f["res"], mesh0, [], top0, base) for f in (fine[c["ci"]][0] for c in cs)]
+        else:
+            sites[name] = [entry(f, key(f), mesh0, [], top0, base) for f in ranked([best_in(c, key) for c in cs], key, top_n)]
+    provinces = [{"area": a, **entry(f, bal(f), mesh0, [], top0, base)}
+                 for a, f in sorted(((a, best_in(c, bal)) for a, c in by_province.items()), key=lambda t: (-bal(t[1]), t[0]))]
 
     # ------------------------------------------------------------------ greedy sequence
     greedy = []
     mesh, extra, picked, cur = mesh0, [], [], cands
     tops = [list(t) if t else t for t in top0]
     p_now = list(base)
-    spacing = float(o["spacing_km"])
+    spacing, gained = float(o["spacing_km"]), 0.0
     for step_k in range(int(o["picks"])):
         if step_k:
-            indices = [ci for ci, c in enumerate(cells)
+            indices = [ci for ci, c in enumerate(cells[:n_grid])
                        if not any(math.hypot(c[2] - px, c[3] - py) < spacing for px, py in picked)]
             cur = list(ordered_map(_evaluate_site, (evaluate, mesh, extra, tops), indices, workers=workers))
+        if residents is not None:
+            pool = greedy_pool if not step_k else ranked(cur, bal, GREEDY_POOL)
+            cur = [c for own in (fine if not step_k else refine(pool, mesh, extra, tops)).values() for c in own
+                   if not any(math.hypot(c["x"] - px, c["y"] - py) < spacing for px, py in picked)]
         best = max(cur, key=lambda c: (bal(c), -c["ci"]), default=None)
         if best is None or bal(best) <= 0:
             break
@@ -559,7 +660,10 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         extra.append((nid, best["x"], best["y"]))
         picked.append((best["x"], best["y"]))
         # the repeater placed: each cell's best link of its sector, integrated over the site
-        i, j = cells[best["ci"]][:2]
+        gained += best["cov"]
+        if residents is not None:
+            residents.place(best)
+        i, j = cells[best.get("cell", best["ci"])][:2]
         for di, dj, d, po, z, qs, s in otab:
             cj = cell_at.get((i + di, j + dj))
             if cj is None or not cells[cj][4]:
@@ -570,14 +674,16 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                 tops[cj][s] = q
                 p_now[cj] = p_cell(tops[cj])
         e["after"] = {**mesh.counts(), "expected_coverage_km2": round(sum(p_now[ci] for ci in region_cells) * area, 1),
-                      "expected_people": None if people is None else round(sum(p_now[ci] * people[ci] for ci in region_cells))}
+                      "expected_people": None if people is None else round(sum(p_now[ci] * people[ci] for ci in region_cells)),
+                      # ``counts`` keep the links above p_link; the gains above are expectations over all links
+                      "link_p": pl, "people_gained": None if people is None else round(gained)}
         greedy.append(e)
 
     # ------------------------------------------------------------------ upgrades
     up = float(o["upgrade_db"])
     upgrades = []
     idx = {k: n for n, k in enumerate(keys)}
-    for pk in sorted(region_alive):
+    for pk in sorted(mesh0.region):
         n = idx.get(pk)
         if n is None:
             continue
@@ -591,7 +697,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
             d = math.hypot(dx, dy)
             if d > max_km:
                 continue
-            p = pz(p_open(model, d), m0(d, loss((x0, y0), (X[v], Y[v]), d)) + min(e2 + RX[v], TX[v] + b2))
+            p = pz(p_open(model, d, relay=True), m0(d, loss((x0, y0), (X[v], Y[v]), d)) + min(e2 + RX[v], TX[v] + b2))
             if p >= u_min:
                 cand.append((keys[v], sector_of(dx, dy), p, d))
         parts, in_main, memo = [0.0, 0.0, 0.0], 0.0, {}
@@ -622,7 +728,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                 cw += gk * weight[ci]
                 ca += gk * area
         cand.sort(key=lambda t: -t[2])
-        upgrades.append({"pk": pk, "name": nodes[pk].get("name"), "tx": round(TX[n], 1), "score": round(rg / rmax + cw / cmax, 3),
+        upgrades.append({"pk": pk, "name": nodes[pk].get("name"), "tx": round(TX[n], 1), "score": round(rg / rmax + cw / cmax_grid, 3),
                          "resilience": round(rg, 1), "exposed_fixed": round(parts[0], 1), "joined_main": round(parts[1], 1),
                          "second_neighbour": round(parts[2], 1), "coverage_km2": round(ca, 1),
                          "coverage_people": None if people is None else round(cw),
@@ -637,9 +743,9 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         cut_o = {pk: range_km(model, nodes[pk]["tx"], observer_rx, pl) for pk in blind}
         blind_nodes = [(pk, xy[pk], cut_o[pk], nodes[pk]["tx"]) for pk in blind]
         oc = []
-        for start in range(0, len(cells), 128):
+        for start in range(0, n_grid, 128):      # not the places refine added
             candidates = []
-            for ci, (_, _, x, y, _) in enumerate(cells[start:start + 128], start):
+            for ci, (_, _, x, y, _) in enumerate(cells[start:min(start + 128, n_grid)], start):
                 for pk, point, cut, tx in blind_nodes:
                     d = math.hypot(x - point[0], y - point[1])
                     if d <= cut:
@@ -679,13 +785,16 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         "ok": True, "assumptions": o, "version": 3,
         # whole metres: the grid's centimetres are noise next to the 30 m EU-DEM accuracy, and halve the report
         "terrain": {**terrain.data, "elevation_m": [round(z) for z in terrain.values], "mhz": terrain.mhz} if terrain else None,
-        "model": {k: model[k] for k in MODEL_FIELDS},
+        "model": {k: model.get(k) for k in MODEL_FIELDS},
         "sigma_db": sigma, "unit": unit, "weights": {"exposed": W_EXPOSED, "main": W_MAIN, "second": W_DEG2},
         "population": population.meta() if people is not None else None,
         "blind": {pk: c for pk, c in blind.items()},
         "grid": {"step_km": step, "lat0": P.lat0, "lon0": P.lon0, "kx": P.kx, "ky": P.ky},
         "coverage": coverage,
-        "base": {**mesh0.counts(), "region_alive": len(region_alive), "evidence_links": len(ev)},
+        "base": {**mesh0.counts(), "region_alive": len(region_alive), "evidence_links": len(ev),
+                 "unobserved": len(unobserved)},
+        "unobserved": sorted(unobserved), "provinces": provinces,
+        "residents_basis": None if people is None else "cells" if residents is None else "points",
         "evidence_edges": sorted(ev),
         "sites": sites, "greedy": greedy, "upgrades": upgrades[:15], "observer_sites": obs_sites,
         "nodes": {pk: [round(n["lat"], 5), round(n["lon"], 5), round(n["tx"], 2), round(n["rx"], 2), int(bool(n.get("region")))] for pk, n in nodes.items()},
@@ -693,6 +802,136 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         "main": sorted(mesh0.main),
         "normalizers": {"resilience": rmax, "coverage": cmax},
     }
+
+
+class _StreetResidents:
+    """Residents a new repeater connects, counted where they live: P(reach) of "Can I connect
+    here?" (coverage.Reach: clutter, the device's spread, the wardriving field) at each population
+    point, with and without the repeater. As on the grid, the repeater replaces the best link of
+    its sector when it does better, at the site's own quality and only if it joins the main mesh."""
+
+    def __init__(self, street, population, model, nodes, keys, main, center, radius_km, sigma, deltas, wq, floor, terrain, batch):
+        from .coverage import GH, Reach
+        dev = tuple(street["device"])
+        clutter = Clutter(street["clutter"]) if street.get("clutter") else None
+        self.reach = Reach(model, {k: (nodes[k]["lat"], nodes[k]["lon"], nodes[k]["tx"], nodes[k]["rx"]) for k in keys}, main, center,
+                           sigma_db=sigma, terrain=terrain, table={"street": dev}, clutter=clutter,
+                           clutter_ref=street.get("clutter_ref"), field=street.get("field"))
+        self.height, self.spread = dev[1], math.hypot(sigma, dev[2])
+        self.quad = GH[3] if self.spread > 0 else GH[1]
+        self.deltas, self.wq, self.floor, self.batch = deltas, wq, floor, batch
+        self.points = defaultdict(list)           # 1 km squares -> [(point index, x, y, residents)]
+        for k, (lat, lon, n) in enumerate(population.points):
+            x, y = self.reach.P.xy(lat, lon)
+            if math.hypot(x, y) <= radius_km:
+                self.points[math.floor(x), math.floor(y)].append((k, x, y, n))
+        self.offset, self.cuts = {}, {}           # point index -> the handheld's dB there; dB -> km
+        self.tops = {}                            # point index -> today's best link per quadrature node and sector
+
+    def near(self, x0, y0):
+        """The points whose link to a repeater at (x0, y0) reaches ``floor`` over open ground, on
+        average over the device's and the site's quality: below, a long shot and not coverage."""
+        base = self.reach.table["street"][0]
+        r = math.ceil(self.cut(base + (MAX_GAIN_DB_SHIFT if self.reach.clutter else 0.0)))
+        for i in range(math.floor(x0) - r, math.floor(x0) + r + 1):
+            for j in range(math.floor(y0) - r, math.floor(y0) + r + 1):
+                for k, x, y, n in self.points.get((i, j), ()):
+                    if k not in self.offset:
+                        self.offset[k] = self.reach.offset(*self.reach.P.ll(x, y), "street")
+                    if math.hypot(x - x0, y - y0) <= self.cut(self.offset[k]):
+                        yield k, x, y, n
+
+    def cut(self, dev):
+        """km at which that average falls to ``floor`` for a device ``dev`` dB from an average node."""
+        dev = round(dev, 1)
+        if dev not in self.cuts:
+            m, lo, hi = self.reach.model, math.log10(0.05), 2.0
+            for _ in range(20):
+                mid = (lo + hi) / 2
+                p = sum(w * v * p_link(m, 10 ** mid, dev + z * self.spread + dk, normal=True)
+                        for z, w in self.quad for dk, v in zip(self.deltas, self.wq))
+                lo, hi = (mid, hi) if p >= self.floor else (lo, mid)
+            self.cuts[dev] = 10 ** lo
+        return self.cuts[dev]
+
+    def prepare(self, ks):
+        """Today's best links at the points not met yet."""
+        todo = {k: self.reach.P.ll(x, y) for k, x, y, _ in ks if k not in self.tops}
+        if not todo:
+            return
+        lat, lon = zip(*todo.values())
+        q = len(self.quad)
+        if self.batch is not None:
+            from . import accel
+            from .fastgrid import ArrayReach
+            B = accel.backend()
+            with accel.gpu_lock(B):
+                tops = ArrayReach(B, self.reach).probability(lat, lon, "street", q, tops=True, exact=True).tolist()
+        else:
+            tops = [self.reach.tops(a, b, "street", q)[0] for a, b in zip(lat, lon)]
+        self.tops.update(zip(todo, tops))
+
+    def links(self, sites):
+        """For each site, its [(point index, residents, sector, P(open), margin after terrain)]."""
+        out, flat = [], []
+        for c in sites:
+            pts = [(k, x, y, n, max(0.05, math.hypot(c["x"] - x, c["y"] - y))) for k, x, y, n in self.near(c["x"], c["y"])]
+            flat += [((x, y), (c["x"], c["y"]), d) for _, x, y, _, d in pts]
+            out.append(pts)
+        self.prepare([p[:4] for pts in out for p in pts])
+        P, T, m = self.reach.P, self.reach.terrain, self.reach.model
+        if self.batch is not None:
+            los = self.batch([f[0] for f in flat], [f[1] for f in flat], [f[2] for f in flat], self.height, REPEATER_HEIGHT_M)
+        else:
+            los = [(T.loss(P.ll(*a), P.ll(*b), d, self.height, REPEATER_HEIGHT_M) or 0.0) if T else 0.0 for a, b, d in flat]
+        it = iter(los)
+        return [[(k, n, sector_of(c["x"] - x, c["y"] - y), p_open(m, d), mean_snr(m, d) - m["c"] - next(it) + self.offset[k])
+                 for k, x, y, n, d in pts] for c, pts in zip(sites, out)]
+
+    def _p(self, tops):
+        return sum(w * (1.0 - math.prod(1.0 - q for q in tab)) for tab, (_, w) in zip(tops, self.quad))
+
+    def gains(self, sites):
+        """[(residents gained in expectation, residents brought above 50 %)] of each evaluated site."""
+        field, tau, out = self.reach.field, self.reach.model["tau"], []
+        for c, rows in zip(sites, self.links(sites)):
+            total = over = 0.0
+            for k, n, s, po, z in rows:
+                tops, acc = self.tops[k], 0.0
+                for (zq, wd), tab in zip(self.quad, tops):
+                    rest = None
+                    for dk, ws, pc in zip(self.deltas, self.wq, c["pconn_k"]):
+                        q = po * Phi((z + zq * self.spread + dk) / tau)
+                        if q <= tab[s]:
+                            continue
+                        if rest is None:
+                            rest = math.prod(1.0 - t for i, t in enumerate(tab) if i != s)
+                        acc += wd * ws * pc * rest * (q - tab[s])
+                if acc <= 0:
+                    continue
+                before = self._p(tops)
+                after = min(1.0, before + acc)
+                if field is not None:
+                    lat, lon = self.reach.P.ll(*self._xy(k))
+                    before, after = field.apply(before, lat, lon), field.apply(after, lat, lon)
+                total += n * (after - before)
+                over += n if before < 0.5 <= after else 0.0
+            out.append((total, over))
+        return out
+
+    def _xy(self, k):
+        if not hasattr(self, "_at"):
+            self._at = {k: (x, y) for pts in self.points.values() for k, x, y, _ in pts}
+        return self._at[k]
+
+    def place(self, c):
+        """The repeater placed at ``c``: each point's best links, integrated over the site."""
+        tau = self.reach.model["tau"]
+        for k, _, s, po, z in self.links([c])[0]:
+            for (zq, _), tab in zip(self.quad, self.tops[k]):
+                q = sum(ws * pc * po * Phi((z + zq * self.spread + dk) / tau) for dk, ws, pc in zip(self.deltas, self.wq, c["pconn_k"]))
+                if q > tab[s]:
+                    tab[s] = q
 
 
 class _SiteEvaluator:
@@ -736,7 +975,7 @@ class _SiteEvaluator:
         for key, px, py in extra:
             d = math.hypot(px - x, py - y)
             if d <= max_km:
-                rows.append((key, sector_of(px - x, py - y), p_open(model, d), m0(d, loss((x, y), (px, py), d)) + new, d))
+                rows.append((key, sector_of(px - x, py - y), p_open(model, d, relay=True), m0(d, loss((x, y), (px, py), d)) + new, d))
         main = mesh.main
         pk_ = [[pz(po, z + dk) for dk in deltas] for _, _, po, z, _ in rows]
         # joining the main mesh, per quadrature node

@@ -209,7 +209,7 @@ class TestReportV2(unittest.TestCase):
     def test_meta(self):
         meta = self.rep['meta']
         self.assertEqual(meta['schema_version'], 2)
-        self.assertEqual(set(meta['timings']), {'load', 'localization', 'resolve', 'evidence', 'liveness', 'topology', 'signal',
+        self.assertEqual(set(meta['timings']), {'load', 'localization', 'resolve', 'evidence', 'liveness', 'topology', 'positions', 'signal',
                                                 'radio', 'link_history', 'learned', 'wardrive', 'planner', 'coverage', 'report', 'history', 'health', 'prefixes', 'packets', 'assurance', 'forecast'})
         self.assertIn('preset', meta['radio'])
 
