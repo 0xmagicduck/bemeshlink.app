@@ -48,7 +48,7 @@ export function Panel({ bubble }: { bubble: RefObject<HTMLButtonElement | null> 
           }}
           className={cn("merle-panel flex flex-col bg-page text-ink outline-none", small
             ? "fixed inset-x-0 top-[var(--vvt,0px)] z-50 h-[var(--vvh,100dvh)]"
-            : "fixed right-4 bottom-[calc(var(--atlas-foot,0px)+5.25rem)] z-30 h-[min(40rem,calc(100dvh-7rem-var(--atlas-foot,0px)))] w-[24rem] overflow-hidden rounded border border-ink max-lg:right-3 max-lg:bottom-[calc(8.25rem+env(safe-area-inset-bottom))] max-lg:h-[min(40rem,calc(100dvh-10rem))]")}>
+            : "fixed right-4 bottom-[calc(var(--atlas-foot,0px)+5.25rem)] z-30 h-[min(40rem,calc(100dvh-9.25rem-var(--atlas-foot,0px)))] w-[24rem] overflow-hidden rounded border border-ink max-lg:right-3 max-lg:bottom-[calc(8.25rem+env(safe-area-inset-bottom))] max-lg:h-[min(40rem,calc(100dvh-10rem))]")}>
           <header className={cn("flex shrink-0 items-center gap-3 bg-slab py-1.5 pr-1.5 pl-4 text-on-slab", small && "pt-[max(0.375rem,env(safe-area-inset-top))]")}>
             {HAS_ASK ? <MerleMark mood={mood} size={36} className="-ml-1" /> : <LifeBuoy size={22} aria-hidden />}
             <div className="min-w-0 flex-1">

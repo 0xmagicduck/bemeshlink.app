@@ -183,9 +183,9 @@ export function Conversation({ panel }: { panel: boolean }) {
         className={panel ? "relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 outline-offset-[-3px] [container-type:size]" : undefined}>
         {started ? <ol>{turns.map((t, i) => <Answer key={i} turn={t} last={i === turns.length - 1} panel={panel} focus={focus} />)}</ol> : (
           <>
-            <p className={cn("flex items-start gap-3", panel ? "text-base" : "text-lg")}><MerleMark size={panel ? 40 : 48} />
-              <span className="min-w-0 self-center leading-snug">{tr`Hello, I am ${assistant()}, the AI that keeps an eye on the network. What would you like to know?`}</span></p>
-            <ul aria-label={tr("For example")} className="mt-5 border-t border-ink">
+            {panel && <p className="mb-5 flex items-start gap-3"><MerleMark size={40} />
+              <span className="min-w-0 self-center text-base leading-snug">{tr`Hello, I am ${assistant()}, the AI that keeps an eye on the network. What would you like to know?`}</span></p>}
+            <ul aria-label={tr("For example")} className={panel ? "border-t border-ink" : "-mt-6"}>
               {suggestions(view, context).slice(0, panel ? 3 : 5).map((s) => (
                 <li key={s.text} className="border-b border-grid">
                   <button type="button" onClick={() => submit(s.text, s.here ? context : null)} className={cn("min-h-11 w-full rounded py-2.5 text-left hover:bg-surface-2/60", panel ? "text-sm" : "text-base")}>{s.text}</button>
@@ -209,7 +209,7 @@ export function Conversation({ panel }: { panel: boolean }) {
           onChange={setDraft} onSend={() => submit(draft)} onStop={busy && (() => { stop(); focus(); })} />
         <div className="mt-2 flex items-center justify-between gap-2 empty:hidden">
           {HAS_SUPPORT && !(last && isOff(last)) && <Human />}
-          {started && <Button type="button" variant="quiet" size="sm" className={TAP} onClick={() => { reset(); focus(); }}>{tr("Clear the conversation")}</Button>}
+          {started && <Button type="button" variant="quiet" size="sm" className={cn(TAP, "first:-ml-2.5")} onClick={() => { reset(); focus(); }}>{tr("Clear the conversation")}</Button>}
         </div>
         <p id="ask-note" className="mt-2 text-xs text-ink-2">
           {started ? tr`${assistant()} is an AI and can be wrong.` + " " + tr("This conversation stays in this browser for 7 days.")
