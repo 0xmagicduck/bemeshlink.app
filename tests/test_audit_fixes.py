@@ -1,6 +1,7 @@
 """Regressions from the December 2026 audit: the RF pillar and the radio fit's warm starts,
 regional instances, trace packets, pruning, region names, the health route, HTML escaping and
 the backup of regional state."""
+import contextlib
 import importlib.util
 import io
 import json
@@ -15,6 +16,7 @@ import types
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from meshinsight import radio as RM
 from meshinsight import summary as SUM
@@ -158,6 +160,27 @@ class TestRadioAnchor(unittest.TestCase):
         third.run()
         self.assertFalse(third.radio["model"]["warm_start"], "a stale anchor gives a cold start")
         self.assertEqual(third.persist_out["radio_anchor"]["t"], T_END + 900)
+        self.assertEqual(len(third.persist_out["radio_anchor"]["exponents"]), 2)
+        self.assertNotIn("exponent_range", third.radio["model"], "two days say nothing of the spread")
+        week = [[T_END - 86400 * k, 2.0 + k / 10] for k in range(1, 8)]
+        st.put_state("radio_anchor", {**anchor, "t": T_END + 900 - Analyzer.RADIO_ANCHOR_S - 1, "exponents": week})
+        with mock.patch.object(RM, "fit", return_value={**third.radio["model"], "path_loss_exponent": 3.1}):
+            fourth = Analyzer(st, cfg(), now=T_END + 900)
+            fourth.radio_links = lambda: {k: v for k, v in third.radio.items() if k != "model"}
+            fourth.radio_model()
+        self.assertEqual(fourth.radio["model"]["exponent_range"], [2.1, 3.1])
+
+    def test_an_unfinished_fit_never_anchors(self):
+        path = temp_db(self)
+        st = make_store(path)
+        self.addCleanup(st.close)
+        an = Analyzer(st, cfg(), now=T_END)
+        an.radio_links = lambda: {"links": [], "c": -10.0}
+        with mock.patch.object(RM, "fit", return_value={"ok": True, "converged": False, "iterations": 803, "last_change": 4.6,
+                                                        "warm_start": False}), contextlib.redirect_stderr(io.StringIO()) as err:
+            an.radio_model()
+        self.assertNotIn("radio_anchor", an.persist_out)
+        self.assertIn("without converging", err.getvalue())
 
 
 class TestWorkingLinkPrediction(unittest.TestCase):

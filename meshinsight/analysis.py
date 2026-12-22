@@ -1198,11 +1198,12 @@ class Analyzer:
         if self._rf_past is None:
             keep, past, curve = 0.0, None, [fresh(e) for e in self.RF_EFFECTS]
             state = self.store.get_state("rf_environment")
-            if isinstance(state, dict) and isinstance(state.get("t"), (int, float)) and state["t"] <= self.now \
+            if isinstance(state, dict) and state.get("version") == RM.FIT_VERSION \
+                    and isinstance(state.get("t"), (int, float)) and state["t"] <= self.now \
                     and len(state.get("curve") or ()) == len(curve):
                 keep, past = 0.5 ** ((self.now - state["t"]) / self.RF_ENVIRONMENT_S), state["curve"]
                 curve = [keep * a + (1.0 - keep) * b for a, b in zip(past, curve)]
-            self.persist_out["rf_environment"] = {"t": self.now, "curve": curve}
+            self.persist_out["rf_environment"] = {"version": RM.FIT_VERSION, "t": self.now, "curve": curve}
             self._rf_past = keep, past
         return self._rf_past
 
@@ -1215,6 +1216,7 @@ class Analyzer:
     # ----------------------------------------------------------- radio model
     DUP_SHARE = 0.05      # observers with more duplicate receptions than this log every copy they hear
     RADIO_ANCHOR_S = 86400  # a cold radio fit re-anchors the warm starts at least once a day
+    EXPONENT_DAYS = 14    # daily cold fits whose path-loss exponents give the published range
     SCATTER_MAX = 2500    # links drawn in the radio-model scatter
 
     def radio_model(self):
@@ -1228,16 +1230,26 @@ class Analyzer:
         # between blockage and a steep slope (blockage logit -2.48 to -2.79 over 60 runs on
         # unchanged data, every run "converged"), so the parameters depended on the run history.
         anchor = self.store.get_state("radio_anchor")
-        init = None
-        if isinstance(anchor, dict) and isinstance(anchor.get("t"), (int, float)) \
-                and 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
-            init = anchor.get("state")
+        init, exponents = None, []
+        if isinstance(anchor, dict) and anchor.get("version") == RM.FIT_VERSION and isinstance(anchor.get("t"), (int, float)):
+            exponents = anchor.get("exponents") or []
+            if 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
+                init = anchor.get("state")
         model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
                        init=init, keep_state=True, bw_khz=self.bw, workers=self.cfg.get("workers"))
         if model.get("compute"):
             self.compute["radio"] = model["compute"]
-        if not model.get("warm_start") and model.get("ok"):
-            self.persist_out["radio_anchor"] = {"t": self.now, "state": RM.export_state(model)}
+        if model.get("ok") and not model["converged"]:
+            print(f"[radio] fit stopped after {model['iterations']} evaluations without converging "
+                  f"(last change {model['last_change']:.1f} times the tolerance)", file=sys.stderr)
+        elif model.get("ok") and not model["warm_start"]:
+            # an unfinished fit would seed every warm start of the day
+            exponents = [*exponents, [self.now, round(model["path_loss_exponent"], 3)]][-self.EXPONENT_DAYS:]
+            self.persist_out["radio_anchor"] = {"version": RM.FIT_VERSION, "t": self.now, "state": RM.export_state(model),
+                                                "exponents": exponents}
+        if len(exponents) >= self.EXPONENT_DAYS // 2:
+            # how far the daily fits disagree: exponent_ci holds the rest of the model fixed and covers little of it
+            model["exponent_range"] = [min(e for _, e in exponents), max(e for _, e in exponents)]
         self.radio = {"model": model, **R}
 
     def receiver_calibration(self):
@@ -1898,7 +1910,7 @@ class Analyzer:
         R = self.radio
         m = R["model"]
         keep = ("ok", "reason", "mu", "beta", "xbar", "c", "tau", "omega", "sigma_tx", "sigma_rx", "path_loss_exponent",
-                "exponent_ci", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
+                "exponent_ci", "exponent_range", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
                 "n_never_decoded", "blocked_expected", "attempts", "failures", "downweighted", "block_a0", "block_a1", "block_relay",
                 "n_excluded_no_distance", "n_terrain_links", "n_terrain_obstructed", "n_implausible")
         mo = {k: (_r(m.get(k), 3) if isinstance(m.get(k), float) else m.get(k)) for k in keep if k in m}

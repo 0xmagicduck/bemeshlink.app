@@ -52,6 +52,7 @@ import random
 import statistics
 from collections import defaultdict
 
+FIT_VERSION = 2                 # of what earlier fits leave in the store (warm start, RF curve): 2, since fits converge
 SQRT2 = math.sqrt(2.0)
 INV_SQRT2PI = 1.0 / math.sqrt(2.0 * math.pi)
 ND = statistics.NormalDist()
@@ -71,6 +72,7 @@ BETA_RANGE = (-60.0, -15.0)     # distance slope, dB per decade: path-loss expon
                                 # outdoor 868 MHz link loses less than 15 dB per decade; on a
                                 # handful of links the fit could otherwise land on a flat law
 BLOCK_PRIOR_VAR = 2.5 ** 2       # prior variance of the blockage logits a0, a1
+RHO_PRIOR = 20.0                # expected decodes worth the typical receiver's availability
 T_ROUNDS = 2                    # link posterior / t weight rounds per E-step
 NOISE_FIGURE_DB = 6.0           # SX126x / SX127x receiver noise figure, roughly
 MAX_PAIR_KM = 60.0              # never-decoded pairs farther apart than this are not modelled
@@ -671,17 +673,19 @@ def fit(links: list[dict], c: float, *, max_d_km: float = 150.0, max_evals: int 
                     num[rx[i]] += g_ * L["succ"]
                     den[rx[i]] += g_ * L["att"] * pr
         fb = _clip(statistics.median([num[r] / den[r] for r in den if den[r] >= 20] or [0.8]), 0.2, 0.98)
-        rho_rx = {r: _clip(num[r] / den[r], 0.2, 0.98) if den.get(r, 0) >= 20 else fb for r in rx_idx}
+        # shrunk towards the typical receiver by 20 packets, never switched at 20: a small receiver
+        # crossing a hard threshold on alternate steps kept the fit in a limit cycle
+        rho_rx = {r: _clip((num.get(r, 0.0) + RHO_PRIOR * fb) / (den.get(r, 0.0) + RHO_PRIOR), 0.2, 0.98) for r in rx_idx}
         return {"mu": mu, "beta": beta, "tau": tau, "a0": a0, "a1": a1, "a2": a2, "e": dict(e), "b": dict(b), "rho": rho_rx}
 
     def pack(P):
-        return ([P["mu"], P["beta"], math.log(P["tau"]), P["a0"], P["a1"]]
+        return ([P["mu"], P["beta"], math.log(P["tau"]), P["a0"], P["a1"], P.get("a2", 0.0)]
                 + [P["e"].get(k, 0.0) for k in tx_keys] + [P["b"].get(k, 0.0) for k in rx_keys])
 
     def unpack(vec, Q):
-        return {"a2": Q.get("a2", 0.0), "mu": vec[0], "beta": _clip(vec[1], *BETA_RANGE), "tau": _clip(math.exp(_clip(vec[2], -5, 5)), 1.0, 15.0),
-                "a0": _clip(vec[3], -30.0, 30.0), "a1": _clip(vec[4], 0.0, 30.0),
-                "e": dict(zip(tx_keys, vec[5:5 + nt])), "b": dict(zip(rx_keys, vec[5 + nt:])), "rho": Q["rho"]}
+        return {"mu": vec[0], "beta": _clip(vec[1], *BETA_RANGE), "tau": _clip(math.exp(_clip(vec[2], -5, 5)), 1.0, 15.0),
+                "a0": _clip(vec[3], -30.0, 30.0), "a1": _clip(vec[4], 0.0, 30.0), "a2": _clip(vec[5], -30.0, 30.0),
+                "e": dict(zip(tx_keys, vec[6:6 + nt])), "b": dict(zip(rx_keys, vec[6 + nt:])), "rho": Q["rho"]}
 
     def head(P):
         return (P["mu"], P["beta"], P["tau"], P["a0"], P["a1"])

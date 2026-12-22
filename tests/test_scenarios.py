@@ -330,7 +330,7 @@ class TestScenarios(unittest.TestCase):
         self.assertEqual(curve, sorted(curve))
 
         def with_past(age):
-            st.put_state("rf_environment", {"t": T_END - age, "curve": [40.0] * 41})
+            st.put_state("rf_environment", {"version": radio.FIT_VERSION, "t": T_END - age, "curve": [40.0] * 41})
             return rf(Analyzer(st, cfg(), now=T_END).run())["value"]
         self.assertEqual(with_past(0), 40.0)                                    # the past runs all said 40
         self.assertAlmostEqual(with_past(7 * 86400), (40.0 + rf(rep)["value"]) / 2, delta=0.11)   # a week on, half of it
