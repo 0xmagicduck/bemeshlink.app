@@ -18,12 +18,13 @@ export const surfaceOf = (view: ViewId, mode: Mode) => (view === "overview" && m
 type Parsed = { view: ViewId; params: Params; anchor: string | null } | { node: string } | null;
 
 export function parseHash(hash: string, hasAreas = true): Parsed {
-  const bare = hash.replace(/^#/, "");
-  let raw = bare;
-  try { raw = decodeURIComponent(bare); } catch { /* a stray % in a shared link: read it as typed */ }
-  if (raw === "content") return null;   // skip link: stay where we are
-  if (raw.startsWith("node=")) return { node: raw.slice(5) };
-  const [path, query = ""] = raw.split("?");
+  const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; /* a stray % in a shared link: read it as typed */ } };
+  let raw = hash.replace(/^#/, "");
+  if (/^node(=|%3D)/i.test(raw)) return { node: decoded(raw).slice(5) };
+  if (!raw.includes("?") && /%3F/i.test(raw)) raw = decoded(raw);   // a link encoded whole by what shared it
+  const [head, query = ""] = raw.split(/\?(.*)/s);
+  const path = decoded(head);   // the query stays as it is: URLSearchParams decodes it
+  if (path === "content") return null;   // skip link: stay where we are
   const named = (ALIASES[path] || path) as ViewId;
   const known = VIEW_IDS.includes(named) && (named !== "regions" || hasAreas);
   return { view: known ? named : "overview", params: Object.fromEntries(new URLSearchParams(query)), anchor: path === "method" || path === "signal" ? path : null };

@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 from deploy.digitalocean.spaces import client
 from deploy.doks.runtime import ROOT, site
 
+# What refresh_dashboard writes again at start (dashboard.v2.json) stays out: an older image refuses to restore a
+# snapshot that holds a file it does not know, so a rollback could not start.
 PUBLIC = ('index.html', 'index.nl.html', 'index.en.html', 'report.json', 'dashboard.json', 'history.json', 'packets.json', 'alerts.json',
           'manifest.webmanifest', 'manifest.nl.webmanifest', 'manifest.en.webmanifest', 'sw.js', 'app-192.png', 'app-512.png')
 ASSETS = ('data/belgium-landscape.json.gz', 'data/brussels-clutter.json', 'data/archived.json',

@@ -51,7 +51,7 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, render,
+    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render,
                                     render_flash, render_privacy)
     from meshinsight.database import exists
     from meshinsight.privacy import Blocklist, scrub_site
@@ -72,7 +72,9 @@ def refresh_dashboard():
     report['meta']['region']['node_page'] = cfg['privacy']['self_service'] is True
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
-        (stage / 'dashboard.json').write_text(json.dumps(dashboard_view(report), separators=(',', ':')), encoding='utf-8')
+        view = dashboard_view(report)
+        for name, slim in (('dashboard.v2.json', pack(view)), ('dashboard.json', view)):
+            (stage / name).write_text(json.dumps(slim, separators=(',', ':')), encoding='utf-8')
         render(report, stage / 'index.html')
         render(report, stage / 'index.nl.html', lang='nl')
         render(report, stage / 'index.en.html', lang='en')
@@ -89,7 +91,7 @@ def refresh_dashboard():
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
         (folder / 'vendor').mkdir(exist_ok=True)
-        for name in (*assets, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'index.nl.html', 'index.en.html', 'index.html'):
+        for name in (*assets, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'dashboard.v2.json', 'index.nl.html', 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
 
 

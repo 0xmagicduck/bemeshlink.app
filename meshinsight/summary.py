@@ -194,7 +194,7 @@ def annotate(insights):
         i["audience"] = audience
         i["simple_title"] = _plural(n, *en) if en else i["title"]
         i["simple_title_fr"] = _plural(n, *fr) if fr else i.get("title_fr", i["title"])
-        i["simple_title_nl"] = _plural(n, *nl) if nl else i.get("title_nl", i["title"])   # most analysis titles exist in en and fr only
+        i["simple_title_nl"] = _plural(n, *nl) if nl else i.get("title_nl", i["title"])
         i["action"], i["action_fr"], i["action_nl"] = action, action_fr, action_nl
     return insights
 

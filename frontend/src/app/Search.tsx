@@ -70,7 +70,7 @@ export function Search({ report = REPORT }: { report?: Report }) {
 
   // a packet hash: the packet list is fetched on demand, then the search runs again
   useEffect(() => {
-    if (open && !packetsLoaded() && /^[0-9a-f]{6,}$/.test(searchKey(query.trim()))) loadPackets().then((P) => P && setArrived((n) => n + 1));
+    if (open && !packetsLoaded() && /^[0-9a-f]{6,}$/.test(searchKey(query.trim()))) loadPackets().then(() => packetsLoaded() && setArrived((n) => n + 1));
   }, [open, query]);
 
   const found = open ? hits(entries(report, mode), query) : [];

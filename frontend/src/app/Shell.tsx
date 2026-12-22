@@ -20,7 +20,7 @@ import { EXPERT_FAMILIES, PHONE_BAR, SIMPLE_NAV, VIEWS } from "./views";
 import { Search } from "./Search";
 import { notify, useNotice } from "./notice";
 import { usePwa } from "./pwa";
-import { useLive } from "./live";
+import { page, showHeld, useHeld, useLive, useOutdated } from "./live";
 
 type Props = { shell: ShellData; hasAreas?: boolean; children: React.ReactNode };
 
@@ -120,6 +120,23 @@ function Menu({ shell, onWatched }: { shell: ShellData; onWatched(): void }) {
   );
 }
 
+/** What waits for the reader's word: newer code, else a newer analysis held while they use the view (app/live.ts). */
+function Waiting() {
+  const held = useHeld(), outdated = useOutdated();
+  if (!outdated && held === null) return null;
+  const at = held === null ? "" : new Date(held * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  return (
+    <div className={BAR}>
+      <span role="status" className="flex-1">{outdated ? tr("A new version of this page is ready.") : tr`New analysis of ${at}`}</span>
+      <button className="h-9 rounded bg-sun px-3 font-semibold text-on-sun" onClick={outdated ? () => page.reload() : showHeld}>
+        {outdated ? tr("Reload") : tr("Show")}
+      </button>
+    </div>
+  );
+}
+
+const BAR = "fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-lg items-center gap-3 rounded bg-slab py-2 pl-4 pr-2 text-sm text-on-slab lg:bottom-6";
+
 /** One message at a time at the foot of the page: the Expert switch or what an action did; gone after 9 s. */
 function Notice() {
   const route = useRoute();
@@ -134,11 +151,13 @@ function Notice() {
     return () => clearTimeout(timer);
   }, [text, expert]);
   return (
+    <>
+    {!text && !expert && <Waiting />}
     <AnimatePresence>
       {(text || expert) && (
         <motion.div key={text || "expert"} role="status" initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
           transition={{ duration: DUR.base, ease: EASE }}
-          className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-lg items-center gap-3 rounded bg-slab py-2 pl-4 pr-2 text-sm text-on-slab lg:bottom-6">
+          className={BAR}>
           <span className="flex-1">{text || tr("This view is part of Expert mode, now switched on.")}</span>
           {!text && (
             <button className="h-9 rounded bg-sun px-3 font-semibold text-on-sun" onClick={() => route.setMode("simple")}>
@@ -151,6 +170,7 @@ function Notice() {
         </motion.div>
       )}
     </AnimatePresence>
+    </>
   );
 }
 
@@ -181,7 +201,8 @@ function Watched({ open, onOpenChange }: { open: boolean; onOpenChange(open: boo
 
 const DOT = { none: "bg-[#ff6b7a]", delayed: "bg-[#ff6b7a]", awaiting: "bg-[#f0a35e]", current: "bg-[#4fd1a5]" } as const;
 
-/** How old the snapshot is, in the reader's time zone; newer live receptions move it on (old 86-pwa freshness). */
+/** How old the snapshot is. Every figure of the page is the analysis's: live packets say the feed works,
+ *  they do not make the figures newer, so they come back apart (lastPacket). */
 function useFreshness() {
   const report = useReport();
   const live = useLive();
@@ -190,15 +211,16 @@ function useFreshness() {
     const timer = setInterval(() => setNow(Date.now() / 1000), 15000);
     return () => clearInterval(timer);
   }, []);
-  const base = lastReception(report.meta) as number | null;
-  const gen = live.latest && (base === null || live.latest > base) ? live.latest : base;
-  return { gen, now, live, ...freshness(gen, (report.meta.counts as { observations?: number } | undefined)?.observations, now) };
+  const gen = lastReception(report.meta) as number | null;
+  return { analysed: gen === null ? null : report.meta.generated, lastPacket: live.latest || null, now, live,
+    ...freshness(gen, (report.meta.counts as { observations?: number } | undefined)?.observations, now) };
 }
 
 function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeof useFreshness> }) {
   const calm = useCalm();
   const label = { none: tr("No receptions"), delayed: tr("Data delayed"), awaiting: tr("Awaiting new data"), current: tr("Data current") }[state.kind as "none"];
-  const date = state.gen !== null ? new Date(state.gen * 1000) : null;
+  const date = state.analysed !== null ? new Date(state.analysed * 1000) : null;
+  const packet = state.lastPacket !== null ? new Date(state.lastPacket * 1000) : null;
   return (
     <div className="ml-1 flex min-w-0 items-center gap-3 text-xs">
       {liveBadge(state.live, state.now) && (
@@ -208,16 +230,18 @@ function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeo
       )}
       <p className="flex items-center gap-2 text-on-slab/70">
         <span aria-live="polite" className="flex items-center gap-1.5 text-on-slab">
-          {/* one blink of the dot for each newer reception */}
-          <motion.span key={calm ? 0 : state.gen ?? 0} className={cn("size-2 shrink-0 rounded-full", DOT[state.kind as "none"])} aria-hidden
+          {/* its colour is the analysis's age; it blinks once for each live reception */}
+          <motion.span key={calm ? 0 : state.lastPacket ?? 0} className={cn("size-2 shrink-0 rounded-full", DOT[state.kind as "none"])} aria-hidden
             initial={calm ? false : { scale: 1.8 }} animate={{ scale: 1 }} transition={{ duration: DUR.slow, ease: EASE }} />
           <span className="sr-only xl:not-sr-only">{label}</span>
         </span>
         <span className="hidden md:inline">
-          {tr("Last packet")}{" "}
+          {tr("Analysis of")}{" "}
           <time dateTime={date?.toISOString() ?? shell.generatedIso} title={date?.toISOString()} className="text-on-slab">
             {date ? date.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : shell.generated}
           </time>
+          {packet && <span className="hidden xl:inline"> · {tr("Last packet")}{" "}
+            <time dateTime={packet.toISOString()} className="text-on-slab">{packet.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}</time></span>}
         </span>
       </p>
     </div>
@@ -293,6 +317,7 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
           <p role="status" className="relative z-20 border-b border-critical bg-page px-4 py-2 text-sm">
             {fresh.kind === "none" ? tr("The analysis window contains no receptions.")
               : tr`The latest reception is ${ago(fresh.hours)} old. This dashboard reflects the mesh as it was then.`}
+            {liveBadge(fresh.live, fresh.now) && " " + tr("Only the live packets are current.")}
           </p>
         )}
         {route.mode === "expert" && <ExpertStrip hasAreas={hasAreas} />}

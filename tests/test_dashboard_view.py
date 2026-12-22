@@ -1,9 +1,14 @@
 """The dashboard's slim view of the report (render.dashboard_view): it keeps what the React app (frontend/src) reads and drops the rest."""
 import copy
+import json
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
-from meshinsight.render import SECTION_TRIM, SHOWN, UNREAD, dashboard_view
+from meshinsight.render import FIRST_SECTIONS, KEY, SECTION_TRIM, SHOWN, UNREAD, WEB, dashboard_view, pack, render, split_view
 from tests.test_i18n import dashboard_sources
 
 
@@ -64,6 +69,72 @@ class DashboardViewTest(unittest.TestCase):
         dropped += [name for _, names in SECTION_TRIM.values() for name in names]
         for name in dropped:
             self.assertIsNone(re.search(r"\.\s*" + name + r"\b", js), name)
+
+UNPACK_JS = """
+import { decode, unpack } from %s;
+import { readFileSync } from "node:fs";
+const { packed, first, late } = JSON.parse(readFileSync(0, "utf8"));
+console.log(JSON.stringify([unpack(packed), unpack(first), decode(late, first["~"]), unpack({ meta: { generated: 1 } })]));
+"""
+
+
+class PackTest(unittest.TestCase):
+    def unpack(self, view):
+        """What the page rebuilds from the packed view: (whole document, first part, late part)."""
+        if not shutil.which("node"):
+            self.skipTest("needs Node.js")
+        packed = pack(view)
+        first, late = split_view(packed)
+        module = json.dumps((WEB.parents[1] / "frontend" / "src" / "lib" / "logic" / "pack.js").as_uri())
+        out = subprocess.run(["node", "--input-type=module", "-e", UNPACK_JS % module], text=True, capture_output=True, check=True,
+                             input=json.dumps({"packed": packed, "first": first, "late": late}))
+        whole, first, late, plain = json.loads(out.stdout)
+        self.assertEqual(plain, {"meta": {"generated": 1}})   # a plain dashboard.json still reads
+        return whole, first, late
+
+    def test_the_page_rebuilds_exactly_what_was_packed(self):
+        view = dashboard_view(synthetic_report())
+        k = view["nodes"][0]["pk"]
+        view["odd"] = {"strings": ["~", "~~", "~0", "~name", ""], "empty": [[], {}, None, False, 0, -1.5e-7],
+                       k: {k: k}, "~": "a field named like the mark", "once": "f" * 64, "upper": "A" * 64,
+                       "ragged": [{"a": 1}, {"b": None}, {"a": "~", "b": k}, {"~": [k]}, {"c": [{"d": k}] * 5}],
+                       "mixed": [{"a": 1}, 2, {"a": 3}, {"a": 4}, None], "hollow": [{}, {}, {}, {}], "pair": ({"a": 1}, {"a": 2})}
+        whole, first, late = self.unpack(view)
+        self.assertEqual(whole, json.loads(json.dumps(view)))
+        self.assertEqual(set(first), set(view) & set(FIRST_SECTIONS))
+        self.assertEqual({**first, **late}, whole)
+
+    def test_the_heavy_parts_of_a_first_section_come_late_and_meet_again(self):
+        view = {"meta": {}, "coverage": {"inside": {"people_50": 0.4}, "field": {"cells": [1]}, "main": [2]}}
+        _whole, first, late = self.unpack(view)
+        self.assertEqual(first["coverage"], {"inside": {"people_50": 0.4}})
+        self.assertEqual(late, {"coverage": {"field": {"cells": [1]}, "main": [2]}})
+        self.assertIsNone(split_view(pack({"coverage": None}))[0]["view"]["coverage"])
+
+    def test_a_key_is_written_once(self):
+        text = json.dumps(pack(dashboard_view(synthetic_report())))
+        found = KEY.findall(text)
+        self.assertEqual(len(found), len(set(found)))
+
+
+class PageOrderTest(unittest.TestCase):
+    def test_the_first_screen_comes_before_what_would_hold_it_back(self):
+        """First paint, then the data and the app it starts on; fonts, method and the other sections after it."""
+        marks = ('class="first-paint-state"', '<script id="report" ', '<script id="translations"', "var Atlas=",
+                 '<script type="module" async>', "@font-face", '<template id="method-text">', '<script id="report-late" ')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "index.html"
+            render({**synthetic_report(), "meta": {"generated": 1.0, "window_h": 24, "region": {"name": "Belgium"}, "sources": []}}, path, "en")
+            page = path.read_text(encoding="utf-8")
+        places = [page.find(mark) for mark in marks]
+        self.assertNotIn(-1, places)
+        self.assertEqual(places, sorted(places))
+        self.assertLess(places[0], 150_000)   # the state of the network within the first seconds of a slow link
+        first, late = (json.loads(re.search(rf'<script id="{name}" type="application/json">(.*?)</script>', page, re.S)[1])
+                       for name in ("report", "report-late"))
+        self.assertTrue(first["late"])
+        self.assertIn("nodes", first["view"])
+        self.assertIn("delivery", late)
 
 
 if __name__ == "__main__":

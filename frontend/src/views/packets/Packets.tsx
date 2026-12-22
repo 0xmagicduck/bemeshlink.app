@@ -6,7 +6,9 @@ import { REPORT } from "@/lib/page";
 import { pct } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
 import type { Report } from "@/lib/report";
+import { FAILED } from "@/lib/lazy";
 import { useRoute } from "@/app/route";
+import { LoadFailed } from "@/design/LoadFailed";
 import { DataTable, type Column } from "@/design/DataTable";
 import { Section, ViewPage } from "@/design/ViewPage";
 import { clockTime, packetDepths, packetMatches, packetType, pNode, searchKey, span, usePackets, type Packet, type PacketsDoc, type Place } from "./data";
@@ -27,9 +29,10 @@ function packetRow(P: PacketsDoc, p: Packet): Row {
 const field = "min-h-10 rounded border border-[var(--rule-2)] bg-surface px-2 text-sm max-sm:min-h-11";
 
 export function Packets({ report = REPORT }: { report?: Report }) {
-  const P = usePackets();
+  const [P, retry] = usePackets();
   const title = tr("Packets");
   if (P === undefined) return <ViewPage title={title}><LivePackets /><p role="status" className="text-sm text-ink-2">{tr("Loading the packet list…")}</p></ViewPage>;
+  if (P === FAILED) return <ViewPage title={title}><LivePackets /><LoadFailed retry={retry} /></ViewPage>;
   if (!P) return <ViewPage title={title}><LivePackets /><p className="text-sm text-ink-2">{tr("The packet list is not available in this snapshot.")}</p></ViewPage>;
   return <PacketList P={P} report={report} />;
 }

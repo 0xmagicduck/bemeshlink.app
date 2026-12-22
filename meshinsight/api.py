@@ -710,6 +710,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
                 "manifest.en.webmanifest": "application/manifest+json", "sw.js": "text/javascript; charset=utf-8",
                 "app-192.png": "image/png", "app-512.png": "image/png",
                 "alerts.json": "application/json", "report.json": "application/json", "dashboard.json": "application/json",
+                "dashboard.v2.json": "application/json",
                 "history.json": "application/json",
                 "packets.json": "application/json"}
 

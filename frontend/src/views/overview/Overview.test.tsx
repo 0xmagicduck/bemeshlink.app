@@ -60,6 +60,17 @@ test("findings read in French when the page is French", () => {
   expect(screen.getByRole("region", { name: "Constats sur le réseau" })).toHaveTextContent(/probablement/);
 });
 
+test("findings read in Dutch when the report carries it, and in English before that", () => {
+  setLanguage("nl", {});
+  const report = modelsReport();
+  const [first, ...rest] = report.insights as { title_nl?: string }[];
+  show({ ...report, insights: [{ ...first, title_nl: "3 belangrijke repeaters waarschijnlijk uitgevallen" }, ...rest] } as Report);
+  const findings = screen.getByRole("region", { name: "Network findings" });
+  expect(findings).toHaveTextContent("3 belangrijke repeaters waarschijnlijk uitgevallen");
+  expect(findings).not.toHaveTextContent("3 important repeater(s) probably down");
+  expect(findings).not.toHaveTextContent("probablement");
+});
+
 test("the status bar counts the regional repeaters and the history charts each method", () => {
   show(modelsReport());
   const status = screen.getByRole("region", { name: "Repeater status" });

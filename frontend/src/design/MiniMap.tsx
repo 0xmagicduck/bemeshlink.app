@@ -5,6 +5,7 @@ import { webglAvailable } from "@/lib/engines/atlas";
 import { createMiniMap } from "@/lib/engines/minimap";
 import { tr } from "@/lib/i18n";
 import { cn } from "./cn";
+import { LoadFailed } from "./LoadFailed";
 
 type Ink = string;   // a theme property ("--s1") or a CSS colour
 export type MiniFeature =
@@ -33,6 +34,8 @@ export function useMiniMap({ region, onFeature, onPoint, className }: Options) {
   const [map, setMap] = useState<MiniMapHandle | null>(null);
   const [available] = useState(webglAvailable);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => { setFailed(false); setAttempt((n) => n + 1); }, []);
   const live = useRef({ region, onFeature, onPoint });
   live.current = { region, onFeature, onPoint };
 
@@ -51,14 +54,15 @@ export function useMiniMap({ region, onFeature, onPoint, className }: Options) {
     });
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => { watch.disconnect(); handle.destroy(); setMap(null); };
-  }, [available]);
+  }, [available, attempt]);
 
   const box = (
     <div ref={ref} className={cn("atlas-stage relative isolate min-h-64 overflow-hidden rounded border border-[var(--rule-2)]", className)}>
       {(!available || failed) && (
-        <p role="status" className="absolute inset-x-3 top-3 z-10 max-w-md border border-ink bg-surface px-3 py-2 text-sm">
-          {available ? tr("The map library did not load.") : tr("This browser cannot draw the map (WebGL is off).")}
-        </p>
+        <div className="absolute inset-x-3 top-3 z-10 max-w-md border border-ink bg-surface px-3 py-2 text-sm">
+          {available ? <LoadFailed retry={retry}>{tr("The map library did not load.")}</LoadFailed>
+            : <p role="status">{tr("This browser cannot draw the map (WebGL is off).")}</p>}
+        </div>
       )}
     </div>
   );

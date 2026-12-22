@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { RouteProvider } from "@/app/route";
@@ -24,7 +24,7 @@ const packets = {
 };
 
 function serve(files: Record<string, unknown>) {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url in files ? { ok: true, json: async () => files[url] } : { ok: false })));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url in files ? { ok: true, json: async () => files[url] } : { ok: false, status: 404 })));
 }
 
 function open(hash: string, r: Report = report(), mode: "simple" | "expert" = "simple") {
@@ -82,4 +82,13 @@ test("an observer or an unknown key: its name, and a plain notice", () => {
 test("without history.json the record says where it is served", async () => {
   open(`#node=${HAR}`);
   expect(await screen.findByText("The availability record is served with the dashboard over http(s).")).toBeInTheDocument();
+});
+
+test("a record whose download broke says so and is asked for again when the network returns", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+  open(`#node=${HEP}`);
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  serve({ "history.json": record });
+  act(() => { dispatchEvent(new Event("online")); });
+  expect(await screen.findByRole("list", { name: "Availability per day over 30 days" })).toBeInTheDocument();
 });

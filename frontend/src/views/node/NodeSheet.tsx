@@ -1,9 +1,12 @@
 // A repeater's sheet (old web/js/70-node.js), opened by #node=<pk> over whatever view is open: from a
 // table row (its name moves into the sheet's title, motion layoutId), from a map marker (the sheet grows
 // from the marker's projected point), from the search or a finding. Back, Escape or Close shut it.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { REPORT } from "@/lib/page";
+import { REPORT, useSections } from "@/lib/page";
+import { SectionsNote } from "@/design/SectionsNote";
+import { LoadFailed } from "@/design/LoadFailed";
+import { FAILED, type Failed } from "@/lib/lazy";
 import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
 import { clockOf, nameOf, neighboursOf, nodeOf, observerOf, type Neighbour, type Report } from "@/lib/report";
@@ -43,12 +46,15 @@ function Neighbours({ pk }: { pk: string }) {
 
 /** The latest packets it sent or relayed, from packets.json (Expert). */
 function NodePackets({ pk }: { pk: string }) {
-  const [P, setP] = useState<Packets | null | undefined>(undefined);
+  const [P, setP] = useState<Packets | null | undefined | Failed>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
     let live = true;
     loadPackets().then((x) => live && setP(x));
     return () => { live = false; };
-  }, []);
+  }, [attempt]);
+  if (P === FAILED) return <section><h3 className={H3}>{tr("Latest packets")}</h3><LoadFailed retry={retry} /></section>;
   // no packet list beside this report: the section has nothing to show
   if (P === null || (P && !P.packets)) return null;
   const mine = P ? P.packets.filter((p) => packetHas(P, p, pk)).slice(0, 8) : [];
@@ -108,6 +114,7 @@ function Measure({ label, children }: { label: string; children: React.ReactNode
 function Record({ n, report }: { n: Repeater; report: Report }) {
   const { mode } = useRoute();
   const expert = mode === "expert";
+  const sections = useSections();
   const pk = n.pk;
   const template = report.meta.node_link_template as string | undefined;
   const link = template ? template.replace("{pubkey}", encodeURIComponent(pk)) : null;
@@ -131,7 +138,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
         <Fact label={tr("Outages in 30 days")}>{n.incidents30 ?? "—"}</Fact>
         <Fact label={tr("Last relay")}>{ago(n.gap_h)}</Fact>
       </dl>
-      <BemeshCheck check={bemeshOf(pk, report)} />
+      {sections === "ready" ? <BemeshCheck check={bemeshOf(pk, report)} /> : <div className="mt-6"><SectionsNote /></div>}
       <section><h3 className={H3}>{tr("Availability")}</h3><History pk={pk} /></section>
       <details className="mt-6" open={expert}>
         <summary className="cursor-pointer font-semibold">{tr("All measurements")}</summary>
@@ -151,7 +158,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
           <Measure label={tr("Links / centrality / k-core")}>{String(n.degree)} / {fmt(num(n, "betweenness")! * 100, 1)} / {String(n.core)}</Measure>
           <Measure label={tr("TX duty 1 h / 24 h")}>{pct(num(n, "duty_1h"), 2)} / {pct(num(n, "duty_24h"), 2)}</Measure>
           <Measure label={tr("Last advert")}>{ago(n.last_advert_h)}</Measure>
-          <Measure label={tr("Clock")}><ClockCell clock={clock} />{clock && <div className="text-xs text-ink-2">{clockTitle(clock)}</div>}</Measure>
+          <Measure label={tr("Clock")}>{sections === "ready" ? <ClockCell clock={clock} /> : "…"}{clock && <div className="text-xs text-ink-2">{clockTitle(clock)}</div>}</Measure>
           <Measure label={tr("Identity")}>{String(n.id_source || "—")}</Measure>
           <Measure label={tr("Type")}>{String(n.type ?? "")}</Measure>
         </dl>

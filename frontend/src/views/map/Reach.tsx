@@ -8,6 +8,8 @@ import { nameOf, type Report } from "@/lib/report";
 import { useRoute } from "@/app/route";
 import { Button } from "@/design/ui/button";
 import { cn } from "@/design/cn";
+import { useSections } from "@/lib/page";
+import { SectionsNote } from "@/design/SectionsNote";
 import { useAtlas } from "./Atlas";
 
 type Model = { devices: Record<string, { db: number }>; nodes: { pk: string; lat: number; lon: number }[] };
@@ -47,11 +49,12 @@ let last: { point: [number, number]; device: string } | null = null;
 export function ReachCard({ report, focus }: { report: Report; focus: boolean }) {
   const { openNode } = useRoute();
   const atlas = useAtlas();
-  const model = useMemo(() => reachContext((report as { planner?: unknown }).planner, (report as { coverage?: unknown }).coverage) as Model | null, [report]);
+  const sections = useSections();   // the terrain, the model and the buildings follow the app in the page
+  const model = useMemo(() => reachContext((report as { planner?: unknown }).planner, (report as { coverage?: unknown }).coverage) as Model | null, [report, sections]);
   const [device, setDevice] = useState(last?.device || "street");
   const [shown, setShown] = useState<{ point: [number, number]; r: Result } | null>(null);
-  const [message, setMessage] = useState(() => model
-    ? tr("Tap the map or use your position to see the chance of reaching the mesh from there.")
+  const [said, setMessage] = useState("");
+  const message = said || (model ? tr("Tap the map or use your position to see the chance of reaching the mesh from there.")
     : tr("The radio model is not available in this snapshot, so this check is off."));
   const locate = useRef<HTMLButtonElement>(null);
 
@@ -117,7 +120,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
         </label>
       </div>
       <div aria-live="polite" className="mt-4">
-        {!r ? <p className="text-sm text-ink-2">{message}</p> : (
+        {!r ? (sections === "ready" ? <p className="text-sm text-ink-2">{message}</p> : <SectionsNote />) : (
           <div className="grid gap-3 text-sm">
             <div className="flex items-center gap-3">
               <span className="type-title text-2xl leading-none tabular-nums">{pct(r.p)}</span>

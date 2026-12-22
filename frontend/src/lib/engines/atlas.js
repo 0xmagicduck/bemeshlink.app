@@ -50,13 +50,14 @@ function loadScript(src) {
     const s = document.createElement("script");
     s.src = src;
     s.onload = ok;
-    s.onerror = () => ko(new Error(`${src} did not load`));
+    s.onerror = () => { s.remove(); ko(new Error(`${src} did not load`)); };
     document.head.appendChild(s);
   });
 }
 
 let library = null;
-/** MapLibre GL from vendor/, once; resolves to the basemap: "vector" (tiles/belgium.pmtiles) or "raster". */
+/** MapLibre GL from vendor/, once (a failed download is tried again at the next call); resolves to the
+ *  basemap: "vector" (tiles/belgium.pmtiles) or "raster". */
 export function maplibre() {
   return (library ||= (async () => {
     const assets = JSON.parse(document.documentElement.dataset.mapAssets || "{}");
@@ -74,7 +75,7 @@ export function maplibre() {
       }
     } catch { /* no basemap on this server */ }
     return "raster";
-  })());
+  })().catch((error) => { library = null; throw error; }));
 }
 
 // ---------------------------------------------------------------- the data
@@ -354,7 +355,7 @@ function rippleLayer(points, still) {
  */
 export function createAtlas(container, { report, paused = false, onNode, onPoint, onError }) {
   const S = { report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
-    focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false };
+    focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false, turn: 0 };
   const host = document.createElement("div");
   host.className = "atlas-map";
   container.appendChild(host);
@@ -432,9 +433,10 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     // destroy() may come during any await below: each one checks before touching the map again
     try {
       const ml = window.maplibregl;
-      S.data = atlasData(S.report);
       const cov = await coverage();
       if (S.dead) return;
+      S.data = atlasData(S.report);
+      const turn = ++S.turn;   // a restyle may start before this style is in: the latest one adds the layers
       const map = new ml.Map({
         container: host, style: atlasStyle(palette(), S.report, S.data, cov, S.base), bounds: regionBounds(S.report.meta.region),
         fitBoundsOptions: { padding: padding(container) }, attributionControl: false, dragRotate: false, pitchWithRotate: false,
@@ -448,7 +450,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       // the style, not every tile: layers can be switched before the basemap finishes loading
       await new Promise((ok) => map.once("style.load", ok));
       if (S.dead) return;
-      map.addLayer(rippleLayer(S.data.ripples, still), "nodes");
+      if (turn === S.turn) map.addLayer(rippleLayer(S.data.ripples, still), "nodes");
       events(map);
       const text = S.base === "vector" ? "© OpenStreetMap · Protomaps" : "© OpenStreetMap";
       credit.innerHTML = `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
@@ -525,12 +527,13 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   async function restyle() {
     const map = S.map;
     if (!map) return;
-    S.data = atlasData(S.report);
+    const turn = ++S.turn;
     const cov = await coverage();
-    if (S.dead) return;
+    if (S.dead || turn !== S.turn) return;
+    S.data = atlasData(S.report);
     map.setStyle(atlasStyle(palette(), S.report, S.data, cov, S.base), { diff: false });
     await new Promise((ok) => map.once("style.load", ok));
-    if (S.dead) return;
+    if (S.dead || turn !== S.turn) return;
     map.addLayer(rippleLayer(S.data.ripples, still), "nodes");
     apply();
     drawReach();

@@ -3180,7 +3180,7 @@ class Analyzer:
         paths = topo["peer_paths"]
         reach, backup = (statistics.fmean(col) for col in zip(*paths.values())) if paths else (None, None)
         reach_fr, backup_fr = (f"{(v or 0) * 100:.1f}".replace(".", ",") for v in (reach, backup))
-        ref = ref_fr = ""
+        ref = ref_fr = ref_nl = ""
         if "reference_se_db" in rf:
             ref = (f" The average receiver is known through {rf['reference_receivers']} observers (± {rf['reference_se_db']:.1f} dB): "
                    "the range includes what another set of observers would change. The terrain behind the probability "
@@ -3189,12 +3189,18 @@ class Analyzer:
                       f"(± {rf['reference_se_db']:.1f}".replace(".", ",") + " dB) : la fourchette inclut ce qu’un autre jeu d’observateurs changerait."
                       " Le terrain derrière la probabilité (niveau, pente, trajets masqués, dispersion) est moyenné sur les semaines passées :"
                       " un observateur qui tombe ne le déplace pas.")
+            ref_nl = (f" De gemiddelde ontvanger is alleen gekend via {rf['reference_receivers']} observers "
+                      f"(± {rf['reference_se_db']:.1f}".replace(".", ",") + " dB): het interval omvat wat een andere groep observers zou veranderen."
+                      " Het terrein achter de kans (niveau, helling, versperde paden, spreiding) is een gemiddelde over de voorbije weken:"
+                      " een observer die wegvalt, verschuift het niet.")
         n_hung = topo.get("n_hung", 0)
         hung = f" {n_hung} relays seen too rarely to place their links count by their single best link." if n_hung else ""
         hung_fr = f" {n_hung} relais vus trop rarement pour situer leurs liens comptent par leur seul meilleur lien." if n_hung else ""
+        hung_nl = f" {n_hung} repeaters die te zelden gezien zijn om hun verbindingen te plaatsen, tellen mee met hun beste verbinding." if n_hung else ""
         if n_recalled := topo.get("n_recalled", 0):
             hung += f" {n_recalled} links seen in the past week count too, though no observer caught them today."
             hung_fr += f" {n_recalled} liens vus ces sept derniers jours comptent aussi, même si aucun observateur ne les a captés aujourd’hui."
+            hung_nl += f" {n_recalled} verbindingen uit de voorbije week tellen ook mee, al ving geen enkele observer ze vandaag op."
         up = report.get("uptime") or {}
         measured = sum(1 for r in rows if r["serving"] and r["reliability"] is not None)
         known = sum(r["known7_h"] for r in rows if r["serving"] and r["reliability"] is not None)
@@ -3203,6 +3209,8 @@ class Analyzer:
         checked = ((self.wardrive or {}).get("survey") or {}).get("measured_share")
         field = f" Wardriving has measured where {checked * 100:.1f}% of residents live." if checked is not None else ""
         field_fr = (f" Le wardriving a mesuré là où vivent {checked * 100:.1f}".replace(".", ",") + " % des habitants."
+                    if checked is not None else "")
+        field_nl = (f" Wardriving heeft gemeten waar {checked * 100:.1f}".replace(".", ",") + "% van de inwoners woont."
                     if checked is not None else "")
         street_se = (self.coverage or {}).get("street_offset_se_db")
         if street_se is not None:
@@ -3217,20 +3225,26 @@ class Analyzer:
                             "checked": "les pings situent l’écart supposé à cette distance ; leur correction est laissée de côté, "
                                        "elle ne prédit pas mieux les carrés mis à part."}.get(
                                 basis, "c’est une hypothèse tant que des pings ne la vérifient pas."))
+            field_nl += (f" Het interval toont wat ± {street_se:.1f}".replace(".", ",") + " dB op de afwijking van een handtoestel op straat verandert: "
+                         + {"fitted": "die is afgeleid uit de pings.",
+                            "checked": "de pings plaatsen de aangenomen afwijking zo dichtbij; hun correctie wordt niet gebruikt, "
+                                       "want ze voorspelt de weggelaten vakken niet beter."}.get(
+                                basis, "dat blijft een aanname zolang pings ze niet bevestigen."))
         # the pillar is one national volume: name the province furthest below its own usual level
         low = min((a for a, v in traffic["areas"].items() if v["ratio"] is not None),
                   key=lambda a: traffic["areas"][a]["ratio"], default=None)
-        low_en = low_fr = ""
+        low_en = low_fr = low_nl = ""
         if low:
             share = f"{traffic['areas'][low]['ratio'] * 100:.0f}"
             low_en = f" Lowest province against its own usual level: {REGIONS[low]['en']}, {share}%."
             low_fr = f" Province la plus basse par rapport à son niveau habituel : {REGIONS[low]['fr']}, {share} %."
+            low_nl = f" Laagste provincie tegenover haar eigen gewone niveau: {REGIONS[low]['nl']}, {share}%."
         busy, fit = sorted(self.channel.values()), self.channel_fit
         busy_fr = [f"{x * 100:.1f}".replace(".", ",") for x in (statistics.median(busy), busy[-1])] if busy else None
-        def P(key, name, detail, inputs, detail_fr):
+        def P(key, name, detail, inputs, detail_fr, detail_nl):
             p = values.get(key) or {}
             return {"key": key, "name": name, "weight": w.get(key, 0), "value": p.get("value"), "ci": p.get("ci"),
-                    "detail": detail, "detail_fr": detail_fr, "inputs": inputs,
+                    "detail": detail, "detail_fr": detail_fr, "detail_nl": detail_nl, "inputs": inputs,
                     **{k: p[k] for k in ("n_eff", "history_share", "measured_share") if k in p}}
         return [
             P("liveness", "Repeater liveness",
@@ -3239,7 +3253,10 @@ class Analyzer:
               {"in_service": len(keys), "status": dict(st), "retired": retired},
               f"Probabilité moyenne pondérée par l’importance de {len(keys)} répéteurs. Parmi eux, {st['up']} sont en service, "
               f"{st['uncertain']} sont incertains et {st['likely-down'] + st['down']} présentent une panne possible. "
-              f"{retired} répéteurs inactifs depuis au moins 72 h sont exclus."),
+              f"{retired} répéteurs inactifs depuis au moins 72 h sont exclus.",
+              f"Gemiddelde kans dat {len(keys)} repeaters werken, gewogen naar belang. Daarvan zijn er {st['up']} actief, "
+              f"{st['uncertain']} onzeker en {st['likely-down'] + st['down']} mogelijk uitgevallen. "
+              f"{retired} repeaters zonder teken van leven sinds minstens 72 u tellen niet mee."),
             P("reliability", "Repeater reliability",
               f"Availability weighted by importance and known time over 7 days ({measured} repeaters, {known:.0f} repeater-hours). "
               f"{up.get('too_rare', 0)} others are heard too rarely for an outage to show within {HI.MEASURABLE_H:.0f} h: they are left out. "
@@ -3250,7 +3267,11 @@ class Analyzer:
               f"Disponibilité sur 7 jours pondérée par l’importance et la durée connue ({measured} répéteurs, {known:.0f} heures cumulées). "
               f"{up.get('too_rare', 0)} autres sont entendus trop rarement pour qu’une panne se voie en {HI.MEASURABLE_H:.0f} h : ils n’y comptent pas. "
               f"{up.get('incidents_7d', 0)} pannes en 7 jours ; {up.get('mtbf_h') or '—'} h en moyenne entre deux pannes, "
-              f"{up.get('mttr_h') or '—'} h en moyenne pour un retour en service."),
+              f"{up.get('mttr_h') or '—'} h en moyenne pour un retour en service.",
+              f"Beschikbaarheid over 7 dagen, gewogen naar belang en gekende duur ({measured} repeaters, samen {known:.0f} uur). "
+              f"{up.get('too_rare', 0)} andere worden te zelden gehoord om een uitval binnen {HI.MEASURABLE_H:.0f} u te zien: ze tellen hier niet mee. "
+              f"{up.get('incidents_7d', 0)} uitvallen in 7 dagen; gemiddeld {up.get('mtbf_h') or '—'} u tussen twee uitvallen "
+              f"en {up.get('mttr_h') or '—'} u tot het herstel."),
             P("resilience", "Topology resilience",
               (f"Among {len(paths)} active relays, {reach:.1%} of pairs have an observed path and {backup:.1%} have two "
                "paths with no intermediate relay in common. Both shares count equally." + hung) if paths else "Too few active relays.",
@@ -3259,7 +3280,10 @@ class Analyzer:
                "links_from_past_week": n_recalled},
               (f"Sur {len(paths)} relais actifs, {reach_fr} % des paires ont un chemin observé et {backup_fr} % "
                "en ont deux sans relais intermédiaire commun. Les deux parts comptent autant." + hung_fr)
-              if paths else "Trop peu de relais actifs."),
+              if paths else "Trop peu de relais actifs.",
+              (f"Van {len(paths)} actieve repeaters heeft {reach_fr}% van de paren een waargenomen pad en {backup_fr}% "
+               "twee paden zonder gemeenschappelijke tussenliggende repeater. Beide aandelen tellen even zwaar." + hung_nl)
+              if paths else "Te weinig actieve repeaters."),
             P("rf", "RF link margin",
               (f"Importance-weighted probability that an average receiver {self.REF_KM:.0f} km away has a working link with the repeater, "
                f"obstacles and link-to-link variation included. Based on {len(margins)} repeaters with measured links and a {floor:.1f} dB threshold."
@@ -3272,7 +3296,11 @@ class Analyzer:
               (f"Probabilité, pondérée par l’importance, qu’un récepteur moyen situé à {self.REF_KM:.0f} km ait une liaison qui fonctionne "
                f"avec le répéteur, obstacles et écarts d’une liaison à l’autre compris. Le seuil estimé est de {floor:.1f} dB à partir des liaisons "
                f"de {len(margins)} répéteurs." + ref_fr) if rf["method"] == "link-probability" else
-              "Marge estimée avec le modèle de signal ajusté sur les liaisons décodées."),
+              "Marge estimée avec le modèle de signal ajusté sur les liaisons décodées.",
+              (f"Kans, gewogen naar belang, dat een gemiddelde ontvanger op {self.REF_KM:.0f} km een werkende verbinding met de repeater heeft, "
+               f"met hindernissen en verschillen tussen verbindingen inbegrepen. De drempel wordt geschat op {_fr1(floor)} dB uit de verbindingen "
+               f"van {len(margins)} repeaters." + ref_nl) if rf["method"] == "link-probability" else
+              "Marge geschat met het signaalmodel op de gedecodeerde verbindingen."),
             P("coverage", "Resident coverage",
               (f"Mean probability that a resident reaches the mesh with a handheld in the street: {cov['people_expected'] * 100:.0f}% "
                f"over {cov['residents']:,} residents; {cov['people_50'] * 100:.0f}% live where it is at least 50%." + field)
@@ -3282,7 +3310,11 @@ class Analyzer:
               (f"Probabilité moyenne qu’un habitant joigne le maillage avec une radio portative dans la rue : {cov['people_expected'] * 100:.0f} % "
                f"sur {cov['residents']:,} habitants ; {cov['people_50'] * 100:.0f} % vivent là où elle atteint au moins 50 %.".replace(",", "\u202f")
                + field_fr)
-              if cov.get("people_expected") is not None else "Carte de couverture ou grille de population indisponible."),
+              if cov.get("people_expected") is not None else "Carte de couverture ou grille de population indisponible.",
+              (f"Gemiddelde kans dat een inwoner de mesh bereikt met een handtoestel op straat: {cov['people_expected'] * 100:.0f}% "
+               f"over {cov['residents']:,} inwoners; {cov['people_50'] * 100:.0f}% woont waar die kans minstens 50% is.".replace(",", ".")
+               + field_nl)
+              if cov.get("people_expected") is not None else "Dekkingskaart of bevolkingsraster niet beschikbaar."),
             P("congestion", "Airtime & congestion",
               f"How often a transmission finds the channel free, from the airtime heard by the {len(busy)} observers that log every copy: "
               f"the channel is busy {statistics.median(busy) * 100:.1f}% of the time at the median site, {busy[-1] * 100:.1f}% at the busiest. "
@@ -3299,7 +3331,14 @@ class Analyzer:
                  f"(corrélation {fit['r']:.2f}".replace(".", ",") + f" sur {fit['sites']} sites). " if fit else
                  f"Chaque répéteur prend le plus proche d’entre eux à moins de {CHANNEL_KM:.0f} km. ")
               + "Les émissions perdues dans une collision ne sont pas entendues : c’est un plancher."
-              if busy else "Aucun observateur ne note chaque copie entendue : la charge du canal est inconnue."),
+              if busy else "Aucun observateur ne note chaque copie entendue : la charge du canal est inconnue.",
+              f"Aandeel van de uitzendingen dat het kanaal vrij vindt, volgens de zendtijd die de {len(busy)} observers horen die elke kopie noteren: "
+              f"het kanaal is {busy_fr[0]}% van de tijd bezet op de mediane plek en {busy_fr[1]}% op de drukste. "
+              + (f"De belasting van elke repeater volgt uit de zenders en het radiomodel bij zijn ontvanger, geschaald naar deze metingen "
+                 f"(correlatie {fit['r']:.2f}".replace(".", ",") + f" over {fit['sites']} plekken). " if fit else
+                 f"Elke repeater neemt de dichtstbijzijnde observer binnen {CHANNEL_KM:.0f} km. ")
+              + "Uitzendingen die door een botsing verloren gaan, worden niet gehoord: dit is een ondergrens."
+              if busy else "Geen enkele observer noteert elke kopie die hij hoort: de belasting van het kanaal is onbekend."),
             P("flow", "Traffic continuity",
               (f"Regional relays over {traffic['recent_hours']} complete hours: {traffic['last3h_region_relays']:.0f} vs baseline {traffic['baseline3h']:.0f}. "
                + (f"{traffic['recent_relayed']} of {traffic['recent_floods']} floods relayed locally." if relayed is not None else
@@ -3309,7 +3348,11 @@ class Analyzer:
               (f"{traffic['last3h_region_relays']:.0f} relais régionaux sur {traffic['recent_hours']} h complètes, contre "
                f"{traffic['baseline3h']:.0f} attendus. " + (f"{traffic['recent_relayed']} diffusions relayées localement sur {traffic['recent_floods']}."
                if relayed is not None else "Aucune diffusion observée. Seul le volume de relais compte.") + low_fr)
-              if ratio is not None else "Observations incomplètes ou référence indisponible."),
+              if ratio is not None else "Observations incomplètes ou référence indisponible.",
+              (f"{traffic['last3h_region_relays']:.0f} regionaal doorgestuurde pakketten over {traffic['recent_hours']} volledige uren, tegenover "
+               f"{traffic['baseline3h']:.0f} verwacht. " + (f"{traffic['recent_relayed']} van de {traffic['recent_floods']} floods lokaal doorgestuurd."
+               if relayed is not None else "Geen floods waargenomen. Alleen het volume telt.") + low_nl)
+              if ratio is not None else "Onvolledige waarnemingen of geen referentie beschikbaar."),
         ]
 
     # ---------------------------------------------------------------- signal
@@ -3348,6 +3391,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(down), "{n} répéteur important probablement en panne", "{n} répéteurs importants probablement en panne"),
                 detail_fr=" · ".join(f"{n['name']} (en service à {round(n['p_alive'] * 100)} %, silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in down[:5]),
+                title_nl=pl(len(down), "{n} belangrijke repeater waarschijnlijk uitgevallen", "{n} belangrijke repeaters waarschijnlijk uitgevallen"),
+                detail_nl=" · ".join(f"{n['name']} ({round(n['p_alive'] * 100)}% kans dat hij werkt, {c1(n['gap_h'])} u stil, gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u)" for n in down[:5]),
             )
         unc = [n for n in reg if n["status"] == "uncertain" and n["importance"] >= imp_cut]
         if unc:
@@ -3357,6 +3402,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(unc), "{n} répéteur important inhabituellement silencieux", "{n} répéteurs importants inhabituellement silencieux"),
                 detail_fr=" · ".join(f"{n['name']} (silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in unc[:5]),
+                title_nl=pl(len(unc), "{n} belangrijke repeater ongewoon stil", "{n} belangrijke repeaters ongewoon stil"),
+                detail_nl=" · ".join(f"{n['name']} ({c1(n['gap_h'])} u stil, gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u)" for n in unc[:5]),
             )
         cuts = list(self._spof(topo).items())
         if cuts:
@@ -3372,6 +3419,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(cuts), "{n} point unique de défaillance dans le graphe", "{n} points uniques de défaillance dans le graphe"),
                 detail_fr=f"La perte de {nm(a)} isolerait {pl(len(c), '{n} nœud', '{n} nœuds')} du maillage principal, dont {', '.join(nm(x) for x in c[:6])}. Aucun autre chemin n’a été vu en 7 jours ; chaque point isole au plus {pl(len(c), '{n} nœud', '{n} nœuds')}.",
+                title_nl=pl(len(cuts), "{n} kwetsbaar punt in de graaf van repeaters", "{n} kwetsbare punten in de graaf van repeaters"),
+                detail_nl=f"Als {nm(a)} uitvalt, {pl(len(c), 'verliest {n} knooppunt', 'verliezen {n} knooppunten')} het enige pad naar de hoofdmesh, waaronder {', '.join(nm(x) for x in c[:6])}. In 7 dagen is geen ander pad gezien; elk punt snijdt hoogstens {pl(len(c), '{n} knooppunt', '{n} knooppunten')} af.",
             )
         hs = traffic.get("hash_size_mix", {})
         tot = sum(hs.values())
@@ -3384,6 +3433,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=f"{hs.get('1', 0) / tot * 100:.0f} % des diffusions régionales utilisent un préfixe d’un octet",
                 detail_fr=f"{collisions['region_relays_sharing_1byte']} répéteurs régionaux sur {collisions['region_relays']} partagent leur préfixe. {len(hi)} paires se trouvent à moins de 15 km. Des préfixes de deux ou trois octets réduisent les collisions.",
+                title_nl=f"{hs.get('1', 0) / tot * 100:.0f}% van de regionale floods gebruikt nog padhashes van 1 byte",
+                detail_nl=f"{collisions['region_relays_sharing_1byte']} van de {collisions['region_relays']} regionale repeaters delen hun prefix van 1 byte. {len(hi)} paren liggen minder dan 15 km uit elkaar. Padhashes van 2 of 3 bytes verminderen de verwarring.",
             )
         two = [p for p in collisions["pairs"] if p["bytes"] == 2]
         if two:
@@ -3394,6 +3445,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(two), "{n} paire partage un préfixe même sur deux octets", "{n} paires partagent un préfixe même sur deux octets"),
                 detail_fr=" · ".join(f"{nm2(p['a'])} et {nm2(p['b'])} partagent {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) + ". Leurs préfixes diffèrent à trois octets.",
+                title_nl=pl(len(two), "{n} paar deelt zelfs een prefix van 2 bytes", "{n} paren delen zelfs een prefix van 2 bytes"),
+                detail_nl=" · ".join(f"{nm2(p['a'])} en {nm2(p['b'])} delen {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) + ". Alleen padhashes van 3 bytes onderscheiden ze.",
             )
         ck = defaultdict(list)
         for r in clock["nodes"]:
@@ -3415,6 +3468,9 @@ class Analyzer:
                 title_fr=pl(len(rs), "{n} répéteur régional dont l’horloge est restée à la date du micrologiciel",
                             "{n} répéteurs régionaux dont l’horloge est restée à la date du micrologiciel"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". Après un redémarrage, des annonces datées avant celles déjà enregistrées peuvent être ignorées par les compagnons.",
+                title_nl=pl(len(rs), "{n} regionale repeater met een klok die sinds het opstarten nooit is ingesteld",
+                            "{n} regionale repeaters met een klok die sinds het opstarten nooit is ingesteld"),
+                detail_nl=", ".join(r['name'] for r in rs[:6]) + ". Na een herstart kunnen companions adverts negeren die ouder gedateerd zijn dan wat ze al hebben opgeslagen.",
             )
         if ck["wrong"]:
             rs = ck["wrong"]
@@ -3428,6 +3484,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(rs), "{n} répéteur régional avec plus d’une heure d’écart d’horloge", "{n} répéteurs régionaux avec plus d’une heure d’écart d’horloge"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". Une annonce datée dans le futur peut retarder la prise en compte des annonces suivantes, même après correction de l’horloge.",
+                title_nl=pl(len(rs), "{n} regionale repeater met een klok die meer dan een uur afwijkt", "{n} regionale repeaters met een klok die meer dan een uur afwijkt"),
+                detail_nl=", ".join(r['name'] for r in rs[:6]) + ". Een advert met een datum in de toekomst kan de volgende adverts tegenhouden, ook nadat de klok is gelijkgezet.",
             )
         if ck["reset"]:
             rs = ck["reset"]
@@ -3440,6 +3498,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(rs), "{n} répéteur régional a perdu l’heure au redémarrage", "{n} répéteurs régionaux ont perdu l’heure au redémarrage"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". L’annonce de démarrage utilise la date du micrologiciel. Une nouvelle annonce permettra de vérifier si l’heure a été réglée.",
+                title_nl=pl(len(rs), "{n} regionale repeater is herstart en de tijd kwijt", "{n} regionale repeaters zijn herstart en de tijd kwijt"),
+                detail_nl=", ".join(r['name'] for r in rs[:6]) + ". De advert bij het opstarten draagt de standaarddatum van de firmware. De volgende advert zal tonen of de klok is ingesteld.",
             )
         flaky = sorted([r for r in clock["nodes"] if r["reboots"] >= 2], key=lambda r: -r["reboots"])
         if flaky:
@@ -3451,6 +3511,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(flaky), "{n} répéteur régional a redémarré plusieurs fois cette semaine", "{n} répéteurs régionaux ont redémarré plusieurs fois cette semaine"),
                 detail_fr=" · ".join(f"{r['name']} ({r['reboots']}×)" for r in flaky[:6]) + ". Les remises à zéro de l’horloge signée peuvent signaler une alimentation instable ou un problème de micrologiciel.",
+                title_nl=pl(len(flaky), "{n} regionale repeater is deze week meermaals herstart", "{n} regionale repeaters zijn deze week meermaals herstart"),
+                detail_nl=" · ".join(f"{r['name']} ({r['reboots']}×)" for r in flaky[:6]) + ". Terugspringende klokken in de ondertekende adverts kunnen wijzen op een onstabiele voeding of een firmwareprobleem.",
             )
         weak = [n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] <= -5
                 and n["tx_index"] + 1.96 * (n["tx_se"] or 99) < 0]
@@ -3463,6 +3525,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(weak), "{n} répéteur reçu au moins 5 dB sous la valeur attendue", "{n} répéteurs reçus au moins 5 dB sous la valeur attendue"),
                 detail_fr=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in weak[:5]) + ". Effet d’émission du modèle radio, corrigé de la distance, du relief et des récepteurs : vérifiez l’antenne, le câble, la hauteur ou la puissance.",
+                title_nl=pl(len(weak), "{n} repeater minstens 5 dB zwakker ontvangen dan verwacht", "{n} repeaters minstens 5 dB zwakker ontvangen dan verwacht"),
+                detail_nl=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in weak[:5]) + ". Zendeffect uit het radiomodel, gecorrigeerd voor afstand, terrein en ontvangers: controleer antenne, kabel, hoogte of vermogen.",
             )
         strong = sorted([n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] >= 2
                          and n["tx_index"] - 1.96 * (n["tx_se"] or 99) > 0], key=lambda n: -n["tx_index"])[:4]
@@ -3473,6 +3537,8 @@ class Analyzer:
             out[-1].update(
                 title_fr="Répéteurs les mieux reçus après correction du biais des observateurs",
                 detail_fr=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in strong) + " par rapport à un nœud moyen à la même distance.",
+                title_nl="Best ontvangen repeaters na correctie voor de observers",
+                detail_nl=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in strong) + " tegenover een gemiddeld knooppunt op dezelfde afstand.",
             )
         hot = sorted([n for n in reg if n["duty_1h"] >= 0.05], key=lambda n: -n["duty_1h"])
         if hot:
@@ -3482,6 +3548,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(hot), "{n} répéteur en émission plus de 5 % du temps", "{n} répéteurs en émission plus de 5 % du temps"),
                 detail_fr=" · ".join(f"{n['name']} ({c1(n['duty_1h'] * 100)} %)" for n in hot[:5]) + ". Borne inférieure calculée sur la dernière heure.",
+                title_nl=pl(len(hot), "{n} repeater zendt meer dan 5% van de tijd", "{n} repeaters zenden meer dan 5% van de tijd"),
+                detail_nl=" · ".join(f"{n['name']} ({c1(n['duty_1h'] * 100)}%)" for n in hot[:5]) + ". Ondergrens, berekend over het laatste uur.",
             )
         loo = signal.get("loo", {}).get("items", [])
         if loo:
@@ -3493,6 +3561,8 @@ class Analyzer:
             out[-1].update(
                 title_fr="Sensibilité des mesures au retrait d’un observateur",
                 detail_fr=f"Le retrait d’un observateur déplace le SNR brut médian de {c1(abs(wn['naive_snr_delta'] or 0))} dB au maximum ({wn['name']}) et la marge corrigée de {c1(abs(wo['rf_delta_db'] or 0))} dB ({wo['name']}).",
+                title_nl="Gevoeligheid van de metingen voor het wegvallen van één observer",
+                detail_nl=f"Zonder één observer verschuift de ruwe mediaan van de SNR met hoogstens {c1(abs(wn['naive_snr_delta'] or 0))} dB ({wn['name']}) en de gecorrigeerde marge met hoogstens {c1(abs(wo['rf_delta_db'] or 0))} dB ({wo['name']}).",
             )
             dep = max(loo, key=lambda x: x["repeaters_degraded"])
             if dep["repeaters_degraded"] > 0:
@@ -3502,6 +3572,8 @@ class Analyzer:
                 out[-1].update(
                     title_fr=f"Observateur dont dépend le plus le réseau · {dep['name']}",
                     detail_fr=f"Sans lui, {pl(dep['repeaters_degraded'], '{n} répéteur perdrait', '{n} répéteurs perdraient')} le statut « En service ». Variation du score de disponibilité de {c1(dep['liveness_delta'], '+')} points.",
+                    title_nl=f"Observer waar het netwerk het meest op steunt · {dep['name']}",
+                    detail_nl=f"Zonder hem {pl(dep['repeaters_degraded'], 'zou {n} repeater', 'zouden {n} repeaters')} de status ‘actief’ verliezen. De bereikbaarheidsscore verandert met {c1(dep['liveness_delta'], '+')} punten.",
                 )
         mute = sorted((o for o in observers if o["silent"] and o["region"] and o["last_seen_h"] <= OBSERVER_NEWS_H), key=lambda o: o["last_seen_h"])
         if mute:
@@ -3513,6 +3585,9 @@ class Analyzer:
                 title_fr=pl(len(mute), "{n} observateur n’envoie plus de paquets", "{n} observateurs n’envoient plus de paquets"),
                 detail_fr=" · ".join(f"{o['name']} (silence de {c1(o['last_seen_h'])} h, {o['usual_rate_h']:.0f} réceptions/h d’habitude)" for o in mute[:5]) +
                           ". Ce qu’eux seuls entendaient n’est plus vu : un répéteur proche peut sembler silencieux sans avoir changé.",
+                title_nl=pl(len(mute), "{n} observer stuurt geen pakketten meer", "{n} observers sturen geen pakketten meer"),
+                detail_nl=" · ".join(f"{o['name']} ({c1(o['last_seen_h'])} u stil, gewoonlijk {o['usual_rate_h']:.0f} ontvangsten/u)" for o in mute[:5]) +
+                          ". Wat alleen zij hoorden, zien we niet meer: een repeater in de buurt kan stil lijken zonder dat er iets veranderd is.",
             )
         weak_areas = sorted((a for a, v in traffic["areas"].items() if v["low"]), key=lambda a: traffic["areas"][a]["ratio"])
         if weak_areas:
@@ -3527,6 +3602,8 @@ class Analyzer:
                 title_nl=f"Verkeer op {v['ratio'] * 100:.0f}% van het gewone niveau · {r['nl']}",
                 detail_fr=" · ".join(f"{r['fr']} : {v['relays']:.0f} relais en {traffic['recent_hours']} h, contre {v['expected']:.0f} "
                                      "aux mêmes heures les jours précédents" for r, v in told) + ".",
+                detail_nl=" · ".join(f"{r['nl']}: {v['relays']:.0f} doorgestuurde pakketten in {traffic['recent_hours']} u, tegenover {v['expected']:.0f} "
+                                     "op dezelfde uren van de vorige dagen" for r, v in told) + ".",
             )
         fl = traffic.get("flow_ratio")
         if fl is not None and fl < 0.6:
@@ -3535,6 +3612,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=f"Relais régionaux à {fl * 100:.0f} % du niveau de référence",
                 detail_fr=f"{traffic['last3h_region_relays']:.0f} relais en {traffic['recent_hours']} h complètes, contre {traffic['baseline3h']:.0f} attendus.",
+                title_nl=f"Regionaal doorsturen op {fl * 100:.0f}% van het gebruikelijke niveau",
+                detail_nl=f"{traffic['last3h_region_relays']:.0f} doorgestuurde pakketten in {traffic['recent_hours']} volledige uren, tegenover {traffic['baseline3h']:.0f} verwacht.",
             )
         rank = {"critical": 0, "warning": 1, "info": 2, "good": 3}
         out.sort(key=lambda x: rank[x["severity"]])
@@ -3556,6 +3635,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=f"Exposant d’atténuation de {c1(m['path_loss_exponent'])} après prise en compte des mesures censurées",
                 detail_fr=f"Le modèle brut donne {c1(radio['naive_exponent'])}. Le modèle censuré considère {m['failures']} échecs sur {m['attempts']} tentatives et {m['n_never_decoded']} paires jamais décodées. Intervalle à 90 % de {str(ci[0]).replace('.', ',')} à {str(ci[1]).replace('.', ',')}.",
+                title_nl=f"Dempingsexponent van {c1(m['path_loss_exponent'])} zodra gecensureerde metingen meetellen",
+                detail_nl=f"Het ruwe model geeft {c1(radio['naive_exponent'])}. Het gecensureerde model telt {m['failures']} mislukkingen op {m['attempts']} pogingen en {m['n_never_decoded']} nooit gedecodeerde paren mee. Interval van 90%: {str(ci[0]).replace('.', ',')} tot {str(ci[1]).replace('.', ',')}.",
             )
         deaf = sorted([r for r in radio["receivers"] if r["noise_basis"] == "rssi" and (r["desense_db"] or 0) >= 10 and r["n"] >= 200],
                       key=lambda r: -r["desense_db"])
@@ -3569,6 +3650,9 @@ class Analyzer:
                 title_fr=pl(len(deaf), "{n} observateur avec un bruit local supérieur d’au moins 10 dB au plancher thermique",
                             "{n} observateurs avec un bruit local supérieur d’au moins 10 dB au plancher thermique"),
                 detail_fr=" · ".join(f"{r['name']} ({r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB)" for r in deaf[:5]) + ". L’étalonnage du RSSI varie selon le matériel.",
+                title_nl=pl(len(deaf), "{n} observer met lokale ruis van minstens 10 dB boven de thermische ruisvloer",
+                            "{n} observers met lokale ruis van minstens 10 dB boven de thermische ruisvloer"),
+                detail_nl=" · ".join(f"{r['name']} ({r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB)" for r in deaf[:5]) + ". De kalibratie van de RSSI verschilt per toestel.",
             )
         if radio["off_band"]:
             out.append({"kind": "off_band", "n": len(radio['off_band']), "severity": "info", "title": f"{len(radio['off_band'])} observer(s) tuned to another band or preset",
@@ -3577,6 +3661,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(radio["off_band"]), "{n} observateur déclare un autre profil radio", "{n} observateurs déclarent un autre profil radio"),
                 detail_fr=" · ".join(f"{o['name']} ({o['radio']})" for o in radio['off_band'][:4]) + ". Le filtrage utilise en priorité le profil déclaré par chaque réception.",
+                title_nl=pl(len(radio["off_band"]), "{n} observer meldt een ander radioprofiel", "{n} observers melden een ander radioprofiel"),
+                detail_nl=" · ".join(f"{o['name']} ({o['radio']})" for o in radio['off_band'][:4]) + ". Ze blijven buiten het radiomodel: hun paden komen van een ander netwerk.",
             )
         if plan.get("ok"):
             g = plan.get("greedy") or []
@@ -3598,6 +3684,8 @@ class Analyzer:
                 out[-1].update(
                     title_fr=f"Site le mieux classé pour un répéteur · à {str(near.get('km', '?')).replace('.', ',')} km de {near.get('name') or '?'}",
                     detail_fr=f"À {s0['lat']:.4f}, {s0['lon']:.4f}, un nouveau répéteur pourrait relier {pl(s0['n_links'], '{n} nœud', '{n} nœuds')} et ajouter environ {s0['coverage_km2']:.0f} km² de couverture portative. Voir la planification pour le détail.",
+                    title_nl=f"Best gerangschikte plek voor een repeater · op {str(near.get('km', '?')).replace('.', ',')} km van {near.get('name') or '?'}",
+                    detail_nl=f"Op {s0['lat']:.4f}, {s0['lon']:.4f} zou een nieuwe repeater {pl(s0['n_links'], '{n} knooppunt', '{n} knooppunten')} kunnen verbinden en ongeveer {s0['coverage_km2']:.0f} km² dekking voor handtoestellen toevoegen. Zie de Planner voor de details.",
                 )
             ups = [u for u in plan.get("upgrades", []) if u["score"] > 0]
             if ups:
@@ -3609,6 +3697,8 @@ class Analyzer:
                 out[-1].update(
                     title_fr=f"Répéteur le mieux classé pour une amélioration · {u['name']}",
                     detail_fr=f"Un gain de {plan['assumptions']['upgrade_db']:g} dB ajouterait {pl(len(u['new_links']), '{n} liaison', '{n} liaisons')} et environ {u['coverage_km2']:.0f} km² de couverture portative.",
+                    title_nl=f"Best gerangschikte repeater voor een verbetering · {u['name']}",
+                    detail_nl=f"Een winst van {plan['assumptions']['upgrade_db']:g} dB zou {pl(len(u['new_links']), '{n} verbinding', '{n} verbindingen')} en ongeveer {u['coverage_km2']:.0f} km² dekking voor handtoestellen toevoegen.",
                 )
         rank = {"critical": 0, "warning": 1, "info": 2, "good": 3}
         out.sort(key=lambda x: rank[x["severity"]])

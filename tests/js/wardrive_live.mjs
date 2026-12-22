@@ -10,11 +10,12 @@ const failures = [];
 const ok = (cond, what) => { if (!cond) failures.push(what); };
 
 // ---------------------------------------------------------------- load the client
-const store = {}, posted = [];
+const store = {}, posted = [], cleared = [];
+let followed = 0;
 const storage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
 const navigator = {
   bluetooth: {},
-  geolocation: { watchPosition: (f) => { f({ coords: { latitude: 50.8466, longitude: 4.3528, accuracy: 8, altitude: 70 }, timestamp: Date.now() }); return 1; } },
+  geolocation: { watchPosition: (f) => { f({ coords: { latitude: 50.8466, longitude: 4.3528, accuracy: 8, altitude: 70 }, timestamp: Date.now() }); followed++; return followed; }, clearWatch: (id) => { cleared.push(id); } },
 };
 const fetch = async (url, o) => {
   const body = JSON.parse(o.body);
@@ -86,7 +87,7 @@ const radio = {
 };
 navigator.bluetooth.requestDevice = async () => ({
   addEventListener() {},
-  gatt: { connect: async () => ({ getPrimaryService: async () => ({ getCharacteristic: async (u) => (u === api.WDL.write ? radio : { addEventListener() {}, startNotifications: async () => {} }) }) }) },
+  gatt: { disconnect() {}, connect: async () => ({ getPrimaryService: async () => ({ getCharacteristic: async (u) => (u === api.WDL.write ? radio : { addEventListener() {}, startNotifications: async () => {} }) }) }) },
 });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -123,6 +124,22 @@ ok(JSON.stringify(api.deferred(away)) === '{"why":"cell","n":12}', "smart ping: 
 store["mi-wd-smart"] = "0";
 ok(api.deferred(here) === null && api.deferred(away) === null, "smart ping off: nothing waits");
 delete store["mi-wd-smart"];
+
+// ---------------------------------------------------------------- the GPS stops with the radio
+await api.run("stop");
+ok(!cleared.length && api.WDS.gps, "stopping the pings keeps the position: a manual ping needs it");
+await api.run("disconnect");
+ok(cleared.length === 1 && api.WDS.watch === null && api.WDS.gps === null, "disconnecting stops the GPS");
+api.WDS.device = null;
+navigator.bluetooth.requestDevice = async () => { throw Object.assign(new Error("closed"), { name: "NotFoundError" }); };
+await api.run("connect");
+ok(followed === 2 && cleared.length === 2 && api.WDS.watch === null, "a closed picker leaves no GPS on");
+navigator.bluetooth.requestDevice = async () => ({ addEventListener: (_, fn) => { dropped = fn; }, gatt: { connect: async () => { throw new Error("out of range"); } } });
+let dropped = null;
+await api.run("connect");
+api.gps();
+dropped();
+ok(cleared.length === 4 && api.WDS.watch === null, "a radio that drops stops the GPS");
 
 if (itemsPath) fs.writeFileSync(itemsPath, JSON.stringify(items()));
 if (failures.length) { console.error(failures.map((f) => "FAIL " + f).join("\n")); process.exit(1); }

@@ -22,12 +22,15 @@ __ALTERNATES__
 __HEAD_STYLES__
 </head>
 <body>
-<div id="root"><div class="first-paint" data-level="__HOME_LEVEL__"><p class="first-paint-state">__HOME_STATE__</p><ul class="first-paint-findings">__HOME_FINDINGS__</ul><dl class="first-paint-figures"><div><dt>Repeaters in service</dt><dd>__HOME_UP__ / __HOME_IN_SERVICE__</dd></div><div><dt>Residents covered</dt><dd>__HOME_COVERAGE__</dd></div><div><dt>Relays in the last hour</dt><dd>__HOME_RELAYS__</dd></div></dl></div></div>
-<template id="method-text">__METHOD__</template>
+<div id="root"><div class="first-paint" data-level="__HOME_LEVEL__"><h1 class="type-place text-2xl leading-none">__REGION__</h1><p class="mt-3 mb-4 max-w-[60ch] text-sm text-ink-2">__HOME_INTRO__</p><p class="first-paint-state">__HOME_STATE__</p><ul class="first-paint-findings">__HOME_FINDINGS__</ul><dl class="first-paint-figures"><div><dt>Repeaters in service</dt><dd>__HOME_UP__ / __HOME_IN_SERVICE__</dd></div><div><dt>Residents covered</dt><dd>__HOME_COVERAGE__</dd></div><div><dt>Relays in the last hour</dt><dd>__HOME_RELAYS__</dd></div></dl></div></div>
 <script id="report" type="application/json">__DATA__</script>
 <script id="translations" type="application/json">__TRANSLATIONS__</script>
 <script id="shell" type="application/json">__SHELL__</script>
 <script>__ATLAS_JS__</script>
 <script type="module" src="/src/main.tsx"></script>
+<!--app-->
+__FONT_STYLES__
+<template id="method-text">__METHOD__</template>
+<script id="report-late" type="application/json">__LATE_DATA__</script>
 </body>
 </html>

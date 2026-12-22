@@ -44,6 +44,17 @@ test("the pause control freezes the ripples and is remembered", async () => {
   expect(localStorage.getItem("mi-motion")).toBe("paused");
 });
 
+test("a map that could not load is built again on demand, for the view that is open", async () => {
+  const engine = fakeEngine();
+  vi.mocked(webglAvailable).mockReturnValue(true);
+  vi.mocked(createAtlas).mockImplementationOnce(((_el: unknown, o: { onError(): void }) => { queueMicrotask(o.onError); return fakeEngine(); }) as never).mockReturnValue(engine as never);
+  render(<RouteProvider><AtlasStage /></RouteProvider>);
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(createAtlas).toHaveBeenCalledTimes(2);
+  expect(engine.show).toHaveBeenCalledWith(expect.objectContaining({ view: "home" }));
+  expect(screen.queryByText(/did not load/)).toBeNull();
+});
+
 test("the map key counts the region's repeaters in service by state", () => {
   const node = (pk: string, status: string, region = "be") => ({ pk, status, region, lat: 50.8, lon: 4.3 });
   const report = {

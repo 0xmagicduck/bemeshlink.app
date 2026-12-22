@@ -6,10 +6,23 @@ import { fileURLToPath } from "node:url";
 
 // One self-contained page: render.py fills its __TOKENS__ and the production CSP allows only inline
 // scripts and styles, so nothing may be emitted as a separate file.
+// Vite hoists the app into <head>, where 300 KB (gzip) of script would hold back the first paint: it goes where
+// index.html says <!--app-->, after the data it starts on, and async so it runs before the rest has arrived.
+const appInBody = {
+  name: "app-in-body", enforce: "post" as const,
+  generateBundle: { order: "post" as const, handler(_: unknown, bundle: Record<string, { source?: unknown }>) {
+    const page = bundle["index.html"];
+    let app = "";
+    const html = String(page.source).replace(/<script type="module"[^>]*>([\s\S]*?)<\/script>/, (_all, body: string) => { app = body; return ""; });
+    if (!app || !html.includes("<!--app-->")) throw new Error("index.html: no app script or no <!--app--> mark");
+    page.source = html.replace("<!--app-->", () => `<script type="module" async>${app}</script>`);
+  } },
+};
+
 export default defineConfig({
   base: "./",
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  plugins: [react(), tailwindcss(), viteSingleFile()],
+  plugins: [react(), tailwindcss(), viteSingleFile(), appInBody],
   build: {
     outDir: "../meshinsight/web/app",
     emptyOutDir: true,

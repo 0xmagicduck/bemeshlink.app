@@ -59,6 +59,10 @@ export const EXPERT_FAMILIES: { label: () => string; views: ViewId[] }[] = [
   { label: () => tr("Data"), views: ["quality", "help"] },
 ];
 
+/** Whether a view reads sections that follow the app in the page (render.py: FIRST_SECTIONS holds the others). */
+export const waitsForSections = (view: ViewId, mode: "simple" | "expert") =>
+  !(view === "map" || view === "heard" || (view === "overview" && mode === "simple"));
+
 // One line per view; Simple "overview" is the home, the "overview" entry is the Expert overview.
 // (No lazy(): the page is a single file, splitting buys nothing.)
 const VIEW_COMPONENTS: Record<ViewId, React.ComponentType> = {
