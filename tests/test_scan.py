@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -879,6 +880,21 @@ class TestCleanup(Base):
         self.assertEqual(out["view_deleted"], 2)
         self.assertEqual(self.store.artifacts(sid), [])
         self.assertFalse(any(k.startswith(view) for k in self.fake.objects))
+
+    def test_the_walk_goes_only_when_configured_and_after_the_originals(self):
+        sid = self.queued_scan(10)[0]
+        SW.Worker(self.store, self.scan.s3, self.cfg, log=lambda m: None, worker_id="w").run_once()
+        self.store.conn.execute("UPDATE scans SET created=created-200*86400, finished=finished-200*86400, device='browser' WHERE id=?", (sid,))
+        aged = {**self.cfg, "street_scan": {**self.cfg["street_scan"], "positions_retention_days": 180}}
+        with patch.object(self.store, "to_purge", return_value=[]):         # the originals are still there: their keys too
+            SW.cleanup(self.store, self.scan.s3, aged, log=lambda m: None)
+        self.assertEqual(len(self.store.images(sid)), 10)
+        SW.cleanup(self.store, self.scan.s3, self.cfg, log=lambda m: None)
+        self.assertEqual(len(self.store.images(sid)), 10)
+        self.assertEqual(SW.cleanup(self.store, self.scan.s3, aged, log=lambda m: None)["positions_deleted"], 10)
+        self.assertEqual((self.store.images(sid), self.store.scan(sid)["device"], self.store.scan(sid)["client_hash"]), ([], None, ""))
+        self.assertEqual(self.scan.admin_scans()[1]["scans"][0]["path"], [])
+        self.assertEqual(self.scan.admin_scan(sid)[0], 200)
 
     def test_failed_deletions_are_retried(self):
         sid, token = self.start(now=time.time() - 4000)

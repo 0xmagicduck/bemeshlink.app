@@ -79,6 +79,7 @@ DEFAULTS = {
     "margin_km": 2.0,               # pictures this far beyond the region radius are refused
     "retention_days": 7.0,          # originals in the bucket
     "results_retention_days": 180.0,
+    "positions_retention_days": None,   # positions per picture, browser version (None: kept with the scan's record)
     "max_attempts": 3,
     "lease_s": 900,
     "poll_s": 10.0,
@@ -330,6 +331,14 @@ class ScanStore:
             rows = self.conn.execute("SELECT id, result_key FROM scans WHERE result_key IS NOT NULL AND results_purged IS NULL"
                                      " AND finished<?", (now - retention_s,)).fetchall()
         return [(r["id"], r["result_key"]) for r in rows]
+
+    def forget_positions(self, now: float, retention_s: float) -> int:
+        """The walk itself (a row per picture, the browser) of the scans finished that long ago whose
+        originals are gone: the rows also hold the bucket keys the purge still needs."""
+        old = "purged IS NOT NULL AND COALESCE(finished, created)<?"
+        with self.tx() as c:
+            c.execute(f"UPDATE scans SET device=NULL, client_hash='' WHERE {old}", (now - retention_s,))
+            return max(0, c.execute(f"DELETE FROM images WHERE scan_id IN (SELECT id FROM scans WHERE {old})", (now - retention_s,)).rowcount)
 
     # ---------------------------------------------------------------- viewer artifacts
     def set_artifacts(self, sid: str, rows: list[dict], now: float) -> list[str]:

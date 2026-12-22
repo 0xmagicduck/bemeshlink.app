@@ -510,6 +510,15 @@ L'application refuse une clé vide. Chaque tableau de bord affiche donc sa propr
 python3 -m meshinsight wardrive-import export-meshmapper.json --contributor moi
 ```
 
+**Vie privée des contributeurs.** Un ping entre dans le rapport le lendemain matin (jours UTC entiers, à partir de 6 h), une case publiée ne compte jamais plus de 10 pings, et `last_ts` est arrondi au jour. Avec une clé nominative, chacun récupère (`GET`) ou efface (`DELETE`) tout ce qu'il a envoyé par `/api/v1/wardrive/mine` (en-tête `X-API-Key`), ou depuis la section « Vos mesures » de l'onglet ; il y quitte aussi le classement. Une clé partagée (`mesh`) ne prouve rien : le propriétaire répond alors à la demande en ligne de commande, d'après la clé de contact de la radio.
+
+```bash
+python3 -m meshinsight wardrive-mine --contact <clé publique de la radio>          # copie JSON
+python3 -m meshinsight wardrive-erase --contact <clé publique de la radio> --yes   # sans --yes : compte seulement
+```
+
+`"wardrive": {"retention_days": 125}` efface chaque heure les envois plus anciens (121 au moins, car l'apprentissage lit jusqu'à 90 jours). Par défaut (`null`), rien n'est effacé.
+
 À chaque analyse, `analyze` lit `wardrive.db` à côté de la base (ou de `--observations-db` pour une instance régionale) et compare chaque ping TX de la région, sur 30 jours, à ce que « Puis-je me connecter ici ? » prédisait à cet endroit pour un portable dans la rue. Un ping réussit quand un répéteur l'a répété et que la radio a entendu cette répétition directement : c'est l'événement du modèle, une liaison qui fonctionne dans les deux sens avec un répéteur du maillage principal. Le mode « découverte » de MeshMapper envoie une requête sans saut et téléverse un élément DISC par répéteur qui a répondu directement, ou un seul sans répéteur si personne n'a répondu. Les éléments d'une même découverte (même contact, à moins de 4 s et 150 m) comptent pour un ping, réussi si un répéteur a répondu : c'est le même événement. Avant la version 2.16.1, seuls les TX comptaient, si bien qu'une session MeshMapper en découverte n'apparaissait pas sur la carte de l'onglet Mesurer.
 
 - **Calibrage.** L'écart du portable est ajusté par maximum de vraisemblance, avec un a priori N(0, 10²) sur la correction. L'effet propre de l'appareil et les secteurs sont intégrés comme dans `coverage.py`, et les pings d'un même contributeur dans un même carré de 100 m le même jour partagent un poids de 1. Le poids cumulé d’un contributeur est plafonné à 40 par jour (`max_per_day`). L’effectif de Kish est calculé sur les poids totaux des groupes contributeur–jour–case. Répéter une mesure au même endroit ne permet donc pas de franchir seul le seuil. Le calibrage (±15 dB au maximum) s’applique à la couverture et à la planification à partir de `min_pings` mesures effectives de portables (50 par défaut, 200 dans la configuration d’exemple), si le log loss diminue sur les carrés géographiques mis de côté.

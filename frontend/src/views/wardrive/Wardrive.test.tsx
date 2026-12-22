@@ -150,6 +150,37 @@ test("connecting drives the client: a closed picker says nothing, a failure is s
   }
 });
 
+test("an individual key erases after a confirmation and leaves the ranking; a shared key is refused in plain words", async () => {
+  const answers = [new Response("{}", { status: 403 }), Response.json({ erased: { samples: 12, sessions: 1 } }), Response.json({ ok: true })];
+  const fetched = vi.fn(async () => answers.shift()!);
+  const confirm = vi.fn().mockReturnValue(true).mockReturnValueOnce(false);
+  vi.stubGlobal("fetch", fetched);
+  vi.stubGlobal("confirm", confirm);
+  try {
+    const r = fullReport() as Report & { wardrive: unknown };
+    r.wardrive = { ok: false, reason: "no-data", upload_url: "https://bemeshlink.app/api/v1/wardrive", public_key: "mesh" };
+    open(r);
+    const erase = screen.getByRole("button", { name: "Erase my measurements" });
+    expect(erase).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Individual upload key"), "k".repeat(20));
+    await userEvent.click(erase);
+    expect(fetched).not.toHaveBeenCalled();   // not confirmed
+    await userEvent.click(erase);
+    expect(await screen.findByRole("alert")).toHaveTextContent("This key is shared");
+    await userEvent.click(erase);
+    expect(await screen.findByText(/12 measurements erased/)).toBeInTheDocument();
+    const [url, init] = fetched.mock.calls.at(-1) as unknown as [URL, RequestInit];
+    expect([String(url), init.method, (init.headers as Record<string, string>)["X-API-Key"]])
+      .toEqual(["https://bemeshlink.app/api/v1/wardrive/mine", "DELETE", "k".repeat(20)]);
+    await userEvent.click(screen.getByRole("button", { name: "Leave the ranking" }));
+    expect(await screen.findByText(/no longer in the wardriving ranking/)).toBeInTheDocument();
+    const [to, post] = fetched.mock.calls.at(-1) as unknown as [URL, RequestInit];
+    expect([String(to), post.body]).toEqual(["https://bemeshlink.app/api/community/v1/wardrive/profile", '{"withdraw":true}']);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("the smart ping switch is remembered as the legacy page stored it", async () => {
   open(populated());
   await userEvent.click(screen.getByRole("checkbox", { name: "Smart ping" }));

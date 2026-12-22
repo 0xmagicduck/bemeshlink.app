@@ -739,5 +739,7 @@ def cleanup(store: SC.ScanStore, s3, cfg: dict, now: float | None = None, log=pr
             except (S3Error, OSError) as exc:
                 out["errors"] += 1
                 log(f"[scan] cleanup results {sid[:6]}: {exc}")
+    if o["positions_retention_days"] is not None:
+        out["positions_deleted"] = store.forget_positions(now, o["positions_retention_days"] * 86400)
     store.trim_events(now)
     return out

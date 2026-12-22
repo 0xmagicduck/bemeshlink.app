@@ -354,7 +354,8 @@ class Store:
         )
         new_packet = cur.rowcount > 0
         if not new_packet:
-            self.conn.execute(f"UPDATE packets SET first_seen = {least}(first_seen, ?){", raw_hex = ''" if aged else ""} WHERE hash = ?",
+            emptied = ", raw_hex = ''" if aged else ""
+            self.conn.execute(f"UPDATE packets SET first_seen = {least}(first_seen, ?){emptied} WHERE hash = ?",
                               (ts, pkt.hash))
         if pkt.payload_type == decoder.PT_ADVERT:
             self._record_advert(pkt, ts, zero_hop=(len(obs_path) == 0 and pkt.is_flood) or pkt.route_type in (2, 3))

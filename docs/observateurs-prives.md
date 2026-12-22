@@ -114,6 +114,8 @@ L’exposition d’un observateur vient uniquement de ses heartbeats. Elle couvr
    python3 -m meshinsight --config private.json --db /srv/brumesh/data/mesh.db private-ingest
    ```
 
+   Rien n’est supprimé par défaut. `private_observers.retention_days` (par exemple 180) efface chaque heure les réceptions et heartbeats plus anciens ; gardez-le plus long que la période d’une comparaison.
+
 ## Comparaison « ON8AR seul » contre « ON8AR + observateurs privés »
 
 ```bash
