@@ -206,6 +206,17 @@ class TestEvidence(unittest.TestCase):
         (i,) = out["file"]["nodes"]["a"]["incidents"]
         self.assertEqual((i["start"], i["end"]), (self.start + 50 * 3600, self.start + 80 * 3600))
 
+    def test_an_advert_ends_an_outage_too(self):
+        """Adverts are no hourly event: a repeater back up for hours on its advert alone kept an
+        outage open beside its status."""
+        self.heard((0, 40))
+        statuses = ["up"] * 200 + ["down"] * 80 + ["up"] * 104
+        back = self.start + 69.5 * 3600                                   # between the last down run and the first up one
+        (i,) = self.build(statuses, last={"a": back})["file"]["nodes"]["a"]["incidents"]
+        self.assertEqual((i["start"], i["end"]), (self.start + 50 * 3600, self.start + 70 * 3600))
+        (i,) = self.build(statuses, last={"a": self.start + 40 * 3600})["file"]["nodes"]["a"]["incidents"]
+        self.assertIsNone(i["end"])                                       # nothing heard since: still open
+
     def test_a_repeater_heard_too_rarely_is_not_measured(self):
         self.heard((0, 96))
         out = self.build(["up"] * 200 + ["down"] * 40 + ["up"] * 144, detect={"a": 60.0})

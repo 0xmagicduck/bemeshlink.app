@@ -126,10 +126,15 @@ def confirm(times, statuses, hours: list[int] | None, last: float | None = None)
             down = t
         elif k == "up" and down is not None:
             j = bisect_right(hours, int(t // 3600)) - 1
-            if (last is not None and last < down) or j < 0 or hours[j] < int(down // 3600):
-                out[i] = None
+            # ``last`` may be an advert, or a relay the stored hours hold with less certainty
+            if last is not None and (last < down or last <= t):
+                backed = last >= down
             else:
+                backed = j >= 0 and hours[j] >= int(down // 3600)
+            if backed:
                 down = None
+            else:
+                out[i] = None
     return out
 
 
