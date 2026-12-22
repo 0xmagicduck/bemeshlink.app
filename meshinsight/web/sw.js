@@ -76,9 +76,17 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const { lang, view, node } = event.notification.data || {};
+  if (view === "admin") {   // the owner's inbox (support-admin.js): an open one may hold a reply being written, so it stays as it is
+    event.waitUntil((async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const room = windows.find((client) => pathOf(new URL(client.url)) === "admin");
+      await (room ? room.focus() : self.clients.openWindow(asset("admin#support")));
+    })());
+    return;
+  }
   const page = ({ en: "index.en.html", nl: "index.nl.html" })[lang] || "index.html";
   const target = new URL(page, root);
-  target.hash = node ? "node=" + encodeURIComponent(node) : ["repeaters", "regions"].includes(view) ? view : "overview";
+  target.hash = node ? "node=" + encodeURIComponent(node) : ["repeaters", "regions", "support"].includes(view) ? view : "overview";
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const existing = windows.find((client) => pageOf(new URL(client.url)) === page);
