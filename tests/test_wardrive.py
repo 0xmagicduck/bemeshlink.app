@@ -109,7 +109,8 @@ class TestServer(unittest.TestCase):
         self.assertEqual(sorted(len(r["hears"]) for r in rows), [0, 2])
         self.assertEqual(self.store.stats()["contributors"], 1)
 
-    def test_analysis_defers_future_dated_training_samples(self):
+    def test_analysis_reads_whole_days_from_the_next_morning(self):
+        """Two reports a few minutes apart must never show the square someone is in (PRIV-04)."""
         from meshinsight.analysis import Analyzer
         from meshinsight.config import DEFAULT_CONFIG
         from meshinsight.store import Store
@@ -117,12 +118,37 @@ class TestServer(unittest.TestCase):
         store = Store(self.dir / "mesh.db")
         self.addCleanup(store.close)
         cfg = {**DEFAULT_CONFIG, "wardrive_db": self.dir / "wardrive.db"}
-        self.w.custom(KEY, {"data": [tx(ts=NOW), tx(ts=NOW + 60)]}, NOW)
-        for t, expected in ((NOW, [NOW]), (NOW + 60, [NOW, NOW + 60])):
+        day = NOW // 86400 * 86400
+        self.w.custom(KEY, {"data": [tx(ts=day + 60), tx(ts=day + 86400 + 60)]}, day + 86400 + 120)
+        for t, expected in ((day + 7200, []), (day + 86400 + 6 * 3600 - 1, []), (day + 86400 + 6 * 3600, [day + 60]),
+                            (day + 2 * 86400, [day + 60]), (day + 2 * 86400 + 6 * 3600, [day + 60, day + 86400 + 60])):
             analyzer = Analyzer(store, cfg, now=t)
             analyzer.load()
             for days in (30, 90):
                 self.assertEqual([s["ts"] for s in analyzer._wardrive_samples(days)], expected)
+
+    def test_a_radio_is_erased_by_its_contact_whatever_the_key(self):
+        self.store.add([tx(contact="A1B2C3D4")], contributor="mesh", via="custom", now=NOW)
+        self.store.add([tx(contact="FFFFFFFF")], contributor="mesh", via="custom", now=NOW)
+        self.store.open_session("a1b2c3d4" + "0" * 56, "mesh", None, "BRU", NOW, {})
+        for bad in ({}, {"contact": "a1"}, {"contact": "a1b2c3d%"}, {"contact": "a1b2c3d4", "contributor": "x"}):
+            with self.assertRaises(ValueError):
+                self.store.erase(**bad)
+        self.assertEqual(self.store.erase(contact="a1b2c3d4" + "0" * 56), {"samples": 1, "sessions": 1})
+        self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+
+    def test_uploads_age_only_when_configured_and_never_while_still_read(self):
+        from meshinsight.config import DEFAULT_CONFIG
+        old = NOW - 130 * 86400
+        self.store.add([tx(ts=old)], contributor="alice", via="custom", now=old)
+        self.store.add([tx(ts=old - 9)], contributor="alice", via="custom", now=NOW)      # an old drive uploaded today
+        self.w.housekeeping(NOW)
+        self.assertEqual(self.store.stats()["samples"], {"TX": 2})
+        self.w.retention_days = 125
+        self.w.housekeeping(NOW)
+        self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+        with self.assertRaisesRegex(ValueError, "retention_days"):
+            WD.from_environment(self.dir / "other.db", {**DEFAULT_CONFIG, "wardrive": {"retention_days": 30}})
 
     def test_native_api_session_lifecycle(self):
         self.assertEqual(self.w.native("status", {"key": "bad", "lat": 50.85, "lng": 4.35}, NOW)[1]["reason"], "bad_key")
@@ -232,7 +258,7 @@ class TestHTTP(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
-        wardrive = WD.Wardrive(store, {KEY: "alice"}, ZONE)
+        wardrive = WD.Wardrive(store, {KEY: "alice"}, ZONE, public_keys=["mesh"])
         self.thread = threading.Thread(target=serve, args=(Snapshot(directory / "report.json"), "127.0.0.1", self.port),
                                        kwargs={"wardrive": wardrive}, daemon=True)
         self.thread.start()
@@ -267,6 +293,28 @@ class TestHTTP(unittest.TestCase):
         status, _, body = self.request("GET", "/api/v1/wardrive")
         self.assertEqual((status, json.loads(body)["data"]), (200, {"ok": False}))
         self.assertIn("post", openapi()["paths"]["/api/v1/wardrive"])
+
+    def test_the_holder_of_an_individual_key_takes_or_erases_their_measurements(self):
+        mine, now = "/api/v1/wardrive/mine", time.time() - 5
+        self.request("POST", "/api/v1/wardrive", {"data": [tx(ts=now), tx(ts=now - 60, contact="a1b2c3d4")]}, {"X-API-Key": KEY})
+        self.store.add([tx(ts=now, contact="ffffffff")], contributor="mesh", via="custom")
+        self.store.open_session("a1" * 32, "alice", None, "BRU", now, {})
+        for method in ("GET", "DELETE"):
+            self.assertEqual(self.request(method, mine)[0], 401)
+            self.assertEqual(self.request(method, mine, headers={"X-API-Key": "mesh"})[0], 403)     # shared: proves nothing
+        status, headers, body = self.request("GET", mine, headers={"X-API-Key": KEY})
+        self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
+        copy = json.loads(body)
+        self.assertEqual((len(copy["data"]), len(copy["sessions"])), (2, 1))
+        self.assertNotIn("wire_key", body.decode())
+        other = WD.WardriveStore(self.store.path.with_name("copy.db"))
+        self.addCleanup(other.close)
+        self.assertEqual(other.add(copy["data"], contributor="alice", via="import")["accepted"], 2)
+        status, _, body = self.request("DELETE", mine, headers={"X-API-Key": KEY})
+        self.assertEqual((status, json.loads(body)), (200, {"erased": {"samples": 2, "sessions": 1}}))
+        self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+        self.assertEqual(self.store.conn.execute("SELECT COUNT(*) FROM hears WHERE sample_id NOT IN (SELECT id FROM samples)").fetchone()[0], 0)
+        self.assertEqual(set(openapi()["paths"][mine]), {"get", "delete"})
 
 
 class TestModelCheck(unittest.TestCase):

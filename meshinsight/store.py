@@ -119,6 +119,7 @@ class Store:
                     self.conn.execute("ALTER TABLE observations ADD COLUMN direction TEXT")
                 self.conn.commit()
         self.verify_signatures = verify_signatures
+        self.ciphertext_days = None     # config ciphertext_days: how long encrypted payloads are kept (None: no limit)
         self._pending = 0
 
     def attach_observations(self, path: str | Path):
@@ -335,17 +336,26 @@ class Store:
         if obs_path:
             hash_size = max(1, len(obs_path[0]) // 2)
         least = "LEAST" if self.schema else "MIN"
+        stored, fields = pkt.raw, {k: v for k, v in pkt.fields.items() if k not in ("signature", "appdata")}
+        if pkt.payload_type == decoder.PT_ANON_REQ:
+            # who logs in to which node is nobody's business, and nothing reads it: header, path and destination only
+            stored = pkt.raw[:len(pkt.raw) - len(pkt.payload) + 1]
+            fields.pop("sender_pubkey", None)
+        # age_ciphertext never goes back before its cursor: what arrives older than the limit is stored without its bytes
+        aged = (self.ciphertext_days is not None and pkt.payload_type not in self.READABLE
+                and ts <= time.time() - self.ciphertext_days * 86400)
         cur = self.conn.execute(
             """INSERT INTO packets(hash, first_seen, route_type, payload_type, payload_ver, hash_size,
                    transport, payload_len, raw_hex, origin, fields_json)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
             (pkt.hash, ts, pkt.route_type, pkt.payload_type, pkt.payload_ver, pkt.hash_size,
-             int(pkt.transport_codes is not None), len(pkt.payload), pkt.raw.hex(), pkt.origin_pubkey,
-             json.dumps({k: v for k, v in pkt.fields.items() if k not in ("signature", "appdata")}, separators=(",", ":"))),
+             int(pkt.transport_codes is not None), len(pkt.payload), "" if aged else stored.hex(), pkt.origin_pubkey,
+             json.dumps(fields, separators=(",", ":"))),
         )
         new_packet = cur.rowcount > 0
         if not new_packet:
-            self.conn.execute(f"UPDATE packets SET first_seen = {least}(first_seen, ?) WHERE hash = ?", (ts, pkt.hash))
+            self.conn.execute(f"UPDATE packets SET first_seen = {least}(first_seen, ?){", raw_hex = ''" if aged else ""} WHERE hash = ?",
+                              (ts, pkt.hash))
         if pkt.payload_type == decoder.PT_ADVERT:
             self._record_advert(pkt, ts, zero_hop=(len(obs_path) == 0 and pkt.is_flood) or pkt.route_type in (2, 3))
         eid = ext_id or f"{pkt.hash}|{observer.lower()}|{int(ts)}|{_path_to_text(obs_path)}"
@@ -377,14 +387,50 @@ class Store:
 
     # --------------------------------------------------------------- retention
     ADVERT_KEEP_DAYS = 60    # signed adverts back the clock history and signature checks
+    # clear by design, and read again later: signature proof and scopes, traces, discoveries
+    READABLE = (decoder.PT_ADVERT, decoder.PT_TRACE, decoder.PT_CONTROL)
+    AGE_SLICE_S = 6 * 3600.0
+    AGE_SLICES = 40          # at most ten days of history a pass: the live collector must not stall on the first ones
 
-    def prune(self, keep_days: float, *, preserve_latest=False):
+    def age_ciphertext(self, now: float) -> int:
+        """Forget the bytes of the encrypted packets older than ``ciphertext_days`` (None: never), and the
+        sender keys of logins stored before they were dropped at ingestion. The row stays, with everything
+        the analysis reads: hash, length, route, path, times. The cursor remembers how far earlier passes
+        went, so an hourly pass touches an hour of packets and not the whole history."""
+        if self.ciphertext_days is None:
+            return 0
+        cutoff, done = now - self.ciphertext_days * 86400, 0
+        cursor = self.get_cursor("ciphertext")
+        start = float(cursor) if cursor else self.conn.execute("SELECT MIN(first_seen) FROM packets").fetchone()[0]
+        if start is None:
+            return 0
+        for _ in range(self.AGE_SLICES):
+            if start >= cutoff:
+                break
+            stop = min(start + self.AGE_SLICE_S, cutoff)
+            for h, fields in self.conn.execute("SELECT hash, fields_json FROM packets WHERE first_seen >= ? AND first_seen < ?"
+                                               " AND payload_type = ?", (start, stop, decoder.PT_ANON_REQ)).fetchall():
+                kept = {k: v for k, v in json.loads(fields or "{}").items() if k not in ("ephemeral_pubkey", "sender_pubkey")}
+                self.conn.execute("UPDATE packets SET fields_json=? WHERE hash=?", (json.dumps(kept, separators=(",", ":")), h))
+            done += self.conn.execute("UPDATE packets SET raw_hex='' WHERE first_seen >= ? AND first_seen < ? AND raw_hex <> ''"
+                                      " AND payload_type NOT IN (?,?,?)", (start, stop, *self.READABLE)).rowcount
+            self.set_cursor("ciphertext", repr(stop))
+            self.conn.commit()
+            start = stop
+        return done
+
+    def prune(self, keep_days: float, *, preserve_latest=False, journal=False):
+        """``journal``: a short-lived live journal (sources/mqtt.py) keeps no clock history and no
+        directory: its adverts, nodes and observers go with the receptions."""
         now = time.time()
         cutoff = now - keep_days * 86400
         # Keep the SQLite rowid high-water mark for a pruned live journal.
         keep_id = " AND id < (SELECT MAX(id) FROM observations)" if preserve_latest else ""
         self.conn.execute("DELETE FROM observations WHERE ts < ?" + keep_id, (cutoff,))
-        self.conn.execute("DELETE FROM adverts WHERE first_seen < ?", (now - self.ADVERT_KEEP_DAYS * 86400,))
+        self.conn.execute("DELETE FROM adverts WHERE first_seen < ?", (cutoff if journal else now - self.ADVERT_KEEP_DAYS * 86400,))
+        if journal:
+            self.conn.execute("DELETE FROM nodes WHERE COALESCE(last_advert, first_seen, 0) < ?", (cutoff,))
+            self.conn.execute("DELETE FROM observers WHERE COALESCE(last_seen, updated, 0) < ?", (cutoff,))
         # an advert packet stays as long as its advert row: excluding every advert packet kept
         # them all forever, the one table that grew without bound under a retention limit
         self.conn.execute(

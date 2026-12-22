@@ -4,9 +4,11 @@ import html
 import http.client
 import json
 import re
+import sqlite3
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -62,6 +64,28 @@ class StoreTests(unittest.TestCase):
                 call()
             self.assertEqual(caught.exception.status, 404)
 
+    def test_hashed_addresses_age_and_the_votes_stay(self):
+        item = self.store.create("idea", "Dark mode", "", "", "a", 100.0)["id"]
+        self.store.comment(item, "yes", "", "b", 101.0)
+        self.store.manage(item, "BeMeshLink", 102.0, note="noted")
+        self.store.vote(item, "b", True, 103.0)
+
+        def rows(sql):
+            with closing(sqlite3.connect(self.store.path)) as db:
+                return [row[0] for row in db.execute(sql)]
+        now = 100.0 + 10 * 86400
+        self.store.age(now)
+        self.assertEqual(rows("SELECT client FROM items"), ["a"])
+        self.store.age(now, client_days=2, vote_days=90)
+        self.assertEqual((rows("SELECT client FROM items"), rows("SELECT client FROM events ORDER BY id"), rows("SELECT client FROM votes ORDER BY client")),
+                         ([""], ["", "owner"], ["a", "b"]))
+        self.store.age(now, vote_days=5)
+        anonymous = rows("SELECT client FROM votes ORDER BY client")
+        self.assertTrue(all(c.startswith("x") for c in anonymous))
+        self.store.age(now, vote_days=5)
+        self.assertEqual(rows("SELECT client FROM votes ORDER BY client"), anonymous)
+        self.assertEqual(self.store.items("a")[0]["votes"], 2)
+
     def test_daily_limits_stop_one_visitor_then_the_whole_board(self):
         with patch.object(FB, "DAILY", 2), patch.object(FB, "DAILY_ALL", 3):
             first = self.store.create("idea", "First idea", "", "", "a", 100.0)["id"]
@@ -101,7 +125,7 @@ class ServiceTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def call(self, path, body=None, token=None, forwarded=None, content_type="application/json"):
+    def call(self, path, body=None, token=None, forwarded=None, content_type="application/json", method=None):
         headers = {"Content-Type": content_type} if body is not None else {}
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -109,7 +133,7 @@ class ServiceTests(unittest.TestCase):
             headers["X-Forwarded-For"] = forwarded
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
         try:
-            connection.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), headers)
+            connection.request(method or ("GET" if body is None else "POST"), path, None if body is None else json.dumps(body), headers)
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()
         finally:
@@ -171,6 +195,20 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.call(path)[0], 404)
         self.assertTrue(self.json(FB.API, token=TOKEN)[1]["owner"])
         self.assertTrue(self.json(FB.API, token=TOKEN)[1]["items"][0]["hidden"])
+
+    def test_only_the_owner_deletes_for_good(self):
+        item = self.json(FB.API, {"kind": "bug", "title": "My home address"})[1]["id"]
+        path = f"{FB.API}/{item}"
+        for text in ("first", "second"):
+            self.json(path + "/comments", {"body": text}, forwarded="203.0.113.9")
+        event = self.json(path)[1]["events"][0]["id"]
+        self.assertEqual(self.call(path, method="DELETE")[0], 401)
+        status, detail = self.json(f"{path}/events/{event}", method="DELETE", token=TOKEN)
+        self.assertEqual((status, [e["body"] for e in detail["events"]]), (200, ["second"]))
+        self.assertEqual(self.call(f"{path}/events/{event}", method="DELETE", token=TOKEN)[0], 404)
+        self.assertEqual(self.json(path, method="DELETE", token=TOKEN), (200, {"ok": True}))
+        self.assertEqual(self.call(path, token=TOKEN)[0], 404)
+        self.assertEqual(self.call(path, method="DELETE", token=TOKEN)[0], 404)
 
     def test_a_burst_of_posts_from_one_address_is_slowed(self):
         codes = [self.call(FB.API, {"kind": "idea", "title": f"Idea number {n}"})[0] for n in range(8)]

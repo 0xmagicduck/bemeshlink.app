@@ -8,6 +8,7 @@
   "workers": 0,
   "window_hours": 24,
   "retention_days": 7,
+  "ciphertext_days": null,
   "radio": { "sf": 8, "bw_khz": 62.5, "cr": 8 },
   "liveness": { "failures_per_day": 0.0333 },
   "radio_model": {

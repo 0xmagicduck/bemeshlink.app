@@ -9,9 +9,11 @@ import sys
 from time import perf_counter, sleep
 
 from .. import coverage
+from ..config import load_config
 from . import tasks
 from .experiment import compare
 from .service import spaces_from_env, store_from_env
+from .store import QueueError
 
 
 def work_units(report_path):
@@ -95,7 +97,13 @@ def main():
     check = commands.add_parser("assemble", help="verify the complete QA result against the same report")
     check.add_argument("report")
     check.add_argument("manifest", help="JSON returned by enqueue")
-    commands.add_parser("maintain", help="expire leases and forget old map tiles nobody is credited for")
+    upkeep = commands.add_parser("maintain", help="expire leases and forget old map tiles nobody is credited for")
+    upkeep.add_argument("--config", help="configuration whose compute.retention_days also forgets volunteers long gone")
+    hide = commands.add_parser("ranking-hide", help="take someone out of the public rankings, at their request")
+    hide.add_argument("name", help="the alias or nickname shown")
+    hide.add_argument("--show", action="store_true", help="put them back")
+    hide.add_argument("--config")
+    hide.add_argument("--wardrive-db", help="needed for a wardriver-… alias, with the origin's wardriving secrets in the environment")
     rounds = commands.add_parser("cycle", help="QA: enqueue the published national grid, wait and verify")
     rounds.add_argument("report")
     rounds.add_argument("--wait", type=int, default=1200, help="seconds to wait for the workers")
@@ -134,7 +142,16 @@ def main():
         return
     if args.command == "maintain":
         store.sweep()
-        print(json.dumps({"status": "ok", "pruned": store.prune()}), flush=True)
+        days = load_config(args.config)["compute"]["retention_days"]
+        print(json.dumps({"status": "ok", "pruned": store.prune(), **({"aged": store.age(days)} if days is not None else {})}), flush=True)
+        return
+    if args.command == "ranking-hide":
+        from . import community
+        owners = community.wardrivers(args.wardrive_db, load_config(args.config)) if args.wardrive_db else ()
+        try:
+            print(json.dumps({"hidden": not args.show, "boards": community.set_hidden(store, args.name, not args.show, owners)}))
+        except QueueError as exc:
+            sys.exit(str(exc))
         return
     if args.command == "compare-tiles":
         result = compare(args.snapshot, rows=args.rows, processes=args.processes)

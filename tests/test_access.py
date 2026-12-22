@@ -505,6 +505,8 @@ class TestPublishedAccess(unittest.TestCase):
         value["nodes"][1].update(status="down", basis="packets", gap_h=3.0)
         self.path.write_text(json.dumps(value), encoding="utf-8")
         self.assertEqual(alert_snapshot(value)["repeaters"]["b2"], ["down", 3.0])
+        self.assertEqual(set(alert_snapshot(value)["names"]), {n["pk"] for n in value["nodes"] if n.get("status") in ("likely-down", "down")
+                                                                and n["pk"] in alert_snapshot(value)["repeaters"]})
         self.assertNotIn("b2", alert_snapshot(value)["alerts"][0]["id"])  # the grouped alert stays regional
         subscription, key = self.subscription(lang="fr", watch=["b2"])
         sent = []

@@ -27,7 +27,7 @@ PAYLOAD_NAMES = {
 ADV_TYPES = {0: "none", 1: "chat", 2: "repeater", 3: "room", 4: "sensor"}
 RELAY_CAPABLE_ADV_TYPES = {2, 3}  # repeaters and room servers forward floods
 
-PT_ADVERT, PT_TRACE, PT_CONTROL = 4, 9, 11
+PT_ADVERT, PT_ANON_REQ, PT_TRACE, PT_CONTROL = 4, 7, 9, 11
 
 
 class DecodeError(ValueError):
@@ -148,10 +148,10 @@ def _decode_payload(pt: int, p: bytes) -> dict:
         if len(p) < 4:
             return {"error": "short"}
         return {"dest_hash": p[0:1].hex(), "src_hash": p[1:2].hex(), "mac": p[2:4].hex(), "cipher_len": len(p) - 4}
-    if pt == 7:  # ANON_REQ
+    if pt == PT_ANON_REQ:  # a login: MeshCore puts the sender's own public key here, not an ephemeral one
         if len(p) < 35:
             return {"error": "short"}
-        return {"dest_hash": p[0:1].hex(), "ephemeral_pubkey": p[1:33].hex(), "mac": p[33:35].hex(), "cipher_len": len(p) - 35}
+        return {"dest_hash": p[0:1].hex(), "sender_pubkey": p[1:33].hex(), "mac": p[33:35].hex(), "cipher_len": len(p) - 35}
     if pt in (5, 6):  # GRP_TXT / GRP_DATA
         if len(p) < 3:
             return {"error": "short"}

@@ -12,8 +12,8 @@ const states = {
   submitted: "À vérifier", local: "Calculées par le site",
 };
 const rules = {
-  compute: "Le classement est obligatoire : chaque worker y figure automatiquement, sous son alias aléatoire ou le pseudo choisi, sans inscription ni retrait. Comme sur Folding@home, les points suivent le travail : une tuile de la carte de couverture validée rapporte un point par centaine de cellules calculées, une tuile de contrôle un point. Une tuile n’est validée qu’après le recalcul secret d’une partie de ses cellules par le site ; une reprise ou un envoi répété ne rapporte rien de plus. L’affichage distingue les tâches CPU et GPU.",
-  wardrive: "Le classement est obligatoire : chaque wardriver y figure automatiquement, sans inscription ni retrait. Avec une clé partagée, il est identifié par la radio qui envoie les relevés ; avec une clé individuelle, par sa clé. L’alias pseudonyme ne révèle ni la radio ni la clé. Une découverte directe valide envoyée à BeMeshLink compte avec ou sans réponse. Chaque maille belge d’environ 1 km vaut, une fois par période, 3 points si elle n’a pas été documentée dans les 90 jours précédents, 2 si elle l’a été un seul jour, puis 1. Un score apparaît à partir de trois mailles. Le pseudo est une pseudonymisation des contributions. Les relevés d’origine restent privés.",
+  compute: "Chaque worker figure au classement, sous son alias aléatoire ou le pseudo choisi. Vous pouvez en sortir à tout moment avec le jeton du worker, sans arrêter de calculer. Comme sur Folding@home, les points suivent le travail : une tuile de la carte de couverture validée rapporte un point par centaine de cellules calculées, une tuile de contrôle un point. Une tuile n’est validée qu’après le recalcul secret d’une partie de ses cellules par le site ; une reprise ou un envoi répété ne rapporte rien de plus. L’affichage distingue les tâches CPU et GPU.",
+  wardrive: "Chaque wardriver figure au classement. Avec une clé individuelle, vous pouvez en sortir à tout moment ; avec une clé partagée, écrivez-nous (adresse sur la page Vie privée) en donnant votre alias. Avec une clé partagée, il est identifié par la radio qui envoie les relevés ; avec une clé individuelle, par sa clé. L’alias pseudonyme ne révèle ni la radio ni la clé. Une découverte directe valide envoyée à BeMeshLink compte avec ou sans réponse. Chaque maille belge d’environ 1 km vaut, une fois par période, 3 points si elle n’a pas été documentée dans les 90 jours précédents, 2 si elle l’a été un seul jour, puis 1. Un score apparaît à partir de trois mailles. Le pseudo est une pseudonymisation des contributions. Les relevés d’origine restent privés.",
 };
 const status = document.querySelector("#update");
 const period = document.querySelector("#period");
@@ -117,13 +117,10 @@ async function init() {
     document.querySelector("#rule").textContent = rules[board];
     document.querySelector("#credential-name").textContent = board === "compute" ? "Jeton du worker" : "Clé d’ingestion individuelle BeMeshLink";
     document.querySelector("#credentials-help").textContent = board === "compute"
-      ? "Facultatif : utilisez le jeton de votre worker pour remplacer son alias par un pseudo. Révoquer le worker le retire du classement."
-      : "Facultatif : avec une clé personnelle BeMeshLink, vous pouvez remplacer votre alias par un pseudo. Les relevés envoyés avec une clé partagée restent classés sous l’alias de la radio.";
-    // Both standings are mandatory: the form only renames.
+      ? "Avec le jeton de votre worker, remplacez son alias par un pseudo, ou retirez-le du classement et de la page Workers. Pour y revenir, choisissez un pseudo."
+      : "Avec une clé personnelle BeMeshLink, remplacez votre alias par un pseudo, ou sortez du classement. Pour y revenir, choisissez un pseudo. Vos relevés restent enregistrés : la vue Wardriving permet de les télécharger ou de les effacer.";
     document.querySelector("#profile-summary").textContent = board === "compute"
-      ? "Changer le pseudo de mon worker" : "Changer mon pseudo";
-    document.querySelector("#withdraw").hidden = true;
-    document.querySelector("#nickname").required = true;
+      ? "Changer le pseudo de mon worker, ou le retirer" : "Changer mon pseudo, ou me retirer";
     period.addEventListener("change", refresh);
   }
   await refresh();
@@ -149,7 +146,7 @@ profile.addEventListener("submit", async event => {
       headers: {"Content-Type": "application/json", "Authorization": "Bearer " + token},
       body: JSON.stringify({nickname, withdraw}),
     });
-    feedback.textContent = "Votre pseudo a été enregistré.";
+    feedback.textContent = withdraw ? "C’est fait : vous n’apparaissez plus au classement." : "Votre pseudo a été enregistré.";
     await refresh();
   } catch (error) {
     feedback.textContent = error.message;

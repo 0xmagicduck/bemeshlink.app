@@ -105,7 +105,7 @@ def run_mqtt(store: Store, host: str, port: int = 1883, topics: list[str] | None
                     dirty = False
                 next_commit = now + commit_interval
             if now >= next_prune:
-                store.prune(retention_days, preserve_latest=True)
+                store.prune(retention_days, preserve_latest=True, journal=True)
                 next_prune = now + 3600
     except KeyboardInterrupt:
         pass

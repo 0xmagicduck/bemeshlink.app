@@ -57,14 +57,14 @@ def export(an, count: int = COUNT, max_bytes: int = MAX_BYTES) -> dict:
         if pk not in node_at:
             n = an.nodes.get(pk)
             node_at[pk] = len(nodes)
-            nodes.append([pk, (n.name if n else None) or pk[:8], n.lat if n and n.loc else None, n.lon if n and n.loc else None])
+            nodes.append([pk, (n.name if n else None) or pk[:8], *(an.public_loc(pk) if n and n.loc else (None, None))])
         return node_at[pk]
 
     def obs_ref(oid):
         if oid not in obs_at:
             o = an.observers.get(oid, {})
             obs_at[oid] = len(observers)
-            observers.append([oid, o.get("name") or oid[:8], o.get("lat"), o.get("lon")])
+            observers.append([oid, o.get("name") or oid[:8], *an.public_loc(oid)])
         return obs_at[oid]
 
     packets = [_packet(an, h, stats[h], node_ref, obs_ref) for h in picked]
