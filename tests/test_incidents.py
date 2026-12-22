@@ -279,6 +279,21 @@ class TestAreaReach(unittest.TestCase):
         self.assertEqual(list(row["all"]), ["scoped"])
         self.assertFalse([p for p in got2["pairs"] if (p["from"], p["to"]) == ("be-bru", "be-vbr")])       # not a zero
 
+    def test_the_province_of_a_text_nobody_signed(self):
+        """Every relay heard to repeat it first must be known, and all in one province."""
+        relays = {"v1": VBR, "v2": VBR, "x": ANT}
+        def source(*hops):
+            text = {"route": 1, "obs": [("b", NOW - 3 * HOUR)], "transport": False, "type": 5,
+                    "res_tree": {**{(str(k),): hop for k, hop in enumerate(hops)}, ("0", "9"): ("x", 1.0, 1)}}
+            an = analyzer(packets={0: text}, model_loc_of={**relays, "b": BRU}.get, _origin=lambda p: None, obs_clock={"b": [NOW - 3 * HOUR]})
+            report = {"nodes": [{"region": True, "area": a} for a in ("be-vbr", "be-van")], "meta": {"generated": NOW}}
+            AR.enrich(an, report)
+            return {a for a, v in report["area_reach"]["areas"].items() if v["sent"]}
+        self.assertEqual(source(("v1", 0.9, 1)), {"be-vbr"})
+        self.assertEqual(source(("v1", 0.9, 1), ("v2", 0.9, 1)), {"be-vbr"})        # a well placed sender is heard by several
+        for hops in ([("v1", 0.5, 2)], [("v1", 0.9, 1), ("x", 0.9, 1)], [("v1", 0.9, 1), (None, 0.0, 0)], []):
+            self.assertEqual(source(*hops), set(), hops)
+
     def test_few_floods_have_no_share(self):
         got, _ = reach(self.floods() + [(3.0, ANT, ["b"], False, 5)] * 19, self.SITES)
         (cell,) = [p["text"]["unscoped"] for p in got["pairs"] if (p["from"], p["to"]) == ("be-van", "be-bru")]

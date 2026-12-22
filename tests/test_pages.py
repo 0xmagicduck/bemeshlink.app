@@ -13,7 +13,7 @@ from unittest import mock
 
 from meshinsight import api, privacy
 from meshinsight.mcp import _call
-from meshinsight.pages import FEED, FEED_ENTRIES, Pages
+from meshinsight.pages import FEED, FEED_ENTRIES, Pages, cause_text
 
 NOW = 1_797_000_000
 A, B, C, D = "a1a1a1a1" + "0" * 56, "a1a1a1a1" + "f" * 56, "c3" * 32, "d4" * 32
@@ -87,7 +87,7 @@ class TestPages(PagesCase):
             self.assertNotRegex(page, r"__[A-Z]{3,}")
             self.assertIn(f"#node={A}", page)
             self.assertEqual(page.count("<rect class="), 30)
-        self.assertIn("Un répéteur a perdu son seul chemin", self.get("/relais/" + A))
+        self.assertIn("Sans lui, un répéteur n&#x27;a plus de chemin", self.get("/relais/" + A))
         self.assertNotIn("%", self.get("/relais/" + B).split("rl-figures")[1].split("</dl>")[0])       # no history: a dash, not 0 %
 
     def test_a_short_key_opens_one_repeater_or_none(self):
@@ -97,6 +97,11 @@ class TestPages(PagesCase):
             with self.assertRaises(api.APIError) as caught:
                 self.get("/relais/" + key)
             self.assertEqual(caught.exception.status, 404, key)
+
+    def test_what_a_chat_adds_to_the_address_changes_nothing(self):
+        self.assertEqual(self.get("/relais/" + C, fbclid="x", lang="nl"), self.get("/relais/" + C))
+        self.assertEqual(self.get("/statut", utm_source="x"), self.get("/statut"))
+        self.assertEqual(len(self.pages._cache), 2)
 
     def test_status(self):
         page = self.get("/statut")
@@ -111,7 +116,7 @@ class TestPages(PagesCase):
         for key, lang, words in ((A, "fr", "En panne"), (B, "nl", "In dienst · 99%"), (B, "en", "In service · 99%")):
             root = ET.fromstring(self.get(f"/badge/{key}.svg", lang=lang))
             self.assertIn(words, root.attrib["aria-label"])               # shape and colour are not all it says
-        for path, params in (("/badge/" + A, {}), (f"/badge/{A}.svg", {"lang": "de"}), (f"/badge/{A}.svg", {"q": "1"}), ("/relais/" + A, {"lang": "nl"})):
+        for path, params in (("/badge/" + A, {}), (f"/badge/{A}.svg", {"lang": "de"}), (f"/badge/{A}.svg", {"q": "1"})):
             with self.assertRaises(api.APIError):
                 self.get(path, **params)
 
@@ -164,7 +169,12 @@ class TestPages(PagesCase):
     def test_an_older_report_has_a_status_page_too(self):
         rep = report()
         del rep["incidents"], rep["uptime"], rep["areas"]
+        rep["summary"] = {"level": "warn", "repeaters_up": 5, "repeaters_in_service": 9}
         self.write(rep)
+        history = {"nodes": {C: {"incidents": [{"start": NOW - 900, "end": None}]}}}
+        (self.dir / "history.json").write_text(json.dumps(history), encoding="utf-8")
+        self.assertIn("5 / 9", self.get("/status"))
+        self.assertNotIn("No followed repeater is down", self.get("/status"))       # it does not know
         self.assertIn("Network status", self.get("/status"))
         self.assertEqual(self.feed()[1], {})
         self.assertIn("Clé", self.get("/relais/" + C))
@@ -173,6 +183,20 @@ class TestPages(PagesCase):
         got = _call(self.snapshot, {"name": "list_incidents", "arguments": {"open": True, "area": "be-wlg", "limit": 1}}, "2025-11-25")
         data = got["structuredContent"]["data"]
         self.assertEqual((data["total"], data["next_offset"], data["items"][0]["name"]), (2, 1, "Clé"))
+
+
+    def test_one_copy_per_repeater_whatever_the_key_asked_for(self):
+        for n in range(8, 65):
+            for key in (C[:n], C[:n].upper()):
+                self.assertEqual(self.get("/relais/" + key), self.get("/relais/" + C))
+        self.assertEqual(len(self.pages._cache), 1)
+        self.assertNotEqual(self.get("/relais/" + C), self.get("/relay/" + C))
+        self.assertNotEqual(self.get(f"/badge/{C}.svg", lang="nl"), self.get(f"/badge/{C}.svg"))
+
+    def test_a_single_neighbour(self):
+        said = lambda n, of: cause_text({"code": "neighbours", "evidence": {"nodes": [], "n": n, "of": of}}, "fr")
+        self.assertIn("Son seul voisin connu", said(1, 1))
+        self.assertIn("2 de ses 3 voisins", said(2, 3))
 
 
 class TestServed(PagesCase):
@@ -210,6 +234,17 @@ class TestServed(PagesCase):
         self.assertNotIn("X-Robots-Tag", self.ask("/statut")[1])
         self.assertEqual(self.ask(FEED + "?area=zz")[0], 400)
         self.assertEqual(self.ask("/relais")[0], 404)
+
+    def test_the_list_of_outages_over_http(self):
+        ask = lambda query="": json.loads(self.ask("/api/v1/incidents" + query)[2])["data"]
+        self.assertEqual((ask()["total"], ask()["items"][0]["name"][:4]), (4, "Tour"))
+        got = ask("?area=be-wlg&open=true&limit=1")
+        self.assertEqual((got["total"], got["next_offset"], [x["pk"] for x in got["items"]], got["groups"]), (2, 1, [C], []))
+        self.assertEqual([x["end"] for x in ask("?open=false")["items"]], [NOW - 400000])
+        for bad in ("?open=maybe", "?area=zz", "?q=x", "?limit=0"):
+            self.assertEqual(self.ask("/api/v1/incidents" + bad)[0], 400, bad)
+        offered = json.loads(self.ask("/openapi.json")[2])["paths"]["/api/v1/incidents"]["get"]["parameters"]
+        self.assertEqual({p["name"] for p in offered}, {"area", "open", "limit", "offset"})
 
     def test_the_proxy_sends_every_route_here(self):
         caddy = (Path(__file__).parents[1] / "deploy/digitalocean/mesh.caddy").read_text(encoding="utf-8")

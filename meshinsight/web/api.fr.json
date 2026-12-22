@@ -105,5 +105,6 @@
   "Floods sent from each province that an observer of each other one heard: texts apart, scoped and unscoped, with intervals and which observers count": "Messages partis de chaque province qu’un observateur de chaque autre a entendus : textes à part, avec et sans portée, intervalles et observateurs retenus",
   "Atom feed of the outages that matter: important repeaters, those that cut others off, and groups that fell together": "Flux Atom des pannes qui comptent : répéteurs importants, ceux qui en coupent d’autres et groupes tombés ensemble",
   "Belgian area code; the whole country by default": "Code d’une zone belge ; tout le pays par défaut",
-  "Language of the entries": "Langue des entrées"
+  "Language of the entries": "Langue des entrées",
+  "true: the outages under way; false: those that ended": "true : les pannes en cours ; false : celles qui sont terminées"
 }

@@ -68,6 +68,9 @@ CAUSES = {      # what was seen, never more: {n}, {of}, {days} come from the evi
     "neighbours": {"fr": "{n} de ses {of} voisins connus étaient muets au même moment : il est peut-être seulement hors de portée d'écoute.",
                    "nl": "{n} van zijn {of} bekende buren waren op hetzelfde moment stil: misschien wordt hij alleen niet meer gehoord.",
                    "en": "{n} of its {of} known neighbours were silent at the same moment: it may only be out of earshot."},
+    "neighbour": {"fr": "Son seul voisin connu était muet au même moment : il est peut-être seulement hors de portée d'écoute.",
+                  "nl": "Zijn enige bekende buur was op hetzelfde moment stil: misschien wordt hij alleen niet meer gehoord.",
+                  "en": "Its only known neighbour was silent at the same moment: it may only be out of earshot."},
     "reboots": {"fr": "Il a redémarré {n} fois en {days} jours.", "nl": "Hij is {n} keer herstart in {days} dagen.", "en": "It restarted {n} times in {days} days."},
     "night": {"fr": "Il se tait souvent le soir et revient le matin ({n} nuits en 30 jours) : batterie faible, ou peu de trafic la nuit.",
               "nl": "Hij valt vaak 's avonds stil en komt 's ochtends terug ({n} nachten in 30 dagen): zwakke batterij, of weinig verkeer 's nachts.",
@@ -98,10 +101,10 @@ T = {
            "days7": "Disponible sur 7 jours", "days30": "Disponible sur 30 jours", "relays": "Relais vus en 24 h", "rare": "Entendu trop rarement pour mesurer ses pannes.",
            "history": "Les 30 derniers jours", "ago30": "il y a 30 jours", "today": "aujourd'hui", "bar": "{} : {}", "nodata": "pas assez de mesures",
            "outages": "Dernières pannes", "none": "Aucune panne de plus de 30 minutes en 30 jours.", "began": "Silencieux depuis", "ended": "Entendu à nouveau", "length": "Durée", "open": "en cours",
-           "why": "Que s'est-il passé ?", "cut": "{} répéteurs ont perdu leur seul chemin connu vers le réseau.", "cut1": "Un répéteur a perdu son seul chemin connu vers le réseau.",
+           "why": "Que s'est-il passé ?", "cut": "Sans lui, {} répéteurs n'ont plus de chemin connu vers le réseau.", "cut1": "Sans lui, un répéteur n'a plus de chemin connu vers le réseau.",
            "sheet": "Ouvrir la fiche complète", "map": "Ouvrir la carte du réseau", "badge": "Afficher son état sur votre site", "feed": "Flux Atom des pannes",
            "note": "Calculé le {} à partir des paquets que les observateurs ont entendus. Un répéteur que personne n'écoute paraît silencieux.",
-           "share7": "{} sur 7 jours", "followed": "Répéteurs suivis en service", "openn": "En panne ou silencieux", "now": "État du jour", "province": "Province", "up": "En service", "outs": "En panne",
+           "share7": "{} sur 7 jours", "followed": "Répéteurs suivis en service", "openn": "En panne ou silencieux", "now": "État du jour", "provinces": "Par province", "province": "Province", "up": "En service", "outs": "En panne",
            "openlist": "Pannes en cours", "opennone": "Aucun répéteur suivi n'est en panne.", "back": "Entendu à nouveau {}, après {} de silence.",
            "feedtitle": "Pannes du réseau MeshCore · {}", "e_open": "{} : silencieux depuis {}", "e_end": "{} : de retour après {} de silence", "together": "{} répéteurs se sont tus dans la même heure · {}",
            "togethertext": "{} se sont tus entre {} et {}. Un tel groupe arrive rarement par hasard : cherchez ce qu'ils ont en commun, comme l'alimentation ou un observateur.",
@@ -110,10 +113,10 @@ T = {
            "days7": "Beschikbaar over 7 dagen", "days30": "Beschikbaar over 30 dagen", "relays": "Doorgestuurd in 24 u", "rare": "Te zelden gehoord om zijn storingen te meten.",
            "history": "De laatste 30 dagen", "ago30": "30 dagen geleden", "today": "vandaag", "bar": "{}: {}", "nodata": "te weinig metingen",
            "outages": "Laatste storingen", "none": "Geen storing van meer dan 30 minuten in 30 dagen.", "began": "Stil sinds", "ended": "Opnieuw gehoord", "length": "Duur", "open": "bezig",
-           "why": "Wat is er gebeurd?", "cut": "{} repeaters verloren hun enige bekende pad naar het netwerk.", "cut1": "Eén repeater verloor zijn enige bekende pad naar het netwerk.",
+           "why": "Wat is er gebeurd?", "cut": "Zonder hem hebben {} repeaters geen bekend pad naar het netwerk meer.", "cut1": "Zonder hem heeft één repeater geen bekend pad naar het netwerk meer.",
            "sheet": "De volledige fiche openen", "map": "De netwerkkaart openen", "badge": "Zijn toestand op je site tonen", "feed": "Atom-feed van de storingen",
            "note": "Berekend op {} uit de pakketten die de observers hoorden. Een repeater waar niemand naar luistert, lijkt stil.",
-           "share7": "{} over 7 dagen", "followed": "Gevolgde repeaters in dienst", "openn": "Uitgevallen of stil", "now": "Toestand vandaag", "province": "Provincie", "up": "In dienst", "outs": "Uitgevallen",
+           "share7": "{} over 7 dagen", "followed": "Gevolgde repeaters in dienst", "openn": "Uitgevallen of stil", "now": "Toestand vandaag", "provinces": "Per provincie", "province": "Provincie", "up": "In dienst", "outs": "Uitgevallen",
            "openlist": "Lopende storingen", "opennone": "Geen enkele gevolgde repeater is uitgevallen.", "back": "Opnieuw gehoord {}, na {} stilte.",
            "feedtitle": "Storingen in het MeshCore-netwerk · {}", "e_open": "{}: stil sinds {}", "e_end": "{}: terug na {} stilte", "together": "{} repeaters vielen binnen hetzelfde uur stil · {}",
            "togethertext": "{} vielen stil tussen {} en {}. Zo'n groep is zelden toeval: zoek wat ze gemeen hebben, zoals de voeding of een observer.",
@@ -122,10 +125,10 @@ T = {
            "days7": "Available over 7 days", "days30": "Available over 30 days", "relays": "Relays seen in 24 h", "rare": "Heard too rarely to measure its outages.",
            "history": "The last 30 days", "ago30": "30 days ago", "today": "today", "bar": "{}: {}", "nodata": "not enough measurements",
            "outages": "Latest outages", "none": "No outage of more than 30 minutes in 30 days.", "began": "Silent since", "ended": "Heard again", "length": "Length", "open": "still out",
-           "why": "What happened?", "cut": "{} repeaters lost their only known path to the network.", "cut1": "One repeater lost its only known path to the network.",
+           "why": "What happened?", "cut": "Without it, {} repeaters have no known path to the network left.", "cut1": "Without it, one repeater has no known path to the network left.",
            "sheet": "Open the full sheet", "map": "Open the network map", "badge": "Show its state on your site", "feed": "Atom feed of outages",
            "note": "Computed on {} from the packets the observers heard. A repeater nobody listens to looks silent.",
-           "share7": "{} over 7 days", "followed": "Followed repeaters in service", "openn": "Down or silent", "now": "State today", "province": "Province", "up": "In service", "outs": "Down",
+           "share7": "{} over 7 days", "followed": "Followed repeaters in service", "openn": "Down or silent", "now": "State today", "provinces": "By province", "province": "Province", "up": "In service", "outs": "Down",
            "openlist": "Outages under way", "opennone": "No followed repeater is down.", "back": "Heard again {}, after {} of silence.",
            "feedtitle": "MeshCore network outages · {}", "e_open": "{}: silent since {}", "e_end": "{}: back after {} of silence", "together": "{} repeaters went silent within the same hour · {}",
            "togethertext": "{} went silent between {} and {}. Chance rarely makes such a group: look for what they share, such as a power supply or an observer.",
@@ -185,7 +188,8 @@ def area_name(code, lang) -> str:
 def cause_text(cause, lang) -> str:
     e = cause.get("evidence") or {}
     n = round(e["duty_1h"] * 100) if "duty_1h" in e else e.get("nights", e.get("n"))
-    return CAUSES[cause["code"]][lang].format(n=n, of=e.get("of"), days=e.get("days"))
+    code = "neighbour" if cause["code"] == "neighbours" and e["of"] == 1 else cause["code"]
+    return CAUSES[code][lang].format(n=n, of=e.get("of"), days=e.get("days"))
 
 
 class Pages:
@@ -200,39 +204,42 @@ class Pages:
 
     def respond(self, path, params) -> tuple[bytes, str]:
         """(body, content type), or an APIError. Kept until the snapshot changes."""
-        allowed = {"area", "lang"} if path == FEED else {"lang"} if path.startswith(BADGE) else set()
-        if params.keys() - allowed:
+        if path != FEED and not path.startswith(BADGE + "/"):
+            params = {}        # a chat or a social network adds its own (fbclid, utm_source) to a shared address
+        elif params.keys() - ({"area", "lang"} if path == FEED else {"lang"}):
             raise APIError(400, "Unknown parameter")
         if params.get("lang", "fr") not in T:
             raise APIError(400, "lang must be fr, nl or en")
         if "area" in params and params["area"] not in REGIONS:
             raise APIError(400, "area must be a Belgian area code such as be-vbr")
-        report, key = self.snapshot.read(), (path, *sorted(params.items()))
+        report, target = self.snapshot.read(), None
+        head, _, name = path[1:].partition("/")
+        if path != FEED and "/" + head in (BADGE, *RELAY.values()):
+            if "/" + head == BADGE and not name.endswith(".svg"):
+                raise APIError(404, "Unknown endpoint")
+            target = self.find(report, name.removesuffix(".svg") if "/" + head == BADGE else name)
+        # one copy per repeater, whatever the length and case of the key asked for: nobody can fill the cache with aliases
+        key = ("/" + head, target["pk"], params.get("lang", "fr")) if target else (path, *sorted(params.items()))
         with self._lock:
             if self._of is not report:
                 self._of, self._cache = report, {}
             if key in self._cache:
                 return self._cache[key]
-        out = self._render(report, path, params)
+        out = self._render(report, path, params, target)
         with self._lock:
             if self._of is report and len(self._cache) < CACHE:
                 self._cache[key] = out
         return out
 
-    def _render(self, report, path, params):
+    def _render(self, report, path, params, target):
         page = "text/html; charset=utf-8"
         if path == FEED:
             return self.feed(report, params.get("area"), params.get("lang", "fr")), "application/atom+xml; charset=utf-8"
-        for lang, route in STATUS.items():
-            if path == route:
-                return self.status(report, lang), page
-        head, _, key = path[1:].partition("/")
-        if "/" + head == BADGE:
-            if not key.endswith(".svg"):
-                raise APIError(404, "Unknown endpoint")
-            return self.badge(self.find(report, key[:-4]), params.get("lang", "fr")), "image/svg+xml; charset=utf-8"
-        lang = next(code for code, route in RELAY.items() if route == "/" + head)
-        return self.relay(report, self.find(report, key), lang), page
+        if target is None:
+            return self.status(report, next(lang for lang, route in STATUS.items() if path == route)), page
+        if path.startswith(BADGE + "/"):
+            return self.badge(target, params.get("lang", "fr")), "image/svg+xml; charset=utf-8"
+        return self.relay(report, target, next(lang for lang, route in RELAY.items() if path.startswith(route + "/"))), page
 
     @staticmethod
     def find(report, key) -> dict:
@@ -336,7 +343,7 @@ class Pages:
     def _outages(self, incidents, n, now, lang, tz) -> str:
         t, rows = T[lang], []
         for i in reversed(incidents[-OUTAGES:]):
-            began = i["last"] or i["start"]
+            began = i.get("last") or i["start"]       # an older version's history has no last
             opened = i["end"] is None
             if opened and n.get("outage_start") is None:       # retired: gone, not failing
                 continue
@@ -352,28 +359,30 @@ class Pages:
         t, tz, s = T[lang], self.tz(report), report["summary"]
         nodes, now = {n["pk"]: n for n in report["nodes"]}, report["meta"]["generated"]
         state, words = LEVELS[s["level"]][0], LEVELS[s["level"]][1][lang]
-        sec = report.get("incidents") or {"items": [], "counts": {"open": 0}}
-        opened = [x for x in sec["items"] if x["end"] is None and nodes.get(x["pk"], {}).get("measurable")]
-        followed = f'{number(s["repeaters_followed_up"], lang)} / {number(s["repeaters_followed"], lang)}'
+        sec = report.get("incidents")
+        opened = [x for x in (sec or {"items": ()})["items"] if x["end"] is None and nodes.get(x["pk"], {}).get("measurable")]
+        # a report published by an older version stays up until the first analysis of this one
+        up, all_ = (s["repeaters_followed_up"], s["repeaters_followed"]) if "repeaters_followed_up" in s else (s["repeaters_up"], s["repeaters_in_service"])
+        followed = f"{number(up, lang)} / {number(all_, lang)}"
         score = ((report.get("score") or {}).get("now") or {}).get("value")
         region = report["meta"]["region"]
         place = region.get("name_" + lang) or region["name"]
         rows = "".join(f'<tr><td>{esc(a["name" if lang == "en" else "name_" + lang])}</td><td class="is-number">{a["up"]} / {a["in_service"]}</td></tr>'
                        for code, a in (report.get("areas") or {}).items() if len(leaves(code)) == 1 and a["in_service"])
         body = [f'<h1 class="page-title">{t["network"]}</h1><p class="pv-date">MeshCore · {esc(place)}</p><p class="rl-state">{mark(state)}{words}</p>',
-                f'<dl class="rl-figures"><div><dt>{t["followed"]}</dt><dd>{followed}</dd></div><div><dt>{t["openn"]}</dt><dd>{len(opened)}</dd></div>'
+                f'<dl class="rl-figures"><div><dt>{t["followed"]}</dt><dd>{followed}</dd></div><div><dt>{t["openn"]}</dt><dd>{"—" if sec is None else len(opened)}</dd></div>'
                 f'<div><dt>{t["now"]}</dt><dd>{"—" if score is None else f"{round(score)} / 100"}</dd></div></dl>',
-                f'<h2>{t["openlist"]}</h2>']
+                *([f'<h2>{t["openlist"]}</h2>'] if sec is not None else [])]
         if opened:
             body.append("<ul>" + "".join(
                 f'<li><a href="{RELAY[lang]}/{x["pk"]}">{esc(nodes[x["pk"]]["name"])}</a>{" · " + esc(where) if (where := area_name(x["area"], lang)) else ""}<br>'
                 f'{t["silent"].format(self._time(x["last"] or x["start"], lang, tz))}. {esc(self._why(x, lang, False))}</li>' for x in opened[:LISTED]) + "</ul>")
             if len(opened) > LISTED:
                 body.append(f'<p>{t["more"].format(len(opened) - LISTED)}</p>')
-        else:
+        elif sec is not None:
             body.append(f'<p>{t["opennone"]}</p>')
         if rows:
-            body.append(f'<h2>{t["province"]}</h2><table class="rl-table"><thead><tr><th scope="col">{t["province"]}</th>'
+            body.append(f'<h2>{t["provinces"]}</h2><table class="rl-table"><thead><tr><th scope="col">{t["province"]}</th>'
                         f'<th scope="col" class="is-number">{t["up"]}</th></tr></thead><tbody>{rows}</tbody></table>')
         feed = self._feed_url(None, lang)
         body.append(f'<p><a class="rl-go" href="{HOME[lang]}">{t["map"]}</a></p><p><a href="{html.escape(feed)}">{t["feed"]}</a></p>'
@@ -431,7 +440,7 @@ class Pages:
             if inside and g["area"] not in inside:
                 continue
             names = ", ".join(nodes[pk]["name"] for pk in g["nodes"] if pk in nodes)
-            entries.append((g["to"], g["from"], f"group:{g['area']}:{g['from']}", STATUS[lang], t["together"].format(g["n"], area_name(g["area"], lang)),
+            entries.append((g["to"], g["from"], f"group:{g['area']}:{g['from']}", STATUS[lang], t["together"].format(len(g["nodes"]), area_name(g["area"], lang)),
                             t["togethertext"].format(names, when(g["from"], lang, tz), when(g["to"], lang, tz)), g["area"]))
         entries.sort(key=lambda e: (-e[0], e[2]))
         stamp = lambda ts: dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

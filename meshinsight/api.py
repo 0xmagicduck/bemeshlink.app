@@ -33,6 +33,7 @@ OPENAPI_PATH = f"{PREFIX}/openapi.json"
 REACH_PATH = f"{PREFIX}/reach"
 HISTORY_PATH = f"{PREFIX}/history"
 PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
+INCIDENTS_PATH = f"{PREFIX}/incidents"     # GET: outages by area, open or over
 INCIDENTS_FEED = f"{PREFIX}/incidents.atom"   # GET: Atom feed of the outages (pages.py)
 PACKETS_PATH = f"{PREFIX}/packets"
 LIVE_PATH = f"{PREFIX}/live"               # GET: Server-Sent Events (recent packets + new snapshot)
@@ -592,15 +593,20 @@ def incidents_data(snapshot, params):
     area = params.get("area")
     if area is not None and area not in REGIONS:
         raise APIError(400, "area must be a Belgian area code such as be-vbr")
+    opened = params.get("open")
+    opened = {"true": True, "false": False}.get(opened, opened)      # a string in a URL, a boolean from MCP
+    if opened not in (None, True, False):
+        raise APIError(400, "open must be true or false")
     limit = _integer(params, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)
     offset = _integer(params, "offset", 0, 0, MAX_OFFSET)
     envelope = section_data(snapshot, "incidents")
     section, names = envelope["data"], {n["pk"]: n.get("name") for n in snapshot.read()["nodes"]}
     inside = None if area is None else {area, *leaves(area)}
     items = [{"name": names.get(x["pk"]), **x} for x in section["items"]
-             if (inside is None or x["area"] in inside) and params.get("open") in (None, x["end"] is None)]
+             if (inside is None or x["area"] in inside) and opened in (None, x["end"] is None)]
     end = offset + limit
-    return {**envelope, "data": {"counts": section["counts"], "groups": [g for g in section["groups"] if inside is None or g["area"] in inside],
+    # counts: of the whole country, whatever the filters; total: of what they keep
+    return {**envelope, "data": {"from": section["from"], "counts": section["counts"], "groups": [g for g in section["groups"] if inside is None or g["area"] in inside],
                                  "items": items[offset:end], "total": len(items), "limit": limit, "offset": offset,
                                  "next_offset": end if end < len(items) else None}}
 
@@ -710,7 +716,12 @@ def openapi(origin="/", brand="BeMeshLink"):
          parameter("prefix", "A public key or its first bytes, to check at this point", {"type": "string", "maxLength": 64, "pattern": "^([0-9a-fA-F]{2}){1,32}$"})])
     for section, title in SECTIONS.items():
         parameters = []
-        if section in COLLECTIONS:
+        if section == "incidents":
+            parameters += [
+                parameter("area", "Belgian area code; the whole country by default", {"type": "string", "enum": sorted(REGIONS)}),
+                parameter("open", "true: the outages under way; false: those that ended", {"type": "boolean"}),
+            ]
+        if section in COLLECTIONS or section == "incidents":
             parameters += [
                 parameter("limit", "Maximum items to return",
                           {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT}),
@@ -1395,6 +1406,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 elif path.startswith(HISTORY_PATH + "/"):
                     key = unquote(path[len(HISTORY_PATH) + 1:])
                     self._respond(200, history_data(snapshot, key, {k: v[0] for k, v in query.items()}), head)
+                elif path == INCIDENTS_PATH:
+                    self._respond(200, incidents_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path == PACKETS_PATH:
                     self._respond(200, packets_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path.startswith(PACKETS_PATH + "/"):

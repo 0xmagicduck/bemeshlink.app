@@ -1,7 +1,7 @@
 """From which province to which does a flood get heard: report.area_reach.
 
 For every flood of the window that starts in a known province (the signed sender's, else that of the
-only first relay when it is identified with SOURCE_MIN_P), and every observer on the air that hour:
+relays that repeated it first, each identified with SOURCE_MIN_P and all in the same one), and every observer on the air that hour:
 did it hear the flood? A pair of provinces counts a flood as heard when at least one of the usable
 observers of the second heard it. An observer is usable when it hears MIN_HEARD floods in the window
 and some from its own province: the others are deaf, and a province with none is "not measured", never
@@ -54,8 +54,8 @@ def enrich(an, report: dict) -> None:
         origin = an._origin(p)
         source = area(origin) if origin else None
         if source is None:
-            first = [r for path, r in p["res_tree"].items() if len(path) == 1 and r[0] and r[1] >= SOURCE_MIN_P]
-            source = area(first[0][0]) if len(first) == 1 else None
+            first = {area(r[0]) if r[0] and r[1] >= SOURCE_MIN_P else None for path, r in p["res_tree"].items() if len(path) == 1}
+            source = first.pop() if len(first) == 1 else None
         if source:
             floods.append((min(o[1] for o in p["obs"]), source, {o[0] for o in p["obs"]}, bool(p["transport"]), p["type"] in TEXT))
     heard, own, kinds = Counter(), Counter(), Counter()
