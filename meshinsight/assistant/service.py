@@ -500,9 +500,10 @@ class Assistant:
     def learn(self, rows):
         """Search the owner's known answers [{id, lang, question, answer}] as they now are. In the background: the vectors
         of what changed are computed before the new index replaces the present one."""
+        self.known = rows
         def work():
             with self.indexing:
-                old = self.docs
+                old, rows = self.docs, self.known       # the last ones given, whichever thread gets here last
                 docs = Docs([c for c in old.chunks if c["source"] != "answer"] + answer_chunks(rows))
                 if old.embed is not None:
                     try:

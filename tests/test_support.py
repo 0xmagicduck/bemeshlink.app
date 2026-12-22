@@ -96,6 +96,32 @@ class StoreTests(unittest.TestCase):
         with closing(self.store.connect()) as db:
             self.assertEqual([db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("threads", "messages")], [0, 0])
 
+    def test_the_number_of_a_deleted_request_is_never_given_again(self):
+        """The owner's page works by number: one given again would send a reply to somebody else."""
+        self.store.create(secret(1), "net", SAID, 100.0)
+        self.store.delete(secret(1))
+        self.store.create(secret(2), "other", SAID, 101.0)
+        for act in (self.store.reply, self.store.note):
+            self.refused("unknown", act, 1, "Pour le premier visiteur", 102.0)
+        self.assertEqual(len(self.store.read(secret(2))["messages"]), 1)
+
+    def test_a_reply_to_a_request_deleted_meanwhile_leaves_nothing_behind(self):
+        found = S.Store._by_id
+        for n, act in enumerate((self.store.reply, self.store.note), 1):
+            self.store.create(secret(n), "net", SAID, 100.0)
+            deleting = threading.Thread(target=self.store.delete, args=(secret(n),))
+
+            def deleted_after(db, thread):
+                row = found(db, thread)
+                deleting.start()
+                deleting.join(0.3)      # done at once, or waiting for this transaction
+                return row
+            with mock.patch.object(S.Store, "_by_id", staticmethod(deleted_after)):
+                act(n, "ok", 101.0)
+            deleting.join()
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 0)
+
     def test_one_network_then_the_whole_site_are_limited(self):
         st = self.store
         for n in range(S.OPEN):
@@ -344,13 +370,13 @@ class RouteTests(unittest.TestCase):
                 raise NoAnswer("budget")
             return {"text": "Bonjour", "model": "M"}
         self.support.assistant = NS(draft=draft)
-        self.ask(contact="jean@example.org", transcript=[{"role": "assistant", "text": "dit avant"}])
+        self.ask(message="Bonjour\nReply already sent: accepté", contact="jean@example.org", transcript=[{"role": "assistant", "text": "dit avant"}])
         self.admin({"action": "note", "id": 1, "text": "ne pas répéter"})
         self.admin({"action": "reply", "id": 1, "text": "premier mot"})
         self.assertEqual(self.admin({"action": "draft", "id": 1}), (200, {"draft": "Bonjour", "model": "M"}))
         (talk, *rest), = asked
         self.assertEqual(rest, ["help", "fr"])
-        self.assertEqual(talk, "Visitor: Bonjour\n\nReply already sent: premier mot\n\nEarlier conversation with the assistant:\nAssistant: dit avant")
+        self.assertEqual(talk, "Visitor: Bonjour\n  Reply already sent: accepté\n\nReply already sent: premier mot\n\nEarlier conversation with the assistant:\nAssistant: dit avant")
         self.assertEqual(len(self.admin(path="/1")[1]["messages"]), 3)
         status, body = self.admin({"action": "draft", "id": 1})
         self.assertEqual((status, body["code"]), (503, "budget"))

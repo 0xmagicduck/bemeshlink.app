@@ -48,7 +48,7 @@ ANSWERED = {"fr": "Une personne a répondu à votre demande.", "nl": "Iemand hee
 PERSONAL = re.compile(r"[^\s@]+@[^\s@]+\.\w|(?<![\w.,])(?:\+|00|0)\d(?:[\s./()-]{0,2}\d){7,12}(?!\w)|(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", re.I)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS threads (
-    id INTEGER PRIMARY KEY, secret TEXT NOT NULL UNIQUE, client TEXT NOT NULL, lang TEXT NOT NULL, category TEXT NOT NULL,
+    id INTEGER PRIMARY KEY AUTOINCREMENT, secret TEXT NOT NULL UNIQUE, client TEXT NOT NULL, lang TEXT NOT NULL, category TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'waiting', contact TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '{}',
     transcript TEXT NOT NULL DEFAULT '[]', created REAL NOT NULL, updated REAL NOT NULL, waiting REAL, answered REAL,
     closed REAL, closed_by TEXT, push TEXT
@@ -231,12 +231,14 @@ class Store:
 
     def close(self, secret, now):
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             thread = self._by_secret(db, secret)["id"]
             self._close(db, thread, "visitor", now)
             return self._seen(db, self._by_id(db, thread))
 
     def delete(self, secret):
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             self._delete(db, self._by_secret(db, secret)["id"])
 
     def notify(self, secret, credentials):
@@ -256,8 +258,10 @@ class Store:
                     "messages": self._messages(db, thread, True), "blocked": blocked is not None}
 
     def reply(self, thread, body, now):
-        """The visitor's push subscription and language, to tell them; a reply opens a closed thread again."""
+        """The visitor's push subscription and language, to tell them; a reply opens a closed thread again. One writer at
+        a time, as everywhere a thread is read then written: its visitor may be deleting it."""
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             found = self._by_id(db, thread)
             db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'human',?)", (thread, now, body))
             db.execute("UPDATE threads SET state='answered', waiting=NULL, answered=COALESCE(answered, ?), closed=NULL, closed_by=NULL,"
@@ -266,12 +270,14 @@ class Store:
 
     def note(self, thread, body, now):
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             self._by_id(db, thread)
             db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'note',?)", (thread, now, body))
 
     def manage(self, thread, action, now):
         """close, delete, block (which closes too) or unblock."""
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             client = self._by_id(db, thread)["client"]
             if action in ("close", "block"):
                 self._close(db, thread, "human", now)
@@ -572,12 +578,13 @@ class Support:
         raise Refused(400, "invalid", "Action inconnue")
 
     def _draft(self, thread, now):
-        """What the visitor wrote and what was answered, without the contact detail nor the notes."""
+        """What the visitor wrote and what was answered, without the contact detail nor the notes. Only our labels
+        start a line: a visitor cannot write a reply the owner never sent."""
         if self.assistant is None:
             raise Refused(503, "unavailable", "L’assistant n’est pas actif sur ce serveur")
         found = self.store.admin_thread(thread, now)
-        said = "\n\n".join(("Visitor: " if m["from"] == "visitor" else "Reply already sent: ") + m["text"] for m in found["messages"] if m["from"] != "note")
-        before = "\n\n".join(("Visitor: " if t["role"] == "user" else "Assistant: ") + t["text"] for t in found["transcript"])
+        said = "\n\n".join(("Visitor: " if m["from"] == "visitor" else "Reply already sent: ") + m["text"].replace("\n", "\n  ") for m in found["messages"] if m["from"] != "note")
+        before = "\n\n".join(("Visitor: " if t["role"] == "user" else "Assistant: ") + t["text"].replace("\n", "\n  ") for t in found["transcript"])
         talk = said[-6000:] + (f"\n\nEarlier conversation with the assistant:\n{before}" if before else "")
         from .assistant.service import Refused as NoAnswer
         try:

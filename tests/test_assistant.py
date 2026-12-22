@@ -198,17 +198,27 @@ class TestPrompt(Case):
         self.assertLess(models.estimate_tokens(json.dumps(tools.TOOLS) + prompt.SYSTEM), 6250)        # what every question reads again
 
     def test_the_cached_layers_ignore_the_screen_the_support_and_the_known_answers(self):
-        fake = Fake(*[("end_turn", [text("a")])] * 3)
+        fake = Fake(*[("end_turn", [text("a")])] * 4)
         assistant = self.assistant(fake, human=True)
         list(assistant.answer("Is it up?", "en", []))
         assistant.learn([{"lang": "en", "question": "Is it up at night?", "answer": "Yes, as in the day, it never sleeps."}]).join()
         list(assistant.answer("Is it up?", "en", [], {"view": "map", "relay": UP[:8], "area": "be-bru"}))
         list(self.assistant(fake).answer("Is it up?", "en", [], {"view": "map"}))
+        assistant.draft("Visitor: hallo", "help", "nl")
         self.assertEqual(len({json.dumps([c["tools"], c["system"]]) for c in fake.calls}), 1)
-        said = [c["messages"][-1]["content"][0]["text"] for c in fake.calls]
+        said = [c["messages"][-1]["content"][0]["text"] for c in fake.calls[:3]]
         self.assertEqual(said, ["Is it up?\n\n(Answer in English.)",
                                 f"Is it up?\n\n(Answer in English. On the visitor's screen: view map; repeater [[{UP[:8]}]]; area be-bru.)",
                                 "Is it up?\n\n(Answer in English. On the visitor's screen: view map.)"])
+
+    def test_an_answer_the_owner_deleted_does_not_come_back_when_its_index_is_built_last(self):
+        assistant, works = self.assistant(Fake()), []
+        with mock.patch("meshinsight.assistant.service.Thread", lambda target, daemon: works.append(target) or NS(start=lambda: None)):
+            assistant.learn([{"lang": "en", "question": "Withdrawn?", "answer": "This answer was deleted by the owner."}])
+            assistant.learn([])
+        for work in reversed(works):        # both waited for the first vectors: a lock promises no order
+            work()
+        self.assertEqual([c for c in assistant.docs.chunks if c["source"] == "answer"], [])
 
     def test_a_round_of_tools_only_appends_and_marks_the_tail(self):
         fake = Fake(("tool_use", [NS(type="thinking", thinking="", signature="s"), tool("incidents", area="be", state="down")]), ("end_turn", [text("ok")]))
