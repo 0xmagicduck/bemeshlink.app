@@ -167,7 +167,7 @@ class ScanStore:
         self.schema = database.schema_for(path)
         self.lock = threading.RLock()
         if self.schema:
-            self.conn = database.Postgres(self.schema, immediate=True)
+            self.conn = database.Postgres(self.schema, immediate=True, reconnect=True)
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30, isolation_level=None)
@@ -528,7 +528,7 @@ class StreetScan:
                 return 503, {"error": "daily_volume"}, {"Retry-After": "3600"}
             sid, token = secrets.token_urlsafe(16), secrets.token_urlsafe(32)
             lang = body.get("lang") if body.get("lang") in ("fr", "en") else None
-            device = body.get("device")[:80] if isinstance(body.get("device"), str) else None
+            device = database.text(body.get("device"), 80)
             region = self.region.get("code")
             c.execute("INSERT INTO scans(id, token_hash, client_hash, day, created, expires, state, consent, lang, device, region)"
                       " VALUES (?,?,?,?,?,?,?,?,?,?,?)",

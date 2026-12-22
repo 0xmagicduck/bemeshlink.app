@@ -39,12 +39,25 @@ jobs:
           persist-credentials: false
       - name: Build the home image
         run: docker build --target home -t "bemeshlink-home:$GITHUB_SHA" -f deploy/doks/Dockerfile .
+      # The last image that served the site, for the rollback below; empty on a first deployment.
+      - name: Remember the running image
+        run: echo "PREVIOUS_IMAGE=$(docker inspect --format '{{.Image}}' brumesh-origin 2>/dev/null || true)" >> "$GITHUB_ENV"
       - name: Restart the origin on the new image
         run: |
-          docker rm -f brumesh-origin
+          echo "RESTARTED=1" >> "$GITHUB_ENV"
+          docker stop -t 60 brumesh-origin || true
+          docker rm -f brumesh-origin || true
           BRUMESH_HOME_IMAGE="bemeshlink-home:$GITHUB_SHA" sh deploy/home/start.sh
       - name: Check the national site
         run: python3 deploy/doks/smoke.py --home --attempts 12
+      # The job stays red: the site is back on the previous image, the new one still needs a fix.
+      - name: Roll back to the previous image
+        if: failure() && env.RESTARTED == '1' && env.PREVIOUS_IMAGE != ''
+        run: |
+          docker logs --tail 100 brumesh-origin || true
+          docker rm -f brumesh-origin || true
+          BRUMESH_HOME_IMAGE="$PREVIOUS_IMAGE" sh deploy/home/start.sh
+          python3 deploy/doks/smoke.py --home --attempts 12
       # Keeps the three newest images for a rollback; Docker refuses to remove the one in use.
       - name: Drop old images
         run: docker images bemeshlink-home --no-trunc --format '{{.ID}}' | awk '!s[$0]++' | tail -n +4 | xargs -r docker rmi || true

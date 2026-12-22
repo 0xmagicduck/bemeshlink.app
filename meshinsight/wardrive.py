@@ -165,7 +165,7 @@ def contributor_for(keys: dict[str, str], key) -> str | None:
         return None
     found = None
     for known, name in keys.items():
-        if hmac.compare_digest(known.encode(), key.encode()):
+        if hmac.compare_digest(known.encode(), key.encode("utf-8", "surrogatepass")):
             found = name
     return found
 
@@ -263,17 +263,17 @@ def normalise(item, *, contributor: str, now: float, contact: str | None = None)
     identity = contact or contributor
     uid = hashlib.sha256(json.dumps([identity, kind, int(ts), round(lat, 5), round(lon, 5), key]).encode()).hexdigest()
     clean = {k: v for k, v in item.items() if k not in ("key", "session_id")}
-    blob = json.dumps(clean, separators=(",", ":"), ensure_ascii=False)
+    blob = json.dumps(clean, separators=(",", ":"))   # ASCII: PostgreSQL refuses the whole batch over one lone surrogate
     if len(blob) > MAX_ITEM_JSON:
         blob = json.dumps({k: clean[k] for k in ("type", "lat", "lon", "timestamp") if k in clean})
-    freq = item.get("radio_freq")
+    short = lambda key, size: (v if isinstance(v := item.get(key), str) and re.fullmatch(r"[ -~]{1,%d}" % size, v)
+                               else None)
     row = {
         "uid": uid, "type": kind, "ts": int(ts), "lat": lat, "lon": lon, "contributor": contributor, "contact": contact,
         "altitude": alt if alt_ref else None, "altitude_ref": alt_ref if alt is not None else None,
         "noisefloor": _num(item.get("noisefloor"), -160, -20), "power_w": _power_w(item.get("power")),
         "external_antenna": None if not isinstance(item.get("external_antenna"), bool) else int(item["external_antenna"]),
-        "radio_freq": freq[:40] if isinstance(freq, str) else None,
-        "iata": item["iata"][:8] if isinstance(item.get("iata"), str) else None, "ok": ok, "item_json": blob,
+        "radio_freq": short("radio_freq", 40), "iata": short("iata", 8), "ok": ok, "item_json": blob,
     }
     return row, hears
 
@@ -286,7 +286,7 @@ class WardriveStore:
         self.path = Path(path)
         self.schema = database.schema_for(path)
         if self.schema:
-            self.conn = database.Postgres(self.schema, readonly=readonly)
+            self.conn = database.Postgres(self.schema, readonly=readonly, reconnect=True)
         elif readonly:
             self.conn = sqlite3.connect(self.path.resolve(strict=True).as_uri() + "?mode=ro", uri=True,
                                         check_same_thread=False, timeout=30)
@@ -357,7 +357,7 @@ class WardriveStore:
             return row
 
     def session(self, sid) -> dict | None:
-        if not isinstance(sid, str) or len(sid) > 40:
+        if not isinstance(sid, str) or len(sid) > 40 or not sid.isprintable():
             return None
         with self.lock:
             row = self.conn.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
@@ -546,9 +546,9 @@ class Wardrive:
         if lat is not None and lon is not None and not self._where(lat, lon)[0]:
             return {"success": False, "reason": "outside_zone", "message": f"Outside the {self.zone['name']} zone"}
         meta = {k: body.get(k) for k in ("ver", "power", "iata", "model", "radio_freq", "offline_mode") if body.get(k) is not None}
-        who_name = body.get("who") if isinstance(body.get("who"), str) else None
+        who_name = database.text(body.get("who"), 64)
         try:
-            s = self.store.open_session(pk, who, who_name[:64] if who_name else None, self.zone["code"], now, meta)
+            s = self.store.open_session(pk, who, who_name, self.zone["code"], now, meta)
         except OverflowError:
             return {"success": False, "reason": "zone_full", "message": "No session left today"}
         return {"success": True, "session_id": s["id"], "tx_allowed": True, "rx_allowed": True, "expires_at": int(s["expires"]),
@@ -571,7 +571,8 @@ class Wardrive:
         res = self.store.add(data, contributor=s["contributor"], via="native", session=s["id"],
                              contact=s["public_key"][:8], now=now,
                              score_owner=score_owner if s["contributor"] == contributor else None)
-        counters = [int(x["ping_counter"]) for x in data if isinstance(x, dict) and isinstance(x.get("ping_counter"), int)]
+        counters = [int(x["ping_counter"]) for x in data if isinstance(x, dict) and isinstance(x.get("ping_counter"), int)
+                    and 0 <= x["ping_counter"] < 2**31]
         return {"success": True, "expires_at": int(self.store.touch(s["id"], now, max(counters, default=0))),
                 "accepted": res["accepted"], "duplicates": res["duplicates"], "rejected": res["rejected"]}
 

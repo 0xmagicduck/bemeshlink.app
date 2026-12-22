@@ -13,6 +13,7 @@ from itertools import takewhile
 from time import time
 from pathlib import Path
 from os import environ, fstat
+from sys import stderr
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
@@ -69,6 +70,7 @@ SECTIONS = {
     "models": "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory",
     "wardrive": "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater",
     "learned": "Learned radio layer: boosted trees on the censored link likelihood, out-of-fold scores against the physical model, sector residuals",
+    "unheard": "Repeaters announced on the MeshCore map that no observer has identified (only with that source enabled)",
     "bemesh": "#BEmesh check: how far each Belgian repeater follows the community settings (path hash size, advert interval, scope, position, prefix), with the command to fix it",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
@@ -77,6 +79,8 @@ NODE_STATUSES = ("up", "uncertain", "likely-down", "down", "idle", "retired")
 # uploads may come from the app's web build (wd.meshmapper.net) or a fork of it: any origin, no cookies
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, X-API-Key"}
+HEAVY_PER_MINUTE = 60     # /reach, /prefixes/suggest and /heard, in MCP too: up to 0.3 s of CPU or a database query each
+LIVE_PER_CLIENT = 10      # live streams one address may hold, of MESHINSIGHT_LIVE_MAX_STREAMS in all
 DEFAULT_LIMIT = 25
 MAX_LIMIT = 200
 MAX_OFFSET = 2**31 - 1
@@ -110,6 +114,7 @@ class Snapshot:
         self._cached = None
         self._history = None
         self._packets = None
+        self._body = None
         self._terrain = (None, None)
         self._clutter = (None, None)
 
@@ -161,6 +166,15 @@ class Snapshot:
         if self._clutter[0] is not report:
             self._clutter = (report, COV.clutter_from_report(report.get("coverage") or {}))
         return self._clutter[1]
+
+    def body(self):
+        """(bytes, ETag) of report.json as published, read and hashed once per snapshot."""
+        self.read()                  # an unreadable report answers 503 here as everywhere
+        stamp, cached = self._cached[0], self._body
+        if cached is None or cached[0] != stamp:
+            data = self.path.read_bytes()
+            cached = self._body = stamp, data, '"' + hashlib.sha256(data).hexdigest() + '"'
+        return cached[1:]
 
     def read(self):
         try:
@@ -322,7 +336,7 @@ class RateLimiter:
         self._hits = {}
         self._lock = Lock()
 
-    def allow(self, client, now=None):
+    def allow(self, client, now=None, cost=1):
         now = time() if now is None else now
         with self._lock:
             if len(self._hits) > 10000:
@@ -330,9 +344,9 @@ class RateLimiter:
             start, count = self._hits.get(client, (now, 0))
             if now - start >= 60:
                 start, count = now, 0
-            if count >= self.rate:
+            if count + cost > self.rate:
                 return max(1, math.ceil(60 - (now - start)))
-            self._hits[client] = (start, count + 1)
+            self._hits[client] = (start, count + cost)
             return 0
 
 
@@ -676,7 +690,8 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None):
-    from .mcp import PROTOCOLS, process_request
+    from .alerts import STALE_AFTER
+    from .mcp import MAX_BATCH, PROTOCOLS, process_request
     from .render import render_api, render_scan
 
     regional_max_age = int(environ.get("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS", "3600"))
@@ -686,6 +701,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         mcp_limiter = RateLimiter(int(environ.get("MESHINSIGHT_MCP_RATE_PER_MINUTE", "180")))
     except ValueError:
         raise ValueError("MESHINSIGHT_MCP_RATE_PER_MINUTE must be a positive integer") from None
+    heavy_limiter = RateLimiter(HEAVY_PER_MINUTE)
     live_stores = {name: path for name, path in (("collector", live_db), ("mqtt", live_mqtt_db)) if path is not None}
     live_stream_id = uuid4().hex
     try:
@@ -700,7 +716,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         raise ValueError("MESHINSIGHT_LIVE_MAX_STREAMS must be a positive integer") from None
     if live_max <= 0:
         raise ValueError("MESHINSIGHT_LIVE_MAX_STREAMS must be a positive integer")
-    live_state = {"streams": 0, "lock": Lock()}
+    live_state = {"streams": 0, "clients": {}, "lock": Lock()}
     live_feeds = {name: SharedFeed(path, live_poll) for name, path in live_stores.items()}
 
     page_origin = (public_origin or "").rstrip("/")  # the national origin gets the canonical address (render_api)
@@ -717,16 +733,18 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         while not stopped.is_set():
             try:
                 push.publish(snapshot.read(), time.time())
-            except (APIError, OSError):
-                pass
+            except APIError:
+                pass      # no report yet
+            except Exception as exc:      # a database restart must not end the alerts until the next deploy
+                print(f"[push] {type(exc).__name__}: {exc}", file=stderr, flush=True)
             if stopped.wait(60):
                 return
     def sweep_compute():
         while not stopped.wait(15):
             try:
                 compute.store.sweep()
-            except (OSError,) + database.errors():
-                pass
+            except Exception as exc:
+                print(f"[compute] {type(exc).__name__}: {exc}", file=stderr, flush=True)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30    # a stalled client must not hold its thread: every body read and write is bounded
@@ -769,8 +787,11 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             def reception():
                 feed = LiveFeed(live_db)
                 try:
-                    return dict(feed.conn.execute(
-                        "SELECT MAX(ts) AS latest FROM observations").fetchone())
+                    row = feed.conn.execute("SELECT (SELECT MAX(ts) FROM observations) AS latest, "
+                                            "(SELECT MAX(updated) FROM observers) AS directory").fetchone()
+                    # how long ago a source's observer list was last read: every 10 min while live collection works
+                    return {"latest": row["latest"], "observers_age_seconds":
+                            None if row["directory"] is None else max(0, round(time() - row["directory"]))}
                 finally:
                     feed.close()
 
@@ -868,6 +889,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     status, value, headers = wardrive.custom(self.headers.get("X-API-Key"), body)
             except database.errors():
                 status, value, headers = 503, {"success": False, "error": "Storage unavailable"}, {"Retry-After": "30"}
+            except UnicodeError:      # a lone surrogate in a field used as text
+                status, value, headers = 400, {"success": False, "reason": "invalid_request", "error": "Invalid text"}, {}
             answer(status, value, headers)
 
         def do_DELETE(self):
@@ -1026,7 +1049,14 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             elif protocol not in PROTOCOLS:
                 self._respond(400, {"error": "Unsupported MCP protocol version"}, head)
                 return
-            wait = mcp_limiter.allow(self._client())
+            # a batch is as many requests as it holds; the costly tools also count with their GET routes
+            items = parsed if isinstance(parsed, list) else [parsed]
+            heavy = sum(isinstance(item, dict) and isinstance(item.get("params"), dict)
+                        and item["params"].get("name") in ("check_reach", "suggest_prefixes") for item in items)
+            if not 0 < len(items) <= MAX_BATCH:      # refused as a whole by process_request
+                items, heavy = [None], 0
+            wait = mcp_limiter.allow(self._client(), cost=len(items)) or (
+                heavy_limiter.allow(self._client(), cost=heavy) if heavy else 0)
             if wait:
                 self._respond(429, {"error": "Too many MCP requests"}, head, headers={"Retry-After": str(wait)})
                 return
@@ -1062,6 +1092,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self._respond(exc.status, {"error": str(exc)})
             except ValueError:
                 self._respond(400, {"error": "Invalid JSON subscription"})
+            except database.errors():
+                self._respond(503, {"error": "Storage unavailable"}, headers={"Retry-After": "5"})
 
         def _static(self, name, head):
             try:
@@ -1079,16 +1111,23 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             if head:
                 self._send(405, b"", "text/plain", head, "GET")
                 return
+            client, clients = self._client(), live_state["clients"]
             with live_state["lock"]:
-                if live_state["streams"] >= live_max:
-                    self._respond(503, {"error": "Live feed busy"}, head, headers={"Retry-After": "5"})
-                    return
-                live_state["streams"] += 1
+                full = live_state["streams"] >= live_max or clients.get(client, 0) >= LIVE_PER_CLIENT
+                if not full:
+                    live_state["streams"] += 1
+                    clients[client] = clients.get(client, 0) + 1
+            if full:
+                self._respond(503, {"error": "Live feed busy"}, head, headers={"Retry-After": "5"})
+                return
             try:
                 self._stream_live()
             finally:
                 with live_state["lock"]:
                     live_state["streams"] -= 1
+                    clients[client] -= 1
+                    if not clients[client]:
+                        del clients[client]
 
         def _heard(self, params, head=False):
             if not live_stores:
@@ -1181,14 +1220,22 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 query = parse_qs(url.query, keep_blank_values=True, max_num_fields=12)
                 if any(len(v) != 1 for v in query.values()):
                     raise APIError(400, "Filters cannot be repeated")
+                if path in (REACH_PATH, PREFIXES_PATH, HEARD_PATH):
+                    if wait := heavy_limiter.allow(self._client()):
+                        self._respond(429, {"error": "Too many requests"}, head, headers={"Retry-After": str(wait)})
+                        return
                 if path == "/healthz" and public_origin:
                     meta = snapshot.read()["meta"]
                     age = max(0, round(time() - meta["computed_at"]))
+                    last = meta["last_reception"]
+                    silence = None if last is None else max(0, round(time() - last))
                     self._respond(200 if age < regional_max_age else 503, {
                         "status": "ok" if age < regional_max_age else "stale",
                         "region": meta["region"].get("code") or meta["region"].get("name"),
                         "analysis_age_seconds": age, "max_analysis_age_seconds": regional_max_age,
-                        "last_reception": meta["last_reception"],
+                        "last_reception": last, "reception_age_seconds": silence,
+                        # apart from status: a feed that stops is no reason to roll a release back
+                        "reception": "ok" if silence is not None and silence <= STALE_AFTER else "stale",
                     }, head)
                 elif path == MCP_PATH:
                     self._mcp(head)
@@ -1232,6 +1279,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                                        "mcp": MCP_PATH, "live": LIVE_PATH, "heard": HEARD_PATH, "sections": SECTIONS}, head)
                 elif path in (OPENAPI_PATH, "/openapi.json") and not query:
                     self._respond(200, openapi(public_origin or "/", brand), head)
+                elif path == f"{PREFIX}/report" and not query:
+                    body, etag = snapshot.body()
+                    self._send(200, body, "application/json; charset=utf-8", head, etag=etag)
                 elif path.startswith(PREFIX + "/"):
                     section, _, key = path[len(PREFIX) + 1:].partition("/")
                     data = section_data(snapshot, section, {k: v[0] for k, v in query.items()}, unquote(key) if key else None)
@@ -1242,6 +1292,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self._respond(exc.status, {"error": str(exc)}, head)
             except ValueError:
                 self._respond(400, {"error": "Invalid request"}, head)
+            except database.errors():      # the feed reconnects at the next request
+                self._respond(503, {"error": "Storage unavailable"}, head, headers={"Retry-After": "5"})
 
         def log_request(self, code="-", size="-"):
             # the path only: a query string can carry a position (/reach)
@@ -1250,9 +1302,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         def _respond(self, status, value, head=False, allow=None, headers=None):
             self._send(status, json_bytes(value), "application/json; charset=utf-8", head, allow, headers=headers)
 
-        def _send(self, status, body, content_type, head, allow=None, cors=False, headers=None):
+        def _send(self, status, body, content_type, head, allow=None, cors=False, headers=None, etag=None):
             private = headers and headers.get("Cache-Control") == "no-store"
-            etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+            etag = etag or '"' + hashlib.sha256(body).hexdigest() + '"'
             if not private and status == HTTPStatus.OK and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)

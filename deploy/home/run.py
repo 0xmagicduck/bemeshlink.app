@@ -11,12 +11,90 @@ import time
 
 from deploy.home.artifacts import sync
 from deploy.doks import runtime
-from meshinsight.config import load_config
+from meshinsight.config import enabled_sources, load_config, local_broker
 from meshinsight.database import schema_for
 from meshinsight.store import Store
 
 
 RUN = (sys.executable, 'deploy/doks/runtime.py')
+RETRY_S = (5, 300)            # first and longest pause before a collector that stopped is started again
+STEADY_S = 600                # a collector that ran this long starts over from the first pause
+STOP_S = 40                   # everything must be down before `docker stop -t 60` kills the container
+PERIODS = {'national': 1800, 'scan-cleanup': 1800, 'compute': 900, 'map': 86400}
+FIRST = {'national': 60, 'scan-cleanup': 300, 'compute': 180, 'map': 600}
+# A stuck run holds its place in the cycle for good, so every job has a time limit.
+LIMITS = {'national': 2700, 'scan-cleanup': 1800, 'compute': 900, 'map': 900}
+
+
+class Service:
+    """A long-running process. Losing the API, Caddy or the broker (``fatal``) stops the container, which
+    Docker restarts; a collector is started again on its own, so a feed error leaves the site up."""
+
+    def __init__(self, name, command, fatal=False):
+        self.name, self.command, self.fatal = name, command, fatal
+        self.child, self.retry_at, self.delay = None, 0.0, RETRY_S[0]
+
+    def start(self, now):
+        self.started = now
+        self.child = subprocess.Popen(self.command)
+        return self.child
+
+    def watch(self, now):
+        if self.child is None:
+            if now >= self.retry_at:
+                self.start(now)
+            return
+        if (status := self.child.poll()) is None:
+            return
+        if self.fatal:
+            raise RuntimeError(f'{self.name} exited with status {status}')
+        if now - self.started >= STEADY_S:
+            self.delay = RETRY_S[0]
+        print(f'{self.name} exited with status {status}, next start in {self.delay} s', flush=True)
+        self.child, self.retry_at = None, now + self.delay
+        self.delay = min(self.delay * 2, RETRY_S[1])
+
+
+def signal_job(child, signum):
+    """Signal a job and everything it started: each job leads its own process group."""
+    try:
+        os.killpg(child.pid, signum)
+    except ProcessLookupError:
+        pass
+
+
+def watch_job(name, child, started, now, grace_s=30):
+    """Whether the job is over. Past its limit it is asked to stop, then killed."""
+    late = now - started - LIMITS[name]
+    if (status := child.poll()) is not None:
+        if status:
+            print(f'{name} exited with status {status}', flush=True)
+        if late >= 0:
+            signal_job(child, signal.SIGKILL)       # whatever the job started and left behind
+        return True
+    if late >= 0:
+        print(f'{name} passed its limit of {LIMITS[name]} s, stopping it', flush=True)
+        signal_job(child, signal.SIGKILL if late >= grace_s else signal.SIGTERM)
+    return False
+
+
+def shut_down(services, jobs):
+    """Stop everything at once under one deadline."""
+    children = [service.child for service in services if service.child is not None]
+    for child in children:
+        if child.poll() is None:
+            child.terminate()
+    for child, _ in jobs.values():
+        signal_job(child, signal.SIGTERM)
+    until = time.monotonic() + STOP_S
+    for child in (*children, *(child for child, _ in jobs.values())):
+        try:
+            child.wait(timeout=max(0.1, until - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+    for child, _ in jobs.values():
+        signal_job(child, signal.SIGKILL)
 
 
 def wait_for_broker(process):
@@ -40,9 +118,13 @@ def loop():
     sync('be')
     runtime.refresh_dashboard()
     rehearsal = os.environ.get('BRUMESH_REHEARSAL') == '1'
-    scan = load_config(runtime.CONFIG)['street_scan']['enabled']
+    cfg = load_config(runtime.CONFIG)
+    scan = cfg['street_scan']['enabled']
     mqtt_db = None
-    if not rehearsal and os.environ.get('MESHINSIGHT_MQTT_USER'):
+    # With our broker enabled as a source, the live process stores its receptions: a journal beside it
+    # would show each of them twice in the live feed.
+    broker_is_source = any(local_broker(src) for src in enabled_sources(cfg, 'mqtt'))
+    if not rehearsal and os.environ.get('MESHINSIGHT_MQTT_USER') and not broker_is_source:
         if not os.environ.get('MESHINSIGHT_MQTT_PASSWORD'):
             raise ValueError('MESHINSIGHT_MQTT_PASSWORD is required for MQTT live collection')
         # Separate the public journal from the analytical store: CoreScope can relay
@@ -57,72 +139,63 @@ def loop():
         # Ideas and bugs board (/idees, /ideas): its tables live in the PostgreSQL schema "feedback".
         api += ['--feedback-db', str(runtime.DATA / 'feedback.db')]
     services = []
-    children = []
-
-    def launch(command):
-        child = subprocess.Popen(command)
-        children.append(child)
-        services.append(command)
-        return child
-
     jobs = {}
+
+    def launch(name, command, fatal=False):
+        services.append(Service(name, command, fatal))
+        return services[-1].start(time.monotonic())
+
     try:
-        launch(api)
-        launch(('caddy', 'run', '--config', '/generated/Caddyfile', '--adapter', 'caddyfile'))
+        launch('api', api, fatal=True)
+        launch('caddy', ('caddy', 'run', '--config', '/generated/Caddyfile', '--adapter', 'caddyfile'), fatal=True)
         if not rehearsal:
             sync('assets')
             broker = runtime.ROOT / 'mqtt/mosquitto.conf'
             broker.write_text(Path('deploy/doks/chart/files/mosquitto.conf').read_text())
-            wait_for_broker(launch(('mosquitto', '-c', str(broker))))
-            launch((*RUN, 'ingest'))
-            launch((*RUN, 'live'))
+            wait_for_broker(launch('mosquitto', ('mosquitto', '-c', str(broker)), fatal=True))
+            if (cfg.get('private_observers') or {}).get('enabled'):
+                launch('ingest', (*RUN, 'ingest'))
+            launch('live', (*RUN, 'live'))
             if mqtt_db is not None:
-                launch((*runtime.MESH, '--db', str(mqtt_db), 'mqtt', '--retention-days', '1'))
+                launch('mqtt journal', (*runtime.MESH, '--db', str(mqtt_db), 'mqtt', '--retention-days', '1'))
             if scan:
-                launch((*RUN, 'scan'))
+                launch('scan', (*RUN, 'scan'))
         # Collection is continuous (the live process above); a periodic collect job would
         # share its cursor and contend on the same rows, so only national runs on a cycle.
-        periods = {'national': 1800}
+        names = ['national']
         if scan:
-            periods['scan-cleanup'] = 1800
+            names.append('scan-cleanup')
         if os.environ.get('BEMESH_COMPUTE_ENABLED') == '1':
             # The national run itself shares its coverage map with the community workers
             # (BEMESH_COMPUTE_COVERAGE=1, compute/grid.py); this only keeps the queue tidy.
-            periods['compute'] = 900
+            names.append('compute')
+        if enabled_sources(cfg, 'meshcore_map'):
+            names.append('map')
         tick = time.monotonic()
-        first = {'national': 60, 'scan-cleanup': 300, 'compute': 180}
-        due = {name: tick + first[name] for name in periods}
+        due = {name: tick + FIRST[name] for name in names}
         while True:
-            for command, child in zip(services, children):
-                if (result := child.poll()) is not None:
-                    raise RuntimeError(f'{command[0]} {command[-1]} exited with status {result}')
+            now = time.monotonic()
+            for service in services:
+                service.watch(now)
             if not rehearsal:
-                for name, child in list(jobs.items()):
-                    if (result := child.poll()) is None:
-                        continue
-                    del jobs[name]
-                    if result:
-                        print(f'{name} exited with status {result}', flush=True)
+                for name, (child, started) in list(jobs.items()):
+                    if watch_job(name, child, started, now):
+                        del jobs[name]
                 for name, at in due.items():
-                    if name not in jobs and time.monotonic() >= at:
-                        jobs[name] = subprocess.Popen([sys.executable, __file__, name])
-                        due[name] = time.monotonic() + periods[name]
+                    if name not in jobs and now >= at:
+                        jobs[name] = (subprocess.Popen([sys.executable, __file__, name], start_new_session=True), now)
+                        due[name] = now + PERIODS[name]
             time.sleep(2)
     finally:
-        for child in (*children, *jobs.values()):
-            if child.poll() is None:
-                child.terminate()
-        for child in (*children, *jobs.values()):
-            try:
-                child.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+        shut_down(services, jobs)
 
 
 def job(name):
     if name == 'compute':
         subprocess.run([sys.executable, '-m', 'meshinsight.compute', 'maintain'], check=True)
+        return
+    if name == 'map':
+        subprocess.run([*runtime.MESH, '--db', str(runtime.DATA / 'mesh.db'), 'map-sync'], check=True)
         return
     subprocess.run([*RUN, name], check=True)
     if name == 'national':
