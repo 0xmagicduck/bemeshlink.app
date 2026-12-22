@@ -21,7 +21,7 @@ AREAS = ("be", "be-bru", "be-vlg", "be-van", "be-vbr", "be-vov", "be-vwv", "be-v
          "be-wal", "be-wbr", "be-wht", "be-wlg", "be-wlx", "be-wna")
 DOWN = ("down", "likely-down")
 PLACES = json.loads(Path(__file__).with_name("places.json").read_text(encoding="utf-8"))
-UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f؜​-‏ -‮⁠-⁩﻿<>`\\[\\]{}|]")
+MARKUP = re.compile(r"[<>`\[\]{}|]")
 AREA = {"type": "string", "enum": list(AREAS),
         "description": "be = whole country; be-bru Brussels; be-vlg Flanders (be-van Antwerp, be-vbr Flemish Brabant, be-vov East "
                        "Flanders, be-vwv West Flanders, be-vli Limburg); be-wal Wallonia (be-wbr Walloon Brabant, be-wht Hainaut, "
@@ -39,9 +39,9 @@ TOOLS = [
     _tool("incidents", "Repeaters out of service or quieter than usual now, the most important first, with how long each has been silent. "
           "Use it for current outages in the country or an area.", area=AREA,
           state={"type": "string", "enum": ["down", "quiet"], "description": "down = down or likely down; quiet = uncertain"}),
-    _tool("find_relays", "Find repeaters by part of their name, by the first characters of their key, or near a Belgian town. Returns the ref the "
+    _tool("find_relays", "Find repeaters by part of their name, by the first characters of their key, or near a Belgian municipality. Returns the ref the "
           "other tools need. Use it first whenever the user names a repeater or a place.",
-          query={"type": "string", "description": "A name fragment (BE-NAM, Middelheim), a hexadecimal key prefix, or a town (Liège, Gent)"}),
+          query={"type": "string", "description": "A name fragment (BE-NAM, Middelheim), a hexadecimal key prefix, a municipality (Liège, Gent) or a postcode"}),
     _tool("relay", "One repeater: state, silence, traffic, availability over 7 and 30 days, recent outages, clock, strongest neighbours, "
           "nodes it alone connects, and the community settings it does not follow.",
           ref={"type": "string", "description": "The ref returned by another tool, for example 845452b9"}),
@@ -53,7 +53,7 @@ TOOLS = [
     _tool("traffic", "Messages and relays of the last 24 hours, hour by hour, compared with usual, packet types, hops and path hash sizes."),
     _tool("reach", "Predicted chance that a radio at a place reaches the network, in the street, at a window and with a roof antenna, "
           "and the repeaters it would use.",
-          place={"type": "string", "description": "A Belgian town, or 'latitude,longitude' in degrees"}),
+          place={"type": "string", "description": "A Belgian municipality, a postcode, or 'latitude,longitude' in degrees"}),
     _tool("compare", "Score, pillars and areas now against an earlier moment, and availability figures of the week.",
           period={"type": "string", "enum": ["1h", "6h", "24h", "72h", "7d"]}),
     _tool("search_docs", "Search the site's own documents: method and model, glossary, how to join and radio settings, API, privacy policy, "
@@ -64,9 +64,14 @@ TOOLS = [
 NAMES = tuple(tool["name"] for tool in TOOLS)
 
 
+def printable(text, instead=""):
+    """Without what a reader cannot see: control, direction and format characters, invisible tags, lone surrogates."""
+    return "".join(c if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") else instead for c in text)
+
+
 def clean(value, limit=NAME):
     """Text that came from a radio: no control or direction characters, no markup, one line, short."""
-    text = " ".join(UNSAFE.sub(" ", str(value or "")).split())
+    text = " ".join(MARKUP.sub(" ", printable(str(value or ""), " ")).split())
     return text[:limit - 1] + "…" if len(text) > limit else text
 
 
@@ -75,16 +80,25 @@ def fold(text):
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
+def tokens(text):
+    return re.findall(r"[a-z0-9]+", fold(text))
+
+
+# town names in French, Dutch and English, then postcodes (Wikidata, CC0)
+TOWNS = {}
+for _names, _where in PLACES.items():
+    for _name in _names.split("|"):
+        TOWNS.setdefault(" ".join(tokens(_name)), (_names.split("|")[0], *_where))
+AROUND = re.compile(r"^(?:(?:near|around|in|at|close to|province of|pres de|pres d|autour de|province de|province d|a|dans|bij|nabij|rond|in de buurt van|provincie) )+")
+
+
 def locate(text):
-    """(name, lat, lon) of a Belgian town in the short list, or of written coordinates."""
+    """(name, lat, lon) of a Belgian municipality, by name or postcode, or of written coordinates."""
     found = re.fullmatch(r"\s*(-?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:\.\d+)?)\s*", text)
     if found:
         return text.strip(), float(found[1]), float(found[2])
-    wanted = re.sub(r"[^a-z]+", " ", fold(text)).strip()
-    for names, (lat, lon) in PLACES.items():
-        if wanted in (re.sub(r"[^a-z]+", " ", fold(name)).strip() for name in names.split("|")):
-            return names.split("|")[0], lat, lon
-    return None
+    wanted = " ".join(tokens(text))
+    return TOWNS.get(wanted) or TOWNS.get(AROUND.sub("", wanted))
 
 
 def comparable(score):
@@ -97,6 +111,12 @@ def _num(value, digits=1):
     return None if value is None else round(float(value), digits)
 
 
+def pace(node, window):
+    """The relays per hour of the window, left out for a repeater silent all along: 0 is then no usual pace."""
+    rate, gap = node.get("rate_h"), node.get("gap_h")
+    return {} if rate is None or (gap is not None and gap >= window) else {"relays_per_hour_in_window": _num(rate, 2)}
+
+
 class Tools:
     """The tools over one report. ``sources`` collects the links the page shows under the answer."""
 
@@ -104,6 +124,7 @@ class Tools:
         self.snapshot, self.docs, self.lang = snapshot, docs, lang
         self.report = snapshot.read()
         self.nodes = {n["pk"]: n for n in self.report.get("nodes") or ()}
+        self.window = self.report["meta"].get("window_h") or 24
         self.sources = []
 
     # --- naming ---
@@ -140,7 +161,7 @@ class Tools:
             if name not in NAMES or not isinstance(arguments, dict):
                 raise ValueError("unknown tool")
             result = getattr(self, "do_" + name)(**arguments)
-        except (APIError, ValueError, TypeError) as exc:
+        except (APIError, ValueError, TypeError, KeyError) as exc:
             return json.dumps({"error": clean(exc, 200)}, ensure_ascii=False), True
         text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
         while len(text) > MAX_RESULT:       # shorten the longest list rather than cut the JSON
@@ -175,9 +196,13 @@ class Tools:
         self.cite("#repeaters", "repeaters")
         states = DOWN if state == "down" else ("uncertain",)
         rows = sorted((n for n in self._region(area) if n.get("status") in states), key=lambda n: (-(n.get("importance") or 0), n["pk"]))
-        return {"area": area, "state": state, "total": len(rows), "listed_by": "importance",
-                "repeaters": [self._who(n["pk"], status=n["status"], silent_h=_num(n.get("gap_h")), usual_relays_h=_num(n.get("rate_h")),
-                                        p_alive=_num(n.get("p_alive"), 2), importance=_num(n.get("importance"), 2), area=n.get("area")) for n in rows[:20]]}
+        out = {"area": area, "state": state, "total": len(rows), "listed_by": "importance",
+               "repeaters": [self._who(n["pk"], status=n["status"], silent_h=_num(n.get("gap_h")), **pace(n, self.window),
+                                       p_alive=_num(n.get("p_alive"), 2), importance=_num(n.get("importance"), 2), area=n.get("area")) for n in rows[:20]]}
+        if area != "be":        # they could be in this area: the model may say so
+            out["position_unknown"] = [self._who(n["pk"], silent_h=_num(n.get("gap_h")))
+                                       for n in self._region() if n.get("status") in states and not n.get("area")][:8]
+        return out
 
     def _brief(self, n, **more):
         return self._who(n["pk"], status=n.get("status"), area=n.get("area"), relays_24h=_num(n.get("relays_24h"), 0), **more)
@@ -187,10 +212,17 @@ class Tools:
         query = str(query)[:80].strip()
         if not query:
             raise ValueError("empty query")
-        wanted = fold(query)
+        wanted, parts = " ".join(tokens(query)), tokens(query)
+        key = wanted.replace(" ", "").removeprefix("0x")
+
+        def reduced(n):
+            return " ".join(tokens(n.get("name") or ""))
         known = sorted((n for n in self.nodes.values() if n.get("type") in ("repeater", "room")),
                        key=lambda n: (not n.get("region"), n.get("status") == "retired", -(n.get("importance") or 0), n["pk"]))
-        named = [n for n in known if wanted in fold(n.get("name") or "") or (len(wanted) >= 4 and n["pk"].startswith(wanted))]
+        # separators and word order are not what a visitor remembers of a name; the name as written comes first
+        named = [n for n in known if (parts and all(part in reduced(n) for part in parts)) or fold(query) in fold(n.get("name") or "")
+                 or (len(key) >= 4 and n["pk"].startswith(key))]
+        named.sort(key=lambda n: wanted not in reduced(n))
         out = {"query": clean(query), "matches": len(named), "repeaters": [self._brief(n) for n in named[:12]]}
         town = locate(query)
         if town:
@@ -199,7 +231,7 @@ class Tools:
             out["place"] = town[0]
             out["nearest"] = [self._brief(n, km=_num(km)) for km, n in near[:10]]
         elif not named:
-            out["hint"] = "no repeater has this in its name, and it is not in the short list of Belgian towns"
+            out["hint"] = "no repeater has this in its name, and it is not a Belgian municipality: ask for the spelling or the nearest town"
         return out
 
     def _resolve(self, ref):
@@ -214,7 +246,7 @@ class Tools:
         n = self.nodes[pk]
         self.cite("#node=" + pk, clean(n.get("name")) or pk[:8])
         out = self._who(pk, type=n.get("type"), status=n.get("status"), area=n.get("area"), p_alive=_num(n.get("p_alive"), 2),
-                        silent_h=_num(n.get("gap_h")), usual_relays_h=_num(n.get("rate_h")), relays_1h=_num(n.get("relays_1h"), 0),
+                        silent_h=_num(n.get("gap_h")), **pace(n, self.window), relays_1h=_num(n.get("relays_1h"), 0),
                         relays_24h=_num(n.get("relays_24h"), 0), observers=n.get("observers"), last_advert_h=_num(n.get("last_advert_h")),
                         importance=_num(n.get("importance"), 2), neighbours_count=n.get("degree"),
                         availability_7d_pct=_num(100 * n["up7"]) if n.get("up7") is not None else None,
@@ -246,7 +278,8 @@ class Tools:
             section = self.report.get("resilience") or {}
             impact = {pk: [] for pk in section.get("articulation_points") or ()} | (section.get("impact") or {})
             cut = sorted((n for n in rows if n["pk"] in impact), key=lambda n: (-len(impact[n["pk"]]), -(n.get("importance") or 0), n["pk"]))
-            return {"area": area, "total": len(cut), "repeaters": [
+            outside = sum(pk in self.nodes and not self.nodes[pk].get("region") for pk in impact)
+            return {"area": area, "total": len(cut), **({"more_outside_the_country": outside} if area == "be" and outside else {}), "repeaters": [
                 self._who(n["pk"], status=n["status"], cuts_off=len(impact[n["pk"]]), nodes=[clean(self.nodes.get(k, {}).get("name")) for k in impact[n["pk"]][:4]])
                 for n in cut[:15]]}
         if kind == "busy":
@@ -257,12 +290,13 @@ class Tools:
                 for n in busy[:12]]}
         if kind == "findings":
             self.cite("#overview", "overview")
-            return {"findings": [{"severity": i.get("severity"), "title": clean(i.get("title"), 160), "detail": clean(i.get("detail"), 400)}
+            return {"area": "be", "note": "whole country, not filtered by area", "findings": [{"severity": i.get("severity"), "title": clean(i.get("title"), 160), "detail": clean(i.get("detail"), 400)}
                                  for i in self.report.get("insights") or ()]}
         self.cite("#planner", "planner")
         plan, wanted = self.report.get("planner") or {}, {n["pk"] for n in rows}
         if kind == "upgrades":
-            return {"area": area, "repeaters": [
+            return {"area": area, "note": f"only the {len(plan.get('upgrades') or ())} best of the country are ranked: an empty list does not mean "
+                                          "that nothing can be improved here", "repeaters": [
                 self._who(u["pk"], residents_gained=u.get("coverage_people"), new_links=len(u.get("new_links") or ()), score=_num(u.get("score")))
                 for u in plan.get("upgrades") or () if u["pk"] in wanted][:10]}
         # the planner lists the best sites of the whole country
@@ -283,13 +317,13 @@ class Tools:
     def do_reach(self, place):
         town = locate(str(place)[:80])
         if town is None:
-            raise ValueError("unknown place: ask for a nearby Belgian town or coordinates 'latitude,longitude'")
+            raise ValueError("unknown place: ask for a Belgian municipality, a postcode or coordinates 'latitude,longitude'")
         name, lat, lon = town
         self.cite("#map?reach=1", "reach")
         data = reach_data(self.snapshot, {"lat": lat, "lon": lon, "device": "street"})["data"]
         return {"place": clean(name), "lat": lat, "lon": lon, "predicted_chance_pct": {k: round(100 * v) for k, v in data["by_device"].items()},
                 "note": "model prediction at the centre of the town, not a measurement",
-                "repeaters": [self._who(b["pk"], km=b["km"], direction=b["dir"], chance_pct=round(100 * b["p"])) for b in data["best"][:4]]}
+                "repeaters": [self._who(b["pk"], km=b["km"], direction=b["dir"], street_chance_pct=round(100 * b["p"])) for b in data["best"][:4]]}
 
     def do_compare(self, period):
         self.cite("#overview", "overview")
@@ -314,6 +348,7 @@ class Tools:
         if self.docs is None:
             raise ValueError("documents unavailable")
         found = self.docs.search(str(query)[:300], self.lang)
-        for chunk in found[:3]:
-            self.cite(chunk["href"], chunk["title"])
+        for i, chunk in enumerate(found[:3]):
+            if chunk["href"] and (i == 0 or chunk["match"] >= 0.5):      # a weak match may feed the model, not the visitor's sources
+                self.cite(chunk["href"], chunk["title"])
         return {"passages": [{"source": c["source"], "title": c["title"], "text": c["text"]} for c in found]}

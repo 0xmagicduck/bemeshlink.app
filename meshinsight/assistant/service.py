@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import re
 import sys
 import time
 from collections import OrderedDict
@@ -17,16 +16,19 @@ from threading import BoundedSemaphore, Event, Lock, Thread
 
 from .. import database
 from ..api import APIError, RateLimiter
-from ..feedback import UNSAFE
 from . import LANGS, client as make_client, models, prompt, settings
 from .docs import Docs, Embedder
 from .store import BudgetReached, Paused, Store
-from .tools import Tools
+from .tools import Tools, printable
 
 PATH = "/api/v1/ask"
 MAX_BODY = 32768
 CACHE = 200             # answers kept in memory
-CACHE_S = 2700          # an answer never outlives its analysis by much
+CACHE_S = 2640          # an answer never outlives its analysis by much; with SWEEP, the 45 minutes the privacy page promises
+SWEEP = 60              # seconds between two cleanings of what is in memory
+ADDRESS_SHARE = 0.1     # of the daily budget, the most one address can spend
+ASK_SHARE = 0.85        # of the budget, for questions; the rest is kept for the AI brief and incident analyses
+FINAL = ("end_turn", "stop_sequence", "max_tokens", "model_context_window_exceeded")
 DEADLINE = 120          # seconds for a whole question
 HEADERS = {"Cache-Control": "no-store"}
 
@@ -39,17 +41,17 @@ class Refused(Exception):
         self.code, self.status, self.wait = code, status, wait
 
 
-def _text(value, limit):
+def _text(value):
     if not isinstance(value, str):
         raise Refused("invalid", 400)
-    return UNSAFE.sub("", value.replace("\r\n", "\n")).strip()[:limit]
+    return printable(value).strip()
 
 
 def parse(body, conf):
     """(question, language, history) of a request; only plain text of the two visible roles gets through."""
-    if not isinstance(body, dict) or set(body) - {"question", "lang", "history"} or body.get("lang") not in LANGS:
+    if not isinstance(body, dict) or set(body) - {"question", "lang", "history"} or not isinstance(body.get("lang"), str) or body["lang"] not in LANGS:
         raise Refused("invalid", 400)
-    question = _text(body.get("question"), conf["max_question"] + 1)
+    question = _text(body.get("question"))
     if not question or len(question) > conf["max_question"]:
         raise Refused("too_long" if question else "invalid", 400)
     history = body.get("history") or []
@@ -59,7 +61,8 @@ def parse(body, conf):
     for turn in history[-conf["max_history"]:] if conf["max_history"] else []:
         if not isinstance(turn, dict) or turn.get("role") not in ("user", "assistant"):
             raise Refused("invalid", 400)
-        text = _text(turn.get("text"), conf["max_history_chars"])
+        # bytes, which follow the tokens: 1200 Chinese characters cost three times as many as 1200 French ones
+        text = _text(turn.get("text")).encode()[:conf["max_history_bytes"]].decode(errors="ignore")
         if text:
             turns.append((turn["role"], text))
     return question, body["lang"], turns
@@ -75,13 +78,15 @@ def after_fallback(content):
 class Meter:
     """One paid call: reserve the worst case, then record the real cost, whatever happens in between."""
 
-    def __init__(self, store, conf, route):
-        self.store, self.conf, self.route = store, conf, route
+    def __init__(self, store, conf, route, tally=None):
+        self.store, self.conf, self.route, self.tally = store, conf, route, tally
+        self.share = ASK_SHARE if route == "ask" and conf["insights"] else 1.0
 
     def call(self, client, info, body, options):
         """Stream one request; yields the SDK's events and returns the final message."""
         size = models.estimate_tokens(json.dumps(body, ensure_ascii=False, default=_plain))
-        rid = self.store.reserve(models.worst_cost(size, options["max_tokens"], info["id"], self.conf), self.conf, time.time())
+        held = models.worst_cost(size, options["max_tokens"], info["id"], self.conf)
+        rid = self.store.reserve(held, self.conf, time.time(), self.share)
         bills, started = [], None
         try:
             with client.beta.messages.stream(**body, **options) as stream:
@@ -91,13 +96,18 @@ class Meter:
                 message = stream.get_final_message()
             bills = models.bill(message.usage, message.model or info["id"], self.conf)
             return message
-        except Exception:
+        except BaseException as exc:    # GeneratorExit too: a visitor who leaves does not make the call free
             if started is not None:     # cut on the way: the input is known, count the whole output
                 bills = models.bill(started.usage, info["id"], self.conf)
                 bills[-1]["usd"] += options["max_tokens"] * models.price(info["id"], self.conf)["output"] / 1e6
+            elif not models.refused(exc):
+                bills = models.unknown_bill(info["id"], held)
+                self.tally = None       # a lost connection is not the visitor's spending
             raise
         finally:
             self.store.settle(rid, self.route, bills, time.time())
+            if self.tally:
+                self.tally(sum(bill["usd"] for bill in bills))
 
 
 def _plain(value):
@@ -110,7 +120,7 @@ class Assistant:
         self.docs = docs or Docs()
         self.models = models.Resolver(client, store, conf)
         self.minute = RateLimiter(conf["per_minute"])
-        self.days, self.day = {}, None
+        self.days, self.day, self.active = {}, None, set()      # days: address -> [questions, USD]
         self.slots = BoundedSemaphore(conf["max_streams"])
         self.lock = Lock()
         self.answers, self.running = OrderedDict(), {}
@@ -122,14 +132,14 @@ class Assistant:
 
     # --- one question ---
 
-    def ask(self, question, lang, history=(), route="ask"):
+    def ask(self, question, lang, history=(), route="ask", tally=None):
         """Yield (event, data) until the answer is complete. Raises Refused, or an SDK error."""
         tools = Tools(self.snapshot, self.docs, lang)
         report = tools.report
         messages = prompt.conversation(question, lang, history)
         info = self.models.current()
-        meter = Meter(self.store, self.conf, route)
-        deadline, answered_by, cut = time.time() + DEADLINE, info["name"], False
+        meter = Meter(self.store, self.conf, route, tally)
+        deadline, answered_by, used, broken = time.time() + DEADLINE, info["name"], False, 0
         for turn in range(self.conf["max_rounds"]):
             final = turn == self.conf["max_rounds"] - 1 or time.time() > deadline - 40
             if time.time() > deadline:
@@ -153,9 +163,8 @@ class Assistant:
                     info = self.models.rejected(info, exc)      # a newly adopted model: back to the last good one
                     if info is None:
                         raise
-                    answered_by = info["name"]
+                    answered_by, used = info["name"], False
                     messages = prompt.conversation(question, lang, history)     # thinking blocks belong to their model
-            self.models.worked(info)
             if message.model and message.model != info["id"]:
                 answered_by = message.model
             reason = message.stop_reason
@@ -163,6 +172,13 @@ class Assistant:
                 if wrote:
                     yield "discard", {}
                 raise Refused("refusal")
+            if reason == "schema_enforcement_failed":       # a tool call that never took its form: dropped, asked once more
+                broken += 1
+                if wrote:
+                    yield "discard", {}
+                if broken > 1 or final:
+                    raise Refused("unavailable")
+                continue
             calls = [block for block in after_fallback(message.content) if block.type == "tool_use"]
             if reason == "tool_use" and calls and not final:
                 if wrote:
@@ -175,14 +191,21 @@ class Assistant:
                     results.append({"type": "tool_result", "tool_use_id": block.id, "is_error": failed,
                                     "content": [{"type": "text", "text": text}]})
                 messages.append({"role": "user", "content": results})
+                used = True
                 continue
             if reason == "pause_turn" and not final:
                 messages.append({"role": "assistant", "content": message.content})      # sent back as is, it goes on
                 continue
+            if reason not in FINAL:         # an ending we do not know is not an answer
+                if wrote:
+                    yield "discard", {}
+                raise Refused("unavailable")
             if not wrote:       # nothing readable: thinking used the whole output, or an empty turn
                 raise Refused("empty")
-            cut = reason in ("max_tokens", "model_context_window_exceeded")
             break
+        if used and reason == "end_turn":
+            self.models.worked(info)
+        cut = reason in ("max_tokens", "model_context_window_exceeded")
         yield "sources", {"items": tools.sources[:6]}
         yield "done", {"model": answered_by, "generated": report["meta"]["generated"], "cached": False, "cut": cut}
 
@@ -192,7 +215,8 @@ class Assistant:
         if history:
             return None
         report = self.snapshot.read()
-        words = " ".join(re.findall(r"\w+", question.casefold()))
+        # the whole text: a character left out of the key would let one visitor write the answer another one gets
+        words = " ".join(question.casefold().split()).rstrip(" ?!.")
         # the number of nodes too: a node hidden between two analyses must not live on in a kept answer
         return (words or question, lang, report["meta"]["generated"], len(report.get("nodes") or ())) if question else None
 
@@ -203,8 +227,11 @@ class Assistant:
                 return found[1]
         return None
 
-    def answer(self, question, lang, history):
+    def answer(self, question, lang, history, tally=None):
         """``ask`` behind the answer cache; a question already being answered is waited for, not paid twice."""
+        if self.store.get("paused"):
+            self._forget()
+            raise Paused
         key = self._key(question, lang, history)
         mine = None
         if key is not None:
@@ -226,7 +253,7 @@ class Assistant:
                 raise Refused("busy", wait=15)
             try:
                 text, tail = [], []
-                for event, data in self.ask(question, lang, history):
+                for event, data in self.ask(question, lang, history, tally=tally):
                     if event == "text":
                         text.append(data["t"])
                     elif event == "discard":
@@ -249,14 +276,38 @@ class Assistant:
                     self.running.pop(key, None)
                 mine.set()
 
+    def _forget(self):
+        with self.lock:
+            self.answers.clear()
+
+    def sweep(self, now):
+        """Delete what is out of date in memory: answers, and the addresses the limits counted."""
+        if self.store.get("paused"):
+            self._forget()
+        self.minute.sweep(now)
+        with self.lock:
+            for key in [key for key, (at, _) in self.answers.items() if now - at >= CACHE_S]:
+                del self.answers[key]
+            if self.day != int(now // 86400):
+                self.day, self.days = int(now // 86400), {}
+
+    def keep_clean(self):
+        while True:
+            time.sleep(SWEEP)
+            try:
+                self.sweep(time.time())
+            except Exception as exc:        # the database is away: the next minute tries again
+                print(f"Assistant: cleaning failed ({type(exc).__name__})", file=sys.stderr, flush=True)
+
     # --- HTTP ---
 
     def _admit(self, handler):
-        """Limits per address, in memory only. An IPv6 visitor is counted by its /64 network."""
+        """Limits per address, in memory only; returns the address, to be freed by _leave. An IPv6 visitor is counted by
+        its /56 network, what a provider gives one customer."""
         address = handler._client()
         if ":" in address:
             try:
-                address = str(ipaddress.ip_network(address + "/64", strict=False))
+                address = str(ipaddress.ip_network(address + "/56", strict=False))
             except ValueError:
                 pass
         wait = self.minute.allow(address)
@@ -266,9 +317,23 @@ class Assistant:
         with self.lock:
             if self.day != today or len(self.days) > 50000:
                 self.day, self.days = today, {}
-            if self.days.get(address, 0) >= self.conf["per_day"]:
+            asked, usd = self.days.get(address, (0, 0.0))
+            if asked >= self.conf["per_day"] or usd >= self.conf["daily_usd"] * ADDRESS_SHARE:
                 raise Refused("daily", 429, 86400 - int(time.time() % 86400))
-            self.days[address] = self.days.get(address, 0) + 1
+            if address in self.active:      # one question at a time, or one visitor could hold every place
+                raise Refused("busy", 429, 5)
+            self.days[address] = (asked + 1, usd)
+            self.active.add(address)
+        return address
+
+    def _charge(self, address, usd):
+        with self.lock:
+            asked, before = self.days.get(address, (0, 0.0))
+            self.days[address] = (asked, before + usd)
+
+    def _leave(self, address):
+        with self.lock:
+            self.active.discard(address)
 
     def _question(self, handler):
         origin, site = handler.headers.get("Origin"), handler.headers.get("Sec-Fetch-Site")
@@ -295,22 +360,32 @@ class Assistant:
             return
         try:
             question, lang, history = self._question(handler)
-            self._admit(handler)
+            address = self._admit(handler)
         except Refused as exc:
             refuse(exc)
             return
-        events = self.answer(question, lang, history)
+        events = self.answer(question, lang, history, lambda usd: self._charge(address, usd))
+        try:
+            self._stream(handler, events, refuse)
+        finally:
+            events.close()
+            self._leave(address)
+
+    def _stream(self, handler, events, refuse):
         first = self._next(events)
         if first[0] == "error":             # refused before anything was written: a plain HTTP status
             refuse(Refused(first[1]["code"], 503, 60))
             return
         handler.close_connection = True
-        handler.send_response(200)
-        for name, value in (("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-store, no-transform"),
-                            ("X-Content-Type-Options", "nosniff"), ("X-Accel-Buffering", "no")):
-            handler.send_header(name, value)
-        handler.end_headers()
         listening = True
+        try:
+            handler.send_response(200)
+            for name, value in (("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-store, no-transform"),
+                                ("X-Content-Type-Options", "nosniff"), ("X-Accel-Buffering", "no")):
+                handler.send_header(name, value)
+            handler.end_headers()
+        except OSError:
+            listening = False
         while first is not None:
             if listening:
                 try:
@@ -321,7 +396,6 @@ class Assistant:
                     # recorded (and the answer kept), but start no other one.
                     listening = False
             elif first[0] == "status":
-                events.close()
                 return
             first = self._next(events)
 
@@ -341,10 +415,9 @@ class Assistant:
             code = "unavailable"
         except Exception as exc:            # the SDK's typed errors, told apart by their HTTP status
             status = getattr(exc, "status_code", None)
-            code = "busy" if status in (429, 529) else "unavailable"
-            # never the message: it could quote the visitor's question
+            code = "busy" if models.overloaded(exc) else "unavailable"
             self.last_error = {"at": time.time(), "error": type(exc).__name__, "type": getattr(exc, "type", None), "status": status}
-            print(f"Assistant: {type(exc).__name__} {getattr(exc, 'type', None)} status={status} request={getattr(exc, 'request_id', None)}", file=sys.stderr, flush=True)
+            print(f"Assistant: {models.what(exc)}", file=sys.stderr, flush=True)
         try:
             self.store.count("no_" + code, time.time())
         except database.errors():
@@ -356,10 +429,10 @@ class Assistant:
     def status(self):
         now = time.time()
         day, month = self.store.spent(now)
-        model = (self.store.get("model") or {}).get("model") or models.START_INFO
+        model = self.conf["model"] if self.conf["model"] != models.LATEST else ((self.store.get("model") or {}).get("model") or models.START_INFO)["id"]
         return {"paused": bool(self.store.get("paused")), "usd_today": round(day, 3), "usd_month": round(month, 2),
-                "daily_usd": self.conf["daily_usd"], "monthly_usd": self.conf["monthly_usd"], "model": model["id"],
-                "price_known": models.priced(model["id"], self.conf), "vectors": self.docs.embed is not None, "last_error": self.last_error}
+                "daily_usd": self.conf["daily_usd"], "monthly_usd": self.conf["monthly_usd"], "model": model,
+                "price_known": models.priced(model, self.conf), "vectors": self.docs.embed is not None, "last_error": self.last_error}
 
     def warm(self):
         """Vectors in the background: until they are ready, or without the extra, the search uses words alone."""
@@ -375,6 +448,7 @@ def from_config(snapshot, path, cfg):
     conf = settings(cfg)
     if not conf["enabled"]:
         return None
-    assistant = Assistant(snapshot, conf, Store(path), make_client())
+    assistant = Assistant(snapshot, conf, Store(path), make_client(), Docs(cfg=cfg))
     Thread(target=assistant.warm, daemon=True).start()
+    Thread(target=assistant.keep_clean, daemon=True).start()
     return assistant

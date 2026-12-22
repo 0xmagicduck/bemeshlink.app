@@ -8,7 +8,7 @@ import { VIEW_IDS, type ViewId } from "@/app/route";
 import { VIEWS } from "@/app/views";
 import { Button } from "@/design/ui/button";
 import { ViewPage } from "@/design/ViewPage";
-import { MAX_QUESTION, reset, running, send, stop, useTurns, type Source, type Turn } from "./session";
+import { MAX_QUESTION, reset, running, send, setDraft, stop, useDraft, useTurns, type Source, type Turn } from "./session";
 import { Prose, plain } from "./Prose";
 
 const doing = (tool?: string) => ({
@@ -30,9 +30,10 @@ const problem = (code?: string) => ({
 const SUGGESTED = () => [tr("Is the network working well right now?"), tr("Which important repeaters are down?"), tr("Why is the score not higher?"),
   tr("Where would a new repeater help most?"), tr("Which radio settings do I need to join?")];
 
-// the server gives a view's id, or the title of a page of the documentation; a link leads nowhere but this site
+// the server gives a view's id, or the title of a page of the documentation; a link leads nowhere but this site and its
+// public repository, which holds the README and the changelog
 const sourceLabel = (s: Source) => s.label === "reach" ? tr("Can I connect here?") : VIEW_IDS.includes(s.label as ViewId) ? VIEWS[s.label as ViewId].label() : s.label;
-const LINK = /^(#[\w=?&-]+|(privacy|api)(\.nl|\.en)?\.html(#[\w-]+)?)$/;
+const LINK = /^(#[\w=?&-]+|(privacy|api)(\.nl|\.en)?\.html(#[\w-]+)?|https:\/\/github\.com\/0xmagicduck\/bemeshlink\.app\/[^\s?]+)$/;
 
 function Answer({ turn }: { turn: Turn }) {
   const [said, setSaid] = useState<string | null>(null);
@@ -42,7 +43,7 @@ function Answer({ turn }: { turn: Turn }) {
     try { await navigator.clipboard.writeText(plain(turn.answer)); setSaid(tr("Copied")); } catch { setSaid(tr("Copying was refused")); }
   };
   return (
-    <li className="scroll-mt-16 border-t border-ink pt-4 pb-7 first:border-t-0 first:pt-0">
+    <li className="scroll-mt-16 border-t border-ink pt-4 pb-7 first:border-t-0 first:pt-0 [&:last-child:not(:first-child)]:min-h-[70dvh]">
       <h2 className="type-title text-lg break-words">{turn.question}</h2>
       <div aria-busy={busy} className="mt-3 grid gap-2.5 text-base leading-relaxed break-words">
         <Prose text={turn.answer} />
@@ -75,13 +76,13 @@ function Answer({ turn }: { turn: Turn }) {
 
 export function Ask() {
   const turns = useTurns();
-  const [draft, setDraft] = useState("");
+  const draft = useDraft();
   const field = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const last = turns.at(-1), busy = running(last);
   // a new question comes into view; the answer then grows without moving the page under the reader
   useEffect(() => { if (turns.length) end.current?.previousElementSibling?.lastElementChild?.scrollIntoView({ block: "start" }); }, [turns.length]);
-  const submit = (text: string) => { if (busy || !text.trim()) return; send(text); setDraft(""); field.current?.focus({ preventScroll: true }); };
+  const submit = (text: string) => { if (busy || !text.trim()) return; setDraft(""); send(text); field.current?.focus({ preventScroll: true }); };
   const privacy = language() === "fr" ? "privacy.html" : `privacy.${language()}.html`;
 
   return (
@@ -101,14 +102,14 @@ export function Ask() {
           </section>
         )}
         <div ref={end} hidden />
-        <p role="status" className="sr-only">{last && (busy ? doing(last.tools.at(-1)) : last.state === "error" ? problem(last.code) : last.state === "done" ? tr("Answer ready") : "")}</p>
+        <p role="status" className="sr-only">{last && (busy ? doing(last.tools.at(-1)) : last.state === "error" ? problem(last.code) : last.state === "stopped" ? tr("Stopped.") : tr("Answer ready"))}</p>
         <form onSubmit={(e) => { e.preventDefault(); submit(draft); }} className="sticky bottom-0 bg-page pt-2 pb-4 max-lg:pb-20 max-lg:expert:pb-4">
           <div className="flex items-end gap-2 rounded border border-ink bg-surface p-1.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
             <textarea ref={field} value={draft} onChange={(e) => setDraft(e.target.value)} rows={1} maxLength={MAX_QUESTION} aria-label={tr("Your question")}
               aria-describedby="ask-note" placeholder={turns.length ? tr("Ask something else") : tr("Your question")} enterKeyHint="send"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
               className="max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-base outline-none [field-sizing:content] placeholder:text-ink-2" />
-            {busy ? <Button type="button" size="touch" onClick={stop}><Square size={14} aria-hidden />{tr("Stop")}</Button>
+            {busy ? <Button type="button" size="touch" onClick={() => { stop(); field.current?.focus({ preventScroll: true }); }}><Square size={14} aria-hidden />{tr("Stop")}</Button>
               : <Button type="submit" variant="solid" size="touch" disabled={!draft.trim()}><ArrowUp size={16} aria-hidden />{tr("Ask")}</Button>}
           </div>
           <p id="ask-note" className="mt-2 text-xs text-ink-2">

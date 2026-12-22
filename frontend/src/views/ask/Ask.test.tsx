@@ -8,7 +8,7 @@ import type { Report } from "@/lib/report";
 import { SHELL } from "@/test/shell";
 import { AiNote } from "./AiNote";
 import { Ask } from "./Ask";
-import { events, reset } from "./session";
+import { events, reset, send } from "./session";
 
 vi.mock("@/lib/page", async (original) => ({ ...await original<object>(), HAS_ASK: true }));
 
@@ -51,12 +51,13 @@ test("a question streams its steps, its answer, its sources and its model; a rep
   await s.write(sse(["text", { t: "Let me look" }], ["discard", {}], ["text", { t: "**One** is down: [[8454" }]));
   expect(screen.queryByText(/Let me look|8454/)).toBeNull();
   await s.write(sse(["text", { t: "52b9]].\n- <img src=x onerror=alert(1)>" }],
-    ["sources", { items: [{ href: "#repeaters", label: "repeaters" }, { href: "javascript:alert(1)", label: "bad" }, { href: "//evil.example", label: "worse" }] }],
+    ["sources", { items: [{ href: "#repeaters", label: "repeaters" }, { href: "javascript:alert(1)", label: "bad" }, { href: "//evil.example", label: "worse" },
+      { href: "https://github.com/0xmagicduck/bemeshlink.app/blob/main/README.md#le-score", label: "Le score" }, { href: "https://github.com/evil/x", label: "other" }] }],
     ["done", { model: "claude-opus-5-5", generated: 1766400000, cached: false, cut: false }]));
   await s.end();
   expect(document.querySelector("img")).toBeNull();
   expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
-  expect(within(screen.getByRole("list", { name: "Sources" })).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["#repeaters"]);
+  expect(within(screen.getByRole("list", { name: "Sources" })).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["#repeaters", "https://github.com/0xmagicduck/bemeshlink.app/blob/main/README.md#le-score"]);
   expect(screen.getByText(/Written by claude-opus-5-5 from the figures of/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /<b>BE-LGE<\/b>/ }));
   expect(location.hash).toBe(`#node=${PK}`);
@@ -74,7 +75,8 @@ test("the next question carries the answered ones only; a new conversation forge
   await lost.end();
   expect(screen.getAllByText("The connection was lost. Try again.").length).toBeGreaterThan(0);
   const third = server();
-  await userEvent.type(screen.getByRole("textbox"), "Again{Enter}");
+  expect(screen.getByRole("textbox")).toHaveValue("Sure?");      // not to be typed again
+  await userEvent.type(screen.getByRole("textbox"), " Again{Enter}");
   expect(asked(third.fetch.mock.calls[0]).history).toHaveLength(2);
   await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
   expect(screen.queryByText("None.")).toBeNull();
@@ -88,7 +90,17 @@ test("stop ends the request", async () => {
   await userEvent.type(screen.getByRole("textbox"), "Why?{Enter}");
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
   expect(s.fetch.mock.calls[0][1].signal!.aborted).toBe(true);
-  expect(screen.getByText("Stopped.")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Stopped.");
+  expect(screen.getByRole("textbox")).toHaveFocus();
+});
+
+test("a question sent while another one runs waits in the field", async () => {
+  const s = server();
+  open();
+  await userEvent.type(screen.getByRole("textbox"), "One?{Enter}");
+  await act(async () => { send("Two?"); });
+  expect(s.fetch).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("textbox")).toHaveValue("Two?");
 });
 
 test("a spent budget is said in plain words", async () => {

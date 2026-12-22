@@ -25,12 +25,12 @@ DEFAULTS = {
     "monthly_usd": 40.0,
     "max_question": 500,           # characters
     "max_history": 6,              # earlier turns (question or answer) sent back
-    "max_history_chars": 1200,     # of each of them
+    "max_history_bytes": 1200,     # of each of them
     "max_rounds": 5,               # calls to the model for one question
     "max_tokens": 4000,            # output of one call, thinking included
     "max_streams": 4,              # questions answered at the same time
     "per_minute": 4,               # questions of one address
-    "per_day": 30,
+    "per_day": 10,                 # and never more than a tenth of the daily budget (service.ADDRESS_SHARE)
     "insights": True,              # daily brief and incident analysis
     "insights_per_day": 3,         # incident analyses at most
     "brief_hour": 7,               # local hour from which the daily brief is written
@@ -70,4 +70,4 @@ def client(key=None):
         import anthropic
     except ImportError:
         raise ValueError("the anthropic package is missing: pip install 'meshinsight[assistant]'") from None
-    return anthropic.Anthropic(api_key=key, timeout=60.0, max_retries=1)
+    return anthropic.Anthropic(api_key=key, timeout=60.0, max_retries=0)     # a silent second attempt would not be in the budget

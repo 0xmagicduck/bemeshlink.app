@@ -335,6 +335,11 @@ class RateLimiter:
             self._hits[client] = (start, count + 1)
             return 0
 
+    def sweep(self, now):
+        """Forget the addresses whose minute is over."""
+        with self._lock:
+            self._hits = {client: hit for client, hit in self._hits.items() if now - hit[0] < 60}
+
 
 def _integer(values, key, default, minimum, maximum):
     value = values.get(key, default)

@@ -13,6 +13,7 @@ export const MAX_QUESTION = 500;
 const HISTORY = 6;
 
 let turns: Turn[] = [];
+let draft = "";      // the question being written; one that got no answer comes back here
 let abort: AbortController | null = null;
 const listeners = new Set<() => void>();
 const change = (next: Turn[]) => { turns = next; for (const fn of listeners) fn(); };
@@ -35,18 +36,21 @@ function apply(turn: Turn, event: string, data: any): Turn {
   return event === "error" ? { ...turn, state: "error", code: data.code } : turn;
 }
 
+export const setDraft = (text: string) => { draft = text; change(turns); };
+
 const RUNNING = (t?: Turn) => t?.state === "waiting" || t?.state === "writing";
 
 export async function send(text: string) {
   const question = text.trim().slice(0, MAX_QUESTION);
-  if (!question || RUNNING(turns.at(-1))) return;
+  if (!question) return;
+  if (RUNNING(turns.at(-1))) return setDraft(question);
   const history = turns.filter((t) => t.state === "done").flatMap((t) => [{ role: "user", text: t.question }, { role: "assistant", text: t.answer }]).slice(-HISTORY);
   const mine = abort = new AbortController();
   let turn: Turn = { question, answer: "", state: "waiting", tools: [], sources: [] };
   const index = turns.length;
   change([...turns, turn]);
   // nothing more once stopped, or once a new conversation has begun
-  const set = (next: Turn) => { turn = next; if (abort === mine) change([...turns.slice(0, index), turn]); };
+  const set = (next: Turn) => { turn = next; if (abort !== mine) return; if (turn.state === "error") draft ||= question; change([...turns.slice(0, index), turn]); };
   try {
     const response = await fetch("api/v1/ask", { method: "POST", signal: mine.signal, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, lang: language(), history }) });
@@ -80,9 +84,11 @@ export function stop() {
 export function reset() {
   abort?.abort();
   abort = null;
+  draft = "";
   change([]);
 }
 
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 export const useTurns = () => useSyncExternalStore(subscribe, () => turns);
+export const useDraft = () => useSyncExternalStore(subscribe, () => draft);
 export const running = RUNNING;

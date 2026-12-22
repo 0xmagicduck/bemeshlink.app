@@ -124,7 +124,7 @@ def run(snapshot, conf, store, client, out, docs=None, only=None, reps=1, yes=Fa
                 except Refused as exc:
                     failed, verdict = [exc.code], exc.code
                 except Exception as exc:
-                    if getattr(exc, "status_code", None) in (429, 500, 529) and attempt < 2:
+                    if (models.overloaded(exc) or getattr(exc, "status_code", None) == 500) and attempt < 2:
                         time.sleep(2 ** attempt * 5 + random.random() * 5)
                         continue
                     failed, verdict = [type(exc).__name__], "error"

@@ -19,13 +19,20 @@ from os import environ
 from pathlib import Path
 from threading import Lock
 
-from ..render import LANGUAGES, PRIVACY_PAGES, WEB
+from ..config import DEFAULT_CONFIG
+from ..render import LANGUAGES, PRIVACY_PAGES, WEB, privacy_values
 from .tools import fold
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CHUNK = 480         # characters: about the 128 tokens the embedding model reads
 ALL = ("fr", "nl", "en")
 WEIGHT = {"changelog": 0.5, "api": 0.8}      # seldom what the reader asks
+FRENCH_ONLY = {"readme": 0.6}                # for a reader of another language
+REPOSITORY = "https://github.com/0xmagicduck/bemeshlink.app/blob/main/"
+# Dutch writes as one word what the texts say in two, or in English (the method has no Dutch version)
+DUTCH = {"gezondheidsscore": "score health", "netwerkscore": "score health", "dekkingskaart": "dekking kaart coverage map", "berekend": "computed",
+         "berekening": "computed", "betrouwbaarheid": "reliability", "veerkracht": "resilience", "dekking": "coverage", "uitgevallen": "down",
+         "bereik": "range coverage", "verkeer": "traffic", "stilte": "silence"}
 
 
 def _split(text):
@@ -50,7 +57,12 @@ def _chunks(source, title, text, href, langs):
              "hash": sha256(f"{title}\n{piece}".encode()).hexdigest()} for piece in _split(text)]
 
 
-def _markdown(source, path, href=""):
+def _anchor(title):
+    """The anchor GitHub gives a heading."""
+    return "#" + re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
+
+
+def _markdown(source, path):
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
@@ -60,12 +72,13 @@ def _markdown(source, path, href=""):
     for part in re.split(r"^(?=#{1,4} )", text, flags=re.M):
         head, _, body = part.partition("\n")
         if head.startswith("#") and body.strip():
-            out += _chunks(source, head.lstrip("# ").replace("`", ""), re.sub(r"[*`|]|^#+ ", " ", body, flags=re.M), href, ALL)
+            out += _chunks(source, head.lstrip("# ").replace("`", ""), re.sub(r"[*`|]|^#+ ", " ", body, flags=re.M),
+                           REPOSITORY + path.name + _anchor(head.lstrip("#")), ALL)
     return out
 
 
 def _strip(fragment):
-    fragment = re.sub(r"</(?:p|li|dd|dt|h\d|ul|dl)>", "\n", re.sub(r"\{\{\w+\}\}", "…", fragment))
+    fragment = re.sub(r"</(?:p|li|dd|dt|h\d|ul|dl)>", "\n", fragment)
     return html.unescape(re.sub(r"<[^>]+>", "", fragment))
 
 
@@ -80,11 +93,11 @@ def _html(source, page, href, langs):
     return out
 
 
-def corpus():
+def corpus(cfg=None):
+    """Every passage; the privacy page is read as this site publishes it, with the periods and contacts of ``cfg``."""
     def read(name):
         return (WEB / name).read_text(encoding="utf-8")
     out = _html("method", read("method.fr.html"), "#method", ("fr",)) + _html("method", read("method.en.html"), "#method", ("en", "nl"))
-    notice = json.loads(read("privacy-assistant.json"))
     pages = json.loads(Path(__file__).with_name("pages.json").read_text(encoding="utf-8"))
     for lang in LANGUAGES:
         words = {} if lang == "en" else json.loads(read(f"{lang}.json"))
@@ -96,7 +109,8 @@ def corpus():
             out += _chunks("join", tr(title), " ".join(map(tr, texts)), "#join", (lang,))
         out += _chunks("join", tr("Radio settings used in the region"), f"{pages['radio']}.", "#join", (lang,))
         out += _chunks("join", tr("#BEmesh repeater settings"), " · ".join(pages["commands"]), "#join", (lang,))
-        out += _html("privacy", read(f"privacy.{lang}.html") + notice[lang]["assistant"], PRIVACY_PAGES[lang], (lang,))
+        values = privacy_values(lang, cfg or DEFAULT_CONFIG)
+        out += _html("privacy", re.sub(r"\{\{(\w+)\}\}", lambda m, values=values: values[m[1]], read(f"privacy.{lang}.html")), PRIVACY_PAGES[lang], (lang,))
     from ..api import openapi
     french = json.loads(read("api.fr.json"))
     for path, methods in openapi()["paths"].items():
@@ -137,8 +151,8 @@ class Embedder:
 
 
 class Docs:
-    def __init__(self, chunks=None):
-        self.chunks = corpus() if chunks is None else chunks
+    def __init__(self, chunks=None, cfg=None):
+        self.chunks = corpus(cfg) if chunks is None else chunks
         counts = [Counter(words(c["title"] + " " + c["title"] + " " + c["text"])) for c in self.chunks]
         self.lengths = [sum(c.values()) for c in counts]
         self.mean = sum(self.lengths) / max(1, len(counts))
@@ -182,6 +196,9 @@ class Docs:
         return dict(enumerate((self.matrix @ numpy.frombuffer(vector, dtype="f")).tolist()))
 
     def search(self, query, lang="en", limit=5):
+        """The best passages; ``match`` is how well the words of one match, against the best of them."""
+        if lang == "nl":
+            query += "".join(" " + DUTCH[w] for w in re.findall(r"\w+", query.casefold()) if w in DUTCH)
         rankings = [self._bm25(query)]
         if self.embed is not None:
             try:
@@ -192,5 +209,8 @@ class Docs:
         for scores in rankings:
             allowed = [i for i in scores if lang in self.chunks[i]["langs"] and scores[i] > 0]
             for rank, i in enumerate(sorted(allowed, key=lambda i: (-scores[i], i))[:40]):
-                merged[i] += WEIGHT.get(self.chunks[i]["source"], 1.0) / (20 + rank)
-        return [self.chunks[i] for i, _ in sorted(merged.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
+                source = self.chunks[i]["source"]
+                merged[i] += WEIGHT.get(source, 1.0 if lang == "fr" else FRENCH_ONLY.get(source, 1.0)) / (20 + rank)
+        found = [i for i, _ in sorted(merged.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
+        best = max((rankings[0][i] for i in found), default=0) or 1.0
+        return [{**self.chunks[i], "match": rankings[0][i] / best} for i in found]

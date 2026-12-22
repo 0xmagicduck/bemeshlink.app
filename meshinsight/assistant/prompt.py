@@ -49,7 +49,7 @@ Home/Overview (state, score, findings), Regions (score per region and province),
 - Observer: a receiver that forwards every packet it hears to the internet. All measurements come from them; an area with few observers is less well known.
 - Advert: signed announcement of a node's name, position and key. Flood: a message without a known route, relayed once by every repeater that hears it. Hop: one jump between two radios.
 - Path hash: the 1, 2 or 3 byte address of each repeater a message went through. With 1 byte many repeaters share one, so routes are ambiguous; the community recommends 2 bytes.
-- States: up (relays at its usual pace); uncertain (quieter than usual, often temporary); likely down (silent much longer than its usual gaps while observers still hear other traffic); down (a failure is almost certain); idle (adverts only); retired (nothing for 72 h or more, no longer counted).
+- States: up (relays at its usual pace); uncertain (quieter than usual, often temporary); likely down (silent much longer than its usual gaps while observers still hear other traffic); down (a failure is almost certain); idle (adverts only); retired (no recent packet and no usable history of the last 30 days, no longer counted; a repeater silent for several days is still listed as down).
 - In service: repeaters that are not retired. P(alive): probability that a repeater works now. The silence of a repeater is judged against its own rhythm and only while the observers that usually hear it are themselves working.
 - Importance (0 to 1): how much the network relies on a repeater (its place on routes, traffic, nodes it alone connects).
 - Single point of failure: a repeater that alone links other nodes to the network.

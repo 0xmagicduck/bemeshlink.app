@@ -2,7 +2,8 @@
 
 ``assistant.model`` = "opus-latest" follows the Models API: once a day the newest model of the
 claude-opus family is read. It is adopted between two questions, and rolled back to the last model
-that worked when it rejects our requests; adoption is tried again a day later.
+that worked when it rejects our requests; adoption is tried again a day later. A pinned model is read too:
+what it accepts is never assumed.
 """
 from __future__ import annotations
 
@@ -14,16 +15,19 @@ LATEST = "opus-latest"
 START = "claude-opus-5-5"       # until the model list has been read once
 FAMILY = "claude-opus-"
 REFRESH = 86400
+TRIAL = 7 * 86400               # how long a model that has worked can still be taken back
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 # USD per million tokens (platform.claude.com, December 2026)
 _OPUS_5 = {"input": 5.0, "output": 25.0, "cache_read": 0.5, "write_5m": 6.25, "write_1h": 10.0}
 PRICES = {
+    "claude-opus-5-6": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "write_5m": 5.0, "write_1h": 8.0},
     "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "write_5m": 5.0, "write_1h": 8.0},
     "claude-opus-5": _OPUS_5,
     "claude-opus-4-8": _OPUS_5,
 }
 # a newer Opus whose price is not known yet is counted at the highest price an Opus ever had
+FALLBACKS = ("claude-opus-5-6", "claude-opus-5-5", "claude-opus-5")    # take the "fallbacks" parameter, if the Models API does not say
 PRUDENT = {"input": 15.0, "output": 75.0, "cache_read": 1.5, "write_5m": 18.75, "write_1h": 30.0}
 
 
@@ -53,6 +57,28 @@ def bill(usage, model, conf, factor=1.0):
         name = getattr(part, "model", None) or model
         entries.append({"model": name, **tokens, "usd": _cost(tokens, name, conf, factor)})
     return entries
+
+
+def unknown_bill(model, usd):
+    """A call that broke without telling its cost counts for all that was held for it."""
+    return [{"model": model, "input": 0, "output": 0, "write_5m": 0, "write_1h": 0, "cache_read": 0, "usd": usd}]
+
+
+def refused(exc):
+    """Whether an error proves that the API ran nothing: it answered with an error, or was never reached."""
+    return ((getattr(exc, "status_code", None) or 0) >= 400 or overloaded(exc)
+            or type(exc.__cause__).__name__ in ("ConnectError", "ConnectTimeout"))
+
+
+def overloaded(exc):
+    """Too many requests, also when the API says it inside a stream already opened with a status 200."""
+    return getattr(exc, "status_code", None) in (429, 529) or getattr(exc, "type", None) in ("overloaded_error", "rate_limit_error")
+
+
+def what(exc):
+    """An API error for the log and the owner; never its message, which could quote a visitor's question."""
+    return " ".join(str(part) for part in (type(exc).__name__, getattr(exc, "type", None), getattr(exc, "status_code", None),
+                                           getattr(exc, "request_id", None)) if part)
 
 
 def estimate_tokens(text):
@@ -85,7 +111,7 @@ def describe(info):
             "schema": _supported(caps, "structured_outputs") is not False,
             "batch": _supported(caps, "batch") is not False,
             "max_tokens": getattr(info, "max_tokens", None),
-            "fallbacks": bool(targets) if targets is not None else info.id in ("claude-opus-5-5", "claude-opus-5")}
+            "fallbacks": bool(targets) if targets is not None else info.id in FALLBACKS}
 
 
 START_INFO = {"id": START, "name": "Claude Opus 5.5", "effort": ["low", "medium", "high"], "schema": True, "batch": True,
@@ -112,7 +138,8 @@ def _log(message):
 
 
 class Resolver:
-    """The model of the next question. State "model": {model, good, checked, rejected: {id: {until, tries, error}}}."""
+    """The model of the next question. State "model": {model, good, previous, promoted, checked,
+    rejected: {id: {until, tries, error}}}; state "pinned": {info, until}."""
 
     def __init__(self, client, store, conf):
         self.client, self.store, self.conf, self.lock = client, store, conf, Lock()
@@ -122,12 +149,10 @@ class Resolver:
 
     def current(self, now=None):
         now = time.time() if now is None else now
-        pinned = self.conf["model"]
         with self.lock:
+            if self.conf["model"] != LATEST:
+                return self._pinned(self.conf["model"], now)
             state = self._state()
-            if pinned != LATEST:
-                known = state["model"] if state["model"]["id"] == pinned else START_INFO
-                return {**known, "id": pinned, "name": known["name"] if known["id"] == pinned else pinned}
             if now - state["checked"] < REFRESH:
                 return state["model"]
             state["checked"] = now
@@ -135,7 +160,7 @@ class Resolver:
                 found = self._newest(state, now)
             except Exception as exc:    # the list is a convenience: whatever fails, the last known model answers
                 state["checked"] = now - REFRESH + 900      # and it is read again in a quarter of an hour
-                _log(f"model list unavailable ({type(exc).__name__}), staying on {state['model']['id']}")
+                _log(f"model list unavailable ({what(exc)}), staying on {state['model']['id']}")
             else:
                 if found and found["id"] != state["model"]["id"]:
                     _log(f"adopting {found['id']} after {state['model']['id']}")
@@ -147,18 +172,32 @@ class Resolver:
             self.store.put("model", state)
             return state["model"]
 
+    def _pinned(self, name, now):
+        known = self.store.get("pinned")
+        if not known or known["info"]["id"] != name or known["until"] <= now:
+            try:
+                info, until = {**describe(self.client.beta.models.retrieve(name, betas=[FALLBACK_BETA])), "id": name}, now + REFRESH
+            except Exception as exc:
+                info, until = {**START_INFO, "id": name, "name": name, "fallbacks": name in FALLBACKS}, now + 900
+                _log(f"capabilities of {name} unavailable ({what(exc)})")
+            known = {"info": info, "until": until}
+            self.store.put("pinned", known)
+        return known["info"]
+
     def _newest(self, state, now):
         opus = [m for m in self.client.beta.models.list(betas=[FALLBACK_BETA])
                 if m.id.startswith(FAMILY) and getattr(m, "lifecycle", "active") != "retired"
                 and state["rejected"].get(m.id, {}).get("until", 0) <= now]
         return describe(max(opus, key=lambda m: m.created_at)) if opus else None
 
-    def worked(self, info):
+    def worked(self, info, now=None):
+        """The model answered a question with tools from end to end: every shape of our requests passed."""
+        now = time.time() if now is None else now
         with self.lock:
             state = self._state()
             if state["good"]["id"] == info["id"] or self.conf["model"] != LATEST:
                 return
-            state["good"] = info
+            state.update(previous=state["good"], promoted=now, good=info)
             state["rejected"].pop(info["id"], None)
             self.store.put("model", state)
 
@@ -167,12 +206,16 @@ class Resolver:
         now = time.time() if now is None else now
         with self.lock:
             state = self._state()
-            if self.conf["model"] != LATEST or state["good"]["id"] == info["id"]:
+            if self.conf["model"] != LATEST:
                 return None
+            if state["good"]["id"] == info["id"]:
+                if not state.get("previous") or now - state["promoted"] > TRIAL:
+                    return None
+                state.update(good=state["previous"], previous=None)
             tries = state["rejected"].get(info["id"], {}).get("tries", 0) + 1
-            state["rejected"][info["id"]] = {"until": now + REFRESH, "tries": tries, "error": str(error)[:300], "at": now}
+            state["rejected"][info["id"]] = {"until": now + REFRESH, "tries": tries, "error": what(error), "at": now}
             state["model"] = state["good"]
             state["checked"] = now
             self.store.put("model", state)
-            _log(f"{info['id']} rejected our request, back to {state['good']['id']}, next try in 24 h: {str(error)[:300]}")
+            _log(f"{info['id']} rejected our request, back to {state['good']['id']}, next try in 24 h: {what(error)}")
             return state["good"]

@@ -33,6 +33,8 @@ def status(store, conf, now):
 def main(args, cfg):
     conf = settings(cfg)
     if args.action == "insights":
+        if not args.report.exists():
+            raise ValueError(f"no report at {args.report}")
         items = insights.run(Snapshot(args.report), args.assistant_db, args.report.parent, cfg)
         print("AI insights are off" if items is None else f"AI insights published: {', '.join(items) or 'none'}")
         return
@@ -42,9 +44,18 @@ def main(args, cfg):
     elif args.action in ("pause", "resume"):
         store.put("paused", args.action == "pause")
         print("The assistant answers nothing until 'assistant resume'" if args.action == "pause" else "The assistant answers again")
+        if args.action == "pause":      # the texts already on the page go too, and do not come back
+            state, published = store.get("insights"), args.report.parent / insights.FILE
+            if state:
+                store.put("insights", {**state, "items": {}})
+            if published.exists():
+                insights.publish(published, {"schema": 1, "items": {}})
+                print(f"{published} emptied")
+            else:
+                print(f"No {published}: give the site's --report, or the AI texts stay on the page until the next analysis")
     elif args.action == "index":
         from .docs import Docs, Embedder
-        docs = Docs()
+        docs = Docs(cfg=cfg)
         try:
             embedder = Embedder(conf["embedder"], download=args.download)
         except ImportError:
@@ -53,7 +64,7 @@ def main(args, cfg):
     else:
         from . import evals
         from .docs import Docs, Embedder
-        docs = Docs()
+        docs = Docs(cfg=cfg)
         try:
             docs.index(store, Embedder(conf["embedder"], download=args.download))
         except Exception as exc:

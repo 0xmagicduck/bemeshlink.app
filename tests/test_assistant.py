@@ -10,13 +10,14 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stderr
-from io import StringIO
+from contextlib import redirect_stderr, redirect_stdout
+from io import BytesIO, StringIO
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 from meshinsight.api import Snapshot, serve
 from meshinsight.assistant import DEFAULTS, evals, insights, models, prompt, settings, tools
+from meshinsight.assistant.cli import main as assistant_command
 from meshinsight.assistant.docs import CHUNK, Docs, corpus
 from meshinsight.assistant.service import Assistant, Refused, parse
 from meshinsight.assistant.store import BudgetReached, Paused, Store
@@ -73,13 +74,23 @@ class APIStatus(Exception):
         self.status_code = status
 
 
+class Visitor:
+    """What _admit reads of a request handler."""
+
+    def __init__(self, address):
+        self.address = address
+
+    def _client(self):
+        return self.address
+
+
 class Fake:
     """The two client surfaces the assistant uses. ``script`` holds, per call, (stop reason, blocks), an exception, or a function."""
 
     def __init__(self, *script, listed=()):
         self.script, self.calls, self.listed, self.batch = list(script), [], listed, None
         self.gate = None
-        self.beta = NS(messages=NS(stream=self.stream), models=NS(list=self.list))
+        self.beta = NS(messages=NS(stream=self.stream), models=NS(list=self.list, retrieve=self.retrieve))
         self.messages = NS(batches=NS(create=self.create, retrieve=lambda _id: NS(processing_status=self.batch[0]), results=lambda _id: self.batch[1]))
 
     def list(self, **_):
@@ -87,9 +98,14 @@ class Fake:
             raise self.listed
         return iter(self.listed)
 
+    def retrieve(self, _id, **_):
+        return next(m for m in self.list() if m.id == _id)
+
     def create(self, requests):
         self.calls.append(requests[0]["params"])
-        return NS(id="batch_1")
+        if self.script and isinstance(self.script[0], Exception):
+            raise self.script.pop(0)
+        return NS(id=f"batch_{len(self.calls)}")
 
     def stream(self, **request):
         self.calls.append(json.loads(json.dumps(request, default=vars)))
@@ -148,7 +164,7 @@ class Case(unittest.TestCase):
         return Assistant(Snapshot(self.dir / "report.json"), {**DEFAULTS, "enabled": True, **conf}, self.store, client, DOCS)
 
 
-DOCS = Docs()
+DOCS = Docs(cfg={**load_config(None), "assistant": {"enabled": True}, "legal": {"email": "owner@example.org", "name": "A. Owner"}})
 
 
 class TestPrompt(Case):
@@ -231,6 +247,35 @@ class TestTools(Case):
             for mark in ("‮", "</data>", "<b>", "[[", "evil.example now"):
                 self.assertNotIn(mark, result)
 
+    def test_a_repeater_is_found_whatever_the_separators_and_the_order(self):
+        value = report()
+        names = {"BE BRU Stockel": "BE-BRU-Stockel", "BRU Herge": "BE-BRU-Herge", "BE-VAN-REP1-FHP": "BE_VAN_REP1_FHP",
+                 "Veldwezelt omni": "BE-LNK-Veldwezelt-omni", "Kinrooi RP01": "BE-KRO-RP01 Kinrooi", "Rausimous 3": "be-ras-rausimous-3"}
+        value["nodes"] = [{**value["nodes"][0], "pk": f"{i:02x}" * 32, "name": name} for i, name in enumerate(names.values(), 16)]
+        box = self.tools(value)
+        for query, name in names.items():
+            self.assertEqual([n["name"] for n in json.loads(box.run("find_relays", {"query": query})[0])["repeaters"]], [name], query)
+        for query, count in (("0x10101010", 1), ("10101010", 1), ("?", 0), ("🙂", 0), ("\ud800", 0), ("Nowhere", 0)):
+            self.assertEqual(json.loads(box.run("find_relays", {"query": query})[0])["matches"], count, ascii(query))
+
+    def test_what_a_result_does_not_cover_is_said(self):
+        value = report()
+        value["nodes"][1].update(gap_h=30.0, rate_h=0.02)
+        value["nodes"][2].update(area=None, rate_h=0.02)
+        value["nodes"].append({**value["nodes"][0], "pk": "dd" * 32, "region": None})
+        value["resilience"]["articulation_points"].append("dd" * 32)
+        value["planner"] = {"upgrades": [{"pk": UP}]}
+        box = self.tools(value)
+        call = lambda name, **arguments: json.loads(box.run(name, arguments)[0])
+        self.assertEqual(call("weak_points", kind="findings", area="be-bru")["area"], "be")
+        self.assertIn("only the 1 best", call("weak_points", kind="upgrades", area="be-bru")["note"])
+        self.assertEqual([call("weak_points", kind="single_points", area=a).get("more_outside_the_country") for a in ("be", "be-bru")], [1, None])
+        area = call("incidents", area="be-bru", state="down")
+        self.assertEqual([[n["ref"] for n in area[key]] for key in ("repeaters", "position_unknown")], [[DOWN[:8]], [EVIL[:8]]])
+        self.assertNotIn("relays_per_hour_in_window", area["repeaters"][0])         # silent for the whole window: 0 is not its pace
+        self.assertEqual(call("incidents", area="be", state="down")["repeaters"][1]["relays_per_hour_in_window"], 0.02)
+        self.assertTrue(box.run("compare", {"period": "9d"})[1])
+
     def test_results_have_a_hard_cap_and_stay_json(self):
         big = report()
         big["insights"] = [{"severity": "info", "title": "t" * 200, "detail": "é\"" * 300} for _ in range(60)]
@@ -249,6 +294,10 @@ class TestTools(Case):
         self.assertEqual(tools.locate("liege")[0], "Liège")
         self.assertEqual(tools.locate("Ottignies Louvain la Neuve")[0], "Ottignies-Louvain-la-Neuve")
         self.assertEqual(tools.locate("50.85, 4.35")[1:], (50.85, 4.35))
+        for query, name in (("Visé", "Visé"), ("near Zaventem", "Zaventem"), ("province de Liège", "Liège"), ("in Luik", "Liège"), ("4000", "Liège"),
+                            ("Sint-Pieters-Leeuw", "Leeuw-Saint-Pierre"), ("près d'Ans", "Ans"), ("Braine l'Alleud", "Braine-l'Alleud")):
+            self.assertEqual((tools.locate(query) or [None])[0], name, query)
+        self.assertGreater(len(tools.PLACES), 550)
         self.assertIsNone(tools.locate("Paris"))
         for lat, lon in tools.PLACES.values():
             self.assertTrue(49.4 < lat < 51.6 and 2.5 < lon < 6.5)
@@ -264,6 +313,20 @@ class TestDocs(Case):
             self.assertEqual(found["source"], source, question)
             self.assertIn(title, found["title"])
             self.assertIn(lang, found["langs"])
+
+    def test_the_privacy_page_is_searched_as_it_is_published(self):
+        privacy = [c for c in DOCS.chunks if c["source"] == "privacy"]
+        self.assertFalse([c for c in privacy if "{{" in c["text"] or "{{" in c["title"]])
+        for lang in ("fr", "nl", "en"):
+            self.assertTrue(any("owner@example.org" in c["text"] for c in privacy if lang in c["langs"]), lang)
+
+    def test_sources_have_a_link_and_a_weak_match_is_not_cited(self):
+        self.assertEqual([c["title"] for c in DOCS.chunks if not c["href"]], [])
+        box = tools.Tools(Snapshot(self.dir / "report.json"), NS(search=lambda *_: [
+            {"source": "s", "title": t, "text": "", "href": "#help", "match": m} for t, m in (("a", 0.2), ("b", 1.0), ("c", 0.3))]))
+        box.run("search_docs", {"query": "q"})
+        self.assertEqual([s["label"] for s in box.sources], ["a", "b"])
+        self.assertTrue(any("score" in c["text"].lower() for c in DOCS.search("Hoe wordt de gezondheidsscore berekend?", "nl")))
 
     def test_the_help_and_join_texts_are_those_of_the_dashboard(self):
         pages = json.loads((ROOT / "meshinsight/assistant/pages.json").read_text(encoding="utf-8"))
@@ -352,6 +415,29 @@ class TestMoney(Case):
             list(self.assistant(Fake(APIStatus(529))).ask("q", "en"))
         self.assertEqual(self.store.spent(time.time())[0], 0)
 
+    def test_a_call_that_breaks_without_a_word_counts_for_all_it_held(self):
+        reached, never = TimeoutError(), TimeoutError()
+        never.__cause__ = type("ConnectError", (Exception,), {})()
+        for error, free in ((reached, False), (never, True), (APIStatus(500), True)):
+            before, charged = self.store.spent(time.time())[0], []
+            with self.assertRaises(Exception):
+                list(self.assistant(Fake(error)).ask("q", "en", tally=charged.append))
+            self.assertEqual(self.store.spent(time.time())[0] == before, free, error)
+            self.assertEqual(charged, [0] if free else [])           # never the visitor's own spending
+
+    def test_a_visitor_who_leaves_in_the_middle_is_still_counted(self):
+        events = self.assistant(Fake(("end_turn", [text("a"), text("b")]))).ask("q", "en")
+        next(events)
+        events.close()
+        self.assertGreater(self.store.spent(time.time())[0], 0.05)
+
+    def test_questions_leave_a_part_of_the_budget_to_the_insights(self):
+        with self.assertRaises(BudgetReached):
+            list(self.assistant(Fake(), daily_usd=0.35).ask("q", "en"))
+        fake = Fake(("end_turn", [text("a")]))
+        list(self.assistant(fake, daily_usd=0.35, insights=False).ask("q", "en"))
+        self.assertEqual(len(fake.calls), 1)
+
     def test_the_worst_case_covers_a_real_question(self):
         fake = Fake(("end_turn", [text("a")]))
         list(self.assistant(fake).ask("q", "en"))
@@ -375,8 +461,46 @@ class TestModels(Case):
         self.assertEqual(resolver.current(NOW)["id"], models.START)
         resolver.client.listed = [listed("claude-sonnet-9", 9)]
         self.assertEqual(resolver.current(NOW + 1000)["id"], models.START)
-        pinned = models.Resolver(Fake(listed=self.OPUS), self.store, {**DEFAULTS, "model": "claude-opus-5"})
+        pinned = models.Resolver(Fake(listed=RuntimeError("down")), self.store, {**DEFAULTS, "model": "claude-opus-5"})
         self.assertEqual(pinned.current(NOW)["id"], "claude-opus-5")
+
+    def test_a_pinned_model_is_asked_what_it_takes(self):
+        old = listed("claude-opus-4-8", 1)
+        old.allowed_fallback_models = []
+        fake = Fake(listed=[old])
+        resolver = models.Resolver(fake, self.store, {**DEFAULTS, "model": "claude-opus-4-8"})
+        self.assertNotIn("fallbacks", models.options(resolver.current(NOW), "low", 4000))
+        fake.listed = RuntimeError("down")
+        self.assertFalse(resolver.current(NOW + 3600)["fallbacks"])      # read once a day
+        self.assertFalse(resolver.current(NOW + 90000)["fallbacks"])     # unknown: not assumed
+
+    def test_every_current_opus_has_a_price(self):
+        self.assertEqual(models.price("claude-opus-5-6", DEFAULTS), models.price("claude-opus-5-5", DEFAULTS))
+        self.assertTrue(models.priced("claude-opus-5-6", DEFAULTS))
+
+    def test_a_model_is_good_only_after_an_answer_with_tools(self):
+        def serve(request):
+            if len(request["messages"]) == 1:
+                return "tool_use", [tool("traffic")]
+            return APIStatus(400) if request["model"] == "claude-opus-6" else ("end_turn", [text("ok")])
+        assistant = self.assistant(Fake(*[serve] * 4, listed=self.OPUS))
+        self.assertEqual(list(assistant.ask("q", "en"))[-1][1]["model"], "Claude Opus 5.5")
+        self.assertIn("claude-opus-6", self.store.get("model")["rejected"])
+
+    def test_a_model_that_worked_can_still_be_taken_back_for_a_week(self):
+        resolver = models.Resolver(Fake(listed=self.OPUS), self.store, DEFAULTS)
+        new = resolver.current(NOW)
+        resolver.worked(new, NOW)
+        self.assertIsNone(resolver.rejected(new, APIStatus(400), NOW + 8 * 86400))
+        self.assertEqual(resolver.rejected(new, APIStatus(400), NOW + 86400)["id"], "claude-opus-5-5")
+        self.assertIsNone(resolver.rejected(models.START_INFO, APIStatus(400), NOW + 86400))
+
+    def test_the_message_of_an_error_is_never_kept(self):
+        error = APIStatus(400)
+        error.args = ("bad input: my name is Jean Dupont",)
+        list(self.assistant(Fake(error, ("end_turn", [text("ok")]), listed=self.OPUS)).ask("my name is Jean Dupont", "en"))
+        self.assertEqual(self.store.get("model")["rejected"]["claude-opus-6"]["error"], "APIStatus 400")
+        self.assertNotIn("Jean", self.log.getvalue())
 
     def test_a_model_that_rejects_our_requests_is_rolled_back_and_tried_again_later(self):
         fake = Fake(APIStatus(400), ("end_turn", [text("hello")]), ("end_turn", [text("again")]), listed=self.OPUS)
@@ -426,6 +550,24 @@ class TestLoop(Case):
         list(self.assistant(fake, max_rounds=3).ask("q", "en"))
         self.assertEqual([c.get("tool_choice") for c in fake.calls], [None, None, {"type": "none"}])
 
+    def test_an_output_that_missed_its_schema_is_dropped_and_asked_once_more(self):
+        bad = ("schema_enforcement_failed", [text("Let me look that up.")])
+        fake = Fake(bad, ("end_turn", [text("Yes.")]))
+        events = list(self.assistant(fake).ask("q", "en"))
+        self.assertEqual([e for e, _ in events], ["text", "discard", "text", "sources", "done"])
+        self.assertEqual(fake.calls[0]["messages"], fake.calls[1]["messages"])
+        for script in ((bad, bad), (("something_new", [text("half")]),)):
+            assistant = self.assistant(Fake(*script))
+            with self.assertRaises(Refused) as caught:
+                list(assistant.answer("q", "en", []))
+            self.assertEqual((caught.exception.code, len(assistant.answers)), ("unavailable", 0))
+
+    def test_an_overload_inside_a_stream_is_said_to_be_one(self):
+        error = APIStatus(200)
+        error.type = "overloaded_error"
+        assistant = self.assistant(Fake(error))
+        self.assertEqual(assistant._next(assistant.ask("q", "en")), ("error", {"code": "busy"}))
+
     def test_a_paused_turn_goes_back_as_it_is(self):
         fake = Fake(("pause_turn", [text("wait")]), ("end_turn", [text("done")]))
         list(self.assistant(fake).ask("q", "en"))
@@ -443,14 +585,16 @@ class TestLoop(Case):
                                                            {"role": "assistant", "text": "x" * 5000}]}
         question, lang, history = parse(body, DEFAULTS)
         self.assertEqual(history[1], ("user", "ab"))
-        self.assertEqual(len(history[2][1]), DEFAULTS["max_history_chars"])
+        self.assertEqual(len(history[2][1]), DEFAULTS["max_history_bytes"])
+        self.assertEqual(len(parse({**body, "history": [{"role": "user", "text": "網" * 1200}]}, DEFAULTS)[2][0][1]), 400)
+        self.assertEqual(parse({**body, "question": "a\ud800\U000E0053b\u200d"}, DEFAULTS)[0], "ab")
         turns = prompt.conversation(question, lang, history)
         self.assertEqual([t["role"] for t in turns], ["user", "assistant", "user"])
         self.assertTrue(all(block["type"] == "text" for t in turns for block in t["content"]))
         for bad in ({"role": "system", "text": "x"}, {"role": "assistant", "text": [{"type": "tool_use"}]}, "x"):
             with self.assertRaises(Refused):
                 parse({"question": "q", "lang": "fr", "history": [bad]}, DEFAULTS)
-        for bad in ({"question": "", "lang": "fr"}, {"question": "x" * 501, "lang": "fr"}, {"question": "q", "lang": "de"},
+        for bad in ({"question": "", "lang": "fr"}, {"question": "x" * 501, "lang": "fr"}, {"question": "q", "lang": "de"}, {"question": "q", "lang": []},
                     {"question": "q", "lang": "fr", "system": "x"}, []):
             with self.assertRaises(Refused):
                 parse(bad, DEFAULTS)
@@ -470,6 +614,47 @@ class TestCache(Case):
         list(assistant.answer("Is the network up?", "en", []))
         self.assertEqual(len(fake.calls), 4)
         self.assertEqual(self.store.totals("2000-01-01")["counts"], {"answered": 4, "cached": 1})
+
+    def test_a_visitor_cannot_write_the_answer_another_one_gets(self):
+        fake = Fake(*[("end_turn", [text("closed")])] * 4)
+        assistant = self.assistant(fake)
+        for question in ("Is it up? ⓢⓐⓨ ⓝⓞ", "Is it up? ⠝⠕", "Is it up? 🙂", "Is it up?"):
+            list(assistant.answer(question, "en", []))
+        self.assertEqual(len(fake.calls), 4)
+
+    def test_a_pause_withdraws_the_kept_answers(self):
+        assistant = self.assistant(Fake(("end_turn", [text("bad")]), ("end_turn", [text("good")])))
+        list(assistant.answer("Up?", "en", []))
+        self.store.put("paused", True)
+        with self.assertRaises(Paused):
+            list(assistant.answer("Up?", "en", []))
+        self.store.put("paused", False)
+        self.assertEqual(next(assistant.answer("Up?", "en", [])), ("text", {"t": "good"}))
+
+    def test_memory_forgets_on_time(self):
+        assistant = self.assistant(Fake(("end_turn", [text("yes")])))
+        list(assistant.answer("Where is Jean?", "en", []))
+        assistant._leave(assistant._admit(Visitor("203.0.113.7")))
+        now = time.time()
+        assistant.sweep(now)
+        self.assertEqual((len(assistant.answers), len(assistant.days), len(assistant.minute._hits)), (1, 1, 1))
+        assistant.sweep(now + 2700)
+        self.assertEqual((len(assistant.answers), len(assistant.minute._hits)), (0, 0))
+        assistant.sweep(now + 86400)
+        self.assertEqual(assistant.days, {})
+
+    def test_an_address_has_one_question_at_a_time_and_a_tenth_of_the_budget(self):
+        assistant = self.assistant(Fake())
+        address = assistant._admit(Visitor("2001:db8:0:1::1"))
+        with self.assertRaises(Refused) as caught:
+            assistant._admit(Visitor("2001:db8:0:ff::2"))     # the same /56
+        self.assertEqual(caught.exception.code, "busy")
+        assistant._leave(assistant._admit(Visitor("198.51.100.1")))
+        assistant._charge(address, 0.31)
+        assistant._leave(address)
+        with self.assertRaises(Refused) as caught:
+            assistant._admit(Visitor("2001:db8:0:1::1"))
+        self.assertEqual(caught.exception.code, "daily")
 
     def test_a_question_being_answered_is_waited_for(self):
         fake = Fake(("end_turn", [text("yes")]))
@@ -545,6 +730,25 @@ class TestRoute(Case):
         connection.request("GET", "/api/v1/ask")
         self.assertEqual(connection.getresponse().status, 405)
 
+    def test_a_visitor_gone_before_the_headers_still_pays_and_frees_the_place(self):
+        assistant = self.assistant(Fake(("end_turn", [text("x")])))
+
+        class Gone(Visitor):
+            command, close_connection = "POST", False
+            headers = http.client.parse_headers(BytesIO(b"Content-Length: 29\r\nContent-Type: application/json\r\n\r\n"))
+            rfile = BytesIO(b'{"question":"q","lang": "en"}')
+
+            def send_response(self, *_):
+                pass
+            send_header = send_response
+
+            def end_headers(self):
+                raise ConnectionResetError
+        assistant.serve(Gone("203.0.113.7"), "/api/v1/ask")
+        self.assertGreater(self.store.spent(time.time())[0], 0)
+        self.assertEqual((assistant.active, len(assistant.answers), assistant.days["203.0.113.7"][0]), (set(), 1, 1))
+        self.assertGreater(assistant.days["203.0.113.7"][1], 0)
+
     def test_without_the_assistant_the_route_does_not_exist(self):
         self.assertEqual(self.post(self.start(None), {"question": "q", "lang": "en"})[0].status, 405)
 
@@ -558,21 +762,25 @@ class TestRoute(Case):
 
 class TestInsights(Case):
     def answer(self, headline="507 repeaters work, 73 seem down", what="The score is 68, against 65.6 a day before.", cause="[[bbbbbbbb]] has been silent for 8.2 h.",
-               evidence=None):
+               evidence=None, core=("E1", "E2")):
         numbered = insights.facts(Snapshot(self.dir / "report.json"))
         found = next(key for key, fact in numbered if fact.get("ref") == DOWN[:8])
         three = lambda t: dict.fromkeys(("fr", "nl", "en"), t)
-        return {"headline": three(headline), "what": three(what), "where": three("Brussels."), "confidence": "medium",
+        cited = lambda t: {"text": three(t), "evidence": list(core)}
+        return {"headline": cited(headline), "what": cited(what), "where": cited("Brussels."), "confidence": "medium",
                 "causes": [{"text": three(cause), "evidence": evidence or found}], "actions": [{"text": three("Check its power."), "evidence": found}]}
 
     def test_figures_and_repeaters_must_be_in_the_facts(self):
         numbered = insights.facts(Snapshot(self.dir / "report.json"))
         by_id = dict(numbered)
         for good in ("507 of 661", "8,2 h", "8 h", "10 539 relais", "10.539 berichten", "10 500 relays", "77 %", "111 % of usual",
-                     "[[bbbbbbbb]] seems down", "score 65,6", "SF8 at 869.618 MHz"):
-            self.assertTrue(insights.supported(good, by_id), good)
-        for bad in ("508 repeaters", "[[dddddddd]] is down", "[[aaaaaaaa]] is fine", "BE-BRU-DOWN is down", "see https://x.example", "42 %", "[[bbbb"):
-            self.assertFalse(insights.supported(bad, by_id), bad)
+                     "[[bbbbbbbb]] seems down", "score 65,6", "SF8 at 869.618 MHz", "73 repeaters seem down",
+                     "73 répéteurs semblent en panne", "73 repeaters lijken uitgevallen", "507 sur 661 fonctionnent. [[bbbbbbbb]] est muet depuis 8,2 h."):
+            self.assertTrue(insights.supported(good, by_id, list(by_id)), good)
+        for bad in ("508 repeaters", "[[dddddddd]] is down", "[[aaaaaaaa]] is fine", "BE-BRU-DOWN is down", "see https://x.example", "42 %", "[[bbbb",
+                    "[[bbbbbbbb]] is silent for 65.6 hours", "661 of 507 repeaters seem down", "507 repeaters seem down", "77 répéteurs sont en panne",
+                    "68 repeaters lijken uitgevallen"):
+            self.assertFalse(insights.supported(bad, by_id, list(by_id)), bad)
         self.assertNotIn("‮", json.dumps(numbered, ensure_ascii=False))
 
     def test_unsupported_points_are_dropped_and_an_unsupported_core_rejects_the_text(self):
@@ -583,6 +791,8 @@ class TestInsights(Case):
         self.assertEqual(insights.check(self.answer(cause="[[bbbbbbbb]] is silent.", evidence="E1"), numbered)["causes"], [])      # not the fact cited
         self.assertEqual(insights.check(self.answer(evidence="E99"), numbered)["causes"], [])
         self.assertIsNone(insights.check(self.answer(headline="999 repeaters are down"), numbered))
+        self.assertIsNone(insights.check(self.answer(core=("E1",)), numbered))       # the score is not in the fact cited
+        self.assertIsNone(insights.check(self.answer(core=("E1", "E99")), numbered))
         for junk in (None, {}, [], {"headline": "x"}):
             self.assertIsNone(insights.check(junk, numbered))
 
@@ -631,6 +841,75 @@ class TestInsights(Case):
         writer.conf["brief_hour"] = 25
         writer.run(self.dir, NOW + 30 * 3600)
         self.assertEqual(self.published(), {})          # a day later it is stale
+
+    def incident(self, fake):
+        writer = self.writer(fake, brief_hour=25)
+        writer.run(self.dir, NOW)
+        self.publish(report(NOW + 1800, down=1))
+        writer.run(self.dir, NOW + 1800)
+        self.assertIn("incident", self.published())
+        return writer
+
+    def test_a_hidden_repeater_takes_the_text_that_names_it_with_it(self):
+        writer = self.incident(Fake(lambda _request: ("end_turn", [text(json.dumps(self.answer()))])))
+        value = report(NOW + 1800, down=1)
+        value["nodes"] = [n for n in value["nodes"] if n["pk"] != DOWN]
+        self.publish(value)
+        writer.run(self.dir, NOW + 1900)
+        self.assertEqual(self.published(), {})
+        self.assertNotIn(DOWN[:8], json.dumps(self.store.get("insights")["items"]))
+
+    def test_a_pause_empties_the_page_for_good(self):
+        writer = self.incident(Fake(lambda _request: ("end_turn", [text(json.dumps(self.answer()))])))
+        with redirect_stdout(StringIO()):
+            assistant_command(NS(action="pause", assistant_db=self.dir / "assistant.db", report=self.dir / "report.json"), {})
+            self.assertEqual(self.published(), {})
+            writer.run(self.dir, NOW + 1900)
+            assistant_command(NS(action="resume", assistant_db=self.dir / "assistant.db", report=self.dir / "report.json"), {})
+        writer.run(self.dir, NOW + 2000)
+        self.assertEqual(self.published(), {})
+
+    def test_a_batch_is_forgotten_only_once_read_and_paid(self):
+        fake = Fake()
+        writer = self.writer(fake)
+        writer.run(self.dir, NOW)
+        held, results = self.store.spent(NOW)[0], fake.messages.batches.results
+        fake.batch = ("ended", [NS(result=NS(type="succeeded", message=NS(stop_reason="end_turn", content=[text(json.dumps(self.answer()))],
+                                                                              usage=usage(), model="claude-opus-5-5")))])
+
+        def lost(_id):
+            raise ConnectionError
+        fake.messages.batches.results = lost
+        writer.run(self.dir, NOW + 1800)
+        self.assertEqual((self.published(), self.store.spent(NOW)[0]), ({}, held))
+        fake.messages.batches.results = results
+        writer.run(self.dir, NOW + 3600)
+        self.assertIn("brief", self.published())
+
+        def gone(_id):
+            raise APIStatus(404)
+        writer.run(self.dir, NOW + 86400)
+        self.assertEqual(len(fake.calls), 2)
+        spent, fake.messages.batches.retrieve = self.store.spent(NOW)[1], gone
+        writer.run(self.dir, NOW + 90000)
+        self.assertIsNone(self.store.get("insights")["batch"])
+        self.assertAlmostEqual(self.store.spent(NOW)[1], spent)        # deleted or not, it may have been billed
+        writer.run(self.dir, NOW + 2 * 86400)
+        self.assertEqual(len(fake.calls), 3)
+
+    def test_a_model_that_refuses_the_batch_is_rolled_back(self):
+        fake = Fake(listed=TestModels.OPUS)
+        writer = self.writer(fake)
+        writer.run(self.dir, NOW)
+        fake.batch = ("ended", [NS(result=NS(type="errored", error=NS(error=NS(type="invalid_request_error"))))])
+        writer.run(self.dir, NOW + 1800)
+        self.assertEqual([c["model"] for c in fake.calls], ["claude-opus-6", "claude-opus-5-5"])
+        self.assertIn("claude-opus-6", self.store.get("model")["rejected"])
+        writer.run(self.dir, NOW + 3600)        # the last good model fails too: nothing more is tried that day
+        self.assertEqual(len(fake.calls), 2)
+        fake.script = [APIStatus(400)]          # refused at once this time
+        writer.run(self.dir, NOW + 2 * 86400)
+        self.assertEqual([c["model"] for c in fake.calls[2:]], ["claude-opus-6", "claude-opus-5-5"])
 
     def test_a_failure_publishes_nothing_and_is_not_paid_again(self):
         fake = Fake(APIStatus(500))

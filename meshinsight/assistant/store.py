@@ -83,18 +83,18 @@ class Store:
         with closing(self.connect()) as db, db:
             return self._spent(db, day), self._spent(db, day[:8] + "01")
 
-    def reserve(self, usd, conf, now):
+    def reserve(self, usd, conf, now, share=1.0):
         """Hold the worst cost of a call before making it. The check and the hold are one transaction, so
         parallel questions cannot pass the limit together. A reservation a crash never settled keeps
-        counting until its month ends: the budget errs on the safe side."""
+        counting until its month ends: the budget errs on the safe side. ``share`` of the limits may be used."""
         day, rid = day_of(now), uuid4().hex
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT value FROM state WHERE key='paused'").fetchone()
             if row is not None and json.loads(row[0]):
                 raise Paused
-            if (self._spent(db, day) + usd > conf["daily_usd"]
-                    or self._spent(db, day[:8] + "01") + usd > conf["monthly_usd"]):
+            if (self._spent(db, day) + usd > conf["daily_usd"] * share
+                    or self._spent(db, day[:8] + "01") + usd > conf["monthly_usd"] * share):
                 raise BudgetReached
             db.execute("INSERT INTO reservations(id, day, usd) VALUES (?,?,?)", (rid, day, usd))
         return rid
