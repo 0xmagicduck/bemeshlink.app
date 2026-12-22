@@ -10,6 +10,7 @@ import { DUR, EASE } from "@/design/motion";
 import { StatusLine } from "./StatusLine";
 import { Findings } from "./Findings";
 import { FigureBand } from "./FigureBand";
+import { AiNote } from "@/views/ask/AiNote";
 
 const PLATE = "pointer-events-auto bg-surface lg:border lg:border-ink lg:rounded";
 // the server painted the same text: only a page without that first paint settles in
@@ -42,6 +43,7 @@ export function Home({ report: given }: { report?: Report }) {
         </p>
         <StatusLine summary={s} />
         {s && <Findings problems={s.problems || []} />}
+        <AiNote generated={report.meta.generated} className="mt-5" />
         <div className="mt-5 flex flex-wrap gap-2">
           <Button asChild variant="solid" size="touch"><a href="#map?reach=1">{tr("Can I connect here?")}</a></Button>
           <Button asChild size="touch"><a href="#heard">{tr("Am I heard?")}</a></Button>

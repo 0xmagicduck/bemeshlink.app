@@ -3,8 +3,9 @@
 // Two modes share the URLs: Simple (default) shows plain-language panels, Expert every model; a view
 // that only exists in Expert switches to it, with a notice and a way back.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { HAS_ASK } from "@/lib/page";
 
-export const VIEW_IDS = ["overview", "regions", "map", "repeaters", "join", "heard", "help", "wardrive",
+export const VIEW_IDS = ["overview", "regions", "map", "repeaters", "join", "heard", "ask", "help", "wardrive",
   "packets", "traffic", "observers", "radio", "validation", "planner", "quality"] as const;
 export type ViewId = (typeof VIEW_IDS)[number];
 export type Mode = "simple" | "expert";
@@ -17,7 +18,7 @@ export const surfaceOf = (view: ViewId, mode: Mode) => (view === "overview" && m
 
 type Parsed = { view: ViewId; params: Params; anchor: string | null } | { node: string } | null;
 
-export function parseHash(hash: string, hasAreas = true): Parsed {
+export function parseHash(hash: string, hasAreas = true, hasAsk = HAS_ASK): Parsed {
   const bare = hash.replace(/^#/, "");
   let raw = bare;
   try { raw = decodeURIComponent(bare); } catch { /* a stray % in a shared link: read it as typed */ }
@@ -25,7 +26,7 @@ export function parseHash(hash: string, hasAreas = true): Parsed {
   if (raw.startsWith("node=")) return { node: raw.slice(5) };
   const [path, query = ""] = raw.split("?");
   const named = (ALIASES[path] || path) as ViewId;
-  const known = VIEW_IDS.includes(named) && (named !== "regions" || hasAreas);
+  const known = VIEW_IDS.includes(named) && (named !== "regions" || hasAreas) && (named !== "ask" || hasAsk);
   return { view: known ? named : "overview", params: Object.fromEntries(new URLSearchParams(query)), anchor: path === "method" || path === "signal" ? path : null };
 }
 

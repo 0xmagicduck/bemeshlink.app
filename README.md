@@ -28,7 +28,7 @@ python3 -m http.server -d site 8000        # puis http://localhost:8000
 
 Les tuiles OpenStreetMap exigent une page servie en http(s). Ouverte directement depuis le disque (`file://`), la page fonctionne, mais la carte n'a pas de fond.
 
-Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`) s'installent à la demande, voir `pyproject.toml`. La version courante et l'historique des versions sont dans [CHANGELOG.md](CHANGELOG.md). Le tableau de bord est une application React compilée en une seule page (`frontend/`, voir [CONTRIBUTING.md](CONTRIBUTING.md)), qui embarque son JavaScript, ses styles, ses polices et les données ; MapLibre GL JS et PMTiles (`meshinsight/web/vendor/`) sont servis à côté d'elle. Le fond de carte est un extrait vectoriel Protomaps auto-hébergé (`tiles/belgium.pmtiles`, données OpenStreetMap, construit par `scripts/build_basemap.sh`) ; sans lui, la carte charge les tuiles OpenStreetMap en ligne.
+Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`, `assistant`) s'installent à la demande, voir `pyproject.toml`. La version courante et l'historique des versions sont dans [CHANGELOG.md](CHANGELOG.md). Le tableau de bord est une application React compilée en une seule page (`frontend/`, voir [CONTRIBUTING.md](CONTRIBUTING.md)), qui embarque son JavaScript, ses styles, ses polices et les données ; MapLibre GL JS et PMTiles (`meshinsight/web/vendor/`) sont servis à côté d'elle. Le fond de carte est un extrait vectoriel Protomaps auto-hébergé (`tiles/belgium.pmtiles`, données OpenStreetMap, construit par `scripts/build_basemap.sh`) ; sans lui, la carte charge les tuiles OpenStreetMap en ligne.
 
 ---
 
@@ -598,6 +598,10 @@ Deux pilotes expérimentaux restent éteints tant qu’on ne les allume pas :
 
 - **Observateurs privés** (`privobs.py`, [docs/observateurs-prives.md](docs/observateurs-prives.md)) : un broker MQTT privé alimente une base séparée (`private-ingest`), puis `private-compare` mesure ce que ces observateurs changent face à ON8AR seul, sur des blocs mis de côté.
 - **Scan de rue** (`scan.py`, `scanwork.py`, [docs/scan-de-rue.md](docs/scan-de-rue.md)) : des photos de rue envoyées depuis un téléphone confrontent le modèle de couverture au terrain, dans leur propre base `scan.db`. Tant que `"street_scan": {"enabled": false}` (défaut), le serveur ne sert ni la page ni les routes du scan, et aucun résultat n’entre dans le modèle public. La reconstruction 3D (`recon.py`) peut partir chez un worker GPU de confiance ou sur Modal (chaîne `worker,modal`).
+
+## Assistant
+
+La vue « Demander » répond aux questions sur le réseau avec Claude Opus (API d’Anthropic), à partir des chiffres publiés, et l’accueil peut montrer un résumé écrit par IA. Éteint par défaut, avec un budget maximal par jour et par mois : voir [docs/assistant.md](docs/assistant.md).
 
 ## BBS : tableau d’affichage MeshCore
 

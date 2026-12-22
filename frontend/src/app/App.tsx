@@ -11,6 +11,7 @@ import { AtlasStage } from "@/views/map/Atlas";
 import { NodeSheet } from "@/views/node/NodeSheet";
 import { Home } from "@/views/home/Home";
 import { Heard } from "@/views/heard/Heard";
+import { Ask } from "@/views/ask/Ask";
 import { startLive } from "./live";
 
 // one broken view must not blank the page: the shell and its navigation stay usable
@@ -46,9 +47,9 @@ function Workspace() {
   const View = viewComponent(view, mode);
   const sheet = surfaceOf(view, mode) === "sheet";
   // a newer report redraws a view from scratch; the home keeps its figures (they glide to the new
-  // values) and « Am I heard? » keeps listening
+  // values), « Am I heard? » keeps listening and Ask keeps the question being typed
   const version = useReportVersion();
-  const keep = View === Home || View === Heard;
+  const keep = View === Home || View === Heard || View === Ask;
   const calm = useCalm();   // reduced motion: views change at once, no fade either
   const shown = useRef(false);
   useEffect(() => { shown.current = true; }, []);

@@ -5,14 +5,15 @@ import { useEffect, useState } from "react";
 import { Command } from "cmdk";
 import { Dialog } from "radix-ui";
 import { Search as SearchIcon } from "lucide-react";
-import { REPORT, HAS_AREAS } from "@/lib/page";
+import { REPORT, HAS_AREAS, HAS_ASK } from "@/lib/page";
+import { send } from "@/views/ask/session";
 import { tr } from "@/lib/i18n";
 import { nodeOf, type Report } from "@/lib/report";
 import { statusOf } from "@/lib/status";
 import { searchKey, type Repeater } from "@/lib/relays";
 import { clockTime, loadPackets, packetsLoaded, packetType } from "@/lib/packets";
 import { EXPERT_ONLY, VIEW_IDS, useRoute, type ViewId } from "./route";
-import { EXPERT_FAMILIES, SIMPLE_NAV, VIEWS } from "./views";
+import { EXPERT_FAMILIES, SIMPLE_NAV, VIEWS, present } from "./views";
 
 type Entry = { kind: "view" | "node" | "observer" | "packet"; id: string; name: string; sub: string; rank?: number };
 
@@ -22,7 +23,7 @@ function entries(report: Report, mode: string): Entry[] {
     : EXPERT_FAMILIES.flatMap((f) => f.views).map((v) => ({ view: v, label: VIEWS[v].label() }));
   const seen = new Set<ViewId>();
   const views: Entry[] = [...nav, ...VIEW_IDS.map((v) => ({ view: v, label: VIEWS[v].label() }))]
-    .filter((v) => (v.view !== "regions" || HAS_AREAS) && !seen.has(v.view) && !!seen.add(v.view))
+    .filter((v) => present(v.view, HAS_AREAS) && !seen.has(v.view) && !!seen.add(v.view))
     .map((v, i) => ({ kind: "view", id: v.view, name: v.label,
       sub: i < nav.length || !EXPERT_ONLY.has(v.view) ? tr("View") : tr("View · Expert mode") }));
   const nodes = (report.nodes as Repeater[]).map((n): Entry => ({ kind: "node", id: n.pk, name: n.name,
@@ -111,6 +112,13 @@ export function Search({ report = REPORT }: { report?: Report }) {
                   <span className="text-xs text-ink-2">{e.sub}</span>
                 </Command.Item>
               ))}
+              {HAS_ASK && query.trim().length > 2 && (
+                <Command.Item value="ask" onSelect={() => { setOpen(false); send(query); navigate("ask"); }}
+                  className="flex min-h-11 cursor-pointer flex-col justify-center rounded px-3 py-1.5 data-[selected=true]:bg-surface-2">
+                  <b className="font-semibold">{tr`Ask: ${query.trim()}`}</b>
+                  <span className="text-xs text-ink-2">{tr("The assistant answers from this site’s figures")}</span>
+                </Command.Item>
+              )}
             </Command.List>
           </Command>
           <p className="border-t border-grid px-4 py-2 text-xs text-ink-2">{tr("↑ ↓ to choose · Enter to open · Esc to close")}</p>

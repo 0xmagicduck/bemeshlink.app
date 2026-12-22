@@ -21,7 +21,7 @@ from meshinsight.assistant.docs import CHUNK, Docs, corpus
 from meshinsight.assistant.service import Assistant, Refused, parse
 from meshinsight.assistant.store import BudgetReached, Paused, Store
 from meshinsight.config import load_config
-from meshinsight.render import WEB, render_privacy
+from meshinsight.render import WEB, render, render_privacy
 
 ROOT = Path(__file__).resolve().parent.parent
 NOW = 1_797_937_186.0
@@ -191,6 +191,15 @@ class TestPrompt(Case):
             self.assertIs(schema["additionalProperties"], False)
             self.assertEqual(schema["required"], list(schema["properties"]))
             self.assertTrue(hasattr(tools.Tools, "do_" + one["name"]))
+
+
+class TestPage(Case):
+    def test_the_page_mentions_the_assistant_only_when_it_is_on(self):
+        value = report()
+        value["meta"]["sources"] = []
+        for ask in (False, True):
+            render(value, self.dir / "index.html", ask=ask)
+            self.assertEqual('"ask":true' in (self.dir / "index.html").read_text(encoding="utf-8"), ask)
 
 
 class TestTools(Case):
