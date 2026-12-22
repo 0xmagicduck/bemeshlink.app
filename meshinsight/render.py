@@ -59,37 +59,54 @@ def _percent(value, lang):
     return f"{whole}\u00a0%" if lang == "fr" else f"{whole}%"   # Intl fr-BE: no-break space
 
 
-HOME_LEVELS = {"ok": "Working well", "warn": "Some problems", "bad": "Badly disrupted"}
+HOME_LEVELS = {"ok": "The network is working well", "warn": "The network is working, with some problems", "bad": "The network is badly disrupted"}
+HOME_OUTAGES = 4
 
 
-HOME_INTRO = ("{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, "
-              "relayed by volunteers’ LoRa repeaters.")
+def followed_out(report):
+    """The followed repeaters whose outage is declared, the latest to go silent first: the open ones of
+    /statut (pages.py), as frontend/src/lib/outages.ts counts them."""
+    since = lambda n: n["silent_since"] if n.get("silent_since") is not None else n["outage_start"]
+    return sorted((n for n in report.get("nodes") or [] if n.get("region") and n.get("status") != "retired"
+                   and n.get("measurable") is not False and n.get("outage_start") is not None), key=lambda n: (-since(n), n["pk"]))
 
 
-def _home_first_paint(report, messages, lang, brand="BeMeshLink"):
-    """The title block and findings of the home view, written into the page so they paint before the
-    report (several MB) has arrived and been parsed; the React home (frontend/src/views/home) then
-    draws them with the same figures."""
-    tr = lambda text: html.escape(messages.get(text, text))
+def _home_sentence(report, tr, lang):
+    """What the light rests on, sentence by sentence, with the words of frontend/src/lib/outages.ts."""
+    s, out = report.get("summary") or {}, followed_out(report)
+    if not s:
+        return ""
+    now = report["meta"]["generated"]
+    fresh = sum(now - (n["silent_since"] if n.get("silent_since") is not None else n["outage_start"]) < 86400 for n in out)
+    fill = lambda text, *values: tr(text).format(*values)
+    up, total = (s.get("repeaters_followed_up", s.get("repeaters_up")), s.get("repeaters_followed", s.get("repeaters_in_service")))
+    parts = [fill("{0} of {1} followed repeaters are up.", _figure(up, lang), _figure(total, lang)),
+             tr("None is out.") if not out else tr("One is out.") if len(out) == 1
+             else fill("{0} are out, {1} of them for less than a day.", len(out), fresh) if fresh else fill("{0} are out.", len(out))]
+    if "traffic_low" in s.get("reasons", ()):
+        parts.append(fill("Relayed traffic is at {0} of its usual level.", _percent(s["flow_ratio"], lang)))
+    if "low_score" in s.get("reasons", ()):
+        parts.append(tr("The health score is unusually low."))
+    return " ".join(parts)
+
+
+def _home_first_paint(report, messages, lang):
+    """The verdict, its reasons, the latest outages and the figures of the home view, written into the page so
+    they paint before the report (several MB) has arrived and been parsed; the React home
+    (frontend/src/views/home) then draws them with the same words and figures."""
+    tr = lambda text: html.escape(messages.get(text, text), quote=False)
     s = report.get("summary") or {}
     level = s.get("level") if s.get("level") in HOME_LEVELS else "warn"
     people = s.get("coverage_people")
-    findings = "".join(
-        f'<li class="finding is-{"critical" if p.get("severity") == "critical" else "warning"}">'
-        f'<span class="finding-mark" aria-hidden="true"></span><span class="finding-title">'
-        f'{html.escape(p.get("simple_title_" + lang) or p.get("simple_title") or "")}</span></li>'
-        for p in s.get("problems") or [])
-    if s and not findings:
-        findings = (f'<li class="finding is-good"><b>{tr("Nothing needs attention")}</b>'
-                    f'<p>{tr("No problem that concerns everyone right now.")}</p></li>')
+    findings = "".join(f"<li>{html.escape(n.get('name') or n['pk'][:8])}</li>" for n in followed_out(report)[:HOME_OUTAGES]) if s else ""
     return {
-        "__HOME_INTRO__": tr(HOME_INTRO).replace("{0}", html.escape(brand)),
         "__HOME_LEVEL__": level,
         "__HOME_STATE__": tr(HOME_LEVELS[level]) if s else "",
-        "__HOME_UP__": _figure(s.get("repeaters_up"), lang),
-        "__HOME_IN_SERVICE__": _figure(s.get("repeaters_in_service"), lang),
+        "__HOME_SENTENCE__": _home_sentence(report, tr, lang),
+        "__HOME_UP__": _figure(s.get("repeaters_followed_up", s.get("repeaters_up")), lang),
+        "__HOME_IN_SERVICE__": _figure(s.get("repeaters_followed", s.get("repeaters_in_service")), lang),
         "__HOME_COVERAGE__": _percent(people if people is not None else s.get("coverage_share"), lang),
-        "__HOME_RELAYS__": _figure(s.get("relays_1h"), lang),
+        "__HOME_TRAFFIC__": _percent(s.get("flow_ratio"), lang),
         "__HOME_FINDINGS__": findings,
     }
 
@@ -322,7 +339,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False):
         "__SHELL__": _script_json(shell),
         "__DATA__": _script_json(first),
         "__LATE_DATA__": _script_json(late),
-        **_home_first_paint(report, messages, lang, brand),
+        **_home_first_paint(report, messages, lang),
     }
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
     out = re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)

@@ -71,7 +71,6 @@
   .type-key { font-family: var(--key); }
   /* the first paint render.py writes, replaced by the app on mount */
   .first-paint { padding: 24px 16px; max-width: 40rem; }
-  .first-paint-state { font-stretch: 112%; font-weight: 700; font-size: 1.25rem; margin: 0 0 12px; }
   .first-paint-findings { list-style: none; padding: 0; margin: 0 0 16px; }
   .first-paint-figures { display: flex; gap: 24px; margin: 0; }
   .first-paint-figures dd { margin: 0; white-space: nowrap; font-size: 1.75rem; font-stretch: 112%; font-weight: 700; }
@@ -158,7 +157,7 @@
   .maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan .maplibregl-canvas { touch-action: none; }
   .maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { position: absolute; z-index: 2; pointer-events: none; }
   .maplibregl-ctrl-top-left { top: 0; left: 0; } .maplibregl-ctrl-top-right { top: 0; right: 0; }
-  .maplibregl-ctrl-bottom-left { bottom: calc(var(--atlas-foot, 0px) + var(--atlas-key, 0px)); left: 0; } .maplibregl-ctrl-bottom-right { right: 0; bottom: calc(var(--atlas-foot, 0px) + var(--atlas-key, 0px)); }
+  .maplibregl-ctrl-bottom-left { bottom: calc(var(--atlas-foot, 0px) + var(--atlas-key, 0px)); left: var(--atlas-side, 0px); } .maplibregl-ctrl-bottom-right { right: 0; bottom: calc(var(--atlas-foot, 0px) + var(--atlas-key, 0px)); }
   .maplibregl-ctrl { clear: both; pointer-events: auto; transform: translate(0, 0); }
   .maplibregl-ctrl-bottom-left .maplibregl-ctrl { float: left; margin: 0 0 8px 8px; }
   .maplibregl-ctrl-scale { padding: 0 4px; border: 1px solid var(--ink); border-top: 0; background: color-mix(in srgb, var(--paper) 85%, transparent);

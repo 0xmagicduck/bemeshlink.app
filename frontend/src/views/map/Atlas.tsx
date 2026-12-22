@@ -69,7 +69,7 @@ const store = (key: string, value: string) => { try { localStorage.setItem(key, 
 
 export function AtlasStage({ children }: { children?: ReactNode }) {
   const { view, mode, params, openNode } = useRoute();
-  const atlasView = surfaceOf(view, mode) === "map" ? (view === "map" ? "map" : "home") : null;
+  const atlasView = surfaceOf(view, mode) === "map" ? (view === "overview" ? "home" : view) : null;
   const [available] = useState(webglAvailable);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);   // each retry builds a new engine

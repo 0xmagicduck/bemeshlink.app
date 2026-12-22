@@ -44,7 +44,7 @@ export const atlasLayers = () => [
  */
 export function layerOn(key, { view, mode, params = {} }) {
   if (view === "home") return key === "cov";
-  if (view === "repeaters") return false;
+  if (view === "repeaters" || view === "incidents") return false;
   const def = atlasLayers().find((l) => l[0] === key);
   if (!def) return false;
   return params[key] ? params[key] === "1" : mode === "simple" ? def[2] : def[3];

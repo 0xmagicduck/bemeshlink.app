@@ -231,7 +231,8 @@ class TestReportSummary(unittest.TestCase):
                 self.assertNotIn(token, re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", page, flags=re.S))
 
     def test_home_first_paint_carries_the_summary(self):
-        """The cartouche is written into the page, so its figures and findings paint before the report is parsed."""
+        """The cartouche is written into the page, so its figures and outages paint before the report is parsed."""
+        from meshinsight.render import HOME_OUTAGES, followed_out
         s = self.rep["summary"]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "index.html"
@@ -242,12 +243,10 @@ class TestReportSummary(unittest.TestCase):
                     head = page[:page.index('id="report"')]
                     group = {"fr": "\u202f", "nl": "."}.get(lang, ",")
                     figure = lambda v: f"{v:,}".replace(",", group)
-                    self.assertIn(f'<dd>{figure(s["repeaters_up"])} / {figure(s["repeaters_in_service"])}</dd>', head)
-                    self.assertIn(f'<dd>{figure(s["relays_1h"])}</dd>', head)
+                    self.assertIn(f'<dd>{figure(s["repeaters_followed_up"])} / {figure(s["repeaters_followed"])}</dd>', head)
                     self.assertIn(f'data-level="{s["level"]}"', head)
-                    for problem in s["problems"]:
-                        title = problem.get("simple_title_" + lang, problem["simple_title"])
-                        self.assertIn(html.escape(title), head)
+                    for node in followed_out(self.rep)[:HOME_OUTAGES]:
+                        self.assertIn(f"<li>{html.escape(node['name'])}</li>", head)
                     self.assertNotIn("__HOME_", page)
 
 

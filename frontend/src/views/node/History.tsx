@@ -12,11 +12,11 @@ import { LoadFailed } from "@/design/LoadFailed";
 import { Note } from "@/design/States";
 import { FAILED, lazyFile, type Failed } from "@/lib/lazy";
 
-type Incident = { start: number; end: number | null; worst: string };
+type Incident = { start: number; last?: number | null; end: number | null; worst: string };
 type Record = { days: (number | null)[]; hours: string; heatmap: string; incidents: Incident[] };
 export type HistoryFile = { generated: number; since: number; day0: string; tz: string; nodes: { [pk: string]: Record } };
 
-const record = lazyFile<HistoryFile>("history.json");
+export const record = lazyFile<HistoryFile>("history.json");
 /** Forget the record (a newer report came in, or a test starts over). */
 export const resetHistory = record.reset;
 
