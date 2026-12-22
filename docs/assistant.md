@@ -57,8 +57,8 @@ Le cache d'Anthropic compare des préfixes : ce qui bouge le moins vient d'abord
 
 | Bloc | Jetons (estimés) | Cache |
 |---|---:|---|
-| Outils, puis consignes, vocabulaire et méthode | 4 802 | 1 heure ; identique pour tous, dans les trois langues |
-| Résumé de l'analyse courante | 1 049 | 5 minutes ; mêmes octets jusqu'à l'analyse suivante |
+| Outils, puis consignes, vocabulaire et méthode | 5 166 | 1 heure ; identique pour tous, dans les trois langues |
+| Résumé de l'analyse courante | 1 274 | 5 minutes ; mêmes octets jusqu'à l'analyse suivante |
 | Conversation et résultats d'outils | variable | 5 minutes, repère sur le dernier bloc |
 
 Aucune heure de requête ni identifiant n'entre dans les deux premiers blocs : un test compare leurs octets d'une requête à l'autre. La même question, sans historique, dans la même langue et sur la même analyse est servie depuis la mémoire du serveur, sans appel ; deux visiteurs qui la posent en même temps n'en paient qu'un. Les questions proposées en profitent le plus.
@@ -67,24 +67,24 @@ Aucune heure de requête ni identifiant n'entre dans les deux premiers blocs : u
 
 Prix d'Opus 5.6 et 5.5, en dollars par million de jetons : entrée 4, sortie 20, lecture du cache 0,20, écriture 5 (5 min) ou 8 (1 h).
 
-Les tailles sont **estimées** (octets divisés par 3, sur le rapport de production du 22 décembre 2026), pas mesurées par l'API. Question type : 120 jetons, un tour d'outil (900 jetons de résultat), 120 puis 380 jetons de sortie, réflexion comprise.
+Les tailles sont **estimées** (octets divisés par 3, sur un rapport national recalculé depuis la base de production), pas mesurées par l'API. Question type : 120 jetons, un tour d'outil (900 jetons de résultat), 120 puis 380 jetons de sortie, réflexion comprise.
 
 | Cas | Calcul (jetons × prix, en millionièmes de dollar) | Par question |
 |---|---|---:|
-| Tout en cache | (5 851 × 0,2 + 120 × 5 + 120 × 20) + (5 971 × 0,2 + 960 × 5 + 380 × 20) | 0,018 $ |
-| Nouvelle analyse ou 5 min de silence | idem, avec 4 802 × 0,2 + 1 049 × 5 au premier appel | 0,023 $ |
-| Après une heure sans question | idem, avec 4 802 × 8 + 1 049 × 5 au premier appel | 0,060 $ |
-| Sans cache | (5 971 × 4 + 120 × 20) + (6 931 × 4 + 380 × 20) | 0,062 $ |
+| Tout en cache | (6 440 × 0,2 + 120 × 5 + 120 × 20) + (6 560 × 0,2 + 960 × 5 + 380 × 20) | 0,018 $ |
+| Nouvelle analyse ou 5 min de silence | idem, avec 5 166 × 0,2 + 1 274 × 5 au premier appel | 0,024 $ |
+| Après une heure sans question | idem, avec 5 166 × 8 + 1 274 × 5 au premier appel | 0,064 $ |
+| Sans cache | (6 560 × 4 + 120 × 20) + (7 520 × 4 + 380 × 20) | 0,066 $ |
 | Réponse déjà en mémoire | aucun appel | 0 $ |
 
 | Trafic | Avec cache | Sans cache |
 |---|---:|---:|
-| 100 questions par jour | 100 × 30 × 0,023 + 3 reprises à froid par jour ≈ **73 $ par mois** | 185 $ |
-| 1 000 questions par jour | 1 000 × 30 × 0,018 ≈ **540 $ par mois** | 1 850 $ |
+| 100 questions par jour | 100 × 30 × 0,024 + 3 reprises à froid par jour ≈ **76 $ par mois** | 199 $ |
+| 1 000 questions par jour | 1 000 × 30 × 0,018 ≈ **540 $ par mois** | 1 990 $ |
 
 Les répétitions servies par la mémoire réduisent ces montants. Une question qui demande trois tours d'outils coûte environ le double. Les résumés ajoutent au plus 6 $ par mois : environ 0,06 $ par analyse d'incident, trois par jour au plus, et 0,03 $ pour le résumé du jour passé par l'API Batch, à moitié prix.
 
-**Les limites par défaut, 3 $ par jour et 40 $ par mois, couvrent environ 49 questions par jour toute l'année** (34 $ ÷ 30 jours ÷ 0,023 $), les 6 $ restants étant gardés pour les textes par IA. Pour en servir 100, réglez `monthly_usd` à 85 et `daily_usd` à 4.
+**Les limites par défaut, 3 $ par jour et 40 $ par mois, couvrent environ 47 questions par jour toute l'année** (34 $ ÷ 30 jours ÷ 0,024 $), les 6 $ restants étant gardés pour les textes par IA. Pour en servir 100, réglez `monthly_usd` à 85 et `daily_usd` à 4.
 
 ### Limites
 
