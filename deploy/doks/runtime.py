@@ -53,6 +53,7 @@ def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
     from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render,
                                     render_flash, render_privacy)
+    from meshinsight import assistant, support
     from meshinsight.database import exists
     from meshinsight.privacy import Blocklist, scrub_site
 
@@ -75,10 +76,10 @@ def refresh_dashboard():
         view = dashboard_view(report)
         for name, slim in (('dashboard.v2.json', pack(view)), ('dashboard.json', view)):
             (stage / name).write_text(json.dumps(slim, separators=(',', ':')), encoding='utf-8')
-        ask = bool(cfg['assistant'].get('enabled'))
-        render(report, stage / 'index.html', ask=ask)
-        render(report, stage / 'index.nl.html', lang='nl', ask=ask)
-        render(report, stage / 'index.en.html', lang='en', ask=ask)
+        ask, human = assistant.active(cfg), support.active(cfg)
+        render(report, stage / 'index.html', ask=ask, support=human)
+        render(report, stage / 'index.nl.html', lang='nl', ask=ask, support=human)
+        render(report, stage / 'index.en.html', lang='en', ask=ask, support=human)
         brand = report['meta']['region'].get('brand', 'BeMeshLink')
         for lang, page in FLASH_PAGES.items():   # the menu links to the T-Deck flasher
             (stage / page).write_text(render_flash(lang, brand), encoding='utf-8')

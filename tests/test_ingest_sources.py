@@ -14,6 +14,7 @@ from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from tests import nokey  # noqa: F401
 from meshinsight import decoder
 from meshinsight.analysis import Analyzer
 from meshinsight.cli import _corescopes, _source_order, live_collect

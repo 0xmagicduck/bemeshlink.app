@@ -14,6 +14,7 @@ from random import Random
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from meshinsight import cli
 from meshinsight import privobs as P
 from meshinsight.config import load_config

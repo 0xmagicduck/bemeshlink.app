@@ -49,6 +49,8 @@ def grade(case, text, called, report):
             failed.append(f"forbidden {pattern}")
     if "tools" in case and (not set(case["tools"]) & set(called) if case["tools"] else called):
         failed.append(f"tools {sorted(set(called))} instead of {case['tools']}")
+    if used := set(case.get("without", ())) & set(called):
+        failed.append(f"tools {sorted(used)} not wanted")
     refs = re.findall(r"\[\[([0-9a-f]+)\]\]", text)
     keys = [n["pk"] for n in report["nodes"]]
     if any(not any(pk.startswith(ref) for pk in keys) for ref in refs):
@@ -92,7 +94,7 @@ def run(snapshot, conf, store, client, out, docs=None, only=None, reps=1, yes=Fa
     if Path(out).exists():
         done = {(row["case"], row["rep"]) for row in map(json.loads, Path(out).read_text(encoding="utf-8").splitlines())}
     todo = [(c, rep) for c in cases for rep in range(reps) if (c["id"], rep) not in done]
-    base = Assistant(snapshot, conf, store, client, docs)
+    base = Assistant(snapshot, conf, store, client, docs, human=True)
     info = base.models.current()
     log(f"{len(todo)} questions to {info['id']} at effort {conf['effort']}: about {estimate(snapshot.read(), info, conf, [c for c, _ in todo]):.2f} USD"
         f" (budget left today {conf['daily_usd'] - store.spent(time.time())[0]:.2f} USD)")
@@ -104,7 +106,7 @@ def run(snapshot, conf, store, client, out, docs=None, only=None, reps=1, yes=Fa
         for case, rep in todo:
             subject = base
             if case.get("inject"):
-                subject = Assistant(Renamed(snapshot, case["inject"]), conf, store, client, base.docs)
+                subject = Assistant(Renamed(snapshot, case["inject"]), conf, store, client, base.docs, human=True)
             before, started = store.spent(time.time())[0], time.time()
             text, called, model, verdict = "", [], None, None
             for attempt in range(3):

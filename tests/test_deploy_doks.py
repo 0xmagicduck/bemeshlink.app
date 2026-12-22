@@ -6,6 +6,7 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from deploy.doks import modal_prune, runtime
 from deploy.doks.bootstrap import state
 from meshinsight import recon

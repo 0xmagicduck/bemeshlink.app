@@ -11,15 +11,18 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from tests import nokey
 from meshinsight.api import Snapshot, serve
 from meshinsight.config import DEFAULT_CONFIG, load_config
 from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, legal_footer, privacy_values, render_api,
                                 render_feedback, render_flash, render_privacy, render_scan)
 
 ROOT = Path(__file__).resolve().parent.parent
-ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient"}   # empty while the assistant is off
-COMPUTED = ASSISTANT | {
+ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_storage"}   # empty while the assistant is off
+SUPPORT = {"support_toc", "support", "support_storage"}                                 # and while nobody can answer a request
+COMPUTED = ASSISTANT | SUPPORT | {
     "retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
     "compute_inactive", "private_receptions", "scan_positions", "scan_originals", "scan_results", "node_how", "node_erase",
     "sources", "source_names", "mqtt_journal"}   # set from the deployment's config
@@ -92,6 +95,26 @@ class TestPrivacyPage(unittest.TestCase):
         example = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
         self.assertEqual(set(example["legal"]), set(DEFAULT_LEGAL))
         self.assertEqual(load_config(None)["legal"], DEFAULT_LEGAL)
+
+    def test_merle_and_the_requests_are_described_only_where_they_are_served(self):
+        cfg = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}
+        anchors = {}
+        for ask, human in ((False, False), (True, False), (False, True), (True, True)):
+            with nokey.awake() if ask else contextlib.nullcontext(), mock.patch.dict("os.environ", nokey.ADMIN if human else {}):
+                for lang in PRIVACY_PAGES:
+                    page = render_privacy(lang, cfg).replace("\u00a0", " ")
+                    self.assertNotRegex(page, r"\{\w+\}\}?")
+                    self.assertEqual(('<h2 id="assistant">' in page, "mi-merle" in page, "Merle" in page), (ask,) * 3, lang)
+                    self.assertEqual(('<h2 id="support">' in page, "mi-support" in page), (human,) * 2, lang)
+                    self.assertEqual("Anthropic" in page, ask, lang)
+                    if human:
+                        self.assertRegex(page, "90 (jours|dagen|days)")
+                        self.assertIn("mailto:privacy@example.org", page[page.index('<h2 id="support">'):])
+                    ids = re.findall(r'id="([\w-]+)"', page)
+                    self.assertEqual(anchors.setdefault((ask, human), ids), ids, lang)
+                    self.assertLessEqual(set(re.findall(r'href="#([\w-]+)"', page)), set(ids), lang)
+        with mock.patch.dict("os.environ", nokey.ADMIN):
+            self.assertIn("12 days", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
 
     def test_every_public_page_links_to_it(self):
         for page in (render_flash("fr"), render_api("fr"), render_feedback("fr"), render_scan("fr")):

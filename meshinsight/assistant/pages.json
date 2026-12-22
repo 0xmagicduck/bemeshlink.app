@@ -197,5 +197,94 @@
   "set flood.advert.interval 47",
   "set advert.interval 0",
   "set flood.max.unscoped 4"
+ ],
+ "support": [
+  {
+   "fr": [
+    "Recevoir des alertes de panne",
+    "Ouvrez le menu, puis Alertes, et autorisez les notifications du navigateur. Pour suivre un répéteur précis, ouvrez sa fiche et choisissez « Me prévenir en cas de panne ». Vous recevez alors une notification quand il tombe en panne et quand il revient. Sur iPhone et iPad, les alertes ne marchent que dans l’application installée : touchez Partager, puis Sur l’écran d’accueil. Pour arrêter, touchez Alertes de nouveau.",
+    "#repeaters"
+   ],
+   "nl": [
+    "Meldingen krijgen bij een storing",
+    "Open het menu, kies Meldingen en sta meldingen toe in je browser. Wil je één repeater volgen, open dan zijn fiche en kies “Meld het me als hij uitvalt”. Je krijgt een melding wanneer hij uitvalt en wanneer hij terugkomt. Op iPhone en iPad werken meldingen alleen in de geïnstalleerde app: tik op Delen en daarna op Zet op beginscherm. Stoppen doe je door Meldingen opnieuw aan te tikken.",
+    "#repeaters"
+   ],
+   "en": [
+    "Get outage alerts",
+    "Open the menu, choose Alerts and allow notifications in your browser. To follow one repeater, open its detail and choose “Alert me if it goes down”. You are then notified when it goes down and when it comes back. On iPhone and iPad, alerts only work in the installed app: tap Share, then Add to Home Screen. To stop, tap Alerts again.",
+    "#repeaters"
+   ]
+  },
+  {
+   "fr": [
+    "Participer au wardriving",
+    "Ouvrez la vue Wardriving et connectez votre radio compagnon en Bluetooth, avec Chrome ou Edge sur Android ou ordinateur, ou Bluefy sur iPhone. Touchez Commencer le wardriving, puis déplacez-vous en gardant la page ouverte et l’écran allumé : la page envoie de courts pings et note quels répéteurs les relaient. Autre voie : l’application MeshMapper, dans Settings > API Endpoints, avec le lien donné par la vue. Ces mesures corrigent la carte de couverture ; les positions restent sur le serveur.",
+    "#wardrive"
+   ],
+   "nl": [
+    "Meedoen aan wardriving",
+    "Open de weergave Wardriving en verbind je companion-radio via Bluetooth, met Chrome of Edge op Android of computer, of Bluefy op iPhone. Start het wardriven en verplaats je met de pagina open en het scherm aan: de pagina stuurt korte pings en noteert welke repeaters ze doorgeven. Of gebruik de app MeshMapper, onder Settings > API Endpoints, met de link uit de weergave. Deze metingen verbeteren de dekkingskaart; de posities blijven op de server.",
+    "#wardrive"
+   ],
+   "en": [
+    "Take part in wardriving",
+    "Open the Wardriving view and connect your companion radio over Bluetooth, with Chrome or Edge on Android or a computer, or Bluefy on iPhone. Tap Start wardriving, then move with the page open and the screen on: the page sends short pings and notes which repeaters relay them. Or use the MeshMapper app, in Settings > API Endpoints, with the link shown in the view. These measurements correct the coverage map; positions stay on the server.",
+    "#wardrive"
+   ]
+  },
+  {
+   "fr": [
+    "Devenir observateur",
+    "Un observateur est une radio MeshCore fixe qui écoute le réseau et transmet par internet ce qu’elle entend ; il ne relaie rien. Une carte avec Wi-Fi et le firmware observateur MQTT (observer.gessaman.com) le fait sans ordinateur. Pour envoyer vos réceptions au serveur mqtt.bemeshlink.app, il faut un compte donné par l’éditeur du site : écrivez-lui, en indiquant où sera la station. Une zone avec peu d’observateurs y gagne le plus : la vue Planner propose des sites.",
+    "#observers"
+   ],
+   "nl": [
+    "Waarnemer (observer) worden",
+    "Een waarnemer of observer is een vaste MeshCore-radio die naar het netwerk luistert en via internet doorstuurt wat hij hoort; hij geeft niets door over de radio. Een bord met wifi en de MQTT-observerfirmware (observer.gessaman.com) doet dat zonder computer. Om je ontvangsten naar mqtt.bemeshlink.app te sturen heb je een account van de uitgever van de site nodig: schrijf hem en zeg waar het station komt. Een gebied met weinig waarnemers wint er het meest bij: de weergave Planner stelt plaatsen voor.",
+    "#observers"
+   ],
+   "en": [
+    "Become an observer",
+    "An observer is a fixed MeshCore radio that listens to the network and forwards what it hears over the internet; it relays nothing. A board with Wi-Fi and the MQTT observer firmware (observer.gessaman.com) does it without a computer. To send your receptions to mqtt.bemeshlink.app you need an account from the publisher of the site: write to them and say where the station will be. An area with few observers gains the most: the Planner view suggests sites.",
+    "#observers"
+   ]
+  },
+  {
+   "if": "node",
+   "fr": [
+    "Masquer, exporter ou effacer mon nœud",
+    "Ouvrez « Mon nœud » dans le menu (adresse /noeud) et donnez la clé publique de votre nœud. La page fournit un code à usage unique : mettez-le dans le nom de la radio, puis envoyez une annonce. Cette annonce signée prouve que le nœud est à vous ; aucun compte n’est nécessaire. Vous pouvez alors le masquer, le montrer de nouveau, télécharger ce que le site garde sur lui, ou demander son effacement.",
+    "privacy.html#radio"
+   ],
+   "nl": [
+    "Mijn node verbergen, exporteren of wissen",
+    "Open “Mijn node” in het menu (adres /mijn-node) en geef de publieke sleutel van je node. De pagina geeft een eenmalige code: zet die in de naam van de radio en stuur een advert. Die ondertekende advert bewijst dat de node van jou is; een account is niet nodig. Daarna kan je hem verbergen, weer tonen, downloaden wat de site over hem bewaart, of hem laten wissen.",
+    "privacy.nl.html#radio"
+   ],
+   "en": [
+    "Hide, export or erase my node",
+    "Open “My node” in the menu (address /node) and give the public key of your node. The page gives a one-time code: put it in the name of the radio, then send an advert. That signed advert proves the node is yours; no account is needed. You can then hide it, show it again, download what the site keeps about it, or ask for its erasure.",
+    "privacy.en.html#radio"
+   ]
+  },
+  {
+   "if": "support",
+   "fr": [
+    "Écrire à une personne",
+    "Ouvrez la bulle en bas de l’écran, puis « Parler à une personne ». Vous choisissez un sujet, écrivez votre message et voyez tout ce qui sera envoyé avant de confirmer. La réponse revient dans la bulle, sur ce navigateur ou par le lien privé de la demande : le site n’envoie pas d’e-mail et ne promet aucun délai. Vous pouvez fermer ou supprimer la demande à tout moment.",
+    "#support"
+   ],
+   "nl": [
+    "Naar een persoon schrijven",
+    "Open de chatbubbel onderaan het scherm en kies “Met een persoon praten”. Je kiest een onderwerp, schrijft je bericht en ziet alles wat verstuurd wordt voor je bevestigt. Het antwoord komt terug in de chatbubbel, in deze browser of via de privélink van de aanvraag: de site stuurt geen e-mails en belooft geen termijn. Je kan de aanvraag altijd afsluiten of verwijderen.",
+    "#support"
+   ],
+   "en": [
+    "Write to a person",
+    "Open the bubble at the bottom of the screen, then “Talk to a person”. You pick a subject, write your message and see everything that will be sent before you confirm. The reply comes back in the bubble, in this browser or through the private link of the request: the site sends no e-mail and promises no delay. You can close or delete the request at any time.",
+    "#support"
+   ]
+  }
  ]
 }

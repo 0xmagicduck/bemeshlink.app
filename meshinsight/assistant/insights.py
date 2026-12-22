@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import LANGS, client as make_client, models, settings
+from . import LANGS, api_key, client as make_client, models, settings
 from .service import Meter
 from .store import BudgetReached, Paused, Store
 from .tools import DOWN, Tools, clean, counts, part
@@ -367,9 +367,9 @@ def publish(path, value):
 
 def from_config(snapshot, path, cfg):
     conf = settings(cfg)
-    if not conf["enabled"] or not conf["insights"]:
+    if conf["enabled"] is not True or not conf["insights"] or not api_key(conf):
         return None
-    return Writer(snapshot, conf, Store(path), make_client())
+    return Writer(snapshot, conf, Store(path), make_client(conf))
 
 
 def run(snapshot, path, out, cfg, now=None):

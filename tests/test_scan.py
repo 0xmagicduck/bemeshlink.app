@@ -28,6 +28,7 @@ from pathlib import Path
 import urllib.request
 from urllib.parse import parse_qsl, unquote, urlsplit
 
+from tests import nokey  # noqa: F401
 from meshinsight import s3 as S3M
 from meshinsight import scan as SC
 from meshinsight import scanwork as SW

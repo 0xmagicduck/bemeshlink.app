@@ -15,6 +15,7 @@ from time import perf_counter
 import unittest
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from meshinsight import api, coverage
 from meshinsight import __version__
 KERNEL_V = "learned-fit-v1@" + __version__

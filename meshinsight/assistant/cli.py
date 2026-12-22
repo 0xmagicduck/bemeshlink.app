@@ -16,7 +16,7 @@ def status(store, conf, now):
     model = state.get("model") or models.START_INFO
     wanted = conf["model"]
     current = model["id"] if wanted == models.LATEST else wanted
-    yield f"enabled: {'yes' if conf['enabled'] else 'no'} · key: {'found' if api_key() else 'missing'} · paused: {'yes' if store.get('paused') else 'no'}"
+    yield f"enabled: {'yes' if conf['enabled'] else 'no'} · key: {'found' if api_key(conf) else 'missing'} · paused: {'yes' if store.get('paused') else 'no'}"
     yield f"model: {current} (assistant.model = {wanted})"
     if not models.priced(current, conf):
         yield f"  price of {current} unknown: counted at the prudent rate; set assistant.prices in the configuration"
@@ -74,4 +74,4 @@ def main(args, cfg):
         except Exception as exc:
             print(f"words only, no vector search ({type(exc).__name__})")
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        evals.run(snapshot, conf, store, client(), args.out, docs, args.case, args.reps, args.yes)
+        evals.run(snapshot, conf, store, client(conf), args.out, docs, args.case, args.reps, args.yes)

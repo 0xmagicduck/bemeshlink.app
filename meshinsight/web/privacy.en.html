@@ -23,7 +23,7 @@
     <li><a href="#feedback">Ideas and bugs</a></li>
     <li><a href="#scan">Street scan</a></li>
     <li><a href="#bbs">BBS</a></li>
-{{assistant_toc}}    <li><a href="#recipients">Providers and transfers</a></li>
+{{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Providers and transfers</a></li>
     <li><a href="#hosting">Hosting and backups</a></li>
     <li><a href="#rights">Your rights</a></li>
     <li><a href="#legal">Legal notice</a></li>
@@ -75,11 +75,11 @@
   <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code> and the state of the views: your display choices;</li>
   <li><code>mi-heard</code>: the key you looked up in "Am I heard?";</li>
   <li><code>mi-alerts:…</code>: alerts turned on and repeaters you follow;</li>
-  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardriving measurements waiting to be sent, and settings;</li>
+{{assistant_storage}}{{support_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardriving measurements waiting to be sent, and settings;</li>
   <li><code>fb-name</code>, <code>fb-owner</code>: display name and owner access on the ideas board;</li>
   <li>the service worker cache, which keeps the site's public files for offline use.</li>
 </ul>
-<p>None of this leaves your device, except wardriving measurements when they are sent. To erase everything, delete the site's data in your browser. Cloudflare, which carries the traffic, adds a bot-detection script to the pages: it runs in your browser, reads technical signals from it and may set the security cookies <code>__cf_bm</code> and <code>cf_clearance</code>. Its only purpose is protecting the service against abuse and bots, which is strictly necessary and needs no consent; see <a href="https://www.cloudflare.com/cookie-policy/">Cloudflare's cookie policy</a>.</p>
+<p>None of this leaves your device, except wardriving measurements when they are sent and what you send to the site yourself. To erase everything, delete the site's data in your browser. Cloudflare, which carries the traffic, adds a bot-detection script to the pages: it runs in your browser, reads technical signals from it and may set the security cookies <code>__cf_bm</code> and <code>cf_clearance</code>. Its only purpose is protecting the service against abuse and bots, which is strictly necessary and needs no consent; see <a href="https://www.cloudflare.com/cookie-policy/">Cloudflare's cookie policy</a>.</p>
 
 <h2 id="app">BeMeshLink Android app</h2>
 <p>The app shows the state of the network from bemeshlink.app's public data and, if you have a MeshCore companion radio, lets you send and receive messages through that radio. No account, no advertising, no audience measurement, no crash reports, no trackers.</p>
@@ -134,7 +134,7 @@
 <h2 id="bbs">BBS</h2>
 <p>The BBS (<code>bbs.bemeshlink.app</code>) publishes on the web and by radio the messages sent to it by radio, after a confirmation that warns the text becomes public. The sender is kept as the first 12 characters of their public key and is never shown. Posts: until the administrator deletes them; drafts: 1 hour; anti-duplicate fingerprints: 14 days; backups: the last 14. Logs contain no text, key or IP address. The only cookie (<code>__Host-bbs</code>) is for the administrator's login. Legal basis: consent (Art. 6(1)(a) GDPR), given by the confirmation.</p>
 
-{{assistant}}<h2 id="recipients">Providers and transfers outside the European Union</h2>
+{{assistant}}{{support}}<h2 id="recipients">Providers and transfers outside the European Union</h2>
 <ul>
   <li><strong>Cloudflare, Inc.</strong> (United States): carries all traffic of the website, the API, the app, the MQTT server and the picture storage through a tunnel, and terminates HTTPS encryption there. It therefore sees IP addresses and full request addresses.</li>
   <li><strong>Modal Labs, Inc.</strong> (United States): remote computation of the learned radio model and the planner (link history with node keys, positions, street links from wardriving) and 3D reconstruction of scans (blurred copies and positions).</li>

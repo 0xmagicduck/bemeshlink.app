@@ -2,6 +2,7 @@ import re
 import unittest
 from pathlib import Path
 
+from tests import nokey  # noqa: F401
 from meshinsight.api import forwarded_client
 from meshinsight.belgium import DOMAIN, REGIONS
 from meshinsight.render import ESPTOOL, MAP_ASSETS, WEB

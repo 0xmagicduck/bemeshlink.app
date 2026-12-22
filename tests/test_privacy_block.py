@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests import nokey
 from meshinsight import ed25519 as ED
 from meshinsight import privacy as PV
 from meshinsight.alerts import SCHEMA as PUSH_SCHEMA
@@ -201,7 +202,7 @@ class TestBlock(PrivacyCase):
                                       "assistant": {"enabled": True}}))
         args = ["--config", str(config), "--quiet", "--db", str(self.db), "analyze", "--out", str(site)]
         item = lambda pk: {"headline": {"fr": f"[[{pk[:8]}]] semble en panne"}, "causes": [{"text": {}, "ref": pk[:8]}]}
-        with mock.patch("time.time", return_value=SC.T_END), contextlib.redirect_stdout(io.StringIO()):
+        with nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN), mock.patch("time.time", return_value=SC.T_END), contextlib.redirect_stdout(io.StringIO()):
             main(args)
         (site / "insights-ai.json").write_text(json.dumps({"schema": 1, "items": {"brief": item(KEY), "incident": item(SC.PK["A"])}}))
 
@@ -218,7 +219,7 @@ class TestBlock(PrivacyCase):
         report = json.loads(texts["report.json"])
         self.assertEqual(report.keys() - SECTIONS.keys(), set())
         self.assertEqual(report.keys(), json.loads(texts["dashboard.json"]).keys())
-        self.assertIn('"ask":true', texts["index.html"])
+        self.assertIn('"ask":"Merle"', texts["index.html"])
 
         def clean(texts):
             for page, text in texts.items():
@@ -233,7 +234,8 @@ class TestBlock(PrivacyCase):
         self.assertLessEqual({"report.json", "history.json", "packets.json", "dashboard.json", "dashboard.v2.json", "insights-ai.json", "index.html"}, set(done))
         texts = files()
         clean(texts)
-        self.assertIn('"ask":true', texts["index.html"])                # the page keeps the view it had
+        for offered in ('"ask":"Merle"', '"support":true'):
+            self.assertIn(offered, texts["index.html"])                 # the page keeps what it offered
         self.assertEqual(json.loads(texts["insights-ai.json"])["items"], {"incident": item(SC.PK["A"])})
         self.assertEqual(PV.scrub_site(site, frozenset(hidden)), [])
         # the map's stored list still holds the key until its next reading: the analysis leaves it out
@@ -504,6 +506,21 @@ class TestEraseAndExport(PrivacyCase):
             rows = json.loads(self.cli("node", "erase", KEY, "--yes"))["rows"]
         self.assertEqual(rows["ai_texts"], 2)
         self.assertEqual(kept.get("insights"), {"items": {"incident": {"headline": "x"}}, "day": "d", "batch": {"id": "b", "facts": [["E1", {"up": 3}]]}})
+
+    def test_erase_covers_the_requests_to_a_person(self):
+        from meshinsight.support import Store as Support
+        self.store().commit()
+        kept = Support(self.dir / "support.db")
+        said = {"lang": "fr", "category": "data", "contact": KEY, "message": f"Mon nœud {KEY.upper()} est faux",
+                "context": {"view": "map", "relay": KEY[:8]}, "transcript": [{"role": "user", "text": f"et {KEY} ?"}]}
+        kept.create("s" * 43, "client", said, 1.0)
+        kept.learn(None, "fr", "Une question", f"Une réponse sur {KEY}", 1.0)
+        with mock.patch("time.sleep"):
+            rows = json.loads(self.cli("node", "erase", KEY, "--yes"))["rows"]
+        self.assertEqual(rows["support"], 5)
+        left = json.dumps([kept.read("s" * 43), kept.answers()], ensure_ascii=False)
+        self.assertNotIn(KEY[:8], left.lower())
+        self.assertIn("Mon nœud […] est faux", left)
 
     def test_erase_covers_an_observer_firmware(self):
         from tests import test_privobs as TP
