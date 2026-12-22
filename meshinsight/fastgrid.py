@@ -512,32 +512,13 @@ class ArrayReach:
             return xp.full(lat.shape[0], float(dev))
         return dev + self.E.shift(lat, lon, height, ref)
 
-    def range_km(self, eff, p: float = P_FLOOR, lo: float = 0.1, hi: float = 200.0):
-        """radio.range_km for every effect (bisection in log-distance on the Student-t p_link)."""
+    def p_open(self, x):
+        """radio.p_open at x = log10(d) - xbar, for a device link."""
         xp, m = self.xp, self.R.model
-
-        def pl(d):
-            x = xp.log10(xp.maximum(d, 0.3)) - m["xbar"]
-            if m.get("block_a0") is None:
-                po = 1.0
-            else:
-                zb = m["block_a0"] + m["block_a1"] * x
-                po = 1.0 - xp.where(zb > -40, 1.0 / (1.0 + xp.exp(-xp.maximum(zb, -40.0))), 0.0)
-            z = (m["mu"] + eff + 0.0 + m["beta"] * x - m["c"] - 0.0) / m["tau"]
-            u = z / xp.sqrt(4.0 + z * z)
-            return po * (0.5 + 0.75 * u * (1.0 - u * u / 3.0))
-
-        n = eff.shape[0]
-        a = xp.full(n, math.log10(lo))
-        b = xp.full(n, math.log10(hi))
-        for _ in range(40):
-            mid = 0.5 * (a + b)
-            ok = pl(10.0 ** mid) >= p
-            a = xp.where(ok, mid, a)
-            b = xp.where(ok, b, mid)
-        r = 10.0 ** (0.5 * (a + b))
-        r = xp.where(pl(xp.full(n, hi)) >= p, hi, r)
-        return xp.where(pl(xp.full(n, lo)) < p, 0.0, r)
+        if m.get("block_a0") is None:
+            return 1.0
+        zb = m["block_a0"] + m["block_a1"] * x
+        return 1.0 - xp.where(zb > -40, 1.0 / (1.0 + xp.exp(-xp.maximum(zb, -40.0))), 0.0)
 
     def sector_of(self, dx, dy):
         xp = self.xp
@@ -609,7 +590,8 @@ class ArrayReach:
         sigma = math.hypot(R.sigma, spread)
         nodes_q = GH[quad] if sigma > 0 else GH[1]
         dev = self.offsets(lat, lon, device)
-        cut = self.range_km(dev + nodes_q[-1][0] * sigma + R.max_eff)
+        e_max = dev + nodes_q[-1][0] * sigma + R._up()
+        weak = xp.minimum(self.ntx, self.nrx)
         x, y = (lon - R.P.lon0) * R.P.kx, (lat - R.P.lat0) * R.P.ky
         m = R.model
         out = np.zeros(n)
@@ -622,7 +604,10 @@ class ArrayReach:
             dx = self.nx[None, :] - x[a:b, None]
             dy = self.ny[None, :] - y[a:b, None]
             d = xp.hypot(dx, dy)
-            ci, ni = xp.nonzero(d <= cut[a:b, None])
+            # as Reach.tops: no profile for a link that open ground at the best node leaves under P_FLOOR
+            xl = xp.log10(xp.maximum(d, 0.3)) - m["xbar"]
+            best = self.M.Phi((m["mu"] + e_max[a:b, None] + weak[None, :] + m["beta"] * xl - m["c"]) / m["tau"])
+            ci, ni = xp.nonzero(self.p_open(xl) * best >= P_FLOOR)
             top = xp.zeros((len(nodes_q), (b - a) * SECTORS))
             if ci.shape[0]:
                 dd = d[ci, ni]
@@ -630,12 +615,8 @@ class ArrayReach:
                 loss, _ = self.link_loss(plat, plon, ni, dd, height)
                 sec = self.sector_of(dx[ci, ni], dy[ci, ni])
                 key = ci * SECTORS + sec
-                xl = xp.log10(xp.maximum(dd, 0.3)) - m["xbar"]
-                if m.get("block_a0") is None:
-                    po = 1.0
-                else:
-                    zb = m["block_a0"] + m["block_a1"] * xl
-                    po = 1.0 - xp.where(zb > -40, 1.0 / (1.0 + xp.exp(-xp.maximum(zb, -40.0))), 0.0)
+                xl = xl[ci, ni]
+                po = self.p_open(xl)
                 bx = m["beta"] * xl
                 tx, rx = self.ntx[ni], self.nrx[ni]
                 pdev = dev[a:b][ci]

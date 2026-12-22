@@ -1902,19 +1902,21 @@ class Analyzer:
         names = {pk: n.name for pk, n in self.nodes.items() if n.name}
         # handhelds get the learned layer and the field's correction only once the pings back them
         wd = self.wardrive or {}
+        pop_file = self.cfg.get("population_file", POP.DEFAULT)
+        pop = POP.cached(str(pop_file)) if pop_file else None
         cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
                          cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
                               **self.cfg.get("coverage", {})}, workers=self.cfg.get("workers"), names=names, clutter=self.clutter,
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,
                          field=wd["field"] if wd.get("field", {}).get("applied") else None,
                          terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None,
-                         experiment=self.cfg.get("coverage_experiment"), distribute=community_map())
+                         experiment=self.cfg.get("coverage_experiment"), distribute=community_map(),
+                         population=pop)
+        self.residents_p = cov.pop("_residents", None)
         # a Belgian area also gets its shares inside its borders: the disc the grid spans spills
         # into the neighbouring countries (more than half of it for Belgium as a whole)
         if cov.get("ok") and (outline := self.region_outline()):
-            pop_file = self.cfg.get("population_file", POP.DEFAULT)
-            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline],
-                                             population=POP.cached(str(pop_file)) if pop_file else None)
+            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline], population=pop, at=self.residents_p)
         return cov
 
     def region_outline(self):
@@ -2724,13 +2726,14 @@ class Analyzer:
             se, basis = street_offset_error((self.wardrive or {}).get("calibration"))
             tau = (cov.get("learned") or {}).get("tau") or self.radio["model"]["tau"]
             shift = H.Z90 * se * 1.702 / math.hypot(tau, cov["sigma_db"], cov["devices"]["street"]["spread_db"])
-            moved = COV.shift_grid(raw, -shift), COV.shift_grid(raw, shift)
+            at = getattr(self, "residents_p", None)
+            moved = [(COV.shift_grid(raw, s), at and [p if p is None else COV.shift_p(p, s) for p in at]) for s in (-shift, shift)]
             cov["street_offset_se_db"] = _r(se, 2)       # published with the map (the report holds this dict)
             cov["street_offset_basis"] = basis
             for a in parent:
                 rings = [list(ring) for ring in (self.region_outline() if a == root else belgian_outline(a))]
                 mask = COV.inside_mask(grid, rings) if rings else None
-                p, lo, hi = ((COV.people_share(grid, pop, mask, r) or {}).get("people_expected") for r in (raw, *moved))
+                p, lo, hi = ((COV.people_share(grid, pop, mask, r, a_) or {}).get("people_expected") for r, a_ in ((raw, at), *moved))
                 if p is not None:
                     cover[a], cover_var[a] = 100.0 * p, (100.0 * (hi - lo) / (2 * H.Z90)) ** 2
         t = report["traffic"]
