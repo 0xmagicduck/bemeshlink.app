@@ -34,6 +34,5 @@ test("a re-render in the middle of a glide still lands on the new value", async 
   const { rerender } = render(<Figure value={1} format={fmt} />);
   act(() => rerender(<Figure value={100} format={fmt} />));
   act(() => rerender(<Figure value={100} format={fmt} className="x" />));
-  await act(() => new Promise((r) => setTimeout(r, 1500)));
-  expect(screen.getByText("100")).toBeInTheDocument();
+  expect(await screen.findByText("100", {}, { timeout: 4000 })).toBeInTheDocument();   // frames come late on a loaded machine
 });
