@@ -49,9 +49,9 @@
 	handle @public {
 		@manifest path /manifest.webmanifest /manifest.nl.webmanifest /manifest.en.webmanifest
 		header @manifest Content-Type "application/manifest+json"
-		# The libraries carry their version in their name. Only a file that exists, as above.
+		# Only the libraries that carry their version in their name, and only a file that exists, as above.
 		@vendor {
-			path /vendor/*
+			path_regexp ^/vendor/[^/]+-\d+\.[^/]+\.js$
 			file
 		}
 		header @vendor Cache-Control "public, max-age=31536000, immutable"

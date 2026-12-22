@@ -36,7 +36,7 @@ class DoksTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
             runtime.refresh_dashboard()
-            for name in ('index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(),
+            for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(),
                          *PRIVACY_PAGES.values()):
                 self.assertTrue((folder / name).is_file(), name)
 

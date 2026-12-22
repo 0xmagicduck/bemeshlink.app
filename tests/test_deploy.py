@@ -4,7 +4,7 @@ from pathlib import Path
 
 from meshinsight.api import forwarded_client
 from meshinsight.belgium import DOMAIN, REGIONS
-from meshinsight.render import MAP_ASSETS, WEB
+from meshinsight.render import ESPTOOL, MAP_ASSETS, WEB
 
 DEPLOY = Path(__file__).resolve().parent.parent / "deploy" / "digitalocean"
 
@@ -39,6 +39,20 @@ class RelayCaddyfileTest(unittest.TestCase):
         self.assertIn("worker-src 'self';", text)        # MapLibre's CSP build: a worker file, never blob:
         for path in MAP_ASSETS.values():
             self.assertTrue((WEB / path).is_file(), path)
+
+    def test_only_versioned_libraries_are_cached_for_good(self):
+        text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
+        self.assertIn('header @vendor Cache-Control "public, max-age=31536000, immutable"', text)
+        # with `file`: a missing one must not answer an immutable 404
+        versioned = re.compile(re.search(r"@vendor \{\s+path_regexp (\S+)\s+file\s+\}", text)[1])
+        for path in (*MAP_ASSETS.values(), ESPTOOL):
+            self.assertRegex("/" + path, versioned)
+        for name in ("leaflet.js", "leaflet.css", "atlas.js", "archivo.woff2"):   # a change keeps their name
+            self.assertNotRegex(f"/vendor/{name}", versioned)
+
+    def test_the_home_snapshot_holds_nothing_the_previous_image_refuses(self):
+        # its restore stops on a file it does not know; refresh_dashboard writes this one again at start
+        self.assertNotIn("dashboard.v2.json", (DEPLOY.parent / "home" / "artifacts.py").read_text(encoding="utf-8").split("PUBLIC = ")[1])
 
     def test_firmware_releases_are_served_outside_the_site(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")

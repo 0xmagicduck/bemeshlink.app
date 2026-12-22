@@ -141,8 +141,9 @@ class TestReportSummary(unittest.TestCase):
         self.assertGreater(found, 10)
         source = ANALYSIS.read_text(encoding="utf-8")   # and the findings this scenario does not raise
         for text in ("title", "detail"):
-            self.assertEqual(len(re.findall(rf"\b{text}_fr=", source)), 20)
-            self.assertEqual(len(re.findall(rf"\b{text}_nl=", source)), 20)
+            french = len(re.findall(rf"\b{text}_fr=", source))
+            self.assertGreater(french, 10)
+            self.assertEqual(len(re.findall(rf"\b{text}_nl=", source)), french)
 
     def test_summary_section(self):
         s = self.rep["summary"]

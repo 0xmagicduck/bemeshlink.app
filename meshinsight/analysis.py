@@ -2841,7 +2841,7 @@ class Analyzer:
                f"de {len(margins)} répéteurs." + ref_fr) if rf["method"] == "link-probability" else
               "Marge estimée avec le modèle de signal ajusté sur les liaisons décodées.",
               (f"Kans, gewogen naar belang, dat een gemiddelde ontvanger op {self.REF_KM:.0f} km een werkende verbinding met de repeater heeft, "
-               f"met hindernissen en verschillen tussen verbindingen inbegrepen. De drempel wordt geschat op {floor:.1f} dB uit de verbindingen "
+               f"met hindernissen en verschillen tussen verbindingen inbegrepen. De drempel wordt geschat op {_fr1(floor)} dB uit de verbindingen "
                f"van {len(margins)} repeaters." + ref_nl) if rf["method"] == "link-probability" else
               "Marge geschat met het signaalmodel op de gedecodeerde verbindingen."),
             P("coverage", "Resident coverage",
