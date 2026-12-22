@@ -429,7 +429,7 @@ button:disabled { cursor: progress; opacity: 0.6; }
 .requests .open .about { grid-column: 2 / -1; }
 .requests .open .preview { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .request { margin-block: 1rem; padding-top: 1rem; border-top: 2px solid var(--ink-2); }
-.request h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.request h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin: 0; font-size: 1rem; font-weight: 600; }
 .request dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0 0 0.75rem; font-size: 0.875rem; }
 .request dt { color: var(--ink-2); }
 .request dd { margin: 0; overflow-wrap: anywhere; }
