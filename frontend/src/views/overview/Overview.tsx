@@ -2,7 +2,7 @@
 // network's key figures, the findings, the state of the regional repeaters and the score over time.
 // Simple mode's overview is the home (views/home).
 import { REPORT } from "@/lib/page";
-import { language, locale, tr } from "@/lib/i18n";
+import { local, locale, tr } from "@/lib/i18n";
 import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
 import { nameOf, type Report } from "@/lib/report";
 import { statusOf } from "@/lib/status";
@@ -19,7 +19,6 @@ export type Score = { value: Num; prev?: Num; ci: Num[]; method?: string; pillar
 type Insight = { severity: "critical" | "warning" | "info" | "good"; title: string; detail: string; title_fr?: string; detail_fr?: string; nodes?: string[] };
 
 import { Pillars, pillarWeight, scoreBand, type Pillar } from "@/views/regions/Pillars";
-const french = () => language() === "fr";
 
 function ScoreTile({ score }: { score?: Score }) {
   const v = score?.value ?? null, state = scoreBand(v);
@@ -84,8 +83,8 @@ function Finding({ i }: { i: Insight }) {
     <li className="grid grid-cols-[3px_1fr] gap-3 border-b border-grid py-2">
       <span role="img" aria-label={label()} style={{ background: color }} />
       <div className="min-w-0">
-        <b className="mb-0.5 block font-semibold">{french() ? i.title_fr || i.title : i.title}</b>
-        <span className="text-xs text-ink-2">{french() ? i.detail_fr || i.detail : i.detail}</span>
+        <b className="mb-0.5 block font-semibold">{local(i, "title")}</b>
+        <span className="text-xs text-ink-2">{local(i, "detail")}</span>
         {!!i.nodes?.length && (
           <div className="mt-1.5 flex flex-wrap gap-1">
             {i.nodes.slice(0, 8).map((pk) => (
@@ -137,7 +136,7 @@ export function Overview({ report = REPORT }: { report?: Report }) {
   const counts: Record<string, number> = {};
   report.nodes.filter((n) => n.region).forEach((n) => (counts[n.status!] = (counts[n.status!] || 0) + 1));
   const pillars = (score?.pillars || []).map((p) => ({ ...p,
-    detail: p.value == null ? tr("Not available for this window.") : (french() ? p.detail_fr || p.detail : p.detail) || "" }));
+    detail: p.value == null ? tr("Not available for this window.") : local(p, "detail") }));
   return (
     <ViewPage title={tr("Overview")}>
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

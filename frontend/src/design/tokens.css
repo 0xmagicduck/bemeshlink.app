@@ -67,7 +67,7 @@
   .first-paint-state { font-stretch: 112%; font-weight: 700; font-size: 1.25rem; margin: 0 0 12px; }
   .first-paint-findings { list-style: none; padding: 0; margin: 0 0 16px; }
   .first-paint-figures { display: flex; gap: 24px; margin: 0; }
-  .first-paint-figures dd { margin: 0; font-size: 1.75rem; font-stretch: 112%; font-weight: 700; }
+  .first-paint-figures dd { margin: 0; white-space: nowrap; font-size: 1.75rem; font-stretch: 112%; font-weight: 700; }
   .first-paint-figures dt { font-size: 0.75rem; color: var(--ink-2); }
 }
 

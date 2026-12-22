@@ -16,7 +16,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import load_config
 from .geo import haversine_km
-from .render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, render, render_404, render_api,
+from .render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render, render_404, render_api,
                      render_flash, render_privacy)
 from .store import Store
 
@@ -143,8 +143,9 @@ def cmd_analyze(args, cfg):
         stage = Path(temp)
         (stage / "report.json").write_text(
             json.dumps(report, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-        (stage / "dashboard.json").write_text(
-            json.dumps(dashboard_view(report), default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+        view = dashboard_view(report)
+        for name, slim in (("dashboard.v2.json", pack(view)), ("dashboard.json", view)):
+            (stage / name).write_text(json.dumps(slim, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
         render(report, stage / "index.html")
         render(report, stage / "index.nl.html", lang="nl")
         render(report, stage / "index.en.html", lang="en")
@@ -177,7 +178,7 @@ def cmd_analyze(args, cfg):
         (out / "vendor").mkdir(exist_ok=True)
         for name in (*MAP_ASSETS.values(), ESPTOOL):
             shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "openapi.json", "api.en.html", "api.html", "404.html",
+        for name in (*pwa, *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", "api.en.html", "api.html", "404.html",
                      "index.nl.html", "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]

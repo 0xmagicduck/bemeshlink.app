@@ -3,9 +3,10 @@
 // useAtlas(): camera, motion, focus and filter, and projectNode for animations that start on a node.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createAtlas, webglAvailable } from "@/lib/engines/atlas";
-import { REPORT, useReportVersion } from "@/lib/page";
+import { REPORT, useReportVersion, useSections } from "@/lib/page";
 import { tr } from "@/lib/i18n";
 import { cn } from "@/design/cn";
+import { LoadFailed } from "@/design/LoadFailed";
 import { surfaceOf, useRoute } from "@/app/route";
 import { useCalm } from "@/design/motion";
 import { Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
@@ -65,6 +66,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   const atlasView = surfaceOf(view, mode) === "map" ? (view === "map" ? "map" : "home") : null;
   const [available] = useState(webglAvailable);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);   // each retry builds a new engine
   const canRelief = !!(REPORT as { coverage?: { ok?: boolean } }).coverage?.ok;
   const [stage, setStageState] = useState<Stage>(() => (canRelief && stored("mi-stage") === "relief" ? "relief" : "plan"));
   const [paused, setPausedState] = useState(() => stored("mi-motion") === "paused");
@@ -85,8 +87,8 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
     }) as AtlasHandle;
     engine.current = atlas;
     return () => { atlas.destroy(); engine.current = null; };
-  }, [available]);
-
+  }, [available, attempt]);
+  const retry = useCallback(() => { setFailed(false); setAttempt((n) => n + 1); }, []);
 
   // the inks follow the theme: the atlas restyles, the relief is drawn again (keyed below)
   useEffect(() => {
@@ -106,6 +108,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
 
   // a newer report from the live feed: the atlas redraws its layers, the relief is drawn again (keyed below)
   const version = useReportVersion();
+  const sections = useSections();   // the elevation layer draws the planner's terrain, which arrives later
   useEffect(() => { if (version) engine.current?.refresh(REPORT); }, [version]);
 
   const calm = useCalm();
@@ -117,7 +120,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
     if (!e) return;
     if (atlasView && !reliefShown) e.show({ view: atlasView, mode, params });
     else e.hide();
-  }, [atlasView, reliefShown, mode, params]);
+  }, [atlasView, reliefShown, mode, params, attempt, sections]);
   const setStage = useCallback((next: Stage) => { store("mi-stage", next); setStageState(next); }, []);
   const setPaused = useCallback((on: boolean) => { store("mi-motion", on ? "paused" : "on"); setPausedState(on); }, []);
 
@@ -139,9 +142,10 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
       <div ref={ground} aria-hidden={atlasView ? undefined : true}
         className={cn("atlas-stage absolute inset-x-0 top-0 z-0 h-[calc(100dvh-3.5rem)] max-lg:h-[56dvh]", !atlasView && "invisible", reliefShown && "is-relief")}>
         {(!available || failed) && atlasView && (
-          <p role="status" className="absolute inset-x-4 top-4 z-10 max-w-md lg:left-auto border border-ink bg-surface px-3 py-2 text-sm">
-            {available ? tr("The map library did not load.") : tr("This browser cannot draw the map (WebGL is off).")}
-          </p>
+          <div className="absolute inset-x-4 top-4 z-10 max-w-md lg:left-auto border border-ink bg-surface px-3 py-2 text-sm">
+            {available ? <LoadFailed retry={retry}>{tr("The map library did not load.")}</LoadFailed>
+              : <p role="status">{tr("This browser cannot draw the map (WebGL is off).")}</p>}
+          </div>
         )}
         {reliefShown && <Relief key={`${theme}:${version}`} report={REPORT} paused={paused} onNode={openNode} handle={relief} onLimits={setLimits} />}
         {available && !failed && atlasView && (

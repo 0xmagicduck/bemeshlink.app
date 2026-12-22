@@ -3,6 +3,8 @@
 // ("report"), which the page then swaps in. Also the freshness of the snapshot (old 86-pwa.js).
 // Plain JS (no JSX, no TypeScript): tests/test_live.py runs it under Node (tests/js/live.mjs).
 
+import { unpack } from "./pack.js";
+
 export const LIVE_LIMIT = 150;
 
 /** Receptions kept: the batch merged by feed and id, newest first, at most LIVE_LIMIT. */
@@ -31,13 +33,23 @@ export function liveLabel(state) {
 /** The "Live" badge in the header: the feed is up and carried a reception in the last two minutes. */
 export const liveBadge = (state, now) => state.status === "online" && !!state.latest && now - state.latest <= 120;
 
+/** The wait before attempt n: 5 s doubling to 5 min, spread so the tabs an outage cut do not return together. */
+export const backoff = (n) => Math.min(300000, 5000 * 2 ** n) * (0.8 + 0.4 * Math.random());
+
+// The published report, lightest form first; older deploys lack the first ones.
+const REPORTS = ["dashboard.v2.json", "dashboard.json", "report.json"];
+
 /**
- * Open the feed. `env`: { EventSource, fetch, generated() (the snapshot's meta.generated),
- * onChange(state), onPackets(batch), onReport(report) }. Returns { get(), close() }.
+ * Open the feed. `env`: { EventSource, fetch, generated() (the meta.generated of the newest snapshot the page
+ * holds), onChange(state), onPackets(batch), onReport(report), and optionally hidden() (nobody looks: a newer
+ * report waits), onWake(fn) (call fn when the page shows again or the network returns; gives the way to stop),
+ * setTimeout, clearTimeout }. Returns { get(), report(generated), close() }.
  */
 export function connectLive(env) {
   let state = { packets: [], status: "connecting", latest: 0 };
-  let swapping = false, pendingReport = 0, source = null;
+  let source = null, reopen = null, tries = 0, closed = false;
+  let wanted = 0, fetching = false, refetch = null, failures = 0;
+  const later = env.setTimeout || ((fn, ms) => setTimeout(fn, ms)), forget = env.clearTimeout || ((id) => clearTimeout(id));
   const set = (patch) => { state = { ...state, ...patch }; env.onChange?.(state); };
 
   function packets(batch, reset = false) {
@@ -46,55 +58,76 @@ export function connectLive(env) {
     if (Array.isArray(batch)) env.onPackets?.(batch);
   }
 
+  async function download() {
+    let response;
+    for (const name of REPORTS) {
+      response = await env.fetch(name, { cache: "no-cache" });
+      if (response.status !== 404) break;
+    }
+    return response.ok ? unpack(await response.json()) : null;
+  }
+
+  // a newer analysis was announced: fetched now, or once the page shows again; the latest one wins
   async function report(generated) {
-    if (!Number.isFinite(generated) || generated <= (env.generated() || 0)) return;
-    if (swapping) {
-      pendingReport = Math.max(pendingReport, generated);
+    if (Number.isFinite(generated)) wanted = Math.max(wanted, generated);
+    if (closed || fetching || env.hidden?.() || wanted <= (env.generated() || 0)) return;
+    const asked = wanted;
+    let next = null;
+    fetching = true;
+    forget(refetch);
+    try { next = await download(); } catch { /* tried again below */ }
+    fetching = false;
+    if (closed) return;
+    if (!next?.meta) {
+      // twice more, then the next announcement or the next return to the page asks again
+      if (failures < 2) refetch = later(report, backoff(failures++));
+      else failures = 0;
       return;
     }
-    swapping = true;
-    try {
-      // the slim view the page embeds (render.py: dashboard_view); older deploys publish only report.json
-      let response = await env.fetch("dashboard.json", { cache: "no-cache" });
-      if (response.status === 404) response = await env.fetch("report.json", { cache: "no-cache" });
-      if (!response.ok) return;
-      const next = await response.json();
-      if (!next || !next.meta || !(next.meta.generated > env.generated())) return;
-      env.onReport?.(next);
-    } catch {
-      // a failed swap is retried by the next report event or reconnect
-    } finally {
-      swapping = false;
-      const pending = pendingReport;
-      pendingReport = 0;
-      if (pending > generated) report(pending);
-    }
+    failures = 0;
+    if (next.meta.generated > (env.generated() || 0)) env.onReport?.(next);
+    if (wanted > asked) await report();
   }
 
   const ES = env.EventSource;
-  if (typeof ES === "undefined") {
-    set({ status: "unavailable" });
-  } else {
-    source = new ES("api/v1/live");
+  // the browser reconnects a dropped stream by itself, but gives up for good on any answer but 200
+  // (a deploy's 502, the server's 503 when full): the feed is then opened again here
+  function open() {
+    reopen = null;
+    const stream = source = new ES("api/v1/live");
     const parse = (ev) => { try { return JSON.parse(ev.data); } catch { return null; } };
-    source.addEventListener("error", () => set({ status: source.readyState === ES.CLOSED ? "unavailable" : "retrying" }));
-    source.addEventListener("hello", (ev) => {
+    const on = (name, fn) => stream.addEventListener(name, (ev) => { if (stream === source) fn(ev); });
+    on("error", () => {
+      if (stream.readyState !== ES.CLOSED) { set({ status: "retrying" }); return; }
+      stream.close();
+      source = null;
+      set({ status: tries < 3 ? "retrying" : "unavailable" });
+      reopen = later(open, backoff(tries++));
+    });
+    on("hello", (ev) => {
       const data = parse(ev);
       if (!data) return;
+      tries = 0;
       set({ status: "online" });
       packets(data.packets, data.reset);
       report(data.generated);
     });
-    source.addEventListener("packets", (ev) => {
+    on("packets", (ev) => {
       const data = parse(ev);
       if (data) packets(data.packets);
     });
-    source.addEventListener("report", (ev) => {
+    on("report", (ev) => {
       const data = parse(ev);
       if (data) report(data.generated);
     });
   }
-  return { get: () => state, report, close: () => source?.close?.() };
+  if (typeof ES === "undefined") set({ status: "unavailable" });
+  else open();
+  const asleep = env.onWake?.(() => {
+    if (reopen !== null) { forget(reopen); open(); }
+    report();
+  });
+  return { get: () => state, report, close() { closed = true; forget(reopen); forget(refetch); asleep?.(); source?.close?.(); source = null; } };
 }
 
 /**

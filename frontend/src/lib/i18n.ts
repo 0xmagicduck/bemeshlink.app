@@ -20,3 +20,9 @@ export function tr(source: string | TemplateStringsArray, ...values: unknown[]):
   const key = source.map((part, i) => part + (i < values.length ? `{${i}}` : "")).join("");
   return lookup(key).replace(/\{(\d+)\}/g, (_, i) => String(values[Number(i)]));
 }
+
+/** A text the server wrote in each language (title, title_fr, title_nl…), in the page's; English when it lacks. */
+export const local = (o: object, key: string) => {
+  const texts = o as Record<string, unknown>;
+  return String(texts[`${key}_${lang}`] || texts[key] || "");
+};

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
@@ -17,7 +17,7 @@ const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), fit: vi.fn(), ce
 
 async function show(hash: string, doc: unknown) {
   history.replaceState(null, "", hash);
-  vi.stubGlobal("fetch", vi.fn(async () => (doc ? { ok: true, json: async () => doc } : { ok: false })));
+  vi.stubGlobal("fetch", vi.fn(async () => (doc ? { ok: true, json: async () => doc } : { ok: false, status: 404 })));
   loadPackets(true);
   const e = engine();
   vi.mocked(createMiniMap).mockReset().mockReturnValue(e as never);
@@ -88,4 +88,16 @@ test("without packets.json the view says the list is not available", async () =>
   await show("#packets", null);
   expect(await screen.findByText("The packet list is not available in this snapshot.")).toBeInTheDocument();
   expect(screen.queryByRole("table")).toBeNull();
+});
+
+test("a packet list whose download broke is asked for again, not remembered as missing", async () => {
+  await show("#packets", null);
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+  loadPackets(true);
+  cleanup();
+  render(<RouteProvider><Packets report={expertReport()} /></RouteProvider>);
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 })));
+  await userEvent.click(retry);
+  expect(await screen.findByText("The packet list is not available in this snapshot.")).toBeInTheDocument();
 });

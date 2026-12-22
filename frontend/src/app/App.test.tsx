@@ -1,4 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
+import { vi } from "vitest";
+
+vi.hoisted(() => { document.title = "BeMeshLink · Belgium"; });   // render.py's title, read when the app loads
 import { App } from "./App";
 
 test("the app renders its main landmark", () => {
@@ -7,7 +10,6 @@ test("the app renders its main landmark", () => {
 });
 
 test("a view that throws leaves the shell standing with a way back", async () => {
-  const { vi } = await import("vitest");
   const views = await import("./views");
   const spy = vi.spyOn(views, "viewComponent").mockReturnValue(() => { throw new Error("boom"); });
   const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -49,5 +51,22 @@ test("after a hash navigation the focus lands on the new view's title", async ()
   go("#join");
   await settle(400);
   expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Join" }));
+  history.replaceState(null, "", "#");
+});
+
+test("the tab names the open view, the open repeater and its state, and the home keeps the server's title", async () => {
+  const { indexReport } = await import("@/lib/report");
+  indexReport({ meta: { generated: 0, window_h: 24, region: {} }, nodes: [{ pk: "aa11", name: "Gent Noord", status: "down" }], edges: [], observers: [] });
+  history.replaceState(null, "", "#repeaters");
+  const { unmount } = render(<App />);
+  expect(document.title).toBe("Repeaters · BeMeshLink");
+  go("#node=aa11");
+  expect(document.title).toBe("Gent Noord · Down · BeMeshLink");
+  go("#overview");
+  expect(document.title).toBe("BeMeshLink · Belgium");
+  unmount();
+  history.replaceState(null, "", "#node=aa11");   // a shared link
+  render(<App />);
+  expect(document.title).toBe("Gent Noord · Down · BeMeshLink");
   history.replaceState(null, "", "#");
 });

@@ -62,7 +62,11 @@ def _percent(value, lang):
 HOME_LEVELS = {"ok": "Working well", "warn": "Some problems", "bad": "Badly disrupted"}
 
 
-def _home_first_paint(report, messages, lang):
+HOME_INTRO = ("{0} follows the Belgian MeshCore network live: text messages with no internet or mobile network, "
+              "relayed by volunteers’ LoRa repeaters.")
+
+
+def _home_first_paint(report, messages, lang, brand="BeMeshLink"):
     """The title block and findings of the home view, written into the page so they paint before the
     report (several MB) has arrived and been parsed; the React home (frontend/src/views/home) then
     draws them with the same figures."""
@@ -71,14 +75,15 @@ def _home_first_paint(report, messages, lang):
     level = s.get("level") if s.get("level") in HOME_LEVELS else "warn"
     people = s.get("coverage_people")
     findings = "".join(
-        f'<li class="finding is-{"critical" if p.get("severity") == "critical" else "warning"}"><details><summary>'
+        f'<li class="finding is-{"critical" if p.get("severity") == "critical" else "warning"}">'
         f'<span class="finding-mark" aria-hidden="true"></span><span class="finding-title">'
-        f'{html.escape(p.get("simple_title_" + lang) or p.get("simple_title") or "")}</span></summary></details></li>'
+        f'{html.escape(p.get("simple_title_" + lang) or p.get("simple_title") or "")}</span></li>'
         for p in s.get("problems") or [])
     if s and not findings:
         findings = (f'<li class="finding is-good"><b>{tr("Nothing needs attention")}</b>'
                     f'<p>{tr("No problem that concerns everyone right now.")}</p></li>')
     return {
+        "__HOME_INTRO__": tr(HOME_INTRO).replace("{0}", html.escape(brand)),
         "__HOME_LEVEL__": level,
         "__HOME_STATE__": tr(HOME_LEVELS[level]) if s else "",
         "__HOME_UP__": _figure(s.get("repeaters_up"), lang),
@@ -147,8 +152,9 @@ SECTION_TRIM = {"delivery": (("links", "emitters"), ("paths",)), "airtime_accoun
 
 
 def dashboard_view(report: dict) -> dict:
-    """The report as the dashboard reads it, embedded in index*.html and published as dashboard.json:
-    the whole report.json (8 MB) is too heavy for a phone in the field. Idempotent; leaves the report as is."""
+    """The report as the dashboard reads it, embedded in index*.html and published packed (pack) as dashboard.v2.json,
+    plain as dashboard.json for pages opened before 2.72: the whole report.json (8 MB) is too heavy for a phone in
+    the field. Idempotent; leaves the report as is."""
     view = dict(report)
     for key, unread in UNREAD.items():
         if isinstance(rows := report.get(key), list):
@@ -158,6 +164,71 @@ def dashboard_view(report: dict) -> dict:
             view[key] = {k: v[:SHOWN] if k in capped and isinstance(v, list) else v
                          for k, v in section.items() if k not in dropped}
     return view
+
+
+KEY = re.compile(r"[0-9a-f]{64}")
+# What the page's first screens read (the home, the map, a repeater's sheet): embedded before the app, which starts
+# as soon as it has it. Every other section follows the app and joins REPORT once parsed (frontend/src/lib/page.ts).
+FIRST_SECTIONS = ("meta", "summary", "nodes", "edges", "observers", "areas", "traffic", "resilience", "evidence_layers",
+                  "coverage")
+LATE_KEYS = {"coverage": ("clutter", "field", "main", "learned")}   # parts of a first section that can wait
+
+
+def pack(view: dict) -> dict:
+    """The same document without its repetitions, for the page and dashboard.v2.json: {"~": keys, "view": …}.
+    A public key met more than once becomes "~<index in keys>", a list of objects becomes {"~": names, "c": columns}
+    ("~" where a row lacks the field), and a real string starting with "~" gets a second one. Lossless:
+    frontend/src/lib/logic/pack.js undoes it."""
+    seen: dict[str, int] = {}
+
+    def count(x):
+        if isinstance(x, str):
+            if KEY.fullmatch(x):
+                seen[x] = seen.get(x, 0) + 1
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                count(k)
+                count(v)
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                count(v)
+
+    count(view)
+    keys = [k for k, n in seen.items() if n > 1]
+    index = {k: f"~{i}" for i, k in enumerate(keys)}
+
+    def text(s):
+        return index.get(s) or ("~" + s if isinstance(s, str) and s.startswith("~") else s)
+
+    def encode(x):
+        if isinstance(x, str):
+            return text(x)
+        if isinstance(x, dict):
+            return {text(k): encode(v) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            if len(x) > 3 and all(isinstance(row, dict) and row and all(isinstance(k, str) for k in row)
+                                       for row in x):
+                names = list(dict.fromkeys(k for row in x for k in row))
+                return {"~": [text(k) for k in names], "c": [[encode(row[k]) if k in row else "~" for row in x] for k in names]}
+            return [encode(v) for v in x]
+        return x
+
+    return {"~": keys, "view": encode(view)}
+
+
+def split_view(packed: dict) -> tuple[dict, dict]:
+    """(what the page embeds before the app, the sections that follow it): "late" tells the app to expect the second."""
+    first, late = {}, {}
+    for name, section in packed["view"].items():
+        if name not in FIRST_SECTIONS:
+            late[name] = section
+            continue
+        waits = LATE_KEYS.get(name, ()) if isinstance(section, dict) else ()
+        if rest := {k: section[k] for k in waits if k in section}:
+            late[name] = rest
+            section = {k: v for k, v in section.items() if k not in waits}
+        first[name] = section
+    return {"~": packed["~"], "late": bool(late), "view": first}, late
 
 
 def _shell_links(region_meta, lang):
@@ -225,6 +296,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "sources": sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang],
         "compute": str(m.get("compute_s", "")),
     }
+    first, late = split_view(pack(dashboard_view(report)))
     assets = {
         "__TITLE__": html.escape(title),
         "__REGION__": html.escape(region),
@@ -236,13 +308,15 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": LANGUAGES[lang][2],
         "__MAP_ASSETS__": html.escape(json.dumps(MAP_ASSETS)),
-        "__HEAD_STYLES__": f"<style>{fonts_css()}</style>\n<style>{theme_css(font=False)}</style>",
+        "__HEAD_STYLES__": f"<style>{theme_css(font=False)}</style>",
+        "__FONT_STYLES__": f"<style>{fonts_css()}</style>",   # 100 KB: after the first paint, which it would hold back
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
         "__ATLAS_JS__": atlas_js(),
         "__TRANSLATIONS__": _script_json(messages),
         "__SHELL__": _script_json(shell),
-        "__DATA__": _script_json(dashboard_view(report)),
-        **_home_first_paint(report, messages, lang),
+        "__DATA__": _script_json(first),
+        "__LATE_DATA__": _script_json(late),
+        **_home_first_paint(report, messages, lang, brand),
     }
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
     out = re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)

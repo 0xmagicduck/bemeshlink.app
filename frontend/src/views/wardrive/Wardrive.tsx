@@ -18,7 +18,7 @@ import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
 import { Calibration, type Bin } from "./Calibration";
 import { LiveCard } from "./LiveCard";
-import { bootLive, setLiveReport } from "./live";
+import { setLiveReport } from "./live";
 
 type Score = { log_loss: number; brier?: number; predicted: number; observed: number };
 type Rep = { pk: string; name?: string; hearings: number; max_km: number; down_bias_db: number | null; down_se_db?: number; up_bias_db: number | null; up_se_db?: number };
@@ -38,10 +38,6 @@ type Wardrive = {
 };
 type Learned = { device?: { links?: number; heard?: number; repeaters?: number; level_db?: { handheld?: number; external?: number } }; cv?: { device?: { applied?: boolean; gain_per_link?: number } } };
 type Region = { lat: number; lon: number; radius_km: number; outline?: [number, number][][] };
-
-// the session's clock runs from page load wherever the reader is, as on the old page
-const door = (REPORT as { wardrive?: Wardrive }).wardrive;
-if (door?.upload_url && door.public_key) bootLive();
 
 const REASON = (): Record<string, string> => ({
   "not-configured": tr("This instance does not read wardriving uploads."),

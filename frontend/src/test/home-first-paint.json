@@ -5,7 +5,8 @@
     "__HOME_UP__": "1,234",
     "__HOME_IN_SERVICE__": "1,300",
     "__HOME_COVERAGE__": "68%",
-    "__HOME_RELAYS__": "5,678"
+    "__HOME_RELAYS__": "5,678",
+    "__HOME_INTRO__": "BeMeshLink follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers\u2019 LoRa repeaters."
   },
   "fr": {
     "__HOME_LEVEL__": "warn",
@@ -13,6 +14,7 @@
     "__HOME_UP__": "1\u202f234",
     "__HOME_IN_SERVICE__": "1\u202f300",
     "__HOME_COVERAGE__": "68\u00a0%",
-    "__HOME_RELAYS__": "5\u202f678"
+    "__HOME_RELAYS__": "5\u202f678",
+    "__HOME_INTRO__": "BeMeshLink suit en direct le r\u00e9seau MeshCore belge : des messages texte sans internet ni r\u00e9seau mobile, relay\u00e9s par les r\u00e9p\u00e9teurs LoRa de b\u00e9n\u00e9voles."
   }
 }

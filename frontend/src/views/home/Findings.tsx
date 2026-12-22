@@ -1,13 +1,11 @@
 // « What needs attention »: the summary's problems, critical first, each unfolding its advice and the
 // repeaters it names (a click opens the repeater's record).
-import { language, tr } from "@/lib/i18n";
+import { local, tr } from "@/lib/i18n";
 import { nameOf, nodeOf, type Problem } from "@/lib/report";
 import { useRoute } from "@/app/route";
 import { Accordion, AccordionItem } from "@/design/ui/accordion";
 import { StatusMark } from "@/design/StatusMark";
 import { cn } from "@/design/cn";
-
-const local = (p: Problem, key: string) => String(p[`${key}_${language()}`] || p[key] || "");
 
 export function Findings({ problems }: { problems: Problem[] }) {
   const { openNode } = useRoute();

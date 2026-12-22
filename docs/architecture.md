@@ -98,7 +98,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 |---|---|
 | `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
-| `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`, `__ATLAS_JS__`… dans la page compilée `web/app/index.html`. `__DATA__` reçoit `dashboard_view(report)`, le rapport réduit à ce que lit le tableau de bord, aussi publié en `dashboard.json` |
+| `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`, `__ATLAS_JS__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
@@ -136,7 +136,7 @@ frontend/                   application React (package.json, vite.config.ts, tsc
   src/lib/                  données du rapport (page.ts), tr() (i18n.ts), moteurs de carte et de relief (engines/)
   src/lib/logic/            calculs en JavaScript pur, chargés aussi par Node depuis tests/js/ :
                             modèles, direct, « Suis-je entendu ? », surveillance PWA, client de wardriving
-meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jetons (__DATA__, __TRANSLATIONS__, __TITLE__…)
+meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jetons (__DATA__, __LATE_DATA__, __TRANSLATIONS__, __TITLE__…)
 meshinsight/web/fr.json     traductions françaises (langue par défaut)
 meshinsight/web/nl.json     traductions néerlandaises (index.nl.html), mêmes clés que fr.json
 meshinsight/web/vendor/     MapLibre GL JS, PMTiles, atlas.js (relief), polices ; Leaflet pour le visualiseur du scan
@@ -158,9 +158,10 @@ Pour ajouter une vue :
 
 1. créez `frontend/src/views/ma-vue/` avec le composant et son test Vitest (`MaVue.test.tsx`) ;
 2. ajoutez son identifiant à `VIEW_IDS` dans `src/app/route.tsx` (et à `EXPERT_ONLY` si elle n'existe qu'en mode Expert), puis enregistrez-la dans `VIEWS` (libellé, icône), `VIEW_COMPONENTS` et, pour une vue Expert, une famille de `EXPERT_FAMILIES` dans `src/app/views.tsx` ;
-3. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ;
-4. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html`), `npm --prefix frontend run size` (320 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
-5. vérifiez la page dans un navigateur (`analyze --out site`, puis `python3 -m http.server -d site`), en thème clair et sombre, à 1 440 et 390 px.
+3. lisez le rapport par `useReport()` (`src/lib/page.ts`). Une vue attend par défaut le rapport entier : si elle ne lit que des sections de `FIRST_SECTIONS` (`render.py`), ajoutez-la à `waitsForSections` (`views.tsx`) pour qu'elle s'affiche sans attendre, sinon ne changez rien. Un texte écrit par le serveur en trois langues se lit par `local(objet, "title")` ; une série horaire, par `hourly(report)` (`src/lib/hours.ts`), qui écarte les heures incomplètes ;
+4. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ;
+5. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html`), `npm --prefix frontend run size` (320 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
+6. vérifiez la page dans un navigateur (`analyze --out site`, puis `python3 -m http.server -d site`), en thème clair et sombre, à 1 440 et 390 px.
 
 ## Déploiements
 
@@ -172,4 +173,4 @@ Le BBS MeshCore (`bbs/`, déployé par `deploy/bbs/`) est un service à part sur
 
 ## Tests
 
-`tests/` contient un fichier par domaine (`test_resolve.py`, `test_liveness.py`, `test_radio.py`…). Il contient aussi des scénarios de bout en bout (`test_scenarios.py` : vraie panne contre panne d'observateur), les contrôles de déploiement (`test_deploy.py`) et de traduction (`test_i18n.py`). Les paquets réels servant aux tests sont dans `tests/fixtures/`. `tests/js/` exécute sous Node.js les modules de `frontend/src/lib/logic/` (client de wardriving, direct, surveillance PWA). Les tests du tableau de bord lui-même sont des tests Vitest, à côté de chaque composant (`npm --prefix frontend test`).
+`tests/` contient un fichier par domaine (`test_resolve.py`, `test_liveness.py`, `test_radio.py`…). Il contient aussi des scénarios de bout en bout (`test_scenarios.py` : vraie panne contre panne d'observateur), les contrôles de déploiement (`test_deploy.py`) et de traduction (`test_i18n.py`). Les paquets réels servant aux tests sont dans `tests/fixtures/`. `tests/js/` exécute sous Node.js les modules de `frontend/src/lib/logic/` (client de wardriving, direct, surveillance PWA) et le service worker `web/sw.js`. Les tests du tableau de bord lui-même sont des tests Vitest, à côté de chaque composant (`npm --prefix frontend test`).

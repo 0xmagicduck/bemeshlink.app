@@ -2,6 +2,7 @@
 // previous days, airtime, the whole feed, and what a flood costs (types, path length, fan-out, hashes).
 import { REPORT } from "@/lib/page";
 import { compact, fmt, pct } from "@/lib/format";
+import { hourly } from "@/lib/hours";
 import { locale, tr } from "@/lib/i18n";
 import type { Report } from "@/lib/report";
 import { Section, ViewPage } from "@/design/ViewPage";
@@ -27,6 +28,7 @@ export function Traffic({ report = REPORT }: { report?: Report }) {
   const t = report.traffic as TrafficData | undefined;
   if (!t) return <ViewPage title={tr("Traffic & airtime")}><p className="text-sm text-ink-2">{tr("Not in this snapshot.")}</p></ViewPage>;
   const base = t.baseline_region_relays?.some((v) => v !== null) ? t.baseline_region_relays : undefined;
+  const { hours, partialLast, cut } = hourly(report);
   const hs = t.hash_size_mix;
   const grid = "grid gap-10 expert:gap-7";
   return (
@@ -38,16 +40,16 @@ export function Traffic({ report = REPORT }: { report?: Report }) {
             <li><i aria-hidden className="mr-1.5 inline-block w-3 border-t-2 border-dashed border-ink-2 align-middle" />{tr("Median of the same hour on previous days (dashed)")}</li>
           </ul>
         )}
-        <LineChart x={t.hours} series={[{ name: tr("Regional relays"), values: t.series.region_relays, color: "var(--s1)", area: true }]}
-          band={base ?? undefined} bandName={tr("Same hour, previous days")} fmtX={fx} />
+        <LineChart x={hours} partialLast={partialLast} series={[{ name: tr("Regional relays"), values: cut(t.series.region_relays), color: "var(--s1)", area: true }]}
+          band={base && cut(base)} bandName={tr("Same hour, previous days")} fmtX={fx} />
       </Section>
       <div className={`${grid} lg:grid-cols-2`}>
         <Section title={tr("Regional transmit airtime per hour")} aside={tr("LoRa time-on-air of every observed regional transmission (SF/BW/CR of the selected profile). Lower bound: unseen relays are missing.")}>
-          <LineChart x={t.hours} series={[{ name: tr("Airtime"), values: t.series.region_airtime_s, color: "var(--s1)", area: true }]}
+          <LineChart x={hours} partialLast={partialLast} series={[{ name: tr("Airtime"), values: cut(t.series.region_airtime_s), color: "var(--s1)", area: true }]}
             fmtX={fx} fmtY={(v) => fmt(v, 0) + " s"} height={180} />
         </Section>
         <Section title={tr("Unique packets per hour, whole feed")} aside={tr("All packets in the store, for context.")}>
-          <LineChart x={t.hours} series={[{ name: tr("Unique packets"), values: t.series.network_packets, color: "var(--s1)", area: true }]} fmtX={fx} height={180} />
+          <LineChart x={hours} partialLast={partialLast} series={[{ name: tr("Unique packets"), values: cut(t.series.network_packets), color: "var(--s1)", area: true }]} fmtX={fx} height={180} />
         </Section>
       </div>
       <div className={`${grid} lg:grid-cols-3`}>

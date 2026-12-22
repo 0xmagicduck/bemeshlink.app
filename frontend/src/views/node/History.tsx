@@ -1,20 +1,21 @@
 // A repeater's availability record: history.json (history.py, about 50 KB) is fetched once, the first
 // time a sheet opens. Days, hours of the last week, outages and when they happen (old 70-node.js).
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fmt, pct } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
 import { statusOf } from "@/lib/status";
 import { useRoute } from "@/app/route";
 import { cn } from "@/design/cn";
+import { LoadFailed } from "@/design/LoadFailed";
+import { FAILED, lazyFile, type Failed } from "@/lib/lazy";
 
 type Incident = { start: number; end: number | null; worst: string };
 type Record = { days: (number | null)[]; hours: string; heatmap: string; incidents: Incident[] };
 export type HistoryFile = { generated: number; since: number; day0: string; tz: string; nodes: { [pk: string]: Record } };
 
-let pending: Promise<HistoryFile | null> | null = null;
-const loadHistory = () => (pending ||= fetch("history.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+const record = lazyFile<HistoryFile>("history.json");
 /** Forget the record (a newer report came in, or a test starts over). */
-export const resetHistory = () => { pending = null; };
+export const resetHistory = record.reset;
 
 const HOUR_STATUS: { [c: string]: string } = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
 const dayTone = (v: number | null) => (v === null || v === undefined ? "none" : v >= 0.99 ? "ok" : v >= 0.5 ? "part" : "bad");
@@ -124,13 +125,16 @@ const NOTE = "mb-2 border-l-2 border-warning pl-3 text-sm";
 
 export function History({ pk }: { pk: string }) {
   const { mode } = useRoute();
-  const [file, setFile] = useState<HistoryFile | null | undefined>(undefined);
+  const [file, setFile] = useState<HistoryFile | null | undefined | Failed>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
     let live = true;
-    loadHistory().then((H) => live && setFile(H));
+    record.load().then((H) => live && setFile(H));
     return () => { live = false; };
-  }, []);
+  }, [attempt]);
   if (file === undefined) return <p className="text-sm text-ink-2">{tr("Loading the availability record…")}</p>;
+  if (file === FAILED) return <LoadFailed retry={retry} />;
   const h = file?.nodes?.[pk];
   if (!file || !h) return <p className="text-sm text-ink-2">{file ? tr("No availability record for this repeater yet.") : tr("The availability record is served with the dashboard over http(s).")}</p>;
   const young = (file.generated - file.since) / 3600 < 30 * 24;

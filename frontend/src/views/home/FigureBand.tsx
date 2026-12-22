@@ -9,11 +9,12 @@ import { HourBars } from "./HourBars";
 
 const whole = (n: number) => fmt(n, 0);
 
-function Readout({ label, note, children }: { label: string; note: string; children: React.ReactNode }) {
+function Readout({ label, note, chart, children }: { label: string; note: string; chart?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="min-w-0 max-lg:flex max-lg:flex-wrap max-lg:items-baseline max-lg:justify-between max-lg:gap-x-4 max-lg:border-b max-lg:border-grid max-lg:py-3">
       <dt className="text-xs font-semibold text-ink-2">{label}</dt>
       <dd className="type-title text-xl leading-tight lg:mt-1">{children}</dd>
+      {chart && <dd>{chart}</dd>}
       {note && <dd className="text-xs text-ink-2 max-lg:basis-full">{note}</dd>}
     </div>
   );
@@ -24,7 +25,6 @@ export function FigureBand({ report }: { report: Report }) {
   const people = s?.coverage_people != null;
   const down = Number(s?.repeaters_down || 0), uncertain = Number(s?.repeaters_uncertain || 0);
   const preset = (report.meta as { radio?: { preset?: Record<string, number> } }).radio?.preset;
-  const series = ((report as { traffic?: { series?: { region_relays?: number[] } } }).traffic?.series?.region_relays) || [];
   return (
     <section aria-label={tr("Key figures")} className="flex gap-x-10 gap-y-4 max-lg:flex-col lg:flex-wrap lg:items-start">
       <dl className="grid gap-x-6 lg:shrink-0 lg:grid-cols-[repeat(3,auto)] xl:gap-x-10">
@@ -37,9 +37,8 @@ export function FigureBand({ report }: { report: Report }) {
           note={!s ? "" : people ? tr`${pct(s.coverage_share)} of the area, for a handheld in the street` : tr("For a handheld radio at street level")}>
           <Figure value={people ? s?.coverage_people : s?.coverage_share} format={(v) => pct(v)} data-testid="home-figure" />
         </Readout>
-        <Readout label={tr("Relays in the last hour")} note={s ? tr("By the repeaters of the mesh") : ""}>
+        <Readout label={tr("Relays in the last hour")} note={s ? tr("By the repeaters of the mesh") : ""} chart={<HourBars report={report} />}>
           <Figure value={s?.relays_1h} format={whole} data-testid="home-figure" />
-          <HourBars series={series} />
         </Readout>
       </dl>
       <div className="min-w-0 lg:max-w-[24rem] lg:min-w-[16rem] lg:flex-1 lg:max-xl:hidden"><AreaLines report={report} /></div>
