@@ -5,8 +5,9 @@ node_history. A status holds from its run until the next one, for at most MAX_GA
 silence of the collector is a hole in the record, not an outage, and counts neither way.
 
     available    up, uncertain (alive, maybe quieter than usual)
-    unavailable  likely-down, down, retired
-    unknown      idle (advert only: relaying is not measured), no row, collector holes
+    unavailable  likely-down, down
+    unknown      idle (advert only: relaying is not measured), retired (gone, not failing), no row,
+                 collector holes
 
 Availability over a period = available / (available + unavailable) time, once at least
 MIN_KNOWN_S is known. An incident is a stretch of unavailable runs (unknown runs in between do
@@ -14,19 +15,38 @@ not break it, an available run does), of at least MIN_RUNS runs and MIN_INCIDENT
 less than MERGE_S apart are merged, so a repeater flapping around the threshold makes one
 incident, not ten. An incident still open at the last run has end = None.
 
+A status is a probability: it can come back above the threshold with nothing heard. An outage
+therefore ends only on evidence, an hour of the stored history (hourly 'events') in which the
+repeater was heard; an available run without any counts as unknown.
+
+An incident has two times: ``start``, when it was declared, and ``last``, the last sign of life
+before that. Availability counts from the last sign of life, at most the repeater's own detection
+delay (``detect``, analysis.liveness) before the declaration. A repeater so rarely heard that an
+outage takes more than MEASURABLE_H to show keeps its own figures, but stays out of the network's:
+its gaps are missed observations, not measured outages.
+
 Days and the weekday x hour heatmap use local time (Europe/Brussels by default), so a solar
 repeater that drops every night shows up as a band, whatever the season's UTC offset.
 """
 from __future__ import annotations
 
 import datetime as dt
+import json
+from bisect import bisect_right
 from collections import defaultdict
 
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 AVAILABLE = {"up", "uncertain"}
-UNAVAILABLE = {"likely-down", "down", "retired"}
+UNAVAILABLE = {"likely-down", "down"}
 CODES = {"up": "U", "uncertain": "Q", "likely-down": "L", "down": "D", "idle": "I", "retired": "R"}
+RULES = 3      # version of the rules that set a status, stored with each run: bump it when they change
+# Runs stored before the version was: rule 2 (the whole stored history judges a silence, instead of
+# "retired" after one empty window) went live in production between two runs, on 18 December 2026.
+RULE_2_SINCE = 1_797_631_200.0
+MEASURABLE_H = 24.0
+EVIDENCE = 0.6       # expected packets that make an hour a sign of life (analysis.CONF_CERTAIN)
+EVIDENCE_DAYS = 30   # how far before the period an outage's last sign of life is looked for
 MAX_GAP_S = 3600.0
 MIN_KNOWN_S = 3600.0
 MIN_RUNS = 2
@@ -51,16 +71,20 @@ def state(status):
 
 
 def load(conn, since: float, current: dict | None = None, now: float | None = None):
-    """(run times, {pk: [status per run]}) from the store since ``since``. ``current`` adds the
-    run being analysed ({pk: status} at ``now``), which the store only gets after the report."""
-    runs = conn.execute("SELECT id, ts FROM runs WHERE ts >= ? ORDER BY ts, id", (since,)).fetchall()
-    index, times = {}, []
-    for rid, ts in runs:
+    """(run times, {pk: [status per run]}, [rule version per run]) from the store since ``since``.
+    ``current`` adds the run being analysed ({pk: status} at ``now``), which the store only gets
+    after the report."""
+    runs = conn.execute("SELECT id, ts, summary_json FROM runs WHERE ts >= ? ORDER BY ts, id", (since,)).fetchall()
+    index, times, rules = {}, [], []
+    for rid, ts, summary in runs:
+        rule = json.loads(summary or "{}").get("liveness") or (2 if ts >= RULE_2_SINCE else 1)
         if times and ts <= times[-1]:                 # same timestamp: the later run wins
             index[rid] = len(times) - 1
+            rules[-1] = rule
             continue
         index[rid] = len(times)
         times.append(float(ts))
+        rules.append(rule)
     status = defaultdict(lambda: [None] * len(times))
     if runs:
         rows = conn.execute("SELECT h.run_id, h.pubkey, h.status FROM node_history h JOIN runs r ON r.id = h.run_id "
@@ -70,13 +94,52 @@ def load(conn, since: float, current: dict | None = None, now: float | None = No
     status = dict(status)
     if current is not None and now is not None and (not times or now > times[-1]):
         times.append(float(now))
+        rules.append(RULES)
         for pk in status:
             status[pk].append(None)
         for pk, s in current.items():
             if pk not in status:
                 status[pk] = [None] * len(times)
             status[pk][-1] = s
-    return times, status
+    return times, status, rules
+
+
+def evidence_hours(conn, since: float) -> dict[str, set[int]]:
+    """{pk: hours in which it was heard} from the stored hourly history since ``since``."""
+    out = defaultdict(set)
+    for pk, hour in conn.execute("SELECT scope, hour FROM hourly WHERE metric='events' AND value >= ? AND hour >= ?",
+                                 (EVIDENCE, int(since // 3600))):
+        out[pk].add(hour)
+    return dict(out)
+
+
+def confirm(times, statuses, hours: list[int] | None, last: float | None = None):
+    """``statuses`` with the available runs of an outage that nothing backs made unknown: ``hours``
+    (sorted) are those in which the repeater was heard, ``last`` its last sign of life when known.
+    Unchanged without any hour stored."""
+    if not hours:
+        return statuses
+    out, down = list(statuses), None
+    for i, t in enumerate(times):
+        k = state(statuses[i])
+        if k == "down" and down is None:
+            down = t
+        elif k == "up" and down is not None:
+            j = bisect_right(hours, int(t // 3600)) - 1
+            if (last is not None and last < down) or j < 0 or hours[j] < int(down // 3600):
+                out[i] = None
+            else:
+                down = None
+    return out
+
+
+def last_sign(start: float, hours: list[int] | None, last: float | None = None) -> float | None:
+    """The last sign of life before an outage declared at ``start``, to the hour, or the exact
+    ``last`` one when it is that recent; None when the store knows of none."""
+    if last is not None and last <= start:
+        return last
+    j = bisect_right(hours or (), int(start // 3600)) - 1
+    return None if j < 0 else min(start, (hours[j] + 1) * 3600.0)
 
 
 def segments(times, statuses, max_gap: float = MAX_GAP_S):
@@ -147,7 +210,7 @@ def incidents(segs, min_runs: int = MIN_RUNS, min_s: float = MIN_INCIDENT_S, mer
             if cur is None:
                 cur = {"start": a, "end": None, "runs": 0, "worst": "likely-down"}
             cur["runs"] += 1
-            if s in ("down", "retired"):
+            if s == "down":
                 cur["worst"] = "down"
         elif k == "up" and cur is not None:
             cur["end"] = a                       # first time it was seen back
@@ -184,55 +247,95 @@ def heatmap(segs, now: float, days: int = 28, tz=None) -> str:
     return "".join("." if up[i] + down[i] < 1800 else str(min(9, int(10 * down[i] / (up[i] + down[i])))) for i in range(168))
 
 
-def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name: str = TZ, days: int = DAYS) -> dict:
-    """``nodes``: {pk: name} of the regional repeaters to report. Returns {"report": per-node
-    summary fields, "uptime": network figures, "file": the history.json payload}."""
+def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name: str = TZ, days: int = DAYS,
+          hours: dict | None = None, last: dict | None = None, detect: dict | None = None) -> dict:
+    """``nodes``: {pk: name} of the regional repeaters to report. ``hours``: {pk: hours in which it
+    was heard} of the window being analysed, added to the stored ones; ``last``: {pk: last sign of
+    life}; ``detect``: {pk: hours of silence before an outage shows, or None}, without which every
+    repeater counts as measurable. Returns {"report": per-node summary fields, "uptime": network
+    figures, "file": the history.json payload}."""
     tz = zone(tz_name)
     since = day_starts(now, days, tz)[0]
-    times, status = load(conn, since - MAX_GAP_S, current, now)
+    times, status, rules = load(conn, since - MAX_GAP_S, current, now)
+    breaks = [t for t, a, b in zip(times[1:], rules, rules[1:]) if a != b]
+    heard = evidence_hours(conn, since - EVIDENCE_DAYS * 86400)
+    for pk, more in (hours or {}).items():
+        heard[pk] = heard.get(pk, set()) | more
+    collected = {h for h, in conn.execute("SELECT hour FROM hourly WHERE scope='network' AND metric='packets' AND hour >= ?",
+                                          (int((since - 86400) // 3600),))}
+    stored_to = max(collected, default=0)     # this run's own hours are only stored after the report
     t7, t30 = now - 7 * 86400, now - 30 * 86400
     per_node, files = {}, {}
     up_s = 0.0
-    starts7, repairs7 = 0, []
+    starts7, repairs7, too_rare = 0, [], 0
     for pk in nodes:
-        segs = segments(times, status.get(pk) or [None] * len(times))
+        delay = MEASURABLE_H if detect is None else detect.get(pk)
+        measurable = delay is not None and delay <= MEASURABLE_H
+        gone = (current or {}).get(pk) == "retired"
+        too_rare += not measurable and not gone
+        active = sorted(heard.get(pk, ()))
+        seen = confirm(times, status.get(pk) or [None] * len(times), active, (last or {}).get(pk))
+        inc = incidents(segments(times, seen), now=now)
+        for i in inc:
+            i["last"] = last_sign(i["start"], active, (last or {}).get(pk))
+            i["from"] = i["start"]
+            if not measurable or i["last"] is None:
+                continue
+            begin = max(i["last"], i["start"] - delay * 3600)
+            # a silence the collector did not witness from end to end proves nothing
+            if all(h in collected or h > stored_to for h in range(int(begin // 3600), int(i["start"] // 3600))) and collected:
+                i["from"] = begin
+                seen = ["likely-down" if begin <= t < i["start"] and state(s) == "up" else s for t, s in zip(times, seen)]
+        segs = segments(times, seen)
         up7, known7 = availability(segs, t7, now)
         up30, _ = availability(segs, t30, now)
-        inc = incidents(segs, now=now)
         inc30 = [i for i in inc if (i["end"] is None or i["end"] > t30)]
-        for a, b, s in segs:
-            if state(s) == "up":
-                up_s += max(0.0, min(b, now) - max(a, t7))
-        for i in inc:
-            if i["start"] >= t7:
-                starts7 += 1
-                if i["end"] is not None:
-                    repairs7.append(i["end"] - i["start"])
+        if measurable:
+            for a, b, s in segs:
+                if state(s) == "up":
+                    up_s += max(0.0, min(b, now) - max(a, t7))
+            for i in inc:
+                if i["start"] >= t7:
+                    starts7 += 1
+                    # an outage closed by a change of rule was not repaired
+                    if i["end"] is not None and i["end"] not in breaks:
+                        repairs7.append(i["end"] - i["from"])
         days_ = daily(segs, now, days, tz)
+        open_ = inc[-1] if inc and inc[-1]["end"] is None and not gone else None
         per_node[pk] = {"up7": None if up7 is None else round(up7, 4), "up30": None if up30 is None else round(up30, 4),
-                        "known7_h": round(known7 / 3600, 1),
-                        "incidents30": len(inc30), "days7": days_[-7:]}
+                        "known7_h": round(known7 / 3600, 1), "measurable": measurable,
+                        "incidents30": len(inc30), "days7": days_[-7:],
+                        "outage_start": None if open_ is None else round(open_["start"])}
         files[pk] = {
             "days": days_, "hours": hourly(segs, now), "heatmap": heatmap(segs, now, 28, tz),
-            "incidents": [{"start": round(i["start"]), "end": None if i["end"] is None else round(i["end"]),
+            "incidents": [{"start": round(i["start"]), "last": None if i["last"] is None else round(i["last"]),
+                           "end": None if i["end"] is None else round(i["end"]),
                            "runs": i["runs"], "worst": i["worst"]} for i in inc30[-MAX_INCIDENTS:]],
             "up7": per_node[pk]["up7"], "up30": per_node[pk]["up30"], "known7_h": per_node[pk]["known7_h"],
+            "measurable": measurable,
         }
     covered = 0.0
     for a, b, _ in segments(times, [None] * len(times)):
         covered += max(0.0, min(b, now) - max(a, t7))
     first = times[0] if times else now
-    # the mean leaves out repeaters retired now (gone for 72 h): out of service, not unreliable
-    measured = [v["up7"] for pk, v in per_node.items() if v["up7"] is not None and (current or {}).get(pk) != "retired"]
+    # the mean leaves out repeaters retired now (out of service, not unreliable) and those heard too
+    # rarely to measure
+    measured = [v["up7"] for pk, v in per_node.items()
+                if v["up7"] is not None and v["measurable"] and (current or {}).get(pk) != "retired"]
     uptime = {
         "since": round(first), "history_h": round((now - first) / 3600, 1), "coverage_7d": round(covered / (7 * 86400), 3),
         "mean_up7": round(sum(measured) / len(measured), 4) if measured else None, "measured": len(measured),
+        "too_rare": too_rare,
         "incidents_7d": starts7,
         "mtbf_h": round(up_s / starts7 / 3600, 1) if starts7 else None,
         "mttr_h": round(sum(repairs7) / len(repairs7) / 3600, 2) if repairs7 else None,
         "tz": tz_name if not isinstance(tz, dt.timezone) else "UTC",
-        "rules": {"max_gap_s": MAX_GAP_S, "min_runs": MIN_RUNS, "min_incident_s": MIN_INCIDENT_S, "merge_s": MERGE_S},
+        # when the rules behind a status changed: figures before and after do not compare
+        "breaks": [round(t) for t in breaks],
+        "rules": {"version": RULES, "max_gap_s": MAX_GAP_S, "min_runs": MIN_RUNS, "min_incident_s": MIN_INCIDENT_S,
+                  "merge_s": MERGE_S, "measurable_h": MEASURABLE_H},
     }
     day0 = dt.datetime.fromtimestamp(since, tz).date().isoformat()
     return {"report": per_node, "uptime": uptime,
-            "file": {"generated": round(now), "since": round(first), "day0": day0, "tz": uptime["tz"], "nodes": files}}
+            "file": {"generated": round(now), "since": round(first), "day0": day0, "tz": uptime["tz"],
+                     "breaks": uptime["breaks"], "nodes": files}}

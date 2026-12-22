@@ -165,6 +165,64 @@ class TestBuild(unittest.TestCase):
         json.dumps(out, allow_nan=False)
 
 
+class TestEvidence(unittest.TestCase):
+    """What the packets say wins over what a status claimed: an outage starts at the last sign of
+    life, ends at the next one, and only a repeater whose silence shows within a day is measured."""
+
+    def setUp(self):
+        self.runs = Runs()
+        self.addCleanup(self.runs.close)
+        self.now = local(2026, 11, 20, 12)
+        self.start = self.now - 4 * 86400
+
+    def heard(self, *spans, pk="a"):
+        """Network hours all along, and the repeater heard in the hours of ``spans`` (from, to, in hours)."""
+        c, first = self.runs.store.conn, int(self.start // 3600)
+        c.executemany("INSERT INTO hourly VALUES (?,'network','packets',9)", [(first + h,) for h in range(96)])
+        c.executemany("INSERT INTO hourly VALUES (?,?,'events',?)",
+                      [(first + h, pk, float(any(a <= h < b for a, b in spans))) for h in range(96)])
+
+    def build(self, statuses, **kw):
+        end = self.runs.series(self.start, statuses)
+        return H.build(self.runs.store.conn, {"a": "A"}, end, current={"a": statuses[-1] or "up"}, **kw)
+
+    def test_an_outage_counts_from_the_last_sign_of_life(self):
+        self.heard((0, 40), (60, 96))                                     # silent for 20 h, declared after 10
+        out = self.build(["up"] * 200 + ["down"] * 40 + ["up"] * 144, detect={"a": 12.0})
+        (i,) = out["file"]["nodes"]["a"]["incidents"]
+        self.assertEqual((i["start"], i["last"]), (self.start + 50 * 3600, self.start + 40 * 3600))
+        self.assertAlmostEqual(out["report"]["a"]["up7"], 1 - 20 / 96, places=2)
+        self.assertAlmostEqual(out["uptime"]["mttr_h"], 20.0, places=1)
+
+    def test_no_backdating_over_hours_nobody_listened(self):
+        self.heard((0, 40), (60, 96))
+        self.runs.store.conn.execute("DELETE FROM hourly WHERE hour = ?", (int(self.start // 3600) + 45,))
+        out = self.build(["up"] * 200 + ["down"] * 40 + ["up"] * 144, detect={"a": 12.0})
+        self.assertAlmostEqual(out["report"]["a"]["up7"], 1 - 10 / 96, places=2)
+
+    def test_a_status_back_up_without_a_packet_ends_nothing(self):
+        self.heard((0, 40), (80, 96))
+        out = self.build(["up"] * 200 + ["down"] * 40 + ["up"] * 40 + ["down"] * 40 + ["up"] * 64, detect={"a": 12.0})
+        (i,) = out["file"]["nodes"]["a"]["incidents"]
+        self.assertEqual((i["start"], i["end"]), (self.start + 50 * 3600, self.start + 80 * 3600))
+
+    def test_a_repeater_heard_too_rarely_is_not_measured(self):
+        self.heard((0, 96))
+        out = self.build(["up"] * 200 + ["down"] * 40 + ["up"] * 144, detect={"a": 60.0})
+        self.assertFalse(out["report"]["a"]["measurable"])
+        self.assertEqual([out["uptime"][k] for k in ("measured", "too_rare", "incidents_7d", "mean_up7")], [0, 1, 0, None])
+
+    def test_leaving_service_neither_repairs_nor_prolongs_an_outage(self):
+        self.assertIsNone(H.state("retired"))
+
+    def test_changes_of_rule_are_marked(self):
+        end = self.runs.series(self.start, ["up"] * 384)
+        self.runs.store.conn.execute("UPDATE runs SET summary_json='{\"liveness\":%d}' WHERE ts >= ?" % H.RULES, (self.now - 86400,))
+        out = H.build(self.runs.store.conn, {"a": "A"}, end, current={"a": "up"})
+        self.assertEqual(out["uptime"]["breaks"], [round(self.now - 86400)])
+        self.assertEqual(out["uptime"]["rules"]["version"], H.RULES)
+
+
 class TestHistoryAccess(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()

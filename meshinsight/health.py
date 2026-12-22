@@ -12,6 +12,11 @@ import math
 import statistics
 
 METHOD = "hierarchical-evidence"
+# The composite answers "how good is this network", and follows its coverage (correlation 0.99 over
+# 175 runs of December 2026, -0.47 with liveness). The same pillars, split, answer two questions.
+NOW = ("liveness", "reliability", "congestion", "flow")     # is it working well right now
+BUILD = ("resilience", "rf", "coverage")                    # how well is it built
+NOW_METHOD = "measurable-now"      # its own tag: change it with the meaning of one of its pillars
 Z90 = 1.6449           # published intervals are 5-95 %
 K_MAX = 20.0           # an area with 20 effective repeaters keeps at least half of its own value
 FLOOR = 1.0            # a pillar at 0 must not erase the whole geometric mean
@@ -47,7 +52,8 @@ def _moments(pairs):
 
 def direct(rows: list[dict]) -> dict:
     """Each pillar measured on one area's rows alone: {key: (value 0-100, row variance, n_eff)}.
-    Row keys: w (importance), serving, liveness (P alive), reliability (up7), known7_h, resilience (0-1,
+    Row keys: w (importance), serving, liveness (P alive), reliability (up7), measurable (an outage of
+    it shows within a day), known7_h, resilience (0-1,
     None when not alive), rf (0-100), congestion (0-100: how often a transmission finds the channel
     free at the repeater, None when its channel load is unknown)."""
     serving = [r for r in rows if r["serving"]]
@@ -84,8 +90,9 @@ def continuity(ratio, relayed):
 
 
 def _known_share(rows):
-    """Fraction of a complete week observed across the in-service fleet, by importance."""
-    serving = [r for r in rows if r["serving"]]
+    """Fraction of a complete week observed across the in-service repeaters whose availability can
+    be measured, by importance."""
+    serving = [r for r in rows if r["serving"] and r.get("measurable", True)]
     possible = 168.0 * sum(r["w"] for r in serving)
     known = sum(r["w"] * r["known7_h"] for r in serving if r["reliability"] is not None)
     return min(1.0, known / possible) if possible else 0.0
@@ -140,7 +147,8 @@ def evaluate(groups: dict, parent: dict, shrink: set, cover: dict, network: dict
     coverage 0-100 or None}; ``network``: {key: value} pillars of the top area only;
     ``systematic``: {key: variance, or {code: variance}} of an error that more repeaters do not
     average out (the RF reference receiver, the street offset of the coverage map).
-    Returns {code: {"value", "ci", "ci_sampling", "evidence", "pillars": {key: {"value", "ci",
+    Returns {code: {"value", "ci", "ci_sampling", "now", "build" (the composite over the NOW and the
+    BUILD pillars alone, each {"value", "ci", "ci_sampling"}), "evidence", "pillars": {key: {"value", "ci",
     ["direct", "gamma"]}}}}: ``ci`` includes the systematic errors, ``ci_sampling`` is the spread
     of the repeaters alone, what a change from one run to the next is judged against."""
     est = {c: direct(rows) for c, rows in groups.items()}
@@ -192,6 +200,8 @@ def evaluate(groups: dict, parent: dict, shrink: set, cover: dict, network: dict
                 used[k] = weights.get(k, 0.0) * share
         # no repeater in service: nothing to score, not a dead network (coverage still shown)
         value, noise = composite(ps, used) if "liveness" in ps else (None, [None, None])
+        split = {name: {k: used.get(k, 0.0) for k in keys} for name, keys in (("now", NOW), ("build", BUILD))}
+        noise_of = {name: composite(ps, w)[1] if value is not None else [None, None] for name, w in split.items()}
         for k, v in (systematic or {}).items():
             v = v.get(c) if isinstance(v, dict) else v
             if k in ps and v is not None:
@@ -202,6 +212,9 @@ def evaluate(groups: dict, parent: dict, shrink: set, cover: dict, network: dict
         gamma = sum(w * x for w, x in g) / total if total else 1.0
         result[c] = {
             "value": _r(value), "ci": [_r(x) for x in ci], "ci_sampling": [_r(x) for x in noise],
+            **{name: {"value": _r(v), "ci": [_r(x) for x in b], "ci_sampling": [_r(x) for x in noise_of[name]]}
+               for name, w in split.items()
+               for v, b in [composite(ps, w) if value is not None else (None, [None, None])]},
             "evidence": "none" if value is None else next(label for floor, label in EVIDENCE if gamma >= floor),
             "pillars": {k: {"value": _r(p["value"]), "ci": [_r(x) for x in b] if (b := _bounds(p)) else None,
                             **({"n_eff": _r(est[c][k][2]) if k in est[c] else 0} if k in SHRUNK else {}),

@@ -23,11 +23,17 @@ class TestLevel(unittest.TestCase):
         for args, reason in [((0.8, 60, 1.0, 80, 0.2, False), "some_down"),
                              ((0.95, 60, 1.0, 80, 0.2, True), "important_down"),
                              ((0.95, 60, 0.5, 80, 0.2, False), "traffic_low"),
-                             ((0.95, 60, 1.0, 50, 0.2, False), "low_score"),
+                             ((0.95, 60, 1.0, 80, 0.2, False, True), "low_score"),
                              ((0.95, 60, 1.0, 80, 3.0, False), "stale")]:
             lvl, reasons = SUM.level(*args)
             self.assertEqual(lvl, "warn", args)
             self.assertIn(reason, reasons)
+
+    def test_a_young_mesh_that_works_today_is_ok(self):
+        """The level reads the score of the present state: coverage that takes years to build, or a
+        composite that sits at 50, is no warning. A drop below the usual level is."""
+        self.assertEqual(SUM.level(0.95, 60, 1.0, 50, 0.2, False), ("ok", []))
+        self.assertEqual(SUM.level(0.95, 60, 1.0, 50, 0.2, False, dropped=True), ("warn", ["low_score"]))
 
     def test_bad_rules_win_over_warnings(self):
         for args, reason in [((0.5, 60, 1.0, 80, 0.2, True), "few_up"),
@@ -85,7 +91,7 @@ class TestLocalizeTemplate(unittest.TestCase):
 class TestGuide(unittest.TestCase):
     def test_every_kind_emitted_by_the_analysis_has_guidance(self):
         kinds = set(re.findall(r'"kind": "(\w+)"', ANALYSIS.read_text(encoding="utf-8")))
-        self.assertEqual(len(kinds), 20)
+        self.assertEqual(len(kinds), 22)
         self.assertEqual(kinds, set(SUM.GUIDE))
 
     def test_every_guide_entry_is_complete(self):
@@ -96,6 +102,46 @@ class TestGuide(unittest.TestCase):
             self.assertEqual(en is None, nl is None, kind)
             for pair in filter(None, (en, fr, nl)):
                 self.assertEqual(len(pair), 2, kind)
+
+
+class TestFollowedRepeaters(unittest.TestCase):
+    """The level judges the repeaters whose outage would show within a day; the others are counted
+    apart. A mesh in good health with many rarely heard repeaters could never be "ok"."""
+
+    def summary(self, followed_up, followed_down, rare, silent_h=5.0, **score):
+        now = 1_800_000_000
+        node = lambda i, status, measurable, gap=0.1: {
+            "pk": f"{i}{status}{measurable}", "region": True, "status": status, "measurable": measurable, "area": "be-bru",
+            "gap_h": gap, "silent_since": now - round(gap * 3600), "importance": 0.3, "relays_24h": 0 if i == 0 else 9, "relays_1h": 1}
+        return SUM.build({
+            "meta": {"region": {"name": "Belgium", "name_fr": "Belgique"}, "generated": now, "computed_at": now, "last_reception": now},
+            "score": {"now": {"value": 88.0}, "alert": None, **score}, "traffic": {"flow_ratio": 1.0},
+            "nodes": [node(i, "up", True) for i in range(followed_up)] + [node(i, "down", True, silent_h * (i + 1)) for i in range(followed_down)]
+                     + [node(i, "likely-down", False, 90.0) for i in range(rare)]})
+
+    def test_rarely_heard_repeaters_do_not_hold_the_level(self):
+        s = self.summary(95, 5, 60)
+        self.assertEqual((s["level"], s["reasons"]), ("ok", []))
+        self.assertEqual((s["repeaters_followed"], s["repeaters_followed_up"], s["repeaters_rarely_heard"]), (100, 95, 60))
+        self.assertEqual((s["repeaters_up"], s["repeaters_in_service"], s["repeaters_down"]), (95, 160, 65))    # unchanged meaning
+        self.assertIn("95 of 100 followed repeaters are up", s["sentence"])
+        self.assertIn("60 others are heard too rarely to judge", s["sentence"])
+        self.assertIn("95 répéteurs suivis sur 100 sont en service", s["sentence_fr"])
+
+    def test_one_key_repeater_down_among_many_is_told_without_changing_the_level(self):
+        self.assertEqual(self.summary(96, 4, 0)["reasons"], [])                       # all weigh the same: all are key
+        self.assertEqual(self.summary(94, 6, 0)["reasons"], ["important_down"])
+
+    def test_losing_a_fifth_of_the_followed_ones_warns(self):
+        self.assertEqual(self.summary(80, 20, 0)["reasons"], ["some_down", "important_down"])
+
+    def test_outages_newest_first_and_split_by_age(self):
+        s = self.summary(95, 9, 3)
+        self.assertEqual([o["since"] for o in s["outages"]], [1_800_000_000 - h * 3600 for h in (5, 10, 15, 20)])
+        self.assertEqual((s["outages_recent"], s["outages_older"]), (4, 8))
+        self.assertEqual(s["outages_recent"] + s["outages_older"], s["repeaters_down"])
+        self.assertEqual(set(s["outages"][0]), {"pk", "area", "status", "since"})
+        self.assertEqual(s["repeaters_up_no_relay"], 1)
 
 
 class TestReportSummary(unittest.TestCase):
