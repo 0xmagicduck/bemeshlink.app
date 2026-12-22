@@ -661,7 +661,7 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | MapLibre GL JS 5.24.2 | `meshinsight/web/vendor/maplibre-*` | © contributeurs MapLibre, licence BSD-3-Clause (`maplibre-LICENSE.txt`) |
 | PMTiles 4.5.0 | `meshinsight/web/vendor/pmtiles-4.5.0.js` | © Protomaps, licence BSD-3-Clause (`pmtiles-LICENSE.txt`) |
 | Atlas (three.js, Motion) | `meshinsight/web/vendor/atlas.js` | © auteurs de three.js et Motion B.V., licence MIT (`atlas-LICENSE.txt`) |
-| Polices Archivo, B612 Mono, Geologica | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
+| Polices Archivo, B612 Mono | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |
 | Population | `meshinsight/belgium-population.json.gz` | Kontur Population 2023-11-01, CC BY 4.0 |

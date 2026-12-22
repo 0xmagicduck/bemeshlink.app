@@ -473,6 +473,7 @@ class Pages:
         up, all_ = (s["repeaters_followed_up"], s["repeaters_followed"]) if "repeaters_followed_up" in s else (s["repeaters_up"], s["repeaters_in_service"])
         ratio, doubt = f"{number(up, lang)} / {number(all_, lang)}", max(0, all_ - up - len(out))       # so that the three add up
         score, built = (((report.get("score") or {}).get(part) or {}).get("value") for part in ("now", "build"))
+        score, built = (v if v is None else int(v + 0.5) for v in (score, built))       # 42.5 is 43, as the dashboard rounds it
         region = report["meta"]["region"]
         place_name = region.get("name_" + lang) or region["name"]
         dots = "".join("M{:.0f} {:.0f}h0".format(*place(n["lat"], n["lon"])) for n in located(well))
@@ -485,7 +486,7 @@ class Pages:
                 f'<section class="rl-now"><p class="rl-state">{mark(state)}{words}</p>{lead}<p>{t["asof"].format(self._time(now, lang, tz))}</p>'
                 f'<p class="pg-actions"><a class="pg-btn is-primary" href="{HOME[lang]}">{t["map"]}</a></p></section>',
                 f'<dl class="pg-figures">{figure(t["followed"], ratio, "up")}{figure(t["outs"], len(out), "down")}'
-                f'{figure(t["doubt"], doubt, "uncertain")}{figure(t["now"], "—" if score is None else f"{round(score)} / 100")}{figure(t["built"], f"{round(built)} / 100") if built is not None else ""}</dl>'
+                f'{figure(t["doubt"], doubt, "uncertain")}{figure(t["now"], "—" if score is None else f"{score} / 100")}{figure(t["built"], f"{built} / 100") if built is not None else ""}</dl>'
                 f'<p class="pg-help">{" ".join(said)}</p></div>',
                 chart(t["chart"].format(up, len(out), doubt), f'<path class="rl-dots" d="{dots}"/>{marks}'),
                 '</div><div class="rl-net">']

@@ -6,26 +6,78 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 ## 2.72.0 — Incidents, relecture de 7 jours, Merle, droits sur un nœud et modèles revus
 
-Suite d'un audit complet du site. Mesures : base de production du 9 au 18 décembre 2026, rejouée heure par heure.
+Suite d'un audit complet du site. Tout ce qui efface une donnée reste désactivé tant que le propriétaire ne le règle pas.
 
-- Une seule règle pour « en panne » : un répéteur suivi (entendu assez souvent pour qu'une panne se voie en un jour) dont la panne est déclarée, donc constatée par deux analyses de suite. L'accueil, Incidents, la carte, Provinces, Répéteurs, `/statut`, les constats, l'API et Merle comptent pareil : 390 en service, 22 en panne et 19 incertains sur 431 suivis. Avant la première analyse de cette version, l'ancien rapport est lu selon l'état de chaque répéteur.
-- Vivacité et disponibilité : la probabilité d'être en service ne remonte plus pendant un même silence (634 remontées avant, 14 après). Une panne compte depuis le dernier signe de vie et ne se termine que si le répéteur a été entendu. Les heures où le collecteur ne recevait rien ne comptent pas. Nouvelle prévision « chance d'être entendu dans les 24 h ».
-- Score : la formule composite ne change pas ; à côté, l'état du jour et la construction du réseau. Un point de coupure doit l'être dans le graphe du jour et dans celui de la semaine (41 avant, 15 après). Une liaison de plus de 160 km n'est pas un saut radio.
-- Incidents : nouvelle vue, avec les pannes en cours et celles des 7 derniers jours, ce qui a été observé, l'effet sur le réseau et ce qu'il faut vérifier ; les goulots d'étranglement ; la part des messages d'une province entendus dans chaque autre. Une cause non observée est dite inconnue.
+**Ce qui change sur le site**
+
+- Accueil : la première phrase dit si le réseau va bien et pourquoi. Le verdict devient « sauf par endroits » dès qu'un répéteur important est en panne, avec leur nombre et un lien vers ces pannes. Viennent ensuite les derniers répéteurs tombés, les provinces touchées et les 7 derniers jours heure par heure. En Expert, le score se lit d'abord en deux chiffres : aujourd'hui et structure.
+- Incidents, nouvelle vue : les pannes en cours et celles des 7 derniers jours, ce qui a été observé, l'effet sur le réseau et ce qu'il faut vérifier ; les goulots d'étranglement ; la part des messages d'une province entendus dans chaque autre. Une cause non observée est dite inconnue, une panne pas encore confirmée est rangée à part.
 - Relecture : la carte et les chiffres de n'importe quelle heure des 7 derniers jours. Une heure sans collecte est « inconnue », jamais zéro.
-- Pages à partager en trois langues : un répéteur (`/relais/<clé>`) et l'état du réseau (`/statut`), avec aperçu, badge et flux Atom. MCP : nouvel outil `list_incidents`.
-- Alertes : une par panne, au lieu d'une liste renvoyée à chaque changement (187 notifications en 8 jours avant, 31 après), et une alerte quand le trafic d'une province s'effondre.
-- Merle, l'assistant du site : il répond en français, néerlandais ou anglais à partir des chiffres publiés, et écrit un résumé du jour et une analyse d'incident. Allumé par défaut, il ne fait rien sans le fichier de clé sur le serveur. Dépense bornée à 3 $ par jour et 40 $ par mois. Voir `docs/assistant.md`.
-- Écrire à une personne : une demande sans compte ni e-mail, avec une boîte de réception dans `/admin`. Voir `docs/support.md`.
-- Droits sur un nœud : la page « Mon nœud » (`/noeud`, `/mijn-node`, `/node`) masque, montre, exporte ou efface un nœud, la radio prouvant sa clé par une annonce signée. Un nœud masqué n'est plus collecté et quitte tout ce qui est publié. Un réseau garde au plus dix demandes non prouvées et ne peut ni remplir la file, ni annuler la demande d'un autre. Commande `node`, section dans `/admin`.
-- Vie privée : aucune coordonnée estimée n'est publiée. Les longueurs de liaison d'une radio compagnon ou d'un capteur sont mesurées depuis sa position arrondie : les longueurs exactes permettaient de la retrouver à quelques dizaines de mètres. Les pings de wardriving paraissent le lendemain, par cases plafonnées. Caddy n'écrit plus l'adresse IP, l'URL ni les en-têtes d'un visiteur dans ses avertissements, et une adresse comptée par une limite sort de la mémoire dans les deux minutes. Durées de conservation réglables (`ciphertext_days`, `wardrive.retention_days`, `feedback.*_days`, `compute.retention_days`…), toutes désactivées par défaut. Chaque contributeur peut télécharger ou effacer ses mesures et quitter les classements.
-- Sources : une réception que deux sources apportent n'est stockée qu'une fois, sous le nom de la première arrivée. La collecte lit aussi des brokers MQTT et la carte publique MeshCore. ON8AR reste la seule source active par défaut.
-- Modèles radio : l'ajustement converge, et les liens entre répéteurs ont leur propre niveau de blocage. Un répéteur mobile ou à la position douteuse sort du modèle. Carte de couverture tracée à 0,5 km au lieu de 2 km sur CPU. Le planificateur donne le meilleur site de chaque province. L'empreinte des tuiles change : les calculateurs bénévoles doivent se mettre à jour.
-- `report.json` : `nodes[].location_estimate` perd `lat`, `lon` et `reported`. `delivery.links` ne garde que les paires qui ont livré un paquet ou auraient dû le faire. `insights[]` de type `single_points` : `nodes` liste les points de coupure et `cut_off` les nœuds isolés par le pire. Le reste est ajouté.
-- Tableau de bord : premier affichage immédiat et données deux fois plus légères (`dashboard.v2.json`), barre de navigation sur téléphone, couleurs et formes d'état distinctes, une phrase chiffrée en tête de chaque vue Expert, direct qui se reconnecte seul, vues et constats entièrement en néerlandais. L'état du réseau devient « sauf par endroits » dès qu'un répéteur important est en panne, et la première phrase dit combien. Régions s'appelle Provinces et compte les pannes. La recherche trouve chaque mot tapé, « Mon nœud » et la vie privée. Sur téléphone, Merle est dans le bandeau au lieu de couvrir la page. Toutes les pages du site partagent le même bandeau et existent en trois langues.
-- Exploitation : l'arrêt d'un collecteur n'arrête plus le site, chaque tâche a une durée maximale, et un déploiement dont le contrôle échoue remet l'image précédente (`smoke.py --previous` la contrôle). `/healthz` ajoute `reception` et `hidden_nodes` (`failed` quand les fichiers publiés n'ont pas pu être nettoyés d'un nœud masqué). Les limites par adresse comptent un visiteur IPv6 par son /56.
+- Un seul compte partout : « en panne » veut dire un répéteur suivi (entendu assez souvent pour qu'une panne se voie en un jour) dont la panne a été constatée par deux analyses de suite. L'accueil, Incidents, la carte, Provinces, Répéteurs, `/statut`, les constats, l'API et Merle comptent pareil.
+- Merle, l'assistant du site : il répond en français, néerlandais ou anglais à partir des chiffres publiés, aide à se servir du site et dit toujours qu'il est une IA. Il écrit aussi un résumé du jour et une analyse d'incident, dont chaque nombre est vérifié. Voir `docs/assistant.md`.
+- Écrire à une personne : une demande sans compte ni e-mail, dont la réponse revient sur le site. Voir `docs/support.md`.
+- Mon nœud (`/noeud`, `/mijn-node`, `/node`) : on y masque, montre, exporte ou efface un nœud, la radio prouvant sa clé par une annonce signée. Un nœud masqué n'est plus collecté et quitte tout ce qui est publié.
+- Alertes : une par panne d'un répéteur important, au lieu d'une liste renvoyée à chaque changement ; une autre quand le trafic d'une province s'effondre ou quand l'état du jour baisse. L'alerte « silence inhabituel » (2.67) n'est plus envoyée ; le constat reste sur le site.
+- Pages à partager en trois langues : un répéteur (`/relais/<clé>`) et l'état du réseau (`/statut`), avec aperçu, badge et flux Atom.
+- Tableau de bord : premier affichage immédiat, barre de navigation sur téléphone, couleurs et formes d'état distinctes, une phrase chiffrée en tête de chaque vue Expert, direct qui se reconnecte seul. Régions s'appelle Provinces. La recherche trouve chaque mot tapé, « Mon nœud » et la vie privée. Un point hors de portée mène au meilleur site de sa province.
+- Toutes les pages du site partagent le même bandeau et existent en français, néerlandais et anglais, vues et constats compris.
 
-Après la mise en ligne, mettez à jour les workers de confiance et, si elle sert, l'application Modal : d'ici là, l'origine refuse leurs calculs d'une autre version et entraîne et planifie sur place.
+**Vie privée**
+
+- Aucune coordonnée estimée n'est publiée. La position d'une radio compagnon ou d'un capteur est arrondie à environ 1 km, et ses longueurs de liaison sont mesurées depuis cette position arrondie : les longueurs exactes permettaient de la retrouver à quelques dizaines de mètres.
+- Les pings de wardriving paraissent le lendemain, dix au plus par case. Chaque contributeur peut télécharger ou effacer ses mesures et quitter les classements.
+- La clé d'une radio qui se connecte à un nœud n'est plus stockée. Caddy n'écrit plus l'adresse IP, l'URL ni les en-têtes d'un visiteur dans ses avertissements. Une adresse comptée par une limite sort de la mémoire dans les deux minutes.
+- Un réseau garde au plus dix demandes non prouvées sur « Mon nœud » et ne peut ni remplir la file, ni annuler la demande d'un autre réseau.
+
+**Collecte et modèles**
+
+- Vivacité : la probabilité d'être en service ne remonte plus pendant un même silence. Une panne compte depuis le dernier signe de vie et ne se termine que si le répéteur a été entendu ; les heures où le collecteur ne recevait rien ne comptent pas. Nouvelle prévision « chance d'être entendu dans les 24 h », notée le lendemain.
+- Résilience : un point de coupure doit l'être dans le graphe du jour et dans celui de la semaine, et une liaison de plus de 160 km n'est pas un saut radio.
+- Radio : l'ajustement converge, les liens entre répéteurs ont leur propre niveau de blocage, et un répéteur mobile ou à la position douteuse sort du modèle. La carte de couverture est tracée à 0,5 km au lieu de 2 km sur CPU. Le planificateur donne le meilleur site de chaque province. En rue, les chiffres restent souvent trop bas là où personne n'a mesuré ; la page le dit.
+- Sources : une réception que deux sources apportent n'est stockée qu'une fois, sous le nom de la première arrivée. La collecte sait aussi lire des brokers MQTT et la carte publique MeshCore. ON8AR reste la seule source active par défaut.
+
+**Chiffres publiés qui changent**
+
+Mêmes paquets, ancien et nouveau code : base de production du 9 au 18 décembre 2026.
+
+| Chiffre | Avant | Après |
+|---|---:|---:|
+| Remontées de la probabilité dans un même silence, en 8 jours | 634 | 14 |
+| Pannes comptées en 7 jours | 443 | 159 |
+| Disponibilité moyenne sur 7 jours | 87,3 % (602 répéteurs) | 94,5 % (431 suivis) |
+| Temps moyen entre pannes ; durée moyenne d'une panne | 197 h ; 17,4 h | 420 h ; 15,0 h |
+| Répéteurs importants signalés en panne | 1 | 6 |
+| Points de coupure | 41 | 13 |
+| Notifications envoyées en 8 jours | 187 | 31 |
+| Pilier Vivacité ; Fiabilité | 92,3 ; 89,3 | 90,0 ; 95,3 |
+| Pilier Radio ; Congestion | 58,9 ; 77,4 | 59,5 ; 80,6 |
+| Exposant de distance | 1,95 (non convergé) | 2,11 |
+| Portée médiane d'un portable | 0,6 km | 0,69 km |
+| Habitants couverts à 50 % ou plus | 10,8 % | 10,9 % |
+| `report.json` | 8,8 Mo | 6,8 Mo |
+
+Au 18 décembre, le site compte 431 répéteurs suivis : 390 en service, 22 en panne et 19 incertains ; 174 autres sont entendus trop rarement pour en juger. La formule du score composite ne change pas, et il bouge de moins d'un point : 63,3 puis 63,7 avec les nouveaux modèles radio, 87,4 puis 87,9 avec les nouvelles règles de panne (rejeu sans le pilier Couverture).
+
+Les chiffres de disponibilité d'avant et d'après ne se comparent pas ; `uptime.breaks` donne la date du changement.
+
+**Rapport, API et MCP**
+
+- `report.json` : `nodes[].location_estimate` perd `lat`, `lon` et `reported`. `delivery.links` ne garde que les paires qui ont livré un paquet ou auraient dû le faire. `insights[]` de type `single_points` : `nodes` liste les points de coupure et `cut_off` les nœuds isolés par le pire. `wardrive.cells` est plafonné et `wardrive.last_ts` arrondi au jour. Le reste est ajouté.
+- `alerts.json` : l'identifiant d'une panne devient `down:<clé>` (avant, `repeaters:<liste>`), et `names` donne le nom des répéteurs en panne.
+- API : `/api/v1/incidents`, `/api/v1/area_reach`, `/api/v1/bottlenecks`, `/api/v1/hours`, `/api/v1/ask`, `/api/v1/support`, `/api/v1/wardrive/mine`. `/api/v1/reach` répond dans tout le pays au lieu de 60 km autour du centre. Un lot MCP compte vingt requêtes au plus, et les calculs lourds ont leur propre limite. MCP : nouvel outil `list_incidents`.
+- `dashboard.v2.json`, deux fois plus léger, remplace `dashboard.json`, qui reste publié pour les onglets déjà ouverts.
+
+**Pour l'exploitant**
+
+- Après la mise en ligne, mettez à jour les workers de confiance et, si elle sert, l'application Modal : d'ici là, l'origine refuse leurs calculs d'une autre version et entraîne et planifie sur place. L'empreinte des tuiles change : les calculateurs bénévoles doivent aussi se mettre à jour.
+- Merle est allumé par défaut mais ne fait rien sans le fichier de clé sur le serveur. Sa dépense est bornée à 3 $ par jour et 40 $ par mois, et la recherche dans la documentation prend environ 720 Mo de mémoire en plus.
+- Écrire à une personne est actif là où `/admin` est configuré. Les demandes y arrivent, avec celles de « Mon nœud » ; une demande fermée est supprimée après 90 jours.
+- `privacy.erase_queue` est faux par défaut : un effacement demandé masque le nœud tout de suite, mais c'est à vous de lancer `node erase … --yes` dans le mois.
+- Durées de conservation réglables, toutes désactivées par défaut : `ciphertext_days`, `wardrive.retention_days`, `feedback.*_days`, `compute.retention_days`, `private_observers.retention_days`, `street_scan.positions_retention_days`.
+- Si `config.json` fixe `radio_model.sigma_tx_db` à 4, retirez la clé : la nouvelle valeur (8) ne s'appliquerait pas.
+- Réinstallez `deploy/home/storage/backup.sh` à la main : il sauvegarde la liste des nœuds masqués.
+- L'arrêt d'un collecteur n'arrête plus le site, chaque tâche a une durée maximale, et un déploiement dont le contrôle échoue remet l'image précédente. `/healthz` ajoute `reception`, à surveiller car `status` reste `ok` quand les réceptions s'arrêtent, et `hidden_nodes` (`failed` quand un fichier publié n'a pas pu être nettoyé d'un nœud masqué).
+- Un ancien rapport, servi jusqu'à la première analyse de cette version, est lu selon l'état de chaque répéteur.
 
 ## 2.71.0 — Vie privée et mentions légales
 

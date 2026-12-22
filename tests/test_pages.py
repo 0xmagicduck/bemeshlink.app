@@ -38,7 +38,7 @@ def report():
     down = dict(status="down", silent_since=NOW - 30000, outage_start=NOW - 20000)
     return {
         "meta": {"generated": NOW, "computed_at": NOW, "region": {"name": "Belgium", "name_fr": "Belgique", "name_nl": "België"}},
-        "summary": {"level": "warn", "repeaters_followed": 4, "repeaters_followed_up": 2}, "score": {"now": {"value": 71.4}},
+        "summary": {"level": "warn", "repeaters_followed": 4, "repeaters_followed_up": 2}, "score": {"now": {"value": 71.4}, "build": {"value": 42.5}},
         "uptime": {"tz": "Europe/Brussels"}, "areas": {"be-vbr": {"name": "Flemish Brabant", "name_fr": "Brabant flamand", "name_nl": "Vlaams-Brabant", "up": 2, "in_service": 4}},
         "nodes": [node(A, EVIL, **down), node(B, "Nord", importance=0.5), node(C, "Clé", importance=0.9, area="be-wlg", **down), node(D, "Petit", area="be-wlg", **down)],
         "observers": [],
@@ -116,7 +116,7 @@ class TestPages(PagesCase):
 
     def test_status(self):
         page = self.get("/statut")
-        for words in ("Le réseau fonctionne, avec quelques problèmes", "71 / 100", "2 / 4", "Clé", "Brabant flamand", "au moins 12 % du temps"):
+        for words in ("Le réseau fonctionne, avec quelques problèmes", "71 / 100", "43 / 100", "2 / 4", "Clé", "Brabant flamand", "au moins 12 % du temps"):
             self.assertIn(words, page)
         self.assertIn("&lt;script&gt;", page)
         self.assertNotIn("noindex", page)
@@ -133,7 +133,7 @@ class TestPages(PagesCase):
         self.write(rep)
         page = self.get("/statut")
         figures = re.findall(r"<dt>.*?([^>]+)</dt><dd>([^<]+)</dd>", page)
-        self.assertEqual([value for _label, value in figures], ["2 / 7", "3", "2", "71 / 100"])
+        self.assertEqual([value for _label, value in figures], ["2 / 7", "3", "2", "71 / 100", "43 / 100"])
         rows = re.findall(r'is-number">(\d+) / (\d+)</td><td class="is-number">(?:<b>)?(\d+)', page)
         self.assertEqual([sum(int(row[k]) for row in rows) for k in range(3)], [2, 7, 3])      # those without a position have their row
         self.assertIn("Sans position en Belgique", page)
