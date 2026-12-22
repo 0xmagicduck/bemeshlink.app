@@ -33,6 +33,7 @@ from . import learn as LR
 from . import localization as LOC
 from . import planner as PL
 from . import population as POP
+from . import privacy as PV
 from . import packets as PK
 from . import prefixes as PX
 from . import radio as RM
@@ -157,13 +158,24 @@ class Analyzer:
         self._topo = None
         self.nodes: dict[str, NodeInfo] = {}
         self.node_meta: dict[str, dict] = {}
+        self.hidden = PV.blocked(c)
         for row in c.execute("SELECT * FROM nodes"):
             d = dict(row)
+            if d["pubkey"] in self.hidden:
+                continue
             self.nodes[d["pubkey"]] = NodeInfo(d["pubkey"], d["name"], d["adv_type"], d["lat"], d["lon"])
             self.node_meta[d["pubkey"]] = d
+        # a hidden relay still carries other people's packets: it stays a candidate, without name or place, or
+        # its hops would be given to a neighbour that shares the prefix
+        self.aliases = {key: PV.alias(key) for key in self.hidden}
+        for key, adv_type in self.hidden.items():
+            pk = self.aliases[key]
+            self.nodes[pk] = NodeInfo(pk, None, adv_type, None, None)
         self.observers: dict[str, dict] = {}
         for row in c.execute("SELECT * FROM observers"):
             d = dict(row)
+            if d["id"] in self.hidden:
+                continue
             nd = self.nodes.get(d["id"])
             if nd and nd.loc:
                 d["lat"], d["lon"] = nd.lat, nd.lon   # prefer the location signed in its own advert
@@ -249,21 +261,39 @@ class Analyzer:
                     grid.mhz = self.band["mhz"]
         self.n_excluded = {"off_preset": 0, "tx": 0}
         self.packets: dict[str, dict] = {}
+        dropped = set()                    # packets that name a hidden key
         for r in rows:
+            if r["observer"] in self.hidden or r["hash"] in dropped:
+                continue
             reason = self._excluded_radio(r)
             if reason:
                 self.n_excluded[reason] += 1
                 continue
             p = self.packets.get(r["hash"])
             if p is None:
+                fields = json.loads(r["fields_json"] or "{}")
+                if self.hidden:
+                    if PV.names(fields, self.hidden):
+                        dropped.add(r["hash"])
+                        continue
+                    if fields.get("trace_hops"):
+                        fields["trace_hops"] = PV.shorten(fields["trace_hops"], self.hidden)
                 p = self.packets[r["hash"]] = {
                     "hash": r["hash"], "route": r["route_type"], "type": r["payload_type"],
                     "payload_len": r["payload_len"], "transport": r["transport"], "origin": r["origin"],
-                    "signed": r["sig_ok"] == 1, "fields": json.loads(r["fields_json"] or "{}"),
+                    "signed": r["sig_ok"] == 1, "fields": fields,
                     "first_seen": r["first_seen"], "obs": [],
                 }
             p["obs"].append((r["observer"], r["ts"], r["snr"], r["rssi"], text_to_path(r["path"])))
         self.n_obs = sum(len(p["obs"]) for p in self.packets.values())
+
+    def _aliased(self, links: dict, join) -> dict:
+        """Stored links with their hidden ends renamed; ``join`` merges two rows that become one."""
+        out = {}
+        for pair, value in links.items():
+            pair = tuple(sorted(self.aliases.get(pk, pk) for pk in pair))
+            out[pair] = join(out[pair], value) if pair in out else value
+        return out
 
     def _filter_radio(self, rows):
         self._presets = {}
@@ -384,6 +414,8 @@ class Analyzer:
             street = LOC.street_observations(kept, self.nodes, project)
         self.locations, used_blocks = LOC.locate(links, self.nodes, stations, radius, self.bw,
                                                   street=street, project=project)
+        for pk in self.aliases.values():     # a hidden node is not looked for
+            self.locations.pop(pk, None)
         for pk, loc in self.locations.items():
             loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted")
             if not loc["applied"]:
@@ -551,7 +583,8 @@ class Analyzer:
         jobs = {h: self._tree_jobs(p) for h, p in self.packets.items()}
         prior, p_unk, role_w = self._resolver_learn(jobs)
         # pass A, memory-free, on packets not yet counted: confident links feed the link memory
-        memory = self.store.decayed_links(self.now, MEMORY_HALF_LIFE_S)
+        memory = self._aliased(self.store.decayed_links(self.now, MEMORY_HALF_LIFE_S),
+                               lambda a, b: (a[0] + b[0], a[1] + b[1]))
         cursor = float(self.store.get_cursor("analysis:memory") or 0.0)
         cold = not memory
         fresh = [h for h, p in self.packets.items() if cold or (p["first_seen"] or 0.0) > cursor]
@@ -567,7 +600,7 @@ class Analyzer:
                              "fresh_packets": len(fresh), "new_links": len(counts), "half_life_d": MEMORY_HALF_LIFE_S / 86400}
         # final pass: learned prior + link memory, every packet
         self.link_memory = dict(combined)
-        self.link_seen = {**self.store.link_last_seen(), **dict.fromkeys(counts, self.now)}
+        self.link_seen = {**self._aliased(self.store.link_last_seen(), max), **dict.fromkeys(counts, self.now)}
         self.resolver = Resolver(self.nodes, prior, p_unk, role_w, memory=self.link_memory)
         results = ordered_map(solve_job, self.resolver, jobs.values(), workers=self.cfg.get("workers"))
         for (h, job), r in zip(jobs.items(), results):
@@ -1451,7 +1484,8 @@ class Analyzer:
         else:
             trigger = "growth" if grown else ("drift" if drifted else "schedule")
         since = self.now - float(o["history_days"]) * 86400.0 if o.get("history_days") else None
-        rows = list(self.store.link_days(since=since))
+        gone = {*self.hidden, *self.aliases.values()}
+        rows = [r for r in self.store.link_days(since=since) if r["tx"] not in gone and r["rx"] not in gone]
         day = self.persist_out.get("link_day")
         if day:
             rows += [(day[0], *r) for r in day[1]]
@@ -2413,11 +2447,12 @@ class Analyzer:
         for h, pk, seen, claimed in c.execute(
                 "SELECT hash, pubkey, first_seen, claimed_ts FROM adverts WHERE first_seen >= ? AND first_seen <= ? "
                 "AND claimed_ts IS NOT NULL AND (sig_ok IS NULL OR sig_ok = 1)", (since, until)):
-            adverts[h] = [pk, seen, claimed, []]
+            if pk not in self.hidden:
+                adverts[h] = [pk, seen, claimed, []]
         for h, o, ts, hops in c.execute(
                 "SELECT o.hash, o.observer, o.ts, o.hops FROM observations o JOIN adverts a ON a.hash = o.hash "
                 "WHERE a.first_seen >= ? AND a.first_seen <= ?", (since, until)):
-            if h in adverts:
+            if h in adverts and o not in self.hidden:
                 adverts[h][3].append((o, ts, hops))
         series: dict[str, list] = defaultdict(list)
         for pk, seen, claimed, rec in adverts.values():

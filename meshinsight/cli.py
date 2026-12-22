@@ -8,9 +8,10 @@ import shutil
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
-from . import database
+from . import database, privacy
 from .analysis import Analyzer, persist, rebuild_link_memory
 from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
@@ -131,6 +132,8 @@ def cmd_analyze(args, cfg):
         cfg["coverage_experiment"] = experiment
     an = Analyzer(st, cfg)
     report = an.run()
+    hidden = {*an.hidden, *privacy.blocked(st.conn)}    # also the keys blocked while this ran
+    report = privacy.scrub_analysis(an, report, hidden)
     persist(st, an, report)
     st.close()
     out = Path(args.out)
@@ -162,6 +165,10 @@ def cmd_analyze(args, cfg):
         (stage / "packets.json").write_text(
             json.dumps(getattr(an, "packets_file", None) or {"nodes": [], "observers": [], "packets": []},
                        separators=(",", ":"), ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        for page in ("report.json", "dashboard.json", "alerts.json", "history.json", "packets.json",
+                     "index.html", "index.nl.html", "index.en.html"):
+            if hidden and (found := privacy.leaks((stage / page).read_text(encoding="utf-8"), hidden)):
+                sys.exit(f"{page} still names the hidden node {found[:8]}: nothing published, the previous report stays")
         pwa = ("manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "sw.js")
         for name in pwa:
             if code and name.endswith(".webmanifest"):
@@ -219,6 +226,8 @@ def cmd_mqtt(args, cfg):
     if args.retention_days is not None and not 0 < args.retention_days < float("inf"):
         sys.exit("MQTT retention must be positive and finite")
     st = _store(args)
+    if args.blocklist_db:
+        st.blocklist = privacy.Blocklist(args.blocklist_db)
     try:
         n = run_mqtt(st, host, port, args.topic, args.user, args.password, tls, args.duration,
                      websocket_path=websocket_path, retention_days=args.retention_days)
@@ -389,6 +398,63 @@ def cmd_import(args, cfg):
     ok, bad = import_jsonl(st, args.file, source=args.source, observer=args.observer)
     st.close()
     print(f"imported {ok} records ({bad} rejected)")
+
+
+def _node_databases(args) -> dict:
+    """Every database that can hold something about a node, beside the packet store unless told otherwise."""
+    beside = lambda name, given: given or Path(args.db).with_name(name)
+    return {"states": args.state_db or [], "push": beside("push.db", args.push_db),
+            "wardrive": beside("wardrive.db", args.wardrive_db), "private": beside("private.db", args.private_db)}
+
+
+def cmd_node(args, cfg):
+    """Hide, show, export or erase nodes by public key; everything but list and export is a dry run without --yes."""
+    now, action = time.time(), args.action
+    places = _node_databases(args)
+    keys = [privacy.key_of(k) for k in args.key]
+    if args.file:
+        keys += [privacy.key_of(line.split()[0]) for line in args.file.read_text(encoding="utf-8").splitlines()
+                 if line.strip() and not line.startswith("#")]
+    if keys and action in ("list", "run-queue") or not keys and action not in ("list", "run-queue"):
+        sys.exit(f"node {action} takes " + ("no key" if keys else "at least one key, or --from"))
+    if action == "run-queue" and cfg["privacy"]["erase_queue"] is not True:
+        print(json.dumps({"erase_queue": "off (privacy.erase_queue)"}))
+        return
+    with closing(privacy.connect(args.db)) as conn, conn:
+        if action == "list":
+            print(json.dumps({"blocked": [dict(zip(("key", "since", "origin"), row)) for row in
+                                          conn.execute("SELECT pubkey, since, origin FROM blocked ORDER BY since")],
+                              "requests": privacy.requests(conn)}, indent=1))
+            return
+        if action == "run-queue":
+            keys = privacy.due(conn, now)
+        for key in keys if args.yes and action in ("block", "erase", "unblock") else ():
+            if action == "unblock":
+                privacy.unblock(conn, key, now)
+            else:
+                privacy.block(conn, key, "owner", now)
+        listed = privacy.blocked(conn)
+        since = max([row[0] for row in conn.execute("SELECT since FROM blocked") if keys], default=0.0)
+    if action == "export":
+        for key in keys:
+            print(json.dumps(privacy.export(key, args.db, places["states"], places["wardrive"]), indent=1))
+        return
+    erasing = action in ("erase", "run-queue") or action == "block" and args.erase
+    apply = args.yes or action == "run-queue"
+    if erasing and apply and keys:
+        # the collectors re-read the list every LIST_TTL_S: before that they could store the key again
+        time.sleep(max(0.0, min(privacy.LIST_TTL_S, since + privacy.LIST_TTL_S - time.time())))
+    for key in keys:
+        out = {"key": key, "action": action, "applied": apply, "hidden": key in listed}
+        if erasing:
+            out["rows"] = privacy.erase(key, args.db, places["states"], places["push"], places["wardrive"],
+                                        places["private"], apply=apply)
+            if apply:
+                with closing(privacy.connect(args.db)) as conn, conn:
+                    privacy.finish(conn, key, time.time())
+        print(json.dumps(out))
+    if not apply:
+        print("Dry run: nothing written. Add --yes to do it.", file=sys.stderr)
 
 
 def cmd_status(args, cfg):
@@ -677,6 +743,7 @@ def main(argv=None):
     p.add_argument("--tls", action="store_true")
     p.add_argument("--duration", type=float, default=None, help="seconds (default: forever)")
     p.add_argument("--retention-days", type=float, help="prune a dedicated live journal hourly")
+    p.add_argument("--blocklist-db", type=Path, help="packet store holding the list of hidden nodes, for a dedicated live journal")
     p.set_defaults(fn=cmd_mqtt)
     p = sub.add_parser("live", help="collect packets continuously for the live feed (same sources as collect)")
     p.add_argument("--interval", type=float, default=10.0, help="seconds between polls of each source (default: 10)")
@@ -724,6 +791,19 @@ def main(argv=None):
     p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area (regional state database)")
     p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")
     p.set_defaults(fn=cmd_learn_history)
+    p = sub.add_parser("node", help="node rights: hide, show, export or erase what is kept about a public key",
+                       description="block hides a node everywhere; erase hides it, then deletes everything kept about it; "
+                       "run-queue carries out the self-service erasures that are due (privacy.erase_queue).")
+    p.add_argument("action", choices=("block", "unblock", "erase", "export", "list", "run-queue"))
+    p.add_argument("key", nargs="*", help="full public keys (64 hexadecimal characters)")
+    p.add_argument("--from", dest="file", type=Path, help="read the keys from a file, one per line (a saved block list)")
+    p.add_argument("--erase", action="store_true", help="block: erase as well (after restoring an older backup)")
+    p.add_argument("--yes", action="store_true", help="do it; without it, only say what would happen")
+    p.add_argument("--state-db", type=Path, action="append", help="analysis state database apart from the store (repeatable)")
+    p.add_argument("--push-db", type=Path, help="default: push.db beside the store")
+    p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the store")
+    p.add_argument("--private-db", type=Path, help="default: private.db beside the store")
+    p.set_defaults(fn=cmd_node)
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")

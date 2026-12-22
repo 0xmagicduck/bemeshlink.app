@@ -38,6 +38,9 @@ DEFAULT_CONFIG = {
     "street_scan": {"enabled": False},
     # private observers pilot (privobs.py): off; see privobs.DEFAULTS for every key
     "private_observers": {"enabled": False},
+    # node rights (privacy.py): the "my node" page, and the erasures asked for there. A proven erasure hides the
+    # node at once and waits erase_delay_days; nothing is ever deleted by itself unless erase_queue is true.
+    "privacy": {"self_service": True, "erase_delay_days": 7.0, "erase_queue": False},
     # privacy policy and legal notice (render.render_privacy): what only the site's owner knows, filled in once.
     # An empty value shows a visible "to be completed" marker on the page instead of inventing it.
     "legal": {

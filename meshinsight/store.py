@@ -13,7 +13,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import database, decoder
+from . import database, decoder, privacy
 from .ed25519 import verify as ed_verify
 
 SCHEMA = """
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS link_days (
 CREATE INDEX IF NOT EXISTS ix_node_history_pk ON node_history(pubkey, run_id);
 CREATE INDEX IF NOT EXISTS ix_runs_ts ON runs(ts);
 CREATE INDEX IF NOT EXISTS ix_hourly_scope ON hourly(scope, metric, hour);
-"""
+""" + privacy.SCHEMA.lstrip()
 
 
 def _path_to_text(path: list[str]) -> str:
@@ -109,6 +109,8 @@ class Store:
         self.schema = database.schema_for(path)
         if self.schema:
             self.conn = database.Postgres(self.schema)
+            if self.schema == "mesh":
+                privacy.ensure(self.conn)
         else:
             self.conn = sqlite3.connect(str(self.path), timeout=60, uri=True)
             self.conn.row_factory = sqlite3.Row
@@ -119,6 +121,8 @@ class Store:
                     self.conn.execute("ALTER TABLE observations ADD COLUMN direction TEXT")
                 self.conn.commit()
         self.verify_signatures = verify_signatures
+        self.blocklist = None       # a privacy.Blocklist when the list lives in another store (the MQTT journal)
+        self._hidden, self._hidden_due = {}, 0.0
         self._pending = 0
 
     def attach_observations(self, path: str | Path):
@@ -127,6 +131,7 @@ class Store:
         if isinstance(self.conn, database.Postgres):
             if not schema or schema == self.schema:
                 raise ValueError("The collector must use a separate PostgreSQL schema")
+            privacy.ensure(self.conn, schema)
         else:
             if schema:
                 raise ValueError("The collector and analysis must use the same database backend")
@@ -135,6 +140,16 @@ class Store:
             schema = "feed"
         for table in ("nodes", "observers", "packets", "observations", "adverts", "ingest_stats"):
             self.conn.execute(f"CREATE TEMP VIEW {table} AS SELECT * FROM {schema}.{table}")
+        # a collector copied before the block list existed has none: this store's own, empty, answers then
+        if self.schema or self.conn.execute("SELECT 1 FROM feed.sqlite_master WHERE name='blocked'").fetchone():
+            self.conn.execute(f"CREATE TEMP VIEW blocked AS SELECT * FROM {schema}.blocked")
+
+    def hidden(self):
+        """The hidden keys (privacy.py), re-read every privacy.LIST_TTL_S seconds."""
+        if time.monotonic() >= self._hidden_due:
+            self._hidden = self.blocklist.keys() if self.blocklist else privacy.blocked(self.conn)
+            self._hidden_due = time.monotonic() + privacy.LIST_TTL_S
+        return self._hidden
 
     def close(self):
         self.conn.commit()
@@ -226,6 +241,8 @@ class Store:
 
     # ---------------------------------------------------------------- observers
     def upsert_observer(self, obs: dict, source: str):
+        if obs["id"].lower() in self.hidden():
+            return
         greatest = "GREATEST" if self.schema else "MAX"
         self.conn.execute(
             f"""INSERT INTO observers(id, name, iata, lat, lon, last_seen, noise_floor, model, firmware, radio, source, updated)
@@ -238,7 +255,7 @@ class Store:
                  model=COALESCE(excluded.model, observers.model), firmware=COALESCE(excluded.firmware, observers.firmware),
                  radio=COALESCE(excluded.radio, observers.radio), source=excluded.source, updated=excluded.updated""",
             {
-                "id": obs["id"].lower(), "name": obs.get("name"), "iata": obs.get("iata"),
+                "id": obs["id"].lower(), "name": None if privacy.CODE.fullmatch(obs.get("name") or "") else obs.get("name"), "iata": obs.get("iata"),
                 "lat": obs.get("lat"), "lon": obs.get("lon"), "last_seen": obs.get("last_seen"),
                 "noise_floor": obs.get("noise_floor"), "model": obs.get("model"),
                 "firmware": obs.get("firmware"), "radio": obs.get("radio"),
@@ -250,6 +267,8 @@ class Store:
     def seed_node(self, pubkey: str, name: str | None, adv_type: int | None, lat, lon, last_seen: float | None, source: str):
         """Insert identity hints from an external directory, never overriding our own advert decodes."""
         pk = pubkey.lower()
+        if pk in self.hidden() or privacy.CODE.fullmatch(name or ""):
+            return
         row = self.conn.execute("SELECT source FROM nodes WHERE pubkey=?", (pk,)).fetchone()
         if row and row[0] == "advert":
             return
@@ -317,6 +336,16 @@ class Store:
                  seen, newer, f["timestamp"], newer, skew, sig_ok, f["pubkey"]),
             )
 
+    def _prove(self, f: dict):
+        """An advert named by a one-time code (privacy.py) carries out the request it proves, if its signature
+        holds. A journal fed from another store's list has no requests: the collector sees the advert too."""
+        now = time.time()
+        if (self.verify_signatures and self.blocklist is None and privacy.awaited(self.conn, f["pubkey"], f["name"], now)
+                and ed_verify(bytes.fromhex(f["pubkey"]), decoder.advert_signed_message(f), bytes.fromhex(f["signature"]))):
+            privacy.prove(self.conn, f["pubkey"], f["name"], now)
+            self.conn.commit()
+            self._hidden_due = 0.0
+
     # ----------------------------------------------------------------- ingest
     def ingest(self, raw_hex: str, observer: str, ts: float, snr, rssi, source: str,
                ext_id: str | None = None, path: list[str] | None = None, radio: str | None = None,
@@ -328,6 +357,12 @@ class Store:
         pkt = decoder.decode(raw_hex)
         if expected_hash and expected_hash.lower() != pkt.hash:
             raise decoder.DecodeError(f"hash mismatch {expected_hash} != {pkt.hash}")
+        if pkt.payload_type == decoder.PT_ADVERT and privacy.CODE.fullmatch(pkt.fields.get("name") or ""):
+            self._prove(pkt.fields)
+            return False, False     # a one-time code is nobody's name: the advert carrying it is never stored
+        hidden = self.hidden()
+        if hidden and (observer.lower() in hidden or privacy.names(pkt.fields, hidden)):
+            return False, False
         obs_path = pkt.path if path is None else [h.lower() for h in path]
         if pkt.payload_type == decoder.PT_TRACE:
             obs_path = []
