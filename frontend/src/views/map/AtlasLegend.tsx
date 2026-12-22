@@ -1,6 +1,6 @@
 // The map key: the region's repeaters in service by state, then what the drawn layers mean. On a phone
 // one line at the foot of the map: working, uncertain, out, each with its symbol and its count.
-import { layerOn } from "@/lib/engines/atlas";
+import { LETTER, layerOn } from "@/lib/engines/atlas";
 import { fmt } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { STATUSES, statusOf } from "@/lib/status";
@@ -9,9 +9,13 @@ import { StatusMark } from "@/design/StatusMark";
 
 type State = { view: string; mode: string; params: Record<string, string> };
 
-export function AtlasLegend({ report, state, ripples }: { report: Report; state: State; ripples: boolean }) {
+/** `codes`: the hour the map replays (AtlasHandle.at); the key then counts that hour. */
+export function AtlasLegend({ report, state, ripples, codes = null }: { report: Report; state: State; ripples: boolean; codes?: Record<string, string> | null }) {
   const counts: Record<string, number> = {};
-  for (const n of report.nodes) if (n.region && n.status && n.status !== "retired") counts[n.status] = (counts[n.status] || 0) + 1;
+  for (const n of report.nodes) {
+    const status = codes ? LETTER[codes[n.pk]?.toUpperCase()] : n.status;
+    if (n.region && status && status !== "retired") counts[status] = (counts[status] || 0) + 1;
+  }
   const statuses = STATUSES.filter((s) => counts[s]);
   const total = statuses.reduce((a, s) => a + counts[s], 0), up = counts.up || 0;
   const coverage = layerOn("cov", state) && (report as { coverage?: { ok?: boolean } }).coverage?.ok;

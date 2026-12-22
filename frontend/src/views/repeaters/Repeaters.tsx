@@ -47,7 +47,7 @@ function columns(expert: boolean, near: Near | null): Column<Repeater>[] {
     // on a phone the mark moves into the name's cell: the pinned column then says who and how it is
     { key: "status", name: tr("State"), className: "max-sm:hidden", value: (r) => SEVERITY[r.status] ?? 9,
       cell: (r) => <span className="whitespace-nowrap" data-s={r.status}><StatusMark status={r.status} size={14} decorative /><span className="ml-1.5">{statusOf(r.status).label}</span></span> },
-    { key: "name", name: tr("Repeater"), open: true, value: (r) => r.name.toLowerCase(),
+    { key: "name", name: tr("Repeater"), open: true, className: "sm:min-w-56", value: (r) => r.name.toLowerCase(),
       cell: (r) => {
         const b = bemeshOf(r.pk);
         return (

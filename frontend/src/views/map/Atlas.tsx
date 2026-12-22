@@ -1,7 +1,7 @@
 // The map ground: one atlas engine for the app's lifetime, under every view (hidden behind sheet
 // views), and the radio relief over it on home when the reader picks it. Views reach both through
 // useAtlas(): camera, motion, focus and filter, and projectNode for animations that start on a node.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createAtlas, webglAvailable } from "@/lib/engines/atlas";
 import { REPORT, useReportVersion, useSections } from "@/lib/page";
 import { tr } from "@/lib/i18n";
@@ -27,7 +27,7 @@ export interface AtlasHandle {
   highlight(pks: Iterable<string> | null, opts?: { fit?: boolean }): void;
   /** A repeater with what its failure cuts off (report.resilience.impact); null lets go. */
   cut(pk: string | null): void;
-  /** Replays an hour: pk → the letter of history.json ("U", "Q", "L", "D", "I", "R"; "l", "d" for an outage already over a day old); null is now. */
+  /** Replays an hour: pk → the letter of history.json ("U", "Q", "L", "D", "I", "R"; "l", "d" for an outage already over a day old); null is now. Another view starts from the present. */
   at(codes: Record<string, string> | null): void;
   hover(pk: string | null): void;
   center(lat: number, lon: number, zoom: number): void;
@@ -77,6 +77,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   const [stage, setStageState] = useState<Stage>(() => (canRelief && stored("mi-stage") === "relief" ? "relief" : "plan"));
   const [paused, setPausedState] = useState(() => stored("mi-motion") === "paused");
   const [near, setNear] = useState(false);   // close enough for ripples (lib/engines/atlas.js)
+  const [codes, setCodes] = useState<Record<string, string> | null>(null);   // the hour replayed, for the key
   const [limits, setLimits] = useState({ closer: true, farther: true });
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme);
   const ground = useRef<HTMLDivElement>(null);
@@ -86,14 +87,16 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   const live = useRef({ openNode, paused });
   live.current = { openNode, paused };
 
-  useEffect(() => {
+  // layout effects, so the engine exists and shows the new view before that view's own effects call it:
+  // a view may highlight() or at() as it mounts
+  useLayoutEffect(() => {
     if (!available || !ground.current) return;
     const atlas = createAtlas(ground.current, {
       report: REPORT, paused: live.current.paused, onNode: (pk: string) => live.current.openNode(pk),
-      onPoint: (lat: number, lon: number) => onPoint.current?.(lat, lon), onNear: setNear, onError: () => setFailed(true),
+      onPoint: (lat: number, lon: number) => onPoint.current?.(lat, lon), onNear: setNear, onAt: setCodes, onError: () => setFailed(true),
     }) as AtlasHandle;
     engine.current = atlas;
-    return () => { atlas.destroy(); engine.current = null; };
+    return () => { atlas.destroy(); engine.current = null; setCodes(null); };
   }, [available, attempt]);
   const retry = useCallback(() => { setFailed(false); setAttempt((n) => n + 1); }, []);
 
@@ -122,7 +125,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   const reliefShown = atlasView === "home" && stage === "relief" && canRelief;
 
   // the relief covers the plan map: hide it so it stops drawing underneath
-  useEffect(() => {
+  useLayoutEffect(() => {
     const e = engine.current;
     if (!e) return;
     if (atlasView && !reliefShown) e.show({ view: atlasView, mode, params });
@@ -158,7 +161,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
         {reliefShown && <Relief key={`${theme}:${version}`} report={REPORT} paused={paused} onNode={openNode} handle={relief} onLimits={setLimits} />}
         {available && !failed && atlasView && (
           <>
-            {!reliefShown && <AtlasLegend report={REPORT} state={{ view: atlasView, mode, params }} ripples={!calm && near} />}
+            {!reliefShown && <AtlasLegend report={REPORT} state={{ view: atlasView, mode, params }} ripples={!calm && near} codes={codes} />}
             <div className="absolute top-3 right-3 z-[4] flex flex-col items-end gap-2 max-lg:flex-row-reverse max-lg:items-start">
               <AtlasTools api={api} moves={!calm && (near || reliefShown)} />
               {atlasView === "home" && canRelief && (

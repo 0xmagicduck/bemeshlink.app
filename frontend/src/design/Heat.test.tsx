@@ -25,3 +25,9 @@ test("one tab stop, arrows walk the cells and the readout follows", () => {
   expect(container.querySelector("p")).toHaveTextContent("Namur Monday 1:00 9 relays");
   expect(stops()).toEqual([document.activeElement]);
 });
+
+test("with fewer hours than before there is still one cell to tab to", () => {
+  const { rerender } = render(<Heat label="Activity" cols={cols} rows={rows} />);
+  rerender(<Heat label="Activity" cols={cols.slice(0, 2)} rows={rows.map((r) => ({ ...r, cells: r.cells.slice(0, 2) }))} />);
+  expect(screen.getAllByRole("gridcell").filter((c) => c.tabIndex === 0)).toHaveLength(1);
+});

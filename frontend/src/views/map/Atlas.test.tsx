@@ -1,5 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { vi } from "vitest";
 
 vi.mock("@/lib/engines/atlas", async (real) => ({
@@ -10,7 +11,7 @@ vi.mock("@/lib/engines/atlas", async (real) => ({
 vi.mock("@/lib/engines/relief", () => ({ createRelief: vi.fn() }));
 
 import { createAtlas, webglAvailable } from "@/lib/engines/atlas";
-import { AtlasStage } from "./Atlas";
+import { AtlasStage, useAtlas } from "./Atlas";
 import { AtlasLegend } from "./AtlasLegend";
 import { RouteProvider } from "@/app/route";
 import type { Report } from "@/lib/report";
@@ -71,4 +72,22 @@ test("the map key counts the region's repeaters in service by state", () => {
   expect(screen.getByRole("img", { name: "Down" }).closest("li")).toHaveTextContent("1");
   expect(screen.queryByRole("img", { name: /Retired/ })).toBeNull();
   expect(screen.getByText("2 of 3 repeaters relay normally. Open the Repeaters view for the full list.")).toBeInTheDocument();
+});
+
+test("during a replay the key counts the hour the map shows", () => {
+  const node = (pk: string, status: string) => ({ pk, status, region: "be", lat: 50.8, lon: 4.3 });
+  const report = { meta: { generated: 0, window_h: 24, region: {} }, nodes: [node("a", "up"), node("b", "up"), node("c", "up")], edges: [], observers: [] } as unknown as Report;
+  render(<AtlasLegend report={report} state={{ view: "map", mode: "simple", params: {} }} ripples={false} codes={{ a: "D", b: "d" }} />);
+  expect(screen.getByRole("img", { name: "Down" }).closest("li")).toHaveTextContent("2");
+  expect(screen.queryByRole("img", { name: "Up" })).toBeNull();
+});
+
+test("a view can call the engine as it mounts, after the engine has turned to it", async () => {
+  const calls: string[] = [];
+  const engine = { ...fakeEngine(), show: vi.fn(() => { calls.push("show"); }), highlight: vi.fn(() => { calls.push("highlight"); }) };
+  vi.mocked(webglAvailable).mockReturnValue(true);
+  vi.mocked(createAtlas).mockReturnValue(engine as never);
+  function View() { const atlas = useAtlas(); useEffect(() => { atlas?.atlas()?.highlight(["a"]); }, []); return null; }
+  render(<RouteProvider><AtlasStage><View /></AtlasStage></RouteProvider>);
+  expect(calls).toEqual(["show", "highlight"]);
 });

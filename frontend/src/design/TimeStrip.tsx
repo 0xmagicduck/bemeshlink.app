@@ -49,7 +49,8 @@ export function TimeStrip({ label, hours, selected = null, onPick, breaks = [], 
     });
     return [...out.values()];
   }, [hours]);
-  const cut = (i: number) => breaks.find((b) => b.ts > (hours[i - 1]?.ts ?? -Infinity) && b.ts <= hours[i].ts && i > 0);
+  const marks = breaks.filter((b) => b.ts > hours[0]?.ts && b.ts <= hours[hours.length - 1].ts);   // a break outside the strip has no line to explain
+  const cut = (i: number) => marks.find((b) => b.ts > (hours[i - 1]?.ts ?? -Infinity) && b.ts <= hours[i].ts && i > 0);
   if (!hours.length) return null;
 
   const pick = (i: number) => { const k = Math.max(0, Math.min(hours.length - 1, i)); setHover(onPick ? null : k); onPick?.(hours[k].ts); };
@@ -63,7 +64,7 @@ export function TimeStrip({ label, hours, selected = null, onPick, breaks = [], 
     if (ev.key === "Escape" && at !== null) { ev.preventDefault(); setHover(null); onPick?.(null); }
     if (to === undefined) return;
     ev.preventDefault();
-    pick(at === null && to < from ? from : to);
+    pick(at === null && to === from - 1 ? from : to);   // the first step back lands on the latest hour
   };
   const say = (i: number) => `${hourName(hours[i].ts)}: ${hours[i].label}`;
   const now = hours.length - 1;
@@ -75,7 +76,7 @@ export function TimeStrip({ label, hours, selected = null, onPick, breaks = [], 
           : <span className="text-ink-2">{rest ?? tr("Point at an hour to read it.")}</span>}
       </p>
       <div ref={box} role="slider" tabIndex={0} aria-label={label} aria-valuemin={0} aria-valuemax={now} aria-valuenow={at ?? now} aria-valuetext={say(at ?? now)}
-        onKeyDown={key} onBlur={() => setHover(null)} onPointerLeave={() => setHover(null)}
+        onKeyDown={key} onBlur={() => setHover(null)} onPointerLeave={(ev) => { if (ev.pointerType !== "touch") setHover(null); }}
         onPointerDown={(ev) => { const i = under(ev); if (i !== null) pick(i); }}
         onPointerMove={(ev) => { const i = under(ev); if (ev.buttons && onPick) { if (i !== null) pick(i); } else setHover(i); }}
         className={cn("grid touch-pan-y gap-y-1 select-none @2xl:grid-flow-col @2xl:auto-cols-fr", onPick && "cursor-pointer")}>
@@ -99,9 +100,9 @@ export function TimeStrip({ label, hours, selected = null, onPick, breaks = [], 
           </div>
         ))}
       </div>
-      {(breaks.length > 0 || hours.some((h) => h.value === null)) && (
+      {(marks.length > 0 || hours.some((h) => h.value === null)) && (
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
-          {breaks.map((b) => <li key={b.ts} className="flex items-center gap-1.5"><i aria-hidden className="h-3 border-l-2 border-dashed border-ink" /><b className="font-semibold">{dayName(b.ts)}</b>{b.label}</li>)}
+          {marks.map((b) => <li key={b.ts} className="flex items-center gap-1.5"><i aria-hidden className="h-3 border-l-2 border-dashed border-ink" /><b className="font-semibold">{dayName(b.ts)}</b>{b.label}</li>)}
           {hours.some((h) => h.value === null) && <li className="flex items-center gap-1.5"><i aria-hidden className="hatch size-3 border border-[var(--rule-2)]" />{tr("Not observed")}</li>}
         </ul>
       )}

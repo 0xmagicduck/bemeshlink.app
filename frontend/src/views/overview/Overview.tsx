@@ -45,7 +45,7 @@ function ScoreTile({ score }: { score?: Score }) {
       </div>
       <div className="min-w-0 flex-1 text-sm">
         <p className="flex items-center gap-2 font-semibold"><ScoreSwatch value={v} />{state.label}</p>
-        <p className="mt-1 text-xs text-ink-2">{ci}{dlt !== null && <>{ci && " · "}<span className={dlt > 0.05 ? "text-good" : dlt < -0.05 ? "text-critical" : undefined}>{tr`${fmtS(dlt, 1)} vs previous`}</span></>}</p>
+        <p className="mt-1 text-xs text-ink-2">{ci}{dlt !== null && (ci ? " · " : "") + tr`${fmtS(dlt, 1)} vs previous`}</p>
         <p className="mt-1 text-xs text-ink-2">{v === null ? tr("No measured score in this window.") : tr`${fmt(measured, 1)} of ${total} weight points measured`}</p>
       </div>
     </div>

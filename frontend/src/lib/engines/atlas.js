@@ -99,7 +99,8 @@ const seconds = (name, fallback) => parseFloat(cssv(name)) || fallback;
 function phaseOf(pk) { let h = 0; for (let i = 0; i < 8; i++) h = (h * 31 + pk.charCodeAt(i)) >>> 0; return (h % 1000) / 1000; }
 
 // the letters of history.json's hours, as at() reads them; lower case: out for more than a day by then
-const LETTER = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
+/** @type {Record<string, string>} */
+export const LETTER = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
 /** An outage of more than a day is known: it stays on the map, drawn lighter than one that has just begun. */
 const isOld = (n, now) => PROBLEM.has(n.status) && now - (n.outage_start ?? n.silent_since ?? now - (n.gap_h || 0) * 3600) > 86400;
 const rank = (status) => (PROBLEM.has(status) ? 2e6 : status === "uncertain" ? 1e6 : 0);
@@ -121,7 +122,7 @@ function nodeData(D, codes = null) {
     p.z = rank(status) + (p.old ? -5e5 : 0) + p.imp;
     nodes.push(f);
     const r = n.relays_1h || 0;
-    if (!codes && n.status === "up" && r > 0) ripples.push([n.lon, n.lat, slow + (fast - slow) * Math.log1p(r) / Math.log1p(busiest), phaseOf(n.pk)]);
+    if (n.status === "up" && r > 0) ripples.push([n.lon, n.lat, slow + (fast - slow) * Math.log1p(r) / Math.log1p(busiest), phaseOf(n.pk)]);
   }
   return { nodes: { type: "FeatureCollection", features: nodes }, outside: { type: "FeatureCollection", features: outside }, ripples };
 }
@@ -429,9 +430,10 @@ function rippleLayer(points, still, colour) {
 // ---------------------------------------------------------------- the engine
 /**
  * Build the atlas in `container`. opts: report, paused, onNode(pk), onPoint(lat, lon) (a click on the
- * empty map in the map view), onNear(near) (the view came close enough for ripples, or left), onError(). Returns the handle the React stage drives.
+ * empty map in the map view), onNear(near) (the view came close enough for ripples, or left), onAt(codes)
+ * (a replay moved or ended: the key counts what the map shows), onError(). Returns the handle the React stage drives.
  */
-export function createAtlas(container, { report, paused = false, onNode, onPoint, onNear, onError }) {
+export function createAtlas(container, { report, paused = false, onNode, onPoint, onNear, onAt, onError }) {
   const S = { report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
     focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false, turn: 0, near: false, codes: null, highlight: null, cut: null, inks: null };
   const host = document.createElement("div");
@@ -461,8 +463,10 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   motion.addEventListener?.("change", rippleLoop);
 
   function nodeTip(n) {
-    const s = st(n.status);
-    return `<b class="engine-tip-name">${esc(n.name)}</b>${tipRow(tr("State"), esc(s.label))}${tipRow(tr("Last relay"), ago(n.gap_h))}${tipRow(tr("Relays in the last hour"), fmt(n.relays_1h || 0, 0))}${n.up7 == null ? "" : tipRow(tr("Available, last 7 days"), pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0))}`;
+    const name = `<b class="engine-tip-name">${esc(n.name)}</b>`;
+    // replaying: its state at that hour, and none of the present's figures
+    if (S.codes) return name + tipRow(tr("State"), esc(st(LETTER[S.codes[n.pk]?.toUpperCase()] || "idle").label));
+    return `${name}${tipRow(tr("State"), esc(st(n.status).label))}${tipRow(tr("Last relay"), ago(n.gap_h))}${tipRow(tr("Relays in the last hour"), fmt(n.relays_1h || 0, 0))}${n.up7 == null ? "" : tipRow(tr("Available, last 7 days"), pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0))}`;
   }
   // ripples start and stop as the reader comes closer or steps back: from afar nothing redraws on its own
   function nearness() {
@@ -643,12 +647,29 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     drawReach();
   }
 
+  function at(codes) {
+    S.codes = codes;
+    onAt?.(codes);
+    const source = S.map?.getSource("nodes");
+    if (!source || !S.data) return;   // the style is loading: build() and restyle() read S.codes
+    const { nodes, outside } = nodeData(S.report, codes);
+    Object.assign(S.data, { nodes, outside });
+    source.setData(nodes);
+    S.map.getSource("outside").setData(outside);
+    overlay();
+    rippleLoop();
+    S.map.triggerRepaint();
+  }
+
   return {
     ready,
-    /** Draw the atlas for a view: state = {view: "home"|"map"|"repeaters", mode, params}. */
+    /** Draw the atlas for a view: state = {view: "home"|"map"|"repeaters", mode, params}. Another view starts from the present, with nothing singled out. */
     show(state) {
       S.state = state;
-      if (S.view !== state.view && state.view !== "repeaters") S.filter = S.hover = S.highlight = S.cut = null;
+      if (S.view !== state.view && state.view !== "repeaters") {
+        S.filter = S.hover = S.highlight = S.cut = null;
+        if (S.codes) at(null);
+      }
       S.view = state.view;
       ready.then(() => {
         if (S.view !== state.view || !S.map) return;
@@ -673,16 +694,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     cut(pk) { S.cut = pk; overlay(); if (pk) ready.then(() => frame([pk, ...(S.report.resilience?.impact?.[pk] || [])])); },
     /** Replay: draw every repeater as it was. codes = {pk: "U"|"Q"|"L"|"D"|"I"|"R"}, "l" and "d" for an outage already
      *  more than a day old, a missing pk for one not known then; null comes back to the present. */
-    at(codes) {
-      S.codes = codes;
-      const source = S.map?.getSource("nodes");
-      if (!source || !S.data) return;   // the style is loading: build() and restyle() read S.codes
-      S.data.nodes = nodeData(S.report, codes).nodes;
-      source.setData(S.data.nodes);
-      overlay();
-      rippleLoop();
-      S.map.triggerRepaint();
-    },
+    at,
     hover(pk) { if (S.hover === pk) return; S.hover = pk; overlay(); },
     center(lat, lon, zoom) { S.map?.easeTo(ease({ center: [lon, lat], zoom: Math.max(S.map.getZoom(), zoom), duration: 500 })); },
     /** r = {point: [lat, lon], p, label, best: [{p, lat, lon}]}, or null to clear. */

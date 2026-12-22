@@ -147,7 +147,7 @@ export function Heard({ report = REPORT }: { report?: Report }) {
 
   const columns: Column<Reception>[] = [
     { key: "ts", name: tr("Time"), cell: (p) => (
-      <span title={clockDay(p.ts)} className={sent && p.ts >= sent ? "border-l-2 border-good pl-1.5 font-semibold" : undefined}>
+      <span title={clockDay(p.ts)} className={sent && p.ts >= sent ? "rounded-sm bg-sun px-1 font-semibold text-on-sun" : undefined}>
         {now - p.ts < 86400 ? clockTime(p.ts) : clockDay(p.ts)}
       </span>
     ) },

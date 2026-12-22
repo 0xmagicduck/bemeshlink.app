@@ -21,6 +21,8 @@ export function Heat({ label, cols, rows, every = 3, corner, onRow }: {
 }) {
   const [at, setAt] = useState<[number, number] | null>(null);
   const [stop, setStop] = useState<[number, number]>([0, cols.length - 1]);   // the one cell in the tab order: the latest hour first
+  // new data may hold fewer rows or hours: there is always one cell to tab to
+  const [tabR, tabC] = [Math.min(stop[0], rows.length - 1), Math.min(stop[1], cols.length - 1)];
   const grid = useRef<HTMLTableElement>(null);
   const move = (ev: React.KeyboardEvent, r: number, c: number) => {
     const to = { ArrowLeft: [r, c - 1], ArrowRight: [r, c + 1], ArrowUp: [r - 1, c], ArrowDown: [r + 1, c], Home: [r, 0], End: [r, cols.length - 1] }[ev.key];
@@ -56,14 +58,14 @@ export function Heat({ label, cols, rows, every = 3, corner, onRow }: {
                   {row.note && <span className="block truncate text-xs text-ink-2">{row.note}</span>}
                 </th>
                 {row.cells.map((x, c) => (
-                  <td key={c} role="gridcell" data-at={`${r}:${c}`} data-state={x.value === null ? "none" : x.value > 0 ? "value" : "zero"} tabIndex={stop[0] === r && stop[1] === c ? 0 : -1}
+                  <td key={c} role="gridcell" data-at={`${r}:${c}`} data-state={x.value === null ? "none" : x.value > 0 ? "value" : "zero"} tabIndex={tabR === r && tabC === c ? 0 : -1}
                     aria-label={`${x.label}${x.low ? ` (${tr("under its usual level")})` : ""}`}
                     onPointerEnter={() => setAt([r, c])} onFocus={() => { setAt([r, c]); setStop([r, c]); }} onBlur={() => setAt(null)} onKeyDown={(ev) => move(ev, r, c)}
                     className={cn("relative h-7 min-w-5 p-0 outline-offset-0 max-sm:h-11", x.value === null ? "hatch" : "bg-surface-2/50")}
                     style={x.value ? { background: `color-mix(in oklab, var(--data) ${Math.round(10 + 60 * Math.min(1, x.value))}%, var(--page))` } : undefined}>
                     {x.value === 0 && <i aria-hidden className="absolute inset-0 m-auto size-1 rounded-full bg-[var(--rule-2)]" />}
                     {/* a notch, with a paper line round it: it holds on the palest and the darkest cell */}
-                    {x.low && <svg aria-hidden viewBox="0 0 8 8" className="absolute right-0 bottom-0 size-2.5"><path d="M8 0v8H0Z" fill="var(--critical)" stroke="var(--page)" /></svg>}
+                    {x.low && <svg aria-hidden viewBox="0 0 8 8" className="absolute right-0 bottom-0 size-2.5"><path d="M8 0v8H0Z" fill="var(--ink)" stroke="var(--page)" /></svg>}
                   </td>
                 ))}
               </tr>
@@ -75,7 +77,7 @@ export function Heat({ label, cols, rows, every = 3, corner, onRow }: {
         <li className="flex items-center gap-1.5"><span aria-hidden className="flex">{[10, 30, 50, 70].map((p) => <i key={p} className="size-3" style={{ background: `color-mix(in oklab, var(--data) ${p}%, var(--page))` }} />)}</span>{tr("Less to more")}</li>
         <li className="flex items-center gap-1.5"><i aria-hidden className="relative size-3 bg-surface-2/50"><i className="absolute inset-0 m-auto size-1 rounded-full bg-[var(--rule-2)]" /></i>{tr("Zero")}</li>
         <li className="flex items-center gap-1.5"><i aria-hidden className="hatch size-3" />{tr("Not observed")}</li>
-        {rows.some((r) => r.cells.some((c) => c.low)) && <li className="flex items-center gap-1.5"><svg aria-hidden viewBox="0 0 8 8" className="size-2.5"><path d="M8 0v8H0Z" fill="var(--critical)" /></svg>{tr("Under its usual level")}</li>}
+        {rows.some((r) => r.cells.some((c) => c.low)) && <li className="flex items-center gap-1.5"><svg aria-hidden viewBox="0 0 8 8" className="size-2.5"><path d="M8 0v8H0Z" fill="var(--ink)" /></svg>{tr("Under its usual level")}</li>}
       </ul>
     </div>
   );

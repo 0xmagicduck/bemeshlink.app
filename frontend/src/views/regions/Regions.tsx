@@ -11,6 +11,7 @@ import { Sparkline } from "@/design/charts";
 import { Section, ViewPage } from "@/design/ViewPage";
 import { AreaMap } from "@/design/AreaMap";
 import { ScoreSwatch, scoreBand } from "@/design/Score";
+import { Tag } from "@/design/List";
 import { Note } from "@/design/States";
 import { Pillars, type Pillar } from "./Pillars";
 
@@ -81,7 +82,7 @@ export function Regions({ report = REPORT }: { report?: Report }) {
     { key: "in_service", name: tr("Repeaters up"), num: true, cell: (r) => `${r.up} / ${r.in_service}` },
     { key: "trend", name: tr("Trend"), value: () => 0, cell: (r) => <Sparkline values={trend(r.code)} domain={[0, 100]} /> },
     { key: "alert", name: tr("Alert"), value: (r) => (r.alert ? 1 : 0),
-      cell: (r) => r.alert ? <span className="rounded border border-critical px-1.5 text-xs">{tr`usually ${fmt(r.alert.baseline, 0)}`}</span> : "" },
+      cell: (r) => r.alert ? <Tag>{tr`usually ${fmt(r.alert.baseline, 0)}`}</Tag> : "" },
   ];
   const legend: [number | null, string][] = [[75, `${tr("Healthy")} 75–100`], [55, `${tr("Degraded")} 55–74`], [35, `${tr("Impaired")} 35–54`], [0, `${tr("Critical")} 0–34`], [null, evidence("none")]];
 
