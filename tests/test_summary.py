@@ -121,6 +121,29 @@ class TestReportSummary(unittest.TestCase):
                 self.assertTrue(i[key], (i["kind"], key))
                 self.assertNotIn("{", i[key])
 
+    def test_every_text_the_server_writes_exists_in_dutch_too(self):
+        """A Dutch page fell back to English for the findings and the pillars' explanations."""
+        found = 0
+        def walk(x, where):
+            nonlocal found
+            if isinstance(x, dict):
+                for k, v in x.items():
+                    if k in ("title_fr", "detail_fr", "simple_title_fr", "action_fr") and v:
+                        found += 1
+                        dutch = x.get(k[:-2] + "nl")
+                        self.assertTrue(dutch, (where, k))
+                        self.assertNotIn(dutch, (v, x.get(k[:-3])), (where, k))
+                    walk(v, f"{where}.{k}")
+            elif isinstance(x, list):
+                for i, v in enumerate(x):
+                    walk(v, f"{where}[{i}]")
+        walk({"insights": self.rep["insights"], "score": self.rep["score"], "summary": self.rep["summary"]}, "")
+        self.assertGreater(found, 10)
+        source = ANALYSIS.read_text(encoding="utf-8")   # and the findings this scenario does not raise
+        for text in ("title", "detail"):
+            self.assertEqual(len(re.findall(rf"\b{text}_fr=", source)), 20)
+            self.assertEqual(len(re.findall(rf"\b{text}_nl=", source)), 20)
+
     def test_summary_section(self):
         s = self.rep["summary"]
         self.assertIn(s["level"], SUM.LEVELS)
