@@ -366,16 +366,17 @@ class Assistant:
             return
         events = self.answer(question, lang, history, lambda usd: self._charge(address, usd))
         try:
-            self._stream(handler, events, refuse)
+            refused = self._stream(handler, events)
         finally:
             events.close()
             self._leave(address)
+        if refused:         # told once the address is free: a visitor who asks again at once is not "busy"
+            refuse(refused)
 
-    def _stream(self, handler, events, refuse):
+    def _stream(self, handler, events):
         first = self._next(events)
         if first[0] == "error":             # refused before anything was written: a plain HTTP status
-            refuse(Refused(first[1]["code"], 503, 60))
-            return
+            return Refused(first[1]["code"], 503, 60)
         handler.close_connection = True
         listening = True
         try:
@@ -396,8 +397,9 @@ class Assistant:
                     # recorded (and the answer kept), but start no other one.
                     listening = False
             elif first[0] == "status":
-                return
+                return None
             first = self._next(events)
+        return None
 
     def _next(self, events):
         """The next event, errors turned into one ``error`` event; None at the end."""
