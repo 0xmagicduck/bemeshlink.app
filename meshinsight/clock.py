@@ -144,6 +144,7 @@ def assess(samples: list[tuple[float, float]], now: float) -> dict | None:
         "drift_s_per_day": drift,
         "n": len(samples),
         "reboots": len(reboots),
+        "reboot_times": reboots,
         "last_reboot": reboots[-1] if reboots else None,
         "last_good": last_good,
         "uptime_s": uptime,

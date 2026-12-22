@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .api import MCP_PATH, PREFIX, openapi
+from .api import INCIDENTS_FEED, MCP_PATH, PREFIX, openapi
 from .belgium import PORTAL
 from .config import DEFAULT_CONFIG, enabled_sources, local_broker, source_label
 
@@ -285,6 +285,8 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False):
         canonical = (f'<link rel="canonical" href="{urls[lang]}">\n'
                      f'<meta property="og:url" content="{urls[lang]}">')
         alternates = "".join(f'<link rel="alternate" hreflang="{code}" href="{url}">' for code, url in urls.items())
+        feed_title = {"fr": "Pannes du réseau", "nl": "Storingen in het netwerk", "en": "Network outages"}[lang]
+        alternates += f'<link rel="alternate" type="application/atom+xml" title="{feed_title}" href="{PORTAL}{INCIDENTS_FEED[1:]}?lang={lang}">'
     template_path = WEB / "app" / "index.html"
     if not template_path.exists():
         raise FileNotFoundError(f"{template_path} is missing: build it with `npm --prefix frontend run build`")

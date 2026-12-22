@@ -25,7 +25,7 @@ from . import packets as PK
 from . import prefixes as PX
 from . import privacy as PV
 from . import wardrive as WD
-from .belgium import origin
+from .belgium import REGIONS, leaves, origin
 
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
@@ -33,6 +33,8 @@ OPENAPI_PATH = f"{PREFIX}/openapi.json"
 REACH_PATH = f"{PREFIX}/reach"
 HISTORY_PATH = f"{PREFIX}/history"
 PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
+INCIDENTS_PATH = f"{PREFIX}/incidents"     # GET: outages by area, open or over
+INCIDENTS_FEED = f"{PREFIX}/incidents.atom"   # GET: Atom feed of the outages (pages.py)
 PACKETS_PATH = f"{PREFIX}/packets"
 LIVE_PATH = f"{PREFIX}/live"               # GET: Server-Sent Events (recent packets + new snapshot)
 HEARD_PATH = f"{PREFIX}/heard"             # GET: latest receptions of one node's adverts (live store)
@@ -74,6 +76,10 @@ SECTIONS = {
     "wardrive": "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater",
     "learned": "Learned radio layer: boosted trees on the censored link likelihood, out-of-fold scores against the physical model, sector residuals",
     "unheard": "Repeaters announced on the MeshCore map that no observer has identified (only with that source enabled)",
+    "incidents": "Outages of the repeaters: every open one, then the most important closed ones of the last 7 days, with who lost its only path, what was seen at that moment and what to check",
+    "bottlenecks": "Where the network gets stuck: repeaters close to the legal airtime, single points of failure, channel load per province and busiest hours",
+    "hours": "The last 168 hours: packets, relays and airtime of the network, repeaters out and outages begun",
+    "area_reach": "Floods sent from each province that an observer of each other one heard: texts apart, scoped and unscoped, with intervals and which observers count",
     "bemesh": "#BEmesh check: how far each Belgian repeater follows the community settings (path hash size, advert interval, scope, position, prefix), with the command to fix it",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
@@ -580,6 +586,31 @@ def history_data(snapshot, pk, params=None):
                      "day0": history.get("day0"), "tz": history.get("tz"), **item}}
 
 
+def incidents_data(snapshot, params):
+    """Outages with the name of each repeater, open ones first, of one Belgian area or of all."""
+    if params.keys() - {"area", "open", "limit", "offset"}:
+        raise APIError(400, "incidents take area, open, limit and offset")
+    area = params.get("area")
+    if area is not None and area not in REGIONS:
+        raise APIError(400, "area must be a Belgian area code such as be-vbr")
+    opened = params.get("open")
+    opened = {"true": True, "false": False}.get(opened, opened)      # a string in a URL, a boolean from MCP
+    if opened not in (None, True, False):
+        raise APIError(400, "open must be true or false")
+    limit = _integer(params, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)
+    offset = _integer(params, "offset", 0, 0, MAX_OFFSET)
+    envelope = section_data(snapshot, "incidents")
+    section, names = envelope["data"], {n["pk"]: n.get("name") for n in snapshot.read()["nodes"]}
+    inside = None if area is None else {area, *leaves(area)}
+    items = [{"name": names.get(x["pk"]), **x} for x in section["items"]
+             if (inside is None or x["area"] in inside) and opened in (None, x["end"] is None)]
+    end = offset + limit
+    # counts: of the whole country, whatever the filters; total: of what they keep
+    return {**envelope, "data": {"from": section["from"], "counts": section["counts"], "groups": [g for g in section["groups"] if inside is None or g["area"] in inside],
+                                 "items": items[offset:end], "total": len(items), "limit": limit, "offset": offset,
+                                 "next_offset": end if end < len(items) else None}}
+
+
 def openapi(origin="/", brand="BeMeshLink"):
     def parameter(name, description, schema, location="query"):
         return {"name": name, "description": description, "in": location,
@@ -639,6 +670,12 @@ def openapi(origin="/", brand="BeMeshLink"):
     paths[f"{PACKETS_PATH}/{{hash}}"] = operation(
         "One packet: transmissions with the chosen repeater, confidence and runner-up, and receptions", envelope(obj),
         [parameter("hash", "Packet hash", {"type": "string", "minLength": 1}, "path")])
+    paths[INCIDENTS_FEED] = {"get": {
+        "summary": "Atom feed of the outages that matter: important repeaters, those that cut others off, and groups that fell together",
+        "parameters": [parameter("area", "Belgian area code; the whole country by default", {"type": "string", "enum": sorted(REGIONS)}),
+                       parameter("lang", "Language of the entries", {"type": "string", "enum": ["fr", "nl", "en"]})],
+        "responses": {"200": {"description": "Successful response", "content": {"application/atom+xml": {"schema": {"type": "string"}}}},
+                      "400": response("Invalid parameters", error), "503": response("No snapshot available", error)}}}
     wardrive_item = {"type": "object", "required": ["type", "lat", "lon", "timestamp"], "properties": {
         "type": {"type": "string", "enum": ["TX", "RX", "DISC", "TRACE", "DEFER", "SCOPES"]},
         "lat": {"type": "number"}, "lon": {"type": "number"}, "timestamp": {"type": "integer"},
@@ -679,7 +716,12 @@ def openapi(origin="/", brand="BeMeshLink"):
          parameter("prefix", "A public key or its first bytes, to check at this point", {"type": "string", "maxLength": 64, "pattern": "^([0-9a-fA-F]{2}){1,32}$"})])
     for section, title in SECTIONS.items():
         parameters = []
-        if section in COLLECTIONS:
+        if section == "incidents":
+            parameters += [
+                parameter("area", "Belgian area code; the whole country by default", {"type": "string", "enum": sorted(REGIONS)}),
+                parameter("open", "true: the outages under way; false: those that ended", {"type": "boolean"}),
+            ]
+        if section in COLLECTIONS or section == "incidents":
             parameters += [
                 parameter("limit", "Maximum items to return",
                           {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT}),
@@ -726,7 +768,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
     from .alerts import STALE_AFTER
     from .mcp import MAX_BATCH, PROTOCOLS, process_request
-    from .render import render_api, render_scan
+    from .pages import FRESH, Pages
+    from .render import render_404, render_api, render_scan
 
     regional_max_age = int(environ.get("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS", "3600"))
     if regional_max_age <= 0:
@@ -754,6 +797,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     live_feeds = {name: SharedFeed(path, live_poll) for name, path in live_stores.items()}
 
     page_origin = (public_origin or "").rstrip("/")  # the national origin gets the canonical address (render_api)
+    pages, missing = Pages(snapshot, page_origin, brand), render_404(brand).encode("utf-8")
     docs = {"api.html": render_api("fr", page_origin, brand).encode("utf-8"),
             "api.en.html": render_api("en", page_origin, brand).encode("utf-8")}
     scan_pages = {name: render_scan(lang, brand=brand).encode("utf-8") for name, lang in SCAN_PAGES.items()} if scan else {}
@@ -1189,6 +1233,18 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             self._send(200, body, PUBLIC_FILES[name], head)
 
 
+        def _page(self, path, params, head):
+            """A shareable page, a badge or the feed (pages.py); a repeater that is not there answers a page too."""
+            try:
+                body, kind = pages.respond(path, params)
+            except APIError as exc:
+                if exc.status != 404:
+                    raise
+                self._send(404, missing, "text/html; charset=utf-8", head)
+                return
+            private = {"X-Robots-Tag": "noindex"} if kind.startswith(("text/html", "image/")) and path.count("/") > 1 else {}
+            self._send(200, body, kind, head, headers={"Cache-Control": FRESH, **private})
+
         def _live(self, head=False):
             if not live_stores:
                 self._respond(404, {"error": "Live feed unavailable"}, head)
@@ -1327,6 +1383,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     self._mcp(head)
                 elif path == LIVE_PATH:
                     self._live(head)
+                elif pages.is_route(path):
+                    self._page(path, {k: v[0] for k, v in query.items()}, head)
                 elif path == HEARD_PATH:
                     self._heard({k: v[0] for k, v in query.items()}, head)
                 elif path.removeprefix("/") == SCAN_VIEWER:
@@ -1348,6 +1406,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 elif path.startswith(HISTORY_PATH + "/"):
                     key = unquote(path[len(HISTORY_PATH) + 1:])
                     self._respond(200, history_data(snapshot, key, {k: v[0] for k, v in query.items()}), head)
+                elif path == INCIDENTS_PATH:
+                    self._respond(200, incidents_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path == PACKETS_PATH:
                     self._respond(200, packets_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path.startswith(PACKETS_PATH + "/"):

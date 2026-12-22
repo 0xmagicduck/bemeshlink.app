@@ -22,6 +22,7 @@ from .belgium import province as belgian_province
 from .belgium import REGIONS, leaves, subareas
 from . import __version__
 from . import accel as ACC
+from . import areareach as AR
 from . import bemesh as BM
 from . import clock as CK
 from . import coverage as COV
@@ -29,6 +30,7 @@ from . import forecast as FC
 from . import graph as G
 from . import health as H
 from . import history as HI
+from . import incidents as IN
 from . import landscape as LS
 from . import learn as LR
 from . import localization as LOC
@@ -2265,6 +2267,8 @@ class Analyzer:
         from .assurance import enrich
         self._timed("assurance", enrich, self, report)
         self._timed("forecast", self.forecast_section, report)
+        self._timed("area_reach", AR.enrich, self, report)
+        self._timed("incidents", IN.build, self, report)
         if unheard := self.unheard_section():
             report["unheard"] = unheard
         report["summary"] = SUM.build(report)
@@ -2283,7 +2287,8 @@ class Analyzer:
         h = HI.build(self.store.conn, region, report["meta"]["generated"], current=current,
                      tz_name=self.cfg.get("timezone", HI.TZ),
                      hours={pk: {hr for hr, v in hrs.items() if v >= HI.EVIDENCE} for pk, hrs in self.window_hours().items()},
-                     last={pk: live[pk]["last"] for pk in region}, detect={pk: live[pk]["detect_h"] for pk in region})
+                     last={pk: live[pk]["last"] for pk in region}, detect={pk: live[pk]["detect_h"] for pk in region},
+                     areas={n["pk"]: n["area"] for n in report["nodes"] if n["region"]})
         for n in report["nodes"]:
             n.update(h["report"].get(n["pk"], {}))
         report["uptime"] = h["uptime"]
@@ -3053,7 +3058,7 @@ class Analyzer:
         rf["median_margin_db"] = _r(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]), 2)
         nodes = {n["pk"]: n for n in report["nodes"]}
         paths = topo["peer_paths"]
-        rows = []
+        rows, self.channel_at = [], {}      # {repeater: channel load at its receiver}, for the bottlenecks
         self.channel = load = self.channel_load() if self.n_obs else {}
         heard, self.channel_fit = self.channel_model(load) if load else (None, None)
         rx_of = self.radio["model"].get("rx", {})
@@ -3065,6 +3070,8 @@ class Analyzer:
             else:
                 near = min(((d, o) for o in load if (d := self.dist(pk, o)) is not None and d <= CHANNEL_KM), default=None)
                 busy = load[near[1]] if near else None
+            if busy is not None:
+                self.channel_at[pk] = busy
             # A pair contributes 0 without a path, half with a single path, and
             # full credit with two paths that share no intermediate repeater.
             res = sum(paths[pk]) / 2 if pk in paths else None
