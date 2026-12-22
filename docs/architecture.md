@@ -79,6 +79,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `alerts.py` | Règles d'alerte partagées, suivis individuels par répéteur et Web Push facultatif (`alerts.json`) |
 | `assurance.py` | Calibration publique, livraison conditionnelle et coût observé des floods : seules des sondes futures notent les grilles de couverture figées |
 | `bemesh.py` | Contrôle #BEmesh : à quel point un répéteur suit les réglages de la communauté belge, lu dans ses propres paquets (`ok`, `warn` ou `unknown` par contrôle) |
+| `incidents.py` | Pannes en cours et de la semaine avec leur cause observée (« inconnue » le plus souvent), pannes groupées, goulots d'étranglement, 168 heures du réseau, relais par province et par heure |
+| `areareach.py` | D'une province à l'autre : part des envois entendus par un observateur, messages à part, avec ou sans portée régionale ; une province sans observateur est « non mesurée », jamais zéro |
 | `wardrive_dataset.py` | Instantanés d'entraînement privés et versionnés des pings de wardriving tentés |
 | `privacy.py`, `mynode.py` | Droits sur un nœud : liste des clés masquées appliquée à la collecte, à l'analyse, à l'API et au direct, export et effacement d'une clé (commande `node`), et page « Mon nœud » (`/noeud`, `/mijn-node`, `/node`) où une annonce signée portant un code à usage unique prouve la clé. `privacy.erase_queue` est désactivé par défaut : rien n'est supprimé tout seul |
 | `privobs.py` | Pilote « Observateurs privés », désactivé par défaut : publication MQTT du collecteur Companion ou du firmware observateur MQTT, `private.db` séparée, rapprochement paquet / émission / réception, comparaison avec ON8AR sur des blocs mis de côté (voir [observateurs-prives.md](observateurs-prives.md)) |
@@ -104,6 +106,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`, `__ATLAS_JS__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
+| `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), badge SVG, flux Atom des pannes |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
 | `assistant/` | Questions en langage courant (`POST /api/v1/ask`, vue « Demander ») et résumés par IA (`insights-ai.json`), éteints par défaut : outils sur le `Snapshot`, recherche dans la documentation, cache de prompt, budget. Voir [assistant.md](assistant.md) |
 

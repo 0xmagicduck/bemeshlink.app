@@ -55,6 +55,8 @@ MERGE_S = 1800.0
 DAYS = 30
 HOURS = 168
 MAX_INCIDENTS = 20
+WEEK_KNOWN_S = 48 * 3600.0   # known time a repeater needs in each week to be compared
+WEEK_COVERED = 0.8           # share of each week the collector must have covered
 TZ = "Europe/Brussels"
 
 
@@ -252,12 +254,37 @@ def heatmap(segs, now: float, days: int = 28, tz=None) -> str:
     return "".join("." if up[i] + down[i] < 1800 else str(min(9, int(10 * down[i] / (up[i] + down[i])))) for i in range(168))
 
 
+def compare_weeks(weeks: dict, areas: dict, now: float, breaks: list, first: float, covered: float) -> dict:
+    """The last 7 days against the 7 before, on the repeaters measured in both: {"reason", "from",
+    "repeaters", "up": [now, before], "outages": [now, before], "areas": {code: the same three}}.
+    ``reason`` says why there is no comparison: the rules changed in between ("rules"), the record is
+    too young ("history") or has holes ("collection"); ``from`` when the first two are over."""
+    ready = max([first, *breaks]) + 14 * 86400
+    reason = None if ready <= now else "rules" if breaks and breaks[-1] > now - 14 * 86400 else "history"
+    if reason is None and covered < WEEK_COVERED * 7 * 86400:
+        reason = "collection"
+
+    def figures(pks):
+        rows = [weeks[pk] for pk in pks]
+        mean = lambda k: round(sum(r[k] for r in rows) / len(rows), 4)
+        return {"repeaters": len(rows), "up": [mean(0), mean(1)], "outages": [sum(r[2] for r in rows), sum(r[3] for r in rows)]}
+    out = {"reason": reason, "from": round(ready) if reason in ("rules", "history") else None, "areas": {}}
+    if reason is None and weeks:
+        panel = defaultdict(list)
+        for pk in weeks:
+            panel[areas.get(pk) or ""].append(pk)
+        # "panel" is for incidents.week_relays, which takes it out
+        out.update(figures(weeks), areas={a: figures(v) for a, v in sorted(panel.items()) if a}, panel=dict(panel))
+    return out
+
+
 def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name: str = TZ, days: int = DAYS,
-          hours: dict | None = None, last: dict | None = None, detect: dict | None = None) -> dict:
+          hours: dict | None = None, last: dict | None = None, detect: dict | None = None,
+          areas: dict | None = None) -> dict:
     """``nodes``: {pk: name} of the regional repeaters to report. ``hours``: {pk: hours in which it
     was heard} of the window being analysed, added to the stored ones; ``last``: {pk: last sign of
     life}; ``detect``: {pk: hours of silence before an outage shows, or None}, without which every
-    repeater counts as measurable. Returns {"report": per-node summary fields, "uptime": network
+    repeater counts as measurable; ``areas``: {pk: area}, for the comparison of two weeks. Returns {"report": per-node summary fields, "uptime": network
     figures, "file": the history.json payload}."""
     tz = zone(tz_name)
     since = day_starts(now, days, tz)[0]
@@ -273,6 +300,7 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
     per_node, files = {}, {}
     up_s = 0.0
     starts7, repairs7, too_rare = 0, [], 0
+    weeks = {}
     for pk in nodes:
         delay = MEASURABLE_H if detect is None else detect.get(pk)
         measurable = delay is not None and delay <= MEASURABLE_H
@@ -294,6 +322,9 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
         segs = segments(times, seen)
         up7, known7 = availability(segs, t7, now)
         up30, _ = availability(segs, t30, now)
+        prev7, known_prev = availability(segs, now - 14 * 86400, t7)
+        if measurable and not gone and min(known7, known_prev) >= WEEK_KNOWN_S:
+            weeks[pk] = (up7, prev7, sum(i["start"] >= t7 for i in inc), sum(now - 14 * 86400 <= i["start"] < t7 for i in inc))
         inc30 = [i for i in inc if (i["end"] is None or i["end"] > t30)]
         if measurable:
             for a, b, s in segs:
@@ -319,9 +350,10 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
             "up7": per_node[pk]["up7"], "up30": per_node[pk]["up30"], "known7_h": per_node[pk]["known7_h"],
             "measurable": measurable,
         }
-    covered = 0.0
+    covered = covered_prev = 0.0
     for a, b, _ in segments(times, [None] * len(times)):
         covered += max(0.0, min(b, now) - max(a, t7))
+        covered_prev += max(0.0, min(b, t7) - max(a, t7 - 7 * 86400))
     first = times[0] if times else now
     # the mean leaves out repeaters retired now (out of service, not unreliable) and those heard too
     # rarely to measure
@@ -334,6 +366,7 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
         "incidents_7d": starts7,
         "mtbf_h": round(up_s / starts7 / 3600, 1) if starts7 else None,
         "mttr_h": round(sum(repairs7) / len(repairs7) / 3600, 2) if repairs7 else None,
+        "week": compare_weeks(weeks, areas or {}, now, breaks, first, min(covered, covered_prev)),
         "tz": tz_name if not isinstance(tz, dt.timezone) else "UTC",
         # when the rules behind a status changed: figures before and after do not compare
         "breaks": [round(t) for t in breaks],

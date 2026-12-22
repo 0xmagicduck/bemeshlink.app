@@ -16,8 +16,9 @@ import sys
 from . import __version__
 from .api import (
     APIError, COLLECTIONS, DEFAULT_LIMIT, IDENTIFIERS, MAX_LIMIT, MAX_OFFSET, NODE_STATUSES, SECTIONS,
-    PACKET_TYPES, history_data, json_bytes, packet_data, packets_data, prefixes_data, reach_data, section_data,
+    PACKET_TYPES, history_data, incidents_data, json_bytes, packet_data, packets_data, prefixes_data, reach_data, section_data,
 )
+from .belgium import REGIONS
 from .coverage import DEVICES
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -73,6 +74,18 @@ TOOLS = {
                        "one value per day, one status per hour over a week, incidents and a weekday x hour heatmap of outages.",
         "inputSchema": {"type": "object", "required": ["id"], "additionalProperties": False,
                         "properties": {"id": {"type": "string", "minLength": 1}}},
+    },
+    "list_incidents": {
+        "title": "List outages",
+        "description": "Repeater outages of the {region} mesh: open ones first, then the most important closed ones of the last "
+                       "7 days. Each has the last sign of life, when it was declared, its end, the repeaters it cut off, what "
+                       "was seen at that moment (cause.code, 'unknown' most of the time: never present another code as proven) "
+                       "and what to check. Filter by Belgian area code (be-vbr, be-wal...) and open=true|false. 'groups' lists "
+                       "repeaters that fell within the same hour more often than chance would have it.",
+        "inputSchema": {"type": "object", "required": [], "additionalProperties": False,
+                        "properties": {"area": {"type": "string", "enum": sorted(REGIONS)}, "open": {"type": "boolean"},
+                                       "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT},
+                                       "offset": {"type": "integer", "minimum": 0, "maximum": MAX_OFFSET, "default": 0}}},
     },
     "check_reach": {
         "title": "Check reach at a point",
@@ -234,6 +247,8 @@ def _call(snapshot, params, protocol):
         args = _arguments(schema, params.get("arguments", {}))
         if name == "get_node_history":
             return _result(history_data(snapshot, args["id"]), protocol)
+        if name == "list_incidents":
+            return _result(incidents_data(snapshot, args), protocol)
         if name == "list_packets":
             return _result(packets_data(snapshot, args), protocol)
         if name == "get_packet":
@@ -279,7 +294,7 @@ def _instructions(snapshot):
             "(every result carries generated/computed_at: say how fresh it is). Start with get_mesh_section "
             "'summary' or 'score' for an overview. Find repeaters and observers with list_mesh_items (q matches "
             "name fragments or identifier prefixes; status filters repeaters; follow next_offset), inspect one "
-            "with get_mesh_item, and use get_node_history for 30-day availability of a regional repeater. Use "
+            "with get_mesh_item, list outages with list_incidents, and use get_node_history for 30-day availability of a regional repeater. Use "
             "check_reach before advising whether a radio at a point can join the mesh, suggest_prefixes before "
             "naming a prefix for a new repeater, and list_packets/get_packet for recent traffic. Results are "
             "size-capped: narrow the query instead of fetching whole sections.")

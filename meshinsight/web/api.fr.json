@@ -98,5 +98,12 @@
   "The node's public key or its first bytes": "La clé publique du nœud ou ses premiers octets",
   "Everything stored about the holder of this key": "Tout ce qui est gardé sur le détenteur de cette clé",
   "Erase everything the holder of this key sent, and their ranking nickname": "Efface tout ce que le détenteur de cette clé a envoyé, ainsi que son pseudo au classement",
-  "An individual key: a shared one does not prove whose measurements they are": "Une clé individuelle : une clé partagée ne prouve pas à qui sont les mesures"
+  "An individual key: a shared one does not prove whose measurements they are": "Une clé individuelle : une clé partagée ne prouve pas à qui sont les mesures",
+  "Outages of the repeaters: every open one, then the most important closed ones of the last 7 days, with who lost its only path, what was seen at that moment and what to check": "Pannes des répéteurs : toutes celles en cours, puis les plus importantes des 7 derniers jours, avec ceux qui ont perdu leur seul chemin, ce qui a été vu à ce moment et ce qu’il faut vérifier",
+  "Where the network gets stuck: repeaters close to the legal airtime, single points of failure, channel load per province and busiest hours": "Où le réseau coince : répéteurs proches de la limite légale d’émission, points de coupure, occupation du canal par province et heures les plus chargées",
+  "The last 168 hours: packets, relays and airtime of the network, repeaters out and outages begun": "Les 168 dernières heures : paquets, relais et temps d’émission du réseau, répéteurs muets et pannes commencées",
+  "Floods sent from each province that an observer of each other one heard: texts apart, scoped and unscoped, with intervals and which observers count": "Messages partis de chaque province qu’un observateur de chaque autre a entendus : textes à part, avec et sans portée, intervalles et observateurs retenus",
+  "Atom feed of the outages that matter: important repeaters, those that cut others off, and groups that fell together": "Flux Atom des pannes qui comptent : répéteurs importants, ceux qui en coupent d’autres et groupes tombés ensemble",
+  "Belgian area code; the whole country by default": "Code d’une zone belge ; tout le pays par défaut",
+  "Language of the entries": "Langue des entrées"
 }

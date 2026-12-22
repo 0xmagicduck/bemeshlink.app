@@ -23,6 +23,13 @@
 			flush_interval -1
 		}
 	}
+	# Shareable pages of a repeater and of the network, and their badges (pages.py): they keep the cache header above.
+	@pages path /relais/* /repeater/* /relay/* /badge/* /statut /toestand /status
+	handle @pages {
+		reverse_proxy 127.0.0.1:{args[1]} {
+			trusted_proxies 10.77.0.1/32
+		}
+	}
 	# The vector basemap (scripts/build_basemap.sh) sits outside the site: the home origin keeps the site in a
 	# tmpfs, so a deploy would erase it there. Without the folder the dashboard draws OpenStreetMap rasters.
 	# The T-Deck's raster packs live in its device/ subfolder (scripts/build_device_tiles.sh).
