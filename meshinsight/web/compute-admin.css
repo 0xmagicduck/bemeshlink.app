@@ -27,7 +27,7 @@
   --busy: #2f86d8;
   --check: #8a6fd6;
   --warn: #d98e1c;
-  --down: #d23f35;
+  --down: #c5352b;
   --off: #8a949b;
   --focus: #2f86d8;
   --radius-panel: 6px;
@@ -450,6 +450,10 @@ button.solid {
 }
 #support summary { cursor: pointer; font-size: 0.875rem; }
 #known { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+@media (max-width: 52rem) {      /* a finger's targets */
+  #support :is(button, select, input) { min-block-size: 2.75rem; }
+  #support summary { padding-block: 0.75rem; }
+}
 
 /* ---------- Jobs table ---------- */
 .scroll { overflow-x: auto; }

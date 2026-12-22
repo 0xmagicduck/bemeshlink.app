@@ -113,5 +113,5 @@ export function Form({ panel }: { panel: boolean }) {
 }
 
 const Check = ({ on, set, children }: { on: boolean; set(on: boolean): void; children: React.ReactNode }) => (
-  <label className="flex min-h-9 items-center gap-2.5"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} className="size-4.5 shrink-0 accent-ink" />{children}</label>
+  <label className="flex min-h-9 max-lg:min-h-11 items-center gap-2.5"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} className="size-4.5 shrink-0 accent-ink" />{children}</label>
 );

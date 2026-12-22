@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { RouteProvider, useRoute } from "@/app/route";
 import { Shell } from "@/app/Shell";
+import { notify } from "@/app/notice";
 import { REPORT } from "@/lib/page";
 import { indexReport, type Report } from "@/lib/report";
 import { SHELL } from "@/test/shell";
@@ -37,7 +38,7 @@ const to = (path: string, method = "POST") => calls.filter((c) => c.url === path
 function Views() { const { view } = useRoute(); return <>{view === "ask" && has.ask ? <Ask /> : <p>{view}</p>}<NodeSheet report={REPORT} /></>; }
 const open = (hash = "#map") => { history.replaceState(null, "", hash); return render(<RouteProvider><Shell shell={SHELL}><Views /></Shell></RouteProvider>); };
 const bubble = () => screen.getByRole("button", { name: /^Ask Merle/ });
-const panel = () => screen.getByRole("dialog", { name: "Merle" });
+const panel = () => screen.getByRole("dialog", { name: /^(Merle|Help)$/ });      // Merle heads its own conversation only
 const ask = (text: string) => userEvent.type(screen.getByRole("textbox", { name: "Your question" }), text + "{Enter}");
 
 beforeEach(() => {
@@ -107,6 +108,9 @@ test("on a phone the panel is modal and does not call the keyboard", async () =>
   await userEvent.click(bubble());
   expect(screen.queryByRole("main")).toBeNull();      // hidden from assistive technology
   expect(screen.getByRole("heading", { name: "Merle" })).toHaveFocus();
+  act(() => notify("Alerts are on."));
+  expect(screen.getByText("Alerts are on.").closest("[aria-hidden=true]")).toBeNull();      // what a button of the panel did is still said
+  act(() => notify(null));
 });
 
 test("hidden from its menu, the bubble comes back from the site's menu", async () => {
@@ -264,6 +268,8 @@ test.each(["budget", "paused", "unavailable"])("a person stays two actions away 
   expect(await within(panel()).findByText(/You can still write to a person/)).toBeInTheDocument();
   await userEvent.click(within(panel()).getByRole("button", { name: "Talk to a person" }));
   expect(within(panel()).getByRole("heading", { name: "Write to a person" })).toHaveFocus();
+  expect(screen.queryByRole("dialog", { name: "Merle" })).toBeNull();      // a form to a person stands under neither its name nor its face
+  expect(panel().querySelector(".merle")).toBeNull();
 });
 
 test("a private link opens the request and leaves the address at once; a reply is a person's, and plain text", async () => {

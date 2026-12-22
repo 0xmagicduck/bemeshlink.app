@@ -77,7 +77,7 @@ function Open({ secret, t }: { secret: string; t: Data }) {
       </p>
       <ol aria-label={tr("Messages")} className="mt-4">{t.messages.map((m) => <Said key={m.id} m={m} />)}<li ref={end} aria-hidden className="scroll-mb-4" /></ol>
       {(contact || context?.view || !!transcript?.length) && (
-        <details className="border-t border-grid py-2.5 text-sm"><summary className="cursor-pointer text-xs font-semibold text-ink-2">{tr("What was sent with it")}</summary>
+        <details className="border-t border-grid py-2.5 text-sm"><summary className="cursor-pointer max-lg:py-3.5 text-xs font-semibold text-ink-2">{tr("What was sent with it")}</summary>
           <div className="mt-2"><Attached of={t.sent} /></div></details>
       )}
       {!closed && (

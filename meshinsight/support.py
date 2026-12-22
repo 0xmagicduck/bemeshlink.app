@@ -28,8 +28,8 @@ from .feedback import text
 
 API = "/api/v1/support"
 DEFAULTS = {"enabled": True, "retention_days": 90}
-CATEGORIES = {"help": "Utiliser le site ou une radio", "data": "Données fausses", "privacy": "Vie privée ou juridique",
-              "account": "Worker, clé ou accès", "security": "Sécurité", "other": "Autre chose"}      # assistant/tools.py has the same keys
+CATEGORIES = {"help": "Utiliser le site ou une radio", "data": "Données erronées", "privacy": "Vie privée ou juridique",
+              "account": "Machine bénévole, clé ou accès", "security": "Sécurité", "other": "Autre chose"}      # assistant/tools.py has the same keys
 LANGS = ("fr", "nl", "en")
 STATES = ("waiting", "answered", "closed")
 SECRET = re.compile(r"[A-Za-z0-9_-]{43}")       # 32 random bytes in base64url

@@ -116,7 +116,7 @@ test("Ask is in both navigations and in the search, and nowhere without the assi
   document.documentElement.dataset.mode = "simple";
   render(<RouteProvider><Shell shell={SHELL}><p>view</p></Shell></RouteProvider>);
   const nav = screen.getByRole("navigation", { name: "Dashboard views" });
-  expect(within(nav).getAllByRole("link", { name: "Ask" }).length).toBeGreaterThan(0);
+  expect(within(nav).getAllByRole("link", { name: /Ask/ }).length).toBeGreaterThan(0);
   await userEvent.keyboard("{Control>}k{/Control}");
   await userEvent.type(screen.getByRole("combobox", { name: "Search" }), "why is it slow");
   await userEvent.click(screen.getByRole("option", { name: /Ask: why is it slow/ }));

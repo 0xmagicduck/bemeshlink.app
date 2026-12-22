@@ -214,7 +214,7 @@ function Waiting() {
   const at = held === null ? "" : new Date(held * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   return (
     <div className={BAR}>
-      <span role="status" className="flex-1">{outdated ? tr("A new version of this page is ready.") : tr`New analysis of ${at}`}</span>
+      <span className="flex-1">{outdated ? tr("A new version of this page is ready.") : tr`New analysis of ${at}`}</span>
       <button className="h-9 rounded bg-sun px-3 font-semibold text-on-sun" onClick={outdated ? () => page.reload() : showHeld}>
         {outdated ? tr("Reload") : tr("Show")}
       </button>
@@ -222,7 +222,7 @@ function Waiting() {
   );
 }
 
-const BAR = "fixed inset-x-4 bottom-[calc(5rem+var(--bubble,0px))] z-50 mx-auto flex max-w-lg items-center gap-3 rounded bg-slab py-2 pl-4 pr-2 text-sm text-on-slab lg:bottom-6";
+const BAR = "fixed inset-x-4 bottom-[calc(5rem+var(--bubble,0px))] z-[60] pointer-events-auto mx-auto flex max-w-lg items-center gap-3 rounded bg-slab py-2 pl-4 pr-2 text-sm text-on-slab lg:bottom-6";
 
 /** One message at a time at the foot of the page: the Expert switch or what an action did; gone after 9 s. */
 function Notice() {
@@ -237,12 +237,13 @@ function Notice() {
     const timer = setTimeout(close, 9000);
     return () => clearTimeout(timer);
   }, [text, expert]);
+  // the region stands before the message does: a modal panel opened meanwhile (Merle on a phone) then leaves it to screen readers
   return (
-    <>
+    <div role="status" aria-live="polite">
     {!text && !expert && <Waiting />}
     <AnimatePresence>
       {(text || expert) && (
-        <motion.div key={text || "expert"} role="status" initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
+        <motion.div key={text || "expert"} initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
           transition={{ duration: DUR.base, ease: EASE }}
           className={BAR}>
           <span className="flex-1">{text || tr("This view is part of Expert mode, now switched on.")}</span>
@@ -257,7 +258,7 @@ function Notice() {
         </motion.div>
       )}
     </AnimatePresence>
-    </>
+    </div>
   );
 }
 

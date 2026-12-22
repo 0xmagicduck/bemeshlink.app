@@ -10,7 +10,7 @@ export function Field({ label, placeholder = label, send, value, max, onChange, 
   onStop?: (() => void) | false; busy?: boolean; note?: string; field?: RefObject<HTMLTextAreaElement | null>;
 }) {
   return (
-    <div className="flex items-end gap-1.5 rounded border border-ink bg-surface p-1 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
+    <div className="flex items-end gap-1.5 rounded border border-ink bg-surface p-1 focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-ink">
       <textarea ref={field} data-autofocus value={value} onChange={(e) => onChange(e.target.value)} rows={1} maxLength={max} aria-label={label}
         aria-describedby={note} placeholder={placeholder} enterKeyHint="send"
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSend(); } }}

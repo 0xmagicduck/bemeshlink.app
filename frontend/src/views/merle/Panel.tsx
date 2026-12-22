@@ -32,8 +32,10 @@ function useViewport(on: boolean) {
 
 export function Panel({ bubble }: { bubble: RefObject<HTMLButtonElement | null> }) {
   const { open, screen, thread } = usePanel(), read = useLoaded()[thread || ""], small = useSmall(), mood = useMood(), { navigate } = useRoute();
+  // Merle's name and face head its own conversation only: what goes to a person is not said to Merle
+  const merle = HAS_ASK && screen === "chat";
   useViewport(open && small);
-  const about = screen === "thread" && typeof read === "object" && read.state === "answered" ? tr("A person is handling this") : HAS_ASK && screen === "chat" ? tr("AI assistant") : tr("To the people who run the site");
+  const about = screen === "thread" && typeof read === "object" && read.state === "answered" ? tr("A person is handling this") : merle ? tr("AI assistant") : tr("To the people who run the site");
   return (
     <Dialog.Root open={open} onOpenChange={(on) => patchPanel({ open: on })} modal={small}>
       <Dialog.Portal>
@@ -49,11 +51,11 @@ export function Panel({ bubble }: { bubble: RefObject<HTMLButtonElement | null> 
           }}
           className={cn("merle-panel flex flex-col bg-page text-ink outline-none", small
             ? "fixed inset-x-0 top-[var(--vvt,0px)] z-50 h-[var(--vvh,100dvh)]"
-            : "fixed right-4 bottom-[calc(var(--atlas-foot,0px)+5.25rem)] z-30 h-[min(40rem,calc(100dvh-9.25rem-var(--atlas-foot,0px)))] w-[24rem] overflow-hidden rounded border border-ink max-lg:right-3 max-lg:bottom-[calc(8.25rem+env(safe-area-inset-bottom))] max-lg:h-[min(40rem,calc(100dvh-10rem))]")}>
-          <header className={cn("flex shrink-0 items-center gap-3 bg-slab py-1.5 pr-1.5 pl-4 text-on-slab", small && "pt-[max(0.375rem,env(safe-area-inset-top))]")}>
-            {HAS_ASK ? <MerleMark mood={mood} size={36} className="-ml-1" /> : <LifeBuoy size={22} aria-hidden />}
+            : "fixed right-4 bottom-4 z-30 h-[min(38rem,calc(100dvh-5.5rem))] w-[24rem] overflow-hidden rounded border border-ink max-lg:right-3 max-lg:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] max-lg:h-[min(40rem,calc(100dvh-8.75rem-env(safe-area-inset-bottom)))]")}>
+          <div className={cn("flex shrink-0 items-center gap-3 bg-slab py-1.5 pr-1.5 pl-4 text-on-slab", small && "pt-[max(0.375rem,env(safe-area-inset-top))]")}>
+            {merle || (HAS_ASK && screen === "thread") ? <MerleMark mood={mood} size={36} className="-ml-1" /> : <LifeBuoy size={22} aria-hidden />}
             <div className="min-w-0 flex-1">
-              <Dialog.Title data-panel-title tabIndex={-1} className="type-title text-base leading-tight outline-none">{MERLE || tr("Help")}</Dialog.Title>
+              <Dialog.Title data-panel-title tabIndex={-1} className="type-title text-base leading-tight outline-none">{merle ? MERLE : tr("Help")}</Dialog.Title>
               <p className="truncate text-xs text-on-slab/75">{about}</p>
             </div>
             <DropdownMenu.Root modal={false}>
@@ -66,7 +68,7 @@ export function Panel({ bubble }: { bubble: RefObject<HTMLButtonElement | null> 
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
             <Dialog.Close className={cn(TOOL, "-ml-3")} aria-label={tr("Close")}><X size={18} aria-hidden /></Dialog.Close>
-          </header>
+          </div>
           <Screen panel />
         </Dialog.Content>
       </Dialog.Portal>

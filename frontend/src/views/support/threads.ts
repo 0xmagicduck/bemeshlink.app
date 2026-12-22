@@ -22,7 +22,7 @@ const KEY = "mi-support", ROOT = "api/v1/support", KEPT = 5;
 export const SECRET = /^[\w-]{43}$/;
 
 export const categoryName = (c: Category) => ({ help: tr("Using the site or my radio"), data: tr("Wrong data"), privacy: tr("Privacy or legal"),
-  account: tr("Worker, key or access"), security: tr("Security"), other: tr("Something else") })[c] ?? tr("Something else");
+  account: tr("Volunteer machine, key or access"), security: tr("Security"), other: tr("Something else") })[c] ?? tr("Something else");
 
 export const refusal = (code?: string) => ({
   blocked: tr("Messages from this connection are no longer accepted. The privacy page gives an address."),

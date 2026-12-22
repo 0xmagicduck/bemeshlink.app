@@ -140,7 +140,7 @@ function Answer({ turn, last, panel, focus }: { turn: Turn; last: boolean; panel
               <ul aria-label={tr("Sources")} className="flex flex-wrap gap-x-3">
                 {turn.sources.map((s) => (
                   <li key={s.href + s.label}>{LINK.test(s.href)
-                    ? <a href={s.href} className="inline-block py-1 text-ink underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{sourceLabel(s)}</a> : sourceLabel(s)}</li>
+                    ? <a href={s.href} className="inline-block py-1 max-lg:py-2.5 text-ink underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{sourceLabel(s)}</a> : sourceLabel(s)}</li>
                 ))}
               </ul>
             )}
@@ -200,7 +200,7 @@ export function Conversation({ panel }: { panel: boolean }) {
           <p className="mb-2 flex">
             <span className="inline-flex max-w-full items-center rounded border border-axis bg-surface pl-2.5 text-xs">
               <span className="truncate">{tr`About: ${contextLabel(context)}`}</span>
-              <button type="button" aria-label={tr("Do not send what I have on screen")} title={tr("Do not send what I have on screen")} className="grid size-8 shrink-0 place-items-center rounded hover:bg-surface-2"
+              <button type="button" aria-label={tr("Do not send what I have on screen")} title={tr("Do not send what I have on screen")} className="grid size-8 max-lg:size-11 shrink-0 place-items-center rounded hover:bg-surface-2"
                 onClick={() => { patchPanel(pinned ? { pinned: undefined, dropped: true } : { dropped: true }); focus(); }}><X size={14} aria-hidden /></button>
             </span>
           </p>
