@@ -30,13 +30,14 @@ test("the region's radio preset, the naming habit and the share of 2-byte path h
   const writeText = vi.fn(() => Promise.resolve());
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   show(simpleReport());
-  const preset = screen.getByRole("region", { name: "Radio settings used in the region" });
+  expect(screen.getAllByRole("heading", { level: 2 }).slice(0, 3).map((h) => h.textContent)).toEqual(["Get a radio", "Set it up", "Check that you are heard"]);
+  const preset = screen.getByRole("heading", { name: "Set it up" }).closest("li")!;
   expect(within(preset).getAllByRole("definition").map((d) => d.textContent)).toEqual(["869.618 MHz", "62.5 kHz", "SF8", "CR8"]);
   expect(preset).toHaveTextContent("Measured on 97% of the receptions in the window.");
   await userEvent.click(within(preset).getByRole("button", { name: "Copy the settings" }));
   expect(writeText).toHaveBeenCalledWith("869.618 MHz · 62.5 kHz · SF8 · CR8");
   expect(within(preset).getByRole("button", { name: "Copied" })).toBeInTheDocument();
-  expect(screen.getByText(/395 of the 559 repeaters in the region follow the BE-AREA-NAME pattern, for example BE-BRU-1140-roof-solar/)).toBeInTheDocument();
+  expect(screen.getByText(/like BE-BRU-1140-roof-solar: 395 of the 559 repeaters in the region do/)).toBeInTheDocument();
   expect(screen.getByText("64%")).toBeInTheDocument();
   expect(screen.getByText("set radio 869.618,62.5,8,8", { exact: false })).toBeInTheDocument();
 });
@@ -45,7 +46,7 @@ test("figures follow the page language", () => {
   setLanguage("fr", fr);
   document.documentElement.lang = "fr";
   show(simpleReport());
-  const preset = screen.getByRole("region", { name: fr["Radio settings used in the region"] });
+  const preset = screen.getByRole("heading", { name: fr["Set it up"] }).closest("li")!;
   expect(within(preset).getAllByRole("definition").map((d) => d.textContent)).toEqual(["869,618 MHz", "62,5 kHz", "SF8", "CR8"]);
 });
 
@@ -83,6 +84,5 @@ test("a fresh store without radio model, traffic or prefixes: explicit notes, no
   show(r as unknown as Report);
   expect(screen.getByText("The radio settings are not in this snapshot yet.")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Pick a free prefix for a new repeater" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Pick a prefix below" })).toBeNull();
   expect(screen.getByRole("region", { name: "#BEmesh repeater settings" })).toBeInTheDocument();
 });

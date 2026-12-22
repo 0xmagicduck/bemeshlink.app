@@ -9,6 +9,13 @@
   ],
   [
    "glossary",
+   "Followed repeater",
+   [
+    "A repeater heard often enough for an outage to show within a day. The figures of this site count these; the others are heard too rarely to judge."
+   ]
+  ],
+  [
+   "glossary",
    "Companion",
    [
     "The radio you carry, paired with the MeshCore app on your phone. It sends and receives your messages but does not relay other people’s."
@@ -128,9 +135,9 @@
   ],
   [
    "states",
-   "Retired (≥72 h)",
+   "No longer heard",
    [
-    "No sign of life for 72 hours or more: switched off, moved or renamed."
+    "Silent for 30 days, or for 72 hours when it was never heard often enough to be followed: switched off, moved or renamed."
    ]
   ]
  ],
@@ -138,31 +145,27 @@
   [
    "Get a radio",
    [
-    "A LoRa radio for the 868 MHz band that MeshCore supports. To chat from your phone, a small companion radio. To extend the mesh, a repeater installed outdoors and as high as possible."
+    "A small LoRa radio for 868 MHz that MeshCore supports. It pairs with the app on your phone: this is where to start.",
+    "A repeater, outdoors and as high as possible. It passes on everyone’s messages, day and night."
    ]
   ],
   [
-   "Install MeshCore",
+   "Set it up",
    [
-    "Use the official web flasher, linked from the MeshCore documentation: the companion firmware for a phone, the repeater firmware for a fixed site."
-   ]
-  ],
-  [
-   "Repeaters: pick a free prefix",
-   [
-    "Before installing a repeater, give it a key whose first bytes no repeater nearby uses."
-   ]
-  ],
-  [
-   "Choose a name",
-   [
+    "Install MeshCore from its web flasher: the companion firmware for a phone, the repeater firmware for a fixed site.",
     "Pick a name that says where the node is, so others can place it."
+   ]
+  ],
+  [
+   "Pick a free prefix for a new repeater",
+   [
+    "On the air, each repeater is known by the first bytes of its public key. When two repeaters in reach of each other share them, direct messages are relayed twice and nobody can tell which of the two relayed. A new repeater can choose its prefix: pick it before installing."
    ]
   ],
   [
    "Check that you are heard",
    [
-    "Send an advert. If an observer hears it, your node appears here at the next update (every 15 minutes): search for it with the magnifier (Ctrl+K)."
+    "Send an advert from the app: it announces your radio to the others. This site shows who hears it, and how well."
    ]
   ],
   [
@@ -183,7 +186,7 @@
   [
    "Radio settings used in the region",
    [
-    "Every radio of the mesh must use exactly these values, or it will hear nothing."
+    "With one different value, a radio hears nothing."
    ]
   ]
  ],

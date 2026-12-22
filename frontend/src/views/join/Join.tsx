@@ -5,7 +5,6 @@ import { REPORT } from "@/lib/page";
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import type { Report } from "@/lib/report";
-import { useCalm } from "@/design/motion";
 import { Term } from "@/design/Term";
 import { Button } from "@/design/ui/button";
 import { Section, ViewPage } from "@/design/ViewPage";
@@ -28,12 +27,10 @@ function CopyButton({ text, label, failed }: { text: string; label: string; fail
 const link = "underline decoration-ink/30 underline-offset-2 hover:decoration-ink";
 
 export function Join({ report = REPORT }: { report?: Report }) {
-  const calm = useCalm();
   const R = report.meta.radio as Radio | undefined;
   const P: Preset | null = R ? R.preset || { mhz: null, bw_khz: R.bw_khz, sf: R.sf, cr: R.cr, cr_share: null } : null;
   const freq = P?.mhz ? `${fmt(P.mhz, 3)} MHz` : "—";
   const line = P ? `${freq} · ${fmt(P.bw_khz, 1)} kHz · SF${P.sf} · CR${P.cr}` : "—";
-  const hasPrefixes = !!(report.prefixes as { ok?: boolean } | undefined)?.ok;
 
   const reg = report.nodes.filter((n) => n.region && n.status !== "retired");
   const named = reg.filter((n) => /^BE-[A-Z0-9]+-/i.test(n.name || ""));
@@ -43,53 +40,54 @@ export function Join({ report = REPORT }: { report?: Report }) {
   const multi = total ? ((hs["2"] || 0) + (hs["3"] || 0)) / total : null;
   const [hashBefore, hashAfter] = tr("{0}: 1 or 2 bytes?").split("{0}");
 
-  const toPrefix = () => {
-    document.getElementById("join-prefix")?.scrollIntoView({ behavior: calm ? "auto" : "smooth" });
-    document.getElementById("px-locate")?.focus({ preventScroll: true });
-  };
-  const steps: [string, React.ReactNode][] = [
-    [tr("Get a radio"), <>{tr("A LoRa radio for the 868 MHz band that MeshCore supports. To chat from your phone, a small companion radio. To extend the mesh, a repeater installed outdoors and as high as possible.")}{" "}
-      <a className={link} href="#map?reach=1">{tr("Check first whether a handheld works where you live")}</a></>],
-    [tr("Install MeshCore"), <>{tr("Use the official web flasher, linked from the MeshCore documentation: the companion firmware for a phone, the repeater firmware for a fixed site.")}{" "}
-      <a className={link} href="https://docs.meshcore.io/" target="_blank" rel="noopener noreferrer">docs.meshcore.io ↗</a></>],
-    [tr("Set the radio"), tr`Enter the settings above (${line}) in the app or in the repeater settings.`],
-    [tr("Choose a name"), named.length >= reg.length / 3 && example
-      ? tr`${named.length} of the ${reg.length} repeaters in the region follow the BE-AREA-NAME pattern, for example ${example}. Following it makes your node easy to place.`
-      : tr("Pick a name that says where the node is, so others can place it.")],
-    [tr("Repeaters: pick a free prefix"), <>{tr("Before installing a repeater, give it a key whose first bytes no repeater nearby uses.")}
-      {hasPrefixes && <>{" "}<button type="button" className={link} onClick={toPrefix}>{tr("Pick a prefix below")}</button></>}</>],
-    [tr("Check that you are heard"), <>{tr("Send an advert. If an observer hears it, your node appears here at the next update (every 15 minutes): search for it with the magnifier (Ctrl+K).")}{" "}
-      <a className={link} href="#heard">{tr("Or follow it live: Am I heard?")}</a></>],
-  ];
+  const step = (n: number, title: string, body: React.ReactNode) => (
+    <li className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-t border-ink pt-4 first:border-t-0 first:pt-0 sm:grid-cols-[3rem_minmax(0,1fr)]">
+      <b aria-hidden className="type-place text-2xl leading-none">{n}</b>
+      <div className="max-w-[70ch] min-w-0"><h2 className="type-title mb-2 text-lg">{title}</h2>{body}</div>
+    </li>
+  );
 
   return (
-    <ViewPage title={tr("Join")}>
-      <Section title={tr("Radio settings used in the region")}>
-        {P ? (
-          <>
-            <p className="mb-3 text-sm text-ink-2">{tr("Every radio of the mesh must use exactly these values, or it will hear nothing.")}</p>
-            <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(140px,100%),1fr))] gap-2.5">
-              {([[tr("Frequency"), freq], [tr("Bandwidth"), `${fmt(P.bw_khz, 1)} kHz`], [tr("Spreading factor"), `SF${P.sf}`], [tr("Coding rate"), `CR${P.cr}`]] as const).map(([k, v]) => (
-                <div key={k} className="rounded border border-grid bg-surface-2 px-3 py-2.5">
-                  <dt className="text-xs text-ink-2">{k}</dt>
-                  <dd className="type-title mt-0.5 text-xl tabular-nums">{v}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <CopyButton text={line} label={tr("Copy the settings")} failed={line} />
-              {P.cr_share ? <span className="text-xs text-ink-2">{tr`Measured on ${pct(P.cr_share)} of the receptions in the window.`}</span> : null}
-            </p>
-          </>
-        ) : <p className="text-sm text-ink-2">{tr("The radio settings are not in this snapshot yet.")}</p>}
-      </Section>
+    <ViewPage title={tr("Join")} lede={tr("Three steps, from the box to your first message.")}>
+      <ol className="grid gap-8">
+        {step(1, tr("Get a radio"), <>
+          <dl className="grid gap-3 text-sm sm:grid-cols-2 sm:gap-6">
+            <div><dt className="font-semibold">{tr("To send messages")}</dt><dd className="mt-1 text-ink-2">{tr("A small LoRa radio for 868 MHz that MeshCore supports. It pairs with the app on your phone: this is where to start.")}</dd></div>
+            <div><dt className="font-semibold">{tr("To extend the mesh")}</dt><dd className="mt-1 text-ink-2">{tr("A repeater, outdoors and as high as possible. It passes on everyone’s messages, day and night.")}</dd></div>
+          </dl>
+          <p className="mt-4"><Button size="touch" asChild><a href="#map?reach=1">{tr("Check that the mesh reaches you")}</a></Button></p>
+        </>)}
+        {step(2, tr("Set it up"), <>
+          <p className="text-sm">{tr("Install MeshCore from its web flasher: the companion firmware for a phone, the repeater firmware for a fixed site.")}{" "}
+            <a className={link} href="https://docs.meshcore.io/" target="_blank" rel="noopener noreferrer">docs.meshcore.io ↗</a></p>
+          <h3 className="mt-4 mb-2 text-sm font-semibold">{tr("Then enter these four settings, exactly")}</h3>
+          {P ? (
+            <>
+              <dl aria-label={tr("Radio settings used in the region")} className="grid grid-cols-[auto_1fr] gap-x-4 border-y border-grid sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
+                {([[tr("Frequency"), freq], [tr("Bandwidth"), `${fmt(P.bw_khz, 1)} kHz`], [tr("Spreading factor"), `SF${P.sf}`], [tr("Coding rate"), `CR${P.cr}`]] as const).map(([k, v]) => (
+                  <div key={k} className="flex flex-col justify-between py-2.5 pr-3">
+                    <dt className="text-xs text-ink-2">{k}</dt>
+                    <dd className="type-title mt-0.5 text-lg whitespace-nowrap tabular-nums">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <CopyButton text={line} label={tr("Copy the settings")} failed={line} />
+                <span className="text-xs text-ink-2">{tr("With one different value, a radio hears nothing.")}{P.cr_share ? " " + tr`Measured on ${pct(P.cr_share)} of the receptions in the window.` : ""}</span>
+              </p>
+            </>
+          ) : <p className="text-sm text-ink-2">{tr("The radio settings are not in this snapshot yet.")}</p>}
+          <p className="mt-4 text-sm text-ink-2">{named.length >= reg.length / 3 && example
+            ? tr`Name a repeater BE-AREA-NAME, like ${example}: ${named.length} of the ${reg.length} repeaters in the region do, and others can place it.`
+            : tr("Pick a name that says where the node is, so others can place it.")}</p>
+        </>)}
+        {step(3, tr("Check that you are heard"), <>
+          <p className="text-sm">{tr("Send an advert from the app: it announces your radio to the others. This site shows who hears it, and how well.")}</p>
+          <p className="mt-4"><Button variant="solid" size="touch" asChild><a href="#heard">{tr("Am I heard?")}</a></Button></p>
+        </>)}
+      </ol>
 
-      <Section title={tr("Join in six steps")}>
-        <ol className="grid max-w-[80ch] list-decimal gap-2.5 pl-5">
-          {steps.map(([title, body]) => <li key={title}><b className="block">{title}</b><span className="text-sm text-ink-2">{body}</span></li>)}
-        </ol>
-      </Section>
-
+      <h2 className="type-place mt-4 border-t border-ink pt-6 text-xl">{tr("If you install a repeater")}</h2>
       <PrefixPanel report={report} />
 
       <Section title={<>{hashBefore}<Term id="path_hash">{tr("Path hashes")}</Term>{hashAfter}</>}>
@@ -109,7 +107,7 @@ export function Join({ report = REPORT }: { report?: Report }) {
 
       <Section title={tr("#BEmesh repeater settings")}>
         <p className="max-w-[80ch] text-sm text-ink-2">{tr("The settings the Belgian community agreed on in 2026 (#BEmesh, NodeNet.be, Radio-Actief). Type them in the repeater’s command line, then reboot it. Firmware 1.16 or later.")}</p>
-        <pre className="my-3 overflow-x-auto rounded bg-surface-2 px-3 py-2 text-xs leading-relaxed select-all font-key">{CLI}</pre>
+        <pre className="my-3 overflow-x-auto rounded bg-surface-2 px-3 py-2 text-xs leading-relaxed select-all font-mono">{CLI}</pre>
         <CopyButton text={CLI} label={tr("Copy the commands")} failed={tr("Select the commands above to copy them")} />
         <p className="mt-3 max-w-[80ch] text-xs text-ink-2">{tr("Then give the repeater the region scope be, with its province below it (be-vwv, be-bru…), as the Radio-Actief guide explains. Each repeater’s detail shows what its packets reveal of these settings.")}</p>
         <h3 className="type-title mt-5 text-base">{tr("Community")}</h3>

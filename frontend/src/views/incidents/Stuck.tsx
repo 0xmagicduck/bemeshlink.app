@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
-import { areaOf, checkText } from "@/lib/outages";
+import { checkText } from "@/lib/outages";
 import { nameOf, nodeOf, type Report } from "@/lib/report";
+import { areaName } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { List, ListRow, Tag } from "@/design/List";
 import { Empty } from "@/design/States";
@@ -64,7 +65,7 @@ export function Stuck({ report, replay }: { report: Report; replay: Replay }) {
       <Section title={tr("How busy the channel is")} aside={tr("Share of the time the channel is taken, estimated at the repeaters of each province. Everyone shares it: the busier, the more messages collide.")}>
         <List label={tr("How busy the channel is")}>
           {areas.map(([code, a]) => (
-            <ListRow key={code} title={areaOf(report, code) || code} trailing={<span className="inline-block min-w-12">{a.load === null ? tr("not measured") : pct(a.load)}</span>}
+            <ListRow key={code} title={areaName(code, report.areas) || code} trailing={<span className="inline-block min-w-12">{a.load === null ? tr("not measured") : pct(a.load)}</span>}
               meta={<>{a.load !== null && <Meter share={a.load / most} />}
                 {a.repeaters < 5 ? tr`only ${a.repeaters} repeaters to judge by` : a.peak && <>{tr("busiest")} {hourName(a.peak.hour)}{expert && tr` · ${fmt(a.peak.ratio, 1)}× its mean hour`}</>}</>} />
           ))}

@@ -158,30 +158,38 @@ export function Heard({ report = REPORT }: { report?: Report }) {
     { key: "rssi", name: tr("RSSI"), num: true, cell: (p) => signal(p.rssi, 0, " dBm") },
   ];
 
+  const step = (n: number, title: string, body: React.ReactNode) => (
+    <li className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-t border-ink pt-4 first:border-t-0 first:pt-0 sm:grid-cols-[3rem_minmax(0,1fr)]">
+      <b aria-hidden className="type-place text-2xl leading-none">{n}</b>
+      <div className="min-w-0"><h2 className="type-title mb-3 text-base">{title}</h2>{body}</div>
+    </li>
+  );
   return (
-    <ViewPage title={tr("Am I heard?")}
-      lede={tr("Choose your node, send an advert from it, and watch which observers hear it, through which repeaters and how well. Your choice stays in this browser.")}>
-      <div className="grid gap-4">
-        <div className="flex flex-wrap items-center gap-2">
+    <ViewPage title={tr("Am I heard?")} lede={tr("Send an advert from your radio and watch who hears it, through which repeaters and how well.")}>
+      <ol className="grid gap-7">
+        {step(1, tr("Choose your node"), <>
           <input ref={input} type="search" list="heard-nodes" aria-label={tr("Your node")} autoComplete="off"
             placeholder={tr("Node name or first characters of its public key…")}
             onBlur={pickTyped} onKeyDown={(ev) => { if (ev.key === "Enter") pickTyped(); }}
-            className="h-11 min-w-0 flex-1 basis-72 rounded border border-ink/80 bg-surface px-3 text-sm" />
+            className="h-11 w-full max-w-xl rounded border border-ink/80 bg-surface px-3 text-base sm:text-sm" />
           <datalist id="heard-nodes">
             {live.map((n) => <option key={n.pk} value={n.pk.slice(0, 16)}>{n.name}</option>)}
           </datalist>
-          <Button variant="solid" size="touch" onClick={justSent}>{tr("I just sent an advert")}</Button>
-        </div>
-        <p role="status" aria-live="polite" className="max-w-[70ch] text-sm">
-          {status.kind === "offline" ? (
-            <>{tr("This check needs the live site, which follows receptions as they arrive. This copy of the dashboard has none.")}{" "}
-              <a className="underline" href={LIVE}>{tr("Open it on the live site")}</a></>
-          ) : text()}
-        </p>
-        {shown.length > 0 && (
-          <DataTable label={tr("Receptions of your adverts")} columns={columns} data={shown} rowKey={(p) => `${p.feed}:${p.id}`} sort="ts" />
-        )}
-      </div>
+          <p className="mt-2 text-xs text-ink-2">{tr("Your choice stays in this browser.")}</p>
+        </>)}
+        {step(2, tr("Send an advert from its app"), <Button variant="solid" size="touch" onClick={justSent}>{tr("I just sent an advert")}</Button>)}
+        {step(3, tr("See who hears it"), <>
+          <p role="status" aria-live="polite" className="max-w-[70ch] text-sm">
+            {status.kind === "offline" ? (
+              <>{tr("This check needs the live site, which follows receptions as they arrive. This copy of the dashboard has none.")}{" "}
+                <a className="underline" href={LIVE}>{tr("Open it on the live site")}</a></>
+            ) : text()}
+          </p>
+          {shown.length > 0 ? (
+            <div className="mt-4"><DataTable label={tr("Receptions of your adverts")} columns={columns} data={shown} rowKey={(p) => `${p.feed}:${p.id}`} sort="ts" /></div>
+          ) : status.kind !== "offline" && <p className="mt-2 max-w-[70ch] text-sm text-ink-2">{tr("One line per reception appears here: the time, the observer, the repeaters on the way and the signal.")}</p>}
+        </>)}
+      </ol>
     </ViewPage>
   );
 }

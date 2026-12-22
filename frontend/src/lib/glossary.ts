@@ -3,12 +3,13 @@
 import { tr } from "./i18n";
 import type { Status } from "./report";
 
-export type TermId = "repeater" | "companion" | "observer" | "hop" | "flood" | "advert" | "path_hash" | "snr" | "coverage"
+export type TermId = "repeater" | "followed" | "companion" | "observer" | "hop" | "flood" | "advert" | "path_hash" | "snr" | "coverage"
   | "p_alive" | "main_mesh" | "spof" | "airtime";
 
 /** Each term: [name, definition]. */
 export const glossary = (): Record<TermId, [string, string]> => ({
   repeater: [tr("Repeater"), tr("A fixed radio, usually on a roof, that passes messages on. The more repeaters hear each other, the further messages travel.")],
+  followed: [tr("Followed repeater"), tr("A repeater heard often enough for an outage to show within a day. The figures of this site count these; the others are heard too rarely to judge.")],
   companion: [tr("Companion"), tr("The radio you carry, paired with the MeshCore app on your phone. It sends and receives your messages but does not relay other people’s.")],
   observer: [tr("Observer"), tr("A receiver that forwards every packet it hears to the internet so this dashboard can analyse the mesh. It does not relay anything itself.")],
   hop: [tr("Hop"), tr("One jump of a message from one radio to the next. Crossing a region often takes several hops.")],
@@ -30,5 +31,5 @@ export const stateHelp = (): Record<Status, string> => ({
   "likely-down": tr("Silent for much longer than its usual gaps, while the observers that normally hear it still receive other traffic."),
   down: tr("Silent for so long that a failure is almost certain."),
   idle: tr("Announces itself (adverts) but no relayed message from it has been seen."),
-  retired: tr("No sign of life for 72 hours or more: switched off, moved or renamed."),
+  retired: tr("Silent for 30 days, or for 72 hours when it was never heard often enough to be followed: switched off, moved or renamed."),
 });

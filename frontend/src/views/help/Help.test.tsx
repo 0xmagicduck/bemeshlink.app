@@ -23,15 +23,16 @@ afterEach(() => { setLanguage("en", {}); history.replaceState(null, "", "#"); vi
 test("repeater states, the glossary and the method the page embeds", () => {
   withMethod("<h2>Method</h2><h3>1. Raw packets, decoded locally</h3><p>Collectors only bring raw evidence.</p>");
   show("#help");
-  const states = screen.getByRole("region", { name: "Repeater states" });
+  const states = screen.getByRole("region", { name: "2. What do the marks mean?" });
   expect(within(states).getAllByRole("term").map((t) => t.textContent)).toEqual(
-    ["Up", "Uncertain", "Likely down", "Down", "Advert only", "Retired (≥72 h)"]);
+    ["Up", "Uncertain", "Likely down", "Down", "Advert only", "No longer heard"]);
   expect(states).toHaveTextContent("Silent for so long that a failure is almost certain.");
   const glossary = screen.getByRole("region", { name: "Glossary" });
-  expect(within(glossary).getAllByRole("term")).toHaveLength(13);
+  expect(within(glossary).getAllByRole("term")).toHaveLength(14);
   expect(document.getElementById("term-snr")).toHaveTextContent("SNR");
   const method = document.getElementById("method")!;
-  expect(within(method).getByRole("heading", { level: 3 })).toHaveTextContent("1. Raw packets, decoded locally");
+  expect(method).not.toHaveAttribute("open");
+  expect(within(method).getByRole("heading", { level: 3, hidden: true })).toHaveTextContent("1. Raw packets, decoded locally");
 });
 
 test("#method lands on the method", () => {
@@ -40,6 +41,7 @@ test("#method lands on the method", () => {
   Element.prototype.scrollIntoView = scroll;
   show("#method");
   expect(scroll).toHaveBeenCalledTimes(1);
+  expect(document.getElementById("method")).toHaveAttribute("open");
   expect(scroll.mock.contexts[0]).toBe(document.getElementById("method"));
 });
 

@@ -16,7 +16,7 @@ export function LiveCard() {
   const g = S.gps, wait = live.waitS(), queued = live.loadQueue().length, smart = live.smart(), dfr = S.deferred, L = S.listen;
   const gpsLine = !g ? tr("waiting for a position") : `± ${Math.round(g.acc)} m${g.acc > WDL.maxAccuracyM ? " · " + tr("too imprecise to ping") : ""}`;
   const radioLine = S.self ? `${S.self.name} · ${WDL.channel} ${S.chan && S.chan.added ? tr("(added to the radio)") : ""}` : S.status || tr("not connected");
-  const state = L ? tr`Listening for repeaters… ${L.heard.size} heard` : !S.auto ? ""
+  const state = L ? tr`Listening for repeaters… Heard: ${L.heard.size}` : !S.auto ? ""
     : wait ? tr`Next ping in ${wait} s at the earliest`
     : smart && dfr && dfr.why === "square" ? tr("Smart ping: you already pinged this 100 m square today. Next ping in a new square.")
     : smart && dfr && dfr.why === "cell" ? tr`Smart ping: the map already holds ${dfr.n} pings here. Next ping where it knows less.`
@@ -25,14 +25,18 @@ export function LiveCard() {
   const facts: [string, string][] = [
     [tr("Radio"), radioLine],
     [tr("Position"), gpsLine],
-    [tr("Pings"), tr`${S.sent} sent · ${S.answered} answered` + (smart && S.skipped ? " · " + tr`${S.skipped} skipped` : "")],
-    [tr("Upload"), tr`${S.uploaded} received by the server · ${queued} waiting`],
+    [tr("Pings"), tr`Sent: ${S.sent} · answered: ${S.answered}` + (smart && S.skipped ? " · " + tr`skipped: ${S.skipped}` : "")],
+    [tr("Upload"), tr`Received by the server: ${S.uploaded} · waiting: ${queued}`],
   ];
 
+  if (!ble) return (
+    <Section title={tr("Wardrive from this phone")}>
+      <p className="max-w-[70ch] text-sm">{tr("This browser cannot reach a radio over Bluetooth. Use Chrome or Edge on Android or a computer; on iPhone, the Bluefy browser.")}</p>
+    </Section>
+  );
   return (
     <Section title={tr("Wardrive from this phone")} className="border border-ink p-4 sm:p-5">
       <p className="max-w-[70ch] text-sm">{tr("No app to install: this page talks to your MeshCore companion radio over Bluetooth and reads your position. As you move it sends a short ping on its own channel and notes which repeaters relay it. The results come straight here, without going through MeshMapper.")}</p>
-      {!ble && <Note className="mt-3">{tr("This browser cannot reach a radio over Bluetooth. Use Chrome or Edge on Android or a computer; on iPhone, the Bluefy browser.")}</Note>}
       <dl className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(180px,100%),1fr))] gap-x-4 gap-y-2 border-t border-grid pt-3">
         {facts.map(([k, v]) => (
           <div key={k}><dt className="text-xs text-ink-2">{k}</dt><dd className="font-semibold tabular-nums">{v}</dd></div>
@@ -41,7 +45,7 @@ export function LiveCard() {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {S.device
           ? <Button className={btn} onClick={() => live.run("disconnect")}>{tr("Disconnect")}</Button>
-          : <Button variant="solid" className={btn} disabled={!ble} onClick={() => live.run("connect")}>{tr("Connect the radio")}</Button>}
+          : <Button variant="solid" className={btn} onClick={() => live.run("connect")}>{tr("Connect the radio")}</Button>}
         {S.chan && (S.auto
           ? <Button variant="solid" className={btn} onClick={() => live.run("stop")}>{tr("Stop")}</Button>
           : <Button variant="solid" className={btn} onClick={() => live.run("start")}>{tr("Start wardriving")}</Button>)}

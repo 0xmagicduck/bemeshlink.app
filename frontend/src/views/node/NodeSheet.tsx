@@ -1,20 +1,24 @@
 // A repeater's sheet (old web/js/70-node.js), opened by #node=<pk> over whatever view is open: from a
-// table row (its name moves into the sheet's title, motion layoutId), from a map marker (the sheet grows
+// table row (its name moves into the sheet's title), from a map marker (the sheet grows
 // from the marker's projected point), from the search or a finding. Back, Escape or Close shut it.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { slideFrom } from "@/design/motion";
+import { Bell, BellRing, Share2 } from "lucide-react";
 import { REPORT, useSections } from "@/lib/page";
 import { SectionsNote } from "@/design/SectionsNote";
 import { LoadFailed } from "@/design/LoadFailed";
 import { FAILED, type Failed } from "@/lib/lazy";
-import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
-import { locale, tr } from "@/lib/i18n";
-import { clockOf, nameOf, neighboursOf, nodeOf, observerOf, type Neighbour, type Report } from "@/lib/report";
+import { ago, compact, duration, fmt, fmtS, pct } from "@/lib/format";
+import { language, locale, tr } from "@/lib/i18n";
+import { clockOf, nameOf, neighboursOf, nodeOf, observerOf, type ActionCode, type Incident, type Neighbour, type Report } from "@/lib/report";
 import { statusOf } from "@/lib/status";
-import { avail, relayStory, type Repeater } from "@/lib/relays";
+import { areaName, availOf, fell, isOut, relayStory, relayTags, type Repeater } from "@/lib/relays";
+import { checkText, causeText } from "@/lib/outages";
+import { ownerChecklist } from "@/lib/logic/owner.js";
 import { clockTime, loadPackets, packetHas, packetType, type Packets } from "@/lib/packets";
 import { surfaceOf, useRoute } from "@/app/route";
 import { usePwa } from "@/app/pwa";
+import { Button } from "@/design/ui/button";
 import { Sheet } from "@/design/ui/sheet";
 import { StatusMark } from "@/design/StatusMark";
 import { ClockCell, clockTitle } from "@/design/ClockCell";
@@ -23,24 +27,25 @@ import { LineChart } from "@/design/charts";
 import { Note } from "@/design/States";
 import { useAtlas } from "@/views/map/Atlas";
 import { BemeshCheck, bemeshOf } from "./bemesh";
-import { History } from "./History";
+import { History, useHistory } from "./History";
 
 export { resetHistory } from "./History";
 
-const H3 = "type-title mt-6 mb-2 text-base";
+const H3 = "type-title mb-3 text-base";
 const num = (n: Repeater, k: string) => n[k] as number | null | undefined;
 
-function Neighbours({ pk }: { pk: string }) {
-  const { openNode } = useRoute();
+function Neighbours({ pk, report }: { pk: string; report: Report }) {
+  const { openNode, mode } = useRoute();
   const muted = (v: number | null) => (v === null ? "—" : <span className="text-ink-2">~{fmt(v, 0)}</span>);
   const cols: Column<Neighbour>[] = [
     { key: "pk", name: tr("Neighbour"), cell: (r) => nameOf(r.pk), value: (r) => nameOf(r.pk) },
     { key: "w", name: tr("Packets"), num: true, cell: (r) => compact(r.w) },
     { key: "d", name: "km", num: true, cell: (r) => fmt(r.d, 1) },
-    { key: "snr_out", name: "SNR →", num: true, cell: (r) => (r.snr_out === null ? muted(r.pred_out) : fmt(r.snr_out, 1)), title: tr("measured median (model estimate in grey)") },
-    { key: "snr_in", name: "SNR ←", num: true, cell: (r) => (r.snr_in === null ? muted(r.pred_in) : fmt(r.snr_in, 1)) },
+    ...(mode === "expert" ? [{ key: "snr_out", name: "SNR →", num: true, cell: (r) => (r.snr_out === null ? muted(r.pred_out) : fmt(r.snr_out, 1)), title: tr("measured median (model estimate in grey)") } as Column<Neighbour>,
+    { key: "snr_in", name: "SNR ←", num: true, cell: (r) => (r.snr_in === null ? muted(r.pred_in) : fmt(r.snr_in, 1)) } as Column<Neighbour>] : []),
   ];
   const rows = neighboursOf(pk).slice().sort((x, y) => y.w - x.w).slice(0, 25);
+  if (!rows.length) return <p className="text-ink-2">{tr`No link with another repeater seen in the last ${report.meta.window_h} hours.`}</p>;
   return <DataTable label={tr("Neighbours (from packet paths)")} columns={cols} data={rows} rowKey={(r) => r.pk} sort="w"
     onRow={(k) => nodeOf(k) && openNode(k)} />;
 }
@@ -83,66 +88,180 @@ function NodePackets({ pk }: { pk: string }) {
   );
 }
 
-function CopyLink() {
+const PAGE = { fr: "/relais/", nl: "/repeater/", en: "/relay/" }, MINE = { fr: "/noeud", nl: "/mijn-node", en: "/node" };
+const canShare = () => typeof navigator.share === "function";
+
+/** The page to pass on (pages.py): it opens without the dashboard and previews in a chat. */
+function Share({ n }: { n: Repeater }) {
   const [text, setText] = useState<string | null>(null);
-  const copy = async () => {
-    const url = location.href;
-    try { await navigator.clipboard.writeText(url); setText(tr("Link copied")); } catch { setText(url); }
+  const url = new URL(PAGE[language()] + n.pk, /^http/.test(location.protocol) ? location.href : "https://bemeshlink.app").href;
+  const share = async () => {
+    try {
+      if (canShare()) await navigator.share({ title: n.name, url });
+      else { await navigator.clipboard.writeText(url); setText(tr("Link copied")); }
+    } catch (e) { if ((e as Error)?.name !== "AbortError") setText(url); }
   };
-  return <button type="button" onClick={copy} className="h-10 rounded border border-axis px-3 text-sm font-semibold hover:bg-surface-2">{text || tr("Copy link")}</button>;
+  return <Button size="touch" className="min-w-0" onClick={share}><Share2 size={16} aria-hidden /><span role="status" className="truncate select-text">{text || tr("Share it")}</span></Button>;
 }
 
 /** Outage alerts for this repeater (the PWA watch); offered only where alerts can work. */
-function Watch({ pk }: { pk: string }) {
+function Watch({ pk, out }: { pk: string; out: boolean }) {
   const [pwa, app] = usePwa();
   if (!pwa.supported) return null;
   const on = pwa.watch.includes(pk);
   return (
-    <button type="button" aria-pressed={on} onClick={() => app.toggleWatch(pk)}
-      className="h-10 rounded border border-axis px-3 text-sm font-semibold hover:bg-surface-2 aria-pressed:border-ink aria-pressed:bg-surface-2">
-      {on ? tr("Outage alerts on") : tr("Alert me if it goes down")}
-    </button>
+    <Button size="touch" variant={on ? "plain" : "solid"} aria-pressed={on} onClick={() => app.toggleWatch(pk)} className="aria-pressed:bg-surface-2">
+      {on ? <BellRing size={16} aria-hidden /> : <Bell size={16} aria-hidden />}{on ? tr("Outage alerts on") : out ? tr("Alert me when it is back") : tr("Alert me if it goes down")}
+    </Button>
   );
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+const day = (ts: number) => new Date(ts * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const names = (keys: string[]) => new Intl.ListFormat(locale()).format(keys.map(nameOf));
+
+/** What its owner can do, from what the network saw of it (lib/logic/owner.js). */
+function Owner({ items, open }: { items: ReturnType<typeof ownerChecklist>; open?: ActionCode }) {
+  const text = ({ code, n = 0 }: (typeof items)[number]): [string, string] => ({
+    reboots: [tr("Check its power supply"), tr`Its clock shows ${n} restarts this week.`],
+    night: [tr("Check the battery, and the solar panel if it has one."), tr("It often goes silent at night and works by day.")],
+    flapping: [tr("Look for a loose supply or antenna cable"), tr`It fell silent ${n} times in 30 days.`],
+    busy: [tr("Limit what it relays: set flood.max.unscoped 4, and a region scope."), tr`It transmits ${pct(n, 1)} of the time; the law allows 10%.`],
+    weak: [tr("Check the antenna, its cable and its height"), tr`Its links carry ${fmt(-n, 0)} dB less than the terrain and its settings predict.`],
+    clock: [tr("Set its clock"), tr("The app does it when you log in to the repeater.")],
+    settings: [tr("Correct its settings"), tr`Settings to fix: ${n}. Each command is further down.`],
+  } as Record<string, [string, string]>)[code] ?? [checkText(code as ActionCode), ""];
+  return (
+    <ol className="grid gap-3">
+      {items.map((x, i) => {
+        const [todo, why] = text(x);
+        return (
+          <li key={x.code} className="grid grid-cols-[1.5rem_minmax(0,1fr)]">
+            <b aria-hidden className="type-title tabular-nums">{!open && items.length > 1 ? i + 1 : "→"}</b>
+            <span><b className="block">{todo}</b>{why && <span className="text-ink-2">{why}</span>}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const Line = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="grid gap-x-4 gap-y-0.5 border-b border-grid py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)]"><dt className="font-semibold">{label}</dt><dd>{children}</dd></div>
+);
+
+/** The open outage: since when, why as far as anyone saw, what the mesh loses, what to do. */
+function Outage({ n, incident, now, todo }: { n: Repeater; incident?: Incident; now: number; todo: ReturnType<typeof ownerChecklist> }) {
+  const at = incident?.last ?? fell(n, now), cut = incident?.impact.cut ?? [], lost = incident?.impact.n_cut ?? cut.length;
+  const before = incident?.impact.relays_24h_before;
+  return (
+    <section aria-label={tr("This outage")}>
+      <dl className="mt-4 border-t border-ink text-sm">
+        <Line label={tr("Last sign of life")}>{day(at)} <span className="text-ink-2">({tr`${duration(now - at)} ago`})</span></Line>
+        <Line label={tr("Cause")}>{causeText(incident?.cause ?? { code: "unknown" })}</Line>
+        <Line label={tr("Effect")}>{lost ? <>{tr`Repeaters left with no known path to the rest of the mesh: ${lost}.`}{" "}{cut.length > 0 && <span className="mt-1 block text-ink-2">{names(cut.slice(0, 5))}{lost > 5 && "…"}</span>}</>
+          : before ? tr`It relayed ${compact(before)} messages in the 24 hours before.` : tr("Its effect on the mesh is not known.")}</Line>
+        <Line label={tr("What to do")}><Owner items={todo} open={incident?.action ?? "check_power_antenna"} /></Line>
+      </dl>
+    </section>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div><dt className="text-xs text-ink-2">{label}</dt><dd className="type-title text-lg tabular-nums">{children}</dd></div>;
 }
-function Measure({ label, children }: { label: string; children: React.ReactNode }) {
+function Measure({ label, children }: { label: string; children: ReactNode }) {
   return <div className="min-w-0"><dt className="text-xs text-ink-2">{label}</dt><dd className="tabular-nums">{children}</dd></div>;
 }
+
+const LINK = "inline-flex min-h-8 items-center underline decoration-ink/30 underline-offset-2 hover:decoration-ink max-lg:min-h-11";
 
 function Record({ n, report }: { n: Repeater; report: Report }) {
   const { mode } = useRoute();
   const expert = mode === "expert";
   const sections = useSections();
-  const pk = n.pk;
+  const [file, retry] = useHistory();
+  const pk = n.pk, now = report.meta.generated;
   const template = report.meta.node_link_template as string | undefined;
   const link = template ? template.replace("{pubkey}", encodeURIComponent(pk)) : null;
   const why = n.basis === "packets"
-    ? tr`Last relay ${ago(n.gap_h)} ago; that silence spans ${fmt(n.expected_missing, 1)} of its typical gaps (measured in packets captured by the observers that usually hear it).`
+    ? tr`Last heard ${ago(n.gap_h)} ago; that silence spans ${fmt(n.expected_missing, 1)} of its typical gaps (measured in packets captured by the observers that usually hear it).`
     : n.basis === "advert-only" ? tr("No relay seen in the window, but a recent advert.") : tr("No evidence in the window.");
-  const clock = clockOf(pk);
+  const clock = clockOf(pk), check = bemeshOf(pk, report);
   const cutsOff = (n.cuts_off as string[] | undefined) || [];
-  const now = report.meta.generated;
+  const incident = report.incidents?.items.find((i) => i.pk === pk && i.end === null);
+  const out = isOut(n);
+  const rec = file && file !== FAILED ? file.nodes?.[pk] : undefined;
+  const todo = ownerChecklist(n as never, { action: out ? incident?.action : null, clock, settings: Object.keys(check?.checks ?? {}).filter((k) => check!.checks[k][0] === "warn" && k !== "clock"), heat: rec?.heatmap, outages: n.incidents30 ?? 0 });
+  const place = areaName(n.area, report.areas), local = /^http/.test(location.protocol), tags = relayTags(n).slice(0, out && n.measurable === false ? -1 : undefined);
   return (
-    <div className="text-sm">
-      <p className="font-key break-all text-xs text-ink-2">{pk}</p>
-      <p className="mt-3 flex flex-wrap items-center gap-2" data-s={n.status}>
-        <StatusMark status={n.status} size={14} /><b>{statusOf(n.status).label}</b>
-        {expert && <span className="text-ink-2">{tr("P(alive)")} <data value={String(n.p_alive)}>{fmt(n.p_alive, 3)}</data></span>}
-      </p>
-      <p className="mt-2 text-base">{relayStory(n)}</p>
-      <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-ink pt-3 sm:grid-cols-4">
-        <Fact label={tr("Available, last 7 days")}>{avail(n.up7)}</Fact>
-        <Fact label={tr("Last 30 days")}>{avail(n.up30)}</Fact>
-        <Fact label={tr("Outages in 30 days")}>{n.incidents30 ?? "—"}</Fact>
-        <Fact label={tr("Last relay")}>{ago(n.gap_h)}</Fact>
-      </dl>
-      {sections === "ready" ? <BemeshCheck check={bemeshOf(pk, report)} /> : <div className="mt-6"><SectionsNote /></div>}
-      <section><h3 className={H3}>{tr("Availability")}</h3><History pk={pk} /></section>
-      <details className="mt-6" open={expert}>
-        <summary className="cursor-pointer font-semibold">{tr("All measurements")}</summary>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 text-sm">
+      <div>
+        <p className="text-xs text-ink-2">{place && <>{place} · </>}<span className="font-key" title={pk}>{pk.slice(0, 8)}</span></p>
+        <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1" data-s={n.status}>
+          <StatusMark status={n.status} size={18} /><b className="type-title text-xl">{statusOf(n.status).label}</b>
+          {expert && <span className="text-ink-2">{tr("P(alive)")} <data value={String(n.p_alive)}>{fmt(n.p_alive, 3)}</data></span>}
+        </p>
+        <p className="mt-2 text-base">{relayStory(n, now)}</p>
+        {tags.length > 0 && <ul className="mt-2 grid gap-1 text-ink-2">{tags.map(([label, title]) => <li key={label}><b className="font-semibold text-ink">{label}</b> · {title}</li>)}</ul>}
+        {out && <Outage n={n} incident={incident} now={now} todo={todo} />}
+        <div className="mt-4 flex flex-wrap items-center gap-3">{n.status !== "retired" && <Watch pk={pk} out={out} />}<Share n={n} /></div>
+        {!!n.articulation && !out && (
+          <Note className="mt-5" tone="warning">
+            <h3 className="font-semibold">{tr("The mesh depends on it")}</h3>
+            <p>{cutsOff.length ? <>{tr`Without it, no path is known to: ${names(cutsOff)}.`}{" "}</> : null}
+              <a className="underline" href="#map?fragile=1">{tr("See the weak points on the map")}</a></p>
+          </Note>
+        )}
+      </div>
+
+      <section>
+        <h3 className={H3}>{tr("Its activity")}</h3>
+        <History n={n} file={file} retry={retry} />
+        <dl className="mt-5 grid grid-cols-2 items-end gap-3 border-t border-grid pt-3 sm:grid-cols-4">
+          {n.measurable !== false && <>
+            <Fact label={tr("Available, last 7 days")}>{availOf(n, n.up7)}</Fact>
+            <Fact label={tr("Last 30 days")}>{availOf(n, n.up30)}</Fact>
+            <Fact label={out ? tr("Earlier outages, 30 days") : tr("Outages in 30 days")}>{n.incidents30 == null ? "—" : n.incidents30 - (rec?.incidents.some((i) => i.end === null) ? 1 : 0)}</Fact>
+          </>}
+          <Fact label={tr("Last relay seen")}>{n.last_relay ? duration(now - n.last_relay) : tr("none")}</Fact>
+        </dl>
+        {n.spark && n.spark.some((v) => v > 0) && (
+          <div className="mt-5">
+            <h4 className="mb-2 font-semibold">{tr("Relays per hour (24 h)")}</h4>
+            <LineChart x={n.spark.map((_, i) => now - (23 - i) * 3600)} series={[{ name: tr("Relays"), values: n.spark, color: "var(--data)", area: true }]}
+              fmtX={(t) => new Date(t * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })} height={120} table={false} />
+          </div>
+        )}
+      </section>
+
+      {!out && todo.length > 0 && (
+        <section>
+          <h3 className={H3}>{tr("If this is your repeater")}</h3>
+          <Owner items={todo} />
+        </section>
+      )}
+
+      <section><h3 className={H3}>{tr("Its neighbours")}</h3><Neighbours pk={pk} report={report} /></section>
+
+      {sections === "ready" ? <BemeshCheck check={check} /> : <SectionsNote />}
+      {expert && <NodePackets pk={pk} />}
+
+      <section>
+        <h3 className={H3}>{tr("Follow it elsewhere")}</h3>
+        <ul className="grid sm:grid-cols-2 sm:gap-x-6">
+          {local && <li><a className={LINK} href={PAGE[language()] + pk}>{tr("Its page, to share")}</a></li>}
+          {local && <li><a className={LINK} href={`/badge/${pk}.svg?lang=${language()}`}>{tr("Its state as a picture, for your site")}</a></li>}
+          {local && n.area && <li><a className={LINK} href={`/api/v1/incidents.atom?area=${encodeURIComponent(n.area)}&lang=${language()}`}>{tr`Outage feed: ${place || n.area}`}</a></li>}
+          <li><a className={LINK} href={`#heard?node=${pk}`}>{tr("Check who hears it, live")}</a></li>
+          {link && <li><a className={LINK} href={link} target="_blank" rel="noopener noreferrer">{tr("Open in the analyzer ↗")}</a></li>}
+          {local && !!(report.meta.region as { node_page?: boolean }).node_page && <li><a className={LINK} href={MINE[language()]}>{tr("Is it yours? Hide it or erase its data")}</a></li>}
+        </ul>
+      </section>
+
+      <details open={expert}>
+        <summary className="cursor-pointer font-semibold max-lg:py-2">{tr("All measurements")}</summary>
+        <p className="font-key mt-2 text-xs break-all text-ink-2 select-all">{pk}</p>
         <p className="mt-2 text-xs text-ink-2">{why}</p>
         <dl className="mt-3 grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
           <Measure label={tr("Relays 1 h / 24 h")}>{fmt(n.relays_1h, 0)} / {compact(n.relays_24h)}</Measure>
@@ -164,29 +283,14 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
           <Measure label={tr("Type")}>{String(n.type ?? "")}</Measure>
         </dl>
       </details>
-      {n.spark && (
-        <section>
-          <h3 className={H3}>{tr("Relays per hour (24 h)")}</h3>
-          <LineChart x={n.spark.map((_, i) => now - (23 - i) * 3600)} series={[{ name: tr("Relays"), values: n.spark, color: "var(--data)", area: true }]}
-            fmtX={(t) => new Date(t * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })} height={140} table={false} />
-        </section>
-      )}
-      {!!n.articulation && (
-        <Note className="mt-6">
-          <h3 className="type-title text-base">{tr("Single point of failure")}</h3>
-          <p>{tr`If it fails, ${cutsOff.length} nodes are cut off: ${cutsOff.map(nameOf).join(", ")}`}</p>
-        </Note>
-      )}
-      <h3 className={H3}>{tr("Neighbours (from packet paths)")}</h3>
-      <Neighbours pk={pk} />
-      {expert && <NodePackets pk={pk} />}
-      <p className="mt-6 flex flex-wrap items-center gap-3">
-        <CopyLink />
-        <Watch pk={pk} />
-        {link && <a href={link} target="_blank" rel="noopener noreferrer" className="underline">{tr("Open in the analyzer ↗")}</a>}
-      </p>
     </div>
   );
+}
+
+function Name({ n }: { n: Repeater }) {
+  const el = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => slideFrom(el.current, document.querySelector(`[data-name="${n.pk}"]`)?.getBoundingClientRect()), [n.pk]);
+  return <span ref={el} className="inline-block">{n.name}</span>;
 }
 
 export function NodeSheet({ report = REPORT }: { report?: Report }) {
@@ -211,10 +315,10 @@ export function NodeSheet({ report = REPORT }: { report?: Report }) {
 
   const n = pk ? nodeOf(pk) as Repeater | undefined : undefined;
   const desk = typeof matchMedia !== "function" || matchMedia("(min-width: 1024px)").matches;
-  const title = n ? <motion.span layoutId={`node-${n.pk}`} className="inline-block">{n.name}</motion.span>
+  const title = n ? <Name key={n.pk} n={n} />
     : pk ? (observerOf(pk)?.name || pk.slice(0, 12)) : "";
   return (
-    <Sheet open={!!node} onOpenChange={(open) => !open && leaveNode()} title={title} side={desk ? "right" : "bottom"} origin={from.current?.at}>
+    <Sheet open={!!node} beside={desk && surfaceOf(view, mode) === "map"} onOpenChange={(open) => !open && leaveNode()} title={title} side={desk ? "right" : "bottom"} origin={from.current?.at}>
       {n ? <Record key={n.pk} n={n} report={report} /> : <p className="text-sm text-ink-2">{tr("Not a regional repeater in this window.")}</p>}
     </Sheet>
   );

@@ -3256,14 +3256,14 @@ class Analyzer:
         return [
             P("liveness", "Repeater liveness",
               f"Importance-weighted P(alive) over {len(keys)} in-service repeaters ({st.get('up', 0)} up, {st.get('uncertain', 0)} uncertain, "
-              f"{st.get('likely-down', 0) + st.get('down', 0)} likely down or down, {st.get('idle', 0)} advert-only); {retired} retired (no evidence ≥72 h) excluded.",
+              f"{st.get('likely-down', 0) + st.get('down', 0)} likely down or down, {st.get('idle', 0)} advert-only); {retired} no longer heard (30 days, or 72 h without a history) excluded.",
               {"in_service": len(keys), "status": dict(st), "retired": retired},
               f"Probabilité moyenne pondérée par l’importance de {len(keys)} répéteurs. Parmi eux, {st['up']} sont en service, "
               f"{st['uncertain']} sont incertains et {st['likely-down'] + st['down']} présentent une panne possible. "
-              f"{retired} répéteurs inactifs depuis au moins 72 h sont exclus.",
+              f"{retired} répéteurs qui ne sont plus entendus (30 jours, ou 72 h sans historique) sont exclus.",
               f"Gemiddelde kans dat {len(keys)} repeaters werken, gewogen naar belang. Daarvan zijn er {st['up']} actief, "
               f"{st['uncertain']} onzeker en {st['likely-down'] + st['down']} mogelijk uitgevallen. "
-              f"{retired} repeaters zonder teken van leven sinds minstens 72 u tellen niet mee."),
+              f"{retired} repeaters die niet meer gehoord worden (30 dagen, of 72 u zonder geschiedenis) tellen niet mee."),
             P("reliability", "Repeater reliability",
               f"Availability weighted by importance and known time over 7 days ({measured} repeaters, {known:.0f} repeater-hours). "
               f"{up.get('too_rare', 0)} others are heard too rarely for an outage to show within {HI.MEASURABLE_H:.0f} h: they are left out. "

@@ -1,7 +1,7 @@
 // The atlas engine against a stand-in MapLibre: its canvas is named in the page language, a map that
 // cannot be built says so, and nothing keeps drawing once the stage destroys it.
 import { vi } from "vitest";
-import { createAtlas } from "./atlas";
+import { basemapStyle, createAtlas } from "./atlas";
 import { setLanguage } from "../i18n";
 import { simpleReport } from "@/test/fixtures";
 
@@ -119,4 +119,10 @@ test("replaying an hour redraws the repeaters as they were, and highlight rings 
   expect(sent.nodes.features.length).toBe(3);
   expect(onAt).toHaveBeenLastCalledWith(null);
   atlas.destroy();
+});
+
+test("the rivers of the basemap are lines, never filled as lakes", () => {
+  const water = (basemapStyle(new Proxy({}, { get: () => "#000" }), "vector").layers as { type: string; filter?: unknown; "source-layer"?: string }[]).filter((l) => l["source-layer"] === "water");
+  expect(water.map((l) => l.type)).toEqual(["fill", "line"]);
+  expect(water[0].filter).toEqual(["==", ["geometry-type"], "Polygon"]);
 });

@@ -4,8 +4,8 @@
 import { REPORT } from "@/lib/page";
 import { local, locale, tr } from "@/lib/i18n";
 import { ago, compact, fmt, fmtS, pct, since } from "@/lib/format";
-import { nameOf, placeName, type Report } from "@/lib/report";
-import { statusOf } from "@/lib/status";
+import { nameOf, type Report } from "@/lib/report";
+import { areaName, fell, groupLabel, groupOf, outOf, type Repeater } from "@/lib/relays";
 import { StatusMark } from "@/design/StatusMark";
 import { hashFor, useRoute } from "@/app/route";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
@@ -160,34 +160,24 @@ function History({ score }: { score?: Score }) {
   );
 }
 
-/** The followed repeaters whose outage is declared, the last to go silent first: the home counts the same ones. */
-function outages(report: Report) {
-  type Out = { name?: string; pk: string; area?: string | null; silent_since?: number | null; outage_start: number };
-  const at = (n: Out) => n.silent_since ?? n.outage_start;
-  const out = report.nodes.filter((n) => n.region && n.status !== "retired" && n.measurable !== false && n.outage_start != null) as unknown as Out[];
-  const last = out.sort((a, b) => at(b) - at(a))[0];
-  return last && { n: out.length, name: last.name || last.pk.slice(0, 8), since: at(last),
-    where: last.area ? placeName((report.areas?.[last.area] || { name: last.area }) as Record<string, unknown>) : null };
-}
-
-const ORDER = ["up", "uncertain", "idle", "likely-down", "down", "retired"];
+const GROUPS = ["up", "uncertain", "idle", "down", "rare", "retired"];
 
 export function Overview({ report = REPORT }: { report?: Report }) {
   const { navigate } = useRoute();
   const score = report.score as Score | undefined;
   const insights = (report.insights || []) as Insight[];
   const counts: Record<string, number> = {};
-  report.nodes.filter((n) => n.region).forEach((n) => (counts[n.status!] = (counts[n.status!] || 0) + 1));
+  report.nodes.filter((n) => n.region).forEach((n) => { const g = groupOf(n as Repeater); counts[g] = (counts[g] || 0) + 1; });
   const pillars = (score?.pillars || []).map((p) => ({ ...p,
     detail: p.value == null ? tr("Not available for this window.") : local(p, "detail") }));
   const S = (report.summary || {}) as Followed, known = report.nodes.filter((n) => n.region).length;
-  const out = outages(report);
+  const out = outOf(report.nodes), last = out[0], where = last && areaName(last.area, report.areas);
   const worst = pillars.filter((p) => p.value != null).sort((a, b) => pillarLoss(b) - pillarLoss(a))[0];
   return (
     <ViewPage title={tr("Overview")} answer={S.repeaters_followed ? <>
       <b>{tr`${S.repeaters_followed_up} of the ${S.repeaters_followed} followed repeaters are in service.`}</b>
-      {out && <>{" "}<a href={hashFor("incidents")} className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{out.n === 1 ? tr("One is out") : tr`${out.n} are out`}</a>
-        {", "}{tr`the last to go silent being ${out.name + (out.where ? ` (${out.where})` : "")} since ${since(out.since, report.meta.generated)}.`}</>}
+      {last && <>{" "}<a href={hashFor("incidents")} className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{out.length === 1 ? tr("One is out") : tr`${out.length} are out`}</a>
+        {", "}{tr`the last to go silent being ${last.name + (where ? ` (${where})` : "")} since ${since(fell(last), report.meta.generated)}.`}</>}
       {worst && worst.value! < 75 && <>{" "}{tr`What holds the score back most: ${tr(worst.name)}, ${fmt(worst.value, 0)} out of 100.`}</>}
     </> : undefined}>
       <AiNote generated={report.meta.generated} className="max-w-[80ch] border-t-0 pt-0" />
@@ -195,7 +185,7 @@ export function Overview({ report = REPORT }: { report?: Report }) {
         <div className="grid content-start gap-8">
           <Section title={tr("Network health")}><ScoreTile score={score} /><Halves score={score} /></Section>
           <Section title={tr("Repeater status")} aside={tr`All ${known} repeaters known in the region, even those rarely heard.`}>
-            <SegBar parts={ORDER.filter((k) => counts[k]).map((k) => ({ label: statusOf(k).label, value: counts[k], status: k }))} />
+            <SegBar parts={GROUPS.filter((k) => counts[k]).map((k) => ({ label: groupLabel(k), value: counts[k], ...(k === "rare" ? { color: "var(--idle)" } : { status: k }) }))} />
             <Button size="sm" className="mt-2 max-sm:h-11" onClick={() => navigate("repeaters")}>{tr("View repeaters")}</Button>
           </Section>
         </div>

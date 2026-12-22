@@ -128,6 +128,15 @@ class TestFollowedRepeaters(unittest.TestCase):
         self.assertIn("60 others are heard too rarely to judge", s["sentence"])
         self.assertIn("95 répéteurs suivis sur 100 sont en service", s["sentence_fr"])
 
+    def test_a_silence_not_yet_declared_an_outage_is_not_said_to_be_down(self):
+        """The home and /statut count declared outages; the sentence said 24 where they said 22."""
+        now = 1_800_000_000
+        node = lambda i, **more: {"pk": str(i), "region": True, "status": "likely-down", "measurable": True, "gap_h": 5, **more}
+        s = SUM.build({"meta": {"region": {"name": "Belgium"}, "generated": now, "computed_at": now},
+                       "nodes": [node(0, status="up", outage_start=None), node(1, outage_start=now - 60), node(2, outage_start=None)]})
+        self.assertIn("1 seems to be down", s["sentence"])
+        self.assertEqual(s["repeaters_down"], 2)    # unchanged meaning: every failing state
+
     def test_one_key_repeater_down_among_many_is_told_without_changing_the_level(self):
         self.assertEqual(self.summary(96, 4, 0)["reasons"], [])                       # all weigh the same: all are key
         self.assertEqual(self.summary(94, 6, 0)["reasons"], ["important_down"])

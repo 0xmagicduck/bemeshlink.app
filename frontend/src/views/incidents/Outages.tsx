@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { duration, fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
-import { areaOf, causeText, checkText, followed, provinces, sharePage } from "@/lib/outages";
+import { causeText, checkText, provinces, sharePage } from "@/lib/outages";
 import { nameOf, nodeOf, type Incident, type Problem, type Report, type UptimeWeek } from "@/lib/report";
-import type { Repeater } from "@/lib/relays";
+import { areaName, isFollowed, type Repeater } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { SelectField } from "@/design/FilterBar";
 import { Tag } from "@/design/List";
@@ -23,7 +23,7 @@ import { useMark } from "./Incidents";
 
 const PAGE = 15;
 const fell = (i: Incident) => i.last ?? i.start;
-const known = (i: Incident) => followed(nodeOf(i.pk) as Repeater | undefined);
+const known = (i: Incident) => isFollowed(nodeOf(i.pk) as Repeater | undefined);
 const id = (i: Incident) => `${i.pk}:${i.start}`;
 
 /** Repeaters by name, each opening its record. */
@@ -79,7 +79,7 @@ function Rows({ report, items, now, past, listed = items.length }: { report: Rep
   return (
     <>
       {items.slice(0, shown).map((i) => {
-        const n = i.impact.n_cut ?? 0, area = areaOf(report, i.area);
+        const n = i.impact.n_cut ?? 0, area = areaName(i.area, report.areas);
         return (
           <AccordionItem key={id(i)} value={id(i)} className="border-b! border-grid" head={
             <span className="flex items-start gap-3">
@@ -147,7 +147,7 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
       <div className="mb-5 grid gap-2">
         <SelectField label={tr("Province")} value={area} onChange={(e) => { setOpen(""); setParams({ area: e.target.value }); }} className="w-full">
           <option value="">{tr("All of Belgium")}</option>
-          {provinces(report).map((code) => <option key={code} value={code}>{areaOf(report, code)}</option>)}
+          {provinces(report).map((code) => <option key={code} value={code}>{areaName(code, report.areas)}</option>)}
         </SelectField>
         {at === null && (
           <Segmented label={tr("State")} value={state || "all"} onChange={(v) => setParams({ state: v === "all" ? null : v })} className="flex max-w-full *:min-w-0 *:flex-auto *:px-1.5"
@@ -163,7 +163,7 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
           {state !== "closed" && (
             <Section title={tr("Under way")} aside={tr("the latest to go silent first")}>
               {live.length ? <Rows key={area + rare} report={report} items={live} now={now} />
-                : <Empty good title={area ? tr`No followed repeater is out: ${areaOf(report, area)}` : tr("No followed repeater is out.")} />}
+                : <Empty good title={area ? tr`No followed repeater is out: ${areaName(area, report.areas)}` : tr("No followed repeater is out.")} />}
               {seldom.length > 0 && <Button size="sm" variant="quiet" className="mt-2 -ml-3 max-lg:h-11" onClick={() => setParams({ rare: rare ? null : 1 })}>
                 {rare ? tr("Leave out the rarely heard") : tr`Also show the rarely heard (${seldom.length})`}</Button>}
             </Section>
@@ -172,7 +172,7 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
             <Section title={tr("Fell silent together")} className="mt-8">
               {groups.map((g) => (
                 <AccordionItem key={g.from} value={`g${g.from}`} className="border-y! border-grid" head={
-                  <span className="block text-sm"><b className="font-semibold">{tr`${g.n} repeaters in the same hour`}</b><span className="block text-xs text-ink-2">{areaOf(report, g.area)} · {hourName(g.from)}</span></span>}>
+                  <span className="block text-sm"><b className="font-semibold">{tr`${g.n} repeaters in the same hour`}</b><span className="block text-xs text-ink-2">{areaName(g.area, report.areas)} · {hourName(g.from)}</span></span>}>
                   <p className="text-sm">{tr("Chance rarely makes such a group: look for what they share, such as a power supply or an observer.")}</p><Named pks={g.nodes} />
                 </AccordionItem>
               ))}

@@ -1,6 +1,6 @@
 import { Component, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { tr } from "@/lib/i18n";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "motion/react";
 import { HAS_AREAS, SHELL, useReportVersion, useSections } from "@/lib/page";
 import { nameOf, nodeOf } from "@/lib/report";
 import { statusOf } from "@/lib/status";
@@ -82,14 +82,14 @@ function Workspace() {
     <div className="relative min-h-[calc(100dvh-3.5rem-var(--notice,0px))]">
       <AtlasStage>
         <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div key={key} className={sheet ? "relative z-10 min-h-full bg-page" : "pointer-events-none relative z-10 lg:absolute lg:inset-0"}
+          <m.div key={key} className={sheet ? "relative z-10 min-h-full bg-page" : "pointer-events-none relative z-10 lg:absolute lg:inset-0"}
             initial={calm ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={calm ? undefined : { opacity: 0 }}
             transition={{ duration: calm ? 0 : DUR.base, ease: EASE }}>
             <FocusTitle key={String(waiting)} skip={first.current === key} />
             <ViewBoundary key={keep ? 0 : version}>
               {waiting ? <ViewPage title={VIEWS[view].label()}><SectionsNote /></ViewPage> : <Suspense fallback={null}>{View && <View />}</Suspense>}
             </ViewBoundary>
-          </motion.div>
+          </m.div>
         </AnimatePresence>
         <NodeSheet />
       </AtlasStage>
@@ -100,12 +100,12 @@ function Workspace() {
 export function App() {
   useEffect(() => { startLive(); }, []);
   return (
-    <MotionConfig reducedMotion="user">
+    <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user">
       <TooltipProvider>
         <RouteProvider hasAreas={HAS_AREAS}>
           <Shell shell={SHELL} hasAreas={HAS_AREAS}><Workspace /></Shell>
         </RouteProvider>
       </TooltipProvider>
-    </MotionConfig>
+    </MotionConfig></LazyMotion>
   );
 }

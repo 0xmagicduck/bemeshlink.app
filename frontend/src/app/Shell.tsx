@@ -1,8 +1,8 @@
 // The frame around every view: the black band (mark, freshness, mode, languages, theme, menu), the
 // view rail on a desk; on a phone a bottom bar of four views and "More", whose sheet holds the rest.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DropdownMenu } from "radix-ui";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Check, Ellipsis, SunMoon, X } from "lucide-react";
 import { locale, tr } from "@/lib/i18n";
 import { ago, duration } from "@/lib/format";
@@ -14,7 +14,7 @@ import { Segmented } from "@/design/ui/toggle-group";
 import { Button } from "@/design/ui/button";
 import { Sheet } from "@/design/ui/sheet";
 import { StatusMark } from "@/design/StatusMark";
-import { DUR, EASE, useCalm } from "@/design/motion";
+import { DUR, EASE, slideFrom, useCalm } from "@/design/motion";
 import { ChirpFrame, ChirpMark } from "./Brand";
 import { hashFor, useRoute, type ViewId } from "./route";
 import { EXPERT_FAMILIES, PHONE_BAR, SIMPLE_NAV, VIEWS, present } from "./views";
@@ -37,6 +37,18 @@ function useTheme() {
   return [theme, flip] as const;
 }
 
+let markAt: DOMRect | undefined;
+/** The yellow edge of the view in use: it slides from the entry it leaves. */
+function NavMark() {
+  const mark = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = mark.current!;
+    slideFrom(el, markAt);
+    return () => { markAt = el.getBoundingClientRect(); };
+  }, []);
+  return <span ref={mark} className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-sun" />;
+}
+
 function NavLink({ view, label, onGo }: { view: ViewId; label: string; onGo?(): void }) {
   const route = useRoute();
   const active = route.view === view;
@@ -47,8 +59,7 @@ function NavLink({ view, label, onGo }: { view: ViewId; label: string; onGo?(): 
       className={cn(
         "relative flex min-h-10 items-center gap-3 rounded px-3 text-sm font-medium transition-colors duration-150 max-lg:min-h-11",
         active ? "bg-slab text-on-slab" : "text-ink-2 hover:bg-surface-2 hover:text-ink")}>
-      {active && !onGo && <motion.span layoutId="nav-mark" className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-sun"
-        transition={{ duration: DUR.base, ease: EASE }} />}
+      {active && !onGo && <NavMark />}
       <Icon size={17} strokeWidth={1.75} aria-hidden className="shrink-0" />
       <span className="min-w-0 leading-tight">{label}</span>
     </a>
@@ -237,7 +248,7 @@ function Notice() {
     {!text && !expert && <Waiting />}
     <AnimatePresence>
       {(text || expert) && (
-        <motion.div key={text || "expert"} role="status" initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
+        <m.div key={text || "expert"} role="status" initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
           transition={{ duration: DUR.base, ease: EASE }}
           className={BAR}>
           <span className="flex-1">{text || tr("This view is part of Expert mode, now switched on.")}</span>
@@ -249,7 +260,7 @@ function Notice() {
           <button className="grid size-9 place-items-center rounded hover:bg-white/10" aria-label={tr("Close")} onClick={close}>
             <X size={16} aria-hidden />
           </button>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
     </>
@@ -313,7 +324,7 @@ function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeo
       <p className="flex items-center gap-2 text-on-slab/70">
         <span aria-live="polite" className="flex items-center gap-1.5 text-on-slab">
           {/* its colour is the analysis's age; it blinks once for each live reception */}
-          <motion.span key={calm ? 0 : state.lastPacket ?? 0} className={cn("size-2 shrink-0 rounded-full", DOT[state.kind as "none"])} aria-hidden
+          <m.span key={calm ? 0 : state.lastPacket ?? 0} className={cn("size-2 shrink-0 rounded-full", DOT[state.kind as "none"])} aria-hidden
             initial={calm ? false : { scale: 1.8 }} animate={{ scale: 1 }} transition={{ duration: DUR.slow, ease: EASE }} />
           <span className="sr-only xl:not-sr-only">{label}</span>
         </span>

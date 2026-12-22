@@ -2,8 +2,8 @@
 // observer of the other received. A province where nobody listens is "not measured", never zero.
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
-import { areaOf } from "@/lib/outages";
 import type { AreaReach, ReachCell, Report } from "@/lib/report";
+import { areaName } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { SelectField } from "@/design/FilterBar";
 import { Heat } from "@/design/Heat";
@@ -31,7 +31,7 @@ export function Between({ report }: { report: Report }) {
   if (!r?.pairs.length) return <Empty title={tr("Nothing measured between provinces yet.")} />;
   const codes = Object.keys(r.areas), scope: Scope = params.scope === "scoped" ? "scoped" : "unscoped", what = expert && params.what === "all" ? "all" : "text";
   const from = params.area && codes.includes(params.area) ? params.area : codes.reduce((a, b) => (r.areas[b].sent > r.areas[a].sent ? b : a));
-  const place = (code: string) => areaOf(report, code) || code;
+  const place = (code: string) => areaName(code, report.areas) || code;
   const rows = codes.map((to) => ({ to, ...reachOf(r, from, to, what, scope) })).sort((a, b) => (b.cell?.share ?? -1) - (a.cell?.share ?? -1));
   const drops = r.pairs.filter((p) => p.trend && p.from !== p.to).map((p) => ({ ...p, by: p.trend!.now - p.trend!.before })).filter((p) => p.by <= -0.1).sort((a, b) => a.by - b.by).slice(0, 5);
   const sent = rows.find((x) => x.cell)?.cell?.sent;

@@ -2,18 +2,9 @@
 // and the words for a cause and for what to check (the same ones as meshinsight/pages.py).
 import { fmt, pct } from "./format";
 import { language, tr } from "./i18n";
-import { placeName, type ActionCode, type AreaHeat, type Incident, type Report } from "./report";
-import type { Repeater } from "./relays";
+import { type ActionCode, type AreaHeat, type Incident, type Report } from "./report";
+import { fell, outOf } from "./relays";
 
-export const followed = (n: Partial<Repeater> | undefined) => !!n?.region && n.status !== "retired" && n.measurable !== false;
-/** Silent since: the last sign of life, else when the outage was declared. */
-export const silentSince = (n: Repeater) => Number(n.silent_since ?? n.outage_start);
-/** The followed repeaters whose outage is declared, the latest to go silent first (render.py paints the same ones). */
-export const followedOut = (report: Report) => (report.nodes as Repeater[]).filter((n) => followed(n) && n.outage_start != null)
-  .sort((a, b) => silentSince(b) - silentSince(a) || (a.pk < b.pk ? -1 : 1));
-
-export const areaOf = (report: Report, code: string | null | undefined) =>
-  code && report.areas?.[code] ? placeName(report.areas[code] as Record<string, unknown>) : "";
 /** The provinces and Brussels: the areas no other one belongs to. */
 export function provinces(report: Report) {
   const areas = (report.areas || {}) as Record<string, { parent?: string }>;
@@ -61,7 +52,7 @@ export const statusPage = () => ({ fr: "/statut", nl: "/toestand", en: "/status"
 
 /** How many are out, and how many of them are news. */
 export function outLine(report: Report) {
-  const out = followedOut(report), fresh = out.filter((n) => report.meta.generated - silentSince(n) < 86400).length;
+  const out = outOf(report.nodes), fresh = out.filter((n) => report.meta.generated - fell(n) < 86400).length;
   return !out.length ? tr("None is out.") : out.length === 1 ? tr("One is out.")
     : fresh ? tr`${out.length} are out, ${fresh} of them for less than a day.` : tr`${out.length} are out.`;
 }
@@ -72,7 +63,7 @@ export function sentence(report: Report) {
   if (!s) return "";
   const reasons = (s.reasons || []) as string[];
   const total = (s.repeaters_followed ?? s.repeaters_in_service) as number, up = (s.repeaters_followed_up ?? s.repeaters_up) as number;
-  const doubt = total - up - followedOut(report).length;   // so that the three add up
+  const doubt = total - up - outOf(report.nodes).length;   // so that the three add up
   return [
     tr`${fmt(up, 0)} of ${fmt(total, 0)} followed repeaters are up.`,
     outLine(report),

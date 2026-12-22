@@ -1,10 +1,11 @@
 // The Simple home: is the network well, what fell silent, where and since when, over the map; at its foot the
 // week hour by hour and three figures. While an hour of the past is shown, the panel tells that hour instead.
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { SHELL, FIRST_PAINT, useReport } from "@/lib/page";
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
-import { areaOf, followedOut, provinces, sentence, silentSince, trafficOf } from "@/lib/outages";
+import { provinces, sentence, trafficOf } from "@/lib/outages";
+import { areaName, fell, outOf } from "@/lib/relays";
 import { nameOf, nodeOf, placeName, type Report } from "@/lib/report";
 import { useRoute } from "@/app/route";
 import { Button } from "@/design/ui/button";
@@ -37,7 +38,7 @@ function Silent({ report, title, rows, now, past }: { report: Report; title: str
       <h2 className="mb-1 text-xs font-semibold text-ink-2">{title}</h2>
       <List label={title}>
         {rows.map(({ pk, since, status }) => (
-          <ListRow key={pk} mark={<StatusMark status={status ?? nodeOf(pk)?.status} size={14} />} title={nameOf(pk)} meta={areaOf(report, nodeOf(pk)?.area as string) || undefined}
+          <ListRow key={pk} mark={<StatusMark status={status ?? nodeOf(pk)?.status} size={14} />} title={nameOf(pk)} meta={areaName(nodeOf(pk)?.area as string, report.areas) || undefined}
             trailing={<><small className="text-xs text-ink-2">{tr("since")}</small> <Since ts={since} now={now} past={past} /></>} onOpen={() => openNode(pk)} />
         ))}
       </List>
@@ -57,7 +58,7 @@ function Places({ report, out }: { report: Report; out: { [key: string]: unknown
         {rows.map((r) => (
           <li key={r.code}>
             <a href={`#incidents?area=${r.code}`} className="flex min-h-11 items-center gap-1.5 rounded border border-[var(--rule-2)] px-2.5 text-sm hover:border-ink hover:bg-surface-2 lg:min-h-7 lg:px-2 lg:text-xs">
-              {areaOf(report, r.code)}{" "}
+              {areaName(r.code, report.areas)}{" "}
               {r.n > 0 && <b className="tabular-nums">{r.n}{" "}<span className="sr-only">{tr("out")}</span></b>}
               {r.flow !== null && r.flow < 0.6 && <span className="text-xs text-ink-2">{tr`traffic at ${pct(r.flow)}`}</span>}
             </a>
@@ -76,7 +77,7 @@ const Verdict = ({ status, level, children }: { status?: string; level?: string;
 );
 
 function Now({ report }: { report: Report }) {
-  const s = report.summary, out = followedOut(report), now = report.meta.generated;
+  const s = report.summary, out = outOf(report.nodes), now = report.meta.generated;
   const [label, status] = LEVEL[s?.level ?? "warn"] ?? LEVEL.warn;
   if (!s) return <Verdict>{tr("No summary in this report.")}</Verdict>;
   return (
@@ -85,7 +86,7 @@ function Now({ report }: { report: Report }) {
       <p data-testid="home-sentence" className="mt-2 text-sm text-pretty">{sentence(report)}</p>
       {out.length > 0 && (
         <>
-          <Silent report={report} title={tr("Latest to go silent")} now={now} rows={out.slice(0, SHOWN).map((n) => ({ pk: n.pk, since: silentSince(n) }))} />
+          <Silent report={report} title={tr("Latest to go silent")} now={now} rows={out.slice(0, SHOWN).map((n) => ({ pk: n.pk, since: fell(n) }))} />
           <a href="#incidents" className={`${LINK} mt-1`}>{out.length > SHOWN ? tr`See all ${out.length} outages` : tr("Outages in detail")}</a>
         </>
       )}
@@ -151,7 +152,7 @@ export function Home({ report: given }: { report?: Report }) {
   const replay = useReplay(report), past = replay.at !== null && !!report.hours;
   return (
     // the server painted the same text: only a page without that first paint settles in
-    <motion.div className="lg:absolute lg:inset-0" {...(FIRST_PAINT ? {} : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: DUR.slow, ease: EASE } })}>
+    <m.div className="lg:absolute lg:inset-0" {...(FIRST_PAINT ? {} : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: DUR.slow, ease: EASE } })}>
       <Ground past={past && !!replay.past}
         lead={
           <section aria-labelledby="home-title">
@@ -160,8 +161,8 @@ export function Home({ report: given }: { report?: Report }) {
             {past ? <Then report={report} replay={replay} /> : <Now report={report} />}
           </section>
         }
-        rest={past ? undefined : <div className="grid gap-5"><Places report={report} out={followedOut(report)} /><AiNote generated={report.meta.generated} /></div>}
+        rest={past ? undefined : <div className="grid gap-5"><Places report={report} out={outOf(report.nodes)} /><AiNote generated={report.meta.generated} /></div>}
         foot={<Week report={report} replay={replay}><div className={past ? "invisible max-lg:hidden min-[74rem]:col-span-full min-[90rem]:col-span-1" : "contents"}><Figures report={report} /></div></Week>} />
-    </motion.div>
+    </m.div>
   );
 }

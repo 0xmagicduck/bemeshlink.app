@@ -10,12 +10,12 @@ import { send } from "@/views/ask/session";
 import { tr } from "@/lib/i18n";
 import { nodeOf, type Report } from "@/lib/report";
 import { statusOf } from "@/lib/status";
-import { searchKey, type Repeater } from "@/lib/relays";
+import { areaName, searchKey, type Repeater } from "@/lib/relays";
 import { clockTime, loadPackets, packetsLoaded, packetType } from "@/lib/packets";
 import { EXPERT_ONLY, VIEW_IDS, useRoute, type ViewId } from "./route";
 import { EXPERT_FAMILIES, SIMPLE_NAV, VIEWS, present } from "./views";
 
-type Entry = { kind: "view" | "node" | "observer" | "packet"; id: string; name: string; sub: string; rank?: number };
+type Entry = { kind: "view" | "area" | "node" | "observer" | "packet"; id: string; name: string; sub: string; rank?: number };
 
 function entries(report: Report, mode: string): Entry[] {
   // views of the current mode first, under the names its navigation gives them; the others stay findable
@@ -32,7 +32,8 @@ function entries(report: Report, mode: string): Entry[] {
     sub: tr("Observer") + " · " + o.id.slice(0, 8), rank: 0.5 }));
   const P = packetsLoaded();
   const packets = P?.packets ? P.packets.map((p): Entry => ({ kind: "packet", id: p.h, name: `${packetType(p.type)} · ${clockTime(p.t)}`, sub: tr("Packet") + " · " + p.h.slice(0, 12), rank: 0 })) : [];
-  return [...views, ...nodes, ...observers, ...packets];
+  const areas = Object.keys(report.areas ?? {}).map((code): Entry => ({ kind: "area", id: code, name: areaName(code, report.areas), sub: tr("Its repeaters"), rank: 4 }));
+  return [...views, ...areas, ...nodes, ...observers, ...packets];
 }
 
 function hits(all: Entry[], query: string) {
@@ -80,6 +81,7 @@ export function Search({ report = REPORT }: { report?: Report }) {
     setChosen(e);
     setOpen(false);
     if (e.kind === "view") navigate(e.id as ViewId);
+    else if (e.kind === "area") navigate("repeaters", { area: e.id });
     else if (e.kind === "packet") navigate("packets", { h: e.id });
     else openNode(e.id);
   };
@@ -96,7 +98,7 @@ export function Search({ report = REPORT }: { report?: Report }) {
         <Dialog.Overlay className="fixed inset-0 z-50 bg-backdrop" />
         <Dialog.Content aria-describedby={undefined}
           // a repeater's sheet takes the focus itself; give it back to the button only otherwise
-          onCloseAutoFocus={(ev) => { if (chosen && chosen.kind !== "view") ev.preventDefault(); }}
+          onCloseAutoFocus={(ev) => { if (chosen && chosen.kind !== "view" && chosen.kind !== "area") ev.preventDefault(); }}
           className="fixed inset-x-3 top-[10dvh] z-50 mx-auto max-w-xl rounded border border-ink bg-page text-ink">
           <Dialog.Title className="sr-only">{tr("Search")}</Dialog.Title>
           <Command label={tr("Search")} shouldFilter={false} loop>

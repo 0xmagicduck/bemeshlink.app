@@ -59,26 +59,25 @@ test("a map that could not load is built again on demand, for the view that is o
   expect(screen.queryByText(/did not load/)).toBeNull();
 });
 
-test("the map key counts the region's repeaters in service by state", () => {
+test("the map key names the states drawn and leaves the counting to the pages", () => {
   const node = (pk: string, status: string, region = "be") => ({ pk, status, region, lat: 50.8, lon: 4.3 });
   const report = {
     meta: { generated: 0, window_h: 24, region: {} },
     nodes: [node("a", "up"), node("b", "up"), node("c", "down"), node("d", "retired"), node("e", "up", "")],
     edges: [], observers: [],
   } as unknown as Report;
-  render(<AtlasLegend report={report} state={{ view: "map", mode: "simple", params: {} }} ripples={false} />);
-  const up = screen.getByRole("img", { name: "Up" }).closest("li")!;
-  expect(up).toHaveTextContent("2");
-  expect(screen.getByRole("img", { name: "Down" }).closest("li")).toHaveTextContent("1");
-  expect(screen.queryByRole("img", { name: /Retired/ })).toBeNull();
-  expect(screen.getByText("2 of 3 repeaters relay normally. Open the Repeaters view for the full list.")).toBeInTheDocument();
+  render(<AtlasLegend report={report} state={{ view: "home", mode: "simple", params: {} }} ripples={false} />);
+  const key = screen.getByRole("group", { name: "Map key" });
+  expect(key).toHaveTextContent(/^UpDown/);
+  expect(key).not.toHaveTextContent(/No longer heard|2/);
+  expect(screen.getByText("Followed repeaters in service: 2 of 3.")).toBeInTheDocument();
 });
 
-test("during a replay the key counts the hour the map shows", () => {
+test("during a replay the key shows the states of that hour", () => {
   const node = (pk: string, status: string) => ({ pk, status, region: "be", lat: 50.8, lon: 4.3 });
   const report = { meta: { generated: 0, window_h: 24, region: {} }, nodes: [node("a", "up"), node("b", "up"), node("c", "up")], edges: [], observers: [] } as unknown as Report;
   render(<AtlasLegend report={report} state={{ view: "map", mode: "simple", params: {} }} ripples={false} codes={{ a: "D", b: "d" }} />);
-  expect(screen.getByRole("img", { name: "Down" }).closest("li")).toHaveTextContent("2");
+  expect(screen.getByRole("img", { name: "Down" })).toBeInTheDocument();
   expect(screen.queryByRole("img", { name: "Up" })).toBeNull();
 });
 

@@ -306,7 +306,8 @@ def build(report):
     # follows those whose outage would show (measurable), dead ones included.
     followed = [n for n in in_service if n.get("measurable", True)] or in_service
     followed_up = sum(n["status"] == "up" for n in followed)
-    followed_down = sum(n["status"] in FAILING for n in followed)
+    # what the home and the status page count as out: a declared outage (history.py), not yet a doubtful silence
+    followed_down = sum(n["outage_start"] is not None if "outage_start" in n else n["status"] in FAILING for n in followed)
     rare = len(in_service) - len(followed)
     failing = [n for n in in_service if n["status"] in FAILING]
     fresh = sorted((n for n in failing if (n.get("gap_h") or 0) < OUTAGE_NEW_H),

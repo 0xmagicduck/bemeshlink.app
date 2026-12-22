@@ -7,8 +7,7 @@ import { useRoute } from "@/app/route";
 import { useAtlas } from "@/views/map/Atlas";
 import { useCalm } from "@/design/motion";
 import { record, type HistoryFile } from "@/views/node/History";
-import { followed } from "@/lib/outages";
-import type { Repeater } from "@/lib/relays";
+import { isFollowed, type Repeater } from "@/lib/relays";
 
 const HOUR = 3600;
 export type Past = { codes: Record<string, string>; /** The followed repeaters out at that hour, the latest to go silent first. */ out: { pk: string; since: number }[] };
@@ -24,7 +23,7 @@ export function stateAt(file: HistoryFile, at: number): Past {
     const i = r.incidents.find((x) => (x.last ?? x.start) < at + HOUR && (x.end === null || x.end > at));
     const since = i ? i.last ?? i.start : null;
     if (since !== null && since < at - 86400) codes[pk] = code.toLowerCase();
-    if (since !== null && followed(nodeOf(pk) as Repeater | undefined)) out.push({ pk, since });
+    if (since !== null && isFollowed(nodeOf(pk) as Repeater | undefined)) out.push({ pk, since });
   }
   return { codes, out: out.sort((a, b) => b.since - a.since) };
 }
