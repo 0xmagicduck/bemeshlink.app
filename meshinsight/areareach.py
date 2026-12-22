@@ -75,7 +75,7 @@ def enrich(an, report: dict) -> None:
                 key = source, a, kind, "scoped" if scoped else "unscoped"
                 sent[key] += 1
                 got[key] += ok
-    trend = _trend(an, floods, {o: sites[o] for o in used}, online, report["meta"]["generated"])
+    trend = _trend(an, floods, {o: sites[o] for o in sorted(used)}, online, report["meta"]["generated"])
 
     def cell(key):
         n, k = sent[key], got[key]

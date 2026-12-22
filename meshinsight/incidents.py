@@ -315,7 +315,7 @@ class Causes:
         out = [v for v in near if any(_fell(j) - TOGETHER_S <= fell <= (j["end"] or self.now) for j in self.kept[v]["incidents"])]
         if not out or len(out) < len(near) / 2 or (len(out) < 2 and len(near) > 1):
             return None
-        return {"nodes": sorted(out, key=lambda v: -self.nodes[v]["importance"])[:5], "n": len(out), "of": len(near)}
+        return {"nodes": sorted(out, key=lambda v: (-self.nodes[v]["importance"], v))[:5], "n": len(out), "of": len(near)}
 
     def _nights(self, f):
         """The nights it fell between 18:00 and 07:00 and came back between 07:00 and 13:00, when
