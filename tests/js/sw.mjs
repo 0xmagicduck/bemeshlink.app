@@ -97,5 +97,16 @@ const at = (path) => "https://mesh.test/" + path;
   await W.event("notificationclick", { notification: { close() {}, data: { lang: "en", view: "regions" } } })();
   ok(W.opened[0] === at("index.en.html#regions"), "no tab in that language: a new one");
 }
+{ // an answer to a request opens the request; a new request opens the owner's inbox, and never reloads one already open
+  const W = worker();
+  const click = (view, lang = "fr") => W.event("notificationclick", { notification: { close() {}, data: { lang, view } } })();
+  await click("support", "nl");
+  await click("admin");
+  ok(JSON.stringify(W.opened) === JSON.stringify([at("index.nl.html#support"), at("admin#support")]), `opened ${W.opened}`);
+  let focused = 0;
+  W.tabs = [{ url: at("") }, { url: at("admin"), navigate: async () => { throw new Error("a reply being written is lost"); }, focus: async () => { focused += 1; } }];
+  await click("admin");
+  ok(focused === 1 && W.opened.length === 2, "the open inbox comes to the front");
+}
 
 if (failures.length) { console.error(failures.map((f) => "FAIL " + f).join("\n")); process.exit(1); }

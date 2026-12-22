@@ -6,6 +6,7 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from deploy.doks import modal_prune, runtime
 from deploy.doks.bootstrap import state
 from meshinsight import recon
@@ -31,7 +32,7 @@ class DoksTests(unittest.TestCase):
     def test_restart_publishes_the_map_library_with_the_page(self):
         from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
-                patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False: path.write_text(lang)):
+                patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False, support=False: path.write_text(lang)):
             folder = runtime.site('be')
             folder.mkdir(parents=True)
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')

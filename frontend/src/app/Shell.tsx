@@ -7,7 +7,9 @@ import { Check, Ellipsis, SunMoon, X } from "lucide-react";
 import { locale, tr } from "@/lib/i18n";
 import { ago, duration } from "@/lib/format";
 import { nameOf, nodeOf, type Shell as ShellData } from "@/lib/report";
-import { useReport } from "@/lib/page";
+import { HAS_ASK, HAS_SUPPORT, useReport } from "@/lib/page";
+import { Bubble } from "@/views/merle/Bubble";
+import { setHidden, useHidden } from "@/views/ask/session";
 import { freshness, lastReception, liveBadge } from "@/lib/logic/live.js";
 import { cn } from "@/design/cn";
 import { Segmented } from "@/design/ui/toggle-group";
@@ -118,6 +120,7 @@ const menuLinks = (shell: ShellData) => [
   { href: "#join", label: tr("Join the mesh") },
   { href: "#help", label: tr("Help and glossary") },
   { href: "#method", label: tr("Method") },
+  ...(HAS_SUPPORT ? [{ href: "#support", label: tr("Write to a person") }] : []),
   { href: shell.networkLink.href, label: shell.networkLink.label },
   ...shell.links,
 ];
@@ -128,7 +131,7 @@ const dataLinks = (shell: ShellData) => [
 
 function Menu({ shell, onWatched }: { shell: ShellData; onWatched(): void }) {
   const item = "flex min-h-10 items-center rounded px-3 text-sm outline-none data-[highlighted]:bg-surface-2";
-  const [pwa, app] = usePwa();
+  const [pwa, app] = usePwa(), hidden = useHidden();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="grid size-10 place-items-center rounded text-on-slab hover:bg-white/10" aria-label={tr("More")}>
@@ -148,6 +151,7 @@ function Menu({ shell, onWatched }: { shell: ShellData; onWatched(): void }) {
             </>
           )}
           {(pwa.install || pwa.alerts) && <DropdownMenu.Separator className="my-1 h-px bg-grid" />}
+          {hidden && <DropdownMenu.Item className={item} onSelect={() => setHidden(false)}>{tr("Show the chat bubble")}</DropdownMenu.Item>}
           {menuLinks(shell).map((l) => <DropdownMenu.Item key={l.href} asChild className={item}><a href={l.href}>{l.label}</a></DropdownMenu.Item>)}
           <DropdownMenu.Separator className="my-1 h-px bg-grid" />
           {dataLinks(shell).map(({ label, ...l }) => <DropdownMenu.Item key={l.href} asChild className={item}><a {...l}>{label}</a></DropdownMenu.Item>)}
@@ -162,7 +166,7 @@ function More({ shell, hasAreas, open, onOpenChange, onWatched, theme, flipTheme
   shell: ShellData; hasAreas: boolean; open: boolean; onOpenChange(open: boolean): void; onWatched(): void; theme: string; flipTheme(): void;
 }) {
   const route = useRoute();
-  const [pwa, app] = usePwa();
+  const [pwa, app] = usePwa(), hidden = useHidden();
   const close = () => onOpenChange(false);
   const rest = (v: ViewId) => present(v, hasAreas) && !PHONE_BAR.some((n) => n.view === v);
   const groups = route.mode === "simple" ? [{ label: null, items: SIMPLE_NAV.filter((n) => rest(n.view)) }]
@@ -194,6 +198,7 @@ function More({ shell, hasAreas, open, onOpenChange, onWatched, theme, flipTheme
             {pwa.alerts && <Button onClick={() => { close(); onWatched(); }}>{tr("My alerts")}</Button>}
           </div>
         )}
+        {hidden && <Button className="justify-self-start" onClick={() => { setHidden(false); close(); }}>{tr("Show the chat bubble")}</Button>}
         <ul className="grid grid-cols-2 gap-x-4 border-t border-grid pt-2">
           {[...menuLinks(shell).filter((l) => l.href !== "#join" && l.href !== "#help"), ...dataLinks(shell)].map(({ label, ...l }) => (
             <li key={l.href}><a {...l} onClick={close} className={row}>{label}</a></li>
@@ -220,7 +225,7 @@ function Waiting() {
   const at = held === null ? "" : new Date(held * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   return (
     <div className={BAR}>
-      <span role="status" className="flex-1">{outdated ? tr("A new version of this page is ready.") : tr`New analysis of ${at}`}</span>
+      <span className="flex-1">{outdated ? tr("A new version of this page is ready.") : tr`New analysis of ${at}`}</span>
       <button className="h-9 rounded bg-sun px-3 font-semibold text-on-sun" onClick={outdated ? () => page.reload() : showHeld}>
         {outdated ? tr("Reload") : tr("Show")}
       </button>
@@ -228,7 +233,7 @@ function Waiting() {
   );
 }
 
-const BAR = "fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-lg items-center gap-3 rounded bg-slab py-2 pl-4 pr-2 text-sm text-on-slab lg:bottom-6";
+const BAR = "fixed inset-x-4 bottom-[calc(5rem+var(--bubble,0px))] z-[60] pointer-events-auto mx-auto flex max-w-lg items-center gap-3 rounded bg-slab py-2 pl-4 pr-2 text-sm text-on-slab lg:bottom-6";
 
 /** One message at a time at the foot of the page: the Expert switch or what an action did; gone after 9 s. */
 function Notice() {
@@ -243,12 +248,13 @@ function Notice() {
     const timer = setTimeout(close, 9000);
     return () => clearTimeout(timer);
   }, [text, expert]);
+  // the region stands before the message does: a modal panel opened meanwhile (Merle on a phone) then leaves it to screen readers
   return (
-    <>
+    <div role="status" aria-live="polite">
     {!text && !expert && <Waiting />}
     <AnimatePresence>
       {(text || expert) && (
-        <m.div key={text || "expert"} role="status" initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
+        <m.div key={text || "expert"} initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
           transition={{ duration: DUR.base, ease: EASE }}
           className={BAR}>
           <span className="flex-1">{text || tr("This view is part of Expert mode, now switched on.")}</span>
@@ -263,7 +269,7 @@ function Notice() {
         </m.div>
       )}
     </AnimatePresence>
-    </>
+    </div>
   );
 }
 
@@ -393,7 +399,7 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
         <div className="sticky top-0 max-h-[calc(100dvh-3.5rem)] overflow-y-auto"><Rail hasAreas={hasAreas} /></div>
       </aside>
 
-      <main id="content" tabIndex={-1} className="relative min-w-0 pb-16 outline-none lg:pb-0">
+      <main id="content" tabIndex={-1} className="relative min-w-0 pb-[calc(4rem+var(--bubble,0px))] outline-none lg:pb-0">
         {fresh.stale && (
           <p ref={measureNotice} role="status" className="relative z-20 border-b border-ink bg-page px-4 py-2 text-sm lg:px-8">
             {fresh.kind === "none" ? tr("The analysis window contains no receptions.")
@@ -407,6 +413,7 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
       <PhoneBar onMore={() => setMore(true)} moreOpen={more} />
       <More shell={shell} hasAreas={hasAreas} open={more} onOpenChange={setMore} onWatched={() => setWatched(true)} theme={theme} flipTheme={flipTheme} />
       <Notice />
+      {(HAS_ASK || HAS_SUPPORT) && <Bubble />}
       <Watched open={watched} onOpenChange={setWatched} />
     </div>
   );

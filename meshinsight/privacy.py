@@ -358,7 +358,7 @@ def scrub_site(folder: Path, hidden) -> list[str]:
                     continue
                 if name in pages:
                     page = stage / ("page-" + name)
-                    render(report, page, lang=pages[name], ask='"ask":true' in text)    # the view it had stays
+                    render(report, page, lang=pages[name], ask='"ask":"Merle"' in text, support='"support":true' in text)   # what it offered stays
                     text = page.read_text(encoding="utf-8")
                 else:
                     view = dashboard_view(report)
@@ -660,7 +660,27 @@ def _erase_assistant(conn, key, apply, out):
         conn.commit()
 
 
-def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, assistant=None, apply=False) -> dict:
+def _erase_support(conn, key, apply, out):
+    """The requests to a person (support.py): the message is its writer's and stays, without the key."""
+    if not has_table(conn, "threads"):
+        return
+    whole, hidden, n = re.compile(key, re.I), "[…]", 0
+    for table, columns in (("threads", ("contact", "transcript")), ("messages", ("body",)), ("answers", ("question", "answer"))):
+        for column in columns:
+            for row, value in conn.execute(f"SELECT id, {column} FROM {table} WHERE LOWER({column}) LIKE ?", (f"%{key}%",)).fetchall():
+                n += 1
+                if apply:
+                    conn.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (whole.sub(hidden, value), row))
+    for row, value in conn.execute("SELECT id, context FROM threads WHERE context LIKE ?", (f'%"{key[:8]}"%',)).fetchall():
+        n += 1
+        if apply:
+            conn.execute("UPDATE threads SET context=? WHERE id=?", (json.dumps({k: v for k, v in json.loads(value).items() if k != "relay"}), row))
+    out["support"] = n
+    if apply:
+        conn.commit()
+
+
+def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, assistant=None, support=None, apply=False) -> dict:
     """Delete everything kept about one key, database by database, in small transactions. Without ``apply``
     only counts it. The key must already be blocked, or the next packet would bring it back; it stays on the
     list, the one thing kept about it."""
@@ -671,7 +691,7 @@ def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, ass
         _erase_mesh(conn, key, apply, out)
         _erase_state(conn, key, apply, out)      # a single-store installation keeps its state here
     for paths, step in ((states, _erase_state), ((push,), _erase_push), ((wardrive,), _erase_wardrive),
-                        ((private,), _erase_private), ((assistant,), _erase_assistant)):
+                        ((private,), _erase_private), ((assistant,), _erase_assistant), ((support,), _erase_support)):
         for path in paths:
             conn = _open(path)
             if conn is not None:

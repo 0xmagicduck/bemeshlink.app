@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests import nokey  # noqa: F401
 from meshinsight.analysis import Analyzer, persist
 from meshinsight import health, radio
 from meshinsight.geo import haversine_km

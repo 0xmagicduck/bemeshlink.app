@@ -12,6 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from meshinsight.alerts import Push, active_alerts, alert_snapshot, failing_repeaters, watch_message
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
 from meshinsight.mcp import serve_stdio

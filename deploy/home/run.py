@@ -11,6 +11,7 @@ import time
 
 from deploy.home.artifacts import sync
 from deploy.doks import runtime
+from meshinsight import assistant
 from meshinsight.config import enabled_sources, load_config, local_broker
 from meshinsight.database import schema_for
 from meshinsight.store import Store
@@ -138,8 +139,12 @@ def loop():
     if os.environ.get('BEMESH_FEEDBACK') == '1':
         # Ideas and bugs board (/idees, /ideas): its tables live in the PostgreSQL schema "feedback".
         api += ['--feedback-db', str(runtime.DATA / 'feedback.db')]
-    if cfg['assistant'].get('enabled'):
+    if (cfg['support'] or {}).get('enabled', True):
+        # Requests a person answers in /admin (docs/support.md), in the PostgreSQL schema "support".
+        api += ['--support-db', str(runtime.DATA / 'support.db')]
+    if cfg['assistant'].get('enabled', True):
         # Questions answered by Claude (docs/assistant.md): budget and totals live in the PostgreSQL schema "assistant".
+        # Without a key the API leaves it out by itself.
         api += ['--assistant-db', str(runtime.DATA / 'assistant.db')]
     services = []
     jobs = {}
@@ -211,7 +216,7 @@ def job(name):
     subprocess.run([*RUN, name], check=True)
     if name == 'national':
         sync('be', upload=True)
-        if load_config(runtime.CONFIG)['assistant'].get('enabled'):
+        if assistant.active(load_config(runtime.CONFIG)):
             # a failing AI brief must not fail the analysis it comments
             try:
                 subprocess.run([*runtime.MESH, '--db', str(runtime.DATA / 'mesh.db'), 'assistant', 'insights', '--assistant-db', str(runtime.DATA / 'assistant.db'),

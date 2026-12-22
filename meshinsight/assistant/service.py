@@ -3,25 +3,31 @@
 The loop with the model runs here, on a public and anonymous route, so everything the visitor sends is
 bounded and rebuilt as plain text, and every call is reserved against the budget before it is made.
 Events: ``status`` {tool}, ``text`` {t}, ``discard`` (what was written so far was not the answer),
-``sources`` {items}, ``done`` {model, generated, cached, cut}, ``error`` {code}.
+``sources`` {items}, ``actions`` {items}, ``handoff`` {category, summary}, ``done`` {model, generated, cached, cut},
+``error`` {code}. POST /api/v1/ask/feedback counts one "good" or "bad" a day, and keeps nothing else.
 """
 from __future__ import annotations
 
-import ipaddress
 import json
+import re
 import sys
 import time
 from collections import OrderedDict
 from threading import BoundedSemaphore, Event, Lock, Thread
 
 from .. import database
-from ..api import APIError, RateLimiter
-from . import LANGS, client as make_client, models, prompt, settings
-from .docs import Docs, Embedder
+from ..api import APIError, RateLimiter, json_body, network, same_origin
+from . import LANGS, api_key, client as make_client, models, prompt, settings
+from .docs import Docs, Embedder, answer_chunks
 from .store import BudgetReached, Paused, Store
-from .tools import Tools, printable
+from .tools import AREAS, Tools, printable
 
 PATH = "/api/v1/ask"
+FEEDBACK = PATH + "/feedback"
+# the views a question can be asked from (frontend/src/app/route.tsx, VIEW_IDS)
+VIEWS = ("overview", "incidents", "regions", "map", "repeaters", "join", "heard", "ask", "help", "wardrive",
+         "packets", "traffic", "observers", "radio", "validation", "planner", "quality")
+DRAFT_CHARS = 8000      # of a support request shown to the model
 MAX_BODY = 32768
 CACHE = 200             # answers kept in memory
 CACHE_S = 2640          # an answer never outlives its analysis by much; with SWEEP, the 45 minutes the privacy page promises
@@ -47,9 +53,27 @@ def _text(value):
     return printable(value).strip()
 
 
+def on_screen(value, report):
+    """What the visitor has on screen {view, relay, area}, checked. A repeater the report does not know is left out:
+    it may have been hidden since the page was opened. ValueError on anything else than that."""
+    if value is None:
+        return {}
+    if (not isinstance(value, dict) or set(value) - {"view", "relay", "area"} or value.get("view") not in VIEWS
+            or value.get("area", "be") not in AREAS or not isinstance(value.get("relay", ""), str)
+            or not re.fullmatch(r"(?:[0-9a-f]{8,64})?", value.get("relay", ""))):
+        raise ValueError("invalid context")
+    out = {key: value[key] for key in ("view", "relay", "area") if value.get(key)}
+    if "relay" in out:
+        found = [n["pk"] for n in report.get("nodes") or () if n["pk"].startswith(out["relay"])]
+        out.pop("relay")
+        if len(found) == 1:
+            out["relay"] = found[0][:8]
+    return out
+
+
 def parse(body, conf):
-    """(question, language, history) of a request; only plain text of the two visible roles gets through."""
-    if not isinstance(body, dict) or set(body) - {"question", "lang", "history"} or not isinstance(body.get("lang"), str) or body["lang"] not in LANGS:
+    """(question, language, history, context) of a request; only plain text of the two visible roles gets through."""
+    if not isinstance(body, dict) or set(body) - {"question", "lang", "history", "context"} or not isinstance(body.get("lang"), str) or body["lang"] not in LANGS:
         raise Refused("invalid", 400)
     question = _text(body.get("question"))
     if not question or len(question) > conf["max_question"]:
@@ -65,7 +89,7 @@ def parse(body, conf):
         text = _text(turn.get("text")).encode()[:conf["max_history_bytes"]].decode(errors="ignore")
         if text:
             turns.append((turn["role"], text))
-    return question, body["lang"], turns
+    return question, body["lang"], turns, body.get("context")
 
 
 def after_fallback(content):
@@ -115,11 +139,12 @@ def _plain(value):
 
 
 class Assistant:
-    def __init__(self, snapshot, conf, store, client, docs=None):
+    def __init__(self, snapshot, conf, store, client, docs=None, human=False):
+        """``human``: somebody can answer a request sent from this server (support.py)."""
         self.snapshot, self.conf, self.store, self.client = snapshot, conf, store, client
-        self.docs = docs or Docs()
+        self.docs, self.human, self.indexing = docs or Docs(), human, Lock()
         self.models = models.Resolver(client, store, conf)
-        self.minute = RateLimiter(conf["per_minute"])
+        self.minute, self.rates = RateLimiter(conf["per_minute"]), RateLimiter(10)
         self.days, self.day, self.active = {}, None, set()      # days: address -> [questions, USD]
         self.slots = BoundedSemaphore(conf["max_streams"])
         self.lock = Lock()
@@ -128,15 +153,15 @@ class Assistant:
 
     @staticmethod
     def is_route(path):
-        return path.rstrip("/") == PATH
+        return path.rstrip("/") in (PATH, FEEDBACK)
 
     # --- one question ---
 
-    def ask(self, question, lang, history=(), route="ask", tally=None):
+    def ask(self, question, lang, history=(), context=None, route="ask", tally=None):
         """Yield (event, data) until the answer is complete. Raises Refused, or an SDK error."""
-        tools = Tools(self.snapshot, self.docs, lang)
+        tools = Tools(self.snapshot, self.docs, lang, human=self.human and route != "draft")
         report = tools.report
-        messages = prompt.conversation(question, lang, history)
+        messages = prompt.conversation(question, lang, history, context)
         info = self.models.current()
         meter = Meter(self.store, self.conf, route, tally)
         deadline, answered_by, used, broken = time.time() + DEADLINE, info["name"], False, 0
@@ -164,7 +189,7 @@ class Assistant:
                     if info is None:
                         raise
                     answered_by, used = info["name"], False
-                    messages = prompt.conversation(question, lang, history)     # thinking blocks belong to their model
+                    messages = prompt.conversation(question, lang, history, context)    # thinking blocks belong to their model
             if message.model and message.model != info["id"]:
                 answered_by = message.model
             reason = message.stop_reason
@@ -207,18 +232,41 @@ class Assistant:
             self.models.worked(info)
         cut = reason in ("max_tokens", "model_context_window_exceeded")
         yield "sources", {"items": tools.sources[:6]}
+        if actions := tools.actions():
+            yield "actions", {"items": actions}
+        if tools.handoff:
+            yield "handoff", tools.handoff
         yield "done", {"model": answered_by, "generated": report["meta"]["generated"], "cached": False, "cut": cut}
+
+    def draft(self, talk, category, lang):
+        """A reply to a support request, for the owner to check: {text, model}. ``talk`` is what a visitor wrote."""
+        for mark, instead in (("<", "‹"), (">", "›")):
+            talk = talk.replace(mark, instead)
+        events = self.ask(prompt.draft(printable(talk)[:DRAFT_CHARS], category, lang), lang, route="draft")
+        text, model = [], None
+        while step := self._next(events):
+            event, data = step
+            if event == "error":
+                raise Refused(data["code"])
+            if event == "text":
+                text.append(data["t"])
+            elif event == "discard":
+                text.clear()
+            elif event == "done":
+                model = data["model"]
+        return {"text": "".join(text).strip(), "model": model}
 
     # --- the same question asked twice ---
 
-    def _key(self, question, lang, history):
+    def _key(self, question, lang, history, context=None):
         if history:
             return None
         report = self.snapshot.read()
         # the whole text: a character left out of the key would let one visitor write the answer another one gets
         words = " ".join(question.casefold().split()).rstrip(" ?!.")
         # the number of nodes too: a node hidden between two analyses must not live on in a kept answer
-        return (words or question, lang, report["meta"]["generated"], len(report.get("nodes") or ())) if question else None
+        return (words or question, lang, report["meta"]["generated"], len(report.get("nodes") or ()),
+                *sorted((context or {}).items())) if question else None
 
     def _kept(self, key):
         with self.lock:
@@ -227,12 +275,12 @@ class Assistant:
                 return found[1]
         return None
 
-    def answer(self, question, lang, history, tally=None):
+    def answer(self, question, lang, history, context=None, tally=None):
         """``ask`` behind the answer cache; a question already being answered is waited for, not paid twice."""
         if self.store.get("paused"):
             self._forget()
             raise Paused
-        key = self._key(question, lang, history)
+        key = self._key(question, lang, history, context)
         mine = None
         if key is not None:
             for _ in range(2):
@@ -253,19 +301,19 @@ class Assistant:
                 raise Refused("busy", wait=15)
             try:
                 text, tail = [], []
-                for event, data in self.ask(question, lang, history, tally=tally):
+                for event, data in self.ask(question, lang, history, context, tally=tally):
                     if event == "text":
                         text.append(data["t"])
                     elif event == "discard":
                         text.clear()
-                    elif event in ("sources", "done"):
+                    elif event != "status":
                         tail.append((event, data))
                     yield event, data
             finally:
                 self.slots.release()
             self.store.count("answered", time.time())
             if key is not None and not tail[-1][1]["cut"]:
-                kept = [("text", {"t": "".join(text)}), tail[0], ("done", {**tail[-1][1], "cached": True})]
+                kept = [("text", {"t": "".join(text)}), *tail[:-1], ("done", {**tail[-1][1], "cached": True})]
                 with self.lock:
                     self.answers[key] = (time.time(), kept)
                     while len(self.answers) > CACHE:
@@ -285,6 +333,7 @@ class Assistant:
         if self.store.get("paused"):
             self._forget()
         self.minute.sweep(now)
+        self.rates.sweep(now)
         with self.lock:
             for key in [key for key, (at, _) in self.answers.items() if now - at >= CACHE_S]:
                 del self.answers[key]
@@ -302,14 +351,8 @@ class Assistant:
     # --- HTTP ---
 
     def _admit(self, handler):
-        """Limits per address, in memory only; returns the address, to be freed by _leave. An IPv6 visitor is counted by
-        its /56 network, what a provider gives one customer."""
-        address = handler._client()
-        if ":" in address:
-            try:
-                address = str(ipaddress.ip_network(address + "/56", strict=False))
-            except ValueError:
-                pass
+        """Limits per address, in memory only; returns the address, to be freed by _leave."""
+        address = network(handler._client())
         wait = self.minute.allow(address)
         if wait:
             raise Refused("rate", 429, wait)
@@ -335,21 +378,35 @@ class Assistant:
         with self.lock:
             self.active.discard(address)
 
-    def _question(self, handler):
-        origin, site = handler.headers.get("Origin"), handler.headers.get("Sec-Fetch-Site")
-        if site not in (None, "same-origin") or (origin and origin.split("://")[-1] != handler.headers.get("Host")):
+    @staticmethod
+    def _body(handler):
+        if not same_origin(handler):
             raise Refused("origin", 403)
         try:
-            size = int(handler.headers.get("Content-Length", ""))
-        except ValueError:
-            size = -1
-        if not 0 < size <= MAX_BODY or handler.headers.get_content_type() != "application/json":
-            raise Refused("invalid", 413 if size > MAX_BODY else 400)
+            return json_body(handler, MAX_BODY)
+        except APIError as exc:
+            raise Refused("invalid", exc.status) from None
+
+    def _question(self, handler):
+        question, lang, history, context = parse(self._body(handler), self.conf)
         try:
-            body = json.loads(handler.rfile.read(size))
-        except (ValueError, RecursionError):
+            return question, lang, history, on_screen(context, self.snapshot.read() if context else {})
+        except ValueError:
             raise Refused("invalid", 400) from None
-        return parse(body, self.conf)
+        except APIError:
+            raise Refused("unavailable") from None
+
+    def _rate(self, handler):
+        value = self._body(handler)
+        if set(value) != {"value"} or value["value"] not in ("good", "bad"):
+            raise Refused("invalid", 400)
+        wait = self.rates.allow(network(handler._client()))
+        if wait:
+            raise Refused("rate", 429, wait)
+        try:
+            self.store.count(value["value"], time.time())
+        except database.errors():
+            raise Refused("unavailable") from None
 
     def serve(self, handler, path, head=False):
         def refuse(exc):
@@ -359,12 +416,16 @@ class Assistant:
             handler._respond(405, {"error": "Only POST is supported"}, head, allow="POST", headers=HEADERS)
             return
         try:
-            question, lang, history = self._question(handler)
+            if path.rstrip("/") == FEEDBACK:
+                self._rate(handler)
+                handler._respond(200, {"ok": True}, headers=HEADERS)
+                return
+            question, lang, history, context = self._question(handler)
             address = self._admit(handler)
         except Refused as exc:
             refuse(exc)
             return
-        events = self.answer(question, lang, history, lambda usd: self._charge(address, usd))
+        events = self.answer(question, lang, history, context, lambda usd: self._charge(address, usd))
         try:
             refused = self._stream(handler, events)
         finally:
@@ -436,21 +497,46 @@ class Assistant:
                 "daily_usd": self.conf["daily_usd"], "monthly_usd": self.conf["monthly_usd"], "model": model,
                 "price_known": models.priced(model, self.conf), "vectors": self.docs.embed is not None, "last_error": self.last_error}
 
+    def learn(self, rows):
+        """Search the owner's known answers [{id, lang, question, answer}] as they now are. In the background: the vectors
+        of what changed are computed before the new index replaces the present one."""
+        self.known = rows
+        def work():
+            with self.indexing:
+                old, rows = self.docs, self.known       # the last ones given, whichever thread gets here last
+                docs = Docs([c for c in old.chunks if c["source"] != "answer"] + answer_chunks(rows))
+                if old.embed is not None:
+                    try:
+                        docs.index(self.store, old.embed)
+                    except Exception as exc:        # the words of the new answer are worth more than the vectors
+                        print(f"Assistant: known answers without vectors ({type(exc).__name__})", file=sys.stderr, flush=True)
+                self.docs = docs
+                self._forget()
+        thread = Thread(target=work, daemon=True)
+        thread.start()
+        return thread
+
     def warm(self):
         """Vectors in the background: until they are ready, or without the extra, the search uses words alone."""
         try:
-            added = self.docs.index(self.store, Embedder(self.conf["embedder"]))
+            with self.indexing:
+                added = self.docs.index(self.store, Embedder(self.conf["embedder"]))
             print(f"Assistant: {len(self.docs.chunks)} passages, {added} embedded again", file=sys.stderr, flush=True)
         except Exception as exc:
             print(f"Assistant: no vector search, words only ({type(exc).__name__}: {str(exc)[:200]})", file=sys.stderr, flush=True)
 
 
-def from_config(snapshot, path, cfg):
-    """The assistant behind ``serve --assistant-db``; None when the configuration leaves it off."""
+def from_config(snapshot, path, cfg, answers=(), human=False):
+    """The assistant behind ``serve --assistant-db``; None when the configuration turns it off or the host has no key."""
     conf = settings(cfg)
-    if not conf["enabled"]:
+    if conf["enabled"] is not True:
         return None
-    assistant = Assistant(snapshot, conf, Store(path), make_client(), Docs(cfg=cfg))
+    if not api_key(conf):
+        if conf["explicit"] is True:        # asked for in the file; on by default, it says nothing
+            print("Assistant disabled: no key", file=sys.stderr, flush=True)
+        return None
+    client = make_client(conf)
+    assistant = Assistant(snapshot, conf, Store(path), client, Docs(cfg=cfg, answers=answers), human)
     if conf["insights"]:
         from . import insights      # it imports this module
         try:

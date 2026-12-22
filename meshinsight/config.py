@@ -53,8 +53,12 @@ DEFAULT_CONFIG = {
     # node rights (privacy.py): the "my node" page, and the erasures asked for there. A proven erasure hides the
     # node at once and waits erase_delay_days; nothing is ever deleted by itself unless erase_queue is true.
     "privacy": {"self_service": True, "erase_delay_days": 7.0, "erase_queue": False},
-    # questions answered by Claude and AI briefs (assistant/): off; see assistant.DEFAULTS and docs/assistant.md
-    "assistant": {"enabled": False},
+    # Merle, questions answered by Claude, and AI briefs (assistant/): on, silent until the host has a key; see
+    # assistant.DEFAULTS and docs/assistant.md. "explicit" is written by load_config, never by hand
+    "assistant": {"enabled": True, "explicit": False},
+    # requests answered by a person in /admin (support.py): on, served only where /admin has its password;
+    # retention_days counts from the closing of a request, or from its last message
+    "support": {"enabled": True, "retention_days": 90},
     # privacy policy and legal notice (render.render_privacy): what only the site's owner knows, filled in once.
     # An empty value shows a visible "to be completed" marker on the page instead of inventing it.
     "legal": {
@@ -98,6 +102,9 @@ def _merge(base: dict, over: dict) -> dict:
 
 
 def load_config(path: str | Path | None) -> dict:
-    if path and Path(path).exists():
-        return _merge(DEFAULT_CONFIG, json.loads(Path(path).read_text(encoding="utf-8")))
-    return copy.deepcopy(DEFAULT_CONFIG)
+    given = json.loads(Path(path).read_text(encoding="utf-8")) if path and Path(path).exists() else {}
+    cfg = _merge(DEFAULT_CONFIG, given)
+    # Merle is on by default, but a generic ANTHROPIC_API_KEY of the environment may only spend money when the
+    # file itself says so (assistant.api_key): the merge above would lose that difference
+    cfg["assistant"] = {**(cfg["assistant"] or {}), "explicit": (given.get("assistant") or {}).get("enabled") is True}
+    return cfg

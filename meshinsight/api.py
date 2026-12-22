@@ -101,6 +101,39 @@ class APIError(Exception):
         self.status = status
 
 
+def same_origin(handler):
+    """Whether a write comes from a page of this site; a client that is no browser says nothing and passes."""
+    origin, site = handler.headers.get("Origin"), handler.headers.get("Sec-Fetch-Site")
+    return site in (None, "same-origin") and (not origin or origin.split("://")[-1] == handler.headers.get("Host"))
+
+
+def network(address):
+    """What the limits count an address by: an IPv6 visitor by its /56, what a provider gives one customer."""
+    if ":" in address:
+        try:
+            return str(ipaddress.ip_network(address + "/56", strict=False))
+        except ValueError:
+            pass
+    return address
+
+
+def json_body(handler, limit):
+    """The JSON object of a request, read only within ``limit`` bytes."""
+    try:
+        size = int(handler.headers.get("Content-Length", ""))
+    except ValueError:
+        size = -1
+    if not 0 < size <= limit or handler.headers.get_content_type() != "application/json":
+        raise APIError(413 if size > limit else 400, "Expected a JSON body")
+    try:
+        body = json.loads(handler.rfile.read(size))
+    except (ValueError, RecursionError):
+        raise APIError(400, "Invalid JSON") from None
+    if not isinstance(body, dict):
+        raise APIError(400, "Expected a JSON object")
+    return body
+
+
 def forwarded_client(forwarded):
     """The rightmost public address of an X-Forwarded-For chain, else its last entry."""
     hops = [hop.strip()[:64] for hop in forwarded.split(",") if hop.strip()]
@@ -766,7 +799,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None,
-          mynode=None, assistant=None, jobs=()):
+          mynode=None, assistant=None, support=None, jobs=()):
     """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
     from .alerts import STALE_AFTER
     from .mcp import MAX_BATCH, PROTOCOLS, process_request
@@ -920,6 +953,10 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             """Hidden nodes and requests for the control room, or None on a server without a packet store."""
             return None if mynode is None else mynode.admin(body)
 
+        def support_admin(self, thread=None, body=None):
+            """The inbox of the control room (support.py), one of its threads, or an action; {} without support."""
+            return {} if support is None else support.admin(thread, body)
+
         def _compute(self, path, head=False):
             if compute is not None:
                 from .compute.service import is_route
@@ -939,6 +976,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return True
             if assistant is not None and assistant.is_route(path):
                 assistant.serve(self, path, head)
+                return True
+            if support is not None and support.is_route(path):
+                support.serve(self, path, head)
                 return True
             return False
 

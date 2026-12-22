@@ -23,7 +23,7 @@
     <li><a href="#feedback">Ideeën en bugs</a></li>
     <li><a href="#scan">Straatscan</a></li>
     <li><a href="#bbs">BBS</a></li>
-{{assistant_toc}}    <li><a href="#recipients">Dienstverleners en doorgiften</a></li>
+{{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Dienstverleners en doorgiften</a></li>
     <li><a href="#hosting">Hosting en back-ups</a></li>
     <li><a href="#rights">Uw rechten</a></li>
     <li><a href="#legal">Wettelijke vermeldingen</a></li>
@@ -75,11 +75,11 @@
   <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code> en de toestand van de weergaven: uw weergavekeuzes;</li>
   <li><code>mi-heard</code>: de sleutel die u zocht in "Word ik gehoord?";</li>
   <li><code>mi-alerts:…</code>: ingeschakelde meldingen en gevolgde repeaters;</li>
-  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardrivingmetingen die nog verstuurd moeten worden, en instellingen;</li>
+{{assistant_storage}}{{support_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardrivingmetingen die nog verstuurd moeten worden, en instellingen;</li>
   <li><code>fb-name</code>, <code>fb-owner</code>: getoonde naam en eigenaarstoegang op het ideeënbord;</li>
   <li>de cache van de service worker, die de openbare bestanden van de site bewaart voor gebruik zonder verbinding.</li>
 </ul>
-<p>Niets daarvan verlaat uw toestel, behalve wardrivingmetingen op het moment dat ze verstuurd worden. Om alles te wissen, verwijdert u de gegevens van de site in uw browser. Cloudflare, dat het verkeer vervoert, voegt een botdetectiescript aan de pagina's toe: het draait in uw browser, leest er technische signalen uit en kan de beveiligingscookies <code>__cf_bm</code> en <code>cf_clearance</code> plaatsen. Het enige doel is de dienst te beschermen tegen misbruik en bots, wat strikt noodzakelijk is en geen toestemming vraagt; zie het <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">cookiebeleid van Cloudflare</a> (in het Engels).</p>
+<p>Niets daarvan verlaat uw toestel, behalve wardrivingmetingen op het moment dat ze verstuurd worden en wat u zelf naar de site stuurt. Om alles te wissen, verwijdert u de gegevens van de site in uw browser. Cloudflare, dat het verkeer vervoert, voegt een botdetectiescript aan de pagina's toe: het draait in uw browser, leest er technische signalen uit en kan de beveiligingscookies <code>__cf_bm</code> en <code>cf_clearance</code> plaatsen. Het enige doel is de dienst te beschermen tegen misbruik en bots, wat strikt noodzakelijk is en geen toestemming vraagt; zie het <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">cookiebeleid van Cloudflare</a> (in het Engels).</p>
 
 <h2 id="app">Android-app BeMeshLink</h2>
 <p>De app toont de toestand van het netwerk op basis van de openbare gegevens van bemeshlink.app en laat u, als u een MeshCore-companionradio hebt, berichten versturen en ontvangen via die radio. Geen account, geen reclame, geen bezoekersmeting, geen crashrapporten, geen trackers.</p>
@@ -134,7 +134,7 @@
 <h2 id="bbs">BBS</h2>
 <p>Het BBS (<code>bbs.bemeshlink.app</code>) publiceert op het web en via radio de berichten die het via radio ontvangt, na een bevestiging die waarschuwt dat de tekst openbaar wordt. De afzender wordt bewaard als de eerste 12 tekens van zijn publieke sleutel en wordt nooit getoond. Berichten: tot de beheerder ze verwijdert; concepten: 1 uur; vingerafdrukken tegen dubbels: 14 dagen; back-ups: de laatste 14. De logs bevatten geen tekst, sleutel of IP-adres. De enige cookie (<code>__Host-bbs</code>) dient voor de aanmelding van de beheerder. Rechtsgrond: toestemming (art. 6.1.a AVG), gegeven door de bevestiging.</p>
 
-{{assistant}}<h2 id="recipients">Dienstverleners en doorgiften buiten de Europese Unie</h2>
+{{assistant}}{{support}}<h2 id="recipients">Dienstverleners en doorgiften buiten de Europese Unie</h2>
 <ul>
   <li><strong>Cloudflare, Inc.</strong> (Verenigde Staten): geeft al het verkeer van de website, de API, de app, de MQTT-server en de foto-opslag door via een tunnel en beëindigt daar de HTTPS-versleuteling. Het ziet dus IP-adressen en volledige adressen van verzoeken.</li>
   <li><strong>Modal Labs, Inc.</strong> (Verenigde Staten): rekenwerk op afstand voor het aangeleerde radiomodel en de planner (verbindingsgeschiedenis met sleutels van nodes, posities, straatverbindingen uit wardriving) en 3D-reconstructie van scans (vervaagde kopieën en posities).</li>

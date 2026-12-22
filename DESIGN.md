@@ -98,6 +98,24 @@ La Belgique est la figure : elle se pose en plaque claire sur la page, sous son 
 
 Une vue tient dans `views/<vue>/` et se compose de ces pièces ; une couleur, une ombre ou une durée qui n'existe pas dans les jetons n'a pas sa place dans une vue.
 
+### Merle
+
+Merle est l'assistant : un merle noir au bec jaune, le noir et le jaune de la marque. Sa tête est la dalle noire du logo, l'anneau de l'œil et le bec sont des aplats du jaune. Le dessin est toujours doublé par un mot à côté de lui ; il n'annonce jamais rien seul.
+
+| État | Dessin | Mouvement |
+| --- | --- | --- |
+| Au repos | œil ouvert, bec fermé | aucun |
+| Cherche | anneau de l'œil ouvert, pupille vers le haut | l'anneau tourne, un tour en 1,6 s |
+| Répond | bec entrouvert | le bec s'ouvre et se ferme en 0,5 s |
+| Une personne suit la demande | œil fermé, pastille jaune avec une silhouette | aucun |
+| Indisponible | œil fermé, tout en gris | aucun |
+
+Ces deux mouvements portent une donnée (une réponse est en route) et s'arrêtent avec elle. Avec la réduction des animations, les mêmes dessins restent immobiles.
+
+La bulle (`views/merle/Bubble.tsx`) est un bouton de 52 px au coin de chaque vue, sauf « Demander à Merle » qui dessine la même conversation en pleine page. Elle ne s'ouvre jamais seule, se masque depuis son menu et revient par celui du site. Tant qu'elle est là, elle pose `--bubble` sur la page : la légende et le crédit de la carte, le pied des pages et la barre de message lui laissent la place. Sans assistant, elle porte une bouée et ouvre le formulaire : le visage de Merle n'apparaît jamais là où il ne répond pas, et le formulaire s'intitule « Aide », pas « Merle ». Dans une demande déjà envoyée, il a l'œil fermé et porte la pastille. Sur ordinateur, le panneau prend la place de la bulle, au coin de la page, qui reste utilisable ; sur téléphone il prend tout l'écran et suit le clavier.
+
+Une personne se reconnaît d'un coup d'œil : plaque à filet d'encre, silhouette sur le jaune, « Écrit par une personne ». Merle n'a ni plaque ni pastille. « Parler à une personne » reste sous le champ dans tous les états. Rien ne part vers une personne sans la plaque « Ce qui sera envoyé », dessinée à partir de l'objet même qui part.
+
 ## Les pages à côté du tableau de bord
 
 API, vie privée, installateur du T-Deck, idées et bugs, « Mon nœud », répéteur, état du réseau, calculateurs, classements, scan de rue et page introuvable sont une seule famille, écrite en Python et sans React. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.

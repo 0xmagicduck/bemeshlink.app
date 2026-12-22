@@ -23,7 +23,7 @@
     <li><a href="#feedback">Idées et bugs</a></li>
     <li><a href="#scan">Scan de rue</a></li>
     <li><a href="#bbs">BBS</a></li>
-{{assistant_toc}}    <li><a href="#recipients">Prestataires et transferts</a></li>
+{{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Prestataires et transferts</a></li>
     <li><a href="#hosting">Hébergement et sauvegardes</a></li>
     <li><a href="#rights">Vos droits</a></li>
     <li><a href="#legal">Mentions légales</a></li>
@@ -75,11 +75,11 @@
   <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code> et l'état des vues : vos choix d'affichage ;</li>
   <li><code>mi-heard</code> : la clé que vous avez cherchée dans « Suis-je entendu ? » ;</li>
   <li><code>mi-alerts:…</code> : alertes activées et répéteurs suivis ;</li>
-  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code> : mesures de wardriving en attente d'envoi et réglages ;</li>
+{{assistant_storage}}{{support_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code> : mesures de wardriving en attente d'envoi et réglages ;</li>
   <li><code>fb-name</code>, <code>fb-owner</code> : nom affiché et accès propriétaire du tableau d'idées ;</li>
   <li>le cache du service worker, qui garde les fichiers publics du site pour l'usage hors ligne.</li>
 </ul>
-<p>Rien de tout cela ne quitte votre appareil, sauf les mesures de wardriving au moment où elles sont envoyées. Pour tout effacer, supprimez les données du site dans votre navigateur. Cloudflare, qui transporte le trafic, ajoute aux pages un script de détection des robots : il s'exécute dans votre navigateur, y lit des signaux techniques et peut déposer les cookies de sécurité <code>__cf_bm</code> et <code>cf_clearance</code>. Son seul but est de protéger le service contre les abus et les robots, ce qui est strictement nécessaire et ne demande pas de consentement ; voir la <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">politique de cookies de Cloudflare</a> (en anglais).</p>
+<p>Rien de tout cela ne quitte votre appareil, sauf les mesures de wardriving au moment où elles sont envoyées et ce que vous envoyez vous-même au site. Pour tout effacer, supprimez les données du site dans votre navigateur. Cloudflare, qui transporte le trafic, ajoute aux pages un script de détection des robots : il s'exécute dans votre navigateur, y lit des signaux techniques et peut déposer les cookies de sécurité <code>__cf_bm</code> et <code>cf_clearance</code>. Son seul but est de protéger le service contre les abus et les robots, ce qui est strictement nécessaire et ne demande pas de consentement ; voir la <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">politique de cookies de Cloudflare</a> (en anglais).</p>
 
 <h2 id="app">Application Android BeMeshLink</h2>
 <p>L'application montre l'état du réseau à partir des données publiques de bemeshlink.app et, si vous avez une radio compagnon MeshCore, permet d'envoyer et de recevoir des messages par cette radio. Pas de compte, pas de publicité, pas de mesure d'audience, pas de rapport de plantage, pas de traceur.</p>
@@ -134,7 +134,7 @@
 <h2 id="bbs">BBS</h2>
 <p>Le BBS (<code>bbs.bemeshlink.app</code>) publie sur le web et par radio les messages qu'on lui envoie par radio, après une confirmation qui prévient que le texte devient public. L'expéditeur est gardé sous la forme des 12 premiers caractères de sa clé publique et n'est jamais affiché. Messages : jusqu'à leur suppression par l'administrateur ; brouillons : 1 heure ; empreintes anti-doublon : 14 jours ; sauvegardes : les 14 dernières. Les journaux ne contiennent ni texte, ni clé, ni adresse IP. Le seul cookie (<code>__Host-bbs</code>) sert à la connexion de l'administrateur. Base légale : consentement (art. 6.1.a RGPD), donné par la confirmation.</p>
 
-{{assistant}}<h2 id="recipients">Prestataires et transferts hors de l'Union européenne</h2>
+{{assistant}}{{support}}<h2 id="recipients">Prestataires et transferts hors de l'Union européenne</h2>
 <ul>
   <li><strong>Cloudflare, Inc.</strong> (États-Unis) : achemine tout le trafic du site, de l'API, de l'application, du serveur MQTT et du stockage des photos par un tunnel, et y termine le chiffrement HTTPS. Il voit donc les adresses IP et les adresses complètes des requêtes.</li>
   <li><strong>Modal Labs, Inc.</strong> (États-Unis) : calcul à distance du modèle radio appris et du planificateur (historique des liaisons avec les clés des nœuds, positions, liaisons de rue issues du wardriving) et reconstruction 3D des scans (copies floutées et positions).</li>

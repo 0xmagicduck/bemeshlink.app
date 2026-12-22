@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { slideFrom } from "@/design/motion";
 import { Bell, BellRing, Share2 } from "lucide-react";
-import { REPORT, useSections } from "@/lib/page";
+import { HAS_ASK, MERLE, REPORT, useSections } from "@/lib/page";
 import { SectionsNote } from "@/design/SectionsNote";
 import { LoadFailed } from "@/design/LoadFailed";
 import { FAILED, type Failed } from "@/lib/lazy";
@@ -26,6 +26,7 @@ import { DataTable, type Column } from "@/design/DataTable";
 import { LineChart } from "@/design/charts";
 import { Note } from "@/design/States";
 import { useAtlas } from "@/views/map/Atlas";
+import { askAbout } from "@/views/merle/Bubble";
 import { BemeshCheck, bemeshOf } from "./bemesh";
 import { History, useHistory } from "./History";
 
@@ -177,7 +178,7 @@ function Measure({ label, children }: { label: string; children: ReactNode }) {
 const LINK = "inline-flex min-h-8 items-center underline decoration-ink/30 underline-offset-2 hover:decoration-ink max-lg:min-h-11";
 
 function Record({ n, report }: { n: Repeater; report: Report }) {
-  const { mode } = useRoute();
+  const { mode, leaveNode } = useRoute();
   const expert = mode === "expert";
   const sections = useSections();
   const [file, retry] = useHistory();
@@ -205,7 +206,8 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
         <p className="mt-2 text-base">{relayStory(n, now)}</p>
         {tags.length > 0 && <ul className="mt-2 grid gap-1 text-ink-2">{tags.map(([label, title]) => <li key={label}><b className="font-semibold text-ink">{label}</b> · {title}</li>)}</ul>}
         {out && <Outage n={n} incident={incident} now={now} todo={todo} />}
-        <div className="mt-4 flex flex-wrap items-center gap-3">{n.status !== "retired" && <Watch pk={pk} out={out} />}<Share n={n} /></div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">{n.status !== "retired" && <Watch pk={pk} out={out} />}<Share n={n} />
+          {HAS_ASK && <Button size="touch" onClick={() => { leaveNode(); askAbout(pk); }}>{tr`Ask ${MERLE} about this repeater`}</Button>}</div>
         {!!n.articulation && !out && (
           <Note className="mt-5" tone="warning">
             <h3 className="font-semibold">{tr("The mesh depends on it")}</h3>

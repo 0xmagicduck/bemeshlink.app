@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests import nokey  # noqa: F401
 from meshinsight import wardrive as WD
 from meshinsight.api import Snapshot, openapi, serve
 from meshinsight.coverage import Reach

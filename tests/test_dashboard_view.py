@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import nokey  # noqa: F401
 from meshinsight.render import FIRST_SECTIONS, KEY, SECTION_TRIM, SHOWN, UNREAD, WEB, dashboard_view, pack, render, split_view
 from tests.test_i18n import dashboard_sources
 

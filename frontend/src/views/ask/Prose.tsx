@@ -7,7 +7,7 @@ import { tr } from "@/lib/i18n";
 import { useRoute } from "@/app/route";
 import { StatusMark } from "@/design/StatusMark";
 
-const byRef = (ref: string) => { const found = REPORT.nodes.filter((n) => n.pk.startsWith(ref)); return found.length === 1 ? found[0] : undefined; };
+export const byRef = (ref: string) => { const found = REPORT.nodes.filter((n) => n.pk.startsWith(ref)); return found.length === 1 ? found[0] : undefined; };
 
 export function Relay({ id }: { id: string }) {
   const { openNode } = useRoute();
@@ -23,7 +23,7 @@ export function Relay({ id }: { id: string }) {
 
 function inline(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[\[[0-9a-f]{6,64}\]\])/).map((part, i) => {
-    if (i % 2 === 0) return part.replace(/\*\*/g, "");
+    if (i % 2 === 0) return part.replace(/\*\*/g, "").replace(/ (?=[:;!?»])/g, "\u00a0");      // French: no line begins with a colon
     if (part[0] === "*") return <strong key={i} className="font-semibold">{inline(part.slice(2, -2))}</strong>;
     if (part[0] === "`") return <code key={i} className="rounded-sm bg-surface-2 px-1 text-[0.92em] font-key">{part.slice(1, -1)}</code>;
     return <Relay key={i} id={part.slice(2, -2)} />;

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import nokey  # noqa: F401
 from meshinsight import summary as SUM
 from meshinsight.analysis import Analyzer
 from meshinsight.render import render

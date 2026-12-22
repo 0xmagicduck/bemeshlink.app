@@ -180,10 +180,11 @@ def cmd_analyze(args, cfg):
         view = dashboard_view(report)
         for name, slim in (("dashboard.v2.json", pack(view)), ("dashboard.json", view)):
             (stage / name).write_text(json.dumps(slim, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-        ask = bool(cfg["assistant"].get("enabled"))
-        render(report, stage / "index.html", ask=ask)
-        render(report, stage / "index.nl.html", lang="nl", ask=ask)
-        render(report, stage / "index.en.html", lang="en", ask=ask)
+        from . import assistant, support
+        ask, human = assistant.active(cfg), support.active(cfg)
+        render(report, stage / "index.html", ask=ask, support=human)
+        render(report, stage / "index.nl.html", lang="nl", ask=ask, support=human)
+        render(report, stage / "index.en.html", lang="en", ask=ask, support=human)
         for lang, page in API_PAGES.items():
             (stage / page).write_text(render_api(lang, origin, brand), encoding="utf-8")
         (stage / "404.html").write_text(render_404(brand), encoding="utf-8")
@@ -504,7 +505,7 @@ def cmd_import(args, cfg):
 def _node_databases(args) -> dict:
     """Every database that can hold something about a node, beside the packet store unless told otherwise."""
     beside = lambda name, given: given or Path(args.db).with_name(name)
-    return {"states": args.state_db or [], "assistant": beside("assistant.db", None), "push": beside("push.db", args.push_db),
+    return {"states": args.state_db or [], "assistant": beside("assistant.db", None), "support": beside("support.db", None), "push": beside("push.db", args.push_db),
             "wardrive": beside("wardrive.db", args.wardrive_db), "private": beside("private.db", args.private_db)}
 
 
@@ -552,7 +553,7 @@ def cmd_node(args, cfg):
         out = {"key": key, "action": action, "applied": apply, "hidden": key in listed}
         if erasing:
             out["rows"] = privacy.erase(key, args.db, places["states"], places["push"], places["wardrive"],
-                                        places["private"], places["assistant"], apply=apply)
+                                        places["private"], places["assistant"], places["support"], apply=apply)
             if apply:
                 with closing(privacy.connect(args.db)) as conn, conn:
                     privacy.finish(conn, key, time.time())
@@ -679,20 +680,30 @@ def cmd_api(args, cfg):
             mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand, (args.public_origin or "").rstrip("/"))
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Node self-service disabled: {exc}", file=sys.stderr)
+    support = None
+    if args.support_db:
+        from .support import from_config as support_from_config
+        try:
+            support = support_from_config(snapshot, args.support_db, cfg, push)
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Support disabled: {exc}", file=sys.stderr)
     assistant = None
     if args.assistant_db:
         from .assistant.service import from_config as assistant_from_config
         try:
-            assistant = assistant_from_config(snapshot, args.assistant_db, cfg)
+            assistant = assistant_from_config(snapshot, args.assistant_db, cfg, support.store.answers() if support else (), human=support is not None)
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Assistant disabled: {exc}", file=sys.stderr)
+    if support is not None:
+        support.assistant = assistant
     if (compute or community) and args.host not in ("127.0.0.1", "::1"):
         sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
-              feedback=feedback, mynode=mynode, assistant=assistant, jobs=[part.housekeeping for part in (wardrive, feedback) if part])
+              feedback=feedback, mynode=mynode, assistant=assistant, support=support,
+              jobs=[part.housekeeping for part in (wardrive, feedback, support) if part])
     except KeyboardInterrupt:
         pass
 
@@ -1000,8 +1011,10 @@ def main(argv=None):
                    "MESHINSIGHT_SCAN_SECRET): sessions and queue in this database")
     p.add_argument("--feedback-db", type=Path, help="public board of ideas and bugs (/idees, /ideas) in this database; "
                    "the owner's token is BEMESH_FEEDBACK_ADMIN_TOKEN, else BEMESH_COMPUTE_ADMIN_SECRET")
-    p.add_argument("--assistant-db", type=Path, help="answer questions with Claude (assistant.enabled, key in ANTHROPIC_API_KEY or "
-                   "/etc/brumesh/anthropic.key): budget and usage totals in this database")
+    p.add_argument("--assistant-db", type=Path, help="answer questions with Claude (key in /etc/brumesh/anthropic.key or the file named by "
+                   "MESHINSIGHT_ANTHROPIC_KEY_FILE; silent without one), budget and totals in this database")
+    p.add_argument("--support-db", type=Path, help="requests to a person, answered in /admin, in this database; needs the control room "
+                   "(BEMESH_COMPUTE_ENABLED, BEMESH_COMPUTE_ADMIN_SECRET)")
     p.add_argument("--region-code", choices=sorted(REGIONS), help="regional instance: the region scans are checked against")
     p.add_argument("--scan-admin", action="store_true", help="also serve the private viewer of the walks "
                    "(scan-viewer.html, token in MESHINSIGHT_SCAN_ADMIN_TOKEN)")

@@ -4,13 +4,13 @@ import { vi } from "vitest";
 import { RouteProvider, parseHash } from "@/app/route";
 import { Shell } from "@/app/Shell";
 import { REPORT } from "@/lib/page";
-import type { Report } from "@/lib/report";
+import { indexReport, type Report } from "@/lib/report";
 import { SHELL } from "@/test/shell";
 import { AiNote } from "./AiNote";
 import { Ask } from "./Ask";
 import { events, reset, send } from "./session";
 
-vi.mock("@/lib/page", async (original) => ({ ...await original<object>(), HAS_ASK: true }));
+vi.mock("@/lib/page", async (original) => ({ ...await original<object>(), HAS_ASK: true, MERLE: "Merle" }));
 
 const PK = "845452b9" + "0".repeat(56);
 const sse = (...list: [string, object][]) => list.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
@@ -28,7 +28,9 @@ const asked = (call: any) => JSON.parse(call[1].body);
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   history.replaceState(null, "", "#ask");
+  REPORT.summary = { problems: [{ severity: "critical", nodes: [PK] }] };
   REPORT.nodes = [{ pk: PK, name: "<b>BE-LGE</b>", status: "down" }] as unknown as Report["nodes"];
+  indexReport(REPORT);
 });
 afterEach(() => { act(reset); vi.unstubAllGlobals(); });
 
@@ -75,10 +77,9 @@ test("the next question carries the answered ones only; a new conversation forge
   await lost.end();
   expect(screen.getAllByText("The connection was lost. Try again.").length).toBeGreaterThan(0);
   const third = server();
-  expect(screen.getByRole("textbox")).toHaveValue("Sure?");      // not to be typed again
-  await userEvent.type(screen.getByRole("textbox"), " Again{Enter}");
-  expect(asked(third.fetch.mock.calls[0]).history).toHaveLength(2);
-  await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));      // not to be typed again
+  expect(asked(third.fetch.mock.calls[0])).toMatchObject({ question: "Sure?", history: [{}, {}] });
+  await userEvent.click(screen.getByRole("button", { name: "Clear the conversation" }));
   expect(screen.queryByText("None.")).toBeNull();
   await third.write(sse(["text", { t: "late" }]));
   expect(screen.queryByText("late")).toBeNull();
@@ -115,7 +116,7 @@ test("Ask is in both navigations and in the search, and nowhere without the assi
   document.documentElement.dataset.mode = "simple";
   render(<RouteProvider><Shell shell={SHELL}><p>view</p></Shell></RouteProvider>);
   const nav = screen.getByRole("navigation", { name: "Dashboard views" });
-  expect(within(nav).getAllByRole("link", { name: "Ask" }).length).toBeGreaterThan(0);
+  expect(within(nav).getAllByRole("link", { name: /Ask/ }).length).toBeGreaterThan(0);
   await userEvent.keyboard("{Control>}k{/Control}");
   await userEvent.type(screen.getByRole("combobox", { name: "Search" }), "why is it slow");
   await userEvent.click(screen.getByRole("option", { name: /Ask: why is it slow/ }));

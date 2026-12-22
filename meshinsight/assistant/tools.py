@@ -60,9 +60,18 @@ TOOLS = [
     _tool("search_docs", "Search the site's own documents: method and model, glossary, how to join and radio settings, API, privacy policy, "
           "changelog. Use it for 'how does it work', 'what does X mean', 'how do I join'. Never for the current state of the network.",
           query={"type": "string", "description": "What to look for, in the user's language"}),
+    _tool("offer_human", "Show the visitor a form, filled with your draft, to send a request to the people who run the site. Sends nothing by itself. "
+          "Use it when the visitor asks for a person, when the tools did not settle a question about the network or the site, or when only the owner can act.",
+          category={"type": "string", "enum": ["help", "data", "privacy", "account", "security", "other"],
+                    "description": "help = using the site or a radio; data = wrong or missing data about the network; privacy = personal data or legal "
+                                   "request; account = volunteer machine, upload key or access; security = a vulnerability or abuse"},
+          summary={"type": "string", "description": "The request in the visitor's own voice (first person) and language, two to four sentences: what they "
+                                                    "want, what was already tried. Only facts of this conversation, no personal data they did not write"}),
 ]
 # a status line per tool, shown while it runs (frontend/src/views/ask translates the keys)
 NAMES = tuple(tool["name"] for tool in TOOLS)
+CATEGORIES = tuple(TOOLS[-1]["input_schema"]["properties"]["category"]["enum"])       # of a support request
+MAX_SUMMARY = 1000
 
 
 def printable(text, instead=""):
@@ -138,14 +147,15 @@ def pace(node, window):
 
 
 class Tools:
-    """The tools over one report. ``sources`` collects the links the page shows under the answer."""
+    """The tools over one report. ``sources`` collects the links the page shows under the answer, ``handoff`` the request
+    drafted for a person; ``human``: somebody can answer it on this server."""
 
-    def __init__(self, snapshot, docs=None, lang="en"):
+    def __init__(self, snapshot, docs=None, lang="en", human=False):
         self.snapshot, self.docs, self.lang = snapshot, docs, lang
         self.report = snapshot.read()
         self.nodes = {n["pk"]: n for n in self.report.get("nodes") or ()}
         self.window = self.report["meta"].get("window_h") or 24
-        self.sources = []
+        self.sources, self.shown, self.handoff, self.human = [], {}, None, human
 
     # --- naming ---
 
@@ -182,6 +192,15 @@ class Tools:
     def cite(self, href, label):
         if {"href": href, "label": label} not in self.sources:
             self.sources.append({"href": href, "label": label})
+
+    def actions(self):
+        """The buttons the page may draw under the answer, at most three: only from what the tools really read."""
+        out = []
+        if (self.handoff or {}).get("category") == "privacy":
+            own = ((self.report["meta"].get("region") or {}).get("node_page")) is True
+            out += [{"do": "node"}] * own + [{"do": "privacy"}]
+        kinds = ("relay", "map", "watch") if len(self.shown) == 1 else ("relay",)
+        return (out + [{"do": kind, "ref": ref} for ref in self.shown for kind in kinds])[:3]
 
     # --- running ---
 
@@ -310,6 +329,8 @@ class Tools:
             since = lambda i: i.get("last") or i["start"]       # an outage counts from the last sign of life
             out["recent_outages"] = [{"started_h_ago": self._ago(since(i)), "lasted_h": _num(((i.get("end") or now) - since(i)) / 3600), "over": bool(i.get("end"))}
                                      for i in (record.get("incidents") or ())[-6:]]
+        if n.get("type") == "repeater":
+            self.shown[self.ref(pk)] = True
         return out
 
     def do_weak_points(self, kind, area):
@@ -390,6 +411,15 @@ class Tools:
                 "availability_7d_pct": _num(100 * up["mean_up7"]) if up.get("mean_up7") is not None else None,
                 **({"left_out_heard_too_rarely": up["too_rare"]} if up.get("too_rare") else {}), "outages_7d": up.get("incidents_7d"),
                 "hours_between_failures": up.get("mtbf_h"), "hours_to_recover": up.get("mttr_h")}
+
+    def do_offer_human(self, category, summary):
+        if not self.human:
+            raise ValueError("no form on this server: give the contact address of the privacy page")
+        summary = printable(str(summary)).strip()[:MAX_SUMMARY]
+        if category not in CATEGORIES or not summary:
+            raise ValueError("a known category and a summary are needed")
+        self.handoff = {"category": category, "summary": summary}
+        return {"form": "shown below your answer", "sent": False}
 
     def do_search_docs(self, query):
         if self.docs is None:

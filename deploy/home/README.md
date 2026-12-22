@@ -107,7 +107,11 @@ Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l�
 
 ## Assistant
 
-Écrivez la clé Anthropic dans `~/.local/share/brumesh-home/anthropic.key` (lisible par l’UID 10001), mettez `"assistant": {"enabled": true}` dans `config.json`, puis redémarrez l’origine. Coûts, limites et arrêt : [docs/assistant.md](../../docs/assistant.md).
+Écrivez la clé Anthropic dans `~/.local/share/brumesh-home/anthropic.key` (lisible par l’UID 10001), puis redémarrez l’origine : Merle est allumé par défaut et n’attend que ce fichier. Pour le refuser, `"assistant": {"enabled": false}` dans `config.json`. Coûts, limites et arrêt : [docs/assistant.md](../../docs/assistant.md).
+
+## Demandes des visiteurs
+
+Rien à régler : là où `/admin` est configuré, les visiteurs peuvent écrire à une personne et vous répondez dans `/admin`. Les demandes sont dans le schéma `support` de PostgreSQL, sauvegardé avec le reste. Fonctionnement et arrêt : [docs/support.md](../../docs/support.md).
 
 ## Stockage
 

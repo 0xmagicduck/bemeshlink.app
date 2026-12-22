@@ -1,6 +1,6 @@
-"""Questions about the network answered by Claude (Anthropic API), and short AI briefs of its state.
+"""Merle: questions about the network answered by Claude (Anthropic API), and short AI briefs of its state.
 
-Off unless ``assistant.enabled`` is set and an API key is found on the host. Facts come from read-only
+On by default, and silent until an API key is found on the host. Facts come from read-only
 tools over the published snapshot (tools.py), explanations from a search in the site's own documents
 (docs.py), and every request first passes the budget kept in the database (store.py). docs/assistant.md
 is the owner's guide. The ``anthropic`` and ``fastembed`` packages are the optional extra "assistant":
@@ -9,14 +9,17 @@ nothing here imports them at module level.
 from __future__ import annotations
 
 import os
+from importlib.util import find_spec
 from pathlib import Path
 
+NAME = "Merle"          # of the assistant, wherever the page writes it
 KEY_FILE = "/etc/brumesh/anthropic.key"
 LANGS = {"fr": "French", "nl": "Dutch", "en": "English"}
 
 # config.json, section "assistant"
 DEFAULTS = {
-    "enabled": False,
+    "enabled": True,
+    "explicit": False,             # config.load_config: whether the file itself says "enabled": true
     "model": "opus-latest",        # newest Opus of the Models API; an exact id ("claude-opus-5-5") pins one
     "effort": "low",               # thinking effort for questions
     "insights_effort": "medium",
@@ -50,10 +53,11 @@ def settings(cfg):
     return conf
 
 
-def api_key():
-    """The key from the environment or a file on the host, never from the configuration."""
+def api_key(conf):
+    """The key from the host, never from the configuration. The dedicated file always counts; the generic variable of
+    the environment, which a developer or a volunteer may have for something else, only when the file asks for it."""
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-    if key:
+    if key and conf["explicit"] is True:
         return key
     try:
         return Path(os.environ.get("MESHINSIGHT_ANTHROPIC_KEY_FILE") or KEY_FILE).read_text(encoding="utf-8").strip() or None
@@ -61,11 +65,24 @@ def api_key():
         return None
 
 
-def client(key=None):
+def installed():
+    return find_spec("anthropic") is not None
+
+
+def active(cfg):
+    """Whether Merle really answers on this server: what the page, the privacy pages and the jobs go by."""
+    try:
+        conf = settings(cfg)
+    except ValueError:      # the service refuses it too, and says why
+        return False
+    return conf["enabled"] is True and installed() and bool(api_key(conf))
+
+
+def client(conf):
     """The official client; ValueError when the extra or the key is missing."""
-    key = key or api_key()
+    key = api_key(conf)
     if not key:
-        raise ValueError(f"no Anthropic API key (ANTHROPIC_API_KEY or {KEY_FILE})")
+        raise ValueError(f'no Anthropic API key ({KEY_FILE}; ANTHROPIC_API_KEY counts only with "enabled": true in the configuration file)')
     try:
         import anthropic
     except ImportError:

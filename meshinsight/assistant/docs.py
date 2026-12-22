@@ -1,4 +1,5 @@
-"""Search in the site's own documents: method, glossary, join and settings, API, privacy, README, changelog.
+"""Search in the site's own documents: method, glossary, how-tos, join and settings, API, privacy, README, changelog, and
+the answers the owner wrote to visitors and approved (support.py).
 
 Hybrid of BM25 (pure Python, always there) and embedding similarity (the optional fastembed runtime, a small
 multilingual model run on this machine), merged by reciprocal rank. The texts ship with the code, so only
@@ -99,6 +100,9 @@ def corpus(cfg=None):
         return (WEB / name).read_text(encoding="utf-8")
     out = _html("method", read("method.fr.html"), "#method", ("fr",)) + _html("method", read("method.en.html"), "#method", ("en", "nl"))
     pages = json.loads(Path(__file__).with_name("pages.json").read_text(encoding="utf-8"))
+    from ..support import active as support_active
+    cfg = cfg or DEFAULT_CONFIG
+    served = {None: True, "node": cfg["privacy"]["self_service"] is True, "support": support_active(cfg)}
     for lang in LANGUAGES:
         words = {} if lang == "en" else json.loads(read(f"{lang}.json"))
         def tr(text, words=words):
@@ -109,7 +113,10 @@ def corpus(cfg=None):
             out += _chunks("join", tr(title), " ".join(map(tr, texts)), "#join", (lang,))
         out += _chunks("join", tr("Radio settings used in the region"), f"{pages['radio']}.", "#join", (lang,))
         out += _chunks("join", tr("#BEmesh repeater settings"), " · ".join(pages["commands"]), "#join", (lang,))
-        values = privacy_values(lang, cfg or DEFAULT_CONFIG)
+        for page in pages["support"]:
+            if served[page.get("if")]:
+                out += _chunks("howto", *page[lang], (lang,))
+        values = privacy_values(lang, cfg)
         out += _html("privacy", re.sub(r"\{\{(\w+)\}\}", lambda m, values=values: values[m[1]], read(f"privacy.{lang}.html")), PRIVACY_PAGES[lang], (lang,))
     from ..api import openapi
     french = json.loads(read("api.fr.json"))
@@ -118,6 +125,11 @@ def corpus(cfg=None):
         out += _chunks("api", f"GET {path}", french.get(title, title), "api.html", ("fr",))
         out += _chunks("api", f"GET {path}", title, "api.en.html", ("en", "nl"))
     return out + _markdown("readme", ROOT / "README.md") + _markdown("changelog", ROOT / "CHANGELOG.md")
+
+
+def answer_chunks(rows):
+    """The known answers of support.py. Without a link, and found from the three languages."""
+    return [chunk for row in rows for chunk in _chunks("answer", row["question"], row["answer"], "", ALL)]
 
 
 STOP = set("a au aux avec ce ces dans de des du elle en est et il je la le les leur mais me mon ne nous on ou par pas pour qu que qui sa se "
@@ -151,8 +163,8 @@ class Embedder:
 
 
 class Docs:
-    def __init__(self, chunks=None, cfg=None):
-        self.chunks = corpus(cfg) if chunks is None else chunks
+    def __init__(self, chunks=None, cfg=None, answers=()):
+        self.chunks = corpus(cfg) + answer_chunks(answers) if chunks is None else chunks
         counts = [Counter(words(c["title"] + " " + c["title"] + " " + c["text"])) for c in self.chunks]
         self.lengths = [sum(c.values()) for c in counts]
         self.mean = sum(self.lengths) / max(1, len(counts))

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import nokey  # noqa: F401
 from meshinsight.analysis import Analyzer
 from meshinsight.config import DEFAULT_CONFIG
 from meshinsight.store import Store

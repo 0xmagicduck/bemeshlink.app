@@ -491,6 +491,10 @@ function renderVerdict(serviceRows, fleet, data) {
     if (level === "ok") level = "warn";
     issues.push(plural(broken, "tâche en échec ou en quarantaine", "tâches en échec ou en quarantaine"));
   }
+  if (globalThis.supportWaiting) {      // set by support-admin.js
+    if (level === "ok") level = "warn";
+    issues.push(plural(supportWaiting, "demande attend une réponse", "demandes attendent une réponse"));
+  }
   $("#verdict").dataset.level = level;
   $("#verdict-title").textContent = level === "ok" ? "Tout fonctionne."
     : issues.length === 1 ? "Un point demande votre attention :" : issues.length + " points demandent votre attention :";

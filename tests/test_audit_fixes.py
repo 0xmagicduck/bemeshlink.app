@@ -18,6 +18,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
+from tests import nokey  # noqa: F401
 from meshinsight import radio as RM
 from meshinsight import summary as SUM
 from meshinsight.analysis import Analyzer, persist

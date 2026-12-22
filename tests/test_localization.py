@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from meshinsight import coverage as COV, packets
 from meshinsight.analysis import Analyzer
 from meshinsight.config import load_config

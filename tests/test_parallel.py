@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from meshinsight import accel, coverage, planner
 from meshinsight.analysis import Analyzer
 from meshinsight.parallel import ordered_map, worker_count

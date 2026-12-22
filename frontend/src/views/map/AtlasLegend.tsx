@@ -35,7 +35,7 @@ export function AtlasLegend({ report, state, ripples, codes = null }: { report: 
         ))}
       </ul>
       <div role="group" aria-label={tr("Map key")} data-atlas-cover
-        className="absolute right-3 bottom-[calc(var(--atlas-foot,0px)+2rem)] z-[2] max-w-[17rem] rounded border border-[var(--rule-2)] bg-[var(--paper)] px-3 py-2 text-xs max-lg:hidden">
+        className="absolute right-3 bottom-[calc(var(--atlas-foot,0px)+max(2rem,var(--bubble,0px)+1rem))] z-[2] max-w-[17rem] rounded border border-[var(--rule-2)] bg-[var(--paper)] px-3 py-2 text-xs max-lg:hidden">
         <ul>
           {statuses.map((s) => (
             <li key={s} className="flex min-h-5 items-center gap-2">

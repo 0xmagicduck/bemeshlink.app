@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .api import INCIDENTS_FEED, MCP_PATH, PREFIX, openapi
+from .assistant import NAME as MERLE, active as assistant_active
 from .belgium import PORTAL
 from .config import DEFAULT_CONFIG, enabled_sources, local_broker, source_label
 
@@ -291,7 +292,7 @@ def _shell_links(region_meta, lang):
     return links
 
 
-def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False):
+def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, support: bool = False):
     french = lang == "fr"
     dutch = lang == "nl"
     messages = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
@@ -335,7 +336,8 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False):
         "generatedIso": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "window": f"{m['window_h']:g}",
         "sources": sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang],
         "compute": str(m.get("compute_s", "")),
-        **({"ask": True} if ask else {}),    # the assistant (assistant/) answers on this server: show its view
+        **({"ask": MERLE} if ask else {}),           # the assistant (assistant/) answers on this server: its name shows its view
+        **({"support": True} if support else {}),    # a person answers (support.py): show the form
     }
     first, late = split_view(pack(dashboard_view(report)))
     assets = {
@@ -702,7 +704,7 @@ def privacy_values(lang, cfg):
     def days(value):   # None: no purge; 0 really deletes at once (Store.prune, scanwork)
         return html.escape(FOREVER[lang] if value is None else DAYS[lang].format(f"{value:g}"))
 
-    values = _assistant_notice(lang, cfg)
+    values = _optional_notices(lang, cfg)
     legal = cfg.get("legal") or {}
     for key in DEFAULT_LEGAL:
         value = legal.get(key)
@@ -717,7 +719,8 @@ def privacy_values(lang, cfg):
         else:
             values[key] = html.escape(str(value))
     how = NODE_HOW[{**DEFAULT_CONFIG["privacy"], **(cfg.get("privacy") or {})}["self_service"] is True][lang]
-    values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg))
+    values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg),
+                  support=values["support"].replace("{{email}}", values["email"]))
     scan = {**SCAN, **(cfg.get("street_scan") or {})}
     retention = cfg.get("retention_days")
     limits = [v for v in (retention, cfg.get("ciphertext_days")) if v is not None]
@@ -738,13 +741,20 @@ def privacy_values(lang, cfg):
     return values
 
 
-def _assistant_notice(lang, cfg):
-    """The parts of the privacy page about the assistant (web/privacy-assistant.json): empty while it is off."""
-    keys = ("assistant_toc", "assistant", "assistant_recipient")
-    if not (cfg.get("assistant") or {}).get("enabled"):
-        return dict.fromkeys(keys, "")
-    texts = json.loads((WEB / "privacy-assistant.json").read_text(encoding="utf-8"))[lang]
-    return {key: texts[key] for key in keys}
+def _optional_notices(lang, cfg):
+    """The parts of the privacy page about the assistant and the requests to a person (web/privacy-assistant.json,
+    web/privacy-support.json): empty while each is not really in service here."""
+    from .support import active as support_active, settings as support_settings
+    out, ask, human = {}, assistant_active(cfg), support_active(cfg)
+    for name, shown in (("assistant", ask), ("support", human)):
+        texts = json.loads((WEB / f"privacy-{name}.json").read_text(encoding="utf-8"))[lang]
+        out |= {key: text if shown else "" for key, text in texts.items()}
+    if human:
+        days = DAYS[lang].format(f"{support_settings(cfg)['retention_days']:g}")
+        out["support"] = out["support"].replace("{days}", days).replace("{draft}", out["support_draft"] if ask else "")
+    if ask:
+        out["assistant"] = out["assistant"].replace("{draft}", out["assistant_draft"] if human else "")
+    return out
 
 
 PRIVACY_LEAD = {"fr": "Ce que BeMeshLink reçoit du réseau radio MeshCore, ce qu'il garde, combien de temps, et comment masquer ou effacer votre nœud.",

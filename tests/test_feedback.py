@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from meshinsight import api, feedback as FB
 from meshinsight.api import APIError
 from meshinsight.render import render_feedback

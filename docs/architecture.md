@@ -109,7 +109,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), badge SVG, aperçu social PNG (`/badge/<clé>.png`, `/badge/network.png`), flux Atom des pannes |
 | `preview.py` | L'aperçu social en 1200 × 630, dessiné avec la seule bibliothèque standard sur un fond préparé par `scripts/build_preview.py` |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
-| `assistant/` | Questions en langage courant (`POST /api/v1/ask`, vue « Demander ») et résumés par IA (`insights-ai.json`), éteints par défaut : outils sur le `Snapshot`, recherche dans la documentation, cache de prompt, budget. Voir [assistant.md](assistant.md) |
+| `assistant/` | Questions en langage courant (`POST /api/v1/ask`, Merle, vue « Demander à Merle ») et résumés par IA (`insights-ai.json`), allumés par défaut et muets sans clé : outils sur le `Snapshot`, recherche dans la documentation, cache de prompt, budget. Voir [assistant.md](assistant.md) |
+| `support.py` | Demandes à une personne (`/api/v1/support`), lues et répondues dans `/admin` (`web/support-admin.js`), base à part. Voir [support.md](support.md) |
 
 ### Données embarquées
 

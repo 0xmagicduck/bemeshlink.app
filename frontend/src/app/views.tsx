@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import type { ViewId } from "./route";
 import { tr } from "@/lib/i18n";
-import { HAS_ASK } from "@/lib/page";
+import { HAS_ASK, MERLE } from "@/lib/page";
 
 type View = { label: () => string; icon: LucideIcon };
 
@@ -36,7 +36,7 @@ export const VIEWS: Record<ViewId, View> = {
   repeaters: { label: () => tr("Repeaters"), icon: RadioTower },
   join: { label: () => tr("Join"), icon: UserPlus },
   heard: { label: () => tr("Am I heard?"), icon: Waypoints },
-  ask: { label: () => tr("Ask"), icon: MessageCircleQuestionMark },
+  ask: { label: () => tr`Ask ${MERLE}`, icon: MessageCircleQuestionMark },
   help: { label: () => tr("Help & method"), icon: LifeBuoy },
   wardrive: { label: () => tr("Wardriving"), icon: MapPin },
   packets: { label: () => tr("Packets"), icon: Package },
@@ -52,7 +52,7 @@ export const VIEWS: Record<ViewId, View> = {
 export const SIMPLE_NAV: { view: ViewId; label: () => string }[] = [
   { view: "overview", label: () => tr("Home") }, { view: "incidents", label: () => tr("Incidents") }, { view: "map", label: () => tr("Map") },
   { view: "repeaters", label: () => tr("Repeaters") }, { view: "regions", label: () => tr("Regions") }, { view: "heard", label: () => tr("Am I heard?") },
-  { view: "ask", label: () => tr("Ask") }, { view: "join", label: () => tr("Join") }, { view: "wardrive", label: () => tr("Measure") },
+  { view: "ask", label: () => tr`Ask ${MERLE}` }, { view: "join", label: () => tr("Join") }, { view: "wardrive", label: () => tr("Measure") },
   { view: "help", label: () => tr("Help") },
 ];
 /** Whether a view exists here: regions need a national report, questions a server that answers them. */
