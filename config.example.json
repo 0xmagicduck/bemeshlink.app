@@ -56,7 +56,8 @@
   "feedback": { "client_days": null, "vote_days": null },
   "compute": { "retention_days": null },
   "privacy": { "self_service": true, "erase_delay_days": 7, "erase_queue": false },
-  "assistant": { "enabled": false, "model": "opus-latest", "daily_usd": 3.0, "monthly_usd": 40.0 },
+  "assistant": { "model": "opus-latest", "daily_usd": 3.0, "monthly_usd": 40.0 },
+  "support": { "enabled": true, "retention_days": 90 },
   "legal": {
     "controller": null,
     "email": null,
