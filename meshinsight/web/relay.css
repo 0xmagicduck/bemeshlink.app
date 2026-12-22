@@ -3,8 +3,10 @@
 .rl-mark { flex: none; width: 20px; height: 20px; }
 .rl-good { color: var(--good); }
 .rl-warning { color: var(--warning); }
+.rl-serious { color: var(--serious); }
 .rl-critical { color: var(--critical); }
 .rl-idle { color: var(--idle); }
+.rl-retired { color: var(--retired); }
 .rl-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   border: 1px solid var(--ink); border-radius: var(--radius); background: var(--surface); }
 .rl-main .rl-figures { margin-top: 20px; }      /* privacy.css sets every dl of the page */

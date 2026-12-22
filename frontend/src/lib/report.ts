@@ -36,6 +36,50 @@ export interface Summary {
   [key: string]: unknown;
 }
 
+// ---- What the network suffered and where it gets stuck (incidents.py, areareach.py, history.py). Every section is
+// optional: a report published by an older version has none, and all but traffic arrive after the first paint (useSections).
+export type CauseCode = "observer" | "radio_settings" | "restart" | "neighbours" | "reboots" | "night" | "busy" | "flapping" | "unknown";
+export type ActionCode = "check_observer" | "check_radio" | "check_power" | "check_neighbours" | "check_battery" | "lower_traffic" | "check_power_antenna";
+/** `last`: the last sign of life; `start`: when the outage was declared, later. `cut` only while it lasts. */
+export interface Incident {
+  pk: string; area: string | null; last: number | null; start: number; end: number | null; status: Status; importance: number;
+  impact: { cut?: string[]; n_cut?: number; relays_24h_before: number | null };
+  cause: { code: CauseCode; evidence?: Record<string, unknown> };   // something seen at that moment, never a proof
+  action: ActionCode;
+}
+export interface IncidentsSection {
+  from: number;
+  counts: { open: number; open_followed: number; closed_7d: number; started_24h: number; ended_24h: number; listed: number };
+  items: Incident[];
+  groups: { area: string; from: number; to: number; nodes: string[]; n: number; chance: number }[];
+}
+export interface Bottlenecks {
+  legal_duty: number;
+  busy: { pk: string; duty_1h: number; duty_24h: number; share: number | null; single: boolean; high: boolean; action: "lower_traffic" }[];
+  single: { pk: string; cut: string[]; n_cut: number; action: "add_path" }[];
+  channel: { median: number | null; observers: { id: string; load: number }[]; measured_at: number;
+    areas: Record<string, { load: number | null; repeaters: number; peak: { hour: number; airtime_s: number; ratio: number } | null }> };
+  worst_hours: { t: number; airtime_s: number; ratio: number }[];
+  by_hour: (number | null)[];   // 24, local hours
+}
+/** 168 hours from t0, aligned with the `hours` strings of history.json; null: not known. */
+export interface WeekHours {
+  t0: number; packets: (number | null)[]; relays: (number | null)[]; airtime_s: (number | null)[]; out: (number | null)[]; known: number[]; started: number[];
+}
+/** traffic.heat[area], aligned with traffic.hours. `seen` near 0: nobody was listening. */
+export interface AreaHeat { relays: (number | null)[]; usual: (number | null)[]; seen: number[]; repeaters: number; few: boolean }
+export interface ReachCell { sent: number; heard: number; share: number | null; ci95: [number, number] | null }
+export type ReachCells = { unscoped?: ReachCell; scoped?: ReachCell };
+export interface AreaReach {
+  source: string; window_h: number; min_floods: number; floods: number;
+  areas: Record<string, { observers: number; measured: boolean; scopes: ("unscoped" | "scoped")[]; reason: null | "deaf" | "no_observer"; sent: number }>;
+  pairs: { from: string; to: string; text: ReachCells; all: ReachCells; trend: { now: number; before: number; observers: number; days: number } | null }[];
+  observers: { id: string; area: string; heard: number; heard_own_area: number; used: boolean; scopes: ("unscoped" | "scoped")[] }[];
+}
+/** uptime.week: [this week, the one before] on the same repeaters, absent while `reason` is set. */
+type Weeks = { repeaters?: number; up?: [number, number]; outages?: [number, number]; relays?: [number, number] };
+export type UptimeWeek = Weeks & { reason: null | "rules" | "history" | "collection"; from: number | null; areas: Record<string, Weeks> };
+
 export interface Report {
   meta: { generated: number; window_h: number; region: Record<string, unknown>; [key: string]: unknown };
   summary?: Summary;
@@ -43,6 +87,10 @@ export interface Report {
   edges: Record<string, unknown>[];
   observers: { id: string; name?: string; [key: string]: unknown }[];
   areas?: Record<string, unknown>;
+  incidents?: IncidentsSection;
+  bottlenecks?: Bottlenecks;
+  hours?: WeekHours;
+  area_reach?: AreaReach;
   [key: string]: unknown;
 }
 

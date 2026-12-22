@@ -102,7 +102,7 @@ function phaseOf(pk) { let h = 0; for (let i = 0; i < 8; i++) h = (h * 31 + pk.c
 /** @type {Record<string, string>} */
 export const LETTER = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
 /** An outage of more than a day is known: it stays on the map, drawn lighter than one that has just begun. */
-const isOld = (n, now) => PROBLEM.has(n.status) && now - (n.outage_start ?? n.silent_since ?? now - (n.gap_h || 0) * 3600) > 86400;
+const isOld = (n, now) => PROBLEM.has(n.status) && now - (n.silent_since ?? n.outage_start ?? now - (n.gap_h || 0) * 3600) > 86400;
 const rank = (status) => (PROBLEM.has(status) ? 2e6 : status === "uncertain" ? 1e6 : 0);
 
 /** The repeaters as they are drawn, of the region and around it, and the ripples of those that relay; codes: as they were (at()). */

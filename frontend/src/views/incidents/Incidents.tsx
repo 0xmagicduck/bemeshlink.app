@@ -12,8 +12,8 @@ import { Empty } from "@/design/States";
 import { StatusMark } from "@/design/StatusMark";
 import { Section, ViewPage } from "@/design/ViewPage";
 
-// when it fell silent: the outage's own start when the report knows it, else its last relay
-const fell = (n: Repeater, now: number) => Number(n.outage_start ?? n.silent_since ?? now - (n.gap_h ?? 0) * 3600);
+// when it fell silent: its last sign of life, as its page to share says; the outage was declared later (outage_start)
+const fell = (n: Repeater, now: number) => Number(n.silent_since ?? n.outage_start ?? now - (n.gap_h ?? 0) * 3600);
 
 export function Incidents({ report = REPORT }: { report?: Report }) {
   const { openNode } = useRoute();

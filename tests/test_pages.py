@@ -13,7 +13,7 @@ from unittest import mock
 
 from meshinsight import api, privacy
 from meshinsight.mcp import _call
-from meshinsight.pages import FEED, FEED_ENTRIES, Pages, cause_text
+from meshinsight.pages import FEED, FEED_ENTRIES, SHAPES, STATES, Pages, cause_text, lasted
 
 NOW = 1_797_000_000
 A, B, C, D = "a1a1a1a1" + "0" * 56, "a1a1a1a1" + "f" * 56, "c3" * 32, "d4" * 32
@@ -111,6 +111,18 @@ class TestPages(PagesCase):
         self.assertNotIn("noindex", page)
         self.assertIn("België", self.get("/toestand"))
         self.assertIn("Network status", self.get("/status"))
+
+    def test_states_look_as_on_the_dashboard(self):
+        source = (Path(__file__).parents[1] / "frontend/src/lib/status.ts").read_text(encoding="utf-8")
+        dashboard = {state: (colour, shape) for state, colour, shape in
+                     re.findall(r'"?([a-z-]+)"?: \{ color: "--([a-z]+)", shape: "([a-z]+)" \}', source)}
+        self.assertEqual({state: row[:2] for state, row in STATES.items()}, dashboard)
+        self.assertEqual(set(SHAPES), {shape for _colour, shape in dashboard.values()})
+
+    def test_lengths_of_time(self):
+        for seconds, lang, words in ((20, "fr", "1 min"), (12_000, "fr", "3 h 20"), (12_000, "nl", "3 u 20"), (10_800, "en", "3 h"), (50_400, "fr", "14 h"),
+                                     (4.2 * 86400, "fr", "4,2 j"), (4.2 * 86400, "en", "4.2 d"), (5 * 86400, "nl", "5 d"), (12.4 * 86400, "fr", "12 j")):
+            self.assertEqual(lasted(seconds, lang), words)
 
     def test_badge(self):
         for key, lang, words in ((A, "fr", "En panne"), (B, "nl", "In dienst · 99%"), (B, "en", "In service · 99%")):

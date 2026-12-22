@@ -71,7 +71,7 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 | --- | --- | --- |
 | Jetons | `design/tokens.css` | Les couleurs de `web/theme.css` exposées à Tailwind 4 (`@theme`). Aucune teinte hors du tableau ci-dessus ; six tailles de texte (libellé, corps, accroche, titre, affichage, lieu). |
 | Composants de base | `design/ui/` | Primitives Radix (feuille, info-bulle, popover, accordéon, bascules) restylées : rayon 4 px, filet d'encre, pas d'ombre. |
-| États | `lib/status.ts`, `design/StatusMark.tsx` | Un état, une couleur, une forme ; `decorative` quand le mot est écrit à côté. |
+| États | `lib/status.ts`, `design/StatusMark.tsx` | Un état, une couleur, une forme ; `decorative` quand le mot est écrit à côté. `meshinsight/pages.py` (`STATES`, `SHAPES`) reprend couleurs et formes pour les pages à partager : un test les compare. |
 | Page | `design/ViewPage.tsx` | Titre élargi, chapeau d'une ou deux lignes, filet d'encre ; `Section` et sa note, `Kpis` pour une bande de chiffres. |
 | Listes | `design/List.tsx` | `ListRow` : symbole, nom, précision, chiffre au bout ; toute la ligne est la cible (44 px). `Plate` encadre, `Tag` qualifie. |
 | Filtres | `design/FilterBar.tsx` | Recherche, choix, puis pastilles à bascule avec leur symbole et leur nombre ; sur téléphone tout passe à la ligne, rien ne se cache. |

@@ -38,20 +38,22 @@ CACHE = 512
 FRESH = "public, max-age=60, must-revalidate"      # what the site's proxy sends too
 ATOM = "http://www.w3.org/2005/Atom"
 
-STATES = {        # status -> (colour, shape: they double each other, as on the map), then the words
+STATES = {        # status -> (colour, shape: the dashboard's own, frontend/src/lib/status.ts), then the words
     "up": ("good", "circle", {"fr": "En service", "nl": "In dienst", "en": "In service"}),
     "uncertain": ("warning", "diamond", {"fr": "Plus calme que d'habitude", "nl": "Stiller dan gewoonlijk", "en": "Quieter than usual"}),
-    "likely-down": ("critical", "triangle", {"fr": "Probablement en panne", "nl": "Waarschijnlijk uitgevallen", "en": "Probably down"}),
-    "down": ("critical", "square", {"fr": "En panne", "nl": "Uitgevallen", "en": "Down"}),
+    "likely-down": ("serious", "tri", {"fr": "Probablement en panne", "nl": "Waarschijnlijk uitgevallen", "en": "Probably down"}),
+    "down": ("critical", "cross", {"fr": "En panne", "nl": "Uitgevallen", "en": "Down"}),
     "idle": ("idle", "ring", {"fr": "Annonces seules", "nl": "Alleen aankondigingen", "en": "Adverts only"}),
-    "retired": ("idle", "ring", {"fr": "Plus entendu", "nl": "Niet meer gehoord", "en": "No longer heard"}),
+    "retired": ("retired", "small", {"fr": "Plus entendu", "nl": "Niet meer gehoord", "en": "No longer heard"}),
 }
-SHAPES = {"circle": '<circle cx="10" cy="10" r="8" fill="currentColor"/>',
-          "diamond": '<path d="M10 1 19 10 10 19 1 10z" fill="currentColor"/>',
-          "triangle": '<path d="M10 2 19 18H1z" fill="currentColor"/>',
-          "square": '<path d="M2 2h16v16H2z" fill="currentColor"/>',
-          "ring": '<circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="3"/>'}
-BADGE_COLOURS = {"good": "#006b4f", "warning": "#8f4700", "critical": "#c20f2b", "idle": "#3d464c"}
+SHAPES = {"circle": '<circle cx="8" cy="8" r="5.2" fill="currentColor"/>',
+          "diamond": '<path d="M8 2.6 13.4 8 8 13.4 2.6 8Z" fill="none" stroke="currentColor" stroke-width="1.9"/>',
+          "tri": '<path d="M2 3.6h12L8 13.8Z" fill="currentColor"/>',
+          "cross": '<path d="M3.8 3.8l8.4 8.4m0-8.4-8.4 8.4" stroke="currentColor" stroke-width="2.8" stroke-linecap="square"/>',
+          "ring": '<circle cx="8" cy="8" r="4.4" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+          "small": '<circle cx="8" cy="8" r="2.6" fill="currentColor"/>'}
+# theme.css in light; the amber is its ink, dark enough under white text
+BADGE_COLOURS = {"good": "#006b4f", "warning": "#785600", "serious": "#ad4208", "critical": "#980020", "idle": "#3d464c", "retired": "#66717a"}
 LEVELS = {"ok": ("up", {"fr": "Le réseau fonctionne bien", "nl": "Het netwerk werkt goed", "en": "The network is working well"}),
           "warn": ("uncertain", {"fr": "Le réseau fonctionne, avec quelques problèmes", "nl": "Het netwerk werkt, met enkele problemen",
                                  "en": "The network is working, with some problems"}),
@@ -156,13 +158,17 @@ def when(ts, lang, tz) -> str:
 
 
 def lasted(seconds, lang) -> str:
+    """A length of time as the dashboard writes it (frontend/src/lib/format.ts: duration)."""
     minutes = max(1, round(seconds / 60))
     hour, day = {"fr": ("h", "j"), "nl": ("u", "d"), "en": ("h", "d")}[lang]
     if minutes < 60:
         return f"{minutes} min"
+    if minutes < 600 and minutes % 60:
+        return f"{minutes // 60} {hour} {minutes % 60:02}"
     if minutes < 48 * 60:
         return f"{round(minutes / 60)} {hour}"
-    return f"{round(minutes / 1440)} {day}"
+    days = minutes / 1440
+    return (f"{days:.0f}" if days >= 10 else f"{days:.1f}".removesuffix(".0").replace(".", "." if lang == "en" else ",")) + f" {day}"
 
 
 def percent(share, lang) -> str:
@@ -178,7 +184,7 @@ def number(value, lang) -> str:
 
 def mark(state) -> str:
     colour, shape, _words = STATES[state]
-    return f'<svg class="rl-mark rl-{colour}" viewBox="0 0 20 20" aria-hidden="true">{SHAPES[shape]}</svg>'
+    return f'<svg class="rl-mark rl-{colour}" viewBox="0 0 16 16" aria-hidden="true">{SHAPES[shape]}</svg>'
 
 
 def area_name(code, lang) -> str:
