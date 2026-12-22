@@ -40,10 +40,12 @@ def report(generated=NOW, down=2):
     return {
         "meta": {"generated": generated, "computed_at": generated, "window_h": 24.0, "last_reception": generated, "region": {"code": "be", "name": "Belgium"}},
         "summary": {"level": "warn", "repeaters_up": 507, "repeaters_in_service": 661, "repeaters_down": 73, "repeaters_uncertain": 77, "share_up": 0.767,
+                    "repeaters_followed": 431, "repeaters_followed_up": 390, "repeaters_rarely_heard": 172, "repeaters_up_no_relay": 62,
+                    "outages_recent": 21, "outages_older": 52,
                     "coverage_people": 0.156, "relays_1h": 10539, "flow_ratio": 1.114,
                     "problems": [{"kind": "repeaters_down", "severity": "critical", "simple_title": f"{down} important repeaters seem to be down",
                                   "action": "Check its power.", "nodes": [DOWN, EVIL][:down]}]},
-        "score": {"value": 68.0, "ci": [64.8, 71.0], "prev": 68.5, "pillars": [{"key": "coverage", "name": "Resident coverage", "weight": 15, "value": 21.1, "detail": "d"}],
+        "score": {"value": 68.0, "now": {"value": 90.6}, "build": {"value": 81.3}, "ci": [64.8, 71.0], "prev": 68.5, "pillars": [{"key": "coverage", "name": "Resident coverage", "weight": 15, "value": 21.1, "detail": "d"}],
                   "history": [{"ts": generated - 86400, "score": 65.6, "pillars": {"coverage": 17.4}, "areas": {"be-bru": 67.8}},
                               {"ts": generated, "score": 68.0, "pillars": {"coverage": 21.1}, "areas": {"be-bru": 74.1}}]},
         "areas": {"be-bru": area}, "insights": [{"severity": "warning", "kind": "x", "title": "5 repeaters above 5%", "detail": "d"}],
@@ -275,6 +277,32 @@ class TestTools(Case):
         self.assertNotIn("relays_per_hour_in_window", area["repeaters"][0])         # silent for the whole window: 0 is not its pace
         self.assertEqual(call("incidents", area="be", state="down")["repeaters"][1]["relays_per_hour_in_window"], 0.02)
         self.assertTrue(box.run("compare", {"period": "9d"})[1])
+
+    def test_the_tools_tell_silence_state_and_construction_apart(self):
+        value = report()
+        value["nodes"][1].update(measurable=True, silent_since=NOW - 30 * 3600, silent_basis="advert", gap_h=None, last_relay=NOW - 48 * 3600,
+                                 outage_start=NOW - 20 * 3600, p_heard_24h=0.124)
+        value["nodes"][2].update(measurable=False)
+        value["areas"]["be-bru"].update(now={"value": 92.4}, build={"value": 60.1})
+        value["traffic"]["areas"] = {"be-bru": {"ratio": 0.31, "low": True}}
+        value["uptime"].update(breaks=[NOW - 7200], too_rare=172)
+        value["planner"] = {"provinces": [{"area": "be-bru", "lat": 50.8, "lon": 4.4}, {"area": "be-vwv", "lat": 51.0, "lon": 3.0}]}
+        box = self.tools(value)
+        call = lambda name, **arguments: json.loads(box.run(name, arguments)[0])
+        relay = call("relay", ref=DOWN[:8])
+        self.assertEqual({k: relay[k] for k in ("silent_h", "last_sign", "last_relay_h", "outage_seen_h_ago", "chance_heard_in_next_24h_pct")},
+                         {"silent_h": 30.0, "last_sign": "advert", "last_relay_h": 48.0, "outage_seen_h_ago": 20.0, "chance_heard_in_next_24h_pct": 12})
+        self.assertTrue(call("incidents", area="be", state="down")["repeaters"][1]["heard_too_rarely_to_judge"])
+        area = call("area_state", area="be-bru")
+        self.assertEqual([area[k] for k in ("state_today", "how_it_is_built", "followed", "traffic_pct_of_usual", "traffic_low")], [92.4, 60.1, 1, 31, True])
+        country = call("area_state", area="be")
+        self.assertEqual((country["state_today"], country["repeaters"]["followed_up"], country["repeaters"]["followed_down"]), (90.6, 390, 1))
+        self.assertIn("2.0 h ago", call("compare", period="24h")["note"])
+        self.assertEqual([[s["area"] for s in call("weak_points", kind="new_sites", area=a)["sites"]] for a in ("be-bru", "be-vwv")], [["be-bru"], ["be-vwv"]])
+        self.assertIn('"followed":431,"followed_up":390', prompt.digest(value))
+        facts = dict(insights.facts(box.snapshot))
+        self.assertIn({"topic": "traffic low in a province", "area": "Brussels", "pct_of_usual": 31}, facts.values())
+        self.assertTrue(insights.supported("390 of 431 followed repeaters work, 1 seems down, 172 are heard too rarely.", facts, ["E1"]))
 
     def test_results_have_a_hard_cap_and_stay_json(self):
         big = report()
@@ -859,13 +887,26 @@ class TestInsights(Case):
         self.assertEqual(self.published(), {})
         self.assertNotIn(DOWN[:8], json.dumps(self.store.get("insights")["items"]))
 
+    def test_a_restart_publishes_the_kept_texts_again_without_a_call(self):
+        writer = self.incident(Fake(lambda _request: ("end_turn", [text(json.dumps(self.answer()))])))
+        before = self.published()
+        (self.dir / insights.FILE).unlink()             # the snapshot of the site does not hold it
+        insights.republish(self.store, writer.snapshot, NOW + 1900)
+        self.assertEqual(self.published(), before)
+        value = report(NOW + 1800, down=1)
+        value["nodes"] = [n for n in value["nodes"] if n["pk"] != DOWN]
+        self.publish(value)
+        (self.dir / insights.FILE).unlink()
+        insights.republish(self.store, writer.snapshot, NOW + 1900)
+        self.assertEqual(self.published(), {})
+
     def test_a_pause_empties_the_page_for_good(self):
         writer = self.incident(Fake(lambda _request: ("end_turn", [text(json.dumps(self.answer()))])))
         with redirect_stdout(StringIO()):
-            assistant_command(NS(action="pause", assistant_db=self.dir / "assistant.db", report=self.dir / "report.json"), {})
+            assistant_command(NS(action="pause", db=self.dir / "mesh.db", assistant_db=self.dir / "assistant.db", report=self.dir / "report.json"), {})
             self.assertEqual(self.published(), {})
             writer.run(self.dir, NOW + 1900)
-            assistant_command(NS(action="resume", assistant_db=self.dir / "assistant.db", report=self.dir / "report.json"), {})
+            assistant_command(NS(action="resume", db=self.dir / "mesh.db", assistant_db=self.dir / "assistant.db", report=self.dir / "report.json"), {})
         writer.run(self.dir, NOW + 2000)
         self.assertEqual(self.published(), {})
 
@@ -942,7 +983,7 @@ class TestSurroundings(Case):
         self.assertIsNone(evals.run(snapshot, dict(DEFAULTS), self.store, fake, out, DOCS, log=said.append))
         self.assertEqual((fake.calls, out.exists()), ([], False))
         self.assertIn("USD", said[0])
-        fake.script = [("end_turn", [text("Yes: 507 of 661 repeaters are up.")]), ("end_turn", [text("Yes.")])]
+        fake.script = [("end_turn", [text("Yes: 390 of 431 followed repeaters are up.")]), ("end_turn", [text("Yes.")])]
         evals.run(snapshot, dict(DEFAULTS), self.store, fake, out, DOCS, only=["state-en", "count-fr"], yes=True, log=said.append)
         rows = {r["case"]: r for r in map(json.loads, out.read_text().splitlines())}
         self.assertEqual((rows["state-en"]["verdict"] == "pass") + (rows["count-fr"]["verdict"] == "pass"), 1)

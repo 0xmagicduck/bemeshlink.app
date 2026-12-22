@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..api import APIError, history_data, neighbours, reach_data
 from ..geo import haversine_km
+from ..privacy import redact
 
 MAX_RESULT = 6000       # characters of one tool result
 NAME = 48
@@ -34,10 +35,10 @@ def _tool(name, description, **properties):
 
 
 TOOLS = [
-    _tool("area_state", "Health score of the country, a region or a province: repeaters up, value and range of each pillar, evidence, alert. "
+    _tool("area_state", "Health score of the country, a region or a province: state today, how the network is built, repeaters up, value and range of each pillar, evidence, alert. "
           "Use it for 'how is Flanders doing', 'why is the score low', 'compare provinces' (call it once with be: it lists every area).", area=AREA),
     _tool("incidents", "Repeaters out of service or quieter than usual now, the most important first, with how long each has been silent. "
-          "Use it for current outages in the country or an area.", area=AREA,
+          "silent_h counts from the last sign of life, last_sign says what it was. Use it for current outages in the country or an area.", area=AREA,
           state={"type": "string", "enum": ["down", "quiet"], "description": "down = down or likely down; quiet = uncertain"}),
     _tool("find_relays", "Find repeaters by part of their name, by the first characters of their key, or near a Belgian municipality. Returns the ref the "
           "other tools need. Use it first whenever the user names a repeater or a place.",
@@ -48,7 +49,7 @@ TOOLS = [
     _tool("weak_points", "Where the network is fragile or loaded, and what would help most.",
           kind={"type": "string", "enum": ["single_points", "busy", "upgrades", "new_sites", "findings"],
                 "description": "single_points = repeaters that alone link others; busy = highest transmit duty cycle; upgrades = existing repeaters "
-                               "where a better antenna helps most; new_sites = best places for a new repeater; findings = every finding of the analysis"},
+                               "where a better antenna helps most; new_sites = best places for a new repeater, or the best one in an area; findings = every finding of the analysis"},
           area=AREA),
     _tool("traffic", "Messages and relays of the last 24 hours, hour by hour, compared with usual, packet types, hops and path hash sizes."),
     _tool("reach", "Predicted chance that a radio at a place reaches the network, in the street, at a window and with a roof antenna, "
@@ -111,6 +112,25 @@ def _num(value, digits=1):
     return None if value is None else round(float(value), digits)
 
 
+def counts(report):
+    """How many repeaters are in each state. The site speaks of the followed ones: those heard often enough for an
+    outage to show within a day (summary.py). A report made before that figure has none."""
+    s = report.get("summary") or {}
+    out = {"up": s.get("repeaters_up"), "in_service": s.get("repeaters_in_service"), "down_or_likely_down": s.get("repeaters_down"),
+           "uncertain": s.get("repeaters_uncertain")}
+    if s.get("repeaters_followed") is not None:
+        out.update(followed=s["repeaters_followed"], followed_up=s.get("repeaters_followed_up"),
+                   followed_down=sum(n.get("status") in DOWN and n.get("measurable", True) for n in report.get("nodes") or () if n.get("region")),
+                   heard_too_rarely_to_judge=s.get("repeaters_rarely_heard"), down_silent_less_than_24h=s.get("outages_recent"),
+                   down_silent_longer=s.get("outages_older"), up_but_no_relay_seen_in_24h=s.get("repeaters_up_no_relay"))
+    return out
+
+
+def part(score, key):
+    """The score of the day's state ("now") or of how the network is built ("build")."""
+    return (score.get(key) or {}).get("value")
+
+
 def pace(node, window):
     """The relays per hour of the window, left out for a repeater silent all along: 0 is then no usual pace."""
     rate, gap = node.get("rate_h"), node.get("gap_h")
@@ -144,6 +164,16 @@ class Tools:
         areas = self.report["areas"]
         codes = {area} | {code for code, a in areas.items() if a.get("parent") == area}
         return [n for n in rows if n.get("area") in codes]
+
+    def _ago(self, ts):
+        return None if ts is None else _num(max(0.0, self.report["meta"]["generated"] - ts) / 3600)
+
+    def _silence(self, n):
+        """How long it gave no sign of life, and what the last sign was: its own advert is not a relay."""
+        return {"silent_h": _num(n.get("gap_h")) if n.get("gap_h") is not None else self._ago(n.get("silent_since")),
+                **({"last_sign": n["silent_basis"]} if n.get("silent_basis") else {}),
+                **({"last_relay_h": self._ago(n["last_relay"])} if n.get("last_relay") else {}),
+                **({"heard_too_rarely_to_judge": True} if n.get("measurable") is False else {})}
 
     def _area_name(self, code):
         a = (self.report.get("areas") or {}).get(code) or {}
@@ -180,14 +210,20 @@ class Tools:
         areas, score = self.report.get("areas") or {}, self.report.get("score") or {}
         if area == "be":
             return {"area": "be", "score": score.get("value"), "range": score.get("ci"), "previous": score.get("prev"),
+                    "state_today": part(score, "now"), "how_it_is_built": part(score, "build"), "repeaters": counts(self.report),
                     "pillars": [{"name": p["name"], "weight": p["weight"], "value": p["value"], "detail": p.get("detail")}
                                 for p in score.get("pillars") or ()],
-                    "areas": [{"area": code, "name": a["name"], "score": a["value"], "up": a["up"], "in_service": a["in_service"],
+                    "areas": [{"area": code, "name": a["name"], "score": a["value"], "state_today": part(a, "now"), "up": a["up"], "in_service": a["in_service"],
                                **({"alert": a["alert"]} if a.get("alert") else {})} for code, a in areas.items()]}
         a = areas.get(area)
         if a is None:
             raise ValueError("no such area in this snapshot")
+        flow, followed = ((self.report.get("traffic") or {}).get("areas") or {}).get(area) or {}, [
+            n for n in self._region(area) if n.get("measurable") and n.get("status") != "retired"]
         return {"area": area, "name": a["name"], "parent": a.get("parent"), "score": a["value"], "range": a["ci"], "evidence": a.get("evidence"),
+                "state_today": part(a, "now"), "how_it_is_built": part(a, "build"),
+                **({"followed": len(followed), "followed_up": sum(n["status"] == "up" for n in followed)} if followed else {}),
+                **({"traffic_pct_of_usual": round(100 * flow["ratio"]), "traffic_low": bool(flow.get("low"))} if flow.get("ratio") is not None else {}),
                 "up": a["up"], "in_service": a["in_service"], "alert": a.get("alert"),
                 "down": sum(n["status"] in DOWN for n in self._region(area)),
                 "pillars": {key: p.get("value") for key, p in (a.get("pillars") or {}).items()}, "country_score": score.get("value")}
@@ -197,10 +233,10 @@ class Tools:
         states = DOWN if state == "down" else ("uncertain",)
         rows = sorted((n for n in self._region(area) if n.get("status") in states), key=lambda n: (-(n.get("importance") or 0), n["pk"]))
         out = {"area": area, "state": state, "total": len(rows), "listed_by": "importance",
-               "repeaters": [self._who(n["pk"], status=n["status"], silent_h=_num(n.get("gap_h")), **pace(n, self.window),
+               "repeaters": [self._who(n["pk"], status=n["status"], **self._silence(n), **pace(n, self.window),
                                        p_alive=_num(n.get("p_alive"), 2), importance=_num(n.get("importance"), 2), area=n.get("area")) for n in rows[:20]]}
         if area != "be":        # they could be in this area: the model may say so
-            out["position_unknown"] = [self._who(n["pk"], silent_h=_num(n.get("gap_h")))
+            out["position_unknown"] = [self._who(n["pk"], **self._silence(n))
                                        for n in self._region() if n.get("status") in states and not n.get("area")][:8]
         return out
 
@@ -246,13 +282,17 @@ class Tools:
         n = self.nodes[pk]
         self.cite("#node=" + pk, clean(n.get("name")) or pk[:8])
         out = self._who(pk, type=n.get("type"), status=n.get("status"), area=n.get("area"), p_alive=_num(n.get("p_alive"), 2),
-                        silent_h=_num(n.get("gap_h")), **pace(n, self.window), relays_1h=_num(n.get("relays_1h"), 0),
+                        **self._silence(n), **pace(n, self.window), relays_1h=_num(n.get("relays_1h"), 0),
                         relays_24h=_num(n.get("relays_24h"), 0), observers=n.get("observers"), last_advert_h=_num(n.get("last_advert_h")),
                         importance=_num(n.get("importance"), 2), neighbours_count=n.get("degree"),
                         availability_7d_pct=_num(100 * n["up7"]) if n.get("up7") is not None else None,
                         availability_30d_pct=_num(100 * n["up30"]) if n.get("up30") is not None else None, outages_30d=n.get("incidents30"),
                         duty_cycle_24h_pct=_num(100 * n["duty_24h"], 2) if n.get("duty_24h") is not None else None,
                         range_even_chance_km=_num(n.get("range50_km")), handheld_range_km=_num(n.get("handheld50_km")))
+        if n.get("outage_start"):
+            out["outage_seen_h_ago"] = self._ago(n["outage_start"])
+        if n.get("p_heard_24h") is not None:
+            out["chance_heard_in_next_24h_pct"] = round(100 * n["p_heard_24h"])
         out["cuts_off_if_down"] = [self._who(k) for k in (n.get("cuts_off") or ())[:8]]
         out["neighbours"] = [self._who(e["pk"], km=_num(e["d"]), snr_out=_num(e["snr_out"]), snr_in=_num(e["snr_in"]))
                              for e in neighbours(self.report, pk, 8)]
@@ -267,7 +307,8 @@ class Tools:
             record = None
         if record:
             now = self.report["meta"]["generated"]
-            out["recent_outages"] = [{"started_h_ago": _num((now - i["start"]) / 3600), "lasted_h": _num(((i.get("end") or now) - i["start"]) / 3600)}
+            since = lambda i: i.get("last") or i["start"]       # an outage counts from the last sign of life
+            out["recent_outages"] = [{"started_h_ago": self._ago(since(i)), "lasted_h": _num(((i.get("end") or now) - since(i)) / 3600), "over": bool(i.get("end"))}
                                      for i in (record.get("incidents") or ())[-6:]]
         return out
 
@@ -299,10 +340,13 @@ class Tools:
                                           "that nothing can be improved here", "repeaters": [
                 self._who(u["pk"], residents_gained=u.get("coverage_people"), new_links=len(u.get("new_links") or ()), score=_num(u.get("score")))
                 for u in plan.get("upgrades") or () if u["pk"] in wanted][:10]}
-        # the planner lists the best sites of the whole country
-        return {"area": "be", "sites": [{"lat": s["lat"], "lon": s["lon"], "residents_gained": s.get("coverage_people"), "links": s.get("n_links"),
+        # the planner lists the best sites of the whole country, and the best one of each province that has one
+        codes = {area} | {code for code, a in (self.report.get("areas") or {}).items() if a.get("parent") == area}
+        sites = (plan.get("greedy") or ())[:5] if area == "be" else [s for s in plan.get("provinces") or () if s.get("area") in codes]
+        return {"area": area, "note": "best sites of the country" if area == "be" else "the best site of each province here; none when the planner finds none it can link",
+                "sites": [{"lat": s["lat"], "lon": s["lon"], "residents_gained": s.get("coverage_people"), "links": s.get("n_links"), **({"area": s["area"]} if s.get("area") else {}),
                                          "near": self._who(s["links"][0][0], km=s["links"][0][2]) if s.get("links") else None}
-                                        for s in (plan.get("greedy") or ())[:5]]}
+                                        for s in sites]}
 
     def do_traffic(self):
         self.cite("#traffic", "traffic")
@@ -335,13 +379,16 @@ class Tools:
         then, last = min(history, key=lambda h: abs(h["ts"] - (now - hours * 3600))), history[-1]
         span = [h["score"] for h in history if h["ts"] >= then["ts"]]
         up = self.report.get("uptime") or {}
+        breaks = [ts for ts in up.get("breaks") or () if then["ts"] < ts <= now]
 
         def change(key):
             before, after = then.get(key) or {}, last.get(key) or {}
             return {k: [before[k], after[k]] for k in after if k in before and before[k] is not None}
         return {"hours_ago": _num((now - then["ts"]) / 3600), "score": [then["score"], last["score"]], "lowest": min(span), "highest": max(span),
                 "pillars_then_now": change("pillars"), "areas_then_now": change("areas"),
-                "availability_7d_pct": _num(100 * up["mean_up7"]) if up.get("mean_up7") is not None else None, "outages_7d": up.get("incidents_7d"),
+                **({"note": f"the way a silence is judged changed {self._ago(breaks[-1])} h ago: part of a difference across it comes from the method"} if breaks else {}),
+                "availability_7d_pct": _num(100 * up["mean_up7"]) if up.get("mean_up7") is not None else None,
+                **({"left_out_heard_too_rarely": up["too_rare"]} if up.get("too_rare") else {}), "outages_7d": up.get("incidents_7d"),
                 "hours_between_failures": up.get("mtbf_h"), "hours_to_recover": up.get("mttr_h")}
 
     def do_search_docs(self, query):
@@ -351,4 +398,5 @@ class Tools:
         for i, chunk in enumerate(found[:3]):
             if chunk["href"] and (i == 0 or chunk["match"] >= 0.5):      # a weak match may feed the model, not the visitor's sources
                 self.cite(chunk["href"], chunk["title"])
-        return {"passages": [{"source": c["source"], "title": c["title"], "text": c["text"]} for c in found]}
+        # the documents ship with the code and may quote a key as an example
+        return redact({"passages": [{"source": c["source"], "title": c["title"], "text": c["text"]} for c in found]}, self.snapshot.hidden())

@@ -197,7 +197,7 @@ def cmd_analyze(args, cfg):
         (stage / "packets.json").write_text(
             json.dumps(getattr(an, "packets_file", None) or {"nodes": [], "observers": [], "packets": []},
                        separators=(",", ":"), ensure_ascii=False, allow_nan=False), encoding="utf-8")
-        for page in ("report.json", "dashboard.json", "alerts.json", "history.json", "packets.json",
+        for page in ("report.json", "dashboard.json", "dashboard.v2.json", "alerts.json", "history.json", "packets.json",
                      "index.html", "index.nl.html", "index.en.html"):
             if hidden and (found := privacy.leaks((stage / page).read_text(encoding="utf-8"), hidden, page.endswith(".html"))):
                 sys.exit(f"{page} still names the hidden node {found[:8]}: nothing published, the previous report stays")
@@ -503,7 +503,7 @@ def cmd_import(args, cfg):
 def _node_databases(args) -> dict:
     """Every database that can hold something about a node, beside the packet store unless told otherwise."""
     beside = lambda name, given: given or Path(args.db).with_name(name)
-    return {"states": args.state_db or [], "push": beside("push.db", args.push_db),
+    return {"states": args.state_db or [], "assistant": beside("assistant.db", None), "push": beside("push.db", args.push_db),
             "wardrive": beside("wardrive.db", args.wardrive_db), "private": beside("private.db", args.private_db)}
 
 
@@ -551,7 +551,7 @@ def cmd_node(args, cfg):
         out = {"key": key, "action": action, "applied": apply, "hidden": key in listed}
         if erasing:
             out["rows"] = privacy.erase(key, args.db, places["states"], places["push"], places["wardrive"],
-                                        places["private"], apply=apply)
+                                        places["private"], places["assistant"], apply=apply)
             if apply:
                 with closing(privacy.connect(args.db)) as conn, conn:
                     privacy.finish(conn, key, time.time())

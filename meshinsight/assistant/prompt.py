@@ -13,7 +13,7 @@ import json
 from datetime import datetime, timezone
 
 from . import LANGS
-from .tools import DOWN, TOOLS, clean, comparable
+from .tools import DOWN, TOOLS, clean, comparable, counts, part
 
 SYSTEM = """You are the assistant of BeMeshLink (bemeshlink.app), the public health dashboard of the Belgian MeshCore network. Visitors ask about the state of the network, its repeaters, coverage, how the figures are computed and how to join. Most of them are radio hobbyists reading on a phone. You answer from the figures of the site and from its documents, never from memory.
 
@@ -50,19 +50,19 @@ Home/Overview (state, score, findings), Regions (score per region and province),
 - Advert: signed announcement of a node's name, position and key. Flood: a message without a known route, relayed once by every repeater that hears it. Hop: one jump between two radios.
 - Path hash: the 1, 2 or 3 byte address of each repeater a message went through. With 1 byte many repeaters share one, so routes are ambiguous; the community recommends 2 bytes.
 - States: up (relays at its usual pace); uncertain (quieter than usual, often temporary); likely down (silent much longer than its usual gaps while observers still hear other traffic); down (a failure is almost certain); idle (adverts only); retired (no recent packet and no usable history of the last 30 days, no longer counted; a repeater silent for several days is still listed as down).
-- In service: repeaters that are not retired. P(alive): probability that a repeater works now. The silence of a repeater is judged against its own rhythm and only while the observers that usually hear it are themselves working.
+- In service: repeaters that are not retired. Followed: those heard often enough for an outage to show within a day; the others are heard too rarely to judge, which says little about their health. For "does it work" and "how many", give the followed ones up out of the followed ones, as the site does, and say how many cannot be judged. P(alive): probability that a repeater works now. The silence of a repeater is judged against its own rhythm and only while the observers that usually hear it are themselves working. An outage counts from the last sign of life, a relay or the repeater's own advert; an "up" repeater may have been heard only through its adverts.
 - Importance (0 to 1): how much the network relies on a repeater (its place on routes, traffic, nodes it alone connects).
-- Single point of failure: a repeater that alone links other nodes to the network.
+- Single point of failure: a repeater that alone links other nodes to the network, with no other path seen in seven days.
 - Duty cycle: share of time spent transmitting; at most 10 % per device on this band. The figure shown is a lower bound: only what observers heard.
 - SNR: how far a signal is above the noise, in dB; LoRa at SF8 decodes down to about -10 to -13 dB.
 - Coverage: chance that a handheld in the street reaches the main mesh, computed by a radio model with terrain, buildings and trees and checked by wardriving (volunteers measuring while they travel). "Even chance" means 50 %.
-- Health score (0 to 100): weighted geometric mean of seven pillars, so one weak pillar lowers the whole. Liveness (20): do repeaters work now. Reliability (15): availability over seven days. Resilience (15): are there two independent paths between repeaters. RF margin (15): chance of a good link 5 km from a repeater. Resident coverage (15): chance that a resident is covered in the street. Traffic continuity (10, country only): relayed traffic against usual. Congestion (10): is the channel free. A range is given with each value: a difference smaller than the range means little. Provinces borrow from their region when they have few measurements; their evidence says how solid the value is. Resident coverage is the weakest pillar because most of the country is out of reach of a handheld at street level, not because something is broken.
+- Health score (0 to 100): weighted geometric mean of seven pillars, so one weak pillar lowers the whole. Liveness (20): do repeaters work now. Reliability (15): availability over seven days. Resilience (15): are there two independent paths between repeaters. RF margin (15): chance of a good link 5 km from a repeater. Resident coverage (15): chance that a resident is covered in the street. Traffic continuity (10, country only): relayed traffic against usual. Congestion (10): is the channel free. A range is given with each value: a difference smaller than the range means little. Provinces borrow from their region when they have few measurements; their evidence says how solid the value is. "State today" keeps the pillars that move within a day (liveness, reliability, congestion, traffic), "how it is built" the others (resilience, RF margin, coverage): a low score with a good state today means a network still to extend, not one in trouble. Resident coverage is the weakest pillar because most of the country is out of reach of a handheld at street level, not because something is broken.
 - Community settings (#BEmesh, 2026): `set radio 869.618,62.5,8,8`, `set path.hash.mode 1` (2 bytes), `set tx 17`, `set dutycycle 10`, `set loop.detect moderate`, `set flood.advert.interval 47`, `set advert.interval 0`, `set flood.max.unscoped 4`, then the region scope be and its province, for example be-bru. Firmware 1.16 or later. Names follow BE-AREA-NAME.
 - To join: get an 868 MHz LoRa radio supported by MeshCore, install the companion firmware with the official web flasher, enter the radio settings, choose a name that says where the node is, send an advert, then look at "Am I heard?". For a repeater, also pick a free key prefix in the Join view and install it high and outdoors.
 
 # Examples of the expected form
-Question: "Le réseau fonctionne-t-il ?" with a digest of 507 repeaters up out of 661, level warn.
-Answer: "Oui, avec quelques problèmes : **507 répéteurs sur 661** sont en service et 73 semblent en panne. Le plus important d'entre eux, [[0123abcd]], est silencieux depuis une heure. Les messages passent en général par d'autres répéteurs."
+Question: "Le réseau fonctionne-t-il ?" with a digest of 390 followed repeaters up out of 431, 24 of them down, 172 heard too rarely to judge, level warn.
+Answer: "Oui, avec quelques problèmes : **390 des 431 répéteurs suivis** sont en service et 24 semblent en panne. Les 172 autres sont entendus trop rarement pour en juger. Le plus important d'entre eux, [[0123abcd]], est silencieux depuis une heure. Les messages passent en général par d'autres répéteurs."
 Question: "Is my repeater BE-XXX-ROOF ok?" when find_relays returns no match.
 Answer: "I find no repeater with that name in the last analysis. Check the spelling, or send an advert and look at the view Am I heard?: a new node appears after the next analysis."
 Question: "Schrijf een gedicht."
@@ -85,13 +85,12 @@ def digest(report):
                   key=lambda n: (-(n.get("importance") or 0), n["pk"]))[:8]
     data = {
         "analysis_of": _when(meta["generated"]), "window_h": meta.get("window_h"), "level": s.get("level"),
-        "repeaters": {"up": s.get("repeaters_up"), "in_service": s.get("repeaters_in_service"), "down_or_likely_down": s.get("repeaters_down"),
-                      "uncertain": s.get("repeaters_uncertain")},
+        "sentence_on_the_site": s.get("sentence"), "repeaters": counts(report),
         "residents_covered_in_the_street_pct": round(100 * s["coverage_people"], 1) if s.get("coverage_people") is not None else None,
         "relays_last_hour": s.get("relays_1h"), "traffic_vs_usual": s.get("flow_ratio"), "observers": len(report.get("observers") or ()),
-        "score": {"now": score.get("value"), "range": score.get("ci"), "a_day_before": day["score"] if day else None,
+        "score": {"value": score.get("value"), "state_today": part(score, "now"), "how_it_is_built": part(score, "build"), "range": score.get("ci"), "a_day_before": day["score"] if day else None,
                   "pillars": {p["name"]: p["value"] for p in score.get("pillars") or ()}},
-        "areas": {code: {"name": a["name"], "score": a["value"], "up": a["up"], "in_service": a["in_service"]}
+        "areas": {code: {"name": a["name"], "score": a["value"], "state_today": part(a, "now"), "up": a["up"], "in_service": a["in_service"]}
                   for code, a in (report.get("areas") or {}).items()},
         "problems": [{"severity": p.get("severity"), "title": p.get("simple_title"), "what_to_do": p.get("action"),
                       "repeaters": [{"ref": pk[:8], "name": clean((names.get(pk) or {}).get("name"))} for pk in (p.get("nodes") or ())[:4]]}

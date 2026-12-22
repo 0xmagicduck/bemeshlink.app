@@ -134,7 +134,7 @@ class TestServer(unittest.TestCase):
         self.store.add([tx(contact="A1B2C3D4")], contributor="mesh", via="custom", now=NOW)
         self.store.add([tx(contact="FFFFFFFF")], contributor="mesh", via="custom", now=NOW)
         self.store.open_session("a1b2c3d4" + "0" * 56, "mesh", None, "BRU", NOW, {})
-        for bad in ({}, {"contact": "a1"}, {"contact": "a1b2c3d%"}, {"contact": "a1b2c3d4", "contributor": "x"}):
+        for bad in ({}, {"contact": "a1"}, {"contact": "a1b2c3d%"}, {"contact": "a1b2c3d4", "contributor": "x"}, {"radio": "a1b2c3d4"}):
             with self.assertRaises(ValueError):
                 self.store.erase(**bad)
         self.assertEqual(self.store.erase(contact="a1b2c3d4" + "0" * 56), {"samples": 1, "sessions": 1})

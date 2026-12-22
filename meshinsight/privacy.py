@@ -303,11 +303,12 @@ def scrub_site(folder: Path, hidden) -> list[str]:
     """Rewrite the published files of a site that still name a hidden key, between two analyses and after
     a restart restored an older site. Returns the files rewritten."""
     match = pattern(hidden, text=True)
+    pages = {"index.html": "fr", "index.nl.html": "nl", "index.en.html": "en"}
     folder, done = Path(folder), []
     if match is None:
         return done
     from .alerts import alert_snapshot
-    from .render import dashboard_view, render
+    from .render import dashboard_view, pack, render
 
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
@@ -330,6 +331,11 @@ def scrub_site(folder: Path, hidden) -> list[str]:
                 return None, ""
 
         dumps = lambda doc: json.dumps(doc, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        stat, text = read("insights-ai.json")
+        named = pattern(hidden).search      # the texts hold keys between brackets, never a bare number that looks like one
+        if named(text):                     # a text about a hidden node goes whole: its sentences rest on that node
+            doc = json.loads(text)
+            swap("insights-ai.json", dumps({**doc, "items": {k: v for k, v in doc["items"].items() if not named(dumps(v))}}), stat)
         report = None
         for name, clean in (("report.json", redact_report), ("history.json", redact), ("packets.json", redact_packets),
                             ("alerts.json", redact)):
@@ -339,23 +345,24 @@ def scrub_site(folder: Path, hidden) -> list[str]:
                 report = doc if name == "report.json" else report
                 swap(name, dumps(doc), stat)
         if report is None:
-            views = [name for name in ("dashboard.json", "index.html", "index.nl.html", "index.en.html")
+            views = [name for name in ("dashboard.json", "dashboard.v2.json", *pages)
                      if leaks(read(name)[1], hidden, page=name.endswith(".html"))]
             report = json.loads(read("report.json")[1] or "null") if views else None
         if report is not None:
             stat = read("alerts.json")[0]
             if stat:
                 swap("alerts.json", dumps(alert_snapshot(report)), stat)
-            stats = {name: read(name)[0] for name in ("dashboard.json", "index.html", "index.nl.html", "index.en.html")}
-            for name, stat in stats.items():
+            views = {name: read(name) for name in ("dashboard.json", "dashboard.v2.json", *pages)}
+            for name, (stat, text) in views.items():
                 if stat is None:
                     continue
-                if name == "dashboard.json":
-                    text = dumps(dashboard_view(report))
-                else:
+                if name in pages:
                     page = stage / ("page-" + name)
-                    render(report, page, lang={"index.html": "fr", "index.nl.html": "nl", "index.en.html": "en"}[name])
+                    render(report, page, lang=pages[name], ask='"ask":true' in text)    # the view it had stays
                     text = page.read_text(encoding="utf-8")
+                else:
+                    view = dashboard_view(report)
+                    text = dumps(pack(view) if name == "dashboard.v2.json" else view)
                 swap(name, text, stat)
     return done
 
@@ -611,20 +618,16 @@ def _erase_compute(key, apply, out):
 
 
 def _wardrive_own(path, key, method):
-    """What the node's owner uploaded with it (WardriveStore.erase and export_own, by the radio's key). An upload
-    declares 8 digits of the key only, which anybody can match with a key made for it: too little to hand over
-    somebody's movements. The export keeps the sessions opened with the full key and what they sent."""
+    """What the node's owner uploaded with it (WardriveStore.erase and export_own): the sessions opened with the full
+    key and what they sent. An upload may declare 8 digits of the key only, which anybody can match with a key made
+    for it: too little to hand over somebody's movements, or to delete them. The publisher, who can ask for more
+    proof, has ``wardrive-erase --contact`` for those."""
     from .wardrive import WardriveStore
     if path is None or not database.exists(path) or not hasattr(WardriveStore, method):
         return None
     store = WardriveStore(path)
     try:
-        got = getattr(store, method)(contact=key)
-        if method == "export_own":
-            sessions = [s for s in got["sessions"] if s["public_key"].lower() == key]
-            ids = {s["id"] for s in sessions}
-            got = {"data": [d for d in got["data"] if d.get("session") in ids], "sessions": sessions}
-        return got
+        return getattr(store, method)(radio=key)
     finally:
         store.close()
 
@@ -640,7 +643,24 @@ def _erase_private(conn, key, apply, out):
             conn.commit()
 
 
-def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, apply=False) -> dict:
+def _erase_assistant(conn, key, apply, out):
+    """The AI texts that name the node, and the facts sent for the one still being written: without them its
+    answer is refused (assistant/insights.py: check)."""
+    row = conn.execute("SELECT value FROM state WHERE key='insights'").fetchone() if has_table(conn, "state") else None
+    if row is None:
+        return
+    state, hit = json.loads(row[0]), pattern({key}).search
+    items = {kind: item for kind, item in (state.get("items") or {}).items() if not hit(json.dumps(item))}
+    batch = state.get("batch")
+    facts = [fact for fact in (batch or {}).get("facts") or () if not hit(json.dumps(fact))]
+    out["ai_texts"] = len(state.get("items") or ()) - len(items) + len((batch or {}).get("facts") or ()) - len(facts)
+    if apply and out["ai_texts"]:
+        conn.execute("UPDATE state SET value=? WHERE key='insights'",
+                     (json.dumps({**state, "items": items, "batch": batch and {**batch, "facts": facts}}),))
+        conn.commit()
+
+
+def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, assistant=None, apply=False) -> dict:
     """Delete everything kept about one key, database by database, in small transactions. Without ``apply``
     only counts it. The key must already be blocked, or the next packet would bring it back; it stays on the
     list, the one thing kept about it."""
@@ -651,7 +671,7 @@ def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, app
         _erase_mesh(conn, key, apply, out)
         _erase_state(conn, key, apply, out)      # a single-store installation keeps its state here
     for paths, step in ((states, _erase_state), ((push,), _erase_push), ((wardrive,), _erase_wardrive),
-                        ((private,), _erase_private)):
+                        ((private,), _erase_private), ((assistant,), _erase_assistant)):
         for path in paths:
             conn = _open(path)
             if conn is not None:

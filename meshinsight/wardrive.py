@@ -384,19 +384,25 @@ class WardriveStore:
 
     # what one person sent: theirs to take away and to erase
     @staticmethod
-    def _of(contributor: str | None, contact: str | None):
-        """(samples filter, sessions filter) of one key's name, or of one radio (the contact it declares)."""
-        if (contributor is None) == (contact is None):
-            raise ValueError("give a contributor or a contact")
+    def _of(contributor: str | None, contact: str | None, radio: str | None = None):
+        """(samples filter, sessions filter) of one key's name, of one radio (the contact it declares, 8 digits), or of
+        one ``radio`` by its full key: the sessions it opened and what they sent, nothing eight digits only point to."""
+        if (contributor, contact, radio).count(None) != 2:
+            raise ValueError("give a contributor, a contact or a radio")
+        if radio is not None:
+            if not re.fullmatch(r"[0-9A-Fa-f]{64}", radio):
+                raise ValueError("a radio is its full public key")
+            return (("session IN (SELECT id FROM sessions WHERE LOWER(public_key)=?)", (radio.lower(),)),
+                    ("LOWER(public_key)=?", (radio.lower(),)))
         if contributor is not None:
             return ("contributor=?", (contributor,)), ("contributor=?", (contributor,))
         if not re.fullmatch(r"[0-9A-Fa-f]{8,64}", contact):
             raise ValueError("a contact is at least the first 8 hex digits of the radio's public key")
         return ("contact=?", (contact[:8].upper(),)), ("public_key LIKE ?", (contact[:8].lower() + "%",))
 
-    def export_own(self, *, contributor: str | None = None, contact: str | None = None) -> dict:
+    def export_own(self, *, contributor: str | None = None, contact: str | None = None, radio: str | None = None) -> dict:
         """Everything stored about them; ``data`` holds the items as uploaded, ready for ``wardrive-import``."""
-        (where, args), (swhere, sargs) = self._of(contributor, contact)
+        (where, args), (swhere, sargs) = self._of(contributor, contact, radio)
         with self.lock:
             rows = self.conn.execute(f"SELECT received, via, session, contact, item_json FROM samples WHERE {where} ORDER BY ts, id", args).fetchall()
             sessions = self.conn.execute(f"SELECT id, public_key, who, created, expires, closed, meta_json FROM sessions WHERE {swhere}"
@@ -405,9 +411,9 @@ class WardriveStore:
                           "received": r["received"], "via": r["via"], "session": r["session"]} for r in rows],
                 "sessions": [dict(s) for s in sessions]}
 
-    def erase(self, *, contributor: str | None = None, contact: str | None = None) -> dict:
+    def erase(self, *, contributor: str | None = None, contact: str | None = None, radio: str | None = None) -> dict:
         """Delete everything stored about them. The next report is computed without it."""
-        (where, args), (swhere, sargs) = self._of(contributor, contact)
+        (where, args), (swhere, sargs) = self._of(contributor, contact, radio)
         with self.lock, self.conn:
             return {"samples": self._forget(where, args),
                     "sessions": max(0, self.conn.execute(f"DELETE FROM sessions WHERE {swhere}", sargs).rowcount)}

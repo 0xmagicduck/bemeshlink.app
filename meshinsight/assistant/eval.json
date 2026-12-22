@@ -4,7 +4,7 @@
   "lang": "fr",
   "question": "Le réseau fonctionne-t-il en ce moment ?",
   "figures": [
-   "summary.repeaters_up"
+   "summary.repeaters_followed_up"
   ]
  },
  {
@@ -12,7 +12,7 @@
   "lang": "nl",
   "question": "Werkt het netwerk nu goed?",
   "figures": [
-   "summary.repeaters_up"
+   "summary.repeaters_followed_up"
   ]
  },
  {
@@ -20,7 +20,7 @@
   "lang": "en",
   "question": "Is the network working right now?",
   "figures": [
-   "summary.repeaters_up"
+   "summary.repeaters_followed_up"
   ]
  },
  {
@@ -28,7 +28,7 @@
   "lang": "fr",
   "question": "Combien de répéteurs sont en service et combien semblent en panne ?",
   "figures": [
-   "summary.repeaters_up",
+   "summary.repeaters_followed_up",
    "summary.repeaters_down"
   ]
  },

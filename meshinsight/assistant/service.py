@@ -449,6 +449,12 @@ def from_config(snapshot, path, cfg):
     if not conf["enabled"]:
         return None
     assistant = Assistant(snapshot, conf, Store(path), make_client(), Docs(cfg=cfg))
+    if conf["insights"]:
+        from . import insights      # it imports this module
+        try:
+            insights.republish(assistant.store, snapshot, time.time())
+        except (APIError, OSError) as exc:      # the questions work without the texts of the home page
+            print(f"AI insights not published again: {exc}", file=sys.stderr, flush=True)
     Thread(target=assistant.warm, daemon=True).start()
     Thread(target=assistant.keep_clean, daemon=True).start()
     return assistant

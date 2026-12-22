@@ -214,7 +214,7 @@ def job(name):
         if load_config(runtime.CONFIG)['assistant'].get('enabled'):
             # a failing AI brief must not fail the analysis it comments
             try:
-                subprocess.run([*runtime.MESH, 'assistant', 'insights', '--assistant-db', str(runtime.DATA / 'assistant.db'),
+                subprocess.run([*runtime.MESH, '--db', str(runtime.DATA / 'mesh.db'), 'assistant', 'insights', '--assistant-db', str(runtime.DATA / 'assistant.db'),
                                 '--report', str(runtime.site('be') / 'report.json')], timeout=600)
             except subprocess.TimeoutExpired:
                 print('AI insights stopped after 10 minutes', flush=True)

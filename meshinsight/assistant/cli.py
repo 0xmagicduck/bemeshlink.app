@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import time
 
+from .. import database
 from ..api import Snapshot
+from ..privacy import Blocklist
 from . import api_key, client, insights, models, settings
 from .store import Store, day_of
 
@@ -32,10 +34,12 @@ def status(store, conf, now):
 
 def main(args, cfg):
     conf = settings(cfg)
+    # a node hidden since the report was written stays out of what the model reads
+    snapshot = Snapshot(args.report, Blocklist(args.db) if database.exists(args.db) else None)
     if args.action == "insights":
         if not args.report.exists():
             raise ValueError(f"no report at {args.report}")
-        items = insights.run(Snapshot(args.report), args.assistant_db, args.report.parent, cfg)
+        items = insights.run(snapshot, args.assistant_db, args.report.parent, cfg)
         print("AI insights are off" if items is None else f"AI insights published: {', '.join(items) or 'none'}")
         return
     store = Store(args.assistant_db)
@@ -70,4 +74,4 @@ def main(args, cfg):
         except Exception as exc:
             print(f"words only, no vector search ({type(exc).__name__})")
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        evals.run(Snapshot(args.report), conf, store, client(), args.out, docs, args.case, args.reps, args.yes)
+        evals.run(snapshot, conf, store, client(), args.out, docs, args.case, args.reps, args.yes)

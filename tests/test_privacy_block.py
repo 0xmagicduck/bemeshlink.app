@@ -187,23 +187,59 @@ class TestBlock(PrivacyCase):
                     main(args)
         self.assertEqual((site / "report.json").read_bytes(), published)
 
-    def test_restored_site_is_rewritten(self):
+    def test_no_published_file_names_a_hidden_node(self):
+        """Every file of the site, whatever its name: after a hiding between two analyses, then after the next one."""
+        from meshinsight.sources import meshcore_map as MAP
         st = self.filled()
+        mapped = "9f" * 32                      # known from the MeshCore map only: it is in no packet
+        entry = {"name": "BE-BRU-MAPPED", "type": "repeater", "lat": 50.85, "lon": 4.36, "sf": None, "claimed": SC.T_END - 3600}
+        st.put_state(MAP.STATE, {"fetched": SC.T_END - 60, "url": "u", "nodes": {mapped: entry}})
         st.close()
-        site = self.dir / "site"
+        site, hidden = self.dir / "site", {KEY, mapped}
         config = self.dir / "config.json"
-        config.write_text(json.dumps({"region": SC.cfg()["region"]}))
+        config.write_text(json.dumps({"region": SC.cfg()["region"], "sources": [{"type": "meshcore_map", "name": "map", "enabled": True}],
+                                      "assistant": {"enabled": True}}))
+        args = ["--config", str(config), "--quiet", "--db", str(self.db), "analyze", "--out", str(site)]
+        item = lambda pk: {"headline": {"fr": f"[[{pk[:8]}]] semble en panne"}, "causes": [{"text": {}, "ref": pk[:8]}]}
         with mock.patch("time.time", return_value=SC.T_END), contextlib.redirect_stdout(io.StringIO()):
-            main(["--config", str(config), "--quiet", "--db", str(self.db), "analyze", "--out", str(site)])
+            main(args)
+        (site / "insights-ai.json").write_text(json.dumps({"schema": 1, "items": {"brief": item(KEY), "incident": item(SC.PK["A"])}}))
+
+        def files():
+            found = [path for path in site.rglob("*") if path.is_file() and path.suffix in (".json", ".html", ".js", ".webmanifest")]
+            self.assertGreater(len(found), 15)
+            return {str(path.relative_to(site)): path.read_text(encoding="utf-8") for path in found}
+        texts = files()
+        for page in ("report.json", "dashboard.json", "dashboard.v2.json", "history.json", "packets.json", "alerts.json", "insights-ai.json",
+                     "index.html", "index.nl.html", "index.en.html"):
+            self.assertIn(KEY if page != "insights-ai.json" else KEY[:8], texts[page], page)
+        self.assertIn(mapped, texts["report.json"])
+        self.assertIn('"ask":true', texts["index.html"])
+
+        def clean(texts):
+            for page, text in texts.items():
+                for key in hidden:
+                    self.assertNotIn(key, text, page)
+                    if page.endswith(".json"):
+                        self.assertIsNone(PV.leaks(text, {key}), page)
+                for name in ("BE-BRU-C", "BE-BRU-MAPPED"):
+                    self.assertNotIn(name, text, page)
         self.assertEqual(PV.scrub_site(site, frozenset()), [])
-        done = PV.scrub_site(site, frozenset({KEY}))
-        self.assertLessEqual({"report.json", "history.json", "packets.json", "dashboard.json", "index.html"}, set(done))
-        for page in site.glob("*.*"):
-            if page.suffix in (".json", ".html"):
-                text = page.read_text(encoding="utf-8")
-                self.assertNotIn(KEY, text, page.name)
-                self.assertNotIn("BE-BRU-C", text, page.name)
-        self.assertEqual(PV.scrub_site(site, frozenset({KEY})), [])
+        done = PV.scrub_site(site, frozenset(hidden))
+        self.assertLessEqual({"report.json", "history.json", "packets.json", "dashboard.json", "dashboard.v2.json", "insights-ai.json", "index.html"}, set(done))
+        texts = files()
+        clean(texts)
+        self.assertIn('"ask":true', texts["index.html"])                # the page keeps the view it had
+        self.assertEqual(json.loads(texts["insights-ai.json"])["items"], {"incident": item(SC.PK["A"])})
+        self.assertEqual(PV.scrub_site(site, frozenset(hidden)), [])
+        # the map's stored list still holds the key until its next reading: the analysis leaves it out
+        for key in hidden:
+            self.cli("node", "block", key, "--yes")
+        with mock.patch("time.time", return_value=SC.T_END), contextlib.redirect_stdout(io.StringIO()):
+            main(args)
+        texts = files()
+        clean(texts)
+        self.assertEqual(json.loads(texts["report.json"])["unheard"]["count"], 0)
 
 
 class TestRedact(unittest.TestCase):
@@ -434,15 +470,36 @@ class TestEraseAndExport(PrivacyCase):
         self.assertEqual(sqlite3.connect(self.dir / "wardrive.db").execute("SELECT hop, pubkey FROM hears").fetchone(), (KEY[:6], None))
         self.assertEqual(set(json.loads(self.cli("node", "erase", KEY))["rows"].values()), {0})
 
-    def test_an_export_holds_no_movements_known_by_eight_digits_only(self):
+    def test_eight_digits_give_nobody_the_movements_of_another(self):
+        """An upload that declares only the start of the key is neither handed over nor deleted through a node."""
         self.store().commit()
         wd = WardriveStore(self.dir / "wardrive.db")
+        now = time.time()
+        mine = wd.open_session(KEY, "mesh", None, "BRU", now, {})["id"]
+        twin = wd.open_session(KEY[:8] + "0" * 56, "mesh", None, "BRU", now, {})["id"]
+        for i, session in enumerate((mine, twin, None)):
+            wd.add([{"type": "TX", "lat": 50.85, "lon": 4.35, "timestamp": now - i, "heard_repeats": "None", "contact": KEY[:8]}],
+                   contributor="mesh", via="test", session=session, now=now)
         wd.close()
-        sessions = [{"id": "mine", "public_key": KEY.upper()}, {"id": "other", "public_key": KEY[:8] + "0" * 56}]
-        found = {"data": [{"session": "mine", "lat": 1}, {"session": "other", "lat": 2}, {"session": None, "lat": 3}], "sessions": sessions}
-        with mock.patch.object(WardriveStore, "export_own", lambda self, contact: found, create=True):
-            doc = PV.export(KEY, self.db, wardrive=self.dir / "wardrive.db")
-        self.assertEqual(doc["wardrive_uploads"], {"data": found["data"][:1], "sessions": sessions[:1]})
+        left = lambda: [r[0] for r in WardriveStore(self.dir / "wardrive.db").conn.execute("SELECT session FROM samples ORDER BY ts DESC")]
+        self.assertEqual(left(), [mine, twin, None])
+        doc = PV.export(KEY, self.db, wardrive=self.dir / "wardrive.db")["wardrive_uploads"]
+        self.assertEqual(([s["id"] for s in doc["sessions"]], [d["session"] for d in doc["data"]]), ([mine], [mine]))
+        with mock.patch("time.sleep"):
+            rows = json.loads(self.cli("node", "erase", KEY, "--yes"))["rows"]
+        self.assertEqual(rows["wardrive_uploads"], {"samples": 1, "sessions": 1})
+        self.assertEqual(left(), [twin, None])
+
+    def test_erase_covers_the_texts_of_the_assistant(self):
+        from meshinsight.assistant.store import Store as Assistant
+        self.store().commit()
+        kept = Assistant(self.dir / "assistant.db")
+        kept.put("insights", {"items": {"brief": {"headline": f"[[{KEY[:8]}]]"}, "incident": {"headline": "x"}}, "day": "d",
+                              "batch": {"id": "b", "facts": [["E1", {"up": 3}], ["E2", {"ref": KEY[:8]}]]}})
+        with mock.patch("time.sleep"):
+            rows = json.loads(self.cli("node", "erase", KEY, "--yes"))["rows"]
+        self.assertEqual(rows["ai_texts"], 2)
+        self.assertEqual(kept.get("insights"), {"items": {"incident": {"headline": "x"}}, "day": "d", "batch": {"id": "b", "facts": [["E1", {"up": 3}]]}})
 
     def test_erase_covers_an_observer_firmware(self):
         from tests import test_privobs as TP
