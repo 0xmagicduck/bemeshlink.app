@@ -6,13 +6,13 @@ import html
 import json
 import re
 from os import environ
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .api import MCP_PATH, PREFIX, openapi
 from .belgium import PORTAL
-from .config import DEFAULT_CONFIG
+from .config import DEFAULT_CONFIG, enabled_sources, local_broker, source_label
 
 WEB = Path(__file__).with_name("web")
 DEFAULT_LEGAL = DEFAULT_CONFIG["legal"]   # the owner placeholders of the privacy page, listed once
@@ -514,6 +514,62 @@ def legal_footer(lang):
     return f'<footer class="legal-foot">{legal_links(lang)}</footer>'
 
 
+# The privacy page's account of where the packets come from, built from the enabled sources of the config.
+SOURCE_TEXT = {
+    "fr": {"feeds": "BeMeshLink les reçoit de {}.", "analyzer": "l'analyseur CoreScope {} ({}), qui est un responsable de traitement distinct",
+           "broker": "du serveur MQTT {} ({}), qui est un responsable de traitement distinct", "controller": " exploité par {}",
+           "and": " et ", "own": "Les observateurs reliés à notre serveur MQTT alimentent aussi les analyses, comme les autres sources.",
+           "live": "Les réceptions des observateurs reliés à notre serveur MQTT n'alimentent que le flux en direct, pas les analyses.",
+           "map": "Une fois par jour, BeMeshLink lit aussi la carte publique {} ({}) et garde les répéteurs et salons belges dont "
+                  "l'annonce signée est valide (clé, nom, position), pour montrer ceux qu'aucun de nos observateurs n'a identifiés ; "
+                  "un nœud retiré de cette carte disparaît à la lecture suivante.",
+           "journal": "Journal des réceptions en direct reçues par MQTT, avec ses annonces, ses nœuds et ses observateurs : 1 jour. "},
+    "nl": {"feeds": "BeMeshLink krijgt ze van {}.", "analyzer": "de CoreScope-analyzer {} ({}), een afzonderlijke verwerkingsverantwoordelijke",
+           "broker": "de MQTT-server {} ({}), een afzonderlijke verwerkingsverantwoordelijke", "controller": " van {}",
+           "and": " en ", "own": "Observers die verbonden zijn met onze MQTT-server voeden ook de analyses, zoals de andere bronnen.",
+           "live": "Ontvangsten van observers die verbonden zijn met onze MQTT-server voeden alleen de live feed, niet de analyses.",
+           "map": "Eén keer per dag leest BeMeshLink ook de openbare kaart {} ({}) en bewaart de Belgische repeaters en rooms waarvan "
+                  "de ondertekende aankondiging geldig is (sleutel, naam, positie), om te tonen welke geen enkele observer van ons heeft geïdentificeerd; "
+                  "een node die van die kaart verdwijnt, verdwijnt bij de volgende lezing.",
+           "journal": "Journaal van live ontvangsten via MQTT, met zijn aankondigingen, nodes en observers: 1 dag. "},
+    "en": {"feeds": "BeMeshLink receives them from {}.", "analyzer": "the CoreScope analyzer {} ({}), a separate controller",
+           "broker": "the MQTT server {} ({}), a separate controller", "controller": " run by {}",
+           "and": " and ", "own": "Observers connected to our MQTT server also feed the analyses, like the other sources.",
+           "live": "Receptions of observers connected to our MQTT server only feed the live feed, not the analyses.",
+           "map": "Once a day, BeMeshLink also reads the public map {} ({}) and keeps the Belgian repeaters and rooms whose signed "
+                  "advert is valid (key, name, position), to show those none of our observers has identified; a node removed from that map "
+                  "disappears at the next reading.",
+           "journal": "Journal of live receptions received over MQTT, with its adverts, nodes and observers: 1 day. "},
+}
+
+
+def source_values(lang, cfg):
+    """{{sources}}, {{source_names}} and {{mqtt_journal}} of the privacy page. A source may carry "label",
+    "link" and "controller" (who runs it) in the config; ours is the MQTT broker on this machine."""
+    copy = SOURCE_TEXT[lang]
+    feeds, maps, names, own = [], [], [], False
+    for src in enabled_sources(cfg, "corescope", "mqtt", "meshcore_map"):
+        host = src.get("host") or urlsplit(src.get("url") or "https://map.meshcore.io").netloc
+        if src["type"] == "mqtt" and local_broker(src):
+            own = True
+            continue
+        label = html.escape(source_label(src))
+        names.append(label)
+        if src.get("controller"):
+            label += copy["controller"].format(html.escape(str(src["controller"])))
+        link = str(src.get("link") or "")
+        address = f"<code>{html.escape(host)}</code>"
+        if urlsplit(link).scheme in ("http", "https"):
+            address = f'<a href="{html.escape(link, quote=True)}">{address}</a>'
+        if src["type"] == "meshcore_map":
+            maps.append(copy["map"].format(label, address))
+        else:
+            feeds.append(copy["analyzer" if src["type"] == "corescope" else "broker"].format(label, address))
+    listed = "; ".join(feeds[:-1]) + (f";{copy['and']}" if len(feeds) > 1 else "") + (feeds[-1] if feeds else "")
+    return {"sources": " ".join([*([copy["feeds"].format(listed)] if feeds else []), copy["own" if own else "live"], *maps]),
+            "source_names": ", ".join(names) or "BeMeshLink", "mqtt_journal": "" if own else copy["journal"]}
+
+
 def privacy_values(lang, cfg):
     """{{key}} values of web/privacy.<lang>.html: the owner's config.legal entries (a visible marker while
     empty, never an invented value) and the retention periods this deployment's config actually sets."""
@@ -555,7 +611,8 @@ def privacy_values(lang, cfg):
                   private_receptions=days((cfg.get("private_observers") or {}).get("retention_days")),
                   scan_positions=days(scan["positions_retention_days"]),
                   scan_originals=days(scan["retention_days"]),
-                  scan_results=days(scan["results_retention_days"] or None))   # 0: scanwork never purges results
+                  scan_results=days(scan["results_retention_days"] or None),   # 0: scanwork never purges results
+                  **source_values(lang, cfg))
     return values
 
 

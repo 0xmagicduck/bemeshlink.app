@@ -19,7 +19,8 @@ from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links,
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPUTED = {"retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
-            "compute_inactive", "private_receptions", "scan_positions", "scan_originals", "scan_results", "node_how", "node_erase"}   # set from the deployment's config
+            "compute_inactive", "private_receptions", "scan_positions", "scan_originals", "scan_results", "node_how", "node_erase",
+            "sources", "source_names", "mqtt_journal"}   # set from the deployment's config
 
 
 class TestPrivacyPage(unittest.TestCase):

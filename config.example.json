@@ -34,7 +34,19 @@
   },
   "sources": [
     { "type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": true, "page_size": 1000 },
-    { "type": "corescope", "url": "https://corescope.example.org", "enabled": false }
+    { "type": "corescope", "url": "https://corescope.example.org", "enabled": false },
+    { "type": "corescope", "url": "https://live.meshnet.lu", "label": "MeshCore Luxembourg", "seed_nodes": false, "interval_s": 60, "enabled": false,
+      "note": "Ask info@meshcore.lu first. Every reception also relayed by an earlier source is stored once." },
+    { "type": "mqtt", "name": "mqtt:own", "host": "127.0.0.1", "port": 1883, "username_env": "MESHINSIGHT_MQTT_USER", "password_env": "MESHINSIGHT_MQTT_PASSWORD", "enabled": false,
+      "note": "Our own broker, for the observers that publish straight to us." },
+    { "type": "mqtt", "name": "mqtt:dutchmeshcore", "label": "DutchMeshCore", "host": "mqtt.example.org", "port": 443, "tls": true, "websocket_path": "/mqtt", "topics": ["meshcore/MST/+/packets", "meshcore/EIN/+/packets"],
+      "username_env": "DUTCHMESHCORE_USER", "password_env": "DUTCHMESHCORE_PASSWORD", "enabled": false,
+      "note": "Needs a subscriber account from the operator, who gives the address." },
+    { "type": "mqtt", "name": "mqtt:letsmesh", "label": "LetsMesh", "host": "mqtt-eu-v1.letsmesh.net", "port": 443, "tls": true, "websocket_path": "/mqtt", "topics": ["meshcore/BRU/+/packets", "meshcore/ANR/+/packets", "meshcore/LGG/+/packets"],
+      "username_env": "LETSMESH_USER", "password_env": "LETSMESH_PASSWORD", "enabled": false,
+      "note": "Only with the operator's written agreement and the subscriber account they give. Never scrape their site." },
+    { "type": "meshcore_map", "url": "https://map.meshcore.io/api/v1/nodes", "label": "MeshCore map", "link": "https://map.meshcore.io", "enabled": false,
+      "note": "Read once a day by map-sync: repeaters announced on the map that no observer hears." }
   ],
   "node_link_template": "https://analyzer.on8ar.eu/#/nodes/{pubkey}",
   "wardrive": { "zone": { "code": "BRU", "radius_km": 200 }, "days": 30, "retention_days": null, "min_pings": 200, "apply": true },

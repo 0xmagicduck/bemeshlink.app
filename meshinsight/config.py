@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 DEFAULT_CONFIG = {
     "region": {
@@ -31,6 +32,10 @@ DEFAULT_CONFIG = {
     "localization": {"enabled": True, "apply": True, "max_radius_km": 3.0, "wardrive": True},
     # node planner (planner.py): see planner.DEFAULTS for every key
     "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0},
+    # packet feeds, most trusted first: "corescope" (url, seed_nodes, page_size), "mqtt" (host, port, tls,
+    # websocket_path, topics, username or username_env, password_env) and "meshcore_map" (repeaters announced on
+    # the MeshCore map). Every entry also takes "enabled", "name", "interval_s", "timeout_s" and, for the
+    # privacy page, "label", "link" and "controller". config.example.json lists the known ones, all off but ON8AR
     "sources": [
         {"type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": True},
     ],
@@ -58,6 +63,25 @@ DEFAULT_CONFIG = {
         "transfers": None,       # safeguards for transfers outside the EU (Cloudflare, Modal, Hugging Face, GitHub)
     },
 }
+
+
+def enabled_sources(cfg: dict, *types: str) -> list[dict]:
+    """The source entries in use, in the order of the config, of these types or of any."""
+    return [s for s in cfg.get("sources") or () if isinstance(s, dict) and s.get("enabled", True) is not False
+            and (not types or s.get("type") in types)]
+
+
+def source_label(src: dict) -> str:
+    """How the site names a source: its ``label``, else its host."""
+    if local_broker(src):
+        return src.get("label") or "mqtt.bemeshlink.app"
+    host = src.get("host") or urlsplit(src.get("url") or "").netloc or "map.meshcore.io"     # the only url with a default
+    return src.get("label") or {"analyzer.on8ar.eu": "ON8AR", "map.meshcore.io": "MeshCore map"}.get(host, host)
+
+
+def local_broker(src: dict) -> bool:
+    """Whether an ``mqtt`` source reads our own broker, which runs beside the collector."""
+    return src.get("host") in ("127.0.0.1", "::1", "localhost", "mqtt.bemeshlink.app")
 
 
 def _merge(base: dict, over: dict) -> dict:

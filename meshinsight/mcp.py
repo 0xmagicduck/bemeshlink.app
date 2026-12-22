@@ -22,6 +22,7 @@ from .coverage import DEVICES
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_RESULT_BYTES = 1_000_000
+MAX_BATCH = 20            # requests of one JSON-RPC array
 LOG_LEVELS = ("debug", "info", "notice", "warning", "error", "critical", "alert", "emergency")
 # Every tool answers with the API envelope; the payload itself varies per tool
 # and section, so the schema stays permissive about ``data``.
@@ -421,8 +422,8 @@ def process_request(snapshot, raw, protocol=None):
     """Return one JSON-RPC response and the negotiated protocol, or no response for a notification.
 
     A JSON array is a batch (protocol 2024-11-05): responses are collected in
-    order, notifications dropped, and an empty batch is a single invalid-request
-    error. NaN/Infinity constants are not strict JSON and fail as parse errors.
+    order, notifications dropped, and an empty batch or one of more than
+    MAX_BATCH requests is a single invalid-request error. NaN/Infinity constants are not strict JSON and fail as parse errors.
     """
     try:
         request = json.loads(raw, parse_constant=_reject_constant)
@@ -432,6 +433,9 @@ def process_request(snapshot, raw, protocol=None):
         if not request:
             return {"jsonrpc": "2.0", "id": None,
                     "error": {"code": -32600, "message": "Invalid request"}}, protocol
+        if len(request) > MAX_BATCH:
+            return {"jsonrpc": "2.0", "id": None,
+                    "error": {"code": -32600, "message": f"A batch holds at most {MAX_BATCH} requests"}}, protocol
         responses = []
         for item in request:
             response, protocol = _process_one(snapshot, item, protocol)

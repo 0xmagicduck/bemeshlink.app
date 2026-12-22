@@ -15,7 +15,7 @@ from . import database, privacy
 from .analysis import Analyzer, persist, rebuild_link_memory
 from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
-from .config import load_config
+from .config import enabled_sources, load_config
 from .geo import haversine_km
 from .render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, render, render_404, render_api,
                      render_flash, render_privacy)
@@ -59,15 +59,36 @@ def cmd_learn_history(args, cfg):
         st.close()
 
 
-def cmd_collect(args, cfg):
+def _corescopes(cfg, quiet, live=False):
+    """[(source, its config entry)] of the enabled CoreScope feeds. While live, the sources after the first
+    get one short attempt per request: they are polled in turn, and must not hold the first one back."""
     from .sources.corescope import CoreScopeSource
+    feeds = []
+    for src in enabled_sources(cfg, "corescope"):
+        patient = not live or not feeds
+        limits = {key: float(src[key]) for key in ("interval_s", "timeout_s") if src.get(key) is not None}
+        if not all(0 < v < 86400 for v in limits.values()):
+            sys.exit(f"{src['url']}: interval_s and timeout_s must be positive numbers of seconds")
+        feeds.append((CoreScopeSource(
+            src["url"], name=src.get("name"), page_size=src.get("page_size", 1000), verbose=not quiet,
+            timeout=limits.get("timeout_s", 90 if patient else 15), attempts=3 if patient else 1,
+            interval_s=limits.get("interval_s")), src))
+    return feeds
+
+
+def _source_order(cfg):
+    """The names of the enabled packet feeds as the store knows them, most trusted first."""
+    from .sources.corescope import CoreScopeSource
+    from .sources.mqtt import source_name
+    return [source_name(src) if src["type"] == "mqtt" else CoreScopeSource(src["url"], name=src.get("name")).name
+            for src in enabled_sources(cfg, "corescope", "mqtt") if src.get("host" if src["type"] == "mqtt" else "url")]
+
+
+def cmd_collect(args, cfg):
     st = _store(args, cfg)
+    st.source_order = _source_order(cfg)
     total = {}
-    for src in cfg["sources"]:
-        if src.get("type") != "corescope" or src.get("enabled", True) is False:
-            continue
-        cs = CoreScopeSource(src["url"], name=src.get("name"), page_size=src.get("page_size", 1000),
-                             verbose=not args.quiet)
+    for cs, src in _corescopes(cfg, args.quiet):
         tasks = [("observers", lambda: cs.sync_observers(st))]
         if src.get("seed_nodes", True) and not args.no_seed:
             tasks.append(("nodes", lambda: cs.seed_nodes(st)))
@@ -78,7 +99,8 @@ def cmd_collect(args, cfg):
         for label, fn in tasks:
             try:
                 results[label] = fn()
-            except RuntimeError as exc:
+            except Exception as exc:      # one source's trouble is not the others'
+                st.rollback()
                 print(f"[collect] {cs.name} {label}: {exc}", file=sys.stderr)
                 results[label] = {"error": str(exc)}
     retention = cfg.get("retention_days", 7)
@@ -245,23 +267,54 @@ def cmd_mqtt(args, cfg):
 
 
 def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_min=2.0,
-                 retention_days=None, prune_interval=3600.0):
+                 retention_days=None, prune_interval=3600.0, directories=(), pending=None, streams=()):
     """Poll every source's incremental cursor until stopped: the continuous counterpart
-    of cmd_collect, without seeding or advert backfill (the cycle still does those once).
-    Retention pruning runs here hourly, so no second collector needs to share the cursor."""
+    of cmd_collect, without advert backfill (``collect`` does that once).
+    Retention pruning runs here hourly, so no second collector needs to share the cursor.
+
+    Each source is polled every ``interval_s`` of its own (``interval`` otherwise) and waits twice as long
+    after each failure, up to 15 min (2 min for the first source, whose return matters most). ``directories``:
+    (label, task(store), every seconds), run at the start and then on their own clock, again a minute after a
+    failure. ``pending`` is the queue the MQTT ``streams`` fill, drained between the polls.
+
+    A failure is the source's: rolled back, logged, tried again. Only a lost database connection ends the
+    loop (Store.rollback), so that whoever supervises it starts a process with a fresh one."""
     if interval <= 0:
         raise ValueError("live interval must be positive")
     deadline = time.monotonic() + duration if duration is not None else None
     last_prune = time.monotonic()
     cycles = 0
+    every = [getattr(cs, "interval_s", None) or interval for cs in sources]
+    wait, due = list(every), [last_prune] * len(sources)
+    directory_due = [last_prune] * len(directories)
+
+    def failed(label, exc):
+        if rollback := getattr(st, "rollback", None):
+            rollback()
+        if log:
+            log(f"{label}: {type(exc).__name__}: {exc}" if not isinstance(exc, RuntimeError) else f"{label}: {exc}")
+
     while deadline is None or time.monotonic() < deadline:
-        for cs in sources:
+        for i, (label, task, period) in enumerate(directories):
+            if time.monotonic() >= directory_due[i]:
+                try:
+                    task(st)
+                    directory_due[i] = time.monotonic() + period
+                except Exception as exc:
+                    failed(label, exc)
+                    directory_due[i] = time.monotonic() + min(60.0, period)
+        for i, cs in enumerate(sources):
+            if time.monotonic() < due[i]:
+                continue
             try:
                 stats = cs.collect(st, backfill_hours=1.0, overlap_min=overlap_min)
-            except RuntimeError as exc:
-                if log:
-                    log(f"{cs.name}: {exc}")
+            except Exception as exc:
+                failed(cs.name, exc)
+                wait[i] = min(2 * wait[i], max(every[i], 900.0 if i else 120.0))
+                due[i] = time.monotonic() + wait[i]
                 continue
+            wait[i] = every[i]
+            due[i] = time.monotonic() + wait[i]
             cycles += 1
             if log and (stats.get("new_packets") or stats.get("observations")):
                 log(f"{cs.name}: {stats['observations']} observations")
@@ -271,40 +324,73 @@ def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_mi
                     st.prune(float(retention_days))
                 st.age_ciphertext(time.time())
             except Exception as exc:
-                if log:
-                    log(f"prune: {exc}")
+                failed("prune", exc)
             last_prune = time.monotonic()
         if deadline is not None and time.monotonic() >= deadline:
             break
-        time.sleep(interval)
+        until = min([*due, *directory_due, time.monotonic() + interval, *([deadline] if deadline is not None else [])])
+        if pending is None:
+            time.sleep(max(0.0, until - time.monotonic()))
+            continue
+        from .sources.mqtt import drain
+        try:
+            drain(st, pending, until)
+            for stream in streams:
+                stream.log_stats(st)
+        except Exception as exc:
+            failed("mqtt", exc)
     return cycles
 
 
+OBSERVERS_EVERY_S, NODES_EVERY_S = 600.0, 3600.0      # how often the live collector re-reads a source's directories
+
+
 def cmd_live(args, cfg):
-    from .sources.corescope import CoreScopeSource
+    from queue import Queue
+    from .sources.mqtt import streams_from_config
     if args.interval <= 0 or (args.duration is not None and args.duration <= 0):
         sys.exit("Live collection requires a positive --interval and --duration")
-    feeds = []
-    for src in cfg["sources"]:
-        if src.get("type") != "corescope" or src.get("enabled", True) is False:
-            continue
-        cs = CoreScopeSource(src["url"], name=src.get("name"), page_size=src.get("page_size", 1000),
-                             verbose=not args.quiet)
-        feeds.append((cs, bool(src.get("seed_nodes", True))))
-    if not feeds:
+    feeds = _corescopes(cfg, args.quiet, live=True)
+    directories = []
+    for cs, src in feeds:
+        directories.append((f"{cs.name} observers", cs.sync_observers, OBSERVERS_EVERY_S))
+        if src.get("seed_nodes", True):
+            directories.append((f"{cs.name} nodes", cs.seed_nodes, NODES_EVERY_S))
+    brokers = enabled_sources(cfg, "mqtt")
+    pending = Queue(maxsize=20000) if brokers else None      # rides out a slow poll of another source
+    # the private observers pilot stays apart: its radios never enter the shared store, whatever they publish to
+    private = {str(o["pubkey"]).lower() for o in (cfg.get("private_observers") or {}).get("observers") or ()
+               if isinstance(o, dict) and o.get("pubkey")}
+    streams = streams_from_config(brokers, pending, private)
+    if not feeds and not streams:
         sys.exit("No enabled packet feed for the live collector")
     st = _store(args, cfg)
+    st.source_order = _source_order(cfg)
     try:
-        for cs, seed in feeds:
-            tasks = [("observers", cs.sync_observers)] + ([("nodes", cs.seed_nodes)] if seed else [])
-            for label, fn in tasks:
-                try:
-                    fn(st)
-                except RuntimeError as exc:
-                    print(f"[live] {cs.name} {label}: {exc}", file=sys.stderr)
+        for stream in streams:
+            stream.start()
         log = None if args.quiet else lambda line: print(f"[live] {line}", file=sys.stderr)
         live_collect(st, [cs for cs, _ in feeds], interval=args.interval, duration=args.duration, log=log,
-                     retention_days=cfg.get("retention_days", 7))
+                     retention_days=cfg.get("retention_days", 7), directories=directories, pending=pending, streams=streams)
+    finally:
+        for stream in streams:
+            stream.stop()
+        st.close()
+
+
+def cmd_map_sync(args, cfg):
+    """Daily job: the repeaters announced on the public MeshCore map (sources/meshcore_map.py)."""
+    from .sources import meshcore_map
+    source = next(iter(enabled_sources(cfg, "meshcore_map")), None)
+    st = _store(args)
+    try:
+        if source is None:      # switched off: what an earlier run kept goes too
+            st.put_state(meshcore_map.STATE, None)
+            print("No enabled meshcore_map source; any earlier list was deleted")
+            return
+        print(json.dumps(meshcore_map.sync(st, source, time.time())))
+    except RuntimeError as exc:
+        sys.exit(str(exc))
     finally:
         st.close()
 
@@ -485,7 +571,8 @@ def cmd_status(args, cfg):
     print("observers    ", q("SELECT COUNT(*) FROM observers")[0][0])
     for src, n in q("SELECT source, COUNT(*) FROM nodes GROUP BY source"):
         print(f"nodes {src:34s} {n}")
-    print("adverts (sig ok/bad)", tuple(q("SELECT SUM(sig_ok=1), SUM(sig_ok=0) FROM adverts")[0]))
+    print("adverts (sig ok/bad)", tuple(q("SELECT COUNT(CASE WHEN sig_ok=1 THEN 1 END), "
+                                              "COUNT(CASE WHEN sig_ok=0 THEN 1 END) FROM adverts")[0]))
     print("runs         ", q("SELECT COUNT(*) FROM runs")[0][0])
     st.close()
 
@@ -798,6 +885,9 @@ def main(argv=None):
     p.add_argument("--interval", type=float, default=10.0, help="seconds between polls of each source (default: 10)")
     p.add_argument("--duration", type=float, default=None, help="seconds to run, then stop (default: forever)")
     p.set_defaults(fn=cmd_live)
+    p = sub.add_parser("map-sync", help="read the public MeshCore map once (its entry in sources enabled): repeaters "
+                       "announced there that no observer identified")
+    p.set_defaults(fn=cmd_map_sync)
     p = sub.add_parser("companion", help="use your own companion radio as an observer (needs meshcore)")
     p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB0")
     p.add_argument("--host", help="TCP companion host")

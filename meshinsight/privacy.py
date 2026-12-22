@@ -509,6 +509,8 @@ def _erase_mesh(conn, key, apply, out):
             conn.commit()
     conn.execute("DELETE FROM nodes WHERE pubkey=?", (key,))
     conn.execute("DELETE FROM observers WHERE id=?", (key,))
+    if has_table(conn, "observer_sources"):
+        conn.execute("DELETE FROM observer_sources WHERE observer=?", (key,))
     conn.commit()
 
 
@@ -687,6 +689,8 @@ def export(key: str, mesh, states=(), wardrive=None, now: float | None = None, l
     with closing(connect(mesh)) as conn:
         rows(conn, "directory", "SELECT * FROM nodes WHERE pubkey=?", (key,))
         rows(conn, "observer", "SELECT * FROM observers WHERE id=?", (key,))
+        if has_table(conn, "observer_sources"):
+            rows(conn, "observer_sources", "SELECT source, first_seen, last_seen FROM observer_sources WHERE observer=?", (key,))
         rows(conn, "block_list", "SELECT since, origin FROM blocked WHERE pubkey=?", (key,))
         rows(conn, "requests", "SELECT action, state, created, updated, erase_after FROM privacy_requests"
              " WHERE pubkey=? AND state<>'open' ORDER BY created DESC", (key,))

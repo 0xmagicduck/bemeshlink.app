@@ -37,6 +37,14 @@ def schema_for(path, *, required=True):
     return None
 
 
+def text(v, limit: int = 200) -> str | None:
+    """A string PostgreSQL accepts (no NUL, no lone surrogate), or None. SQLite takes both, so
+    only production would refuse them, with the whole batch they came in."""
+    if not isinstance(v, str):
+        return None
+    return v[:limit].replace("\0", "").encode("utf-8", "ignore").decode() or None
+
+
 def exists(path):
     return schema_for(path, required=False) is not None or Path(path).exists()
 
@@ -67,25 +75,39 @@ def _row(cursor):
 
 
 class Postgres:
-    """Connection with the transaction lifetime used by the SQLite stores."""
+    """Connection with the transaction lifetime used by the SQLite stores.
 
-    def __init__(self, schema, *, immediate=False, readonly=False):
+    ``reconnect``: a store kept for the life of a process opens a new connection when the server closed the
+    old one, before the first statement of the next transaction. The statement that met the break still
+    fails, and none is ever replayed. Not for the analysis store, whose temporary views die with the
+    connection: a query would then silently read other tables."""
+
+    def __init__(self, schema, *, immediate=False, readonly=False, reconnect=False):
+        self.schema = schema
+        self.immediate = immediate
+        self.readonly = readonly
+        self.reconnect = reconnect
+        self.in_transaction = False
+        self._connect()
+
+    def _connect(self):
         import psycopg
         from psycopg import sql
 
-        self.schema = schema
-        self.immediate = immediate
         self.db = psycopg.connect(os.environ["MESHINSIGHT_POSTGRES_DSN"], autocommit=True,
                                   cursor_factory=psycopg.ClientCursor, row_factory=_row,
                                   connect_timeout=10)
         try:
-            self.db.execute(sql.SQL("SET search_path TO pg_temp, {}").format(sql.Identifier(schema)))
-            if readonly:
+            self.db.execute(sql.SQL("SET search_path TO pg_temp, {}").format(sql.Identifier(self.schema)))
+            if self.readonly:
                 self.db.execute("SET default_transaction_read_only TO on")
         except BaseException:
             self.close()
             raise
-        self.in_transaction = False
+
+    def _revive(self):
+        if self.reconnect and self.db.closed and not self.in_transaction:
+            self._connect()
 
     @staticmethod
     def _query(query, params):
@@ -97,6 +119,7 @@ class Postgres:
         return query.replace("?", "%s")
 
     def _begin(self):
+        self._revive()
         if not self.in_transaction:
             self.db.execute("BEGIN")
             self.in_transaction = True
@@ -115,6 +138,7 @@ class Postgres:
             return self.commit() if command == "COMMIT" else self.rollback()
         if not self.immediate and command in {"INSERT", "UPDATE", "DELETE"}:
             self._begin()
+        self._revive()
         return self.db.execute(self._query(query, params), params)
 
     def executemany(self, query, params):
@@ -124,13 +148,19 @@ class Postgres:
             cur.executemany(self._query(query, ()), params)
 
     def commit(self):
-        if self.in_transaction:
-            self.db.execute("COMMIT")
-            self.in_transaction = False
+        self._finish("COMMIT")
 
     def rollback(self):
+        self._finish("ROLLBACK")
+
+    def _finish(self, command):
         if self.in_transaction:
-            self.db.execute("ROLLBACK")
+            try:
+                self.db.execute(command)
+            except BaseException:
+                if self.db.closed:      # the server rolled back with the connection: nothing is open any more
+                    self.in_transaction = False
+                raise
             self.in_transaction = False
 
     def close(self):
