@@ -1,20 +1,22 @@
 {
   "en": {
     "__HOME_LEVEL__": "warn",
-    "__HOME_STATE__": "Some problems",
-    "__HOME_UP__": "1,234",
-    "__HOME_IN_SERVICE__": "1,300",
+    "__HOME_STATE__": "The network is working, with some problems",
+    "__HOME_SENTENCE__": "1,190 of 1,240 followed repeaters are up. 2 are out, 1 of them for less than a day. 48 are uncertain. Relayed traffic is at 52% of its usual level.",
+    "__HOME_UP__": "1,190",
+    "__HOME_IN_SERVICE__": "1,240",
     "__HOME_COVERAGE__": "68%",
-    "__HOME_RELAYS__": "5,678",
-    "__HOME_INTRO__": "BeMeshLink follows the Belgian MeshCore network live: text messages with no internet or mobile network, relayed by volunteers\u2019 LoRa repeaters."
+    "__HOME_TRAFFIC__": "52%",
+    "__HOME_FINDINGS__": "<li>Gent Noord</li><li>Leuven Oost</li>"
   },
   "fr": {
     "__HOME_LEVEL__": "warn",
-    "__HOME_STATE__": "Quelques probl\u00e8mes",
-    "__HOME_UP__": "1\u202f234",
-    "__HOME_IN_SERVICE__": "1\u202f300",
-    "__HOME_COVERAGE__": "68\u00a0%",
-    "__HOME_RELAYS__": "5\u202f678",
-    "__HOME_INTRO__": "BeMeshLink suit en direct le r\u00e9seau MeshCore belge : des messages texte sans internet ni r\u00e9seau mobile, relay\u00e9s par les r\u00e9p\u00e9teurs LoRa de b\u00e9n\u00e9voles."
+    "__HOME_STATE__": "Le réseau fonctionne, avec quelques problèmes",
+    "__HOME_SENTENCE__": "1 190 répéteurs suivis sur 1 240 sont en service. 2 sont en panne, dont 1 depuis moins d’un jour. 48 sont incertains. Le trafic relayé est à 52 % de son niveau habituel.",
+    "__HOME_UP__": "1 190",
+    "__HOME_IN_SERVICE__": "1 240",
+    "__HOME_COVERAGE__": "68 %",
+    "__HOME_TRAFFIC__": "52 %",
+    "__HOME_FINDINGS__": "<li>Gent Noord</li><li>Leuven Oost</li>"
   }
 }

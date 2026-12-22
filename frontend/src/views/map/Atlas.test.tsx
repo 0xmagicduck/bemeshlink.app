@@ -66,7 +66,7 @@ test("the map key counts the region's repeaters in service by state", () => {
     nodes: [node("a", "up"), node("b", "up"), node("c", "down"), node("d", "retired"), node("e", "up", "")],
     edges: [], observers: [],
   } as unknown as Report;
-  render(<AtlasLegend report={report} state={{ view: "home", mode: "simple", params: {} }} ripples={false} />);
+  render(<AtlasLegend report={report} state={{ view: "map", mode: "simple", params: {} }} ripples={false} />);
   const up = screen.getByRole("img", { name: "Up" }).closest("li")!;
   expect(up).toHaveTextContent("2");
   expect(screen.getByRole("img", { name: "Down" }).closest("li")).toHaveTextContent("1");

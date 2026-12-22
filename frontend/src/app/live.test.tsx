@@ -94,11 +94,11 @@ test("live receptions do not make an old analysis current: its age and its banne
 test("a newer analysis from the feed makes the home figures move to its values", async () => {
   const r = report();
   r.meta.generated = 1000;
-  r.summary = { ...r.summary, repeaters_up: 40 };
+  r.summary = { ...r.summary, repeaters_followed_up: 40 };
   swapReport(r);
   const next = structuredClone(r);
   next.meta.generated = 2000;
-  next.summary!.repeaters_up = 44;
+  next.summary!.repeaters_followed_up = 44;
   vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "dashboard.json" ? { ok: true, status: 200, json: async () => next } : { ok: false, status: 404 })));
   render(<RouteProvider><Home /></RouteProvider>);
   expect(screen.getAllByTestId("home-figure")[0]).toHaveTextContent("40");

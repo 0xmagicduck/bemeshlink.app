@@ -44,7 +44,7 @@ export const atlasLayers = () => [
  */
 export function layerOn(key, { view, mode, params = {} }) {
   if (view === "home") return key === "cov";
-  if (view === "repeaters") return false;
+  if (view === "repeaters" || view === "incidents") return false;
   const def = atlasLayers().find((l) => l[0] === key);
   if (!def) return false;
   return params[key] ? params[key] === "1" : mode === "simple" ? def[2] : def[3];
@@ -185,6 +185,9 @@ function padding(container) {
   }
   // keep at least 40 % of the map for the region
   const squeeze = (a, b, room) => { const over = pad[a] + pad[b] - room * 0.6; if (over > 0) { const k = (room * 0.6) / (pad[a] + pad[b]); pad[a] *= k; pad[b] *= k; } };
+  // the larger side is a panel, which hides what it covers; the other a corner (the key): it gives way first
+  const slight = pad.left < pad.right ? "left" : "right";
+  pad[slight] = Math.max(32, Math.min(pad[slight], box.width * 0.6 - pad[slight === "left" ? "right" : "left"]));
   squeeze("left", "right", box.width);
   squeeze("top", "bottom", box.height);
   return pad;

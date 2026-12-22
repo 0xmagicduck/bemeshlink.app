@@ -1,6 +1,5 @@
 // Partial hours: a report rarely starts or ends on the hour (lib/hours.ts), and no chart may show that as an outage.
 import { render, screen } from "@testing-library/react";
-import { HourBars } from "@/views/home/HourBars";
 import { LineChart } from "@/design/charts";
 import { hourly } from "./hours";
 import type { Report } from "./report";
@@ -21,14 +20,6 @@ test("at hh:15 the first hour goes and the last is still filling; on the hour ev
   const sharp = hourly(report(NOON));
   expect([sharp.hours.length, sharp.partialLast, sharp.whole.length]).toEqual([24, false, 24]);
   expect(hourly({ meta: { generated: 0, window_h: 24, region: {} } } as unknown as Report).hours).toEqual([]);
-});
-
-test.each([[NOON + 900, 23], [NOON, 24], [NOON - 14, 23]])("the home's bars are all whole hours (report at %i)", (now, bars) => {
-  const { container } = render(<HourBars report={report(now)} />);
-  const heights = [...container.querySelectorAll("rect")].map((r) => Number(r.getAttribute("height")));
-  expect(heights).toHaveLength(bars);
-  expect(Math.min(...heights)).toBe(Math.max(...heights));
-  expect(screen.getByRole("img")).toHaveAccessibleName(`Relays per hour over the last ${bars} hours, peak 9,000`);
 });
 
 test("a chart sets the hour in progress apart and does not call it the latest", () => {

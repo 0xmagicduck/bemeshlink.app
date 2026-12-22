@@ -7,6 +7,7 @@
   "summary": {
     "level": "warn",
     "repeaters_up": 1234, "repeaters_in_service": 1300, "repeaters_down": 3, "repeaters_uncertain": 5,
+    "repeaters_followed_up": 1190, "repeaters_followed": 1240, "repeaters_rarely_heard": 60, "flow_ratio": 0.52, "reasons": ["traffic_low"],
     "coverage_people": 0.684, "coverage_share": 0.052, "relays_1h": 5678.4,
     "areas": [
       { "code": "be-bru", "name": "Brussels", "name_fr": "Bruxelles", "name_nl": "Brussel", "up": 51, "in_service": 54 },
@@ -24,13 +25,20 @@
     "be": { "name": "Belgium", "value": 68.6 },
     "be-bru": { "name": "Brussels", "parent": "be", "value": 73.6 },
     "be-vlg": { "name": "Flanders", "parent": "be", "value": 70.2 },
+    "be-vov": { "name": "East Flanders", "parent": "be-vlg", "value": 70 },
+    "be-vbr": { "name": "Flemish Brabant", "parent": "be-vlg", "value": 71 },
     "be-wal": { "name": "Wallonia", "parent": "be", "value": null }
   },
   "coverage": { "ok": true },
   "traffic": { "series": { "region_relays": [3870.58, 10776.62, 15741.02, 7659.92, 8791.12, 5678.4] } },
   "nodes": [
-    { "pk": "aa11", "name": "Gent Noord", "status": "down", "region": "be-vlg", "lat": 51.07, "lon": 3.72 },
-    { "pk": "bb22", "name": "Leuven Oost", "status": "likely-down", "region": "be-vlg", "lat": 50.88, "lon": 4.72 }
+    { "pk": "aa11", "name": "Gent Noord", "status": "down", "region": "be-vlg", "lat": 51.07, "lon": 3.72,
+      "area": "be-vov", "outage_start": 1766000000, "silent_since": 1765990000 },
+    { "pk": "bb22", "name": "Leuven Oost", "status": "likely-down", "region": "be-vlg", "lat": 50.88, "lon": 4.72,
+      "area": "be-vbr", "outage_start": 1765800000 },
+    { "pk": "cc33", "name": "Rarely Heard", "status": "down", "region": "be-vlg", "measurable": false, "area": "be-vbr", "outage_start": 1765900000 },
+    { "pk": "dd44", "name": "Abroad", "status": "down", "outage_start": 1765900000 },
+    { "pk": "ee55", "name": "Gone", "status": "retired", "region": "be-vlg", "outage_start": 1765900000 }
   ],
   "edges": [{ "a": "aa11", "b": "bb22", "w": 4 }],
   "observers": []

@@ -1,6 +1,7 @@
 // Seven days, hour by hour, to read and to scrub. Wide, the days sit side by side in one line; narrow,
 // each day is a row of 24 hours, so an hour stays wide enough for a thumb. One slider for the keyboard:
-// arrows move an hour, Page Up and Page Down a day, Home and End the ends, Escape lets go.
+// arrows move an hour, Page Up and Page Down a day, Home and End the ends, Escape lets go. The hour picked
+// carries a head, and the hours after it fade: the strip reads as a film stopped there.
 import { useMemo, useRef, useState } from "react";
 import { locale, tr } from "@/lib/i18n";
 import { cn } from "./cn";
@@ -88,7 +89,8 @@ export function TimeStrip({ label, hours, selected = null, onPick, breaks = [], 
                 const h = hours[i], b = cut(i);
                 return (
                   <span key={i} data-i={i} style={{ gridColumn: hour + 1, gridRow: 1 }}
-                    className={cn("relative flex items-end px-[0.5px]", i === at && "z-[1] bg-sun outline outline-1 outline-ink")}>
+                    className={cn("relative flex items-end px-[0.5px]", i === at && "z-[1] bg-sun outline outline-1 outline-ink", i === picked && i === at && "outline-2", picked >= 0 && i > picked && i !== at && "opacity-35")}>
+                    {i === picked && i === at && <i data-playhead className="absolute -top-1.5 left-1/2 size-2.5 -translate-x-1/2 rounded-[2px] border-2 border-ink bg-sun" />}
                     {b && <i data-break title={b.label} className="absolute inset-y-0 -left-px z-[2] border-l-2 border-dashed border-ink" />}
                     {h.value === null ? <i className="hatch h-full w-full" />
                       : <i className="w-full" style={{ height: h.value > 0 ? `max(2px, ${Math.min(1, h.value) * 100}%)` : 0,

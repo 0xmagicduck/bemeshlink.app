@@ -14,7 +14,7 @@ export type Params = Record<string, string>;
 export const EXPERT_ONLY = new Set<ViewId>(["validation", "packets", "traffic", "radio", "planner", "observers", "quality"]);
 const ALIASES: Record<string, ViewId> = { signal: "radio", method: "help", home: "overview", relays: "repeaters" };
 // what a view stands on: "map" floats its instruments over the atlas, any other view is a sheet over it
-export const surfaceOf = (view: ViewId, mode: Mode) => (view === "overview" && mode === "simple") || view === "map" ? "map" : "sheet";
+export const surfaceOf = (view: ViewId, mode: Mode) => (view === "overview" && mode === "simple") || view === "map" || view === "incidents" ? "map" : "sheet";
 
 type Parsed = { view: ViewId; params: Params; anchor: string | null } | { node: string } | null;
 

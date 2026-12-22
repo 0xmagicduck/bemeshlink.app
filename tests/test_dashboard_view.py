@@ -120,7 +120,7 @@ class PackTest(unittest.TestCase):
 class PageOrderTest(unittest.TestCase):
     def test_the_first_screen_comes_before_what_would_hold_it_back(self):
         """First paint, then the data and the app it starts on; fonts, method and the other sections after it."""
-        marks = ('class="first-paint-state"', '<script id="report" ', '<script id="translations"', "var Atlas=",
+        marks = ('class="first-paint"', '<script id="report" ', '<script id="translations"', "var Atlas=",
                  '<script type="module" async>', "@font-face", '<template id="method-text">', '<script id="report-late" ')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "index.html"

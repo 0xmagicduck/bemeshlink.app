@@ -32,9 +32,14 @@ export function duration(seconds: Maybe) {
 /** A duration given in hours, as most of the report's fields are. */
 export const ago = (hours: Maybe) => duration(finite(hours) ? hours * 3600 : null);
 
-/** When something began, as short as it stays clear: the hour within a day, the weekday within a week, then the date. */
-export function since(ts: number, now: number) {
-  const age = now - ts, time = { hour: "2-digit", minute: "2-digit" } as const;
-  return new Date(ts * 1000).toLocaleString(locale(), age < 86400 ? time
+/** When something began, as short as it stays clear: the hour today, "yesterday 20:27", the weekday within a week, then
+ *  the date. `past`: `now` is itself an hour gone by, so "yesterday" would mislead and the weekday stands in. */
+export function since(ts: number, now: number, past = false) {
+  const age = now - ts, time = { hour: "2-digit", minute: "2-digit" } as const, at = new Date(ts * 1000);
+  const day = new Date(now * 1000), today = at.toDateString() === day.toDateString();
+  day.setDate(day.getDate() - 1);
+  if (!today && !past && at.toDateString() === day.toDateString())
+    return `${new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-1, "day")} ${at.toLocaleTimeString(locale(), time)}`;
+  return at.toLocaleString(locale(), today ? time
     : age < 6 * 86400 ? { weekday: "short", ...time } : { day: "numeric", month: "short", ...(age > 300 * 86400 && { year: "numeric" }) });
 }

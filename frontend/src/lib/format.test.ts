@@ -48,6 +48,8 @@ test("a duration keeps its minutes while they matter, in the page language", () 
 test("since names the hour today, the weekday this week, the date before that", () => {
   const now = new Date(2026, 11, 22, 15, 0).getTime() / 1000;
   expect(since(now - 3600, now)).toBe("14:00");
+  expect(since(now - 18 * 3600, now)).toMatch(/^yesterday \d\d:00$/);
+  expect(since(now - 18 * 3600, now, true)).toMatch(/^Mon \d\d:00$/);   // seen from an hour gone by
   expect(since(now - 2 * 86400, now)).toBe("Sun 15:00");
   expect(since(now - 20 * 86400, now)).toBe("2 Dec");
 });
