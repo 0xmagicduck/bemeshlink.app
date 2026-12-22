@@ -122,7 +122,7 @@ export function createWardriveLive(env) {
     S.status = tr("Connecting to the radio…"); changed();
     device.addEventListener("gattserverdisconnected", () => {
       S.device = S.rx = S.self = S.chan = null;
-      stop(); S.status = ""; S.error = tr("The radio disconnected."); changed();
+      stop(); gpsOff(); S.status = ""; S.error = tr("The radio disconnected."); changed();
     });
     const server = await device.gatt.connect();
     const service = await server.getPrimaryService(WDL.service);
@@ -329,6 +329,11 @@ export function createWardriveLive(env) {
       S.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, alt: p.coords.altitude, ts: p.timestamp / 1000 };
     }, (e) => { S.error = tr`Position unavailable: ${e.message}`; changed(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
+  // the position is followed while a radio is connected (a manual ping needs one), never after
+  function gpsOff() {
+    if (S.watch !== null) nav.geolocation.clearWatch(S.watch);
+    S.watch = S.gps = null;
+  }
 
   // ------------------------------------------------------------- upload queue
   function loadQueue() { try { return JSON.parse(storage.getItem(WDL.queueKey) || "[]"); } catch { return []; } }
@@ -354,8 +359,11 @@ export function createWardriveLive(env) {
 
   // ------------------------------------------------------------- the buttons of the card
   const ACTIONS = {
-    connect: async () => { gps(); await connect(); },
-    disconnect: () => { stop(); S.device?.gatt.disconnect(); },
+    connect: async () => {
+      gps();
+      try { await connect(); } catch (e) { if (!S.device) gpsOff(); throw e; }   // no radio, or the picker was closed
+    },
+    disconnect: () => { stop(); S.device?.gatt.disconnect(); gpsOff(); },
     start: () => { gps(); start(); },
     stop: () => stop(),
     ping: () => ping(),
