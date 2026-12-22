@@ -566,23 +566,28 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
     joins = lambda c: c["p_conn"] >= pj
     rmax = max((c["res"] for c in cands if joins(c)), default=0.0) or 1.0
     cmax = max((c["cov"] for c in cands if joins(c)), default=0.0) or 1.0
-    bal = lambda c: (c["res"] / rmax + c["cov"] / cmax) if joins(c) else 0.0
+    cmax_grid = cmax         # a cell's residents and those of a refined site (refine) are not the same count
+    bal = lambda c: (c["res"] / rmax + c["cov"] / (cmax if "cell" in c else cmax_grid)) if joins(c) else 0.0
     top_n = int(o["top"])
     residents = _StreetResidents(street, population, model, nodes, keys, mesh0.main, center, radius_km, sigma, deltas, wq,
                                  floor_c, terrain, batch) if street is not None and people is not None else None
 
     def refine(chosen, mesh, extra, tops):
         """The ``chosen`` cells' evaluations at the places a fifth of a cell apart inside each
-        (the cell's centre first), residents counted at the population points. km² stay the cell's."""
+        (the cell's centre first) and in its province, residents counted at the population points.
+        km² stay the cell's."""
         if residents is None:
             return {c["ci"]: [c] for c in chosen}
         out, new_ci = {}, []
         for c in chosen:
             own = out[c["ci"]] = [c["ci"]]
+            home = belgian_province(*P.ll(c["x"], c["y"]))
             for a in range(-2, 3):
                 for b in range(-2, 3):
                     if a or b:
                         x, y = c["x"] + a * step / 5, c["y"] + b * step / 5
+                        if home and belgian_province(*P.ll(x, y)) != home:
+                            continue
                         own.append(len(cells))
                         new_ci.append(len(cells))
                         cells.append((OFF_GRID, OFF_GRID, x, y, False))
@@ -723,7 +728,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                 cw += gk * weight[ci]
                 ca += gk * area
         cand.sort(key=lambda t: -t[2])
-        upgrades.append({"pk": pk, "name": nodes[pk].get("name"), "tx": round(TX[n], 1), "score": round(rg / rmax + cw / cmax, 3),
+        upgrades.append({"pk": pk, "name": nodes[pk].get("name"), "tx": round(TX[n], 1), "score": round(rg / rmax + cw / cmax_grid, 3),
                          "resilience": round(rg, 1), "exposed_fixed": round(parts[0], 1), "joined_main": round(parts[1], 1),
                          "second_neighbour": round(parts[2], 1), "coverage_km2": round(ca, 1),
                          "coverage_people": None if people is None else round(cw),
@@ -738,9 +743,9 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         cut_o = {pk: range_km(model, nodes[pk]["tx"], observer_rx, pl) for pk in blind}
         blind_nodes = [(pk, xy[pk], cut_o[pk], nodes[pk]["tx"]) for pk in blind]
         oc = []
-        for start in range(0, len(cells), 128):
+        for start in range(0, n_grid, 128):      # not the places refine added
             candidates = []
-            for ci, (_, _, x, y, _) in enumerate(cells[start:start + 128], start):
+            for ci, (_, _, x, y, _) in enumerate(cells[start:min(start + 128, n_grid)], start):
                 for pk, point, cut, tx in blind_nodes:
                     d = math.hypot(x - point[0], y - point[1])
                     if d <= cut:

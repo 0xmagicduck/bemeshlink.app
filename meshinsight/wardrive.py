@@ -1261,17 +1261,17 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         hand = [g for g in subset if not g.ext]
         folds = sorted({g.fold for g in hand})
         if len(folds) < 2:
-            return None, [], False, [], []
+            return None, [], False, [], [], None
         preds, plain, groups = [], [], []
         for k in folds:
             shift = fit([g for g in hand if g.fold != k])
             preds.extend((g.y, g.p(shift, q5), g.w) for g in hand if g.fold == k)
             plain.extend((g.y, g.p(0.0, q5), g.w) for g in hand if g.fold == k)
             groups.extend(g.group for g in hand if g.fold == k)
-        better, switches["shift"] = _switch(plain, preds, groups, was_on("shift"))
+        better, said = _switch(plain, preds, groups, was_on("shift"))
         use_shift = bool(o["apply"] and enough_hand and better)
         return ({"folds": len(folds), "model": scores(plain), "calibrated": scores(preds)}, preds, use_shift,
-                preds if use_shift else plain, groups)
+                preds if use_shift else plain, groups, said)
 
     def as_served(result):
         return result[0]["calibrated" if result[2] else "model"]
@@ -1324,6 +1324,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         # the held-out predictions from here on: the offsets and the field are fitted on what
         # the layer predicts where it never saw the discoveries, as it will on a new street
         pings, reach, selected_cv = pings_l, reach_learned, learned_cv
+    if selected_cv[5]:
+        switches["shift"] = selected_cv[5]
     section["learned"] = learned
     section["tx"] = {"n": len(pings), "n_effective": round(n_eff, 1), "n_effective_handheld": round(hand_eff, 1),
                      "success": sum(g.y for g in pings), "external_antenna": sum(g.ext for g in pings), "kinds": kinds}

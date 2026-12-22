@@ -175,8 +175,9 @@ class TestPlanner(unittest.TestCase):
         nodes, adj = ring(projection, 1.5)
         pop = Population({"scale": 1.0, "points": [[*projection.ll(town_km + a, b), 100] for a in (-.6, 0, .6) for b in (-2, 0, 2)]})
         model = {**self.model, 'mu': 14, 'sigma_tx': 3.0}
+        kw = {"street": {"device": [-20.0, 1.5, 6.0], "clutter": None, "clutter_ref": None, "field": None}, **kw}
         return P.plan(model, nodes, adj, set(nodes), self.center, 10, {'grid_km': 5, 'margin_km': 0, 'picks': 2}, population=pop,
-                      street={"device": [-20.0, 1.5, 6.0], "clutter": None, "clutter_ref": None, "field": None}, **kw), pop, nodes, model
+                      **kw), pop, nodes, model
 
     def test_residents_are_counted_where_they_live_not_by_the_cell(self):
         res, pop, nodes, model = self.street_plan(5.0)
@@ -205,6 +206,20 @@ class TestPlanner(unittest.TestCase):
         with mock.patch("meshinsight.accel.backend", return_value=None):
             pure, *_ = self.street_plan(6.0)
         self.assertEqual(pure["sites"], res["sites"])
+
+    def test_a_province_site_stays_in_its_province(self):
+        from meshinsight.belgium import province
+        res, *_ = self.street_plan(-4.0)                      # a town across the border from its cell's centre
+        self.assertGreater(len(res["provinces"]), 1)
+        for s in res["provinces"]:
+            self.assertEqual(province(s["lat"], s["lon"]), s["area"])
+
+    def test_places_tried_inside_a_cell_leave_the_rest_of_the_plan_alone(self):
+        obs = {k: 0 for k in list(ring(P.Proj(*self.center), 1.5)[0])[:3]}
+        fine, coarse = (self.street_plan(6.0, obs_count=obs, observer_rx=-8.0, **kw)[0] for kw in ({}, {"street": None}))
+        self.assertTrue(coarse["observer_sites"] and coarse["upgrades"])
+        self.assertEqual(fine["observer_sites"], coarse["observer_sites"])     # on the grid, not at the places tried
+        self.assertEqual(fine["upgrades"], coarse["upgrades"])                 # grid residents over the grid's best
 
     def test_lattice_is_stratified_per_sector(self):
         pts = P.lattice(31)

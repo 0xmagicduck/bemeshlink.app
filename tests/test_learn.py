@@ -695,9 +695,12 @@ class TestFieldGate(unittest.TestCase):
         wrong = {**TREES, "trees": [[[3, -1, -1], [0.0, 0.0, 0.0], [1, 0, 0], [1, -1, -1], [2, -1, -1], [0.0, 9.0, -9.0]]]}
 
         def run(gain, by_fold):
-            return WD.evaluate(pings, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
-                               center=self.center, radius_km=15, band=None, now=NOW, reach_learned=street(gain),
-                               reach_folds=by_fold)["learned"]
+            out = WD.evaluate(pings, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
+                              center=self.center, radius_km=15, band=None, now=NOW, reach_learned=street(gain),
+                              reach_folds=by_fold)
+            cv = out["scores"]["cross_validated"]             # the offset's gain is that of the layer in service
+            self.assertAlmostEqual(out["served"]["shift"]["gain"], cv["model"]["log_loss"] - cv["calibrated"]["log_loss"], delta=2e-4)
+            return out["learned"]
 
         # without held-out models, in-sample trees are never judged on their own pings
         self.assertEqual(run(0.05, None)["reason"], "no-held-out")

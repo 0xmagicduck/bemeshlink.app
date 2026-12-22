@@ -10,8 +10,8 @@ the diffraction loss over the terrain taken at the device's height, p_link with 
 of the shadowing (radio.p_link's ``normal``: the Student-t tail is there for mis-resolved hops
 between repeaters, and would leave a few percent to every hopeless link of a device). delta is the
 device's own unknown effect (site, clutter, antenna) and is common to all of its links:
-delta ~ N(0, sigma^2), sigma^2 = sigma_tx^2 + s_dev^2, sigma_tx the radio model's spread of
-transmit effects and s_dev the device's local spread (6 dB in the street, where a step round the
+delta ~ N(0, sigma^2), sigma^2 = s_site^2 + s_dev^2, s_site the spread of a site nobody measured
+(planner.site_sigma_db) and s_dev the device's local spread (6 dB in the street, where a step round the
 corner changes everything, 4 dB at a window, none on a roof).
 
 The device's offset against an average (mostly rooftop) node is -20 dB in the street (1.5 m
