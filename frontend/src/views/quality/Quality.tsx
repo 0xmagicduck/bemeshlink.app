@@ -13,6 +13,7 @@ import { BarsH, LineChart } from "@/design/charts";
 import { CLOCK_ORDER, ClockCell, fmtOffset } from "@/design/ClockCell";
 import type { Clock } from "@/lib/report";
 import { PrefixOverview } from "@/views/prefixes/Prefixes";
+import { StatusMark } from "@/design/StatusMark";
 
 type Reliability = { confidence: number; accuracy: number; n: number };
 type Check = { ok: boolean; packets: number; hops: number; ambiguous_share: number; accuracy_map: number; accuracy_legacy: number;
@@ -29,7 +30,6 @@ type Clocks = { nodes: ClockRow[]; summary?: Record<string, number>; days: numbe
 
 const cap = "mb-2 text-xs text-ink-2";
 const Missing = () => <p className="text-sm text-ink-2">{tr("Not in this snapshot.")}</p>;
-const dot = (color: string) => <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: `var(${color})` }} />;
 
 function Check({ q }: { q?: QualityData }) {
   if (!q) return <Missing />;
@@ -75,15 +75,15 @@ function PriorChart({ M }: { M?: Resolver }) {
 function CollisionTable({ C, radius }: { C?: Collisions; radius: number }) {
   const { openNode } = useRoute();
   if (!C) return <Missing />;
-  const risk: Record<string, [string, () => string]> = { high: ["--serious", () => tr("High")], medium: ["--warning", () => tr("Medium")], low: ["--idle", () => tr("Low")] };
+  const risk: Record<string, [string, () => string]> = { high: ["likely-down", () => tr("High")], medium: ["uncertain", () => tr("Medium")], low: ["idle", () => tr("Low")] };
   const columns: Column<Pair>[] = [
     { key: "bytes", name: tr("Hash"), cell: (r) => tr`${r.bytes} B` },
-    { key: "prefix", name: tr("Prefix"), cell: (r) => <span className="[font-family:var(--mono)]">{r.prefix.toUpperCase()}</span> },
+    { key: "prefix", name: tr("Prefix"), cell: (r) => <span className="font-key">{r.prefix.toUpperCase()}</span> },
     { key: "a", name: tr("Node A"), open: true, cell: (r) => nameOf(r.a), value: (r) => nameOf(r.a) },
     { key: "b", name: tr("Node B"), cell: (r) => nameOf(r.b), value: (r) => nameOf(r.b) },
     { key: "d", name: tr("Distance"), num: true, cell: (r) => (r.d === null ? "—" : fmt(r.d, 1) + " km") },
     { key: "risk", name: tr("Risk"), cell: (r) => (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs">{dot((risk[r.risk] || risk.low)[0])}{risk[r.risk]?.[1]() || r.risk}</span>
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs"><StatusMark status={(risk[r.risk] || risk.low)[0]} decorative />{risk[r.risk]?.[1]() || r.risk}</span>
     ) },
   ];
   return (
@@ -152,7 +152,7 @@ export function Quality({ report = REPORT }: { report?: Report }) {
         <Section title={tr("Hop ambiguity by hash size")}>
           <p className={cap}>{tr("Share of transmissions whose hash matches several relay-capable nodes.")}</p>
           {q ? <BarsH items={Object.keys(cnt).filter((k) => k !== "4").map((k) => ({ label: tr`${k}-byte hops`, value: (amb[k] || 0) * 100, tip: <TipRow k={tr("Transmissions")} v={compact(cnt[k])} /> }))}
-            fmt={(v) => fmt(v, 1) + "%"} unit={tr("Ambiguous (several candidates)")} labelW={100} /> : <Missing />}
+            fmt={(v) => fmt(v, 1) + "%"} unit={tr("Ambiguous (several candidates)")} /> : <Missing />}
         </Section>
         <Section title={tr("Sources")}>
           <p className={cap}>{tr("Every packet is re-decoded and its hash recomputed; mismatches are rejected.")}</p>

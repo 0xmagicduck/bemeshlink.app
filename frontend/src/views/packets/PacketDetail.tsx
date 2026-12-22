@@ -102,12 +102,12 @@ export function PacketDetail({ P, p, region }: { P: PacketsDoc; p: Packet; regio
   const firstRx = p.rx.filter((x) => x[0] === -1).length;
   type R = Rx & { k: number };
   const rxColumns: Column<R>[] = [
-    { key: "2", name: tr("After"), cell: (x) => <span className="[font-family:var(--mono)]">{x[2] < 1000 ? fmt(x[2], 0) + " ms" : fmt(x[2] / 1000, 1) + " s"}</span> },
+    { key: "2", name: tr("After"), cell: (x) => x[2] < 1000 ? fmt(x[2], 0) + " ms" : fmt(x[2] / 1000, 1) + " s" },
     { key: "1", name: tr("Observer"), cell: (x) => pObs(P, x[1]).name, value: (x) => pObs(P, x[1]).name },
     { key: "0", name: tr("Heard from"), value: (x) => x[0], cell: (x) => {
       if (x[0] === -1) return origin ? origin.name : tr("the sender");
       const n = pNode(P, p.tx[x[0]][2]);
-      return n ? n.name : <span className="[font-family:var(--mono)]">{p.tx[x[0]][1].toUpperCase()}</span>;
+      return n ? n.name : <span className="font-key">{p.tx[x[0]][1].toUpperCase()}</span>;
     } },
     { key: "3", name: "SNR", num: true, cell: (x) => (x[3] === null ? "—" : fmt(x[3], 1) + " dB") },
     { key: "4", name: "RSSI", num: true, cell: (x) => (x[4] === null ? "—" : fmt(x[4], 0) + " dBm") },
@@ -115,7 +115,7 @@ export function PacketDetail({ P, p, region }: { P: PacketsDoc; p: Packet; regio
 
   return (
     <Section title={`${packetType(p.type)} · ${clockDay(p.t)}`} className="border-t border-ink pt-5">
-      <p className="mb-3 text-xs text-ink-2">{parts.join(" · ")} · <span className="[font-family:var(--mono)]">{p.h}</span></p>
+      <p className="mb-3 text-xs text-ink-2">{parts.join(" · ")} · <span className="font-key">{p.h}</span></p>
       <div className="grid gap-6 lg:grid-cols-2">
         <div>
           {box}
@@ -131,7 +131,7 @@ export function PacketDetail({ P, p, region }: { P: PacketsDoc; p: Packet; regio
             <ol aria-label={tr("Hops")} className="max-h-[420px] overflow-auto">
               {p.tx.map((t, k) => (
                 <li key={k} className="border-b border-grid py-1.5 text-sm" style={{ paddingLeft: 14 * (depth[k] - 1) }}>
-                  <span className="inline-block min-w-[3.2em] text-ink-2 [font-family:var(--mono)]">{t[1].toUpperCase()}</span> {name(t[2])}
+                  <span className="inline-block min-w-[3.2em] font-key text-ink-2">{t[1].toUpperCase()}</span> {name(t[2])}
                   {t[2] !== null && <>{" "}
                     <span className="rounded-full px-1.5 text-xs tabular-nums"
                       style={{ background: `linear-gradient(90deg, color-mix(in srgb, var(--s1) 28%, transparent) ${t[3]}%, transparent ${t[3]}%)` }}>{pct(t[3] / 100)}</span>

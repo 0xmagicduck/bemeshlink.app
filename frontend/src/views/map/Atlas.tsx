@@ -23,6 +23,12 @@ export interface AtlasHandle {
   hide(): void;
   focus(pk: string | null): void;
   filter(pks: Set<string> | null): void;
+  /** Rings repeaters over a veiled map and brings them in view (fit: false leaves the camera); null lets go. */
+  highlight(pks: Iterable<string> | null, opts?: { fit?: boolean }): void;
+  /** A repeater with what its failure cuts off (report.resilience.impact); null lets go. */
+  cut(pk: string | null): void;
+  /** Replays an hour: pk → the letter of history.json ("U", "Q", "L", "D", "I", "R"; "l", "d" for an outage already over a day old); null is now. */
+  at(codes: Record<string, string> | null): void;
   hover(pk: string | null): void;
   center(lat: number, lon: number, zoom: number): void;
   reach(r: Reach): void;
@@ -70,6 +76,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   const canRelief = !!(REPORT as { coverage?: { ok?: boolean } }).coverage?.ok;
   const [stage, setStageState] = useState<Stage>(() => (canRelief && stored("mi-stage") === "relief" ? "relief" : "plan"));
   const [paused, setPausedState] = useState(() => stored("mi-motion") === "paused");
+  const [near, setNear] = useState(false);   // close enough for ripples (lib/engines/atlas.js)
   const [limits, setLimits] = useState({ closer: true, farther: true });
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme);
   const ground = useRef<HTMLDivElement>(null);
@@ -83,7 +90,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
     if (!available || !ground.current) return;
     const atlas = createAtlas(ground.current, {
       report: REPORT, paused: live.current.paused, onNode: (pk: string) => live.current.openNode(pk),
-      onPoint: (lat: number, lon: number) => onPoint.current?.(lat, lon), onError: () => setFailed(true),
+      onPoint: (lat: number, lon: number) => onPoint.current?.(lat, lon), onNear: setNear, onError: () => setFailed(true),
     }) as AtlasHandle;
     engine.current = atlas;
     return () => { atlas.destroy(); engine.current = null; };
@@ -140,7 +147,8 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   return (
     <AtlasContext.Provider value={api}>
       <div ref={ground} aria-hidden={atlasView ? undefined : true}
-        className={cn("atlas-stage absolute inset-x-0 top-0 z-0 h-[calc(100dvh-3.5rem)] max-lg:h-[56dvh]", !atlasView && "invisible", reliefShown && "is-relief")}>
+        className={cn("atlas-stage absolute inset-x-0 top-0 z-0 h-[calc(100dvh-3.5rem-var(--notice,0px))] max-lg:top-[var(--atlas-top)] max-lg:h-[var(--atlas-h)]",
+          atlasView && !reliefShown && "max-lg:[--atlas-key:2.75rem]", !atlasView && "invisible", reliefShown && "is-relief")}>
         {(!available || failed) && atlasView && (
           <div className="absolute inset-x-4 top-4 z-10 max-w-md lg:left-auto border border-ink bg-surface px-3 py-2 text-sm">
             {available ? <LoadFailed retry={retry}>{tr("The map library did not load.")}</LoadFailed>
@@ -150,9 +158,9 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
         {reliefShown && <Relief key={`${theme}:${version}`} report={REPORT} paused={paused} onNode={openNode} handle={relief} onLimits={setLimits} />}
         {available && !failed && atlasView && (
           <>
-            {!reliefShown && <AtlasLegend report={REPORT} state={{ view: atlasView, mode, params }} ripples={!calm} />}
+            {!reliefShown && <AtlasLegend report={REPORT} state={{ view: atlasView, mode, params }} ripples={!calm && near} />}
             <div className="absolute top-3 right-3 z-[4] flex flex-col items-end gap-2 max-lg:flex-row-reverse max-lg:items-start">
-              <AtlasTools api={api} calm={calm} />
+              <AtlasTools api={api} moves={!calm && (near || reliefShown)} />
               {atlasView === "home" && canRelief && (
                 <Segmented label={tr("Map style")} value={stage} onChange={(v) => setStage(v as Stage)}
                   className="bg-[var(--paper)]" options={[{ value: "plan", label: tr("Plan") }, { value: "relief", label: tr("Relief") }]} />
@@ -174,16 +182,16 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
 const TOOL = "grid size-11 lg:size-9 place-items-center text-ink hover:bg-[var(--paper-2)] disabled:cursor-default disabled:opacity-40 focus-visible:-outline-offset-3";
 
 /** Zoom, reset and the one pause control for every animation on the map ground. */
-function AtlasTools({ api, calm }: { api: AtlasApi; calm: boolean }) {
+function AtlasTools({ api, moves }: { api: AtlasApi; moves: boolean }) {
   const still = api.paused;
   const motionLabel = still ? tr("Play animation") : tr("Pause animation");
   return (
     <div role="group" aria-label={tr("Map controls")}
-      className="grid divide-y divide-[var(--rule)] border border-[var(--rule-2)] bg-[var(--paper)] max-lg:grid-flow-col max-lg:divide-x max-lg:divide-y-0">
+      className="grid divide-y divide-[var(--rule)] overflow-hidden rounded border border-[var(--rule-2)] bg-[var(--paper)] max-lg:grid-flow-col max-lg:divide-x max-lg:divide-y-0">
       <button type="button" className={TOOL} aria-label={tr("Zoom in")} title={tr("Zoom in")} disabled={!api.limits.closer} onClick={api.closer}><Plus className="size-4" aria-hidden /></button>
       <button type="button" className={TOOL} aria-label={tr("Zoom out")} title={tr("Zoom out")} disabled={!api.limits.farther} onClick={api.farther}><Minus className="size-4" aria-hidden /></button>
       <button type="button" className={TOOL} aria-label={tr("Reset view")} title={tr("Reset view")} onClick={api.recenter}><RotateCcw className="size-4" aria-hidden /></button>
-      {!calm && (
+      {moves && (
         <button type="button" className={TOOL} aria-label={motionLabel} title={motionLabel} aria-pressed={still} onClick={() => api.setPaused(!still)}>
           {still ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
         </button>

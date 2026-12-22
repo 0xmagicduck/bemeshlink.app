@@ -75,7 +75,7 @@ function CopyButton({ value }: { value: string }) {
 }
 
 const Url = ({ value }: { value: string }) => (
-  <span className="mt-1 flex flex-wrap items-center gap-2"><code className="break-all [font-family:var(--mono)] text-xs">{value}</code><CopyButton value={value} /></span>
+  <span className="mt-1 flex flex-wrap items-center gap-2"><code className="break-all font-key text-xs">{value}</code><CopyButton value={value} /></span>
 );
 
 function Join({ W }: { W: Wardrive }) {
@@ -262,7 +262,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
           {expert && (
             <div className="grid content-start gap-10 expert:gap-7">
               <Section title={tr("Is the predicted chance right?")}>
-                <p className={cap}>{tr("Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Grey: the model as assumed. Blue: corrected, each group of squares predicted from the others.")}</p>
+                <p className={cap}>{tr("Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Grey: the model as assumed. Green: corrected, each group of squares predicted from the others.")}</p>
                 <p className="mb-1 flex gap-4 text-xs text-ink-2">
                   <span className="inline-flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 bg-[var(--ink-2)]" />{tr("Model as assumed")}</span>
                   <span className="inline-flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 bg-[var(--s1)]" />{tr("Corrected")}</span>

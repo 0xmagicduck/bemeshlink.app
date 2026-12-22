@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { HAS_ASK } from "@/lib/page";
 
-export const VIEW_IDS = ["overview", "regions", "map", "repeaters", "join", "heard", "ask", "help", "wardrive",
+export const VIEW_IDS = ["overview", "incidents", "regions", "map", "repeaters", "join", "heard", "ask", "help", "wardrive",
   "packets", "traffic", "observers", "radio", "validation", "planner", "quality"] as const;
 export type ViewId = (typeof VIEW_IDS)[number];
 export type Mode = "simple" | "expert";

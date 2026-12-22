@@ -6,7 +6,7 @@ body { font-size: 15px; }
 .sc-card h2 { font-size: 1.04rem; margin: 0 0 7px; letter-spacing: -.02em; }
 .sc-card p { margin: 0 0 12px; }
 .sc-card p:last-child { margin-bottom: 0; }
-.sc-badge { font: 680 .72rem/1.5 var(--mono); border: 1px solid var(--ring); color: var(--warning); border-radius: 6px; padding: 2px 6px; }
+.sc-badge { font: 680 .72rem/1.5 var(--mono); border: 1px solid var(--ring); color: var(--warning-ink); border-radius: 6px; padding: 2px 6px; }
 .sc-lead { font-size: 1.1rem; font-weight: 630; }
 .sc-guidance { margin-top: 20px; border-top: 1px solid var(--ring); }
 .sc-guidance details { border-bottom: 1px solid var(--ring); }

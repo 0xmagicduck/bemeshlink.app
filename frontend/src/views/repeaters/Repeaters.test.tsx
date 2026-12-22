@@ -32,7 +32,7 @@ test("Simple: the regional repeaters, problems first, with their real figures", 
   expect(names()).toEqual(["BE-LEU-SMD-M6-🌞", "BE-KJK-ELISABETH", "BE-BRU-Green Treize🌞", "Roeselare OBS2",
     "BE-HAR-Rijksweg", "BE-HEP-SaWoFi-RPT01", "BE-LUM-RRY178☀️"]);
   expect(cell("BE-LEU-SMD-M6", "State")).toBe("Down");
-  expect(cell("BE-LEU-SMD-M6", "Last relay")).toBe("8.7 h");
+  expect(cell("BE-LEU-SMD-M6", "Last relay")).toBe("8 h 40");
   expect(cell("BE-LEU-SMD-M6", "Relays, 24 h")).toBe("296");
   expect(cell("BE-LEU-SMD-M6", "Up 7 d")).toBe("81%");
   expect(cell("BE-BRU-Green", "Up 7 d")).toBe("99.7%");
@@ -59,7 +59,7 @@ test("a legacy deep link lands on its sort, hidden states and filter", () => {
   open("#repeaters?q=be-&hide=retired,idle&sort=gap_h&dir=1");
   expect(screen.getByRole("searchbox", { name: "Filter repeaters" })).toHaveValue("be-");
   const group = screen.getByRole("group", { name: "Show repeaters by state" });
-  expect(within(group).getByRole("button", { name: /Retired/ })).toHaveAttribute("aria-pressed", "false");
+  expect(within(group).getByRole("button", { name: /^Retired.*\d$/ })).toHaveAttribute("aria-pressed", "false");
   expect(within(group).getByRole("button", { name: /Advert only/ })).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByRole("columnheader", { name: /Last relay/ })).toHaveAttribute("aria-sort", "ascending");
   expect(names()).toEqual(["BE-HEP-SaWoFi-RPT01", "BE-HAR-Rijksweg", "BE-KJK-ELISABETH", "BE-LEU-SMD-M6-🌞", "BE-BRU-Green Treize🌞"]);
@@ -67,7 +67,7 @@ test("a legacy deep link lands on its sort, hidden states and filter", () => {
 
 test("the filters write to the address: a state chip, the text, a sort", async () => {
   open("#repeaters");
-  await userEvent.click(screen.getByRole("button", { name: /Retired/ }));
+  await userEvent.click(within(screen.getByRole("group", { name: "Show repeaters by state" })).getByRole("button", { name: /Retired/ }));
   expect(location.hash).toBe("#repeaters?hide=retired");
   expect(screen.getByRole("status")).toHaveTextContent("6 results");
   await userEvent.type(screen.getByRole("searchbox", { name: "Filter repeaters" }), "12226b");

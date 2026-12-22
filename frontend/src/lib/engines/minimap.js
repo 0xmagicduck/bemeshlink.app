@@ -8,7 +8,7 @@
 // as soon as it gets a size.
 import { tr } from "../i18n";
 import { basemapStyle, coverageCanvas, elevationCanvas, gridCorners, maplibre, palette, regionBounds, statusImage } from "./atlas";
-import { cssv, esc, pointerTip, reducedMotion } from "./shared";
+import { cssv, esc, outerRings, pointerTip, reducedMotion } from "./shared";
 
 /** A colour: a theme property ("--s1") read in the current theme, or any CSS colour as is. */
 const ink = (c, fallback) => (!c ? fallback : c.startsWith("--") ? cssv(c) : c);
@@ -19,7 +19,7 @@ const ink = (c, fallback) => (!c ? fallback : c.startsWith("--") ? cssv(c) : c);
  * @param {object} [style] line style merged into each feature (color, width, opacity, dash)
  */
 export function regionEdge(reg, style = {}) {
-  if (Array.isArray(reg.outline) && reg.outline.length) return reg.outline.map((ring) => ({ type: "line", path: ring, ...style }));
+  if (Array.isArray(reg.outline) && reg.outline.length) return (reg.outline.length > 1 ? outerRings(reg.outline) : reg.outline).map((ring) => ({ type: "line", path: ring, ...style }));
   const dLat = reg.radius_km / 111, dLon = reg.radius_km / (111 * Math.cos((reg.lat * Math.PI) / 180));
   const path = Array.from({ length: 65 }, (_, k) => [reg.lat + dLat * Math.cos((k * Math.PI) / 32), reg.lon + dLon * Math.sin((k * Math.PI) / 32)]);
   return [{ type: "line", path, ...style }];
@@ -141,7 +141,9 @@ export function createMiniMap(container, { region, onFeature, onPoint, onError }
         paint: { "circle-radius": ["get", "radius"], "circle-color": ["get", "fill"], "circle-opacity": ["get", "fillOpacity"],
           "circle-stroke-color": ["get", "color"], "circle-stroke-width": ["get", "weight"], "circle-stroke-opacity": ["get", "opacity"] } });
       map.addLayer({ id: id + ":icon", type: "symbol", source: id, filter: ["has", "icon"],
-        layout: { "icon-image": ["get", "icon"], "icon-allow-overlap": true, "icon-ignore-placement": true } });
+        layout: { "icon-image": ["get", "icon"],
+          // a state shrinks as the map takes in more of the country; a numbered pin keeps its size
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 6.5, ["case", ["==", ["slice", ["get", "icon"], 0, 3], "pin"], 1, 0.55], 10, 1], "icon-allow-overlap": true, "icon-ignore-placement": true } });
     }
     // a line layer per dash pattern (MapLibre draws one pattern per layer well), under the points
     for (const dash of new Set(features.filter((f) => f.geometry.type !== "Point").map((f) => f.properties.dash))) {

@@ -20,6 +20,7 @@ import { StatusMark } from "@/design/StatusMark";
 import { ClockCell, clockTitle } from "@/design/ClockCell";
 import { DataTable, type Column } from "@/design/DataTable";
 import { LineChart } from "@/design/charts";
+import { Note } from "@/design/States";
 import { useAtlas } from "@/views/map/Atlas";
 import { BemeshCheck, bemeshOf } from "./bemesh";
 import { History } from "./History";
@@ -70,7 +71,7 @@ function NodePackets({ pk }: { pk: string }) {
               return (
                 <li key={p.h}>
                   <a href={`#packets?h=${encodeURIComponent(p.h)}`} className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">
-                    <span className="[font-family:var(--mono)]">{clockTime(p.t)}</span> {packetType(p.type)}
+                    {clockTime(p.t)} {packetType(p.type)}
                   </a>{" "}
                   <span className="text-ink-2">{own ? tr("sent") : tr`relayed (${pct(hop![3] / 100)})`}</span>
                 </li>
@@ -166,15 +167,15 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
       {n.spark && (
         <section>
           <h3 className={H3}>{tr("Relays per hour (24 h)")}</h3>
-          <LineChart x={n.spark.map((_, i) => now - (23 - i) * 3600)} series={[{ name: tr("Relays"), values: n.spark, color: "var(--s1)", area: true }]}
+          <LineChart x={n.spark.map((_, i) => now - (23 - i) * 3600)} series={[{ name: tr("Relays"), values: n.spark, color: "var(--data)", area: true }]}
             fmtX={(t) => new Date(t * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })} height={140} table={false} />
         </section>
       )}
       {!!n.articulation && (
-        <div className="mt-6 border-l-2 border-serious pl-3">
+        <Note className="mt-6">
           <h3 className="type-title text-base">{tr("Single point of failure")}</h3>
           <p>{tr`If it fails, ${cutsOff.length} nodes are cut off: ${cutsOff.map(nameOf).join(", ")}`}</p>
-        </div>
+        </Note>
       )}
       <h3 className={H3}>{tr("Neighbours (from packet paths)")}</h3>
       <Neighbours pk={pk} />

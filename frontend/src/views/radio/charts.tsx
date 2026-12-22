@@ -5,7 +5,7 @@ import { compact, fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { TipRow, useTip } from "@/design/Tip";
 import { Chart, ChartEmpty, frame, useWidth } from "@/design/charts/frame";
-import { lin, niceTicks, textW } from "@/design/charts/scale";
+import { fitTicks, lin, niceTicks, textW } from "@/design/charts/scale";
 
 type Fit = { ok?: boolean; mu: number; beta: number; xbar: number };
 /** [km, posterior mean SNR, its sd, kind (0 observer, 1 repeater, 2 never decoded), heard, attempts, decoded, P(blocked), terrain loss] */
@@ -29,6 +29,7 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
   const X = lin(x0, x1, m.l, m.l + iw), Y = lin(y0, y1, m.t + ih, m.t);
   const cy = (v: number) => Y(Math.max(y0, Math.min(y1, v)));
   const km = [0.2, 0.5, 1, 2, 5, 10, 20, 50, 100].filter((d) => lx(d) >= x0 && lx(d) <= x1);
+  const kmShown = fitTicks(km.map((d) => `${d} km`), km.map((d) => X(lx(d))));
   const line = (f: (x: number) => number) => Array.from({ length: 9 }, (_, k) => { const x = x0 + ((x1 - x0) * k) / 8; return `${X(x)},${cy(f(x))}`; }).join(" ");
   return (
     <Chart box={box} W={W} H={H} after={tip}
@@ -38,9 +39,8 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
         {km.map((d) => <line key={d} x1={X(lx(d))} x2={X(lx(d))} y1={m.t} y2={m.t + ih} />)}
       </g>
       {niceTicks(y0, y1, 6).map((t) => <text key={t} x={m.l - 6} y={Y(t) + 4} textAnchor="end">{fmt(t, 0)}</text>)}
-      {km.map((d) => <text key={d} x={X(lx(d))} y={H - 10} textAnchor="middle">{d + " km"}</text>)}
+      {km.map((d, i) => kmShown[i] && <text key={d} x={X(lx(d))} y={H - 10} textAnchor="middle">{d + " km"}</text>)}
       <line x1={m.l} x2={m.l + iw} y1={Y(M.c)} y2={Y(M.c)} stroke="var(--critical)" strokeWidth={1} />
-      <text x={m.l + iw - 4} y={Y(M.c) - 4} textAnchor="end">{tr`decode threshold ${fmt(M.c, 1)} dB`}</text>
       {pts.map((p, i) => {
         const silent = p[3] === 2;
         return (
@@ -59,6 +59,7 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
       })}
       {naive?.ok && <polyline points={line((x) => naive.mu + naive.beta * (x - naive.xbar))} fill="none" stroke="var(--s2)" strokeWidth={2} strokeDasharray="5 4" />}
       <polyline points={line((x) => M.mu + M.beta * (x - M.xbar))} fill="none" stroke="var(--ink)" strokeWidth={2} />
+      <text data-over x={m.l + iw - 4} y={Y(M.c) - 4} textAnchor="end">{tr`decode threshold ${fmt(M.c, 1)} dB`}</text>
     </Chart>
   );
 }

@@ -7,7 +7,7 @@
     --paper: #e3e7e9; --paper-2: #d3d9dc;
     --ink: #000000; --ink-2: #3d464c; --ink-3: #66717a;
     --rule: #bfc7cc; --rule-2: #76818a;
-    --green: #006b4f; --brown: #8f4700; --blue: #1c57a5; --signal: #c20f2b;
+    --green: #006b4f; --brown: #a67a10; --blue: #1c4f9c; --signal: #980020;
     --water: #c2ced6;
     --sun: #fdda24; --on-sun: #000000; --slab: #000000; --on-slab: #ffffff;
 
@@ -35,14 +35,14 @@
     --page: var(--paper); --chrome: var(--paper); --stage: var(--paper); --map: var(--paper);
     --surface: var(--paper); --surface-2: var(--paper-2);
     --grid: var(--rule); --ring: var(--rule); --axis: var(--ink-2);
-    --s1: var(--green); --s2: var(--brown); --s3: var(--blue);
+    --s1: var(--green); --s2: #a4569d; --s3: var(--blue);
     --s1-wash: color-mix(in srgb, var(--green) 12%, var(--paper));
     --accent: var(--ink); --accent-wash: var(--paper-2); --on-accent: var(--paper);
     --terrain: var(--green); --land: var(--paper-2); --coverage: var(--green);
-    --good: var(--green); --warning: var(--brown); --serious: #c2410c; --critical: var(--signal);
+    --good: var(--green); --warning: var(--brown); --serious: #ad4208; --critical: var(--signal);
     --idle: var(--ink-2); --retired: var(--ink-3);
-    --good-ink: var(--green); --warning-ink: var(--brown); --bad-ink: var(--signal);
-    --on-strong: var(--paper); --on-warning: var(--paper);
+    --good-ink: var(--green); --warning-ink: #785600; --bad-ink: var(--signal);
+    --on-strong: var(--paper); --on-warning: #000000;
     --backdrop: color-mix(in srgb, var(--ink) 45%, transparent);
     --shadow: none; --radius: 4px; --gutter: var(--s-5); --ease: var(--m-ease);
   }
@@ -52,8 +52,8 @@
     --paper: #16191b; --paper-2: #22272a;
     --ink: #f3f5f5; --ink-2: #b1bbc0; --ink-3: #808b92;
     --rule: #30373b; --rule-2: #6f7a81;
-    --green: #4fd1a5; --brown: #f0a35e; --blue: #82b4f2; --signal: #ff6b7a;
-    --serious: #ff7f50;   /* literal hex: cssv() hands it to MapLibre */
+    --green: #4fd1a5; --brown: #ffe07a; --blue: #6ea4ee; --signal: #ff4d55;
+    --serious: #fb9a4b; --s2: #efb0e4; --warning-ink: var(--brown);
     --water: #0d1011;
   }
 }

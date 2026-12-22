@@ -4,6 +4,7 @@ import { REPORT } from "@/lib/page";
 import { ago, compact, fmt, fmtS } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import type { Report } from "@/lib/report";
+import { Empty } from "@/design/States";
 import { DataTable, type Column } from "@/design/DataTable";
 import { ViewPage } from "@/design/ViewPage";
 
@@ -22,8 +23,7 @@ const columns = (): Column<Row>[] => [
   { key: "name", name: tr("Observer"), value: (r) => r.name.toLowerCase(), cell: (r) => (
     <>
       <b>{r.name}</b>
-      {r.region && <span className="ml-1.5 inline-block whitespace-nowrap rounded border border-grid px-1 text-xs text-ink-2">{tr("in region")}</span>}
-      <div className="text-xs text-ink-2 [font-family:var(--mono)]">{`${r.iata || ""} · ${(r.firmware || "").slice(0, 32)}`}</div>
+      <div className="text-xs text-ink-2">{[r.iata, r.region && tr("in region"), (r.firmware || "").split(/[ (]/)[0]].filter(Boolean).join(" · ")}</div>
     </>
   ) },
   { key: "observations", name: tr("Observations"), num: true, cell: (r) => compact(r.observations) },
@@ -45,7 +45,7 @@ export function Observers({ report = REPORT }: { report?: Report }) {
       lede={tr("What each observer contributes and how much the analysis leans on it. \"Repeaters relying on it\" = repeaters that would lose their 'up' status if it disappeared (top contributors only).")}>
       {rows.length
         ? <DataTable label={tr("Observers")} columns={columns()} data={rows} rowKey={(r) => r.id} sort="region_evidence" />
-        : <p className="text-sm text-ink-2">{tr("Not in this snapshot.")}</p>}
+        : <Empty title={tr("Not in this snapshot.")} />}
     </ViewPage>
   );
 }

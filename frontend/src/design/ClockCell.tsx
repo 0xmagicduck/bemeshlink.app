@@ -2,9 +2,11 @@
 // advert series (clock.py), offset = signed time − reception (+ = ahead); the detail is in the title.
 import { ago, fmt, fmtS } from "@/lib/format";
 import { tr } from "@/lib/i18n";
+import { StatusMark } from "./StatusMark";
 import type { Clock } from "@/lib/report";
 
-const COLOR: Record<string, string> = { ok: "--good", drift: "--warning", wrong: "--serious", reset: "--idle", unset: "--critical" };
+// the state marks double as severity: a drifting clock is doubtful, a wrong one failing, one never set out
+const MARK: Record<string, string> = { drift: "uncertain", wrong: "likely-down", reset: "idle", unset: "down" };
 /** A category's label in the page language. */
 export const clockLabel = (category: string) =>
   ({ ok: tr("ok"), drift: tr("drift"), wrong: tr("wrong"), reset: tr("reset at reboot"), unset: tr("never set") } as Record<string, string>)[category] ?? category;
@@ -30,7 +32,6 @@ export function clockTitle(c: Clock) {
 
 export function ClockCell({ clock: c }: { clock: Clock | null | undefined }) {
   if (!c) return <span className="text-ink-2" title={tr("No signed advert in the last 7 days")}>—</span>;
-  const color = COLOR[c.category] || "--idle";
   const text = c.category === "drift" || c.category === "wrong" ? fmtOffset(c.offset_s) : clockLabel(c.category);
   const reboots = (c.reboots ?? 0) >= 2 && (
     <span className="ml-1 rounded-sm border border-grid px-1 text-xs text-ink-2" title={tr("reboots seen this week through clock resets")}>{tr`${c.reboots}× reboot`}</span>
@@ -39,7 +40,7 @@ export function ClockCell({ clock: c }: { clock: Clock | null | undefined }) {
     <span className="whitespace-nowrap">
       {c.category === "ok" ? <span className="text-ink-2" title={clockTitle(c)}>{text}</span> : (
         <span className="inline-flex items-center gap-1.5" title={clockTitle(c)}>
-          <span aria-hidden className="size-2 rounded-full" style={{ background: `var(${color})` }} />{text}
+          <StatusMark status={MARK[c.category] || "idle"} decorative />{text}
         </span>
       )}
       {reboots}

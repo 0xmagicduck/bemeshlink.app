@@ -84,7 +84,7 @@ export function useTip(): [ReactNode, TipBind] {
 export function TipRow({ k, v }: { k: ReactNode; v: ReactNode }) {
   return (
     <div className="flex justify-between gap-4">
-      <span>{k}</span><span className="[font-family:var(--mono)] tabular-nums">{v}</span>
+      <span>{k}</span><span className="tabular-nums">{v}</span>
     </div>
   );
 }

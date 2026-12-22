@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
@@ -35,8 +35,11 @@ test("without WebGL the map says so and the engine never starts", () => {
 test("the pause control freezes the ripples and is remembered", async () => {
   const engine = fakeEngine();
   vi.mocked(webglAvailable).mockReturnValue(true);
-  vi.mocked(createAtlas).mockReturnValue(engine as never);
+  let near = (_: boolean) => {};
+  vi.mocked(createAtlas).mockImplementation(((_el: unknown, o: { onNear(on: boolean): void }) => { near = o.onNear; return engine; }) as never);
   render(<RouteProvider><AtlasStage /></RouteProvider>);
+  expect(screen.queryByRole("button", { name: "Pause animation" })).toBeNull();   // seen from afar nothing moves
+  act(() => near(true));
   await userEvent.click(screen.getByRole("button", { name: "Pause animation" }));
   const play = screen.getByRole("button", { name: "Play animation" });
   expect(play).toHaveAttribute("aria-pressed", "true");

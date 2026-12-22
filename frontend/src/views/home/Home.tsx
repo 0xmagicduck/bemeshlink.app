@@ -34,7 +34,7 @@ export function Home({ report: given }: { report?: Report }) {
   }, []);
 
   return (
-    <div className="pointer-events-none max-lg:pt-[56dvh] lg:absolute lg:inset-0">
+    <div className="pointer-events-none max-lg:pt-[calc(var(--atlas-top)+var(--atlas-h))] lg:absolute lg:inset-0">
       <motion.section {...enter()} aria-labelledby="home-place" data-atlas-cover
         className={`${PLATE} relative z-[3] px-5 pt-5 pb-5 max-lg:border-t max-lg:border-ink lg:absolute lg:top-4 lg:left-4 lg:max-h-[calc(100%-var(--atlas-foot,0px)-2rem)] lg:w-[24rem] lg:overflow-y-auto`}>
         <h1 id="home-place" className="type-place text-2xl leading-none">{SHELL.region || placeName(report.meta.region)}</h1>
@@ -51,7 +51,7 @@ export function Home({ report: given }: { report?: Report }) {
         </div>
       </motion.section>
       <motion.div {...enter(0.06)} ref={band} data-atlas-cover
-        className="pointer-events-auto relative z-[3] border-t border-ink bg-surface px-5 py-4 max-lg:pb-24 lg:absolute lg:inset-x-0 lg:bottom-0">
+        className="pointer-events-auto relative z-[3] border-t border-ink bg-surface px-5 py-4 max-lg:pb-6 lg:absolute lg:inset-x-0 lg:bottom-0">
         <FigureBand report={report} />
       </motion.div>
     </div>

@@ -4,6 +4,7 @@ import { fmt } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { REPORT } from "@/lib/page";
 import { clockLabel } from "@/design/ClockCell";
+import { StatusMark } from "@/design/StatusMark";
 
 type Check = [state: string, value: unknown];
 export type Bemesh = { state?: string; checks: Record<string, Check> };
@@ -19,7 +20,7 @@ const RULES = (): Record<string, Rule> => ({
   prefix: [tr("Key prefix"), null, (s, v) => (s === "ok" ? tr("No nearby repeater shares its first 2 bytes") : tr`A nearby repeater also starts with ${v}`)],
   clock: [tr("Clock"), null, (s, v) => (s === "unknown" ? tr("No signed advert in 7 days") : clockLabel(String(v)))],
 });
-const STATE = (): Record<string, [string, string]> => ({ ok: [tr("follows the rule"), "--good"], warn: [tr("to fix"), "--warning"], unknown: [tr("not measured"), "--idle"] });
+const STATE = (): Record<string, [string, string]> => ({ ok: [tr("follows the rule"), "up"], warn: [tr("to fix"), "uncertain"], unknown: [tr("not measured"), "idle"] });
 
 export const bemeshOf = (pk: string, report = REPORT) => (report as { bemesh?: { nodes?: Record<string, Bemesh> } }).bemesh?.nodes?.[pk];
 
@@ -43,11 +44,11 @@ export function BemeshCheck({ check: b }: { check: Bemesh | undefined }) {
       <dl className="grid gap-1.5 text-sm">
         {Object.entries(b.checks).map(([key, [state, value]]) => {
           const [label, fix, why] = rules[key] || [key, null, () => ""];
-          const [stateText, color] = states[state] || states.unknown;
+          const [stateText, mark] = states[state] || states.unknown;
           return (
             <div key={key} className="grid grid-cols-[minmax(0,11rem)_1fr] gap-3 border-b border-grid pb-1.5">
               <dt className="flex items-baseline gap-1.5 text-ink-2">
-                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: `var(${color})` }} />
+                <StatusMark status={mark} decorative />
                 <span className="sr-only">{stateText}: </span>{label}
               </dt>
               <dd>{why(state, value)}{state === "warn" && fix && <> <code className="font-key text-xs">{fix}</code></>}</dd>

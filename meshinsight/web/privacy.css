@@ -23,7 +23,7 @@ body { font-size: 16px; line-height: 1.6; }
 .pv-main p, .pv-main ul, .pv-main dl { margin: 8px 0 0; }
 .pv-main ul { padding-left: 1.3em; }
 .pv-main li + li { margin-top: 4px; }
-.pv-main code { font: .9em var(--mono); overflow-wrap: anywhere; }
+.pv-main code { font: .9em var(--key); overflow-wrap: anywhere; }
 .pv-main a { text-decoration-thickness: 1px; }
 
 .pv-brief { margin-top: 20px; padding: 14px 18px; border: 1px solid var(--ink); border-radius: var(--radius);

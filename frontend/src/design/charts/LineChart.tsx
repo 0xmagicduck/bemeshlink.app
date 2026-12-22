@@ -125,13 +125,15 @@ export function LineChart(o: Props) {
 }
 
 /** A small trend line for a table cell; named when given a label, else decorative. */
-export function Sparkline({ values, width = 90, height = 22, label }: { values: number[] | null | undefined; width?: number; height?: number; label?: string }) {
+export function Sparkline({ values, width = 90, height = 22, label, domain }: { values: number[] | null | undefined; width?: number; height?: number; label?: string;
+  /** The scale's ends; by default 0 to the highest value. Every row of a table on one domain compares. */
+  domain?: [number, number] }) {
   if (!values || !values.length) return null;
-  const max = Math.max(...values, 1);
-  const pts = values.map((v, i) => `${(i / (values.length - 1 || 1)) * (width - 4) + 2},${height - 2 - (v / max) * (height - 4)}`).join(" ");
+  const [lo, hi] = domain ?? [0, Math.max(...values, 1)];
+  const pts = values.map((v, i) => `${(i / (values.length - 1 || 1)) * (width - 4) + 2},${height - 2 - ((v - lo) / (hi - lo)) * (height - 4)}`).join(" ");
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-      <polyline points={pts} fill="none" stroke="var(--s1)" strokeWidth={1.5} strokeLinejoin="round" />
+      <polyline points={pts} fill="none" stroke="var(--data)" strokeWidth={1.5} strokeLinejoin="round" />
     </svg>
   );
 }

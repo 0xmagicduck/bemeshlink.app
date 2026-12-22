@@ -56,7 +56,7 @@ export function Signal({ report }: { report: Report }) {
       ]} />
       <div className="mt-6 grid gap-x-10 gap-y-8 lg:grid-cols-2">
         <Panel title={tr("What the observers show vs what the repeater is worth")}>
-          <Cap>{tr("Orange: median margin over the demod floor at the observers that heard it, which is what an analyzer displays. Blue: the debiased margin for an average receiver 5 km away. A long bar means the displayed signal was mostly the observer's placement or distance.")}</Cap>
+          <Cap>{tr("Purple: median margin over the demod floor at the observers that heard it, which is what an analyzer displays. Green: the debiased margin for an average receiver 5 km away. A long bar means the displayed signal was mostly the observer's placement or distance.")}</Cap>
           <Legend items={[[tr("At observers (naive)"), "var(--s2)"], [tr("Debiased @5 km"), "var(--s1)"]]} />
           {db.length ? <Dumbbell items={db} aName={tr("Margin at observers (naive)")} bName={tr("Debiased margin @5 km")} onItem={openNode} /> : notEnough}
         </Panel>
@@ -70,12 +70,12 @@ export function Signal({ report }: { report: Report }) {
         </Panel>
         <div className="grid content-start gap-8">
           <Panel title={tr("Link SNR vs distance")}>
-            <Cap>{tr("Median SNR per link touching the region. Blue: measured at observers. Orange: measured by repeaters (discovery/trace). Line: fitted distance trend.")}</Cap>
+            <Cap>{tr("Median SNR per link touching the region. Green: measured at observers. Purple: measured by repeaters (discovery/trace). Line: fitted distance trend.")}</Cap>
             <Legend items={[[tr("Observer-measured"), "var(--s1)"], [tr("Repeater-measured"), "var(--s2)"]]} />
             {S.scatter.length ? <Scatter points={S.scatter} model={m} floor={{ snr: fl, sf: radio.sf }} /> : notEnough}
           </Panel>
           <Panel title={tr("Sensitivity to one observer (leave-one-out)")}>
-            <Cap>{tr("|shift| when the observer is removed and everything recomputed. Orange: naive median SNR at observers. Blue: debiased margin. Hover for the liveness impact.")}</Cap>
+            <Cap>{tr("|shift| when the observer is removed and everything recomputed. Purple: naive median SNR at observers. Green: debiased margin. Hover for the liveness impact.")}</Cap>
             <Legend items={[[tr("Naive observer SNR"), "var(--s2)"], [tr("Debiased margin"), "var(--s1)"]]} />
             {loo.length ? <Grouped names={[tr("Naive observer-SNR median"), tr("Debiased margin (weighted median)")]}
               items={loo.map((x) => ({ label: x.name || x.observer.slice(0, 8), a: x.naive_snr_delta, b: x.rf_delta_db,

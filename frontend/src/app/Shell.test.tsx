@@ -2,13 +2,14 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Shell } from "./Shell";
 import { RouteProvider } from "./route";
+import { EXPERT_FAMILIES, PHONE_BAR, SIMPLE_NAV, present } from "./views";
 import { SHELL } from "@/test/shell";
 
 const renderShell = () => render(<RouteProvider><Shell shell={SHELL}><p>view</p></Shell></RouteProvider>);
 
 test("deployment links from the server appear in the menu", async () => {
   renderShell();
-  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "More" }));
   const menu = screen.getByRole("menu");
   expect(within(menu).getByRole("menuitem", { name: "Ideas and bugs" })).toHaveAttribute("href", "/ideas");
   expect(within(menu).getByRole("menuitem", { name: "BBS" })).toHaveAttribute("href", "https://bbs.example.org/");
@@ -78,19 +79,21 @@ test("the Expert notice leaves after 9 s, as the old one did", async () => {
   }
 });
 
-test("the Expert strip brings the current view into sight when the view changes, not on every render", async () => {
-  const { vi } = await import("vitest");
-  const spy = vi.spyOn(Element.prototype, "scrollIntoView");
-  document.documentElement.dataset.mode = "expert";
+test.each(["simple", "expert"])("the phone bar holds four views and More, whose sheet reaches every other one (%s)", async (mode) => {
+  document.documentElement.dataset.mode = mode;
   try {
     renderShell();
-    const first = spy.mock.calls.length;
-    await userEvent.click(screen.getByRole("button", { name: /theme/ }));   // a re-render, same view
-    expect(spy.mock.calls.length).toBe(first);
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Expert views" })).getByRole("link", { name: "Packets" }));
-    expect(spy.mock.calls.length).toBe(first + 1);
+    const bar = screen.getByRole("navigation", { name: "Main destinations" });
+    expect(within(bar).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Incidents", "Map", "Repeaters"]);
+    await userEvent.click(within(bar).getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "More" });
+    const views = within(within(sheet).getByRole("navigation")).getAllByRole("link").map((a) => a.getAttribute("href"));
+    const all = mode === "expert" ? EXPERT_FAMILIES.flatMap((f) => f.views) : SIMPLE_NAV.map((n) => n.view);
+    expect(views).toEqual(all.filter((v) => present(v, true) && !PHONE_BAR.some((n) => n.view === v)).map((v) => `#${v}`));
+    await userEvent.click(within(sheet).getByRole("link", { name: mode === "expert" ? "Packets" : "Join" }));
+    expect(location.hash).toBe(mode === "expert" ? "#packets" : "#join");
+    expect(within(bar).getByRole("button", { name: "More", hidden: true })).toHaveAttribute("aria-current", "page");
   } finally {
-    spy.mockRestore();
     document.documentElement.dataset.mode = "simple";
     history.replaceState(null, "", "#");
   }

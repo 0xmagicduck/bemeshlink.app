@@ -39,7 +39,7 @@ function Path({ report, path, onNode }: { report: Report; path?: string; onNode(
         {h.pk ? (
           <button type="button" title={hex} onClick={() => onNode(h.pk!)} className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{h.name}</button>
         ) : (
-          <span className="[font-family:var(--mono)]" title={h.count ? tr`${h.count} repeaters share this prefix` : tr("No known repeater holds this prefix")}>{hex}</span>
+          <span className="font-key" title={h.count ? tr`${h.count} repeaters share this prefix` : tr("No known repeater holds this prefix")}>{hex}</span>
         )}
       </span>
     );
@@ -148,7 +148,7 @@ export function Heard({ report = REPORT }: { report?: Report }) {
   const columns: Column<Reception>[] = [
     { key: "ts", name: tr("Time"), cell: (p) => (
       <span title={clockDay(p.ts)} className={sent && p.ts >= sent ? "border-l-2 border-good pl-1.5 font-semibold" : undefined}>
-        <span className="[font-family:var(--mono)]">{now - p.ts < 86400 ? clockTime(p.ts) : clockDay(p.ts)}</span>
+        {now - p.ts < 86400 ? clockTime(p.ts) : clockDay(p.ts)}
       </span>
     ) },
     { key: "observer", name: tr("Observer"), value: (p) => p.observer_name || p.observer,
