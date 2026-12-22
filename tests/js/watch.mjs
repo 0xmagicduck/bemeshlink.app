@@ -9,7 +9,7 @@ const [, , scriptPath, failuresPath] = process.argv;
 const failures = [];
 const ok = (cond, what) => { if (!cond) failures.push(what); };
 
-const { watchTransitions } = await import(pathToFileURL(scriptPath).href);
+const { watchTransitions, meshNotices } = await import(pathToFileURL(scriptPath).href);
 
 const nodes = new Map([
   ["aa", { status: "up" }],
@@ -34,6 +34,14 @@ ok(JSON.stringify(r.back) === '["aa"]', `a seen outage that is up again is repor
 ok(JSON.stringify(r.seen) === '["bb","cc","zz"]', `uncertain and missing outages stay seen, got ${JSON.stringify(r.seen)}`);
 r = watchTransitions(["aa"], [], { aa: ["up", 0.1] }, nodes);
 ok(r.back.length === 0 && r.seen.length === 0, "a repeater that was never down is not reported back");
+
+// mesh alerts: one notice per outage, none for a watched repeater, and an outage that left the alerts
+// (declared over a day ago) stays seen until the repeater is up again
+const alerts = [{ id: "down:aa", pk: "aa" }, { id: "down:bb", pk: "bb" }, { id: "low-score" }];
+r = meshNotices(alerts, ["low-score", "down:cc", "down:dd", "down:zz", "area:BRU"], ["bb"],
+  { aa: ["down", 3], bb: ["down", 4], cc: ["uncertain", 30], dd: ["up", 0.1] });
+ok(JSON.stringify(r.fresh.map((a) => a.id)) === '["down:aa"]', `only the new, unwatched outage is told, got ${JSON.stringify(r.fresh)}`);
+ok(JSON.stringify(r.seen) === '["down:aa","down:bb","low-score","down:cc","down:zz"]', `seen until up again, got ${JSON.stringify(r.seen)}`);
 
 if (failures.length) {
   fs.writeFileSync(failuresPath, failures.join("\n") + "\n");

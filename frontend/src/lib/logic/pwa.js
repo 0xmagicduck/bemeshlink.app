@@ -22,6 +22,17 @@ export function watchTransitions(watch, seen, states, nodes) {
 }
 
 /**
+ * Which mesh alerts to show now, and which ids stay seen (same rules as Push.publish in alerts.py): a
+ * watched repeater has a notification of its own, and an outage already told stays seen until the
+ * repeater is up again, even after it left the alerts.
+ */
+export function meshNotices(active, seen, watch, states) {
+  const known = new Set(seen), ids = active.map((alert) => alert.id);
+  const lasting = [...known].filter((id) => id.startsWith("down:") && !ids.includes(id) && states[id.slice(5)]?.[0] !== "up");
+  return { fresh: active.filter((alert) => !known.has(alert.id) && !watch.includes(alert.pk)), seen: [...ids, ...lasting] };
+}
+
+/**
  * The app's alerts and install state. `app`: { tr, notice(text), nameOf(pk), nodes() (Map),
  * relayStory(node), brand, lang }. The returned handle is a small store: get() gives the current
  * state (a new object after each change), subscribe(fn) follows it.
@@ -94,11 +105,11 @@ export function createPwa(app) {
       const settings = getSettings();
       const states = data.repeaters || {};
       set({ states });
-      const seen = new Set(settings.seen || []);
-      const fresh = active.filter((alert) => !seen.has(alert.id));
+      const { fresh, seen } = meshNotices(active, settings.seen || [], settings.watch || [], states);
       const reg = await registration;
       if (fresh.length && !initial && enabled) {
-        await reg.showNotification(app.brand || "BeMeshLink", { body: fresh.map((a) => a[lang] || a.en).join("\n"),
+        await reg.showNotification(app.brand || "BeMeshLink", { body: [...fresh.slice(0, 3).map((a) => a[lang] || a.en),
+          ...(fresh.length > 3 ? [tr`and ${fresh.length - 3} more`] : [])].join("\n"),
           tag: "mesh", icon: "app-192.png", data: { lang, view: fresh[0].view } });
       }
       // watched repeaters get their own notification, which opens that repeater
@@ -116,7 +127,7 @@ export function createPwa(app) {
             tag: "mesh-" + pk.slice(0, 16), icon: "app-192.png", data: { lang, view: "node", node: pk } });
         }
       }
-      if (enabled) saveSettings({ enabled: true, seen: active.map((a) => a.id), seenWatch: watched.seen });
+      if (enabled) saveSettings({ enabled: true, seen, seenWatch: watched.seen });
     } catch {
       // A temporary disconnect is retried at the next poll.
     } finally {
