@@ -17,8 +17,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
                                                                        api.py (HTTP) · mcp.py (stdio/HTTP)
 ```
 
-1. **Ingestion.** Chaque source fournit des paquets bruts en hexadécimal. `decoder.py` les décode et recalcule le hachage MeshCore : un paquet dont le hachage ne correspond pas est rejeté. Une transmission devient **un paquet** plus **N observations** (une par observateur, avec SNR, RSSI et chemin). Les sources sont dédoublonnées par hachage et gardent chacune leur curseur.
-2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`.
+1. **Ingestion.** Chaque source fournit des paquets bruts en hexadécimal. `decoder.py` les décode et recalcule le hachage MeshCore : un paquet dont le hachage ne correspond pas est rejeté. Une transmission devient **un paquet** plus **N observations** (une par observateur, avec SNR, RSSI et chemin). Une réception apportée par deux sources (même paquet, observateur, chemin et sens) n'est stockée qu'une fois ; chaque source garde son curseur.
+2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`. `observer_sources` retient quelle source a fourni quel observateur.
 3. **Analyse.** `parallel.py` répartit les résolutions par paquet, les évaluations des candidats du planificateur et les lots de couverture CPU dans des processus `spawn` ; seuls les modèles nécessaires y sont copiés, jamais le magasin SQLite. Les résultats reviennent dans leur ordre initial. `workers`/`--workers`/`MESHINSIGHT_WORKERS` règlent le nombre de processus (`0` automatique, `1` séquentiel).
 
     `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → localization → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner ∥ report_observers → coverage → report → history → health → prefixes → packets → assurance` (`report_observers`, les diagnostics « sans cet observateur », tourne en parallèle du planificateur). Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires, la mémoire des liens du résolveur, l'état de la couche apprise, son registre d'entraînements (`model_registry`) et les pings prospectifs (`wardrive_prospective`) : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
@@ -43,7 +43,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `ed25519.py` | Vérification Ed25519 (RFC 8032) en Python pur, pour les signatures des annonces |
 | `store.py` | Magasin SQLite (WAL), dédoublonnage, curseurs, rétention |
 | `sources/corescope.py` | Une instance CoreScope (par ex. ON8AR) comme flux de paquets bruts, avec rattrapage par tranches |
-| `sources/mqtt.py` | Broker `meshcoretomqtt` (extra `mqtt`) |
+| `sources/mqtt.py` | Broker `meshcoretomqtt` (extra `mqtt`), en commande `mqtt` ou comme source lue par `live` |
+| `sources/meshcore_map.py` | Répéteurs belges annoncés sur la carte publique MeshCore (`map-sync`, une fois par jour, désactivé par défaut), pour la section `unheard` du rapport |
 | `sources/companion.py` | Votre radio compagnon comme observateur (extra `companion`) ; avec `--publish`, vers le broker privé du pilote « Observateurs privés » |
 | `sources/jsonl.py` | Journaux JSON ligne par ligne, de n'importe quel outil de capture |
 | `sources/common.py` | Fonctions partagées par les collecteurs de flux |

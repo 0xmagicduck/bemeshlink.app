@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,4 +47,5 @@ class TestStreams(unittest.TestCase):
         with patch.dict(sys.modules, modules):
             self.assertEqual(run_mqtt(self.store, "local", duration_s=0), 1)
         row = self.store.conn.execute("SELECT id, iata, last_seen FROM observers").fetchone()
-        self.assertEqual(tuple(row), ("abc", "BRU", 0))
+        self.assertEqual(tuple(row)[:2], ("abc", "BRU"))
+        self.assertAlmostEqual(row["last_seen"], time.time(), delta=60)   # the clock of 1970 is not believed

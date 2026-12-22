@@ -4,12 +4,14 @@ Every collector (CoreScope/ON8AR, MQTT, local companion radio, JSONL import)
 normalises to the same three things: a raw packet (decoded locally), an
 observation (who heard it, when, with which path/SNR/RSSI) and observer
 metadata. Analyzers only ever read this store, never an analyzer's derived
-fields, so ON8AR becomes one interchangeable feed among others.
+fields, so ON8AR becomes one interchangeable feed among others. A reception that
+several sources bring is one observation; ``observer_sources`` keeps who brought it.
 """
 from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
@@ -48,6 +50,10 @@ CREATE TABLE IF NOT EXISTS observers (
     id TEXT PRIMARY KEY, name TEXT, iata TEXT, lat REAL, lon REAL,
     last_seen REAL, noise_floor REAL, model TEXT, firmware TEXT, radio TEXT,
     source TEXT, updated REAL
+);
+CREATE TABLE IF NOT EXISTS observer_sources (
+    observer TEXT NOT NULL, source TEXT NOT NULL, first_seen REAL NOT NULL, last_seen REAL NOT NULL,
+    PRIMARY KEY (observer, source)
 );
 CREATE TABLE IF NOT EXISTS nodes (
     pubkey TEXT PRIMARY KEY, name TEXT, adv_type INTEGER, lat REAL, lon REAL,
@@ -120,6 +126,38 @@ class Store:
                 self.conn.commit()
         self.verify_signatures = verify_signatures
         self._pending = 0
+        # source names, most trusted first (the order of the config): where two of them describe the same
+        # observer or node, the first one's word stands and the others only fill what it leaves empty
+        self.source_order: list[str] = []
+        self._offered: dict[tuple[str, str], list[float]] = {}   # (observer, source): first and last reception
+        self._state_table = "model_state"      # the collector's own, once its database is attached
+        self.provenance = self._open_provenance()
+
+    def _open_provenance(self) -> bool:
+        """Create ``observer_sources`` where the store predates it (PostgreSQL runs no DDL on opening) and
+        fill it once from the receptions already stored. Knowing who supplies what is worth less than
+        collecting: a role that may not create the table loses the first, not the second."""
+        try:
+            if self.schema and not self._exists(f"{self.schema}.observer_sources"):
+                self.conn.execute("BEGIN IMMEDIATE")      # named schema: pg_temp comes first in the search path
+                self.conn.execute(database.ddl(f"""CREATE TABLE IF NOT EXISTS {self.schema}.observer_sources (
+                    observer TEXT NOT NULL, source TEXT NOT NULL, first_seen REAL NOT NULL, last_seen REAL NOT NULL,
+                    PRIMARY KEY (observer, source))"""))
+                self.conn.commit()
+            if (self.conn.execute("SELECT 1 FROM observer_sources LIMIT 1").fetchone() is None
+                    and self.conn.execute("SELECT 1 FROM observations LIMIT 1").fetchone() is not None):
+                self.conn.execute("INSERT INTO observer_sources(observer, source, first_seen, last_seen) "
+                                  "SELECT observer, source, MIN(ts), MAX(ts) FROM observations GROUP BY observer, source "
+                                  "ON CONFLICT DO NOTHING")
+                self.conn.commit()
+            return True
+        except database.errors() as exc:
+            self.rollback()
+            print(f"[store] sources of each observer are not recorded: {exc}", file=sys.stderr)
+            return False
+
+    def _exists(self, table: str) -> bool:
+        return self.conn.execute("SELECT to_regclass(?)", (table,)).fetchone()[0] is not None
 
     def attach_observations(self, path: str | Path):
         """Read the collector's raw data while keeping derived state in this store."""
@@ -135,9 +173,14 @@ class Store:
             schema = "feed"
         for table in ("nodes", "observers", "packets", "observations", "adverts", "ingest_stats"):
             self.conn.execute(f"CREATE TEMP VIEW {table} AS SELECT * FROM {schema}.{table}")
+        self._state_table = f"{schema}.model_state"
+        # a collector database no newer version has opened yet has no provenance: this store's own table is empty
+        if (self._exists(f"{schema}.observer_sources") if self.schema else self.conn.execute(
+                "SELECT 1 FROM feed.sqlite_master WHERE name='observer_sources'").fetchone()):
+            self.conn.execute(f"CREATE TEMP VIEW observer_sources AS SELECT * FROM {schema}.observer_sources")
 
     def close(self):
-        self.conn.commit()
+        self.commit()
         self.conn.close()
 
     # ------------------------------------------------------------------ cursors
@@ -149,9 +192,13 @@ class Store:
         self.conn.execute("INSERT INTO cursors(source, value) VALUES (?, ?) ON CONFLICT(source) DO UPDATE SET value=excluded.value", (source, value))
 
     # -------------------------------------------------------------- model state
-    def get_state(self, name: str):
+    def get_collector_state(self, name: str):
+        """What a collecting job saved with put_state, read from the attached collector database if any."""
+        return self.get_state(name, self._state_table)
+
+    def get_state(self, name: str, table: str = "model_state"):
         """Learned model parameters saved by an earlier run (warm starts), or None."""
-        row = self.conn.execute("SELECT value_json FROM model_state WHERE name=?", (name,)).fetchone()
+        row = self.conn.execute(f"SELECT value_json FROM {table} WHERE name=?", (name,)).fetchone()
         if row is None:
             return None
         try:
@@ -225,18 +272,26 @@ class Store:
                                  (since,) if since is not None else ()).fetchall()
 
     # ---------------------------------------------------------------- observers
+    def _yields(self, source: str, owner: str | None) -> bool:
+        """Whether ``source`` comes after ``owner`` in the config: it then only fills empty fields. A source
+        the config does not name comes last, and between two of those the last writer wins, as ever."""
+        rank = {name: i for i, name in enumerate(self.source_order)}
+        last = len(rank)
+        return owner is not None and rank.get(source, last) > rank.get(owner, last)
+
     def upsert_observer(self, obs: dict, source: str):
         greatest = "GREATEST" if self.schema else "MAX"
+        row = self.conn.execute("SELECT source FROM observers WHERE id=?", (obs["id"].lower(),)).fetchone()
+        first, second = ("observers", "excluded") if row and self._yields(source, row[0]) else ("excluded", "observers")
+        fields = ", ".join(f"{c}=COALESCE({first}.{c}, {second}.{c})" for c in
+                           ("name", "iata", "lat", "lon", "noise_floor", "model", "firmware", "radio", "source"))
         self.conn.execute(
             f"""INSERT INTO observers(id, name, iata, lat, lon, last_seen, noise_floor, model, firmware, radio, source, updated)
                VALUES (:id, :name, :iata, :lat, :lon, :last_seen, :noise_floor, :model, :firmware, :radio, :source, :updated)
                ON CONFLICT(id) DO UPDATE SET
-                 name=COALESCE(excluded.name, observers.name), iata=COALESCE(excluded.iata, observers.iata),
-                 lat=COALESCE(excluded.lat, observers.lat), lon=COALESCE(excluded.lon, observers.lon),
+                 {fields},
                  last_seen={greatest}(COALESCE(excluded.last_seen, 0), COALESCE(observers.last_seen, 0)),
-                 noise_floor=COALESCE(excluded.noise_floor, observers.noise_floor),
-                 model=COALESCE(excluded.model, observers.model), firmware=COALESCE(excluded.firmware, observers.firmware),
-                 radio=COALESCE(excluded.radio, observers.radio), source=excluded.source, updated=excluded.updated""",
+                 updated=excluded.updated""",
             {
                 "id": obs["id"].lower(), "name": obs.get("name"), "iata": obs.get("iata"),
                 "lat": obs.get("lat"), "lon": obs.get("lon"), "last_seen": obs.get("last_seen"),
@@ -253,11 +308,13 @@ class Store:
         row = self.conn.execute("SELECT source FROM nodes WHERE pubkey=?", (pk,)).fetchone()
         if row and row[0] == "advert":
             return
+        value = ("COALESCE(nodes.{0}, excluded.{0})" if row and self._yields(source.removeprefix("seed:"),
+                                                                             row[0].removeprefix("seed:")) else "excluded.{0}").format
         self.conn.execute(
-            """INSERT INTO nodes(pubkey, name, adv_type, lat, lon, first_seen, source)
+            f"""INSERT INTO nodes(pubkey, name, adv_type, lat, lon, first_seen, source)
                VALUES (?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(pubkey) DO UPDATE SET name=excluded.name, adv_type=excluded.adv_type,
-                  lat=excluded.lat, lon=excluded.lon, source=excluded.source""",
+               ON CONFLICT(pubkey) DO UPDATE SET name={value("name")}, adv_type={value("adv_type")},
+                  lat={value("lat")}, lon={value("lon")}, source={value("source")}""",
             (pk, name, adv_type, lat, lon, last_seen, source),
         )
 
@@ -324,7 +381,16 @@ class Store:
         """Store one observation. ``raw_hex`` may be the transmission as first heard
         (CoreScope) with ``path`` overriding the per-observation path, or the exact
         bytes this observer received (MQTT / local radio). Returns (new_packet, new_obs).
+
+        An observer that feeds two sources sends each reception twice: the same packet, observer, path and
+        direction (sent or heard) already stored from another source is the same reception, whatever its
+        time says (the servers stamp up to 10 s apart). It is not stored again and only fills what the first
+        one lacked. Within one source, equal rows stay separate: some observers log every copy they hear.
         """
+        if self.schema and not self.conn.in_transaction:
+            # one ingesting transaction at a time, or two processes (live beside backfill) could each miss
+            # the other's uncommitted copy; SQLite's single writer gives this for free
+            self.conn.execute("BEGIN IMMEDIATE")
         pkt = decoder.decode(raw_hex)
         if expected_hash and expected_hash.lower() != pkt.hash:
             raise decoder.DecodeError(f"hash mismatch {expected_hash} != {pkt.hash}")
@@ -348,11 +414,26 @@ class Store:
             self.conn.execute(f"UPDATE packets SET first_seen = {least}(first_seen, ?) WHERE hash = ?", (ts, pkt.hash))
         if pkt.payload_type == decoder.PT_ADVERT:
             self._record_advert(pkt, ts, zero_hop=(len(obs_path) == 0 and pkt.is_flood) or pkt.route_type in (2, 3))
-        eid = ext_id or f"{pkt.hash}|{observer.lower()}|{int(ts)}|{_path_to_text(obs_path)}"
+        observer, path_text = observer.lower(), _path_to_text(obs_path)
+        seen = self._offered.setdefault((observer, source), [ts, ts])
+        seen[:] = min(seen[0], ts), max(seen[1], ts)
+        eid = ext_id or f"{pkt.hash}|{observer}|{int(ts)}|{path_text}"
+        twin = self.conn.execute(
+            f"""SELECT id FROM observations WHERE hash=? AND observer=? AND path=? AND source<>?
+                AND COALESCE(direction, '') {"=" if direction == "tx" else "<>"} 'tx' ORDER BY id LIMIT 1""",
+            (pkt.hash, observer, path_text, source)).fetchone()
+        if twin and self.conn.execute("SELECT 1 FROM observations WHERE source=? AND ext_id=?", (source, eid)).fetchone() is None:
+            self.conn.execute(
+                """UPDATE observations SET snr=COALESCE(snr, ?), rssi=COALESCE(rssi, ?), radio=COALESCE(radio, ?),
+                       direction=COALESCE(direction, ?)
+                   WHERE id=? AND (snr IS NULL OR rssi IS NULL OR radio IS NULL OR direction IS NULL)""",
+                (snr, rssi, radio, direction, twin[0]))
+            self._count_pending()
+            return new_packet, False
         cur = self.conn.execute(
             """INSERT INTO observations(hash, observer, ts, snr, rssi, path, hops, hash_size, radio, direction, source, ext_id)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
-            (pkt.hash, observer.lower(), ts, snr, rssi, _path_to_text(obs_path), len(obs_path), hash_size,
+            (pkt.hash, observer, ts, snr, rssi, path_text, len(obs_path), hash_size,
              radio, direction, source, eid),
         )
         new_observation = cur.rowcount > 0
@@ -362,18 +443,20 @@ class Store:
                    WHERE source=? AND ext_id=? AND ((direction IS NULL AND ? IS NOT NULL) OR (radio IS NULL AND ? IS NOT NULL))""",
                 (direction, radio, source, eid, direction, radio),
             )
+        self._count_pending()
+        return new_packet, new_observation
+
+    def _count_pending(self):
         self._pending += 1
         if self._pending >= 5000:
-            self.conn.commit()
-            self._pending = 0
-        return new_packet, new_observation
+            self.commit()
 
     def log_ingest(self, source: str, packets: int, observations: int, new_packets: int, errors: int, mismatches: int):
         self.conn.execute(
             "INSERT INTO ingest_stats(source, ts, packets, observations, new_packets, decode_errors, hash_mismatch) VALUES (?,?,?,?,?,?,?)",
             (source, time.time(), packets, observations, new_packets, errors, mismatches),
         )
-        self.conn.commit()
+        self.commit()
 
     # --------------------------------------------------------------- retention
     ADVERT_KEEP_DAYS = 60    # signed adverts back the clock history and signature checks
@@ -393,4 +476,23 @@ class Store:
         self.conn.commit()
 
     def commit(self):
+        if self._offered and self.provenance:
+            least, greatest = ("LEAST", "GREATEST") if self.schema else ("MIN", "MAX")
+            self.conn.executemany(
+                f"""INSERT INTO observer_sources(observer, source, first_seen, last_seen) VALUES (?,?,?,?)
+                    ON CONFLICT(observer, source) DO UPDATE SET
+                      first_seen={least}(observer_sources.first_seen, excluded.first_seen),
+                      last_seen={greatest}(observer_sources.last_seen, excluded.last_seen)""",
+                [(observer, source, *span) for (observer, source), span in sorted(self._offered.items())])
+        self._offered.clear()
         self.conn.commit()
+        self._pending = 0
+
+    def rollback(self):
+        """Drop the open transaction after a failed write. Raises when the database connection itself is gone:
+        only a new process gets a fresh one (the analysis store's temporary views die with it)."""
+        self._offered.clear()
+        if self.schema and self.conn.db.closed:
+            raise RuntimeError("The database connection is closed")
+        self.conn.rollback()
+        self._pending = 0

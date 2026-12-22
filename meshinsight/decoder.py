@@ -9,8 +9,9 @@ Mirrors upstream MeshCore ``src/Packet.{h,cpp}`` / ``Mesh.cpp``:
     payload     rest
 
 The packet hash is ``sha256(type [+ path_len as uint16 LE for TRACE] + payload)[:8]``,
-identical to the firmware and to CoreScope, so observations coming from
-different collectors (CoreScope, MQTT, a local radio) deduplicate exactly.
+identical to the firmware and to CoreScope, so a packet coming from different
+collectors (CoreScope, MQTT, a local radio) is one packet. Its receptions are
+matched across sources by ``Store.ingest`` (packet, observer, path, direction).
 """
 from __future__ import annotations
 

@@ -12,6 +12,8 @@ advert ourselves; our own decoded adverts always take precedence.
 from __future__ import annotations
 
 import gzip
+import http.client
+import io
 import json
 import math
 import sys
@@ -19,13 +21,17 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from datetime import datetime, timezone
 
 from .. import __version__
+from ..database import text
 from ..decoder import DecodeError
 from ..store import Store
+from .common import _num
 
-USER_AGENT = f"meshinsight/{__version__} (+https://github.com/; packet-level mesh health analysis)"
+USER_AGENT = f"meshinsight/{__version__} (+https://bemeshlink.app; packet-level mesh health analysis)"
+MAX_BODY = 256 * 1024 * 1024   # decoded bytes of one answer: a page of 5,000 packets is a tenth of it
 ROLE_TO_ADV = {"companion": 1, "chat": 1, "repeater": 2, "room": 3, "sensor": 4}
 
 
@@ -37,7 +43,7 @@ def iso_to_epoch(s) -> float | None:
     try:
         dt = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
         return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 
@@ -47,13 +53,15 @@ def epoch_to_iso(t: float) -> str:
 
 class CoreScopeSource:
     def __init__(self, base_url: str, name: str | None = None, timeout: int = 90, page_size: int = 5000,
-                 polite_delay: float = 0.5, verbose: bool = True):
+                 polite_delay: float = 0.5, verbose: bool = True, attempts: int = 3, interval_s: float | None = None):
+        """``attempts`` per request; ``interval_s``: how often the live collector polls this source."""
         self.base = base_url.rstrip("/")
         self.name = name or "corescope:" + urllib.parse.urlparse(self.base).netloc
         self.timeout = timeout
         self.page_size = page_size
         self.delay = polite_delay
         self.verbose = verbose
+        self.attempts, self.interval_s = attempts, interval_s
 
     def log(self, msg: str):
         if self.verbose:
@@ -64,25 +72,37 @@ class CoreScopeSource:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json",
                                                    "Accept-Encoding": "gzip"})
         last = None
-        for attempt in range(3):
+        for attempt in range(self.attempts):
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    if resp.headers.get("Content-Encoding") == "gzip":
-                        with gzip.GzipFile(fileobj=resp) as decoded:
-                            return json.load(decoded)
-                    return json.load(resp)
+                    return json.loads(self._body(resp))
             except urllib.error.HTTPError as exc:
                 last = exc
                 if 400 <= exc.code < 500 and exc.code not in (408, 429):
                     break
                 retry = exc.headers.get("Retry-After", "")
-                if attempt < 2:
+                if attempt + 1 < self.attempts:
                     time.sleep(min(60, int(retry)) if retry.isdecimal() else 2 + attempt * 3)
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            except (OSError, http.client.HTTPException, EOFError, zlib.error, ValueError) as exc:
+                # refused or cut connection, short body, broken gzip, invalid text or JSON
                 last = exc
-                if attempt < 2:
+                if attempt + 1 < self.attempts:
                     time.sleep(2 + attempt * 3)
         raise RuntimeError(f"GET {url} failed: {last}")
+
+    def _body(self, resp) -> bytes:
+        """The decoded answer, bounded in time and size: the socket timeout alone lets a server that
+        sends one byte at a time hold every other source."""
+        deadline = time.monotonic() + 4 * self.timeout
+        stream = gzip.GzipFile(fileobj=resp) if resp.headers.get("Content-Encoding") == "gzip" else resp
+        out = io.BytesIO()
+        while block := stream.read1(1 << 16):
+            out.write(block)
+            if out.tell() > MAX_BODY or time.monotonic() > deadline:
+                raise ValueError("answer too large or too slow")
+        if getattr(resp, "length", None):
+            raise http.client.IncompleteRead(b"", resp.length)     # read1 does not report a short body
+        return out.getvalue()
 
     # ------------------------------------------------------------ observers
     def sync_observers(self, store: Store) -> int:
@@ -90,14 +110,12 @@ class CoreScopeSource:
         items = data.get("observers", data) if isinstance(data, dict) else data
         n = 0
         for o in items or []:
-            if not o.get("id"):
+            if not isinstance(o, dict) or not text(o.get("id")):
                 continue
             store.upsert_observer({
-                "id": o["id"], "name": o.get("name"), "iata": o.get("iata"),
-                "lat": o.get("lat"), "lon": o.get("lon"),
-                "last_seen": iso_to_epoch(o.get("last_packet_at") or o.get("last_seen")),
-                "noise_floor": o.get("noise_floor"), "model": o.get("model"),
-                "firmware": o.get("firmware"), "radio": o.get("radio"),
+                "id": text(o["id"]), "last_seen": iso_to_epoch(o.get("last_packet_at") or o.get("last_seen")),
+                **{key: text(o.get(key)) for key in ("name", "iata", "model", "firmware", "radio")},
+                **{key: _num(o.get(key)) for key in ("lat", "lon", "noise_floor")},
             }, self.name)
             n += 1
         store.commit()
@@ -108,13 +126,13 @@ class CoreScopeSource:
         data = self._get("/api/nodes", {"limit": limit})
         n = 0
         for nd in data.get("nodes", []) if isinstance(data, dict) else []:
-            pk = nd.get("public_key")
+            pk = text(nd.get("public_key")) if isinstance(nd, dict) else None
             if not pk or len(pk) != 64:
                 continue
-            lat, lon = nd.get("lat"), nd.get("lon")
+            lat, lon = _num(nd.get("lat")), _num(nd.get("lon"))
             if lat is not None and lon is not None and abs(lat) < 1e-6 and abs(lon) < 1e-6:
                 lat = lon = None
-            store.seed_node(pk, nd.get("name"), ROLE_TO_ADV.get(str(nd.get("role", "")).lower()), lat, lon,
+            store.seed_node(pk, text(nd.get("name")), ROLE_TO_ADV.get(str(nd.get("role", "")).lower()), lat, lon,
                             iso_to_epoch(nd.get("last_seen")), "seed:" + self.name)
             n += 1
         store.commit()
@@ -122,35 +140,43 @@ class CoreScopeSource:
 
     # -------------------------------------------------------------- packets
     def _ingest_page(self, store: Store, packets: list[dict], stats: dict):
+        """Whatever has the wrong type is counted and skipped: one odd row must not block the feed for good."""
         for p in packets:
-            raw = p.get("raw_hex")
+            raw = p.get("raw_hex") if isinstance(p, dict) else None
             if not raw:
                 continue
             stats["packets"] += 1
-            observations = p.get("observations")
+            observations, expected = p.get("observations"), p.get("hash")
+            if not isinstance(raw, str) or not isinstance(expected, (str, type(None))) or not isinstance(
+                    observations, (list, type(None))):
+                stats["errors"] += 1
+                continue
             representative = not observations
             observations = observations or [p]
             for o in observations:
+                obs_id = (o.get("observer_id") or p.get("observer_id")) if isinstance(o, dict) else 0
+                if obs_id is not None and text(obs_id) is None:
+                    stats["errors"] += 1
+                    continue
                 path = None
                 pj = o.get("path_json")
                 if isinstance(pj, str):
                     try:
                         pj = json.loads(pj)
-                    except json.JSONDecodeError:
+                    except ValueError:
                         pj = None
                 if isinstance(pj, list):
                     path = [str(h) for h in pj if h]
                     if any(len(h) % 2 or any(c not in "0123456789abcdefABCDEF" for c in h) for h in path):
                         path = None
                 ts = iso_to_epoch(o.get("timestamp")) or iso_to_epoch(p.get("first_seen"))
-                obs_id = o.get("observer_id") or p.get("observer_id")
                 if not obs_id or ts is None:
                     continue
                 try:
                     new_pkt, new_obs = store.ingest(
-                        raw, obs_id, ts, o.get("snr"), o.get("rssi"), self.name,
-                        ext_id=str(o["id"]) if not representative and o.get("id") is not None else None,
-                        path=path, radio=o.get("radio"), expected_hash=p.get("hash"), direction=o.get("direction"),
+                        raw, text(obs_id), ts, _num(o.get("snr")), _num(o.get("rssi")), self.name,
+                        ext_id=text(str(o["id"])) if not representative and o.get("id") is not None else None,
+                        path=path, radio=text(o.get("radio")), expected_hash=expected, direction=text(o.get("direction")),
                     )
                 except DecodeError as exc:
                     if "mismatch" in str(exc):
@@ -180,12 +206,14 @@ class CoreScopeSource:
             pkts = data["packets"]
             if not pkts:
                 break
-            page = tuple((p.get("id"), p.get("hash"), p.get("first_seen")) for p in pkts)
+            rows = [p for p in pkts if isinstance(p, dict)]
+            page = [(p.get("id"), p.get("hash"), p.get("first_seen")) for p in rows]
             if page == previous_page:
                 raise RuntimeError(f"{self.name}: source repeated a page at offset {offset}")
             previous_page = page
-            for p in pkts:
-                if p.get("observation_count", 1) > len(p.get("observations") or []):
+            for p in rows:
+                got = p.get("observations")
+                if (_num(p.get("observation_count", 1)) or 0) > (len(got) if isinstance(got, list) else 0):
                     stats["incomplete"] += 1
             self._ingest_page(store, pkts, stats)
             store.commit()

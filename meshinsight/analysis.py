@@ -39,12 +39,14 @@ from . import radio as RM
 from . import signal as S
 from . import summary as SUM
 from . import wardrive as WD
+from .config import enabled_sources, source_label
 from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, decode, parse_radio
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
 from .resolve import DIST_EDGES, LinkPrior, NodeInfo, Resolver
 from .clutter import Clutter
 from . import terrain as TR
 from .terrain import OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
+from .sources import meshcore_map as MAP
 from .store import Store, text_to_path
 
 
@@ -168,6 +170,11 @@ class Analyzer:
             if nd and nd.loc:
                 d["lat"], d["lon"] = nd.lat, nd.lon   # prefer the location signed in its own advert
             self.observers[d["id"]] = d
+        # {observer: {source: its last reception there}} over the window: who supplies whom
+        self.observer_sources: dict[str, dict[str, float]] = defaultdict(dict)
+        for oid, source, last in c.execute(
+                "SELECT observer, source, last_seen FROM observer_sources WHERE last_seen >= ?", (self.t0,)):
+            self.observer_sources[oid][source] = last
         # observers that are also nodes but unknown to the directory: add them (they are repeaters/rooms)
         for oid, o in self.observers.items():
             if oid not in self.nodes and len(oid) == 64:
@@ -2011,6 +2018,8 @@ class Analyzer:
         self.packets_file = self._timed("packets", PK.export, self)
         from .assurance import enrich
         self._timed("assurance", enrich, self, report)
+        if unheard := self.unheard_section():
+            report["unheard"] = unheard
         report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.monotonic() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)
@@ -2180,6 +2189,7 @@ class Analyzer:
         # PostgreSQL SUM(bigint) returns a Decimal, whereas SQLite returns an int.
         sources = [{"source": r[0], "packets": int(r[1]), "observations": int(r[2]),
                     "decode_errors": int(r[3]), "hash_mismatch": int(r[4])} for r in ing]
+        sources = self.source_report(sources)
         id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in self.region_relays)
         loc_status = Counter(item["status"] for pk, item in self.locations.items() if pk in self.region_relays)
         return {
@@ -2231,6 +2241,53 @@ class Analyzer:
             "learned": self.learned_report(),
             "models": {"resolver": {**self.resolver_model, "memory": self.memory_stats}},
         }
+
+    # --------------------------------------------------------------- sources
+    def source_report(self, totals):
+        """meta.sources: the totals since the store began, as ever, with the window's own figures. A poll
+        reads the last two minutes again, so the total of ``packets`` counts one packet many times;
+        ``window_new_packets`` counts it once, for the source that brought it first."""
+        by = {row["source"]: row for row in totals}
+        for src, new, obs, errors, mismatch in self.store.conn.execute(
+                "SELECT source, SUM(new_packets), SUM(observations), SUM(decode_errors), SUM(hash_mismatch) "
+                "FROM ingest_stats WHERE ts >= ? AND ts <= ? GROUP BY source", (self.t0, self.now + 300)).fetchall():
+            if src in by:
+                by[src].update(window_new_packets=int(new or 0), window_observations=int(obs or 0),
+                               window_decode_errors=int(errors or 0), window_hash_mismatch=int(mismatch or 0))
+        for name in {s for heard in self.observer_sources.values() for s in heard} - by.keys():
+            by[name] = {"source": name, "packets": 0, "observations": 0, "decode_errors": 0, "hash_mismatch": 0}
+        for name, row in by.items():
+            mine = [heard for heard in self.observer_sources.values() if name in heard]
+            for key in ("window_new_packets", "window_observations", "window_decode_errors", "window_hash_mismatch"):
+                row.setdefault(key, 0)
+            row.update(observers=len(mine), observers_only_here=sum(len(heard) == 1 for heard in mine),
+                       last_reception=max((heard[name] for heard in mine), default=None))
+        return [by[name] for name in [*(row["source"] for row in totals), *sorted(by.keys() - {r["source"] for r in totals})]]
+
+    UNHEARD_DAYS = 30      # a signed advert older than this no longer says the repeater exists
+
+    def unheard_section(self):
+        """Regional repeaters announced on the MeshCore map that no observer of ours ever identified
+        (sources/meshcore_map.py), or None without that source. "Not identified", not "silent": one that
+        relays with 1-byte hops may carry traffic we cannot tell from another's."""
+        source = next(iter(enabled_sources(self.cfg, "meshcore_map")), None)
+        state = self.store.get_collector_state(MAP.STATE) if source else None
+        if not state or self.now - state["fetched"] > 3 * 86400:
+            return None      # a list no longer refreshed would keep what its owner removed from the map
+        listed, items = 0, []
+        for pk, e in state["nodes"].items():
+            if (e["sf"] is not None and e["sf"] != self.sf) or not self._in_region(e["name"], (e["lat"], e["lon"])):
+                continue
+            listed += 1
+            age = self.now - e["claimed"]
+            if pk not in self.nodes and -300 <= age <= self.UNHEARD_DAYS * 86400:
+                items.append({"pk": pk, "name": e["name"] or pk[:8], "type": e["type"], "lat": round(e["lat"], 5),
+                              "lon": round(e["lon"], 5), "advert_h": round(max(0.0, age) / 3600, 1),
+                              "area": belgian_province(e["lat"], e["lon"])})
+        items.sort(key=lambda r: (r["area"] or "", r["name"], r["pk"]))
+        return {"source": source_label(source), "link": source.get("link") or "https://map.meshcore.io",
+                "fetched": state["fetched"], "days": self.UNHEARD_DAYS, "listed": listed, "count": len(items),
+                "areas": dict(sorted(Counter(r["area"] for r in items if r["area"]).items())), "items": items}
 
     # ------------------------------------------------------------ collisions
     def collisions(self):
@@ -2452,11 +2509,12 @@ class Analyzer:
 
     # ------------------------------------------------------------ observers
     def observer_analysis(self, live, topo, model, importance):
-        per = defaultdict(lambda: {"obs": 0, "packets": set(), "region_ev": 0, "unique_region_ev": 0, "snr": []})
+        per = defaultdict(lambda: {"obs": 0, "packets": set(), "region_ev": 0, "unique_region_ev": 0, "snr": [], "last": 0.0})
         for p in self.packets.values():
             for (o, ts, snr, rssi, path) in p["obs"]:
                 d = per[o]
                 d["obs"] += 1
+                d["last"] = max(d["last"], ts)
                 d["packets"].add(p["hash"])
                 if snr is not None:
                     d["snr"].append(snr)
@@ -2512,6 +2570,8 @@ class Analyzer:
         out = []
         for oid, d in ranked:
             o = self.observers.get(oid, {})
+            # its directory entry is refreshed less often than it hears: neither alone tells when it last did
+            last = max(o.get("last_seen") or 0.0, d["last"])
             out.append({
                 "id": oid, "name": o.get("name") or oid[:8], "iata": o.get("iata"), "lat": o.get("lat"), "lon": o.get("lon"),
                 "region": oid in self.region_observers, "observations": d["obs"], "packets": len(d["packets"]),
@@ -2520,8 +2580,9 @@ class Analyzer:
                 "median_snr": _r(_median(d["snr"]), 1), "rx_index": _r(model.get("rx", {}).get(oid) if model.get("ok") else None, 2),
                 "rx_se": _r(model.get("rx_se", {}).get(oid) if model.get("ok") else None, 2),
                 "noise_floor": o.get("noise_floor"),
-                "last_seen_h": _r((self.now - o["last_seen"]) / 3600, 2) if o.get("last_seen") else None,
+                "last_seen_h": _r(max(0.0, self.now - last) / 3600, 2) if last else None,
                 "firmware": o.get("firmware"), "model": o.get("model"),
+                "sources": sorted(self.observer_sources.get(oid, ())),
             })
         return out, {"items": loo, "naive_median_snr": _r(naive_base, 2), "naive_score": _r(self._naive_score(naive_base), 2),
                      "base_rf": _r(base_rf, 2), "base_liveness": _r(base_live, 2)}

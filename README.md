@@ -261,7 +261,7 @@ python3 -m unittest discover -s tests            # suite complète
 
 ### Dépendre moins d'ON8AR
 
-Toutes les sources alimentent le même magasin et sont dédoublonnées par hachage de paquet. Elles peuvent donc se compléter.
+Toutes les sources alimentent le même magasin et peuvent se compléter. Une réception que deux sources apportent (même paquet, même observateur, même chemin, même sens) n'est comptée qu'une fois : la seconde copie remplit seulement ce qui manquait à la première (SNR, RSSI, radio). `observer_sources` garde qui a fourni quel observateur, et `meta.sources` du rapport le résume.
 
 ```bash
 # 1. sans l'annuaire ON8AR : les identités viennent uniquement des annonces signées
@@ -277,11 +277,17 @@ python3 -m meshinsight companion --port /dev/ttyUSB0 --lat 50.85 --lon 4.35
 python3 -m meshinsight import capture.jsonl --observer mon-noeud
 ```
 
-Pour ajouter une autre instance CoreScope, ou désactiver ON8AR, modifiez `sources` dans la configuration (voir `config.example.json`) :
+Pour ajouter une source ou désactiver ON8AR, modifiez `sources` dans la configuration. L'ordre est celui de la confiance : quand deux sources décrivent le même observateur ou le même nœud, la première l'emporte. `config.example.json` donne les entrées connues, toutes désactivées sauf ON8AR :
 
 ```bash
 python3 -m meshinsight --config config.json run
 ```
+
+- **`corescope`** : une autre instance CoreScope (`url`, `seed_nodes`, `interval_s`). Pendant la collecte continue (`live`), chaque source a son propre rythme et attend de plus en plus longtemps après une panne (15 minutes au plus), sans ralentir les autres.
+- **`mqtt`** : un broker `meshcoretomqtt` lu par `live` à côté de CoreScope (`host`, `port`, `tls`, `websocket_path`, `topics`, `username_env`, `password_env` ; le mot de passe vient toujours d'une variable d'environnement). La clé publique du sujet dit qui a entendu le paquet, jamais le contenu du message ; une horloge d'observateur fausse est remplacée par l'heure d'arrivée. Les radios du pilote « Observateurs privés » sont écartées.
+- **`meshcore_map`** : la carte publique MeshCore, lue une fois par jour par `python3 -m meshinsight map-sync`. Seules les annonces signées et valides de répéteurs belges sont gardées. Le rapport liste alors dans `unheard` ceux qu'aucun observateur n'a identifiés. Un répéteur qui ne relaie qu'avec des hachages d'un octet peut y figurer alors qu'il fonctionne.
+
+Demandez l'accord de l'opérateur avant d'activer sa source : la page « Vie privée » la nomme alors d'elle-même (`label`, `link`, `controller`). LetsMesh ne se lit qu'avec un compte d'abonné et un accord écrit.
 
 Un observateur placé là où le tableau de bord signale un « observateur le plus sollicité » ou des répéteurs entendus par un seul observateur améliore directement la vivacité et le modèle de signal.
 

@@ -8,30 +8,31 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .belgium import BOUNDARIES, REGIONS, leaves, origin
+from .config import DEFAULT_CONFIG, enabled_sources, source_label
 from .render import WEB, _script_json, icon_uri, legal_links, theme_css
 
 COPY = {
     "fr": {
         "title": "Le réseau MeshCore en Belgique",
-        "intro": "Explorez les relais, la couverture et l’activité MeshCore par région, à partir des observations ON8AR.",
+        "intro": "Explorez les relais, la couverture et l’activité MeshCore par région, à partir des observations {sources}.",
         "national": "Tableau de bord national", "networks": "Réseaux régionaux",
-        "map_label": "Carte interactive des provinces belges", "source": "Régions MeshCore · ON8AR",
+        "map_label": "Carte interactive des provinces belges", "source": "Régions MeshCore · {sources}",
         "languages": "Langue", "skip": "Aller au contenu",
         "boundary_source": "Limites administratives · Statbel",
     },
     "nl": {
         "title": "Het MeshCore-netwerk in België",
-        "intro": "Bekijk repeaters, dekking en MeshCore-activiteit per regio op basis van ON8AR-waarnemingen.",
+        "intro": "Bekijk repeaters, dekking en MeshCore-activiteit per regio op basis van waarnemingen van {sources}.",
         "national": "Nationaal dashboard", "networks": "Regionale netwerken",
-        "map_label": "Interactieve kaart van de Belgische provincies", "source": "MeshCore-regio’s · ON8AR",
+        "map_label": "Interactieve kaart van de Belgische provincies", "source": "MeshCore-regio’s · {sources}",
         "languages": "Taal", "skip": "Naar inhoud",
         "boundary_source": "Administratieve grenzen · Statbel",
     },
     "en": {
         "title": "The MeshCore network in Belgium",
-        "intro": "Explore repeaters, coverage and MeshCore activity by region using ON8AR observations.",
+        "intro": "Explore repeaters, coverage and MeshCore activity by region using observations from {sources}.",
         "national": "National dashboard", "networks": "Regional networks",
-        "map_label": "Interactive map of Belgian provinces", "source": "MeshCore regions · ON8AR",
+        "map_label": "Interactive map of Belgian provinces", "source": "MeshCore regions · {sources}",
         "languages": "Language", "skip": "Skip to content",
         "boundary_source": "Administrative boundaries · Statbel",
     },
@@ -52,7 +53,8 @@ def _link(code, lang, css=""):
             f'<span class="host">{urlsplit(url).netloc}{note}</span></span><span class="arrow" aria-hidden="true">↗</span></a>')
 
 
-def publish(out: Path):
+def publish(out: Path, cfg: dict | None = None):
+    sources = ", ".join(source_label(src) for src in enabled_sources(cfg or DEFAULT_CONFIG))
     areas = json.loads(BOUNDARIES.read_text(encoding="utf-8"))
     group_of = {leaf: group for group in GROUPS for leaf in leaves(group)}
     for area in areas["features"]:
@@ -75,7 +77,7 @@ def publish(out: Path):
             members = "".join(f'<li>{_link(leaf, lang, "region-link")}</li>' for leaf in provinces)
             groups.append(f'<section class="group"><h3>{_link(code, lang)}</h3>'
                           + (f"<ul>{members}</ul>" if members else "") + "</section>")
-        values = {**{key.upper(): html.escape(value) for key, value in COPY[lang].items()},
+        values = {**{key.upper(): html.escape(value.replace("{sources}", sources)) for key, value in COPY[lang].items()},
                   **assets, "LANG": lang, "SELF": ROUTES[lang], "COUNTRY": REGIONS["be"][lang],
                   "NATIONAL_URL": {"en": "/index.en.html", "nl": "/index.nl.html"}.get(lang, "/index.html"),
                   "DIRECTORY": "".join(groups), "LEGAL_LINKS": legal_links(lang),
