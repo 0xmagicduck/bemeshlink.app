@@ -1,6 +1,6 @@
 // The outages: those under way, then those of the last 7 days that ended. Each unfolds what was seen at that moment,
 // what it changed for the mesh and what its owner can check. A cause is an observation; "unknown" is the usual one.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { duration, fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { causeText, checkText, provinces, sharePage } from "@/lib/outages";
@@ -74,15 +74,15 @@ function Detail({ i }: { i: Incident }) {
   );
 }
 
-function Rows({ report, items, now, past, listed = items.length }: { report: Report; items: Incident[]; now: number; past?: boolean; listed?: number }) {
-  const [shown, setShown] = useState(PAGE);
+function Rows({ report, items, now, past, listed = items.length, open = "" }: { report: Report; items: Incident[]; now: number; past?: boolean; listed?: number; /** The unfolded one: listed however far down it is. */ open?: string }) {
+  const [more, setShown] = useState(PAGE), shown = Math.max(more, items.findIndex((i) => id(i) === open) + 1);
   return (
     <>
       {items.slice(0, shown).map((i) => {
         const n = i.impact.n_cut ?? 0, area = areaName(i.area, report.areas);
         return (
           <AccordionItem key={id(i)} value={id(i)} className="border-b! border-grid" head={
-            <span className="flex items-start gap-3">
+            <span id={"o" + id(i)} className="flex items-start gap-3">
               <span className="mt-[3px] flex w-4 shrink-0 justify-center"><StatusMark status={i.end === null ? i.status : "up"} size={14} /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{nameOf(i.pk)} {n > 0 && <Tag>{n === 1 ? tr("cuts off 1") : tr`cuts off ${n}`}</Tag>}{!known(i) && <Tag>{tr("rarely heard")}</Tag>}</span>
@@ -124,9 +124,11 @@ export function Weeks({ report, area }: { report: Report; area: string }) {
 
 export function Outages({ report, replay }: { report: Report; replay: Replay }) {
   const { params, setParams } = useRoute();
-  const [open, setOpen] = useState("");
+  // ?repeater=: a link to the outage of one repeater, its latest
+  const asked = report.incidents?.items.filter((i) => i.pk === params.repeater).sort((a, b) => b.start - a.start)[0];
+  const [open, setOpen] = useState(asked ? id(asked) : "");
   const now = report.meta.generated, sec = report.incidents, at = replay.at;
-  const area = params.area ?? "", state = params.state ?? "", rare = params.rare === "1";
+  const area = params.area ?? "", state = params.state ?? "", rare = params.rare === "1" || !!asked && asked.end === null && !known(asked);
   const all = sec?.items ?? [];
   const here = all.filter((i) => !area || i.area === area);
   const seldom = here.filter((i) => i.end === null && !known(i));
@@ -141,11 +143,16 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
   const groups = (sec?.groups ?? []).filter((g) => (!area || g.area === area) && at === null);
   const item = all.find((i) => id(i) === open), group = groups.find((g) => `g${g.from}` === open);
   useMark(item ? [item.pk, ...(item.impact.cut ?? [])] : group ? group.nodes : area ? (then ?? (state === "closed" ? ended : live)).map((i) => i.pk) : null, null, open + area);
+  useEffect(() => {
+    if (!asked) return;
+    setOpen(id(asked));
+    document.getElementById("o" + id(asked))?.scrollIntoView({ block: "center" });
+  }, [params.repeater]);
   if (!sec) return <Empty title={tr("This report has no record of outages.")} />;
   return (
     <>
       <div className="mb-5 grid gap-2">
-        <SelectField label={tr("Province")} value={area} onChange={(e) => { setOpen(""); setParams({ area: e.target.value }); }} className="w-full">
+        <SelectField label={tr("Province")} value={area} onChange={(e) => { setOpen(""); setParams({ area: e.target.value, repeater: null }); }} className="w-full">
           <option value="">{tr("All of Belgium")}</option>
           {provinces(report).map((code) => <option key={code} value={code}>{areaName(code, report.areas)}</option>)}
         </SelectField>
@@ -162,9 +169,9 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
         ) : <>
           {state !== "closed" && (
             <Section title={tr("Under way")} aside={tr("the latest to go silent first")}>
-              {live.length ? <Rows key={area + rare} report={report} items={live} now={now} />
+              {live.length ? <Rows key={area + rare} report={report} items={live} now={now} open={open} />
                 : <Empty good title={area ? tr`No followed repeater is out: ${areaName(area, report.areas)}` : tr("No followed repeater is out.")} />}
-              {seldom.length > 0 && <Button size="sm" variant="quiet" className="mt-2 -ml-3 max-lg:h-11" onClick={() => setParams({ rare: rare ? null : 1 })}>
+              {seldom.length > 0 && <Button size="sm" variant="quiet" className="mt-2 -ml-3 max-lg:h-11" onClick={() => setParams({ rare: rare ? null : 1, repeater: null })}>
                 {rare ? tr("Leave out the rarely heard") : tr`Also show the rarely heard (${seldom.length})`}</Button>}
             </Section>
           )}
@@ -180,7 +187,7 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
           )}
           {state !== "open" && (
             <Section title={tr("Ended in the last 7 days")} aside={tr("the latest to return first")} className={state === "closed" ? undefined : "mt-8"}>
-              {ended.length ? <Rows key={area} report={report} items={ended} now={now} listed={area ? ended.length : sec.counts.closed_7d} />
+              {ended.length ? <Rows key={area} report={report} items={ended} now={now} open={open} listed={area ? ended.length : sec.counts.closed_7d} />
                 : <Empty title={tr("No outage ended here in the last 7 days.")} />}
             </Section>
           )}

@@ -181,6 +181,17 @@ test("asked from a repeater's sheet, the question is about that repeater", async
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "BE-LGE" })).toBeNull());
 });
 
+test("an answer opens the outage it speaks of, or the hour", async () => {
+  answer = () => stream(["text", { t: "Fine." }], ["actions", { items: [{ do: "hour", at: 1797534000 }, { do: "hour", at: "x" }, { do: "incident", ref: "845452b9" }] }], DONE);
+  open();
+  await userEvent.click(bubble());
+  await userEvent.type(within(panel()).getByRole("textbox"), "What happened?{Enter}");
+  await userEvent.click(await within(panel()).findByRole("button", { name: "See its outage" }));
+  expect(location.hash).toBe(`#incidents?repeater=${PK}`);
+  await userEvent.click(within(panel()).getByRole("button", { name: "Replay that hour" }));
+  expect(location.hash).toBe("#incidents?at=1797534000");
+});
+
 test("actions come from the server's list but only for a repeater of the page", async () => {
   answer = () => stream(["text", { t: "Fine." }], ["actions", { items: [{ do: "relay", ref: "ffffffff" }, { do: "map", ref: "845452b9" }, { do: "privacy" }] }], DONE);
   open();

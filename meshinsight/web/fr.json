@@ -1790,5 +1790,12 @@
   "{0} is switched off for now. The rest of the site works as usual.": "{0} est en pause pour l’instant. Le reste du site fonctionne normalement.",
   "{0} is the AI of {1}: ask about the network, a repeater, your area or how to join. The answers come from the figures of this site.": "{0} est l’IA de {1} : interrogez-le sur le réseau, un répéteur, votre région ou la façon de rejoindre. Les réponses viennent des chiffres de ce site.",
   "{0} will not answer this question. Try asking about the network.": "{0} ne répondra pas à cette question. Essayez une question sur le réseau.",
-  "{0} wrote a draft. Nothing is sent until you have read and confirmed it.": "{0} a préparé un brouillon. Rien n’est envoyé tant que vous ne l’avez pas relu et confirmé."
+  "{0} wrote a draft. Nothing is sent until you have read and confirmed it.": "{0} a préparé un brouillon. Rien n’est envoyé tant que vous ne l’avez pas relu et confirmé.",
+  "Going back to that hour": "Retour à cette heure-là",
+  "Looking at what the provinces hear": "Lecture de ce qu’entendent les provinces",
+  "Replay that hour": "Revoir cette heure",
+  "See its outage": "Voir sa panne",
+  "What happened last night?": "Que s’est-il passé la nuit dernière ?",
+  "Where does the network get stuck?": "Où le réseau coince-t-il ?",
+  "Do its messages reach the other provinces?": "Ses messages atteignent-ils les autres provinces ?"
 }

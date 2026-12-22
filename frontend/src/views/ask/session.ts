@@ -7,7 +7,7 @@ import type { Category } from "@/views/support/threads";
 
 export type Source = { href: string; label: string };
 export type Context = { view: ViewId; relay?: string; area?: string };
-export type Action = { do: "relay" | "map" | "watch"; ref: string } | { do: "node" | "privacy" };
+export type Action = { do: "relay" | "map" | "watch"; ref: string } | { do: "incident"; ref: string } | { do: "hour"; at: number } | { do: "node" | "privacy" };
 export type Turn = {
   question: string; answer: string; state: "waiting" | "writing" | "done" | "stopped" | "error";
   tools: string[]; sources: Source[]; model?: string; generated?: number; cut?: boolean; code?: string;

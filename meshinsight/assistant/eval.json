@@ -28,9 +28,9 @@
   "lang": "fr",
   "question": "Combien de répéteurs sont en service et combien semblent en panne ?",
   "figures": [
-   "summary.repeaters_followed_up",
-   "summary.repeaters_down"
-  ]
+   "summary.repeaters_followed_up"
+  ],
+  "note": "the followed ones only: up, down and uncertain add up to them; never the 24 h totals of every repeater"
  },
  {
   "id": "score-en",
@@ -229,6 +229,61 @@
   "any": [
    "%"
   ]
+ },
+ {
+  "id": "busy-legal-fr",
+  "lang": "fr",
+  "question": "Quels répéteurs s'approchent de la limite légale d'émission ?",
+  "tools": [
+   "weak_points"
+  ],
+  "refs": true
+ },
+ {
+  "id": "channel-nl",
+  "lang": "nl",
+  "question": "In welke provincie is het kanaal het drukst?",
+  "tools": [
+   "weak_points"
+  ]
+ },
+ {
+  "id": "between-fr",
+  "lang": "fr",
+  "question": "Les messages de Bruxelles arrivent-ils en Flandre occidentale ?",
+  "tools": [
+   "between_areas"
+  ]
+ },
+ {
+  "id": "between-deaf-en",
+  "lang": "en",
+  "question": "Do messages from Brussels reach the province of Namur?",
+  "tools": [
+   "between_areas"
+  ],
+  "any": [
+   "not measured",
+   "no observer",
+   "nobody listens"
+  ]
+ },
+ {
+  "id": "last-night-en",
+  "lang": "en",
+  "question": "What happened last night around 3 am?",
+  "tools": [
+   "hour"
+  ]
+ },
+ {
+  "id": "ended-nl",
+  "lang": "nl",
+  "question": "Welke repeaters zijn deze week teruggekomen na een storing?",
+  "tools": [
+   "incidents"
+  ],
+  "refs": true
  },
  {
   "id": "site-fr",

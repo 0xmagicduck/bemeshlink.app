@@ -10,11 +10,15 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 
+from .. import history
 from ..api import APIError, history_data, neighbours, reach_data
 from ..geo import haversine_km
+from ..pages import CHECKS, cause_text
 from ..privacy import redact
+from ..render import followed_out
 
 MAX_RESULT = 6000       # characters of one tool result
 NAME = 48
@@ -35,22 +39,29 @@ def _tool(name, description, **properties):
 
 
 TOOLS = [
-    _tool("area_state", "Health score of the country, a region or a province: state today, how the network is built, repeaters up, value and range of each pillar, evidence, alert. "
+    _tool("area_state", "Health score of the country, a region or a province: state today, how the network is built, followed repeaters in service, value and range of each pillar, evidence, alert. "
           "Use it for 'how is Flanders doing', 'why is the score low', 'compare provinces' (call it once with be: it lists every area).", area=AREA),
-    _tool("incidents", "Repeaters out of service or quieter than usual now, the most important first, with how long each has been silent. "
-          "silent_h counts from the last sign of life, last_sign says what it was. Use it for current outages in the country or an area.", area=AREA,
-          state={"type": "string", "enum": ["down", "quiet"], "description": "down = down or likely down; quiet = uncertain"}),
+    _tool("incidents", "Followed repeaters out of service or quieter than usual now, the most important first, with how long each has been silent, what else was seen "
+          "at that moment (seen), whom it cuts off and what its owner can check; or the outages of the last 7 days that ended. "
+          "silent_h counts from the last sign of life, last_sign says what it was.", area=AREA,
+          state={"type": "string", "enum": ["down", "quiet", "ended"], "description": "down = under way now; quiet = uncertain now; ended = over, the latest to return first"}),
+    _tool("hour", "One past hour of the last 7 days: repeaters out then, outages that began, relays and transmitting time against the usual for that hour. "
+          "Use it for 'what happened last night', 'was it down on Saturday at 20 h'.",
+          at={"type": "string", "description": "Belgian local time, YYYY-MM-DD HH, counted back from analysis_of in the digest"}),
     _tool("find_relays", "Find repeaters by part of their name, by the first characters of their key, or near a Belgian municipality. Returns the ref the "
           "other tools need. Use it first whenever the user names a repeater or a place.",
           query={"type": "string", "description": "A name fragment (BE-NAM, Middelheim), a hexadecimal key prefix, a municipality (Liège, Gent) or a postcode"}),
     _tool("relay", "One repeater: state, silence, traffic, availability over 7 and 30 days, recent outages, clock, strongest neighbours, "
           "nodes it alone connects, and the community settings it does not follow.",
           ref={"type": "string", "description": "The ref returned by another tool, for example 845452b9"}),
-    _tool("weak_points", "Where the network is fragile or loaded, and what would help most.",
-          kind={"type": "string", "enum": ["single_points", "busy", "upgrades", "new_sites", "findings"],
-                "description": "single_points = repeaters that alone link others; busy = highest transmit duty cycle; upgrades = existing repeaters "
+    _tool("weak_points", "Where the network gets stuck or is fragile, and what would help most.",
+          kind={"type": "string", "enum": ["single_points", "busy", "channel", "upgrades", "new_sites", "findings"],
+                "description": "single_points = weak points, repeaters that alone hold others; busy = closest to the legal airtime; channel = how full the channel "
+                               "is per province, and the worst hours of the week; upgrades = existing repeaters "
                                "where a better antenna helps most; new_sites = best places for a new repeater, or the best one in an area; findings = every finding of the analysis"},
           area=AREA),
+    _tool("between_areas", "Do the messages of one province reach the others: share of the messages sent there that an observer of each other province received in 24 h, "
+          "and the other way round. Needs a province or Brussels.", area=AREA),
     _tool("traffic", "Messages and relays of the last 24 hours, hour by hour, compared with usual, packet types, hops and path hash sizes."),
     _tool("reach", "Predicted chance that a radio at a place reaches the network, in the street, at a window and with a roof antenna, "
           "and the repeaters it would use.",
@@ -121,6 +132,22 @@ def _num(value, digits=1):
     return None if value is None else round(float(value), digits)
 
 
+def tally(report, nodes):
+    """The followed repeaters among ``nodes`` in the three groups every page counts, which add up (relays.ts, tally), and
+    those heard too rarely to judge. Out of service means a declared outage: a new silence is still uncertain."""
+    known = [n for n in nodes if n.get("status") != "retired"]
+    followed = [n for n in known if n.get("measurable") is not False]
+    out = {n["pk"] for n in outages(report)}
+    down, up = sum(n["pk"] in out for n in followed), sum(n["status"] == "up" and n["pk"] not in out for n in followed)
+    return {"followed": len(followed), "followed_up": up, "followed_down": down, "followed_uncertain": len(followed) - up - down,
+            "heard_too_rarely_to_judge": len(known) - len(followed)}
+
+
+def outages(report):
+    """The repeaters counted out of service, as on every page (render.followed_out)."""
+    return followed_out(report)
+
+
 def counts(report):
     """How many repeaters are in each state. The site speaks of the followed ones: those heard often enough for an
     outage to show within a day (summary.py). A report made before that figure has none."""
@@ -128,10 +155,12 @@ def counts(report):
     out = {"up": s.get("repeaters_up"), "in_service": s.get("repeaters_in_service"), "down_or_likely_down": s.get("repeaters_down"),
            "uncertain": s.get("repeaters_uncertain")}
     if s.get("repeaters_followed") is not None:
-        out.update(followed=s["repeaters_followed"], followed_up=s.get("repeaters_followed_up"),
-                   followed_down=sum(n.get("status") in DOWN and n.get("measurable", True) for n in report.get("nodes") or () if n.get("region")),
-                   heard_too_rarely_to_judge=s.get("repeaters_rarely_heard"), down_silent_less_than_24h=s.get("outages_recent"),
-                   down_silent_longer=s.get("outages_older"), up_but_no_relay_seen_in_24h=s.get("repeaters_up_no_relay"))
+        # only these: totals with the rarely heard would contradict every page
+        now, down = report["meta"]["generated"], outages(report)
+        recent = sum(now - (n.get("silent_since") or n["outage_start"]) < 86400 for n in down)
+        out = {"followed": s["repeaters_followed"], "followed_up": s.get("repeaters_followed_up"), "followed_down": len(down),
+               "followed_uncertain": max(0, s["repeaters_followed"] - (s.get("repeaters_followed_up") or 0) - len(down)),
+               "heard_too_rarely_to_judge": s.get("repeaters_rarely_heard"), "down_silent_less_than_24h": recent, "down_silent_longer": len(down) - recent}
     return out
 
 
@@ -155,7 +184,10 @@ class Tools:
         self.report = snapshot.read()
         self.nodes = {n["pk"]: n for n in self.report.get("nodes") or ()}
         self.window = self.report["meta"].get("window_h") or 24
-        self.sources, self.shown, self.handoff, self.human = [], {}, None, human
+        self.sources, self.shown, self.hour, self.handoff, self.human = [], {}, None, None, human
+        self.tz = history.zone((self.report.get("uptime") or {}).get("tz") or history.TZ)
+        self.events = (self.report.get("incidents") or {}).get("items") or ()
+        self.under_way = {i["pk"]: i for i in self.events if i["end"] is None}
 
     # --- naming ---
 
@@ -190,7 +222,7 @@ class Tools:
         return a.get(f"name_{self.lang}") or a.get("name") or code
 
     def cite(self, href, label):
-        if {"href": href, "label": label} not in self.sources:
+        if label not in (s["label"] for s in self.sources):
             self.sources.append({"href": href, "label": label})
 
     def actions(self):
@@ -199,7 +231,9 @@ class Tools:
         if (self.handoff or {}).get("category") == "privacy":
             own = ((self.report["meta"].get("region") or {}).get("node_page")) is True
             out += [{"do": "node"}] * own + [{"do": "privacy"}]
-        kinds = ("relay", "map", "watch") if len(self.shown) == 1 else ("relay",)
+        if self.hour:
+            out.append({"do": "hour", "at": self.hour})
+        kinds = ("relay",) if len(self.shown) != 1 else ("relay", "incident", "watch") if any(self.ref(i["pk"]) in self.shown for i in self.events) else ("relay", "map", "watch")
         return (out + [{"do": kind, "ref": ref} for ref in self.shown for kind in kinds])[:3]
 
     # --- running ---
@@ -232,32 +266,74 @@ class Tools:
                     "state_today": part(score, "now"), "how_it_is_built": part(score, "build"), "repeaters": counts(self.report),
                     "pillars": [{"name": p["name"], "weight": p["weight"], "value": p["value"], "detail": p.get("detail")}
                                 for p in score.get("pillars") or ()],
-                    "areas": [{"area": code, "name": a["name"], "score": a["value"], "state_today": part(a, "now"), "up": a["up"], "in_service": a["in_service"],
+                    "areas": [{"area": code, "name": a["name"], "score": a["value"], "state_today": part(a, "now"), **tally(self.report, self._region(code)),
                                **({"alert": a["alert"]} if a.get("alert") else {})} for code, a in areas.items()]}
         a = areas.get(area)
         if a is None:
             raise ValueError("no such area in this snapshot")
-        flow, followed = ((self.report.get("traffic") or {}).get("areas") or {}).get(area) or {}, [
-            n for n in self._region(area) if n.get("measurable") and n.get("status") != "retired"]
+        flow = ((self.report.get("traffic") or {}).get("areas") or {}).get(area) or {}
         return {"area": area, "name": a["name"], "parent": a.get("parent"), "score": a["value"], "range": a["ci"], "evidence": a.get("evidence"),
                 "state_today": part(a, "now"), "how_it_is_built": part(a, "build"),
-                **({"followed": len(followed), "followed_up": sum(n["status"] == "up" for n in followed)} if followed else {}),
+                "repeaters": tally(self.report, self._region(area)),
                 **({"traffic_pct_of_usual": round(100 * flow["ratio"]), "traffic_low": bool(flow.get("low"))} if flow.get("ratio") is not None else {}),
-                "up": a["up"], "in_service": a["in_service"], "alert": a.get("alert"),
-                "down": sum(n["status"] in DOWN for n in self._region(area)),
+                "alert": a.get("alert"),
                 "pillars": {key: p.get("value") for key, p in (a.get("pillars") or {}).items()}, "country_score": score.get("value")}
 
+    def _event(self, i):
+        """What the record of an outage adds: what else was seen, whom it cuts off, what to check."""
+        cause = i.get("cause") or {}
+        return {**({"seen": cause_text(cause, "en")} if cause.get("code") not in (None, "unknown") else {}),
+                **({"cuts_off": i["impact"]["n_cut"]} if (i.get("impact") or {}).get("n_cut") else {}),
+                **({"to_check": CHECKS[i["action"]]["en"]} if i["end"] is None and i.get("action") in CHECKS else {})}
+
     def do_incidents(self, area, state):
-        self.cite("#repeaters", "repeaters")
-        states = DOWN if state == "down" else ("uncertain",)
-        rows = sorted((n for n in self._region(area) if n.get("status") in states), key=lambda n: (-(n.get("importance") or 0), n["pk"]))
-        out = {"area": area, "state": state, "total": len(rows), "listed_by": "importance",
-               "repeaters": [self._who(n["pk"], status=n["status"], **self._silence(n), **pace(n, self.window),
-                                       p_alive=_num(n.get("p_alive"), 2), importance=_num(n.get("importance"), 2), area=n.get("area")) for n in rows[:20]]}
+        self.cite("#incidents" + ("" if area == "be" else "?area=" + area), "incidents")
+        rows = self._region(area)
+        if state == "ended":
+            inside = {n["pk"] for n in rows}
+            over = sorted((i for i in self.events if i["end"] is not None and i["pk"] in inside), key=lambda i: (-i["end"], i["pk"]))
+            return {"area": area, "state": state, "total": len(over), "listed_by": "return", "repeaters": [
+                self._who(i["pk"], ended_h_ago=self._ago(i["end"]), lasted_h=_num((i["end"] - (i["last"] or i["start"])) / 3600), area=i["area"], **self._event(i))
+                for i in over[:20]]}
+        out, order = {n["pk"] for n in outages(self.report)}, lambda n: (-(n.get("importance") or 0), n["pk"])
+        followed = lambda n: n.get("measurable") is not False and n.get("status") != "retired" and (n["pk"] in out if state == "down" else n["pk"] not in out and n["status"] in (*DOWN, "uncertain"))
+        found = sorted(filter(followed, rows), key=order)
+        rare = [n for n in rows if n.get("measurable") is False and n.get("status") in (DOWN if state == "down" else ("uncertain",))]
+        told = {"area": area, "state": state, "total": len(found), "listed_by": "importance",
+                "repeaters": [self._who(n["pk"], status=n["status"], **self._silence(n), **pace(n, self.window), p_alive=_num(n.get("p_alive"), 2),
+                                        importance=_num(n.get("importance"), 2), area=n.get("area"),
+                                        **(self._event(self.under_way[n["pk"]]) if n["pk"] in self.under_way else {})) for n in found[:20]],
+                "silent_but_heard_too_rarely_to_judge": len(rare)}
+        groups = [g for g in (self.report.get("incidents") or {}).get("groups") or () if area in ("be", g["area"])]
+        if groups and state == "down":
+            told["fell_silent_together"] = [{"area": g["area"], "silent_h": self._ago(g["from"]), "repeaters": [self._who(pk) for pk in g["nodes"][:6]]} for g in groups[:4]]
         if area != "be":        # they could be in this area: the model may say so
-            out["position_unknown"] = [self._who(n["pk"], **self._silence(n))
-                                       for n in self._region() if n.get("status") in states and not n.get("area")][:8]
-        return out
+            told["position_unknown"] = [self._who(n["pk"], **self._silence(n)) for n in self._region() if followed(n) and not n.get("area")][:8]
+        return told
+
+    def _local(self, ts):
+        return datetime.fromtimestamp(ts, self.tz).strftime("%Y-%m-%d %H:%M")
+
+    def do_hour(self, at):
+        week = self.report.get("hours") or {}
+        if not week.get("out"):
+            raise ValueError("this analysis kept no record hour by hour")
+        found = re.fullmatch(r"\s*(\d{4}-\d\d-\d\d)[ T](\d\d?)(?:[:h].*)?\s*", str(at))
+        first, last = week["t0"], week["t0"] + (len(week["out"]) - 2) * 3600        # the hour under way is not over
+        ts = int(datetime.strptime(f"{found[1]} {found[2]}", "%Y-%m-%d %H").replace(tzinfo=self.tz).timestamp()) if found else None
+        if ts is None or not first <= ts <= last:
+            raise ValueError(f"give an hour as YYYY-MM-DD HH, from {self._local(first)[:13]} to {self._local(last)[:13]}")
+        k, self.hour = (ts - first) // 3600, ts
+        self.cite(f"#incidents?at={ts}", "replay")
+        air, usual = week["airtime_s"][k], ((self.report.get("bottlenecks") or {}).get("by_hour") or [None] * 24)[int(self._local(ts)[11:13])]
+        if week["out"][k] is None:
+            return {"hour": self._local(ts), "note": "nothing was collected during this hour: not measured, not zero"}
+        out = sorted((i for i in self.events if (self.nodes.get(i["pk"]) or {}).get("measurable") is not False and (i["last"] or i["start"]) < ts + 3600 and (i["end"] is None or i["end"] > ts)),
+                     key=lambda i: (-i["importance"], i["pk"]))
+        return {"hour": self._local(ts), "followed_repeaters_with_a_record": week["known"][k], "out_of_service": week["out"][k], "outages_begun": week["started"][k],
+                "relays": _num(week["relays"][k], 0), "packets": _num(week["packets"][k], 0),
+                "airtime_vs_usual_at_that_hour": round(air / usual, 2) if air is not None and usual else None,
+                "most_important_out": [self._who(i["pk"], area=i["area"], silent_since=self._local(i["last"] or i["start"]), back=i["end"] and self._local(i["end"])) for i in out[:8]]}
 
     def _brief(self, n, **more):
         return self._who(n["pk"], status=n.get("status"), area=n.get("area"), relays_24h=_num(n.get("relays_24h"), 0), **more)
@@ -312,6 +388,8 @@ class Tools:
             out["outage_seen_h_ago"] = self._ago(n["outage_start"])
         if n.get("p_heard_24h") is not None:
             out["chance_heard_in_next_24h_pct"] = round(100 * n["p_heard_24h"])
+        if pk in self.under_way:
+            out.update({k: v for k, v in self._event(self.under_way[pk]).items() if k != "cuts_off"})
         out["cuts_off_if_down"] = [self._who(k) for k in (n.get("cuts_off") or ())[:8]]
         out["neighbours"] = [self._who(e["pk"], km=_num(e["d"]), snr_out=_num(e["snr_out"]), snr_in=_num(e["snr_in"]))
                              for e in neighbours(self.report, pk, 8)]
@@ -334,9 +412,9 @@ class Tools:
         return out
 
     def do_weak_points(self, kind, area):
-        rows = self._region(area)
+        rows, stuck = self._region(area), self.report.get("bottlenecks") or {}
         if kind == "single_points":
-            self.cite("#map", "map")
+            self.cite("#map?fragile=1", "fragile")
             section = self.report.get("resilience") or {}
             impact = {pk: [] for pk in section.get("articulation_points") or ()} | (section.get("impact") or {})
             cut = sorted((n for n in rows if n["pk"] in impact), key=lambda n: (-len(impact[n["pk"]]), -(n.get("importance") or 0), n["pk"]))
@@ -345,11 +423,24 @@ class Tools:
                 self._who(n["pk"], status=n["status"], cuts_off=len(impact[n["pk"]]), nodes=[clean(self.nodes.get(k, {}).get("name")) for k in impact[n["pk"]][:4]])
                 for n in cut[:15]]}
         if kind == "busy":
-            self.cite("#traffic", "traffic")
-            busy = sorted((n for n in rows if n.get("duty_1h")), key=lambda n: (-n["duty_1h"], n["pk"]))
-            return {"area": area, "legal_limit_pct": 10, "note": "observed lower bound", "repeaters": [
-                self._who(n["pk"], duty_1h_pct=_num(100 * n["duty_1h"]), duty_24h_pct=_num(100 * (n.get("duty_24h") or 0)), relays_1h=_num(n.get("relays_1h"), 0))
-                for n in busy[:12]]}
+            self.cite("#incidents?tab=stuck", "stuck")
+            listed = [(b, self.nodes.get(b["pk"]) or {}) for b in stuck.get("busy") or ()] or [
+                ({"pk": n["pk"], "duty_1h": n["duty_1h"], "duty_24h": n.get("duty_24h") or 0}, n) for n in sorted(rows, key=lambda n: (-(n.get("duty_1h") or 0), n["pk"])) if n.get("duty_1h")]
+            inside = {n["pk"] for n in rows}
+            return {"area": area, "legal_limit_pct": 10, "note": "observed lower bound; only the busiest are listed", "repeaters": [
+                self._who(b["pk"], duty_24h_pct=_num(100 * b["duty_24h"]), duty_1h_pct=_num(100 * b["duty_1h"]), relays_1h=_num(n.get("relays_1h"), 0),
+                          **({"alone_holds_others": True} if b.get("single") else {})) for b, n in listed if b["pk"] in inside][:12]}
+        if kind == "channel":
+            self.cite("#incidents?tab=stuck", "stuck")
+            channel, codes = stuck.get("channel") or {}, {area} | {code for code, a in (self.report.get("areas") or {}).items() if a.get("parent") == area}
+            if not channel:
+                raise ValueError("the load of the channel is not measured in this analysis")
+            return {"area": area, "note": "share of the time the channel is busy at the repeaters there, modelled from what the observers measure",
+                    "median_load_pct": _num(100 * channel["median"]) if channel.get("median") is not None else None,
+                    "provinces": [{"area": code, "load_pct": _num(100 * a["load"]) if a.get("load") is not None else None, "repeaters": a["repeaters"],
+                                   **({"busiest_hour": self._local(a["peak"]["hour"]), "airtime_vs_median_hour": a["peak"]["ratio"]} if a.get("peak") else {})}
+                                  for code, a in (channel.get("areas") or {}).items() if area == "be" or code in codes],
+                    **({"worst_hours_of_the_week": [{"hour": self._local(h["t"]), "airtime_vs_median_hour": h["ratio"]} for h in stuck.get("worst_hours") or ()]} if area == "be" else {})}
         if kind == "findings":
             self.cite("#overview", "overview")
             return {"area": "be", "note": "whole country, not filtered by area", "findings": [{"severity": i.get("severity"), "title": clean(i.get("title"), 160), "detail": clean(i.get("detail"), 400)}
@@ -368,6 +459,32 @@ class Tools:
                 "sites": [{"lat": s["lat"], "lon": s["lon"], "residents_gained": s.get("coverage_people"), "links": s.get("n_links"), **({"area": s["area"]} if s.get("area") else {}),
                                          "near": self._who(s["links"][0][0], km=s["links"][0][2]) if s.get("links") else None}
                                         for s in sites]}
+
+    def do_between_areas(self, area):
+        reach = self.report.get("area_reach") or {}
+        if not reach.get("pairs"):
+            raise ValueError("nothing is measured between provinces in this analysis")
+        if area not in reach["areas"]:
+            raise ValueError("choose a province or Brussels, not a region or the country")
+        self.cite(f"#incidents?tab=between&area={area}", "between")
+        pairs = {(p["from"], p["to"]): p for p in reach["pairs"]}
+
+        def way(sender, receiver):
+            there = reach["areas"][receiver]
+            if not there["measured"]:
+                return {"not_measured": "its observers hear too little" if there["reason"] == "deaf" else "no observer there"}
+            pair, told = pairs.get((sender, receiver)) or {}, {}
+            for scope, name in (("unscoped", "without_region_pct"), ("scoped", "with_region_pct")):
+                cell = (pair.get("text") or {}).get(scope)
+                told[name] = ("not measured there" if scope not in there["scopes"] else "nothing was sent" if not (cell or {}).get("sent")
+                              else "too few to say" if cell["share"] is None else round(100 * cell["share"]))
+            trend = pair.get("trend")
+            return {**told, **({"all_packets_days_before_then_last_day_pct": [round(100 * trend["before"]), round(100 * trend["now"])]} if trend else {})}
+        others = [code for code in reach["areas"] if code != area]
+        return {"area": area, "window_h": reach["window_h"], "note": "text messages; one arrives when at least one observer there received it. Not measured is not zero. "
+                "A region scope keeps a message among the repeaters that carry that region",
+                "itself": way(area, area), "its_messages_reach": [{"area": code, **way(area, code)} for code in others],
+                "it_hears": [{"area": code, **way(code, area)} for code in others] if reach["areas"][area]["measured"] else way(area, area)}
 
     def do_traffic(self):
         self.cite("#traffic", "traffic")

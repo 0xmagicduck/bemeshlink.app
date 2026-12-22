@@ -52,7 +52,7 @@ def report(generated=NOW, down=2):
                   "history": [{"ts": generated - 86400, "score": 65.6, "pillars": {"coverage": 17.4}, "areas": {"be-bru": 67.8}},
                               {"ts": generated, "score": 68.0, "pillars": {"coverage": 21.1}, "areas": {"be-bru": 74.1}}]},
         "areas": {"be-bru": area}, "insights": [{"severity": "warning", "kind": "x", "title": "5 repeaters above 5%", "detail": "d"}],
-        "nodes": [node(UP, "BE-BRU-UP", "up"), node(DOWN, "BE-BRU-DOWN", "down"), node(EVIL, INJECTION, "down", importance=0.4)],
+        "nodes": [node(UP, "BE-BRU-UP", "up"), node(DOWN, "BE-BRU-DOWN", "down", outage_start=generated - 25200), node(EVIL, INJECTION, "down", importance=0.4, outage_start=generated - 25200)],
         "edges": [{"a": UP, "b": DOWN, "w": 5, "d": 1.2, "snr_ab": 3.0, "snr_ba": None}], "observers": [{"id": "o"}],
         "traffic": {"flow_ratio": 1.114, "recent_relayed_share": 0.943, "type_mix": {"ADVERT": 3}, "series": {"region_relays": [1.2, 3.4]}},
         "resilience": {"articulation_points": [UP], "impact": {UP: [DOWN]}}, "uptime": {"mean_up7": 0.8578, "incidents_7d": 593, "mttr_h": 12.42},
@@ -195,7 +195,9 @@ class TestPrompt(Case):
     def test_the_frozen_part_is_long_enough_to_be_cached(self):
         self.assertGreater(models.estimate_tokens(json.dumps(tools.TOOLS) + prompt.SYSTEM), 4096)     # the largest minimum of any Opus
         self.assertLess(models.estimate_tokens(prompt.SYSTEM), 5000)
-        self.assertLess(models.estimate_tokens(json.dumps(tools.TOOLS) + prompt.SYSTEM), 6250)        # what every question reads again
+        # what every question reads again. Raised from 6250 for the two tools of 2.71 (an hour of the week, what a province
+        # hears of another) and the words of the new screens: about 0.0002 $ more a question once cached
+        self.assertLess(models.estimate_tokens(json.dumps(tools.TOOLS) + prompt.SYSTEM), 7100)
 
     def test_the_cached_layers_ignore_the_screen_the_support_and_the_known_answers(self):
         fake = Fake(*[("end_turn", [text("a")])] * 4)
@@ -321,9 +323,11 @@ class TestTools(Case):
         relay = call("relay", ref=DOWN[:8])
         self.assertEqual({k: relay[k] for k in ("silent_h", "last_sign", "last_relay_h", "outage_seen_h_ago", "chance_heard_in_next_24h_pct")},
                          {"silent_h": 30.0, "last_sign": "advert", "last_relay_h": 48.0, "outage_seen_h_ago": 20.0, "chance_heard_in_next_24h_pct": 12})
-        self.assertTrue(call("incidents", area="be", state="down")["repeaters"][1]["heard_too_rarely_to_judge"])
+        down = call("incidents", area="be", state="down")
+        self.assertEqual(([n["ref"] for n in down["repeaters"]], down["silent_but_heard_too_rarely_to_judge"]), ([DOWN[:8]], 1))      # never counted as down
+        self.assertTrue(call("relay", ref=EVIL[:8])["heard_too_rarely_to_judge"])
         area = call("area_state", area="be-bru")
-        self.assertEqual([area[k] for k in ("state_today", "how_it_is_built", "followed", "traffic_pct_of_usual", "traffic_low")], [92.4, 60.1, 1, 31, True])
+        self.assertEqual([area[k] for k in ("state_today", "how_it_is_built", "repeaters", "traffic_pct_of_usual", "traffic_low")], [92.4, 60.1, {"followed": 2, "followed_up": 1, "followed_down": 1, "followed_uncertain": 0, "heard_too_rarely_to_judge": 1}, 31, True])
         country = call("area_state", area="be")
         self.assertEqual((country["state_today"], country["repeaters"]["followed_up"], country["repeaters"]["followed_down"]), (90.6, 390, 1))
         self.assertIn("2.0 h ago", call("compare", period="24h")["note"])
@@ -332,6 +336,37 @@ class TestTools(Case):
         facts = dict(insights.facts(box.snapshot))
         self.assertIn({"topic": "traffic low in a province", "area": "Brussels", "pct_of_usual": 31}, facts.values())
         self.assertTrue(insights.supported("390 of 431 followed repeaters work, 1 seems down, 172 are heard too rarely.", facts, ["E1"]))
+
+    def test_the_sections_of_the_incidents_page(self):
+        value, t0 = report(), int(NOW // 3600) * 3600 - 167 * 3600
+        item = {"pk": DOWN, "area": "be-bru", "last": NOW - 8 * 3600, "start": NOW - 7 * 3600, "end": None, "status": "down", "importance": 0.5,
+                "impact": {"cut": [UP], "n_cut": 1}, "cause": {"code": "reboots", "evidence": {"n": 9, "days": 7}}, "action": "check_power"}
+        value["incidents"] = {"items": [item, {**item, "pk": UP, "start": NOW - 50 * 3600, "last": NOW - 51 * 3600, "end": NOW - 40 * 3600}], "groups": []}
+        value["hours"] = {"t0": t0, **{k: [None if i == 0 else 10 for i in range(168)] for k in ("packets", "relays", "airtime_s", "out", "known", "started")}}
+        value["bottlenecks"] = {"busy": [{"pk": UP, "duty_1h": 0.09, "duty_24h": 0.08, "single": True}], "by_hour": [5.0] * 24, "worst_hours": [{"t": t0, "airtime_s": 9, "ratio": 1.7}],
+                                "channel": {"median": 0.09, "areas": {"be-bru": {"load": 0.158, "repeaters": 62, "peak": None}}}}
+        areas = {"be-bru": {"measured": True, "scopes": ["unscoped"], "reason": None}, "be-wna": {"measured": False, "scopes": [], "reason": "no_observer"}}
+        value["area_reach"] = {"window_h": 24.0, "areas": areas, "pairs": [{"from": "be-bru", "to": "be-bru", "text": {"unscoped": {"sent": 97, "heard": 94, "share": 0.969}}, "trend": None}]}
+        box = self.tools(value)
+        call = lambda name, **arguments: json.loads(box.run(name, arguments)[0])
+        down = call("incidents", area="be", state="down")["repeaters"][0]
+        self.assertEqual((down["seen"], down["cuts_off"], down["to_check"]), ("It restarted 9 times in 7 days.", 1, "Check its power supply, then set its clock."))
+        self.assertEqual([(n["ref"], n["lasted_h"]) for n in call("incidents", area="be", state="ended")["repeaters"]], [(UP[:8], 11.0)])
+        self.assertEqual(call("weak_points", kind="busy", area="be")["repeaters"][0]["duty_24h_pct"], 8.0)
+        self.assertEqual(call("weak_points", kind="channel", area="be")["provinces"], [{"area": "be-bru", "load_pct": 15.8, "repeaters": 62}])
+        reach = call("between_areas", area="be-bru")
+        self.assertEqual((reach["itself"], reach["its_messages_reach"]), ({"without_region_pct": 97, "with_region_pct": "not measured there"}, [{"area": "be-wna", "not_measured": "no observer there"}]))
+        self.assertTrue(box.run("between_areas", {"area": "be"})[1])
+        now = box._local(NOW - 5 * 3600)        # Belgian time in, Belgian time out
+        hour = call("hour", at=now[:13])
+        self.assertEqual((hour["hour"][:13], hour["out_of_service"], hour["airtime_vs_usual_at_that_hour"], [n["ref"] for n in hour["most_important_out"]]), (now[:13], 10, 2.0, [DOWN[:8]]))
+        self.assertEqual(box.actions(), [{"do": "hour", "at": int((NOW - 5 * 3600) // 3600) * 3600}])
+        self.assertIn("not measured", call("hour", at=box._local(t0)[:13])["note"])
+        for bad in ("yesterday", "2020-01-01 10", box._local(NOW)[:13], "2026-13-40 10"):
+            self.assertTrue(box.run("hour", {"at": bad})[1], bad)
+        box = self.tools(value)
+        box.run("relay", {"ref": DOWN[:8]})
+        self.assertEqual(box.actions(), [{"do": kind, "ref": DOWN[:8]} for kind in ("relay", "incident", "watch")])
 
     def test_results_have_a_hard_cap_and_stay_json(self):
         big = report()
@@ -591,7 +626,7 @@ class TestLoop(Case):
         events = list(self.assistant(fake).ask("What is down?", "en"))
         self.assertEqual([e for e, _ in events], ["text", "discard", "status", "text", "sources", "done"])
         self.assertEqual(events[2][1], {"tool": "incidents"})
-        self.assertEqual(events[4][1]["items"], [{"href": "#repeaters", "label": "repeaters"}])
+        self.assertEqual(events[4][1]["items"], [{"href": "#incidents", "label": "incidents"}])
         self.assertEqual(events[5][1], {"model": "Claude Opus 5.5", "generated": NOW, "cached": False, "cut": False})
         result = fake.calls[1]["messages"][-1]["content"][0]
         self.assertEqual((result["type"], result["tool_use_id"], result["is_error"]), ("tool_result", "t1", False))
@@ -929,7 +964,7 @@ class TestRoute(Case):
 
 
 class TestInsights(Case):
-    def answer(self, headline="507 repeaters work, 73 seem down", what="The score is 68, against 65.6 a day before.", cause="[[bbbbbbbb]] has been silent for 8.2 h.",
+    def answer(self, headline="390 repeaters work, 2 seem down", what="The score is 68, against 65.6 a day before.", cause="[[bbbbbbbb]] has been silent for 8.2 h.",
                evidence=None, core=("E1", "E2")):
         numbered = insights.facts(Snapshot(self.dir / "report.json"))
         found = next(key for key, fact in numbered if fact.get("ref") == DOWN[:8])
@@ -941,12 +976,12 @@ class TestInsights(Case):
     def test_figures_and_repeaters_must_be_in_the_facts(self):
         numbered = insights.facts(Snapshot(self.dir / "report.json"))
         by_id = dict(numbered)
-        for good in ("507 of 661", "8,2 h", "8 h", "10 539 relais", "10.539 berichten", "10 500 relays", "77 %", "111 % of usual",
-                     "[[bbbbbbbb]] seems down", "score 65,6", "SF8 at 869.618 MHz", "73 repeaters seem down",
-                     "73 répéteurs semblent en panne", "73 repeaters lijken uitgevallen", "507 sur 661 fonctionnent. [[bbbbbbbb]] est muet depuis 8,2 h."):
+        for good in ("390 of 431", "8,2 h", "8 h", "10 539 relais", "10.539 berichten", "10 500 relays", "90,5 %", "111 % of usual",
+                     "[[bbbbbbbb]] seems down", "score 65,6", "SF8 at 869.618 MHz", "2 repeaters seem down",
+                     "2 répéteurs semblent en panne", "2 repeaters lijken uitgevallen", "390 sur 431 fonctionnent. [[bbbbbbbb]] est muet depuis 8,2 h."):
             self.assertTrue(insights.supported(good, by_id, list(by_id)), good)
-        for bad in ("508 repeaters", "[[dddddddd]] is down", "[[aaaaaaaa]] is fine", "BE-BRU-DOWN is down", "see https://x.example", "42 %", "[[bbbb",
-                    "[[bbbbbbbb]] is silent for 65.6 hours", "661 of 507 repeaters seem down", "507 repeaters seem down", "77 répéteurs sont en panne",
+        for bad in ("391 repeaters", "[[dddddddd]] is down", "[[aaaaaaaa]] is fine", "BE-BRU-DOWN is down", "see https://x.example", "42 %", "[[bbbb",
+                    "[[bbbbbbbb]] is silent for 65.6 hours", "431 of 390 repeaters seem down", "390 repeaters seem down", "39 répéteurs sont en panne",
                     "68 repeaters lijken uitgevallen"):
             self.assertFalse(insights.supported(bad, by_id, list(by_id)), bad)
         self.assertNotIn("‮", json.dumps(numbered, ensure_ascii=False))
@@ -1002,7 +1037,7 @@ class TestInsights(Case):
         message = NS(stop_reason="end_turn", content=[text(json.dumps(self.answer()))], usage=usage(), model="claude-opus-5-5")
         fake.batch = ("ended", [NS(custom_id="brief", result=NS(type="succeeded", message=message))])
         writer.run(self.dir, NOW + 3600)
-        self.assertEqual(self.published()["brief"]["headline"]["en"], "507 repeaters work, 73 seem down")
+        self.assertEqual(self.published()["brief"]["headline"]["en"], "390 repeaters work, 2 seem down")
         self.assertAlmostEqual(self.store.spent(NOW)[0], models.bill(usage(), "claude-opus-5-5", DEFAULTS)[0]["usd"] / 2)
         writer.run(self.dir, NOW + 7200)
         self.assertEqual(len(fake.calls), 1)            # once a day

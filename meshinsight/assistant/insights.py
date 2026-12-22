@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from . import LANGS, api_key, client as make_client, models, settings
 from .service import Meter
 from .store import BudgetReached, Paused, Store
-from .tools import DOWN, Tools, clean, counts, part
+from .tools import Tools, clean, counts, outages, part
 
 FILE = "insights-ai.json"
 LIFE = {"brief": 26 * 3600, "incident": 6 * 3600}
@@ -66,7 +66,7 @@ def facts(snapshot):
         out.append((f"E{len(out) + 1}", fact))
     add(topic="state", level=s.get("level"), **counts(report), score_of_the_day=part(report.get("score") or {}, "now"),
         score_of_the_construction=part(report.get("score") or {}, "build"),
-        up_pct=round(100 * s["share_up"], 1) if s.get("share_up") is not None else None)
+        up_pct=round(100 * s["repeaters_followed_up"] / s["repeaters_followed"], 1) if s.get("repeaters_followed") else None)
     for name, period in (("score against a day before", "24h"), ("score against a week before", "7d")):
         try:
             change = tools.do_compare(period)
@@ -90,8 +90,8 @@ def facts(snapshot):
             outages_30d=node.get("incidents30"), availability_7d_pct=round(100 * node["up7"], 1) if node.get("up7") is not None else None,
             reboots_7d=clock.get("reboots"), alone_connects=len(node.get("cuts_off") or ()))
     down = {}
-    for n in tools._region():
-        if n.get("status") in DOWN and n.get("area"):
+    for n in outages(report):
+        if n.get("area"):
             down[areas.get(n["area"], n["area"])] = down.get(areas.get(n["area"], n["area"]), 0) + 1
     add(topic="repeaters down by province", counts=dict(sorted(down.items(), key=lambda kv: (-kv[1], kv[0]))))
     for i in (report.get("insights") or ())[:12]:

@@ -1790,5 +1790,12 @@
   "{0} is switched off for now. The rest of the site works as usual.": "{0} staat voorlopig uit. De rest van de site werkt gewoon.",
   "{0} is the AI of {1}: ask about the network, a repeater, your area or how to join. The answers come from the figures of this site.": "{0} is de AI van {1}: vraag naar het netwerk, een repeater, je streek of hoe je meedoet. De antwoorden komen uit de cijfers van deze site.",
   "{0} will not answer this question. Try asking about the network.": "{0} beantwoordt deze vraag niet. Probeer een vraag over het netwerk.",
-  "{0} wrote a draft. Nothing is sent until you have read and confirmed it.": "{0} heeft een ontwerp gemaakt. Er wordt niets verstuurd voordat je het hebt nagelezen en bevestigd."
+  "{0} wrote a draft. Nothing is sent until you have read and confirmed it.": "{0} heeft een ontwerp gemaakt. Er wordt niets verstuurd voordat je het hebt nagelezen en bevestigd.",
+  "Going back to that hour": "Terug naar dat uur",
+  "Looking at what the provinces hear": "Bekijkt wat de provincies horen",
+  "Replay that hour": "Dat uur opnieuw bekijken",
+  "See its outage": "Zijn storing bekijken",
+  "What happened last night?": "Wat is er vannacht gebeurd?",
+  "Where does the network get stuck?": "Waar loopt het netwerk vast?",
+  "Do its messages reach the other provinces?": "Bereiken zijn berichten de andere provincies?"
 }

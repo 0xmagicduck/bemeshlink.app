@@ -47,7 +47,9 @@ Les consignes sont dans `prompt.py`. Merle se présente comme une IA dès qu'on 
 
 Quand l'étiquette « À propos de » est affichée au-dessus du champ, la question part avec la vue ouverte et, s'il y en a, le répéteur et la province à l'écran. Le visiteur peut la retirer. Le serveur vérifie ces valeurs contre des listes fermées et le rapport : un répéteur masqué entre-temps est laissé de côté. Elles arrivent après les blocs gardés en cache, donc elles ne coûtent qu'une vingtaine de jetons, et deux écrans différents ne partagent pas une réponse gardée.
 
-Sous la réponse, au plus trois boutons (fiche, carte, alerte de panne, page « Mon nœud », vie privée). Le serveur les tire des répéteurs que les outils ont lus, jamais du texte du modèle.
+Les outils lisent les mêmes sections que l'écran Incidents : pannes en cours et terminées avec ce qui a été vu, une heure passée des 7 derniers jours, répéteurs proches de la limite légale, charge du canal, messages d'une province à l'autre. Les comptes sont ceux de toutes les pages : les répéteurs suivis, en service, en panne ou incertains ; ceux qu'on entend trop rarement sont dits à part.
+
+Sous la réponse, au plus trois boutons (fiche, panne du répéteur, carte, alerte de panne, heure à revoir dans Incidents, page « Mon nœud », vie privée). Le serveur les tire des répéteurs que les outils ont lus, jamais du texte du modèle.
 
 ## Passer la main
 
@@ -82,8 +84,8 @@ Le cache d'Anthropic compare des préfixes : ce qui bouge le moins vient d'abord
 
 | Bloc | Jetons (estimés) | Cache |
 |---|---:|---|
-| Outils, puis consignes, vocabulaire et méthode | 6 183 | 1 heure ; identique pour tous, dans les trois langues |
-| Résumé de l'analyse courante | 1 274 | 5 minutes ; mêmes octets jusqu'à l'analyse suivante |
+| Outils, puis consignes, vocabulaire et méthode | 6 957 | 1 heure ; identique pour tous, dans les trois langues |
+| Résumé de l'analyse courante | 1 422 | 5 minutes ; mêmes octets jusqu'à l'analyse suivante |
 | Conversation et résultats d'outils | variable | 5 minutes, repère sur le dernier bloc |
 
 Aucune heure de requête ni identifiant n'entre dans les deux premiers blocs : un test compare leurs octets d'une requête à l'autre. La même question, sans historique, dans la même langue et sur la même analyse est servie depuis la mémoire du serveur, sans appel ; deux visiteurs qui la posent en même temps n'en paient qu'un. Les questions proposées en profitent le plus.
@@ -96,20 +98,20 @@ Les tailles sont **estimées** (octets divisés par 3, sur un rapport national r
 
 | Cas | Calcul (jetons × prix, en millionièmes de dollar) | Par question |
 |---|---|---:|
-| Tout en cache | (7 457 × 0,2 + 120 × 5 + 120 × 20) + (7 577 × 0,2 + 960 × 5 + 380 × 20) | 0,018 $ |
-| Nouvelle analyse ou 5 min de silence | idem, avec 6 183 × 0,2 + 1 274 × 5 au premier appel | 0,025 $ |
-| Après une heure sans question | idem, avec 6 183 × 8 + 1 274 × 5 au premier appel | 0,073 $ |
-| Sans cache | (7 577 × 4 + 120 × 20) + (8 537 × 4 + 380 × 20) | 0,074 $ |
+| Tout en cache | (8 379 × 0,2 + 120 × 5 + 120 × 20) + (8 499 × 0,2 + 960 × 5 + 380 × 20) | 0,019 $ |
+| Nouvelle analyse ou 5 min de silence | idem, avec 6 957 × 0,2 + 1 422 × 5 au premier appel | 0,026 $ |
+| Après une heure sans question | idem, avec 6 957 × 8 + 1 422 × 5 au premier appel | 0,080 $ |
+| Sans cache | (8 499 × 4 + 120 × 20) + (9 459 × 4 + 380 × 20) | 0,082 $ |
 | Réponse déjà en mémoire | aucun appel | 0 $ |
 
 | Trafic | Avec cache | Sans cache |
 |---|---:|---:|
-| 100 questions par jour | 100 × 30 × 0,025 + 3 reprises à froid par jour ≈ **78 $ par mois** | 223 $ |
-| 1 000 questions par jour | 1 000 × 30 × 0,018 ≈ **550 $ par mois** | 2 230 $ |
+| 100 questions par jour | 100 × 30 × 0,026 + 3 reprises à froid par jour ≈ **82 $ par mois** | 245 $ |
+| 1 000 questions par jour | 1 000 × 30 × 0,019 ≈ **565 $ par mois** | 2 455 $ |
 
 Les répétitions servies par la mémoire réduisent ces montants. Une question qui demande trois tours d'outils coûte environ le double, et un brouillon dans `/admin` autant qu'une question. Les résumés ajoutent au plus 6 $ par mois : environ 0,06 $ par analyse d'incident, trois par jour au plus, et 0,03 $ pour le résumé du jour passé par l'API Batch, à moitié prix.
 
-**Les limites par défaut, 3 $ par jour et 40 $ par mois, couvrent environ 46 questions par jour toute l'année** (34 $ ÷ 30 jours ÷ 0,025 $), les 6 $ restants étant gardés pour les textes par IA. Pour en servir 100, réglez `monthly_usd` à 85 et `daily_usd` à 4.
+**Les limites par défaut, 3 $ par jour et 40 $ par mois, couvrent environ 44 questions par jour toute l'année** (34 $ ÷ 30 jours ÷ 0,026 $), les 6 $ restants étant gardés pour les textes par IA. Pour en servir 100, réglez `monthly_usd` à 90 et `daily_usd` à 4.
 
 ### Limites
 

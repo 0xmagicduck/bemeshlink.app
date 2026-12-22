@@ -21,7 +21,7 @@ import { Prose, byRef, plain } from "./Prose";
 const doing = (tool?: string) => ({
   area_state: tr("Reading the scores"), incidents: tr("Reading the outages"), find_relays: tr("Looking for the repeaters"),
   relay: tr("Reading a repeater’s record"), weak_points: tr("Looking for weak points"), traffic: tr("Reading the traffic"),
-  reach: tr("Computing the coverage there"), compare: tr("Comparing with earlier"), search_docs: tr("Searching the documentation"),
+  hour: tr("Going back to that hour"), between_areas: tr("Looking at what the provinces hear"), reach: tr("Computing the coverage there"), compare: tr("Comparing with earlier"), search_docs: tr("Searching the documentation"),
   offer_human: tr("Preparing a message for a person"),
   wait: tr("Someone is asking the same thing: waiting for that answer"),
 } as Record<string, string>)[tool || ""] || tr("Thinking");
@@ -51,7 +51,8 @@ function suggestions(view: ViewId, context: Context | null): Suggestion[] {
   const now = down ? outages : { text: tr("Is the network working well right now?") };
   const join = [radio, { text: tr("Nobody hears my node: what can I check?") }], cover = [{ text: tr("How is the coverage computed?") }, site];
   const own: Partial<Record<ViewId, Suggestion[]>> = {
-    incidents: [outages, changed], regions: context?.area ? [{ text: tr("How is this area doing?"), here: true }, site] : [site], map: cover, planner: cover,
+    incidents: [{ text: tr("What happened last night?") }, outages, { text: tr("Where does the network get stuck?") }],
+    regions: context?.area ? [{ text: tr("How is this area doing?"), here: true }, { text: tr("Do its messages reach the other provinces?"), here: true }, site] : [site], map: cover, planner: cover,
     join, heard: [...join].reverse(), observers: [{ text: tr("How do I become an observer?") }], wardrive: [{ text: tr("How do I take part in wardriving?") }],
   };
   const all = [...(context?.relay ? [{ text: tr("How is this repeater doing?"), here: true }, { text: tr("Who depends on this repeater?"), here: true }] : own[view] || []),
@@ -61,7 +62,8 @@ function suggestions(view: ViewId, context: Context | null): Suggestion[] {
 
 // the server gives a view's id, or the title of a page of the documentation; a link leads nowhere but this site and its
 // public repository, which holds the README and the changelog
-const sourceLabel = (s: Source) => s.label === "reach" ? tr("Can I connect here?") : VIEW_IDS.includes(s.label as ViewId) ? VIEWS[s.label as ViewId].label() : s.label;
+const PARTS = (): Record<string, string> => ({ reach: tr("Can I connect here?"), fragile: tr("Weak points"), stuck: tr("Where it gets stuck"), between: tr("Between provinces"), replay: tr("Replay that hour") });
+const sourceLabel = (s: Source) => PARTS()[s.label] ?? (VIEW_IDS.includes(s.label as ViewId) ? VIEWS[s.label as ViewId].label() : s.label);
 const LINK = /^(#[\w=?&-]+|(privacy|api)(\.nl|\.en)?\.html(#[\w-]+)?|https:\/\/github\.com\/0xmagicduck\/bemeshlink\.app\/[^\s?]+)$/;
 
 /** What the answer lets one do next. The server names an action and a repeater; the words and the addresses are the page's. */
@@ -72,10 +74,12 @@ function Actions({ items, answer }: { items: Action[]; answer: string }) {
   const buttons = (several ? items.filter((a) => a.do !== "relay" || !answer.includes("[[" + a.ref)) : items)      // those are links in the text already
    .slice(0, 3).flatMap((a, i) => {
     if (a.do === "node" || a.do === "privacy") return [<Button key={i} asChild size="sm" className={TAP}><a href={a.do === "node" ? nodePage() : privacyPage()}>{a.do === "node" ? tr("My node page") : tr("Privacy page")}</a></Button>];
+    if (a.do === "hour") return Number.isInteger(a.at) ? [<Button key={i} size="sm" className={TAP} onClick={() => navigate("incidents", { at: String(a.at) })}>{tr("Replay that hour")}</Button>] : [];
     const node = "ref" in a && typeof a.ref === "string" ? byRef(a.ref) : undefined;
     if (!node) return [];
     if (a.do === "relay") return [<Button key={i} size="sm" className={cn(TAP, "max-w-full")} onClick={() => openNode(node.pk)}><span className="truncate">{several ? nameOf(node.pk) : tr("Open its sheet")}</span></Button>];
     if (a.do === "map") return [<Button key={i} size="sm" className={TAP} onClick={() => { navigate("map"); openNode(node.pk); }}>{tr("Show on the map")}</Button>];
+    if (a.do === "incident") return [<Button key={i} size="sm" className={TAP} onClick={() => navigate("incidents", { repeater: node.pk })}>{tr("See its outage")}</Button>];
     if (a.do !== "watch" || !pwa.supported) return [];
     const on = pwa.watch.includes(node.pk);
     return [<Button key={i} size="sm" aria-pressed={on} className={cn(TAP, "aria-pressed:bg-surface-2")} onClick={() => app.toggleWatch(node.pk)}>{on ? tr("Outage alerts on") : tr("Alert me if it goes down")}</Button>];

@@ -60,6 +60,16 @@ test("open outages come first, then the ended ones; the rarely heard wait until 
   expect(location.hash).toContain("rare=1");
 });
 
+test("a link to a repeater's outage unfolds it, even one heard too rarely", async () => {
+  const { unmount } = show("#incidents?repeater=bb22");
+  expect(screen.getByRole("button", { name: /Leuven Oost.*silent since/ })).toHaveAttribute("aria-expanded", "true");
+  unmount();
+  show("#incidents?repeater=cc33");
+  expect(screen.getByRole("button", { name: /Rarely Heard.*silent since/ })).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(screen.getByRole("button", { name: "Leave out the rarely heard" }));
+  expect(screen.queryByRole("button", { name: /Rarely Heard.*silent since/ })).toBeNull();
+});
+
 test("the province and the state are kept in the address and read from it", async () => {
   const { unmount } = show();
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Province" }), "be-vbr");
