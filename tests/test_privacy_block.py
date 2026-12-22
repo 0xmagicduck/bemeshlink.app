@@ -1,12 +1,17 @@
 """Node rights (privacy.py): a hidden node is named nowhere, its owner proves the key with one signed advert, and
 an erasure leaves nothing behind but the block list."""
 import contextlib
+import gzip
 import hashlib
+import html
+import http.client
 import io
 import json
 import re
+import socket
 import struct
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -16,7 +21,12 @@ from meshinsight import ed25519 as ED
 from meshinsight import privacy as PV
 from meshinsight.alerts import SCHEMA as PUSH_SCHEMA
 from meshinsight.analysis import Analyzer, persist
+from meshinsight.api import Snapshot, serve
 from meshinsight.cli import main
+from meshinsight.config import DEFAULT_CONFIG, load_config
+from meshinsight.mynode import ALIASES, PAGES, MyNode
+from meshinsight.s3 import S3Error
+from meshinsight.render import WEB, _shell_links, render_node, render_privacy
 from meshinsight.store import Store
 from meshinsight.wardrive import WardriveStore
 
@@ -379,6 +389,34 @@ class TestEraseAndExport(PrivacyCase):
         self.assertEqual(sqlite3.connect(self.dir / "wardrive.db").execute("SELECT hop, pubkey FROM hears").fetchone(), (KEY[:6], None))
         self.assertEqual(set(json.loads(self.cli("node", "erase", KEY))["rows"].values()), {0})
 
+    def test_erase_drops_the_shared_map_inputs_that_name_the_key(self):
+        from meshinsight.compute import grid, service, store
+        from tests.test_compute import Artifacts
+        queue, files = store.Store(self.dir / "compute.db"), Artifacts()
+        queue.migrate()
+        with queue.connect(write=True) as conn:
+            for digest, text in (("named", KEY), ("other", "00" * 32), ("lost", None)):
+                conn.execute("INSERT INTO blobs VALUES (?,1,0)", (digest,))
+                if text:
+                    files.put(grid.blob_key(digest), gzip.compress(json.dumps([text]).encode()))
+
+        def get_to(key, stream, limit):
+            if key not in files.objects:
+                raise S3Error(404, "NoSuchKey")
+            stream.write(files.objects[key])
+
+        files.get_to = get_to
+        with mock.patch.dict("os.environ", BEMESH_COMPUTE_ENABLED="1"), \
+                mock.patch.object(service, "store_from_env", lambda: queue), \
+                mock.patch.object(service, "spaces_from_env", lambda: files):
+            for apply, left in ((False, {"named", "other", "lost"}), (True, {"other", "lost"})):
+                out = {}
+                PV._erase_compute(KEY, apply, out)
+                with queue.connect() as conn:
+                    self.assertEqual({r["digest"] for r in conn.execute("SELECT digest FROM blobs").fetchall()}, left)
+                self.assertEqual(out, {"shared_map_inputs": 1})
+        self.assertEqual(list(files.objects), [grid.blob_key("other")])
+
     def dump(self):
         import sqlite3
         out = []
@@ -409,6 +447,118 @@ class TestEraseAndExport(PrivacyCase):
         self.assertTrue(json.loads(self.cli("node", "block", "--from", saved, "--yes"))["hidden"])
         with self.assertRaises(ValueError):
             self.cli("node", "block", KEY[:8])
+
+
+class TestService(PrivacyCase):
+    """The page, the requests and the filtering of the server, over HTTP."""
+
+    def serve(self, cfg=None):
+        site = self.dir / "site"
+        site.mkdir(exist_ok=True)
+        blocklist = PV.Blocklist(self.db, ttl=0.0)
+        mynode = MyNode(self.db, blocklist, cfg or load_config(None))
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            self.port = sock.getsockname()[1]
+        threading.Thread(target=serve, args=(Snapshot(site / "report.json", blocklist), "127.0.0.1", self.port),
+                         kwargs={"live_db": self.db, "mynode": mynode}, daemon=True).start()
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", self.port), timeout=1).close()
+                return
+            except OSError:
+                time.sleep(0.05)
+
+    def call(self, path, body=None, token=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = {**({"Authorization": "Bearer " + token} if token else {}), "Content-Type": "application/json"}
+        conn.request("POST" if body is not None else "GET", path, body=None if body is None else json.dumps(body), headers=headers)
+        response = conn.getresponse()
+        return response.status, response.read().decode()
+
+    def live(self):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
+            sock.sendall(b"GET /api/v1/live HTTP/1.1\r\nHost: x\r\n\r\n")
+            got = b""
+            while not (b"event: hello" in got and got.endswith(b"\n\n")):
+                got += sock.recv(65536)
+        return got.decode()
+
+    def test_from_the_page_to_the_export(self):
+        st = self.store()
+        now = time.time()
+        for i in range(2):
+            st.ingest(advert("My node", ts=now - i), SC.OBS_ID["O1"], now - i, 5, -90, "test")
+        st.ingest(SC.raw(b"\x11someone else", ["a1"]), SC.OBS_ID["O1"], now, 5, -90, "test", path=["a1"])
+        st.commit()
+        (self.dir / "site").mkdir()
+        (self.dir / "site" / "report.json").write_text(json.dumps({"meta": {"generated": 1}, "nodes": [{"pk": KEY, "name": "My node"}]}))
+        self.serve()
+        for path, text in (("/noeud", "Mon nœud"), ("/mon-noeud", "Mon nœud"), ("/mijn-node", "Mijn node"), ("/node", "My node")):
+            status, page = self.call(path)
+            self.assertEqual(status, 200)
+            self.assertIn(f"<h1 class=\"page-title\">{text}</h1>", page)
+            self.assertNotRegex(page, r"__[A-Z_]+__")
+        self.assertIn(KEY, self.call("/api/v1/nodes")[1])
+        self.assertEqual(len(json.loads(self.call(f"/api/v1/heard?node={KEY[:8]}")[1])["data"]["items"]), 2)
+        self.assertIn(KEY, self.live())
+
+        ask = lambda action, key=KEY: self.call("/api/v1/privacy/requests", {"key": key, "action": action})
+        self.assertEqual(ask("export", KEY[:10])[0], 400)
+        self.assertEqual(ask("wipe")[0], 400)
+        made = json.loads(ask("export")[1])
+        path = "/api/v1/privacy/requests/" + made["id"]
+        self.assertEqual(self.call(path)[0], 404)
+        self.assertEqual(self.call(path, token="x" * 43)[0], 404)
+        waiting = json.loads(self.call(path, token=made["token"])[1])
+        self.assertEqual((waiting["state"], "hidden" in waiting), ("open", False))
+        self.assertEqual(self.call(path + "/export", token=made["token"])[0], 403)       # nothing before the proof
+        st.ingest(advert(made["code"]), SC.OBS_ID["O1"], now, 5, -90, "test")
+        self.assertEqual(json.loads(self.call(path, token=made["token"])[1])["state"], "done")
+        self.assertEqual(self.call(path + "/export", token="x" * 43)[0], 404)
+        status, body = self.call(path + "/export", token=made["token"])
+        self.assertEqual((status, len(json.loads(body)["adverts"])), (200, 2))
+        self.assertNotIn(b"someone else".hex(), body)
+
+        made = json.loads(ask("hide")[1])
+        self.assertEqual(self.call("/api/v1/privacy/requests/" + made["id"] + "/export", token=made["token"])[0], 403)
+        st.ingest(advert(made["code"]), SC.OBS_ID["O1"], now, 5, -90, "test")
+        self.assertNotIn(KEY[:8], self.call("/api/v1/nodes")[1])
+        self.assertEqual(json.loads(self.call(f"/api/v1/heard?node={KEY[:8]}")[1])["data"]["items"], [])
+        self.assertNotIn(KEY, self.live())
+        for _ in range(8):
+            status = ask("hide")[0]
+        self.assertEqual(status, 429)
+
+    def test_switched_off(self):
+        self.store().commit()
+        self.serve({**load_config(None), "privacy": {"self_service": False, "erase_delay_days": 7, "erase_queue": False}})
+        for path in ("/noeud", "/api/v1/privacy/requests/x"):
+            self.assertEqual(self.call(path)[0], 404)
+        self.assertEqual(self.call("/api/v1/privacy/requests", {"key": KEY, "action": "hide"})[0], 404)
+
+    def test_pages_say_what_the_configuration_does(self):
+        off = {**DEFAULT_CONFIG, "privacy": {"self_service": True, "erase_delay_days": 3, "erase_queue": False}}
+        on = {**off, "privacy": {**off["privacy"], "erase_queue": True}}
+        for page in (render_node, render_privacy):
+            self.assertIn("au plus tôt 3 jours après votre preuve", page("fr", off))
+            self.assertIn("est supprimé 3 jours après votre preuve", page("fr", on))
+        self.assertIn('href="/noeud"', render_privacy("fr", on))
+        self.assertNotIn('href="/noeud"', render_privacy("fr", {**off, "privacy": {"self_service": False}}))
+        links = lambda **region: [link["href"] for link in _shell_links({"code": "be", **region}, "nl")]
+        self.assertIn("/mijn-node", links(node_page=True))
+        self.assertNotIn("/mijn-node", links())
+        source = html.unescape((WEB / "node.html").read_text(encoding="utf-8")) + (WEB / "node.js").read_text(encoding="utf-8")
+        fr, nl = (json.loads((WEB / f"node.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))
+        self.assertEqual(fr.keys(), nl.keys())
+        self.assertEqual([key for key in fr if key not in source], [])
+        said = set(re.findall(r'"([A-Z][^"]+[.…])"', (WEB / "node.js").read_text(encoding="utf-8")))
+        self.assertEqual(said - fr.keys(), set())
+
+    def test_every_address_is_proxied_checked_and_listed(self):
+        root = Path(__file__).resolve().parent.parent / "deploy"
+        api = re.search(r"@api path ([^\n]*)", (root / "digitalocean/mesh.caddy").read_text(encoding="utf-8"))[1].split()
+        self.assertLessEqual({*PAGES.values(), *ALIASES}, set(api))
 
 
 if __name__ == "__main__":

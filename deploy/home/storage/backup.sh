@@ -18,6 +18,14 @@ docker compose -f "$storage/compose.yml" exec -T postgres pg_restore --list < "$
 mv "$local/postgres/brumesh-$day.dump.part" "$local/postgres/brumesh-$day.dump"
 chmod 600 "$local/postgres/"brumesh-*.dump  # private data; rsync -a carries the mode to the NAS
 find "$local/postgres" -name 'brumesh-*.dump' -mtime +"$keep_local" -delete
+# The hidden node keys, latest list only: after restoring an older dump, `node block --from` puts them back.
+if docker compose -f "$storage/compose.yml" exec -T postgres psql -U postgres -d brumesh -AtX -v ON_ERROR_STOP=1 \
+    -c 'SELECT pubkey FROM mesh.blocked ORDER BY since' > "$local/postgres/blocked-nodes.txt.part"; then
+    chmod 600 "$local/postgres/blocked-nodes.txt.part"
+    mv "$local/postgres/blocked-nodes.txt.part" "$local/postgres/blocked-nodes.txt"
+else  # no such table before the first run of the release that brings it: the dump above still counts
+    rm -f "$local/postgres/blocked-nodes.txt.part"; echo "hidden node list not saved" >&2
+fi
 
 env=$(mktemp); trap 'rm -f "$env"' EXIT
 {

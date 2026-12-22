@@ -1,4 +1,5 @@
-// Salle de contrôle: polls /admin/state (queues, workers, jobs, audit) and /admin/site (site services).
+// Salle de contrôle: polls /admin/state (queues, workers, jobs, audit), /admin/site (site services)
+// and /admin/privacy (hidden nodes, requests).
 const $ = selector => document.querySelector(selector);
 const REFRESH_MS = 5000;
 // A worker that has not called in for this long is reported as silent.
@@ -381,6 +382,78 @@ function renderJobs(data) {
   $("#jobs").replaceChildren(table);
 }
 
+/* ---------- Node rights ---------- */
+
+const privacyOrigins = {self: "Son propriétaire", owner: "Vous"};
+const privacyActions = {hide: "Masquer", show: "Montrer", export: "Exporter", erase: "Effacer"};
+const privacyStates = {open: ["Preuve attendue", "off"], queued: ["Effacement en file", "warn"],
+  done: ["Terminée", "ok"], cancelled: ["Abandonnée", "off"]};
+
+function privacyTable(head, rows) {
+  return el("table", {}, el("thead", {}, el("tr", {}, ...head.map(text => el("th", {scope: "col", text})))),
+    el("tbody", {}, ...rows.map(cells => el("tr", {}, ...cells.map(cell => cell instanceof Node
+      ? el("td", {class: "nowrap"}, cell) : el("td", cell))))));
+}
+
+async function privacyAct(action, key, question, done) {
+  if (question && !window.confirm(question)) return false;
+  try {
+    renderPrivacy(await call("privacy", {action, key}));
+    toast(done);
+    alarm(null);
+    return true;
+  } catch (error) {
+    alarm("Action refusée : " + error.message);
+    return false;
+  }
+}
+
+function privacyButton(label, action, key, question, done) {
+  const button = el("button", {type: "button", class: action === "erase" ? "danger" : "quiet", text: label});
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    await privacyAct(action, key, question, done);
+    button.disabled = false;
+  });
+  return button;
+}
+
+const eraseQuestion = key => "Effacer tout ce qui est gardé sur " + shortId(key) + " ? La suppression est définitive.";
+
+function renderPrivacy(data) {
+  $("#privacy").hidden = !data.blocked;
+  if (!data.blocked) return;
+  const {blocked, requests} = data;
+  $("#privacy-scope").textContent = plural(blocked.length, "nœud masqué", "nœuds masqués")
+    + (data.self_service ? "" : ", page « Mon nœud » fermée");
+  const queued = new Set(requests.filter(r => r.state === "queued").map(r => r.key));
+  $("#privacy-blocked").replaceChildren(...(blocked.length ? [privacyTable(["Clé", "Nom connu", "Masqué par", "Depuis", ""],
+    blocked.map(row => [
+      {class: "id", text: shortId(row.key), title: row.key}, {text: row.name ?? "—"},
+      {class: "nowrap", text: privacyOrigins[row.origin] ?? row.origin}, {class: "nowrap", text: full(row.since)},
+      el("span", {class: "state"},
+        privacyButton("Montrer", "unblock", row.key, queued.has(row.key) ? "Montrer ce nœud annule aussi son effacement." : null, "Nœud montré"),
+        privacyButton("Effacer", "erase", row.key, eraseQuestion(row.key), "Effacement en file")),
+    ]))] : [el("p", {class: "empty", text: "Aucun nœud masqué."})]));
+  $("#privacy-requests").replaceChildren(...(requests.length ? [privacyTable(["Clé", "Demande", "État", "Mise à jour", "Effaçable dès"],
+    requests.map(row => {
+      const [label, level] = privacyStates[row.state] ?? [row.state, "off"];
+      return [{class: "id", text: shortId(row.key), title: row.key}, {text: privacyActions[row.action] ?? row.action},
+        el("span", {class: "state"}, led(level), label), {class: "nowrap", text: full(row.updated)},
+        {class: "nowrap", text: row.erase_after == null ? "—" : full(row.erase_after)}];
+    }))] : []));
+  $("#privacy-queue").textContent = data.erase_queue
+    ? "Les effacements dus partent avant chaque analyse nationale."
+    : "File d’effacement arrêtée (privacy.erase_queue) : rien n’est supprimé tant que vous ne lancez pas « node erase … --yes » sur le serveur.";
+}
+
+$("#privacy-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const action = event.submitter?.value ?? "block", key = $("#privacy-key").value.trim().toLowerCase();
+  if (await privacyAct(action, key, action === "erase" ? eraseQuestion(key) : null,
+    action === "erase" ? "Effacement en file" : "Nœud masqué")) event.target.reset();
+});
+
 /* ---------- Journal ---------- */
 
 function renderAudit(entries) {
@@ -440,12 +513,13 @@ function render() {
 }
 
 async function refresh() {
-  const [state, site] = await Promise.allSettled([call("state"), call("site")]);
+  const [state, site, privacy] = await Promise.allSettled([call("state"), call("site"), call("privacy")]);
+  if (privacy.status === "fulfilled" && !$("#privacy").contains(document.activeElement)) renderPrivacy(privacy.value);
   if (state.status === "fulfilled") { last = state.value; fetchedAt = Date.now(); }
   if (site.status === "fulfilled") lastSite = site.value;
   else if (!lastSite) $("#services").replaceChildren(el("li", {"data-level": "down"}, led("down"),
     el("b", {text: "Supervision indisponible"}), el("small", {text: site.reason.message})));
-  const failure = [state, site].find(result => result.status === "rejected");
+  const failure = [state, site, privacy].find(result => result.status === "rejected");
   alarm(failure ? "Actualisation impossible : " + failure.reason.message + ". Les données affichées peuvent être anciennes." : null);
   render();
 }

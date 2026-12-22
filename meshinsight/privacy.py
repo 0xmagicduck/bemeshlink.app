@@ -10,8 +10,10 @@ Erasing is never automatic: the ``node`` commands do it, or the queue job when p
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -23,6 +25,7 @@ from contextlib import closing
 from pathlib import Path
 
 from . import database
+from .s3 import S3Error
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocked (
@@ -128,6 +131,9 @@ class Blocklist:
                     raise OSError(f"block list unavailable: {exc}") from exc
             self._due = now + self.ttl
         return self._keys
+
+    def refresh(self):
+        self._due = 0.0
 
 
 def names(fields: dict, hidden) -> bool:
@@ -554,6 +560,32 @@ def _erase_wardrive(conn, key, apply, out):
             conn.commit()
 
 
+def _erase_compute(key, apply, out):
+    """Map inputs shared with the volunteer workers: kept by content, they list the repeaters and their places."""
+    if os.environ.get("BEMESH_COMPUTE_ENABLED") != "1":
+        return
+    from .compute import grid, service
+    store, files = service.store_from_env(), service.spaces_from_env()
+    with store.connect() as conn:
+        digests = [row["digest"] for row in conn.execute("SELECT digest FROM blobs").fetchall()]
+    out["shared_map_inputs"] = 0
+    for digest in digests:
+        body = io.BytesIO()
+        try:
+            files.get_to(grid.blob_key(digest), body, 64 << 20)
+        except S3Error as exc:
+            if exc.status != 404:
+                raise
+            continue
+        if key.encode() not in gzip.decompress(body.getvalue()):
+            continue
+        out["shared_map_inputs"] += 1
+        if apply:
+            files.delete(grid.blob_key(digest))
+            with store.connect(write=True) as conn:      # so an equal input is sent again
+                conn.execute("DELETE FROM blobs WHERE digest=?", (digest,))
+
+
 def _wardrive_own(path, key, method):
     """What the node's owner uploaded with it (WardriveStore.erase and export_own, by the radio's key)."""
     from .wardrive import WardriveStore
@@ -596,6 +628,7 @@ def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, app
                     step(conn, key, apply, out)
     if apply and (own := _wardrive_own(wardrive, key, "erase")) is not None:
         out["wardrive_uploads"] = own
+    _erase_compute(key, apply, out)
     return out
 
 

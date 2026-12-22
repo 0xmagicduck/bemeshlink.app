@@ -175,6 +175,9 @@ def _shell_links(region_meta, lang):
         links += [{"href": url, "label": labels[board]} for url, board in PAGES.items() if board in boards]
         links.append({"href": "flash.en.html" if lang == "en" else "flash.html",
                       "label": {"fr": "Installer sur un T-Deck", "nl": "Installeren op een T-Deck", "en": "Install on a T-Deck"}[lang]})
+        if region_meta.get("node_page"):    # hide, export or erase one's own node (mynode.py), config privacy.self_service
+            from .mynode import PAGES as NODE_PAGES
+            links.append({"href": NODE_PAGES[lang], "label": NODE_TITLES[lang]})
     bbs = region_meta.get("bbs_url") or ""
     if bbs.startswith("https://"):  # optional link to the separate BBS service, off unless configured
         links.append({"href": bbs, "label": "BBS"})
@@ -428,6 +431,62 @@ def render_flash(lang="fr", brand="BeMeshLink"):
 
 # Privacy policy and legal notice, one page per dashboard language. /privacy (Caddy, api.py) is the French
 # page: the address the Android app and its Play listing give.
+NODE_TITLES = {"fr": "Mon nœud", "nl": "Mijn node", "en": "My node"}
+# what an erasure really does here: the queue job only runs when the publisher turned it on (config privacy.erase_queue)
+NODE_ERASE = {
+    True: {"fr": "Le nœud est masqué tout de suite, puis tout ce que nous gardons à son sujet est supprimé {after}. D'ici là, « Montrer » annule tout.",
+           "nl": "De node wordt meteen verborgen, daarna wordt alles wat we erover bewaren gewist {after}. Tot dan maakt \"Tonen\" alles ongedaan.",
+           "en": "The node is hidden at once, then everything we keep about it is deleted {after}. Until then, \"Show\" undoes it all."},
+    False: {"fr": "Le nœud est masqué tout de suite. L'éditeur supprime ensuite lui-même ce que nous gardons à son sujet, au plus tôt {after} et dans le mois. D'ici là, « Montrer » annule tout.",
+            "nl": "De node wordt meteen verborgen. De uitgever wist daarna zelf wat we erover bewaren, ten vroegste {after} en binnen een maand. Tot dan maakt \"Tonen\" alles ongedaan.",
+            "en": "The node is hidden at once. The publisher then deletes what we keep about it by hand, no sooner than {after} and within a month. Until then, \"Show\" undoes it all."}}
+NODE_AFTER = {"fr": "{} après votre preuve", "nl": "{} na uw bewijs", "en": "{} after your proof"}
+
+
+NODE_HOW = {
+    True: {"fr": 'La page <a href="/noeud">Mon nœud</a> masque, montre, exporte ou efface un nœud, sans compte : la radio prouve qu\'elle est la vôtre en envoyant une annonce signée portant un code à usage unique. Vous pouvez aussi écrire à {{email}} en indiquant la clé publique : nous répondons dans le mois et pouvons demander la même preuve.',
+           "nl": 'Op de pagina <a href="/mijn-node">Mijn node</a> verbergt, toont, exporteert of wist u een node, zonder account: de radio bewijst dat hij van u is met een ondertekende aankondiging die een eenmalige code draagt. U kunt ook schrijven naar {{email}} met de publieke sleutel: we antwoorden binnen een maand en kunnen hetzelfde bewijs vragen.',
+           "en": 'The <a href="/node">My node</a> page hides, shows, exports or erases a node, without an account: the radio proves it is yours by sending a signed advert that carries a one-time code. You can also write to {{email}} with the public key: we answer within one month and may ask for the same proof.'},
+    False: {"fr": "Écrivez à {{email}} en indiquant la clé publique et ce que vous voulez : masquer, montrer, exporter ou effacer. Nous répondons dans le mois et pouvons vous demander de prouver que la radio est la vôtre, en changeant brièvement son nom.",
+            "nl": "Schrijf naar {{email}} met de publieke sleutel en wat u wilt: verbergen, tonen, exporteren of wissen. We antwoorden binnen een maand en kunnen u vragen te bewijzen dat de radio van u is, door zijn naam even te wijzigen.",
+            "en": "Write to {{email}} with the public key and what you want: hide, show, export or erase. We answer within one month and may ask you to prove the radio is yours, by briefly changing its name."}}
+
+
+def node_erasure(lang, cfg):
+    """The sentence that says what "erase" does on this deployment (my node page, privacy page)."""
+    p = {**DEFAULT_CONFIG["privacy"], **(cfg.get("privacy") or {})}
+    after = NODE_AFTER[lang].format(DAYS[lang].format(f"{p['erase_delay_days']:g}"))
+    return html.escape(NODE_ERASE[p["erase_queue"] is True][lang].format(after=after), quote=False)
+
+
+def render_node(lang="fr", cfg=None, brand="BeMeshLink"):
+    """The "my node" page (mynode.py): one self-contained file per language, in the flasher's shell."""
+    from .mynode import PAGES
+    messages = json.loads((WEB / f"node.{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
+    assets = {
+        "__LANG__": lang,
+        "__TITLE__": html.escape(f"{NODE_TITLES[lang]} · {brand}"),
+        "__LINKS__": f'<link rel="canonical" href="{PAGES[lang]}">' + "".join(
+            f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in PAGES.items()),
+        "__BRAND__": html.escape(brand),
+        "__ICON__": icon_uri(),
+        "__DASHBOARD__": {"fr": "/", "nl": "/nl", "en": "/en"}[lang],
+        "__LANGUAGES__": "".join(
+            f'<a class="fl-lang" href="{page}" hreflang="{code}" lang="{code}"{CURRENT if code == lang else ""}>{code.upper()}</a>'
+            for code, page in PAGES.items()),
+        "__THEME_CSS__": theme_css(),
+        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
+        "__CSS__": (WEB / "flash.css").read_text(encoding="utf-8") + (WEB / "node.css").read_text(encoding="utf-8"),
+        "__ERASE__": node_erasure(lang, DEFAULT_CONFIG if cfg is None else cfg),
+        "__PRIVACY__": PRIVACY_PAGES[lang] + "#radio",
+        "__TRANSLATIONS__": _script_json(messages),
+        "__JS__": (WEB / "node.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
+        "__LEGAL__": legal_footer(lang),
+    }
+    out = _localize_template((WEB / "node.html").read_text(encoding="utf-8"), messages)
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+
+
 PRIVACY_PAGES = {"fr": "privacy.html", "nl": "privacy.nl.html", "en": "privacy.en.html"}
 PRIVACY_TITLES = {"fr": "Vie privée et mentions légales", "nl": "Privacy en wettelijke vermeldingen",
                   "en": "Privacy and legal notice"}
@@ -479,6 +538,8 @@ def privacy_values(lang, cfg):
             values[key] = f'<a href="mailto:{html.escape(value, quote=True)}">{html.escape(value)}</a>'
         else:
             values[key] = html.escape(str(value))
+    how = NODE_HOW[{**DEFAULT_CONFIG["privacy"], **(cfg.get("privacy") or {})}["self_service"] is True][lang]
+    values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg))
     scan = {**SCAN, **(cfg.get("street_scan") or {})}
     retention = cfg.get("retention_days")
     values.update(retention_observations=days(retention),

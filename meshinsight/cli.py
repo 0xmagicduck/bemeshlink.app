@@ -136,6 +136,7 @@ def cmd_analyze(args, cfg):
     report = privacy.scrub_analysis(an, report, hidden)
     persist(st, an, report)
     st.close()
+    report["meta"]["region"]["node_page"] = cfg["privacy"]["self_service"] is True    # the menu links to it
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
@@ -513,7 +514,9 @@ def cmd_push_keys(args, cfg):
 
 def cmd_api(args, cfg):
     from .api import Snapshot, serve
-    snapshot = Snapshot(args.report)
+    # the hidden nodes are listed in the packet store the live feed reads
+    blocklist = privacy.Blocklist(args.live_db, ttl=10.0) if args.live_db else None
+    snapshot = Snapshot(args.report, blocklist)
     wardrive = None
     if args.wardrive_db:
         from .wardrive import from_environment
@@ -563,13 +566,20 @@ def cmd_api(args, cfg):
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             # like the pilots: a board that cannot start never takes the dashboard down
             print(f"Ideas and bugs board disabled: {exc}", file=sys.stderr)
+    mynode = None
+    if args.live_db:
+        from .mynode import MyNode
+        try:
+            mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand)
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Node self-service disabled: {exc}", file=sys.stderr)
     if (compute or community) and args.host not in ("127.0.0.1", "::1"):
         sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
-              feedback=feedback)
+              feedback=feedback, mynode=mynode)
     except KeyboardInterrupt:
         pass
 
@@ -831,6 +841,8 @@ def main(argv=None):
     p.add_argument("--brand", default="BeMeshLink", help="dashboard name used in API documentation")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.add_argument("--live-db", type=Path, help="packet store watched by the SSE live feed (/api/v1/live)")
+    p.add_argument("--state-db", type=Path, action="append", help="analysis state database apart from the store, for the "
+                   "export of a node (repeatable)")
     p.add_argument("--live-mqtt-db", type=Path, help="additional MQTT journal watched by the SSE live feed")
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
     p.add_argument("--push-origin", action="append", help="enable Web Push for this public HTTPS origin (repeatable)")

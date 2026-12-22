@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 import json
 import math
+import sys
 from collections import deque
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +22,7 @@ from . import __version__, database, decoder
 from . import coverage as COV
 from . import packets as PK
 from . import prefixes as PX
+from . import privacy as PV
 from . import wardrive as WD
 from .belgium import origin
 
@@ -105,13 +107,17 @@ def json_bytes(value):
 
 
 class Snapshot:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, blocklist=None):
         self.path = path
+        self.blocklist = blocklist      # privacy.Blocklist: hidden nodes leave every answer, the file rewritten or not
         self._cached = None
         self._history = None
         self._packets = None
         self._terrain = (None, None)
         self._clutter = (None, None)
+
+    def hidden(self) -> frozenset:
+        return self.blocklist.keys() if self.blocklist is not None else frozenset()
 
     def history(self):
         """history.json next to the report (availability per repeater), re-read when replaced."""
@@ -119,13 +125,14 @@ class Snapshot:
         try:
             with path.open("rb") as stream:
                 info = fstat(stream.fileno())
-                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size, hidden := self.hidden())
                 cached = self._history
                 if cached is not None and cached[0] == stamp:
                     return cached[1]
                 data = json.load(stream)
                 if not isinstance(data, dict) or not isinstance(data.get("nodes"), dict):
                     raise ValueError("missing history nodes")
+                data = PV.redact(data, hidden)
                 self._history = stamp, data
                 return data
         except (OSError, ValueError) as exc:
@@ -137,13 +144,14 @@ class Snapshot:
         try:
             with path.open("rb") as stream:
                 info = fstat(stream.fileno())
-                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size, hidden := self.hidden())
                 cached = self._packets
                 if cached is not None and cached[0] == stamp:
                     return cached[1]
                 data = json.load(stream)
                 if not isinstance(data, dict) or not isinstance(data.get("packets"), list):
                     raise ValueError("missing packets")
+                data = PV.redact_packets(data, hidden)
                 index = {p["h"]: p for p in data["packets"]}
                 self._packets = stamp, (data, index)
                 return data, index
@@ -168,17 +176,23 @@ class Snapshot:
                 # The publisher replaces the file atomically. Take the stamp from the
                 # same file descriptor used to read the snapshot.
                 info = fstat(stream.fileno())
-                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size, hidden := self.hidden())
                 cached = self._cached
                 if cached is not None and cached[0] == stamp:
                     return cached[1]
                 report = json.load(stream)
                 if not isinstance(report, dict) or not isinstance(report.get("meta"), dict):
                     raise ValueError("missing report metadata")
+                report = PV.redact_report(report, hidden)
                 self._cached = stamp, report
                 return report
         except (OSError, ValueError) as exc:
             raise APIError(503, "Analysis snapshot unavailable") from exc
+
+
+def _visible(rows, hidden):
+    """Live receptions without those of a hidden station, nor the packets a hidden node sent."""
+    return [r for r in rows if r["observer"] not in hidden and r["origin"] not in hidden] if hidden else rows
 
 
 def _file_stamp(path):
@@ -675,7 +689,8 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
-          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None):
+          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None,
+          mynode=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan
 
@@ -727,6 +742,19 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 compute.store.sweep()
             except (OSError,) + database.errors():
                 pass
+
+    def hide():
+        # Caddy serves the site's files itself: rewrite those that name a node hidden since the last analysis
+        done = None
+        while not stopped.wait(15):
+            try:
+                hidden, stamp = snapshot.hidden(), _file_stamp(snapshot.path)
+                if hidden and (hidden, stamp) != done:
+                    if changed := PV.scrub_site(snapshot.path.parent, hidden):
+                        print(f"[privacy] hidden nodes removed from {', '.join(changed)}", file=sys.stderr, flush=True)
+                    done = hidden, _file_stamp(snapshot.path)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"[privacy] published files not rewritten: {exc!r}", file=sys.stderr, flush=True)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30    # a stalled client must not hold its thread: every body read and write is bounded
@@ -790,6 +818,10 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             return {"report": probe(snapshot, published), "reception": probe(live_db, reception),
                     "wardrive": probe(wardrive, uploads), "scans": probe(scan, scans)}
 
+        def privacy_admin(self, body=None):
+            """Hidden nodes and requests for the control room, or None on a server without a packet store."""
+            return None if mynode is None else mynode.admin(body)
+
         def _compute(self, path, head=False):
             if compute is not None:
                 from .compute.service import is_route
@@ -803,6 +835,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return True
             if feedback is not None and feedback.is_route(path):
                 feedback.serve(self, path, head)
+                return True
+            if mynode is not None and mynode.is_route(path):
+                mynode.serve(self, path, head)
                 return True
             return False
 
@@ -1098,7 +1133,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 raise APIError(400, "heard takes node: 8 to 64 hexadecimal characters of a public key")
             since = time() - HEARD_DAYS * 86400
             items = sorted(({**packet, "feed": name} for name, feed in live_feeds.items()
-                            for packet in feed.heard(node.lower(), since)), key=lambda p: -p["ts"])[:HEARD_LIMIT]
+                            for packet in _visible(feed.heard(node.lower(), since), snapshot.hidden())), key=lambda p: -p["ts"])[:HEARD_LIMIT]
             self._respond(200, {"node": node.lower(), "days": HEARD_DAYS, "data": {"items": items}}, head,
                           headers={"Cache-Control": "no-store"})
 
@@ -1115,7 +1150,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 last_ids = dict(zip(feeds, cursors)) if resume else latest.copy()
                 initial = [] if resume else [
                     {**packet, "feed": name}
-                    for name, feed in feeds.items() for packet in feed.recent(latest[name])
+                    for name, feed in feeds.items() for packet in _visible(feed.recent(latest[name]), snapshot.hidden())
                 ]
             except Exception:
                 self._respond(503, {"error": "Live feed unavailable"}, headers={"Retry-After": "5"})
@@ -1151,8 +1186,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                         rows = feed.since(last_ids[name])
                         if rows:
                             last_ids[name] = rows[-1]["id"]
-                            send("packets", {"packets": [{**packet, "feed": name} for packet in rows]},
-                                 with_cursor=True)
+                            if shown := _visible(rows, snapshot.hidden()):
+                                send("packets", {"packets": [{**packet, "feed": name} for packet in shown]},
+                                     with_cursor=True)
                             sent_at = time()
                         backlog |= len(rows) == 100
                     new_stamp = _file_stamp(snapshot.path)
@@ -1283,6 +1319,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             Thread(target=publish, daemon=True).start()
         if compute:
             Thread(target=sweep_compute, daemon=True).start()
+        if getattr(snapshot, "blocklist", None) is not None:
+            Thread(target=hide, daemon=True).start()
         try:
             server.serve_forever()
         finally:

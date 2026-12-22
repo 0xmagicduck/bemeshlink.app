@@ -18,7 +18,7 @@ from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links,
                                 render_feedback, render_flash, render_privacy, render_scan)
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPUTED = {"retention_observations", "retention_adverts", "scan_originals", "scan_results"}   # set from the deployment's config
+COMPUTED = {"retention_observations", "retention_adverts", "scan_originals", "scan_results", "node_how", "node_erase"}   # set from the deployment's config
 
 
 class TestPrivacyPage(unittest.TestCase):

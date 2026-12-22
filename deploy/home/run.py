@@ -77,7 +77,8 @@ def loop():
             launch((*RUN, 'ingest'))
             launch((*RUN, 'live'))
             if mqtt_db is not None:
-                launch((*runtime.MESH, '--db', str(mqtt_db), 'mqtt', '--retention-days', '1'))
+                launch((*runtime.MESH, '--db', str(mqtt_db), 'mqtt', '--retention-days', '1',
+                        '--blocklist-db', str(runtime.DATA / 'mesh.db')))
             if scan:
                 launch((*RUN, 'scan'))
         # Collection is continuous (the live process above); a periodic collect job would
@@ -124,6 +125,13 @@ def job(name):
     if name == 'compute':
         subprocess.run([sys.executable, '-m', 'meshinsight.compute', 'maintain'], check=True)
         return
+    if name == 'national':
+        # Self-service erasures that are due, only when the config turns privacy.erase_queue on. Before the
+        # analysis: the report and the snapshot it uploads are then made without them.
+        erased = subprocess.run([*runtime.MESH, '--db', str(runtime.DATA / 'mesh.db'), 'node', 'run-queue',
+                                 '--state-db', str(runtime.site('be').parent / 'data/state.db')])
+        if erased.returncode:
+            print(f'Node erasures failed ({erased.returncode}): retried at the next national run', flush=True)
     subprocess.run([*RUN, name], check=True)
     if name == 'national':
         sync('be', upload=True)

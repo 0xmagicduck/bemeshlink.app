@@ -116,6 +116,9 @@ def _pct(xs, q):
 
 
 class Analyzer:
+    hidden: dict = {}       # keys of the block list and their anonymous aliases (privacy.py)
+    aliases: dict = {}
+
     def __init__(self, store: Store, cfg: dict, now: float | None = None):
         self.store = store
         self.cfg = cfg

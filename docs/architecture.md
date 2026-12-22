@@ -18,7 +18,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 ```
 
 1. **Ingestion.** Chaque source fournit des paquets bruts en hexadécimal. `decoder.py` les décode et recalcule le hachage MeshCore : un paquet dont le hachage ne correspond pas est rejeté. Une transmission devient **un paquet** plus **N observations** (une par observateur, avec SNR, RSSI et chemin). Les sources sont dédoublonnées par hachage et gardent chacune leur curseur.
-2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`.
+2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`, et pour les droits sur un nœud `blocked` (clés masquées) et `privacy_requests`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`.
 3. **Analyse.** `parallel.py` répartit les résolutions par paquet, les évaluations des candidats du planificateur et les lots de couverture CPU dans des processus `spawn` ; seuls les modèles nécessaires y sont copiés, jamais le magasin SQLite. Les résultats reviennent dans leur ordre initial. `workers`/`--workers`/`MESHINSIGHT_WORKERS` règlent le nombre de processus (`0` automatique, `1` séquentiel).
 
     `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → localization → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner ∥ report_observers → coverage → report → history → health → prefixes → packets → assurance` (`report_observers`, les diagnostics « sans cet observateur », tourne en parallèle du planificateur). Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires, la mémoire des liens du résolveur, l'état de la couche apprise, son registre d'entraînements (`model_registry`) et les pings prospectifs (`wardrive_prospective`) : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
@@ -78,6 +78,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `assurance.py` | Calibration publique, livraison conditionnelle et coût observé des floods : seules des sondes futures notent les grilles de couverture figées |
 | `bemesh.py` | Contrôle #BEmesh : à quel point un répéteur suit les réglages de la communauté belge, lu dans ses propres paquets (`ok`, `warn` ou `unknown` par contrôle) |
 | `wardrive_dataset.py` | Instantanés d'entraînement privés et versionnés des pings de wardriving tentés |
+| `privacy.py`, `mynode.py` | Droits sur un nœud : liste des clés masquées appliquée à la collecte, à l'analyse, à l'API et au direct, export et effacement d'une clé (commande `node`), et page « Mon nœud » (`/noeud`, `/mijn-node`, `/node`) où une annonce signée portant un code à usage unique prouve la clé. `privacy.erase_queue` est désactivé par défaut : rien n'est supprimé tout seul |
 | `privobs.py` | Pilote « Observateurs privés », désactivé par défaut : publication MQTT du collecteur Companion ou du firmware observateur MQTT, `private.db` séparée, rapprochement paquet / émission / réception, comparaison avec ON8AR sur des blocs mis de côté (voir [observateurs-prives.md](observateurs-prives.md)) |
 | `scan.py`, `scanwork.py`, `s3.py` | Pilote « Scan de rue », désactivé par défaut : sessions, URL présignées vers un Space privé, file SQLite (`scan.db`), worker et rétention (voir [scan-de-rue.md](scan-de-rue.md)) |
 | `recon.py`, `blur.py` | Reconstruction 3D d’une marche, hors du cœur et dans leurs propres environnements GPU : floutage EgoBlur Gen2, COLMAP, Gaussian splatting, recalage GPS ; lancés par le worker via `reconstruct_cmd`. Avec `--remote modal`, seul le floutage reste local : la reconstruction tourne au profil `hd` sur une carte Modal (`deploy/digitalocean/modal_scan.py`), avec repli local |
@@ -148,6 +149,7 @@ meshinsight/web/feedback.*  page « Idées et bugs » (servie par l’API)
 meshinsight/web/flash.*     installateur web du T-Deck (flash.html, flash.en.html), avec vendor/esptool-js-*.js
 meshinsight/web/method.*.html   page méthodologie
 meshinsight/web/privacy.*   vie privée et mentions légales (privacy.html, .nl, .en ; /privacy), valeurs du propriétaire dans `legal` de la configuration
+meshinsight/web/node.*      page « Mon nœud » (servie par l’API)
 meshinsight/web/scan.*      page mobile du pilote « Scan de rue » (servie par l’API)
 meshinsight/web/scan-viewer.*   visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin
 ```

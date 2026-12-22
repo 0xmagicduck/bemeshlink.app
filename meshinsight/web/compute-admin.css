@@ -378,6 +378,20 @@ button:disabled { cursor: progress; opacity: 0.6; }
 .lane-bar button b { font-weight: 650; margin-inline-end: 0.25rem; }
 .lane-empty { color: var(--ink-2); font-size: 0.875rem; }
 
+/* ---------- Hidden nodes ---------- */
+.key-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block: 0.75rem; }
+.key-form label { flex-basis: 100%; color: var(--ink-2); font-size: 0.875rem; }
+.key-form input {
+  flex: 1 1 20rem;
+  min-inline-size: 0;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--floor);
+  font: 0.8125rem/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+#privacy-requests:not(:empty) { margin-top: 1rem; }
+
 /* ---------- Jobs table ---------- */
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; inline-size: 100%; font-size: 0.875rem; text-align: start; }
