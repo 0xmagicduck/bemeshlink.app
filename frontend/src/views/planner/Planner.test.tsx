@@ -41,8 +41,18 @@ test("the key figures, the plan and the first step read as the legacy planner on
   expect(lastSet(e, "sites").map((f: { pin: { text: string } }) => f.pin.text)).toEqual(["1", "2", "3"]);
   const plan = screen.getByRole("table", { name: "Repeater deployment sequence" });
   expect(within(plan).getAllByRole("row")).toHaveLength(4);
-  expect(within(plan).getAllByRole("row")[1]).toHaveTextContent("70 hanging on one repeater · 476 in the main mesh · 4,056 km² covered · 2,361,111 residents reached");
+  expect(within(plan).getAllByRole("row")[1]).toHaveTextContent("70 hanging on one repeater · 476 in the main mesh · 2,361,111 residents reached");
   expect(within(screen.getByRole("table", { name: "Upgrades that pay off" })).getAllByRole("row")).toHaveLength(7);
+});
+
+test("with a site for every province, the planner opens on them and says which one helps most", () => {
+  const report = modelsReport();
+  const P = report.planner as { coverage: Record<string, unknown>[]; provinces?: unknown };
+  P.provinces = [{ ...P.coverage[0], area: "BE-WLG" }, { ...P.coverage[1], area: "BE-WNA" }];
+  show(report);
+  expect(objective("By province")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText(/^The new repeater that would help most: /)).toBeInTheDocument();
+  expect(within(screen.getByRole("table", { name: "Best site of each province" })).getAllByRole("row")).toHaveLength(3);
 });
 
 test("placing a site on the map scores it there and draws its links", () => {

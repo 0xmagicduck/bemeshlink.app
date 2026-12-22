@@ -38,3 +38,6 @@ export function since(ts: number, now: number) {
   return new Date(ts * 1000).toLocaleString(locale(), age < 86400 ? time
     : age < 6 * 86400 ? { weekday: "short", ...time } : { day: "numeric", month: "short", ...(age > 300 * 86400 && { year: "numeric" }) });
 }
+
+/** A share that went up or down: +21%, −4%. */
+export const pctS = (v: number, d = 0) => (v > 0 ? "+" : v < 0 ? "−" : "") + pct(Math.abs(v), d);

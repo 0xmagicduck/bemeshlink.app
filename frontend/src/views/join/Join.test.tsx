@@ -65,7 +65,7 @@ test("free prefixes at the region's centre, then at a site picked on the map", a
   await userEvent.click(within(grid).getByRole("button", { name: "01" }));
   expect(panel).toHaveTextContent("01 · Free · risk 0.3%");
   expect(panel).toHaveTextContent("BE-LG-PPW-DS16");
-  expect(e.set).toHaveBeenLastCalledWith("holders", expect.arrayContaining([expect.objectContaining({ fill: "--critical" })]));
+  expect(e.set).toHaveBeenLastCalledWith("holders", expect.arrayContaining([expect.objectContaining({ fill: "--ink" })]));
   // a key already owned
   await userEvent.type(within(panel).getByLabelText("Check a key you already have"), "zz");
   await userEvent.click(within(panel).getByRole("button", { name: "Check" }));

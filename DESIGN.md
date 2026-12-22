@@ -73,6 +73,7 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 | Composants de base | `design/ui/` | Primitives Radix (feuille, info-bulle, popover, accordéon, bascules) restylées : rayon 4 px, filet d'encre, pas d'ombre. |
 | États | `lib/status.ts`, `design/StatusMark.tsx` | Un état, une couleur, une forme ; `decorative` quand le mot est écrit à côté. `meshinsight/pages.py` (`STATES`, `SHAPES`) reprend couleurs et formes pour les pages à partager : un test les compare. |
 | Page | `design/ViewPage.tsx` | Titre élargi, chapeau d'une ou deux lignes, filet d'encre ; `Section` et sa note, `Kpis` pour une bande de chiffres. |
+| Réponse et parties | `design/Parts.tsx`, `answer` de `ViewPage` | Une vue Expert répond d’abord en une phrase, chiffres compris, puis montre le détail. Une longue vue se découpe en parties (`#radio?part=receivers`), une seule à l’écran ; `Fold` replie ce que seul un spécialiste ouvre. |
 | Listes | `design/List.tsx` | `ListRow` : symbole, nom, précision, chiffre au bout ; toute la ligne est la cible (44 px). `Plate` encadre, `Tag` qualifie. |
 | Filtres | `design/FilterBar.tsx` | Recherche, choix, puis pastilles à bascule avec leur symbole et leur nombre ; sur téléphone tout passe à la ligne, rien ne se cache. |
 | Vide, attente, avertissement | `design/States.tsx` | `Empty` dit ce que l'absence veut dire, `Loading` garde la place des lignes, `Note` prévient avec le symbole d'un état. |

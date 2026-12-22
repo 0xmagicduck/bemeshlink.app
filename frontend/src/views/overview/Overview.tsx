@@ -1,5 +1,5 @@
-// The Expert overview (was web/js/60-overview.js): the composite score and what drives it, the
-// network's key figures, the findings, the state of the regional repeaters and the score over time.
+// The Expert overview: is the network well now and is it well built (the score and its pillars), when and
+// where it was not (the province matrix), what to look at, and how this week compares with the last.
 // Simple mode's overview is the home (views/home).
 import { REPORT } from "@/lib/page";
 import { local, locale, tr } from "@/lib/i18n";
@@ -9,19 +9,23 @@ import { statusOf } from "@/lib/status";
 import { StatusMark } from "@/design/StatusMark";
 import { useRoute } from "@/app/route";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
+import { Fold } from "@/design/Parts";
 import { LineChart, SegBar } from "@/design/charts";
 import { ChartEmpty } from "@/design/charts/frame";
 import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
 import { ScoreSwatch, scoreBand } from "@/design/Score";
 import { AiNote } from "@/views/ask/AiNote";
+import { WhenWhere } from "@/views/traffic/WhenWhere";
+import { Weeks } from "./Weeks";
 
 type Num = number | null | undefined;
-export type Score = { value: Num; prev?: Num; ci: Num[]; method?: string; pillars: (Omit<Pillar, "detail"> & { detail?: string })[];
+type Part = { value: Num; ci?: Num[] };
+export type Score = { value: Num; prev?: Num; ci: Num[]; method?: string; now?: Part; build?: Part; pillars: (Omit<Pillar, "detail"> & { detail?: string })[];
   history?: { ts: number; score: Num; method?: string; pillars?: Record<string, number> }[] };
 type Insight = { severity: "critical" | "warning" | "info" | "good"; title: string; detail: string; title_fr?: string; detail_fr?: string; nodes?: string[] };
 
-import { Pillars, pillarWeight, type Pillar } from "@/views/regions/Pillars";
+import { Pillars, pillarLoss, pillarWeight, type Pillar } from "@/views/regions/Pillars";
 
 function ScoreTile({ score }: { score?: Score }) {
   const v = score?.value ?? null, state = scoreBand(v);
@@ -52,15 +56,38 @@ function ScoreTile({ score }: { score?: Score }) {
   );
 }
 
+/** The two halves of the score: what moves from hour to hour, and what only better placed repeaters change. */
+function Halves({ score }: { score?: Score }) {
+  const rows = ([[tr("Today"), tr("Repeaters heard, outages, airtime, traffic"), score?.now], [tr("How it is built"), tr("Spare paths, radio margin, residents covered"), score?.build]] as const)
+    .filter(([, , p]) => p?.value != null);
+  if (!rows.length) return null;
+  return (
+    <dl className="mt-5 grid gap-4">
+      {rows.map(([name, what, p]) => (
+        <div key={name} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3">
+          <dt className="text-sm font-semibold">{name}<span className="ml-2 text-xs font-normal text-ink-2">{what}</span></dt>
+          <dd className="type-title text-lg tabular-nums">{fmt(p!.value, 0)}</dd>
+          <dd aria-hidden className="relative col-span-2 h-2 bg-surface-2"><i className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${p!.value}%` }} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** What the home and the shared status page count too: the repeaters heard often enough to judge. */
+type Followed = { repeaters_followed?: number; repeaters_followed_up?: number; repeaters_rarely_heard?: number };
+
 function keyFigures(D: Report) {
   const reg = D.nodes.filter((n) => n.region);
   const up = reg.filter((n) => n.status === "up").length, svc = reg.filter((n) => n.basis !== "none").length;
   const t = D.traffic as { series?: { region_relays?: number[] }; last3h_region_relays?: number; recent_hours?: number } | undefined;
   const q = D.quality as { share_confident?: number; mean_posterior?: number } | undefined;
   const c = (D.meta.counts || {}) as { packets?: number; observations?: number; observers?: number; region_observers?: number; region_relays?: number; region_relays_identity?: { advert?: number } };
+  const S = (D.summary || {}) as Followed;
   const rel = t?.series?.region_relays?.reduce((a, b) => a + b, 0);
   const k = [
-    { label: tr("Repeaters up"), value: `${up} / ${svc}`, note: tr`${reg.length - svc} retired · ${reg.filter((n) => n.status === "uncertain").length} uncertain` },
+    S.repeaters_followed ? { label: tr("Followed repeaters in service"), value: `${S.repeaters_followed_up} / ${S.repeaters_followed}`, note: tr`${S.repeaters_rarely_heard ?? 0} others are heard too rarely to judge` }
+      : { label: tr("Repeaters up"), value: `${up} / ${svc}`, note: tr`${reg.length - svc} retired · ${reg.filter((n) => n.status === "uncertain").length} uncertain` },
     { label: tr("Packets analysed"), value: compact(c.packets), note: c.packets == null ? undefined : tr`${compact(c.observations)} observations · ${D.meta.window_h} h` },
     { label: tr("Regional relays"), value: compact(rel), note: t ? tr`${fmt(t.last3h_region_relays, 0)} relays over ${t.recent_hours ?? 3} complete h` : undefined },
     { label: tr("Hops resolved ≥90%"), value: pct(q?.share_confident), note: q ? tr`mean posterior ${fmt(q.mean_posterior, 2)}` : undefined },
@@ -121,7 +148,8 @@ function History({ score }: { score?: Score }) {
   return (
     <>
       <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
-        {methods.slice().sort((a, b) => Number(b[0] === now) - Number(a[0] === now)).map(([m, label]) => <li key={m} className="flex items-center gap-1.5"><i aria-hidden className="w-3 border-t-2" style={{ borderColor: colour(m) }} />{label()}{m !== now && ` (${tr("earlier method")})`}</li>)}
+        {[...methods.filter(([m]) => m === now).map(([m, label]) => [m, label()]), ...(methods.some(([m]) => m !== now) ? [["", tr("Earlier methods, not comparable")]] : [])]
+          .map(([m, label]) => <li key={m} className="flex items-center gap-1.5"><i aria-hidden className="w-3 border-t-2" style={{ borderColor: colour(m) }} />{label}</li>)}
       </ul>
       <LineChart x={h.map((r) => r.ts)} yMin={0} yMaxFixed={100} fmtY={(v) => fmt(v, 0)} height={200}
         series={methods.map(([method, label]) => ({ name: label(), color: colour(method), area: method === now,
@@ -142,35 +170,40 @@ export function Overview({ report = REPORT }: { report?: Report }) {
   report.nodes.filter((n) => n.region).forEach((n) => (counts[n.status!] = (counts[n.status!] || 0) + 1));
   const pillars = (score?.pillars || []).map((p) => ({ ...p,
     detail: p.value == null ? tr("Not available for this window.") : local(p, "detail") }));
+  const S = (report.summary || {}) as Followed, known = report.nodes.filter((n) => n.region).length;
+  const worst = pillars.filter((p) => p.value != null).sort((a, b) => pillarLoss(b) - pillarLoss(a))[0];
   return (
-    <ViewPage title={tr("Overview")}>
+    <ViewPage title={tr("Overview")} answer={S.repeaters_followed ? <>
+      <b>{tr`${S.repeaters_followed_up} of the ${S.repeaters_followed} followed repeaters are in service.`}</b>
+      {worst && worst.value! < 75 && <>{" "}{tr`What holds the score back most: ${tr(worst.name)}, ${fmt(worst.value, 0)} out of 100.`}</>}
+    </> : undefined}>
       <AiNote generated={report.meta.generated} className="max-w-[80ch] border-t-0 pt-0" />
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <Section title={tr("Network health")}><ScoreTile score={score} /></Section>
+        <div className="grid content-start gap-8">
+          <Section title={tr("Network health")}><ScoreTile score={score} /><Halves score={score} /></Section>
+          <Section title={tr("Repeater status")} aside={tr`All ${known} repeaters known in the region, even those rarely heard.`}>
+            <SegBar parts={ORDER.filter((k) => counts[k]).map((k) => ({ label: statusOf(k).label, value: counts[k], status: k }))} />
+            <Button size="sm" className="mt-2 max-sm:h-11" onClick={() => navigate("repeaters")}>{tr("View repeaters")}</Button>
+          </Section>
+        </div>
         <Section title={tr("What drives the score")}>
           {pillars.length ? <Pillars pillars={pillars} label={tr("Health pillars")} /> : <ChartEmpty text={tr("Not available for this window.")} />}
         </Section>
       </div>
+      <WhenWhere report={report} />
       <Section title={tr("Network indicators")}><Kpis items={keyFigures(report)} /></Section>
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
         <Section title={tr("Network findings")}>
           {insights.length ? (
             <>
               <ul className="border-t border-grid">{insights.slice(0, 4).map((i, k) => <Finding key={k} i={i} />)}</ul>
-              {insights.length > 4 && (
-                <details className="mt-2">
-                  <summary className="cursor-pointer text-sm text-ink-2">{tr("More findings")}</summary>
-                  <ul>{insights.slice(4).map((i, k) => <Finding key={k} i={i} />)}</ul>
-                </details>
-              )}
+              {insights.length > 4 && <div className="mt-2"><Fold summary={tr("More findings")}><ul>{insights.slice(4).map((i, k) => <Finding key={k} i={i} />)}</ul></Fold></div>}
             </>
           ) : <ChartEmpty text={tr("No notable event.")} />}
         </Section>
         <div className="grid content-start gap-8">
-          <Section title={tr("Repeater status")} aside={<Button size="sm" onClick={() => navigate("repeaters")}>{tr("View repeaters")}</Button>}>
-            <SegBar parts={ORDER.filter((k) => counts[k]).map((k) => ({ label: statusOf(k).label, value: counts[k], status: k }))} />
-          </Section>
           <Section title={tr("Composite score over time")}><History score={score} /></Section>
+          <Weeks report={report} />
         </div>
       </div>
     </ViewPage>

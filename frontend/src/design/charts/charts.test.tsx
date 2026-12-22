@@ -5,7 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { setLanguage } from "@/lib/i18n";
 import { fmt, pct } from "@/lib/format";
 import legacy from "@/test/legacy-charts.json";
-import { BarsH, Columns, DotCI, Dumbbell, Grouped, LineChart, Scatter, SegBar, Sparkline, niceTicks } from ".";
+import { BarsH, Columns, DotCI, Dumbbell, LineChart, SegBar, Sparkline, niceTicks } from ".";
 import { ChartData } from "./frame";
 import { fitTicks } from "./scale";
 
@@ -65,14 +65,6 @@ test("dot plot with intervals", () => {
 
 test("dumbbell", () => {
   expect(draw(<Dumbbell items={I.dumbbell} aName="Naive" bName="Debiased" />)).toEqual(E.dumbbell);
-});
-
-test("scatter with the model line and the demodulation floor", () => {
-  expect(draw(<Scatter points={I.scatter as [number, number, number, number][]} model={I.model} floor={{ snr: -12.5, sf: 8 }} />)).toEqual(E.scatter);
-});
-
-test("grouped bars", () => {
-  expect(draw(<Grouped items={I.grouped} names={["Naive median", "Debiased margin"]} />)).toEqual(E.grouped);
 });
 
 test("sparkline draws the same polyline, named when given a label", () => {

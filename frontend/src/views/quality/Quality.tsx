@@ -1,7 +1,9 @@
 // Data quality (web/js/68-quality.js): how sure the hop attribution is (the built-in check that cuts
-// known hops back to 1 byte, the learned distance prior), the sources, hash collisions near the region,
-// prefix occupancy at its centre and the repeaters' clocks.
+// known hops back to 1 byte, the learned distance prior), then in parts of their own the sources, the prefixes
+// (hash collisions near the region, occupancy at its centre) and the repeaters' clocks.
+import type { ReactNode } from "react";
 import { REPORT } from "@/lib/page";
+import { clockDay } from "@/views/packets/data";
 import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { nameOf, type Report } from "@/lib/report";
@@ -13,7 +15,7 @@ import { BarsH, LineChart } from "@/design/charts";
 import { CLOCK_ORDER, ClockCell, fmtOffset } from "@/design/ClockCell";
 import type { Clock } from "@/lib/report";
 import { PrefixOverview } from "@/views/prefixes/Prefixes";
-import { StatusMark } from "@/design/StatusMark";
+import { Parts, usePart } from "@/design/Parts";
 
 type Reliability = { confidence: number; accuracy: number; n: number };
 type Check = { ok: boolean; packets: number; hops: number; ambiguous_share: number; accuracy_map: number; accuracy_legacy: number;
@@ -22,7 +24,9 @@ type QualityData = { share_single_candidate: number; share_confident: number; me
   ambiguous_share_by_hash_size?: Record<string, number>; transmissions_by_hash_size?: Record<string, number>; validation?: Check };
 type Prior = { mids_km: number[]; values: number[]; kbar: number; source: string };
 type Resolver = { prior: Prior; legacy: Prior; p_unk: number; role_w: Record<string, number>; learned_from: { linked_pairs: number; active_located: number } };
-type Source = { source: string; packets: number; observations: number; decode_errors: number; hash_mismatch: number };
+type Source = { source: string;
+  window_new_packets?: number; window_observations?: number; window_decode_errors?: number; window_hash_mismatch?: number;
+  observers?: number; observers_only_here?: number; last_reception?: number | null };
 type Pair = { bytes: number; prefix: string; a: string; b: string; d: number | null; risk: string; k: number };
 type Collisions = { pairs: Omit<Pair, "k">[]; region_relays_sharing_1byte: number; region_relays: number; region_relays_sharing_2byte: number };
 type ClockRow = Clock & { pk: string; name: string; last_advert_h: number; adverts: number; last_reboot_h: number | null };
@@ -46,7 +50,7 @@ function Check({ q }: { q?: QualityData }) {
         ))}
       </dl>
       <LineChart x={R.map((b) => b.confidence)} height={180} yMin={0} yMaxFixed={1} fmtY={(v) => pct(v)} fmtX={(v) => pct(v)}
-        series={[{ name: tr("Share right"), values: R.map((b) => b.accuracy), color: "var(--s1)" }]}
+        series={[{ name: tr("Share right"), values: R.map((b) => b.accuracy), color: "var(--data)" }]}
         band={R.map((b) => b.confidence)} bandName={tr("Perfect calibration")}
         extra={(k) => <TipRow k={tr("Hops")} v={fmt(R[k].n, 0)} />}
         label={tr`Reliability: share of hops resolved right against the confidence given, ${R.length} confidence classes.`} />
@@ -65,30 +69,27 @@ function PriorChart({ M }: { M?: Resolver }) {
         : tr("Too few unambiguous links in this window: the version 1 prior is used.")}</p>
       <LineChart x={mids.map((_, i) => i)} height={200} yMin={0} yMaxFixed={1} fmtY={(v) => pct(v)}
         fmtX={(i) => `${fmt(mids[Math.round(i)], mids[Math.round(i)] < 1 ? 2 : 0)} km`}
-        series={[{ name: tr("Learned, relative to 0 km"), values: norm(P.values), color: "var(--s1)" }]}
+        series={[{ name: tr("Learned, relative to 0 km"), values: norm(P.values), color: "var(--data)" }]}
         band={norm(L.values)} bandName={tr("Version 1")}
         label={tr("Plausibility of a radio link against distance, learned and version 1, relative to two nodes side by side.")} />
     </>
   );
 }
 
-function CollisionTable({ C, radius }: { C?: Collisions; radius: number }) {
+function CollisionTable({ C }: { C?: Collisions }) {
   const { openNode } = useRoute();
   if (!C) return <Missing />;
-  const risk: Record<string, [string, () => string]> = { high: ["likely-down", () => tr("High")], medium: ["uncertain", () => tr("Medium")], low: ["idle", () => tr("Low")] };
+  const risk: Record<string, [number, () => string]> = { high: [2, () => tr("High")], medium: [1, () => tr("Medium")], low: [0, () => tr("Low")] };
   const columns: Column<Pair>[] = [
     { key: "bytes", name: tr("Hash"), cell: (r) => tr`${r.bytes} B` },
     { key: "prefix", name: tr("Prefix"), cell: (r) => <span className="font-key">{r.prefix.toUpperCase()}</span> },
     { key: "a", name: tr("Node A"), open: true, cell: (r) => nameOf(r.a), value: (r) => nameOf(r.a) },
     { key: "b", name: tr("Node B"), cell: (r) => nameOf(r.b), value: (r) => nameOf(r.b) },
     { key: "d", name: tr("Distance"), num: true, cell: (r) => (r.d === null ? "—" : fmt(r.d, 1) + " km") },
-    { key: "risk", name: tr("Risk"), cell: (r) => (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs"><StatusMark status={(risk[r.risk] || risk.low)[0]} decorative />{risk[r.risk]?.[1]() || r.risk}</span>
-    ) },
+    { key: "risk", name: tr("Risk"), value: (r) => risk[r.risk]?.[0] ?? null, cell: (r) => <span className={r.risk === "high" ? "font-semibold" : "text-ink-2"}>{risk[r.risk]?.[1]() || r.risk}</span> },
   ];
   return (
     <>
-      <p className={cap}>{tr`${C.region_relays_sharing_1byte}/${C.region_relays} regional repeaters share their 1-byte hash, ${C.region_relays_sharing_2byte} share their 2-byte hash with a relay-capable node within ${radius + 25} km.`}</p>
       <DataTable label={tr("Hash collisions near the region")} columns={columns} data={C.pairs.map((p, k) => ({ ...p, k }))}
         rowKey={(r) => String(r.k)} sort="bytes" onRow={(_, r) => openNode(r.a)} />
     </>
@@ -124,46 +125,70 @@ function ClockTable({ CK }: { CK?: Clocks }) {
   );
 }
 
+function Sources({ rows }: { rows: Source[] }) {
+  const columns: Column<Source>[] = [
+    { key: "source", name: tr("Source") },
+    { key: "last_reception", name: tr("Last reception"), num: true, cell: (r) => (r.last_reception ? clockDay(r.last_reception) : "—") },
+    { key: "window_new_packets", name: tr("New packets"), num: true, cell: (r) => compact(r.window_new_packets) },
+    { key: "window_observations", name: tr("Observations"), num: true, cell: (r) => compact(r.window_observations) },
+    { key: "observers", name: tr("Observers"), num: true, cell: (r) => fmt(r.observers, 0) },
+    { key: "observers_only_here", name: tr("Only here"), num: true, cell: (r) => fmt(r.observers_only_here, 0), title: tr("Observers no other source delivers: what would be lost without it") },
+    { key: "window_decode_errors", name: tr("Decode errors"), num: true, cell: (r) => fmt(r.window_decode_errors, 0) },
+    { key: "window_hash_mismatch", name: tr("Hash mismatches"), num: true, cell: (r) => fmt(r.window_hash_mismatch, 0), title: tr("Packet hash recomputed locally differs from the server's") },
+  ];
+  return (
+    <>
+      <p className={cap}>{tr("Every packet is re-decoded and its hash recomputed; mismatches are rejected.")} {tr("Counts cover the analysis window.")}</p>
+      <DataTable label={tr("Sources")} columns={columns} data={rows} rowKey={(r) => r.source} />
+    </>
+  );
+}
+
+const PARTS = ["", "sources", "prefixes", "clocks"];
+
 export function Quality({ report = REPORT }: { report?: Report }) {
+  const part = usePart(PARTS);
   const q = report.quality as QualityData | undefined;
   const meta = report.meta as { sources?: Source[]; receptions_excluded?: { off_preset?: number; tx?: number }; region: { radius_km?: number } };
   const amb = q?.ambiguous_share_by_hash_size || {}, cnt = q?.transmissions_by_hash_size || {};
-  const sources: Column<Source>[] = [
-    { key: "source", name: tr("Source") },
-    { key: "packets", name: tr("Packets"), num: true, cell: (r) => compact(r.packets) },
-    { key: "observations", name: tr("Observations"), num: true, cell: (r) => compact(r.observations) },
-    { key: "decode_errors", name: tr("Decode errors"), num: true },
-    { key: "hash_mismatch", name: tr("Hash mismatches"), num: true, title: tr("Packet hash recomputed locally differs from the server's") },
-  ];
+  const C = report.collisions as Collisions | undefined, CK = report.clock as Clocks | undefined, sources = meta.sources || [];
+  const label: Record<string, string> = { "": tr("Who relayed"), sources: tr("Sources"), prefixes: tr("Prefixes"), clocks: tr("Clocks") };
+  const known = q?.validation?.ok ? q.validation : null, clocks = CK?.summary && Object.values(CK.summary).reduce((a, b) => a + b, 0);
+  const answers: Record<string, () => ReactNode> = {
+    "": () => q && <><b>{tr`${pct(q.share_confident)} of hops are attributed to a repeater with at least 90% certainty.`}</b>
+      {known && <>{" "}{tr`Where the answer is known, the right repeater comes out ${pct(known.accuracy_map)} of the time.`}</>}</>,
+    sources: () => sources.length > 0 && <b>{sources.length === 1 ? tr`Everything comes from one source: ${sources[0].source}.` : tr`${sources.length} sources feed this page.`}</b>,
+    prefixes: () => C && tr`${C.region_relays_sharing_1byte}/${C.region_relays} regional repeaters share their 1-byte hash, ${C.region_relays_sharing_2byte} share their 2-byte hash with a relay-capable node within ${(meta.region.radius_km || 0) + 25} km.`,
+    clocks: () => !!clocks && <b>{tr`${CK!.summary!.ok || 0} of ${clocks} repeaters have a clock right to within five minutes.`}</b>,
+  };
   return (
-    <ViewPage title={tr("Data quality")}>
-      <Kpis items={[
-        { label: tr("Single-candidate hops"), value: pct(q?.share_single_candidate) },
-        { label: tr("Resolved with ≥90% posterior"), value: pct(q?.share_confident) },
-        { label: tr("Mean posterior"), value: fmt(q?.mean_posterior, 3) },
-        { label: tr("Other radio settings"), value: compact(meta.receptions_excluded?.off_preset ?? 0) },
-        { label: tr("Local transmissions excluded"), value: compact(meta.receptions_excluded?.tx ?? 0) },
-      ]} />
-      <div className="grid gap-10 expert:gap-7 lg:grid-cols-2">
-        <Section title={tr("Hop attribution, checked")}><Check q={q} /></Section>
-        <Section title={tr("Link plausibility by distance")}><PriorChart M={(report.models as { resolver?: Resolver } | undefined)?.resolver} /></Section>
-      </div>
-      <div className="grid gap-10 expert:gap-7 lg:grid-cols-2">
-        <Section title={tr("Hop ambiguity by hash size")}>
-          <p className={cap}>{tr("Share of transmissions whose hash matches several relay-capable nodes.")}</p>
-          {q ? <BarsH items={Object.keys(cnt).filter((k) => k !== "4").map((k) => ({ label: tr`${k}-byte hops`, value: (amb[k] || 0) * 100, tip: <TipRow k={tr("Transmissions")} v={compact(cnt[k])} /> }))}
-            fmt={(v) => fmt(v, 1) + "%"} unit={tr("Ambiguous (several candidates)")} /> : <Missing />}
-        </Section>
-        <Section title={tr("Sources")}>
-          <p className={cap}>{tr("Every packet is re-decoded and its hash recomputed; mismatches are rejected.")}</p>
-          <DataTable label={tr("Sources")} columns={sources} data={meta.sources || []} rowKey={(r) => r.source} />
-        </Section>
-      </div>
-      <Section title={tr("Hash collisions near the region")}>
-        <CollisionTable C={report.collisions as Collisions | undefined} radius={meta.region.radius_km || 0} />
-      </Section>
-      <PrefixOverview report={report} />
-      <Section title={tr("Repeater clocks")}><ClockTable CK={report.clock as Clocks | undefined} /></Section>
+    <ViewPage title={tr("Data quality")} answer={answers[part]() || undefined}>
+      <Parts view="quality" at={part} items={PARTS.map((id) => ({ id, label: label[id] }))} />
+      {part === "" && (
+        <div className="grid gap-10 expert:gap-7 lg:grid-cols-2">
+          <Section title={tr("Hop attribution, checked")}><Check q={q} /></Section>
+          <div className="grid content-start gap-10 expert:gap-7">
+          <Section title={tr("Link plausibility by distance")}><PriorChart M={(report.models as { resolver?: Resolver } | undefined)?.resolver} /></Section>
+          <Section title={tr("Hop ambiguity by hash size")}>
+            <p className={cap}>{tr("Share of transmissions whose hash matches several relay-capable nodes.")}{q && " " + tr`All sizes together, ${pct(q.share_single_candidate)} of hops have a single candidate.`}</p>
+            {q ? <BarsH items={Object.keys(cnt).filter((k) => k !== "4").map((k) => ({ label: tr`${k}-byte hops`, value: (amb[k] || 0) * 100, tip: <TipRow k={tr("Transmissions")} v={compact(cnt[k])} /> }))}
+              fmt={(v) => fmt(v, 1) + "%"} unit={tr("Ambiguous (several candidates)")} /> : <Missing />}
+          </Section>
+          </div>
+        </div>
+      )}
+      {part === "sources" && <>
+        <Section title={tr("Sources")}><Sources rows={sources} /></Section>
+        <Kpis items={[
+          { label: tr("Other radio settings"), value: compact(meta.receptions_excluded?.off_preset ?? 0) },
+          { label: tr("Local transmissions excluded"), value: compact(meta.receptions_excluded?.tx ?? 0) },
+        ]} />
+      </>}
+      {part === "prefixes" && <>
+        <PrefixOverview report={report} />
+        <Section title={tr("Hash collisions near the region")}><CollisionTable C={C} /></Section>
+      </>}
+      {part === "clocks" && <Section title={tr("Repeater clocks")}><ClockTable CK={CK} /></Section>}
     </ViewPage>
   );
 }

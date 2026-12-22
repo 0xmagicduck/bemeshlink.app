@@ -306,7 +306,7 @@ function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeo
   return (
     <div className="ml-1 flex min-w-0 items-center gap-3 text-xs">
       {liveBadge(state.live, state.now) && (
-        <a href="#packets" className="hidden items-center gap-1.5 rounded px-1.5 py-1 font-semibold text-on-slab hover:bg-white/10 sm:flex">
+        <a href="#packets?part=live" className="hidden items-center gap-1.5 rounded px-1.5 py-1 font-semibold text-on-slab hover:bg-white/10 sm:flex">
           <span className="size-2 rounded-full bg-slab-good" aria-hidden />{tr("Live")}
         </a>
       )}

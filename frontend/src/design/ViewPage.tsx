@@ -5,13 +5,15 @@ import { tr } from "@/lib/i18n";
 import { cn } from "./cn";
 import { StatusMark } from "./StatusMark";
 
-export function ViewPage({ title, lede, actions, children }: { title: ReactNode; lede?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+/** `answer`: the view's question answered in one sentence, before any figure or chart. */
+export function ViewPage({ title, answer, lede, actions, children }: { title: ReactNode; answer?: ReactNode; lede?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   const id = useId();
   return (
     <article aria-labelledby={id} className="mx-auto w-full max-w-[90rem] px-4 py-5 sm:px-5 sm:py-6 lg:px-8 lg:py-8 expert:py-5">
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-ink pb-4 expert:pb-3 max-sm:pb-3">
         <div className="min-w-0 flex-1">
           <h1 id={id} className="type-place text-xl">{title}</h1>
+          {answer && <p className="mt-3 max-w-[62ch] text-lg">{answer}</p>}
           {lede && <p className="mt-2 max-w-[70ch] text-sm text-ink-2">{lede}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -21,13 +23,13 @@ export function ViewPage({ title, lede, actions, children }: { title: ReactNode;
   );
 }
 
-/** A titled part of a view; `aside` is a short note set against the title (a unit, a time span). */
-export function Section({ title, id, aside, children, className }: { title: ReactNode; id?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
-  const head = useId();
+/** A titled part of a view; `aside` is a short note set against the title (a unit, a time span); `sub` for a part of a part. */
+export function Section({ title, id, aside, children, className, sub }: { title: ReactNode; id?: string; aside?: ReactNode; children: ReactNode; className?: string; sub?: boolean }) {
+  const head = useId(), H = sub ? "h3" : "h2";
   return (
     <section id={id} aria-labelledby={head} className={cn("min-w-0 scroll-mt-20", className)}>
       <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 expert:mb-2">
-        <h2 id={head} className="type-title text-lg expert:text-base">{title}</h2>
+        <H id={head} className={cn("type-title", sub ? "text-sm" : "text-lg expert:text-base")}>{title}</H>
         {aside && (typeof aside === "string" ? <p className="max-w-[80ch] text-xs text-ink-2">{aside}</p> : aside)}
       </div>
       {children}

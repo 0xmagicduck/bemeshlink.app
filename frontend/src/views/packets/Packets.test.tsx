@@ -101,3 +101,13 @@ test("a packet list whose download broke is asked for again, not remembered as m
   await userEvent.click(retry);
   expect(await screen.findByText("The packet list is not available in this snapshot.")).toBeInTheDocument();
 });
+
+test("live packets have a part of their own, and the packet opened takes the focus", async () => {
+  await show("#packets?part=live", packetsDoc());
+  expect(screen.getByRole("region", { name: "Live packets" })).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Recent packets" })).toBeNull();
+  cleanup();
+  await show("#packets?h=a1b2c3d4e5f60718", packetsDoc());
+  const detail = await screen.findByRole("region", { name: /^Direct message · / });
+  expect(document.activeElement).toContainElement(detail);
+});

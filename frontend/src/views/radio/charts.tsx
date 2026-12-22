@@ -3,6 +3,7 @@
 import { Fragment } from "react";
 import { compact, fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
+import { Reliability } from "@/design/charts/Reliability";
 import { TipRow, useTip } from "@/design/Tip";
 import { Chart, ChartEmpty, frame, useWidth } from "@/design/charts/frame";
 import { fitTicks, lin, niceTicks, textW } from "@/design/charts/scale";
@@ -12,7 +13,7 @@ type Fit = { ok?: boolean; mu: number; beta: number; xbar: number };
 export type LinkRow = [number, number, number, 0 | 1 | 2, number, number, number, number, number | null];
 
 const KIND = [() => tr("Observer-measured"), () => tr("Repeater-measured"), () => tr("Never decoded")];
-const KIND_INK = ["var(--s1)", "var(--s2)", "var(--ink-2)"];
+const KIND_INK = ["var(--s3)", "var(--s2)", "var(--ink-2)"];
 
 /** Mean SNR of every link against distance, with the fitted law, the naive fit and the decode threshold. */
 export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[]; model: Fit & { c: number; path_loss_exponent: number }; naive?: Fit | null; showSilent: boolean }) {
@@ -95,7 +96,7 @@ export function Histogram({ bins, marks, step = 0.5 }: { bins: [number, number][
       {niceTicks(0, max * 1.08, 4).map((t) => <text key={t} x={m.l - 6} y={Y(t) + 4} textAnchor="end">{compact(t)}</text>)}
       {niceTicks(x0, x1, 8).map((t) => <text key={t} x={X(t)} y={H - 8} textAnchor="middle">{fmt(t, 0) + " dB"}</text>)}
       {bins.map(([x, n]) => (
-        <rect key={x} x={X(x)} y={Y(n)} width={bw} height={m.t + ih - Y(n)} fill="var(--s1)"
+        <rect key={x} x={X(x)} y={Y(n)} width={bw} height={m.t + ih - Y(n)} fill="var(--data)"
           {...bind(() => <><b>{`SNR ${fmt(x, 1)} … ${fmt(x + step, 1)} dB`}</b><TipRow k={tr("Receptions")} v={compact(n)} /></>)} />
       ))}
       {marks.map((k, i) => (
@@ -113,43 +114,13 @@ type Bin = { bin: [number, number]; predicted: number; calibrated: number | null
 
 /** Fitted and calibrated packet probabilities against the observed reception, bin by bin. */
 export function Calibration({ items }: { items: Bin[] }) {
-  const [box, W] = useWidth();
-  const [tip, bind] = useTip();
-  const { H, m, iw, ih } = frame(W, 280, { l: 44, r: 16, t: 10, b: 30 });
-  const sz = Math.min(iw, ih);
-  const X = lin(0, 1, m.l, m.l + sz), Y = lin(0, 1, m.t + ih, m.t + ih - sz);
-  const ticks = [0, 0.25, 0.5, 0.75, 1];
   return (
     <>
-      <ul className="mb-2 flex gap-4 text-xs text-ink-2">
-        <li><i aria-hidden className="mr-1.5 inline-block size-2.5 bg-[var(--s2)] align-[-1px]" />{tr("Fitted")}</li>
-        <li><i aria-hidden className="mr-1.5 inline-block size-2.5 bg-[var(--s1)] align-[-1px]" />{tr("Calibrated")}</li>
-      </ul>
-      <Chart box={box} W={W} H={H} label={tr("Predicted against observed reception")} after={tip}>
-        <g className="grid">{ticks.map((t) => <Fragment key={t}><line x1={X(0)} x2={X(1)} y1={Y(t)} y2={Y(t)} /><line x1={X(t)} x2={X(t)} y1={Y(0)} y2={Y(1)} /></Fragment>)}</g>
-        {ticks.map((t) => <Fragment key={t}>
-          <text x={m.l - 6} y={Y(t) + 4} textAnchor="end">{pct(t)}</text>
-          <text x={X(t)} y={H - 10} textAnchor="middle">{pct(t)}</text>
-        </Fragment>)}
-        <line x1={X(0)} y1={Y(0)} x2={X(1)} y2={Y(1)} stroke="var(--ink-2)" strokeDasharray="4 3" />
-        <text x={X(0) + 4} y={Y(1) + 10}>{tr("Observed")}</text>
-        <text x={X(1)} y={Y(0) - 7} textAnchor="end">{tr("Predicted")}</text>
-        {items.map((c, i) => {
-          const content = () => <>
-            <b>{tr`Fitted ${pct(c.bin[0])}–${pct(c.bin[1])}`}</b>
-            <TipRow k={tr("Fitted")} v={pct(c.predicted, 1)} /><TipRow k={tr("Calibrated")} v={pct(c.calibrated, 1)} />
-            <TipRow k={tr("Observed")} v={pct(c.observed, 1)} /><TipRow k={tr("Attempts")} v={compact(c.attempts)} />
-          </>;
-          return (
-            <g key={i}>
-              {c.calibrated != null && <line x1={X(c.predicted)} x2={X(c.calibrated)} y1={Y(c.observed)} y2={Y(c.observed)} stroke="var(--axis)" />}
-              {([[c.predicted, "--s2"], [c.calibrated, "--s1"]] as const).map(([p, color]) => p == null ? null : (
-                <circle key={color} cx={X(p)} cy={Y(c.observed)} r={5} fill={`var(${color})`} stroke="var(--surface)" strokeWidth={1.5} {...bind(content)} />
-              ))}
-            </g>
-          );
-        })}
-      </Chart>
+      <Legend items={[[tr("Fitted"), "var(--s2)"], [tr("Calibrated"), "var(--s3)"]]} />
+      <Reliability dots={items.flatMap((c) => {
+        const tip = <TipRow k={tr("Attempts")} v={compact(c.attempts)} />, fitted = { predicted: c.predicted, observed: c.observed, color: "var(--s2)", tip };
+        return c.calibrated == null ? [fitted] : [{ ...fitted, predicted: c.calibrated, from: c.predicted, color: "var(--s3)" }, fitted];
+      })} />
     </>
   );
 }
@@ -166,3 +137,11 @@ export function Legend({ items, children }: { items: [string, string][]; childre
 
 /** A chart's caption: what it shows and how to read it. */
 export const Cap = ({ children }: { children: React.ReactNode }) => <p className="mb-2 max-w-[75ch] text-xs text-ink-2">{children}</p>;
+
+type Class = { calibrated?: number | null; observed: number; attempts: number };
+/** How far the calibrated chances are from what was received, over the packets that had one: nine attempts in ten
+ *  are between pairs out of reach, and being right about those says nothing. */
+export function calibrationError(classes: Class[] = []): { points: number; attempts: number } | null {
+  const kept = classes.filter((c) => c.calibrated != null && c.calibrated >= 0.05), attempts = kept.reduce((a, c) => a + c.attempts, 0);
+  return attempts ? { points: (100 * kept.reduce((a, c) => a + Math.abs(c.calibrated! - c.observed) * c.attempts, 0)) / attempts, attempts } : null;
+}
