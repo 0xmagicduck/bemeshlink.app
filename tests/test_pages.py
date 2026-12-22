@@ -113,6 +113,37 @@ class TestPages(PagesCase):
         self.assertIn("België", self.get("/toestand"))
         self.assertIn("Network status", self.get("/status"))
 
+    def test_the_followed_repeaters_add_up_everywhere(self):
+        rep = report()
+        rep["summary"].update(repeaters_followed=7, repeaters_followed_up=2, repeaters_rarely_heard=5)
+        rep["nodes"] += [node("e5" * 32, "Calme", status="uncertain", area="be-wlg", lat=50.6, lon=5.5), node("f6" * 32, "Tout juste", status="likely-down", area=None),
+                         node("a7" * 32, "Rare", measurable=False, status="down", outage_start=NOW - 9), node("b8" * 32, "Sud", lat=49.7, lon=5.8, area="be-wlx"),
+                         node("c9" * 32, "Parti", status="retired")]
+        rep["nodes"][0].update(lat=50.9, lon=4.7, silent_since=NOW - 500)
+        self.write(rep)
+        page = self.get("/statut")
+        figures = re.findall(r"<dt>.*?([^>]+)</dt><dd>([^<]+)</dd>", page)
+        self.assertEqual([value for _label, value in figures], ["2 / 7", "3", "2", "71 / 100"])
+        rows = re.findall(r'is-number">(\d+) / (\d+)</td><td class="is-number">(?:<b>)?(\d+)', page)
+        self.assertEqual([sum(int(row[k]) for row in rows) for k in range(3)], [2, 7, 3])      # those without a position have their row
+        self.assertIn("Sans position en Belgique", page)
+        self.assertIn("5 autres sont entendus trop rarement", page)
+        self.assertEqual(page.count('class="rl-pin'), 2)              # what is out or uncertain, and located
+        self.assertEqual(re.search('rl-dots" d="([^"]*)', page)[1].count("h0"), 1)                         # a dot for the one in service
+        listed = page.split('class="rl-list"')[1].split("</ul>")[0]
+        self.assertLess(listed.index("Tour"), listed.index("Clé"))    # the latest first, as on the home page
+        self.assertNotIn("Rare", listed)
+        self.assertNotIn("Cause inconnue", listed)
+
+    def test_an_outage_not_confirmed_or_not_measured_is_not_denied(self):
+        rep = report()
+        rep["nodes"][3].update(outage_start=None)
+        rep["incidents"]["items"].pop(2)
+        self.write(rep)
+        self.assertIn("Pas encore compté comme une panne", self.get("/relais/" + D))
+        self.assertNotIn("Pas encore compté", self.get("/relais/" + C))
+        self.assertNotIn("Aucune panne", self.get("/relais/" + C))    # down, and no history: the page says nothing of the past
+
     def test_states_look_as_on_the_dashboard(self):
         source = (Path(__file__).parents[1] / "frontend/src/lib/status.ts").read_text(encoding="utf-8")
         dashboard = {state: (colour, shape) for state, colour, shape in

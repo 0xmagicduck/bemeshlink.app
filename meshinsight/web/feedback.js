@@ -179,7 +179,7 @@
           item.hidden ? h("span", {class: "fb-flag"}, T("Hidden")) : null, when(state.sort === "active" ? item.updated : item.created))))));
     const empty = $("fb-empty");
     empty.hidden = rows.length > 0;
-    empty.textContent = !state.loaded ? T("Loading the posts…")
+    empty.textContent = !state.loaded ? state.failed || T("Loading the posts…")
       : asking ? T("Nothing like it yet. Post it: you will be the first.")
       : state.items.length ? T("Nothing at this stage.") : T("No post yet. Write the first one in the field above.");
     $("fb-propose").hidden = asking.length < TITLE_MIN;
@@ -187,7 +187,7 @@
     $("fb-stages").replaceChildren(...[...STAGES, "declined"].map((stage) =>
       h("button", {type: "button", class: "is-" + stage, "aria-pressed": String(state.stage === stage), disabled: !!asking,
                    onclick: () => { state.stage = state.stage === stage ? null : stage; renderList(); }},
-        h("b", null, String(pool.filter((item) => item.status === stage).length)), h("span", null, STAGE[stage]))));
+        h("b", null, state.loaded ? String(pool.filter((item) => item.status === stage).length) : "–"), h("span", null, STAGE[stage]))));
   }
 
   async function load() {
@@ -197,7 +197,9 @@
       state.owner = data.owner;
       state.loaded = Date.now();
     } catch (error) {
-      flash(error.message);
+      state.failed = error.message;
+      if (state.loaded) flash(error.message);
+      else setTimeout(load, 30000);       // nothing on the page yet: the list says why, and tries again
     }
     document.documentElement.toggleAttribute("data-owner", state.owner);
     $("fb-lock").hidden = !state.owner;

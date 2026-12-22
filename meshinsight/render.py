@@ -355,18 +355,20 @@ OG_LOCALES = {"fr": "fr_BE", "nl": "nl_BE", "en": "en_GB"}
 CURRENT = ' aria-current="page"'
 
 
-# A page opened from a chat, often on a phone, carries 8 KB of letters in place of 90: the titles only, in one weight and
-# width. Made from archivo.woff2 with fontTools: varLib.instancer wght=750 wdth=125, then pyftsubset (Latin-1, kern).
-TITLE_FACE = (
-    '@font-face{font-family:"Chirp Titles";font-weight:650 900;font-display:swap;src:url(data:font/woff2;base64,'
-    + base64.b64encode((WEB / "vendor" / "archivo-titles.woff2").read_bytes()).decode("ascii") + ') format("woff2")}'
-    ':root{--titles:"Chirp Titles"}')
+# A page opened from a chat, often on a phone, carries 33 KB of letters in place of 90: Latin-1, the titles in one weight and
+# width, the text in one width. Made from archivo.woff2 with fontTools: varLib.instancer wght=750 wdth=125 for the titles,
+# wght=400:750 wdth=100 for the text, then pyftsubset (kern, and tnum for the text).
+SMALL_FACES = "".join(
+    f'@font-face{{font-family:"{family}";font-weight:{weight};font-display:swap;src:url(data:font/woff2;base64,'
+    + base64.b64encode((WEB / "vendor" / name).read_bytes()).decode("ascii") + ') format("woff2")}'
+    for family, weight, name in (("Chirp Titles", "650 900", "archivo-titles.woff2"), ("Chirp", "400 750", "archivo-text.woff2"))
+) + ':root{--titles:"Chirp Titles"}'
 
 
 def _css(*names, font=True):
     """The tokens, the shell's stylesheet and the page's own."""
     css = "".join((WEB / f"{name}.css").read_text(encoding="utf-8") for name in ("page", *names))
-    return theme_css(font), css if font else TITLE_FACE + css
+    return theme_css(font), css if font else SMALL_FACES + css
 
 
 def language_links(lang, pages):

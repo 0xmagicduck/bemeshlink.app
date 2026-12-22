@@ -80,7 +80,7 @@ class TestWeek(unittest.TestCase):
 class TestPreview(unittest.TestCase):
     def test_a_png_any_reader_opens(self):
         blank = preview.draw([], "Nord", ("good", "circle"), "En service")
-        full = preview.draw([(50.85, 4.35, "critical", "cross", True)], "Tour \U0001f4e1 " + "W" * 200, ("critical", "cross"), "En panne", "67 % sur 7 jours",
+        full = preview.draw([(50.85, 4.35, "critical", "cross", True)], "Tour \U0001f4e1 " + "W" * 200, ("critical", "cross"), "En panne", "Disponible 67 % du temps sur 7 jours",
                             (50.85, 4.35))
         self.assertNotEqual(blank, full)
         self.assertEqual(full[:8], b"\x89PNG\r\n\x1a\n")

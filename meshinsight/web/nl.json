@@ -101,7 +101,7 @@
   "Estimated receiver noise above the thermal floor and assumed noise figure. ● marks observers in the region.": "Geschatte ontvangerruis boven de thermische vloer en de aangenomen ruisfactor. ● markeert observers in de regio.",
   "Every live regional repeater is captured by more than {0} observers.": "Elke actieve regionale repeater wordt opgevangen door meer dan {0} observers.",
   "Every packet is re-decoded and its hash recomputed; mismatches are rejected.": "Elk pakket wordt opnieuw gedecodeerd en zijn hash herberekend; afwijkingen worden geweigerd.",
-  "Every reception in the window. Nothing is logged below the decode threshold (truncation), and the estimate stops climbing in the low teens (saturation): above the purple line the model reads the signal from the RSSI and the receiver's noise floor instead.": "Elke ontvangst in het venster. Onder de decodeerdrempel wordt niets gelogd (truncatie), en de schatting stopt met stijgen rond de lage tienen (verzadiging): boven de paarse lijn leest het model het signaal af uit de RSSI en de ruisvloer van de ontvanger.",
+  "Every reception in the window. Nothing is logged below the decode threshold (truncation), and the estimate stops climbing in the low teens (saturation): above the purple line the model reads the signal from the RSSI and the receiver's noise floor instead.": "Elke ontvangst in het venster. Onder de decodeerdrempel wordt niets gelogd (truncatie), en de schatting stijgt niet verder dan iets boven 10 dB (verzadiging): boven de paarse lijn leest het model het signaal af uit de RSSI en de ruisvloer van de ontvanger.",
   "Explained variance": "Verklaarde variantie",
   "Filter by name or key prefix…": "Filter op naam of sleutelprefix…",
   "Filter repeaters": "Repeaters filteren",

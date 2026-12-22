@@ -39,7 +39,7 @@ fieldset { border: 0; min-width: 0; }
 .fb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .fb-tools select { flex: 1 1 13rem; padding-block: 4px; }
 .fb-seg { display: inline-flex; border: 1px solid var(--ring); border-radius: var(--radius); overflow: hidden; }
-.fb-seg button { min-height: 36px; padding: 4px 12px; border: 0; background: transparent; color: var(--ink-2);
+.fb-seg button { min-height: 42px; padding: 4px 12px; border: 0; background: transparent; color: var(--ink-2);
   font-weight: 650; cursor: pointer; }
 .fb-seg button + button { border-left: 1px solid var(--ring); }
 .fb-seg button[aria-pressed="true"] { background: var(--ink); color: var(--page); }
@@ -148,7 +148,7 @@ fieldset { border: 0; min-width: 0; }
 
 .fb-foot { margin-top: 28px; color: var(--ink-2); font-size: .86rem; }
 .fb-foot > * + * { margin-top: 12px; }
-.fb-foot summary { cursor: pointer; }
+.fb-foot summary { min-height: 40px; padding: 10px 0; cursor: pointer; }
 .fb-foot form { margin-top: 10px; }
 .fb-foot label { display: block; margin-bottom: 4px; }
 .fb-inline { display: flex; gap: 8px; max-width: 26rem; }

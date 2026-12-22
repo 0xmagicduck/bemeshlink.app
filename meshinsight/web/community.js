@@ -26,7 +26,7 @@ async function request(path, options = {}) {
   const response = await fetch(api + path, {cache: "no-store", ...options}).catch(() => {
     throw new Error("Pas de connexion au site.");
   });
-  const data = await response.json();
+  const data = await response.json().catch(() => { throw new Error("Le site ne répond pas. Réessayez dans un instant."); });     // a proxy's own page
   if (!response.ok) throw new Error(LANG === "fr" || data.error in messages ? data.error : "La demande a été refusée.");
   return data;
 }

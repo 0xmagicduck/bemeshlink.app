@@ -106,7 +106,9 @@ API, vie privée, installateur du T-Deck, idées et bugs, « Mon nœud », rép�
 | Étapes | `pg-steps` et `data-step` | Numérotées sur un rail ; l'étape en cours porte le jaune, celles qui sont faites une coche. |
 | Chiffres, tableaux, plis | `pg-figures`, `pg-table`, `pg-fold` | Les mêmes filets que le tableau de bord ; un chiffre inconnu est un tiret. |
 
-Les pages d'un répéteur et de l'état du réseau s'ouvrent depuis une conversation, souvent sur un téléphone : elles n'embarquent que les lettres des titres (8 Ko) et lisent le reste dans la police du système. Leur aperçu social est une image dessinée à la demande par `preview.py` (la carte, l'état, la phrase de la page) ; `scripts/build_preview.py` en refait le fond et les lettres après un changement de marque.
+Les pages d'un répéteur et de l'état du réseau s'ouvrent depuis une conversation, souvent sur un téléphone : elles n'embarquent que les lettres latines d'Archivo, une graisse pour les titres et 400 à 750 pour le texte (33 Ko au lieu de 90). Leur aperçu social est une image dessinée à la demande par `preview.py` (la carte, l'état, la phrase de la page) ; `scripts/build_preview.py` en refait le fond et les lettres après un changement de marque.
+
+`/statut` montre la carte avant les listes : un point calme pour un répéteur en service, sa forme pour ce qui est tombé ou incertain, le contour du pays à l'encre et les provinces en filets. La carte, les chiffres et la table des provinces comptent les mêmes répéteurs suivis que l'accueil, et leurs totaux tombent juste : en service, en panne, incertains. La page d'un répéteur le situe sur la même carte, posé sur le jaune.
 
 ## Mots
 

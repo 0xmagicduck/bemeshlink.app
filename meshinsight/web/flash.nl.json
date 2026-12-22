@@ -16,6 +16,7 @@
   "On Linux, your user may need access to serial ports (dialout or uucp group).": "Op Linux heeft je gebruiker misschien toegang nodig tot de seriële poorten (groep dialout of uucp).",
   "Log": "Logboek",
   "The page writes the image published on this site after checking its SHA-256. Updates installed later by the device itself are signed and checked on the T-Deck.": "De pagina schrijft het bestand dat op deze site staat, na controle van zijn SHA-256. Updates die het toestel later zelf installeert, zijn ondertekend en worden op de T-Deck gecontroleerd.",
+  "The version could not be read. Check your connection, then reload the page.": "De versie kon niet gelezen worden. Controleer je verbinding en herlaad de pagina.",
   "No firmware is published yet.": "Er is nog geen firmware gepubliceerd.",
   "published": "gepubliceerd op",
   "This version has no installation image: install it from a computer with PlatformIO, or wait for the next release.": "Deze versie heeft geen installatiebestand: installeer ze vanaf een computer met PlatformIO, of wacht op de volgende versie.",
