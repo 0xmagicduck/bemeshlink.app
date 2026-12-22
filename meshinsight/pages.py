@@ -4,6 +4,7 @@ network, an SVG badge, and an Atom feed of the outages.
     /relais/<key>  /repeater/<key>  /relay/<key>     a repeater, in French, Dutch or English
     /statut        /toestand        /status          the network
     /badge/<key>.svg?lang=nl                         a badge for a README or a website
+    /badge/<key>.png  /badge/network.png             the picture a chat shows for a link (preview.py)
     /api/v1/incidents.atom?area=be-vbr&lang=fr       the outages worth a notice, national or per area
 
 ``<key>`` is a public key or its first 8 characters or more, when only one repeater starts that way. The
@@ -23,12 +24,14 @@ from . import history as HI
 from .api import INCIDENTS_FEED as FEED
 from .api import APIError
 from .belgium import DOMAIN, REGIONS, leaves
-from .render import CURRENT, WEB, icon_uri, legal_footer, theme_css
+from .render import HOMES as HOME
+from .render import _css, head_links
+from .render import page as in_shell
 
 RELAY = {"fr": "/relais", "nl": "/repeater", "en": "/relay"}
 STATUS = {"fr": "/statut", "nl": "/toestand", "en": "/status"}
-HOME = {"fr": "/", "nl": "/nl", "en": "/en"}
 BADGE = "/badge"
+NETWORK = "network.png"       # /badge/network.png: the social preview of every page that is not about one repeater
 KEY = re.compile(r"[0-9a-f]{8,64}")
 CONTROL = re.compile("[^\t\n\r\x20-퟿-�\U00010000-\U0010ffff]")
 FEED_ENTRIES = 50
@@ -41,9 +44,9 @@ ATOM = "http://www.w3.org/2005/Atom"
 STATES = {        # status -> (colour, shape: the dashboard's own, frontend/src/lib/status.ts), then the words
     "up": ("good", "circle", {"fr": "En service", "nl": "In dienst", "en": "In service"}),
     "uncertain": ("warning", "diamond", {"fr": "Plus calme que d'habitude", "nl": "Stiller dan gewoonlijk", "en": "Quieter than usual"}),
-    "likely-down": ("serious", "tri", {"fr": "Probablement en panne", "nl": "Waarschijnlijk uitgevallen", "en": "Probably down"}),
+    "likely-down": ("serious", "tri", {"fr": "Panne probable", "nl": "Waarschijnlijk uitgevallen", "en": "Likely down"}),
     "down": ("critical", "cross", {"fr": "En panne", "nl": "Uitgevallen", "en": "Down"}),
-    "idle": ("idle", "ring", {"fr": "Annonces seules", "nl": "Alleen aankondigingen", "en": "Adverts only"}),
+    "idle": ("idle", "ring", {"fr": "Annonce seule", "nl": "Alleen adverts", "en": "Advert only"}),
     "retired": ("retired", "small", {"fr": "Plus entendu", "nl": "Niet meer gehoord", "en": "No longer heard"}),
 }
 SHAPES = {"circle": '<circle cx="8" cy="8" r="5.2" fill="currentColor"/>',
@@ -99,40 +102,46 @@ CHECKS = {
                             "en": "Check its power and antenna, then restart it."},
 }
 T = {
-    "fr": {"relay": "Répéteur MeshCore", "network": "État du réseau", "silent": "Silencieux depuis {}", "heard": "Dernier signe de vie : {}",
+    "fr": {"week": "Les 7 derniers jours", "avail": "Disponible {} du temps.", "w0": "Aucune panne de plus de 30 minutes.", "w1": "Une panne, de {}.", "wn": "{} pannes, la plus longue de {}.",
+           "wopen": "Elle dure encore.", "wlast": "La dernière dure encore.", "unknown": "Pas de mesure", "hours": "{} h", "for": "soit {}",
+           "relay": "Répéteur MeshCore", "network": "État du réseau", "silent": "Silencieux depuis {}", "heard": "Dernier signe de vie : {}",
            "days7": "Disponible sur 7 jours", "days30": "Disponible sur 30 jours", "relays": "Relais vus en 24 h", "rare": "Entendu trop rarement pour mesurer ses pannes.",
-           "history": "Les 30 derniers jours", "ago30": "il y a 30 jours", "today": "aujourd'hui", "bar": "{} : {}", "nodata": "pas assez de mesures",
+           "history": "Les 30 derniers jours", "measured": "Mesuré {} jours sur {}.", "ago30": "il y a 30 jours", "today": "aujourd'hui", "bar": "{} : {}", "nodata": "pas assez de mesures",
            "outages": "Dernières pannes", "none": "Aucune panne de plus de 30 minutes en 30 jours.", "began": "Silencieux depuis", "ended": "Entendu à nouveau", "length": "Durée", "open": "en cours",
            "why": "Que s'est-il passé ?", "cut": "Sans lui, {} répéteurs n'ont plus de chemin connu vers le réseau.", "cut1": "Sans lui, un répéteur n'a plus de chemin connu vers le réseau.",
            "sheet": "Ouvrir la fiche complète", "map": "Ouvrir la carte du réseau", "badge": "Afficher son état sur votre site", "feed": "Flux Atom des pannes",
            "note": "Calculé le {} à partir des paquets que les observateurs ont entendus. Un répéteur que personne n'écoute paraît silencieux.",
            "share7": "{} sur 7 jours", "followed": "Répéteurs suivis en service", "openn": "En panne ou silencieux", "now": "État du jour", "provinces": "Par province", "province": "Province", "up": "En service", "outs": "En panne",
            "openlist": "Pannes en cours", "opennone": "Aucun répéteur suivi n'est en panne.", "back": "Entendu à nouveau {}, après {} de silence.",
-           "feedtitle": "Pannes du réseau MeshCore · {}", "e_open": "{} : silencieux depuis {}", "e_end": "{} : de retour après {} de silence", "together": "{} répéteurs se sont tus dans la même heure · {}",
+           "asof": "Situation du {}.", "feedtitle": "Pannes du réseau MeshCore · {}", "e_open": "{} : silencieux depuis {}", "e_end": "{} : de retour après {} de silence", "together": "{} répéteurs se sont tus dans la même heure · {}",
            "togethertext": "{} se sont tus entre {} et {}. Un tel groupe arrive rarement par hasard : cherchez ce qu'ils ont en commun, comme l'alimentation ou un observateur.",
            "more": "Et {} de plus sur le tableau de bord."},
-    "nl": {"relay": "MeshCore-repeater", "network": "Toestand van het netwerk", "silent": "Stil sinds {}", "heard": "Laatste teken van leven: {}",
+    "nl": {"week": "De laatste 7 dagen", "avail": "{} van de tijd beschikbaar.", "w0": "Geen storing van meer dan 30 minuten.", "w1": "Eén storing, van {}.", "wn": "{} storingen, de langste van {}.",
+           "wopen": "Ze duurt nog voort.", "wlast": "De laatste duurt nog voort.", "unknown": "Geen meting", "hours": "{} u", "for": "al {}",
+           "relay": "MeshCore-repeater", "network": "Toestand van het netwerk", "silent": "Stil sinds {}", "heard": "Laatste teken van leven: {}",
            "days7": "Beschikbaar over 7 dagen", "days30": "Beschikbaar over 30 dagen", "relays": "Doorgestuurd in 24 u", "rare": "Te zelden gehoord om zijn storingen te meten.",
-           "history": "De laatste 30 dagen", "ago30": "30 dagen geleden", "today": "vandaag", "bar": "{}: {}", "nodata": "te weinig metingen",
+           "history": "De laatste 30 dagen", "measured": "Gemeten op {} van de {} dagen.", "ago30": "30 dagen geleden", "today": "vandaag", "bar": "{}: {}", "nodata": "te weinig metingen",
            "outages": "Laatste storingen", "none": "Geen storing van meer dan 30 minuten in 30 dagen.", "began": "Stil sinds", "ended": "Opnieuw gehoord", "length": "Duur", "open": "bezig",
            "why": "Wat is er gebeurd?", "cut": "Zonder hem hebben {} repeaters geen bekend pad naar het netwerk meer.", "cut1": "Zonder hem heeft één repeater geen bekend pad naar het netwerk meer.",
            "sheet": "De volledige fiche openen", "map": "De netwerkkaart openen", "badge": "Zijn toestand op je site tonen", "feed": "Atom-feed van de storingen",
            "note": "Berekend op {} uit de pakketten die de observers hoorden. Een repeater waar niemand naar luistert, lijkt stil.",
            "share7": "{} over 7 dagen", "followed": "Gevolgde repeaters in dienst", "openn": "Uitgevallen of stil", "now": "Toestand vandaag", "provinces": "Per provincie", "province": "Provincie", "up": "In dienst", "outs": "Uitgevallen",
            "openlist": "Lopende storingen", "opennone": "Geen enkele gevolgde repeater is uitgevallen.", "back": "Opnieuw gehoord {}, na {} stilte.",
-           "feedtitle": "Storingen in het MeshCore-netwerk · {}", "e_open": "{}: stil sinds {}", "e_end": "{}: terug na {} stilte", "together": "{} repeaters vielen binnen hetzelfde uur stil · {}",
+           "asof": "Toestand op {}.", "feedtitle": "Storingen in het MeshCore-netwerk · {}", "e_open": "{}: stil sinds {}", "e_end": "{}: terug na {} stilte", "together": "{} repeaters vielen binnen hetzelfde uur stil · {}",
            "togethertext": "{} vielen stil tussen {} en {}. Zo'n groep is zelden toeval: zoek wat ze gemeen hebben, zoals de voeding of een observer.",
            "more": "En nog {} op het dashboard."},
-    "en": {"relay": "MeshCore repeater", "network": "Network status", "silent": "Silent since {}", "heard": "Last sign of life: {}",
+    "en": {"week": "The last 7 days", "avail": "Available {} of the time.", "w0": "No outage of more than 30 minutes.", "w1": "One outage, of {}.", "wn": "{} outages, the longest of {}.",
+           "wopen": "It is not over.", "wlast": "The latest is not over.", "unknown": "Not measured", "hours": "{} h", "for": "for {}",
+           "relay": "MeshCore repeater", "network": "Network status", "silent": "Silent since {}", "heard": "Last sign of life: {}",
            "days7": "Available over 7 days", "days30": "Available over 30 days", "relays": "Relays seen in 24 h", "rare": "Heard too rarely to measure its outages.",
-           "history": "The last 30 days", "ago30": "30 days ago", "today": "today", "bar": "{}: {}", "nodata": "not enough measurements",
+           "history": "The last 30 days", "measured": "Measured on {} of {} days.", "ago30": "30 days ago", "today": "today", "bar": "{}: {}", "nodata": "not enough measurements",
            "outages": "Latest outages", "none": "No outage of more than 30 minutes in 30 days.", "began": "Silent since", "ended": "Heard again", "length": "Length", "open": "still out",
            "why": "What happened?", "cut": "Without it, {} repeaters have no known path to the network left.", "cut1": "Without it, one repeater has no known path to the network left.",
            "sheet": "Open the full sheet", "map": "Open the network map", "badge": "Show its state on your site", "feed": "Atom feed of outages",
            "note": "Computed on {} from the packets the observers heard. A repeater nobody listens to looks silent.",
            "share7": "{} over 7 days", "followed": "Followed repeaters in service", "openn": "Down or silent", "now": "State today", "provinces": "By province", "province": "Province", "up": "In service", "outs": "Down",
            "openlist": "Outages under way", "opennone": "No followed repeater is down.", "back": "Heard again {}, after {} of silence.",
-           "feedtitle": "MeshCore network outages · {}", "e_open": "{}: silent since {}", "e_end": "{}: back after {} of silence", "together": "{} repeaters went silent within the same hour · {}",
+           "asof": "As of {}.", "feedtitle": "MeshCore network outages · {}", "e_open": "{}: silent since {}", "e_end": "{}: back after {} of silence", "together": "{} repeaters went silent within the same hour · {}",
            "togethertext": "{} went silent between {} and {}. Chance rarely makes such a group: look for what they share, such as a power supply or an observer.",
            "more": "And {} more on the dashboard."},
 }
@@ -221,11 +230,12 @@ class Pages:
         report, target = self.snapshot.read(), None
         head, _, name = path[1:].partition("/")
         if path != FEED and "/" + head in (BADGE, *RELAY.values()):
-            if "/" + head == BADGE and not name.endswith(".svg"):
+            if "/" + head == BADGE and not name.endswith((".svg", ".png")):
                 raise APIError(404, "Unknown endpoint")
-            target = self.find(report, name.removesuffix(".svg") if "/" + head == BADGE else name)
+            if path != f"{BADGE}/{NETWORK}":
+                target = self.find(report, name[:-4] if "/" + head == BADGE else name)
         # one copy per repeater, whatever the length and case of the key asked for: nobody can fill the cache with aliases
-        key = ("/" + head, target["pk"], params.get("lang", "fr")) if target else (path, *sorted(params.items()))
+        key = ("/" + head, name[-4:] == ".png", target["pk"], params.get("lang", "fr")) if target else (path, *sorted(params.items()))
         with self._lock:
             if self._of is not report:
                 self._of, self._cache = report, {}
@@ -241,6 +251,8 @@ class Pages:
         page = "text/html; charset=utf-8"
         if path == FEED:
             return self.feed(report, params.get("area"), params.get("lang", "fr")), "application/atom+xml; charset=utf-8"
+        if path.startswith(BADGE + "/") and path.endswith(".png"):
+            return self.picture(report, target, params.get("lang", "fr")), "image/png"
         if target is None:
             return self.status(report, next(lang for lang, route in STATUS.items() if path == route)), page
         if path.startswith(BADGE + "/"):
@@ -264,31 +276,12 @@ class Pages:
     def tz(self, report):
         return HI.zone((report.get("uptime") or {}).get("tz") or HI.TZ)
 
-    def _shell(self, lang, title, description, body, routes, feed, extra=""):
-        """The page, in the shell of the privacy page; ``routes``: {language: path of this page}."""
-        address = self.origin + routes[lang]
-        links = (f'<link rel="canonical" href="{address}">'
-                 + "".join(f'<link rel="alternate" hreflang="{code}" href="{self.origin}{path}">' for code, path in routes.items())
-                 + f'<link rel="alternate" type="application/atom+xml" title="{esc(T[lang]["feed"])}" href="{html.escape(feed)}">'
-                 + f'<meta name="description" content="{esc(description)}">'
-                 + "".join(f'<meta property="og:{key}" content="{esc(value)}">' for key, value in (
-                     ("type", "website"), ("site_name", self.brand), ("title", title), ("description", description), ("url", address),
-                     ("image", f"{self.origin}/app-512.png"), ("locale", {"fr": "fr_BE", "nl": "nl_BE", "en": "en_GB"}[lang])))
-                 + '<meta name="twitter:card" content="summary">' + extra)
-        assets = {
-            "__LANG__": lang, "__TITLE__": esc(f"{title} · {self.brand}"), "__LINKS__": links, "__BRAND__": esc(self.brand),
-            "__ICON__": icon_uri(), "__DASHBOARD__": HOME[lang],
-            "__LANGUAGES__": "".join(f'<a href="{path}" hreflang="{code}" lang="{code}"{CURRENT if code == lang else ""}>{code.upper()}</a>'
-                                     for code, path in routes.items()),
-            "__THEME_CSS__": theme_css(font=False),       # 100 KB lighter: a page opened from a chat, often on a phone
-            "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-            "__CSS__": (WEB / "privacy.css").read_text(encoding="utf-8") + (WEB / "relay.css").read_text(encoding="utf-8"),
-            "__CONTENT__": f'<div class="rl-main">{body}</div>',
-            # the pages sit one level down: the shared footer's links are relative to the root
-            "__LEGAL__": legal_footer(lang).replace('href="', 'href="/'),
-        }
-        template = (WEB / "privacy.html").read_text(encoding="utf-8")
-        return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template).encode("utf-8")
+    def _shell(self, lang, title, description, body, routes, feed, extra="", picture=NETWORK):
+        """The page, in the shell of the pages beside the dashboard; ``routes``: {language: path of this page}."""
+        links = (head_links(lang, routes, title, description, self.brand, self.origin, f"{BADGE}/{picture}?lang={lang}")
+                 + f'<link rel="alternate" type="application/atom+xml" title="{esc(T[lang]["feed"])}" href="{html.escape(feed)}">' + extra)
+        return in_shell(lang, text(f"{title} · {self.brand}"), f'<main class="pg-main rl-main" id="content">{body}</main>', links=links, pages=routes,
+                        css=_css("relay", font=False), brand=self.brand, home=HOME[lang], root="/").encode("utf-8")
 
     def _why(self, item, lang, opened=True) -> str:
         t, cut = T[lang], item["impact"].get("n_cut", 0)
@@ -309,31 +302,81 @@ class Pages:
         described = [words, *([t["silent"].format(when(last, lang, tz))] if failing and last else []),
                      *([t["share7"].format(percent(up7, lang))] if up7 is not None and n.get("measurable") else [])]
         area = area_name(n.get("area"), lang)
-        body = [f'<h1 class="page-title">{esc(n["name"])}</h1><p class="pv-date">{t["relay"]}{" · " + esc(area) if area else ""}</p>'
-                f'<p class="rl-state">{mark(n["status"])}{words}</p>']
-        if last:
-            body.append(f'<p>{t["silent" if failing else "heard"].format(self._time(last, lang, tz))}</p>')
         item = next((x for x in (report.get("incidents") or {}).get("items", ()) if x["pk"] == pk and x["end"] is None), None)
-        if item:
-            body.append(f'<h2>{t["why"]}</h2><p>{esc(self._why(item, lang))}</p>')
-        body.append(f'<dl class="rl-figures"><div><dt>{t["days7"]}</dt><dd>{percent(up7, lang)}</dd></div>'
+        since = f', {t["for"].format(lasted(now - last, lang))}' if failing and last else ""
+        body = [f'<p class="rl-kind">{t["relay"]}{" · " + esc(area) if area else ""}</p><h1 class="page-title">{esc(n["name"])}</h1>'
+                f'<section class="rl-now"><p class="rl-state">{mark(n["status"])}{words}</p>'
+                + (f'<p>{t["silent" if failing else "heard"].format(self._time(last, lang, tz))}{since}</p>' if last else "")
+                + (f'<h2 class="rl-why">{t["why"]}</h2><p>{esc(self._why(item, lang))}</p>' if item else "")
+                + f'<p class="pg-actions"><a class="pg-btn is-primary" href="{HOME[lang]}#node={pk}">{t["sheet"]}</a></p></section>']
+        if any(letter != "." for letter in kept.get("hours") or ""):
+            body.append(f'<h2>{t["week"]}</h2><p>{self._week(kept, n, now, lang)}</p>{self._hours(kept["hours"], now, lang, tz)}')
+        body.append(f'<dl class="pg-figures"><div><dt>{t["days7"]}</dt><dd>{percent(up7, lang)}</dd></div>'
                     f'<div><dt>{t["days30"]}</dt><dd>{percent(up30, lang)}</dd></div>'
-                    f'<div><dt>{t["relays"]}</dt><dd>{number(n.get("relays_24h") or 0, lang)}</dd></div></dl>')
+                    f'<div><dt>{t["relays"]}</dt><dd>{number(n["relays_24h"], lang) if n.get("relays_24h") is not None else "—"}</dd></div></dl>')
         if not n.get("measurable", True):
-            body.append(f'<p class="rl-note">{t["rare"]}</p>')
+            body.append(f'<p class="pg-help">{t["rare"]}</p>')
         if days := kept.get("days"):
-            body.append(f'<h2>{t["history"]}</h2>{self._bars(days, now, lang, tz)}'
+            known = sum(share is not None for share in days)
+            partial = f'<p>{t["measured"].format(known, len(days))}</p>' if 0 < known < len(days) else ""
+            body.append(f'<h2>{t["history"]}</h2>{partial}{self._bars(days, now, lang, tz)}'
                         f'<p class="rl-scale"><span>{t["ago30"]}</span><span>{t["today"]}</span></p>')
         body.append(f'<h2>{t["outages"]}</h2>{self._outages(kept.get("incidents") or [], n, now, lang, tz)}')
-        body.append(f'<p><a class="rl-go" href="{HOME[lang]}#node={pk}">{t["sheet"]}</a></p>')
         page, image = f"{self.origin}{RELAY[lang]}/{pk}", f"{self.origin}{BADGE}/{pk}.svg" + ("" if lang == "fr" else f"?lang={lang}")
         code = f'<a href="{page}"><img src="{image}" alt="{esc(n["name"])}"></a>'
-        body.append(f'<details><summary>{t["badge"]}</summary><p><img src="{BADGE}/{pk}.svg?lang={lang}" alt="{esc(n["name"])}: {words}"></p>'
+        body.append(f'<details class="pg-fold rl-badge"><summary>{t["badge"]}</summary><p><img src="{BADGE}/{pk}.svg?lang={lang}" alt="{esc(n["name"])}: {words}"></p>'
                     f'<pre>{html.escape(code)}</pre></details>')
-        body.append(f'<p class="rl-note">{t["note"].format(self._time(now, lang, tz))}</p>')
+        body.append(f'<p class="pg-help">{t["note"].format(self._time(now, lang, tz))}</p>')
         feed = self._feed_url(n.get("area"), lang)
         return self._shell(lang, text(n["name"]), " · ".join(described), "".join(body), {code: f"{RELAY[code]}/{pk}" for code in RELAY}, feed,
-                           '<meta name="robots" content="noindex">')
+                           '<meta name="robots" content="noindex">', f"{pk}.png")
+
+    @staticmethod
+    def _week(kept, n, now, lang) -> str:
+        """The seven days in one or two plain sentences."""
+        t, up7 = T[lang], kept.get("up7")
+        said = [t["avail"].format(percent(up7, lang))] if up7 is not None else []
+        if not n.get("measurable", True):
+            return " ".join([*said, t["rare"]])
+        week = [i for i in kept.get("incidents") or [] if (i["end"] or now) > now - 7 * 86400 and (i["end"] is not None or n.get("outage_start") is not None)]
+        lengths = [(i["end"] or now) - (i.get("last") or i["start"]) for i in week]
+        if not week:
+            said.append(t["w0"])
+        else:
+            longest = lasted(max(lengths), lang)
+            said.append(t["w1"].format(longest) if len(week) == 1 else t["wn"].format(len(week), longest))
+            if week[-1]["end"] is None:
+                said.append(t["wopen" if len(week) == 1 else "wlast"])
+        return " ".join(said)
+
+    @staticmethod
+    def _hours(hours, now, lang, tz) -> str:
+        """Seven days hour by hour, a row a day as on the dashboard: the lower and the redder, the worse; a gap where nothing was measured."""
+        t, names, rows = T[lang], {letter: status for status, letter in HI.CODES.items()}, {}
+        first = int(now // 3600) - len(hours) + 1
+        for k, letter in enumerate(hours):
+            at = dt.datetime.fromtimestamp((first + k) * 3600, tz)
+            # shortcut: on the night clocks go back two hours share a column and the later one covers the other
+            rows.setdefault(at.date(), ["."] * 24)[at.hour] = letter
+        out = []
+        for day, cells in list(rows.items())[-7:]:
+            bars, counts, start = [], {}, 0
+            for hour in range(1, 25):
+                if hour < 24 and cells[hour] == cells[start]:
+                    continue
+                if status := names.get(cells[start]):
+                    counts[status] = counts.get(status, 0) + hour - start
+                    height = {"up": 20, "uncertain": 15, "likely-down": 10, "down": 6}.get(status, 3)
+                    bars.append(f'<path class="rl-{STATES[status][0]}" d="M{start} {20 - height}H{hour}V20H{start}Z"/>')
+                start = hour
+            name = f"{WEEKDAYS[lang].split()[day.weekday()]} {day.day}"
+            label = t["bar"].format(name, ", ".join(f'{STATES[k][2][lang]} {t["hours"].format(v)}' for k, v in counts.items()) or t["unknown"])
+            out.append(f'<li><span aria-hidden="true">{name}</span><svg viewBox="0 0 24 20" preserveAspectRatio="none" role="img" aria-label="{label}">'
+                       f'<title>{label}</title>{"".join(bars)}</svg></li>')
+        seen = [status for status, letter in HI.CODES.items() if letter in hours]
+        legend = "".join(f'<li>{mark(status)}{STATES[status][2][lang]}</li>' for status in seen)
+        return (f'<ol class="rl-hours">{"".join(out)}</ol><p class="rl-clock" aria-hidden="true"><span>0 {t["hours"].format("").strip()}</span><span>6</span><span>12</span><span>18</span><span>24</span></p>'
+                f'<ul class="rl-legend">{legend}</ul>')
 
     @staticmethod
     def _bars(days, now, lang, tz) -> str:
@@ -357,7 +400,7 @@ class Pages:
                         f'<td class="is-number">{lasted((now if opened else i["end"]) - began, lang)}</td></tr>')
         if not rows:
             return f'<p>{t["none"]}</p>'
-        return (f'<div class="rl-scroll"><table class="rl-table"><thead><tr><th scope="col">{t["began"]}</th><th scope="col">{t["ended"]}</th>'
+        return (f'<div class="pg-scroll"><table class="pg-table"><thead><tr><th scope="col">{t["began"]}</th><th scope="col">{t["ended"]}</th>'
                 f'<th scope="col" class="is-number">{t["length"]}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
     # --------------------------------------------------------------- the network
@@ -375,26 +418,48 @@ class Pages:
         place = region.get("name_" + lang) or region["name"]
         rows = "".join(f'<tr><td>{esc(a["name" if lang == "en" else "name_" + lang])}</td><td class="is-number">{a["up"]} / {a["in_service"]}</td></tr>'
                        for code, a in (report.get("areas") or {}).items() if len(leaves(code)) == 1 and a["in_service"])
-        body = [f'<h1 class="page-title">{t["network"]}</h1><p class="pv-date">MeshCore · {esc(place)}</p><p class="rl-state">{mark(state)}{words}</p>',
-                f'<dl class="rl-figures"><div><dt>{t["followed"]}</dt><dd>{followed}</dd></div><div><dt>{t["openn"]}</dt><dd>{"—" if sec is None else len(opened)}</dd></div>'
+        body = [f'<p class="rl-kind">MeshCore · {esc(place)}</p><h1 class="page-title">{t["network"]}</h1>'
+                f'<section class="rl-now"><p class="rl-state">{mark(state)}{words}</p><p>{t["asof"].format(self._time(now, lang, tz))}</p>'
+                f'<p class="pg-actions"><a class="pg-btn is-primary" href="{HOME[lang]}">{t["map"]}</a></p></section>',
+                f'<dl class="pg-figures"><div><dt>{t["followed"]}</dt><dd>{followed}</dd></div><div><dt>{t["openn"]}</dt><dd>{"—" if sec is None else len(opened)}</dd></div>'
                 f'<div><dt>{t["now"]}</dt><dd>{"—" if score is None else f"{round(score)} / 100"}</dd></div></dl>',
                 *([f'<h2>{t["openlist"]}</h2>'] if sec is not None else [])]
+        # an unknown cause is worth saying on the repeater's own page, not on every line of a list
+        listed = lambda x: esc(self._why(x, lang, False)) if x["cause"]["code"] != "unknown" or x["impact"].get("n_cut") else ""
         if opened:
-            body.append("<ul>" + "".join(
-                f'<li><a href="{RELAY[lang]}/{x["pk"]}">{esc(nodes[x["pk"]]["name"])}</a>{" · " + esc(where) if (where := area_name(x["area"], lang)) else ""}<br>'
-                f'{t["silent"].format(self._time(x["last"] or x["start"], lang, tz))}. {esc(self._why(x, lang, False))}</li>' for x in opened[:LISTED]) + "</ul>")
+            body.append('<ul class="rl-list">' + "".join(
+                f'<li>{mark(nodes[x["pk"]]["status"])}<div><a href="{RELAY[lang]}/{x["pk"]}">{esc(nodes[x["pk"]]["name"])}</a>{" · " + esc(where) if (where := area_name(x["area"], lang)) else ""}<br>'
+                f'{t["silent"].format(self._time(x["last"] or x["start"], lang, tz))}. {listed(x)}</div></li>' for x in opened[:LISTED]) + "</ul>")
             if len(opened) > LISTED:
-                body.append(f'<p>{t["more"].format(len(opened) - LISTED)}</p>')
+                body.append(f'<p><a href="{HOME[lang]}#incidents">{t["more"].format(len(opened) - LISTED)}</a></p>')
         elif sec is not None:
             body.append(f'<p>{t["opennone"]}</p>')
         if rows:
-            body.append(f'<h2>{t["provinces"]}</h2><table class="rl-table"><thead><tr><th scope="col">{t["province"]}</th>'
+            body.append(f'<h2>{t["provinces"]}</h2><table class="pg-table"><thead><tr><th scope="col">{t["province"]}</th>'
                         f'<th scope="col" class="is-number">{t["up"]}</th></tr></thead><tbody>{rows}</tbody></table>')
         feed = self._feed_url(None, lang)
-        body.append(f'<p><a class="rl-go" href="{HOME[lang]}">{t["map"]}</a></p><p><a href="{html.escape(feed)}">{t["feed"]}</a></p>'
-                    f'<p class="rl-note">{t["note"].format(self._time(now, lang, tz))}</p>')
+        body.append(f'<p class="rl-feed"><a href="{html.escape(feed)}">{t["feed"]}</a></p>'
+                    f'<p class="pg-help">{t["note"].format(self._time(now, lang, tz))}</p>')
         described = f'{words} · {t["followed"]} : {followed}' if lang == "fr" else f'{words} · {t["followed"]}: {followed}'
         return self._shell(lang, f'{t["network"]} · {place}', described, "".join(body), STATUS, feed)
+
+    # --------------------------------------------------------- the social preview
+    @staticmethod
+    def picture(report, n, lang) -> bytes:
+        """The network, or one repeater on it: only what the page itself says."""
+        from .preview import draw
+        t, s = T[lang], report["summary"]
+        located = [x for x in report["nodes"] if x.get("region") and x.get("lat") is not None and x.get("lon") is not None and x["status"] in ("up", "uncertain", "likely-down", "down")]
+        dots = [(x["lat"], x["lon"], *STATES[x["status"]][:2], x["status"] in HI.UNAVAILABLE) for x in located]
+        if n is None:
+            colour, shape, _words = STATES[LEVELS[s["level"]][0]]
+            up, all_ = s.get("repeaters_followed_up", s.get("repeaters_up")), s.get("repeaters_followed", s.get("repeaters_in_service"))
+            return draw(dots, t["network"], (colour, shape), LEVELS[s["level"]][1][lang],
+                        f'{number(up, lang)} / {number(all_, lang)} {t["followed"][0].lower()}{t["followed"][1:]}')
+        colour, shape, words = STATES[n["status"]]
+        up7 = n.get("up7") if n.get("measurable") else None
+        return draw(dots, n["name"], (colour, shape), words[lang], t["share7"].format(percent(up7, lang)) if up7 is not None else "",
+                    (n["lat"], n["lon"]) if n.get("lat") is not None and n.get("lon") is not None else None)
 
     # ----------------------------------------------------------------- the badge
     def badge(self, n, lang) -> bytes:

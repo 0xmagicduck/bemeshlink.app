@@ -3,9 +3,10 @@
 // the page can be reloaded or kept for later without storing anything.
 (() => {
   const T = (s) => NODE_MESSAGES[s] || s;
+  const LOCALE = PAGE_LANG === "en" ? "en-GB" : PAGE_LANG + "-BE";
   const API = "/api/v1/privacy/requests";
   const $ = (id) => document.getElementById(id);
-  const when = (ts) => new Date(ts * 1000).toLocaleString(NODE_LANG + "-BE", { dateStyle: "long", timeStyle: "short" });
+  const when = (ts) => new Date(ts * 1000).toLocaleString(LOCALE, { dateStyle: "long", timeStyle: "short" });
   const ERRORS = {
     400: "This is not a full public key: 64 characters, from 0 to 9 and a to f.",
     429: "Too many requests from your connection. Try again in a minute.",
@@ -17,7 +18,20 @@
   };
   let timer = 0;
 
-  const show = (id) => { for (const part of ["nd-form", "nd-proof", "nd-done"]) $(part).hidden = part !== id; };
+  // where the owner stands: a step before `now` is done, the ones after wait
+  function steps(now) {
+    [...$("nd-steps").children].forEach((step, i) => {
+      step.dataset.step = i + 1 < now ? "done" : i + 1 === now ? "now" : "";
+      if (i + 1 === now) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
+    });
+  }
+
+  function say(kind, text) {
+    $("nd-state").dataset.kind = kind;
+    if ($("nd-state").textContent !== text) $("nd-state").textContent = text;     // not read out again at every check
+  }
+
+  const show = (id) => { for (const part of ["nd-form", "nd-proof"]) $(part).hidden = part !== id; };
   const current = () => /^#([0-9a-f]{16})\.([\w-]{43})$/.exec(location.hash);
 
   async function call(path, token, body) {
@@ -56,28 +70,40 @@
         $("nd-error").textContent = T("This request has expired or was replaced. Ask for a new code.");
         return;
       }
-      $("nd-state").textContent = failure(error);
+      if ($("nd-proof").hidden) $("nd-error").textContent = failure(error);       // opened from a kept address
+      else say("error", failure(error));
       timer = setTimeout(watch, 30000);
       return;
     }
+    const late = r.state === "open" && r.expires * 1000 < Date.now(), wasOpen = !$("nd-proof").hidden;
+    $("nd-proof").toggleAttribute("data-open", r.state === "open" && !late);
+    $("nd-steps").hidden = late;       // a code that works no more is not shown
+    $("nd-again").classList.toggle("is-primary", late);
+    $("nd-again").textContent = T(late ? "Ask for a new code" : "Make another request");
+    $("nd-error").textContent = "";
+    $("nd-what").textContent = T(ASKED[r.action]);
+    $("nd-ready").hidden = r.action !== "export" || r.state === "open";
     if (r.state === "open") {
-      const late = r.expires * 1000 < Date.now();
+      $("nd-proof-h").textContent = T("Prove it with the radio");
       $("nd-code").textContent = r.code;
-      $("nd-cli").textContent = "set name " + r.code;
-      $("nd-what").textContent = T(ASKED[r.action]);
-      $("nd-state").textContent = T(late ? "This code has expired. Ask for a new one." : "Waiting for the advert…");
-      $("nd-until").textContent = T("This code works until {date}. You can close this page and come back to the same address.").replace("{date}", when(r.expires));
+      $("nd-cli").textContent = "set name " + r.code + "\nadvert";
+      steps(1);
+      say(late ? "error" : "wait", T(late ? "This code has expired." : "Waiting for the advert…"));
+      $("nd-heard").textContent = T("This page checks by itself. Last check: {time}.").replace("{time}", new Date().toLocaleTimeString(LOCALE));
+      $("nd-until").textContent = late ? "" : T("This code works until {date}. You can close this page and come back to the same address.").replace("{date}", when(r.expires));
       show("nd-proof");
       if (focus) $("nd-proof").focus();
       if (late) history.replaceState(null, "", location.pathname);
       else timer = setTimeout(watch, 10000);
       return;
     }
-    const seen = $("nd-done").hidden && !$("nd-proof").hidden;
-    $("nd-result").textContent = result(r);
-    $("nd-download").hidden = r.action !== "export";
-    show("nd-done");
-    if (seen) $("nd-done").focus();
+    $("nd-proof-h").textContent = T("Your radio has proven it");
+    say("done", result(r));
+    steps(4);
+    $("nd-heard").textContent = "";
+    $("nd-until").textContent = "";
+    show("nd-proof");
+    if (wasOpen) $("nd-proof").focus();
   }
 
   $("nd-form").addEventListener("submit", async (event) => {
@@ -113,7 +139,7 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) {
-      $("nd-result").textContent = failure(error);
+      say("error", failure(error));
     } finally {
       $("nd-download").disabled = false;
     }

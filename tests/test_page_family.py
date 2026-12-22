@@ -1,0 +1,100 @@
+"""The pages beside the dashboard: one shell, every language complete, links that name themselves, and a social preview
+drawn with the standard library that never breaks on a name off the air."""
+import json
+import re
+import unittest
+
+from meshinsight import preview
+from meshinsight.pages import Pages, percent
+from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, WEB, render_404, render_api, render_community, render_feedback, render_flash,
+                                render_node, render_privacy)
+from meshinsight.config import DEFAULT_CONFIG
+
+ORIGIN = "https://bemeshlink.app"
+BOARDS = {"workers", "compute", "wardrive"}
+
+
+def family(lang):
+    return {
+        "api": render_api(lang, ORIGIN), "flash": render_flash(lang, origin=ORIGIN), "ideas": render_feedback(lang),
+        "node": render_node(lang, DEFAULT_CONFIG, origin=ORIGIN), "privacy": render_privacy(lang, DEFAULT_CONFIG, origin=ORIGIN),
+        "workers": render_community("/workers", BOARDS, lang),
+    }
+
+
+class TestFamily(unittest.TestCase):
+    def test_every_page_says_its_language_address_and_way_home(self):
+        for lang in ("fr", "nl", "en"):
+            for name, page in family(lang).items():
+                with self.subTest(page=name, lang=lang):
+                    self.assertIn(f'<html lang="{lang}"', page)
+                    self.assertEqual(len(re.findall("<h1", page)), 1)
+                    self.assertEqual(page.count('<header class="pg-band">'), 1)
+                    self.assertIn('href="#content"', page)
+                    self.assertIn('id="content"', page)
+                    self.assertEqual(len(re.findall('rel="canonical"', page)), 1)
+                    self.assertEqual(set(re.findall(r'rel="alternate" hreflang="([\w-]+)"', page)), {"fr", "nl", "en", "x-default"})
+                    self.assertRegex(page, r'property="og:image" content="https://bemeshlink\.app/')
+                    self.assertRegex(page, r'<meta name="description" content="[^"]{20,}"')
+                    self.assertNotRegex(re.sub(r"<script.*?</script>", "", page, flags=re.S), r"__[A-Z_]{2,}__")
+
+    def test_dutch_holds_every_string_of_the_french_page(self):
+        for name in ("api", "flash", "feedback", "node"):
+            french, dutch = (json.loads((WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))
+            self.assertEqual(set(french), set(dutch), name)
+        english, dutch = (json.loads((WEB / f"community.{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "nl"))
+        self.assertEqual(set(english), set(dutch))
+        script = (WEB / "community.js").read_text(encoding="utf-8")
+        for key in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"\)', script):
+            self.assertIn(key, dutch)
+
+    def test_the_community_pages_hold_no_inline_code(self):          # their CSP refuses it
+        page = render_community("/workers", BOARDS, "nl")
+        self.assertNotIn("<style", page)
+        self.assertNotIn("data:image", page)
+        for attributes, body in re.findall(r"<script([^>]*)>(.*?)</script>", page, re.S):
+            self.assertTrue("src=" in attributes and not body or "application/json" in attributes)
+
+    def test_files_of_each_language_are_served(self):
+        for pages in (API_PAGES, FLASH_PAGES, PRIVACY_PAGES):
+            self.assertEqual(set(pages), {"fr", "nl", "en"})
+        self.assertIn("Dit adres", render_404())
+
+
+class TestWeek(unittest.TestCase):
+    NOW = 1_797_000_000
+
+    def test_plain_sentences(self):
+        day = 86400
+        ended = {"last": self.NOW - 3 * day, "start": self.NOW - 3 * day, "end": self.NOW - 3 * day + 7200}
+        opened = {"last": self.NOW - 3600, "start": self.NOW - 1800, "end": None}
+        for incidents, node, said in (
+                ([], {}, "Disponible 98 % du temps. Aucune panne de plus de 30 minutes."),
+                ([ended], {}, "Disponible 98 % du temps. Une panne, de 2 h."),
+                ([ended, opened], {"outage_start": 1}, "Disponible 98 % du temps. 2 pannes, la plus longue de 2 h. La dernière dure encore."),
+                ([ended], {"measurable": False}, "Disponible 98 % du temps. Entendu trop rarement pour mesurer ses pannes.")):
+            self.assertEqual(Pages._week({"up7": .981, "incidents": incidents}, node, self.NOW, "fr").replace(percent(.981, "fr"), "98 %"), said)
+        self.assertNotIn("%", Pages._week({"incidents": []}, {}, self.NOW, "nl"))      # never measured: no figure
+
+
+class TestPreview(unittest.TestCase):
+    def test_a_png_any_reader_opens(self):
+        blank = preview.draw([], "Nord", ("good", "circle"), "En service")
+        full = preview.draw([(50.85, 4.35, "critical", "cross", True)], "Tour \U0001f4e1 " + "W" * 200, ("critical", "cross"), "En panne", "67 % sur 7 jours",
+                            (50.85, 4.35))
+        self.assertNotEqual(blank, full)
+        self.assertEqual(full[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual((int.from_bytes(full[16:20], "big"), int.from_bytes(full[20:24], "big")), (1200, 630))
+        self.assertLess(len(full), 200_000)
+
+    def test_lines(self):
+        self.assertEqual(preview.lines("67 % sur 7 jours"), ["67 % sur 7 jours"])
+        self.assertEqual(preview.lines("\U0001f4e1\U0001f50b"), [])
+        self.assertEqual(preview.lines("Papa Delta_rp5(RRY36)"), ["Papa Delta_rp5", "(RRY36)"])
+        long = preview.lines("x" * 500)
+        self.assertEqual(len(long), 3)
+        self.assertTrue(long[-1].endswith("…"))
+
+
+if __name__ == "__main__":
+    unittest.main()

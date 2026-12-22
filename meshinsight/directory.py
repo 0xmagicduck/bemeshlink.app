@@ -64,7 +64,7 @@ def publish(out: Path, cfg: dict | None = None):
         "AREAS": _script_json(areas),
         "ICON": icon_uri(),
         "THEME_CSS": theme_css(),
-        "CSS": (WEB / "belgium.css").read_text(encoding="utf-8"),
+        "CSS": "".join((WEB / f"{name}.css").read_text(encoding="utf-8") for name in ("page", "belgium")),
         "JS": (WEB / "belgium.js").read_text(encoding="utf-8"),
         "LEAFLET_CSS": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
         "LEAFLET_JS": (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8"),

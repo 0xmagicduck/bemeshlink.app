@@ -1,39 +1,16 @@
-<!DOCTYPE html>
-<html lang="__LANG__">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark light">
 <meta name="description" content="Suggest an idea, report a bug and follow what happens to it. No account needed.">
-<title>__TITLE__</title>
-<link rel="icon" href="__ICON__">
-<meta name="theme-color" content="#000000" data-fixed>
-__LINKS__
-<script data-system>__THEME_JS__</script>
-<style>__THEME_CSS__</style>
-<style>__CSS__</style>
-</head>
-<body>
-<a class="skip" href="#fb-list">Skip to the posts</a>
-<header class="fb-band">
-  <a class="fb-brand" href="__DASHBOARD__"><img src="__ICON__" width="32" height="32" alt="">__BRAND__</a>
-  <div class="fb-band-tools">
-    <button type="button" class="fb-owner-tag" id="fb-lock" hidden>Leave owner mode</button>
-    <a href="__OTHER_PAGE__" hreflang="__OTHER_LANG__" lang="__OTHER_LANG__" aria-label="__OTHER_LANG_SHORT__ – __OTHER_LABEL__">__OTHER_LANG_SHORT__</a>
-  </div>
-</header>
-<div class="fb-app" id="fb-app" data-view="list">
+<main class="fb-app" id="content" data-view="list">
   <section class="fb-side" aria-labelledby="fb-h1">
     <h1 class="page-title" id="fb-h1">Ideas and bugs</h1>
-    <p class="fb-lead">Suggest an idea, report a bug, vote for what matters to you. No account needed.</p>
+    <p class="pg-lead">Suggest an idea, report a bug, vote for what matters to you. No account needed.</p>
     <form class="fb-ask" id="fb-ask" role="search">
       <label for="fb-q">Your idea or your bug, in a few words</label>
       <input id="fb-q" type="text" maxlength="120" autocomplete="off" enterkeyhint="search" placeholder="Write it here: we look for it first">
     </form>
     <div class="fb-propose" id="fb-propose" hidden>
       <span>Not in the list?</span>
-      <button type="button" class="fb-btn fb-primary" data-new="idea">Suggest this idea</button>
-      <button type="button" class="fb-btn" data-new="bug">Report this bug</button>
+      <button type="button" class="pg-btn is-primary" data-new="idea">Suggest this idea</button>
+      <button type="button" class="pg-btn" data-new="bug">Report this bug</button>
     </div>
     <div class="fb-stages" id="fb-stages" role="group" aria-label="Show one stage"></div>
     <div class="fb-tools">
@@ -58,17 +35,12 @@ __LINKS__
           <label for="fb-token">Owner token</label>
           <div class="fb-inline">
             <input id="fb-token" type="password" autocomplete="current-password" required>
-            <button type="submit" class="fb-btn">Unlock</button>
+            <button type="submit" class="pg-btn">Unlock</button>
           </div>
         </form>
       </details>
     </footer>
   </section>
-  <main class="fb-pane" id="fb-pane" tabindex="-1"></main>
-</div>
+  <section class="fb-pane" id="fb-pane" tabindex="-1"></section>
+</main>
 <p class="fb-flash" id="fb-flash" role="status" hidden></p>
-<script>const FB_MESSAGES = __TRANSLATIONS__;</script>
-<script>__JS__</script>
-__LEGAL__
-</body>
-</html>

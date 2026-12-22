@@ -48,7 +48,7 @@ def report():
     }
 
 
-HISTORY = {"generated": NOW, "nodes": {A: {"up7": 0.95, "up30": None, "days": [None] * 20 + [1.0] * 8 + [0.4, 0.8],
+HISTORY = {"generated": NOW, "nodes": {A: {"up7": 0.95, "up30": None, "hours": "." * 24 + "U" * 100 + "L" * 4 + "D" * 40, "days": [None] * 20 + [1.0] * 8 + [0.4, 0.8],
                                          "incidents": [{"start": NOW - 20000, "last": NOW - 30000, "end": None, "worst": "down"}]}}}
 
 
@@ -87,8 +87,9 @@ class TestPages(PagesCase):
             self.assertNotRegex(page, r"__[A-Z]{3,}")
             self.assertIn(f"#node={A}", page)
             self.assertEqual(page.count("<rect class="), 30)
+            self.assertEqual(page.count("<svg viewBox=\"0 0 24 20\""), 7)          # a row a day
         self.assertIn("Sans lui, un répéteur n&#x27;a plus de chemin", self.get("/relais/" + A))
-        self.assertNotIn("%", self.get("/relais/" + B).split("rl-figures")[1].split("</dl>")[0])       # no history: a dash, not 0 %
+        self.assertNotIn("%", self.get("/relais/" + B).split('class="pg-figures"')[1].split("</dl>")[0])       # no history: a dash, not 0 %
 
     def test_a_short_key_opens_one_repeater_or_none(self):
         self.assertIn("Clé", self.get("/relais/" + C[:8]))

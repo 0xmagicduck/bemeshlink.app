@@ -19,7 +19,7 @@ EXPORT_ROWS = 50_000        # each list of a downloaded export; the publisher's 
 
 
 class MyNode:
-    def __init__(self, path, blocklist, cfg, states=(), wardrive_db=None, brand="BeMeshLink"):
+    def __init__(self, path, blocklist, cfg, states=(), wardrive_db=None, brand="BeMeshLink", origin=""):
         from .render import render_node
         self.path, self.blocklist, self.states, self.wardrive_db = Path(path), blocklist, tuple(states), wardrive_db
         self.settings = cfg["privacy"]
@@ -28,7 +28,7 @@ class MyNode:
             raise ValueError("privacy.erase_delay_days must be 0 or more")
         with closing(self.connect()):       # its tables exist, or the service does not start
             pass
-        pages = {lang: render_node(lang, cfg, brand).encode("utf-8") for lang in PAGES}
+        pages = {lang: render_node(lang, cfg, brand, origin).encode("utf-8") for lang in PAGES}
         self.pages = {path: pages[lang] for lang, path in PAGES.items()} | {path: pages[lang] for path, lang in ALIASES.items()}
         self.reads, self.writes, self.exports = RateLimiter(120), RateLimiter(6), RateLimiter(3)
 

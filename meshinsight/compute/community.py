@@ -11,6 +11,7 @@ import re
 from threading import Lock
 import time
 import unicodedata
+from urllib.parse import parse_qs, urlsplit
 
 from .. import database
 from ..belgium import contains
@@ -35,7 +36,7 @@ CREATE INDEX IF NOT EXISTS wardrive_score_discoveries ON samples(type,received);
 FLAGS = {"workers": "BEMESH_PUBLIC_WORKERS", "wardrive": "BEMESH_WARDRIVE_RANKING"}
 PAGES = {"/workers": "workers", "/classement-calcul": "compute", "/classement-wardriving": "wardrive"}
 API = "/api/community/v1"
-# /community-theme.css is not a file: render.theme_css() with the Archivo face embedded (the CSP allows data: fonts).
+# /community-theme.css is not a file: render.theme_css() with the Archivo face embedded (the CSP allows data: fonts), then page.css.
 ASSETS = {"/community.js": ("community.js", "text/javascript"), "/community.css": ("community.css", "text/css"),
           "/theme.js": ("theme.js", "text/javascript"), "/community-theme.css": (None, "text/css")}
 MIN_CELLS = 3
@@ -365,13 +366,16 @@ class Community:
                 file, content_type = ASSETS[path]
                 if file is None:
                     from ..render import theme_css
-                    body = theme_css().encode("utf-8")
+                    body = (theme_css() + (WEB / "page.css").read_text(encoding="utf-8")).encode("utf-8")
                 else:
                     body = (WEB / file).read_bytes()
                 handler._send(200, body, content_type + "; charset=utf-8", head, headers=HEADERS)
                 return
             if read and path in PAGES and PAGES[path] in self.boards:
-                handler._send(200, (WEB / "community.html").read_bytes(), "text/html; charset=utf-8", head, headers=HEADERS)
+                from ..render import render_community
+                lang = parse_qs(urlsplit(handler.path).query).get("lang", ["fr"])[0]
+                body = render_community(path, self.boards, lang if lang in ("nl", "en") else "fr").encode("utf-8")
+                handler._send(200, body, "text/html; charset=utf-8", head, headers=HEADERS)
                 return
             parts = path.removeprefix(API + "/").split("/")
             if read and parts == ["features"]:

@@ -753,6 +753,8 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
                 "index.en.html": "text/html; charset=utf-8",
                 "privacy.html": "text/html; charset=utf-8", "privacy.nl.html": "text/html; charset=utf-8",
                 "privacy.en.html": "text/html; charset=utf-8",
+                "flash.html": "text/html; charset=utf-8", "flash.nl.html": "text/html; charset=utf-8",
+                "flash.en.html": "text/html; charset=utf-8",
                 "manifest.webmanifest": "application/manifest+json", "manifest.nl.webmanifest": "application/manifest+json",
                 "manifest.en.webmanifest": "application/manifest+json", "sw.js": "text/javascript; charset=utf-8",
                 "app-192.png": "image/png", "app-512.png": "image/png",
@@ -769,7 +771,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     from .alerts import STALE_AFTER
     from .mcp import MAX_BATCH, PROTOCOLS, process_request
     from .pages import FRESH, Pages
-    from .render import render_404, render_api, render_scan
+    from .render import API_PAGES, render_404, render_api, render_scan
 
     regional_max_age = int(environ.get("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS", "3600"))
     if regional_max_age <= 0:
@@ -798,8 +800,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
 
     page_origin = (public_origin or "").rstrip("/")  # the national origin gets the canonical address (render_api)
     pages, missing = Pages(snapshot, page_origin, brand), render_404(brand).encode("utf-8")
-    docs = {"api.html": render_api("fr", page_origin, brand).encode("utf-8"),
-            "api.en.html": render_api("en", page_origin, brand).encode("utf-8")}
+    docs = {page: render_api(lang, page_origin, brand).encode("utf-8") for lang, page in API_PAGES.items()}
     scan_pages = {name: render_scan(lang, brand=brand).encode("utf-8") for name, lang in SCAN_PAGES.items()} if scan else {}
     if scan is not None and scan.admin_token:
         from .render import render_scan_viewer

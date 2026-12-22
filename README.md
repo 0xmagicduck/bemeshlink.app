@@ -77,7 +77,8 @@ meshinsight/
   bemesh.py       contrôle #BEmesh : écart de chaque répéteur aux réglages communautaires belges
   forecast.py     chance que chaque répéteur soit entendu dans les 24 h, notée le lendemain (report.validation.heard_24h)
   health.py       score de santé d'une zone et de chaque zone belge en dessous (Fay–Herriot, moyenne géométrique)
-  feedback.py     tableau public « Idées et bugs » (serve --feedback-db, /idees, /ideas)
+  preview.py      aperçu social d'un répéteur ou du réseau, en PNG
+  feedback.py     tableau public « Idées et bugs » (serve --feedback-db, /idees, /ideeen, /ideas)
   api.py · mcp.py API JSON /api/v1 (OpenAPI 3.1, flux SSE /live), serveur MCP en lecture seule (stdio et HTTP)
   compute/        calcul communautaire : file, baux et vérification des tuiles, workers bénévoles ou de confiance, /admin
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
@@ -364,7 +365,7 @@ La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `
 
 **Contrôle #BEmesh.** `meshinsight/bemesh.py` compare chaque répéteur belge aux réglages convenus par la communauté (#BEmesh, NodeNet.be, Radio-Actief) à partir de ses propres paquets : taille du hachage de chemin, intervalle des annonces, portée, position, préfixe, horloge. La fiche du répéteur donne la commande à taper pour corriger. Le résultat est publié dans la section `bemesh` du rapport et sous `/api/v1/bemesh`.
 
-**Idées et bugs.** `serve --feedback-db <base>` ouvre un tableau public d’idées et de bugs (`/idees`, `/ideas`) : chacun propose, vote et commente sans compte, et le propriétaire répond avec son jeton. Sur l’origine maison, l’option `BEMESH_FEEDBACK=1` l’active (voir [deploy/home/README.md](deploy/home/README.md#page--idées-et-bugs-)).
+**Idées et bugs.** `serve --feedback-db <base>` ouvre un tableau public d’idées et de bugs (`/idees`, `/ideeen`, `/ideas`) : chacun propose, vote et commente sans compte, et le propriétaire répond avec son jeton. Sur l’origine maison, l’option `BEMESH_FEEDBACK=1` l’active (voir [deploy/home/README.md](deploy/home/README.md#page--idées-et-bugs-)).
 
 Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. La carte Belgique publie le rapport `report.json`, la page API et la spécification `openapi.json`.
 

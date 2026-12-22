@@ -1,139 +1,21 @@
-/* The API page's share of the old dashboard stylesheet (web/style.css, removed in 2.69 when the
-   dashboard moved to React): the Chirp tokens on :root.atlas, base type, buttons, cards and captions.
-   The dashboard's own tokens are in frontend/src/design/tokens.css: a palette change goes in both. */
-@layer tokens {
-  :root.atlas {
-    color-scheme: light;
-    --paper: #e3e7e9; --paper-2: #d3d9dc;
-    --ink: #000000; --ink-2: #3d464c; --ink-3: #66717a;
-    --rule: #bfc7cc; --rule-2: #76818a;
-    --green: #006b4f; --brown: #a67a10; --blue: #1c4f9c; --signal: #980020;
-    --water: #c2ced6;
-    --sun: #fdda24; --on-sun: #000000; --slab: #000000; --on-slab: #ffffff;
-
-    --t-xs: .75rem; --t-s: .8125rem; --t-m: .9375rem; --t-l: 1.125rem; --t-xl: 1.5rem; --t-xxl: 2.25rem;
-    --t-display: clamp(2.1rem, 2.4vw + 1rem, 3.1rem);
-    --sans: "Chirp", system-ui, -apple-system, "Segoe UI", sans-serif;
-    --display: var(--sans);
-    --mono: var(--sans);       /* figures: the same face, tabular (see base) */
-    --key: "Chirp Key", ui-monospace, "SFMono-Regular", Consolas, monospace;
-
-    --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
-    --band: 56px;              /* the brand band across the top */
-    --sub: 40px;               /* the strip of an expert family under it */
-    --ledger: 128px;           /* the figures under the home map */
-    --plate: clamp(320px, 25vw, 392px);   /* width of an instrument plate */
-    --dock: clamp(560px, 46vw, 780px);    /* width of the sheet docked beside the map */
-    --record: min(440px, 100vw);          /* width of a repeater's record */
-
-    /* motion: --m-fast answers a hover or a press, --m-panel moves a panel the reader opened;
-       ripples last between --ripple-fast (the busiest repeater) and --ripple-slow (one relay) */
-    --m-fast: 120ms; --m-panel: 200ms; --m-ease: cubic-bezier(.2, 0, 0, 1);
-    --ripple-fast: 1s; --ripple-slow: 4s;
-
-    /* legacy names, kept so the expert views need no change */
-    --page: var(--paper); --chrome: var(--paper); --stage: var(--paper); --map: var(--paper);
-    --surface: var(--paper); --surface-2: var(--paper-2);
-    --grid: var(--rule); --ring: var(--rule); --axis: var(--ink-2);
-    --s1: var(--green); --s2: #a4569d; --s3: var(--blue);
-    --s1-wash: color-mix(in srgb, var(--green) 12%, var(--paper));
-    --accent: var(--ink); --accent-wash: var(--paper-2); --on-accent: var(--paper);
-    --terrain: var(--green); --land: var(--paper-2); --coverage: var(--green);
-    --good: var(--green); --warning: var(--brown); --serious: #ad4208; --critical: var(--signal);
-    --idle: var(--ink-2); --retired: var(--ink-3);
-    --good-ink: var(--green); --warning-ink: #785600; --bad-ink: var(--signal);
-    --on-strong: var(--paper); --on-warning: #000000;
-    --backdrop: color-mix(in srgb, var(--ink) 45%, transparent);
-    --shadow: none; --radius: 4px; --gutter: var(--s-5); --ease: var(--m-ease);
-  }
-  /* night: the zinc goes dark, the slab and the yellow stay */
-  :root.atlas[data-theme="dark"] {
-    color-scheme: dark;
-    --paper: #16191b; --paper-2: #22272a;
-    --ink: #f3f5f5; --ink-2: #b1bbc0; --ink-3: #808b92;
-    --rule: #30373b; --rule-2: #6f7a81;
-    --green: #4fd1a5; --brown: #ffe07a; --blue: #6ea4ee; --signal: #ff4d55;
-    --serious: #fb9a4b; --s2: #efb0e4; --warning-ink: var(--brown);
-    --water: #0d1011;
-  }
-}
-
-/* ================================================================== base */
-:root.atlas { -webkit-text-size-adjust: 100%; }
-.atlas body { font: 400 var(--t-m)/1.5 var(--sans); font-optical-sizing: auto; background: var(--paper); color: var(--ink);
-  text-rendering: optimizeLegibility; font-kerning: normal; }
-.atlas :is(h1, h2, h3, h4) { font-family: var(--display); font-weight: 700; font-stretch: 112%; letter-spacing: -.01em; text-wrap: balance; }
-.atlas p, .atlas li, .atlas dd { text-wrap: pretty; }
-.atlas a { color: inherit; text-decoration-color: var(--rule-2); text-underline-offset: .18em; text-decoration-thickness: 1px; }
-.atlas a:hover { text-decoration-color: currentColor; }
-.atlas :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.atlas ::selection { background: var(--sun); color: var(--on-sun); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-data, .num, .figure, time { font-variant-numeric: tabular-nums; }
-.mono, .key, code, kbd { font-family: var(--key); }
-.mono { font-size: var(--t-xs); color: var(--ink-2); letter-spacing: 0; }
-.muted { color: var(--ink-2); }
-.small { font-size: var(--t-s); }
-.skip { position: fixed; inset: 8px auto auto 12px; z-index: 1100; padding: 8px 14px; background: var(--paper);
-  border: 1px solid var(--ink); transform: translateY(calc(-100% - 12px)); }
-.skip:focus { transform: none; }
-
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 36px; padding: 6px 12px;
-  border: 1px solid var(--rule-2); border-radius: var(--radius); background: var(--paper); color: var(--ink);
-  font: 500 var(--t-s)/1.2 var(--sans); text-decoration: none; cursor: pointer;
-  transition: background-color var(--m-fast) var(--m-ease), border-color var(--m-fast) var(--m-ease); }
-.btn:hover { background: var(--paper-2); border-color: var(--ink-2); }
-.btn[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-.btn.primary { background: var(--sun); border-color: var(--on-sun); color: var(--on-sun); font-weight: 700; }
-.btn.primary:hover { background: color-mix(in srgb, var(--sun) 82%, var(--on-sun)); border-color: var(--on-sun); }
-.btn.quiet { border-color: transparent; background: transparent; color: var(--ink-2); }
-.btn.quiet:hover { color: var(--ink); background: var(--paper-2); }
-.btn.icon { width: 36px; padding: 0; }
-.btn:disabled { opacity: .45; cursor: not-allowed; }
-.locale { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--t-xs); }
-.cap { max-width: 72ch; color: var(--ink-2); font-size: var(--t-s); }
-.card { min-width: 0; padding: var(--s-4) 0 0; background: none; border: 0; border-top: 1px solid var(--ink); border-radius: 0; }
-.card h2, .card h3 { margin: 0 0 var(--s-2); font-size: var(--t-l); line-height: 1.25; }
-.card h3 { font-size: var(--t-m); }
-.card .cap { margin: -2px 0 var(--s-3); }
-@media (pointer: coarse) { .btn { min-height: 44px; } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
-
-/* ================================================================== the API page */
-.api-wrap { max-width: 1240px; margin-inline: auto; padding-inline: var(--gutter, clamp(16px, 4vw, 32px)); }
-.api-intro { padding: clamp(24px, 4vw, 48px) 0 24px; border-bottom: 1px solid var(--ring); margin-bottom: 24px; }
-.api-intro p { margin: 10px 0 18px; color: var(--ink-2); font-size: 1.06rem; }
-.api-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.api-actions .api-primary { background: var(--accent-wash); border-color: var(--ring); color: var(--accent); font-weight: 690; }
-.api-actions .api-primary:hover { border-color: var(--accent); }
-.api-intro .api-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.api-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.api-example { display: inline-block; margin-bottom: 16px; text-underline-offset: 3px; }
-.api-routes { border-top: 1px solid var(--ring); }
-.api-route, .mcp-help { border-bottom: 1px solid var(--ring); }
-.api-route summary, .mcp-help summary { padding: 13px 6px; cursor: pointer; }
-.api-route summary:hover, .mcp-help summary:hover, .api-route[open] summary { background: var(--surface-2); }
-.api-route .verb { margin: 0 7px; padding: 3px 6px; border-radius: 5px; background: var(--s1-wash); color: var(--s1);
-  font: 730 .75rem/1.3 var(--mono); }
-.api-route .route-path { overflow-wrap: anywhere; font-family: var(--mono); }
-.api-route .route-title { display: block; margin: 4px 0 0 22px; color: var(--ink-2); font-size: .85rem; }
-.api-route form { padding: 12px 4px 16px 22px; }
-.api-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
-.api-fields:not(:empty) { margin: 0 0 12px; }
+/* API and MCP reference, on top of page.css. */
+.api-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 24px clamp(24px, 4vw, 56px); align-items: start; margin-top: 36px; }
+.api-layout h2 { margin-top: 0; }
+@media (min-width: 900px) { .api-mcp { position: sticky; top: 16px; } }
+.api-example { display: inline-block; margin: 10px 0 18px; }
+.api-routes { border-top: 1px solid var(--grid); }
+.api-route summary:hover { background: var(--surface); }
+.api-route .verb { margin: 0 6px 0 2px; padding: 1px 6px; border: 1px solid var(--axis); border-radius: var(--radius); font-size: .78rem; font-weight: 700; }
+.api-route .route-title { display: block; margin: 3px 0 0 18px; color: var(--ink-2); font-size: .92rem; font-weight: 400; }
+.api-route form { padding: 10px 0 4px 18px; }
+.api-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 14px; }
+.api-fields:not(:empty) { margin: 0 0 14px; }
 .api-fields label, .mcp-address { display: grid; gap: 4px; align-content: end; }
-.api-fields input, .api-fields select, .mcp-address input, .mcp-help textarea {
-  width: 100%; min-height: 38px; padding: 7px 8px; border: 1px solid var(--ring); border-radius: 7px;
-  background: var(--surface-2); color: var(--ink); font-size: .85rem;
-}
-.api-fields .sub { font-size: .78rem; }
-.mcp-address { margin: 16px 0 8px; font-size: .84rem; }
-.api-mcp .mcp-note { margin: 10px 0; }
-.mcp-help p { margin: 0 0 8px; }
-.mcp-help :is(a, button) { margin-bottom: 8px; }
-.mcp-help textarea { display: block; margin-bottom: 8px; resize: vertical; font: inherit; }
-#copy-status { margin-bottom: 0; }
-#copy-status:empty { margin: 0; }
-@media (max-width: 760px) {
-  .api-layout { grid-template-columns: minmax(0, 1fr); }
-  .api-route form { padding-left: 6px; }
-}
+.api-fields .sub { color: var(--ink-2); font-size: .88rem; font-weight: 400; line-height: 1.35; }
+.api-fields select { width: 100%; }
+.mcp-address { margin: 20px 0 10px; }
+.mcp-address input { background: var(--surface-2); font-family: var(--key); font-size: .88rem; }
+.api-mcp .pg-fold:first-of-type { margin-top: 18px; border-top: 1px solid var(--grid); }
+.api-mcp textarea { margin-bottom: 10px; }
+#copy-status { margin-top: 14px; }
+@media (max-width: 899px) { .api-layout { grid-template-columns: minmax(0, 1fr); } .api-route :is(form, .route-title) { margin-left: 0; padding-left: 0; } }
