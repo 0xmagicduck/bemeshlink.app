@@ -253,7 +253,7 @@ def link_neighbours(an) -> dict[str, set[str]]:
     from .analysis import EDGE_MIN_W, PATH_MEMORY_S
     out = defaultdict(set)
     for (u, v), w in an.link_memory.items():
-        if w >= EDGE_MIN_W and an.now - an.link_seen.get((u, v), 0.0) <= PATH_MEMORY_S:
+        if w >= EDGE_MIN_W and not an.too_far(u, v) and an.now - an.link_seen.get((u, v), 0.0) <= PATH_MEMORY_S:
             out[u].add(v)
             out[v].add(u)
     return out

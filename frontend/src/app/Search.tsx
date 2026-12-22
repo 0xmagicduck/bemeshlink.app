@@ -10,8 +10,7 @@ import { send } from "@/views/ask/session";
 import { toChat } from "@/views/merle/panel";
 import { tr } from "@/lib/i18n";
 import { nodeOf, type Report } from "@/lib/report";
-import { statusOf } from "@/lib/status";
-import { areaName, searchKey, type Repeater } from "@/lib/relays";
+import { areaName, searchKey, stateOf, type Repeater } from "@/lib/relays";
 import { clockTime, loadPackets, packetsLoaded, packetType } from "@/lib/packets";
 import { EXPERT_ONLY, VIEW_IDS, useRoute, type ViewId } from "./route";
 import { EXPERT_FAMILIES, SIMPLE_NAV, VIEWS, present } from "./views";
@@ -28,7 +27,7 @@ function entries(report: Report, mode: string): Entry[] {
     .map((v, i) => ({ kind: "view", id: v.view, name: v.label,
       sub: i < nav.length || !EXPERT_ONLY.has(v.view) ? tr("View") : tr("View · Expert mode") }));
   const nodes = (report.nodes as Repeater[]).map((n): Entry => ({ kind: "node", id: n.pk, name: n.name,
-    sub: `${statusOf(n.status).label} · ${n.pk.slice(0, 8)}${n.region ? "" : " · " + tr("outside the region")}`, rank: (n.region ? 2 : 1) + n.importance }));
+    sub: `${stateOf(n).label} · ${n.pk.slice(0, 8)}${n.region ? "" : " · " + tr("outside the region")}`, rank: (n.region ? 2 : 1) + n.importance }));
   const observers = (report.observers || []).filter((o) => !nodeOf(o.id)).map((o): Entry => ({ kind: "observer", id: o.id, name: o.name || o.id.slice(0, 8),
     sub: tr("Observer") + " · " + o.id.slice(0, 8), rank: 0.5 }));
   const P = packetsLoaded();

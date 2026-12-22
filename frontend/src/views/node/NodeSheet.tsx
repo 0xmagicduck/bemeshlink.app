@@ -11,8 +11,7 @@ import { FAILED, type Failed } from "@/lib/lazy";
 import { ago, compact, duration, fmt, fmtS, pct } from "@/lib/format";
 import { language, locale, tr } from "@/lib/i18n";
 import { clockOf, nameOf, neighboursOf, nodeOf, observerOf, type ActionCode, type Incident, type Neighbour, type Report } from "@/lib/report";
-import { statusOf } from "@/lib/status";
-import { areaName, availOf, fell, isOut, relayStory, relayTags, type Repeater } from "@/lib/relays";
+import { areaName, availOf, fell, isOut, relayStory, relayTags, stateOf, type Repeater } from "@/lib/relays";
 import { checkText, causeText } from "@/lib/outages";
 import { ownerChecklist } from "@/lib/logic/owner.js";
 import { clockTime, loadPackets, packetHas, packetType, type Packets } from "@/lib/packets";
@@ -200,7 +199,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
       <div>
         <p className="text-xs text-ink-2">{place && <>{place} · </>}<span className="font-key" title={pk}>{pk.slice(0, 8)}</span></p>
         <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1" data-s={n.status}>
-          <StatusMark status={n.status} size={18} /><b className="type-title text-xl">{statusOf(n.status).label}</b>
+          <StatusMark status={stateOf(n).status} size={18} /><b className="type-title text-xl">{stateOf(n).label}</b>
           {expert && <span className="text-ink-2">{tr("P(alive)")} <data value={String(n.p_alive)}>{fmt(n.p_alive, 3)}</data></span>}
         </p>
         <p className="mt-2 text-base">{relayStory(n, now)}</p>

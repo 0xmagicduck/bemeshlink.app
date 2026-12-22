@@ -8,8 +8,7 @@ import { REPORT } from "@/lib/page";
 import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { clockOf, placeName, type Report } from "@/lib/report";
-import { statusOf } from "@/lib/status";
-import { areaName, availOf, every, fell, groupLabel, groupOf, inArea, inService, isFollowed, isOut, outOf, relayTags, searchKey, SEVERITY, tally, tallyText, type Repeater } from "@/lib/relays";
+import { areaName, availOf, every, fell, groupLabel, groupOf, inArea, inService, isFollowed, isOut, outOf, relayTags, searchKey, SEVERITY, stateOf, tally, tallyText, type Repeater } from "@/lib/relays";
 import { haversineKm, reachContext, reachProbability } from "@/lib/logic/models.js";
 import { useRoute } from "@/app/route";
 import { ViewPage } from "@/design/ViewPage";
@@ -54,13 +53,13 @@ function columns(expert: boolean, near: Near | null, report: Report): Column<Rep
   const cols: Column<Repeater>[] = [
     // on a phone the mark moves into the name's cell: the pinned column then says who and how it is
     { key: "status", name: tr("State"), className: "max-sm:hidden", value: (r) => SEVERITY[r.status] ?? 9,
-      cell: (r) => <span className="whitespace-nowrap" data-s={r.status}><StatusMark status={r.status} size={14} decorative /><span className="ml-1.5">{statusOf(r.status).label}</span></span> },
+      cell: (r) => <span className="whitespace-nowrap" data-s={r.status}><StatusMark status={stateOf(r).status} size={14} decorative /><span className="ml-1.5">{stateOf(r).label}</span></span> },
     { key: "name", name: tr("Repeater"), open: true, className: "sm:min-w-56", value: (r) => r.name.toLowerCase(),
       cell: (r) => {
         const b = bemeshOf(r.pk);
         return (
           <span className="max-sm:relative max-sm:block max-sm:pl-5">
-            <span className="absolute top-[3px] left-0 sm:hidden"><StatusMark status={r.status} size={14} /></span>
+            <span className="absolute top-[3px] left-0 sm:hidden"><StatusMark status={stateOf(r).status} size={14} /></span>
             <b data-name={r.pk} className="inline-block font-semibold">{r.name}</b>
             <span className="block text-xs text-ink-2 sm:hidden">{areaName(r.area, report.areas)}</span>
             {expert && <span className="ml-1.5 font-key text-xs text-ink-2 max-sm:hidden">{r.pk.slice(0, 8)}</span>}

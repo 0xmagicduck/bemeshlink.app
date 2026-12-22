@@ -3,7 +3,7 @@ import { tr } from "@/lib/i18n";
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "motion/react";
 import { HAS_AREAS, SHELL, useReportVersion, useSections } from "@/lib/page";
 import { nameOf, nodeOf } from "@/lib/report";
-import { statusOf } from "@/lib/status";
+import { stateOf, type Repeater } from "@/lib/relays";
 import { TooltipProvider } from "@/design/ui/tooltip";
 import { DUR, EASE, useCalm } from "@/design/motion";
 import { RouteProvider, surfaceOf, useRoute } from "./route";
@@ -55,7 +55,7 @@ function useTitle() {
   const version = useReportVersion();
   useEffect(() => {
     const n = node ? nodeOf(node) : undefined;
-    document.title = node ? [nameOf(node), n && statusOf(n.status).label, SHELL.brand].filter(Boolean).join(" · ")
+    document.title = node ? [nameOf(node), n && stateOf(n as Repeater).label, SHELL.brand].filter(Boolean).join(" · ")
       : view === "overview" && mode === "simple" ? HOME_TITLE : `${VIEWS[view].label()} · ${SHELL.brand}`;
   }, [view, mode, node, version]);
 }

@@ -35,7 +35,7 @@ const evidence = (k: string) => ({ solid: tr("Measured"), partial: tr("Partly bo
 
 /** Under this many followed repeaters an area is not judged: one of them down would read as a disaster. */
 const FEW = 5;
-/** How much of an area is in service, on the score's own ramp: one hue, more ink = healthier. */
+/** How much of an area is in service, on the score's own ramp: more ink = more of them out. */
 function serviceBand(t: ReturnType<typeof tally>) {
   if (t.followed < FEW) return { fill: "var(--page)", ink: "var(--ink)", none: true };
   const share = t.up / t.followed, step = share >= 0.95 ? 1 : share >= 0.85 ? 2 : share >= 0.6 ? 3 : 4;

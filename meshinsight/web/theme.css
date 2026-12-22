@@ -36,9 +36,9 @@
     --critical: #980020;
     --idle: #3d464c;
     --retired: #66717a;
-    /* a health score, best to worst: one hue, more ink = healthier. Never a state colour. */
-    --score-1: #04523d; --score-2: #3f8a70; --score-3: #8bbba8; --score-4: #d6e3de;
-    --on-score-1: #ffffff; --on-score-2: #ffffff; --on-score-3: #000000; --on-score-4: #000000;
+    /* a health score, best to worst: green for healthy only, then earth; more ink = worse. Never a state colour. */
+    --score-1: #cfe6dc; --score-2: #e3cd95; --score-3: #bd8746; --score-4: #74451f;
+    --on-score-1: #000000; --on-score-2: #000000; --on-score-3: #000000; --on-score-4: #ffffff;
     /* a plain volume (relays per hour): neither good nor bad */
     --data: #000000;
     --on-strong: #ffffff;
@@ -82,8 +82,8 @@
     --critical: #ff4d55;
     --idle: #b1bbc0;
     --retired: #808b92;
-    --score-1: #8ff0cb; --score-2: #3fae88; --score-3: #1f6b52; --score-4: #1f3a32;
-    --on-score-1: #000000; --on-score-2: #000000; --on-score-3: #ffffff; --on-score-4: #ffffff;
+    --score-1: #1f4a3c; --score-2: #66501f; --score-3: #b98340; --score-4: #f3c48d;
+    --on-score-1: #ffffff; --on-score-2: #ffffff; --on-score-3: #000000; --on-score-4: #000000;
     --data: #f3f5f5;
     --on-strong: #000000;
     --on-warning: #000000;

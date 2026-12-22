@@ -70,6 +70,9 @@ export const isFollowed = (n: Partial<Repeater> | undefined) => !!n?.region && n
 /** Out of service as every page counts it (pages.py, render.py, summary.py): followed, and its outage declared.
  *  A silence that looks like an outage but is not declared yet is still uncertain. */
 export const isDeclared = (n: Repeater) => isFollowed(n) && n.outage_start != null;
+/** The state a page names: a repeater heard too rarely to judge is silent, never "down". */
+export const stateOf = (n: Pick<Repeater, "status" | "measurable">) =>
+  isOut(n) && n.measurable === false ? { status: "uncertain", label: tr("Silent, rarely heard") } : { status: n.status, label: statusOf(n.status).label };
 /** When it fell silent: its last sign of life; the outage was declared later (outage_start). */
 export const fell = (n: Repeater, now = 0) => Number(n.silent_since ?? n.outage_start ?? now - (n.gap_h ?? 0) * 3600);
 

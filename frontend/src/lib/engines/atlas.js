@@ -4,6 +4,7 @@
 // Ported from web/js/22-atlas.js, without the Leaflet fallback: no WebGL shows a notice instead.
 import { tr, locale } from "../i18n";
 import { ago, fmt, pct } from "../format";
+import { stateOf } from "../relays";
 import { cssv, drawGlyph, esc, isDark, gridBytes, located, outerRings, pointerTip, reducedMotion, st, tipRow } from "./shared";
 
 const OSM = { tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], attribution: "© OpenStreetMap" };
@@ -114,7 +115,7 @@ function nodeData(D, codes = null) {
   const nodes = [], outside = [], ripples = [];
   for (const n of D.nodes) {
     if (!located(n)) continue;
-    const code = codes?.[n.pk], status = codes ? LETTER[code?.toUpperCase()] : n.status;
+    const code = codes?.[n.pk], status = codes ? LETTER[code?.toUpperCase()] : stateOf(n).status;
     if (!status) continue;   // replaying: nothing was known of it at that hour
     const p = { pk: n.pk, status, imp: n.importance || 0, cut: n.articulation ? 1 : 0,
       old: (codes ? code !== code.toUpperCase() : isOld(n, D.meta.generated)) ? 1 : 0 };
@@ -472,7 +473,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     const name = `<b class="engine-tip-name">${esc(n.name)}</b>`;
     // replaying: its state at that hour, and none of the present's figures
     if (S.codes) return name + tipRow(tr("State"), esc(st(LETTER[S.codes[n.pk]?.toUpperCase()] || "idle").label));
-    return `${name}${tipRow(tr("State"), esc(st(n.status).label))}${tipRow(tr("Last heard"), ago(n.gap_h))}${tipRow(tr("Relays in the last hour"), fmt(n.relays_1h || 0, 0))}${n.up7 == null ? "" : tipRow(tr("Available, last 7 days"), pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0))}`;
+    return `${name}${tipRow(tr("State"), esc(stateOf(n).label))}${tipRow(tr("Last heard"), ago(n.gap_h))}${tipRow(tr("Relays in the last hour"), fmt(n.relays_1h || 0, 0))}${n.up7 == null ? "" : tipRow(tr("Available, last 7 days"), pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0))}`;
   }
   // ripples start and stop as the reader comes closer or steps back: from afar nothing redraws on its own
   function nearness() {

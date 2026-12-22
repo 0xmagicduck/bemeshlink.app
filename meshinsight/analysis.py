@@ -66,6 +66,10 @@ MEMORY_HALF_LIFE_S = 7 * 86400.0   # link memory: a confident link counts half a
 MEMORY_MIN_JOINT = 0.9    # pair posterior a link needs (memory-free pass) to enter the memory
 VALIDATION_MAX = 400      # packets of the built-in validation (2-3 byte hops truncated to 1 byte)
 EDGE_MIN_W = 2.0          # expected packets for a link to count in topology
+# Two located ends farther apart than this are not one radio hop: a declared position is wrong or
+# the hop was given to the wrong repeater. On 21 December 2026 the links relayed most reached
+# 125 km; past 140 km six were left, 208 to 324 km, each held by two to five packets.
+MAX_LINK_KM = 160.0
 PATH_MEMORY_S = 7 * 86400.0   # the path count also takes a link last seen this long ago at most
 STREET_OFFSET_SE_DB = 4.0  # error of a street offset no ping has checked: the pings moved the national one by 3.8 dB
 
@@ -429,6 +433,10 @@ class Analyzer:
             self._distances[key] = haversine_km(*la, *lb) if la and lb else None
         return self._distances[key]
 
+    def too_far(self, a: str, b: str) -> bool:
+        d = self.dist(a, b)
+        return d is not None and d > MAX_LINK_KM
+
     MOVE_KM = 2.0              # two declared positions farther apart than this are a move, not a correction
     MOVE_DAYS = 30.0
     misplaced: dict = {}       # position_status, known after the topology
@@ -458,7 +466,9 @@ class Analyzer:
                 moves[pk] += 1
             last[pk] = loc
         out = {pk: "mobile" for pk, k in moves.items() if k >= 2}
-        for pk, vs in topo["live_adj"].items():
+        far = topo["far"]
+        for pk in topo["live_adj"].keys() | far.keys():
+            vs = topo["live_adj"].get(pk, set()) | far.get(pk, set())
             ds = [d for v in vs if (d := self.dist(pk, v)) is not None]
             if len(ds) >= self.DOUBTFUL_LINKS and min(ds) > self.DOUBTFUL_KM:
                 out.setdefault(pk, "doubtful")
@@ -1255,10 +1265,12 @@ class Analyzer:
                 if x in self.region_nodes or (loc and haversine_km(center[0], center[1], loc[0], loc[1]) <= R * 2.5):
                     wide.add(x)
         adj: dict[str, set[str]] = defaultdict(set)
+        far: dict[str, set[str]] = defaultdict(set)      # position_status only
         for (u, v), e in self.edges.items():
             if e["w"] >= EDGE_MIN_W and u in wide and v in wide:
-                adj[u].add(v)
-                adj[v].add(u)
+                side = far if self.too_far(u, v) else adj
+                side[u].add(v)
+                side[v].add(u)
         adj = dict(adj)
         bc = G.betweenness(adj) if adj else {}
         core = G.core_number(adj) if adj else {}
@@ -1268,6 +1280,7 @@ class Analyzer:
         transit = alive | {pk for pk, lv in outside.items()
                            if self.nodes[pk].adv_type in (2, 3, None) and lv["p_alive"] >= 0.5}
         live_adj = {u: vs & transit for u, vs in adj.items() if u in transit}
+        far = {u: near for u, vs in far.items() if u in transit and (near := vs & transit)}
         blocks = []
         aps, bridges = G.articulation_points(live_adj, blocks=blocks)
         region_alive = alive & self.region_relays
@@ -1286,7 +1299,8 @@ class Analyzer:
         recalled = 0
         for (u, v), w in self.link_memory.items():
             if (w >= EDGE_MIN_W and self.now - self.link_seen.get((u, v), 0.0) <= PATH_MEMORY_S
-                    and u in transit and v in transit and v not in path_adj.get(u, ())):
+                    and u in transit and v in transit and v not in path_adj.get(u, ())
+                    and not self.too_far(u, v)):
                 path_adj.setdefault(u, set()).add(v)
                 path_adj.setdefault(v, set()).add(u)
                 recalled += 1
@@ -1306,7 +1320,7 @@ class Analyzer:
         loose, hang = {pk for pk in peers if not path_adj.get(pk)}, {}
         for (u, v), e in self.edges.items():
             for a, b in ((u, v), (v, u)):
-                if a in loose and b in transit and e["w"] > hang.get(a, (0.0, None))[0]:
+                if a in loose and b in transit and not self.too_far(a, b) and e["w"] > hang.get(a, (0.0, None))[0]:
                     hang[a] = (e["w"], b)
         for a, (_, b) in hang.items():
             path_adj.setdefault(a, set()).add(b)
@@ -1323,7 +1337,7 @@ class Analyzer:
         for a, cut in impact.items():
             exposed |= set(cut) & region_alive
         return {
-            "adj": adj, "betweenness": bc, "core": core, "aps": aps, "bridges": bridges,
+            "adj": adj, "far": far, "betweenness": bc, "core": core, "aps": aps, "bridges": bridges,
             "impact": impact, "main_share": in_main / len(region_alive) if region_alive else 0.0,
             "deg2_share": deg2 / len(region_alive) if region_alive else 0.0,
             "exposed_share": len(exposed) / len(region_alive) if region_alive else 0.0,
@@ -3393,13 +3407,13 @@ class Analyzer:
         down.sort(key=lambda n: n["gap_h"])          # what just fell first, not a hub dead for three weeks
         if down:
             out.append({"kind": "repeaters_down", "n": len(down), "severity": "critical", "title": f"{len(down)} important repeater(s) probably down",
-                        "detail": "; ".join(f"{n['name']} (P(alive)={n['p_alive']:.2f}, silent {n['gap_h']:.1f} h vs {n['rate_h']:.1f} relays/h usual)" for n in down[:5]),
+                        "detail": "; ".join(f"{n['name']} (silent {n['gap_h']:.1f} h, usual {n['rate_h']:.1f} relays/h)" for n in down[:5]),
                         "nodes": [n["pk"] for n in down]})
             out[-1].update(
                 title_fr=pl(len(down), "{n} répéteur important probablement en panne", "{n} répéteurs importants probablement en panne"),
-                detail_fr=" · ".join(f"{n['name']} (en service à {round(n['p_alive'] * 100)} %, silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in down[:5]),
+                detail_fr=" · ".join(f"{n['name']} (silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in down[:5]),
                 title_nl=pl(len(down), "{n} belangrijke repeater waarschijnlijk uitgevallen", "{n} belangrijke repeaters waarschijnlijk uitgevallen"),
-                detail_nl=" · ".join(f"{n['name']} ({round(n['p_alive'] * 100)}% kans dat hij werkt, {c1(n['gap_h'])} u stil, gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u)" for n in down[:5]),
+                detail_nl=" · ".join(f"{n['name']} ({c1(n['gap_h'])} u stil, gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u)" for n in down[:5]),
             )
         unc = [n for n in reg if n["status"] == "uncertain" and n["importance"] >= imp_cut]
         if unc:
@@ -3418,16 +3432,16 @@ class Analyzer:
             # most points cut off one or two nodes: worth knowing, not a problem of the day
             serious = len(c) >= 3 or any((byk.get(pk) or {}).get("importance", 0) >= imp_cut for pk, _ in cuts)
             nm = lambda pk: (byk.get(pk) or {}).get("name") or (self.nodes.get(pk).name if pk in self.nodes else pk[:8]) or pk[:8]
-            out.append({"kind": "single_points", "n": len(cuts), "severity": "warning" if serious else "info", "title": f"{len(cuts)} single point(s) of failure in the relay graph",
+            out.append({"kind": "single_points", "n": len(cuts), "severity": "warning" if serious else "info", "title": f"{len(cuts)} repeater(s) alone hold part of the mesh",
                         "detail": f"Worst: if {nm(a)} fails, {len(c)} node(s) lose their only path to the main mesh ({', '.join(nm(x) for x in c[:6])}{'…' if len(c) > 6 else ''}). "
-                                  f"No other path was seen in the past 7 days; each point cuts off at most {len(c)} node(s).",
+                                  f"No other path was seen in the past 7 days; each of them cuts off at most {len(c)} node(s).",
                         # the points themselves, worst first; the nodes the worst one would cut off apart
                         "nodes": [pk for pk, _ in cuts], "cut_off": list(c)})
             out[-1].update(
-                title_fr=pl(len(cuts), "{n} point unique de défaillance dans le graphe", "{n} points uniques de défaillance dans le graphe"),
-                detail_fr=f"La perte de {nm(a)} isolerait {pl(len(c), '{n} nœud', '{n} nœuds')} du maillage principal, dont {', '.join(nm(x) for x in c[:6])}. Aucun autre chemin n’a été vu en 7 jours ; chaque point isole au plus {pl(len(c), '{n} nœud', '{n} nœuds')}.",
-                title_nl=pl(len(cuts), "{n} kwetsbaar punt in de graaf van repeaters", "{n} kwetsbare punten in de graaf van repeaters"),
-                detail_nl=f"Als {nm(a)} uitvalt, {pl(len(c), 'verliest {n} knooppunt', 'verliezen {n} knooppunten')} het enige pad naar de hoofdmesh, waaronder {', '.join(nm(x) for x in c[:6])}. In 7 dagen is geen ander pad gezien; elk punt snijdt hoogstens {pl(len(c), '{n} knooppunt', '{n} knooppunten')} af.",
+                title_fr=pl(len(cuts), "{n} répéteur tient seul une partie du réseau", "{n} répéteurs tiennent seuls une partie du réseau"),
+                detail_fr=f"La perte de {nm(a)} isolerait {pl(len(c), '{n} nœud', '{n} nœuds')} du maillage principal, dont {', '.join(nm(x) for x in c[:6])}. Aucun autre chemin n’a été vu en 7 jours ; chacun isole au plus {pl(len(c), '{n} nœud', '{n} nœuds')}.",
+                title_nl=pl(len(cuts), "Een deel van het netwerk hangt af van {n} repeater", "Delen van het netwerk hangen af van {n} repeaters"),
+                detail_nl=f"Als {nm(a)} uitvalt, {pl(len(c), 'verliest {n} knooppunt', 'verliezen {n} knooppunten')} het enige pad naar de hoofdmesh, waaronder {', '.join(nm(x) for x in c[:6])}. In 7 dagen is geen ander pad gezien; elk ervan snijdt hoogstens {pl(len(c), '{n} knooppunt', '{n} knooppunten')} af.",
             )
         hs = traffic.get("hash_size_mix", {})
         tot = sum(hs.values())

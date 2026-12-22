@@ -283,6 +283,26 @@ class TestScenarios(unittest.TestCase):
             self.assertEqual(PK["A"] in topo["aps"], not second_route)
             self.assertEqual(bool(an._spof(topo)), not second_route)
 
+    def test_a_link_longer_than_a_radio_hop_never_makes_a_single_point_of_failure(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        for key, lat, lon in (("A", 50.85, 4.42), ("B", 50.85, 4.43), ("C", 50.86, 4.43), ("D", 50.85, 8.0)):
+            store.seed_node(PK[key], key, 2, lat, lon, T_END - 5 * 86400, "seed:test")   # D declares 250 km away
+        an = Analyzer(store, cfg(), now=T_END)
+        an.load()
+        an.evidence()
+        an.region_relays, an.region_radius = {PK[k] for k in "ABCD"}, 200.0      # the country, not a city
+        for u, v in ("AB", "BC", "CA", "AD"):
+            for h in ("first", "second", "third"):
+                an._edge(PK[u], PK[v], 1, h, T_END)
+        an.relay_events[PK["D"]]["first"] = (T_END, 1.0, None)
+        an.link_memory = {(PK["A"], PK["D"]): 5.0}
+        an.link_seen = {(PK["A"], PK["D"]): T_END}
+        topo = an.topology({k: {"p_alive": 1.0} for k in an.region_relays})
+        self.assertEqual((topo["aps"], topo["bridges"], topo["n_recalled"], topo["n_hung"]), (set(), set(), 0, 0))
+        self.assertNotIn(PK["D"], topo["adj"])
+        self.assertEqual(topo["far"][PK["D"]], {PK["A"]})        # still told to the check of declared positions
+
     def test_congestion_is_the_channel_load_heard_near_each_repeater(self):
         st, an, rep, n = self.run_case()
         load = an.channel_load()

@@ -51,6 +51,7 @@ STATES = {        # status -> (colour, shape: the dashboard's own, frontend/src/
     "idle": ("idle", "ring", {"fr": "Annonce seule", "nl": "Alleen adverts", "en": "Advert only"}),
     "retired": ("retired", "small", {"fr": "Plus entendu", "nl": "Niet meer gehoord", "en": "No longer heard"}),
 }
+RARE = ("warning", "diamond", {"fr": "Silencieux, rarement entendu", "nl": "Stil, zelden gehoord", "en": "Silent, rarely heard"})
 SHAPES = {"circle": '<circle cx="8" cy="8" r="5.2" fill="currentColor"/>',
           "diamond": '<path d="M8 2.6 13.4 8 8 13.4 2.6 8Z" fill="none" stroke="currentColor" stroke-width="1.9"/>',
           "tri": '<path d="M2 3.6h12L8 13.8Z" fill="currentColor"/>',
@@ -193,8 +194,13 @@ def number(value, lang) -> str:
     return f"{round(value):,}".replace(",", {"fr": " ", "nl": ".", "en": ","}[lang])
 
 
-def mark(state) -> str:
-    colour, shape, _words = STATES[state]
+def state_of(n) -> tuple:
+    """A repeater's state as the dashboard names it (relays.ts, stateOf): one heard too rarely to judge is silent, not down."""
+    return RARE if n["status"] in HI.UNAVAILABLE and not n.get("measurable", True) else STATES[n["status"]]
+
+
+def mark(state, n=None) -> str:
+    colour, shape, _words = state_of(n) if n else STATES[state]
     return f'<svg class="rl-mark rl-{colour}" viewBox="0 0 16 16" aria-hidden="true">{SHAPES[shape]}</svg>'
 
 
@@ -332,7 +338,7 @@ class Pages:
     def relay(self, report, n, lang) -> bytes:
         t, tz, pk = T[lang], self.tz(report), n["pk"]
         kept, now = self.history(pk), report["meta"]["generated"]
-        words = STATES[n["status"]][2][lang]
+        words = state_of(n)[2][lang]
         up7, up30 = kept.get("up7"), kept.get("up30")
         failing, last = n["status"] in HI.UNAVAILABLE, n.get("silent_since")
         described = [words, *([t["silent"].format(when(last, lang, tz))] if failing and last else []),
@@ -341,9 +347,9 @@ class Pages:
         item = next((x for x in (report.get("incidents") or {}).get("items", ()) if x["pk"] == pk and x["end"] is None), None)
         since = f', {t["for"].format(lasted(now - last, lang))}' if failing and last else ""
         body = [f'<p class="rl-kind">{t["relay"]}{" · " + esc(area) if area else ""}</p><h1 class="page-title">{esc(n["name"])}</h1>'
-                f'<section class="rl-now">{self._here(n, lang)}<p class="rl-state">{mark(n["status"])}{words}</p>'
+                f'<section class="rl-now">{self._here(n, lang)}<p class="rl-state">{mark(n["status"], n)}{words}</p>'
                 + (f'<p>{t["silent" if failing else "heard"].format(self._time(last, lang, tz))}{since}.</p>' if last else "")
-                + (f'<h2 class="rl-why">{t["why"]}</h2><p>{esc(self._why(item, lang))}</p>' if item else f'<p>{t["early"]}</p>' if failing and n.get("outage_start") is None and "outage_start" in n else "")
+                + (f'<h2 class="rl-why">{t["why"]}</h2><p>{esc(self._why(item, lang))}</p>' if item else f'<p>{t["early"]}</p>' if failing and n.get("measurable", True) and n.get("outage_start") is None and "outage_start" in n else "")
                 + f'<p class="pg-actions"><a class="pg-btn is-primary" href="{HOME[lang]}#node={pk}">{t["sheet"]}</a></p></section>']
         if any(letter != "." for letter in kept.get("hours") or ""):
             body.append(f'<h2>{t["week"]}</h2><p>{self._week(kept, n, now, lang)}</p>{self._hours(kept["hours"], now, lang, tz)}')
@@ -375,7 +381,7 @@ class Pages:
         if not located([n]):
             return ""
         x, y = place(n["lat"], n["lon"])
-        return chart(T[lang]["here"], f'<g class="rl-here" transform="translate({x:.0f} {y:.0f})"><circle r="46"/><g>{SHAPES[STATES[n["status"]][1]]}</g></g>', "is-small")
+        return chart(T[lang]["here"], f'<g class="rl-here" transform="translate({x:.0f} {y:.0f})"><circle r="46"/><g>{SHAPES[state_of(n)[1]]}</g></g>', "is-small")
 
     @staticmethod
     def _week(kept, n, now, lang) -> str:
@@ -514,14 +520,14 @@ class Pages:
             up, all_ = s.get("repeaters_followed_up", s.get("repeaters_up")), s.get("repeaters_followed", s.get("repeaters_in_service"))
             return draw(dots, t["network"], (colour, shape), LEVELS[s["level"]][1][lang],
                         f'{number(up, lang)} / {number(all_, lang)} {t["followed"][0].lower()}{t["followed"][1:]}')
-        colour, shape, words = STATES[n["status"]]
+        colour, shape, words = state_of(n)
         up7 = n.get("up7") if n.get("measurable") else None
         return draw(dots, n["name"], (colour, shape), words[lang], t["share7"].format(percent(up7, lang)) if up7 is not None else "",
                     (n["lat"], n["lon"]) if n.get("lat") is not None and n.get("lon") is not None else None)
 
     # ----------------------------------------------------------------- the badge
     def badge(self, n, lang) -> bytes:
-        colour, _shape, words = STATES[n["status"]]
+        colour, _shape, words = state_of(n)
         name, state = text(n["name"])[:32], words[lang]
         up7 = n.get("up7") if n.get("measurable") else None
         if n["status"] == "up" and up7 is not None:

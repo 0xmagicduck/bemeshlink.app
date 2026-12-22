@@ -72,6 +72,15 @@ class PagesCase(unittest.TestCase):
 
 
 class TestPages(PagesCase):
+    def test_a_repeater_heard_too_rarely_is_never_said_to_be_down(self):
+        rep = report()
+        rep["nodes"][3].update(measurable=False, outage_start=None)
+        self.write(rep)
+        for page in (self.get("/relais/" + D), self.get("/badge/" + D + ".svg")):
+            self.assertIn("Silencieux, rarement entendu", page)
+            self.assertNotIn("En panne", page)
+        self.assertIn("Entendu trop rarement pour mesurer ses pannes.", self.get("/relais/" + D))
+
     def test_a_repeater_in_three_languages(self):
         for path, lang, words, other in (("/relais/", "fr", "En panne", "/repeater/"), ("/repeater/", "nl", "Uitgevallen", "/relay/"), ("/relay/", "en", "Down", "/relais/")):
             page = self.get(path + A)

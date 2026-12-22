@@ -53,7 +53,7 @@ def analyzer(**kw):
     base = {"now": NOW, "data_now": NOW, "t0": NOW - 24 * HOUR, "W": 24.0, "cfg": {}, "store": FakeStore(), "_topo": topo,
             "link_memory": {}, "link_seen": {}, "relay_events": {}, "airtime": {}, "obs_clock": {}, "off_band": {}, "observers": {},
             "clock_state": {}, "CLOCK_DAYS": 30.0, "channel": {}, "channel_at": {}, "persist_out": {},
-            "observer_memory": lambda: {}, "window_hours": lambda: {}}
+            "too_far": lambda u, v: False, "observer_memory": lambda: {}, "window_hours": lambda: {}}
     return NS(**{**base, **kw})
 
 

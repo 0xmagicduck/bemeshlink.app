@@ -3,7 +3,7 @@
 import { LETTER, layerOn } from "@/lib/engines/atlas";
 import { cn } from "@/design/cn";
 import { tr } from "@/lib/i18n";
-import { tally, tallyText, type Repeater } from "@/lib/relays";
+import { stateOf, tally, tallyText, type Repeater } from "@/lib/relays";
 import { STATUSES, statusOf } from "@/lib/status";
 import type { Report } from "@/lib/report";
 import { StatusMark } from "@/design/StatusMark";
@@ -14,7 +14,7 @@ type State = { view: string; mode: string; params: Record<string, string> };
 export function AtlasLegend({ report, state, ripples, codes = null }: { report: Report; state: State; ripples: boolean; codes?: Record<string, string> | null }) {
   const seen = new Set<string>();
   for (const n of report.nodes) {
-    const status = codes ? LETTER[codes[n.pk]?.toUpperCase()] : n.status;
+    const status = codes ? LETTER[codes[n.pk]?.toUpperCase()] : stateOf(n as Repeater).status;
     if (n.region && status && status !== "retired") seen.add(status);
   }
   const statuses = STATUSES.filter((s) => seen.has(s));

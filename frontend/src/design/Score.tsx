@@ -1,5 +1,5 @@
-// A health score's look, wherever one shows (regions, home, overview): one hue, more ink = healthier,
-// the figure always beside it. State colours stay for repeaters: a score of 62 is not "uncertain".
+// A health score's look, wherever one shows (regions, home, overview): green only while healthy,
+// then earth, more ink = worse, the figure always beside it. State colours stay for repeaters: a score of 62 is not "uncertain".
 import { tr } from "@/lib/i18n";
 import { cn } from "./cn";
 
