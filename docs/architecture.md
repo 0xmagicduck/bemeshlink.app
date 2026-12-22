@@ -64,6 +64,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `graph.py` | Brandes, Tarjan (articulations, ponts et composantes biconnexes), connectivité et redondance entre relais, k-core et impact d’isolement |
 | `clock.py` | Santé des horloges, à partir des horodatages signés des annonces (dérive, redémarrages) |
 | `history.py` | Disponibilité par répéteur sur 7 et 30 jours, pannes, MTBF, MTTR |
+| `forecast.py` | Chance que chaque répéteur soit entendu dans les 24 h (`p_heard_24h`) : régression logistique réajustée chaque jour en Python pur, une prévision par jour figée puis notée |
 | `coverage.py` | « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal |
 | `planner.py`, `population.py` | Où placer un répéteur ou un observateur, pondéré par les habitants atteints |
 | `prefixes.py` | Préfixes de hachage de chemin libres pour un nouveau répéteur |
