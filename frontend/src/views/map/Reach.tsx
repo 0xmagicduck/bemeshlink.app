@@ -55,8 +55,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
   const [device, setDevice] = useState(last?.device || "street");
   const [shown, setShown] = useState<{ point: [number, number]; r: Result } | null>(null);
   const [said, setMessage] = useState("");
-  const message = said || (model ? tr("Tap the map or use your position to see the chance of reaching the mesh from there.")
-    : tr("The radio model is not available in this snapshot, so this check is off."));
+  const message = said || (model ? "" : tr("The radio model is not available in this snapshot, so this check is off."));
   const locate = useRef<HTMLButtonElement>(null);
 
   function check(lat: number, lon: number, dev = device) {
@@ -106,7 +105,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
     <section aria-labelledby="reach-title">
       <h2 id="reach-title" className="type-title text-lg">{tr("Can I connect here?")}</h2>
       <p className="mt-2 text-sm text-ink-2">
-        {tr("Tap the map where you want to use a MeshCore radio, or use your position. The calculation runs in your browser: your position is not sent anywhere.")}
+        {tr("Tap the map where you want to use a radio, or use your position: it stays in this browser.")}
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <Button ref={locate} variant="solid" size="touch" disabled={!model} onClick={useMyPosition}>{tr("Use my position")}</Button>
@@ -163,10 +162,11 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
           </div>
         )}
       </div>
-      <p className="mt-4 text-xs text-ink-2">
-        {tr("Estimated from the radio model fitted on the region’s packets, terrain at 1 km resolution and, around Brussels, LiDAR buildings and trees every 200 m; single buildings in the path are not modelled.")}{" "}
-        <a className="underline" href="#help">{tr("How it works")}</a>
-      </p>
+      <details className="mt-4 text-xs text-ink-2">
+        <summary className="cursor-pointer py-1 max-lg:py-3">{tr("How it is estimated")}</summary>
+        <p className="mt-1">{tr("Estimated from the radio model fitted on the region’s packets, terrain at 1 km resolution and, around Brussels, LiDAR buildings and trees every 200 m; single buildings in the path are not modelled.")}{" "}
+          <a className="underline" href="#method">{tr("How it works")}</a></p>
+      </details>
     </section>
   );
 }

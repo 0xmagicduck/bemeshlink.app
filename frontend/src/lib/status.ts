@@ -17,7 +17,7 @@ const STATES: Record<Status, { color: string; shape: Shape }> = {
 // read when drawn, once the page language is set
 const LABELS = (): Record<Status, string> => ({
   up: tr("Up"), uncertain: tr("Uncertain"), "likely-down": tr("Likely down"), down: tr("Down"),
-  idle: tr("Advert only"), retired: tr("Retired (≥72 h)"),
+  idle: tr("Advert only"), retired: tr("No longer heard"),
 });
 
 const disc = (r: number) => `M${8 - r} 8a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;

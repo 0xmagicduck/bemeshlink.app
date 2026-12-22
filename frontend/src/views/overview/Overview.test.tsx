@@ -75,7 +75,7 @@ test("the status bar counts the regional repeaters and the history charts each m
   show(modelsReport());
   const status = screen.getByRole("region", { name: "Repeater status" });
   expect(status).toHaveTextContent("Up · 81 (85%)");
-  expect(status).toHaveTextContent("Retired (≥72 h) · 3");
+  expect(status).toHaveTextContent("No longer heard · 3");
   const history = screen.getByRole("region", { name: "Composite score over time" });
   expect(within(history).getAllByText("Observed paths")[0]).toBeInTheDocument();
 });

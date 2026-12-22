@@ -148,7 +148,7 @@ function OwnKey({ report, X, site, s }: { report: Report; X: Prefixes; site: [nu
   };
   return (
     <>
-      <form onSubmit={check} autoComplete="off" className="mt-3 grid gap-1 text-sm">
+      <form onSubmit={check} autoComplete="off" className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-1 text-sm">
         <label htmlFor="px-own">{tr("Check a key you already have")}</label>
         <span className="flex gap-1.5">
           <input id="px-own" name="key" maxLength={64} spellCheck={false} placeholder="a1b2…"
@@ -209,7 +209,7 @@ export function PrefixPanel({ report }: { report: Report }) {
     <section id="join-prefix" aria-labelledby="join-prefix-title" className="min-w-0 scroll-mt-20">
       <h2 id="join-prefix-title" className="type-title mb-2 text-lg">{tr("Pick a free prefix for a new repeater")}</h2>
       <p className="max-w-[80ch] text-sm text-ink-2">{tr("On the air, each repeater is known by the first bytes of its public key. When two repeaters in reach of each other share them, direct messages are relayed twice and nobody can tell which of the two relayed. A new repeater can choose its prefix: pick it before installing.")}</p>
-      <div className="mt-3 grid items-start gap-4 md:grid-cols-2">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)] items-start gap-4 md:grid-cols-2">
         <div role="region" aria-label={tr("Map: click where the repeater will stand")}>
           {box}
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">

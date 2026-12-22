@@ -22,6 +22,8 @@ export function AreaMap({ label, areas, current, onPick, className }: { label: s
   const x0 = Math.min(...xs), y0 = Math.min(...ys), unit = 600 / (Math.max(...xs) - x0), H = (Math.max(...ys) - y0) * unit;
   const X = (lon: number) => (lon * K - x0) * unit, Y = (lat: number) => (-lat - y0) * unit;
   const smallest = areas.length > 2 ? areas.reduce((a, b) => (Math.abs(size(a.outline[0])) < Math.abs(size(b.outline[0])) ? a : b)).code : "";
+  const small = areas.find((a) => a.code === smallest), near = small && anchor(small.outline);
+  const w = (a: AreaShape) => 16 + 12 * a.text.length;
   // the chosen area last, so its outline is drawn over its neighbours'
   const order = [...areas].sort((a, b) => Number(a.code === current) - Number(b.code === current));
   return (
@@ -44,18 +46,21 @@ export function AreaMap({ label, areas, current, onPick, className }: { label: s
       })}
       <g aria-hidden className="pointer-events-none type-title [font-size:22px] tabular-nums" textAnchor="middle">
         {order.map((a) => {
-          const [lat, lon] = anchor(a.outline), x = X(lon), y = Y(lat);
+          const [lat, lon] = anchor(a.outline), y = Y(lat);
+          // the area around the smallest one has its centre on it: its figure moves aside
+          const inner = near && a.code !== smallest && Math.hypot(X(lon) - X(near[1]), y - Y(near[0])) < 50;
+          const x = X(lon) + (inner ? 12 + w(a) / 2 : 0);
           // the smallest one (Brussels) has no room for its figure: a leader carries it out
           return a.code === smallest ? (
             <g key={a.code}>
               <path d={`M${x} ${y}V${-1 + 14}`} stroke="var(--ink)" strokeWidth={1.5} fill="none" />
               <circle cx={x} cy={y} r={3} fill="var(--ink)" />
-              <rect x={x - 20} y={-2} width={40} height={28} rx={4} fill="var(--page)" stroke="var(--ink)" />
+              <rect x={x - w(a) / 2} y={-2} width={w(a)} height={28} rx={4} fill="var(--page)" stroke="var(--ink)" />
               <text x={x} y={19.5} fill="var(--ink)">{a.text}</text>
             </g>
           ) : (
             <g key={a.code}>
-              {a.hatched && <rect x={x - 19} y={y - 13} width={38} height={26} rx={4} fill="var(--page)" />}
+              {a.hatched && <rect x={x - w(a) / 2} y={y - 13} width={w(a)} height={26} rx={4} fill="var(--page)" />}
               <text x={x} y={y + 8} fill={a.hatched ? "var(--ink)" : a.ink}>{a.text}</text>
             </g>
           );

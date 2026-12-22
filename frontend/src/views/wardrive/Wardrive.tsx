@@ -14,12 +14,13 @@ import { DataTable, type Column } from "@/design/DataTable";
 import { useMiniMap, type MiniFeature } from "@/design/MiniMap";
 import { LineChart } from "@/design/charts";
 import { ChartEmpty } from "@/design/charts/frame";
+import { Empty } from "@/design/States";
 import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
 import { Calibration, type Bin } from "./Calibration";
 import { LiveCard } from "./LiveCard";
 import { Mine } from "./Mine";
-import { setLiveReport } from "./live";
+import { live, setLiveReport } from "./live";
 
 type Score = { log_loss: number; brier?: number; predicted: number; observed: number };
 type Rep = { pk: string; name?: string; hearings: number; max_km: number; down_bias_db: number | null; down_se_db?: number; up_bias_db: number | null; up_se_db?: number };
@@ -200,7 +201,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
   const T = W.tx || {}, C = W.calibration || {}, S = W.scores || {}, cv = S.cross_validated;
   const days = (ts?: number) => (ts ? new Date(ts * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : "—");
   const kpis: { label: ReactNode; value: ReactNode; note?: ReactNode }[] = [
-    { label: tr("Pings in the region"), value: compact(T.n || 0), note: tr`over ${W.days} days · ${W.contributors} contributor(s) · last ${days(W.last_ts)}` },
+    { label: tr("Pings in the region"), value: compact(T.n || 0), note: tr`over ${W.days} days · contributors: ${W.contributors} · last ${days(W.last_ts)}` },
     { label: tr("Answered by a repeater"), value: pct(T.n ? (T.success || 0) / T.n : NaN), note: tr`the model expected ${pct(S.model?.predicted)}` },
   ];
   // the calibration figures: Expert mode only
@@ -241,12 +242,13 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
     </Section>
   );
 
+  const phone = !!(W.public_key && W.upload_url);   // a browser that can measure is offered it first
   return (
-    <ViewPage title={expert ? tr("Wardriving") : tr("Measure")}>
-      {W.public_key && W.upload_url && <LiveCard />}
+    <ViewPage title={expert ? tr("Wardriving") : tr("Measure")} lede={tr("Where people went to check on the ground what the coverage map predicts.")}>
+      {phone && live.available() && <LiveCard />}
       {W.ok ? <>
         <Kpis items={kpis} />
-        <div className="grid gap-10 lg:grid-cols-2 expert:gap-7">
+        <div className="grid gap-10 expert:gap-7 expert:lg:grid-cols-2">
           <Section title={tr("Prediction against reality, on the ground")} id="wd-map">
             <p className={cap}>{tr("One square per place where wardrivers sent pings. Fill: share of pings a repeater answered. Ring: what “Can I connect here?” predicted for a handheld in the street. A dark fill in a pale ring is a place the model underrates; a pale fill in a dark ring, one it overrates.")}</p>
             <div className="mb-2 flex items-center gap-2 text-sm">
@@ -286,8 +288,8 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
             </div>
           )}
         </div>
-        {reps}
-      </> : <p className="border-l-2 border-grid pl-3 text-sm text-ink-2">{REASON()[W.reason || ""] || W.reason || ""}</p>}
+        {expert && reps}
+      </> : <Empty title={REASON()[W.reason || ""] || W.reason || ""} />}
       {SV && (
         <Section title={tr("Where to measure next")}>
           <p className={cap}>{tr("Squares of 1 km where nobody has measured yet, ranked by what a ping there would teach: many residents, and a model that hesitates between yes and no. They are far enough apart not to be one town, and circled on the map above. Click a row to go there.")}</p>
@@ -300,6 +302,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
           ]} />
         </Section>
       )}
+      {phone && !live.available() && <LiveCard />}
       {W.upload_url && <Join W={W} />}
       {W.upload_url && <Mine door={W.upload_url} />}
     </ViewPage>

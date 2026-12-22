@@ -27,28 +27,29 @@ const CITIES = [
  * @returns {[string, string, boolean, boolean][]}
  */
 export const atlasLayers = () => [
-  ["cov", tr("Predicted coverage"), true, false],
+  ["cov", tr("Predicted coverage"), false, false],
   ["links", tr("Links between repeaters"), false, true],
   ["fragile", tr("Fragile links and repeaters"), false, false],
   ["obs", tr("Observers"), false, true],
   ["measured", tr("Measured field probes"), false, false],
-  ["estimated", tr("Predicted repeater positions"), false, false],
   ["relief", tr("Elevation data"), false, false],
 ];
 
 /**
- * Whether a layer shows: home draws coverage only, the map view follows the URL, else the mode's default.
+ * Whether a layer shows until the reader decides: the map view asks one question at a time (its state, #map?reach=1
+ * the coverage, #map?fragile=1 the weak points) and each comes with its layer; home draws coverage only.
  * @param {string} key
  * @param {{view: string, mode: string, params?: Record<string, string>}} state
  * @returns {boolean}
  */
-export function layerOn(key, { view, mode, params = {} }) {
-  if (view === "home") return key === "cov";
-  if (view === "repeaters") return false;
+export function layerDefault(key, { view, mode, params = {} }) {
+  if (view === "home" || params.reach === "1") return key === "cov";
+  if (view !== "map" || params.fragile === "1") return false;
   const def = atlasLayers().find((l) => l[0] === key);
-  if (!def) return false;
-  return params[key] ? params[key] === "1" : mode === "simple" ? def[2] : def[3];
+  return !!def && (mode === "simple" ? def[2] : def[3]);
 }
+/** Whether a layer shows: the map view follows the address first. @type {typeof layerDefault} */
+export const layerOn = (key, state) => (state.view === "map" && state.params?.[key] ? state.params[key] === "1" : layerDefault(key, state));
 
 export function webglAvailable() {
   try {
@@ -115,7 +116,7 @@ function nodeData(D, codes = null) {
     if (!located(n)) continue;
     const code = codes?.[n.pk], status = codes ? LETTER[code?.toUpperCase()] : n.status;
     if (!status) continue;   // replaying: nothing was known of it at that hour
-    const p = { pk: n.pk, status, imp: n.importance || 0, src: n.source || "declared", cut: n.articulation ? 1 : 0,
+    const p = { pk: n.pk, status, imp: n.importance || 0, cut: n.articulation ? 1 : 0,
       old: (codes ? code !== code.toUpperCase() : isOld(n, D.meta.generated)) ? 1 : 0 };
     const f = { type: "Feature", properties: p, geometry: { type: "Point", coordinates: [n.lon, n.lat] } };
     if (!n.region) { outside.push(f); continue; }
@@ -466,7 +467,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     const name = `<b class="engine-tip-name">${esc(n.name)}</b>`;
     // replaying: its state at that hour, and none of the present's figures
     if (S.codes) return name + tipRow(tr("State"), esc(st(LETTER[S.codes[n.pk]?.toUpperCase()] || "idle").label));
-    return `${name}${tipRow(tr("State"), esc(st(n.status).label))}${tipRow(tr("Last relay"), ago(n.gap_h))}${tipRow(tr("Relays in the last hour"), fmt(n.relays_1h || 0, 0))}${n.up7 == null ? "" : tipRow(tr("Available, last 7 days"), pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0))}`;
+    return `${name}${tipRow(tr("State"), esc(st(n.status).label))}${tipRow(tr("Last heard"), ago(n.gap_h))}${tipRow(tr("Relays in the last hour"), fmt(n.relays_1h || 0, 0))}${n.up7 == null ? "" : tipRow(tr("Available, last 7 days"), pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0))}`;
   }
   // ripples start and stop as the reader comes closer or steps back: from afar nothing redraws on its own
   function nearness() {
@@ -483,7 +484,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     map.on("mousemove", (ev) => {
       const reach = S.near ? 2 : 4, at = [[ev.point.x - reach, ev.point.y - reach], [ev.point.x + reach, ev.point.y + reach]];   // a country-view dot is small
       const pk = map.queryRenderedFeatures(at, { layers: visible(nodeLayers) })[0]?.properties.pk || null;
-      map.getCanvas().style.cursor = pk ? "pointer" : S.view === "map" ? "crosshair" : "";
+      map.getCanvas().style.cursor = pk ? "pointer" : S.view === "map" && S.state.params.reach === "1" ? "crosshair" : "";
       if (pk !== hovered) { hovered = pk; S.over = pk; overlay(); if (!pk) tip.hide(); }
       const n = pk && S.data.byPk.get(pk);
       if (n) tip.show(ev.originalEvent, nodeTip(n));
@@ -572,7 +573,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     vis("observers", on("obs"));
     vis("measured", on("measured"));
     vis("outside", S.view === "map" && S.state.mode === "expert" || S.view === "repeaters" && S.state.params.scope === "all");
-    for (const [id, keep] of Object.entries(NODE_LAYERS)) if (map.getLayer(id)) map.setFilter(id, on("estimated") ? keep : ["all", keep, ["!=", ["get", "src"], "predicted"]]);
+    for (const [id, keep] of Object.entries(NODE_LAYERS)) if (map.getLayer(id)) map.setFilter(id, keep);
     overlay();
   }
   // the veil and what stands above it: the opened repeater with its links and neighbours, a repeater with
@@ -606,6 +607,12 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     map.setLayoutProperty("veil", "visibility", veil ? "visible" : "none");
   }
   const ease = (opts) => ({ ...opts, padding: padding(container), duration: motion.matches ? 0 : opts.duration });
+  // to one point, in the middle of what shows: an offset, as a padding given to easeTo stays on the map and
+  // the next fitBounds, which adds its own, would find no room left and not move
+  function glide(lon, lat, zoom, duration) {
+    const p = padding(container);
+    S.map.easeTo({ center: [lon, lat], zoom: Math.max(S.map.getZoom(), zoom), offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration: motion.matches ? 0 : duration });
+  }
   function fit(animate = true) {
     S.map?.fitBounds(regionBounds(S.report.meta.region), ease({ duration: animate ? 450 : 0 }));
   }
@@ -685,7 +692,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       if (!S.map) return;
       overlay();
       const at = pk && S.data.pos.get(pk);
-      if (at && S.view) S.map.easeTo(ease({ center: at, zoom: Math.max(S.map.getZoom(), 10.5), duration: 600 }));
+      if (at && S.view) glide(at[0], at[1], 10.5, 600);
     },
     filter(pks) { S.filter = pks; overlay(); },
     /** Repeaters singled out (an incident's): ringed over a veiled map; null lets go. fit: bring them in view. */
@@ -696,7 +703,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
      *  more than a day old, a missing pk for one not known then; null comes back to the present. */
     at,
     hover(pk) { if (S.hover === pk) return; S.hover = pk; overlay(); },
-    center(lat, lon, zoom) { S.map?.easeTo(ease({ center: [lon, lat], zoom: Math.max(S.map.getZoom(), zoom), duration: 500 })); },
+    center(lat, lon, zoom) { if (S.map) glide(lon, lat, zoom, 500); },
     /** r = {point: [lat, lon], p, label, best: [{p, lat, lon}]}, or null to clear. */
     reach(r) { S.reach = r; drawReach(); },
     fit,

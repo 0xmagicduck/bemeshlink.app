@@ -78,12 +78,12 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 | Vide, attente, avertissement | `design/States.tsx` | `Empty` dit ce que l'absence veut dire, `Loading` garde la place des lignes, `Note` prévient avec le symbole d'un état. |
 | Temps | `design/TimeStrip.tsx`, `Since.tsx`, `lib/format.ts` | Sept jours heure par heure, à lire et à parcourir (doigt, souris, flèches) ; une rupture de méthode est un trait tireté ; une durée s'écrit « 45 min », « 3 h 20 », « 4,2 j » et un instant de moins d'un jour « 23:58 ». |
 | Matrice | `design/Heat.tsx` | Zones par heures. Trois cases différentes : un niveau (plus d'encre, plus d'activité), un vrai zéro (un point), non observé (hachures). Jamais une case vide. |
-| Scores | `design/Score.tsx`, `AreaMap.tsx` | Une gamme d'une teinte ; une zone sans score est hachurée. |
+| Scores | `design/Score.tsx`, `AreaMap.tsx` | Une gamme d'une teinte ; une zone sans score est hachurée, comme une zone qui a moins de 5 répéteurs suivis : peu de répéteurs n'est pas une panne. |
 | Chiffres | `design/Figure.tsx` | Chiffres tabulaires ; ils glissent vers la nouvelle valeur quand le direct apporte un rapport, jamais au premier affichage. |
 | Tableaux | `design/DataTable.tsx` | TanStack Table et Virtual : tri au clavier, en-tête collant, longues listes virtualisées dans leur propre cadre. |
 | Graphiques | `design/charts/` | visx, grille et axes des jetons ; la marge gauche suit la largeur des libellés et chaque graphique expose son tableau de valeurs. |
 | Termes | `design/Term.tsx`, `Tip.tsx` | Le glossaire s'ouvre depuis le mot mesuré et annonce s'il est ouvert. |
-| Mouvement | `design/motion.ts` | Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne. Avec la réduction des animations, tout est au repos. |
+| Mouvement | `design/motion.ts` | Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne ; à côté de la carte, sur grand écran, elle laisse la carte utilisable. Avec la réduction des animations, tout est au repos. |
 | Carte et relief | `lib/engines/` | MapLibre, minicarte et relief en JavaScript sans React, enveloppés par un composant ; ils s'arrêtent proprement quand la vue se ferme. |
 
 ### La carte

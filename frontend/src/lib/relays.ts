@@ -2,7 +2,7 @@
 // the helpers of 61-repeaters.js): the table rows, the repeater sheet and, later, the PWA watch.
 import { ago, fmt, pct } from "./format";
 import { locale, tr } from "./i18n";
-import type { Node, Status } from "./report";
+import { placeName, type Node, type Report, type Status } from "./report";
 
 /** The fields of report.nodes[] the repeater views read (analysis.py). */
 export interface Repeater extends Node {
@@ -23,6 +23,15 @@ export interface Repeater extends Node {
   relays_24h?: number | null;
   spark?: number[] | null;
   observers?: number | null;
+  area?: string | null;
+  /** The last sign of life (Unix seconds) and what it was; `last_relay` counts relayed packets only. */
+  silent_since?: number | null;
+  silent_basis?: "relay" | "advert" | "hour" | null;
+  last_relay?: number | null;
+  outage_start?: number | null;
+  /** Heard often enough for its outages to show within a day: the set the home and /statut count. */
+  measurable?: boolean;
+  position_status?: "mobile" | "doubtful" | null;
   [key: string]: unknown;
 }
 
@@ -42,13 +51,61 @@ export function every(rateH: number | null | undefined) {
   return min < 1 ? `${fmt(Math.max(5, Math.round(min * 12) * 5), 0)} s` : min < 90 ? `${fmt(min, 0)} min` : `${fmt(min / 60, 1)} h`;
 }
 
-export function relayStory(n: Pick<Repeater, "status" | "rate_h" | "gap_h" | "last_advert_h">) {
-  const usual = every(n.rate_h);
+/** The repeater's area by its public code, or its region's (be-vlg holds be-van). */
+export const inArea = (n: Pick<Repeater, "area">, code: string, areas: Report["areas"]) =>
+  !!n.area && (n.area === code || (areas?.[n.area] as { parent?: string } | undefined)?.parent === code);
+export const areaName = (code: string | null | undefined, areas: Report["areas"]) => {
+  const a = code ? areas?.[code] : null;
+  return a ? placeName(a as Record<string, unknown>) : "";
+};
+
+export const isOut = (n: Pick<Repeater, "status">) => n.status === "down" || n.status === "likely-down";
+/** The repeaters every page counts (summary.py): all the known ones, and among them the followed, heard often enough to be judged. */
+export const inService = (n: Repeater) => !!n.region && n.status !== "retired";
+export const isFollowed = (n: Repeater) => inService(n) && n.measurable !== false;
+/** When it fell silent: its last sign of life; the outage was declared later (outage_start). */
+export const fell = (n: Repeater, now: number) => Number(n.silent_since ?? n.outage_start ?? now - (n.gap_h ?? 0) * 3600);
+
+/** How many followed repeaters work, are out or hesitate, and how many are heard too rarely to judge. */
+export function tally(nodes: Repeater[]) {
+  const t = { followed: 0, up: 0, out: 0, quiet: 0, rare: 0 };
+  for (const n of nodes) {
+    if (!inService(n)) continue;
+    if (!isFollowed(n)) { t.rare++; continue; }
+    t.followed++;
+    t[n.status === "up" ? "up" : isOut(n) ? "out" : "quiet"]++;
+  }
+  return t;
+}
+/** The tally in a sentence, the same on every page that counts repeaters. */
+export const tallyText = (t: ReturnType<typeof tally>) =>
+  (t.followed ? tr`Followed repeaters in service: ${fmt(t.up, 0)} of ${fmt(t.followed, 0)}.` : tr("No repeater is heard often enough here to be followed.")) + (t.rare ? " " + (t.rare === 1 ? tr("One other is heard too rarely to judge.") : tr`${fmt(t.rare, 0)} others are heard too rarely to judge.`) : "");
+
+/** What a reader should know beside the name: heard too rarely, never seen relaying, or not where its advert says. */
+export function relayTags(n: Repeater): [label: string, title: string][] {
+  const tags: [string, string][] = [];
+  if (!n.region || n.status === "retired") return tags;
+  if (n.position_status === "mobile") tags.push([tr("mobile"), tr("Its declared position changes: it is left out of the coverage map.")]);
+  if (n.position_status === "doubtful") tags.push([tr("position in doubt"), tr("All its links are too long for the position it declares: it is left out of the coverage map.")]);
+  if (n.status === "up" && n.last_relay === null) tags.push([tr("no relay seen"), tr("Only its adverts were heard. It may relay where no observer listens.")]);
+  else if (n.measurable === false && n.status !== "idle") tags.push([tr("rarely heard"), tr("Heard too rarely to measure its outages: a long silence is ordinary for it.")]);
+  return tags;
+}
+
+type Told = Pick<Repeater, "status" | "rate_h" | "gap_h" | "last_advert_h" | "silent_basis" | "measurable">;
+export function relayStory(n: Told) {
+  const usual = every(n.rate_h), gap = ago(n.gap_h);
   switch (n.status) {
-    case "up": return usual ? tr`Relays normally, about every ${usual}. Last relay ${ago(n.gap_h)} ago.` : tr`Relays normally. Last relay ${ago(n.gap_h)} ago.`;
-    case "uncertain": return usual ? tr`Quieter than usual: silent for ${ago(n.gap_h)} while it usually relays every ${usual}.` : tr`Quieter than usual: silent for ${ago(n.gap_h)}.`;
-    case "likely-down": return usual ? tr`Silent for ${ago(n.gap_h)} while it usually relays every ${usual}: probably out of service.` : tr`Silent for ${ago(n.gap_h)}: probably out of service.`;
-    case "down": return usual ? tr`Silent for ${ago(n.gap_h)} while it usually relays every ${usual}: out of service.` : tr`Silent for ${ago(n.gap_h)}: out of service.`;
+    case "up": return n.silent_basis === "advert" ? tr`Its adverts arrive: the last one ${gap} ago. No relayed message was heard since.`
+      : usual ? tr`Relays normally, about every ${usual}. Last heard ${gap} ago.` : tr`Relays normally. Last heard ${gap} ago.`;
+    case "uncertain":
+      // rarely heard: the silence says nothing; long and out of character: worth a look; else wait and see
+      if (n.measurable === false) return tr`Silent for ${gap}, but it is heard too rarely to conclude anything.`;
+      return !usual ? tr`Quieter than usual: silent for ${gap}.` : (n.gap_h ?? 0) >= 4 && n.gap_h! * n.rate_h! >= 10
+        ? tr`Silent for ${gap} while it usually relays every ${usual}: worth checking now.`
+        : tr`Quieter than usual: silent for ${gap} while it usually relays every ${usual}.`;
+    case "likely-down": return usual ? tr`Silent for ${gap} while it usually relays every ${usual}: probably out of service.` : tr`Silent for ${gap}: probably out of service.`;
+    case "down": return usual ? tr`Silent for ${gap} while it usually relays every ${usual}: out of service.` : tr`Silent for ${gap}: out of service.`;
     case "idle": return tr`Announces itself (last advert ${ago(n.last_advert_h)} ago) but no relayed message has been seen.`;
     default: return tr`No sign of life for ${ago(n.last_advert_h ?? n.gap_h)}.`;
   }

@@ -48,7 +48,7 @@ beforeEach(() => {
 test("the production figures read as on the legacy page", () => {
   const e = open(populated());
   const kpis = screen.getByRole("list", { name: "Key figures" });
-  expect(kpis).toHaveTextContent("Pings in the region1,371over 30 days · 5 contributor(s) · last");
+  expect(kpis).toHaveTextContent("Pings in the region1,371over 30 days · contributors: 5 · last");
   expect(kpis).toHaveTextContent("Answered by a repeater72%the model expected 75%");
   expect(kpis).toHaveTextContent("Handheld in the street−16.2 dBfitted on the pings (± 1.2 dB), against −20 dB assumed · applied to the coverage map and the planner · external antenna −20.3 dB");
   expect(kpis).toHaveTextContent("Log loss, squares left out0.418 → 0.413model as assumed → corrected");
@@ -101,7 +101,8 @@ test("Simple mode keeps the figures a reader needs and leaves the model checks t
   expect(screen.getByText("Pings in the region")).toBeInTheDocument();
   expect(screen.queryByText("Handheld in the street")).toBeNull();
   expect(screen.queryByRole("table", { name: "Scores" })).toBeNull();
-  expect(screen.getByRole("table", { name: "Repeaters heard by wardrivers" })).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Repeaters heard by wardrivers" })).toBeNull();
+  expect(screen.getByRole("table", { name: "Where to measure next" })).toBeInTheDocument();
 });
 
 test("a report without wardriving says why, and shows no live card nor door", () => {
@@ -128,7 +129,8 @@ test("an instance with a door but no pings yet: the reason, the live card and th
 test("a browser without Web Bluetooth explains which one to use and cannot connect", () => {
   open(populated());
   expect(screen.getByText(/This browser cannot reach a radio over Bluetooth/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Connect the radio" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Connect the radio" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Smart ping" })).toBeNull();
 });
 
 test("connecting drives the client: a closed picker says nothing, a failure is shown", async () => {
@@ -182,10 +184,12 @@ test("an individual key erases after a confirmation and leaves the ranking; a sh
 });
 
 test("the smart ping switch is remembered as the legacy page stored it", async () => {
+  vi.spyOn(live, "available").mockReturnValue(true);
   open(populated());
   await userEvent.click(screen.getByRole("checkbox", { name: "Smart ping" }));
   expect(localStorage.getItem("mi-wd-smart")).toBe("0");
   expect(screen.getByText("Smart ping off: an automatic ping every 100 m, even in places already measured.")).toBeInTheDocument();
+  vi.restoreAllMocks();
 });
 
 test("a shared #wardrive link lands on this view, its ring kept", () => {
