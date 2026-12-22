@@ -61,7 +61,7 @@ test("a shared link lands on the same type, filter and packet; changing them rew
   expect(hops).toHaveTextContent("CC33 Kortrijk 61%3 candidatesor Somewhere (30%)");
   const rx = within(detail).getByRole("table", { name: "Receptions" });
   expect(within(rx).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").map((c) => c.textContent)))
-    .toEqual([["0 ms", "Obs Gent", "Gent Noord", "-3.5 dB", "-101 dBm"], ["850 ms", "Obs Brugge", "Brugge Zuid", "2.3 dB", "-95 dBm"], ["1.5 s", "Obs Gent", "Kortrijk", "—", "—"]]);
+    .toEqual([["0 ms", "Obs Gent", "Gent Noord", "−3.5 dB", "−101 dBm"], ["850 ms", "Obs Brugge", "Brugge Zuid", "2.3 dB", "−95 dBm"], ["1.5 s", "Obs Gent", "Kortrijk", "—", "—"]]);
   expect(detail).toHaveTextContent("1 receptions far from the region not shown");
   const drawn = e.set.mock.calls.at(-1)![1] as { type: string; tip?: string }[];
   expect(drawn.find((f) => f.tip?.startsWith("Brugge Zuid · BB22 · 92%"))).toMatchObject({ type: "point", lat: 51.19, lon: 3.22 });
@@ -72,7 +72,7 @@ test("a shared link lands on the same type, filter and packet; changing them rew
   await userEvent.clear(screen.getByRole("searchbox", { name: "Filter packets" }));
   await userEvent.click(within(bodyRows(await list())[2]).getAllByRole("button")[0]);
   expect(location.hash).toBe("#packets?h=0011223344556677");
-  expect(screen.getByRole("region", { name: /^Trace · / })).toHaveTextContent("SNR measured at each hop of the trace: 4.3 dB, -1 dB");
+  expect(screen.getByRole("region", { name: /^Trace · / })).toHaveTextContent("SNR measured at each hop of the trace: 4.3 dB, −1 dB");
   await userEvent.click(within(screen.getByRole("list", { name: "Hops" })).getByRole("button", { name: "Gent Noord" }));
   expect(location.hash).toBe("#node=aa11aa11aa11");
 });

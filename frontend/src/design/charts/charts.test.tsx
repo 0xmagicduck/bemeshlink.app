@@ -63,6 +63,7 @@ test("dot plot with intervals", () => {
   expect(draw(<DotCI items={I.dot} name="Receiver bias" unit=" dB" />)).toEqual(E.dot);
 });
 
+// since the parity run: a true minus, half steps written as such (2.5 read "3"), names cut to what capitals need
 test("dumbbell", () => {
   expect(draw(<Dumbbell items={I.dumbbell} aName="Naive" bName="Debiased" />)).toEqual(E.dumbbell);
 });
@@ -88,6 +89,12 @@ test("the left margin fits the longest tick label (no clipped \"10,000 s\")", ()
   expect(extent(tick)[0]).toBeGreaterThanOrEqual(0);
 });
 
+test("a day of hours is labelled on a regular step, and thousands are written one way on an axis", () => {
+  const { container } = render(<LineChart x={Array.from({ length: 24 }, (_, i) => i)} series={[{ name: "Relays", values: Array.from({ length: 24 }, (_, i) => 600 * i), color: "red" }]} fmtX={(h) => `${h}:00`} />);
+  const texts = [...container.querySelectorAll("svg text")].map((t) => t.textContent);
+  expect(texts).toEqual(["0", "5k", "10k", "0:00", "4:00", "8:00", "12:00", "16:00", "20:00", "23:00"]);
+});
+
 test("date labels on the x axis never overlap at 540 px", () => {
   const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(540);
   const xs = Array.from({ length: 40 }, (_, i) => 1797590061 + i * 3600);
@@ -108,4 +115,15 @@ test("a chart's rows open from its table, for who cannot click a mark", () => {
   render(<ChartData head={["Repeater", "dB"]} rows={[["A", "1"], ["B", "2"]]} onRow={open} />);
   fireEvent.click(screen.getByText("B"));
   expect(open).toHaveBeenCalledWith(1);
+});
+
+test("a chart of counts has no tick at half a packet, and a series of zeros no scale at all", () => {
+  const labels = (values: number[]) => {
+    const { container, unmount } = render(<LineChart x={[0, 1, 2]} fmtX={(x) => `x${x}`} series={[{ name: "n", values, color: "red" }]} />);
+    const out = [...container.querySelectorAll("svg text")].map((e) => e.textContent!).filter((s) => !s.startsWith("x"));
+    unmount();
+    return out;
+  };
+  expect(labels([0, 1, 0])).toEqual(["0", "1"]);
+  expect(labels([0, 0, 0])).toEqual(["0"]);
 });

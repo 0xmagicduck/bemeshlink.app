@@ -9,7 +9,7 @@ import { Section } from "@/design/ViewPage";
 type Row = Pick<UptimeWeek, "repeaters" | "up" | "outages" | "relays"> & { key: string; name: string };
 
 /** The figure, then how far it moved; a move under what the eye can trust is "stable". */
-const moved = (now: string, change: string, still: boolean) => <>{now} <span className="text-xs text-ink-2">{still ? tr("stable") : change}</span></>;
+const moved = (now: string, change: string, still: boolean) => <>{now} <span className="text-xs text-ink-2 max-sm:block">{still ? tr("stable") : change}</span></>;
 
 export function Weeks({ report }: { report: Report }) {
   const w = (report.uptime as { week?: UptimeWeek } | undefined)?.week;
@@ -34,7 +34,7 @@ export function Weeks({ report }: { report: Report }) {
       <DataTable label={title} data={rows} rowKey={(r) => r.key} className="max-h-none" columns={[
         { key: "name", name: tr("Place"), cell: (r) => (r.key ? r.name : <b>{r.name}</b>) },
         { key: "up", name: tr("Availability"), num: true, value: (r) => change(r, "up"),
-          cell: (r) => (r.up ? moved(pct(r.up[0], 1), tr`${fmtS(100 * change(r, "up")!, 1)} pt`, Math.abs(change(r, "up")!) < 0.01) : "—") },
+          cell: (r) => (r.up ? moved(pct(r.up[0], 1, 1), tr`${fmtS(100 * change(r, "up")!, 1)} pt`, Math.abs(change(r, "up")!) < 0.01) : "—") },
         { key: "outages", name: tr("Outages"), num: true, value: (r) => change(r, "outages"), cell: (r) => (r.outages ? moved(fmt(r.outages[0], 0), fmtS(change(r, "outages"), 0), !change(r, "outages")) : "—") },
         { key: "relays", name: tr("Relays"), num: true, value: (r) => (r.relays?.[1] ? r.relays[0] / r.relays[1] : null),
           cell: (r) => (r.relays?.[1] ? moved(compact(r.relays[0]), pctS(r.relays[0] / r.relays[1] - 1), Math.abs(r.relays[0] / r.relays[1] - 1) < 0.01) : "—") },

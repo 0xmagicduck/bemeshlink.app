@@ -26,7 +26,7 @@ export function DotCI({ items, name, unit = "", min, max, zero = true, onItem }:
     <Chart box={box} W={W} H={H} label={label}
       after={<><ChartData head={["", title, tr("95% interval")]} onRow={onItem && ((i) => items[i].pk && onItem(items[i].pk!))} rows={items.map((d) => [d.label, fmtS(d.v, 1) + unit, interval(d)])} />{tip}</>}>
       <g className="grid">{ticks.map((t) => <line key={t} x1={X(t)} x2={X(t)} y1={m.t} y2={m.t + ih} />)}</g>
-      {ticks.map((t) => <text key={t} x={X(t)} y={H - 10} textAnchor="middle">{fmtS(t, 0) + unit}</text>)}
+      {ticks.map((t) => <text key={t} x={X(t)} y={H - 10} textAnchor="middle">{fmtS(t, 1) + unit}</text>)}
       {zero && <line x1={X(0)} x2={X(0)} y1={m.t} y2={m.t + ih} stroke="var(--ink-2)" strokeWidth={1} />}
       {items.map((d, i) => {
         const y = m.t + i * rh + rh / 2, c = d.color || "var(--data)";
@@ -60,7 +60,7 @@ export function Dumbbell({ items, aName, bName, onItem }: {
     <Chart box={box} W={W} H={H} label={`${aName} / ${bName}`}
       after={<><ChartData head={["", aName, bName]} onRow={onItem && ((i) => onItem(items[i].pk))} rows={items.map((d) => [d.label, fmt(d.a, 1) + " dB", fmt(d.b, 1) + " dB"])} />{tip}</>}>
       <g className="grid">{ticks.map((t) => <line key={t} x1={X(t)} x2={X(t)} y1={m.t} y2={m.t + ih} />)}</g>
-      {ticks.map((t) => <text key={t} x={X(t)} y={H - 10} textAnchor="middle">{fmt(t, 0) + " dB"}</text>)}
+      {ticks.map((t) => <text key={t} x={X(t)} y={H - 10} textAnchor="middle">{fmt(t, 1) + " dB"}</text>)}
       {items.map((d, i) => {
         const y = m.t + i * rh + rh / 2;
         return (

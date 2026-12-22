@@ -4,18 +4,20 @@ import { locale, tr } from "./i18n";
 type Maybe = number | null | undefined;
 const finite = (v: Maybe): v is number => typeof v === "number" && Number.isFinite(v);
 
-export const fmt = (v: Maybe, digits = 1) =>
-  finite(v) ? v.toLocaleString(locale(), { maximumFractionDigits: digits }) : "—";
+// a real minus sign, as wide as the plus; `least`: decimals kept even when zero, so a column lines up
+export const fmt = (v: Maybe, digits = 1, least = 0) =>
+  finite(v) ? v.toLocaleString(locale(), { maximumFractionDigits: digits, minimumFractionDigits: least }).replace("-", "−") : "—";
 
-export const fmtS = (v: Maybe, digits = 1) =>
-  finite(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v), digits) : "—";
+export const fmtS = (v: Maybe, digits = 1, least = 0) =>
+  finite(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v), digits, least) : "—";
 
-export const pct = (v: Maybe, digits = 0) =>
-  finite(v) ? v.toLocaleString(locale(), { style: "percent", maximumFractionDigits: digits }) : "—";
+export const pct = (v: Maybe, digits = 0, least = 0) =>
+  finite(v) ? v.toLocaleString(locale(), { style: "percent", maximumFractionDigits: digits, minimumFractionDigits: least }) : "—";
 
-export const compact = (v: Maybe) =>
-  finite(v) && v >= 1e4
-    ? new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(v)
+export const compact = (v: Maybe, from = 1e4) =>
+  finite(v) && v >= from
+    // British English writes a million "m", which reads as metres here
+    ? new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(v).replace(/(\d)m$/, "$1M")
     : fmt(v, 0);
 
 /** A length of time as people say it: "42 min", "8 h 20", "14 h", "2.5 d". */
@@ -41,3 +43,9 @@ export function since(ts: number, now: number) {
 
 /** A share that went up or down: +21%, −4%. */
 export const pctS = (v: number, d = 0) => (v > 0 ? "+" : v < 0 ? "−" : "") + pct(Math.abs(v), d);
+
+/** An interval of shares with one sign at its end: 0.3–1.1%. */
+export const pctRange = ([a, b]: number[], d = 1) => `${fmt(100 * a, d)}–${pct(b, d)}`;
+
+/** A compass point of the report (N, NE…) in the page's language. */
+export const compass = (d: string) => ({ NE: tr("NE"), E: tr("E"), SE: tr("SE"), S: tr("S"), SW: tr("SW"), W: tr("W"), NW: tr("NW") } as Record<string, string>)[d] || d;

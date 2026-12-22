@@ -15,7 +15,7 @@ test("each place reads this week, then how far it moved; an area nobody could co
     areas: { "BE-WLG": { repeaters: 20, up: [0.9, 0.902], outages: [4, 4], relays: [100, 0] }, "BE-WLX": { repeaters: 0, up: null, outages: null, relays: null } } });
   expect(screen.getByText("On the 412 repeaters followed in both weeks.")).toBeInTheDocument();
   const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").slice(1).map((c) => c.textContent));
-  expect(rows).toEqual([["94.5% +2.4 pt", "31 −13", "1,200 +20%"], ["90% stable", "4 stable", "—"]]);
+  expect(rows).toEqual([["94.5% +2.4 pt", "31 −13", "1,200 +20%"], ["90.0% stable", "4 stable", "—"]]);
 });
 
 test.each([["rules", /^The way an outage is judged changed.*First comparison from /], ["history", /^The record does not hold two full weeks yet\./], ["collection", /^Too many hours were not collected/]])(

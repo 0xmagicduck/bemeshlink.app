@@ -12,6 +12,7 @@ import { DataTable, type Column } from "@/design/DataTable";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
 import { TipRow } from "@/design/Tip";
 import { BarsH, LineChart } from "@/design/charts";
+import { Reliability as ReliabilityChart } from "@/design/charts/Reliability";
 import { CLOCK_ORDER, ClockCell, fmtOffset } from "@/design/ClockCell";
 import type { Clock } from "@/lib/report";
 import { PrefixOverview } from "@/views/prefixes/Prefixes";
@@ -49,10 +50,7 @@ function Check({ q }: { q?: QualityData }) {
           <div key={k} className="border-t border-grid pt-1.5"><dt className="text-xs text-ink-2">{k}</dt><dd className="type-title text-lg tabular-nums">{v}</dd></div>
         ))}
       </dl>
-      <LineChart x={R.map((b) => b.confidence)} height={180} yMin={0} yMaxFixed={1} fmtY={(v) => pct(v)} fmtX={(v) => pct(v)}
-        series={[{ name: tr("Share right"), values: R.map((b) => b.accuracy), color: "var(--data)" }]}
-        band={R.map((b) => b.confidence)} bandName={tr("Perfect calibration")}
-        extra={(k) => <TipRow k={tr("Hops")} v={fmt(R[k].n, 0)} />}
+      <ReliabilityChart dots={R.map((b) => ({ predicted: b.confidence, observed: b.accuracy, n: b.n }))} cases={tr("Hops")}
         label={tr`Reliability: share of hops resolved right against the confidence given, ${R.length} confidence classes.`} />
     </>
   );
@@ -126,15 +124,18 @@ function ClockTable({ CK }: { CK?: Clocks }) {
 }
 
 function Sources({ rows }: { rows: Source[] }) {
+  // observers but not one observation: the collection counters are missing (a restored store), not zero
+  const counted = (k: "window_new_packets" | "window_observations" | "window_decode_errors" | "window_hash_mismatch") =>
+    (r: Source) => (r.observers && !r.window_observations ? "—" : compact(r[k]));
   const columns: Column<Source>[] = [
     { key: "source", name: tr("Source") },
     { key: "last_reception", name: tr("Last reception"), num: true, cell: (r) => (r.last_reception ? clockDay(r.last_reception) : "—") },
-    { key: "window_new_packets", name: tr("New packets"), num: true, cell: (r) => compact(r.window_new_packets) },
-    { key: "window_observations", name: tr("Observations"), num: true, cell: (r) => compact(r.window_observations) },
+    { key: "window_new_packets", name: tr("New packets"), num: true, cell: counted("window_new_packets") },
+    { key: "window_observations", name: tr("Observations"), num: true, cell: counted("window_observations") },
     { key: "observers", name: tr("Observers"), num: true, cell: (r) => fmt(r.observers, 0) },
     { key: "observers_only_here", name: tr("Only here"), num: true, cell: (r) => fmt(r.observers_only_here, 0), title: tr("Observers no other source delivers: what would be lost without it") },
-    { key: "window_decode_errors", name: tr("Decode errors"), num: true, cell: (r) => fmt(r.window_decode_errors, 0) },
-    { key: "window_hash_mismatch", name: tr("Hash mismatches"), num: true, cell: (r) => fmt(r.window_hash_mismatch, 0), title: tr("Packet hash recomputed locally differs from the server's") },
+    { key: "window_decode_errors", name: tr("Decode errors"), num: true, cell: counted("window_decode_errors") },
+    { key: "window_hash_mismatch", name: tr("Hash mismatches"), num: true, cell: counted("window_hash_mismatch"), title: tr("Packet hash recomputed locally differs from the server's") },
   ];
   return (
     <>
@@ -155,11 +156,13 @@ export function Quality({ report = REPORT }: { report?: Report }) {
   const label: Record<string, string> = { "": tr("Who relayed"), sources: tr("Sources"), prefixes: tr("Prefixes"), clocks: tr("Clocks") };
   const known = q?.validation?.ok ? q.validation : null, clocks = CK?.summary && Object.values(CK.summary).reduce((a, b) => a + b, 0);
   const answers: Record<string, () => ReactNode> = {
-    "": () => q && <><b>{tr`${pct(q.share_confident)} of hops are attributed to a repeater with at least 90% certainty.`}</b>
+    "": () => q?.share_confident != null && <><b>{tr`${pct(q.share_confident)} of hops are attributed to a repeater with at least 90% certainty.`}</b>
       {known && <>{" "}{tr`Where the answer is known, the right repeater comes out ${pct(known.accuracy_map)} of the time.`}</>}</>,
     sources: () => sources.length > 0 && <b>{sources.length === 1 ? tr`Everything comes from one source: ${sources[0].source}.` : tr`${sources.length} sources feed this page.`}</b>,
-    prefixes: () => C && tr`${C.region_relays_sharing_1byte}/${C.region_relays} regional repeaters share their 1-byte hash, ${C.region_relays_sharing_2byte} share their 2-byte hash with a relay-capable node within ${(meta.region.radius_km || 0) + 25} km.`,
-    clocks: () => !!clocks && <b>{tr`${CK!.summary!.ok || 0} of ${clocks} repeaters have a clock right to within five minutes.`}</b>,
+    prefixes: () => !!C?.region_relays && <><b>{tr`${C.region_relays_sharing_1byte} of the ${C.region_relays} repeaters share their 1-byte hash with another node.`}</b>{" "}
+      {tr`With 2 bytes, only ${C.region_relays_sharing_2byte} do. Counted within ${fmt((meta.region.radius_km || 0) + 25, 0)} km.`}</>,
+    clocks: () => !!clocks && <><b>{tr`${CK!.summary!.ok || 0} of ${clocks} repeaters have a clock right to within five minutes.`}</b>{" "}
+      {tr`${CK!.summary!.wrong || 0} are off by more than an hour, and ${CK!.summary!.unset || 0} were never set since they started.`}</>,
   };
   return (
     <ViewPage title={tr("Data quality")} answer={answers[part]() || undefined}>
@@ -170,7 +173,7 @@ export function Quality({ report = REPORT }: { report?: Report }) {
           <div className="grid content-start gap-10 expert:gap-7">
           <Section title={tr("Link plausibility by distance")}><PriorChart M={(report.models as { resolver?: Resolver } | undefined)?.resolver} /></Section>
           <Section title={tr("Hop ambiguity by hash size")}>
-            <p className={cap}>{tr("Share of transmissions whose hash matches several relay-capable nodes.")}{q && " " + tr`All sizes together, ${pct(q.share_single_candidate)} of hops have a single candidate.`}</p>
+            <p className={cap}>{tr("Share of transmissions whose hash matches several relay-capable nodes.")}{q?.share_single_candidate != null && " " + tr`All sizes together, ${pct(q.share_single_candidate)} of hops have a single candidate.`}</p>
             {q ? <BarsH items={Object.keys(cnt).filter((k) => k !== "4").map((k) => ({ label: tr`${k}-byte hops`, value: (amb[k] || 0) * 100, tip: <TipRow k={tr("Transmissions")} v={compact(cnt[k])} /> }))}
               fmt={(v) => fmt(v, 1) + "%"} unit={tr("Ambiguous (several candidates)")} /> : <Missing />}
           </Section>

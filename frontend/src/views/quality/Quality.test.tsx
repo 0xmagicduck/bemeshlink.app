@@ -33,7 +33,7 @@ test("the resolver's figures, the sources, the collisions and the clocks read th
 
   show(expertReport(), "prefixes");
   const coll = section("Hash collisions near the region");
-  expect(screen.getByRole("article")).toHaveTextContent("691/693 regional repeaters share their 1-byte hash, 12 share their 2-byte hash with a relay-capable node within 177 km.");
+  expect(screen.getByRole("article")).toHaveTextContent("691 of the 693 repeaters share their 1-byte hash with another node. With 2 bytes, only 12 do. Counted within 177 km.");
   const pair = within(coll).getAllByRole("row")[1];
   expect(pair).toHaveTextContent(/^2 BDEAD/);
   await userEvent.click(within(pair).getAllByRole("button")[0]);
@@ -73,4 +73,11 @@ test("sources show the window's own counts when the report carries them", () => 
   expect(screen.getByText("2 sources feed this page.")).toBeInTheDocument();
   expect(within(screen.getByRole("row", { name: /mqtt/ })).getAllByRole("cell").slice(2).map((c) => c.textContent)).toEqual(["1,200", "5,400", "12", "3", "0", "2"]);
   expect(within(screen.getByRole("row", { name: /corescope/ })).getAllByRole("cell")[1]).toHaveTextContent("—");
+});
+
+test("a source whose counters were lost shows no figure rather than zeros", () => {
+  const report = expertReport();
+  (report.meta as Record<string, unknown>).sources = [{ source: "corescope", window_new_packets: 0, window_observations: 0, window_decode_errors: 0, window_hash_mismatch: 0, observers: 53, observers_only_here: 53 }];
+  show(report, "sources");
+  expect(within(screen.getByRole("row", { name: /corescope/ })).getAllByRole("cell").slice(2).map((c) => c.textContent)).toEqual(["—", "—", "53", "53", "—", "—"]);
 });

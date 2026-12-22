@@ -21,8 +21,9 @@ export function Scroller({ children, className, inner, scrollRef }: { children: 
     return () => { el.removeEventListener("scroll", mark); watch.disconnect(); };
   }, [ref]);
   return (
+    // relative inside too: a screen reader's text in a hidden row would otherwise stretch the page
     <div className={cn("scroller relative min-w-0", className)}>
-      <div ref={ref} className={cn("max-w-full overflow-auto", inner)}>{children}</div>
+      <div ref={ref} className={cn("relative max-w-full overflow-auto", inner)}>{children}</div>
     </div>
   );
 }

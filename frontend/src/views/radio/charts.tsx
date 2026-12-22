@@ -21,7 +21,7 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
   const [tip, bind] = useTip();
   const pts = rows.filter((r) => showSilent || r[3] !== 2).sort((a, b) => Number(b[3] === 2) - Number(a[3] === 2));
   if (!pts.length) return <ChartEmpty text={tr("No link.")} />;
-  const { H, m, iw, ih } = frame(W, 340, { l: 44, r: 30, t: 12, b: 30 });
+  const { H, m, iw, ih } = frame(W, W > 500 ? 500 : 340, { l: 50, r: 30, t: 12, b: 30 });
   const lx = (d: number) => Math.log10(Math.max(d, 0.1));
   const x0 = Math.min(-0.7, ...pts.map((r) => lx(r[0]))), x1 = Math.max(1.7, ...pts.map((r) => lx(r[0])));
   const ys = pts.map((r) => r[1]).sort((a, b) => a - b);
@@ -39,9 +39,9 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
         {niceTicks(y0, y1, 6).map((t) => <line key={t} x1={m.l} x2={m.l + iw} y1={Y(t)} y2={Y(t)} />)}
         {km.map((d) => <line key={d} x1={X(lx(d))} x2={X(lx(d))} y1={m.t} y2={m.t + ih} />)}
       </g>
-      {niceTicks(y0, y1, 6).map((t) => <text key={t} x={m.l - 6} y={Y(t) + 4} textAnchor="end">{fmt(t, 0)}</text>)}
+      {niceTicks(y0, y1, 6).map((t) => <text key={t} x={m.l - 6} y={Y(t) + 4} textAnchor="end">{fmt(t, 1) + " dB"}</text>)}
       {km.map((d, i) => kmShown[i] && <text key={d} x={X(lx(d))} y={H - 10} textAnchor="middle">{d + " km"}</text>)}
-      <line x1={m.l} x2={m.l + iw} y1={Y(M.c)} y2={Y(M.c)} stroke="var(--critical)" strokeWidth={1} />
+      <line x1={m.l} x2={m.l + iw} y1={Y(M.c)} y2={Y(M.c)} stroke="var(--ink)" strokeWidth={1} />
       {pts.map((p, i) => {
         const silent = p[3] === 2;
         return (
@@ -81,11 +81,11 @@ export function Histogram({ bins, marks, step = 0.5 }: { bins: [number, number][
   const placed = marks.map((k) => {
     const w = textW(k.label), at = px(k.x);
     const right = k.right ? at + 4 + w <= W : at - 4 - w < 0;
-    const span: [number, number] = right ? [at + 4, at + 4 + w] : [at - 4 - w, at - 4];
+    const x = Math.max(0, Math.min(right ? at + 4 : at - 4 - w, W - w)), span: [number, number] = [x, x + w];
     let row = rows.findIndex((r) => r.every(([a, b]) => span[1] + 6 < a || b + 6 < span[0]));
     if (row < 0) row = rows.push([]) - 1;
     rows[row].push(span);
-    return { right, row };
+    return { x, row };
   });
   const { H, m, iw, ih } = frame(W, 208 + 12 * rows.length, { l: 44, r: 14, t: 10 + 12 * rows.length, b: 26 });
   const X = lin(x0, x1, m.l, m.l + iw), Y = lin(0, max * 1.08, m.t + ih, m.t);
@@ -94,15 +94,15 @@ export function Histogram({ bins, marks, step = 0.5 }: { bins: [number, number][
     <Chart box={box} W={W} H={H} label={marks.map((k) => k.label).join(" · ")} after={tip}>
       <g className="grid">{niceTicks(0, max * 1.08, 4).map((t) => <line key={t} x1={m.l} x2={m.l + iw} y1={Y(t)} y2={Y(t)} />)}</g>
       {niceTicks(0, max * 1.08, 4).map((t) => <text key={t} x={m.l - 6} y={Y(t) + 4} textAnchor="end">{compact(t)}</text>)}
-      {niceTicks(x0, x1, 8).map((t) => <text key={t} x={X(t)} y={H - 8} textAnchor="middle">{fmt(t, 0) + " dB"}</text>)}
+      {niceTicks(x0, x1, W < 480 ? 4 : 8).map((t) => <text key={t} x={X(t)} y={H - 8} textAnchor="middle">{fmt(t, 1) + " dB"}</text>)}
       {bins.map(([x, n]) => (
         <rect key={x} x={X(x)} y={Y(n)} width={bw} height={m.t + ih - Y(n)} fill="var(--data)"
           {...bind(() => <><b>{`SNR ${fmt(x, 1)} … ${fmt(x + step, 1)} dB`}</b><TipRow k={tr("Receptions")} v={compact(n)} /></>)} />
       ))}
       {marks.map((k, i) => (
         <Fragment key={i}>
-          <line x1={X(k.x)} x2={X(k.x)} y1={m.t - 4} y2={m.t + ih} stroke={k.color} strokeWidth={1.5} strokeDasharray={k.dash} />
-          <text x={X(k.x) + (placed[i].right ? 4 : -4)} y={20 + placed[i].row * 12} textAnchor={placed[i].right ? "start" : "end"}>{k.label}</text>
+          <line x1={X(k.x)} x2={X(k.x)} y1={m.t} y2={m.t + ih} stroke={k.color} strokeWidth={1.5} strokeDasharray={k.dash} />
+          <text x={placed[i].x} y={20 + placed[i].row * 12}>{k.label}</text>
         </Fragment>
       ))}
       <line x1={m.l} x2={m.l + iw} y1={m.t + ih} y2={m.t + ih} stroke="var(--axis)" />
@@ -117,8 +117,8 @@ export function Calibration({ items }: { items: Bin[] }) {
   return (
     <>
       <Legend items={[[tr("Fitted"), "var(--s2)"], [tr("Calibrated"), "var(--s3)"]]} />
-      <Reliability dots={items.flatMap((c) => {
-        const tip = <TipRow k={tr("Attempts")} v={compact(c.attempts)} />, fitted = { predicted: c.predicted, observed: c.observed, color: "var(--s2)", tip };
+      <Reliability cases={tr("Attempts")} dots={items.flatMap((c) => {
+        const fitted = { predicted: c.predicted, observed: c.observed, color: "var(--s2)", n: c.attempts };
         return c.calibrated == null ? [fitted] : [{ ...fitted, predicted: c.calibrated, from: c.predicted, color: "var(--s3)" }, fitted];
       })} />
     </>

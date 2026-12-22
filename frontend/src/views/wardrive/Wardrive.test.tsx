@@ -68,7 +68,7 @@ test("the production figures read as on the legacy page", () => {
   expect(reps).toHaveTextContent("2,351 hearings · 2,309 matched to a repeater · 2 ambiguous · 40 unknown. Overall: down +4.2 dB, up +2.8 dB.");
   expect(within(reps).getAllByRole("row")[1]).toHaveTextContent("BE-BRU-Chatelain3851.5 km+2 ± 0.4 dB−0.1 ± 0.6 dB");
 
-  expect(screen.getByText("31.3% of the 1.2m residents live in a square where someone has measured: 41 of 160 inhabited squares.")).toBeInTheDocument();
+  expect(screen.getByText("31.3% of the 1.2M residents live in a square where someone has measured: 41 of 160 inhabited squares.")).toBeInTheDocument();
 
   // the map: one box per cell, its ring from the model as assumed (column 4)
   const cells = e.set.mock.calls.filter(([g]) => g === "cells").at(-1)![1] as Feature[];

@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import { REPORT } from "@/lib/page";
 import { locale, tr } from "@/lib/i18n";
-import { compact, fmt, fmtS, pct } from "@/lib/format";
+import { compact, compass, duration, fmt, fmtS, pct } from "@/lib/format";
 import { nameOf, type Report } from "@/lib/report";
 import { RM, COMPASS } from "@/lib/logic/models.js";
 import { useRoute } from "@/app/route";
@@ -17,7 +17,7 @@ import { DotCI, LineChart } from "@/design/charts";
 import { ChartEmpty } from "@/design/charts/frame";
 import { TipRow } from "@/design/Tip";
 import { Calibration, Cap, Histogram, Legend, PathLoss, type LinkRow, calibrationError } from "./charts";
-import { Signal } from "./Signal";
+import { Signal, signalAnswer } from "./Signal";
 
 type Model = { ok: boolean; reason?: string; mu: number; beta: number; xbar: number; c: number; tau: number; omega: number; path_loss_exponent: number;
   exponent_ci?: [number, number]; exponent_range?: [number, number]; converged?: boolean; n_never_decoded: number; blocked_expected: number; n_links: number; n_implausible?: number;
@@ -72,15 +72,15 @@ function LearnedLayer({ report }: { report: Report }) {
     { label: tr("Repeater links"), value: L.applied ? tr("applied") : tr("not applied"),
       note: L.applied ? tr`beats the physical model on links left out` : tr`does not beat the physical model on links left out` },
     { label: tr("Gain per link, left out"), value: `${fmtS(cv.gain_per_link, 3)} nat`, note: tr`log likelihood ${compact(cv.physical_ll)} → ${compact(cv.learned_ll)} over ${compact(cv.n_links)} links` },
-    { label: tr("Heard links, mean SNR error"), value: cv.rmse_heard_physical == null ? "—" : `${fmt(cv.rmse_heard_physical, 1)} → ${fmt(cv.rmse_heard_learned, 1)} dB`,
-      note: tr`${compact(cv.n_heard)} links heard, physical → learned` },
-    ...(cv.auc_learned == null ? [] : [{ label: tr("Heard pairs ranked above silent ones"), value: `${fmt(cv.auc_physical, 3)} → ${fmt(cv.auc_learned, 3)}`,
-      note: tr`AUC over the pairs with counted attempts, left out, physical → learned` }]),
-    { label: tr("Handhelds"), value: hand.applied ? tr("applied") : tr("not applied"), note: (hand.reason && LEARN()[hand.reason] ? LEARN()[hand.reason] + " · " : "") + tr`${L.rounds} trees, retrained ${when} · shadowing left ${fmt(L.tau, 1)} dB` },
+    { label: tr("Heard links, SNR error"), value: cv.rmse_heard_physical == null ? "—" : `${fmt(cv.rmse_heard_learned, 1)} dB`,
+      note: tr`${fmt(cv.rmse_heard_physical, 1)} dB for the physical model · ${compact(cv.n_heard)} links heard` },
+    ...(cv.auc_learned == null ? [] : [{ label: tr("Heard pairs ranked above silent ones"), value: pct(cv.auc_learned, 1, 1),
+      note: tr`${pct(cv.auc_physical, 1, 1)} for the physical model · AUC over pairs left out` }]),
+    { label: tr("Handhelds"), value: hand.applied ? tr("applied") : tr("not applied"), note: (hand.reason && LEARN()[hand.reason] ? LEARN()[hand.reason].replace(/^[^:]*:\s*/, "") + " · " : "") + tr`${L.rounds} trees, retrained ${when} · shadowing left ${fmt(L.tau, 1)} dB` },
     ...(cv.device ? [{ label: tr("Street links (discoveries)"), value: cv.device.applied ? `${fmtS(cv.device.gain_per_link, 3)} nat` : tr("not learned"),
       note: tr`${compact(cv.device.n_links)} links from MeshMapper discoveries, held out by squares of ${fmt(cv.device.block_km, 1)} km` }] : []),
-    ...(L.history ? [{ label: tr("Link history"), value: tr`${L.history.days} days`,
-      note: tr`${compact(L.history.links)} pairs, ${compact(L.history.heard)} heard, ${fmt(L.history.days_per_link, 1)} days each on average` }] : []),
+    ...(L.history ? [{ label: tr("Link history"), value: duration(L.history.days * 86400),
+      note: tr`${compact(L.history.links)} pairs, ${compact(L.history.heard)} heard, seen ${duration(L.history.days_per_link * 86400)} each on average` }] : []),
   ];
   return (
     <>
@@ -100,8 +100,8 @@ function LearnedLayer({ report }: { report: Report }) {
           <DataTable label={tr("Directions that differ most")} data={L.sectors || []} rowKey={(r) => r.pk + r.sector} sort="db"
             onRow={(_, r) => openNode(r.pk)} columns={[
               { key: "name", name: tr("Repeater"), cell: (r) => r.name || nameOf(r.pk), value: (r) => (r.name || "").toLowerCase() },
-              { key: "sector", name: tr("Toward"), cell: (r) => COMPASS[r.sector] },
-              { key: "db", name: tr("vs model"), num: true, cell: (r) => `${fmtS(r.db, 1)} dB`, title: tr("Mean residual of the repeater's links in that direction, shrunk towards zero") },
+              { key: "sector", name: tr("Toward"), cell: (r) => compass(COMPASS[r.sector]) },
+              { key: "db", name: tr("vs model"), num: true, cell: (r) => `${fmtS(r.db, 1, 1)} dB`, title: tr("Mean residual of the repeater's links in that direction, shrunk towards zero") },
             ]} />
         </div>
       </div>
@@ -109,9 +109,8 @@ function LearnedLayer({ report }: { report: Report }) {
   );
 }
 
-const num = (v: number | null | undefined, digits = 1) => fmt(v, digits).replace("-", "−");
 const median = (values: number[]) => values.slice().sort((a, b) => a - b)[values.length >> 1];
-const farther = (km: number, digits = 1) => (km === 0 ? "<0.1 km" : `${fmt(km, digits)} km`);
+const farther = (km: number) => (km < 0.05 ? "<" + fmt(0.1) : fmt(km, 1, 1)) + " km";
 
 const transmittersOf = (report: Report) => report.nodes.filter((n) => n.region && (n.tx_links as number) > 0 && n.tx_index !== null)
   .map((n) => ({ ...n, links: n.tx_links })) as unknown as Transmitter[];
@@ -129,23 +128,23 @@ function Range({ report, R }: { report: Report; R: RadioData }) {
     { name: tr("Best regional repeater ↔ average node"), values: chance(best), color: "var(--s3)" },
     { name: tr("Average node ↔ average node"), values: chance(0), color: "var(--data)" },
     { name: tr`Handheld (${fmtS(comp, 0)} dB) ↔ average node`, values: chance(comp, false), color: "var(--s2)" },
-    { name: tr("Nothing in the way"), values: lds.map((x) => RM.open(M, Math.pow(10, x), true)), color: "var(--rule-2)" },
+    { name: tr("Nothing in the way of that handheld"), values: lds.map((x) => RM.open(M, Math.pow(10, x))), color: "var(--rule-2)" },
   ];
   const ranges: Column<Transmitter>[] = [
     { key: "name", name: tr("Repeater"), cell: (r) => <b>{r.name}</b>, value: (r) => r.name.toLowerCase() },
-    { key: "tx_index", name: tr("Transmit effect"), num: true, cell: (r) => `${fmtS(r.tx_index, 1)} ±${fmt(1.96 * r.tx_se, 1)} dB` },
+    { key: "tx_index", name: tr("Transmit effect"), num: true, cell: (r) => `${fmtS(r.tx_index, 1, 1)} ±${fmt(1.96 * r.tx_se, 1, 1)} dB` },
     { key: "links", name: tr("Links"), num: true },
     { key: "range50_km", name: tr("Range, 50%"), num: true, cell: (r) => farther(r.range50_km), title: tr("Distance at which a link to an average node works with probability 50%") },
-    { key: "range90_km", name: tr("Range, 90%"), num: true, cell: (r) => farther(r.range90_km), title: tr("Short: even at 1 km a building or hill is in the way of about one path in ten") },
-    { key: "handheld50_km", name: tr("Handheld, 50%"), num: true, cell: (r) => farther(r.handheld50_km, 2), title: tr`Same for a handheld at street level (${fmtS(comp, 0)} dB)` },
+    { key: "range90_km", name: tr("Range, 90%"), num: true, cell: (r) => farther(r.range90_km), title: tr("Distance at which a link to an average node works with probability 90%") },
+    { key: "handheld50_km", name: tr("Handheld, 50%"), num: true, cell: (r) => farther(r.handheld50_km), title: tr`Same for a handheld at street level (${fmtS(comp, 0)} dB)` },
   ];
   return (
     <>
       <Section title={tr("Chance that a link works, by distance")}>
-        <Cap>{tr("For a pair never measured: the chance that nothing blocks the path, times the chance that its signal clears the decode threshold over the unknown shadowing. The grey line is the blockage part alone; even short paths in a city meet a building now and then.")}</Cap>
+        <Cap>{tr("For a pair never measured: the chance that nothing blocks the path, times the chance that its signal clears the decode threshold over the unknown shadowing. The grey line is the blockage part alone, for a handheld: down in the street a building is often in the way, while repeaters on roofs hardly ever meet one.")}</Cap>
         <Legend items={plSeries.map((se) => [se.name, se.color])} />
         <LineChart x={lds} height={260} yMin={0} yMaxFixed={1} fmtY={(v) => pct(v)} series={plSeries}
-          fmtX={(x) => fmt(Math.pow(10, x), Math.pow(10, x) < 1 ? 1 : 0) + " km"} />
+          xTicks={[0.5, 1, 2, 5, 10, 20, 50].map(Math.log10)} fmtX={(x) => fmt(Math.pow(10, x), Math.pow(10, x) < 3 ? 1 : 0) + " km"} />
       </Section>
       <Section title={tr("Range of regional repeaters")}>
         <Cap>{tr("From the transmit effect of each repeater in the censored model, toward an average node and toward a handheld at street level. Click a row for the detail.")}</Cap>
@@ -158,26 +157,26 @@ function Range({ report, R }: { report: Report; R: RadioData }) {
 function ReceiversPart({ report, R }: { report: Report; R: RadioData }) {
   const radio = report.meta.radio as { sf: number; bw_khz: number };
   const noise = noisy(R).slice(0, 20)
-    .map((r) => ({ label: r.name + (r.region ? " ●" : ""), v: r.desense_db!, tip: <>
-      <TipRow k={tr("Noise floor")} v={num(r.noise_dbm) + " dBm"} /><TipRow k={tr("Daily swing")} v={fmt(r.noise_swing_db, 1) + " dB"} /><TipRow k={tr("Receptions")} v={compact(r.n)} />
+    .map((r) => ({ label: (r.region ? "● " : "") + r.name, v: r.desense_db!, tip: <>
+      <TipRow k={tr("Noise floor")} v={fmt(r.noise_dbm) + " dBm"} /><TipRow k={tr("Daily swing")} v={fmt(r.noise_swing_db, 1) + " dB"} /><TipRow k={tr("Receptions")} v={compact(r.n)} />
     </> }));
   const dn = R.diurnal, dv = dn.filter((v): v is number => v !== null);
   // the text is built only when there is a value: a receiver with no floor has no basis either
   const dash = (v: number | null, s: () => string) => (v === null ? "—" : s());
   const receivers: Column<Receiver>[] = [
     { key: "name", name: tr("Observer"), value: (r) => r.name.toLowerCase(), cell: (r) => <>
-      <b>{r.name}</b>{r.region && <span className="ml-1.5 rounded border border-[var(--rule-2)] px-1 text-xs">{tr("in region")}</span>}
+      <b>{r.name}</b>{r.region && <span className="ml-1.5 rounded border border-[var(--rule-2)] px-1 text-xs whitespace-nowrap">{tr("in region")}</span>}
       <div className="text-xs text-ink-2">{r.model || ""}</div></> },
     { key: "n", name: tr("Receptions"), num: true, cell: (r) => compact(r.n) },
     { key: "rssi_semantics", name: tr("RSSI reads"), title: tr("signal: power of the packet itself (rises 1 dB per dB of SNR at low SNR); total: everything in the channel"),
       cell: (r) => <>{r.rssi_semantics} <span className="text-ink-2">({tr(r.semantics_basis)}{r.slope !== null ? tr`, slope ${fmt(r.slope, 2)}` : ""})</span></> },
-    { key: "noise_dbm", name: tr("Noise floor"), num: true, cell: (r) => dash(r.noise_dbm, () => `${num(r.noise_dbm)} dBm${r.noise_basis !== "rssi" ? ` (${tr(r.noise_basis)})` : ""}`) },
-    { key: "desense_db", name: tr("Desense"), num: true, cell: (r) => dash(r.desense_db, () => fmtS(r.desense_db, 1) + " dB"),
+    { key: "noise_dbm", name: tr("Noise floor"), num: true, cell: (r) => dash(r.noise_dbm, () => `${fmt(r.noise_dbm, 1, 1)} dBm${r.noise_basis !== "rssi" ? ` (${tr(r.noise_basis)})` : ""}`) },
+    { key: "desense_db", name: tr("Desense"), num: true, cell: (r) => dash(r.desense_db, () => fmtS(r.desense_db, 1, 1) + " dB"),
       title: tr("Noise floor above kTB + noise figure: local interference, a noisy power supply, a poor filter") },
-    { key: "noise_swing_db", name: tr("Daily swing"), num: true, cell: (r) => dash(r.noise_swing_db, () => fmt(r.noise_swing_db, 1) + " dB") },
+    { key: "noise_swing_db", name: tr("Daily swing"), num: true, cell: (r) => dash(r.noise_swing_db, () => fmt(r.noise_swing_db, 1, 1) + " dB") },
     { key: "sat_share", name: tr("SNR pinned"), num: true, cell: (r) => pct(r.sat_share),
       title: tr`Share of receptions above ${R.sat_snr} dB SNR, where the RSSI replaces the saturated SNR estimate` },
-    { key: "rx_index", name: tr("Receive effect"), num: true, cell: (r) => dash(r.rx_index, () => `${fmtS(r.rx_index, 1)} ±${fmt(1.96 * r.rx_se, 1)} dB`),
+    { key: "rx_index", name: tr("Receive effect"), num: true, cell: (r) => dash(r.rx_index, () => `${fmtS(r.rx_index, 1, 1)} ±${fmt(1.96 * r.rx_se, 1, 1)} dB`),
       title: tr("dB of SNR it adds to every link vs an average receiver, from the censored model") },
     { key: "availability", name: tr("Availability"), num: true, cell: (r) => dash(r.availability, () => pct(r.availability)),
       title: tr("Share of copies it should decode that it logs: collisions, its own transmissions, upload gaps") },
@@ -221,11 +220,11 @@ function ModelPart({ report, R }: { report: Report; R: RadioData }) {
         // the interval of one fit is far narrower than what the figure does from one day to the next
         { label: tr("Path-loss exponent"), value: fmt(M.path_loss_exponent, 2), note: day ? tr`${fmt(day[0], 2)}–${fmt(day[1], 2)} from one day to the next · naive fit ${fmt(R.naive_exponent, 2)}`
           : tr`90% interval ${fmt(ci[0], 2)}–${fmt(ci[1], 2)} · naive fit ${fmt(R.naive_exponent, 2)}` },
-        { label: tr("Effective decode threshold"), value: num(R.decode_threshold) + " dB", note: tr`datasheet ${num(R.datasheet_floor)} dB at SF${radio.sf}` },
+        { label: tr("Effective decode threshold"), value: fmt(R.decode_threshold) + " dB", note: tr`datasheet ${fmt(R.datasheet_floor)} dB at SF${radio.sf}` },
         { label: tr("Shadowing / fading"), value: `${fmt(M.tau, 1)} / ${fmt(M.omega, 1)} dB`, note: tr("from link to link / from packet to packet") },
         { label: tr("Pairs never decoded"), value: compact(M.n_never_decoded), note: tr`${pct(M.blocked_expected / Math.max(1, M.n_never_decoded))} put down to blockage · ${compact(M.n_links)} links in all` },
         { label: tr("Counted attempts"), value: compact(M.attempts), note: tr`${R.counting_observers} observers log every copy · ${pct(1 - M.failures / Math.max(1, M.attempts), 1)} decoded, most pairs being out of reach` },
-        { label: tr("Median receiver noise"), value: num(R.noise_median_dbm, 0) + " dBm", note: tr`kTB + ${fmt(R.noise_figure_db, 0)} dB noise figure = ${num(R.thermal_dbm, 0)} dBm` },
+        { label: tr("Median receiver noise"), value: fmt(R.noise_median_dbm, 0) + " dBm", note: tr`kTB + ${fmt(R.noise_figure_db, 0)} dB noise figure = ${fmt(R.thermal_dbm, 0)} dBm` },
       ]} />
       {!!M.n_implausible && <p className="text-xs text-ink-2">{tr`${M.n_implausible} left out, stronger than free space allows: ${left.map((x) => `${x.tx_name} → ${x.rx_name} (${tr`${fmt(x.snr_median, 0)} dB at ${fmt(x.d_km, 0)} km`})`).join(", ")}`}</p>}
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
@@ -242,8 +241,8 @@ function ModelPart({ report, R }: { report: Report; R: RadioData }) {
         <Section title={tr("SNR as the radios report it")}>
           <Cap>{tr("Every reception in the window. Nothing is logged below the decode threshold (truncation), and the estimate stops climbing in the low teens (saturation): above the third line the model reads the signal from the RSSI and the receiver's noise floor instead.")}</Cap>
           <Histogram bins={R.snr_hist.filter(([x]) => x >= -25 && x <= 25)} marks={[
-            { x: R.decode_threshold, label: tr`effective threshold ${num(R.decode_threshold)} dB`, color: "var(--critical)", right: true },
-            { x: R.datasheet_floor, label: tr`datasheet ${num(R.datasheet_floor, 0)} dB`, color: "var(--ink-2)", dash: "4 3", right: true },
+            { x: R.decode_threshold, label: tr`effective threshold ${fmt(R.decode_threshold)} dB`, color: "var(--ink)", right: true },
+            { x: R.datasheet_floor, label: tr`datasheet ${fmt(R.datasheet_floor, 0)} dB`, color: "var(--ink-2)", dash: "4 3", right: true },
             { x: R.sat_snr, label: tr`RSSI takes over above ${fmt(R.sat_snr, 0)} dB`, color: "var(--s2)", dash: "4 3" },
           ]} />
         </Section>
@@ -263,13 +262,20 @@ const noisy = (R: RadioData) => R.receivers.filter((r) => r.noise_basis === "rss
 function answerOf(part: string, report: Report, R: RadioData): ReactNode {
   if (part === "receivers") {
     const loud = noisy(R)[0];
-    return <><b>{tr`Half of the receivers hear a noise floor of ${num(R.noise_median_dbm, 0)} dBm or more, ${fmt(R.noise_median_dbm - R.thermal_dbm, 0)} dB above what physics allows.`}</b>
+    return <><b>{tr`Half of the receivers hear a noise floor of ${fmt(R.noise_median_dbm, 0)} dBm or more, ${fmt(R.noise_median_dbm - R.thermal_dbm, 0)} dB above what physics allows.`}</b>
       {loud && <>{" "}{tr`The noisiest: ${loud.name}, ${fmtS(loud.desense_db, 0)} dB.`}</>}</>;
   }
   if (part === "model") {
     const off = calibrationError(R.calibration);
     return <><b>{tr`The signal drops by ${fmt(10 * R.model.path_loss_exponent, 0)} dB each time the distance is ten times longer.`}</b>
       {off && <>{" "}{tr`Between nodes in reach, the predicted share of packets is ${fmt(off.points, 0)} points from the observed one on average.`}</>}</>;
+  }
+  if (part === "signal") return signalAnswer(report);
+  if (part === "learned") {
+    const L = report.learned as Learned | undefined, cv = L?.cv, hand = (report.wardrive as { learned?: { applied?: boolean } } | undefined)?.learned;
+    return !!L?.ok && <><b>{L.applied ? tr("Between repeaters, the learned layer now corrects the physical model.") : tr("The learned layer does not beat the physical model yet: it is not used.")}</b>
+      {cv?.auc_learned != null && <>{" "}{tr`Given one pair that hears each other and one that does not, it tells which is which ${pct(cv.auc_learned, 1, 1)} of the time, against ${pct(cv.auc_physical, 1, 1)}.`}</>}
+      {L.applied && !hand?.applied && <>{" "}{tr("Not used for handhelds in the street.")}</>}</>;
   }
   const T = transmittersOf(report);
   if (part || !T.length) return null;
@@ -285,7 +291,7 @@ export function Radio({ report = REPORT }: { report?: Report }) {
   const asked = usePart(PARTS), part = anchor === "signal" ? "signal" : asked;   // #signal is an old link that still circulates
   const label: Record<string, string> = { "": tr("Range"), receivers: tr("Receivers"), model: tr("Model"), learned: tr("Learned layer"), signal: tr("Corrected signal") };
   return (
-    <ViewPage title={tr("Radio & signal")} answer={ok ? answerOf(part, report, R) : undefined}>
+    <ViewPage title={tr("Radio & signal")} answer={(ok || part === "signal") && answerOf(part, report, R!)}>
       <Parts view="radio" at={part} items={PARTS.map((id) => ({ id, label: label[id] }))} />
       {part === "signal" ? <Signal report={report} />
         : !ok ? <p className="text-sm text-ink-2">{tr`Radio model unavailable · ${tr(R?.model?.reason || "radio model unavailable")}`}</p>

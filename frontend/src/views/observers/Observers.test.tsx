@@ -17,7 +17,7 @@ test("each observer's contribution, by regional evidence first", async () => {
   expect(rows().map((r) => within(r).getAllByRole("cell")[0].querySelector("b")?.textContent))
     .toEqual(["BE-BRE-ON8AR🔋", "BE-BRU-Bécodok", "BE-DUF-SiSCD-01", "BE-EGM-RRY112-OBS01🔋"]);
   const cells = within(rows()[1]).getAllByRole("cell").map((c) => c.textContent);
-  expect(cells).toEqual(["BE-BRU-BécodokBRU · in region · v1.18.0.6-observer-860011d", "3 h 31", "15.1k", "331", "35.1k", "14.8k", "3", "—", "3 dB", "−4.7 ±0.8 dB", "−101 dBm"]);
+  expect(cells).toEqual(["BE-BRU-BécodokBRU · in region · v1.18.0.6-observer-860011d", "3 h 31", "15.1k", "331", "35.1k", "14.8k", "3", "—", "3.0 dB", "−4.7 ±0.8 dB", "−101 dBm"]);
   expect(within(rows()[0]).getAllByRole("cell")[6]).toHaveTextContent(/^0$/);
   await userEvent.click(screen.getByRole("button", { name: "Observer" }));
   expect(rows()[0]).toHaveTextContent("BE-EGM-RRY112-OBS01🔋");

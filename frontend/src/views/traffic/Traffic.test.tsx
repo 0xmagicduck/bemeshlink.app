@@ -24,11 +24,12 @@ test("a cell of the matrix never takes silence, or too little traffic, for a fau
   expect(heatCell(null, 100, 1, false)).toEqual({ value: null, label: "not collected" });
   expect(heatCell(0, 100, 0.2, false)).toEqual({ value: null, label: "nobody was listening" });
   expect(heatCell(0, 100, 1, false)).toMatchObject({ value: 0, low: true });
-  expect(heatCell(3, 4, 1, false)).toEqual({ value: 0.12, label: "3 relays" });
+  expect(heatCell(3, 4, 1, false)).toEqual({ value: 3, plain: true, label: "3 relays" });
   expect(heatCell(3, 100, 1, true).low).toBeUndefined();
-  expect(heatCell(30, 100, 1, false)).toMatchObject({ value: 0.15, low: true, label: "30 relays, 30% of usual" });
+  expect(heatCell(30, 100, 1, false)).toMatchObject({ value: 0.04, low: true, label: "30 relays, 30% of usual" });
   expect(heatCell(30, 100, 0.4, false).low).toBe(false);
-  expect(heatCell(300, 100, 1, false).value).toBe(1);
+  // steps, not a continuous ink: an hour at 70% must not look like one at 95%
+  expect([70, 95, 120, 150, 300].map((v) => heatCell(v, 100, 1, false).value)).toEqual([0.25, 0.5, 0.5, 0.75, 1]);
 });
 
 test("a report without traffic says so instead of drawing empty charts", () => {

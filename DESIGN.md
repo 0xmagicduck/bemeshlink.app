@@ -78,7 +78,8 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 | Filtres | `design/FilterBar.tsx` | Recherche, choix, puis pastilles à bascule avec leur symbole et leur nombre ; sur téléphone tout passe à la ligne, rien ne se cache. |
 | Vide, attente, avertissement | `design/States.tsx` | `Empty` dit ce que l'absence veut dire, `Loading` garde la place des lignes, `Note` prévient avec le symbole d'un état. |
 | Temps | `design/TimeStrip.tsx`, `Since.tsx`, `lib/format.ts` | Sept jours heure par heure, à lire et à parcourir (doigt, souris, flèches) ; une rupture de méthode est un trait tireté ; une durée s'écrit « 45 min », « 3 h 20 », « 4,2 j » et un instant de moins d'un jour « 23:58 ». |
-| Matrice | `design/Heat.tsx` | Zones par heures. Trois cases différentes : un niveau (plus d'encre, plus d'activité), un vrai zéro (un point), non observé (hachures). Jamais une case vide. |
+| Matrice | `design/Heat.tsx` | Zones par heures. Quatre cases différentes : un niveau (plus d'encre, plus d'activité ; en cinq paliers légendés quand on compare à l'habitude), un vrai zéro (un point), trop peu pour comparer (un contour), non observé (hachures). La légende ne montre que les cases présentes. Le nom de la ligne porte sa note. |
+| Fiabilité | `design/charts/Reliability.tsx` | Prédit contre observé, la diagonale pour référence, l'intervalle à 95 % en trait : tout modèle vérifié se lit sur ce même graphique. |
 | Scores | `design/Score.tsx`, `AreaMap.tsx` | Une gamme d'une teinte ; une zone sans score est hachurée. |
 | Chiffres | `design/Figure.tsx` | Chiffres tabulaires ; ils glissent vers la nouvelle valeur quand le direct apporte un rapport, jamais au premier affichage. |
 | Tableaux | `design/DataTable.tsx` | TanStack Table et Virtual : tri au clavier, en-tête collant, longues listes virtualisées dans leur propre cadre. |

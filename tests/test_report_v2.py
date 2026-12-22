@@ -202,6 +202,8 @@ class TestReportV2(unittest.TestCase):
         self.assertLessEqual(r['airtime_accounting']['relay_s'], r['airtime_accounting']['total_s'])
         self.assertTrue(all(n['source'] in ('declared', 'predicted') for n in r['nodes']))
         self.assertTrue(all(l['median_db'] >= l['p10_db'] for l in r['link_margins']['links']))
+        weakest = [l['p10_db'] for l in r['link_margins']['links']]
+        self.assertEqual(weakest, sorted(weakest))      # the page shows the head of the list
         for path in r['delivery']['paths']:
             self.assertEqual(path['source'], 'predicted')
         json.dumps(r, allow_nan=False)

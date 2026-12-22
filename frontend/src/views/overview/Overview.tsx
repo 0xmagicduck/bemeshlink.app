@@ -3,11 +3,11 @@
 // Simple mode's overview is the home (views/home).
 import { REPORT } from "@/lib/page";
 import { local, locale, tr } from "@/lib/i18n";
-import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
-import { nameOf, type Report } from "@/lib/report";
+import { ago, compact, fmt, fmtS, pct, since } from "@/lib/format";
+import { nameOf, placeName, type Report } from "@/lib/report";
 import { statusOf } from "@/lib/status";
 import { StatusMark } from "@/design/StatusMark";
-import { useRoute } from "@/app/route";
+import { hashFor, useRoute } from "@/app/route";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
 import { Fold } from "@/design/Parts";
 import { LineChart, SegBar } from "@/design/charts";
@@ -92,7 +92,7 @@ function keyFigures(D: Report) {
     { label: tr("Regional relays"), value: compact(rel), note: t ? tr`${fmt(t.last3h_region_relays, 0)} relays over ${t.recent_hours ?? 3} complete h` : undefined },
     { label: tr("Hops resolved ≥90%"), value: pct(q?.share_confident), note: q ? tr`mean posterior ${fmt(q.mean_posterior, 2)}` : undefined },
     { label: tr("Observers"), value: c.observers == null ? "—" : `${c.observers}`, note: c.observers == null ? undefined : tr`${c.region_observers} inside the region` },
-    { label: tr("Identities from own adverts"), value: c.region_relays == null ? "—" : pct((c.region_relays_identity?.advert || 0) / Math.max(1, c.region_relays)), note: tr("Ed25519-verified locally") },
+    { label: tr("Identities from own adverts"), value: c.region_relays ? pct((c.region_relays_identity?.advert || 0) / c.region_relays) : "—", note: tr("Ed25519-verified locally") },
   ];
   const U = D.uptime as { mean_up7: number | null; history_h: number; mtbf_h: number | null; mttr_h: number | null; measured: number } | undefined;
   if (U) k.push(U.mean_up7 === null ? { label: tr("Availability, 7 days"), value: "—", note: tr`record started ${ago(U.history_h)} ago` }
@@ -160,6 +160,16 @@ function History({ score }: { score?: Score }) {
   );
 }
 
+/** The followed repeaters whose outage is declared, the last to go silent first: the home counts the same ones. */
+function outages(report: Report) {
+  type Out = { name?: string; pk: string; area?: string | null; silent_since?: number | null; outage_start: number };
+  const at = (n: Out) => n.silent_since ?? n.outage_start;
+  const out = report.nodes.filter((n) => n.region && n.status !== "retired" && n.measurable !== false && n.outage_start != null) as unknown as Out[];
+  const last = out.sort((a, b) => at(b) - at(a))[0];
+  return last && { n: out.length, name: last.name || last.pk.slice(0, 8), since: at(last),
+    where: last.area ? placeName((report.areas?.[last.area] || { name: last.area }) as Record<string, unknown>) : null };
+}
+
 const ORDER = ["up", "uncertain", "idle", "likely-down", "down", "retired"];
 
 export function Overview({ report = REPORT }: { report?: Report }) {
@@ -171,10 +181,13 @@ export function Overview({ report = REPORT }: { report?: Report }) {
   const pillars = (score?.pillars || []).map((p) => ({ ...p,
     detail: p.value == null ? tr("Not available for this window.") : local(p, "detail") }));
   const S = (report.summary || {}) as Followed, known = report.nodes.filter((n) => n.region).length;
+  const out = outages(report);
   const worst = pillars.filter((p) => p.value != null).sort((a, b) => pillarLoss(b) - pillarLoss(a))[0];
   return (
     <ViewPage title={tr("Overview")} answer={S.repeaters_followed ? <>
       <b>{tr`${S.repeaters_followed_up} of the ${S.repeaters_followed} followed repeaters are in service.`}</b>
+      {out && <>{" "}<a href={hashFor("incidents")} className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{out.n === 1 ? tr("One is out") : tr`${out.n} are out`}</a>
+        {", "}{tr`the last to go silent being ${out.name + (out.where ? ` (${out.where})` : "")} since ${since(out.since, report.meta.generated)}.`}</>}
       {worst && worst.value! < 75 && <>{" "}{tr`What holds the score back most: ${tr(worst.name)}, ${fmt(worst.value, 0)} out of 100.`}</>}
     </> : undefined}>
       <AiNote generated={report.meta.generated} className="max-w-[80ch] border-t-0 pt-0" />
@@ -191,7 +204,6 @@ export function Overview({ report = REPORT }: { report?: Report }) {
         </Section>
       </div>
       <WhenWhere report={report} />
-      <Section title={tr("Network indicators")}><Kpis items={keyFigures(report)} /></Section>
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
         <Section title={tr("Network findings")}>
           {insights.length ? (
@@ -206,6 +218,7 @@ export function Overview({ report = REPORT }: { report?: Report }) {
           <Weeks report={report} />
         </div>
       </div>
+      <Section title={tr("Network indicators")}><Kpis items={keyFigures(report)} /></Section>
     </ViewPage>
   );
 }

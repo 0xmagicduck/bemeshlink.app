@@ -46,7 +46,7 @@ export function ChartData({ head, rows, onRow }: { head: string[]; rows: string[
   if (!rows.length) return null;
   return (
     <details className="mt-1.5 text-xs">
-      <summary className="w-max cursor-pointer text-ink-2">{tr("Data table")}</summary>
+      <summary className="w-max cursor-pointer text-ink-2 max-sm:py-3.5">{tr("Data table")}</summary>
       <div className="max-h-80 max-w-full overflow-auto">
         <table className="mt-1.5 w-full border-collapse">
           <thead>

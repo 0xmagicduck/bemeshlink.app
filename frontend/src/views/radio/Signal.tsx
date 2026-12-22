@@ -20,25 +20,33 @@ type N = { pk: string; name?: string; region?: boolean; naive_snr: number | null
 const SHOWN = 20;   // rows a chart draws; the widest gaps: where the display misleads
 const notEnough = <ChartEmpty text={tr("Not enough data.")} />;
 
+/** The repeaters shown farthest from what they are worth first. */
+function gaps(report: Report) {
+  const fl = (report.meta.radio as { snr_floor: number }).snr_floor;
+  return (report.nodes.filter((n) => n.region) as unknown as N[]).filter((n) => n.naive_snr !== null && n.radio_margin_db !== null && n.naive_n >= 3)
+    .map((n) => ({ pk: n.pk, label: n.name || "", a: n.naive_snr! - fl, b: n.radio_margin_db!,
+      tip: <><TipRow k={tr("Observer bias")} v={fmtS(n.observer_bias, 1) + " dB"} /><TipRow k={tr("Samples")} v={n.naive_n} /></> }))
+    .sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b));
+}
+
+export function signalAnswer(report: Report) {
+  const S = report.signal as SignalData | undefined;
+  if (!S?.model) return null;
+  const db = gaps(report), gap = db[db.length >> 1], loo = S.loo?.items || [];   // sorted by gap: the middle one is the median
+  const worst = (k: "naive_snr_delta" | "rf_delta_db") => Math.max(0, ...loo.map((x) => Math.abs(x[k] ?? 0)));
+  return gap && <><b>{tr`Half of the ${db.length} repeaters compared are shown at least ${fmt(Math.abs(gap.a - gap.b), 0)} dB away from what they are worth.`}</b>
+    {!!loo.length && <>{" "}{tr`Taking one observer away moves the raw signal by up to ${fmt(worst("naive_snr_delta"), 1)} dB, and the corrected margin by up to ${fmt(worst("rf_delta_db"), 1)} dB.`}</>}</>;
+}
+
 export function Signal({ report }: { report: Report }) {
   const { openNode } = useRoute();
   const S = report.signal as SignalData | undefined;
   const intro = <Cap>{tr("The earlier signal model (fixed effects on decoded links only), kept to compare what an analyzer shows with what a repeater is worth.")}</Cap>;
   if (!S?.model) return <Section id="signal" title={tr("Observer-corrected signal")}>{intro}{notEnough}</Section>;
   const m = S.model, sk = S.samples_by_kind || {};
-  const reg = report.nodes.filter((n) => n.region) as unknown as N[];
-  const radio = report.meta.radio as { snr_floor: number };
-  const fl = radio.snr_floor;
-  const db = reg.filter((n) => n.naive_snr !== null && n.radio_margin_db !== null && n.naive_n >= 3)
-    .map((n) => ({ pk: n.pk, label: n.name || "", a: n.naive_snr! - fl, b: n.radio_margin_db!,
-      tip: <><TipRow k={tr("Observer bias")} v={fmtS(n.observer_bias, 1) + " dB"} /><TipRow k={tr("Samples")} v={n.naive_n} /></> }))
-    .sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b));
-  const gap = db[db.length >> 1];   // sorted by gap: the middle one is the median
-  const worst = (k: "naive_snr_delta" | "rf_delta_db") => Math.max(0, ...(S.loo?.items || []).map((x) => Math.abs(x[k] ?? 0)));
+  const db = gaps(report);
   return (
     <Section id="signal" title={tr("Observer-corrected signal")}>
-      {gap && <p className="mb-3 max-w-[62ch] text-lg">{tr`Half of the ${db.length} repeaters compared are shown at least ${fmt(Math.abs(gap.a - gap.b), 0)} dB away from what they are worth.`}
-        {!!S.loo?.items?.length && <>{" "}{tr`Taking one observer away moves the raw signal by up to ${fmt(worst("naive_snr_delta"), 1)} dB, and the corrected margin by up to ${fmt(worst("rf_delta_db"), 1)} dB.`}</>}</p>}
       {intro}
       <Kpis items={[
         { label: tr("Links in the model"), value: fmt(m.n_links, 0), note: tr`${fmt(S.links_by_kind.obs || 0, 0)} observer · ${fmt(S.links_by_kind.discover || 0, 0)} discovery · ${fmt(S.links_by_kind.trace || 0, 0)} trace` },

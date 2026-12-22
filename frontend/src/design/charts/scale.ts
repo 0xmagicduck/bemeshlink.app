@@ -27,10 +27,12 @@ export const textW = (s: string) => s.length * 6.5;
 /** A left margin wide enough for the longest y tick label, never under the usual 44 px. */
 export const leftFor = (labels: string[]) => Math.max(44, Math.ceil(Math.max(0, ...labels.map(textW))) + 10);
 
+/** A repeater's name is mostly capitals, wider than the figures textW() counts. */
+const NAME_W = 7.2;
 /** The left margin of rows named on the left: room for the longest name, within a share of the chart's width. */
-export const nameMargin = (labels: string[], W: number) => Math.min(190, Math.round(W * 0.42), Math.max(64, leftFor(labels)));
+export const nameMargin = (labels: string[], W: number) => Math.min(190, Math.round(W * 0.42), Math.max(64, Math.ceil(Math.max(...labels.map((l) => l.length)) * NAME_W) + 10));
 /** A name cut to what its margin holds. */
-export const fitName = (label: string, margin: number) => shorten(label, Math.max(6, Math.floor((margin - 10) / 6)));
+export const fitName = (label: string, margin: number) => shorten(label, Math.max(6, Math.floor((margin - 10) / NAME_W)));
 
 /** Which ticks keep their label: those that do not run into the one before (a log axis crowds its decades on a phone). */
 export function fitTicks(labels: string[], at: number[], gap = 8) {

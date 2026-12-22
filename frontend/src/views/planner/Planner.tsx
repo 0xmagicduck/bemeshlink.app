@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { REPORT } from "@/lib/page";
 import { tr } from "@/lib/i18n";
-import { fmt, fmtS, pct } from "@/lib/format";
+import { compass, fmt, fmtS, pct } from "@/lib/format";
 import { nameOf, placeName, type Report } from "@/lib/report";
 import { elevation, planContext, planSite } from "@/lib/logic/models.js";
 import { regionEdge } from "@/lib/engines/minimap";
@@ -43,7 +43,7 @@ const OBJECTIVE_NAME: Record<Objective, () => string> = {
 const OFFSETS: [string, () => string][] = [["-10", () => tr("Window / street level (−10 dB)")], ["0", () => tr("Average rooftop (0 dB)")],
   ["6", () => tr("High roof, good antenna (+6 dB)")], ["12", () => tr("Tower or hilltop (+12 dB)")]];
 
-const where = (nr?: Near) => (nr ? tr`${fmt(nr.km, 1)} km ${nr.dir} of ${nr.name}` : "");
+const where = (nr?: Near) => (nr ? tr`${fmt(nr.km, 1)} km ${compass(nr.dir)} of ${nr.name}` : "");
 const siteDb = (v?: number | null) => (v === null || v === undefined ? tr("more than +20 dB") : v <= -10 ? tr("−10 dB or less (window, street level)") : `${fmtS(v, 0)} dB`);
 const listOf = (P: Plan, key: Objective) => key === "greedy" ? P.greedy : key === "province" ? P.provinces || [] : key === "observer" ? P.observer_sites : P.sites[key] || [];
 const titleOf = (key: Objective, i: number) => ({
@@ -60,10 +60,10 @@ const pickOf = (P: Plan, key: Objective, i: number): Chosen | null => {
 const areaName = (report: Report, code: string) => placeName((report.areas?.[code] || { name: code }) as Record<string, unknown>);
 
 function Kv({ k, v }: { k: string; v: React.ReactNode }) {
-  return <div className="flex justify-between gap-4 border-b border-grid py-1"><dt className="text-ink-2">{k}</dt><dd className="tabular-nums">{v}</dd></div>;
+  return <div className="flex justify-between gap-4 border-b border-grid py-1"><dt className="text-ink-2">{k}</dt><dd className="shrink-0 tabular-nums">{v}</dd></div>;
 }
 
-function SiteCard({ pick, P }: { pick: Chosen; P: Plan }) {
+function SiteCard({ pick, P, name }: { pick: Chosen; P: Plan; name?: string }) {
   const { openNode } = useRoute();
   const A = P.assumptions;
   if (pick.kind === "observer") {
@@ -85,7 +85,7 @@ function SiteCard({ pick, P }: { pick: Chosen; P: Plan }) {
   const s = pick.s, height = elevation(P.terrain, s.lat, s.lon) as number | null, links = s.links || [];
   return (
     <>
-      <h3 className="type-title text-base">{pick.title}</h3>
+      <h3 className="type-title text-base">{pick.title}{name && ` · ${name}`}</h3>
       <p className="text-xs text-ink-2">{where(s.near)} · {fmt(s.lat, 5)}, {fmt(s.lon, 5)}{height === null ? "" : ` · ${fmt(height, 0)} m`}</p>
       <dl className="mt-2 text-sm">
         <Kv k={tr("P(joins the main mesh)")} v={pct(s.p_connected)} />
@@ -105,7 +105,7 @@ function SiteCard({ pick, P }: { pick: Chosen; P: Plan }) {
         <table className="mt-3 w-full border-collapse text-xs">
           <thead><tr className="border-b border-ink"><th className="py-1 text-left font-semibold">{tr("Predicted link")}</th><th className="text-right font-semibold">P</th><th className="text-right font-semibold">km</th></tr></thead>
           <tbody>{links.slice(0, 10).map(([pk, p, d]) => (
-            <tr key={pk} className="border-b border-grid"><td className="py-1">{nameOf(pk)}</td><td className="text-right tabular-nums">{pct(p)}</td><td className="text-right tabular-nums">{fmt(d, 1)}</td></tr>
+            <tr key={pk} className="border-b border-grid"><td className="py-1">{nameOf(pk)}</td><td className="text-right tabular-nums">{pct(p)}</td><td className="text-right tabular-nums">{fmt(d, 1, 1)}</td></tr>
           ))}</tbody>
         </table>
       ) : <p className="mt-3 text-xs text-ink-2">{tr("No link with a chance of at least 5%.")}</p>}
@@ -199,7 +199,7 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
     const total = a!.people_gained != null && ins ? near.expected + a!.people_gained : a!.expected_people;
     return total == null ? tr` · ${fmt(a!.expected_coverage_km2, 0)} km² covered` : tr` · ${fmt(total, 0)} residents reached`;
   };
-  const coverageCell = (r: Gains) => (r.coverage_people == null ? "" : tr`${fmt(r.coverage_people, 0)} residents · `) + fmt(r.coverage_km2, 1) + " km²";
+  const coverageCell = (r: Gains) => (r.coverage_people == null ? "" : tr`${fmt(r.coverage_people, 0)} residents · `) + fmt(r.coverage_km2, 1, 1) + " km²";
   const listTitle = objective === "greedy" ? tr("Repeater deployment sequence") : objective === "province" ? tr("Best site of each province") : tr("Ranked sites");
   return (
     <ViewPage title={tr("Planner")} answer={best && <>
@@ -251,20 +251,21 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
           </form>
         </Section>
         <section aria-label={tr("Selected site")} aria-live="polite" className="min-w-0 self-start border-t border-ink pt-3 text-sm">
-          {pick ? <SiteCard pick={pick} P={P} />
+          {pick ? <SiteCard pick={pick} P={P} name={"area" in pick.s && pick.s.area ? areaName(report, pick.s.area) : undefined} />
             : <p className="text-ink-2">{objective === "observer" ? tr`Every live regional repeater is captured by more than ${A.blind_observers} observers.` : tr("No site improves this objective.")}</p>}
         </section>
       </div>
       {objective !== "observer" && <Section title={listTitle}>
         {objective === "greedy" && <Cap>{tr("Each step adds the best balanced site (resilience and residents newly reached), then re-scores the remaining candidates. A site is proposed when it joins the main mesh more likely than not, even with no single strong link. Resilience figures are expected values: freed dependencies, joins to the main mesh and second neighbours.")}</Cap>}
-        {objective === "province" && <Cap>{tr("One site per province, the most useful first. The figures come from the radio model: where nobody has measured in the street yet, take them as a place to look, not a promise.")}
+        {objective === "province" && <Cap>{tr("One site per province, ranked on residents reached and on resilience together, so the first is not always the one that reaches most people. The figures come from the radio model: where nobody has measured in the street yet, take them as a place to look, not a promise.")}
           {!!without.length && <>{" "}{tr`No site would join the mesh yet in: ${without.join(", ")}.`}</>}</Cap>}
+        <Cap>{tr("Resilience: in brackets, repeaters that would stop hanging on one other / join the main mesh / gain a second neighbour.")}</Cap>
         <DataTable label={listTitle} data={(listOf(P, objective) as Site[]).map((g, k) => ({ ...g, k }))} rowKey={(r) => String(r.k)} sort="k" dir={1}
           onRow={(_, r) => { choose(objective, r.k); map?.center(r.lat, r.lon); }} columns={[
             { key: "k", name: objective === "greedy" ? tr("Step") : tr("Rank"), num: true, cell: (r) => r.k + 1 },
             { key: "near", name: tr("Where"), open: true, className: "min-w-44", value: (r) => r.k, cell: (r) => <span>{r.area ? <><b>{areaName(report, r.area)}</b><br /></> : null}{where(r.near)}</span> },
             { key: "p_connected", name: tr("P(joins)"), num: true, cell: (r) => pct(r.p_connected) },
-            { key: "offset_p90_db", name: tr("Site for 90%"), num: true, className: "whitespace-normal", cell: (r) => siteDb(r.offset_p90_db), value: (r) => r.offset_p90_db ?? 99, title: tr("How good the site must be, against an average rooftop, to join with 90% probability") },
+            { key: "offset_p90_db", name: tr("Site for 90%"), num: true, cell: (r) => ((r.offset_p90_db ?? 99) <= -10 ? "≤ −10 dB" : siteDb(r.offset_p90_db)), value: (r) => r.offset_p90_db ?? 99, title: tr("How good the site must be, against an average rooftop, to join with 90% probability") },
             { key: "coverage_people", name: tr("Coverage"), num: true, cell: coverageCell, value: (r) => r.coverage_people ?? r.coverage_km2 },
             { key: "resilience", name: tr("Resilience"), num: true, cell: resilienceCell, title: tr("Expected 3 × repeaters off a single point of failure + 4 × joined to the main mesh + 1 × given a second neighbour") },
             ...(objective === "province" && survey ? [{ key: "checked", name: tr("Checked in the street"), value: (r: Site) => survey[r.area!]?.measured_squares ?? 0,
@@ -276,8 +277,8 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
         <Cap>{tr("Each live regional repeater scored as if it gained the upgrade (better antenna, low-loss cable, more height): new links it would make, repeaters it would secure, handheld coverage it would add. Click a row for the repeater.")}</Cap>
         <DataTable label={tr("Upgrades that pay off")} data={P.upgrades} rowKey={(r) => r.pk} sort="score" onRow={(pk) => openNode(pk)} columns={[
           { key: "name", name: tr("Repeater"), cell: (r) => <b>{r.name}</b>, value: (r) => (r.name || "").toLowerCase() },
-          { key: "tx", name: tr("Transmit effect now"), num: true, cell: (r) => fmtS(r.tx, 1) + " dB" },
-          { key: "score", name: tr("Score"), num: true, cell: (r) => fmt(r.score, 2) },
+          { key: "tx", name: tr("Transmit effect now"), num: true, cell: (r) => fmtS(r.tx, 1, 1) + " dB" },
+          { key: "score", name: tr("Score"), num: true, cell: (r) => fmt(r.score, 2, 2) },
           { key: "resilience", name: tr("Resilience"), num: true, cell: resilienceCell },
           { key: "coverage_people", name: tr("Coverage"), num: true, cell: coverageCell, value: (r) => r.coverage_people ?? r.coverage_km2 },
           { key: "new_links", name: tr("New links"), className: "min-w-64", value: (r) => r.new_links.length, cell: (r) => r.new_links.length

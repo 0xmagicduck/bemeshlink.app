@@ -52,7 +52,7 @@ test("the live card lists the streamed receptions, newest first, and pause freez
   expect(screen.getByRole("status")).toHaveTextContent("Feed connected");
   const table = () => screen.getByRole("table", { name: "Live packet receptions" });
   expect(within(table()).getByText("Observer Ixelles")).toBeInTheDocument();
-  expect(within(table()).getByText("-92 dBm")).toBeInTheDocument();
+  expect(within(table()).getByText("−92 dBm")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Pause" }));
   FakeEventSource.last.emit("packets", { packets: [reception(2, { type: "TXT_MSG", observer: "obs9", observer_name: "New monitor" })] });
   expect(within(table()).queryByText("New monitor")).toBeNull();

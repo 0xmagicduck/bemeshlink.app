@@ -3,7 +3,7 @@
 // the flood airtime accounting. Lists are the report's first 200 rows.
 import type { ReactNode } from "react";
 import { REPORT } from "@/lib/page";
-import { compact, fmt, fmtS, pct, pctS } from "@/lib/format";
+import { compact, duration, fmt, fmtS, pct, pctRange, pctS } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
 import { nameOf, type Report } from "@/lib/report";
 import { DataTable, type Column } from "@/design/DataTable";
@@ -30,16 +30,15 @@ const SHOWN = 200;   // render.py: dashboard_view caps these lists at 200 rows
 const cap = "text-xs text-ink-2";
 const FEW = 30;      // effective pings under which a skill is noise, whatever its sign
 const Missing = () => <p className="text-sm text-ink-2">{tr("Not in this snapshot.")}</p>;
-const dB = (v?: number) => fmt(v, 1).replace("-", "−") + " dB";
-const interval = (ci: number[]) => ci.map((x) => pct(x, 1)).join("–");
+const dB = (v?: number) => fmt(v, 1, 1) + " dB";
 const link = (l: Link) => `${nameOf(l.tx)} → ${nameOf(l.rx)}`;
 
 const skillText = (m: Score) => (m.skill == null ? "—" : m.n_effective < FEW ? <span className="text-ink-2">{tr("too few pings")}</span> : pctS(m.skill));
 
-function scoreTable(label: string, rows: [string, Score][]) {
+function scoreTable(label: string, rows: [string, Score][], by = tr("Campaign / posture")) {
   const known = rows.some(([, m]) => m.skill !== undefined);
   const columns: Column<[string, Score]>[] = [
-    { key: "label", name: tr("Campaign / posture"), cell: ([l]) => l, value: ([l]) => l },
+    { key: "label", name: by, cell: ([l]) => l, value: ([l]) => l },
     { key: "n", name: tr("Pings"), num: true, cell: ([, m]) => String(m.n), value: ([, m]) => m.n },
     { key: "eff", name: tr("Effective pings"), num: true, cell: ([, m]) => fmt(m.n_effective, 1), value: ([, m]) => m.n_effective },
     // against always answering the average: the one score that reads without knowing the others
@@ -51,15 +50,6 @@ function scoreTable(label: string, rows: [string, Score][]) {
   ];
   return <DataTable label={label} columns={columns} data={rows} rowKey={([l]) => l} />;
 }
-
-const dots = (bins: Bin[], cases: string) => bins.map((b) => ({ ...b, tip: <><TipRow k={cases} v={b.n} /><TipRow k={tr("95% interval")} v={interval(b.ci95)} /></> }));
-const binColumns = (cases: string): Column<Bin>[] => [
-  { key: "bin", name: tr("Predicted"), cell: (b) => `${pct(b.bin[0])}–${pct(b.bin[1])}`, value: (b) => b.bin[0] },
-  { key: "observed", name: tr("Observed"), num: true, cell: (b) => pct(b.observed) },
-  { key: "n", name: cases, num: true },
-  { key: "n_effective", name: tr("Effective pings"), num: true, cell: (b) => fmt(b.n_effective, 1) },
-  { key: "ci95", name: tr("95% interval"), num: true, cell: (b) => interval(b.ci95), value: (b) => b.ci95[0] },
-];
 
 type Served = Record<string, { on: boolean; since: number; gain: number | null; se: number | null }>;
 
@@ -83,16 +73,14 @@ function Coverage({ v }: { v?: ValidationData }) {
   const bins = v.overall.reliability;
   return (
     <div className="grid gap-4">
+      {!v.overall.n && v.reason !== "no-frozen-grid" && <p><a className="font-semibold underline decoration-ink/30 underline-offset-2 hover:decoration-ink" href={hashFor("wardrive")}>{tr("Send pings from the street")}</a></p>}
       <p className={cap}>{tr("Only probes sent after the frozen coverage map was computed are scored. Campaigns are UTC days; empty postures have no measured validation.")}</p>
       {v.overall.n > 0 && <>
         {scoreTable(tr("Prospective scores"), [[tr("All prospective probes"), v.overall], [tr("Street"), v.by_device.street], [tr("Window"), v.by_device.window],
           [tr("Roof"), v.by_device.roof], ...v.campaigns.map((c): [string, Score] => [c.day, c])])}
-        {bins.length > 0 && <Section sub title={tr("Reliability and sample sizes")}>
-          <Reliability dots={dots(bins, tr("Pings"))} />
-          <DataTable label={tr("Reliability and sample sizes")} columns={binColumns(tr("Pings"))} data={bins} rowKey={(b) => String(b.bin[0])} />
-        </Section>}
+        {bins.length > 0 && <Section sub title={tr("Predicted against observed reception")}><Reliability dots={bins} cases={tr("Pings")} /></Section>}
         <Section sub title={tr("Distance to nearest main-mesh repeater")}>
-          {scoreTable(tr("Distance to nearest main-mesh repeater"), v.by_distance.map((m): [string, Score] => [m.km[1] == null ? `${m.km[0]}+ km` : `${m.km[0]}–${m.km[1]} km`, m]))}
+          {scoreTable(tr("Distance to nearest main-mesh repeater"), v.by_distance.map((m): [string, Score] => [m.km[1] == null ? `${m.km[0]}+ km` : `${m.km[0]}–${m.km[1]} km`, m]), tr("Distance"))}
         </Section>
         <p className={cap}>{tr("Grid probabilities are spatially quantized. Counts are deduplicated by contributor, 100 m square and UTC day. Confidence intervals are descriptive; nearby probes can remain correlated.")}</p>
       </>}
@@ -139,10 +127,7 @@ function Summary({ report }: { report: Report }) {
       {f?.ok && f.forecast && f.forecast.reliability.length > 0 && (
         <Section title={tr("Heard in the next 24 hours: forecast against fact")}>
           <p className={cap}>{tr("Each day the forecast is frozen, then compared with what was heard the day after. On the dashed line, a repeater given 70% is heard 7 times in 10.")}</p>
-          <Reliability dots={dots(f.forecast.reliability, tr("Forecasts"))} />
-          <Fold summary={tr("Values")}>
-            <DataTable label={tr("Heard in the next 24 hours: forecast against fact")} columns={binColumns(tr("Forecasts")).filter((c) => c.key !== "n_effective")} data={f.forecast.reliability} rowKey={(b) => String(b.bin[0])} />
-          </Fold>
+          <Reliability dots={f.forecast.reliability} cases={tr("Forecasts")} />
         </Section>
       )}
     </>
@@ -156,19 +141,19 @@ function DeliveryPart({ dl }: { dl?: Delivery }) {
   const links: Column<L>[] = [
     { key: "link", name: tr("Link"), cell: link, value: link },
     { key: "attempts", name: tr("Attempts"), num: true },
-    { key: "pdr", name: "PDR", num: true, cell: (l) => pct(l.pdr) },
-    { key: "ci95", name: tr("95% interval"), num: true, cell: (l) => interval(l.ci95), value: (l) => l.ci95[0] },
+    { key: "pdr", name: tr("Delivered"), num: true, cell: (l) => pct(l.pdr) },
+    { key: "ci95", name: tr("95% interval"), num: true, cell: (l) => pctRange(l.ci95), value: (l) => l.ci95[0] },
     { key: "predicted", name: tr("Usual at this distance"), num: true, cell: (l) => (l.predicted == null ? "—" : pct(l.predicted)), value: (l) => l.predicted ?? null },
     { key: "kind", name: tr("Counted by"), cell: (l) => (l.kind === "relay" ? tr("a repeater relaying") : l.kind === "observer" ? tr("an observer") : "—") },
   ];
   const emitters: Column<E>[] = [
     { key: "tx", name: tr("Repeater"), cell: (e) => nameOf(e.tx), value: (e) => nameOf(e.tx) },
-    { key: "pdr", name: "PDR", num: true, cell: (e) => pct(e.pdr, 1) },
+    { key: "pdr", name: tr("Delivered"), num: true, cell: (e) => pct(e.pdr, 1) },
     { key: "receivers", name: tr("Receivers"), num: true, cell: (e) => `${e.redundancy_receivers} / ${e.receivers}` },
   ];
   return (
     <>
-      <p className={`${cap} mb-2`}>{tr("PDR is conditional on another observer witnessing the transmission and on receiver activity. Transmissions missed by every observer are unknown. Receiver redundancy does not imply independent paths.")}</p>
+      <p className={`${cap} mb-2`}>{tr("The share of packets delivered counts only those another observer saw leave, while the receiver was active. A packet nobody heard is unknown, and several receivers are not several paths.")}</p>
       <DataTable label={tr("Delivery and redundancy")} columns={links} data={(dl.links || []).slice(0, SHOWN)} rowKey={(l) => l.tx + l.rx} />
       <p className={`${cap} mt-2`}>{tr("Up to 200 links shown, the most packets missing for their distance first. The API has every link that delivered a packet or was expected to.")}
         {!!dl.never_decoded && <>{" "}{tr`${fmt(dl.never_decoded, 0)} other pairs never decoded a packet; those the model expected to work at least ${pct(dl.silent_min_p)} of the time are in this list.`}</>}</p>
@@ -190,8 +175,8 @@ function MarginPart({ margins }: { margins?: Margins }) {
   ];
   return (
     <>
-      <p className="mb-2 text-sm">{tr("Received SNR minus the configured spreading-factor threshold; successfully received packets only.")} {dB(margins.threshold_db)}</p>
-      <DataTable label={tr("Measured link margins")} columns={columns} data={(margins.links || []).slice(0, SHOWN)} rowKey={(l) => l.tx + l.rx} />
+      <p className={`${cap} mb-2`}>{tr`How far above the ${fmt(margins.threshold_db, 1)} dB decode threshold packets arrive, counting only those received. A lower decile near zero is a link that fails when conditions worsen.`}</p>
+      <DataTable label={tr("Measured link margins")} columns={columns} data={(margins.links || []).slice(0, SHOWN)} rowKey={(l) => l.tx + l.rx} sort="p10_db" dir={1} />
     </>
   );
 }
@@ -209,9 +194,9 @@ function AirtimePart({ air }: { air?: Airtime }) {
     <>
       <p className="mb-2 text-sm">{tr("Observed lower bound, including relays. Unseen transmissions are missing.")}</p>
       <div className="max-w-md text-sm">
-        <TipRow k={tr("Floods")} v={air.floods || 0} />
-        <TipRow k={tr("Total airtime")} v={fmt(air.total_s, 1) + " s"} />
-        <TipRow k={tr("Mean airtime per flood")} v={fmt(air.mean_flood_s, 3) + " s"} />
+        <TipRow k={tr("Floods")} v={fmt(air.floods || 0, 0)} />
+        <TipRow k={tr("Total airtime")} v={duration(air.total_s)} />
+        <TipRow k={tr("Mean airtime per flood")} v={fmt(air.mean_flood_s, 1) + " s"} />
         <TipRow k={tr("Relay overhead share")} v={air.relay_share == null ? "—" : pct(air.relay_share)} />
         <TipRow k={tr("Sub-band")} v={air.subband || "—"} />
       </div>
@@ -234,7 +219,8 @@ function answerOf(part: string, report: Report): ReactNode {
   const v = report.validation as ValidationData | undefined, air = report.airtime_accounting as Airtime | undefined;
   if (part === "airtime") return air?.mean_flood_s && <><b>{tr`One flooded message takes ${fmt(air.mean_flood_s, 0)} s of airtime across the mesh.`}</b>
     {air.relay_share != null && <>{" "}{tr`${pct(air.relay_share)} of it is repeaters relaying.`}</>}</>;
-  if (part === "coverage") return v && (v.overall.n ? <b>{tr`${v.overall.n} pings sent after the map have tested it.`}</b> : waiting(v));
+  if (part === "coverage") return v && (v.overall.n ? <><b>{tr`${v.overall.n} pings sent after the map have tested it.`}</b>
+    {v.overall.skill != null && <>{" "}{v.overall.n_effective < FEW ? tr("That is too few to judge it.") : tr`Result: ${gain(v.overall.skill)}.`}</>}</> : waiting(v));
   const skill = v?.heard_24h?.ok ? v.heard_24h.forecast?.skill : null;
   if (skill == null) return null;
   return <><b>{skill > 0 ? tr`The forecast of which repeaters will be heard tomorrow makes ${pct(skill)} less error than a constant guess.`

@@ -33,7 +33,7 @@ test("the view opens on how far the repeaters carry, and the receivers have a pa
   expect(screen.getByRole("link", { name: "Range" })).toHaveAttribute("aria-current", "page");
   expect(screen.getByText(/^Half of the regional repeaters have an even chance of a link at/)).toBeInTheDocument();
   const range = screen.getByRole("table", { name: "Range of regional repeaters" });
-  expect(within(range).getAllByRole("row")[1]).toHaveTextContent("BE-HEP-SaWoFi-RPT01+6.5 ±3.5 dB97.3 km1.8 km1 km");
+  expect(within(range).getAllByRole("row")[1]).toHaveTextContent("BE-HEP-SaWoFi-RPT01+6.5 ±3.5 dB97.3 km1.8 km1.0 km");
   expect(screen.queryByRole("table", { name: "Receivers" })).toBeNull();
   unmount();
   show(modelsReport(), "#radio?part=receivers");
@@ -46,8 +46,10 @@ test("the learned layer shows its scores and the directions that differ most", a
   show(modelsReport(), "#radio?part=learned");
   const learned = screen.getByRole("region", { name: "Learned layer" });
   expect(within(learned).getByText("+0.072 nat")).toBeInTheDocument();
-  expect(within(learned).getByText("23.6 → 17.6 dB")).toBeInTheDocument();
-  expect(within(learned).getByText("27 days")).toBeInTheDocument();
+  expect(within(learned).getByText("17.6 dB")).toBeInTheDocument();
+  expect(within(learned).getByText("27 d")).toBeInTheDocument();
+  expect(within(learned).getByText(/^23\.6 dB for the physical model/)).toBeInTheDocument();
+  expect(screen.getByText("Between repeaters, the learned layer now corrects the physical model.")).toBeInTheDocument();
   const sectors = within(learned).getByRole("table", { name: "Directions that differ most" });
   await userEvent.click(within(sectors).getByRole("button", { name: "BE-ANR-SenseMeir🌞" }));
   expect(location.hash).toMatch(/^#node=54c0b8ed/);

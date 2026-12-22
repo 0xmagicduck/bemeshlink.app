@@ -47,7 +47,7 @@ export function Columns({ items, xName = "", unit, height = 200 }: {
   const { H, m, iw, ih } = frame(W, height);
   const max = Math.max(...items.map((d) => d.value), 1);
   const Y = lin(0, max * 1.08, m.t + ih, m.t);
-  const ticks = niceTicks(0, max * 1.08, 4);
+  const ticks = niceTicks(0, max * 1.08, 4).filter(Number.isInteger);
   const slot = iw / items.length, bw = Math.min(24, slot - 2);
   const widest = Math.max(...items.map((d) => textW(String(d.label)))) + 6;
   const every = Math.max(1, Math.ceil(widest / slot));

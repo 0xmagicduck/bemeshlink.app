@@ -19,7 +19,6 @@ type Loo = { observer: string; repeaters_degraded?: number | null };
 type Unheard = { link: string; days: number; listed: number; count: number; items: { pk: string; name: string; advert_h: number; area: string | null }[] };
 
 const dash = (v: number | null | undefined, f: (v: number) => string) => (v === null || v === undefined ? "—" : f(v));
-const minus = (v: number, digits: number) => fmt(v, digits).replace("-", "−");
 
 // built when drawn: the names follow the page language
 const columns = (severalSources: boolean): Column<Row>[] => [
@@ -38,9 +37,9 @@ const columns = (severalSources: boolean): Column<Row>[] => [
   { key: "unique_region_evidence", name: tr("Unique evidence"), num: true, cell: (r) => compact(r.unique_region_evidence) },
   { key: "deg", name: tr("Repeaters relying on it"), num: true, cell: (r) => dash(r.deg, String), title: tr("Repeaters that would lose 'up' status without this observer") },
   { key: "load", name: tr("Channel busy"), num: true, cell: (r) => dash(r.load, (v) => pct(v)), title: tr("Share of the time it hears the channel occupied") },
-  { key: "median_snr", name: tr("Median SNR"), num: true, cell: (r) => dash(r.median_snr, (v) => minus(v, 1) + " dB") },
-  { key: "rx_index", name: tr("Receiver bias"), num: true, cell: (r) => dash(r.rx_index, (v) => `${fmtS(v, 1)} ±${fmt(1.96 * r.rx_se, 1)} dB`) },
-  { key: "noise_floor", name: tr("Noise floor"), num: true, cell: (r) => dash(r.noise_floor, (v) => minus(v, 0) + " dBm") },
+  { key: "median_snr", name: tr("Median SNR"), num: true, cell: (r) => dash(r.median_snr, (v) => fmt(v, 1, 1) + " dB") },
+  { key: "rx_index", name: tr("Receiver bias"), num: true, cell: (r) => dash(r.rx_index, (v) => `${fmtS(v, 1, 1)} ±${fmt(1.96 * r.rx_se, 1, 1)} dB`) },
+  { key: "noise_floor", name: tr("Noise floor"), num: true, cell: (r) => dash(r.noise_floor, (v) => fmt(v, 0) + " dBm") },
   ...(severalSources ? [{ key: "sources", name: tr("Sources"), value: (r: Row) => (r.sources || []).join(), cell: (r: Row) => (r.sources || []).map((s) => s.replace(/^\w+:/, "")).join(", ") || "—" }] : []),
 ];
 
@@ -65,13 +64,13 @@ export function Observers({ report = REPORT }: { report?: Report }) {
   const load = new Map((report.bottlenecks?.channel.observers || []).map((x) => [x.id, x.load]));
   const all = report.observers as unknown as Observer[];
   const rows = all.map((o): Row => ({ ...o, deg: loo.get(o.id)?.repeaters_degraded ?? null, load: load.get(o.id) ?? null }));
-  const heard = all.filter((o) => o.observations > 0).length, silent = rows.filter((o) => o.silent).sort((a, b) => (b.deg ?? 0) - (a.deg ?? 0));
+  const heard = all.filter((o) => o.observations > 0).length, silent = rows.filter((o) => o.silent).sort((a, b) => a.last_seen_h - b.last_seen_h);
   const U = report.unheard as Unheard | undefined;
   return (
     <ViewPage title={tr("Observers")}
       answer={rows.length ? <>
         <b>{tr`${heard} of ${all.length} observers received packets in the last ${report.meta.window_h} h.`}</b>{" "}
-        {silent.length ? tr`${silent.length} went silent although others still receive: ${silent.slice(0, 3).map((o) => o.name.trim()).join(", ")}${silent.length > 3 ? "…" : "."}` : tr("None went silent unexpectedly.")}
+        {silent.length ? tr`${silent.length} went silent although others still receive: ${silent.slice(0, 3).map((o) => `${o.name.trim()} (${ago(o.last_seen_h)})`).join(", ")}${silent.length > 3 ? "…" : "."}` : tr("None went silent unexpectedly.")}
       </> : undefined}
       lede={tr("What each observer contributes and how much the analysis leans on it. \"Repeaters relying on it\" = repeaters that would lose their 'up' status if it disappeared (top contributors only).")}>
       {rows.length
