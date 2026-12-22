@@ -12,7 +12,7 @@ import { ago, compact, duration, fmt, fmtS, pct } from "@/lib/format";
 import { language, locale, tr } from "@/lib/i18n";
 import { clockOf, nameOf, neighboursOf, nodeOf, observerOf, type ActionCode, type Incident, type Neighbour, type Report } from "@/lib/report";
 import { statusOf } from "@/lib/status";
-import { areaName, avail, fell, isOut, relayStory, relayTags, type Repeater } from "@/lib/relays";
+import { areaName, availOf, fell, isOut, relayStory, relayTags, type Repeater } from "@/lib/relays";
 import { checkText, causeText } from "@/lib/incidents";
 import { ownerChecklist } from "@/lib/logic/owner.js";
 import { clockTime, loadPackets, packetHas, packetType, type Packets } from "@/lib/packets";
@@ -101,7 +101,7 @@ function Share({ n }: { n: Repeater }) {
       else { await navigator.clipboard.writeText(url); setText(tr("Link copied")); }
     } catch (e) { if ((e as Error)?.name !== "AbortError") setText(url); }
   };
-  return <Button size="touch" className="min-w-0" onClick={share}><Share2 size={16} aria-hidden /><span role="status" className="truncate select-text">{text || tr("Share its state")}</span></Button>;
+  return <Button size="touch" className="min-w-0" onClick={share}><Share2 size={16} aria-hidden /><span role="status" className="truncate select-text">{text || tr("Share it")}</span></Button>;
 }
 
 /** Outage alerts for this repeater (the PWA watch); offered only where alerts can work. */
@@ -159,7 +159,7 @@ function Outage({ n, incident, now, todo }: { n: Repeater; incident?: Incident; 
       <dl className="mt-4 border-t border-ink text-sm">
         <Line label={tr("Last sign of life")}>{day(at)} <span className="text-ink-2">({tr`${duration(now - at)} ago`})</span></Line>
         <Line label={tr("Cause")}>{causeText(incident?.cause ?? { code: "unknown" })}</Line>
-        <Line label={tr("Effect")}>{lost ? <>{tr`Repeaters left with no known path to the rest of the mesh: ${lost}.`} {cut.length > 0 && names(cut)}</>
+        <Line label={tr("Effect")}>{lost ? <>{tr`Repeaters left with no known path to the rest of the mesh: ${lost}.`}{" "}{cut.length > 0 && <span className="mt-1 block text-ink-2">{names(cut.slice(0, 5))}{lost > 5 && "…"}</span>}</>
           : before ? tr`It relayed ${compact(before)} messages in the 24 hours before.` : tr("Its effect on the mesh is not known.")}</Line>
         <Line label={tr("What to do")}><Owner items={todo} open={incident?.action ?? "check_power_antenna"} /></Line>
       </dl>
@@ -193,7 +193,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
   const out = isOut(n);
   const rec = file && file !== FAILED ? file.nodes?.[pk] : undefined;
   const todo = ownerChecklist(n as never, { action: out ? incident?.action : null, clock, settings: Object.keys(check?.checks ?? {}).filter((k) => check!.checks[k][0] === "warn" && k !== "clock"), heat: rec?.heatmap, outages: n.incidents30 ?? 0 });
-  const place = areaName(n.area, report.areas), local = /^http/.test(location.protocol), tags = relayTags(n);
+  const place = areaName(n.area, report.areas), local = /^http/.test(location.protocol), tags = relayTags(n).slice(0, out && n.measurable === false ? -1 : undefined);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 text-sm">
       <div>
@@ -202,7 +202,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
           <StatusMark status={n.status} size={18} /><b className="type-title text-xl">{statusOf(n.status).label}</b>
           {expert && <span className="text-ink-2">{tr("P(alive)")} <data value={String(n.p_alive)}>{fmt(n.p_alive, 3)}</data></span>}
         </p>
-        <p className="mt-2 text-base">{relayStory(n)}</p>
+        <p className="mt-2 text-base">{relayStory(n, now)}</p>
         {tags.length > 0 && <ul className="mt-2 grid gap-1 text-ink-2">{tags.map(([label, title]) => <li key={label}><b className="font-semibold text-ink">{label}</b> · {title}</li>)}</ul>}
         {out && <Outage n={n} incident={incident} now={now} todo={todo} />}
         <div className="mt-4 flex flex-wrap items-center gap-3">{n.status !== "retired" && <Watch pk={pk} out={out} />}<Share n={n} /></div>
@@ -220,9 +220,9 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
         <History n={n} file={file} retry={retry} />
         <dl className="mt-5 grid grid-cols-2 items-end gap-3 border-t border-grid pt-3 sm:grid-cols-4">
           {n.measurable !== false && <>
-            <Fact label={tr("Available, last 7 days")}>{avail(n.up7)}</Fact>
-            <Fact label={tr("Last 30 days")}>{avail(n.up30)}</Fact>
-            <Fact label={tr("Outages in 30 days")}>{n.incidents30 ?? "—"}</Fact>
+            <Fact label={tr("Available, last 7 days")}>{availOf(n, n.up7)}</Fact>
+            <Fact label={tr("Last 30 days")}>{availOf(n, n.up30)}</Fact>
+            <Fact label={out ? tr("Earlier outages, 30 days") : tr("Outages in 30 days")}>{n.incidents30 == null ? "—" : n.incidents30 - (rec?.incidents.some((i) => i.end === null) ? 1 : 0)}</Fact>
           </>}
           <Fact label={tr("Last relay seen")}>{n.last_relay ? duration(now - n.last_relay) : tr("none")}</Fact>
         </dl>

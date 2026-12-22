@@ -84,3 +84,12 @@ test("a weak point shows on the map what it would cut off", async () => {
   expect(screen.getByText(`Cut off if it stops: ${b.name}`)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: `Open ${a.name}` })).toBeInTheDocument();
 });
+
+test("leaving the weak points by the address puts the whole map back", async () => {
+  const r = fullReport() as Report & { resilience: unknown }, [a, b] = r.nodes;
+  r.resilience = { impact: { [a.pk]: [b.pk] } };
+  const e = open("#map?fragile=1", r);
+  await userEvent.click(screen.getByRole("button", { name: new RegExp(a.name!.slice(0, 6)) }));
+  act(() => { location.hash = "#map"; dispatchEvent(new HashChangeEvent("hashchange")); });
+  expect(e.cut).toHaveBeenLastCalledWith(null);
+});

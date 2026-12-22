@@ -41,6 +41,9 @@ export const SEVERITY: Record<string, number> = { down: 0, "likely-down": 1, unc
 /** A share of time in service; 99.x % keeps its decimal so it never reads as 100 %. */
 export const avail = (v: number | null | undefined) => (v === null || v === undefined ? "—" : pct(v, v > 0.99 && v < 1 ? 1 : 0));
 
+/** Its own share: unknown while a silence is on that the record has not declared yet, or 100 % would stand beside "out of service". */
+export const availOf = (n: Repeater, v: number | null | undefined) => avail(isOut(n) && n.outage_start === null ? null : v);
+
 /** Lower case, no accents: what the filters and the search compare. */
 export const searchKey = (value: unknown) => String(value ?? "").toLocaleLowerCase(locale()).normalize("NFD").replace(/\p{Diacritic}/gu, "");
 
@@ -77,6 +80,8 @@ export function tally(nodes: Repeater[]) {
   }
   return t;
 }
+/** What a repeater is counted as, one group each: the followed ones by state, the rarely heard ones together. */
+export const groupOf = (n: Repeater) => (n.status === "retired" ? "retired" : n.measurable === false ? "rare" : isOut(n) ? "down" : n.status);
 /** The tally in a sentence, the same on every page that counts repeaters. */
 export const tallyText = (t: ReturnType<typeof tally>) =>
   (t.followed ? tr`Followed repeaters in service: ${fmt(t.up, 0)} of ${fmt(t.followed, 0)}.` : tr("No repeater is heard often enough here to be followed.")) + (t.rare ? " " + (t.rare === 1 ? tr("One other is heard too rarely to judge.") : tr`${fmt(t.rare, 0)} others are heard too rarely to judge.`) : "");
@@ -92,9 +97,11 @@ export function relayTags(n: Repeater): [label: string, title: string][] {
   return tags;
 }
 
-type Told = Pick<Repeater, "status" | "rate_h" | "gap_h" | "last_advert_h" | "silent_basis" | "measurable">;
-export function relayStory(n: Told) {
+type Told = Pick<Repeater, "status" | "rate_h" | "gap_h" | "last_advert_h" | "silent_basis" | "silent_since" | "measurable">;
+/** `now`: the report's time, so that "no sign of life" counts from the last relay or advert, whichever came last. */
+export function relayStory(n: Told, now?: number) {
   const usual = every(n.rate_h), gap = ago(n.gap_h);
+  if (isOut(n) && n.measurable === false) return tr`Silent for ${gap}. It is heard too rarely to know whether it is out of service.`;
   switch (n.status) {
     case "up": return n.silent_basis === "advert" ? tr`Its adverts arrive: the last one ${gap} ago. No relayed message was heard since.`
       : usual ? tr`Relays normally, about every ${usual}. Last heard ${gap} ago.` : tr`Relays normally. Last heard ${gap} ago.`;
@@ -107,6 +114,6 @@ export function relayStory(n: Told) {
     case "likely-down": return usual ? tr`Silent for ${gap} while it usually relays every ${usual}: probably out of service.` : tr`Silent for ${gap}: probably out of service.`;
     case "down": return usual ? tr`Silent for ${gap} while it usually relays every ${usual}: out of service.` : tr`Silent for ${gap}: out of service.`;
     case "idle": return tr`Announces itself (last advert ${ago(n.last_advert_h)} ago) but no relayed message has been seen.`;
-    default: return tr`No sign of life for ${ago(n.last_advert_h ?? n.gap_h)}.`;
+    default: return tr`No sign of life for ${ago(now && n.silent_since ? (now - n.silent_since) / 3600 : n.last_advert_h ?? n.gap_h)}.`;
   }
 }

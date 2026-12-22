@@ -16,7 +16,7 @@ export function causeText({ code, evidence = {} }: Incident["cause"]) {
     case "night": return tr`It often goes silent in the evening and returns in the morning (${e.nights} nights in 30 days): a weak battery, or little traffic at night.`;
     case "busy": return tr`It was transmitting at least ${pct(e.duty_1h)} of the time just before.`;
     case "flapping": return tr`It had ${e.n} outages in ${e.days} days.`;
-    default: return tr("Cause unknown.");
+    default: return tr("Cause unknown. That is the usual case: nothing else was seen to change at that moment.");
   }
 }
 

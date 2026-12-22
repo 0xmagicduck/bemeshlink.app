@@ -41,8 +41,8 @@ export function Join({ report = REPORT }: { report?: Report }) {
   const [hashBefore, hashAfter] = tr("{0}: 1 or 2 bytes?").split("{0}");
 
   const step = (n: number, title: string, body: React.ReactNode) => (
-    <li className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 border-t border-ink pt-4 first:border-t-0 first:pt-0 sm:grid-cols-[3rem_minmax(0,1fr)]">
-      <b aria-hidden className="type-place text-3xl leading-none">{n}</b>
+    <li className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-t border-ink pt-4 first:border-t-0 first:pt-0 sm:grid-cols-[3rem_minmax(0,1fr)]">
+      <b aria-hidden className="type-place text-2xl leading-none">{n}</b>
       <div className="max-w-[70ch] min-w-0"><h2 className="type-title mb-2 text-lg">{title}</h2>{body}</div>
     </li>
   );
@@ -65,7 +65,7 @@ export function Join({ report = REPORT }: { report?: Report }) {
             <>
               <dl aria-label={tr("Radio settings used in the region")} className="grid grid-cols-[auto_1fr] gap-x-4 border-y border-grid sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
                 {([[tr("Frequency"), freq], [tr("Bandwidth"), `${fmt(P.bw_khz, 1)} kHz`], [tr("Spreading factor"), `SF${P.sf}`], [tr("Coding rate"), `CR${P.cr}`]] as const).map(([k, v]) => (
-                  <div key={k} className="py-2.5 pr-3">
+                  <div key={k} className="flex flex-col justify-between py-2.5 pr-3">
                     <dt className="text-xs text-ink-2">{k}</dt>
                     <dd className="type-title mt-0.5 text-lg whitespace-nowrap tabular-nums">{v}</dd>
                   </div>
@@ -107,7 +107,7 @@ export function Join({ report = REPORT }: { report?: Report }) {
 
       <Section title={tr("#BEmesh repeater settings")}>
         <p className="max-w-[80ch] text-sm text-ink-2">{tr("The settings the Belgian community agreed on in 2026 (#BEmesh, NodeNet.be, Radio-Actief). Type them in the repeater’s command line, then reboot it. Firmware 1.16 or later.")}</p>
-        <pre className="my-3 overflow-x-auto rounded bg-surface-2 px-3 py-2 text-xs leading-relaxed select-all font-key">{CLI}</pre>
+        <pre className="my-3 overflow-x-auto rounded bg-surface-2 px-3 py-2 text-xs leading-relaxed select-all font-mono">{CLI}</pre>
         <CopyButton text={CLI} label={tr("Copy the commands")} failed={tr("Select the commands above to copy them")} />
         <p className="mt-3 max-w-[80ch] text-xs text-ink-2">{tr("Then give the repeater the region scope be, with its province below it (be-vwv, be-bru…), as the Radio-Actief guide explains. Each repeater’s detail shows what its packets reveal of these settings.")}</p>
         <h3 className="type-title mt-5 text-base">{tr("Community")}</h3>

@@ -9,6 +9,13 @@
   ],
   [
    "glossary",
+   "Followed repeater",
+   [
+    "A repeater heard often enough for an outage to show within a day. The figures of this site count these; the others are heard too rarely to judge."
+   ]
+  ],
+  [
+   "glossary",
    "Companion",
    [
     "The radio you carry, paired with the MeshCore app on your phone. It sends and receives your messages but does not relay other people’s."

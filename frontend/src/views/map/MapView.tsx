@@ -1,7 +1,7 @@
 // The map view asks one question at a time, each with its layer and its own address: what is out of service
 // (the opening one), whether a radio connects here (#map?reach=1) and where the network hangs by a thread
 // (#map?fragile=1). Explicit layer parameters (cov, links, obs…) still win over the question's own.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { REPORT, useSections } from "@/lib/page";
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
@@ -21,6 +21,7 @@ import { ReachCard } from "./Reach";
 
 const H2 = "type-title text-lg", SUB = "mt-1 text-sm text-ink-2";
 const LIST = 8;
+const LINK = "inline-flex min-h-8 items-center underline decoration-ink/30 underline-offset-4 hover:decoration-ink max-lg:min-h-11";
 
 function State({ report }: { report: Report }) {
   const { openNode } = useRoute();
@@ -39,9 +40,9 @@ function State({ report }: { report: Report }) {
           ))}
         </List>
       )}
-      <p className="mt-3 flex flex-wrap gap-2">
-        {out.length > LIST && <Button asChild className="max-lg:h-11"><a href={hashFor("repeaters", { view: "down" })}>{tr`All ${out.length} out of service`}</a></Button>}
-        <Button asChild variant="quiet" className="max-lg:h-11"><a href="#incidents">{tr("Incidents of the week")}</a></Button>
+      <p className="mt-3 flex flex-wrap gap-x-5 text-sm">
+        {out.length > LIST && <a className={LINK} href={hashFor("repeaters", { view: "down" })}>{tr`All ${out.length} out of service`}</a>}
+        <a className={LINK} href="#incidents">{tr("Incidents of the week")}</a>
       </p>
     </section>
   );
@@ -67,8 +68,8 @@ function Weak({ report }: { report: Report }) {
           <List label={tr("Single points of failure")} className="mt-3">
             {impact.map(([pk, cut]) => (
               <ListRow key={pk} mark={<StatusMark status={nodeOf(pk)?.status || "up"} size={14} />} title={nameOf(pk)} current={pk === shown} onOpen={() => show(pk)}
-                meta={pk === shown ? <>{tr`Cut off if it stops: ${cut.slice(0, 10).map(nameOf).join(", ") + (cut.length > 10 ? "…" : "")}`}</> : areaName((nodeOf(pk) as Repeater | undefined)?.area, report.areas)}
-                trailing={<data value={cut.length} title={tr("Nodes it alone connects")}>{fmt(cut.length, 0)}</data>} />
+                meta={pk === shown ? <>{tr`Cut off if it stops: ${cut.slice(0, 10).map(nameOf).join(", ") + (cut.length > 10 ? "…" : "")}`}</> : areaName((nodeOf(pk) as Repeater | undefined)?.area, report.areas) || tr("outside the region")}
+                trailing={<data value={cut.length} title={tr("Nodes it alone connects")}>{tr`cuts off ${fmt(cut.length, 0)}`}</data>} />
             ))}
           </List>
         ) : <Empty good title={tr("No single point of failure among live regional repeaters.")} />}
@@ -94,7 +95,9 @@ export function MapView({ report = REPORT }: { report?: Report }) {
   const atlas = useAtlas();
   const tab = params.reach === "1" ? "reach" : params.fragile === "1" ? "fragile" : "state";
   const [landed, setLanded] = useState(params.reach === "1");   // a link to the check, not a tab picked here: the focus goes to its button
-  const pick = (next: string) => { setLanded(false); atlas?.atlas()?.cut(null); setParams({ reach: next === "reach" ? 1 : "", fragile: next === "fragile" ? 1 : "" }); };
+  // whatever leads away from the weak points (a tab, Back, a link) puts the whole map back
+  useEffect(() => { if (tab !== "fragile") atlas?.atlas()?.cut(null); }, [tab, atlas]);
+  const pick = (next: string) => { setLanded(false); setParams({ reach: next === "reach" ? 1 : "", fragile: next === "fragile" ? 1 : "" }); };
   return (
     <div className="pointer-events-none max-lg:pt-[calc(var(--atlas-top)+var(--atlas-h))] lg:absolute lg:inset-0">
       {/* the map is the view; the heading names it for screen readers and takes focus after navigation */}

@@ -48,7 +48,7 @@ export function Help() {
           <dl className="border-t border-ink">
             {STATUSES.map((s) => (
               <div key={s} className="grid gap-x-4 gap-y-0.5 border-b border-grid py-2.5 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
-                <dt className="flex items-center gap-2 text-sm font-semibold"><StatusMark status={s} />{statusOf(s).label}</dt>
+                <dt className="flex items-center gap-2 self-start text-sm font-semibold"><StatusMark status={s} />{statusOf(s).label}</dt>
                 <dd className="text-sm text-ink-2">{states[s]}</dd>
               </div>
             ))}

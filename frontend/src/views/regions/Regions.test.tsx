@@ -58,6 +58,14 @@ test("the map selects an area; Expert reads it by score, with its alert", async 
   expect(location.hash).toBe("#regions?area=be-wna&by=service");
 });
 
+test("Expert: a score on too few followed repeaters does not colour the map", () => {
+  document.documentElement.dataset.mode = "expert";
+  const r = simpleReport();
+  Object.assign((r.areas as Record<string, object>)["be-wna"], { value: 12 });
+  show("#regions", r);
+  expect(within(screen.getByRole("group", { name: "Health by area" })).getByRole("button", { name: "Namur · Too few followed repeaters to judge" })).toBeInTheDocument();
+});
+
 test("a report without areas or score: an explicit note, no map, no throw", () => {
   const r = simpleReport() as Record<string, unknown>;
   delete r.areas;

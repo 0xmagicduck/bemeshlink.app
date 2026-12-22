@@ -29,8 +29,8 @@ afterEach(() => { delete document.documentElement.dataset.mode; });
 test("Simple: the regional repeaters, problems first, with their real figures", () => {
   open("#repeaters");
   expect(screen.getByRole("status")).toHaveTextContent("6 repeaters");   // the one no longer heard waits behind its chip
-  expect(names()).toEqual(["BE-LEU-SMD-M6-🌞", "BE-KJK-ELISABETH", "BE-BRU-Green Treize🌞", "Roeselare OBS2",
-    "BE-HAR-Rijksweg", "BE-HEP-SaWoFi-RPT01"]);
+  expect(names()).toEqual(["BE-KJK-ELISABETH", "BE-LEU-SMD-M6-🌞", "BE-BRU-Green Treize🌞", "BE-HAR-Rijksweg",
+    "BE-HEP-SaWoFi-RPT01", "Roeselare OBS2"]);
   expect(cell("BE-LEU-SMD-M6", "State")).toBe("Down");
   expect(cell("BE-LEU-SMD-M6", "Last heard")).toBe("8 h 40");
   expect(cell("BE-LEU-SMD-M6", "Relays, 24 h")).toBe("296");
@@ -42,7 +42,7 @@ test("Simple: the regional repeaters, problems first, with their real figures", 
   expect(screen.queryByText("cut")).toBeNull();
   const group = screen.getByRole("group", { name: "Show repeaters by state" });
   expect(within(group).getByRole("button", { name: /Up/ })).toHaveTextContent("Up2");
-  expect(within(group).getByRole("button", { name: /^Down/ })).toHaveTextContent("Down1");
+  expect(within(group).getByRole("button", { name: /^Out of service/ })).toHaveTextContent("Out of service2");
 });
 
 test("Expert: every model column, the clock, and the neighbouring region on request", async () => {
@@ -126,6 +126,15 @@ test("out of service: the followed ones by default, the rarely heard ones on req
   await userEvent.click(screen.getByRole("button", { name: "Show them too" }));
   expect(location.hash).toBe("#repeaters?view=down&rare=1");
   expect(names()).toEqual(["BE-KJK-ELISABETH", "BE-LEU-SMD-M6-🌞"]);
+});
+
+test("the chips count each repeater once: a rarely heard one is not among the outages", () => {
+  const r = report();
+  Object.assign(r.nodes.find((n) => n.name === "BE-KJK-ELISABETH")!, { status: "down", measurable: false });
+  open("#repeaters", r);
+  const group = screen.getByRole("group", { name: "Show repeaters by state" });
+  expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Out of service1", "Uncertain1", "Up2", "Advert only1", "Rarely heard1", "No longer heard1"]);
+  expect(names().at(-1)).toBe("BE-KJK-ELISABETH");
 });
 
 test("a region holds its provinces; a name finds a repeater no longer heard", async () => {

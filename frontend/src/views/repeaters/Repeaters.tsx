@@ -9,8 +9,8 @@ import { REPORT } from "@/lib/page";
 import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { clockOf, placeName, type Report } from "@/lib/report";
-import { STATUSES, statusOf } from "@/lib/status";
-import { areaName, avail, every, fell, inArea, inService, isFollowed, isOut, relayTags, searchKey, SEVERITY, tally, tallyText, type Repeater } from "@/lib/relays";
+import { statusOf } from "@/lib/status";
+import { areaName, availOf, every, fell, groupOf, inArea, inService, isFollowed, isOut, relayTags, searchKey, SEVERITY, tally, tallyText, type Repeater } from "@/lib/relays";
 import { haversineKm, reachContext, reachProbability } from "@/lib/logic/models.js";
 import { useRoute } from "@/app/route";
 import { ViewPage } from "@/design/ViewPage";
@@ -46,6 +46,10 @@ function Bars24({ values, status }: { values?: number[] | null; status: string }
 // a few hundred rows draw at once; past that only the rows in view are in the DOM (phones, the national list)
 const VIRTUAL_FROM = 200;
 
+// the chips, and the order of the list: the followed ones with the problems first, then the rarely heard
+const GROUPS = ["down", "uncertain", "up", "idle", "rare", "retired"];
+const rankOf = (n: Repeater) => GROUPS.indexOf(groupOf(n));
+
 function columns(expert: boolean, near: Near | null, report: Report): Column<Repeater>[] {
   const now = report.meta.generated;
   const cols: Column<Repeater>[] = [
@@ -60,7 +64,7 @@ function columns(expert: boolean, near: Near | null, report: Report): Column<Rep
             <span className="absolute top-[3px] left-0 sm:hidden"><StatusMark status={r.status} size={14} /></span>
             <motion.b layoutId={`node-${r.pk}`} className="inline-block font-semibold">{r.name}</motion.b>
             <span className="block text-xs text-ink-2 sm:hidden">{areaName(r.area, report.areas)}</span>
-            <span className="ml-1.5 font-key text-xs text-ink-2 max-sm:hidden">{r.pk.slice(0, 8)}</span>
+            {expert && <span className="ml-1.5 font-key text-xs text-ink-2 max-sm:hidden">{r.pk.slice(0, 8)}</span>}
             {expert && !!r.articulation && <Tag className="ml-1.5" title={tr("cut vertex: its failure isolates part of the mesh")}>{tr("cut")}</Tag>}
             {expert && String(r.id_source ?? "").startsWith("seed") && <Tag className="ml-1.5" title={tr("identity from the analyzer directory, no advert decoded yet")}>{tr("seed")}</Tag>}
             {relayTags(r).map(([label, title]) => <Tag key={label} className="ml-1.5 max-sm:ml-0 max-sm:mr-1" title={title}>{label}</Tag>)}
@@ -70,9 +74,9 @@ function columns(expert: boolean, near: Near | null, report: Report): Column<Rep
       } },
     { key: "area", name: tr("Area"), className: "max-sm:hidden", value: (r) => areaName(r.area, report.areas) || null, cell: (r) => areaName(r.area, report.areas) || "—" },
     { key: "gap_h", name: tr("Last heard"), num: true, cell: (r) => (r.silent_since ? <Since ts={r.silent_since} now={now} as="duration" /> : ago(r.gap_h)), title: tr("Time since its last sign of life: a relayed packet or an advert") },
-    { key: "relays_24h", name: tr("Relays, 24 h"), num: true,
+    { key: "relays_24h", name: tr("Relays, 24 h"), num: true, className: expert ? "" : "max-sm:hidden",
       cell: (r) => <span className="inline-flex items-baseline justify-end gap-2"><span className="max-sm:hidden"><Bars24 values={r.spark} status={r.status} /></span><span className="min-w-[4ch]">{compact(r.relays_24h)}</span></span> },
-    { key: "up7", name: tr("Up 7 d"), num: true, cell: (r) => avail(r.up7), value: (r) => r.up7 ?? -1, title: tr("Share of the last 7 days the repeater was in service; collector gaps are left out") },
+    { key: "up7", name: tr("Up 7 d"), num: true, cell: (r) => availOf(r, r.up7), value: (r) => r.up7 ?? -1, title: tr("Share of the last 7 days the repeater was in service; collector gaps are left out") },
   ];
   // Expert also reads the pace, the last hour and every model column
   if (expert) {
@@ -118,7 +122,7 @@ export function Repeaters({ report = REPORT }: { report?: Report }) {
   const view = P.view === "down" || P.view === "new" ? P.view : "all";
   // what is no longer heard waits behind its chip, unless it is searched by name; hide= in the address says otherwise (hide=none shows everything)
   const usual = P.q ? "" : "retired";
-  const hidden = new Set((P.hide ?? usual).split(",").filter((x) => x in SEVERITY));
+  const hidden = new Set((P.hide ?? usual).split(",").map((x) => (x === "likely-down" ? "down" : x)).filter((x) => GROUPS.includes(x)));
   const q = searchKey((P.q || "").trim());
   const scope = expert && P.scope === "all" ? "all" : "region";
   const sum = tally(nodes);
@@ -129,11 +133,11 @@ export function Repeaters({ report = REPORT }: { report?: Report }) {
   const out = pool.filter((n) => isOut(n) && n.region), fresh = (n: Repeater) => now - fell(n, now) < 86400;
   const sure = out.filter(isFollowed), unsure = out.filter((n) => !isFollowed(n));
   const rows = useMemo(() => view === "all"
-    ? pool.filter((n) => !hidden.has(n.status)).sort((a, b) => (SEVERITY[a.status] ?? 9) - (SEVERITY[b.status] ?? 9) || b.importance - a.importance)
+    ? pool.filter((n) => !hidden.has(groupOf(n))).sort((a, b) => rankOf(a) - rankOf(b) || (rankOf(a) ? b.importance - a.importance : fell(b, now) - fell(a, now)))
     : (P.rare ? out : sure).filter((n) => view === "down" || fresh(n)).sort((a, b) => fell(b, now) - fell(a, now)), [pool, P.hide, usual, P.rare, view, now]);
   const more = view === "down" ? unsure.length : unsure.filter(fresh).length;
   const count: Record<string, number> = {};
-  for (const n of pool) count[n.status] = (count[n.status] || 0) + 1;
+  for (const n of pool) count[groupOf(n)] = (count[groupOf(n)] || 0) + 1;
   const cols = useMemo(() => columns(expert, near, report), [expert, near, report]);
 
   const toggle = (s: string) => {
@@ -169,23 +173,26 @@ export function Repeaters({ report = REPORT }: { report?: Report }) {
     <ViewPage title={tr("Repeaters")} lede={tallyText(sum)}>
       <div>
       <FilterBar status={message || <>
-          {rows.length === 1 ? tr("1 repeater") : tr`${fmt(rows.length, 0)} repeaters`}
+          {rows.length === 1 ? tr("1 repeater") : tr`${fmt(rows.length, 0)} repeaters`}{view === "new" && " · " + tr("Out for under 24 h").toLowerCase()}
           {view !== "all" && more > 0 && !P.rare && <>{" · "}{more === 1 ? tr("one more is silent, but heard too rarely to be sure") : tr`${fmt(more, 0)} more are silent, but heard too rarely to be sure`}{" "}
             <button type="button" onClick={() => setParams({ rare: 1 })} className="underline max-sm:min-h-11">{tr("Show them too")}</button></>}
         </>} chips={<>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex">
           <Segmented label={tr("Which repeaters")} value={view} onChange={(v) => setParams({ view: v === "all" ? "" : v })} className="max-w-full max-sm:grow max-sm:[&>*]:min-h-11 max-sm:[&>*]:h-auto max-sm:[&>*]:flex-1 max-sm:[&>*]:px-1.5" options={[
             { value: "all", label: tr("All") },
-            { value: "down", label: <>{tr("Out of service")} <span className="tabular-nums">{sure.length}</span></> },
-            { value: "new", label: <>{tr("Out for under 24 h")} <span className="tabular-nums">{sure.filter(fresh).length}</span></> }]} />
-          <Button aria-pressed={!!P.key} title={tr("The quarter of the repeaters that carry the most of the network")} onClick={() => setParams({ key: P.key ? "" : 1 })}
-            className="max-sm:h-11 aria-pressed:bg-ink aria-pressed:text-page">{tr("Key repeaters only")}</Button>
+            { value: "down", label: <>{tr("Out of service")} <span className="ml-0.5 font-normal tabular-nums">{sure.length}</span></> },
+            { value: "new", label: <>{tr("Recently out")} <span className="ml-0.5 font-normal tabular-nums">{sure.filter(fresh).length}</span></> }]} />
         </div>
-        {view === "all" && <Chips label={tr("Show repeaters by state")}>
-          {STATUSES.map((s) => (
-            <FilterChip key={s} on={!hidden.has(s)} onToggle={() => toggle(s)} mark={<StatusMark status={s} size={14} decorative />} count={count[s] || 0}>{statusOf(s).label}</FilterChip>
-          ))}
-        </Chips>}</>}>
+        <div className="flex flex-wrap gap-2 max-sm:gap-1.5 [&>div]:contents">
+          {view === "all" && <Chips label={tr("Show repeaters by state")}>
+            {GROUPS.filter((g) => count[g] || hidden.has(g)).map((g) => (
+              <FilterChip key={g} on={!hidden.has(g)} onToggle={() => toggle(g)} mark={g !== "rare" && <StatusMark status={g} size={14} decorative />} count={count[g] || 0}>
+                {g === "rare" ? tr("Rarely heard") : g === "down" ? tr("Out of service") : statusOf(g).label}</FilterChip>
+            ))}
+          </Chips>}
+          <Button aria-pressed={!!P.key} title={tr("The quarter of the repeaters that carry the most of the network")} onClick={() => setParams({ key: P.key ? "" : 1 })}
+            className="h-8 max-sm:h-10 aria-pressed:bg-ink aria-pressed:text-page">{tr("Key repeaters only")}</Button>
+        </div></>}>
         <SearchField label={tr("Filter repeaters")} className="max-sm:basis-full" placeholder={tr("Filter by name or key prefix…")} value={text}
           onChange={(e) => { setText(e.target.value); setParams({ q: e.target.value.trim() }); }} />
         {parents.length > 0 && (

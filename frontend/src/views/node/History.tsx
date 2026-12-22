@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { duration } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
 import { statusOf } from "@/lib/status";
-import { avail, type Repeater } from "@/lib/relays";
+import { avail, isOut, type Repeater } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { cn } from "@/design/cn";
 import { Loading, Note } from "@/design/States";
@@ -122,7 +122,7 @@ export function History({ n, file, retry }: { n: Repeater; file: HistoryFile | n
         rest={h.measurable === false ? tr("Heard too rarely to measure its outages: gaps are ordinary.") : tr("The taller the bar, the surer it was working. Point at an hour to read it.")} />
       {/* heard too rarely: no silence on record proves nothing */}
       {(inc.length > 0 || h.measurable !== false) && <h4 className={H4}>{tr("Silences of the last 30 days")}</h4>}
-      {!inc.length ? h.measurable !== false && <p className="text-ink-2">{tr("No outage of 30 minutes or more in 30 days.")}</p> : (
+      {!inc.length ? h.measurable !== false && <p className="text-ink-2">{isOut(n) ? tr("No outage of 30 minutes or more before this one in 30 days.") : tr("No outage of 30 minutes or more in 30 days.")}</p> : (
         <>
           <ol className="grid gap-1.5">{inc.slice(0, 5).map(item)}</ol>
           {inc.length > 5 && (

@@ -51,7 +51,7 @@ export function Sheet({ open, onOpenChange, title, side = "right", origin, besid
                 style={grow || undefined} initial={grow ? { scale: 0.6, opacity: 0 } : from} animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
                 exit={from} transition={{ duration: DUR.slow, ease: EASE }}>
                 <div className="flex items-center gap-3 border-b border-grid py-3 pr-3 pl-5">
-                  <Dialog.Title className="type-title min-w-0 flex-1 text-lg">{title}</Dialog.Title>
+                  <Dialog.Title className="type-title min-w-0 flex-1 text-lg [overflow-wrap:anywhere]">{title}</Dialog.Title>
                   <Dialog.Close className="grid size-11 shrink-0 place-items-center rounded hover:bg-surface-2" aria-label={tr("Close")}>
                     <X size={18} aria-hidden />
                   </Dialog.Close>

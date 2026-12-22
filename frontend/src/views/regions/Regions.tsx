@@ -146,7 +146,7 @@ export function Regions({ report = REPORT }: { report?: Report }) {
     { key: "name", name: tr("Area"), value: (r) => placeName(r),
       cell: (r) => <span className="grid"><b>{placeName(r)}</b>{r.parent_name && <span className="text-xs text-ink-2">{r.parent_name}</span>}</span> },
     { key: "out", name: tr("Out of service"), num: true, value: (r) => r.t.out,
-      cell: (r) => (r.t.out ? <span className="inline-flex items-center gap-1.5"><StatusMark status="down" decorative /><b>{r.t.out}</b></span> : "0"), title: tr("Followed repeaters out of service now") },
+      cell: (r) => (r.t.out ? <><StatusMark status="down" decorative />{" "}<b>{r.t.out}</b></> : "0"), title: tr("Followed repeaters out of service now") },
     { key: "latest", name: tr("Latest since"), num: true, value: (r) => r.fell, cell: (r) => (r.fell ? <Since ts={r.fell} now={now} /> : "—"), title: tr("When the last of them fell silent") },
     { key: "in_service", name: tr("Followed, in service"), num: true, value: (r) => (r.t.followed ? r.t.up / r.t.followed : null), cell: (r) => `${r.t.up} / ${r.t.followed}` },
     { key: "rare", name: tr("Rarely heard"), num: true, value: (r) => r.t.rare, cell: (r) => r.t.rare, title: tr("Heard too rarely to measure its outages: a long silence is ordinary for it.") },
@@ -159,7 +159,7 @@ export function Regions({ report = REPORT }: { report?: Report }) {
     { key: "alert", name: tr("Alert"), value: (r) => (r.alert ? 1 : 0),
       cell: (r) => r.alert ? <Tag>{tr`usually ${fmt(r.alert.baseline, 0)}`}</Tag> : "" });
   const legend: [number | null, string][] = byScore
-    ? [[75, `${tr("Healthy")} 75–100`], [55, `${tr("Degraded")} 55–74`], [35, `${tr("Impaired")} 35–54`], [0, `${tr("Critical")} 0–34`], [null, evidence("none")]]
+    ? [[75, `${tr("Healthy")} 75–100`], [55, `${tr("Degraded")} 55–74`], [35, `${tr("Impaired")} 35–54`], [0, `${tr("Critical")} 0–34`], [null, tr("Too few followed repeaters to judge")]]
     : [[75, tr`${pct(0.95)} or more`], [55, `${pct(0.85)} – ${pct(0.94)}`], [35, `${pct(0.6)} – ${pct(0.84)}`], [0, tr`under ${pct(0.6)}`], [null, tr("Too few followed repeaters to judge")]];
 
   return (
@@ -170,10 +170,10 @@ export function Regions({ report = REPORT }: { report?: Report }) {
             options={[{ value: "score", label: tr("Score") }, { value: "service", label: tr("In service") }]} />}>
           <AreaMap label={byScore ? tr("Health by area") : tr("Followed repeaters in service")} current={current} onPick={pick} className="max-h-[440px]"
             areas={codes.filter((c) => areas[c].outline).map((c) => {
-              const a = areas[c], t = of[c].t, b = byScore ? scoreBand(a.value) : serviceBand(t);
-              const text = !byScore ? t.followed ? `${t.up}/${t.followed}` : "–" : a.value == null ? "–" : fmt(a.value, 0);
+              const a = areas[c], t = of[c].t, few = serviceBand(t), b = byScore && !few.none ? scoreBand(a.value) : few;
+              const text = !byScore ? t.followed ? `${t.up}/${t.followed}` : "–" : a.value == null || few.none ? "–" : fmt(a.value, 0);
               return { code: c, outline: a.outline!, text, fill: b.fill, ink: b.ink, hatched: b.none,
-                name: `${placeName(a)} · ${byScore ? a.value == null ? evidence("none") : text : tallyText(t)}` };
+                name: `${placeName(a)} · ${!byScore ? tallyText(t) : a.value == null ? evidence("none") : few.none ? tr("Too few followed repeaters to judge") : text}` };
             })} />
           <ul aria-label={tr("Map key")} className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
             {legend.map(([v, label]) => (

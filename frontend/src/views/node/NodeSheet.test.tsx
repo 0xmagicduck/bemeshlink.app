@@ -104,7 +104,7 @@ test("an outage comes first: since when, why, its effect, and one thing to do", 
   const outage = screen.getByRole("region", { name: "This outage" });
   expect(within(outage).getAllByRole("term").map((t) => t.textContent)).toEqual(["Last sign of life", "Cause", "Effect", "What to do"]);
   expect(outage).toHaveTextContent("(2 h ago)");
-  expect(outage).toHaveTextContent("Cause unknown.");
+  expect(outage).toHaveTextContent("Cause unknown. That is the usual case");
   expect(outage).toHaveTextContent("Repeaters left with no known path to the rest of the mesh: 1. BE-HEP-SaWoFi-RPT01");
   expect(outage).toHaveTextContent("Check its power and antenna, then restart it.");
   expect(screen.queryByText("If this is your repeater")).toBeNull();   // its settings are not the cause

@@ -76,7 +76,7 @@ function CopyButton({ value }: { value: string }) {
 }
 
 const Url = ({ value }: { value: string }) => (
-  <span className="mt-1 flex flex-wrap items-center gap-2"><code className="break-all font-key text-xs">{value}</code><CopyButton value={value} /></span>
+  <span className="mt-1 flex flex-wrap items-center gap-2"><code className="break-all font-mono text-xs">{value}</code><CopyButton value={value} /></span>
 );
 
 function Join({ W }: { W: Wardrive }) {
@@ -251,14 +251,14 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
         <div className="grid gap-10 expert:gap-7 expert:lg:grid-cols-2">
           <Section title={tr("Prediction against reality, on the ground")} id="wd-map">
             <p className={cap}>{tr("One square per place where wardrivers sent pings. Fill: share of pings a repeater answered. Ring: what “Can I connect here?” predicted for a handheld in the street. A dark fill in a pale ring is a place the model underrates; a pale fill in a dark ring, one it overrates.")}</p>
-            <div className="mb-2 flex items-center gap-2 text-sm">
+            {expert && <div className="mb-2 flex items-center gap-2 text-sm">
               <label htmlFor={ringId} className="text-ink-2">{tr("Ring")}</label>
               <select id={ringId} value={ring === 5 ? "calibrated" : "model"} onChange={(ev) => setParams({ ring: ev.target.value === "calibrated" ? "calibrated" : "" })}
                 className="h-10 rounded border border-ink/80 bg-page px-2 text-sm max-sm:h-11">
                 <option value="model">{tr("Model as assumed")}</option>
                 <option value="calibrated">{tr("Model corrected by the pings")}</option>
               </select>
-            </div>
+            </div>}
             {box}
           </Section>
           {expert && (

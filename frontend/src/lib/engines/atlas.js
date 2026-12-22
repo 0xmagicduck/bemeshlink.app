@@ -102,8 +102,8 @@ function phaseOf(pk) { let h = 0; for (let i = 0; i < 8; i++) h = (h * 31 + pk.c
 // the letters of history.json's hours, as at() reads them; lower case: out for more than a day by then
 /** @type {Record<string, string>} */
 export const LETTER = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
-/** An outage of more than a day is known: it stays on the map, drawn lighter than one that has just begun. */
-const isOld = (n, now) => PROBLEM.has(n.status) && now - (n.silent_since ?? n.outage_start ?? now - (n.gap_h || 0) * 3600) > 86400;
+/** An outage of more than a day is known, and the silence of a repeater rarely heard proves little: both stay on the map, drawn lighter than an outage that has just begun. */
+const isOld = (n, now) => PROBLEM.has(n.status) && (n.measurable === false || now - (n.silent_since ?? n.outage_start ?? now - (n.gap_h || 0) * 3600) > 86400);
 const rank = (status) => (PROBLEM.has(status) ? 2e6 : status === "uncertain" ? 1e6 : 0);
 
 /** The repeaters as they are drawn, of the region and around it, and the ripples of those that relay; codes: as they were (at()). */
@@ -139,7 +139,7 @@ function atlasData(D, codes = null) {
     }
   }
   const links = (D.edges || []).filter((e) => pos.has(e.a) && pos.has(e.b)).map((e) => ({ type: "Feature",
-    properties: { a: e.a, b: e.b, w: e.w, bridge: e.bridge ? 1 : 0, far: byPk.get(e.a).region || byPk.get(e.b).region ? 0 : 1 }, geometry: { type: "LineString", coordinates: [pos.get(e.a), pos.get(e.b)] } }));
+    properties: { a: e.a, b: e.b, w: e.w, bridge: e.bridge && byPk.get(e.a).region && byPk.get(e.b).region ? 1 : 0, far: byPk.get(e.a).region || byPk.get(e.b).region ? 0 : 1 }, geometry: { type: "LineString", coordinates: [pos.get(e.a), pos.get(e.b)] } }));
   const observers = (D.observers || []).filter((o) => Number.isFinite(o.lat) && Number.isFinite(o.lon) && !byPk.has(o.id)).map((o) => ({ type: "Feature",
     properties: { id: o.id, name: o.name, iata: o.iata || "" }, geometry: { type: "Point", coordinates: [o.lon, o.lat] } }));
   const measured = (D.evidence_layers?.measured?.cells?.rows || []).map((c) => ({ type: "Feature",
@@ -266,8 +266,9 @@ function vectorBase(C) {
     { id: "earth", type: "fill", source: "base", "source-layer": "earth", paint: { "fill-color": C.paper } },
     { id: "urban", type: "fill", source: "base", "source-layer": "landuse", filter: ["in", ["get", "kind"], ["literal", ["residential", "urban_area", "industrial", "commercial"]]],
       paint: { "fill-color": C.paper2 } },
-    { id: "water", type: "fill", source: "base", "source-layer": "water", paint: { "fill-color": C.water } },
-    { id: "waterways", type: "line", source: "base", "source-layer": "physical_line", filter: ["in", ["get", "kind"], ["literal", ["river", "canal"]]],
+    { id: "water", type: "fill", source: "base", "source-layer": "water", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": C.water } },
+    // the same layer holds the rivers as lines: filled, each would draw a false lake between its bends
+    { id: "waterways", type: "line", source: "base", "source-layer": "water", filter: ["all", ["==", ["geometry-type"], "LineString"], ["in", ["get", "kind"], ["literal", ["river", "canal"]]]],
       paint: { "line-color": C.water, "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.6, 14, 2.4] } },
     { id: "roads-major", type: "line", source: "base", "source-layer": "roads", filter: ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]],
       paint: { "line-color": C.rule, "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.4, 14, 2.2] } },

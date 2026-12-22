@@ -37,7 +37,7 @@ function CopyCommand({ text }: { text: string }) {
   const copy = async () => { try { await navigator.clipboard.writeText(text); setDone(true); } catch { /* the command stays on screen to be selected */ } };
   return (
     <span className="mt-1 flex flex-wrap items-center gap-2">
-      <code className="font-key text-xs select-all">{text}</code>
+      <code className="font-mono text-xs select-all">{text}</code>
       <Button size="sm" className="max-sm:h-11" aria-label={tr`Copy ${text}`} onClick={copy}>{done ? tr("Copied") : tr("Copy")}</Button>
     </span>
   );
