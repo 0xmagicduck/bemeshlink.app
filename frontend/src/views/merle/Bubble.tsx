@@ -1,22 +1,22 @@
 // The floating button at the corner of every view, and what runs behind it wherever the visitor is: the private link,
-// the reading of open requests, and the panel's place when the page moves on.
+// the reading of requests, and the panel's place when the page moves on.
 import { useEffect, useRef } from "react";
 import { ChevronDown, LifeBuoy } from "lucide-react";
 import { HAS_ASK, HAS_SUPPORT, MERLE } from "@/lib/page";
 import { tr } from "@/lib/i18n";
 import { hashFor, useRoute } from "@/app/route";
 import { useHidden } from "@/views/ask/session";
-import { refresh, refreshOpen } from "@/views/support/threads";
+import { refresh, refreshAll } from "@/views/support/threads";
 import { MerleMark } from "./MerleMark";
 import { PANEL_ID, Panel } from "./Panel";
 import { openPanel, patchPanel, takeLink, toChat, usePanel, useSmall } from "./panel";
 import { Dot, useMood, useUnread } from "./Screen";
 
-/** Open requests are read every minute while the page is looked at, the one on screen every 15 s. */
+/** Requests are read every minute while the page is looked at, the one on screen every 15 s. */
 function usePolling(onScreen?: string) {
   useEffect(() => {
     if (!HAS_SUPPORT) return;
-    const tick = () => { if (!document.hidden) refreshOpen(); };
+    const tick = () => { if (!document.hidden) refreshAll(); };
     tick();
     const timer = setInterval(tick, 60_000);
     document.addEventListener("visibilitychange", tick);

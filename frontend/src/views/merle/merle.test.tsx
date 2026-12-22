@@ -66,8 +66,8 @@ afterEach(async () => {
   act(() => { reset(); setHidden(false); patchPanel({ open: false, screen: "chat", form: null, thread: undefined, pinned: undefined, dropped: false }); });
   // forget the requests the module keeps: the server no longer has them
   thread = null;
-  const { useKnown: _, refreshOpen } = await import("@/views/support/threads");
-  await act(async () => { refreshOpen(); await new Promise((r) => setTimeout(r)); });
+  const { useKnown: _, refreshAll } = await import("@/views/support/threads");
+  await act(async () => { refreshAll(); await new Promise((r) => setTimeout(r)); });
   vi.unstubAllGlobals();
   history.replaceState(null, "", "#");
 });
@@ -241,6 +241,21 @@ test("the same request sent again after a lost answer keeps its secret", async (
   expect(to("api/v1/support")[0].body.secret).toBe(JSON.parse(lost.mock.calls[0][1].body).secret);
 });
 
+test("a request that arrived although its answer was lost is known here, so that its writer can read and delete it", async () => {
+  const { create } = await import("@/views/support/threads");
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    const reply = await real(url, init);
+    if (init.method === "POST") throw new Error("connection reset");
+    return reply;
+  }));
+  let sent: Awaited<ReturnType<typeof create>>;
+  await act(async () => { sent = await create({ category: "help", message: "Hi", lang: "en" }); });
+  const [{ body }] = to("api/v1/support");
+  expect(sent!).toEqual({ secret: body.secret, code: "" });
+  expect(JSON.parse(localStorage.getItem("mi-support")!).threads[0].secret).toBe(body.secret);
+});
+
 test.each(["budget", "paused", "unavailable"])("a person stays two actions away when Merle answers %s", async (code) => {
   answer = () => json({ code }, false);
   open();
@@ -282,6 +297,24 @@ test("an unread reply puts a dot on the bubble, until it is read", async () => {
   await waitFor(() => expect(bubble()).toHaveAccessibleName("Ask Merle. New reply"));
   await userEvent.click(bubble());
   await waitFor(() => expect(bubble()).toHaveAccessibleName("Ask Merle"));
+});
+
+test("a person is said to handle a request only once one answered, and may open a closed one again", async () => {
+  thread = mine();
+  open(`#support=${SECRET}`);
+  await within(panel()).findByText(/Nobody has answered yet/);
+  expect(within(panel()).queryByText(/is handling this/)).toBeNull();
+  await userEvent.click(within(panel()).getByRole("button", { name: "Close the request" }));
+  await within(panel()).findByText(/You closed this request/);
+  expect(within(panel()).queryByText(/is handling this/)).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  thread = { ...thread, state: "answered", closed_by: null, expires: null, messages: [...thread.messages, human(2, "One more thing.")] };
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await waitFor(() => expect(bubble()).toHaveAccessibleName("Ask Merle. New reply"));
+  location.hash = "#support";      // what its notification opens
+  await waitFor(panel);
+  expect(await within(panel()).findByText("One more thing.")).toBeInTheDocument();
+  expect(within(panel()).getByText("A person is handling this")).toBeInTheDocument();
 });
 
 test("a request the server no longer has is said to be gone", async () => {

@@ -68,7 +68,12 @@ let tried = { body: "", secret: "" };      // the same request sent again after 
 export async function create(request: Request): Promise<{ secret?: string; code: string }> {
   const body = JSON.stringify(request);
   if (tried.body !== body) tried = { body, secret: draw() };
-  const { secret } = tried, { code, data } = await call("", undefined, "POST", { secret, ...request });
+  const { secret } = tried;
+  let { code, data } = await call("", undefined, "POST", { secret, ...request });
+  if (code === "network" || code === "unavailable") {      // only the answer may be lost: a request that arrived must stay in its writer's hands
+    const arrived = await call("/thread", secret);
+    if (!arrived.code) ({ code, data } = arrived);
+  }
   if (code) return { code };
   tried = { body: "", secret: "" };
   remember(secret, data);
@@ -111,10 +116,11 @@ export function markSeen(secret: string) {
   if (known.get().some((k) => k.secret === secret && k.seen < id)) save(known.get().map((k) => (k.secret === secret ? { ...k, seen: id } : k)));
 }
 
-/** The request « My request » opens: the newest one not known to be closed. */
-export const current = () => known.get().find((k) => { const t = loaded.get()[k.secret]; return typeof t !== "object" || t.state !== "closed"; })?.secret;
-/** Read again every thread that can still change. */
-export const refreshOpen = () => { for (const k of known.get()) { const t = loaded.get()[k.secret]; if (typeof t !== "object" || t.state !== "closed") refresh(k.secret); } };
+/** The request « My request » opens: one with an unread reply, else the newest one not known to be closed. */
+export const current = () => (known.get().find((k) => unread(k, loaded.get()))
+  ?? known.get().find((k) => { const t = loaded.get()[k.secret]; return typeof t !== "object" || t.state !== "closed"; }))?.secret;
+/** Read every thread again: a person's reply opens a closed one too. */
+export const refreshAll = () => { for (const k of known.get()) refresh(k.secret); };
 
 export const privateLink = (secret: string) => `${location.origin}${location.pathname}#support=${secret}`;
 export const languageName = () => new Intl.DisplayNames([language()], { type: "language" }).of(language());

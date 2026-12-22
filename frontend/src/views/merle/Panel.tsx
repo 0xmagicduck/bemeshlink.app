@@ -8,6 +8,7 @@ import { useRoute } from "@/app/route";
 import { notify } from "@/app/notice";
 import { cn } from "@/design/cn";
 import { setHidden } from "@/views/ask/session";
+import { useLoaded } from "@/views/support/threads";
 import { MerleMark } from "./MerleMark";
 import { patchPanel, usePanel, useSmall } from "./panel";
 import { Screen, useMood } from "./Screen";
@@ -30,9 +31,9 @@ function useViewport(on: boolean) {
 }
 
 export function Panel({ bubble }: { bubble: RefObject<HTMLButtonElement | null> }) {
-  const { open, screen } = usePanel(), small = useSmall(), mood = useMood(), { navigate } = useRoute();
+  const { open, screen, thread } = usePanel(), read = useLoaded()[thread || ""], small = useSmall(), mood = useMood(), { navigate } = useRoute();
   useViewport(open && small);
-  const about = screen === "thread" ? tr("A person is handling this") : HAS_ASK && screen === "chat" ? tr("AI assistant") : tr("To the people who run the site");
+  const about = screen === "thread" && typeof read === "object" && read.state === "answered" ? tr("A person is handling this") : HAS_ASK && screen === "chat" ? tr("AI assistant") : tr("To the people who run the site");
   return (
     <Dialog.Root open={open} onOpenChange={(on) => patchPanel({ open: on })} modal={small}>
       <Dialog.Portal>
