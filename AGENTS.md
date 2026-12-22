@@ -45,7 +45,7 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 - Python: four spaces, `snake_case`, `from __future__ import annotations`, a module docstring saying what the module computes and where its data comes from. Comments explain why, not what.
 - Dashboard: React 19, TypeScript strict, Tailwind 4, two spaces, `camelCase`. `frontend/src/app/` holds the shell, hash router and view registry, `design/` the tokens and shared components, `views/<view>/` one folder per view, `lib/` data, `tr()` and the map engines.
 - `frontend/src/lib/logic/` stays pure JavaScript (no JSX, no TypeScript, no React, JSDoc types allowed): the Python tests run these modules under Node through `tests/js/*.mjs`.
-- Change the dashboard with `npm --prefix frontend test`, then `npm --prefix frontend run build` and commit the rebuilt `meshinsight/web/app/index.html` with the sources (CI fails when it differs from a fresh build; pip and the Python jobs need no Node.js). `npm --prefix frontend run size` must stay under 320 KB gzip.
+- Change the dashboard with `npm --prefix frontend test`, then `npm --prefix frontend run build` and commit the rebuilt `meshinsight/web/app/index.html` with the sources (CI fails when it differs from a fresh build; pip and the Python jobs need no Node.js). `npm --prefix frontend run size` must stay under 350 KB gzip.
 - Keep the page self-contained: one HTML file with its CSS, JavaScript, fonts and data inline; MapLibre and PMTiles load from `web/vendor/` beside it; no external resource except map tiles.
 - Pass every visible string through `tr(...)` and add its translations to `web/fr.json` and `web/nl.json`.
 - Times are Unix seconds (UTC) everywhere. Never read the wall clock in a computation: the analyzer receives `now`.

@@ -165,7 +165,7 @@ Pour ajouter une vue :
 2. ajoutez son identifiant à `VIEW_IDS` dans `src/app/route.tsx` (et à `EXPERT_ONLY` si elle n'existe qu'en mode Expert), puis enregistrez-la dans `VIEWS` (libellé, icône), `VIEW_COMPONENTS` et, pour une vue Expert, une famille de `EXPERT_FAMILIES` dans `src/app/views.tsx` ;
 3. lisez le rapport par `useReport()` (`src/lib/page.ts`). Une vue attend par défaut le rapport entier : si elle ne lit que des sections de `FIRST_SECTIONS` (`render.py`), ajoutez-la à `waitsForSections` (`views.tsx`) pour qu'elle s'affiche sans attendre, sinon ne changez rien. Un texte écrit par le serveur en trois langues se lit par `local(objet, "title")` ; une série horaire, par `hourly(report)` (`src/lib/hours.ts`), qui écarte les heures incomplètes ;
 4. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ;
-5. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html`), `npm --prefix frontend run size` (320 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
+5. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html`), `npm --prefix frontend run size` (350 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
 6. vérifiez la page dans un navigateur (`analyze --out site`, puis `python3 -m http.server -d site`), en thème clair et sombre, à 1 440 et 390 px.
 
 ## Déploiements

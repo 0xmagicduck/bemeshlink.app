@@ -527,7 +527,7 @@ L'application refuse une clé vide. Chaque tableau de bord affiche donc sa propr
 python3 -m meshinsight wardrive-import export-meshmapper.json --contributor moi
 ```
 
-**Vie privée des contributeurs.** Un ping entre dans le rapport le lendemain matin (jours UTC entiers, à partir de 6 h), une case publiée ne compte jamais plus de 10 pings, et `last_ts` est arrondi au jour. Avec une clé nominative, chacun récupère (`GET`) ou efface (`DELETE`) tout ce qu'il a envoyé par `/api/v1/wardrive/mine` (en-tête `X-API-Key`), ou depuis la section « Vos mesures » de l'onglet ; il y quitte aussi le classement. Une clé partagée (`mesh`) ne prouve rien : le propriétaire répond alors à la demande en ligne de commande, d'après la clé de contact de la radio.
+**Vie privée des contributeurs.** Un ping entre dans le rapport le lendemain matin (jours UTC entiers, à partir de 6 h), une case publiée ne compte jamais plus de 10 pings, et `last_ts` est arrondi au jour. Avec une clé nominative, chacun récupère (`GET`) ou efface (`DELETE`) tout ce qu'il a envoyé par `/api/v1/wardrive/mine` (en-tête `X-API-Key`), ou depuis la section « Vos mesures » de l'onglet ; il y quitte aussi le classement. Une clé partagée (`mesh`) ne prouve rien : le propriétaire répond alors à la demande en ligne de commande, d'après la clé de contact de la radio (8 caractères, que n'importe qui peut imiter : `node erase` et la page « Mon nœud » n'effacent donc que les sessions ouvertes avec la clé complète).
 
 ```bash
 python3 -m meshinsight wardrive-mine --contact <clé publique de la radio>          # copie JSON

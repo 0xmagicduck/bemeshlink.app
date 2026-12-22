@@ -21,7 +21,7 @@ from meshinsight import ed25519 as ED
 from meshinsight import privacy as PV
 from meshinsight.alerts import SCHEMA as PUSH_SCHEMA
 from meshinsight.analysis import Analyzer, persist
-from meshinsight.api import Snapshot, serve
+from meshinsight.api import SECTIONS, Snapshot, serve
 from meshinsight.cli import main
 from meshinsight.config import DEFAULT_CONFIG, load_config
 from meshinsight.mynode import ALIASES, PAGES, MyNode
@@ -214,6 +214,10 @@ class TestBlock(PrivacyCase):
                      "index.html", "index.nl.html", "index.en.html"):
             self.assertIn(KEY if page != "insights-ai.json" else KEY[:8], texts[page], page)
         self.assertIn(mapped, texts["report.json"])
+        # what the analysis writes is documented by the API and reaches the dashboard, whole sections at least
+        report = json.loads(texts["report.json"])
+        self.assertEqual(report.keys() - SECTIONS.keys(), set())
+        self.assertEqual(report.keys(), json.loads(texts["dashboard.json"]).keys())
         self.assertIn('"ask":true', texts["index.html"])
 
         def clean(texts):
