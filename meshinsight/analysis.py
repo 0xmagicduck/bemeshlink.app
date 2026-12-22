@@ -1278,7 +1278,7 @@ class Analyzer:
             exponents = anchor.get("exponents") or []
             if 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
                 init = anchor.get("state")
-        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
+        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 8.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
                        init=init, keep_state=True, bw_khz=self.bw, workers=self.cfg.get("workers"))
         if model.get("compute"):
             self.compute["radio"] = model["compute"]
