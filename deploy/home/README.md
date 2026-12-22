@@ -44,7 +44,7 @@ Les T-Deck BeMeshLink cherchent leurs mises à jour sur `https://bemeshlink.app/
 - Les images ne changent jamais (un nom par version, mises en cache un an) ; le manifeste est servi en `no-cache` pour que les appareils voient tout de suite une nouvelle version.
 - Retirer une version : remettez le manifeste précédent. Les appareils qui l'ont déjà installée la gardent (jamais de retour en arrière), les autres ne la voient plus.
 - Le serveur n'est pas une garantie d'intégrité : chaque appareil vérifie la signature Ed25519 du manifeste avec la clé publique compilée dans son firmware, puis le SHA-256 de l'image. Un manifeste ou une image modifiés sur le serveur sont refusés. La clé privée reste sur la machine qui signe les versions, jamais sur ce serveur.
-- L'installateur web `https://bemeshlink.app/flash.html` (`flash.en.html` en anglais) écrit sur un T-Deck branché en USB l'image d'usine du canal `stable` (champ `factory` du manifeste, `bemeshlink-tdeck-plus-<version>-factory.bin`, écrite par `release.py`) avec esptool-js (Web Serial : Chrome, Edge ou Opera sur ordinateur). Sans ce champ, la page affiche la version mais n'installe rien.
+- L'installateur web `https://bemeshlink.app/flash.html` (`flash.nl.html` en néerlandais, `flash.en.html` en anglais) écrit sur un T-Deck branché en USB l'image d'usine du canal `stable` (champ `factory` du manifeste, `bemeshlink-tdeck-plus-<version>-factory.bin`, écrite par `release.py`) avec esptool-js (Web Serial : Chrome, Edge ou Opera sur ordinateur). Sans ce champ, la page affiche la version mais n'installe rien.
 - Gardez les anciennes images quelques semaines : un appareil qui a commencé un téléchargement doit pouvoir le terminer.
 
 ## Surveillance des processus
@@ -103,7 +103,7 @@ La seconde commande efface aussi les nœuds simplement masqués : retirez du fic
 
 ## Page « Idées et bugs »
 
-Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l’API sert `/idees` et `/ideas`, le menu du tableau de bord y renvoie au rendu suivant, et le schéma PostgreSQL `feedback` est créé au démarrage (il entre dans le `pg_dump` nocturne). Le jeton du propriétaire est `BEMESH_FEEDBACK_ADMIN_TOKEN` (24 caractères au moins) ; à défaut, c’est `BEMESH_COMPUTE_ADMIN_SECRET`, le mot de passe de `/admin`. Sur la page, « Accès propriétaire » en bas de la liste demande ce jeton et ouvre la réponse officielle, le changement d’étape, le masquage et la suppression définitive. Pour retirer la page, remettez l’option à `0` : les tables restent en place.
+Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l’API sert `/idees`, `/ideeen` et `/ideas`, le menu du tableau de bord y renvoie au rendu suivant, et le schéma PostgreSQL `feedback` est créé au démarrage (il entre dans le `pg_dump` nocturne). Le jeton du propriétaire est `BEMESH_FEEDBACK_ADMIN_TOKEN` (24 caractères au moins) ; à défaut, c’est `BEMESH_COMPUTE_ADMIN_SECRET`, le mot de passe de `/admin`. Sur la page, « Accès propriétaire » en bas de la liste demande ce jeton et ouvre la réponse officielle, le changement d’étape, le masquage et la suppression définitive. Pour retirer la page, remettez l’option à `0` : les tables restent en place.
 
 ## Assistant
 

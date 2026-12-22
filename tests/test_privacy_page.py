@@ -14,7 +14,7 @@ from pathlib import Path
 
 from meshinsight.api import Snapshot, serve
 from meshinsight.config import DEFAULT_CONFIG, load_config
-from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, legal_footer, privacy_values, render_api,
+from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, legal_footer, privacy_values, render_api, render_community,
                                 render_feedback, render_flash, render_privacy, render_scan)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,7 +46,8 @@ class TestPrivacyPage(unittest.TestCase):
             for key in set(DEFAULT_LEGAL) - {"company_number"}:   # optional: shown only when set
                 self.assertIn(f"legal.{key}</mark>", out)
             self.assertNotIn("legal.company_number", out)
-            self.assertIn(f'<link rel="canonical" href="{"privacy" if lang == "fr" else page}">', out)
+            self.assertIn(f'<link rel="canonical" href="https://bemeshlink.app/{"privacy" if lang == "fr" else page}">',
+                          render_privacy(lang, DEFAULT_CONFIG, origin="https://bemeshlink.app"))
             self.assertIn('hreflang="fr" href="privacy"', out)   # the sitemap's /privacy is in its own set
             self.assertIn('class="legal-foot"', out)
             self.assertIn(f'href="{page}" hreflang="{lang}" lang="{lang}" aria-current="page"', out)
@@ -101,7 +102,7 @@ class TestPrivacyPage(unittest.TestCase):
         for lang, page in PRIVACY_PAGES.items():
             links = _shell_links({"code": "be"}, lang) + _shell_links({}, lang)
             self.assertEqual([link["href"] for link in links].count(page), 2)
-        self.assertIn('href="/privacy.html"', (WEB / "community.html").read_text(encoding="utf-8"))
+        self.assertIn('href="/privacy.html"', render_community("/workers", {"workers": "/workers"}))
         self.assertIn("__LEGAL_LINKS__", (WEB / "belgium.html").read_text(encoding="utf-8"))
 
     def test_built_by_analyze_and_served(self):

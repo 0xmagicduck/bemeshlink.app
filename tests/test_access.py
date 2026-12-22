@@ -258,7 +258,7 @@ class TestPublishedAccess(unittest.TestCase):
         value["meta"]["region"]["name"] = "Example __DATA__ <script>"
         for lang, overview, target, api_path in (
             ("fr", "Vue d’ensemble", "index.en.html", "api.html"),
-            ("nl", "Overzicht", "index.html", "api.en.html"),
+            ("nl", "Overzicht", "index.html", "api.nl.html"),
             ("en", "Overview", "index.nl.html", "api.en.html"),
         ):
             path = self.directory / f"{lang}.html"

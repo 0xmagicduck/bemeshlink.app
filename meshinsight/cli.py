@@ -17,7 +17,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import enabled_sources, load_config
 from .geo import haversine_km
-from .render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render, render_404, render_api,
+from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render, render_404, render_api,
                      render_flash, render_privacy)
 from .store import Store
 
@@ -171,6 +171,7 @@ def cmd_analyze(args, cfg):
     from .alerts import alert_snapshot
     from .api import PUBLIC_ORIGIN, openapi
     origin = region_origin(code) if code else PUBLIC_ORIGIN
+    published = origin if code == "be" else ""      # the national site: only its address answers with these pages
     brand = report["meta"]["region"].get("brand", "BeMeshLink")
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp)
@@ -183,13 +184,13 @@ def cmd_analyze(args, cfg):
         render(report, stage / "index.html", ask=ask)
         render(report, stage / "index.nl.html", lang="nl", ask=ask)
         render(report, stage / "index.en.html", lang="en", ask=ask)
-        (stage / "api.html").write_text(render_api("fr", origin, brand), encoding="utf-8")
-        (stage / "api.en.html").write_text(render_api("en", origin, brand), encoding="utf-8")
+        for lang, page in API_PAGES.items():
+            (stage / page).write_text(render_api(lang, origin, brand), encoding="utf-8")
         (stage / "404.html").write_text(render_404(brand), encoding="utf-8")
         for lang, page in FLASH_PAGES.items():
-            (stage / page).write_text(render_flash(lang, brand), encoding="utf-8")
+            (stage / page).write_text(render_flash(lang, brand, published), encoding="utf-8")
         for lang, page in PRIVACY_PAGES.items():
-            (stage / page).write_text(render_privacy(lang, cfg, brand), encoding="utf-8")
+            (stage / page).write_text(render_privacy(lang, cfg, brand, published), encoding="utf-8")
         (stage / "openapi.json").write_text(json.dumps(openapi(origin, brand), indent=2) + "\n", encoding="utf-8")
         (stage / "alerts.json").write_text(json.dumps(alert_snapshot(report), ensure_ascii=False), encoding="utf-8")
         (stage / "history.json").write_text(
@@ -216,7 +217,7 @@ def cmd_analyze(args, cfg):
         (out / "vendor").mkdir(exist_ok=True)
         for name in (*MAP_ASSETS.values(), ESPTOOL):
             shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", "api.en.html", "api.html", "404.html",
+        for name in (*pwa, *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
                      "index.nl.html", "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]
@@ -675,7 +676,7 @@ def cmd_api(args, cfg):
     if args.live_db:
         from .mynode import MyNode
         try:
-            mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand)
+            mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand, (args.public_origin or "").rstrip("/"))
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Node self-service disabled: {exc}", file=sys.stderr)
     assistant = None

@@ -1,37 +1,21 @@
-body { font-size: 15px; }
-#scan-app { max-width: 760px; margin: auto; padding: 0 var(--gutter) max(24px, env(safe-area-inset-bottom)); }
-.page-bar { padding-top: max(10px, env(safe-area-inset-top)); }
-.sc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: clamp(20px, 4vw, 36px) 0 18px; }
-.sc-card { background: var(--surface); border: 1px solid var(--ring); border-radius: var(--radius); padding: clamp(14px, 3vw, 26px); }
-.sc-card h2 { font-size: 1.04rem; margin: 0 0 7px; letter-spacing: -.02em; }
-.sc-card p { margin: 0 0 12px; }
-.sc-card p:last-child { margin-bottom: 0; }
-.sc-badge { font: 680 .72rem/1.5 var(--mono); border: 1px solid var(--ring); color: var(--warning-ink); border-radius: 6px; padding: 2px 6px; }
-.sc-lead { font-size: 1.1rem; font-weight: 630; }
+/* Street scan pilot, on top of page.css. */
+.sc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 18px; }
+.sc-badge { font: 680 .72rem/1.5 var(--mono); border: 1px solid var(--ring); color: var(--warning-ink); border-radius: var(--radius); padding: 2px 6px; }
 .sc-guidance { margin-top: 20px; border-top: 1px solid var(--ring); }
-.sc-guidance details { border-bottom: 1px solid var(--ring); }
-.sc-guidance summary { padding: 12px 0; min-height: 44px; cursor: pointer; font-weight: 720; }
-.sc-guidance summary::marker { color: var(--accent); }
 .sc-guidance ul { padding: 0 0 12px 19px; margin: 0; color: var(--ink-2); }
 .sc-guidance li + li { margin-top: 5px; }
 .sc-check { display: flex; gap: 11px; align-items: center; min-height: 48px; margin: 12px 0 4px; cursor: pointer; }
 .sc-check input { width: 23px; height: 23px; flex: none; margin: 0; }
-.sc-btn { width: 100%; min-height: 50px; border-radius: 8px; border: 1px solid var(--ring); padding: 8px 14px;
-  background: var(--surface-2); color: var(--ink); font-size: 1rem; font-weight: 690; cursor: pointer; }
-.sc-btn:hover:not(:disabled) { filter: brightness(1.09); }
-.sc-btn:disabled { opacity: .48; cursor: not-allowed; }
-.sc-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .sc-stop { background: var(--critical); border-color: var(--critical); color: var(--on-strong); }
-.sc-error { color: var(--critical); }
 .sc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.sc-actions .sc-btn { flex: 1 1 180px; }
-.sc-video { position: relative; border-radius: 8px; overflow: hidden; background: var(--map); aspect-ratio: 3 / 4; max-height: 54dvh; margin: 0 auto; }
+.sc-actions .pg-btn { flex: 1 1 180px; }
+.sc-video { position: relative; border-radius: var(--radius); overflow: hidden; background: var(--map); aspect-ratio: 3 / 4; max-height: 54dvh; margin: 0 auto; }
 .sc-video video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.sc-paused { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; background: #080e0ac2; color: #fff; font-weight: 650; }
+.sc-paused { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; background: #000000c2; color: #fff; font-weight: 650; }
 .sc-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 14px 0 12px; text-align: center; border-block: 1px solid var(--ring); }
 .sc-stats > div { padding: 9px 3px; }
 .sc-stats > div + div { border-left: 1px solid var(--ring); }
-.sc-num { display: block; font: 700 clamp(1.05rem, 3.8vw, 1.45rem)/1.4 var(--mono); color: var(--s1); }
+.sc-num { display: block; font: 700 clamp(1.05rem, 3.8vw, 1.45rem)/1.4 var(--mono); color: var(--ink); }
 .sc-lbl { display: block; font-size: .73rem; color: var(--ink-2); }
 .sc-status { min-height: 1.4em; color: var(--ink-2); }
 .sc-states { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; text-align: center; font-size: .8rem; }

@@ -156,6 +156,8 @@ LANGUAGES = {"fr": ("Français", "index.html", "manifest.webmanifest"),
              "nl": ("Nederlands", "index.nl.html", "manifest.nl.webmanifest"),
              "en": ("English", "index.en.html", "manifest.en.webmanifest")}
 
+HOMES = {"fr": "/", "nl": "/nl", "en": "/en"}      # the same pages at the addresses the national site serves
+
 
 def _languages(lang):
     """The dashboard in the other languages, for the header and the menu."""
@@ -251,20 +253,33 @@ def split_view(packed: dict) -> tuple[dict, dict]:
     return {"~": packed["~"], "late": bool(late), "view": first}, late
 
 
+BOARDS = {      # community board -> its title, and what it is
+    "fr": {"workers": ("Calculateurs bénévoles", "Les machines de bénévoles qui calculent la carte de couverture, et ce qu'elles font en ce moment."),
+           "compute": ("Classement calcul", "Qui calcule la carte de couverture, et combien."),
+           "wardrive": ("Classement wardriving", "Qui mesure le réseau sur le terrain, et combien de mailles.")},
+    "nl": {"workers": ("Vrijwillige rekenaars", "De machines van vrijwilligers die de dekkingskaart berekenen, en wat ze nu doen."),
+           "compute": ("Ranglijst rekenwerk", "Wie de dekkingskaart berekent, en hoeveel."),
+           "wardrive": ("Ranglijst wardriving", "Wie het netwerk op het terrein meet, en hoeveel vakken.")},
+    "en": {"workers": ("Volunteer workers", "The volunteers' machines that compute the coverage map, and what they are doing now."),
+           "compute": ("Compute leaderboard", "Who computes the coverage map, and how much."),
+           "wardrive": ("Wardriving leaderboard", "Who measures the network in the field, and how many cells.")}}
+
+
+def community_path(path, lang):
+    return path if lang == "fr" else f"{path}?lang={lang}"
+
+
 def _shell_links(region_meta, lang):
     """Menu links that depend on the deployment: the ideas board, the community leaderboards, the BBS."""
     links = []
     if region_meta.get("code") == "be":
         from .compute.community import PAGES, enabled
         boards = enabled()
-        labels = {"fr": {"workers": "Calculateurs bénévoles", "compute": "Classement calcul", "wardrive": "Classement wardriving"},
-                  "nl": {"workers": "Vrijwillige rekenaars", "compute": "Klassement rekenwerk", "wardrive": "Klassement wardriving"},
-                  "en": {"workers": "Volunteer workers", "compute": "Compute leaderboard", "wardrive": "Wardriving leaderboard"}}[lang]
         if environ.get("BEMESH_FEEDBACK") == "1":   # the ideas and bugs board (feedback.py), served by the same origin
-            links.append({"href": "/idees" if lang == "fr" else "/ideas",
+            links.append({"href": {"fr": "/idees", "nl": "/ideeen", "en": "/ideas"}[lang],
                           "label": {"fr": "Idées et bugs", "nl": "Ideeën en bugs", "en": "Ideas and bugs"}[lang]})
-        links += [{"href": url, "label": labels[board]} for url, board in PAGES.items() if board in boards]
-        links.append({"href": "flash.en.html" if lang == "en" else "flash.html",
+        links += [{"href": community_path(url, lang), "label": BOARDS[lang][board][0]} for url, board in PAGES.items() if board in boards]
+        links.append({"href": FLASH_PAGES[lang],
                       "label": {"fr": "Installer sur un T-Deck", "nl": "Installeren op een T-Deck", "en": "Install on a T-Deck"}[lang]})
         if region_meta.get("node_page"):    # hide, export or erase one's own node (mynode.py), config privacy.self_service
             from .mynode import PAGES as NODE_PAGES
@@ -314,7 +329,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False):
     out = _localize_template(template, messages) if messages else template
     shell = {
         "lang": lang, "brand": brand, "region": region, "links": _shell_links(region_meta, lang),
-        "languages": _languages(lang), "apiPage": "api.html" if french else "api.en.html",
+        "languages": _languages(lang), "apiPage": API_PAGES[lang],
         "networkLink": {"href": network_link, "label": messages.get(network_label, network_label)},
         "generated": gen if m.get("last_reception", m["generated"]) is not None else "—",
         "generatedIso": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "window": f"{m['window_h']:g}",
@@ -349,6 +364,89 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False):
     Path(path).write_text(out, encoding="utf-8")
 
 
+# Pages beside the dashboard: web/page.html is the shell (band, languages, footer), web/page.css the family's type, buttons,
+# fields, steps and states. A page brings its content (web/<name>.html) and what only it needs (web/<name>.css, .js).
+SHELL = {"fr": {"skip": "Aller au contenu", "home": "Carte du réseau", "status": "État du réseau", "api": "API et MCP", "languages": "Langue"},
+         "nl": {"skip": "Naar de inhoud", "home": "Netwerkkaart", "status": "Toestand van het netwerk", "api": "API en MCP", "languages": "Taal"},
+         "en": {"skip": "Skip to content", "home": "Network map", "status": "Network status", "api": "API & MCP", "languages": "Language"}}
+STATUS_PAGES = {"fr": "statut", "nl": "toestand", "en": "status"}
+API_PAGES = {"fr": "api.html", "nl": "api.nl.html", "en": "api.en.html"}
+OG_LOCALES = {"fr": "fr_BE", "nl": "nl_BE", "en": "en_GB"}
+CURRENT = ' aria-current="page"'
+
+
+# A page opened from a chat, often on a phone, carries 33 KB of letters in place of 90: Latin-1, the titles in one weight and
+# width, the text in one width. Made from archivo.woff2 with fontTools: varLib.instancer wght=750 wdth=125 for the titles,
+# wght=400:750 wdth=100 for the text, then pyftsubset (kern, and tnum for the text).
+SMALL_FACES = "".join(
+    f'@font-face{{font-family:"{family}";font-weight:{weight};font-display:swap;src:url(data:font/woff2;base64,'
+    + base64.b64encode((WEB / "vendor" / name).read_bytes()).decode("ascii") + ') format("woff2")}'
+    for family, weight, name in (("Chirp Titles", "650 900", "archivo-titles.woff2"), ("Chirp", "400 750", "archivo-text.woff2"))
+) + ':root{--titles:"Chirp Titles"}'
+
+
+def _css(*names, font=True):
+    """The tokens, the shell's stylesheet and the page's own."""
+    css = "".join((WEB / f"{name}.css").read_text(encoding="utf-8") for name in ("page", *names))
+    return theme_css(font), css if font else SMALL_FACES + css
+
+
+def language_links(lang, pages):
+    """``pages``: {language: path of this page}."""
+    return "".join(f'<a href="{page}" hreflang="{code}" lang="{code}"{CURRENT if code == lang else ""} '
+                   f'aria-label="{code.upper()} – {LANGUAGES[code][0]}">{code.upper()}</a>' for code, page in pages.items())
+
+
+def head_links(lang, pages, title, description, brand, origin="", image=None):
+    """Canonical, alternates, description and social preview. Without ``origin`` (a site whose address is not known) only
+    relative alternates and the description: the rest needs absolute addresses."""
+    full = {code: f"{origin}/{page.lstrip('/')}" if origin else page for code, page in pages.items()}
+    links = (f'<link rel="canonical" href="{full[lang]}">' if origin else "") + "".join(
+        f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in full.items())
+    if origin and "fr" in full:
+        links += f'<link rel="alternate" hreflang="x-default" href="{full["fr"]}">'
+    links += f'<meta name="description" content="{html.escape(description)}">'
+    if not origin:
+        return links
+    return links + "".join(f'<meta property="og:{key}" content="{html.escape(value)}">' for key, value in (
+        ("type", "website"), ("site_name", brand), ("title", title), ("description", description), ("url", full[lang]),
+        ("locale", OG_LOCALES[lang]), ("image", f"{origin}{image or '/badge/network.png?lang=' + lang}"), ("image:width", "1200"), ("image:height", "630"),
+        ("image:alt", title))) + '<meta name="twitter:card" content="summary_large_image">'
+
+
+def page(lang, title, content, *, links, pages, css, brand="BeMeshLink", home=None, scripts="", tools="", root=""):
+    """One page in the shell; ``root``: prefix of the links in the footer, "/" for a page below the root."""
+    words = SHELL[lang]
+    assets = {
+        "__LANG__": lang, "__TITLE__": html.escape(title), "__LINKS__": links, "__BRAND__": html.escape(brand), "__ICON__": icon_uri(),
+        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"), "__THEME_CSS__": css[0], "__CSS__": css[1],
+        "__SKIP__": words["skip"], "__HOME__": home or LANGUAGES[lang][1], "__HOME_LABEL__": words["home"], "__TOOLS__": tools,
+        "__LANGUAGE_LABEL__": words["languages"], "__LANGUAGES__": language_links(lang, pages), "__CONTENT__": content,
+        "__SCRIPTS__": scripts, "__LEGAL__": legal_footer(lang, root),
+    }
+    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), (WEB / "page.html").read_text(encoding="utf-8"))
+
+
+def _messages(name, lang):
+    return json.loads((WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
+
+
+def _content(name, lang, values=None):
+    """(title, description, content) of web/<name>.html in ``lang``: its heading is its title, and its first line the description."""
+    out = _localize_template((WEB / f"{name}.html").read_text(encoding="utf-8"), _messages(name, lang))
+    out = re.sub(r"__[A-Z_]+__", lambda m: (values or {}).get(m[0], m[0]), out)
+    head = re.match(r'<meta name="description" content="([^"]*)">\s*', out)
+    title = re.search(r"<h1[^>]*>([^<]+)</h1>", out)[1]
+    return html.unescape(title), html.unescape(head[1]), out[head.end():]
+
+
+def _script(name, lang, messages=None):
+    """The page's script, after its translations in the constant named ``messages``."""
+    js = (WEB / f"{name}.js").read_text(encoding="utf-8").replace("</script", "<\\/script")
+    said = f"<script>const {messages} = {_script_json(_messages(name, lang))}, PAGE_LANG = \"{lang}\";</script>\n" if messages else ""
+    return f"{said}<script>{js}</script>"
+
+
 def _api_field(parameter, messages):
     name = parameter["name"]
     description = parameter["description"]
@@ -374,9 +472,7 @@ def _api_field(parameter, messages):
 
 
 def render_api(lang="fr", origin="", brand="BeMeshLink"):
-    french = lang == "fr"
-    messages = json.loads((WEB / "api.fr.json").read_text(encoding="utf-8")) if french else {}
-    template = _localize_template((WEB / "api.html").read_text(encoding="utf-8"), messages)
+    messages = _messages("api", lang)
     routes = []
     open_response = html.escape(messages.get("Open JSON response", "Open JSON response"))
     for path, methods in openapi()["paths"].items():
@@ -385,40 +481,22 @@ def render_api(lang="fr", origin="", brand="BeMeshLink"):
         title = html.escape(messages.get(title, title))
         fields = "".join(_api_field(parameter, messages) for parameter in operation["parameters"])
         routes.append(
-            '<details class="api-route">'
-            f'<summary><span class="verb">GET</span><code class="route-path">{path}</code>'
+            '<details class="api-route pg-fold">'
+            f'<summary><span class="verb">GET</span> <code class="route-path">{path}</code>'
             f'<span class="route-title">{title}</span></summary>'
             f'<form data-endpoint="{html.escape(origin + path, quote=True)}">'
             f'<div class="api-fields">{fields}</div>'
-            f'<button type="submit" class="btn" hidden>{open_response}</button></form></details>'
+            f'<button type="submit" class="pg-btn" hidden>{open_response}</button></form></details>'
         )
-    pages = {"fr": "api.html", "en": "api.en.html"}
-    if origin + "/" == PORTAL:  # the national site: absolute canonical and alternates, as on the dashboard
-        links = f'<link rel="canonical" href="{PORTAL}{pages[lang]}">' + "".join(
-            f'<link rel="alternate" hreflang="{code}" href="{PORTAL}{page}">' for code, page in pages.items())
-    else:
-        other = "en" if french else "fr"
-        links = f'<link rel="alternate" hreflang="{other}" href="{pages[other]}">'
-    assets = {
+    title, description, content = _content("api", lang, {
         "__BRAND__": html.escape(brand),
-        "__LANG__": lang,
-        "__LINKS__": links,
-        "__OTHER_LANG__": "en" if french else "fr",
-        "__OTHER_LANG_SHORT__": "EN" if french else "FR",
-        "__OTHER_LABEL__": "English" if french else "Français",
-        "__OTHER_PAGE__": "api.en.html" if french else "api.html",
-        "__DASHBOARD__": "index.html" if french else "index.en.html",
         "__NODES_URL__": html.escape(f"{origin}{PREFIX}/nodes", quote=True),
         "__MCP_URL__": html.escape(origin + MCP_PATH, quote=True),
         "__ROUTES__": "\n".join(routes),
-        "__ICON__": icon_uri(),
-        "__THEME_CSS__": theme_css(),
-        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__API_CSS__": (WEB / "api.css").read_text(encoding="utf-8"),
-        "__API_JS__": (WEB / "api.js").read_text(encoding="utf-8"),
-        "__LEGAL__": legal_footer(lang),
-    }
-    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
+    })
+    national = origin if origin + "/" == PORTAL else ""    # the national site: absolute addresses, as on the dashboard
+    return page(lang, f"{title} · {brand}", content, pages=API_PAGES, css=_css("api"), brand=brand, scripts=_script("api", lang),
+                links=head_links(lang, API_PAGES, title, description, brand, national))
 
 
 def render_scan_viewer(brand="BeMeshLink"):
@@ -427,7 +505,7 @@ def render_scan_viewer(brand="BeMeshLink"):
         "__TITLE__": html.escape(f"Scans de rue · visualiseur · {brand}"),
         "__BRAND__": html.escape(brand),
         "__ICON__": icon_uri(),
-        "__THEME_CSS__": theme_css(),
+        "__THEME_CSS__": "".join(_css()),
         "__LEAFLET_CSS__": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
         "__LEAFLET_JS__": (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
         "__JS__": (WEB / "scan-viewer.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
@@ -438,92 +516,55 @@ def render_scan_viewer(brand="BeMeshLink"):
 
 def render_scan(lang="fr", brand="BeMeshLink"):
     """The street scan page (pilot): one self-contained file, French or English."""
-    french = lang == "fr"
-    messages = json.loads((WEB / "scan.fr.json").read_text(encoding="utf-8")) if french else {}
-    template = (WEB / "scan.html").read_text(encoding="utf-8")
-    out = _localize_template(template, messages) if french else template
-    title = "Scan de rue" if french else "Street scan"
-    assets = {
-        "__LANG__": lang,
-        "__TITLE__": html.escape(f"{title} · {brand}"),
-        "__BRAND__": html.escape(brand),
-        "__ICON__": icon_uri(),
-        "__OTHER_LANG__": "en" if french else "fr",
-        "__OTHER_LANG_SHORT__": "EN" if french else "FR",
-        "__OTHER_PAGE__": "scan.en.html" if french else "scan.html",
-        "__OTHER_LABEL__": "English" if french else "Français",
-        "__DASHBOARD__": "index.html" if french else "index.en.html",
-        "__THEME_CSS__": theme_css(),
-        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__CSS__": (WEB / "scan.css").read_text(encoding="utf-8"),
-        "__TRANSLATIONS__": _script_json(messages),
-        "__JS__": (WEB / "scan.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
-        "__LEGAL__": legal_footer(lang),
-    }
-    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+    pages = {"fr": "scan.html", "en": "scan.en.html"}
+    title, description, content = _content("scan", lang)
+    scripts = (f'<script id="scan-i18n" type="application/json">{_script_json(_messages("scan", lang))}</script>\n'
+               '<script>\n(function () {\n  "use strict";\n'
+               + (WEB / "scan.js").read_text(encoding="utf-8").replace("</script", "<\\/script") + "\n})();\n</script>")
+    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("scan"), brand=brand, scripts=scripts,
+                links='<meta name="robots" content="noindex">' + head_links(lang, pages, title, description, brand))
 
 
 def render_feedback(lang="fr", brand="BeMeshLink"):
-    """The ideas and bugs board (feedback.py): one self-contained file, French or English."""
-    french = lang == "fr"
-    messages = json.loads((WEB / "feedback.fr.json").read_text(encoding="utf-8")) if french else {}
-    template = (WEB / "feedback.html").read_text(encoding="utf-8")
-    out = _localize_template(template, messages) if french else template
-    title = "Idées et bugs" if french else "Ideas and bugs"
-    pages = {"fr": "idees", "en": "ideas"}  # served by the national origin only (BEMESH_FEEDBACK)
-    assets = {
-        "__LANG__": lang,
-        "__LINKS__": f'<link rel="canonical" href="{PORTAL}{pages[lang]}">' + "".join(
-            f'<link rel="alternate" hreflang="{code}" href="{PORTAL}{page}">' for code, page in pages.items()),
-        "__TITLE__": html.escape(f"{title} · {brand}"),
-        "__BRAND__": html.escape(brand),
-        "__ICON__": icon_uri(),
-        "__OTHER_LANG__": "en" if french else "fr",
-        "__OTHER_LANG_SHORT__": "EN" if french else "FR",
-        "__OTHER_PAGE__": "/ideas" if french else "/idees",
-        "__OTHER_LABEL__": "English" if french else "Français",
-        "__DASHBOARD__": "/" if french else "/en",
-        "__THEME_CSS__": theme_css(),
-        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__CSS__": (WEB / "feedback.css").read_text(encoding="utf-8"),
-        "__TRANSLATIONS__": _script_json(messages),
-        "__JS__": (WEB / "feedback.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
-        "__LEGAL__": legal_footer(lang),
-    }
-    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+    """The ideas and bugs board (feedback.py): one self-contained file per language."""
+    from .feedback import PAGES
+    pages = {code: path for path, code in PAGES.items()}
+    title, description, content = _content("feedback", lang)
+    leave = _messages("feedback", lang).get("Leave owner mode", "Leave owner mode")
+    # served by the national origin only (BEMESH_FEEDBACK)
+    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("feedback"), brand=brand, home=HOMES[lang],
+                scripts=_script("feedback", lang, "FB_MESSAGES"), links=head_links(lang, pages, title, description, brand, PORTAL[:-1]),
+                tools=f'\n  <button type="button" class="fb-owner-tag" id="fb-lock" hidden>{html.escape(leave)}</button>')
 
 
-FLASH_PAGES = {"fr": "flash.html", "en": "flash.en.html"}
+def render_community(path, boards, lang="fr", brand="BeMeshLink"):
+    """The volunteers' machines and the leaderboards (compute/community.py), written in French. Their CSP allows neither
+    inline code nor data: images, so the shell's styles, script and logo are files here."""
+    from .compute.community import PAGES
+    messages = json.loads((WEB / f"community.{lang}.json").read_text(encoding="utf-8")) if lang != "fr" else {}
+    title, lead = BOARDS[lang][PAGES[path]]
+    ways = "".join(f'<a href="{community_path(url, lang)}"{CURRENT if url == path else ""}>{BOARDS[lang][board][0]}</a>'
+                   for url, board in PAGES.items() if board in boards)
+    content = _localize_template((WEB / "community.html").read_text(encoding="utf-8"), messages)
+    values = {"__BOARD__": PAGES[path], "__HEADING__": title, "__LEAD__": html.escape(lead), "__BOARDS__": ways}
+    pages = {code: community_path(path, code) for code in ("fr", "nl", "en")}
+    out = page(lang, f"{title} · {brand}", re.sub(r"__[A-Z_]+__", lambda m: values[m[0]], content), pages=pages, css=("", ""), brand=brand,
+               home=HOMES[lang], links=head_links(lang, pages, title, lead, brand, PORTAL[:-1])
+               + '<link rel="stylesheet" href="/community-theme.css"><link rel="stylesheet" href="/community.css">',
+               scripts=f'<script type="application/json" id="messages">{_script_json(messages)}</script>\n<script src="/community.js"></script>', root="/")
+    out = re.sub(r"<script data-system>.*?</script>", '<script data-system src="/theme.js"></script>', out, count=1, flags=re.S)
+    return out.replace("<style></style>\n", "").replace(icon_uri(), "/app-192.png")
+
+
+FLASH_PAGES = {"fr": "flash.html", "nl": "flash.nl.html", "en": "flash.en.html"}
 ESPTOOL = "vendor/esptool-js-0.7.1.js"   # loaded by flash.js on the first install (Web Serial flasher)
 
 
-def render_flash(lang="fr", brand="BeMeshLink"):
-    """The T-Deck web flasher (flash.js): one self-contained file, French or English, plus ESPTOOL beside it."""
-    french = lang == "fr"
-    messages = json.loads((WEB / "flash.fr.json").read_text(encoding="utf-8")) if french else {}
-    out = _localize_template((WEB / "flash.html").read_text(encoding="utf-8"), messages) if french else (
-        WEB / "flash.html").read_text(encoding="utf-8")
-    title = "Installer BeMeshLink sur un T-Deck" if french else "Install BeMeshLink on a T-Deck"
-    other = "en" if french else "fr"
-    assets = {
-        "__LANG__": lang,
-        "__LINKS__": "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in FLASH_PAGES.items()),
-        "__TITLE__": html.escape(f"{title} · {brand}"),
-        "__BRAND__": html.escape(brand),
-        "__ICON__": icon_uri(),
-        "__OTHER_LANG__": other,
-        "__OTHER_LANG_SHORT__": other.upper(),
-        "__OTHER_PAGE__": FLASH_PAGES[other],
-        "__OTHER_LABEL__": "English" if french else "Français",
-        "__DASHBOARD__": "index.html" if french else "index.en.html",
-        "__THEME_CSS__": theme_css(),
-        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__CSS__": (WEB / "flash.css").read_text(encoding="utf-8"),
-        "__TRANSLATIONS__": _script_json(messages),
-        "__JS__": (WEB / "flash.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
-        "__LEGAL__": legal_footer(lang),
-    }
-    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+def render_flash(lang="fr", brand="BeMeshLink", origin=""):
+    """The T-Deck web flasher (flash.js): one self-contained file per language, plus ESPTOOL beside it."""
+    title, description, content = _content("flash", lang)
+    return page(lang, f"{title} · {brand}", content, pages=FLASH_PAGES, css=_css("flash"), brand=brand,
+                scripts=_script("flash", lang, "FLASH_MESSAGES"), links=head_links(lang, FLASH_PAGES, title, description, brand, origin))
 
 
 # Privacy policy and legal notice, one page per dashboard language. /privacy (Caddy, api.py) is the French
@@ -556,32 +597,13 @@ def node_erasure(lang, cfg):
     return html.escape(NODE_ERASE[p["erase_queue"] is True][lang].format(after=after), quote=False)
 
 
-def render_node(lang="fr", cfg=None, brand="BeMeshLink"):
-    """The "my node" page (mynode.py): one self-contained file per language, in the flasher's shell."""
+def render_node(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
+    """The "my node" page (mynode.py): one self-contained file per language."""
     from .mynode import PAGES
-    messages = json.loads((WEB / f"node.{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
-    assets = {
-        "__LANG__": lang,
-        "__TITLE__": html.escape(f"{NODE_TITLES[lang]} · {brand}"),
-        "__LINKS__": f'<link rel="canonical" href="{PAGES[lang]}">' + "".join(
-            f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in PAGES.items()),
-        "__BRAND__": html.escape(brand),
-        "__ICON__": icon_uri(),
-        "__DASHBOARD__": {"fr": "/", "nl": "/nl", "en": "/en"}[lang],
-        "__LANGUAGES__": "".join(
-            f'<a class="fl-lang" href="{page}" hreflang="{code}" lang="{code}"{CURRENT if code == lang else ""}>{code.upper()}</a>'
-            for code, page in PAGES.items()),
-        "__THEME_CSS__": theme_css(),
-        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__CSS__": (WEB / "flash.css").read_text(encoding="utf-8") + (WEB / "node.css").read_text(encoding="utf-8"),
-        "__ERASE__": node_erasure(lang, DEFAULT_CONFIG if cfg is None else cfg),
-        "__PRIVACY__": PRIVACY_PAGES[lang] + "#radio",
-        "__TRANSLATIONS__": _script_json(messages),
-        "__JS__": (WEB / "node.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
-        "__LEGAL__": legal_footer(lang),
-    }
-    out = _localize_template((WEB / "node.html").read_text(encoding="utf-8"), messages)
-    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
+    title, description, content = _content("node", lang, {"__ERASE__": node_erasure(lang, DEFAULT_CONFIG if cfg is None else cfg),
+                                                          "__PRIVACY__": PRIVACY_PAGES[lang] + "#radio"})
+    return page(lang, f"{title} · {brand}", content, pages=PAGES, css=_css("node"), brand=brand, home=HOMES[lang],
+                scripts=_script("node", lang, "NODE_MESSAGES"), links=head_links(lang, PAGES, title, description, brand, origin))
 
 
 PRIVACY_PAGES = {"fr": "privacy.html", "nl": "privacy.nl.html", "en": "privacy.en.html"}
@@ -606,9 +628,12 @@ def legal_links(lang):
     return f'<a href="{page}">{privacy}</a><a href="{page}#legal">{legal}</a>'
 
 
-def legal_footer(lang):
-    """The discreet footer every standalone page carries."""
-    return f'<footer class="legal-foot">{legal_links(lang)}</footer>'
+def legal_footer(lang, root=""):
+    """The footer every page beside the dashboard carries: the way back, then the legal notices."""
+    words = SHELL[lang]
+    links = (f'<a href="{STATUS_PAGES[lang]}">{words["status"]}</a><a href="{API_PAGES[lang]}">{html.escape(words["api"])}</a>'
+             + legal_links(lang)).replace('href="', f'href="{root}')
+    return f'<footer class="legal-foot"><a href="{root or HOMES[lang]}">{words["home"]}</a>{links}</footer>'
 
 
 # The privacy page's account of where the packets come from, built from the enabled sources of the config.
@@ -722,61 +747,34 @@ def _assistant_notice(lang, cfg):
     return {key: texts[key] for key in keys}
 
 
-CURRENT = ' aria-current="page"'
+PRIVACY_LEAD = {"fr": "Ce que BeMeshLink reçoit du réseau radio MeshCore, ce qu'il garde, combien de temps, et comment masquer ou effacer votre nœud.",
+                "nl": "Wat BeMeshLink van het MeshCore-radionetwerk ontvangt, wat het bewaart, hoe lang, en hoe u uw node verbergt of wist.",
+                "en": "What BeMeshLink receives from the MeshCore radio network, what it keeps, for how long, and how to hide or erase your node."}
 
 
-def render_privacy(lang="fr", cfg=None, brand="BeMeshLink"):
+def render_privacy(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
     """The privacy policy and legal notice: web/privacy.<lang>.html in the page shell, one self-contained file
     readable without JavaScript."""
     values = privacy_values(lang, DEFAULT_CONFIG if cfg is None else cfg)
     body = (WEB / f"privacy.{lang}.html").read_text(encoding="utf-8")
     body = re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], body)   # KeyError: a token the page must not carry
-    assets = {
-        "__LANG__": lang,
-        "__TITLE__": html.escape(f"{PRIVACY_TITLES[lang]} · {brand}"),
-        "__LINKS__": f'<link rel="canonical" href="{PRIVACY_CANONICAL[lang]}">' + "".join(
-            f'<link rel="alternate" hreflang="{code}" href="{page}">' for code, page in PRIVACY_CANONICAL.items()),
-        "__BRAND__": html.escape(brand),
-        "__ICON__": icon_uri(),
-        "__DASHBOARD__": LANGUAGES[lang][1],
-        "__LANGUAGES__": "".join(
-            f'<a href="{page}" hreflang="{code}" lang="{code}"{CURRENT if code == lang else ""}>{code.upper()}</a>'
-            for code, page in PRIVACY_PAGES.items()),
-        "__THEME_CSS__": theme_css(),
-        "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__CSS__": (WEB / "privacy.css").read_text(encoding="utf-8"),
-        "__CONTENT__": body,
-        "__LEGAL__": legal_footer(lang),
-    }
-    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), (WEB / "privacy.html").read_text(encoding="utf-8"))
+    title = PRIVACY_TITLES[lang]
+    return page(lang, f"{title} · {brand}", f'<main class="pg-main" id="content">\n{body}\n</main>', pages=PRIVACY_PAGES, css=_css("privacy"),
+                brand=brand, links=head_links(lang, PRIVACY_CANONICAL, title, PRIVACY_LEAD[lang], brand, origin))
 
 
 def render_404(brand="BeMeshLink"):
     """The page Caddy (and GitHub Pages) serves for unknown paths: self-contained, with system fonts rather
     than the embedded face. Links are absolute because a 404 can answer at any depth, on any host."""
-    brand = html.escape(brand)
-    return f"""<!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="robots" content="noindex">
-<title>Page introuvable · {brand}</title>
-<link rel="icon" type="image/svg+xml" href="{icon_uri()}">
-<script>{(WEB / "theme.js").read_text(encoding="utf-8")}</script>
-<style>{theme_css(font=False)}
-main {{ max-width: 40rem; margin: 0 auto; padding: 0 var(--gutter) 48px; }}
-.page-bar {{ margin-bottom: 32px; }}</style>
-</head>
-<body>
-<main>
-  <header class="page-bar"><a class="page-brand" href="{PORTAL}"><img src="{icon_uri()}" width="36" height="36" alt=""><strong>{brand}</strong></a></header>
-  <h1 class="page-title">Page introuvable</h1>
-  <p>Cette adresse ne mène nulle part. <a href="{PORTAL}">Retour à la carte du réseau</a>.</p>
-  <p lang="nl">Pagina niet gevonden. <a href="{PORTAL}nl" hreflang="nl">Terug naar de netwerkkaart</a>.</p>
-  <p lang="en">Page not found. <a href="{PORTAL}en" hreflang="en">Back to the network map</a>.</p>
-</main>
-</body>
-</html>
-"""
+    pages = {"fr": PORTAL, "nl": PORTAL + "nl", "en": PORTAL + "en"}
+    said = {"fr": ("Cette adresse ne mène nulle part", "Le lien est peut-être ancien, ou le répéteur n'est plus suivi.", ("Carte du réseau", ""), ("Tous les répéteurs", "#repeaters"), ("Rejoindre le réseau", "#join")),
+            "nl": ("Dit adres leidt nergens heen", "Misschien is de link oud, of wordt de repeater niet meer gevolgd.", ("Netwerkkaart", ""), ("Alle repeaters", "#repeaters"), ("Meedoen", "#join")),
+            "en": ("This address leads nowhere", "The link may be old, or the repeater is no longer followed.", ("Network map", ""), ("All repeaters", "#repeaters"), ("Join the network", "#join"))}
+    parts = []
+    for lang, (heading, why, *ways) in said.items():
+        tag, css = ("h1", ' class="page-title"') if lang == "fr" else ("h2", "")
+        links = " · ".join(f'<a href="{pages[lang]}{view}">{label}</a>' for label, view in ways)
+        parts.append(f'<section lang="{lang}"><{tag}{css}>{heading}</{tag}><p>{why}</p><p>{links}</p></section>')
+    out = page("fr", f"Page introuvable · {brand}", f'<main class="pg-main" id="content">{"".join(parts)}</main>', pages=pages, brand=brand,
+               css=_css(font=False), home=PORTAL, links='<meta name="robots" content="noindex">', root=PORTAL)
+    return out.replace(CURRENT, "")      # the page exists in no language of its own

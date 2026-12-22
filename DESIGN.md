@@ -96,6 +96,43 @@ La Belgique est la figure : elle se pose en plaque claire sur la page, sous son 
 
 Une vue tient dans `views/<vue>/` et se compose de ces pièces ; une couleur, une ombre ou une durée qui n'existe pas dans les jetons n'a pas sa place dans une vue.
 
+## Les pages à côté du tableau de bord
+
+API, vie privée, installateur du T-Deck, idées et bugs, « Mon nœud », répéteur, état du réseau, calculateurs, classements, scan de rue et page introuvable sont une seule famille, écrite en Python et sans React. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.
+
+| Élément | Classe | Règle |
+| --- | --- | --- |
+| Titre et chapeau | `page-title`, `pg-lead` | Un seul titre, qui donne aussi celui de l'onglet et de l'aperçu ; une ou deux phrases dessous. |
+| Boutons | `pg-btn`, `is-primary` | Un bouton jaune par écran : la prochaine chose à faire. Les autres sont au filet d'encre. |
+| Réponse de la page | `pg-state` et `data-kind` | La forme de l'état, puis les mots : disque (fait), triangle (attention), croix (erreur), anneau (en attente). |
+| Étapes | `pg-steps` et `data-step` | Numérotées sur un rail ; l'étape en cours porte le jaune, celles qui sont faites une coche. |
+| Chiffres, tableaux, plis | `pg-figures`, `pg-table`, `pg-fold` | Les mêmes filets que le tableau de bord ; un chiffre inconnu est un tiret. |
+
+Les pages d'un répéteur et de l'état du réseau s'ouvrent depuis une conversation, souvent sur un téléphone : elles n'embarquent que les lettres latines d'Archivo, une graisse pour les titres et 400 à 750 pour le texte (33 Ko au lieu de 90). Leur aperçu social est une image dessinée à la demande par `preview.py` (la carte, l'état, la phrase de la page) ; `scripts/build_preview.py` en refait le fond et les lettres après un changement de marque.
+
+`/statut` montre la carte avant les listes : un point calme pour un répéteur en service, sa forme pour ce qui est tombé ou incertain, le contour du pays à l'encre et les provinces en filets. La carte, les chiffres et la table des provinces comptent les mêmes répéteurs suivis que l'accueil, et leurs totaux tombent juste : en service, en panne, incertains. La page d'un répéteur le situe sur la même carte, posé sur le jaune.
+
+## Mots
+
+Un mot par chose, le même partout : tableau de bord, pages à partager, alertes et API.
+
+| Français | Néerlandais | Anglais |
+| --- | --- | --- |
+| répéteur | repeater | repeater |
+| observateur | observer | observer |
+| annonce | advert | advert |
+| panne | storing | outage |
+| en service · panne probable · en panne | in dienst · waarschijnlijk uitgevallen · uitgevallen | in service · likely down · down |
+| annonce seule | alleen adverts | advert only |
+| répéteurs suivis | gevolgde repeaters | followed repeaters |
+| liaison | verbinding | link |
+| portée (scope) | scope | scope |
+| état du réseau | toestand van het netwerk | network status |
+| pseudo · classement | bijnaam · ranglijst | nickname · leaderboard |
+| calculateur bénévole | vrijwillige rekenaar | volunteer worker |
+
+Le néerlandais est celui de Belgique et dit « je » au lecteur ; seule la page Vie privée, un texte juridique, garde « u ». Le français dit « vous ». « Pas de mesure » n'est ni « zéro » ni « en panne », et une cause inconnue se dit telle quelle, sans alarme.
+
 ## Module 3D et transitions
 
 Le moteur Python intègre `web/vendor/atlas.js` dans le tableau de bord, où le relief de l'accueil (`lib/engines/relief.js`) l'utilise : Three.js calcule la rotation de la scène et Canvas 2D dessine les projections. Les transitions des vues React passent par `motion/react`, compilé avec l'application. Pour reconstruire le module, exécuter depuis la racine du dépôt dans un environnement avec npm :

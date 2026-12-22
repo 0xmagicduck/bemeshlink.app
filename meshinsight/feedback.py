@@ -17,7 +17,7 @@ from . import database
 from .api import APIError, RateLimiter
 
 API = "/api/v1/feedback"
-PAGES = {"/idees": "fr", "/ideas": "en"}
+PAGES = {"/idees": "fr", "/ideeen": "nl", "/ideas": "en"}
 FLAG = "BEMESH_FEEDBACK"            # "1": the home origin serves the board and the dashboard links to it
 KINDS = ("idea", "bug")
 STATUSES = ("new", "planned", "doing", "done", "declined")

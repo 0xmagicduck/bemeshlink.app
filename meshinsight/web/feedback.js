@@ -5,7 +5,7 @@
   const T = (s) => FB_MESSAGES[s] || s;
   const fmt = (s, values) => s.replace(/\{(\w+)\}/g, (_, key) => values[key]);
   const $ = (id) => document.getElementById(id);
-  const lang = document.documentElement.lang === "fr" ? "fr" : "en";
+  const lang = document.documentElement.lang;
   const API = "/api/v1/feedback";
   const STAGES = ["new", "planned", "doing", "done"];
   const STAGE = {new: T("Received"), planned: T("Planned"), doing: T("In progress"), done: T("Shipped"), declined: T("Declined")};
@@ -22,7 +22,7 @@
     429: T("Too many posts from this connection. Try again later."),
   };
   const TITLE_MIN = 4;
-  const app = $("fb-app"), pane = $("fb-pane"), list = $("fb-list"), q = $("fb-q");
+  const app = $("content"), pane = $("fb-pane"), list = $("fb-list"), q = $("fb-q");
   const state = {items: [], owner: false, stage: null, kind: "", sort: "votes", loaded: 0};
   let current = null;     // the open post: {item, events}
   let token = stored("fb-owner");
@@ -179,7 +179,7 @@
           item.hidden ? h("span", {class: "fb-flag"}, T("Hidden")) : null, when(state.sort === "active" ? item.updated : item.created))))));
     const empty = $("fb-empty");
     empty.hidden = rows.length > 0;
-    empty.textContent = !state.loaded ? T("Loading the posts…")
+    empty.textContent = !state.loaded ? state.failed || T("Loading the posts…")
       : asking ? T("Nothing like it yet. Post it: you will be the first.")
       : state.items.length ? T("Nothing at this stage.") : T("No post yet. Write the first one in the field above.");
     $("fb-propose").hidden = asking.length < TITLE_MIN;
@@ -187,7 +187,7 @@
     $("fb-stages").replaceChildren(...[...STAGES, "declined"].map((stage) =>
       h("button", {type: "button", class: "is-" + stage, "aria-pressed": String(state.stage === stage), disabled: !!asking,
                    onclick: () => { state.stage = state.stage === stage ? null : stage; renderList(); }},
-        h("b", null, String(pool.filter((item) => item.status === stage).length)), h("span", null, STAGE[stage]))));
+        h("b", null, state.loaded ? String(pool.filter((item) => item.status === stage).length) : "–"), h("span", null, STAGE[stage]))));
   }
 
   async function load() {
@@ -197,7 +197,9 @@
       state.owner = data.owner;
       state.loaded = Date.now();
     } catch (error) {
-      flash(error.message);
+      state.failed = error.message;
+      if (state.loaded) flash(error.message);
+      else setTimeout(load, 30000);       // nothing on the page yet: the list says why, and tries again
     }
     document.documentElement.toggleAttribute("data-owner", state.owner);
     $("fb-lock").hidden = !state.owner;
@@ -260,8 +262,8 @@
       h("div", {class: "fb-trap", "aria-hidden": "true"}, h("label", null, "Website", trap)),
       error,
       h("div", {class: "fb-actions"},
-        h("button", {type: "submit", class: "fb-btn fb-primary"}, kind === "bug" ? T("Post the bug") : T("Post the idea")),
-        h("a", {class: "fb-btn", href: "#"}, T("Cancel"))),
+        h("button", {type: "submit", class: "pg-btn is-primary"}, kind === "bug" ? T("Post the bug") : T("Post the idea")),
+        h("a", {class: "pg-btn", href: "#"}, T("Cancel"))),
       h("p", {class: "fb-hint"}, T("Your post is public as soon as you send it.")));
     pane.replaceChildren(
       h("a", {class: "fb-back", href: "#"}, T("All posts")),
@@ -343,7 +345,7 @@
       field(state.owner ? T("Answer as the owner") : T("Add a comment"), message),
       state.owner ? stages : nameField(),
       error,
-      h("div", {class: "fb-actions"}, h("button", {type: "submit", class: "fb-btn fb-primary"}, state.owner ? T("Publish") : T("Post the comment"))));
+      h("div", {class: "fb-actions"}, h("button", {type: "submit", class: "pg-btn is-primary"}, state.owner ? T("Publish") : T("Post the comment"))));
     pane.replaceChildren(
       h("a", {class: "fb-back", href: "#"}, T("All posts")),
       h("article", null,
@@ -358,11 +360,11 @@
           item.body && h("div", {class: "fb-text"}, rich(item.body)),
           events.length ? h("ol", {class: "fb-timeline"}, events.map((event) => eventRow(item, event))) : null,
           state.owner && h("div", {class: "fb-actions fb-owner-tools"},
-            h("button", {type: "button", class: "fb-btn", onclick: () => manage(`/${item.id}/manage`, {hidden: !item.hidden})},
+            h("button", {type: "button", class: "pg-btn", onclick: () => manage(`/${item.id}/manage`, {hidden: !item.hidden})},
               item.hidden ? T("Show the post again") : T("Hide the post")),
-            h("button", {type: "button", class: "fb-btn", onclick: () => manage(`/${item.id}/manage`, {kind: item.kind === "bug" ? "idea" : "bug"})},
+            h("button", {type: "button", class: "pg-btn", onclick: () => manage(`/${item.id}/manage`, {kind: item.kind === "bug" ? "idea" : "bug"})},
               item.kind === "bug" ? T("File as an idea") : T("File as a bug")),
-            h("button", {type: "button", class: "fb-btn", onclick: () => erase(item)}, T("Delete for good"))),
+            h("button", {type: "button", class: "pg-btn", onclick: () => erase(item)}, T("Delete for good"))),
           form)));
   }
 

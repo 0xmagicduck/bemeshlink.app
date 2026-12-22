@@ -81,9 +81,9 @@ def refresh_dashboard():
         render(report, stage / 'index.en.html', lang='en', ask=ask)
         brand = report['meta']['region'].get('brand', 'BeMeshLink')
         for lang, page in FLASH_PAGES.items():   # the menu links to the T-Deck flasher
-            (stage / page).write_text(render_flash(lang, brand), encoding='utf-8')
+            (stage / page).write_text(render_flash(lang, brand, PORTAL[:-1]), encoding='utf-8')
         for lang, page in PRIVACY_PAGES.items():   # and to the privacy page, which /privacy serves
-            (stage / page).write_text(render_privacy(lang, cfg, brand), encoding='utf-8')
+            (stage / page).write_text(render_privacy(lang, cfg, brand, PORTAL[:-1]), encoding='utf-8')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         assets = ('app-192.png', 'app-512.png', *MAP_ASSETS.values(), ESPTOOL)
         (stage / 'vendor').mkdir()
@@ -248,11 +248,11 @@ http://{DEFAULT_HOST}:8780 {{
 def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {PORTAL}sitemap.xml\n')
-    pages = ['', 'nl', 'en', 'api.html', 'api.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
+    pages = ['', 'nl', 'en', 'api.html', 'api.nl.html', 'api.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
     if load_config(CONFIG)['privacy']['self_service'] is True:
         pages += ['noeud', 'mijn-node', 'node']
     if os.environ.get('BEMESH_FEEDBACK') == '1':  # the ideas board exists only when feedback.py is on
-        pages += ['idees', 'ideas']
+        pages += ['idees', 'ideeen', 'ideas']
     urls = ''.join(f'  <url><loc>{PORTAL}{page}</loc></url>\n' for page in pages)
     (GENERATED / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
                                            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'

@@ -1,34 +1,68 @@
-/* The shareable pages of a repeater and of the network (pages.py), on top of privacy.css. */
-.rl-state { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; font-size: 1.25rem; font-weight: 700; }
-.rl-mark { flex: none; width: 20px; height: 20px; }
+/* The shareable pages of a repeater and of the network (pages.py), on top of page.css. */
+.rl-kind { margin: 0 0 4px !important; color: var(--ink-2); font-weight: 650; }
+.rl-now { overflow: hidden; margin-top: 22px; padding: clamp(16px, 3vw, 24px); border: 1px solid var(--ink); border-radius: var(--radius); background: var(--surface); }
+.pg-main .rl-state { display: flex; align-items: center; gap: 12px; margin: 0; font-size: clamp(1.3rem, 1.1rem + 1vw, 1.7rem); font-weight: 750; line-height: 1.2; }
+.pg-main .rl-why { margin: 18px 0 0; padding: 0; border: 0; font-size: 1.05rem; }
+.rl-mark { flex: none; width: 1em; height: 1em; }
+.rl-state .rl-mark { width: 26px; height: 26px; }
 .rl-good { color: var(--good); }
 .rl-warning { color: var(--warning); }
 .rl-serious { color: var(--serious); }
 .rl-critical { color: var(--critical); }
 .rl-idle { color: var(--idle); }
 .rl-retired { color: var(--retired); }
-.rl-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  border: 1px solid var(--ink); border-radius: var(--radius); background: var(--surface); }
-.rl-main .rl-figures { margin-top: 20px; }      /* privacy.css sets every dl of the page */
-.rl-figures div { padding: 12px 16px; }
-.rl-figures dt { color: var(--ink-2); font-size: .92rem; }
-.rl-figures dd { margin: 0; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Belgium: a calm dot for what works, a shape for what does not; every stroke in screen pixels */
+.rl-map { display: block; width: 100%; height: auto; --pin: 1.75; }
+.rl-land { fill: var(--surface); fill-rule: evenodd; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+.rl-land.is-inside { stroke: var(--grid); stroke-width: 1; }      /* drawn over the first: ink is left around the country only */
+.rl-land path { vector-effect: non-scaling-stroke; }
+.rl-dots { fill: none; stroke: var(--good); stroke-width: 4.5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.rl-pin > g { transform: scale(var(--pin)) translate(-8px, -8px); }
+.rl-here circle { fill: var(--sun); stroke: #000; stroke-width: 6; }
+.rl-here g { color: #000; transform: scale(3.6) translate(-8px, -8px); }
+.rl-map.is-small { float: right; width: min(34%, 200px); margin: -4px -4px 8px 20px; }
+.rl-main:has(.rl-net) { max-width: 72rem; }
+.rl-net > .rl-map { margin-top: 24px; }
+.rl-net .pg-figures div { flex-basis: 45%; }
+.pg-figures .rl-mark { width: .95em; height: .95em; margin-right: 6px; vertical-align: -.12em; }
+.rl-net td { overflow-wrap: break-word; }
+@media (min-width: 560px) { .rl-net > .rl-map { max-width: 600px; margin-inline: auto; --pin: 1.2; } }
+@media (min-width: 900px) {
+  .rl-net { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 0 clamp(32px, 4vw, 56px); align-items: center; }
+  .rl-net + .rl-net { align-items: start; }
+  .rl-net > .rl-map { max-width: none; margin-top: 0; }
+}
+
+/* seven days, hour by hour: height and colour say the state, a gap says nothing was measured */
+.pg-main .rl-hours { margin-top: 16px; padding: 0; list-style: none; }
+.rl-hours li { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); align-items: end; }
+.pg-main .rl-hours li + li { margin-top: 7px; }
+.rl-hours span { color: var(--ink-2); font-size: .9rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.rl-hours svg { display: block; width: 100%; height: 24px; border-bottom: 1px solid var(--axis);
+  background: repeating-linear-gradient(90deg, var(--grid) 0 1px, transparent 1px 25%); }
+.rl-hours path { fill: currentColor; }
+.pg-main .rl-clock { display: flex; justify-content: space-between; margin: 5px 0 0 4.6rem; color: var(--ink-2); font-size: .82rem; font-variant-numeric: tabular-nums; }
+.rl-clock span { width: 0; white-space: nowrap; }
+.rl-clock span:not(:first-child) { display: flex; justify-content: center; }
+.rl-clock span:last-child { justify-content: flex-end; }
+.pg-main .rl-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; padding: 0; list-style: none; font-size: .92rem; }
+.pg-main .rl-legend li { display: inline-flex; align-items: center; gap: 7px; margin: 0; }
+
 .rl-bars { display: block; width: 100%; height: 48px; margin-top: 10px; }
 .rl-bars rect { fill: var(--good); }
 .rl-bars .is-some { fill: var(--warning); }
 .rl-bars .is-low { fill: var(--critical); }
 .rl-bars .is-none { fill: var(--grid); }
 .rl-scale { display: flex; justify-content: space-between; color: var(--ink-2); font-size: .9rem; }
-.rl-scroll { overflow-x: auto; }
-.rl-table { width: 100%; margin-top: 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.rl-table th { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--axis); color: var(--ink-2); font-weight: 650; text-align: left; }
-.rl-table td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
-.rl-table .is-number { text-align: right; }
-.rl-main a.rl-go { display: inline-flex; align-items: center; min-height: 48px; margin-top: 16px; padding: 8px 22px; border: 1px solid #000;
-  border-radius: var(--radius); background: var(--sun); color: var(--on-sun); font-weight: 750; text-decoration: none; }
-.rl-main a.rl-go:hover { filter: brightness(.94); }
-.rl-main details { margin-top: 28px; }
-.rl-main summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 650; }
-.rl-main pre { margin: 8px 0 0; padding: 10px; overflow-x: auto; border-radius: var(--radius); background: var(--surface-2);
-  font: 12px/1.5 var(--mono); user-select: all; }
-.rl-note { color: var(--ink-2); }
+
+.pg-main .rl-list { margin-top: 6px; padding: 0; list-style: none; }
+.pg-main .rl-list li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 0 12px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--grid); }
+.rl-list .rl-mark { margin-top: 4px; width: 16px; height: 16px; }
+.rl-list li > b { font-variant-numeric: tabular-nums; }
+.pg-main .rl-list p { grid-column: 2 / -1; margin: 0; color: var(--ink-2); font-size: .96rem; }
+.rl-list div { overflow-wrap: anywhere; }
+.rl-list a { font-weight: 700; }
+.rl-feed { margin-top: 28px !important; }
+.rl-badge { margin-top: 32px; border-top: 1px solid var(--grid); }
+.rl-badge img { max-width: 100%; }

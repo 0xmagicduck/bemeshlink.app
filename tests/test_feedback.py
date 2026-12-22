@@ -231,6 +231,7 @@ class PageTests(unittest.TestCase):
             if key and not re.search(r"__[A-Z_]+__|^[#\w-]+=|^dark light$|^#", key):
                 keys.add(key)
         keys |= set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"\)', (WEB / "feedback.js").read_text(encoding="utf-8")))
+        keys.add("Leave owner mode")       # in the band (render_feedback)
         messages = json.loads((WEB / "feedback.fr.json").read_text(encoding="utf-8"))
         self.assertEqual(sorted(keys - set(messages)), [])
         self.assertEqual(sorted(set(messages) - keys), [])

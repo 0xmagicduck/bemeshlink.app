@@ -73,7 +73,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `wardrive.py` | Envois compatibles MeshMapper, liens rue pour la couche apprise (`device_links`), confrontation du modèle de couverture au terrain et verdict prospectif entre la physique et la couche apprise (`prospective_rows`) |
 | `accel.py`, `fastgrid.py`, `learnfast.py`, `forestfast.py`, `radiofast.py` | Moteurs de tableaux facultatifs (NumPy, CuPy, XGBoost, Numba) des chemins chauds ; `forestfast.py` compile sur CPU la forêt de la couche apprise, avec les sommes de `ml.GBDT.predict` bit pour bit, et `radiofast.py` les postérieurs de liens indépendants du modèle physique. `accel.backend()` renvoie `None` sans les extras et chaque appelant garde son chemin en Python pur, qui reste la référence : un moteur de tableaux doit reproduire ses chiffres (le noyau de terrain est compilé sans contraction FMA pour cette raison). `meta.compute` indique le moteur utilisé |
 | `compute/` | Pilote de calcul communautaire : file et baux (`store.py`), routes des workers et de `/admin` (`service.py`), worker multi-slots (`worker.py`), classements (`community.py`), et la carte nationale partagée en tuiles vérifiées par échantillonnage (`grid.py` pour le calcul d'une tuile, dont le code fait l'empreinte du noyau, `coordinator.py` pour le partage et les contrôles côté site, voir [COMMUNITY.md](../deploy/compute/COMMUNITY.md)) |
-| `feedback.py` | Page « Idées et bugs » (`/idees`, `/ideas`, `serve --feedback-db`), désactivée par défaut : messages, votes et commentaires sans compte dans `feedback.db` (schéma PostgreSQL `feedback`), réponses, étapes et masquage réservés au propriétaire (`BEMESH_FEEDBACK_ADMIN_TOKEN`), limites par visiteur et par jour |
+| `feedback.py` | Page « Idées et bugs » (`/idees`, `/ideeen`, `/ideas`, `serve --feedback-db`), désactivée par défaut : messages, votes et commentaires sans compte dans `feedback.db` (schéma PostgreSQL `feedback`), réponses, étapes et masquage réservés au propriétaire (`BEMESH_FEEDBACK_ADMIN_TOKEN`), limites par visiteur et par jour |
 | `summary.py` | Synthèse en langage clair et action suggérée pour chaque constat |
 | `health.py` | Score de santé de chaque zone : piliers par zone, emprunt des provinces à leur région (Fay–Herriot), moyenne géométrique pondérée, alerte de baisse |
 | `alerts.py` | Règles d'alerte partagées, suivis individuels par répéteur et Web Push facultatif (`alerts.json`) |
@@ -106,7 +106,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`, `__ATLAS_JS__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
-| `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), badge SVG, flux Atom des pannes |
+| `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), badge SVG, aperçu social PNG (`/badge/<clé>.png`, `/badge/network.png`), flux Atom des pannes |
+| `preview.py` | L'aperçu social en 1200 × 630, dessiné avec la seule bibliothèque standard sur un fond préparé par `scripts/build_preview.py` |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
 | `assistant/` | Questions en langage courant (`POST /api/v1/ask`, vue « Demander ») et résumés par IA (`insights-ai.json`), éteints par défaut : outils sur le `Snapshot`, recherche dans la documentation, cache de prompt, budget. Voir [assistant.md](assistant.md) |
 
@@ -152,8 +153,9 @@ meshinsight/web/theme.*     thème partagé des pages secondaires
 meshinsight/web/api.*       page API
 meshinsight/web/belgium.*   ancien annuaire belge (directory.py), plus servi en production
 meshinsight/web/feedback.*  page « Idées et bugs » (servie par l’API)
-meshinsight/web/flash.*     installateur web du T-Deck (flash.html, flash.en.html), avec vendor/esptool-js-*.js
+meshinsight/web/flash.*     installateur web du T-Deck (flash.html, .nl, .en), avec vendor/esptool-js-*.js
 meshinsight/web/method.*.html   page méthodologie
+meshinsight/web/page.*      coquille et pièces communes des pages hors tableau de bord (render.page, DESIGN.md)
 meshinsight/web/privacy.*   vie privée et mentions légales (privacy.html, .nl, .en ; /privacy), valeurs du propriétaire dans `legal` de la configuration
 meshinsight/web/node.*      page « Mon nœud » (servie par l’API)
 meshinsight/web/scan.*      page mobile du pilote « Scan de rue » (servie par l’API)
