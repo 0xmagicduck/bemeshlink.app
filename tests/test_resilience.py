@@ -22,6 +22,7 @@ from meshinsight import cli, database
 from meshinsight import wardrive as WD
 from meshinsight.api import HEAVY_PER_MINUTE, LIVE_PATH, LIVE_PER_CLIENT, MCP_PATH, Snapshot, serve
 from meshinsight.config import DEFAULT_CONFIG
+from meshinsight.decoder import DecodeError
 from meshinsight.mcp import MAX_BATCH, process_request
 from meshinsight.store import Store
 from tests.test_access import report
@@ -93,6 +94,24 @@ class TestProvenanceTable(unittest.TestCase):
         created = [c.args[0] for c in store.conn.execute.call_args_list if "CREATE TABLE" in c.args[0]]
         self.assertEqual(len(created), 1)
         self.assertIn("mesh.observer_sources", created[0])
+
+
+    def test_a_store_without_it_still_reads(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.closing(Store(Path(folder) / "mesh.db")) as store, \
+                patch.object(store, "_exists", return_value=False), patch("sys.stderr", io.StringIO()):
+            store.conn.execute("DROP TABLE observer_sources")
+            store.provenance = store._open_provenance()
+            self.assertFalse(store.provenance)
+            self.assertEqual(store.sources_since(0), [])
+
+    def test_a_refused_packet_takes_no_lock(self):
+        """The transaction it opened would hold the ingest lock through the next network wait."""
+        with tempfile.TemporaryDirectory() as folder, contextlib.closing(Store(Path(folder) / "mesh.db")) as store:
+            store.schema, real, store.conn = "mesh", store.conn, Mock(in_transaction=False)
+            with self.assertRaises(DecodeError):
+                store.ingest("zz", "ab" * 32, NOW, 1, -90, "mqtt:own")
+            store.conn.execute.assert_not_called()
+            store.schema, store.conn = None, real
 
 
 class TestPostgresText(unittest.TestCase):

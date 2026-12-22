@@ -156,6 +156,11 @@ class Store:
             print(f"[store] sources of each observer are not recorded: {exc}", file=sys.stderr)
             return False
 
+    def sources_since(self, since: float) -> list:
+        """[(observer, source, its last reception there)] since ``since``; nothing where the table could not be made."""
+        return self.conn.execute("SELECT observer, source, last_seen FROM observer_sources WHERE last_seen >= ?",
+                                 (since,)).fetchall() if self.provenance else []
+
     def _exists(self, table: str) -> bool:
         return self.conn.execute("SELECT to_regclass(?)", (table,)).fetchone()[0] is not None
 
@@ -178,6 +183,7 @@ class Store:
         if (self._exists(f"{schema}.observer_sources") if self.schema else self.conn.execute(
                 "SELECT 1 FROM feed.sqlite_master WHERE name='observer_sources'").fetchone()):
             self.conn.execute(f"CREATE TEMP VIEW observer_sources AS SELECT * FROM {schema}.observer_sources")
+            self.provenance = True
 
     def close(self):
         self.commit()
@@ -387,13 +393,14 @@ class Store:
         time says (the servers stamp up to 10 s apart). It is not stored again and only fills what the first
         one lacked. Within one source, equal rows stay separate: some observers log every copy they hear.
         """
-        if self.schema and not self.conn.in_transaction:
-            # one ingesting transaction at a time, or two processes (live beside backfill) could each miss
-            # the other's uncommitted copy; SQLite's single writer gives this for free
-            self.conn.execute("BEGIN IMMEDIATE")
         pkt = decoder.decode(raw_hex)
         if expected_hash and expected_hash.lower() != pkt.hash:
             raise decoder.DecodeError(f"hash mismatch {expected_hash} != {pkt.hash}")
+        if self.schema and not self.conn.in_transaction:
+            # one ingesting transaction at a time, or two processes (live beside backfill) could each miss
+            # the other's uncommitted copy; SQLite's single writer gives this for free. After the decoding:
+            # a refused packet must not leave the lock held until the next commit
+            self.conn.execute("BEGIN IMMEDIATE")
         obs_path = pkt.path if path is None else [h.lower() for h in path]
         if pkt.payload_type == decoder.PT_TRACE:
             obs_path = []

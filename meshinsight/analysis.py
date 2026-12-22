@@ -172,8 +172,7 @@ class Analyzer:
             self.observers[d["id"]] = d
         # {observer: {source: its last reception there}} over the window: who supplies whom
         self.observer_sources: dict[str, dict[str, float]] = defaultdict(dict)
-        for oid, source, last in c.execute(
-                "SELECT observer, source, last_seen FROM observer_sources WHERE last_seen >= ?", (self.t0,)):
+        for oid, source, last in self.store.sources_since(self.t0):
             self.observer_sources[oid][source] = last
         # observers that are also nodes but unknown to the directory: add them (they are repeaters/rooms)
         for oid, o in self.observers.items():

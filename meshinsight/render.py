@@ -462,7 +462,7 @@ SOURCE_TEXT = {
            "and": " et ", "own": "Les observateurs reliés à notre serveur MQTT alimentent aussi les analyses, comme les autres sources.",
            "live": "Les réceptions des observateurs reliés à notre serveur MQTT n'alimentent que le flux en direct, pas les analyses.",
            "map": "Une fois par jour, BeMeshLink lit aussi la carte publique {} ({}) et garde les répéteurs et salons belges dont "
-                  "l'annonce signée est valide (clé, nom, position), pour montrer ceux qu'aucun observateur n'entend ; "
+                  "l'annonce signée est valide (clé, nom, position), pour montrer ceux qu'aucun de nos observateurs n'a identifiés ; "
                   "un nœud retiré de cette carte disparaît à la lecture suivante.",
            "journal": "Journal des réceptions en direct reçues par MQTT : 1 jour. "},
     "nl": {"feeds": "BeMeshLink krijgt ze van {}.", "analyzer": "de CoreScope-analyzer {} ({}), een afzonderlijke verwerkingsverantwoordelijke",
@@ -470,7 +470,7 @@ SOURCE_TEXT = {
            "and": " en ", "own": "Observers die verbonden zijn met onze MQTT-server voeden ook de analyses, zoals de andere bronnen.",
            "live": "Ontvangsten van observers die verbonden zijn met onze MQTT-server voeden alleen de live feed, niet de analyses.",
            "map": "Eén keer per dag leest BeMeshLink ook de openbare kaart {} ({}) en bewaart de Belgische repeaters en rooms waarvan "
-                  "de ondertekende aankondiging geldig is (sleutel, naam, positie), om te tonen welke geen enkele observer hoort; "
+                  "de ondertekende aankondiging geldig is (sleutel, naam, positie), om te tonen welke geen enkele observer van ons heeft geïdentificeerd; "
                   "een node die van die kaart verdwijnt, verdwijnt bij de volgende lezing.",
            "journal": "Journaal van live ontvangsten via MQTT: 1 dag. "},
     "en": {"feeds": "BeMeshLink receives them from {}.", "analyzer": "the CoreScope analyzer {} ({}), a separate controller",
@@ -478,7 +478,7 @@ SOURCE_TEXT = {
            "and": " and ", "own": "Observers connected to our MQTT server also feed the analyses, like the other sources.",
            "live": "Receptions of observers connected to our MQTT server only feed the live feed, not the analyses.",
            "map": "Once a day, BeMeshLink also reads the public map {} ({}) and keeps the Belgian repeaters and rooms whose signed "
-                  "advert is valid (key, name, position), to show those no observer hears; a node removed from that map "
+                  "advert is valid (key, name, position), to show those none of our observers has identified; a node removed from that map "
                   "disappears at the next reading.",
            "journal": "Journal of live receptions received over MQTT: 1 day. "},
 }

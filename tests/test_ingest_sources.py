@@ -180,6 +180,14 @@ class TestMqttSource(SourcesTest):
         self.send(stream, {"raw": self.packet, "timestamp": time.time()})
         self.assertTrue(stream.pending.empty())
 
+    def test_a_message_delivered_twice_is_one_reception(self):
+        """meshcoretomqtt stamps local time without a zone, so its clock is refused: the arrival time must not tell copies apart."""
+        rec = {"raw": self.packet, "origin": "x"}
+        for stamp in ("2026-12-22T18:00:00.123456", 0):
+            for received in (NOW, NOW + 7):
+                ingest_record(self.store, {**rec, "timestamp": stamp}, "mqtt:own", KEY, received)
+        self.assertEqual(self.rows("ts"), [(NOW,), (NOW,)])       # two messages, each once
+
     def test_a_full_queue_drops_and_counts(self):
         stream = self.stream()
         with patch.object(mqtt, "_log"):
@@ -255,6 +263,7 @@ class TestLiveSources(SourcesTest):
                            {"type": "corescope", "url": "https://three.example", "interval_s": 60}]}
         self.assertEqual(_source_order(cfg), ["corescope:one.example", "mqtt:two.example", "corescope:three.example"])
         (one, _), (three, _) = _corescopes(cfg, True, live=True)
+        self.assertEqual(_source_order({"sources": [{"type": "mqtt", "url": "x"}, {"type": "corescope", "host": "x"}]}), [])
         self.assertEqual((one.attempts, three.attempts, three.interval_s), (3, 1, 60.0))
 
     def test_the_example_ships_every_other_source_off(self):

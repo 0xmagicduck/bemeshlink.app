@@ -74,7 +74,7 @@ def _source_order(cfg):
     from .sources.corescope import CoreScopeSource
     from .sources.mqtt import source_name
     return [source_name(src) if src["type"] == "mqtt" else CoreScopeSource(src["url"], name=src.get("name")).name
-            for src in enabled_sources(cfg, "corescope", "mqtt") if src.get("url") or src.get("host")]
+            for src in enabled_sources(cfg, "corescope", "mqtt") if src.get("host" if src["type"] == "mqtt" else "url")]
 
 
 def cmd_collect(args, cfg):

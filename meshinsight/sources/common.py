@@ -1,6 +1,7 @@
 """Helpers shared by the stream collectors (MQTT, companion radio, JSONL)."""
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 from collections import Counter
@@ -77,11 +78,14 @@ def ingest_record(store: Store, rec: dict, source: str, default_observer: str | 
     observer = (low.get("observer") or low.get("observer_id") or low.get("origin_id") or default_observer or "unknown")
     observer = text(str(observer).lower()) or "unknown"
     timestamp = next((low[k] for k in ("timestamp", "ts", "time") if low.get(k) not in (None, "")), None)
+    ext_id = None
     if received is None:
         ts = parse_ts(timestamp)
     else:
         ts, refused = received_ts(timestamp, received)
         stats["refused_clock"] += refused
+        if refused:     # a message delivered twice (MQTT QoS 1) arrives at two times: what it says identifies it
+            ext_id = hashlib.sha256(f"{observer}|{timestamp}|{raw.lower()}".encode("utf-8", "replace")).hexdigest()[:32]
     name = low.get("observer_name") or low.get("origin")
     radio = low.get("radio")
     iata = low.get("iata")
@@ -95,7 +99,7 @@ def ingest_record(store: Store, rec: dict, source: str, default_observer: str | 
     stats["packets"] += 1
     try:
         new_packet, new_observation = store.ingest(raw, observer, ts, _num(low.get("snr")), _num(low.get("rssi")), source,
-                                                   radio=radio, direction=direction.strip().lower() if direction else None)
+                                                   ext_id=ext_id, radio=radio, direction=direction.strip().lower() if direction else None)
     except DecodeError:
         stats["errors"] += 1
         return False

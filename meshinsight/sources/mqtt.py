@@ -168,7 +168,7 @@ def streams_from_config(sources: list[dict], pending: Queue, exclude=()) -> list
 
 def source_name(src: dict) -> str:
     """The name of a config entry in the store. The live feed tells MQTT rows by their ``mqtt:`` prefix."""
-    name = src.get("name") or src["host"]
+    name = str(src.get("name") or src["host"])
     return name if name.startswith("mqtt:") else f"mqtt:{name}"
 
 
