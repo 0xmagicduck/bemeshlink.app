@@ -3,7 +3,7 @@
 // from the marker's projected point), from the search or a finding. Back, Escape or Close shut it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { REPORT, useSections } from "@/lib/page";
+import { HAS_ASK, MERLE, REPORT, useSections } from "@/lib/page";
 import { SectionsNote } from "@/design/SectionsNote";
 import { LoadFailed } from "@/design/LoadFailed";
 import { FAILED, type Failed } from "@/lib/lazy";
@@ -22,6 +22,7 @@ import { DataTable, type Column } from "@/design/DataTable";
 import { LineChart } from "@/design/charts";
 import { Note } from "@/design/States";
 import { useAtlas } from "@/views/map/Atlas";
+import { askAbout } from "@/views/merle/Bubble";
 import { BemeshCheck, bemeshOf } from "./bemesh";
 import { History } from "./History";
 
@@ -113,7 +114,7 @@ function Measure({ label, children }: { label: string; children: React.ReactNode
 }
 
 function Record({ n, report }: { n: Repeater; report: Report }) {
-  const { mode } = useRoute();
+  const { mode, leaveNode } = useRoute();
   const expert = mode === "expert";
   const sections = useSections();
   const pk = n.pk;
@@ -183,6 +184,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
       <p className="mt-6 flex flex-wrap items-center gap-3">
         <CopyLink />
         <Watch pk={pk} />
+        {HAS_ASK && <button type="button" onClick={() => { leaveNode(); askAbout(pk); }} className="h-10 rounded border border-axis px-3 text-sm font-semibold hover:bg-surface-2">{tr`Ask ${MERLE} about this repeater`}</button>}
         {link && <a href={link} target="_blank" rel="noopener noreferrer" className="underline">{tr("Open in the analyzer ↗")}</a>}
       </p>
     </div>

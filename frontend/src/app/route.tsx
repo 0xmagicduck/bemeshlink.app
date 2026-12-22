@@ -25,7 +25,8 @@ export function parseHash(hash: string, hasAreas = true, hasAsk = HAS_ASK): Pars
   if (!raw.includes("?") && /%3F/i.test(raw)) raw = decoded(raw);   // a link encoded whole by what shared it
   const [head, query = ""] = raw.split(/\?(.*)/s);
   const path = decoded(head);   // the query stays as it is: URLSearchParams decodes it
-  if (path === "content") return null;   // skip link: stay where we are
+  // the skip link and a request's private link (views/merle/panel.ts) both leave the view where it is
+  if (path === "content" || /^support($|=)/i.test(path)) return null;
   const named = (ALIASES[path] || path) as ViewId;
   const known = VIEW_IDS.includes(named) && (named !== "regions" || hasAreas) && (named !== "ask" || hasAsk);
   return { view: known ? named : "overview", params: Object.fromEntries(new URLSearchParams(query)), anchor: path === "method" || path === "signal" ? path : null };

@@ -59,7 +59,8 @@ export interface Shell {
   window: string;
   sources: string;
   compute: string;
-  ask?: boolean;    // the assistant answers on this server
+  ask?: string;       // the assistant's name, when it answers on this server
+  support?: boolean;  // a person can be written to on this server
 }
 
 /** The JSON of a <script type="application/json"> element; the fallback when absent or unfilled. */

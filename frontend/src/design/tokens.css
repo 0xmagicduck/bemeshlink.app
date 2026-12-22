@@ -82,6 +82,19 @@
   *, ::before, ::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
 }
 
+/* Merle (views/merle/MerleMark.tsx): the eye turns while it reads, the beak moves while it answers, and both stop with
+   the answer. At rest and under reduced motion the drawings below stand still. */
+@layer components {
+  .merle-ring { transform-origin: 25px 25px; }
+  .merle-upper, .merle-lower { transform-origin: 34px 38px; }
+  .merle[data-mood="thinking"] .merle-ring { animation: merle-look 1.6s linear infinite; }
+  .merle[data-mood="answering"] .merle-upper { transform: rotate(-9deg); animation: merle-beak 0.25s ease-in-out infinite alternate; }
+  .merle[data-mood="answering"] .merle-lower { transform: rotate(9deg); animation: merle-beak 0.25s ease-in-out infinite alternate; }
+  .merle-panel { animation: merle-open 0.2s var(--ease-chirp); }
+}
+@keyframes merle-look { to { transform: rotate(360deg); } }
+@keyframes merle-beak { from { transform: none; } }
+@keyframes merle-open { from { opacity: 0; transform: translateY(12px); } }
 @keyframes expand { from { height: 0; opacity: 0; } to { height: var(--radix-accordion-content-height); opacity: 1; } }
 @keyframes collapse { from { height: var(--radix-accordion-content-height); opacity: 1; } to { height: 0; opacity: 0; } }
 
@@ -103,6 +116,7 @@
   .atlas-stage > .atlas-map { position: absolute; inset: 0; }
   .atlas-stage.is-relief > :is(.atlas-map, .atlas-credit) { visibility: hidden; }
   .atlas-credit { position: absolute; right: 8px; bottom: calc(var(--atlas-foot, 0px) + var(--atlas-key, 0px) + 6px); z-index: 2; font-size: 0.6875rem; color: var(--ink-2); }
+  @media (min-width: 1024px) { .atlas-credit { right: calc(8px + var(--bubble, 0px)); } }      /* --bubble: views/merle/Bubble.tsx */
   .atlas-credit a { color: inherit; }
   .engine-tip { position: absolute; top: 0; left: 0; z-index: 20; max-width: min(320px, calc(100vw - 16px)); padding: 6px 9px;
     pointer-events: none; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); font-size: 0.75rem; }

@@ -38,6 +38,9 @@ export function Sheet({ open, onOpenChange, title, side = "right", origin, class
               onOpenAutoFocus={() => { opener.current = document.activeElement; }}
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
+                // unless what closed the sheet already moved the focus on (Merle's panel)
+                const at = document.activeElement;
+                if (at && at !== document.body && !(e.currentTarget as HTMLElement).contains(at)) return;
                 if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
               }}>
               <motion.div

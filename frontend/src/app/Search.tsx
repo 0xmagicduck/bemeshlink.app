@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import { Command } from "cmdk";
 import { Dialog } from "radix-ui";
 import { Search as SearchIcon } from "lucide-react";
-import { REPORT, HAS_AREAS, HAS_ASK } from "@/lib/page";
+import { REPORT, HAS_AREAS, HAS_ASK, MERLE } from "@/lib/page";
 import { send } from "@/views/ask/session";
+import { toChat } from "@/views/merle/panel";
 import { tr } from "@/lib/i18n";
 import { nodeOf, type Report } from "@/lib/report";
 import { statusOf } from "@/lib/status";
@@ -113,10 +114,10 @@ export function Search({ report = REPORT }: { report?: Report }) {
                 </Command.Item>
               ))}
               {HAS_ASK && query.trim().length > 2 && (
-                <Command.Item value="ask" onSelect={() => { setOpen(false); send(query); navigate("ask"); }}
+                <Command.Item value="ask" onSelect={() => { setOpen(false); toChat(); send(query); navigate("ask"); }}
                   className="flex min-h-11 cursor-pointer flex-col justify-center rounded px-3 py-1.5 data-[selected=true]:bg-surface-2">
                   <b className="font-semibold">{tr`Ask: ${query.trim()}`}</b>
-                  <span className="text-xs text-ink-2">{tr("The assistant answers from this site’s figures")}</span>
+                  <span className="text-xs text-ink-2">{tr`${MERLE} answers from this site’s figures`}</span>
                 </Command.Item>
               )}
             </Command.List>
