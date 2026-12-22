@@ -6,6 +6,7 @@ import math
 import random
 import statistics
 import unittest
+from unittest import mock
 
 from meshinsight import learn as LR
 from meshinsight import ml
@@ -439,6 +440,17 @@ class TestStreetLinks(unittest.TestCase):
         ext = WD.device_links([{**s, "external_antenna": 1} for s in samples], locs, center=(50.85, 4.35), radius_km=40, band=None)
         self.assertTrue(all(L["ext"] and L["rx"].startswith("wd:1:") for L in ext))
         self.assertEqual(WD.device_links(samples[2:3], locs, center=(50.85, 4.35), radius_km=40, band=None), [])
+
+    def test_street_trees_that_miss_the_heard_links_by_more_are_refused(self):
+        model, pairs, locs = simulate(True)
+        rmse = LR._rmse
+        worse = lambda stats, m, F, heard: rmse(stats, m, F, heard) + (5.0 if any(F) else 0.0)
+        with mock.patch.object(LR, "_rmse", worse):
+            out = LR.fit(model, pairs, locs, LR.Geo(), self.CFG, device=street_links(model, locs, level=12.0))
+        cvd = out["cv"]["device"]
+        self.assertGreater(cvd["gain_per_link"], 0)
+        self.assertEqual((cvd["applied"], cvd["reason"], out["device"]["street_applied"]), (False, "heard-links", False))
+        self.assertLessEqual(cvd["kappa"], 1.0)
 
     def test_street_links_teach_the_layer_their_level_and_slope(self):
         model, pairs, locs = simulate(True)

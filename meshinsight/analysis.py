@@ -1726,6 +1726,11 @@ class Analyzer:
                          "region": pk in self.region_relays, "tx": model["tx"].get(pk, 0.0), "rx": model["rx"].get(pk, 0.0)}
         return nodes
 
+    def _site_sigma(self) -> float:
+        """Spread (dB) of a site nobody measured, for the planner and the coverage map: a setting of its
+        own, so that the fit's prior on the nodes it did measure can change without it."""
+        return float(self.cfg.get("planner", {}).get("site_sigma_db", 4.0))
+
     def _street_cfg(self) -> dict:
         """The planner's settings, with the street handheld's offset learned from wardriving when applied."""
         cfg = dict(self.cfg.get("planner", {}))
@@ -1775,7 +1780,7 @@ class Analyzer:
         hour = lambda r: int(r[0] // 3600)
         rows = sorted([r for r in rows if hour(r) != hour(row)] + [row], key=lambda r: r[0])
         rows = [r for r in rows if r[0] >= self.now - 365 * 86400]
-        self.persist_out["wardrive_history"] = {"columns": self.HISTORY_COLUMNS, "rows": rows}
+        self.persist_out["wardrive_history"] = {"columns": self.HISTORY_COLUMNS, "rows": rows, "served": wd.get("served")}
         recent = [r for r in rows if r[0] >= self.now - 7 * 86400]
         daily = {}
         for r in rows:
@@ -1806,12 +1811,12 @@ class Analyzer:
         ref = self.clutter.reference(self.region_center, self.region_radius,
                                      {k: v[1] for k, v in table.items() if k in COV.CLUTTER_DEVICES}) if self.clutter else None
         pts = {pk: [n["lat"], n["lon"], n["tx"], n["rx"]] for pk, n in nodes.items()}
-        reach = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+        reach = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref)
         learned = COV.learned_section(self.learned, main)
         reach_learned = None
         if learned is not None:
-            reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain,
+            reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain,
                                       table=table, clutter=self.clutter, clutter_ref=ref, learned=learned)
             reach_learned.centre_learned(self.region_radius)
         reach_folds = self._fold_reaches(learned, model, pts, main, table, ref) if reach_learned is not None else None
@@ -1824,7 +1829,8 @@ class Analyzer:
                           base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
                           radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg(),
                           exclude=exclude, trained=(self.learned or {}).get("trained") if learned is not None else None,
-                          prospective=self.store.get_state("wardrive_prospective"))
+                          prospective=self.store.get_state("wardrive_prospective"),
+                          served=(self.store.get_state("wardrive_history") or {}).get("served"))
         state = out.pop("_prospective_state", None)
         if state is not None:
             self.persist_out["wardrive_prospective"] = state
@@ -1841,7 +1847,7 @@ class Analyzer:
         for f, v in sf["folds"].items():
             lf = {**learned, "trees": {**trees, "trees": trees["trees"][:n1] + v["trees"]}, "max_up": v["max_up"],
                   "street_effects": v.get("street_effects") or {}}
-            r = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+            r = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref, learned=lf)
             r.centre_learned(self.region_radius)
             out[int(f)] = r
@@ -1862,7 +1868,7 @@ class Analyzer:
         field = (self.wardrive or {}).get("field") or {}
         street = {"device": list(table["street"]), "clutter": self.clutter.data if self.clutter else None, "clutter_ref": ref,
                   "field": field if field.get("applied") else None}
-        args = dict(model={k: model.get(k) for k in (*PL.MODEL_FIELDS, "ok", "sigma_tx")},
+        args = dict(model={**{k: model.get(k) for k in (*PL.MODEL_FIELDS, "ok")}, "sigma_tx": self._site_sigma()},
                     nodes=nodes, adj=topo["live_adj"], region_alive=topo["region_alive"], center=self.region_center,
                     radius_km=self.region_radius, cfg=self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx,
                     terrain=self.terrain, population=population, evidence=self._evidence_links(topo),
@@ -1901,7 +1907,6 @@ class Analyzer:
 
     def coverage_section(self, topo):
         """"Can I connect here?": P(reach the main mesh) on a grid over the region (coverage.py)."""
-        model = self.radio["model"]
         if not self.plan.get("ok"):
             return {"ok": False, "reason": self.plan.get("reason", "radio model unavailable")}
         main = PL.main_mesh(topo["live_adj"], topo["region_alive"])
@@ -1910,7 +1915,7 @@ class Analyzer:
         wd = self.wardrive or {}
         pop_file = self.cfg.get("population_file", POP.DEFAULT)
         pop = POP.cached(str(pop_file)) if pop_file else None
-        cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
+        cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=self._site_sigma(),
                          cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
                               **self.cfg.get("coverage", {})}, workers=self.cfg.get("workers"), names=names, clutter=self.clutter,
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,

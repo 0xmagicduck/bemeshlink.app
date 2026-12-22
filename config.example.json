@@ -26,6 +26,7 @@
     "companion_offset_db": -20.0,
     "new_node_offset_db": 0.0,
     "upgrade_db": 6.0,
+    "site_sigma_db": 4.0,
     "picks": 3,
     "top": 8,
     "spacing_km": 3.0,

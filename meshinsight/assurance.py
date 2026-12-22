@@ -14,12 +14,14 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from . import coverage as COV
+from . import radio as RM
 from . import wardrive as WD
 from .planner import Proj
 from .signal import _q
 
 VALIDATION_DAYS = 30
 FORECAST_INTERVAL_S = 86400
+SILENT_MIN_P = 0.3         # a pair that never decoded is worth a row when the model expects this share
 
 
 def wilson(ok: float, n: float) -> list[float] | None:
@@ -39,10 +41,17 @@ def metrics(rows: list[dict]) -> dict:
     sw = sum(r['w'] for r in rows)
     out = {'source': 'measured', 'n': n, 'n_effective': sw,
            'brier': None, 'log_loss': None, 'auc': None, 'ece': None, 'reliability': []}
+    # against a forecast that always says the observed share: 0 is no better, below is worse. The
+    # reference knows the outcome in advance, so a skill near 0 is not proof of a bad forecast.
+    out.update(base_rate=None, brier_reference=None, skill=None)
     if not sw:
         return out
     out['brier'] = sum(r['w'] * (r['p'] - r['y']) ** 2 for r in rows) / sw
     out['log_loss'] = -sum(r['w'] * math.log(max(1e-12, r['p'] if r['y'] else 1 - r['p'])) for r in rows) / sw
+    base = sum(r['w'] * r['y'] for r in rows) / sw
+    out.update(base_rate=base, brier_reference=base * (1 - base))
+    if 0 < base < 1:
+        out['skill'] = 1 - out['brier'] / out['brier_reference']
     bins = defaultdict(list)
     for r in rows:
         bins[min(9, int(r['p'] * 10))].append(r)
@@ -75,6 +84,31 @@ def json_scope(scope):
     return json.loads(json.dumps(scope))
 
 
+def _static(report: dict) -> list:
+    """What stands still between forecasts, by name: the terrain and clutter are not copied into each."""
+    terrain, clutter = (report.get('planner') or {}).get('terrain') or {}, (report.get('coverage') or {}).get('clutter') or {}
+    return [terrain.get('dataset'), terrain.get('size'), clutter.get('dataset'), clutter.get('size')]
+
+
+def _freeze(report: dict) -> dict | None:
+    """What "Can I connect here?" answers from, kept with the day's forecast to score it at each probe's own place."""
+    plan, cov = report['planner'], report['coverage']
+    if not plan.get('model') or 'devices' not in cov or cov.get('learned'):
+        return None         # shortcut: no point score while handhelds use the learned layer (its trees are megabytes a day)
+    return {'model': plan['model'], 'nodes': {k: plan['nodes'][k][:4] for k in cov['main'] if k in plan['nodes']},
+            'street': [cov['devices']['street'][k] for k in ('db', 'height_m', 'spread_db')], 'sigma_db': cov['sigma_db'],
+            'clutter_ref': (cov.get('clutter') or {}).get('ref_db'), 'field': cov.get('field'), 'static': _static(report)}
+
+
+def _point_reach(report: dict, frozen: dict | None, center) -> COV.Reach | None:
+    if not frozen or frozen['static'] != json_scope(_static(report)):
+        return None
+    clutter, _ = COV.clutter_from_report(report.get('coverage') or {})
+    return COV.Reach(frozen['model'], frozen['nodes'], frozen['nodes'], center, sigma_db=frozen['sigma_db'],
+                     terrain=COV.from_report(report.get('planner') or {}), table={'street': tuple(frozen['street'])},
+                     clutter=clutter, clutter_ref=frozen['clutter_ref'], field=frozen['field'])
+
+
 def temporal(report: dict, samples: list[dict], state: dict | None, now: float, band=None) -> tuple[dict, dict]:
     """Score only probes emitted after a frozen grid's computation (never refit).
 
@@ -101,7 +135,7 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
     # Keep one forecast before the window for samples from its first day.
     start = max(bisect_left(cutoffs, since - FORECAST_INTERVAL_S), bisect_left(cutoffs, since) - 1)
     anchors, cutoffs = anchors[start:], cutoffs[start:]
-    decoded = {}
+    decoded, reaches = {}, {}
     if anchors:
         region = scope['region']
         center = (region['lat'], region['lon'])
@@ -121,6 +155,7 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
             grid = anchor['grid']
             if i not in decoded:
                 decoded[i] = COV.grid_bytes(grid)
+                reaches[i] = _point_reach(report, anchor.get('point'), center)
             raw, size = decoded[i], grid['size']
             x, y = proj.xy(s['lat'], s['lon'])
             c = math.floor(x / grid['step_km'] + size / 2)
@@ -133,7 +168,8 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
                                        round(x / .1), round(y / .1))).encode()).hexdigest()
             rows.append({'id': uid, 'group': group, 'ts': s['ts'], 'p': raw[r * size + c] / 250,
                          'y': int(s['ok']), 'distance': distance, 'device': 'street', 'w': 1.0,
-                         'forecast_at': cutoffs[i]})
+                         'forecast_at': cutoffs[i],
+                         'p_point': reaches[i].probability(s['lat'], s['lon'])[0] if reaches[i] else None})
             seen.add(uid)
     counts = defaultdict(int)
     for r in rows:
@@ -149,6 +185,7 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
         distances.append({'km': [lo, hi], **metrics([r for r in rows if r['distance'] is not None
                                                      and r['distance'] >= lo and (hi is None or r['distance'] < hi)])})
     cov = report.get('coverage') or {}
+    at_point = [r for r in rows if r.get('p_point') is not None]
     forecasts = sorted({r['forecast_at'] for r in rows if 'forecast_at' in r})
     out = {'source': 'measured', 'method': 'prospective-frozen-grid', 'ok': bool(rows),
            'reason': None if rows else ('awaiting-future-probes' if anchors or cov.get('ok') else 'no-frozen-grid'),
@@ -156,6 +193,9 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
            'forecasts': {'count': len(forecasts), 'first': forecasts[0] if forecasts else None,
                          'last': forecasts[-1] if forecasts else None},
            'overall': metrics(rows), 'by_device': by_device, 'by_distance': distances,
+           # the same forecasts at each probe's own place, and the map's cell for those same probes
+           'point': {**metrics([{**r, 'p': r['p_point']} for r in at_point]),
+                     'grid': {k: metrics(at_point)[k] for k in ('brier', 'log_loss', 'auc', 'skill')}},
            'campaigns': [{'day': day, **metrics(rs)} for day, rs in sorted(campaigns.items())],
            'limitations': ['Street probes only; window and roof require labelled campaigns.',
                            'Probes require a retained daily forecast preceding their emission.',
@@ -172,22 +212,33 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
         grid = cov['grid']
         anchors.append({'computed_at': cutoff,
                         'grid': {key: grid[key] for key in ('size', 'step_km', 'data', 'encoding') if key in grid},
+                        'point': _freeze(report),
                         'nodes': [proj.xy(nodes[k][0], nodes[k][1]) for k in cov['main'] if k in nodes]})
     return out, {'version': 4, 'rows': rows, 'anchors': anchors, 'scope': json_scope(scope)}
 
 
-def delivery(links: list[dict]) -> dict:
-    out, emitters = [], defaultdict(list)
+def delivery(links: list[dict], model: dict | None = None) -> dict:
+    """Packets decoded over packets that could have been, per link and per emitter. Every link counts in
+    the emitters; ``links`` keeps those that delivered something and the silent ones that should
+    have (``predicted``, the share typical for this distance and these nodes, at least
+    SILENT_MIN_P), the most packets missing first. ``never_decoded`` counts the others."""
+    out, emitters, dropped = [], defaultdict(list), 0
+    predict = (lambda L: RM.expected_share(model, L)) if model and model.get('ok') else lambda L: None
     for link in links:
         n, k = link.get('att'), link.get('succ')
         if not n or k is None or not 0 <= k <= n:
             continue
         row = {'source': 'measured', 'tx': link['tx'], 'rx': link['rx'], 'attempts': n,
-               'delivered': k, 'pdr': k / n, 'ci95': wilson(k, n)}
-        out.append(row)
+               'delivered': k, 'pdr': k / n, 'ci95': wilson(k, n),
+               'kind': 'relay' if 'relay' in (link.get('kinds') or ()) else 'observer', 'predicted': predict(link)}
         emitters[link['tx']].append(row)
+        if k or row['predicted'] is None or row['predicted'] >= SILENT_MIN_P:
+            out.append(row)
+        else:
+            dropped += 1
+    out.sort(key=lambda r: (-((r['predicted'] or 0.0) - r['pdr']) * r['attempts'], r['tx'], r['rx']))
     return {'source': 'measured', 'method': 'independently-witnessed-transmissions',
-            'conditional': True, 'links': out,
+            'conditional': True, 'links': out, 'never_decoded': dropped, 'silent_min_p': SILENT_MIN_P,
             'emitters': [{'source': 'measured', 'tx': tx, 'receivers': len(ls),
                           'receiver_opportunities': sum(l['attempts'] for l in ls),
                           'pdr': sum(l['delivered'] for l in ls) / sum(l['attempts'] for l in ls),
@@ -206,7 +257,8 @@ def path_reliability(probabilities: list[float | None]) -> float | None:
 
 def enrich(analyzer, report: dict) -> None:
     """Add public evidence sections without changing existing scores or report readers."""
-    report['delivery'] = delivery(analyzer.radio.get('links', []))
+    links = analyzer.radio.get('links', [])
+    report['delivery'] = delivery(links, analyzer.radio.get('model'))
     margin_links = []
     for (tx, rx), samples in analyzer.links.samples.items():
         margins = [s - analyzer.floor for s in samples]
@@ -238,7 +290,7 @@ def enrich(analyzer, report: dict) -> None:
                        'Relay share is flooding overhead; packet types are shown separately from user traffic.',
                        'One configured radio profile; unknown bands are not assigned a regulatory limit.']}
     # Directed path products remain unknown if any hop lacks a measured denominator.
-    pdr = {(l['tx'], l['rx']): l['pdr'] for l in report['delivery']['links']}
+    pdr = {(l['tx'], l['rx']): l['succ'] / l['att'] for l in links if l.get('att') and l.get('succ') is not None}
     paths = {}
     for packet in analyzer.packets.values():
         if len(paths) >= 250:
@@ -252,9 +304,10 @@ def enrich(analyzer, report: dict) -> None:
             chain.append(observer)
             if any(k is None for k in chain):
                 continue
-            key = tuple(chain)
-            paths[key] = {'source': 'predicted', 'nodes': chain,
-                          'p': path_reliability([pdr.get(pair) for pair in zip(chain, chain[1:])]),
+            p = path_reliability([pdr.get(pair) for pair in zip(chain, chain[1:])])
+            if p is None:                 # an unknown hop says nothing about the path
+                continue
+            paths[tuple(chain)] = {'source': 'predicted', 'nodes': chain, 'p': p,
                           'assumption': 'independent directed hops'}
     report['delivery']['paths'] = list(paths.values())[:250]
     report['delivery']['path_limit'] = 250

@@ -43,7 +43,7 @@ PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_D
 PUBLIC_ORIGIN = origin("be")
 SECTIONS = {
     "validation": "Prospective coverage validation against future wardriving campaigns",
-    "delivery": "Conditional multi-observer link and emitter PDR with intervals",
+    "delivery": "Conditional multi-observer link and emitter PDR with intervals: every link that delivered a packet or was expected to, never_decoded counts the others",
     "link_margins": "Measured median and lower-decile SNR margins per link",
     "airtime_accounting": "Observed flood airtime, relay overhead and per-band duty",
     "evidence_layers": "Strictly separate declared, measured and predicted map data",

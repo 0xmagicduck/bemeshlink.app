@@ -28,7 +28,8 @@ DEFAULT_CONFIG = {
     "radio_model": {"noise_figure_db": 6.0, "sat_snr": 10.0, "max_pair_km": 60.0, "sigma_tx_db": 4.0, "sigma_rx_db": 6.0, "relay_links": True},
     "localization": {"enabled": True, "apply": True, "max_radius_km": 3.0, "wardrive": True},
     # node planner (planner.py): see planner.DEFAULTS for every key
-    "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0},
+    "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0,
+                "site_sigma_db": 4.0},      # spread of a site nobody measured, coverage map included
     "sources": [
         {"type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": True},
     ],

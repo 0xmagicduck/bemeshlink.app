@@ -114,6 +114,8 @@ DEFAULTS = {
     "candidate_min_gap": 0.3,   # |answered share - predicted share|
     "candidate_min_z": 2.5,     # and that far from the prediction in binomial standard deviations
 }
+PROVINCE_TARGETS = 2             # survey targets each province gets before the national ranking
+SNR_BINS_KM = (0.5, 1.0, 2.0, 5.0)
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS samples (
@@ -1043,7 +1045,7 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
 def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
              center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None,
              reach_folds: dict | None = None, exclude=None, engine="auto", trained: float | None = None,
-             prospective: dict | None = None) -> dict:
+             prospective: dict | None = None, served: dict | None = None) -> dict:
     """The wardrive section of the report: the coverage model against the pings.
 
     ``reach``: a coverage.Reach on the main mesh (its terrain, clutter and projection are used);
@@ -1057,7 +1059,10 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     ``engine``: the array backend that computes the link losses ahead ("auto": accel.backend(),
     None: pure Python, the reference); ``trained``: when the learned layer of ``reach_learned`` was
     trained, and ``prospective`` the stored state of the prospective comparison (``prospective_rows``):
-    the section then carries ``prospective`` and, under ``_prospective_state``, the state to keep."""
+    the section then carries ``prospective`` and, under ``_prospective_state``, the state to keep;
+    ``served``: the ``served`` section of the last run: what handhelds got then (the fitted offset,
+    the learned layer, the field) stays on or off until the held-out pings say otherwise by more
+    than their own error (_switch), or the residents covered would jump with nothing changed in the mesh."""
     from .coverage import GH, sector_of
     o = {**DEFAULTS, **(cfg or {})}
     kept, counts = kept_samples(samples, center, radius_km, band, float(o["margin_km"]))
@@ -1247,24 +1252,29 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     hand_eff = effective([g for g in pings if not g.ext])
     enough_hand = hand_eff >= o["min_pings"]
 
+    before = served if isinstance(served, dict) else {}
+    was_on = lambda name: (before.get(name) or {}).get("on")
+    switches = {}
+
     def handheld_cv(subset):
         """Compare each candidate at the offset it can actually serve."""
         hand = [g for g in subset if not g.ext]
         folds = sorted({g.fold for g in hand})
         if len(folds) < 2:
-            return None, [], False
-        preds = []
+            return None, [], False, [], []
+        preds, plain, groups = [], [], []
         for k in folds:
             shift = fit([g for g in hand if g.fold != k])
             preds.extend((g.y, g.p(shift, q5), g.w) for g in hand if g.fold == k)
-        base = scores([(g.y, g.p(0.0, q5), g.w) for g in hand])
-        calibrated = scores(preds)
-        use_shift = bool(o["apply"] and enough_hand and calibrated["log_loss"] < base["log_loss"])
-        return {"folds": len(folds), "model": base, "calibrated": calibrated}, preds, use_shift
+            plain.extend((g.y, g.p(0.0, q5), g.w) for g in hand if g.fold == k)
+            groups.extend(g.group for g in hand if g.fold == k)
+        better, switches["shift"] = _switch(plain, preds, groups, was_on("shift"))
+        use_shift = bool(o["apply"] and enough_hand and better)
+        return ({"folds": len(folds), "model": scores(plain), "calibrated": scores(preds)}, preds, use_shift,
+                preds if use_shift else plain, groups)
 
-    def served(result):
-        cv, _, use_shift = result
-        return cv["calibrated" if use_shift else "model"]
+    def as_served(result):
+        return result[0]["calibrated" if result[2] else "model"]
 
     physical_cv = selected_cv = handheld_cv(pings)
     # ---- the learned layer for handhelds: switched on by the pings, never by the links alone
@@ -1286,14 +1296,14 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         if pings_l is None:
             learned["reason"] = "no-held-out"
         elif physical_cv[0] is not None:
-            sp, sl = served(physical_cv), served(learned_cv)
-            better = sl["log_loss"] < sp["log_loss"]
+            sp, sl = as_served(physical_cv), as_served(learned_cv)
+            better, switches["learned"] = _switch(physical_cv[3], learned_cv[3], physical_cv[4], was_on("learned"))
             if street:
                 # the street links held out by square (learn.fit, cv.device) must agree
                 held = (reach_learned.learned.payload.get("street_cv") or {}).get("gain_per_link")
                 better = better and held is not None and held > 0
                 learned["street_gain_per_link"] = held
-                learned["learned_in_sample"] = served(handheld_cv(pings_full))
+                learned["learned_in_sample"] = as_served(handheld_cv(pings_full))
             enough = hand_eff >= o["min_learned_pings"]
             learned.update(physical=sp, learned=sl, applied=bool(better and enough), street_trained=street, held_out=True,
                            reason="applied" if better and enough else ("too-few-pings" if not enough else "no-gain"))
@@ -1326,7 +1336,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         se = 1 / math.sqrt(curv) if curv > 0 else None
         ext = [g for g in pings if g.ext]
         base_preds = [(g.y, g.p(0.0, q5), g.w) for g in pings]
-        cv, cv_preds, applied = selected_cv
+        cv, cv_preds, applied, *_ = selected_cv
         fitted_preds = [(g.y, g.p(shift, q5), g.w) for g in hand]
         calibration = {
             "applied": applied, "shift_db": round(shift, 2), "se_db": round(se, 2) if se else None,
@@ -1355,7 +1365,12 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         if o["candidates"]:
             section["candidates"] = candidates(pings, base_preds, P, o)
     section["calibration"] = calibration
-    section["field"] = _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes)
+    section["field"] = _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes, was_on("field"), switches)
+    section["served"] = {}
+    for name, on in (("shift", calibration["applied"]), ("learned", learned["applied"]), ("field", section["field"]["applied"])):
+        last = before.get(name) or {}
+        section["served"][name] = {"on": bool(on), "since": last["since"] if last.get("on") == bool(on) and last.get("since") else round(now),
+                                   **switches.get(name, {"gain": None, "se": None})}
 
     # ---- hearings: the SNR heard against the model's expected link SNR (the model handhelds get)
     tau = reach.model["tau"]
@@ -1366,6 +1381,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             by_prefix[pk[:k]].append(pk)
     per = defaultdict(lambda: {"down": [], "up": [], "n": 0, "km": 0.0})
     stats = defaultdict(int)
+    by_km = defaultdict(list)       # the bias by distance: a missing short-range term would show here
     for s in kept:
         for h in s["hears"]:
             stats["hearings"] += 1
@@ -1399,6 +1415,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             floor = m["c"] - (down if h["kind"] == "rx" else min(up, down))
             if h.get("snr") is not None:
                 r["down"].append((h["snr"] - down, floor))
+                by_km[sum(d >= km for km in SNR_BINS_KM)].append(r["down"][-1])
             if h.get("remote_snr") is not None:
                 r["up"].append((h["remote_snr"] - up, floor))
     med = lambda xs: round(statistics.median(x for x, _ in xs), 1) if xs else None
@@ -1417,6 +1434,9 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     section["snr"] = {"hearings": dict(stats), "down_bias_db": bd, "down_se_db": sd, "up_bias_db": bu, "up_se_db": su,
                       "down_raw_db": med(all_down), "up_raw_db": med(all_up),
                       "n_down": len(all_down), "n_up": len(all_up), "offset_db": round(offset_now, 2), "threshold_db": round(m["c"], 1),
+                      "by_distance": [{"km": [(0.0, *SNR_BINS_KM)[k], SNR_BINS_KM[k] if k < len(SNR_BINS_KM) else None], "n": len(xs),
+                                       **dict(zip(("down_bias_db", "down_se_db"), _truncated_bias(xs, tau, 10.0)))}
+                                      for k, xs in sorted(by_km.items())],
                       "repeaters": reps}
     section["ok"] = bool(pings) or bool(reps)
     if not section["ok"]:
@@ -1549,7 +1569,9 @@ def survey(grid: dict, population, measured, P, province=None, *, cell_km: float
     each with the street chance of the coverage ``grid`` where they live; ``measured`` are the
     published wardrive cells ([lat, lon, ...]). A square counts as measured once it holds a ping.
     The others are ranked by residents x p (1 - p): a ping tells most where the model hesitates
-    and counts most where people live. Targets keep ``spacing_km`` between them so the list is
+    and counts most where people live. Each province first gets its best PROVINCE_TARGETS, or the
+    whole campaign would go where the most people live, and the rest is filled nationally.
+    ``by_province`` says how far each one is. Targets keep ``spacing_km`` between them so the list is
     not one town. Only model output and census counts: nothing about a contributor."""
     from .coverage import GRID_NODATA, grid_bytes
     raw, n = grid_bytes(grid), grid["size"]
@@ -1568,21 +1590,58 @@ def survey(grid: dict, population, measured, P, province=None, *, cell_km: float
     if total <= 0:
         return None
     done = {key(row[0], row[1]) for row in measured} & squares.keys()
+    area = {k: province(*P.ll(k[0] * cell_km, k[1] * cell_km)) if province else None for k in squares}
+    ranked = [(gain, k) for gain, k in sorted(((sq[1] * (1 - sq[1] / sq[0]), k) for k, sq in squares.items() if k not in done),
+                                              reverse=True) if gain > 0]
+    picked, per = {}, defaultdict(int)
+    for quota in (PROVINCE_TARGETS, None):
+        for gain, k in ranked:
+            if len(picked) >= top:
+                break
+            if k in picked or quota and (area[k] is None or per[area[k]] >= quota):
+                continue
+            if all(math.dist(k, a) * cell_km >= spacing_km for a in picked):
+                picked[k] = gain
+                per[area[k]] += 1
     targets = []
-    for gain, (i, j) in sorted(((sq[1] * (1 - sq[1] / sq[0]), k) for k, sq in squares.items() if k not in done), reverse=True):
-        if gain <= 0 or len(targets) >= top:
-            break
-        if all(math.hypot(i - a, j - b) * cell_km >= spacing_km for a, b, *_ in targets):
-            people, expected = squares[(i, j)]
-            lat, lon = P.ll(i * cell_km, j * cell_km)
-            targets.append((i, j, round(lat, 4), round(lon, 4), round(people), round(expected / people, 2),
-                            province(lat, lon) if province else None))
+    for i, j in sorted(picked, key=lambda k: (picked[k], k), reverse=True):
+        people, expected = squares[(i, j)]
+        lat, lon = P.ll(i * cell_km, j * cell_km)
+        targets.append((i, j, round(lat, 4), round(lon, 4), round(people), round(expected / people, 2), area[(i, j)]))
+    provinces = {a: {"residents": 0.0, "measured_squares": 0, "measured": 0.0} for a in sorted({a for a in area.values() if a})}
+    for k, (people, _) in squares.items():
+        if row := provinces.get(area[k]):
+            row["residents"] += people
+            row["measured_squares"] += k in done
+            row["measured"] += people if k in done else 0.0
     return {"cell_km": cell_km, "residents": round(total), "squares": len(squares), "measured_squares": len(done),
             "measured_share": round(sum(squares[k][0] for k in done) / total, 4),
+            "by_province": {a: {"residents": round(r["residents"]), "measured_squares": r["measured_squares"],
+                                "measured_share": round(r["measured"] / r["residents"], 4), "targets": per[a]}
+                            for a, r in provinces.items() if r["residents"] > 0},
             "columns": ["lat", "lon", "residents", "p_model", "area"], "targets": [list(t[2:]) for t in targets]}
 
 
-def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes) -> dict:
+def _switch(plain, other, groups, was_on) -> tuple[bool, dict]:
+    """Whether ``other``'s predictions should serve in place of ``plain``'s, [(outcome, p, weight)] of
+    the same held-out pings in the same order, ``groups`` their units of weighting (repeated readings
+    of one place on one day must not shrink the error). Past one standard error of the paired log loss
+    difference the pings decide; inside it the last choice (``was_on``) stands, or the better score
+    when there is none. Returns (decision, {"gain": log loss saved, "se"})."""
+    d = [(_logloss(y, p) - _logloss(y, q), w) for (y, p, w), (_, q, _) in zip(plain, other)]
+    sw = sum(w for _, w in d)
+    if not sw:
+        return False, {"gain": None, "se": None}
+    gain = sum(w * v for v, w in d) / sw
+    units = defaultdict(float)
+    for (v, w), g in zip(d, groups):
+        units[g] += w * (v - gain)
+    se = math.sqrt(sum(u * u for u in units.values())) / sw
+    decided = abs(gain) > se or was_on is None
+    return gain > 0 if decided else bool(was_on), {"gain": round(gain, 4), "se": round(se, 4)}
+
+
+def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes, was_on=None, switches=None) -> dict:
     """The spatial correction (Field): what the pings still say once each device class's offset is
     fitted, checked on held-out squares (the field of the other folds, the offsets of the other
     folds) and applied only with enough pings and a better held-out log loss."""
@@ -1595,7 +1654,7 @@ def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes) -> dict:
     if len(folds) < 2:
         out["reason"] = "one-fold"
         return out
-    base, fielded = [], []
+    base, fielded, groups = [], [], []
     for k in folds:
         # Fit both offsets and local residuals on the same training partition.
         # Using every training point's own CV offset would include the test fold.
@@ -1608,10 +1667,13 @@ def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes) -> dict:
             if g.fold == k and not g.ext:
                 p = g.p(shifts[False], q5)
                 base.append((g.y, p, g.w))
+                groups.append(g.group)
                 fielded.append((g.y, F.apply(p, g.lat, g.lon), g.w))
     sb, sf = scores(base), scores(fielded)
     enough = hand_eff >= o["min_field_pings"]
-    better = sf["log_loss"] < sb["log_loss"]
+    better, said = _switch(base, fielded, groups, was_on)
+    if switches is not None:
+        switches["field"] = said
     # the handheld at the offset the map uses, the external antennas at their own level
     shift = {False: calibration["shift_db"] if calibration.get("applied") else 0.0, True: fit_classes(pings)[True]}
     F = mk().fit([(g.lat, g.lon, g.y, g.p(shift[g.ext], q5), g.w) for g in pings])

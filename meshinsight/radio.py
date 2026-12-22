@@ -964,6 +964,13 @@ def _interpolate(curve, probability):
     return curve[-1][1]
 
 
+def expected_share(model: dict, L: dict) -> float:
+    """Packets a link this long between these two nodes usually decodes, as a share of its attempts."""
+    return model["rho"].get(L["rx"], 0.8) * p_packet(
+        model, L.get("d"), model["tx"].get(L["tx"], 0.0), model["rx"].get(L["rx"], 0.0),
+        terrain_loss_db=L.get("terrain_loss_db") or 0.0, relay="relay" in (L.get("kinds") or ()))
+
+
 def calibration(model: dict, links: list[dict], bins: int = 10) -> list[dict]:
     """Compare fitted and calibrated packet rates, with the calibration cross-fitted by transmitter.
 
@@ -978,8 +985,7 @@ def calibration(model: dict, links: list[dict], bins: int = 10) -> list[dict]:
     for L in links:
         if not L.get("att") or not model.get("eta", {}).get((L["tx"], L["rx"])):
             continue
-        p = model["rho"].get(L["rx"], 0.8) * p_packet(model, L.get("d"), model["tx"].get(L["tx"], 0.0), model["rx"].get(L["rx"], 0.0), terrain_loss_db=L.get("terrain_loss_db") or 0.0,
-                                                          relay="relay" in (L.get("kinds") or ()))
+        p = expected_share(model, L)
         fold = int.from_bytes(hashlib.blake2s(L["tx"].encode(), digest_size=2).digest(), "big") % folds
         bucket = groups[fold][min(int(p * 50), 49)]
         n = L["att"]

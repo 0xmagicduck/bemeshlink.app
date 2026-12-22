@@ -866,7 +866,7 @@ def street_stage(gb1, dev, dev_base, dev_pos, X_dev, dev_idx, stats, rho, pi, e,
     tau_p, ll_p = best(cvp, [0.0] * nd)
     _, ll_1 = best(cvp, F1)
     _, ll_e = best(cve, F1)
-    kappa2 = _golden(lambda kp: -best(cve, [a + kp * b for a, b in zip(F1, oof2)])[1], 0.0, 1.5, 0.02)
+    kappa2 = _golden(lambda kp: -best(cve, [a + kp * b for a, b in zip(F1, oof2)])[1], 0.0, 1.0, 0.02)     # shrink, never stretch, what was learned
     F12 = [a + kappa2 * b for a, b in zip(F1, oof2)]
     tau_l, ll_12 = best(cve, F12)
     heard = [j for j in range(nd) if stats[dev_idx[j]]["y"]]
@@ -889,7 +889,13 @@ def street_stage(gb1, dev, dev_base, dev_pos, X_dev, dev_idx, stats, rho, pi, e,
         eff = eff if sigma else {}
     else:
         lvl, eff = device_levels(dev, dev_base, F1, idx, stats, rho, pi, e, model, prior_db), {}
-    if not rounds2 or cv["gain_per_link"] <= 0:
+    # The spread is refitted on each side, so trees that miss the SNR heard by more can still gain
+    # likelihood by widening it: 19.3 dB against 15.2 on 21 December 2026, while the pings after the
+    # training preferred the physics. They must not miss the heard links by more.
+    rp, rl = cv["rmse_heard_physical"], cv["rmse_heard_learned"]
+    cv["reason"] = "no-gain" if not rounds2 or cv["gain_per_link"] <= 0 else \
+        "heard-links" if rp is not None and rl is not None and rl > rp else "applied"
+    if cv["reason"] != "applied":
         return [], lvl, {**cv, "applied": False}, {}, {}, {}
     prob = problem(means(lvl, True, eff))
     gb2 = _bagged(boost, bags, X_dev, lambda: prob.objective(idx, int(o["estep_every"])), {**params, "n_rounds": rounds2},
@@ -926,7 +932,9 @@ def fit(model: dict, links: list[dict], locs: dict, geo: Geo, cfg: dict | None =
     ``links`` are the radio model's (radio.RadioLinks.links, with terrain_loss_db), ``locs``
     {pk: (lat, lon)}. ``prior``: an earlier fit's payload; its trees are kept (not refit) unless
     it is older than ``retrain_hours``, and only the sector residuals are updated. Returns the
-    report payload; ``applied`` says whether coverage and the planner use it.
+    report payload; ``applied`` says whether it beats the physics on held-out repeater links. The
+    coverage map uses it only once the wardriving pings back it too (wardrive.evaluate, the report's
+    ``wardrive.learned.applied``), and the planner never does.
 
     ``device``: links measured from a repeater to a device in the street (wardrive.device_links,
     each with ``off``, the device's assumed effect at its place), as the rows coverage scores for

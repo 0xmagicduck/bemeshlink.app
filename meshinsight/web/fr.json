@@ -964,7 +964,7 @@
   "Distance to nearest main-mesh repeater": "Distance au répéteur le plus proche du maillage principal",
   "Grid probabilities are spatially quantized. Counts are deduplicated by contributor, 100 m square and UTC day. Confidence intervals are descriptive; nearby probes can remain correlated.": "Les probabilités sont quantifiées par maille. Les effectifs sont dédoublonnés par contributeur, carré de 100 m et jour UTC. Les intervalles sont descriptifs ; les mesures proches peuvent rester corrélées.",
   "PDR is conditional on another observer witnessing the transmission and on receiver activity. Transmissions missed by every observer are unknown. Receiver redundancy does not imply independent paths.": "Le PDR est conditionné à une émission attestée par un autre observateur et à l’activité du récepteur. Les émissions manquées par tous restent inconnues. Plusieurs récepteurs ne garantissent pas des chemins indépendants.",
-  "Up to 200 links shown; the API exposes all links and emitter aggregates.": "Jusqu’à 200 liens affichés ; l’API expose tous les liens et les agrégats par émetteur.",
+  "Up to 200 links shown, the most packets missing for their distance first. The API has every link that delivered a packet or was expected to.": "Jusqu’à 200 liens affichés, d’abord ceux à qui il manque le plus de paquets pour leur distance. L’API donne chaque lien qui a livré un paquet ou qui aurait dû en livrer.",
   "Received SNR minus the configured spreading-factor threshold; successfully received packets only.": "SNR reçu moins le seuil du facteur d’étalement configuré ; paquets reçus avec succès uniquement.",
   "Median margin": "Marge médiane",
   "Lower decile": "Décile bas",

@@ -126,7 +126,7 @@ function DeliveryPart({ dl }: { dl?: Delivery }) {
     <>
       <p className={`${cap} mb-2`}>{tr("PDR is conditional on another observer witnessing the transmission and on receiver activity. Transmissions missed by every observer are unknown. Receiver redundancy does not imply independent paths.")}</p>
       <DataTable label={tr("Delivery and redundancy")} columns={links} data={(dl.links || []).slice(0, SHOWN)} rowKey={(l) => l.tx + l.rx} />
-      <p className={`${cap} mt-2`}>{tr("Up to 200 links shown; the API exposes all links and emitter aggregates.")}</p>
+      <p className={`${cap} mt-2`}>{tr("Up to 200 links shown, the most packets missing for their distance first. The API has every link that delivered a packet or was expected to.")}</p>
       <More summary={tr("Emitter delivery and receiver redundancy")}>
         <DataTable label={tr("Emitter delivery and receiver redundancy")} columns={emitters} data={(dl.emitters || []).slice(0, SHOWN)} rowKey={(e) => e.tx} />
       </More>
