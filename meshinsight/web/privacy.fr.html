@@ -23,7 +23,7 @@
     <li><a href="#feedback">Idées et bugs</a></li>
     <li><a href="#scan">Scan de rue</a></li>
     <li><a href="#bbs">BBS</a></li>
-    <li><a href="#recipients">Prestataires et transferts</a></li>
+{{assistant_toc}}    <li><a href="#recipients">Prestataires et transferts</a></li>
     <li><a href="#hosting">Hébergement et sauvegardes</a></li>
     <li><a href="#rights">Vos droits</a></li>
     <li><a href="#legal">Mentions légales</a></li>
@@ -129,13 +129,13 @@
 <h2 id="bbs">BBS</h2>
 <p>Le BBS (<code>bbs.bemeshlink.app</code>) publie sur le web et par radio les messages qu'on lui envoie par radio, après une confirmation qui prévient que le texte devient public. L'expéditeur est gardé sous la forme des 12 premiers caractères de sa clé publique et n'est jamais affiché. Messages : jusqu'à leur suppression par l'administrateur ; brouillons : 1 heure ; empreintes anti-doublon : 14 jours ; sauvegardes : les 14 dernières. Les journaux ne contiennent ni texte, ni clé, ni adresse IP. Le seul cookie (<code>__Host-bbs</code>) sert à la connexion de l'administrateur. Base légale : consentement (art. 6.1.a RGPD), donné par la confirmation.</p>
 
-<h2 id="recipients">Prestataires et transferts hors de l'Union européenne</h2>
+{{assistant}}<h2 id="recipients">Prestataires et transferts hors de l'Union européenne</h2>
 <ul>
   <li><strong>Cloudflare, Inc.</strong> (États-Unis) : achemine tout le trafic du site, de l'API, de l'application, du serveur MQTT et du stockage des photos par un tunnel, et y termine le chiffrement HTTPS. Il voit donc les adresses IP et les adresses complètes des requêtes.</li>
   <li><strong>Modal Labs, Inc.</strong> (États-Unis) : calcul à distance du modèle radio appris et du planificateur (historique des liaisons avec les clés des nœuds, positions, liaisons de rue issues du wardriving) et reconstruction 3D des scans (copies floutées et positions).</li>
   <li><strong>Calculateurs</strong> : les machines des bénévoles ne reçoivent que des données publiques. Les travaux qui contiennent des données personnelles ne vont qu'aux machines que l'éditeur a explicitement marquées de confiance ; l'éditeur peut louer des machines de calcul chez Vast.ai ou DigitalOcean.</li>
   <li><strong>Hugging Face, Inc.</strong> (États-Unis) : héberge un instantané public quotidien de la validation du modèle, tiré de <code>report.json</code>. Il contient surtout des agrégats, mais la liste des liaisons radio jugées invraisemblables peut y faire figurer des clés et des noms de répéteurs. L'historique de ces instantanés est conservé.</li>
-  <li><strong>GitHub, Inc.</strong> (États-Unis) : héberge le code source, les tickets et l'ancienne adresse du site, qui redirige ici, et exécute la tâche qui prépare l'instantané Hugging Face.</li>
+{{assistant_recipient}}  <li><strong>GitHub, Inc.</strong> (États-Unis) : héberge le code source, les tickets et l'ancienne adresse du site, qui redirige ici, et exécute la tâche qui prépare l'instantané Hugging Face.</li>
   <li>Destinataires indépendants : la fondation OpenStreetMap (tuiles de secours), les services push des navigateurs, MeshMapper si vous l'utilisez.</li>
 </ul>
 <p>Garanties pour les transferts hors de l'Union européenne : {{transfers}}.</p>

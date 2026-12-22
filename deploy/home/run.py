@@ -56,6 +56,9 @@ def loop():
     if os.environ.get('BEMESH_FEEDBACK') == '1':
         # Ideas and bugs board (/idees, /ideas): its tables live in the PostgreSQL schema "feedback".
         api += ['--feedback-db', str(runtime.DATA / 'feedback.db')]
+    if load_config(runtime.CONFIG)['assistant'].get('enabled'):
+        # Questions answered by Claude (docs/assistant.md): budget and totals live in the PostgreSQL schema "assistant".
+        api += ['--assistant-db', str(runtime.DATA / 'assistant.db')]
     services = []
     children = []
 
@@ -127,6 +130,13 @@ def job(name):
     subprocess.run([*RUN, name], check=True)
     if name == 'national':
         sync('be', upload=True)
+        if load_config(runtime.CONFIG)['assistant'].get('enabled'):
+            # a failing AI brief must not fail the analysis it comments
+            try:
+                subprocess.run([*runtime.MESH, 'assistant', 'insights', '--assistant-db', str(runtime.DATA / 'assistant.db'),
+                                '--report', str(runtime.site('be') / 'report.json')], timeout=600)
+            except subprocess.TimeoutExpired:
+                print('AI insights stopped after 10 minutes', flush=True)
 
 
 def stop(signum, _frame):

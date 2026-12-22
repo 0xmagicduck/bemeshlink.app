@@ -38,6 +38,8 @@ DEFAULT_CONFIG = {
     "street_scan": {"enabled": False},
     # private observers pilot (privobs.py): off; see privobs.DEFAULTS for every key
     "private_observers": {"enabled": False},
+    # questions answered by Claude and AI briefs (assistant/): off; see assistant.DEFAULTS and docs/assistant.md
+    "assistant": {"enabled": False},
     # privacy policy and legal notice (render.render_privacy): what only the site's owner knows, filled in once.
     # An empty value shows a visible "to be completed" marker on the page instead of inventing it.
     "legal": {

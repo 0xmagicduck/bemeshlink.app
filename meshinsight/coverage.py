@@ -546,8 +546,9 @@ def reach_from_report(report: dict, lat: float, lon: float, device: str = "stree
     reach = Reach(plan["model"], plan["nodes"], cov["main"], (reg["lat"], reg["lon"]), sigma_db=cov["sigma_db"],
                   terrain=terrain if terrain is not None else from_report(plan), table=table, names=names,
                   clutter=clutter, clutter_ref=ref, learned=cov.get("learned"), field=cov.get("field"))
-    if math.hypot(*reach.P.xy(lat, lon)) > MAX_DISTANCE_KM:
-        raise ValueError(f"point more than {MAX_DISTANCE_KM:g} km from the region centre")
+    limit = max(MAX_DISTANCE_KM, reg.get("radius_km") or 0)   # a national instance covers more than 60 km around its centre
+    if math.hypot(*reach.P.xy(lat, lon)) > limit:
+        raise ValueError(f"point more than {limit:g} km from the region centre")
     return reach.at(lat, lon, device)
 
 

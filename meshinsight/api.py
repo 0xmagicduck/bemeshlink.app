@@ -671,11 +671,11 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
                 "app-192.png": "image/png", "app-512.png": "image/png",
                 "alerts.json": "application/json", "report.json": "application/json", "dashboard.json": "application/json",
                 "history.json": "application/json",
-                "packets.json": "application/json"}
+                "packets.json": "application/json", "insights-ai.json": "application/json"}
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
-          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None):
+          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None, assistant=None):
     from .mcp import PROTOCOLS, process_request
     from .render import render_api, render_scan
 
@@ -788,7 +788,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return {"counts": [dict(row) for row in rows]}
 
             return {"report": probe(snapshot, published), "reception": probe(live_db, reception),
-                    "wardrive": probe(wardrive, uploads), "scans": probe(scan, scans)}
+                    "wardrive": probe(wardrive, uploads), "scans": probe(scan, scans),
+                    "assistant": probe(assistant, lambda: assistant.status())}
 
         def _compute(self, path, head=False):
             if compute is not None:
@@ -803,6 +804,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return True
             if feedback is not None and feedback.is_route(path):
                 feedback.serve(self, path, head)
+                return True
+            if assistant is not None and assistant.is_route(path):
+                assistant.serve(self, path, head)
                 return True
             return False
 

@@ -182,7 +182,7 @@ def _shell_links(region_meta, lang):
     return links
 
 
-def render(report: dict, path: str | Path, lang: str = "fr"):
+def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False):
     french = lang == "fr"
     dutch = lang == "nl"
     messages = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
@@ -224,6 +224,7 @@ def render(report: dict, path: str | Path, lang: str = "fr"):
         "generatedIso": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "window": f"{m['window_h']:g}",
         "sources": sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang],
         "compute": str(m.get("compute_s", "")),
+        **({"ask": True} if ask else {}),    # the assistant (assistant/) answers on this server: show its view
     }
     assets = {
         "__TITLE__": html.escape(title),
@@ -465,7 +466,7 @@ def privacy_values(lang, cfg):
     def days(value):   # None: no purge; 0 really deletes at once (Store.prune, scanwork)
         return html.escape(FOREVER[lang] if value is None else DAYS[lang].format(f"{value:g}"))
 
-    values = {}
+    values = _assistant_notice(lang, cfg)
     legal = cfg.get("legal") or {}
     for key in DEFAULT_LEGAL:
         value = legal.get(key)
@@ -487,6 +488,15 @@ def privacy_values(lang, cfg):
                   scan_originals=days(scan["retention_days"]),
                   scan_results=days(scan["results_retention_days"] or None))   # 0: scanwork never purges results
     return values
+
+
+def _assistant_notice(lang, cfg):
+    """The parts of the privacy page about the assistant (web/privacy-assistant.json): empty while it is off."""
+    keys = ("assistant_toc", "assistant", "assistant_recipient")
+    if not (cfg.get("assistant") or {}).get("enabled"):
+        return dict.fromkeys(keys, "")
+    texts = json.loads((WEB / "privacy-assistant.json").read_text(encoding="utf-8"))[lang]
+    return {key: texts[key] for key in keys}
 
 
 CURRENT = ' aria-current="page"'

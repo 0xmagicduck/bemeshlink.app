@@ -37,6 +37,11 @@ if [ -d "$config/firmware" ]; then
     set -- "$@" --mount "type=bind,src=$config/firmware,dst=/srv/firmware,readonly"
 fi
 
+# Anthropic API key of the assistant (docs/assistant.md), a file readable by the container's user only
+if [ -f "$config/anthropic.key" ]; then
+    set -- "$@" --mount "type=bind,src=$config/anthropic.key,dst=/etc/brumesh/anthropic.key,readonly"
+fi
+
 exec docker run "$@" --name brumesh-origin --network host --read-only \
     --security-opt no-new-privileges --cap-drop ALL \
     --tmpfs /srv/brumesh:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=8g \

@@ -23,10 +23,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
 FROM scan-deps AS home-deps
 RUN pip install --no-cache-dir 'cupy-cuda12x[ctk]>=13,<15' 'numba>=0.61,<0.64'
 ENV NUMBA_CACHE_DIR=/tmp/numba CUPY_CACHE_DIR=/tmp/cupy
+# The assistant (extra "assistant" of pyproject.toml), with its embedding model in the image: the container is
+# read-only and never downloads it. The name is assistant.DEFAULTS["embedder"].
+ENV MESHINSIGHT_EMBED_CACHE=/opt/fastembed
+RUN pip install --no-cache-dir 'anthropic>=2.24,<3' 'fastembed>=0.10,<1' \
+    && python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', cache_dir='/opt/fastembed')" \
+    && chmod -R a+rX /opt/fastembed
 
 FROM base AS code
 WORKDIR /app
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml README.md CHANGELOG.md LICENSE ./
 COPY meshinsight ./meshinsight
 COPY deploy/digitalocean/regions.py deploy/digitalocean/spaces.py deploy/digitalocean/check.py deploy/digitalocean/mesh.caddy ./deploy/digitalocean/
 COPY deploy/doks/runtime.py ./deploy/doks/runtime.py

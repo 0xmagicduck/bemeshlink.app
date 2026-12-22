@@ -66,13 +66,14 @@ def refresh_dashboard():
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
         (stage / 'dashboard.json').write_text(json.dumps(dashboard_view(report), separators=(',', ':')), encoding='utf-8')
-        render(report, stage / 'index.html')
-        render(report, stage / 'index.nl.html', lang='nl')
-        render(report, stage / 'index.en.html', lang='en')
+        cfg = load_config(CONFIG)
+        ask = bool(cfg['assistant'].get('enabled'))
+        render(report, stage / 'index.html', ask=ask)
+        render(report, stage / 'index.nl.html', lang='nl', ask=ask)
+        render(report, stage / 'index.en.html', lang='en', ask=ask)
         brand = report['meta']['region'].get('brand', 'BeMeshLink')
         for lang, page in FLASH_PAGES.items():   # the menu links to the T-Deck flasher
             (stage / page).write_text(render_flash(lang, brand), encoding='utf-8')
-        cfg = load_config(CONFIG)
         for lang, page in PRIVACY_PAGES.items():   # and to the privacy page, which /privacy serves
             (stage / page).write_text(render_privacy(lang, cfg, brand), encoding='utf-8')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
