@@ -6,7 +6,8 @@ import { AnimatePresence, m } from "motion/react";
 import { Check, Ellipsis, SunMoon, X } from "lucide-react";
 import { locale, tr } from "@/lib/i18n";
 import { ago, duration } from "@/lib/format";
-import { nameOf, nodeOf, type Shell as ShellData } from "@/lib/report";
+import { nameOf, type Shell as ShellData } from "@/lib/report";
+import { statusAt } from "@/lib/relays";
 import { HAS_ASK, HAS_SUPPORT, useReport } from "@/lib/page";
 import { Bubble } from "@/views/merle/Bubble";
 import { setHidden, useHidden } from "@/views/ask/session";
@@ -282,7 +283,7 @@ function Watched({ open, onOpenChange }: { open: boolean; onOpenChange(open: boo
       {pwa.watch.length ? (
         <ul className="grid gap-1 text-sm">
           {pwa.watch.map((pk: string) => {
-            const state = pwa.states[pk]?.[0] ?? nodeOf(pk)?.status;
+            const state = pwa.states[pk]?.[0] ?? statusAt(pk);
             return (
               <li key={pk} className="flex min-h-11 items-center gap-3 border-b border-grid">
                 {state && <StatusMark status={state} />}
@@ -335,7 +336,7 @@ function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeo
           <span className="sr-only xl:not-sr-only">{label}</span>
         </span>
         {/* a phone has no room for the date: how old the analysis is says the same */}
-        {date && <span className="whitespace-nowrap tabular-nums lg:hidden">{duration(state.now - date.getTime() / 1000)}</span>}
+        {date && <span className="whitespace-nowrap tabular-nums max-[359px]:hidden lg:hidden">{duration(state.now - date.getTime() / 1000)}</span>}
         <span className="hidden lg:inline">
           {tr("Analysis of")}{" "}
           <time dateTime={date?.toISOString() ?? shell.generatedIso} title={date?.toISOString()} className="text-on-slab">
@@ -377,6 +378,7 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
         <Freshness shell={shell} state={fresh} />
         <div className="flex-1" />
         <Search />
+        {(HAS_ASK || HAS_SUPPORT) && <Bubble />}
         <div className="flex items-center gap-2 max-md:hidden">
           <ModeSwitch tone="slab" />
           <div className="flex items-center">
@@ -413,7 +415,6 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
       <PhoneBar onMore={() => setMore(true)} moreOpen={more} />
       <More shell={shell} hasAreas={hasAreas} open={more} onOpenChange={setMore} onWatched={() => setWatched(true)} theme={theme} flipTheme={flipTheme} />
       <Notice />
-      {(HAS_ASK || HAS_SUPPORT) && <Bubble />}
       <Watched open={watched} onOpenChange={setWatched} />
     </div>
   );

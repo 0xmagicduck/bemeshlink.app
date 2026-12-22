@@ -29,7 +29,7 @@ from .render import HOMES as HOME
 from .render import _css, followed_out, head_links
 from .render import page as in_shell
 from .preview import draw, place
-from .summary import declared, silent_from
+from .summary import declared, important_out, silent_from, verdict
 
 RELAY = {"fr": "/relais", "nl": "/repeater", "en": "/relay"}
 STATUS = {"fr": "/statut", "nl": "/toestand", "en": "/status"}
@@ -52,6 +52,7 @@ STATES = {        # status -> (colour, shape: the dashboard's own, frontend/src/
     "idle": ("idle", "ring", {"fr": "Annonce seule", "nl": "Alleen adverts", "en": "Advert only"}),
     "retired": ("retired", "small", {"fr": "Plus entendu", "nl": "Niet meer gehoord", "en": "No longer heard"}),
 }
+EARLY = ("warning", "diamond", {"fr": "Incertain, panne pas encore confirmée", "nl": "Onzeker, storing nog niet bevestigd", "en": "Uncertain, outage not confirmed yet"})
 RARE = ("warning", "diamond", {"fr": "Silencieux, rarement entendu", "nl": "Stil, zelden gehoord", "en": "Silent, rarely heard"})
 SHAPES = {"circle": '<circle cx="8" cy="8" r="5.2" fill="currentColor"/>',
           "diamond": '<path d="M8 2.6 13.4 8 8 13.4 2.6 8Z" fill="none" stroke="currentColor" stroke-width="1.9"/>',
@@ -62,6 +63,7 @@ SHAPES = {"circle": '<circle cx="8" cy="8" r="5.2" fill="currentColor"/>',
 # theme.css in light; the amber is its ink, dark enough under white text
 BADGE_COLOURS = {"good": "#006b4f", "warning": "#785600", "serious": "#ad4208", "critical": "#980020", "idle": "#3d464c", "retired": "#66717a"}
 LEVELS = {"ok": ("up", {"fr": "Le réseau fonctionne bien", "nl": "Het netwerk werkt goed", "en": "The network is working well"}),
+          "partly": ("uncertain", {"fr": "Le réseau fonctionne, sauf par endroits", "nl": "Het netwerk werkt, op enkele plaatsen na", "en": "The network is working, except in places"}),
           "warn": ("uncertain", {"fr": "Le réseau fonctionne, avec quelques problèmes", "nl": "Het netwerk werkt, met enkele problemen",
                                  "en": "The network is working, with some problems"}),
           "bad": ("down", {"fr": "Le réseau est fortement perturbé", "nl": "Het netwerk is zwaar verstoord", "en": "The network is badly disrupted"})}
@@ -115,7 +117,7 @@ T = {
            "why": "Que s'est-il passé ?", "cut": "Sans lui, {} répéteurs n'ont plus de chemin connu vers le réseau.", "cut1": "Sans lui, un répéteur n'a plus de chemin connu vers le réseau.",
            "sheet": "Ouvrir la fiche complète", "map": "Ouvrir la carte du réseau", "badge": "Afficher son état sur votre site", "feed": "Flux Atom des pannes",
            "note": "Calculé le {} à partir des paquets que les observateurs ont entendus. Un répéteur que personne n'écoute paraît silencieux.",
-           "share7": "Disponible {} du temps sur 7 jours", "followed": "Répéteurs suivis en service", "doubt": "Incertains", "now": "Santé aujourd'hui", "provinces": "Par province", "province": "Province", "up": "Suivis en service", "chart": "Carte : {} en service, {} en panne, {} incertains", "nowhere": "Sans position en Belgique", "unsure": "Incertain : plus calme que d'habitude, ou pas encore confirmé en panne.", "rarely": "{} autres sont entendus trop rarement pour en juger.", "here": "Sa place en Belgique", "early": "Pas encore compté comme une panne : une deuxième analyse de suite doit le trouver silencieux.", "outs": "En panne",
+           "share7": "Disponible {} du temps sur 7 jours", "followed": "Répéteurs suivis en service", "doubt": "Incertains", "now": "Aujourd'hui", "built": "Structure", "likely1": "{} en panne, dont une probable.", "likely": "{} en panne, dont {} probables.", "worst1": "Un répéteur important est en panne.", "worst": "{} répéteurs importants sont en panne.", "provinces": "Par province", "province": "Province", "up": "Suivis en service", "chart": "Carte : {} en service, {} en panne, {} incertains", "nowhere": "Sans position en Belgique", "unsure": "Incertain : plus calme que d'habitude, ou pas encore confirmé en panne.", "rarely": "{} autres sont entendus trop rarement pour en juger.", "here": "Sa place en Belgique", "early": "Pas encore compté comme une panne : une deuxième analyse de suite doit le trouver silencieux.", "outs": "En panne",
            "openlist": "Pannes en cours", "opennone": "Aucun répéteur suivi n'est en panne.", "back": "Entendu à nouveau {}, après {} de silence.",
            "asof": "Situation du {}.", "feedtitle": "Pannes du réseau MeshCore · {}", "e_open": "{} : silencieux depuis {}", "e_end": "{} : de retour après {} de silence", "together": "{} répéteurs se sont tus dans la même heure · {}",
            "togethertext": "{} se sont tus entre {} et {}. Un tel groupe arrive rarement par hasard : cherchez ce qu'ils ont en commun, comme l'alimentation ou un observateur.",
@@ -129,7 +131,7 @@ T = {
            "why": "Wat is er gebeurd?", "cut": "Zonder hem hebben {} repeaters geen bekend pad naar het netwerk meer.", "cut1": "Zonder hem heeft één repeater geen bekend pad naar het netwerk meer.",
            "sheet": "De volledige fiche openen", "map": "De netwerkkaart openen", "badge": "Zijn toestand op je site tonen", "feed": "Atom-feed van de storingen",
            "note": "Berekend op {} uit de pakketten die de observers hoorden. Een repeater waar niemand naar luistert, lijkt stil.",
-           "share7": "{} van de tijd beschikbaar over 7 dagen", "followed": "Gevolgde repeaters in dienst", "doubt": "Onzeker", "now": "Gezondheid vandaag", "provinces": "Per provincie", "province": "Provincie", "up": "Gevolgd en in dienst", "chart": "Kaart: {} in dienst, {} uitgevallen, {} onzeker", "nowhere": "Zonder positie in België", "unsure": "Onzeker: stiller dan gewoonlijk, of nog niet bevestigd als storing.", "rarely": "{} andere worden te zelden gehoord om erover te oordelen.", "here": "Zijn plaats in België", "early": "Nog niet als storing geteld: een tweede analyse op rij moet hem stil vinden.", "outs": "Uitgevallen",
+           "share7": "{} van de tijd beschikbaar over 7 dagen", "followed": "Gevolgde repeaters in dienst", "doubt": "Onzeker", "now": "Vandaag", "built": "Structuur", "likely1": "{} uitgevallen, waarvan één waarschijnlijk.", "likely": "{} uitgevallen, waarvan {} waarschijnlijk.", "worst1": "Eén belangrijke repeater is uitgevallen.", "worst": "{} belangrijke repeaters zijn uitgevallen.", "provinces": "Per provincie", "province": "Provincie", "up": "Gevolgd en in dienst", "chart": "Kaart: {} in dienst, {} uitgevallen, {} onzeker", "nowhere": "Zonder positie in België", "unsure": "Onzeker: stiller dan gewoonlijk, of nog niet bevestigd als storing.", "rarely": "{} andere worden te zelden gehoord om erover te oordelen.", "here": "Zijn plaats in België", "early": "Nog niet als storing geteld: een tweede analyse op rij moet hem stil vinden.", "outs": "Uitgevallen",
            "openlist": "Lopende storingen", "opennone": "Geen enkele gevolgde repeater is uitgevallen.", "back": "Opnieuw gehoord {}, na {} stilte.",
            "asof": "Toestand op {}.", "feedtitle": "Storingen in het MeshCore-netwerk · {}", "e_open": "{}: stil sinds {}", "e_end": "{}: terug na {} stilte", "together": "{} repeaters vielen binnen hetzelfde uur stil · {}",
            "togethertext": "{} vielen stil tussen {} en {}. Zo'n groep is zelden toeval: zoek wat ze gemeen hebben, zoals de voeding of een observer.",
@@ -143,7 +145,7 @@ T = {
            "why": "What happened?", "cut": "Without it, {} repeaters have no known path to the network left.", "cut1": "Without it, one repeater has no known path to the network left.",
            "sheet": "Open the full sheet", "map": "Open the network map", "badge": "Show its state on your site", "feed": "Atom feed of outages",
            "note": "Computed on {} from the packets the observers heard. A repeater nobody listens to looks silent.",
-           "share7": "Available {} of the time over 7 days", "followed": "Followed repeaters in service", "doubt": "Uncertain", "now": "Health today", "provinces": "By province", "province": "Province", "up": "Followed, in service", "chart": "Map: {} in service, {} down, {} uncertain", "nowhere": "No position in Belgium", "unsure": "Uncertain: quieter than usual, or an outage not confirmed yet.", "rarely": "{} others are heard too rarely to judge.", "here": "Where it is in Belgium", "early": "Not counted as an outage yet: a second analysis in a row has to find it silent.", "outs": "Down",
+           "share7": "Available {} of the time over 7 days", "followed": "Followed repeaters in service", "doubt": "Uncertain", "now": "Today", "built": "Structure", "likely1": "{} down, one of them likely.", "likely": "{} down, {} of them likely.", "worst1": "One important repeater is down.", "worst": "{} important repeaters are down.", "provinces": "By province", "province": "Province", "up": "Followed, in service", "chart": "Map: {} in service, {} down, {} uncertain", "nowhere": "No position in Belgium", "unsure": "Uncertain: quieter than usual, or an outage not confirmed yet.", "rarely": "{} others are heard too rarely to judge.", "here": "Where it is in Belgium", "early": "Not counted as an outage yet: a second analysis in a row has to find it silent.", "outs": "Down",
            "openlist": "Outages under way", "opennone": "No followed repeater is down.", "back": "Heard again {}, after {} of silence.",
            "asof": "As of {}.", "feedtitle": "MeshCore network outages · {}", "e_open": "{}: silent since {}", "e_end": "{}: back after {} of silence", "together": "{} repeaters went silent within the same hour · {}",
            "togethertext": "{} went silent between {} and {}. Chance rarely makes such a group: look for what they share, such as a power supply or an observer.",
@@ -196,8 +198,11 @@ def number(value, lang) -> str:
 
 
 def state_of(n) -> tuple:
-    """A repeater's state as the dashboard names it (relays.ts, stateOf): one heard too rarely to judge is silent, not down."""
-    return RARE if n["status"] in HI.UNAVAILABLE and not n.get("measurable", True) else STATES[n["status"]]
+    """A repeater's state as the dashboard names it (relays.ts, stateOf): one heard too rarely to judge is silent, not
+    down, and an outage not declared yet is uncertain."""
+    if n["status"] not in HI.UNAVAILABLE:
+        return STATES[n["status"]]
+    return RARE if not n.get("measurable", True) else STATES[n["status"]] if declared(n) else EARLY
 
 
 def mark(state, n=None) -> str:
@@ -220,7 +225,7 @@ def chart(label, body, kind="") -> str:
 
 def pin(n) -> str:
     """A repeater's state on the map: its shape, its name under the pointer."""
-    colour, shape, _words = STATES[n["status"]]
+    colour, shape, _words = state_of(n)
     return '<g class="rl-pin rl-{}" transform="translate({:.0f} {:.0f})"><title>{}</title><g>{}</g></g>'.format(colour, *place(n["lat"], n["lon"]), esc(n["name"]), SHAPES[shape])
 
 
@@ -460,24 +465,27 @@ class Pages:
     def status(self, report, lang) -> bytes:
         t, tz, s = T[lang], self.tz(report), report["summary"]
         now = report["meta"]["generated"]
-        state, words = LEVELS[s["level"]][0], LEVELS[s["level"]][1][lang]
+        level = LEVELS[verdict(report)]
+        state, words, worst = level[0], level[1][lang], len(important_out(report))
         items = {x["pk"]: x for x in (report.get("incidents") or {"items": ()})["items"] if x["end"] is None}
         well, unsure, out = followed(report)
         # a report published by an older version stays up until the first analysis of this one
         up, all_ = (s["repeaters_followed_up"], s["repeaters_followed"]) if "repeaters_followed_up" in s else (s["repeaters_up"], s["repeaters_in_service"])
         ratio, doubt = f"{number(up, lang)} / {number(all_, lang)}", max(0, all_ - up - len(out))       # so that the three add up
-        score = ((report.get("score") or {}).get("now") or {}).get("value")
+        score, built = (((report.get("score") or {}).get(part) or {}).get("value") for part in ("now", "build"))
         region = report["meta"]["region"]
         place_name = region.get("name_" + lang) or region["name"]
         dots = "".join("M{:.0f} {:.0f}h0".format(*place(n["lat"], n["lon"])) for n in located(well))
         marks = "".join(map(pin, [*located(unsure), *reversed(located(out))]))      # the latest outage on top
-        said = [*([t["unsure"]] if doubt else []), *([t["rarely"].format(number(rare, lang))] if (rare := s.get("repeaters_rarely_heard")) else [])]
+        lead = "" if not worst else "<p><b>" + (t["worst1"] if worst == 1 else t["worst"].format(worst)) + "</b></p>"
+        probable = sum(n["status"] != "down" for n in out)
+        said = [*([t["likely1" if probable == 1 else "likely"].format(len(out), probable)] if probable and len(out) > 1 else []), *([t["unsure"]] if doubt else []), *([t["rarely"].format(number(rare, lang))] if (rare := s.get("repeaters_rarely_heard")) else [])]
         figure = lambda label, value, state="": f'<div><dt>{mark(state) if state else ""}{label}</dt><dd>{value}</dd></div>'
         body = [f'<div class="rl-net"><div><p class="rl-kind">MeshCore · {esc(place_name)}</p><h1 class="page-title">{t["network"]}</h1>'
-                f'<section class="rl-now"><p class="rl-state">{mark(state)}{words}</p><p>{t["asof"].format(self._time(now, lang, tz))}</p>'
+                f'<section class="rl-now"><p class="rl-state">{mark(state)}{words}</p>{lead}<p>{t["asof"].format(self._time(now, lang, tz))}</p>'
                 f'<p class="pg-actions"><a class="pg-btn is-primary" href="{HOME[lang]}">{t["map"]}</a></p></section>',
                 f'<dl class="pg-figures">{figure(t["followed"], ratio, "up")}{figure(t["outs"], len(out), "down")}'
-                f'{figure(t["doubt"], doubt, "uncertain")}{figure(t["now"], "—" if score is None else f"{round(score)} / 100")}</dl>'
+                f'{figure(t["doubt"], doubt, "uncertain")}{figure(t["now"], "—" if score is None else f"{round(score)} / 100")}{figure(t["built"], f"{round(built)} / 100") if built is not None else ""}</dl>'
                 f'<p class="pg-help">{" ".join(said)}</p></div>',
                 chart(t["chart"].format(up, len(out), doubt), f'<path class="rl-dots" d="{dots}"/>{marks}'),
                 '</div><div class="rl-net">']
@@ -513,11 +521,12 @@ class Pages:
     def picture(report, n, lang) -> bytes:
         """The network, or one repeater on it: only what the page itself says."""
         t, s = T[lang], report["summary"]
-        dots = [(x["lat"], x["lon"], *STATES[x["status"]][:2], declared(x)) for x in located(sum(followed(report), []))]
+        dots = [(x["lat"], x["lon"], *state_of(x)[:2], declared(x)) for x in located(sum(followed(report), []))]
         if n is None:
-            colour, shape, _words = STATES[LEVELS[s["level"]][0]]
+            state, words = LEVELS[verdict(report)]
+            colour, shape, _words = STATES[state]
             up, all_ = s.get("repeaters_followed_up", s.get("repeaters_up")), s.get("repeaters_followed", s.get("repeaters_in_service"))
-            return draw(dots, t["network"], (colour, shape), LEVELS[s["level"]][1][lang],
+            return draw(dots, t["network"], (colour, shape), words[lang],
                         f'{number(up, lang)} / {number(all_, lang)} {t["followed"][0].lower()}{t["followed"][1:]}')
         colour, shape, words = state_of(n)
         up7 = n.get("up7") if n.get("measurable") else None

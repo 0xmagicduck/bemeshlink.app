@@ -2,7 +2,7 @@
 // view). Old anchors (#overview, #repeaters, #signal, #method) keep working: links circulate.
 // Two modes share the URLs: Simple (default) shows plain-language panels, Expert every model; a view
 // that only exists in Expert switches to it, with a notice and a way back.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { HAS_ASK } from "@/lib/page";
 
 export const VIEW_IDS = ["overview", "incidents", "regions", "map", "repeaters", "join", "heard", "ask", "help", "wardrive",
@@ -88,16 +88,28 @@ export function RouteProvider({ children, hasAreas = true }: { children: React.R
     }
   }, [state.view, mode, applyMode]);
 
+  const shown = useRef(state.view);
+  shown.current = state.view;
   useEffect(() => {
+    // a link of the page to another view starts at its top, as navigate() does; Back and Forward keep the browser's place
+    let clicked = false;
+    const click = (ev: MouseEvent) => {
+      if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || !(ev.target instanceof Element) || !ev.target.closest('a[href^="#"]')) return;
+      clicked = true;
+      setTimeout(() => { clicked = false; }, 100);
+    };
     const apply = () => {
       const parsed = parseHash(location.hash, hasAreas);
       if (!parsed) return;
-      if ("node" in parsed) setState((s) => ({ ...s, node: parsed.node }));
-      else setState({ ...parsed, node: null });
+      if ("node" in parsed) return setState((s) => ({ ...s, node: parsed.node }));
+      if (clicked && parsed.view !== shown.current && !parsed.anchor) scrollTo(0, 0);
+      clicked = false;
+      setState({ ...parsed, node: null });
     };
+    addEventListener("click", click, true);
     addEventListener("hashchange", apply);
     addEventListener("popstate", apply);
-    return () => { removeEventListener("hashchange", apply); removeEventListener("popstate", apply); };
+    return () => { removeEventListener("click", click, true); removeEventListener("hashchange", apply); removeEventListener("popstate", apply); };
   }, [hasAreas]);
 
   const value = useMemo<Route>(() => ({

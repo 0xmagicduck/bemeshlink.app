@@ -104,7 +104,7 @@ test("repeaters that fell silent together are one group", async () => {
 test("a past hour lists the outages of that hour as they stood, and one button returns to now", async () => {
   show(`#incidents?at=${T0 + 3 * HOUR}`);
   expect(screen.getByRole("status")).toHaveTextContent("You are looking at the past");
-  const then = section(`Out on ${hourName(T0 + 3 * HOUR)}`);
+  const then = section(`Down on ${hourName(T0 + 3 * HOUR)}`);
   await waitFor(() => expect(within(then).getByRole("button", { name: /Back Again.*silent since/ })).toBeInTheDocument());
   expect(within(then).getByRole("button", { name: /Leuven Oost/ })).toBeInTheDocument();
   expect(within(then).queryByRole("button", { name: /Gent Noord/ })).toBeNull();   // it fell silent later
@@ -151,11 +151,11 @@ test("the replay runs from the first hour, slower with reduced motion, and stops
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     show();
-    await act(async () => { screen.getByRole("button", { name: "Replay" }).click(); });
+    await act(async () => { screen.getByRole("button", { name: "Replay the week" }).click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(screen.getByText(`Out on ${hourName(T0)}`)).toBeInTheDocument();
+    expect(screen.getByText(`Down on ${hourName(T0)}`)).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
-    expect(screen.getByText(`Out on ${hourName(LAST - HOUR)}`)).toBeInTheDocument();
+    expect(screen.getByText(`Down on ${hourName(LAST - HOUR)}`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
   } finally { vi.useRealTimers(); }
 });

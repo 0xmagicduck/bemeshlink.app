@@ -4,13 +4,13 @@ import { Heat } from "./Heat";
 const cols = [0, 1, 2].map((h) => ({ key: h, label: `${h} h`, title: `Monday ${h}:00` }));
 const rows = [
   { key: "a", name: "Antwerp", cells: [{ value: 0.8, label: "80 relays" }, { value: 0, label: "no relay" }, { value: null, label: "not observed" }] },
-  { key: "b", name: "Namur", cells: [{ value: 0.1, low: true, label: "4 relays" }, { value: 0.2, label: "9 relays" }, { value: 0.3, label: "12 relays" }] },
+  { key: "b", name: "Namur", cells: [{ value: 0.1, step: -2, label: "4 relays, 10% of usual" }, { value: 0.2, label: "9 relays" }, { value: 0.3, label: "12 relays" }] },
 ];
 
 test("a level, a zero and an hour not observed are three different cells", () => {
   render(<Heat label="Activity" cols={cols} rows={rows} />);
   expect(screen.getAllByRole("gridcell").slice(0, 3).map((c) => c.dataset.state)).toEqual(["value", "zero", "none"]);
-  expect(screen.getByRole("gridcell", { name: "4 relays (under its usual level)" })).toBeInTheDocument();
+  expect(screen.getByRole("gridcell", { name: "4 relays, 10% of usual" })).toBeInTheDocument();
   expect(screen.getByRole("list", { name: "Key" })).toHaveTextContent("Not observed");
 });
 

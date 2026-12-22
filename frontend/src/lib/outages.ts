@@ -1,9 +1,9 @@
 // Outages as every page tells them: which repeaters count (the followed ones, as /statut does), since when,
 // and the words for a cause and for what to check (the same ones as meshinsight/pages.py).
 import { fmt, pct } from "./format";
-import { language, tr } from "./i18n";
-import { type ActionCode, type AreaHeat, type Incident, type Report } from "./report";
-import { fell, outOf } from "./relays";
+import { language, locale, tr } from "./i18n";
+import { nodeOf, type ActionCode, type AreaHeat, type Incident, type Report, type Status } from "./report";
+import { areaName, byImportance, inArea, isFollowed, outOf, type Repeater } from "./relays";
 
 /** The provinces and Brussels: the areas no other one belongs to. */
 export function provinces(report: Report) {
@@ -46,18 +46,58 @@ export const checkText = (action: ActionCode) => ({
   check_power_antenna: tr("Check its power and antenna, then restart it."),
 })[action] ?? "";
 
+/** Provinces whose messages do not reach others: under one in ten heard there, of 50 or more sent without a scope.
+ *  The one with the most closed ways first. */
+export function stuckPairs(report: Report): { from: string; to: string[] }[] {
+  const by = new Map<string, string[]>();
+  for (const { from, to, text } of report.area_reach?.pairs ?? []) {
+    const c = text.unscoped;
+    if (from !== to && c && c.sent >= 50 && c.share !== null && c.share < 0.1) by.set(from, [...(by.get(from) ?? []), to]);
+  }
+  return [...by].map(([from, to]) => ({ from, to })).sort((a, b) => b.to.length - a.to.length || (a.from < b.from ? -1 : 1));
+}
+export const stuckLine = (report: Report, { from, to }: { from: string; to: string[] }) =>
+  tr`Almost no message gets through from ${areaName(from, report.areas)} to ${new Intl.ListFormat(locale(), { type: "conjunction" }).format(to.map((c) => areaName(c, report.areas)))}.`;
+
+/** The outages the Incidents page lists for a province ("" for the country): the followed ones under way and those ended in
+ *  7 days; null when the report lists only the main ones. */
+export function weekOutages(report: Report, area: string) {
+  const s = report.incidents;
+  if (!s || s.counts.listed < s.counts.open + s.counts.closed_7d) return null;
+  return s.items.filter((i) => (i.end !== null || isFollowed(nodeOf(i.pk) as Repeater | undefined)) && (!area || inArea(i, area, report.areas))).length;
+}
+
 /** The pages to share (meshinsight/pages.py), in the page's language. */
 export const sharePage = (pk: string) => ({ fr: "/relais/", nl: "/repeater/", en: "/relay/" })[language()] + pk;
 export const statusPage = () => ({ fr: "/statut", nl: "/toestand", en: "/status" })[language()];
 
-/** How many are out, and how many of them are news. */
+/** The important repeaters that are down (summary.py: important_out): what a verdict says before anything good. */
+export function importantOut(report: Report) {
+  const named = new Set((report.summary?.problems ?? []).filter((p) => p.kind === "repeaters_down").flatMap((p) => p.nodes ?? []));
+  return byImportance(outOf(report.nodes).filter((n) => named.has(n.pk)));
+}
+/** The level as the pages say it: "partly" when all is well but for important repeaters that are down (summary.py: verdict). */
+export const verdict = (report: Report) => (report.summary?.level === "ok" && importantOut(report).length ? "partly" : report.summary?.level ?? "warn");
+export const VERDICTS: Record<string, [() => string, Status]> = {
+  ok: [() => tr("The network is working well"), "up"],
+  partly: [() => tr("The network is working, except in places"), "uncertain"],
+  warn: [() => tr("The network is working, with some problems"), "uncertain"],
+  bad: [() => tr("The network is badly disrupted"), "down"],
+};
+/** The most serious problem in a sentence, "" when no important repeater is down. */
+export const worstLine = (report: Report) => {
+  const n = importantOut(report).length;
+  return !n ? "" : n === 1 ? tr("One important repeater is down.") : tr`${n} important repeaters are down.`;
+};
+
+/** How many are down, and how many of them the model is not sure of. */
 export function outLine(report: Report) {
-  const out = outOf(report.nodes), fresh = out.filter((n) => report.meta.generated - fell(n) < 86400).length;
-  return !out.length ? tr("None is out.") : out.length === 1 ? tr("One is out.")
-    : fresh ? tr`${out.length} are out, ${fresh} of them for less than a day.` : tr`${out.length} are out.`;
+  const out = outOf(report.nodes), likely = out.filter((n) => n.status !== "down").length;
+  return !out.length ? tr("None is down.") : out.length === 1 ? tr("One is down.")
+    : likely === 1 ? tr`${out.length} are down, one of them likely.` : likely ? tr`${out.length} are down, ${likely} of them likely.` : tr`${out.length} are down.`;
 }
 
-/** Why the light has its colour, beyond the count of repeaters: one sentence each. */
+/** What the light rests on, after the worst (worstLine): one sentence each. */
 export function sentence(report: Report) {
   const s = report.summary;
   if (!s) return "";

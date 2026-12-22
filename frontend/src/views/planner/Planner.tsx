@@ -12,7 +12,6 @@ import { regionEdge } from "@/lib/engines/minimap";
 import { esc, tipRow } from "@/lib/engines/shared";
 import { useRoute } from "@/app/route";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
-import { StatusMark } from "@/design/StatusMark";
 import { DataTable } from "@/design/DataTable";
 import { useMiniMap, type MiniFeature } from "@/design/MiniMap";
 import { Button } from "@/design/ui/button";
@@ -113,6 +112,13 @@ function SiteCard({ pick, P, name }: { pick: Chosen; P: Plan; name?: string }) {
   );
 }
 
+const Dot = ({ ring, hollow }: { ring?: boolean; hollow?: boolean }) => (
+  <svg aria-hidden width={14} height={14} viewBox="0 0 14 14" className="shrink-0">
+    {ring && <circle cx={7} cy={7} r={5.5} fill="none" stroke="var(--ink)" strokeWidth={1.3} />}
+    <circle cx={7} cy={7} r={hollow ? 3.4 : 2.4} fill={hollow ? "var(--page)" : "var(--ink)"} stroke={hollow ? "var(--ink)" : "none"} strokeWidth={1.4} />
+  </svg>
+);
+
 function PlannerBody({ report, P }: { report: Report; P: Plan }) {
   const { params, setParams, openNode } = useRoute();
   const A = P.assumptions, gr = P.grid, reg = report.meta.region as { lat: number; lon: number; radius_km: number };
@@ -121,7 +127,7 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
   const pos = useMemo(() => new Map(C.nodes.map((n) => [n.pk, [n.lat, n.lon] as [number, number]])), [C]);
   const objectives = OBJECTIVES.filter((k) => k !== "province" || P.provinces?.length);
   const objective = (objectives as string[]).includes(params.obj) ? params.obj as Objective : objectives[0];
-  const [pick, setPick] = useState<Chosen | null>(() => pickOf(P, objective, 0));
+  const [pick, setPick] = useState<Chosen | null>(() => pickOf(P, objective, objective === "province" ? Math.max(0, P.provinces!.findIndex((x) => x.area === params.site)) : 0));   // ?site=: a province's own
   const configured = String(A.new_node_offset_db);
   const offsets = OFFSETS.some(([v]) => v === configured) ? OFFSETS : [...OFFSETS, [configured, () => tr`Configured site (${fmtS(A.new_node_offset_db)} dB)`] as [string, () => string]];
   const [offset, setOffset] = useState(configured);
@@ -161,10 +167,12 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
       ? [{ type: "line", path: [pos.get(u)!, pos.get(v)!], color: "--ink-2", width: 1, opacity: 0.15, dash }] : [];
     map.set("links", [...live.flatMap(([u, v]) => line(u, v)), ...(P.evidence_edges || []).flatMap(([u, v]) => line(u, v, [2, 4]))]);
     const { main, exposed } = C.base;
+    // ink, not the colours of a state: these repeaters all work, only how they hold together differs
+    map.set("rings", C.nodes.filter((n) => n.region && main.has(n.pk) && exposed.has(n.pk)).map((n): MiniFeature => ({ type: "point", lat: n.lat, lon: n.lon, radius: 5.5, color: "--ink", weight: 1.3, fillOpacity: 0 })));
     map.set("nodes", C.nodes.map((n): MiniFeature => {
       const state = !n.region ? null : !main.has(n.pk) ? tr("outside the main mesh") : exposed.has(n.pk) ? tr("hangs on one repeater") : tr("well connected");
       return { type: "point", lat: n.lat, lon: n.lon, id: n.pk,
-        ...(n.region ? { status: !main.has(n.pk) ? "down" : exposed.has(n.pk) ? "uncertain" : "up" } : { radius: 3, color: "--surface", weight: 1, fillOpacity: 0.6, fill: "--ink-2" }),
+        ...(!n.region ? { radius: 1.8, weight: 0, fillOpacity: 0.45, fill: "--ink-2" } : main.has(n.pk) ? { radius: 2.4, color: "--page", weight: 0.8, fill: "--ink" } : { radius: 3.4, color: "--ink", weight: 1.4, fill: "--page" }),
         tip: `<b>${esc(nameOf(n.pk))}</b>${tipRow(tr("Transmit effect"), fmtS(n.tx, 1) + " dB")}${tipRow(tr("Receive effect"), fmtS(n.rx, 1) + " dB")}${state ? tipRow(tr("State"), esc(state)) : ""}` };
     }));
     map.fit();
@@ -174,16 +182,16 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
     if (!pick) { map.set("pick", []); return; }
     const s = pick.s;
     map.set("pick", pick.kind === "observer"
-      ? pick.s.repeaters.filter((pk) => pos.has(pk)).map((pk): MiniFeature => ({ type: "line", path: [[s.lat, s.lon], pos.get(pk)!], color: "--s3", width: 2, dash: [2.5, 2] }))
+      ? pick.s.repeaters.filter((pk) => pos.has(pk)).map((pk): MiniFeature => ({ type: "line", path: [[s.lat, s.lon], pos.get(pk)!], color: "--ink", width: 2, dash: [2.5, 2] }))
       : [...(pick.s.links || []).filter(([pk]) => pos.has(pk)).map(([pk, p]): MiniFeature => {
         const w = 1 + 2.5 * p;
-        return { type: "line", path: [[s.lat, s.lon], pos.get(pk)!], color: "--s1", width: w, opacity: 0.85, dash: [5 / w, 4 / w] };
-      }), { type: "point", lat: s.lat, lon: s.lon, radius: 9, color: "--s1", weight: 2.5, fillOpacity: 0 }]);
+        return { type: "line", path: [[s.lat, s.lon], pos.get(pk)!], color: "--ink", width: w, opacity: 0.85, dash: [5 / w, 4 / w] };
+      }), { type: "point", lat: s.lat, lon: s.lon, radius: 13, color: "--ink", weight: 2, fill: "--sun", fillOpacity: 1 }]);
   }, [map, pick, pos]);
   useEffect(() => {
     if (!map) return;
     map.set("sites", listOf(P, objective).map((s, i): MiniFeature => ({ type: "point", lat: s.lat, lon: s.lon, id: `site:${i}`, tip: esc(titleOf(objective, i)),
-      pin: { text: String(i + 1), color: objective === "observer" ? "--s3" : objective === "greedy" ? "--s2" : "--s1", square: objective === "observer" } })));
+      pin: { text: String(i + 1), color: "--ink", square: objective === "observer" } })));
   }, [map, P, objective]);
 
   const cov = P.coverage, nR = (P as unknown as { region_alive: string[] }).region_alive.length, ppl = P.unit === "people";
@@ -217,9 +225,7 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
       ]} />
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <Section title={tr("Where a new repeater or observer would help most")}>
-          <Cap>{tr("Green wash: chance that a handheld at street level reaches the main mesh today. Dot colours:")} <StatusMark status="up" decorative /> {tr("well connected,")}{" "}
-            <StatusMark status="uncertain" decorative /> {tr("hangs on a single repeater,")} <StatusMark status="down" decorative /> {tr("outside the main mesh. Numbered pins: the sites ranked for the chosen objective.")}{" "}
-            <b>{tr("Click anywhere on the map")}</b> {tr("to test a repeater there.")}</Cap>
+          <Cap><b>{tr("Click anywhere on the map")}</b> {tr("to test a repeater there.")}</Cap>
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {objectives.map((key) => <Button key={key} size="sm" aria-pressed={objective === key} onClick={() => choose(key)}
               className="aria-pressed:bg-ink aria-pressed:text-page max-sm:h-11">{OBJECTIVE_NAME[key]()}</Button>)}
@@ -236,6 +242,12 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
             </div>
           )}
           {box}
+          <ul aria-label={tr("Map key")} className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-ink-2">
+            {[[<b key="p" className="grid size-4 place-items-center rounded-full bg-ink text-2xs leading-none text-page">1</b>, tr("Proposed site, by rank")],
+              [<Dot key="a" />, tr("Well connected")], [<Dot key="b" ring />, tr("Hangs on one repeater")], [<Dot key="c" hollow />, tr("Outside the main mesh")],
+              ...(layers.coverage ? [[<span key="d" className="atlas-key-coverage w-8" aria-hidden><i /><i /><i /></span>, tr("A handheld in the street likely reaches the mesh")]] : [])]
+              .map(([mark, label], i) => <li key={i} className="flex items-center gap-1.5">{mark}{label}</li>)}
+          </ul>
           <form className="mt-2 flex flex-wrap items-end gap-3 text-xs" onSubmit={(e) => {
             e.preventDefault();
             const f = e.currentTarget.elements as unknown as { lat: HTMLInputElement; lon: HTMLInputElement };

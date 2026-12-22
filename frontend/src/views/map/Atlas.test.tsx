@@ -77,8 +77,8 @@ test("during a replay the key shows the states of that hour", () => {
   const node = (pk: string, status: string) => ({ pk, status, region: "be", lat: 50.8, lon: 4.3 });
   const report = { meta: { generated: 0, window_h: 24, region: {} }, nodes: [node("a", "up"), node("b", "up"), node("c", "up")], edges: [], observers: [] } as unknown as Report;
   render(<AtlasLegend report={report} state={{ view: "map", mode: "simple", params: {} }} ripples={false} codes={{ a: "D", b: "d" }} />);
-  expect(screen.getByRole("img", { name: "Down" })).toBeInTheDocument();
-  expect(screen.queryByRole("img", { name: "Up" })).toBeNull();
+  expect(screen.getAllByText("Down").length).toBeGreaterThan(0);
+  expect(screen.queryByText("Up")).toBeNull();
 });
 
 test("a view can call the engine as it mounts, after the engine has turned to it", async () => {

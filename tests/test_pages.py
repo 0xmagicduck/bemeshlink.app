@@ -242,7 +242,7 @@ class TestPages(PagesCase):
         down = {n["pk"] for n in rep["nodes"] if n["region"] and n["status"] in ("down", "likely-down")}
         self.assertTrue(down)
         self.assertEqual({n["pk"] for n in followed_out(rep)}, down)
-        self.assertNotIn("None is out.", _home_sentence(rep, lambda text: text, "en"))
+        self.assertNotIn("None is down.", _home_sentence(rep, lambda text: text, "en"))
         self.write(rep)
         self.assertEqual(self.get("/status").count("<li>"), len(down))
 

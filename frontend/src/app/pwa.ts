@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { createPwa } from "@/lib/logic/pwa.js";
 import { language, tr } from "@/lib/i18n";
 import { nameOf, nodeOf } from "@/lib/report";
-import { relayStory, type Repeater } from "@/lib/relays";
+import { relayStory, statusAt, type Repeater } from "@/lib/relays";
 import { SHELL } from "@/lib/page";
 import { notify } from "./notice";
 
@@ -15,7 +15,7 @@ let pwa: Pwa | null = null;
 export function startPwa(): Pwa {
   return pwa ??= createPwa({
     tr, notice: notify, nameOf, nodes: () => ({ get: nodeOf }), relayStory: (n: Repeater) => relayStory(n),
-    brand: SHELL.brand, lang: language(),
+    isOut: (pk: string) => ["down", "likely-down"].includes(statusAt(pk) ?? ""), brand: SHELL.brand, lang: language(),
   });
 }
 

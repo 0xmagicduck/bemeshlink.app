@@ -27,12 +27,12 @@ test.each(["en", "fr"] as Lang[])("the state and the figures read as the server 
   show(fullReport());
   expect(screen.getByTestId("home-state").textContent).toBe(paint.__HOME_STATE__);
   expect(figures()).toEqual([paint.__HOME_UP__, paint.__HOME_IN_SERVICE__, paint.__HOME_COVERAGE__, paint.__HOME_TRAFFIC__]);
-  expect(screen.getByTestId("home-sentence").textContent).toBe(paint.__HOME_SENTENCE__);
-  const outages = screen.getByRole("list", { name: lang === "fr" ? "Derniers à s’être tus" : "Latest to go silent" });
+  expect(screen.getByTestId("home-sentence").textContent).toBe(paint.__HOME_SENTENCE__.replace(/<[^>]+>/g, ""));
+  const outages = screen.getByRole("list", { name: lang === "fr" ? "Les pannes qui comptent le plus" : "The outages that matter most" });
   expect(within(outages).getAllByRole("button").map((b) => `<li>${/Gent Noord|Leuven Oost/.exec(b.textContent!)![0]}</li>`).join("")).toBe(paint.__HOME_FINDINGS__);
 });
 
-test("the latest outages come with their place, and a name opens the record", async () => {
+test("the outages come with their place, and a name opens the record", async () => {
   show(fullReport());
   const row = screen.getByRole("button", { name: /Gent Noord/ });
   expect(row).toHaveTextContent("East Flanders");
@@ -43,22 +43,22 @@ test("the latest outages come with their place, and a name opens the record", as
 test("only followed repeaters count as out, and each province with outages leads to them", () => {
   show(fullReport());
   for (const name of ["Rarely Heard", "Abroad", "Gone"]) expect(screen.queryByText(name)).toBeNull();
-  expect(screen.getByRole("link", { name: "East Flanders 1 out" })).toHaveAttribute("href", "#incidents?area=be-vov");
+  expect(screen.getByRole("link", { name: "East Flanders 1 down" })).toHaveAttribute("href", "#incidents?area=be-vov");
 });
 
 test("with no outage the home says so and lists nothing", () => {
   const report = fullReport();
   for (const n of report.nodes) n.outage_start = null;
   show(report);
-  expect(screen.getByTestId("home-sentence")).toHaveTextContent("None is out.");
-  expect(screen.queryByText("Latest to go silent")).toBeNull();
+  expect(screen.getByTestId("home-sentence")).toHaveTextContent("None is down.");
+  expect(screen.queryByText("The outages that matter most")).toBeNull();
 });
 
 test("a report without summary, areas or coverage still renders, with empty figures", () => {
   show(strippedReport());
   expect(screen.getByTestId("home-state").textContent).toBe("No summary in this report.");
   expect(figures()).toEqual(["—", "—", "—", "—"]);
-  expect(screen.queryByText("Latest to go silent")).toBeNull();
+  expect(screen.queryByText("The outages that matter most")).toBeNull();
 });
 
 // was test_home_map_links_have_localized_labels_and_routes (the map's own name: lib/engines/atlas.test.ts)

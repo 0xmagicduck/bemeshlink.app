@@ -17,6 +17,8 @@ import { Segmented } from "@/design/ui/toggle-group";
 type Stage = "plan" | "relief";
 type Reach = { point: [number, number]; p: number; label: string; best: { p: number; lat: number; lon: number }[] } | null;
 
+export type AreaFill = { /** 1 to 4 on the score's earths, 0 when nobody measured. */ step: number; name: string; text: string; at: [number, number]; from: boolean };
+
 export interface AtlasHandle {
   ready: Promise<void>;
   show(state: { view: string; mode: string; params: Record<string, string> }): void;
@@ -27,6 +29,8 @@ export interface AtlasHandle {
   highlight(pks: Iterable<string> | null, opts?: { fit?: boolean }): void;
   /** A repeater with what its failure cuts off (report.resilience.impact); null lets go. */
   cut(pk: string | null): void;
+  /** The provinces as one figure over the map; null lets go. */
+  areas(fills: Record<string, AreaFill> | null): void;
   /** Replays an hour: pk → the letter of history.json ("U", "Q", "L", "D", "I", "R"; "l", "d" for an outage already over a day old); null is now. Another view starts from the present. */
   at(codes: Record<string, string> | null): void;
   hover(pk: string | null): void;
@@ -59,6 +63,8 @@ interface AtlasApi {
   projectNode(pk: string): { x: number; y: number } | null;
   /** Called with the point clicked on an empty part of the map view. */
   onPoint: { current: ((lat: number, lon: number) => void) | null };
+  /** Called with the province clicked while areas() fills them. */
+  onArea: { current: ((code: string) => void) | null };
 }
 
 const AtlasContext = createContext<AtlasApi | null>(null);
@@ -84,6 +90,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   const engine = useRef<AtlasHandle | null>(null);
   const relief = useRef<ReliefHandle | null>(null);
   const onPoint = useRef<((lat: number, lon: number) => void) | null>(null);
+  const onArea = useRef<((code: string) => void) | null>(null);
   const live = useRef({ openNode, paused });
   live.current = { openNode, paused };
 
@@ -93,7 +100,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
     if (!available || !ground.current) return;
     const atlas = createAtlas(ground.current, {
       report: REPORT, paused: live.current.paused, onNode: (pk: string) => live.current.openNode(pk),
-      onPoint: (lat: number, lon: number) => onPoint.current?.(lat, lon), onNear: setNear, onAt: setCodes, onError: () => setFailed(true),
+      onPoint: (lat: number, lon: number) => onPoint.current?.(lat, lon), onNear: setNear, onAt: setCodes, onArea: (code: string) => onArea.current?.(code), onError: () => setFailed(true),
     }) as AtlasHandle;
     engine.current = atlas;
     return () => { atlas.destroy(); engine.current = null; setCodes(null); };
@@ -135,7 +142,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   const setPaused = useCallback((on: boolean) => { store("mi-motion", on ? "paused" : "on"); setPausedState(on); }, []);
 
   const api = useMemo<AtlasApi>(() => ({
-    stage, setStage, canRelief, paused, setPaused, onPoint,
+    stage, setStage, canRelief, paused, setPaused, onPoint, onArea,
     limits: reliefShown ? limits : { closer: true, farther: true },
     closer: () => (reliefShown ? relief.current && setLimits(relief.current.zoom(0.3)) : engine.current?.zoomIn()),
     farther: () => (reliefShown ? relief.current && setLimits(relief.current.zoom(-0.3)) : engine.current?.zoomOut()),

@@ -15,9 +15,10 @@ import { resetPwa } from "./pwa";
 const HAR = "093fb12259441f640b643151a61b30cb2a56d7d9f6261822689ea94a19c1a766";
 const report = () => structuredClone(data) as unknown as Report;
 
-function page() {
+function page(state: Partial<Report["nodes"][number]> = {}) {
   history.replaceState(null, "", `#node=${HAR}`);
   const r = report();
+  Object.assign(r.nodes.find((n) => n.pk === HAR)!, state);
   indexReport(r);
   return render(<RouteProvider><Shell shell={SHELL}><NodeSheet report={r} /></Shell></RouteProvider>);
 }
@@ -44,6 +45,14 @@ test("without a service worker the sheet offers no watch", () => {
   page();
   expect(screen.getByRole("dialog", { name: "BE-HAR-Rijksweg" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Alert me if it goes down" })).toBeNull();
+});
+
+test("a repeater already down is watched for its return", async () => {
+  browserWithAlerts();
+  page({ status: "down", outage_start: 1 });
+  await userEvent.click(screen.getByRole("button", { name: "Alert me when it is back" }));
+  expect(await screen.findByRole("button", { name: "You will be told when it is back" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("You will be notified when BE-HAR-Rijksweg is back, then if it goes down again.")).toBeInTheDocument();
 });
 
 test("watching a repeater asks for notifications, follows it and lists it in My alerts", async () => {

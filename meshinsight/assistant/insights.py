@@ -18,6 +18,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import LANGS, api_key, client as make_client, models, settings
+from ..summary import important_out, verdict
 from .service import Meter
 from .store import BudgetReached, Paused, Store
 from .tools import Tools, clean, counts, outages, part
@@ -64,7 +65,7 @@ def facts(snapshot):
 
     def add(**fact):
         out.append((f"E{len(out) + 1}", fact))
-    add(topic="state", level=s.get("level"), **counts(report), score_of_the_day=part(report.get("score") or {}, "now"),
+    add(topic="state", level=s.get("level"), verdict_on_the_site=verdict(report), important_repeaters_down=len(important_out(report)), **counts(report), score_of_the_day=part(report.get("score") or {}, "now"),
         score_of_the_construction=part(report.get("score") or {}, "build"),
         up_pct=round(100 * s["repeaters_followed_up"] / s["repeaters_followed"], 1) if s.get("repeaters_followed") else None)
     for name, period in (("score against a day before", "24h"), ("score against a week before", "7d")):
@@ -105,7 +106,7 @@ def signature(report):
     repeaters that are down, and the score by steps of five points."""
     s = report.get("summary") or {}
     critical = [p for p in s.get("problems") or () if p.get("severity") == "critical"]
-    return json.dumps([s.get("level"), sorted(p.get("kind") or "" for p in critical),
+    return json.dumps([verdict(report), sorted(p.get("kind") or "" for p in critical),
                        sorted({pk[:8] for p in critical for pk in p.get("nodes") or ()}),
                        round(((report.get("score") or {}).get("value") or 0) / 5)])
 

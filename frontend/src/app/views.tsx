@@ -31,7 +31,7 @@ type View = { label: () => string; icon: LucideIcon };
 export const VIEWS: Record<ViewId, View> = {
   overview: { label: () => tr("Overview"), icon: House },
   incidents: { label: () => tr("Incidents"), icon: CircleAlert },
-  regions: { label: () => tr("Regions"), icon: LayoutGrid },
+  regions: { label: () => tr("Provinces"), icon: LayoutGrid },
   map: { label: () => tr("Map & topology"), icon: MapIcon },
   repeaters: { label: () => tr("Repeaters"), icon: RadioTower },
   join: { label: () => tr("Join"), icon: UserPlus },
@@ -51,7 +51,7 @@ export const VIEWS: Record<ViewId, View> = {
 // Simple mode: plain destinations, some under a shorter name
 export const SIMPLE_NAV: { view: ViewId; label: () => string }[] = [
   { view: "overview", label: () => tr("Home") }, { view: "incidents", label: () => tr("Incidents") }, { view: "map", label: () => tr("Map") },
-  { view: "repeaters", label: () => tr("Repeaters") }, { view: "regions", label: () => tr("Regions") }, { view: "heard", label: () => tr("Am I heard?") },
+  { view: "repeaters", label: () => tr("Repeaters") }, { view: "regions", label: () => tr("Provinces") }, { view: "heard", label: () => tr("Am I heard?") },
   { view: "ask", label: () => tr`Ask ${MERLE}` }, { view: "join", label: () => tr("Join") }, { view: "wardrive", label: () => tr("Measure") },
   { view: "help", label: () => tr("Help") },
 ];

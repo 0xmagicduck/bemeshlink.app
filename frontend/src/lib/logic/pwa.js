@@ -260,7 +260,7 @@ export function createPwa(app) {
     saveSettings({ watch: [...(getSettings().watch || []), pk] });
     // a repeater that is already down counts as seen: only the next outage notifies
     if (!remote) await checkAlerts(true).catch(() => {});
-    app.notice(tr`You will be notified if ${app.nameOf(pk)} goes down.`);
+    app.notice(app.isOut?.(pk) ? tr`You will be notified when ${app.nameOf(pk)} is back, then if it goes down again.` : tr`You will be notified if ${app.nameOf(pk)} goes down.`);
     syncWatch();
   };
   // "My alerts" shows each watched repeater's latest state: the poll's when it answers

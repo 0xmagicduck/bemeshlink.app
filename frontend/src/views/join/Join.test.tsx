@@ -30,7 +30,7 @@ test("the region's radio preset, the naming habit and the share of 2-byte path h
   const writeText = vi.fn(() => Promise.resolve());
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   show(simpleReport());
-  expect(screen.getAllByRole("heading", { level: 2 }).slice(0, 3).map((h) => h.textContent)).toEqual(["Get a radio", "Set it up", "Check that you are heard"]);
+  expect(screen.getAllByRole("heading", { level: 2 }).slice(0, 4).map((h) => h.textContent)).toEqual(["What is MeshCore?", "Get a radio", "Set it up", "Check that you are heard"]);
   const preset = screen.getByRole("heading", { name: "Set it up" }).closest("li")!;
   expect(within(preset).getAllByRole("definition").map((d) => d.textContent)).toEqual(["869.618 MHz", "62.5 kHz", "SF8", "CR8"]);
   expect(preset).toHaveTextContent("Measured on 97% of the receptions in the window.");

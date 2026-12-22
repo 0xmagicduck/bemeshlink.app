@@ -28,14 +28,14 @@ export function Chips({ label, children }: { label: string; children: ReactNode 
   return <div role="group" aria-label={label} className="flex flex-wrap gap-2 max-sm:gap-1.5">{children}</div>;
 }
 
-/** A choice switched on or off; off, it is struck through and its mark fades, so the state is not colour alone. */
+/** One choice of a row: the one in use is bold, on a filled ground with an ink edge. */
 export function FilterChip({ on, onToggle, mark, count, children }: { on: boolean; onToggle(): void; mark?: ReactNode; count?: number; children: ReactNode }) {
   return (
     <button type="button" aria-pressed={on} onClick={onToggle}
-      className="group inline-flex min-h-8 items-center gap-1.5 rounded border border-axis bg-surface px-2.5 text-sm hover:bg-surface-2 max-sm:min-h-10 aria-[pressed=false]:border-[var(--rule-2)] aria-[pressed=false]:bg-transparent aria-[pressed=false]:text-ink-2 aria-[pressed=false]:line-through">
-      {mark && <span className="inline-flex group-aria-[pressed=false]:opacity-45">{mark}</span>}
+      className="inline-flex min-h-8 items-center gap-1.5 rounded border border-axis bg-surface px-2.5 text-sm hover:bg-surface-2 max-sm:min-h-10 aria-pressed:border-ink aria-pressed:bg-surface-2 aria-pressed:font-semibold">
+      {mark}
       <span>{children}</span>
-      {count !== undefined && <data value={count} className="text-xs text-ink-2 tabular-nums">{fmt(count, 0)}</data>}
+      {count !== undefined && <data value={count} className="text-xs font-normal text-ink-2 tabular-nums">{fmt(count, 0)}</data>}
     </button>
   );
 }

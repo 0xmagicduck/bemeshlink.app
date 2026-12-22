@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { parseHash, hashFor, RouteProvider, useRoute } from "./route";
 
@@ -65,4 +66,21 @@ test("a repeater opens over the current view and closes back to it", () => {
 
 test("a malformed escape in a shared link still lands on its view", () => {
   expect(parseHash("#map?x=50%")).toMatchObject({ view: "map" });
+});
+
+test("a link of the page opens another view at its top; Back keeps the browser's place", () => {
+  history.replaceState(null, "", "#overview");
+  const top = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  renderHook(() => useRoute(), { wrapper: RouteProvider });
+  const go = (hash: string) => act(() => { history.replaceState(null, "", hash); dispatchEvent(new HashChangeEvent("hashchange")); });
+  const a = Object.assign(document.createElement("a"), { href: "#join" });
+  a.onclick = (e) => e.preventDefault();
+  document.body.append(a);
+  a.click();
+  go("#join");
+  expect(top).toHaveBeenCalledTimes(1);
+  go("#overview");
+  expect(top).toHaveBeenCalledTimes(1);
+  a.remove();
+  top.mockRestore();
 });

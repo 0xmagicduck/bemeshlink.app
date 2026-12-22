@@ -198,6 +198,26 @@ def silent_from(n, now):
     return start if start is not None else now - (n.get("gap_h") or 0) * 3600
 
 
+def _important_out(pks, nodes):
+    """Those of ``pks`` every page counts as down: followed, and the outage declared."""
+    by = {n["pk"]: n for n in nodes}
+    return [by[pk] for pk in pks if pk in by and by[pk].get("region") and by[pk].get("status") != "retired"
+            and by[pk].get("measurable") is not False and declared(by[pk])]
+
+
+def important_out(report):
+    """The important repeaters that are down, most important first: what the verdict must say before anything good."""
+    problems = (report.get("summary") or {}).get("problems") or ()
+    return _important_out([pk for p in problems if p.get("kind") == "repeaters_down" for pk in p.get("nodes") or ()], report.get("nodes") or ())
+
+
+def verdict(report):
+    """The level as the pages say it: "partly" when all is well but for important repeaters that are down
+    (frontend/src/lib/outages.ts: verdict)."""
+    lvl = (report.get("summary") or {}).get("level")
+    return "partly" if lvl == "ok" and important_out(report) else lvl
+
+
 def annotate(insights):
     """Add audience, simple_title(_fr, _nl) and action(_fr, _nl) to every finding (in place)."""
     for i in insights:
@@ -254,10 +274,10 @@ def _of_fr(name: str) -> str:
 
 def _sentences(region, region_fr, lvl, up, total, down, rare, flow_ratio, stale_h):
     lead = {"ok": f"The {region} mesh is working well", "warn": f"The {region} mesh is working, with some problems",
-            "bad": f"The {region} mesh is badly disrupted"}[lvl]
+            "partly": f"The {region} mesh is working, except in places", "bad": f"The {region} mesh is badly disrupted"}[lvl]
     of = _of_fr(region_fr)
     lead_fr = {"ok": f"Le réseau {of} fonctionne bien", "warn": f"Le réseau {of} fonctionne, avec quelques problèmes",
-               "bad": f"Le réseau {of} est fortement perturbé"}[lvl]
+               "partly": f"Le réseau {of} fonctionne, sauf par endroits", "bad": f"Le réseau {of} est fortement perturbé"}[lvl]
     if not total:
         en, fr = f"{lead}: no repeater in the region is in service.", f"{lead_fr} : aucun répéteur de la région n’est en service."
     else:
@@ -334,13 +354,15 @@ def build(report):
     key = [n for n in followed if (n.get("importance") or 0) >= weights[(len(weights) - 1) * 3 // 4]]
     important_down = sum(n["status"] in FAILING for n in key) > KEY_DOWN * len(key)
     lvl, reasons = level(followed_up / len(followed) if followed else 0.0, len(in_service), flow, now, stale_h, important_down, dropped)
-    sentence, sentence_fr = _sentences(region, region_fr, lvl, followed_up, len(followed), followed_down, rare, flow, stale_h)
+    worst = next((i.get("nodes", []) for i in insights if i["kind"] == "repeaters_down"), [])
+    told = "partly" if lvl == "ok" and _important_out(worst, report["nodes"]) else lvl
+    sentence, sentence_fr = _sentences(region, region_fr, told, followed_up, len(followed), followed_down, rare, flow, stale_h)
     # reaching the main mesh (coverage.py); the planner's best single link if that is missing
     cov = report.get("coverage") if (report.get("coverage") or {}).get("ok") else (report.get("planner") or {}).get("coverage") or {}
     area = cov.get("inside") or cov
     problems = [{k: i.get(k) for k in ("kind", "severity", "simple_title", "simple_title_fr", "simple_title_nl",
                                      "action", "action_fr", "action_nl")}
-                | {"nodes": i.get("nodes", [])[:8]}
+                | {"nodes": i.get("nodes", []) if i["kind"] == "repeaters_down" else i.get("nodes", [])[:8]}      # its length is the count shown
                 for i in insights if i.get("audience") == "simple" and i["severity"] in ("critical", "warning")][:MAX_PROBLEMS]
     return {
         "level": lvl, "reasons": reasons, "sentence": sentence, "sentence_fr": sentence_fr,

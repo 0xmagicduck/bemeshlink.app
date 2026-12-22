@@ -6,7 +6,7 @@ import { tr } from "@/lib/i18n";
 import { scoreBand } from "@/design/Score";
 
 export type Pillar = {
-  key: string; name: string; weight: number; value: number | null; ci?: [number, number] | null; detail: string; detail_fr?: string;
+  key: string; name: string; weight: number; value: number | null; ci?: [number, number] | null; detail: string; detail_fr?: string; /** A fact behind the value, always shown. */ note?: string;
   n_eff?: number; history_share?: number | null; measured_share?: number | null;
 };
 
@@ -27,7 +27,7 @@ function Row({ p, share }: { p: Pillar; share: number }) {
         <span className="grid text-sm font-semibold">
           {tr(p.name)}
           <small className="text-xs font-normal text-ink-2">
-            {tr`${fmt(share, share < 1 ? 2 : 1)}% weight`}{p.ci ? tr` · range ${fmt(p.ci[0], 0)}–${fmt(p.ci[1], 0)}` : ""}
+            {tr`${fmt(share, share < 1 ? 2 : 1)}% weight`}{p.ci ? tr` · range ${fmt(p.ci[0], 0)}–${fmt(p.ci[1], 0)}` : ""}{p.note && <span className="block text-ink">{p.note}</span>}
           </small>
         </span>
         {/* one ink on one track: the length and the figure carry the value, a green bar at 20 would lie */}

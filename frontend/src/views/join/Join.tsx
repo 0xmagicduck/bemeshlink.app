@@ -1,10 +1,11 @@
 // How to join the mesh, from what the analysis measured: the radio profile the region's receptions
 // use, how its repeaters are named, which prefixes are free and how far 2-byte path hashes have spread.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { REPORT } from "@/lib/page";
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import type { Report } from "@/lib/report";
+import { useRoute } from "@/app/route";
 import { Term } from "@/design/Term";
 import { Button } from "@/design/ui/button";
 import { Section, ViewPage } from "@/design/ViewPage";
@@ -27,6 +28,8 @@ function CopyButton({ text, label, failed }: { text: string; label: string; fail
 const link = "underline decoration-ink/30 underline-offset-2 hover:decoration-ink";
 
 export function Join({ report = REPORT }: { report?: Report }) {
+  const { params } = useRoute();
+  useEffect(() => { if (params.part === "repeater") document.getElementById("bemesh-settings")?.scrollIntoView?.(); }, [params.part]);
   const R = report.meta.radio as Radio | undefined;
   const P: Preset | null = R ? R.preset || { mhz: null, bw_khz: R.bw_khz, sf: R.sf, cr: R.cr, cr_share: null } : null;
   const freq = P?.mhz ? `${fmt(P.mhz, 3)} MHz` : "—";
@@ -49,6 +52,11 @@ export function Join({ report = REPORT }: { report?: Report }) {
 
   return (
     <ViewPage title={tr("Join")} lede={tr("Three steps, from the box to your first message.")}>
+      <section aria-labelledby="what-is" className="max-w-[70ch]">
+        <h2 id="what-is" className="type-title mb-2 text-lg">{tr("What is MeshCore?")}</h2>
+        <p className="text-base text-pretty">{tr("MeshCore lets people write to each other by radio, without internet, a phone plan or a mobile mast. A small radio paired with your phone sends the message; repeaters on roofs pass it on, from one to the next, until it arrives.")}</p>
+        <p className="mt-2 text-sm text-ink-2">{tr("It is free, needs no licence, and works because volunteers put up the repeaters. It carries short texts, not calls, photos or the web.")}</p>
+      </section>
       <ol className="grid gap-8">
         {step(1, tr("Get a radio"), <>
           <dl className="grid gap-3 text-sm sm:grid-cols-2 sm:gap-6">
@@ -105,7 +113,7 @@ export function Join({ report = REPORT }: { report?: Report }) {
         </p>
       </Section>
 
-      <Section title={tr("#BEmesh repeater settings")}>
+      <Section id="bemesh-settings" title={tr("#BEmesh repeater settings")}>
         <p className="max-w-[80ch] text-sm text-ink-2">{tr("The settings the Belgian community agreed on in 2026 (#BEmesh, NodeNet.be, Radio-Actief). Type them in the repeater’s command line, then reboot it. Firmware 1.16 or later.")}</p>
         <pre className="my-3 overflow-x-auto rounded bg-surface-2 px-3 py-2 text-xs leading-relaxed select-all font-mono">{CLI}</pre>
         <CopyButton text={CLI} label={tr("Copy the commands")} failed={tr("Select the commands above to copy them")} />

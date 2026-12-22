@@ -5,10 +5,12 @@ import { reachAt, reachContext } from "@/lib/logic/models.js";
 import { fmt, fmtS, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { nameOf, type Report } from "@/lib/report";
+import { areaName } from "@/lib/relays";
+import { cities } from "@/lib/engines/atlas.js";
 import { useRoute } from "@/app/route";
 import { Button } from "@/design/ui/button";
 import { cn } from "@/design/cn";
-import { useSections } from "@/lib/page";
+import { HAS_SUPPORT, useSections } from "@/lib/page";
 import { SectionsNote } from "@/design/SectionsNote";
 import { Note } from "@/design/States";
 import { useAtlas } from "./Atlas";
@@ -30,7 +32,7 @@ const adviceText = (k: string) => ({
   street_likely: tr("A handheld radio should usually work here. Indoors or behind tall buildings, move to a window."),
   window: tr("In the street it is uncertain. At a window or on a balcony facing the repeaters below, it should work."),
   roof: tr("A handheld is unlikely to connect here. An antenna on the roof or at a high window should reach the mesh."),
-  repeater: tr("Even with a roof antenna the mesh is out of reach here. A repeater nearby would help: the Planner shows the best sites."),
+  repeater: tr("Even with a roof antenna the mesh is out of reach here. A repeater nearby would help."),
 } as Record<string, string>)[k] || "";
 export const verdict = (p: number) => (p >= 0.8 ? tr("Very likely") : p >= 0.5 ? tr("Likely") : p >= 0.2 ? tr("Possible, not reliable") : tr("Unlikely"));
 
@@ -101,6 +103,10 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
   const region = report.meta.region as { outline?: [number, number][][]; radius_km?: number };
   const r = shown?.r;
   const outside = shown && r && (region.outline ? !inOutline(region.outline, ...shown.point) : r.km > (region.radius_km || 0) + 3);
+  // the province of the point, when one more repeater there would join the mesh (planner.py)
+  const site = shown && (report as { planner?: { provinces?: { area: string }[] } }).planner?.provinces?.find((p) => {
+    const o = (report.areas?.[p.area] as { outline?: [number, number][][] } | undefined)?.outline; return o && inOutline(o, ...shown.point); })?.area;
+  const go = (i: string) => { const c = cities()[Number(i)]; if (!i || !c) return; setMessage(""); atlas?.atlas()?.center(c.lat, c.lon, 11); check(c.lat, c.lon); };
   return (
     <section aria-labelledby="reach-title">
       <h2 id="reach-title" className="type-title text-lg">{tr("Can I connect here?")}</h2>
@@ -109,6 +115,13 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <Button ref={locate} variant="solid" size="touch" disabled={!model} onClick={useMyPosition}>{tr("Use my position")}</Button>
+        <label className="grid gap-1 text-xs font-semibold text-ink-2">
+          {tr("Or a town")}
+          <select value="" disabled={!model} onChange={(e) => go(e.target.value)} className="h-11 rounded border border-ink/80 bg-surface px-2 text-sm font-normal text-ink">
+            <option value="">{tr("Choose…")}</option>
+            {cities().map((c, i) => <option key={c.name} value={i}>{c.name}</option>)}
+          </select>
+        </label>
         <label className="grid gap-1 text-xs font-semibold text-ink-2">
           {tr("Device")}
           <select value={device} disabled={!model} onChange={(e) => pick(e.target.value)}
@@ -130,7 +143,10 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
               </div>
             </div>
             <span aria-hidden className="block h-1.5 bg-[var(--rule)]"><span className="block h-full bg-[var(--green)]" style={{ width: `${Math.round(100 * r.p)}%` }} /></span>
-            <p>{adviceText(r.advice)}{r.advice === "repeater" && <> <a className="underline" href="#planner">{tr("Open the Planner")}</a></>}</p>
+            <p>{adviceText(r.advice)}</p>
+            {r.advice === "repeater" && <p>{site ? <a className="underline" href={`#planner?site=${site}`}>{tr`See the best site for a repeater in ${areaName(site, report.areas)}`}</a>
+              : <>{tr("No site studied near this point would join the mesh with one repeater: it takes several, or a very high spot.")}{" "}
+                <a className="underline" href="#join?part=repeater">{tr("How to install a repeater")}</a>{HAS_SUPPORT && <> · <a className="underline" href="#support">{tr("Write to a person")}</a></>}</>}</p>}
             {r.clutter && model && (
               <p className="text-xs text-ink-2">
                 {tr`Around this point, buildings and trees cover ${pct(r.clutter.cover)} of the ground, ${fmt(r.clutter.height, 0)} m tall on average: ${fmtS(r.offsetDb[device], 0)} dB for this device against a rooftop node (${fmtS(model.devices[device].db, 0)} dB in a typical place).`}
@@ -165,6 +181,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
       <details className="mt-4 text-xs text-ink-2">
         <summary className="cursor-pointer py-1 max-lg:py-3">{tr("How it is estimated")}</summary>
         <p className="mt-1">{tr("Estimated from the radio model fitted on the region’s packets, terrain at 1 km resolution and, around Brussels, LiDAR buildings and trees every 200 m; single buildings in the path are not modelled.")}{" "}
+          {tr("Where nobody has measured yet, the figure for the street tends to be too low: a real test may do better.")}{" "}
           <a className="underline" href="#method">{tr("How it works")}</a></p>
       </details>
     </section>

@@ -3,11 +3,12 @@
 import { tr } from "./i18n";
 import type { Status } from "./report";
 
-export type TermId = "repeater" | "followed" | "companion" | "observer" | "hop" | "flood" | "advert" | "path_hash" | "snr" | "coverage"
+export type TermId = "meshcore" | "repeater" | "followed" | "companion" | "observer" | "hop" | "flood" | "advert" | "path_hash" | "snr" | "coverage"
   | "p_alive" | "main_mesh" | "spof" | "airtime";
 
 /** Each term: [name, definition]. */
 export const glossary = (): Record<TermId, [string, string]> => ({
+  meshcore: ["MeshCore", tr("The radio system this site watches: short messages from one small radio to another, passed on by repeaters, without internet or a mobile network. The mesh is the radios and repeaters that use it here.")],
   repeater: [tr("Repeater"), tr("A fixed radio, usually on a roof, that passes messages on. The more repeaters hear each other, the further messages travel.")],
   followed: [tr("Followed repeater"), tr("A repeater heard often enough for an outage to show within a day. The figures of this site count these; the others are heard too rarely to judge.")],
   companion: [tr("Companion"), tr("The radio you carry, paired with the MeshCore app on your phone. It sends and receives your messages but does not relay other people’s.")],

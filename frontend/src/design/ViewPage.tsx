@@ -9,7 +9,7 @@ import { StatusMark } from "./StatusMark";
 export function ViewPage({ title, answer, lede, actions, children }: { title: ReactNode; answer?: ReactNode; lede?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   const id = useId();
   return (
-    <article aria-labelledby={id} className="mx-auto w-full max-w-[90rem] px-4 py-5 sm:px-5 sm:py-6 lg:px-8 lg:py-8 expert:py-5 lg:mb-[var(--bubble,0px)]">
+    <article aria-labelledby={id} className="mx-auto w-full max-w-[90rem] px-4 py-5 sm:px-5 sm:py-6 lg:px-8 lg:py-8 expert:py-5 lg:pr-[max(2rem,calc(var(--bubble,0px)+1.25rem))]">
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-ink pb-4 expert:pb-3 max-sm:pb-3">
         <div className="min-w-0 flex-1">
           <h1 id={id} className="type-place text-xl">{title}</h1>

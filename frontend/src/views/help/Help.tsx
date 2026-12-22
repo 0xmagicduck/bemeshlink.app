@@ -40,7 +40,7 @@ export function Help() {
         <Section title={tr("1. Is the network well?")}>
           <ul className="border-t border-ink text-sm">
             {go("#overview", tr("Home"), tr("The answer in one line, and what needs attention."))}
-            {go("#incidents", tr("Incidents"), tr("What is out of service, since when, and what came back."))}
+            {go("#incidents", tr("Incidents"), tr("What is down, since when, and what came back."))}
             {go("#map", tr("Map"), tr("Where it gets stuck, and where a radio reaches the mesh."))}
           </ul>
         </Section>

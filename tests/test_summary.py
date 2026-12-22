@@ -20,6 +20,15 @@ class TestLevel(unittest.TestCase):
     def test_healthy_network_is_ok(self):
         self.assertEqual(SUM.level(0.95, 60, 1.0, 80, 0.2, False), ("ok", []))
 
+    def test_an_important_outage_is_said_before_anything_good(self):
+        node = {"pk": "a", "region": True, "status": "down", "measurable": True, "outage_start": 1.0}
+        report = {"summary": {"level": "ok", "problems": [{"kind": "repeaters_down", "nodes": ["a"]}]}, "nodes": [node]}
+        self.assertEqual(SUM.verdict(report), "partly")
+        node["outage_start"] = None      # silent, not declared: not an outage yet
+        self.assertEqual(SUM.verdict(report), "ok")
+        node["outage_start"], report["summary"]["level"] = 1.0, "bad"
+        self.assertEqual(SUM.verdict(report), "bad")
+
     def test_warning_rules(self):
         for args, reason in [((0.8, 60, 1.0, 80, 0.2, False), "some_down"),
                              ((0.95, 60, 1.0, 80, 0.2, True), "important_down"),

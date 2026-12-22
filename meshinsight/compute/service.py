@@ -11,6 +11,7 @@ import re
 from urllib.parse import urlsplit
 
 from .. import database
+from ..render import theme_css
 from ..s3 import S3, S3Error
 from . import grid, tasks
 from .store import (CREDENTIAL, JOB_ID, PRIVATE_CATEGORIES, QueueError, Store, private_kernel,
@@ -31,7 +32,9 @@ ADMIN_ASSETS = {
     ADMIN + "/app.js": ("compute-admin.js", "text/javascript"),
     ADMIN + "/style.css": ("compute-admin.css", "text/css"),
     ADMIN + "/support.js": ("support-admin.js", "text/javascript"),
-    ADMIN + "/geologica.woff2": ("vendor/geologica.woff2", "font/woff2"),
+    ADMIN + "/theme.css": ("theme.css", "text/css"),
+    ADMIN + "/theme.js": ("theme.js", "text/javascript"),
+    ADMIN + "/archivo.woff2": ("vendor/archivo.woff2", "font/woff2"),
 }
 WORKER_OPERATIONS = {"claim", "heartbeat", "result", "fail", "enroll"}
 # `curl -fsSL https://bemeshlink.app/worker-install | sh` installs and enrolls a worker.
@@ -157,7 +160,8 @@ class Service:
             if path in ADMIN_ASSETS:
                 file, content_type = ADMIN_ASSETS[path]
                 charset = "" if content_type.startswith("font/") else "; charset=utf-8"
-                handler._send(200, (WEB / file).read_bytes(), content_type + charset, head, headers=HEADERS)
+                content = theme_css(font=False).encode() if file == "theme.css" else (WEB / file).read_bytes()     # its face is a file here
+                handler._send(200, content, content_type + charset, head, headers=HEADERS)
                 return
         # No invitations: workers enroll themselves (POST /api/compute/v1/enroll); the owner
         # keeps the kill switches (community flag, pauses) and per-worker suspend/revoke.

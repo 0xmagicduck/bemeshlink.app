@@ -6,7 +6,7 @@ import { setLanguage } from "../i18n";
 import { simpleReport } from "@/test/fixtures";
 
 const make = (opts: { onError?: () => void; onAt?: (codes: unknown) => void; report?: ReturnType<typeof simpleReport> } = {}) =>
-  createAtlas(document.createElement("div"), { report: simpleReport(), onNode: undefined, onPoint: undefined, onNear: undefined, onAt: undefined, onError: undefined, ...opts });
+  createAtlas(document.createElement("div"), { report: simpleReport(), onNode: undefined, onPoint: undefined, onNear: undefined, onAt: undefined, onArea: undefined, onError: undefined, ...opts });
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let fail = false, hold = false, queued: (() => void)[] | null = null, last: Record<string, unknown> & { options: Record<string, unknown>; loaded?: () => void };
 
@@ -105,7 +105,9 @@ test("replaying an hour redraws the repeaters as they were, and highlight rings 
   atlas.at({ [a.pk]: "D", [b.pk]: "d" });
   expect(sent.nodes.features.map((f) => [f.properties.pk, f.properties.status, f.properties.old])).toEqual([[a.pk, "down", 0], [b.pk, "down", 1]]);
   atlas.highlight([a.pk], { fit: false });
-  expect(sent.focus.features.map((f) => f.properties.ring)).toEqual([undefined, "mark"]);
+  expect(last.setLayoutProperty).toHaveBeenLastCalledWith("veil", "visibility", "none");      // alone, with no link known: what stands around it stays readable
+  atlas.highlight([a.pk, b.pk], { fit: false });
+  expect(sent.focus.features.map((f) => f.properties.ring)).toEqual([undefined, "mark", undefined, "mark"]);
   expect(sent.focus.features[0].properties.status).toBe("down");   // as it was that hour, not as it is
   expect(last.setLayoutProperty).toHaveBeenLastCalledWith("veil", "visibility", "visible");
   atlas.at(null);

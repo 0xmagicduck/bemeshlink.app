@@ -65,7 +65,7 @@ test("the map view names itself with a heading, so a link to it gives focus a pl
 
 test("the view opens on the network's state; each question has its address", async () => {
   open("#map");
-  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(/out of service$/);
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(/down$/);
   await userEvent.click(screen.getByRole("radio", { name: "Connect" }));
   expect(location.hash).toBe("#map?reach=1");
   expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Can I connect here?");

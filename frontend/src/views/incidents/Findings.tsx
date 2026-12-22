@@ -1,7 +1,8 @@
 // « What needs attention »: the summary's problems, critical first, each unfolding its advice and the
 // repeaters it names (a click opens the repeater's record).
 import { local, tr } from "@/lib/i18n";
-import { nameOf, nodeOf, type Problem } from "@/lib/report";
+import { nameOf, type Problem } from "@/lib/report";
+import { statusAt } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { Accordion, AccordionItem } from "@/design/ui/accordion";
 import { StatusMark } from "@/design/StatusMark";
@@ -29,7 +30,7 @@ export function Findings({ problems }: { problems: Problem[] }) {
                     <li key={pk}>
                       <button type="button" onClick={() => openNode(pk)}
                         className="flex min-h-8 items-center gap-1.5 rounded px-1.5 text-sm underline decoration-ink/30 underline-offset-2 hover:bg-surface-2 hover:decoration-ink">
-                        <StatusMark status={nodeOf(pk)?.status || "idle"} size={11} />{nameOf(pk)}
+                        <StatusMark status={statusAt(pk) || "idle"} size={11} />{nameOf(pk)}
                       </button>
                     </li>
                   ))}

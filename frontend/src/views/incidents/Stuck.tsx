@@ -4,8 +4,8 @@ import { useState } from "react";
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { checkText } from "@/lib/outages";
-import { nameOf, nodeOf, type Report } from "@/lib/report";
-import { areaName } from "@/lib/relays";
+import { nameOf, type Report } from "@/lib/report";
+import { areaName, statusAt } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { List, ListRow, Tag } from "@/design/List";
 import { Empty } from "@/design/States";
@@ -38,7 +38,7 @@ export function Stuck({ report, replay }: { report: Report; replay: Replay }) {
         {busy.length ? <>
           <List label={tr("Repeaters short of air time")}>
             {busy.map((x) => (
-              <ListRow key={x.pk} mark={<StatusMark status={nodeOf(x.pk)?.status} size={14} />} onOpen={() => openNode(x.pk)} trailing={<span className="inline-block min-w-24">{tr`at least ${pct(x.duty_24h, 1)}`}</span>}
+              <ListRow key={x.pk} mark={<StatusMark status={statusAt(x.pk)} size={14} />} onOpen={() => openNode(x.pk)} trailing={<span className="inline-block min-w-24">{tr`at least ${pct(x.duty_24h, 1)}`}</span>}
                 title={<>{nameOf(x.pk)} {x.single && <Tag>{tr("holds others alone")}</Tag>}</>}
                 meta={<><Meter share={x.duty_24h / b.legal_duty} />{expert && tr`last hour ${pct(x.duty_1h, 1)} · ${pct(x.share, 1)} of all relays`}</>} />
             ))}
@@ -53,7 +53,7 @@ export function Stuck({ report, replay }: { report: Report; replay: Replay }) {
           <Accordion type="single" collapsible value={open} onValueChange={setOpen} className="border-t border-ink">
             {single.map((x) => (
               <AccordionItem key={x.pk} value={x.pk} head={
-                <span className="flex items-start gap-3 text-sm"><span className="mt-[3px] flex w-4 shrink-0 justify-center"><StatusMark status={nodeOf(x.pk)?.status} size={14} /></span>
+                <span className="flex items-start gap-3 text-sm"><span className="mt-[3px] flex w-4 shrink-0 justify-center"><StatusMark status={statusAt(x.pk)} size={14} /></span>
                   <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{nameOf(x.pk)}</span><span>{x.n_cut === 1 ? tr("1 behind it") : tr`${x.n_cut} behind it`}</span></span>}>
                 <div className="pl-7"><Named pks={x.cut} /><p className="mt-2 text-sm">{tr("A repeater nearby, or a better antenna on a neighbour, would add a second path.")}</p>
                   <Button size="sm" className="mt-3 max-lg:h-11" onClick={() => openNode(x.pk)}>{tr("Open its record")}</Button></div>

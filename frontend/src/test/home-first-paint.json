@@ -2,7 +2,7 @@
   "en": {
     "__HOME_LEVEL__": "warn",
     "__HOME_STATE__": "The network is working, with some problems",
-    "__HOME_SENTENCE__": "1,190 of 1,240 followed repeaters are up. 2 are out, 1 of them for less than a day. 48 are uncertain. Relayed traffic is at 52% of its usual level.",
+    "__HOME_SENTENCE__": "<b>2 important repeaters are down.</b> <span class=\"max-lg:hidden\">1,190 of 1,240 followed repeaters are up. 2 are down, one of them likely. 48 are uncertain. Relayed traffic is at 52% of its usual level.</span>",
     "__HOME_UP__": "1,190",
     "__HOME_IN_SERVICE__": "1,240",
     "__HOME_COVERAGE__": "68%",
@@ -12,7 +12,7 @@
   "fr": {
     "__HOME_LEVEL__": "warn",
     "__HOME_STATE__": "Le réseau fonctionne, avec quelques problèmes",
-    "__HOME_SENTENCE__": "1 190 répéteurs suivis sur 1 240 sont en service. 2 sont en panne, dont 1 depuis moins d’un jour. 48 sont incertains. Le trafic relayé est à 52 % de son niveau habituel.",
+    "__HOME_SENTENCE__": "<b>2 répéteurs importants sont en panne.</b> <span class=\"max-lg:hidden\">1 190 répéteurs suivis sur 1 240 sont en service. 2 sont en panne, dont une probable. 48 sont incertains. Le trafic relayé est à 52 % de son niveau habituel.</span>",
     "__HOME_UP__": "1 190",
     "__HOME_IN_SERVICE__": "1 240",
     "__HOME_COVERAGE__": "68 %",

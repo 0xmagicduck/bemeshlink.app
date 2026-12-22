@@ -52,6 +52,9 @@ export function layerDefault(key, { view, mode, params = {} }) {
 /** Whether a layer shows: the map view follows the address first. @type {typeof layerDefault} */
 export const layerOn = (key, state) => (state.view === "map" && state.params?.[key] ? state.params[key] === "1" : layerDefault(key, state));
 
+/** The towns of the country view, by name: places to check without a pointer. @returns {{name: string, lat: number, lon: number}[]} */
+export const cities = () => { const lang = { fr: 0, nl: 1 }[locale().slice(0, 2)] ?? 2; return CITIES.map((c) => ({ name: c[lang], lat: c[3], lon: c[4] })); };
+
 export function webglAvailable() {
   try {
     const c = document.createElement("canvas");
@@ -200,7 +203,7 @@ function padding(container, point = false) {
 export function palette() {
   const c = (name) => cssv(name);
   return { land: c("--surface"), sun: c("--sun"), paper: c("--paper"), paper2: c("--paper-2"), ink: c("--ink"), ink2: c("--ink-2"), ink3: c("--ink-3"), rule: c("--rule"),
-    rule2: c("--rule-2"), green: c("--green"), brown: c("--brown"), blue: c("--blue"), water: c("--water") };
+    rule2: c("--rule-2"), green: c("--green"), brown: c("--brown"), blue: c("--blue"), water: c("--water"), score: [1, 2, 3, 4].map((i) => c(`--score-${i}`)) };
 }
 // the status symbols, drawn once per theme at twice the pixel density ("down-old": an outage of more than a day)
 export function statusImage(name) {
@@ -224,6 +227,16 @@ function fadeCanvas(paper) {
   }
   x.putImageData(img, 0, 0);
   return cv;
+}
+// the hatch of what nobody measured, as the pages draw it
+function hatchImage() {
+  const size = 16, cv = document.createElement("canvas");
+  cv.width = cv.height = size;
+  const x = cv.getContext("2d");
+  x.fillStyle = cssv("--surface"); x.fillRect(0, 0, size, size);
+  x.strokeStyle = cssv("--rule-2"); x.lineWidth = 1.5;
+  for (const d of [-size, 0, size]) { x.beginPath(); x.moveTo(d, size); x.lineTo(d + size, 0); x.stroke(); }
+  return { width: size, height: size, data: x.getImageData(0, 0, size, size).data };
 }
 function outsideImage() {
   const size = 32, cv = document.createElement("canvas");
@@ -311,7 +324,7 @@ function atlasStyle(C, D, data, cov, base) {
   const style = basemapStyle(C, base), { sources, layers } = style;
   Object.assign(sources, { nodes: geo(data.nodes), outside: geo(data.outside), links: geo(data.links), observers: geo(data.observers),
     measured: geo(data.measured), areas: geo(data.areas), border: geo(data.border), land: geo(data.land), abroad: geo(data.abroad), beyond: geo(data.beyond),
-    focus: geo(empty), focuslinks: geo(empty), reach: geo(empty),
+    choro: geo(empty), focus: geo(empty), focuslinks: geo(empty), reach: geo(empty),
     veil: geo({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } }) });
   const vector = base === "vector";
   if (vector) {
@@ -355,9 +368,14 @@ function atlasStyle(C, D, data, cov, base) {
     { id: "nodes", type: "symbol", source: "nodes", layout: { ...icon,
       "icon-size": byZoom(6, ["match", ["get", "status"], "uncertain", 0.44, 0.62], 9, ["match", ["get", "status"], "uncertain", 0.72, 0.92], 13, 1.2) } },
   );
+  // the provinces as one figure, over everything else (areas()): a step of the score's earths each, hatched when not measured
+  layers.push(
+    { id: "choro", type: "fill", source: "choro", filter: [">", ["get", "step"], 0], layout: { "fill-sort-key": ["get", "z"] }, paint: { "fill-color": ["match", ["get", "step"], 1, C.score[0], 2, C.score[1], 3, C.score[2], C.score[3]] } },
+    { id: "choro-none", type: "fill", source: "choro", filter: ["==", ["get", "step"], 0], paint: { "fill-pattern": "hatch" } },
+    { id: "choro-line", type: "line", source: "choro", layout: { "line-join": "round", "line-sort-key": ["get", "from"] }, paint: { "line-color": ["case", ["==", ["get", "from"], 1], C.ink, C.paper], "line-width": ["case", ["==", ["get", "from"], 1], 3.5, 1.5] } },
+  );
   if (vector) {
-    const lang = { fr: 0, nl: 1 }[locale().slice(0, 2)] ?? 2;
-    sources.cities = geo({ type: "FeatureCollection", features: CITIES.map((c, i) => ({ type: "Feature", properties: { name: c[lang], i }, geometry: { type: "Point", coordinates: [c[4], c[3]] } })) });
+    sources.cities = geo({ type: "FeatureCollection", features: cities().map((c, i) => ({ type: "Feature", properties: { name: c.name, i }, geometry: { type: "Point", coordinates: [c.lon, c.lat] } })) });
     layers.push({ id: "cities", type: "symbol", source: "cities", maxzoom: NEAR, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": byZoom(6, 11, NEAR, 14),
       "symbol-sort-key": ["get", "i"], "text-padding": 8 }, paint: { "text-color": C.ink, "text-halo-color": C.land, "text-halo-width": 1.8 } });
   }
@@ -438,11 +456,11 @@ function rippleLayer(points, still, colour) {
 /**
  * Build the atlas in `container`. opts: report, paused, onNode(pk), onPoint(lat, lon) (a click on the
  * empty map in the map view), onNear(near) (the view came close enough for ripples, or left), onAt(codes)
- * (a replay moved or ended: the key counts what the map shows), onError(). Returns the handle the React stage drives.
+ * (a replay moved or ended: the key counts what the map shows), onArea(code) (a click on a province areas() filled), onError(). Returns the handle the React stage drives.
  */
-export function createAtlas(container, { report, paused = false, onNode, onPoint, onNear, onAt, onError }) {
+export function createAtlas(container, { report, paused = false, onNode, onPoint, onNear, onAt, onArea, onError }) {
   const S = { report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
-    focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false, turn: 0, near: false, codes: null, highlight: null, cut: null, inks: null };
+    focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false, turn: 0, near: false, codes: null, highlight: null, cut: null, inks: null, fills: null, labels: [] };
   const host = document.createElement("div");
   host.className = "atlas-map";
   container.appendChild(host);
@@ -450,6 +468,13 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   const credit = document.createElement("div");
   credit.className = "atlas-credit";
   container.appendChild(credit);
+  // the middle of what shows, for whoever checks a point from the keyboard
+  const aim = document.createElement("p");
+  aim.className = "atlas-aim";
+  aim.hidden = true;
+  aim.innerHTML = `<i></i><span>${esc(tr("Arrows move the map, Enter checks the middle."))}</span>`;
+  container.appendChild(aim);
+  const middle = () => { const p = padding(container, true), box = container.getBoundingClientRect(); return [(box.width + p.left - p.right) / 2, (box.height + p.top - p.bottom) / 2]; };
   const motion = reducedMotion();
   const still = () => S.paused || motion.matches || !S.near || !!S.codes;
 
@@ -501,7 +526,26 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       }
     });
     map.getCanvas().addEventListener("mouseleave", () => { hovered = S.over = null; overlay(); tip.hide(); });
+    const canvas = map.getCanvas(), aims = () => S.view === "map" && S.state.params.reach === "1";
+    canvas.addEventListener("focus", () => {
+      if (!aims() || !canvas.matches(":focus-visible")) return;
+      const [x, y] = middle();
+      aim.style.left = `${x}px`; aim.style.top = `${y}px`;
+      aim.hidden = false;
+    });
+    canvas.addEventListener("blur", () => { aim.hidden = true; });
+    canvas.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" || !aims()) return;
+      ev.preventDefault();
+      const at = map.unproject(middle());
+      onPoint?.(at.lat, at.lng);
+    });
     map.on("click", (ev) => {
+      if (S.fills) {
+        const over = map.queryRenderedFeatures(ev.point, { layers: ["choro", "choro-none"] }).sort((a, b) => b.properties.z - a.properties.z)[0];
+        if (over) onArea?.(over.properties.code);
+        return;
+      }
       const box = [[ev.point.x - 6, ev.point.y - 6], [ev.point.x + 6, ev.point.y + 6]];
       const hit = map.queryRenderedFeatures(box, { layers: visible(nodeLayers) })[0];
       if (hit) { tip.hide(); onNode?.(hit.properties.pk); return; }
@@ -514,7 +558,8 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   function images(map) {
     map.on("styleimagemissing", ({ id }) => {
       if (map.hasImage(id)) return;
-      if (id === "outside") map.addImage(id, outsideImage(), { pixelRatio: 2 });
+      if (id === "hatch") map.addImage(id, hatchImage(), { pixelRatio: 2 });
+      else if (id === "outside") map.addImage(id, outsideImage(), { pixelRatio: 2 });
       else if (id.startsWith("st-")) map.addImage(id, statusImage(id.slice(3)), { pixelRatio: 2 });
     });
   }
@@ -582,11 +627,31 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     for (const [id, keep] of Object.entries(NODE_LAYERS)) if (map.getLayer(id)) map.setFilter(id, keep);
     overlay();
   }
+  function choropleth() {
+    const map = S.map, on = !!S.fills;
+    for (const l of S.labels) l.remove();
+    S.labels = [];
+    if (map.getLayer("cities")) map.setLayoutProperty("cities", "visibility", on ? "none" : "visible");
+    // the largest first: Brussels lies over the province around it
+    const span = (rings) => { const la = rings.flat().map((p) => p[0]); return Math.max(...la) - Math.min(...la); };
+    const shapes = Object.entries(S.fills || {}).map(([code, f]) => ({ code, f, rings: S.report.areas?.[code]?.outline || [] })).filter((x) => x.rings.length).sort((a, b) => span(b.rings) - span(a.rings));
+    map.getSource("choro").setData({ type: "FeatureCollection", features: shapes.map(({ code, f, rings }, z) => ({ type: "Feature", properties: { code, z, step: f.step, from: f.from ? 1 : 0 },
+      geometry: { type: "MultiPolygon", coordinates: rings.map((ring) => [ring.map(([la, lo]) => [lo, la])]) } })) });
+    const wide = container.clientWidth >= 640;
+    for (const { f } of shapes) {
+      if (!wide && !f.text) continue;
+      const el = document.createElement("div");
+      el.className = "choro-label";
+      el.innerHTML = (wide ? `<span>${esc(f.name)}</span>` : "") + (f.text ? `<b>${esc(f.text)}</b>` : "");
+      S.labels.push(new window.maplibregl.Marker({ element: el }).setLngLat([f.at[1], f.at[0]]).addTo(map));
+    }
+  }
   // the veil and what stands above it: the opened repeater with its links and neighbours, a repeater with
   // what it would cut off, an incident's repeaters, or the ones a table keeps; and the one under the pointer
   function overlay() {
     const map = S.map;
     if (!map?.getSource("focus")) return;   // the style is still loading: apply() draws this once it is in
+    choropleth();
     const { pos, byPk, neigh, nodes: drawn } = S.data;
     const now = new Map(drawn.features.map((f) => [f.properties.pk, f.properties]));
     const feat = (pk, ring) => {
@@ -599,12 +664,20 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       const near = (neigh.get(S.focus) || []).filter((x) => pos.has(x.pk));
       nodes = [...near.map((x) => feat(x.pk)), feat(S.focus), feat(S.focus, "chosen")];
       links = near.map((x) => line(S.focus, x.pk, x.w));
+      veil = near.length > 0;      // with no link known, the repeaters around it are what there is to read
     } else if (S.cut && pos.has(S.cut)) {
       // what hangs on it: the repeaters its failure isolates, and the links that hold them
       const lost = new Set(S.report.resilience?.impact?.[S.cut] || []);
       nodes = [...lost].flatMap((pk) => [feat(pk), feat(pk, "mark")]).concat(feat(S.cut), feat(S.cut, "chosen"));
       for (const e of S.report.edges || []) if (pos.has(e.a) && pos.has(e.b) && (lost.has(e.a) || lost.has(e.b))) links.push(line(e.a, e.b, e.w, e.bridge || e.a === S.cut || e.b === S.cut));
-    } else if (S.highlight) nodes = [...S.highlight].flatMap((pk) => [feat(pk), feat(pk, "mark")]);
+    } else if (S.highlight) {
+      nodes = [...S.highlight].flatMap((pk) => [feat(pk), feat(pk, "mark")]);
+      // a lone one keeps its neighbours and their links, so that what stands around it can be read
+      const [lone] = S.highlight.size === 1 ? S.highlight : [], near = lone && pos.has(lone) ? (neigh.get(lone) || []).filter((x) => pos.has(x.pk)) : [];
+      nodes.unshift(...near.map((x) => feat(x.pk)));
+      links = near.map((x) => line(lone, x.pk, x.w));
+      veil = !lone || near.length > 0;
+    }
     else if (S.filter) nodes = [...S.filter].map((pk) => feat(pk));
     else veil = false;
     for (const pk of new Set([S.hover, S.over])) if (pk && pk !== S.focus) nodes.push(feat(pk), feat(pk, "mark"));
@@ -621,17 +694,17 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   }
   function toFocus(duration) {
     const at = S.focus && S.data.pos.get(S.focus);
-    if (at) glide(at[0], at[1], 10.5, duration);
+    if (at) glide(at[0], at[1], NEAR + 0.1, duration);
   }
   function fit(animate = true) {
     S.map?.fitBounds(regionBounds(S.report.meta.region), ease({ duration: animate ? 450 : 0 }));
   }
-  /** Frame repeaters: a lone one at a town's scale, a group with room around it. */
+  /** Frame repeaters: a lone one at the scale of a province, to see what is left around it; a group with room around it. */
   function frame(pks) {
     const at = [...pks].map((pk) => S.data?.pos.get(pk)).filter(Boolean);
     if (!S.map || !at.length) return;
     const lon = at.map((p) => p[0]), lat = at.map((p) => p[1]);
-    S.map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], ease({ maxZoom: 10.5, duration: 500 }));
+    S.map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], ease({ maxZoom: at.length > 1 ? 10.5 : NEAR + 0.1, duration: 320 }));
   }
   // a pin at the point and dashed lines to the repeaters most likely to answer
   function drawReach() {
@@ -684,7 +757,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     show(state) {
       S.state = state;
       if (S.view !== state.view && state.view !== "repeaters") {
-        S.filter = S.hover = S.highlight = S.cut = null;
+        S.filter = S.hover = S.highlight = S.cut = S.fills = null;
         if (S.codes) at(null);
       }
       S.view = state.view;
@@ -701,13 +774,15 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       S.focus = pk;
       if (!S.map) return;
       overlay();
-      if (S.view) toFocus(600);
+      if (S.view) toFocus(320);
     },
     filter(pks) { S.filter = pks; overlay(); },
     /** Repeaters singled out (an incident's): ringed over a veiled map; null lets go. fit: bring them in view. */
     highlight(pks, { fit: bring = true } = {}) { S.highlight = pks ? new Set(pks) : null; overlay(); if (pks && bring) ready.then(() => frame(pks)); },
     /** What a repeater holds together: itself, the ones its failure cuts off and their links; null lets go. */
     cut(pk) { S.cut = pk; overlay(); if (pk) ready.then(() => frame([pk, ...(S.report.resilience?.impact?.[pk] || [])])); },
+    /** The provinces as a figure over the map: {code: {step: 0 (hatched) to 4, name, text, at: [lat, lon] of its label, from: the one chosen}}; null lets go. */
+    areas(fills) { S.fills = fills; overlay(); },
     /** Replay: draw every repeater as it was. codes = {pk: "U"|"Q"|"L"|"D"|"I"|"R"}, "l" and "d" for an outage already
      *  more than a day old, a missing pk for one not known then; null comes back to the present. */
     at,
@@ -734,6 +809,8 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       document.removeEventListener("visibilitychange", onVisibility);
       motion.removeEventListener?.("change", rippleLoop);
       S.reachLabel?.remove();
+      for (const l of S.labels) l.remove();
+      aim.remove();
       S.map?.remove();
       S.map = null;
       tip.remove();

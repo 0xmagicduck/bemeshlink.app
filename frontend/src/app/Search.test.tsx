@@ -63,3 +63,19 @@ test("a view opens from the search", async () => {
   await userEvent.keyboard("{Enter}");
   expect(location.hash).toBe("#packets");
 });
+
+test("every word typed counts, in any order, with a space for a dash; a page is found by what people call it", async () => {
+  const r = report();
+  (r.meta.region as { node_page?: boolean }).node_page = true;
+  open(r);
+  await userEvent.keyboard("/");
+  const box = screen.getByRole("combobox", { name: "Search" });
+  await userEvent.type(box, "erase");
+  expect(options()[0]).toMatch(/^My node/);
+  await userEvent.clear(box);
+  await userEvent.type(box, "rpt01 hep");
+  expect(options()[0]).toMatch(/^BE-HEP-SaWoFi-RPT01/);
+  await userEvent.clear(box);
+  await userEvent.type(box, "personal data");
+  expect(options()[0]).toMatch(/^Privacy/);
+});

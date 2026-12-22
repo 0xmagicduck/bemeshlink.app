@@ -10,7 +10,7 @@ function show(hash: string, report: Report = simpleReport()) {
   indexReport(report);
   return render(<RouteProvider><Regions report={report} /></RouteProvider>);
 }
-const detail = () => screen.getByRole("region", { name: "Area detail" });
+const detail = () => screen.getByRole("region", { name: "Province in detail" });
 
 afterEach(() => { delete document.documentElement.dataset.mode; }); afterEach(() => history.replaceState(null, "", "#"));
 
@@ -34,7 +34,7 @@ test("an area with too few followed repeaters is not judged, and its score says 
 
 test("the table: an area picked and an order kept in the address", async () => {
   show("#regions");
-  const table = screen.getByRole("table", { name: "Area by area" });
+  const table = screen.getByRole("table", { name: "Province by province" });
   await userEvent.click(within(table).getByRole("button", { name: /Walloon Brabant/ }));
   expect(location.hash).toBe("#regions?area=be-wbr");
   expect(within(detail()).getByRole("heading", { level: 2 })).toHaveTextContent("Walloon Brabant");
@@ -50,11 +50,11 @@ test("the map selects an area; Expert reads it by score, with its alert", async 
   (r.areas as Record<string, { alert: unknown }>)["be-bru"].alert = { baseline: 80, threshold: 5 };
   show("#regions?area=be-bru", r);
   expect(detail()).toHaveTextContent("Health dropping: usually 80, now below it by more than 5 points.");
-  const map = screen.getByRole("group", { name: "Health by area" });
+  const map = screen.getByRole("group", { name: "Health by province" });
   expect(within(map).getAllByRole("button")).toHaveLength(11);   // the provinces and Brussels: Flanders and Wallonia have no outline of their own
   await userEvent.click(within(map).getByRole("button", { name: "Namur · No score" }));
   expect(location.hash).toBe("#regions?area=be-wna");
-  await userEvent.click(screen.getByRole("radio", { name: "In service" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Outages" }));
   expect(location.hash).toBe("#regions?area=be-wna&by=service");
 });
 
@@ -63,7 +63,7 @@ test("Expert: a score on too few followed repeaters does not colour the map", ()
   const r = simpleReport();
   Object.assign((r.areas as Record<string, object>)["be-wna"], { value: 12 });
   show("#regions", r);
-  expect(within(screen.getByRole("group", { name: "Health by area" })).getByRole("button", { name: "Namur · Too few followed repeaters to judge" })).toBeInTheDocument();
+  expect(within(screen.getByRole("group", { name: "Health by province" })).getByRole("button", { name: "Namur · Too few followed repeaters to judge" })).toBeInTheDocument();
 });
 
 test("a report without areas or score: an explicit note, no map, no throw", () => {
@@ -72,5 +72,5 @@ test("a report without areas or score: an explicit note, no map, no throw", () =
   delete r.score;
   show("#regions", r as unknown as Report);
   expect(screen.getByText("No area below this one.")).toBeInTheDocument();
-  expect(screen.queryByRole("group", { name: "Health by area" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Health by province" })).toBeNull();
 });

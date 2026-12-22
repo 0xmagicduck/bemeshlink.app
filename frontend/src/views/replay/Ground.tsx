@@ -5,8 +5,8 @@ import { cn } from "@/design/cn";
 
 let owner: object | null = null;   // the leaving view fades out after the next one has set the map: it must not undo it
 
-export function Ground({ lead, rest, foot, past, wide, float, className }: {
-  lead: ReactNode; rest?: ReactNode; foot: ReactNode; /** The map shows an hour gone by. */ past: boolean; wide?: boolean; /** On a phone the foot sits on the map, a single button. */ float?: boolean; className?: string;
+export function Ground({ lead, rest, foot, past, wide, float, low, className }: {
+  lead: ReactNode; rest?: ReactNode; foot: ReactNode; /** The map shows an hour gone by. */ past: boolean; wide?: boolean; /** On a phone the foot sits on the map, a single button. */ float?: boolean; /** On a phone the map is lower and the foot comes last. */ low?: boolean; className?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null), base = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -17,7 +17,7 @@ export function Ground({ lead, rest, foot, past, wide, float, className }: {
       root.setProperty("--atlas-foot", desk ? `${base.current.offsetHeight}px` : "0px");
       root.setProperty("--atlas-top", desk ? "0px" : `${head.current.offsetHeight}px`);
       root.setProperty("--atlas-side", desk ? `${panel.current!.offsetWidth + 16}px` : "0px");
-      root.setProperty("--atlas-h", wide ? "max(16rem, 34dvh)" : "max(17rem, 42dvh)");
+      root.setProperty("--atlas-h", low ? "max(16rem, 31dvh)" : wide ? "max(16rem, 34dvh)" : "max(17rem, 42dvh)");
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -38,7 +38,7 @@ export function Ground({ lead, rest, foot, past, wide, float, className }: {
       <div aria-hidden className="relative order-2 h-[var(--atlas-h)] lg:absolute lg:inset-x-0 lg:top-0 lg:bottom-[var(--atlas-foot,0px)] lg:h-auto">
         {past && <i data-past className="absolute inset-0 z-[2] border-4 border-sun outline-1 -outline-offset-5 outline-ink" />}
       </div>
-      <div ref={base} data-atlas-cover={float && innerWidth < 1024 ? undefined : ""} className={cn("pointer-events-auto z-[3] order-3 lg:absolute lg:inset-x-0 lg:bottom-0 lg:border-t lg:border-ink lg:bg-surface lg:px-5 lg:py-3",
+      <div ref={base} data-atlas-cover={float && innerWidth < 1024 ? undefined : ""} className={cn("pointer-events-auto z-[3] lg:absolute lg:inset-x-0 lg:bottom-0 lg:border-t lg:border-ink lg:bg-surface lg:px-5 lg:py-3", low ? "order-5" : "order-3",
         float ? "max-lg:absolute max-lg:top-[calc(var(--atlas-top)+.75rem)] max-lg:left-3" : "relative border-t border-ink bg-surface px-5 py-4")}>{foot}</div>
     </div>
   );

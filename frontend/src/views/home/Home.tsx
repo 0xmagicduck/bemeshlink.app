@@ -1,11 +1,11 @@
-// The Simple home: is the network well, what fell silent, where and since when, over the map; at its foot the
-// week hour by hour and three figures. While an hour of the past is shown, the panel tells that hour instead.
+// The Simple home: is the network well, what is wrong first, where and since when, over the map; at its foot the
+// week hour by hour and three figures. A phone reads the verdict, the week in one row, the map, then the outages. While an hour of the past is shown, the panel tells that hour instead.
 import { m } from "motion/react";
 import { SHELL, FIRST_PAINT, useReport } from "@/lib/page";
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
-import { provinces, sentence, trafficOf } from "@/lib/outages";
-import { areaName, fell, outOf } from "@/lib/relays";
+import { VERDICTS, provinces, sentence, stuckLine, stuckPairs, trafficOf, verdict, worstLine } from "@/lib/outages";
+import { areaName, byImportance, fell, outOf, statusAt } from "@/lib/relays";
 import { nameOf, nodeOf, placeName, type Report } from "@/lib/report";
 import { useRoute } from "@/app/route";
 import { Button } from "@/design/ui/button";
@@ -19,14 +19,9 @@ import { FAILED } from "@/lib/lazy";
 import { AiNote } from "@/views/ask/AiNote";
 import { Ground } from "@/views/replay/Ground";
 import { useReplay, type Replay } from "@/views/replay/useReplay";
-import { Week, hourName, outAt } from "@/views/replay/Week";
+import { Week, WeekLine, hourName, outAt } from "@/views/replay/Week";
 
 const SHOWN = 4;
-const LEVEL = {
-  ok: [() => tr("The network is working well"), "up"],
-  warn: [() => tr("The network is working, with some problems"), "uncertain"],
-  bad: [() => tr("The network is badly disrupted"), "down"],
-} as const;
 const whole = (n: number) => fmt(n, 0);
 const LINK = "inline-flex min-h-11 items-center text-sm font-semibold underline decoration-ink/30 underline-offset-4 hover:decoration-ink lg:min-h-9";
 
@@ -34,12 +29,12 @@ const LINK = "inline-flex min-h-11 items-center text-sm font-semibold underline 
 function Silent({ report, title, rows, now, past }: { report: Report; title: string; rows: { pk: string; since: number; status?: string }[]; now: number; past?: boolean }) {
   const { openNode } = useRoute();
   return (
-    // a short screen keeps the two latest, so that the ways on below them show without scrolling
-    <section className="mt-4 lg:[@media(max-height:820px)]:[&_li:nth-child(n+3)]:hidden">
+    // a phone and a short screen keep the first two, so that the ways on below them show without scrolling
+    <section className="max-lg:[&_li:nth-child(n+3)]:hidden lg:[@media(max-height:820px)]:[&_li:nth-child(n+3)]:hidden">
       <h2 className="mb-1 text-xs font-semibold text-ink-2">{title}</h2>
       <List label={title}>
         {rows.map(({ pk, since, status }) => (
-          <ListRow key={pk} mark={<StatusMark status={status ?? nodeOf(pk)?.status} size={14} />} title={nameOf(pk)} meta={areaName(nodeOf(pk)?.area as string, report.areas) || undefined}
+          <ListRow key={pk} mark={<StatusMark status={status ?? statusAt(pk)} size={14} />} title={nameOf(pk)} meta={areaName(nodeOf(pk)?.area as string, report.areas) || undefined}
             trailing={<><small className="text-xs text-ink-2">{tr("since")}</small> <Since ts={since} now={now} past={past} /></>} onOpen={() => openNode(pk)} />
         ))}
       </List>
@@ -60,7 +55,7 @@ function Places({ report, out }: { report: Report; out: { [key: string]: unknown
           <li key={r.code}>
             <a href={`#incidents?area=${r.code}`} className="flex min-h-11 items-center gap-1.5 rounded border border-[var(--rule-2)] px-2.5 text-sm hover:border-ink hover:bg-surface-2 lg:min-h-7 lg:px-2 lg:text-xs">
               {areaName(r.code, report.areas)}{" "}
-              {r.n > 0 && <b className="tabular-nums">{r.n}{" "}<span className="sr-only">{tr("out")}</span></b>}
+              {r.n > 0 && <b className="tabular-nums">{r.n}{" "}<span className="sr-only">{tr("down")}</span></b>}
               {r.flow !== null && r.flow < 0.6 && <span className="text-xs text-ink-2">{tr`traffic at ${pct(r.flow)}`}</span>}
             </a>
           </li>
@@ -78,24 +73,44 @@ const Verdict = ({ status, level, children }: { status?: string; level?: string;
 );
 
 function Now({ report }: { report: Report }) {
-  const s = report.summary, out = outOf(report.nodes), now = report.meta.generated;
-  const [label, status] = LEVEL[s?.level ?? "warn"] ?? LEVEL.warn;
+  const s = report.summary, level = verdict(report), worst = worstLine(report);
   if (!s) return <Verdict>{tr("No summary in this report.")}</Verdict>;
+  const [label, status] = VERDICTS[level] ?? VERDICTS.warn;
   return (
     <>
-      <Verdict status={status} level={s.level}>{label()}</Verdict>
-      <p data-testid="home-sentence" className="mt-2 text-sm text-pretty">{sentence(report)}</p>
-      {out.length > 0 && (
-        <>
-          <Silent report={report} title={tr("Latest to go silent")} now={now} rows={out.slice(0, SHOWN).map((n) => ({ pk: n.pk, since: fell(n) }))} />
-          <a href="#incidents" className={`${LINK} mt-1`}>{out.length > SHOWN ? tr`See all ${out.length} outages` : tr("Outages in detail")}</a>
-        </>
+      <Verdict status={status} level={level}>{label()}</Verdict>
+      <p data-testid="home-sentence" className="mt-2 text-sm text-pretty">
+        {worst && <><a href="#incidents?key=1" className="font-semibold underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{worst}</a>{" "}</>}
+        <span className={worst ? "max-lg:hidden" : undefined}>{sentence(report)}</span></p>
+    </>
+  );
+}
+
+/** What to look at, and the ways on. */
+function Next({ report }: { report: Report }) {
+  const out = outOf(report.nodes), now = report.meta.generated, fresh = out.filter((n) => now - fell(n) < 86400).length, stuck = stuckPairs(report)[0];
+  return (
+    <div className="grid gap-5">
+      {!!report.summary && out.length > 0 && (
+        <div>
+          <Silent report={report} title={tr("The outages that matter most")} now={now} rows={byImportance(out).slice(0, SHOWN).map((n) => ({ pk: n.pk, since: fell(n) }))} />
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-ink-2"><a href="#incidents" className={`${LINK} text-ink`}>{out.length > SHOWN ? tr`See all ${out.length} outages` : tr("Outages in detail")}</a>
+            {fresh > 0 && tr`${fresh} in the last 24 hours`}</p>
+        </div>
       )}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button asChild variant="solid" className="max-lg:h-11"><a href="#map?reach=1">{tr("Can I connect here?")}</a></Button>
         <Button asChild className="max-lg:h-11"><a href="#heard">{tr("Am I heard?")}</a></Button>
       </div>
-    </>
+      {stuck && (
+        <section>
+          <h2 className="mb-1 text-xs font-semibold text-ink-2">{tr("Where it gets stuck")}</h2>
+          <p className="text-sm text-pretty"><a href={`#incidents?tab=between&area=${stuck.from}`} className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{stuckLine(report, stuck)}</a></p>
+        </section>
+      )}
+      <Places report={report} out={out} />
+      <AiNote generated={now} />
+    </div>
   );
 }
 
@@ -106,11 +121,11 @@ function Then({ report, replay }: { report: Report; replay: Replay }) {
     <>
       <Verdict>{hourName(at)}</Verdict>
       <p className="mt-2 text-sm">{out === null ? tr("Nothing was collected during this hour: the state shown is the last one known.")
-        : tr`${out} of ${w.known[i]} followed repeaters were out.`}{" "}
+        : tr`${out} of ${w.known[i]} followed repeaters were down.`}{" "}
         {replay.past ? tr("The map shows every repeater as it was then.") : (replay.file === FAILED || replay.file === null) && tr("The map still shows the present.")}</p>
       {!replay.past ? replay.file !== FAILED && replay.file !== null && <div className="mt-4"><Loading rows={3}>{tr("Loading the availability record…")}</Loading></div>
-        : fresh.length ? <Silent report={report} title={tr("Went silent in the 24 hours before")} now={at} past
-          rows={fresh.slice(0, SHOWN + 1).map((x) => ({ ...x, status: replay.past!.codes[x.pk]?.toUpperCase() === "D" ? "down" : "likely-down" }))} />
+        : fresh.length ? <div className="mt-4"><Silent report={report} title={tr("Went silent in the 24 hours before")} now={at} past
+          rows={fresh.slice(0, SHOWN + 1).map((x) => ({ ...x, status: replay.past!.codes[x.pk]?.toUpperCase() === "D" ? "down" : "likely-down" }))} /></div>
           : <p className="mt-4 text-sm">{tr("None of them went silent in the 24 hours before.")}</p>}
       <a href={`#incidents?at=${at}`} className={`${LINK} mt-1`}>{tr("Every outage of that hour")}</a>
     </>
@@ -154,16 +169,17 @@ export function Home({ report: given }: { report?: Report }) {
   return (
     // the server painted the same text: only a page without that first paint settles in
     <m.div className="lg:absolute lg:inset-0" {...(FIRST_PAINT ? {} : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: DUR.slow, ease: EASE } })}>
-      <Ground past={past && !!replay.past}
+      <Ground low past={past && !!replay.past}
         lead={
           <section aria-labelledby="home-title">
             <p className="flex items-baseline justify-between gap-3 text-xs text-ink-2"><b className="type-title text-sm text-ink">{SHELL.region || placeName(report.meta.region)}</b>
               <a href="#join" className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{tr("New here? What is MeshCore?")}</a></p>
             {past ? <Then report={report} replay={replay} /> : <Now report={report} />}
+            {!past && <WeekLine report={report} replay={replay} />}
           </section>
         }
-        rest={past ? undefined : <div className="grid gap-5"><Places report={report} out={outOf(report.nodes)} /><AiNote generated={report.meta.generated} /></div>}
-        foot={<Week report={report} replay={replay}><div className={past ? "invisible max-lg:hidden min-[74rem]:col-span-full min-[90rem]:col-span-1" : "contents"}><Figures report={report} /></div></Week>} />
+        rest={past ? undefined : <Next report={report} />}
+        foot={<Week line report={report} replay={replay}><div className={past ? "invisible max-lg:hidden min-[74rem]:col-span-full min-[90rem]:col-span-1" : "contents"}><Figures report={report} /></div></Week>} />
     </m.div>
   );
 }

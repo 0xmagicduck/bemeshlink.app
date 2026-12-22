@@ -45,7 +45,7 @@ export function Incidents({ report: given }: { report?: Report }) {
     <Ground wide float={replay.at === null && !!week} past={!!week && !!replay.past}
       lead={<>
         <h1 className="type-place text-xl">{tr("Incidents")}</h1>
-        <p className="mt-1.5 text-sm text-ink-2">{replay.at !== null && week ? then === null ? tr("Nothing was collected during this hour.") : tr`${then} followed repeaters were out on ${hourName(replay.at)}.` : tr`Followed repeaters: ${outLine(report)}`}</p>
+        <p className="mt-1.5 text-sm text-ink-2">{replay.at !== null && week ? then === null ? tr("Nothing was collected during this hour.") : tr`${then} followed repeaters were down on ${hourName(replay.at)}.` : tr`Followed repeaters: ${outLine(report)}`}</p>
         <Segmented label={tr("Kind of trouble")} value={tab} onChange={(v) => setParams({ tab: v === "outages" ? null : v })} className="mt-4 flex max-w-full *:min-w-0 *:flex-1 *:px-1.5 *:leading-tight"
           options={[{ value: "outages", label: tr("Outages") }, { value: "stuck", label: tr("Where it gets stuck") }, { value: "between", label: tr("Between provinces") }]} />
       </>}

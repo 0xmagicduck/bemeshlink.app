@@ -16,7 +16,8 @@ import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
 import { ScoreSwatch, scoreBand } from "@/design/Score";
 import { AiNote } from "@/views/ask/AiNote";
-import { WhenWhere } from "@/views/traffic/WhenWhere";
+import { VERDICTS, verdict, worstLine } from "@/lib/outages";
+import { WhenWhere, type AreaFlow } from "@/views/traffic/WhenWhere";
 import { Weeks } from "./Weeks";
 
 type Num = number | null | undefined;
@@ -25,49 +26,36 @@ export type Score = { value: Num; prev?: Num; ci: Num[]; method?: string; now?: 
   history?: { ts: number; score: Num; method?: string; pillars?: Record<string, number> }[] };
 type Insight = { severity: "critical" | "warning" | "info" | "good"; title: string; detail: string; title_fr?: string; detail_fr?: string; nodes?: string[] };
 
-import { Pillars, pillarLoss, pillarWeight, type Pillar } from "@/views/regions/Pillars";
+import { Pillars, pillarWeight, type Pillar } from "@/views/regions/Pillars";
 
-function ScoreTile({ score }: { score?: Score }) {
-  const v = score?.value ?? null, state = scoreBand(v);
+/** The one composite: a figure without a verdict, beside the pillars that make it. */
+function Composite({ score }: { score?: Score }) {
+  const v = score?.value ?? null, pillars = score?.pillars || [];
   const dlt = Number.isFinite(v) && Number.isFinite(score?.prev) ? v! - score!.prev! : null;
-  const pillars = score?.pillars || [];
   const measured = pillars.reduce((sum, p) => sum + pillarWeight(p), 0), total = pillars.reduce((sum, p) => sum + p.weight, 0);
-  const ci = score?.ci?.length && score.ci.every(Number.isFinite) ? tr`Approx. 90% range ${fmt(score.ci[0], 1)}–${fmt(score.ci[1], 1)}` : "";
-  const R = 60, C = 2 * Math.PI * R;
+  const said = [score?.ci?.length && score.ci.every(Number.isFinite) && tr`Approx. 90% range ${fmt(score.ci[0], 1)}–${fmt(score.ci[1], 1)}`, dlt !== null && tr`${fmtS(dlt, 1)} vs previous`,
+    v === null ? tr("No measured score in this window.") : tr`${fmt(measured, 1)} of ${total} weight points measured`].filter(Boolean).join(" · ");
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-      <div className="relative grid size-34 place-items-center">
-        <svg viewBox="0 0 136 136" className="absolute inset-0" aria-hidden>
-          <circle cx={68} cy={68} r={R} fill="none" stroke="var(--grid)" strokeWidth={8} />
-          <circle cx={68} cy={68} r={R} fill="none" stroke="var(--ink)" strokeWidth={8} transform="rotate(-90 68 68)"
-            strokeDasharray={`${C * (v ?? 0) / 100} ${C}`} />
-        </svg>
-        <div className="text-center">
-          <div data-testid="score-value" className="type-title text-xl leading-none tabular-nums">{fmt(v, 1)}</div>
-          <div className="text-xs text-ink-2">{tr("out of 100")}</div>
-        </div>
-      </div>
-      <div className="min-w-0 flex-1 text-sm">
-        <p className="flex items-center gap-2 font-semibold"><ScoreSwatch value={v} />{state.label}</p>
-        <p className="mt-1 text-xs text-ink-2">{ci}{dlt !== null && (ci ? " · " : "") + tr`${fmtS(dlt, 1)} vs previous`}</p>
-        <p className="mt-1 text-xs text-ink-2">{v === null ? tr("No measured score in this window.") : tr`${fmt(measured, 1)} of ${total} weight points measured`}</p>
-      </div>
-    </div>
+    <p className="mb-3 text-xs text-ink-2"><span className="text-sm text-ink">{tr("Both together:")} <b data-testid="score-value" className="tabular-nums">{fmt(v, 1)}</b></span> · {said}</p>
   );
 }
 
-/** The two halves of the score: what moves from hour to hour, and what only better placed repeaters change. */
+const BUILT = ["resilience", "rf", "coverage"];
+/** The two halves of the score, equal: what moves from hour to hour, and what only better placed repeaters change. */
 function Halves({ score }: { score?: Score }) {
-  const rows = ([[tr("Today"), tr("Repeaters heard, outages, airtime, traffic"), score?.now], [tr("How it is built"), tr("Spare paths, radio margin, residents covered"), score?.build]] as const)
+  const weak = (built: boolean) => (score?.pillars || []).filter((p) => p.value != null && BUILT.includes(p.key) === built).sort((a, b) => a.value! - b.value!)[0];
+  const rows = ([[tr("Today"), tr("Repeaters heard, outages, airtime, traffic"), score?.now, weak(false)], [tr("How it is built"), tr("Spare paths, radio margin, residents covered"), score?.build, weak(true)]] as const)
     .filter(([, , p]) => p?.value != null);
-  if (!rows.length) return null;
+  if (!rows.length) return score?.value == null ? <ChartEmpty text={tr("No measured score in this window.")} /> : null;
   return (
-    <dl className="mt-5 grid gap-4">
-      {rows.map(([name, what, p]) => (
-        <div key={name} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3">
-          <dt className="text-sm font-semibold">{name}<span className="ml-2 text-xs font-normal text-ink-2">{what}</span></dt>
-          <dd className="type-title text-lg tabular-nums">{fmt(p!.value, 0)}</dd>
-          <dd aria-hidden className="relative col-span-2 h-2 bg-surface-2"><i className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${p!.value}%` }} /></dd>
+    <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+      {rows.map(([name, what, p, low]) => (
+        <div key={name} className="grid content-start gap-1">
+          <dt className="text-sm font-semibold">{name}</dt>
+          <dd className="flex items-baseline gap-2"><span className="type-place text-2xl leading-none tabular-nums">{fmt(p!.value, 0)}</span>
+            <span className="flex items-center gap-1.5 text-sm"><ScoreSwatch value={p!.value} />{scoreBand(p!.value).label}</span></dd>
+          <dd aria-hidden className="relative h-2 bg-surface-2"><i className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${p!.value}%` }} /></dd>
+          <dd className="text-xs text-ink-2">{what}{low && <>. {tr`Weakest: ${tr(low.name)}, ${fmt(low.value, 0)} out of 100.`}</>}</dd>
         </div>
       ))}
     </dl>
@@ -168,28 +156,33 @@ export function Overview({ report = REPORT }: { report?: Report }) {
   const insights = (report.insights || []) as Insight[];
   const counts: Record<string, number> = {};
   report.nodes.filter((n) => n.region).forEach((n) => { const g = groupOf(n as Repeater); counts[g] = (counts[g] || 0) + 1; });
+  // relays at 80% of usual already earn this pillar in full: the figures behind it stand beside it
+  const flow = report.traffic as { flow_ratio?: number | null; areas?: AreaFlow } | undefined;
+  const low = Object.entries(flow?.areas || {}).filter(([, a]) => a.ratio !== null).sort(([, a], [, b]) => a.ratio! - b.ratio!)[0];
   const pillars = (score?.pillars || []).map((p) => ({ ...p,
+    note: p.key !== "flow" || flow?.flow_ratio == null ? undefined : low ? tr`${pct(flow.flow_ratio)} of usual, ${areaName(low[0], report.areas)} ${pct(low[1].ratio)}` : tr`${pct(flow.flow_ratio)} of usual`,
     detail: p.value == null ? tr("Not available for this window.") : local(p, "detail") }));
   const S = (report.summary || {}) as Followed, known = report.nodes.filter((n) => n.region).length;
   const out = outOf(report.nodes), last = out[0], where = last && areaName(last.area, report.areas);
-  const worst = pillars.filter((p) => p.value != null).sort((a, b) => pillarLoss(b) - pillarLoss(a))[0];
+  const [verdictText, state] = VERDICTS[verdict(report)] ?? VERDICTS.warn;
   return (
     <ViewPage title={tr("Overview")} answer={S.repeaters_followed ? <>
-      <b>{tr`${S.repeaters_followed_up} of the ${S.repeaters_followed} followed repeaters are in service.`}</b>
-      {last && <>{" "}<a href={hashFor("incidents")} className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{out.length === 1 ? tr("One is out") : tr`${out.length} are out`}</a>
+      <span className="mb-1 flex items-start gap-2.5"><span className="mt-1.5 flex"><StatusMark status={state} size={18} decorative /></span><b>{verdictText()}. {worstLine(report)}</b></span>
+      {tr`${S.repeaters_followed_up} of the ${S.repeaters_followed} followed repeaters are in service.`}
+      {last && <>{" "}<a href={hashFor("incidents")} className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{out.length === 1 ? tr("One is down") : tr`${out.length} are down`}</a>
         {", "}{tr`the last to go silent being ${last.name + (where ? ` (${where})` : "")} since ${since(fell(last), report.meta.generated)}.`}</>}
-      {worst && worst.value! < 75 && <>{" "}{tr`What holds the score back most: ${tr(worst.name)}, ${fmt(worst.value, 0)} out of 100.`}</>}
     </> : undefined}>
       <AiNote generated={report.meta.generated} className="max-w-[80ch] border-t-0 pt-0" />
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="grid content-start gap-8">
-          <Section title={tr("Network health")}><ScoreTile score={score} /><Halves score={score} /></Section>
+          <Section title={tr("Network health")}><Halves score={score} /></Section>
           <Section title={tr("Repeater status")} aside={tr`All ${known} repeaters known in the region, even those rarely heard.`}>
             <SegBar parts={GROUPS.filter((k) => counts[k]).map((k) => ({ label: groupLabel(k), value: counts[k], ...(k === "rare" ? { color: "var(--idle)" } : { status: k }) }))} />
             <Button size="sm" className="mt-2 max-sm:h-11" onClick={() => navigate("repeaters")}>{tr("View repeaters")}</Button>
           </Section>
         </div>
         <Section title={tr("What drives the score")}>
+          <Composite score={score} />
           {pillars.length ? <Pillars pillars={pillars} label={tr("Health pillars")} /> : <ChartEmpty text={tr("Not available for this window.")} />}
         </Section>
       </div>

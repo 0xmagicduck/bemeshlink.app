@@ -70,7 +70,7 @@ export function BemeshCheck({ check: b }: { check: Bemesh | undefined }) {
       <h3 className="type-title mb-2 text-base">{tr("Its settings")}</h3>
       <p className="mb-3 text-sm text-ink-2">
         {toFix.length ? tr("Its packets show these differences from the Belgian community settings.") : tr("No Belgian community setting to fix among those its packets show.")}{" "}
-        <a href="#join" className="underline">{tr("Recommended settings")}</a>
+        <a href="#join?part=repeater" className="underline">{tr("Recommended settings")}</a>
       </p>
       {toFix.length > 0 && list(toFix)}
       {rest.length > 0 && (

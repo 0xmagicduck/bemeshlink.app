@@ -6,7 +6,7 @@ import { REPORT, useSections } from "@/lib/page";
 import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { nameOf, nodeOf, type Report } from "@/lib/report";
-import { areaName, fell, outOf, tally, tallyText, type Repeater } from "@/lib/relays";
+import { areaName, fell, outOf, tally, tallyText, type Repeater, statusAt } from "@/lib/relays";
 import { hashFor, useRoute } from "@/app/route";
 import { List, ListRow } from "@/design/List";
 import { Empty } from "@/design/States";
@@ -30,10 +30,10 @@ function State({ report }: { report: Report }) {
   const fresh = out.filter((n) => now - fell(n, now) < 86400).length;
   return (
     <section aria-labelledby="map-title">
-      <h2 id="map-title" className={H2}>{!out.length ? tr("No followed repeater is out of service") : out.length === 1 ? tr("One followed repeater is out of service") : tr`${fmt(out.length, 0)} followed repeaters are out of service`}</h2>
+      <h2 id="map-title" className={H2}>{!out.length ? tr("No followed repeater is down") : out.length === 1 ? tr("One followed repeater is down") : tr`${fmt(out.length, 0)} followed repeaters are down`}</h2>
       <p className={SUB}>{tallyText(tally(nodes))}{out.length > 0 && " " + tr`Silent for less than a day: ${fresh}.`}</p>
       {out.length > 0 && (
-        <List label={tr("Out of service, latest first")} className="mt-3">
+        <List label={tr("Down, latest first")} className="mt-3">
           {out.slice(0, LIST).map((n) => (
             <ListRow key={n.pk} mark={<StatusMark status={n.status} size={14} />} title={n.name} meta={areaName(n.area, report.areas)}
               trailing={<><small className="text-xs text-ink-2">{tr("since")}</small> <Since ts={fell(n, now)} now={now} /></>} onOpen={() => openNode(n.pk)} />
@@ -67,7 +67,7 @@ function Weak({ report }: { report: Report }) {
         {impact.length ? (
           <List label={tr("Held by one repeater")} className="mt-3">
             {impact.map(([pk, cut]) => (
-              <ListRow key={pk} mark={<StatusMark status={nodeOf(pk)?.status || "up"} size={14} />} title={nameOf(pk)} current={pk === shown} onOpen={() => show(pk)}
+              <ListRow key={pk} mark={<StatusMark status={statusAt(pk) || "up"} size={14} />} title={nameOf(pk)} current={pk === shown} onOpen={() => show(pk)}
                 meta={pk === shown ? <>{tr`Cut off if it stops: ${cut.slice(0, 10).map(nameOf).join(", ") + (cut.length > 10 ? "…" : "")}`}</> : areaName((nodeOf(pk) as Repeater | undefined)?.area, report.areas) || tr("outside the region")}
                 trailing={<data value={cut.length} title={tr("Nodes it alone connects")}>{cut.length === 1 ? tr("cuts off 1") : tr`cuts off ${fmt(cut.length, 0)}`}</data>} />
             ))}
@@ -81,7 +81,7 @@ function Weak({ report }: { report: Report }) {
           <p className={SUB}>{tr`The law allows ${pct(B.legal_duty)} of the time. Share of the last 24 hours spent transmitting, at least.`}</p>
           {B.busy.length ? (
             <List label={tr("Close to the transmit limit")} className="mt-3">
-              {B.busy.map((b) => <ListRow key={b.pk} mark={<StatusMark status={nodeOf(b.pk)?.status || "up"} size={14} />} title={nameOf(b.pk)} trailing={pct(b.duty_24h, 1)} onOpen={() => openNode(b.pk)} />)}
+              {B.busy.map((b) => <ListRow key={b.pk} mark={<StatusMark status={statusAt(b.pk) || "up"} size={14} />} title={nameOf(b.pk)} trailing={pct(b.duty_24h, 1)} onOpen={() => openNode(b.pk)} />)}
             </List>
           ) : <Empty good title={tr("No repeater comes close to it.")} />}
         </>}

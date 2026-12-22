@@ -51,7 +51,9 @@
     $("#thread-draft").hidden = !data.draft;
 
     const focused = document.activeElement?.dataset?.thread;
-    const rows = data.threads.filter(thread => !filter.value || thread.category === filter.value);
+    // a security report waits above the rest, whatever its date; the others keep the server's order
+    const urgent = thread => thread.category === "security" && thread.state !== "closed";
+    const rows = data.threads.filter(thread => !filter.value || thread.category === filter.value).sort((a, b) => urgent(b) - urgent(a));
     $("#support-queue").replaceChildren(...(rows.length ? rows.map(thread => {
       const button = el("button", {type: "button", class: "open", "data-thread": thread.id, "aria-current": open?.id === thread.id && "true"},
         led(states[thread.state][1]),
@@ -60,7 +62,7 @@
         el("span", {class: "preview", text: thread.preview ?? ""}),
         el("small", {class: "about", text: languages[thread.lang] + ", " + plural(thread.messages, "message", "messages") + (thread.contact ? ", laisse un contact" : "")}));
       button.addEventListener("click", () => select(thread.id));
-      return el("li", {}, button);
+      return el("li", {"data-urgent": urgent(thread) && "true"}, button);
     }) : [el("li", {class: "empty", text: counts.waiting && filter.value ? "Aucune demande sur ce sujet." : "Aucune demande en attente."})]));
     if (focused) $(`#support-queue [data-thread="${focused}"]`)?.focus();
 
@@ -79,6 +81,7 @@
     if (!same && open) written.set(open.id, box.value);
     open = thread;
     $("#support-thread").hidden = false;
+    $("#support").dataset.open = "";      // a phone shows the request in place of the list
     $("#thread-title").replaceChildren(inbox.categories[thread.category] + " ", state(thread.state));
     const {view, relay, relay_name: name, area} = thread.context;
     const facts = [["Reçue", full(thread.created)], ["Langue", languages[thread.lang]], ["Contact", thread.contact || "Aucun"],
@@ -109,6 +112,7 @@
     if (open) written.set(open.id, box.value);
     open = null;
     $("#support-thread").hidden = true;
+    delete $("#support").dataset.open;
   }
 
   async function select(id) {

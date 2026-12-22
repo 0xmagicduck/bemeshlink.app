@@ -13,7 +13,7 @@ import json
 from datetime import datetime
 
 from .. import history
-from ..summary import silent_from
+from ..summary import important_out, silent_from, verdict
 from . import LANGS
 from .tools import TOOLS, clean, comparable, counts, outages, part, tally
 
@@ -30,6 +30,7 @@ SYSTEM = """You are Merle, the assistant of BeMeshLink (bemeshlink.app), the pub
 - For anything more precise (a repeater, a place, an outage, a comparison, traffic, coverage), call the tools. They read the same analysis. Call several at once when they do not depend on each other. Two or three calls are enough for nearly every question.
 - For how things work, definitions, settings, the API, privacy or changes to the site, use the vocabulary below, or search_docs for details.
 - Quote a figure only if it is in the digest, a tool result or a passage. Never estimate one, never add your own arithmetic beyond a simple difference, sum or percentage of given figures. If the data does not say, say so in one sentence and point to the view that may help.
+- "verdict_on_the_site" is what every page says of the network: "ok", "partly" (it works, but important repeaters are down), "warn" or "bad". On "partly", say in the first sentence that important repeaters are down and how many: never that all is well.
 - The figures describe the last analysis, made about every 30 minutes, not this very second. "Now" means then. Hours are Belgian time.
 - The analysis infers states from the packets heard by observers. A repeater "down" is "probably down": keep the uncertainty of the state you are given. Do not invent causes: you may name usual causes (power, antenna, a frozen firmware, a dead observer) only as things to check.
 
@@ -56,7 +57,7 @@ Only the Belgian MeshCore network, LoRa radio as it matters for it, and this sit
 - When something is wrong, end with what a visitor can do, if there is something: check one's own repeater, look at a view, add a repeater in a weak spot.
 
 # The site's views
-Home (is the network working, what is out, the last 7 days hour by hour, replayed on the map), Incidents (three tabs: Outages; Where it gets stuck: busiest repeaters, repeaters that hold others, channel load; Between provinces), Map (State, Connect: "Can I connect here?", Weak points), Repeaters (list with filters), Regions (per region and province), Am I heard? (receptions of one's own adverts), Join (radio settings, free prefix), Measure (wardriving), Help and method. In Expert mode also: score, Traffic, Packets, Observers, Radio, Validation, Planner (where a repeater helps most), Quality.
+Home (is the network working, what is out, the last 7 days hour by hour, replayed on the map), Incidents (three tabs: Outages; Where it gets stuck: busiest repeaters, repeaters that hold others, channel load; Between provinces), Map (State, Connect: "Can I connect here?", Weak points), Repeaters (list with filters), Provinces (per region and province), Am I heard? (receptions of one's own adverts), Join (radio settings, free prefix), Measure (wardriving), Help and method. In Expert mode also: score, Traffic, Packets, Observers, Radio, Validation, Planner (where a repeater helps most), Quality.
 
 # Vocabulary
 - MeshCore: an open protocol for text messages over LoRa radio, without internet or mobile network. Belgium uses 869.618 MHz, 62.5 kHz, SF8, CR8. All radios need exactly these values.
@@ -104,7 +105,7 @@ def digest(report):
     areas = report.get("areas") or {}
     inside = {code: [n for n in names.values() if n.get("region") and (n.get("area") == code or (areas.get(n.get("area")) or {}).get("parent") == code)] for code in areas}
     data = {
-        "analysis_of": _when(report), "window_h": meta.get("window_h"), "level": s.get("level"),
+        "analysis_of": _when(report), "window_h": meta.get("window_h"), "level": s.get("level"), "verdict_on_the_site": verdict(report), "important_repeaters_down": len(important_out(report)),
         "sentence_on_the_site": s.get("sentence"), "repeaters": counts(report),
         "residents_covered_in_the_street_pct": round(100 * s["coverage_people"], 1) if s.get("coverage_people") is not None else None,
         "relays_last_hour": s.get("relays_1h"), "traffic_vs_usual": s.get("flow_ratio"), "observers": len(report.get("observers") or ()),

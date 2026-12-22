@@ -21,9 +21,8 @@ afterEach(() => {
 
 test("the score, its pillars and the key figures read as the legacy overview on the production report", async () => {
   show(modelsReport());
-  const health = screen.getByRole("region", { name: "Network health" });
+  const health = screen.getByRole("region", { name: "What drives the score" });      // the blend stands beside its pillars, without a verdict
   expect(within(health).getByTestId("score-value")).toHaveTextContent("63.8");
-  expect(health).toHaveTextContent("Degraded");
   expect(health).toHaveTextContent("Approx. 90% range 62.9–64.8 · −0.9 vs previous");
   expect(health).toHaveTextContent("99 of 100 weight points measured");
   const pillar = screen.getByRole("button", { name: /Repeater reliability/ });
@@ -98,10 +97,10 @@ test("the answer counts the declared outages and names the last to go silent, wh
     node("Too rare", { measurable: false }), node("Abroad", { region: false }), node("Fine", { status: "up", outage_start: null })] as unknown as Report["nodes"];
   const { unmount } = show(report);
   const time = new Date((now - 7200) * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  expect(screen.getByRole("article")).toHaveTextContent(`2 of the 5 followed repeaters are in service. 2 are out, the last to go silent being Last (Antwerp) since ${time}.`);
-  expect(screen.getByRole("link", { name: "2 are out" })).toHaveAttribute("href", "#incidents");
+  expect(screen.getByRole("article")).toHaveTextContent(`2 of the 5 followed repeaters are in service. 2 are down, the last to go silent being Last (Antwerp) since ${time}.`);
+  expect(screen.getByRole("link", { name: "2 are down" })).toHaveAttribute("href", "#incidents");
   unmount();
   report.nodes = report.nodes.filter((n) => n.status === "up");
   show(report);
-  expect(screen.queryByRole("link", { name: /out$/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /down$/ })).toBeNull();
 });

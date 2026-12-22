@@ -57,7 +57,11 @@
 
   async function watch(focus) {
     clearTimeout(timer);
-    const found = current();
+    const found = current(), key = /^#key=([0-9a-f]{64})$/i.exec(location.hash);
+    if (key) {       // from the repeater's sheet: its key is already in the field
+      $("nd-key").value = key[1].toLowerCase();
+      history.replaceState(null, "", location.pathname);
+    }
     if (!found) { show("nd-form"); return; }
     const [, id, token] = found;
     let r;

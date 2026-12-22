@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { duration, fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
-import { causeText, checkText, provinces, sharePage } from "@/lib/outages";
+import { causeText, checkText, importantOut, provinces, sharePage, worstLine } from "@/lib/outages";
 import { nameOf, nodeOf, type Incident, type Problem, type Report, type UptimeWeek } from "@/lib/report";
-import { areaName, isFollowed, type Repeater } from "@/lib/relays";
+import { areaName, inArea, isFollowed, toConfirm, type Repeater, statusAt } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { SelectField } from "@/design/FilterBar";
 import { Tag } from "@/design/List";
@@ -34,7 +34,7 @@ export function Named({ pks }: { pks: string[] }) {
       {pks.map((pk) => (
         <li key={pk}><button type="button" onClick={() => openNode(pk)}
           className="flex min-h-8 items-center gap-1.5 rounded border border-[var(--rule-2)] px-2 text-left text-sm [overflow-wrap:anywhere] hover:border-ink max-lg:min-h-11">
-          <StatusMark status={nodeOf(pk)?.status || "idle"} size={12} />{nameOf(pk)}</button></li>
+          <StatusMark status={statusAt(pk) || "idle"} size={12} />{nameOf(pk)}</button></li>
       ))}
     </ul>
   );
@@ -129,8 +129,9 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
   const [open, setOpen] = useState(asked ? id(asked) : "");
   const now = report.meta.generated, sec = report.incidents, at = replay.at;
   const area = params.area ?? "", state = params.state ?? "", rare = params.rare === "1" || !!asked && asked.end === null && !known(asked);
-  const all = sec?.items ?? [];
-  const here = all.filter((i) => !area || i.area === area);
+  const all = sec?.items ?? [], key = params.key === "1", main = new Set(key ? importantOut(report).map((n) => n.pk) : []);
+  const here = all.filter((i) => (!area || inArea(i, area, report.areas)) && (!key || main.has(i.pk)));
+  const doubt = at === null && !key ? toConfirm(report.nodes).filter((n) => !area || inArea(n, area, report.areas)) : [];
   const seldom = here.filter((i) => i.end === null && !known(i));
   const live = here.filter((i) => i.end === null && (rare || known(i))).sort((a, b) => fell(b) - fell(a));
   const ended = here.filter((i) => i.end !== null).sort((a, b) => b.end! - a.end!);
@@ -142,7 +143,7 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
   const count = !then || area ? then?.length ?? 0 : Math.max(total ?? 0, then.length);   // the report lists the main ones only
   const groups = (sec?.groups ?? []).filter((g) => (!area || g.area === area) && at === null);
   const item = all.find((i) => id(i) === open), group = groups.find((g) => `g${g.from}` === open);
-  useMark(item ? [item.pk, ...(item.impact.cut ?? [])] : group ? group.nodes : area ? (then ?? (state === "closed" ? ended : live)).map((i) => i.pk) : null, null, open + area);
+  useMark(item ? [item.pk, ...(item.impact.cut ?? [])] : group ? group.nodes : area || key ? (then ?? (state === "closed" ? ended : live)).map((i) => i.pk) : null, null, open + area + (key ? "!" : ""));
   useEffect(() => {
     if (!asked) return;
     setOpen(id(asked));
@@ -156,26 +157,33 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
           <option value="">{tr("All of Belgium")}</option>
           {provinces(report).map((code) => <option key={code} value={code}>{areaName(code, report.areas)}</option>)}
         </SelectField>
-        {at === null && (
+        {key && at === null && (
+          <p className="flex flex-wrap items-center gap-x-3 text-sm"><b className="font-semibold">{worstLine(report) || tr("No important repeater is down.")}</b>
+            <Button size="sm" variant="quiet" className="max-lg:h-11" onClick={() => { setOpen(""); setParams({ key: null }); }}>{tr("Show every outage")}</Button></p>
+        )}
+        {at === null && !key && (
           <Segmented label={tr("State")} value={state || "all"} onChange={(v) => setParams({ state: v === "all" ? null : v })} className="flex max-w-full *:min-w-0 *:flex-auto *:px-1.5"
             options={[{ value: "all", label: tr("All outages") }, { value: "open", label: <>{tr("Under way")} {live.length}</> }, { value: "closed", label: <>{tr("Ended")} {ended.length}</> }]} />
         )}
       </div>
       <Accordion type="single" collapsible value={open} onValueChange={setOpen}>
         {then ? (
-          <Section title={tr`Out on ${hourName(at!)}`} aside={dark ? undefined : count === 1 ? tr("One outage") : tr`${count} outages`}>
+          <Section title={tr`Down on ${hourName(at!)}`} aside={dark ? undefined : count === 1 ? tr("One outage") : tr`${count} outages`}>
             {then.length && !dark ? <Rows key={area + at} report={report} items={then} now={at!} past listed={count} /> : <Empty title={dark ? tr("Nothing was collected during this hour.") : tr("No outage on record at that hour.")} />}
           </Section>
         ) : <>
           {state !== "closed" && (
             <Section title={tr("Under way")} aside={tr("the latest to go silent first")}>
-              {live.length ? <Rows key={area + rare} report={report} items={live} now={now} open={open} />
-                : <Empty good title={area ? tr`No followed repeater is out: ${areaName(area, report.areas)}` : tr("No followed repeater is out.")} />}
+              {live.length ? <Rows key={area + rare + key} report={report} items={live} now={now} open={open} />
+                : <Empty good title={area ? tr`No followed repeater is down: ${areaName(area, report.areas)}` : tr("No followed repeater is down.")} />}
               {seldom.length > 0 && <Button size="sm" variant="quiet" className="mt-2 -ml-3 max-lg:h-11" onClick={() => setParams({ rare: rare ? null : 1, repeater: null })}>
                 {rare ? tr("Leave out the rarely heard") : tr`Also show the rarely heard (${seldom.length})`}</Button>}
             </Section>
           )}
-          {groups.length > 0 && (
+          {doubt.length > 0 && state !== "closed" && (
+            <Section title={tr("To be confirmed")} aside={tr("silent for longer than usual; the next analysis will tell")} className="mt-8"><Named pks={doubt.map((n) => n.pk)} /></Section>
+          )}
+          {groups.length > 0 && !key && (
             <Section title={tr("Fell silent together")} className="mt-8">
               {groups.map((g) => (
                 <AccordionItem key={g.from} value={`g${g.from}`} className="border-y! border-grid" head={
@@ -185,7 +193,7 @@ export function Outages({ report, replay }: { report: Report; replay: Replay }) 
               ))}
             </Section>
           )}
-          {state !== "open" && (
+          {state !== "open" && !key && (
             <Section title={tr("Ended in the last 7 days")} aside={tr("the latest to return first")} className={state === "closed" ? undefined : "mt-8"}>
               {ended.length ? <Rows key={area} report={report} items={ended} now={now} open={open} listed={area ? ended.length : sec.counts.closed_7d} />
                 : <Empty title={tr("No outage ended here in the last 7 days.")} />}

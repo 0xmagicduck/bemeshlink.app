@@ -1,4 +1,4 @@
-// The floating button at the corner of every view, and what runs behind it wherever the visitor is: the private link,
+// Merle's button, floating at the corner of every view on a desk and in the top bar on a phone, and what runs behind it wherever the visitor is: the private link,
 // the reading of requests, and the panel's place when the page moves on.
 import { useEffect, useRef } from "react";
 import { LifeBuoy } from "lucide-react";
@@ -53,12 +53,12 @@ export function Bubble() {
   }, [here, view, node, small, asking]);
   useEffect(() => { if (asking && open) patchPanel({ open: false }); }, [asking, open]);      // the view draws the same screen
 
-  // the map's key, its credit, the end of a page and the message bar keep clear of the bubble (tokens.css);
-  // on a phone the message bar also stays above the open panel's field
+  // the map's key, its credit and the pages keep clear of the floating button (tokens.css: --bubble);
+  // on a phone the message bar stays above the open panel's field
   useEffect(() => {
     if (!shown) return;
-    document.documentElement.style.setProperty("--bubble", open && small ? "11rem" : "4rem");
-    return () => { document.documentElement.style.removeProperty("--bubble"); };
+    document.documentElement.dataset.bubble = open && small ? "field" : "";
+    return () => { delete document.documentElement.dataset.bubble; };
   }, [shown, open, small]);
 
   const name = HAS_ASK ? tr`Ask ${MERLE}` : tr("Help");
@@ -67,9 +67,9 @@ export function Bubble() {
       {shown && (
         <button ref={button} type="button" aria-expanded={open} aria-controls={open ? PANEL_ID : undefined} aria-label={fresh ? `${name}. ${tr("New reply")}` : name} title={name}
           onClick={() => (open ? patchPanel({ open: false }) : openPanel())}
-          className={cn("fixed right-4 bottom-[calc(var(--atlas-foot,0px)+1rem)] z-30 grid size-[52px] place-items-center rounded-[11px] border border-slab bg-slab text-on-slab transition-transform duration-150 ease-chirp hover:-translate-y-0.5 active:translate-y-0 max-lg:right-3 max-lg:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] dark:border-[var(--rule-2)]", open && "invisible")}>
-          {HAS_ASK ? <MerleMark mood={mood === "human" ? "idle" : mood} size={50} /> : <LifeBuoy size={24} aria-hidden />}
-          {fresh && <Dot className="absolute -top-1.5 -right-1.5 size-4" />}
+          className={cn("grid size-11 shrink-0 place-items-center rounded text-on-slab max-lg:relative max-lg:hover:bg-white/10 lg:fixed lg:right-4 lg:bottom-[calc(var(--atlas-foot,0px)+1rem)] lg:z-30 lg:size-[52px] lg:rounded-[11px] lg:border lg:border-slab lg:bg-slab lg:transition-transform lg:duration-150 lg:ease-chirp lg:hover:-translate-y-0.5 lg:active:translate-y-0 lg:dark:border-[var(--rule-2)]", open && "invisible")}>
+          {HAS_ASK ? <MerleMark mood={mood === "human" ? "idle" : mood} size={50} className="max-lg:size-9" /> : <LifeBuoy size={24} aria-hidden />}
+          {fresh && <Dot className="absolute -top-0.5 -right-0.5 size-4 lg:-top-1.5 lg:-right-1.5" />}
         </button>
       )}
       <Panel bubble={button} />

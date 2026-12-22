@@ -14,7 +14,7 @@ from .api import INCIDENTS_FEED, MCP_PATH, PREFIX, openapi
 from .assistant import NAME as MERLE, active as assistant_active
 from .belgium import PORTAL
 from .config import DEFAULT_CONFIG, enabled_sources, local_broker, source_label
-from .summary import declared, silent_from
+from .summary import declared, important_out, silent_from, verdict
 
 WEB = Path(__file__).with_name("web")
 DEFAULT_LEGAL = DEFAULT_CONFIG["legal"]   # the owner placeholders of the privacy page, listed once
@@ -61,7 +61,7 @@ def _percent(value, lang):
     return f"{whole}\u00a0%" if lang == "fr" else f"{whole}%"   # Intl fr-BE: no-break space
 
 
-HOME_LEVELS = {"ok": "The network is working well", "warn": "The network is working, with some problems", "bad": "The network is badly disrupted"}
+HOME_LEVELS = {"ok": "The network is working well", "partly": "The network is working, except in places", "warn": "The network is working, with some problems", "bad": "The network is badly disrupted"}
 HOME_OUTAGES = 4
 
 
@@ -73,18 +73,24 @@ def followed_out(report):
                    and n.get("measurable") is not False and declared(n)), key=lambda n: (-silent_from(n, now), n["pk"]))
 
 
+def by_importance(nodes):
+    """The outages the home lists: those that matter most (frontend/src/lib/relays.ts: byImportance)."""
+    return sorted(nodes, key=lambda n: (-(n.get("importance") or 0), n["pk"]))
+
+
 def _home_sentence(report, tr, lang):
     """What the light rests on, sentence by sentence, with the words of frontend/src/lib/outages.ts."""
-    s, out = report.get("summary") or {}, followed_out(report)
+    s, out, worst = report.get("summary") or {}, followed_out(report), len(important_out(report))
     if not s:
         return ""
-    now = report["meta"]["generated"]
-    fresh = sum(now - silent_from(n, now) < 86400 for n in out)
+    probable = sum(n["status"] != "down" for n in out)
     fill = lambda text, *values: tr(text).format(*values)
     up, total = (s.get("repeaters_followed_up", s.get("repeaters_up")), s.get("repeaters_followed", s.get("repeaters_in_service")))
+    lead = "" if not worst else tr("One important repeater is down.") if worst == 1 else fill("{0} important repeaters are down.", worst)
     parts = [fill("{0} of {1} followed repeaters are up.", _figure(up, lang), _figure(total, lang)),
-             tr("None is out.") if not out else tr("One is out.") if len(out) == 1
-             else fill("{0} are out, {1} of them for less than a day.", len(out), fresh) if fresh else fill("{0} are out.", len(out))]
+             tr("None is down.") if not out else tr("One is down.") if len(out) == 1
+             else fill("{0} are down, one of them likely.", len(out)) if probable == 1
+             else fill("{0} are down, {1} of them likely.", len(out), probable) if probable else fill("{0} are down.", len(out))]
     doubt = (total or 0) - (up or 0) - len(out)          # neither up nor out: the three add up to the total
     if doubt > 0:
         parts.append(tr("One is uncertain.") if doubt == 1 else fill("{0} are uncertain.", doubt))
@@ -92,7 +98,8 @@ def _home_sentence(report, tr, lang):
         parts.append(fill("Relayed traffic is at {0} of its usual level.", _percent(s["flow_ratio"], lang)))
     if "low_score" in s.get("reasons", ()):
         parts.append(tr("The health score is unusually low."))
-    return " ".join(parts)
+    rest = " ".join(parts)
+    return f'<b>{lead}</b> <span class="max-lg:hidden">{rest}</span>' if lead else rest     # a phone reads the first one
 
 
 def _home_first_paint(report, messages, lang):
@@ -101,9 +108,10 @@ def _home_first_paint(report, messages, lang):
     (frontend/src/views/home) then draws them with the same words and figures."""
     tr = lambda text: html.escape(messages.get(text, text), quote=False)
     s = report.get("summary") or {}
-    level = s.get("level") if s.get("level") in HOME_LEVELS else "warn"
+    level = verdict(report)
+    level = level if level in HOME_LEVELS else "warn"
     people = s.get("coverage_people")
-    findings = "".join(f"<li>{html.escape(n.get('name') or n['pk'][:8])}</li>" for n in followed_out(report)[:HOME_OUTAGES]) if s else ""
+    findings = "".join(f"<li>{html.escape(n.get('name') or n['pk'][:8])}</li>" for n in by_importance(followed_out(report))[:HOME_OUTAGES]) if s else ""
     return {
         "__HOME_LEVEL__": level,
         "__HOME_STATE__": tr(HOME_LEVELS[level]) if s else "",

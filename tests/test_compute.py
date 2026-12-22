@@ -4,6 +4,7 @@ import base64
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import select
 import subprocess
 import sys
@@ -544,6 +545,11 @@ class QueueTests(QueueFixture, unittest.TestCase):
         with http_servers(self.service, self.artifacts, downloads=Barrier(2)) as port:
             self.assertEqual(call(port, "/admin")[0], 401)
             self.assertEqual(call(port, "/admin/style.css")[0], 401)
+            page = call(port, "/admin", basic=self.admin)[2].decode()
+            for asset in re.findall(r'(?:src|href)="(/admin/[^"]+)"', page):       # everything the page loads is served
+                status, _, body = call(port, asset, basic=self.admin)
+                self.assertEqual(status, 200, asset)
+                self.assertNotIn(b"__ARCHIVO__", body)
             self.assertEqual(call(port, "/admin/state", token=self.cpu1)[0], 401)
             self.store.control("flag", "community", False)
             self.assertEqual(call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={})[0], 403)

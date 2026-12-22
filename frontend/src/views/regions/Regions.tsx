@@ -1,5 +1,5 @@
-// Regions: where the network is not well. The map says how many of an area's followed repeaters are in
-// service, and hatches an area with too few of them to judge: few is not sick. Expert can switch the map to
+// Provinces: where the network is not well. The map says how many of a province's followed repeaters are down,
+// no fill when none is, and hatches an area with too few of them to judge: few is not sick. Expert can switch the map to
 // the health score (health.py), which also weighs coverage and routes: a province borrows from its region in
 // proportion to how little it measures. The chosen area is in the address (#regions?area=be-bru), none
 // is the whole country.
@@ -8,6 +8,7 @@ import { fmt, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { placeName, type Report } from "@/lib/report";
 import { areaName, fell, inArea, outOf, tally, tallyText, type Repeater } from "@/lib/relays";
+import { weekOutages } from "@/lib/outages";
 import { hashFor, useRoute } from "@/app/route";
 import { DataTable, type Column } from "@/design/DataTable";
 import { Sparkline } from "@/design/charts";
@@ -35,10 +36,12 @@ const evidence = (k: string) => ({ solid: tr("Measured"), partial: tr("Partly bo
 
 /** Under this many followed repeaters an area is not judged: one of them down would read as a disaster. */
 const FEW = 5;
-/** How much of an area is in service, on the score's own ramp: more ink = more of them out. */
+const DOWN = [3, 6];   // repeaters down from which the fill takes its second and third step: what the label counts
+/** How much of an area is down, on the score's earths: none has no fill, more ink = more of them down. */
 function serviceBand(t: ReturnType<typeof tally>) {
   if (t.followed < FEW) return { fill: "var(--page)", ink: "var(--ink)", none: true };
-  const share = t.up / t.followed, step = share >= 0.95 ? 1 : share >= 0.85 ? 2 : share >= 0.6 ? 3 : 4;
+  if (!t.out) return { fill: "var(--surface)", ink: "var(--ink)", none: false };
+  const step = t.out < DOWN[0] ? 2 : t.out < DOWN[1] ? 3 : 4;
   return { fill: `var(--score-${step})`, ink: `var(--on-score-${step})`, none: false };
 }
 
@@ -52,8 +55,7 @@ function Place({ report, code }: { report: Report; code: string }) {
   const nodes = (report.nodes as Repeater[]).filter((n) => n.region && (!code || inArea(n, code, areas)));
   const t = tally(nodes);
   const out = outOf(nodes);
-  const inc = report.incidents, all = inc && inc.counts.listed >= inc.counts.open + inc.counts.closed_7d;   // else the list is capped
-  const week = all ? inc.items.filter((i) => i.start > now - 7 * 86400 && (!code || inArea(i, code, areas))).length : null;
+  const week = weekOutages(report, code);
   const covered = code ? (areas![code] as Area).pillars?.coverage?.value : null;
   const low = code && (report.traffic as { areas?: Record<string, { low?: boolean }> } | undefined)?.areas?.[code]?.low;
   return (
@@ -64,15 +66,16 @@ function Place({ report, code }: { report: Report; code: string }) {
       </div>
       <p className="mt-2 flex items-start gap-2 text-base font-semibold">
         {t.followed >= FEW && <span className="mt-1.5 flex"><StatusMark status={out.length ? "down" : "up"} size={14} decorative /></span>}
-        {t.followed < FEW ? tr("Too few followed repeaters to judge this area") : !out.length ? tr("No followed repeater is out of service") : out.length === 1 ? tr("One followed repeater is out of service") : tr`${fmt(out.length, 0)} followed repeaters are out of service`}
+        {t.followed < FEW ? tr("Too few followed repeaters to judge this area") : !out.length ? tr("No followed repeater is down") : out.length === 1 ? tr("One followed repeater is down") : tr`${fmt(out.length, 0)} followed repeaters are down`}
       </p>
       <p className="mt-1 max-w-[60ch] text-sm text-ink-2">
-        {tallyText(t)}{t.quiet > 0 && " " + (t.quiet === 1 ? tr("One is uncertain.") : tr`${t.quiet} are uncertain.`)}
+        {tallyText(t)}
         {covered != null && " " + tr`A handheld in the street reaches the network for ${pct(covered / 100)} of its residents.`}
       </p>
+      {t.quiet > 0 && <p className="mt-2 flex items-center gap-2 text-sm"><StatusMark status="uncertain" size={14} decorative />{t.quiet === 1 ? tr("One is uncertain.") : tr`${t.quiet} are uncertain.`}</p>}
       {low && <Note tone="warning" className="mt-3">{tr("Traffic here is far under its usual level.")}</Note>}
       {out.length > 0 && (
-        <List label={tr("Out of service here")} className="mt-4">
+        <List label={tr("Down here")} className="mt-4">
           {out.slice(0, LIST).map((n) => (
             <ListRow key={n.pk} mark={<StatusMark status={n.status} size={14} />} title={n.name} meta={code === n.area ? undefined : areaName(n.area, areas)}
               trailing={<><small className="text-xs text-ink-2">{tr("since")}</small> <Since ts={fell(n, now)} now={now} /></>} onOpen={() => openNode(n.pk)} />
@@ -128,7 +131,7 @@ export function Regions({ report = REPORT }: { report?: Report }) {
   const expert = mode === "expert", now = report.meta.generated;
   const areas = (report.areas || {}) as Record<string, Area>;
   const codes = Object.keys(areas);
-  if (!codes.length) return <ViewPage title={tr("Regions")}><Empty title={tr("No area below this one.")} /></ViewPage>;
+  if (!codes.length) return <ViewPage title={tr("Provinces")}><Empty title={tr("No area below this one.")} /></ViewPage>;
   const current = areas[params.area] ? params.area : "";
   const byScore = expert && params.by !== "service";
   const score = report.score as ScoreSection | undefined;
@@ -143,10 +146,10 @@ export function Regions({ report = REPORT }: { report?: Report }) {
   });
   const of = Object.fromEntries(rows.map((r) => [r.code, r]));
   const columns: Column<Row>[] = [
-    { key: "name", name: tr("Area"), value: (r) => placeName(r),
+    { key: "name", name: tr("Province"), value: (r) => placeName(r),
       cell: (r) => <span className="grid"><b>{placeName(r)}</b>{r.parent_name && <span className="text-xs text-ink-2">{r.parent_name}</span>}</span> },
-    { key: "out", name: tr("Out of service"), num: true, value: (r) => r.t.out,
-      cell: (r) => (r.t.out ? <><StatusMark status="down" decorative />{" "}<b>{r.t.out}</b></> : "0"), title: tr("Followed repeaters out of service now") },
+    { key: "out", name: tr("Down"), num: true, value: (r) => r.t.out,
+      cell: (r) => (r.t.out ? <><StatusMark status="down" decorative />{" "}<b>{r.t.out}</b></> : "0"), title: tr("Followed repeaters down now") },
     { key: "latest", name: tr("Latest since"), num: true, value: (r) => r.fell, cell: (r) => (r.fell ? <Since ts={r.fell} now={now} /> : "—"), title: tr("When the last of them fell silent") },
     { key: "in_service", name: tr("Followed, in service"), num: true, value: (r) => (r.t.followed ? r.t.up / r.t.followed : null), cell: (r) => `${r.t.up} / ${r.t.followed}` },
     { key: "rare", name: tr("Rarely heard"), num: true, value: (r) => r.t.rare, cell: (r) => r.t.rare, title: tr("Heard too rarely to measure its outages: a long silence is ordinary for it.") },
@@ -158,39 +161,39 @@ export function Regions({ report = REPORT }: { report?: Report }) {
     { key: "trend", name: tr("Trend"), value: () => 0, cell: (r) => <Sparkline values={trend(r.code)} domain={[0, 100]} /> },
     { key: "alert", name: tr("Alert"), value: (r) => (r.alert ? 1 : 0),
       cell: (r) => r.alert ? <Tag>{tr`usually ${fmt(r.alert.baseline, 0)}`}</Tag> : "" });
-  const legend: [number | null, string][] = byScore
+  const legend: [number | string | null, string][] = byScore
     ? [[75, `${tr("Healthy")} 75–100`], [55, `${tr("Degraded")} 55–74`], [35, `${tr("Impaired")} 35–54`], [0, `${tr("Critical")} 0–34`], [null, tr("Too few followed repeaters to judge")]]
-    : [[75, tr`${pct(0.95)} or more`], [55, `${pct(0.85)} – ${pct(0.94)}`], [35, `${pct(0.6)} – ${pct(0.84)}`], [0, tr`under ${pct(0.6)}`], [null, tr("Too few followed repeaters to judge")]];
+    : [["var(--surface)", tr("None down")], [55, `1–${DOWN[0] - 1}`], [35, `${DOWN[0]}–${DOWN[1] - 1}`], [0, tr`${DOWN[1]} or more`], [null, tr("Too few followed repeaters to judge")]];
 
   return (
-    <ViewPage title={tr("Regions")} lede={tr("Where repeaters are out of service, province by province. Few repeaters is not a fault: an area with too few of them to judge is hatched.")}>
+    <ViewPage title={tr("Provinces")} lede={tr("Where repeaters are down, province by province. Few repeaters is not a fault: an area with too few of them to judge is hatched.")}>
       <div className="grid gap-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] expert:gap-7">
-        <Section title={byScore ? tr("Health by area") : tr("Followed repeaters in service")}
+        <Section title={byScore ? tr("Health by province") : tr("Followed repeaters that are down")}
           aside={expert && <Segmented label={tr("What the map shows")} value={byScore ? "score" : "service"} onChange={(v) => setParams({ by: v === "score" ? "" : v })}
-            options={[{ value: "score", label: tr("Score") }, { value: "service", label: tr("In service") }]} />}>
-          <AreaMap label={byScore ? tr("Health by area") : tr("Followed repeaters in service")} current={current} onPick={pick} className="max-h-[440px]"
+            options={[{ value: "score", label: tr("Score") }, { value: "service", label: tr("Outages") }]} />}>
+          <AreaMap label={byScore ? tr("Health by province") : tr("Followed repeaters that are down")} current={current} onPick={pick} className="max-h-[440px]"
             areas={codes.filter((c) => areas[c].outline).map((c) => {
               const a = areas[c], t = of[c].t, few = serviceBand(t), b = byScore && !few.none ? scoreBand(a.value) : few;
-              const text = !byScore ? t.followed ? `${t.up}/${t.followed}` : "–" : a.value == null || few.none ? "–" : fmt(a.value, 0);
-              return { code: c, outline: a.outline!, text, fill: b.fill, ink: b.ink, hatched: b.none,
+              const text = !byScore ? few.none ? "" : `${t.out}` : a.value == null || few.none ? "–" : fmt(a.value, 0);
+              return { code: c, outline: a.outline!, text, sub: !byScore && !few.none ? `${t.up}/${t.followed}` : undefined, fill: b.fill, ink: b.ink, hatched: b.none,
                 name: `${placeName(a)} · ${!byScore ? tallyText(t) : a.value == null ? evidence("none") : few.none ? tr("Too few followed repeaters to judge") : text}` };
             })} />
           <ul aria-label={tr("Map key")} className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
             {legend.map(([v, label]) => (
               <li key={label} className="flex items-center gap-1.5">
-                <ScoreSwatch value={v} />{label}
+                {typeof v === "string" ? <i aria-hidden className="inline-block size-3 shrink-0 rounded-[2px] border border-[var(--rule-2)]" style={{ background: v }} /> : <ScoreSwatch value={v} />}{label}
               </li>
             ))}
           </ul>
         </Section>
-        <section aria-label={tr("Area detail")} aria-live="polite" className="min-w-0">
+        <section aria-label={tr("Province in detail")} aria-live="polite" className="min-w-0">
           <Place report={report} code={current} />
           {current && <Score key={current} report={report} areas={areas} code={current} />}
         </section>
       </div>
-      <Section title={tr("Area by area")}>
+      <Section title={tr("Province by province")}>
         {/* Simple compares like with like: the provinces and Brussels, not the regions that add them up */}
-        <DataTable label={tr("Area by area")} columns={columns} data={expert ? rows : rows.filter((r) => r.outline)} rowKey={(r) => r.code}
+        <DataTable label={tr("Province by province")} columns={columns} data={expert ? rows : rows.filter((r) => r.outline)} rowKey={(r) => r.code}
           sort={params.sort || "out"} dir={params.dir === "1" ? 1 : -1} onRow={pick}
           onSort={(key, dir) => setParams({ sort: key, dir: dir > 0 ? "1" : "" })} />
         {expert && <p className="mt-3 max-w-[90ch] text-xs text-ink-2">

@@ -1,21 +1,22 @@
 // The search palette (old web/js/80-search.js) on cmdk: Ctrl+K (⌘K), / or the header button. Repeaters
 // by name or key prefix, observers, views, and packets by hash once packets.json is in. It ranks as
 // the old one did: a name or key that starts with the query first, the region's busiest repeaters first.
+// Every word typed must be in the name, in any order.
 import { useEffect, useState } from "react";
 import { Command } from "cmdk";
 import { Dialog } from "radix-ui";
 import { Search as SearchIcon } from "lucide-react";
-import { REPORT, HAS_AREAS, HAS_ASK, MERLE } from "@/lib/page";
+import { REPORT, HAS_AREAS, HAS_ASK, HAS_SUPPORT, MERLE } from "@/lib/page";
 import { send } from "@/views/ask/session";
-import { toChat } from "@/views/merle/panel";
+import { nodePage, privacyPage, toChat } from "@/views/merle/panel";
 import { tr } from "@/lib/i18n";
 import { nodeOf, type Report } from "@/lib/report";
-import { areaName, searchKey, stateOf, type Repeater } from "@/lib/relays";
+import { areaName, holds, plain, searchKey, stateOf, type Repeater } from "@/lib/relays";
 import { clockTime, loadPackets, packetsLoaded, packetType } from "@/lib/packets";
 import { EXPERT_ONLY, VIEW_IDS, useRoute, type ViewId } from "./route";
 import { EXPERT_FAMILIES, SIMPLE_NAV, VIEWS, present } from "./views";
 
-type Entry = { kind: "view" | "area" | "node" | "observer" | "packet"; id: string; name: string; sub: string; rank?: number };
+type Entry = { kind: "view" | "link" | "area" | "node" | "observer" | "packet"; id: string; name: string; sub: string; rank?: number; /** Other words that find it. */ also?: string };
 
 function entries(report: Report, mode: string): Entry[] {
   // views of the current mode first, under the names its navigation gives them; the others stay findable
@@ -33,16 +34,22 @@ function entries(report: Report, mode: string): Entry[] {
   const P = packetsLoaded();
   const packets = P?.packets ? P.packets.map((p): Entry => ({ kind: "packet", id: p.h, name: `${packetType(p.type)} · ${clockTime(p.t)}`, sub: tr("Packet") + " · " + p.h.slice(0, 12), rank: 0 })) : [];
   const areas = Object.keys(report.areas ?? {}).map((code): Entry => ({ kind: "area", id: code, name: areaName(code, report.areas), sub: tr("Its repeaters"), rank: 4 }));
-  return [...views, ...areas, ...nodes, ...observers, ...packets];
+  // the pages beside the dashboard, under the words people look for
+  const links: Entry[] = [
+    ...((report.meta.region as { node_page?: boolean }).node_page ? [{ kind: "link" as const, id: nodePage(), name: tr("My node"), sub: tr("Hide it, export or erase its data"), also: tr("hide delete erase remove export my node repeater data") }] : []),
+    { kind: "link", id: privacyPage(), name: tr("Privacy"), sub: tr("What this site keeps, and your rights"), also: tr("personal data gdpr cookies legal notice") },
+    ...(HAS_SUPPORT ? [{ kind: "link" as const, id: "#support", name: tr("Write to a person"), sub: tr("A question, a mistake, a problem"), also: tr("contact help support email human message") }] : []),
+  ];
+  return [...views, ...links, ...areas, ...nodes, ...observers, ...packets];
 }
 
 function hits(all: Entry[], query: string) {
-  const q = searchKey(query.trim());
+  const q = plain(query), key = searchKey(query.trim());
   const score = (e: Entry) => {
     if (!q) return e.kind === "view" ? 1 : 0;
-    const name = searchKey(e.name);
-    if (name.startsWith(q) || e.id.startsWith(q)) return 3 + (e.rank || 0);
-    if (name.includes(q)) return 2 + (e.rank || 0);
+    if (plain(e.name).startsWith(q) || (e.kind !== "link" && e.id.startsWith(key))) return 3 + (e.rank || 0);
+    if (holds(e.name, q)) return 2 + (e.rank || 0);
+    if (e.also && holds(`${e.name} ${e.also}`, q)) return 2.5;
     return 0;
   };
   return all.map((e) => [score(e), e] as const).filter(([v]) => v > 0).sort((a, b) => b[0] - a[0]).slice(0, 12).map(([, e]) => e);
@@ -81,6 +88,7 @@ export function Search({ report = REPORT }: { report?: Report }) {
     setChosen(e);
     setOpen(false);
     if (e.kind === "view") navigate(e.id as ViewId);
+    else if (e.kind === "link") location.assign(e.id);
     else if (e.kind === "area") navigate("repeaters", { area: e.id });
     else if (e.kind === "packet") navigate("packets", { h: e.id });
     else openNode(e.id);
@@ -98,7 +106,7 @@ export function Search({ report = REPORT }: { report?: Report }) {
         <Dialog.Overlay className="fixed inset-0 z-50 bg-backdrop" />
         <Dialog.Content aria-describedby={undefined}
           // a repeater's sheet takes the focus itself; give it back to the button only otherwise
-          onCloseAutoFocus={(ev) => { if (chosen && chosen.kind !== "view" && chosen.kind !== "area") ev.preventDefault(); }}
+          onCloseAutoFocus={(ev) => { if (chosen && !["view", "area", "link"].includes(chosen.kind)) ev.preventDefault(); }}
           className="fixed inset-x-3 top-[10dvh] z-50 mx-auto max-w-xl rounded border border-ink bg-page text-ink">
           <Dialog.Title className="sr-only">{tr("Search")}</Dialog.Title>
           <Command label={tr("Search")} shouldFilter={false} loop>

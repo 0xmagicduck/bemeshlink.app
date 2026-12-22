@@ -1,7 +1,8 @@
 // A matrix of places by hours. A cell says one of three things, each with its own look: a level (the
 // more ink, the more there was), a true zero (an empty cell with its dot) and not observed (hatched),
-// so a silent observer never reads as a silent network. `low` marks a level well under the usual one,
-// `plain` an amount too small to be given a level.
+// so a silent observer never reads as a silent network. `step` sets a cell against its usual level: as usual
+// is the page itself, a shortfall goes down the score's earths, a surplus is an outline. `plain` is an amount
+// too small to be given a level.
 import { useRef, useState } from "react";
 import { tr } from "@/lib/i18n";
 import { Scroller } from "./Scroller";
@@ -10,14 +11,16 @@ import { cn } from "./cn";
 export type HeatCell = {
   /** 0 to 1 of the scale; null when nothing was observed. */
   value: number | null;
-  low?: boolean;
+  /** Against the usual: -2 and -1 under it, 0 as usual, 1 and 2 over it. */
+  step?: number;
   plain?: boolean;
   /** What the cell holds, in words. */
   label: string;
 };
 export type HeatRow = { key: string; name: string; note?: string; cells: HeatCell[] };
 
-const PLAIN = "bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--rule-2)]";
+const STEP: Record<string, string> = { "-2": "bg-[var(--score-4)]", "-1": "bg-[var(--score-3)]", 0: "bg-page", 1: "bg-surface-2", 2: "bg-surface-2 shadow-[inset_0_0_0_1px_var(--ink-2)]" };
+const PLAIN = <i aria-hidden className="absolute inset-0 m-auto h-px w-2 bg-[var(--rule-2)]" />;
 const RowName = ({ row, link }: { row: HeatRow; link?: boolean }) => (
   <>
     <span className={cn("block truncate", link && "underline decoration-ink/30 underline-offset-2 group-hover:decoration-ink")}>{row.name}</span>
@@ -30,7 +33,7 @@ const ink = (v: number) => `color-mix(in oklab, var(--data) ${Math.round(8 + 72 
  *  `scale`: the steps the levels are cut into, named in the key; by default a continuous "less to more". */
 export function Heat({ label, cols, rows, every = 3, corner, onRow, scale }: {
   label: string; cols: { key: string | number; label: string; title: string }[]; rows: HeatRow[]; every?: number; corner?: string; onRow?(key: string): void;
-  scale?: { value: number; label: string }[];
+  scale?: { step: number; label: string }[];
 }) {
   const [at, setAt] = useState<[number, number] | null>(null);
   const [stop, setStop] = useState<[number, number]>([0, cols.length - 1]);   // the one cell in the tab order: the latest hour first
@@ -71,13 +74,12 @@ export function Heat({ label, cols, rows, every = 3, corner, onRow, scale }: {
                 </th>
                 {row.cells.map((x, c) => (
                   <td key={c} role="gridcell" data-at={`${r}:${c}`} data-state={x.value === null ? "none" : x.value > 0 ? "value" : "zero"} tabIndex={tabR === r && tabC === c ? 0 : -1}
-                    aria-label={`${x.label}${x.low ? ` (${tr("under its usual level")})` : ""}`}
+                    aria-label={x.label}
                     onPointerEnter={() => setAt([r, c])} onFocus={() => { setAt([r, c]); setStop([r, c]); }} onBlur={() => setAt(null)} onKeyDown={(ev) => move(ev, r, c)}
-                    className={cn("relative h-7 min-w-5 p-0 outline-offset-0 max-sm:h-11", x.value === null ? "hatch" : x.plain && x.value ? PLAIN : "bg-surface-2/50")}
-                    style={x.value && !x.plain ? { background: ink(x.value) } : undefined}>
-                    {x.value === 0 && <i aria-hidden className="absolute inset-0 m-auto size-1 rounded-full bg-[var(--rule-2)]" />}
-                    {/* a notch, with a paper line round it: it holds on the palest and the darkest cell */}
-                    {x.low && <svg aria-hidden viewBox="0 0 8 8" className="absolute right-0 bottom-0 size-2.5"><path d="M8 0v8H0Z" fill="var(--ink)" stroke="var(--page)" /></svg>}
+                    className={cn("relative h-7 min-w-5 p-0 outline-offset-0 max-sm:h-11", x.value === null ? "hatch" : x.step !== undefined ? STEP[x.step] : x.plain ? "" : "bg-surface-2/50")}
+                    style={x.value && !x.plain && x.step === undefined ? { background: ink(x.value) } : undefined}>
+                    {x.value === 0 && <i aria-hidden className={cn("absolute inset-0 m-auto size-1 rounded-full", x.step === -2 ? "bg-page" : "bg-[var(--rule-2)]")} />}
+                    {x.plain && !!x.value && PLAIN}
                   </td>
                 ))}
               </tr>
@@ -86,12 +88,11 @@ export function Heat({ label, cols, rows, every = 3, corner, onRow, scale }: {
         </table>
       </Scroller>
       <ul aria-label={tr("Key")} className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
-        {scale ? scale.map((s) => <li key={s.label} className="flex items-center gap-1.5"><i aria-hidden className="size-3" style={{ background: ink(s.value) }} />{s.label}</li>)
+        {scale ? scale.map((s) => <li key={s.label} className="flex items-center gap-1.5"><i aria-hidden className={cn("size-3", STEP[s.step], s.step === 0 && "border border-grid")} />{s.label}</li>)
           : <li className="flex items-center gap-1.5"><span aria-hidden className="flex">{[0, 0.33, 0.67, 1].map((v) => <i key={v} className="size-3" style={{ background: ink(v) }} />)}</span>{tr("Less to more")}</li>}
-        {has((c) => c.plain && !!c.value) && <li className="flex items-center gap-1.5"><i aria-hidden className={cn("size-3", PLAIN)} />{tr("Too little to compare")}</li>}
+        {has((c) => c.plain && !!c.value) && <li className="flex items-center gap-1.5"><i aria-hidden className="relative size-3">{PLAIN}</i>{tr("Too little to compare")}</li>}
         {has((c) => c.value === 0) && <li className="flex items-center gap-1.5"><i aria-hidden className="relative size-3 bg-surface-2/50"><i className="absolute inset-0 m-auto size-1 rounded-full bg-[var(--rule-2)]" /></i>{tr("Zero")}</li>}
         {has((c) => c.value === null) && <li className="flex items-center gap-1.5"><i aria-hidden className="hatch size-3" />{tr("Not observed")}</li>}
-        {has((c) => c.low) && <li className="flex items-center gap-1.5"><svg aria-hidden viewBox="0 0 8 8" className="size-2.5"><path d="M8 0v8H0Z" fill="var(--ink)" /></svg>{tr("Under its usual level")}</li>}
       </ul>
     </div>
   );

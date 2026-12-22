@@ -111,7 +111,7 @@ function Watch({ pk, out }: { pk: string; out: boolean }) {
   const on = pwa.watch.includes(pk);
   return (
     <Button size="touch" variant={on ? "plain" : "solid"} aria-pressed={on} onClick={() => app.toggleWatch(pk)} className="aria-pressed:bg-surface-2">
-      {on ? <BellRing size={16} aria-hidden /> : <Bell size={16} aria-hidden />}{on ? tr("Outage alerts on") : out ? tr("Alert me when it is back") : tr("Alert me if it goes down")}
+      {on ? <BellRing size={16} aria-hidden /> : <Bell size={16} aria-hidden />}{on ? out ? tr("You will be told when it is back") : tr("Outage alerts on") : out ? tr("Alert me when it is back") : tr("Alert me if it goes down")}
     </Button>
   );
 }
@@ -151,17 +151,18 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /** The open outage: since when, why as far as anyone saw, what the mesh loses, what to do. */
-function Outage({ n, incident, now, todo }: { n: Repeater; incident?: Incident; now: number; todo: ReturnType<typeof ownerChecklist> }) {
+function Outage({ n, incident, now, ready, todo }: { n: Repeater; incident?: Incident; now: number; /** The outages are in the page. */ ready: boolean; todo: ReturnType<typeof ownerChecklist> }) {
   const at = incident?.last ?? fell(n, now), cut = incident?.impact.cut ?? [], lost = incident?.impact.n_cut ?? cut.length;
   const before = incident?.impact.relays_24h_before;
   return (
     <section aria-label={tr("This outage")}>
       <dl className="mt-4 border-t border-ink text-sm">
         <Line label={tr("Last sign of life")}>{day(at)} <span className="text-ink-2">({tr`${duration(now - at)} ago`})</span></Line>
+        {!incident && !ready ? <div className="border-b border-grid py-2.5"><SectionsNote /></div> : <>
         <Line label={tr("Cause")}>{causeText(incident?.cause ?? { code: "unknown" })}</Line>
         <Line label={tr("Effect")}>{lost ? <>{tr`Repeaters left with no known path to the rest of the mesh: ${lost}.`}{" "}{cut.length > 0 && <span className="mt-1 block text-ink-2">{names(cut.slice(0, 5))}{lost > 5 && "…"}</span>}</>
           : before ? tr`It relayed ${compact(before)} messages in the 24 hours before.` : tr("Its effect on the mesh is not known.")}</Line>
-        <Line label={tr("What to do")}><Owner items={todo} open={incident?.action ?? "check_power_antenna"} /></Line>
+        <Line label={tr("What to do")}><Owner items={todo} open={incident?.action ?? "check_power_antenna"} /></Line></>}
       </dl>
     </section>
   );
@@ -190,7 +191,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
   const clock = clockOf(pk), check = bemeshOf(pk, report);
   const cutsOff = (n.cuts_off as string[] | undefined) || [];
   const incident = report.incidents?.items.find((i) => i.pk === pk && i.end === null);
-  const out = isOut(n);
+  const out = isOut(n) && n.outage_start !== null;      // null: silent, not yet an outage
   const rec = file && file !== FAILED ? file.nodes?.[pk] : undefined;
   const todo = ownerChecklist(n as never, { action: out ? incident?.action : null, clock, settings: Object.keys(check?.checks ?? {}).filter((k) => check!.checks[k][0] === "warn" && k !== "clock"), heat: rec?.heatmap, outages: n.incidents30 ?? 0 });
   const place = areaName(n.area, report.areas), local = /^http/.test(location.protocol), tags = relayTags(n).slice(0, out && n.measurable === false ? -1 : undefined);
@@ -204,7 +205,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
         </p>
         <p className="mt-2 text-base">{relayStory(n, now)}</p>
         {tags.length > 0 && <ul className="mt-2 grid gap-1 text-ink-2">{tags.map(([label, title]) => <li key={label}><b className="font-semibold text-ink">{label}</b> · {title}</li>)}</ul>}
-        {out && <Outage n={n} incident={incident} now={now} todo={todo} />}
+        {out && <Outage n={n} incident={incident} now={now} ready={sections === "ready"} todo={todo} />}
         <div className="mt-4 flex flex-wrap items-center gap-3">{n.status !== "retired" && <Watch pk={pk} out={out} />}<Share n={n} />
           {HAS_ASK && <Button size="touch" onClick={() => { leaveNode(); askAbout(pk); }}>{tr`Ask ${MERLE} about this repeater`}</Button>}</div>
         {!!n.articulation && !out && (
@@ -256,7 +257,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
           {local && n.area && <li><a className={LINK} href={`/api/v1/incidents.atom?area=${encodeURIComponent(n.area)}&lang=${language()}`}>{tr`Outage feed: ${place || n.area}`}</a></li>}
           <li><a className={LINK} href={`#heard?node=${pk}`}>{tr("Check who hears it, live")}</a></li>
           {link && <li><a className={LINK} href={link} target="_blank" rel="noopener noreferrer">{tr("Open in the analyzer ↗")}</a></li>}
-          {local && !!(report.meta.region as { node_page?: boolean }).node_page && <li><a className={LINK} href={MINE[language()]}>{tr("Is it yours? Hide it or erase its data")}</a></li>}
+          {local && !!(report.meta.region as { node_page?: boolean }).node_page && <li><a className={LINK} href={`${MINE[language()]}#key=${pk}`}>{tr("Is it yours? Hide it or erase its data")}</a></li>}
         </ul>
       </section>
 

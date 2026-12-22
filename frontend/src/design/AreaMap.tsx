@@ -3,12 +3,12 @@
 import { cn } from "./cn";
 
 type Ring = [number, number][];
-export type AreaShape = { code: string; name: string; outline: Ring[]; /** Printed on the area. */ text: string; fill: string; ink: string; hatched?: boolean };
+export type AreaShape = { code: string; name: string; outline: Ring[]; /** Printed on the area, and smaller under it. */ text: string; sub?: string; fill: string; ink: string; hatched?: boolean };
 
 const K = Math.cos((50.5 * Math.PI) / 180);
 const size = (r: Ring) => { let s = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += r[j][1] * r[i][0] - r[i][1] * r[j][0]; return s / 2; };
 // centroid of the largest ring: enough for Belgium's compact provinces
-function anchor(rings: Ring[]): [number, number] {
+export function anchor(rings: Ring[]): [number, number] {
   const r = rings.reduce((a, b) => (Math.abs(size(b)) > Math.abs(size(a)) ? b : a)), A = size(r) * 6 || 1;
   let x = 0, y = 0;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const c = r[j][1] * r[i][0] - r[i][1] * r[j][0]; x += (r[j][1] + r[i][1]) * c; y += (r[j][0] + r[i][0]) * c; }
@@ -23,7 +23,7 @@ export function AreaMap({ label, areas, current, onPick, className }: { label: s
   const X = (lon: number) => (lon * K - x0) * unit, Y = (lat: number) => (-lat - y0) * unit;
   const smallest = areas.length > 2 ? areas.reduce((a, b) => (Math.abs(size(a.outline[0])) < Math.abs(size(b.outline[0])) ? a : b)).code : "";
   const small = areas.find((a) => a.code === smallest), near = small && anchor(small.outline);
-  const w = (a: AreaShape) => 16 + 12 * a.text.length;
+  const w = (a: AreaShape) => 16 + 12 * a.text.length + (a.code === smallest && a.sub ? 9 * a.sub.length : 0);
   // the chosen area last, so its outline is drawn over its neighbours'
   const order = [...areas].sort((a, b) => Number(a.code === current) - Number(b.code === current));
   return (
@@ -34,7 +34,7 @@ export function AreaMap({ label, areas, current, onPick, className }: { label: s
       {order.map((a) => {
         const d = a.outline.map((ring) => "M" + ring.map(([lat, lon]) => `${X(lon).toFixed(1)},${Y(lat).toFixed(1)}`).join("L") + "Z").join("");
         const chosen = a.code === current, pick = () => onPick(a.code);
-        const line = { stroke: chosen ? "var(--ink)" : "var(--page)", strokeWidth: chosen ? 4 : 2, strokeLinejoin: "round" as const };
+        const line = { stroke: chosen ? "var(--ink)" : "var(--rule-2)", strokeWidth: chosen ? 4 : 1.5, strokeLinejoin: "round" as const };
         return (
           <g key={a.code} role="button" tabIndex={0} aria-label={a.name} aria-pressed={chosen} className="group cursor-pointer outline-none" onClick={pick}
             onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } }}>
@@ -56,12 +56,13 @@ export function AreaMap({ label, areas, current, onPick, className }: { label: s
               <path d={`M${x} ${y}V${-1 + 14}`} stroke="var(--ink)" strokeWidth={1.5} fill="none" />
               <circle cx={x} cy={y} r={3} fill="var(--ink)" />
               <rect x={x - w(a) / 2} y={-2} width={w(a)} height={28} rx={4} fill="var(--page)" stroke="var(--ink)" />
-              <text x={x} y={19.5} fill="var(--ink)">{a.text}</text>
+              <text x={x} y={19.5} fill="var(--ink)">{a.text}{a.sub && <tspan dx={6} className="[font-size:15px] font-medium">{a.sub}</tspan>}</text>
             </g>
           ) : (
             <g key={a.code}>
-              {a.hatched && <rect x={x - w(a) / 2} y={y - 13} width={w(a)} height={26} rx={4} fill="var(--page)" />}
-              <text x={x} y={y + 8} fill={a.hatched ? "var(--ink)" : a.ink}>{a.text}</text>
+              {a.hatched && a.text !== "" && <rect x={x - w(a) / 2} y={y - 13} width={w(a)} height={26} rx={4} fill="var(--page)" />}
+              <text x={x} y={y + (a.sub ? 2 : 8)} fill={a.hatched ? "var(--ink)" : a.ink}>{a.text}</text>
+              {a.sub && <text x={x} y={y + 19} className="[font-size:15px] font-medium" fill={a.hatched ? "var(--ink)" : a.ink}>{a.sub}</text>}
             </g>
           );
         })}

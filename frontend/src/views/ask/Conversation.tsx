@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { UserRound, X } from "lucide-react";
 import { HAS_SUPPORT, REPORT, useReport } from "@/lib/page";
 import { locale, tr } from "@/lib/i18n";
-import { nameOf, nodeOf } from "@/lib/report";
+import { nameOf } from "@/lib/report";
+import { statusAt } from "@/lib/relays";
 import { useRoute, VIEW_IDS, type ViewId } from "@/app/route";
 import { VIEWS } from "@/app/views";
 import { usePwa } from "@/app/pwa";
@@ -45,7 +46,7 @@ export const spoken = (t?: Turn) => !t ? "" : running(t) ? doing(t.tools.at(-1))
 // what to ask first here and now; `here` needs what is on screen, the others stay without it and share one kept answer
 type Suggestion = { text: string; here?: boolean };
 function suggestions(view: ViewId, context: Context | null): Suggestion[] {
-  const down = REPORT.summary?.problems?.some((p) => p.severity === "critical" && p.nodes?.some((pk) => /down/.test(nodeOf(pk)?.status || "")));
+  const down = REPORT.summary?.problems?.some((p) => p.severity === "critical" && p.nodes?.some((pk) => /down/.test(statusAt(pk) || "")));
   const outages = { text: tr("Which important repeaters are down?") }, changed = { text: tr("What changed since yesterday?") },
     site = { text: tr("Where would a new repeater help most?") }, score = { text: tr("Why is the score not higher?") }, radio = { text: tr("Which radio settings do I need to join?") };
   const now = down ? outages : { text: tr("Is the network working well right now?") };
