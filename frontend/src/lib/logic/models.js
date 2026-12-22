@@ -14,11 +14,13 @@ const Phi = (z) => {
 const RM = {
   x: (M, d) => Math.log10(Math.max(d, 0.3)) - M.xbar,
   mean: (M, d, e = 0, b = 0) => M.mu + e + b + M.beta * RM.x(M, d),
-  open: (M, d) => (M.block_a0 === null || M.block_a0 === undefined ? 1 : 1 - logistic(M.block_a0 + M.block_a1 * RM.x(M, d))),
+  // relay: between two repeaters (radio.p_open's relay); older reports carry no block_relay
+  open: (M, d, relay = false) => (M.block_a0 === null || M.block_a0 === undefined ? 1
+    : 1 - logistic(M.block_a0 + M.block_a1 * RM.x(M, d) + (relay ? M.block_relay || 0 : 0))),
   // normal: the Gaussian core of the shadowing, for devices (radio.p_link's normal)
-  link: (M, d, e = 0, b = 0, loss = 0, normal = false) => {
+  link: (M, d, e = 0, b = 0, loss = 0, normal = false, relay = false) => {
     const z = (RM.mean(M, d, e, b) - M.c - loss) / M.tau;
-    return RM.open(M, d) * (normal ? Phi(z) : t4(z));
+    return RM.open(M, d, relay) * (normal ? Phi(z) : t4(z));
   },
 };
 function elevation(grid, lat, lon) {
@@ -318,7 +320,7 @@ function planSite(C, lat, lon, off) {
   for (const n of C.nodes) {
     const dx = n.xy[0] - x, dy = n.xy[1] - y, d = Math.hypot(dx, dy);
     if (d > A.max_link_km) continue;
-    const po = RM.open(M, d);
+    const po = RM.open(M, d, true);
     let z = m0(d) + Math.min(n.tx, n.rx);
     if (pz(po, z + deltas[K - 1]) < 0.01) continue;      // planner.LINK_FLOOR
     if (C.terrain) z -= terrainLoss(C.terrain, site, [n.lat, n.lon], d);

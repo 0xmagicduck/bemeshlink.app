@@ -849,7 +849,7 @@ def refit_without_rx(model: dict, rx: str, sweeps: int = 4) -> dict | None:
     left = defaultdict(int)
     for i in idx:
         left[design.tx[i]] += st["measured"][i]
-    return {**{k: model[k] for k in ("xbar", "c", "tau", "omega", "block_a0", "block_a1")},
+    return {**{k: model[k] for k in ("xbar", "c", "tau", "omega", "block_a0", "block_a1", "block_relay")},
             "ok": True, "mu": mu, "beta": beta, "rx": {k: v for k, v in b.items() if k != rx},
             "tx": {k: v for k, v in e.items() if left.get(k)}, "tx_measured": {k: n for k, n in left.items() if n}}
 
@@ -895,46 +895,49 @@ def p_open(model: dict, d_km: float | None, relay: bool = False) -> float:
 
 
 def p_link(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0,
-           normal: bool = False) -> float:
+           normal: bool = False, relay: bool = False) -> float:
     """Probability that a link never measured works: open, and its typical SNR clears the decode
     threshold over the unknown shadowing: (1 - pi(d)) T4((m - c) / tau), T4 the Student-t CDF.
 
     ``normal``: use the Gaussian core of the shadowing, Phi((m - c) / tau), instead. The Student-t
     tail is there for mis-resolved hops between repeaters; for a device that was never heard it
-    leaves a few percent to every hopeless link, and those long shots add up over directions."""
+    leaves a few percent to every hopeless link, and those long shots add up over directions.
+    ``relay``: between two repeaters (p_open)."""
     z = (mean_snr(model, d_km, tx_eff, rx_eff) - model["c"] - terrain_loss_db) / model["tau"]
-    return p_open(model, d_km) * (Phi(z) if normal else t4_cdf(z))
+    return p_open(model, d_km, relay) * (Phi(z) if normal else t4_cdf(z))
 
 
 _FADING_GRID = tuple(ND.inv_cdf((i + 0.5) / 32) for i in range(32))
 
 
-def p_packet(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0) -> float:
+def p_packet(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float = 0.0, *, terrain_loss_db: float = 0.0,
+             relay: bool = False) -> float:
     """Expected share of packets decoded (blockage, shadowing and fading all unknown)."""
     m = mean_snr(model, d_km, tx_eff, rx_eff) - model["c"] - terrain_loss_db
     # Marginalize normal packet fading over the Student-t link shadowing.
-    return p_open(model, d_km) * statistics.fmean(
+    return p_open(model, d_km, relay) * statistics.fmean(
         t4_cdf((m + z * model["omega"]) / model["tau"]) for z in _FADING_GRID
     )
 
 
-def range_km(model: dict, tx_eff: float = 0.0, rx_eff: float = 0.0, p: float = 0.5, lo: float = 0.1, hi: float = 200.0):
+def range_km(model: dict, tx_eff: float = 0.0, rx_eff: float = 0.0, p: float = 0.5, lo: float = 0.1, hi: float = 200.0,
+             relay: bool = False):
     """Distance at which p_link falls to p (bisection in log-distance; p_link only falls with
-    distance). Cached on the summed effect, which is all it depends on."""
+    distance). Cached on the summed effect and the blockage level, which is all it depends on."""
     cache = model.setdefault("_range_cache", {})
-    key = (tx_eff + rx_eff, p, lo, hi)
+    key = (tx_eff + rx_eff, p, lo, hi, relay)
     r = cache.get(key)
     if r is None:
         eff = tx_eff + rx_eff
-        if p_link(model, lo, eff) < p:
+        if p_link(model, lo, eff, relay=relay) < p:
             r = 0.0
-        elif p_link(model, hi, eff) >= p:
+        elif p_link(model, hi, eff, relay=relay) >= p:
             r = hi
         else:
             a, b_ = math.log10(lo), math.log10(hi)
             for _ in range(40):
                 mid = 0.5 * (a + b_)
-                if p_link(model, 10 ** mid, eff) >= p:
+                if p_link(model, 10 ** mid, eff, relay=relay) >= p:
                     a = mid
                 else:
                     b_ = mid
@@ -975,7 +978,8 @@ def calibration(model: dict, links: list[dict], bins: int = 10) -> list[dict]:
     for L in links:
         if not L.get("att") or not model.get("eta", {}).get((L["tx"], L["rx"])):
             continue
-        p = model["rho"].get(L["rx"], 0.8) * p_packet(model, L.get("d"), model["tx"].get(L["tx"], 0.0), model["rx"].get(L["rx"], 0.0), terrain_loss_db=L.get("terrain_loss_db") or 0.0)
+        p = model["rho"].get(L["rx"], 0.8) * p_packet(model, L.get("d"), model["tx"].get(L["tx"], 0.0), model["rx"].get(L["rx"], 0.0), terrain_loss_db=L.get("terrain_loss_db") or 0.0,
+                                                          relay="relay" in (L.get("kinds") or ()))
         fold = int.from_bytes(hashlib.blake2s(L["tx"].encode(), digest_size=2).digest(), "big") % folds
         bucket = groups[fold][min(int(p * 50), 49)]
         n = L["att"]

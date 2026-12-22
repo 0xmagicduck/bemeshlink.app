@@ -4,7 +4,9 @@ Everything rests on the censored radio model (radio.py): for two points d km apa
 transmit / receive effects of the nodes involved, P(link) = (1 - pi(d)) T4((m(d) - c - L) / tau)
 (radio.p_link) is the chance that a link never measured is open and clears the decode threshold
 over the unknown Student-t shadowing of the path, L the terrain diffraction loss when an
-elevation grid is loaded. A link works when it works both ways.
+elevation grid is loaded. A link works when it works both ways. Links between repeaters use the
+blockage level the flood trees gave them (``relay``), links to a handheld or an observer the
+level of the observers' links.
 
 A new repeater is never "average" for sure: its site (height, clutter, antenna) shifts all of its
 links by the same unknown delta ~ N(new_node_offset_db, sigma^2), sigma the radio model's spread
@@ -53,7 +55,7 @@ from __future__ import annotations
 
 from .parallel import ordered_map
 
-MODEL_FIELDS = ("mu", "beta", "xbar", "c", "tau", "block_a0", "block_a1", "nu")
+MODEL_FIELDS = ("mu", "beta", "xbar", "c", "tau", "block_a0", "block_a1", "block_relay", "nu")
 
 import math
 from collections import defaultdict
@@ -407,7 +409,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         d = math.hypot(dx, dy)
         if d > max_km:
             return None
-        po = p_open(model, d)
+        po = p_open(model, d, relay=True)
         z = m0(d) + min(TX[n], RX[n])
         if pz(po, z + deltas[-1]) < LINK_FLOOR:      # even at the best site and with no obstruction
             return None
@@ -591,7 +593,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
             d = math.hypot(dx, dy)
             if d > max_km:
                 continue
-            p = pz(p_open(model, d), m0(d, loss((x0, y0), (X[v], Y[v]), d)) + min(e2 + RX[v], TX[v] + b2))
+            p = pz(p_open(model, d, relay=True), m0(d, loss((x0, y0), (X[v], Y[v]), d)) + min(e2 + RX[v], TX[v] + b2))
             if p >= u_min:
                 cand.append((keys[v], sector_of(dx, dy), p, d))
         parts, in_main, memo = [0.0, 0.0, 0.0], 0.0, {}
@@ -679,7 +681,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         "ok": True, "assumptions": o, "version": 3,
         # whole metres: the grid's centimetres are noise next to the 30 m EU-DEM accuracy, and halve the report
         "terrain": {**terrain.data, "elevation_m": [round(z) for z in terrain.values], "mhz": terrain.mhz} if terrain else None,
-        "model": {k: model[k] for k in MODEL_FIELDS},
+        "model": {k: model.get(k) for k in MODEL_FIELDS},
         "sigma_db": sigma, "unit": unit, "weights": {"exposed": W_EXPOSED, "main": W_MAIN, "second": W_DEG2},
         "population": population.meta() if people is not None else None,
         "blind": {pk: c for pk, c in blind.items()},
@@ -736,7 +738,7 @@ class _SiteEvaluator:
         for key, px, py in extra:
             d = math.hypot(px - x, py - y)
             if d <= max_km:
-                rows.append((key, sector_of(px - x, py - y), p_open(model, d), m0(d, loss((x, y), (px, py), d)) + new, d))
+                rows.append((key, sector_of(px - x, py - y), p_open(model, d, relay=True), m0(d, loss((x, y), (px, py), d)) + new, d))
         main = mesh.main
         pk_ = [[pz(po, z + dk) for dk in deltas] for _, _, po, z, _ in rows]
         # joining the main mesh, per quadrature node

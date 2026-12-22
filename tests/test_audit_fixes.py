@@ -170,6 +170,17 @@ class TestRadioAnchor(unittest.TestCase):
             fourth.radio_model()
         self.assertEqual(fourth.radio["model"]["exponent_range"], [2.1, 3.1])
 
+    def test_handheld_range_uses_the_offset_the_map_serves(self):
+        path = temp_db(self)
+        st = make_store(path)
+        self.addCleanup(st.close)
+        an = Analyzer(st, cfg(), now=T_END)
+        an.run()
+        m = an.radio["model"]
+        pk = next(k for k in an.region_relays if m["tx_measured"].get(k))
+        an.wardrive = {"calibration": {"applied": True, "offset_db": -12.0}}
+        self.assertEqual(an._tx_ranges()[pk]["handheld50_km"], round(RM.range_km(m, m["tx"][pk], -12.0), 2))
+
     def test_an_unfinished_fit_never_anchors(self):
         path = temp_db(self)
         st = make_store(path)

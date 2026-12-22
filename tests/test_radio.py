@@ -155,6 +155,15 @@ class TestLinkModel(unittest.TestCase):
         self.assertTrue(m['ok'])
         self.assertLess(m['block_relay'], -1.0)
         self.assertGreater(R.p_open(m, 5.0, relay=True), R.p_open(m, 5.0) + 0.3)
+        self.assertGreater(R.p_link(m, 5.0, relay=True), R.p_link(m, 5.0) + 0.3)
+        self.assertGreater(R.range_km(m, relay=True), R.range_km(m))
+        # the calibration scores each pair at its own level: relay pairs decode 80 % here
+        relay = [L for L in links.links() if "relay" in L["kinds"]]
+        rows = R.calibration(m, relay)
+        n = sum(r["attempts"] for r in rows)
+        predicted, observed = (sum(r[k] * r["attempts"] for r in rows) / n for k in ("predicted", "observed"))
+        self.assertAlmostEqual(predicted, observed, delta=0.12)
+        self.assertAlmostEqual(R.p_open({**m, "block_relay": None}, 5.0, relay=True), R.p_open(m, 5.0))   # older models
 
     def test_a_small_receiver_has_no_availability_threshold(self):
         # num / den or the typical value, switched at 20 expected decodes: a receiver next to the

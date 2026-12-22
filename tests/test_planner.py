@@ -214,7 +214,7 @@ class TestJavaScriptParity(unittest.TestCase):
                         adj.setdefault(v, set()).add(u)
         region = {k for k in keys if nodes[k]["region"]}
         model = {'ok': True, 'mu': -38.5, 'beta': -28.3, 'xbar': 1.456, 'c': -12.8, 'tau': 8.07, 'sigma_tx': 4.0,
-                 'omega': 2, 'block_a0': -2.48, 'block_a1': 1.0, 'nu': 4}
+                 'omega': 2, 'block_a0': -1.2, 'block_a1': 1.0, 'block_relay': -2.5, 'nu': 4}
         crowd = FakePopulation(lambda i, j: 400 + 300 * ((i * 7 + j * 3) % 5))
         grid = json.loads((Path(__file__).resolve().parent.parent / "meshinsight" / "brussels-eudem.json").read_text())
         terrain = Terrain({**grid, "elevation_m": [round(z) for z in grid["elevation_m"]]})   # as published
