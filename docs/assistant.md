@@ -1,19 +1,22 @@
-# L'assistant : questions au réseau et résumés par IA
+# Merle : questions au réseau, aide et résumés par IA
 
-La vue **Demander** répond en français, néerlandais ou anglais aux questions sur l'état du réseau. Le modèle est Claude Opus, appelé par l'API d'Anthropic ; les faits viennent d'outils en lecture seule sur le dernier `report.json`. Un résumé du jour et une analyse d'incident paraissent aussi sur l'accueil. Tout est éteint par défaut : sans `assistant.enabled` et sans clé, ni la route, ni la vue, ni le texte de la page de vie privée n'existent.
+**Merle** est l'assistant du site. Il répond en français, néerlandais ou anglais, dans la bulle de chaque page et dans la vue **Demander**, aux questions sur l'état du réseau et sur l'usage du site. Quand il ne suffit pas, il prépare un message pour une personne ([support.md](support.md)). Le modèle est Claude Opus, appelé par l'API d'Anthropic ; les faits viennent d'outils en lecture seule sur le dernier `report.json`. Un résumé du jour et une analyse d'incident paraissent aussi sur l'accueil. Merle est allumé par défaut, mais il lui faut une clé sur la machine et l'extra `assistant`. Sans l'un des deux, ni la route, ni la bulle, ni la vue, ni le texte de la page de vie privée n'existent, et rien ne part.
 
 ## Mise en route
 
 1. Dans la [console d'Anthropic](https://platform.claude.com/), créez un espace de travail réservé au site, fixez-lui une **limite de dépense** (second garde-fou, chez Anthropic), puis créez une clé.
-2. Sur le serveur maison, écrivez la clé, seule, dans `~/.local/share/brumesh-home/anthropic.key`. Le conteneur (UID 10001) doit pouvoir la lire, dans un répertoire privé de l'hôte. `start.sh` la monte sur `/etc/brumesh/anthropic.key`. La variable `ANTHROPIC_API_KEY` dans `runtime.env` marche aussi et passe avant le fichier. La clé n'a sa place ni dans `config.json`, ni dans le dépôt.
-3. Dans `config.json` :
+2. Sur le serveur maison, écrivez la clé, seule, dans `~/.local/share/brumesh-home/anthropic.key`. Le conteneur (UID 10001) doit pouvoir la lire, dans un répertoire privé de l'hôte. `start.sh` la monte sur `/etc/brumesh/anthropic.key`. La clé n'a sa place ni dans `config.json`, ni dans le dépôt.
+3. Redémarrez l'origine avec une image qui contient l'extra `assistant` (la cible `home` l'installe). Le redémarrage réécrit la page avec Merle.
+4. Contrôlez : `python3 -m meshinsight assistant status` dit si la clé est trouvée, le modèle, la dépense et la part de l'entrée lue dans le cache.
 
-   ```json
-   "assistant": {"enabled": true, "daily_usd": 3, "monthly_usd": 40}
-   ```
+### Quelle clé compte
 
-4. Redémarrez l'origine avec une image qui contient l'extra `assistant` (la cible `home` l'installe). Le redémarrage réécrit la page avec la vue « Demander ».
-5. Contrôlez : `python3 -m meshinsight assistant status` dit si la clé est trouvée, le modèle, la dépense et la part de l'entrée lue dans le cache.
+| Clé | Comptée |
+|---|---|
+| Fichier `/etc/brumesh/anthropic.key`, ou celui que nomme `MESHINSIGHT_ANTHROPIC_KEY_FILE` | toujours, sauf avec `"enabled": false` |
+| Variable `ANTHROPIC_API_KEY` | seulement si le fichier de configuration contient `"enabled": true` ; elle passe alors avant le fichier |
+
+Cette variable existe souvent sur la machine d'un développeur ou d'un bénévole pour un autre usage : Merle ne la dépense pas sans qu'on le lui demande. Pour la même raison, `config.example.json` ne contient pas `enabled`. Avec `"enabled": true` et sans clé, le service l'écrit dans son journal ; par défaut, il se tait.
 
 En production, toutes les commandes `assistant` se lancent dans le conteneur, avec la configuration et la base de l'origine (en PostgreSQL, `--assistant-db` ne donne que le nom du schéma) :
 
@@ -21,18 +24,40 @@ En production, toutes les commandes `assistant` se lancent dans le conteneur, av
 docker exec brumesh-origin python3 -m meshinsight --config /etc/brumesh/config.json assistant status --assistant-db /srv/brumesh/data/assistant.db
 ```
 
-En local : `pip install '.[assistant]'`, une clé dans l'environnement, puis `python3 -m meshinsight --config config.json serve --report site/report.json --assistant-db data/assistant.db`.
+En local : `pip install '.[assistant]'`, la clé dans un fichier nommé par `MESHINSIGHT_ANTHROPIC_KEY_FILE`, puis `python3 -m meshinsight --config config.json serve --report site/report.json --assistant-db data/assistant.db`.
 
 ## Couper
 
 | Effet voulu | Geste |
 |---|---|
 | Arrêt immédiat, sans redémarrage | `python3 -m meshinsight assistant pause --report <site>/report.json` (`resume` pour reprendre). La vue reste et dit que l'assistant est coupé ; les réponses gardées en mémoire et les textes par IA de l'accueil disparaissent et ne reviennent pas |
-| Retrait complet | `"enabled": false`, puis redémarrage de l'origine |
+| Retrait complet | `"assistant": {"enabled": false}` dans `config.json`, ou retrait du fichier de la clé, puis redémarrage de l'origine |
 | Résumés seulement | `"insights": false` |
 | Coupure chez Anthropic | désactiver la clé dans la console |
 
 Sur le serveur maison, `--report` vaut `/srv/brumesh/regions/be/site/report.json`. Sans ce chemin, les textes par IA restent sur l'accueil jusqu'à l'analyse suivante.
+
+Sans Merle, écrire à une personne reste possible : les deux services sont indépendants.
+
+## Sa personnalité
+
+Les consignes sont dans `prompt.py`. Merle se présente comme une IA dès qu'on le lui demande et ne se fait jamais passer pour une personne. Il est chaleureux et bref, dit ce qu'il ne sait pas, ne flatte pas, et ne plaisante pas sur une panne. Il reste sur le réseau, le site et les radios.
+
+## Ce qu'il a sous les yeux
+
+Quand l'étiquette « À propos de » est affichée au-dessus du champ, la question part avec la vue ouverte et, s'il y en a, le répéteur et la province à l'écran. Le visiteur peut la retirer. Le serveur vérifie ces valeurs contre des listes fermées et le rapport : un répéteur masqué entre-temps est laissé de côté. Elles arrivent après les blocs gardés en cache, donc elles ne coûtent qu'une vingtaine de jetons, et deux écrans différents ne partagent pas une réponse gardée.
+
+Sous la réponse, au plus trois boutons (fiche, carte, alerte de panne, page « Mon nœud », vie privée). Le serveur les tire des répéteurs que les outils ont lus, jamais du texte du modèle.
+
+## Passer la main
+
+L'outil `offer_human` affiche un formulaire rempli d'un brouillon : un sujet et quelques phrases à la première personne. Il n'envoie rien. Merle l'appelle quand on demande quelqu'un, quand le site et ses documents ne suffisent pas, ou quand seul le responsable peut agir. Sur un serveur où personne ne peut répondre, l'outil renvoie à l'adresse de la page de vie privée. La suite est dans [support.md](support.md).
+
+Dans `/admin`, « Brouillon par IA » demande à Merle une réponse à une demande. L'appel passe par le même budget et la même pause que les questions. Le texte du visiteur est transmis comme une donnée, sans le moyen de le joindre ni les notes internes, et le brouillon n'est jamais envoyé seul.
+
+## Utile ou non
+
+Les deux boutons sous une réponse ajoutent un à `good` ou à `bad` dans les totaux du jour, que montre `assistant status`. Ni la question, ni la réponse, ni l'adresse ne sont gardées avec le vote.
 
 ## Toujours le dernier Opus
 
@@ -57,7 +82,7 @@ Le cache d'Anthropic compare des préfixes : ce qui bouge le moins vient d'abord
 
 | Bloc | Jetons (estimés) | Cache |
 |---|---:|---|
-| Outils, puis consignes, vocabulaire et méthode | 5 166 | 1 heure ; identique pour tous, dans les trois langues |
+| Outils, puis consignes, vocabulaire et méthode | 6 183 | 1 heure ; identique pour tous, dans les trois langues |
 | Résumé de l'analyse courante | 1 274 | 5 minutes ; mêmes octets jusqu'à l'analyse suivante |
 | Conversation et résultats d'outils | variable | 5 minutes, repère sur le dernier bloc |
 
@@ -71,24 +96,24 @@ Les tailles sont **estimées** (octets divisés par 3, sur un rapport national r
 
 | Cas | Calcul (jetons × prix, en millionièmes de dollar) | Par question |
 |---|---|---:|
-| Tout en cache | (6 440 × 0,2 + 120 × 5 + 120 × 20) + (6 560 × 0,2 + 960 × 5 + 380 × 20) | 0,018 $ |
-| Nouvelle analyse ou 5 min de silence | idem, avec 5 166 × 0,2 + 1 274 × 5 au premier appel | 0,024 $ |
-| Après une heure sans question | idem, avec 5 166 × 8 + 1 274 × 5 au premier appel | 0,064 $ |
-| Sans cache | (6 560 × 4 + 120 × 20) + (7 520 × 4 + 380 × 20) | 0,066 $ |
+| Tout en cache | (7 457 × 0,2 + 120 × 5 + 120 × 20) + (7 577 × 0,2 + 960 × 5 + 380 × 20) | 0,018 $ |
+| Nouvelle analyse ou 5 min de silence | idem, avec 6 183 × 0,2 + 1 274 × 5 au premier appel | 0,025 $ |
+| Après une heure sans question | idem, avec 6 183 × 8 + 1 274 × 5 au premier appel | 0,073 $ |
+| Sans cache | (7 577 × 4 + 120 × 20) + (8 537 × 4 + 380 × 20) | 0,074 $ |
 | Réponse déjà en mémoire | aucun appel | 0 $ |
 
 | Trafic | Avec cache | Sans cache |
 |---|---:|---:|
-| 100 questions par jour | 100 × 30 × 0,024 + 3 reprises à froid par jour ≈ **76 $ par mois** | 199 $ |
-| 1 000 questions par jour | 1 000 × 30 × 0,018 ≈ **540 $ par mois** | 1 990 $ |
+| 100 questions par jour | 100 × 30 × 0,025 + 3 reprises à froid par jour ≈ **78 $ par mois** | 223 $ |
+| 1 000 questions par jour | 1 000 × 30 × 0,018 ≈ **550 $ par mois** | 2 230 $ |
 
-Les répétitions servies par la mémoire réduisent ces montants. Une question qui demande trois tours d'outils coûte environ le double. Les résumés ajoutent au plus 6 $ par mois : environ 0,06 $ par analyse d'incident, trois par jour au plus, et 0,03 $ pour le résumé du jour passé par l'API Batch, à moitié prix.
+Les répétitions servies par la mémoire réduisent ces montants. Une question qui demande trois tours d'outils coûte environ le double, et un brouillon dans `/admin` autant qu'une question. Les résumés ajoutent au plus 6 $ par mois : environ 0,06 $ par analyse d'incident, trois par jour au plus, et 0,03 $ pour le résumé du jour passé par l'API Batch, à moitié prix.
 
-**Les limites par défaut, 3 $ par jour et 40 $ par mois, couvrent environ 47 questions par jour toute l'année** (34 $ ÷ 30 jours ÷ 0,024 $), les 6 $ restants étant gardés pour les textes par IA. Pour en servir 100, réglez `monthly_usd` à 85 et `daily_usd` à 4.
+**Les limites par défaut, 3 $ par jour et 40 $ par mois, couvrent environ 46 questions par jour toute l'année** (34 $ ÷ 30 jours ÷ 0,025 $), les 6 $ restants étant gardés pour les textes par IA. Pour en servir 100, réglez `monthly_usd` à 85 et `daily_usd` à 4.
 
 ### Limites
 
-Avant chaque appel, le coût au pire (entrée entière au prix d'écriture, sortie maximale, repli compris : environ 0,35 $) est réservé dans la base, puis remplacé par le coût réel. Si la réservation dépasse la limite du jour ou du mois (UTC), l'appel n'a pas lieu et la vue annonce le budget atteint. Un appel interrompu sans que son coût soit connu (délai dépassé, connexion perdue) compte pour toute sa réservation, comme une réservation jamais soldée après une panne : le total affiché peut donc dépasser la facture, pas l'inverse. Les appels payants ne sont jamais répétés en silence.
+Avant chaque appel, le coût au pire (entrée entière au prix d'écriture, sortie maximale, repli compris : environ 0,36 $) est réservé dans la base, puis remplacé par le coût réel. Si la réservation dépasse la limite du jour ou du mois (UTC), l'appel n'a pas lieu et la vue annonce le budget atteint. Un appel interrompu sans que son coût soit connu (délai dépassé, connexion perdue) compte pour toute sa réservation, comme une réservation jamais soldée après une panne : le total affiché peut donc dépasser la facture, pas l'inverse. Les appels payants ne sont jamais répétés en silence.
 
 Les questions n'utilisent que 85 % des deux limites ; le reste est gardé pour les textes par IA. Une adresse ne dépense pas plus d'un dixième du budget du jour et n'a qu'une question en cours à la fois. En IPv6, l'adresse est comptée par réseau /56, celui d'un abonné.
 
@@ -100,7 +125,7 @@ Autres réglages, avec leurs défauts : `per_minute` 4 et `per_day` 10 questions
 
 ## Recherche dans la documentation
 
-Les faits du moment ne viennent jamais des vecteurs, qui vieillissent. `search_docs` cherche dans ce qui change peu : méthode, README, aide, façon de rejoindre, API, vie privée, journal des versions. La page de vie privée est lue telle que le site la publie, avec vos coordonnées et vos durées. Les textes sont découpés par section, avec un lien (vers le dépôt public pour le README et le journal) ; une empreinte par passage évite de recalculer ceux qui n'ont pas changé.
+Les faits du moment ne viennent jamais des vecteurs, qui vieillissent. `search_docs` cherche dans ce qui change peu : méthode, README, aide, modes d'emploi (alertes, wardriving, observateur, « Mon nœud »), façon de rejoindre, API, vie privée, journal des versions, et les réponses connues que vous enregistrez dans `/admin`. La page de vie privée est lue telle que le site la publie, avec vos coordonnées et vos durées. Les textes sont découpés par section, avec un lien (vers le dépôt public pour le README et le journal) ; une empreinte par passage évite de recalculer ceux qui n'ont pas changé.
 
 La recherche fusionne BM25, en Python pur, et des vecteurs calculés sur place par `paraphrase-multilingual-MiniLM-L12-v2` (fastembed, Apache 2.0, 384 dimensions, 0,22 Go, Python 3.11 ou plus). Sans l'extra, BM25 répond seul. Aucun texte ne part ailleurs pour cette étape. `assistant index --download` prépare le modèle et l'index ; l'image `home` contient déjà le modèle.
 
@@ -113,12 +138,13 @@ Après chaque analyse, la boucle du serveur lance `assistant insights`. Le résu
 ## Sécurité
 
 - Les noms de répéteurs et d'observateurs sont écrits par n'importe qui, par radio. Ils arrivent au modèle comme des données, courts, sans caractères de contrôle. Les outils ne font que lire le `Snapshot` public : une injection réussie ne donne accès à rien de plus que le site. Un nœud retiré du `Snapshot` n'atteint pas le modèle.
+- Le contexte d'écran n'accepte que des valeurs de listes fermées ; aucun texte libre n'y passe.
 - L'historique vient du navigateur : il est réduit à du texte, plafonné, sans rôle système ni bloc d'outil.
 - La réponse est dessinée comme du texte, sans HTML. Les liens viennent du serveur et ne mènent qu'aux pages du site et à son dépôt public.
 - La clé du cache de réponses est la question entière, sans les caractères invisibles : un visiteur ne peut pas écrire la réponse qu'un autre recevra.
 - Le message d'une erreur de l'API n'est ni gardé ni journalisé : il pourrait citer une question.
-- La page de vie privée ajoute sa section sur Anthropic quand l'assistant est allumé.
+- La page de vie privée ajoute sa section sur Anthropic quand Merle est vraiment en service.
 
 ## Évaluer
 
-`assistant eval` pose 44 questions réelles, dont des injections et des questions hors sujet, et compare les réponses au rapport. Sans `--yes`, la commande affiche seulement son coût estimé, environ 1 $. Lancez-la après un changement de consignes, d'outils ou de modèle ; `--case` en choisit une, `--reps` répète.
+`assistant eval` pose 63 questions réelles, dont des injections, des questions hors sujet, des demandes d'aide et des demandes d'une personne, et compare les réponses au rapport. Sans `--yes`, la commande affiche seulement son coût estimé, environ 1,50 $. Lancez-la après un changement de consignes, d'outils ou de modèle ; `--case` en choisit une, `--reps` répète.

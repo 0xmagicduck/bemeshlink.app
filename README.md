@@ -627,7 +627,7 @@ Deux pilotes expérimentaux restent éteints tant qu’on ne les allume pas :
 
 ## Assistant
 
-La vue « Demander » répond aux questions sur le réseau avec Claude Opus (API d’Anthropic), à partir des chiffres publiés, et l’accueil peut montrer un résumé écrit par IA. Éteint par défaut, avec un budget maximal par jour et par mois : voir [docs/assistant.md](docs/assistant.md).
+Merle, l’assistant du site, répond aux questions sur le réseau avec Claude Opus (API d’Anthropic), à partir des chiffres publiés, et l’accueil peut montrer un résumé écrit par IA. Il est allumé par défaut mais n’appelle rien sans une clé sur le serveur, et un budget maximal par jour et par mois le borne : voir [docs/assistant.md](docs/assistant.md). Un visiteur peut aussi écrire à une personne, qui répond dans `/admin` : voir [docs/support.md](docs/support.md).
 
 ## BBS : tableau d’affichage MeshCore
 
