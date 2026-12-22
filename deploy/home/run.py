@@ -139,9 +139,9 @@ def loop():
     if os.environ.get('BEMESH_FEEDBACK') == '1':
         # Ideas and bugs board (/idees, /ideas): its tables live in the PostgreSQL schema "feedback".
         api += ['--feedback-db', str(runtime.DATA / 'feedback.db')]
-    if (cfg['support'] or {}).get('enabled', True):
-        # Requests a person answers in /admin (docs/support.md), in the PostgreSQL schema "support".
-        api += ['--support-db', str(runtime.DATA / 'support.db')]
+    # Requests a person answers in /admin (docs/support.md), in the PostgreSQL schema "support". Always given:
+    # turned off, the API takes no request but still deletes the old ones on time.
+    api += ['--support-db', str(runtime.DATA / 'support.db')]
     if cfg['assistant'].get('enabled', True):
         # Questions answered by Claude (docs/assistant.md): budget and totals live in the PostgreSQL schema "assistant".
         # Without a key the API leaves it out by itself.

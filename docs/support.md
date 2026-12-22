@@ -4,13 +4,13 @@ Un visiteur peut vous écrire depuis la bulle du site, sans compte. Vous répond
 
 ## Mise en service
 
-Le service est allumé par défaut là où quelqu'un peut répondre, c'est-à-dire là où `/admin` est configuré (`BEMESH_COMPUTE_ENABLED=1` et `BEMESH_COMPUTE_ADMIN_SECRET`). `deploy/home/run.py` passe déjà `--support-db`. Sans `/admin`, le service écrit une ligne dans son journal et n'apparaît nulle part.
+Le service est allumé par défaut là où quelqu'un peut répondre, c'est-à-dire là où `/admin` est configuré (`BEMESH_COMPUTE_ENABLED=1` et `BEMESH_COMPUTE_ADMIN_SECRET`). `deploy/home/run.py` passe toujours `--support-db`. Sans `/admin`, le service écrit une ligne dans son journal et n'apparaît nulle part.
 
 ```json
 "support": {"enabled": true, "retention_days": 90}
 ```
 
-Il ne dépend pas de Merle : sans clé Anthropic, le bouton mène directement au formulaire. Pour l'éteindre, mettez `"enabled": false` et redémarrez l'origine. La base reste sur le disque ; supprimez le schéma `support` pour effacer aussi les demandes.
+Il ne dépend pas de Merle : sans clé Anthropic, le bouton mène directement au formulaire. Pour l'éteindre, mettez `"enabled": false` et redémarrez l'origine. Les demandes déjà reçues restent dans la base : elles sont toujours fermées puis supprimées après `retention_days` jours, même sans `/admin`, et `node erase` s'y applique toujours. Pour tout effacer aussitôt, videz les tables du schéma `support`.
 
 ## Ce que voit le visiteur
 
@@ -31,7 +31,7 @@ La section « Demandes des visiteurs » est en tête de `/admin`. Les demandes e
 
 - **Répondre** affiche le texte tel quel chez le visiteur, sans mise en forme.
 - **Note interne** reste chez vous. Elle n'est jamais servie au visiteur ni envoyée à Merle.
-- **Brouillon par IA** remplit le champ, sans rien envoyer. Relisez-le : le texte du visiteur est écrit par un inconnu et peut chercher à tromper Merle. Les points à contrôler sont marqués « [à vérifier : …] ». Le coût est celui d'une question.
+- **Brouillon par IA** remplit le champ, sans rien envoyer. Relisez-le : le texte du visiteur est écrit par un inconnu et peut chercher à tromper Merle. Les points à contrôler sont marqués « [à vérifier : …] ». Une réponse partie d'un brouillon, même modifiée, est enregistrée comme telle : le visiteur lit « Préparé avec l'IA, relu et envoyé par une personne ». Videz le champ pour écrire la vôtre, présentée comme « Écrit par une personne ». Le coût est celui d'une question.
 - **Enregistrer comme réponse connue** en tire une question et une réponse publiques, que Merle retrouve aussitôt, dans les trois langues. Une adresse, un numéro de téléphone ou une clé complète y sont refusés ; ôtez aussi les noms vous-même.
 - **Bloquer 30 jours** ferme la demande et refuse les écritures de ce réseau. Plusieurs personnes peuvent partager un réseau.
 - La conversation jointe vient du navigateur du visiteur : il a pu la modifier.

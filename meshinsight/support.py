@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS threads (
     closed REAL, closed_by TEXT, push TEXT
 );
 CREATE TABLE IF NOT EXISTS messages (
-    id INTEGER PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads(id), at REAL NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL
+    id INTEGER PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads(id), at REAL NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL,
+    ai INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread, id);
 CREATE TABLE IF NOT EXISTS made (client TEXT NOT NULL, at REAL NOT NULL);
@@ -142,9 +143,9 @@ class Store:
 
     @staticmethod
     def _messages(db, thread, notes=False):
-        rows = db.execute("SELECT id, author, at, body FROM messages WHERE thread=? AND (author<>'note' OR ?=1) ORDER BY id",
+        rows = db.execute("SELECT id, author, at, body, ai FROM messages WHERE thread=? AND (author<>'note' OR ?=1) ORDER BY id",
                           (thread, int(notes))).fetchall()
-        return [dict(zip(("id", "from", "at", "text"), row)) for row in rows]
+        return [{**dict(zip(("id", "from", "at", "text"), row)), **({"ai": True} if row[4] else {})} for row in rows]
 
     @staticmethod
     def _by_secret(db, secret):
@@ -257,13 +258,14 @@ class Store:
                     "context": json.loads(found["context"]), "transcript": json.loads(found["transcript"]),
                     "messages": self._messages(db, thread, True), "blocked": blocked is not None}
 
-    def reply(self, thread, body, now):
+    def reply(self, thread, body, now, ai=False):
         """The visitor's push subscription and language, to tell them; a reply opens a closed thread again. One writer at
-        a time, as everywhere a thread is read then written: its visitor may be deleting it."""
+        a time, as everywhere a thread is read then written: its visitor may be deleting it. ``ai``: written from a
+        draft of the assistant, which the visitor is told."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             found = self._by_id(db, thread)
-            db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'human',?)", (thread, now, body))
+            db.execute("INSERT INTO messages(thread, at, author, body, ai) VALUES (?,?,'human',?,?)", (thread, now, body, int(ai)))
             db.execute("UPDATE threads SET state='answered', waiting=NULL, answered=COALESCE(answered, ?), closed=NULL, closed_by=NULL,"
                        " updated=? WHERE id=?", (now, now, thread))
             return found["push"], found["lang"]
@@ -546,7 +548,9 @@ class Support:
         if action in ("reply", "note", "close", "delete", "block", "unblock", "draft"):
             thread = self._id(body, "id")
             if action == "reply":
-                credentials, lang = self.store.reply(thread, self._written(body, "text", REPLY), now)
+                if type(body.get("draft")) is not bool:      # never guessed: the visitor reads who wrote the answer
+                    raise Refused(400, "invalid", "Rechargez la page : elle doit dire si la réponse part d’un brouillon par IA")
+                credentials, lang = self.store.reply(thread, self._written(body, "text", REPLY), now, body["draft"])
                 self._notify([credentials] if credentials else [], {"title": "BeMeshLink", "body": ANSWERED[lang], "tag": "support",
                                                                     "view": "support", "lang": lang})
             elif action == "note":
@@ -604,3 +608,16 @@ def from_config(snapshot, path, cfg, push=None):
         print("Support disabled: /admin is not configured on this server, nobody could answer", file=sys.stderr, flush=True)
         return None
     return Support(Store(path), conf, environ["BEMESH_COMPUTE_ADMIN_SECRET"], snapshot, push)
+
+
+def retention(path, cfg):
+    """The hourly clean-up while the service is off or /admin is missing: what was promised to the visitors still
+    holds. None when there is nothing to age; a database is never made for it."""
+    if not database.exists(path):
+        return None
+    try:
+        days = settings(cfg)["retention_days"]
+    except ValueError:
+        days = DEFAULTS["retention_days"]
+    store = Store(path)
+    return lambda: store.age(time.time(), days)

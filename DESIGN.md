@@ -114,7 +114,7 @@ Ces deux mouvements portent une donnée (une réponse est en route) et s'arrête
 
 La bulle (`views/merle/Bubble.tsx`) est un bouton de 52 px au coin de chaque vue, sauf « Demander à Merle » qui dessine la même conversation en pleine page. Elle ne s'ouvre jamais seule, se masque depuis son menu et revient par celui du site. Tant qu'elle est là, elle pose `--bubble` sur la page : la légende et le crédit de la carte, le pied des pages et la barre de message lui laissent la place. Sans assistant, elle porte une bouée et ouvre le formulaire : le visage de Merle n'apparaît jamais là où il ne répond pas, et le formulaire s'intitule « Aide », pas « Merle ». Dans une demande déjà envoyée, il a l'œil fermé et porte la pastille. Sur ordinateur, le panneau prend la place de la bulle, au coin de la page, qui reste utilisable ; sur téléphone il prend tout l'écran et suit le clavier.
 
-Une personne se reconnaît d'un coup d'œil : plaque à filet d'encre, silhouette sur le jaune, « Écrit par une personne ». Merle n'a ni plaque ni pastille. « Parler à une personne » reste sous le champ dans tous les états. Rien ne part vers une personne sans la plaque « Ce qui sera envoyé », dessinée à partir de l'objet même qui part.
+Une personne se reconnaît d'un coup d'œil : plaque à filet d'encre, silhouette sur le jaune, « Écrit par une personne », ou « Préparé avec l’IA, relu et envoyé par une personne » quand elle est partie d’un brouillon. Merle n'a ni plaque ni pastille. « Parler à une personne » reste sous le champ dans tous les états. Rien ne part vers une personne sans la plaque « Ce qui sera envoyé », dessinée à partir de l'objet même qui part.
 
 ## Les pages à côté du tableau de bord
 

@@ -10,7 +10,7 @@ export type Category = (typeof CATEGORIES)[number];
 export type Known = { secret: string; at: number; category: Category; seen: number };      // seen: the last human message read
 export type Line = { role: "user" | "assistant"; text: string };
 export type Request = { category: Category; message: string; lang: string; contact?: string; context?: Context; transcript?: Line[]; website?: string };
-export type Message = { id: number; from: "visitor" | "human"; at: number; text: string };
+export type Message = { id: number; from: "visitor" | "human"; at: number; text: string; ai?: boolean };      // ai: the person started from an AI draft
 export type Thread = {
   state: "waiting" | "answered" | "closed"; category: Category; lang: string; created: number; updated: number;
   closed_by: "visitor" | "human" | "time" | null; expires: number | null; notify: boolean;

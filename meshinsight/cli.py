@@ -687,6 +687,13 @@ def cmd_api(args, cfg):
             support = support_from_config(snapshot, args.support_db, cfg, push)
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Support disabled: {exc}", file=sys.stderr)
+    jobs = [part.housekeeping for part in (wardrive, feedback, support) if part]
+    if args.support_db and support is None:
+        from .support import retention
+        try:
+            jobs += filter(None, [retention(args.support_db, cfg)])
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Support retention not running: {exc}", file=sys.stderr)
     assistant = None
     if args.assistant_db:
         from .assistant.service import from_config as assistant_from_config
@@ -703,7 +710,7 @@ def cmd_api(args, cfg):
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
               feedback=feedback, mynode=mynode, assistant=assistant, support=support,
-              jobs=[part.housekeeping for part in (wardrive, feedback, support) if part])
+              jobs=jobs)
     except KeyboardInterrupt:
         pass
 

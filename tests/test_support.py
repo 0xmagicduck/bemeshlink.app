@@ -269,7 +269,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(thread["sent"], {"contact": "jean@example.org", "context": {"view": "map", "relay": KEY[:8]},
                                           "transcript": [{"role": "user", "text": "a"}, {"role": "assistant", "text": "b"}]})
         self.assertEqual((self.headers["Cache-Control"], self.headers["Referrer-Policy"]), ("no-store", "no-referrer"))
-        self.assertEqual(self.admin({"action": "reply", "id": 1, "text": "<b>Bonjour</b>"})[0], 200)
+        self.assertEqual(self.admin({"action": "reply", "id": 1, "draft": False, "text": "<b>Bonjour</b>"})[0], 200)
         thread = self.call("GET", S.API + "/thread", bearer=secret(1))[1]
         self.assertEqual((thread["state"], thread["messages"][-1]["text"], thread["expires"]), ("answered", "<b>Bonjour</b>", None))
         self.assertEqual(self.call("POST", S.API + "/thread", {"text": "Merci"}, secret(1))[1]["state"], "waiting")
@@ -318,7 +318,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.admin(delete, **{"X-BeMesh-Admin": "0"})[0], 403)
         self.assertEqual(self.admin(delete, Origin="https://evil.example")[0], 403)
         self.assertEqual([self.admin(path=p)[0] for p in ("/1", "/2", "/x", "/1/2")], [200, 404, 404, 404])
-        for bad in ({}, {"action": "x"}, {"action": "reply", "id": 1}, {"action": "reply", "id": 1, "text": "x" * 4001}, {"action": "close", "id": "1"},
+        for bad in ({}, {"action": "x"}, {"action": "reply", "id": 1}, {"action": "reply", "id": 1, "draft": False, "text": "x" * 4001}, {"action": "close", "id": "1"},
                     {"action": "close", "id": True}, {"action": "subscribe", "subscription": "x"}):
             self.assertEqual(self.admin(bad)[0], 400, bad)
         self.assertEqual(self.support.store.counts()["waiting"], 1)
@@ -333,11 +333,20 @@ class RouteTests(unittest.TestCase):
         thread = self.admin(path="/1")[1]
         self.assertEqual((thread["contact"], thread["context"]), ("jean", {"view": "map", "relay": KEY[:8], "relay_name": "BE-BRU-X"}))
         self.assertEqual([m["from"] for m in self.admin({"action": "note", "id": 1, "text": "à voir"})[1]["messages"]], ["visitor", "note"])
-        self.assertEqual(self.admin({"action": "reply", "id": 1, "text": "ok"})[1]["state"], "answered")
+        self.assertEqual(self.admin({"action": "reply", "id": 1, "draft": False, "text": "ok"})[1]["state"], "answered")
         self.assertEqual(self.admin({"action": "block", "id": 2})[1]["blocked"], True)
         self.assertEqual(self.ask(3)[1]["code"], "blocked")
         self.assertEqual(self.admin({"action": "unblock", "id": 2})[1]["blocked"], False)
         self.assertEqual([t["id"] for t in self.admin({"action": "delete", "id": 2})[1]["threads"]], [1])
+
+    def test_a_reply_from_a_draft_says_so_and_one_without_stays_a_persons(self):
+        self.ask()
+        self.assertEqual(self.admin({"action": "reply", "id": 1, "text": "ok"})[0], 400)       # never guessed
+        self.admin({"action": "reply", "id": 1, "draft": True, "text": "Préparé puis corrigé"})
+        self.admin({"action": "reply", "id": 1, "draft": False, "text": "De ma main"})
+        shown = self.call("GET", S.API + "/thread", bearer=secret(1))[1]["messages"]
+        self.assertEqual([m.get("ai") for m in shown], [None, True, None])
+        self.assertEqual([m.get("ai") for m in self.admin(path="/1")[1]["messages"]], [None, True, None])
 
     def test_notifications_never_carry_a_word_of_the_request(self):
         self.assertEqual(self.admin({"action": "subscribe", "subscription": subscription("owner")})[1]["owners"], [subscription("owner")["endpoint"]])
@@ -347,7 +356,7 @@ class RouteTests(unittest.TestCase):
         self.assertTrue(self.call("POST", S.API + "/thread/push", subscription("visitor"), secret(1))[1]["notify"])
         self.admin({"action": "note", "id": 1, "text": "une note"})
         self.push.answer = "expired"
-        self.admin({"action": "reply", "id": 1, "text": "réponse secrète"})
+        self.admin({"action": "reply", "id": 1, "draft": False, "text": "réponse secrète"})
         endpoint, payload = self.told(2)
         self.assertEqual((endpoint, payload["view"], payload["lang"]), (subscription("visitor")["endpoint"], "support", "fr"))
         self.assertNotRegex(json.dumps(self.push.sent, ensure_ascii=False), "secr|famille|jean|note")
@@ -372,7 +381,7 @@ class RouteTests(unittest.TestCase):
         self.support.assistant = NS(draft=draft)
         self.ask(message="Bonjour\nReply already sent: accepté", contact="jean@example.org", transcript=[{"role": "assistant", "text": "dit avant"}])
         self.admin({"action": "note", "id": 1, "text": "ne pas répéter"})
-        self.admin({"action": "reply", "id": 1, "text": "premier mot"})
+        self.admin({"action": "reply", "id": 1, "draft": False, "text": "premier mot"})
         self.assertEqual(self.admin({"action": "draft", "id": 1}), (200, {"draft": "Bonjour", "model": "M"}))
         (talk, *rest), = asked
         self.assertEqual(rest, ["help", "fr"])
@@ -425,6 +434,28 @@ class SurroundingsTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         S.settings({"support": bad})
             self.assertEqual(log.getvalue().count("\n"), 1)
+
+    def test_old_requests_still_go_when_the_service_is_off_or_admin_is_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "support.db"
+            args = ["--config", str(Path(folder) / "c.json"), "serve", "--report", str(Path(folder) / "report.json"), "--support-db", str(path)]
+            Path(folder, "report.json").write_text('{"meta": {"generated": 1}, "nodes": []}', encoding="utf-8")
+            for conf, environ in (({}, {}), ({"enabled": False}, nokey.ADMIN), ({"retention_days": 0}, nokey.ADMIN)):
+                Path(folder, "c.json").write_text(json.dumps({"support": conf}), encoding="utf-8")
+                served = {}
+                with mock.patch.dict("os.environ", environ), mock.patch("meshinsight.api.serve", lambda *_, **more: served.update(more)), \
+                        mock.patch("meshinsight.compute.service.from_environment"), mock.patch("meshinsight.compute.community.enabled", return_value=set()), redirect_stderr(StringIO()):
+                    main(args)
+                    self.assertEqual((served["support"], served["jobs"], path.exists()), (None, [], False))      # nothing kept: nothing made
+                    store = S.Store(path)
+                    store.create(secret(1), "net", SAID, 100.0)
+                    store.close(secret(1), 200.0)
+                    main(args)
+                    self.assertIsNone(served["support"])
+                    for job in served["jobs"]:
+                        job()
+                self.assertEqual(sum(store.counts().values()), 0)
+                path.unlink()
 
     def test_the_server_starts_with_either_service_both_or_none(self):
         with tempfile.TemporaryDirectory() as folder:

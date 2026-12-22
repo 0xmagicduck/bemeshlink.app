@@ -273,16 +273,17 @@ test.each(["budget", "paused", "unavailable"])("a person stays two actions away 
 });
 
 test("a private link opens the request and leaves the address at once; a reply is a person's, and plain text", async () => {
-  thread = mine({ state: "answered", messages: [...mine().messages, human(2, "<img src=x> see https://evil.example")] });
+  thread = mine({ state: "answered", messages: [...mine().messages, { ...human(2, "Try again."), ai: true }, human(3, "<img src=x> see https://evil.example")] });
   open(`#support=${SECRET}`);
   expect(location.hash).toBe("#overview");
   expect(await within(panel()).findByText("<img src=x> see https://evil.example")).toBeInTheDocument();
   expect(within(panel()).getByText(/Written by a person/)).toBeInTheDocument();
+  expect(within(panel()).getByText(/Prepared with AI, read and sent by a person/)).toBeInTheDocument();
   expect(document.querySelector("img")).toBeNull();
   expect(within(panel()).queryByRole("link")).toBeNull();
   expect(calls.filter((c) => c.url.startsWith("api/v1/support/thread")).every((c) => c.auth === `Bearer ${SECRET}`)).toBe(true);
   expect(calls.some((c) => c.url.includes(SECRET))).toBe(false);
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("mi-support")!).threads[0].seen).toBe(2));
+  await waitFor(() => expect(JSON.parse(localStorage.getItem("mi-support")!).threads[0].seen).toBe(3));
 
   await userEvent.click(within(panel()).getByRole("button", { name: "Close the request" }));
   expect(await within(panel()).findByText(/You closed this request/)).toHaveTextContent("It will be deleted on");

@@ -8,6 +8,7 @@
   const states = {waiting: ["Attend une réponse", "warn"], answered: ["Répondue", "ok"], closed: ["Fermée", "off"]};
   const box = $("#thread-text");
   const written = new Map();  // thread id → text not sent yet
+  const drafted = new Set();  // threads whose text started as an AI draft, edited or not: the visitor is told
   let inbox = null, open = null, known = null, endpoint = null;
 
   const complain = message => {
@@ -69,8 +70,8 @@
 
   /* ---------- One request ---------- */
 
-  const message = (from, at, text) => el("li", {"data-from": from},
-    el("small", {text: (authors[from] ?? (from === "user" ? "Visiteur" : "Merle")) + (at ? ", " + full(at) : "")}), el("p", {text}));
+  const message = (from, at, text, ai) => el("li", {"data-from": from},
+    el("small", {text: (authors[from] ?? (from === "user" ? "Visiteur" : "Merle")) + (ai ? ", à partir d’un brouillon par IA" : "") + (at ? ", " + full(at) : "")}), el("p", {text}));
 
   // The text area is never touched here, and messages are only appended: a reply being written survives the polls.
   function showThread(thread) {
@@ -91,14 +92,14 @@
     if (!same) {
       list.replaceChildren();
       box.value = written.get(thread.id) ?? "";
-      $("#thread-ai").hidden = true;
+      $("#thread-ai").hidden = !drafted.has(thread.id);
       $("#thread-talk").hidden = !thread.transcript.length;
       $("#thread-talk").open = false;
       $("#thread-talk .talk").replaceChildren(...thread.transcript.map(turn => message(turn.role, null, turn.text)));
     }
     const last = Number(list.lastElementChild?.dataset.id ?? 0);
     for (const one of thread.messages.filter(one => one.id > last)) {
-      const item = message(one.from, one.at, one.text);
+      const item = message(one.from, one.at, one.text, one.ai);
       item.dataset.id = one.id;
       list.append(item);
     }
@@ -129,11 +130,18 @@
   $("#thread-form").addEventListener("submit", async event => {
     event.preventDefault();
     const button = event.submitter, id = open.id, text = box.value;
-    const answer = await act(button, {action: button.value, id, text}, button.value === "note" ? "Note gardée" : "Réponse envoyée");
+    const answer = await act(button, {action: button.value, id, text, draft: drafted.has(id)}, button.value === "note" ? "Note gardée" : "Réponse envoyée");
     if (!answer) return;
     written.delete(id);
     if (open?.id === id && box.value === text) { box.value = ""; $("#thread-ai").hidden = true; }
+    if (open?.id !== id || !box.value) drafted.delete(id);
     await done(answer);
+  });
+  // only an emptied box starts a text of one's own
+  box.addEventListener("input", () => {
+    if (box.value.trim()) return;
+    drafted.delete(open.id);
+    $("#thread-ai").hidden = true;
   });
   $("#thread-draft").addEventListener("click", async event => {
     const button = event.currentTarget, id = open.id;
@@ -143,9 +151,10 @@
     const answer = await act(button, {action: "draft", id});
     button.textContent = "Brouillon par IA";
     if (!answer) return;
-    if (open?.id !== id) { written.set(id, answer.draft); return; }
+    if (open?.id !== id) { written.set(id, answer.draft); drafted.add(id); return; }
     if (box.value !== before && !window.confirm("Vous avez écrit entre-temps. Remplacer votre texte par le brouillon ?")) return;
     box.value = answer.draft;
+    drafted.add(id);
     $("#thread-ai").hidden = false;
     box.focus();
   });
