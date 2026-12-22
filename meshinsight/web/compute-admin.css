@@ -392,6 +392,65 @@ button:disabled { cursor: progress; opacity: 0.6; }
 }
 #privacy-requests:not(:empty) { margin-top: 1rem; }
 
+/* ---------- Requests to a person ---------- */
+#support [hidden] { display: none; }
+#support .alarm { margin: 0 0 0.75rem; }
+.desk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; }
+.desk-tools .switch { inline-size: auto; margin-inline-start: auto; }
+.desk-tools label, #support form label { color: var(--ink-2); font-size: 0.875rem; }
+#support :is(select, input, textarea) {
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--floor);
+  color: var(--ink);
+  font: inherit;
+}
+#support form { display: grid; justify-items: start; gap: 0.375rem; margin-block: 0.75rem; }
+#support form :is(input, textarea) { inline-size: 100%; }
+#support textarea { resize: vertical; }
+.requests, .talk { list-style: none; margin: 0; padding: 0; }
+.requests li { display: flex; align-items: center; gap: 0.5rem; border-top: 1px solid var(--line); }
+.requests .open {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+  min-inline-size: 0;
+  padding: 0.5rem 0.375rem;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+.requests .open:hover, .requests .open[aria-current] { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.requests .open small { color: var(--ink-2); font-size: 0.8125rem; }
+.requests .open .about { grid-column: 2 / -1; }
+.requests .open .preview { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request { margin-block: 1rem; padding-top: 1rem; border-top: 2px solid var(--ink-2); }
+.request h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.request dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0 0 0.75rem; font-size: 0.875rem; }
+.request dt { color: var(--ink-2); }
+.request dd { margin: 0; overflow-wrap: anywhere; }
+.talk li { margin-top: 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.talk li:is([data-from="human"], [data-from="assistant"]) { margin-inline-start: 2rem; background: var(--floor); }
+.talk li[data-from="note"] { border-style: dashed; background: color-mix(in srgb, var(--warn) 12%, var(--panel)); }
+.talk small { color: var(--ink-2); font-size: 0.8125rem; }
+.talk p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+button.solid {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--panel);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+#support summary { cursor: pointer; font-size: 0.875rem; }
+#known { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+
 /* ---------- Jobs table ---------- */
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; inline-size: 100%; font-size: 0.875rem; text-align: start; }
