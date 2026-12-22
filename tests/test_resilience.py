@@ -76,6 +76,12 @@ class TestDatabaseReconnect(unittest.TestCase):
         db.commit()
         self.assertEqual(server.opened[1].statements[-3:], ["BEGIN", "INSERT INTO t VALUES (%s)", "COMMIT"])
 
+    def test_the_null_safe_equality_of_sqlite_is_translated(self):
+        server, db = self.open()
+        db.execute("SELECT 1 FROM receptions WHERE snr IS ? AND path IS NOT NULL", (-4.25,))
+        self.assertEqual(server.opened[0].statements[-1],
+                         "SELECT 1 FROM receptions WHERE snr IS NOT DISTINCT FROM %s AND path IS NOT NULL")
+
     def test_the_analysis_store_never_does(self):
         server, db = self.open()
         server.opened[0].closed = True

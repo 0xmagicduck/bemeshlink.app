@@ -34,6 +34,7 @@ Suite d'un audit complet du site. Tout ce qui efface une donnée reste désactiv
 - Vivacité : la probabilité d'être en service ne remonte plus pendant un même silence. Une panne compte depuis le dernier signe de vie et ne se termine que si le répéteur a été entendu ; les heures où le collecteur ne recevait rien ne comptent pas. Nouvelle prévision « chance d'être entendu dans les 24 h », notée le lendemain.
 - Résilience : un point de coupure doit l'être dans le graphe du jour et dans celui de la semaine, et une liaison de plus de 160 km n'est pas un saut radio.
 - Radio : l'ajustement converge, les liens entre répéteurs ont leur propre niveau de blocage, et un répéteur mobile ou à la position douteuse sort du modèle. La carte de couverture est tracée à 0,5 km au lieu de 2 km sur CPU. Le planificateur donne le meilleur site de chaque province. En rue, les chiffres restent souvent trop bas là où personne n'a mesuré ; la page le dit.
+- Observateurs privés : sur PostgreSQL, chaque paquet du firmware observateur MQTT était refusé par une erreur de syntaxe (`IS ?`) ; il est de nouveau enregistré.
 - Sources : une réception que deux sources apportent n'est stockée qu'une fois, sous le nom de la première arrivée. La collecte sait aussi lire des brokers MQTT et la carte publique MeshCore. ON8AR reste la seule source active par défaut.
 
 **Chiffres publiés qui changent**

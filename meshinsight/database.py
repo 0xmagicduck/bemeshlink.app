@@ -116,6 +116,7 @@ class Postgres:
         if params is None:
             return query
         query = query.replace("%", "%%")
+        query = re.sub(r"\bIS \?", "IS NOT DISTINCT FROM ?", query)      # SQLite's null-safe equality
         if isinstance(params, Mapping):
             return re.sub(r"(?<!:):([a-zA-Z_]\w*)", r"%(\1)s", query)
         return query.replace("?", "%s")
