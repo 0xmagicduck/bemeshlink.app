@@ -109,7 +109,7 @@ export function Join({ report = REPORT }: { report?: Report }) {
 
       <Section title={tr("#BEmesh repeater settings")}>
         <p className="max-w-[80ch] text-sm text-ink-2">{tr("The settings the Belgian community agreed on in 2026 (#BEmesh, NodeNet.be, Radio-Actief). Type them in the repeater’s command line, then reboot it. Firmware 1.16 or later.")}</p>
-        <pre className="my-3 overflow-x-auto rounded bg-surface-2 px-3 py-2 text-xs leading-relaxed select-all [font-family:var(--mono)]">{CLI}</pre>
+        <pre className="my-3 overflow-x-auto rounded bg-surface-2 px-3 py-2 text-xs leading-relaxed select-all font-key">{CLI}</pre>
         <CopyButton text={CLI} label={tr("Copy the commands")} failed={tr("Select the commands above to copy them")} />
         <p className="mt-3 max-w-[80ch] text-xs text-ink-2">{tr("Then give the repeater the region scope be, with its province below it (be-vwv, be-bru…), as the Radio-Actief guide explains. Each repeater’s detail shows what its packets reveal of these settings.")}</p>
         <h3 className="type-title mt-5 text-base">{tr("Community")}</h3>

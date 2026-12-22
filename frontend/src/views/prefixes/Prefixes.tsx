@@ -11,6 +11,7 @@ import { cn } from "@/design/cn";
 import { useMiniMap } from "@/design/MiniMap";
 import { Button } from "@/design/ui/button";
 import { Section } from "@/design/ViewPage";
+import { Note } from "@/design/States";
 
 type Holder = { pk8: string; km: number | null; a: number; name?: string | null };
 type Entry = { prefix: string; risk: number; holders: Holder[]; tier: Tier; reserved: boolean };
@@ -52,7 +53,7 @@ export function PrefixDetail({ report, entry }: { report: Report; entry: Entry |
   return (
     <div className="grid gap-1 text-sm">
       <p>
-        <b className="[font-family:var(--mono)]">{e.prefix.toUpperCase()}</b> · {tierName(e.tier)}
+        <b className="font-key">{e.prefix.toUpperCase()}</b> · {tierName(e.tier)}
         {e.tier === "reserved" ? "" : ` · ${tr`risk ${pct(e.risk, e.risk > 0 && e.risk < 0.01 ? 1 : 0)}`}`}
       </p>
       {e.holders.length ? (
@@ -61,8 +62,8 @@ export function PrefixDetail({ report, entry }: { report: Report; entry: Entry |
             const name = holderName(report, h);
             return (
               <li key={h.pk8}>
-                <b className={cn(name === h.pk8 && "[font-family:var(--mono)]")}>{name}</b>
-                {name !== h.pk8 && <> <span className="[font-family:var(--mono)] text-ink-2">{h.pk8}</span></>}{" "}
+                <b className={cn(name === h.pk8 && "font-key")}>{name}</b>
+                {name !== h.pk8 && <> <span className="font-key text-ink-2">{h.pk8}</span></>}{" "}
                 <span className="text-ink-2">· {h.km === null ? tr("position unknown") : tr`${fmt(h.km, 1)} km away`} · {tr`active ${pct(h.a)}`}</span>
               </li>
             );
@@ -82,7 +83,7 @@ export function PrefixGrid({ report, s, picked, onPick }: { report: Report; s: S
       <div role="group" aria-label={tr("All first bytes at this site")} className="my-2 grid grid-cols-16 gap-0.5">
         {s.all.map((e) => (
           <button key={e.prefix} type="button" title={cellTitle(report, e)} aria-pressed={e.prefix === picked} onClick={() => onPick(e.prefix)}
-            className={cn("min-h-7 rounded-sm py-1.5 text-[0.66rem] font-semibold leading-none [font-family:var(--mono)] aria-pressed:outline-2 aria-pressed:outline-offset-1 aria-pressed:outline-ink", TIER_BG[e.tier])}>
+            className={cn("min-h-7 rounded-sm py-1.5 text-2xs font-semibold leading-none font-key aria-pressed:outline-2 aria-pressed:outline-offset-1 aria-pressed:outline-ink", TIER_BG[e.tier])}>
             {e.prefix.toUpperCase()}
           </button>
         ))}
@@ -121,7 +122,7 @@ function Chip({ p }: { p: Suggestion["twoByte"][number] }) {
   return (
     <button type="button" title={tr("Copy")} onClick={copy}
       className={cn("grid w-full gap-0.5 rounded border bg-surface-2 px-3 py-2.5 text-left hover:border-ink", copied ? "border-good" : "border-grid")}>
-      <b className="text-xl tracking-[0.06em] [font-family:var(--mono)]">{p.prefix.toUpperCase()}</b>
+      <b className="text-xl tracking-[0.06em] font-key">{p.prefix.toUpperCase()}</b>
       <span className="text-xs text-ink-2">
         {copied ? tr("Copied") : p.firstTier === "free" ? tr`first byte ${p.first.toUpperCase()}: nobody within 60 km` : tr`first byte ${p.first.toUpperCase()}: ${tierName(p.firstTier).toLowerCase()}`}
       </span>
@@ -151,7 +152,7 @@ function OwnKey({ report, X, site, s }: { report: Report; X: Prefixes; site: [nu
         <label htmlFor="px-own">{tr("Check a key you already have")}</label>
         <span className="flex gap-1.5">
           <input id="px-own" name="key" maxLength={64} spellCheck={false} placeholder="a1b2…"
-            className="h-11 min-w-0 flex-1 rounded border border-ink/80 bg-surface px-2 [font-family:var(--mono)]" />
+            className="h-11 min-w-0 flex-1 rounded border border-ink/80 bg-surface px-2 font-key" />
           <Button type="submit" size="touch">{tr("Check")}</Button>
         </span>
       </form>
@@ -218,7 +219,7 @@ export function PrefixPanel({ report }: { report: Report }) {
         </div>
         <div aria-live="polite">
           {note ? <p className="text-sm text-ink-2">{note}</p> : far ? (
-            <p className="border-l-2 border-serious pl-2 text-sm">{tr`This site is ${fmt(km, 0)} km from the centre of the region. Prefixes are only checked up to ${fmt(X.max_site_km, 0)} km, where the repeaters around are known.`}</p>
+            <Note>{tr`This site is ${fmt(km, 0)} km from the centre of the region. Prefixes are only checked up to ${fmt(X.max_site_km, 0)} km, where the repeaters around are known.`}</Note>
           ) : s && (
             <>
               <h3 className="type-title text-base">{tr("Suggested prefixes for this site")}</h3>
@@ -242,7 +243,7 @@ export function PrefixPanel({ report }: { report: Report }) {
         <li><b className="block">{tr("Load it into the repeater")}</b><span className="text-sm text-ink-2">{tr("Apply it from that page over USB, or type “set prv.key” followed by the private key in the repeater’s command line, then reboot.")}</span></li>
         <li><b className="block">{tr("Check")}</b><span className="text-sm text-ink-2">{tr("The command “get public.key” must show a key starting with the prefix. Send an advert: the repeater appears here at the next update.")}</span></li>
       </ol>
-      <p className="mt-3 border-l-2 border-serious pl-2 text-sm">{tr("A new key is a new identity. Change it before the repeater is in use: contacts and logins tied to the old key do not follow. Keep the private key to yourself.")}</p>
+      <Note className="mt-3">{tr("A new key is a new identity. Change it before the repeater is in use: contacts and logins tied to the old key do not follow. Keep the private key to yourself.")}</Note>
       <p className="mt-2 text-xs text-ink-2">
         {tr("Sources: MeshCore command reference and configuration tool.")}{" "}
         <a className="underline" href="https://docs.meshcore.io/cli_commands" target="_blank" rel="noopener noreferrer">docs.meshcore.io ↗</a>{" "}

@@ -26,16 +26,21 @@ L'identité « Chirp » (2.61) vient de la radio elle-même. Sur un spectrogramm
 | Encre · secondaire | `#000000` · `#3d464c` | `#f3f5f5` · `#b1bbc0` |
 | Filets | `#bfc7cc` · `#76818a` | `#30373b` · `#6f7a81` |
 | Vert (en service, couverture) | `#006b4f` | `#4fd1a5` |
-| Brun (incertain) | `#8f4700` | `#f0a35e` |
-| Bleu (observateurs) | `#1c57a5` | `#82b4f2` |
-| Rouge (panne, ponts) | `#c20f2b` | `#ff6b7a` |
+| Ambre (incertain) | `#a67a10` | `#ffe07a` |
+| Orange brûlé (panne probable) | `#ad4208` | `#fb9a4b` |
+| Rouge (en panne) | `#980020` | `#ff4d55` |
+| Prune · bleu (séries de graphique, observateurs) | `#a4569d` · `#1c4f9c` | `#efb0e4` · `#6ea4ee` |
 | Jaune de marque · dalle noire | `#fdda24` · `#000000` | identiques |
 
-Le jaune est un aplat : il porte du texte noir (bouton principal) ou se pose sur la dalle noire (repère de la vue ouverte, trame). Il ne sert jamais de couleur de texte ni d'aplat sur le zinc, où il ne se lit pas. Le rouge n'apparaît que pour ce qui est en panne. La forme des symboles double toujours la couleur.
+Le jaune est un aplat : il porte du texte noir (bouton principal) ou se pose sur la dalle noire (repère de la vue ouverte, trame). Il ne sert jamais de couleur de texte ni d'aplat sur le zinc, où il ne se lit pas.
 
-Une seule famille, Archivo, est intégrée en base64 sous le nom « Chirp ». Sa largeur variable remplace une seconde police : élargie (125 %, graisse 800) pour le nom du lieu et la marque, semi-élargie (112 %, 700) pour les titres, normale pour la lecture. Les chiffres sont tabulaires. B612 Mono (« Chirp Key ») reste réservée aux clés publiques et au code.
+Une couleur n'a qu'un sens. Les quatre couleurs d'état ne servent à rien d'autre qu'un état. Mesurées dans `theme.css` : contraste sur la page de 5,3 (vert), 3,1 (ambre), 4,7 (orange) et 7,2 (rouge) en clair, 9,3 · 13,6 · 8,3 · 5,4 en sombre ; écart OKLab (× 100) entre deux états d'au moins 10,9 en clair et 15,8 en sombre, et d'au moins 6,7 et 9,9 pour un lecteur daltonien (deutan, protan, tritan). L'ambre clair est donc une couleur de symbole, jamais de petit texte : `--warning-ink` (`#785600`) prend le relais. Un volume ordinaire (relais par heure, paquets) est à l'encre (`--data`), un score est une gamme d'une seule teinte, du pâle au plein, où la couleur dit « combien » et jamais « panne ». Un pont ou un répéteur fragile fonctionne encore : il est tracé à l'encre, pas en rouge. La forme double la couleur partout, légendes, barres et listes comprises : disque (en service), losange (incertain), triangle (panne probable), croix (en panne), anneau (annonce seule), point (inactif). Le tableau `lib/status.ts` relie une fois pour toutes un état, sa couleur et sa forme ; les composants et les cartes dessinent les mêmes tracés.
 
-Un bandeau noir porte la marque, la recherche, la fraîcheur des données et les outils. À partir de 1 024 px, une colonne latérale liste les vues ; en Expert elle les range en quatre familles (Réseau, Trafic, Modèles, Données) et un repère jaune glisse jusqu'à la vue ouverte. L'accueil pose un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres à son pied.
+Les filets colorés en bord de texte et les encadrés teintés n'existent pas : un avertissement est précédé du symbole de son état.
+
+Une seule famille, Archivo, est intégrée en base64 sous le nom « Chirp ». Sa largeur variable remplace une seconde police : élargie (125 %, graisse 800) pour le nom du lieu et la marque, semi-élargie (112 %, 700) pour les titres, normale pour la lecture. Les chiffres sont tabulaires. B612 Mono (« Chirp Key ») reste réservée aux clés publiques, aux empreintes et au code ; une heure ou une mesure est en Archivo.
+
+Un bandeau noir porte la marque, la recherche, la fraîcheur des données et les outils. À partir de 1 024 px, une colonne latérale liste les vues ; en Expert elle les range en quatre familles (Réseau, Trafic, Modèles, Données) et un repère jaune glisse jusqu'à la vue ouverte. « Incidents » est la deuxième entrée dans les deux modes : après « le réseau fonctionne-t-il ? » vient « qu'est-ce qui est tombé, et quand ? ». L'accueil pose un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres à son pied.
 
 Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent par un filet d'encre. Les mouvements répondent aux actions du lecteur ou portent une donnée.
 
@@ -52,7 +57,7 @@ Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent p
 | API et MCP | Référence des routes avec paramètres dépliables. Connexion MCP accessible à côté de la référence sur grand écran et par lien direct sur téléphone. |
 | Scan de rue | Consentement avec des détails dépliables, puis prise de vue, compteur de session et suivi d’envoi. Le visualiseur privé associe la liste des parcours à la carte et ouvre les mesures de la capture. |
 
-À partir de 1 024 px, les vues du tableau de bord se trouvent dans la colonne latérale. En dessous, les vues Expert défilent horizontalement dans une bande qui garde la vue ouverte visible. En mode Simple sur téléphone, les destinations principales occupent le bas de l’écran. Les indicateurs passent en rangées et le panneau d’état suit la carte à mesure que l’espace se réduit. Les tableaux larges défilent dans leur propre cadre.
+À partir de 1 024 px, les vues du tableau de bord se trouvent dans la colonne latérale. En dessous, une barre au pied de l’écran donne Accueil, Incidents, Carte, Répéteurs et « Plus » dans les deux modes ; « Plus » ouvre une feuille avec toutes les autres vues rangées par famille, le mode, le thème, la langue, les alertes et les liens. Aucune vue ne se cache au bout d’une bande qui défile. Le bandeau du téléphone ne garde que la marque, l’âge des données et la recherche. Les indicateurs passent en rangées et le panneau d’état suit la carte à mesure que l’espace se réduit. Les tableaux larges défilent dans leur propre cadre : la colonne du nom reste en place et le bord où il reste des colonnes s’estompe.
 
 L’interface cible un contraste de texte d’au moins 4,5:1 et des cibles principales de 44 px sur téléphone. Le focus est visible au clavier. Les états vides et périmés gardent un libellé explicite. Le réglage de réduction des animations s’applique aux transitions. [Contraste WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Taille des cibles WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
 
@@ -66,13 +71,26 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 | --- | --- | --- |
 | Jetons | `design/tokens.css` | Les couleurs de `web/theme.css` exposées à Tailwind 4 (`@theme`). Aucune teinte hors du tableau ci-dessus ; six tailles de texte (libellé, corps, accroche, titre, affichage, lieu). |
 | Composants de base | `design/ui/` | Primitives Radix (feuille, info-bulle, popover, accordéon, bascules) restylées : rayon 4 px, filet d'encre, pas d'ombre. |
-| États | `design/StatusMark.tsx` | La forme double la couleur, comme sur la carte. |
+| États | `lib/status.ts`, `design/StatusMark.tsx` | Un état, une couleur, une forme ; `decorative` quand le mot est écrit à côté. |
+| Page | `design/ViewPage.tsx` | Titre élargi, chapeau d'une ou deux lignes, filet d'encre ; `Section` et sa note, `Kpis` pour une bande de chiffres. |
+| Listes | `design/List.tsx` | `ListRow` : symbole, nom, précision, chiffre au bout ; toute la ligne est la cible (44 px). `Plate` encadre, `Tag` qualifie. |
+| Filtres | `design/FilterBar.tsx` | Recherche, choix, puis pastilles à bascule avec leur symbole et leur nombre ; sur téléphone tout passe à la ligne, rien ne se cache. |
+| Vide, attente, avertissement | `design/States.tsx` | `Empty` dit ce que l'absence veut dire, `Loading` garde la place des lignes, `Note` prévient avec le symbole d'un état. |
+| Temps | `design/TimeStrip.tsx`, `Since.tsx`, `lib/format.ts` | Sept jours heure par heure, à lire et à parcourir (doigt, souris, flèches) ; une rupture de méthode est un trait tireté ; une durée s'écrit « 45 min », « 3 h 20 », « 4,2 j » et un instant de moins d'un jour « 23:58 ». |
+| Matrice | `design/Heat.tsx` | Zones par heures. Trois cases différentes : un niveau (plus d'encre, plus d'activité), un vrai zéro (un point), non observé (hachures). Jamais une case vide. |
+| Scores | `design/Score.tsx`, `AreaMap.tsx` | Une gamme d'une teinte ; une zone sans score est hachurée. |
 | Chiffres | `design/Figure.tsx` | Chiffres tabulaires ; ils glissent vers la nouvelle valeur quand le direct apporte un rapport, jamais au premier affichage. |
 | Tableaux | `design/DataTable.tsx` | TanStack Table et Virtual : tri au clavier, en-tête collant, longues listes virtualisées dans leur propre cadre. |
 | Graphiques | `design/charts/` | visx, grille et axes des jetons ; la marge gauche suit la largeur des libellés et chaque graphique expose son tableau de valeurs. |
 | Termes | `design/Term.tsx`, `Tip.tsx` | Le glossaire s'ouvre depuis le mot mesuré et annonce s'il est ouvert. |
 | Mouvement | `design/motion.ts` | Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne. Avec la réduction des animations, tout est au repos. |
 | Carte et relief | `lib/engines/` | MapLibre, minicarte et relief en JavaScript sans React, enveloppés par un composant ; ils s'arrêtent proprement quand la vue se ferme. |
+
+### La carte
+
+La Belgique est la figure : elle se pose en plaque claire sur la page, sous son contour à l'encre. Les voisins passent sous un voile, les limites de provinces sont des filets fins, qui s'effacent de près quand le fond de carte trace les siennes. À l'échelle du pays, un répéteur en service est un petit point calme et ce qui est tombé se pose au-dessus, avec sa forme ; une panne de plus d'un jour est dessinée plus légère qu'une panne récente. Les symboles complets et les ondes n'arrivent qu'à partir du zoom 8,5. Le répéteur choisi se pose sur le jaune de la marque, ceux d'un incident sont cerclés d'encre, et le reste passe sous le voile. Sur téléphone, la légende tient en une ligne au pied de la carte.
+
+`useAtlas()?.atlas()` donne la même carte à toutes les vues : `at(codes)` redessine une heure passée, `highlight(pks)` cercle les répéteurs d'un incident, `cut(pk)` montre ce que la panne d'un répéteur isole, `filter`, `hover`, `focus`, `center` et `fit` font le reste. `null` rend la main, et changer de vue aussi : une autre vue repart du présent. Pendant une relecture, la légende et l'infobulle disent l'heure montrée. La carte ne se dessine que sous une vue déclarée « map » dans `surfaceOf` (`app/route.tsx`) ; une telle vue peut appeler l'atlas dès son montage.
 
 Une vue tient dans `views/<vue>/` et se compose de ces pièces ; une couleur, une ombre ou une durée qui n'existe pas dans les jetons n'a pas sa place dans une vue.
 

@@ -8,6 +8,7 @@ import { tableFeatures, useTable, type ColumnDef, type RowData } from "@tanstack
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { tr } from "@/lib/i18n";
 import { cn } from "./cn";
+import { Scroller } from "./Scroller";
 
 export type Column<T extends RowData> = {
   key: string;
@@ -20,7 +21,8 @@ export type Column<T extends RowData> = {
   cell?: (row: T) => ReactNode;
   /** The value the column sorts by; by default row[key]. */
   value?: (row: T) => unknown;
-  /** The cell that opens the row (a button, so Enter and Space work); by default the first column's. */
+  /** The cell that opens the row (a button, so Enter and Space work); by default the first column's.
+   *  It names the row, so it stays in sight while the other columns scroll sideways. */
   open?: boolean;
 };
 
@@ -64,7 +66,7 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
   if (order.from !== `${sort}:${dir}`) setOrder({ key: sort, dir: dir || -1, from: `${sort}:${dir}` });
   const sortCol = columns.find((c) => c.key === order.key);
   const sorted = useMemo(() => sortRows(data, sortCol, order.dir), [data, sortCol, order.dir]);
-  const opener = onRow ? columns.find((c) => c.open) || columns[0] : null;
+  const named = columns.find((c) => c.open) || columns[0], opener = onRow ? named : null;
 
   const defs = useMemo(() => columns.map((c): ColumnDef<typeof features, T> => ({
     id: c.key,
@@ -103,7 +105,7 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
   const spacer = (h: number) => h > 0 && <tr aria-hidden><td colSpan={columns.length} style={{ height: h, padding: 0, border: 0 }} /></tr>;
 
   return (
-    <div ref={scroller} className={cn("max-h-[640px] max-w-full overflow-auto", className)}>
+    <Scroller scrollRef={scroller} inner={cn("max-h-[640px]", className)}>
       <table aria-label={label} aria-rowcount={virtual ? rows.length + 1 : undefined} className="w-full border-collapse text-sm">
         {caption && <caption className="pb-1 text-left text-xs text-ink-2">{caption}</caption>}
         <thead>
@@ -113,8 +115,8 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
               return (
                 <th key={c.key} scope="col" aria-sort={state} title={c.title}
                   className={cn("sticky top-0 z-[1] border-b border-ink bg-page px-2 py-1.5 text-xs font-semibold",
-                    state === "none" ? "text-ink-2" : "text-ink", c.num ? "text-right" : "text-left", c.className)}>
-                  <button type="button" onClick={() => sortBy(c.key)} className="inline-flex max-sm:min-h-11 items-center gap-1 text-inherit hover:text-ink">
+                    state === "none" ? "text-ink-2" : "text-ink", c.num ? "text-right" : "text-left", c === named && "is-pinned left-0 z-[2]", c.className)}>
+                  <button type="button" onClick={() => sortBy(c.key)} className={cn("inline-flex max-sm:min-h-11 items-center gap-1 text-inherit hover:text-ink", c.num ? "text-right" : "text-left")}>
                     {c.name}{state !== "none" && <span aria-hidden>{state === "ascending" ? "↑" : "↓"}</span>}
                   </button>
                 </th>
@@ -128,12 +130,13 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
             const row = rows[i];
             return (
               <tr key={row.id} aria-rowindex={i + 2} data-index={items ? i : undefined} ref={items ? virtualizer.measureElement : undefined} onClick={onRow ? (ev) => open(ev, row.id, row.original) : undefined}
-                className={cn("hover:bg-surface-2", onRow && "cursor-pointer has-[[data-row-open]:focus-visible]:outline-2 has-[[data-row-open]:focus-visible]:-outline-offset-2 has-[[data-row-open]:focus-visible]:outline-ink")}>
+                className={cn("group/row hover:bg-surface-2", onRow && "cursor-pointer has-[[data-row-open]:focus-visible]:outline-2 has-[[data-row-open]:focus-visible]:-outline-offset-2 has-[[data-row-open]:focus-visible]:outline-ink")}>
                 {row.getAllCells().map((cell, k) => {
                   const c = columns[k];
                   return (
                     <td key={cell.id} className={cn("border-b border-grid px-2 py-1.5 align-baseline",
-                      c.num && "text-right text-xs tabular-nums whitespace-nowrap [font-family:var(--mono)]", c.className)}>
+                      c.num && "text-right tabular-nums whitespace-nowrap",
+                      c === named && "is-pinned sticky left-0 z-[1] bg-page group-hover/row:bg-surface-2 max-sm:max-w-[45vw] max-sm:min-w-32 max-sm:[overflow-wrap:anywhere]", c.className)}>
                       <table.FlexRender cell={cell} />
                     </td>
                   );
@@ -145,6 +148,6 @@ export function DataTable<T extends RowData>({ label, caption, columns, data, ro
           {!rows.length && <tr><td colSpan={columns.length} className="px-2 py-3 text-ink-2">{tr("No results")}</td></tr>}
         </tbody>
       </table>
-    </div>
+    </Scroller>
   );
 }

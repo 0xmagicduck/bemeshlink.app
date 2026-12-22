@@ -5,8 +5,8 @@ import { createAtlas } from "./atlas";
 import { setLanguage } from "../i18n";
 import { simpleReport } from "@/test/fixtures";
 
-const make = (opts: { onError?: () => void } = {}) =>
-  createAtlas(document.createElement("div"), { report: simpleReport(), onNode: undefined, onPoint: undefined, onError: undefined, ...opts });
+const make = (opts: { onError?: () => void; onAt?: (codes: unknown) => void; report?: ReturnType<typeof simpleReport> } = {}) =>
+  createAtlas(document.createElement("div"), { report: simpleReport(), onNode: undefined, onPoint: undefined, onNear: undefined, onAt: undefined, onError: undefined, ...opts });
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let fail = false, hold = false, queued: (() => void)[] | null = null, last: Record<string, unknown> & { options: Record<string, unknown>; loaded?: () => void };
 
@@ -92,4 +92,31 @@ test("a map library that did not load is fetched again by the next map", async (
   await expect(maplibre()).rejects.toThrow("did not load");
   expect(scripts).toHaveBeenCalledTimes(2);
   scripts.mockRestore();
+});
+
+test("replaying an hour redraws the repeaters as they were, and highlight rings an incident's over a veil", async () => {
+  const sent: Record<string, { features: { properties: Record<string, unknown> }[] }> = {};
+  const base = simpleReport(), report = { ...base, nodes: base.nodes.slice(0, 3).map((n, i) => ({ ...n, region: true, lat: 50.5 + i / 10, lon: 4.5 })) };
+  const onAt = vi.fn();
+  const atlas = make({ report, onAt });
+  await atlas.ready;
+  (last as unknown as { getSource: unknown }).getSource = (id: string) => ({ setData: (d: never) => { sent[id] = d; } });
+  const [a, b] = report.nodes;
+  atlas.at({ [a.pk]: "D", [b.pk]: "d" });
+  expect(sent.nodes.features.map((f) => [f.properties.pk, f.properties.status, f.properties.old])).toEqual([[a.pk, "down", 0], [b.pk, "down", 1]]);
+  atlas.highlight([a.pk], { fit: false });
+  expect(sent.focus.features.map((f) => f.properties.ring)).toEqual([undefined, "mark"]);
+  expect(sent.focus.features[0].properties.status).toBe("down");   // as it was that hour, not as it is
+  expect(last.setLayoutProperty).toHaveBeenLastCalledWith("veil", "visibility", "visible");
+  atlas.at(null);
+  expect(sent.nodes.features.length).toBe(3);
+  // another view starts from the present: a replay left on would pass for now
+  atlas.show({ view: "incidents", mode: "simple", params: {} });
+  atlas.at({ [a.pk]: "D" });
+  expect(sent.nodes.features.length).toBe(1);
+  expect(sent.outside.features).toEqual([]);
+  atlas.show({ view: "map", mode: "simple", params: {} });
+  expect(sent.nodes.features.length).toBe(3);
+  expect(onAt).toHaveBeenLastCalledWith(null);
+  atlas.destroy();
 });

@@ -54,7 +54,7 @@ export function Help() {
         </Section>
       </div>
       <section ref={method} id="method" aria-label={tr("Method")}
-        className="max-w-[72ch] scroll-mt-20 border-t border-ink pt-4 text-sm leading-relaxed [&_code]:[font-family:var(--mono)] [&_code]:text-xs [&_h2]:text-lg [&_h2]:font-bold [&_h2]:[font-stretch:112%] [&_h3]:font-bold [&_h3]:[font-stretch:112%] [&_h3]:mt-6 [&_h3]:text-base [&_li]:mt-1 [&_p]:mt-2 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 [&_a]:underline">
+        className="max-w-[72ch] scroll-mt-20 border-t border-ink pt-4 text-sm leading-relaxed [&_code]:font-key [&_code]:text-xs [&_h2]:text-lg [&_h2]:font-bold [&_h2]:[font-stretch:112%] [&_h3]:font-bold [&_h3]:[font-stretch:112%] [&_h3]:mt-6 [&_h3]:text-base [&_li]:mt-1 [&_p]:mt-2 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 [&_a]:underline">
         {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : <p className="text-ink-2">{tr("The method is not included in this copy of the page.")}</p>}
       </section>
     </ViewPage>

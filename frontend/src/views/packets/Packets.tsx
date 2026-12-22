@@ -10,6 +10,8 @@ import { FAILED } from "@/lib/lazy";
 import { useRoute } from "@/app/route";
 import { LoadFailed } from "@/design/LoadFailed";
 import { DataTable, type Column } from "@/design/DataTable";
+import { Empty, Loading } from "@/design/States";
+import { FilterBar, SearchField, SelectField } from "@/design/FilterBar";
 import { Section, ViewPage } from "@/design/ViewPage";
 import { clockTime, packetDepths, packetMatches, packetType, pNode, searchKey, span, usePackets, type Packet, type PacketsDoc, type Place } from "./data";
 import { PacketDetail } from "./PacketDetail";
@@ -26,14 +28,13 @@ function packetRow(P: PacketsDoc, p: Packet): Row {
   };
 }
 
-const field = "min-h-10 rounded border border-[var(--rule-2)] bg-surface px-2 text-sm max-sm:min-h-11";
 
 export function Packets({ report = REPORT }: { report?: Report }) {
   const [P, retry] = usePackets();
   const title = tr("Packets");
-  if (P === undefined) return <ViewPage title={title}><LivePackets /><p role="status" className="text-sm text-ink-2">{tr("Loading the packet list…")}</p></ViewPage>;
+  if (P === undefined) return <ViewPage title={title}><LivePackets /><Loading rows={6}>{tr("Loading the packet list…")}</Loading></ViewPage>;
   if (P === FAILED) return <ViewPage title={title}><LivePackets /><LoadFailed retry={retry} /></ViewPage>;
-  if (!P) return <ViewPage title={title}><LivePackets /><p className="text-sm text-ink-2">{tr("The packet list is not available in this snapshot.")}</p></ViewPage>;
+  if (!P) return <ViewPage title={title}><LivePackets /><Empty title={tr("The packet list is not available in this snapshot.")} /></ViewPage>;
   return <PacketList P={P} report={report} />;
 }
 
@@ -48,9 +49,9 @@ function PacketList({ P, report }: { P: PacketsDoc; report: Report }) {
   const covered = P.packets.length ? Math.max(60, P.generated - P.packets[P.packets.length - 1].t) : 60;
 
   const columns: Column<Row>[] = [
-    { key: "t", name: tr("Time"), cell: (r) => <span className="[font-family:var(--mono)]">{clockTime(r.t)}</span> },
+    { key: "t", name: tr("Time"), className: "max-sm:min-w-0 whitespace-nowrap", cell: (r) => clockTime(r.t) },
     { key: "type", name: tr("Type"), value: (r) => packetType(r.type), cell: (r) => (
-      <>{packetType(r.type)}<div className="text-xs text-ink-2 [font-family:var(--mono)]">{`${r.route === "direct" ? tr("direct") : tr("flood")} · ${r.h.slice(0, 8)}`}</div></>
+      <>{packetType(r.type)}<div className="font-key text-xs text-ink-2">{`${r.route === "direct" ? tr("direct") : tr("flood")} · ${r.h.slice(0, 8)}`}</div></>
     ) },
     { key: "origin", name: tr("Sent by"), value: (r) => (r.origin ? r.origin.name.toLowerCase() : ""),
       cell: (r) => (r.origin ? r.origin.name : <span className="text-ink-2">{tr("not stated")}</span>) },
@@ -65,14 +66,14 @@ function PacketList({ P, report }: { P: PacketsDoc; report: Report }) {
       <LivePackets />
       <Section title={tr("Recent packets")}>
         <p className="mb-3 max-w-[80ch] text-xs text-ink-2">{tr`The ${P.count} latest packets that touched the region, over the last ${span(covered)}. Traces are always kept, adverts make up at most a third. Each hop shows the repeater on the most probable path, its confidence and the runner-up.`}</p>
-        <div className="mb-3 flex flex-wrap gap-2">
-          <select aria-label={tr("Packet type")} className={field} value={type} onChange={(e) => setParams({ type: e.target.value })}>
+        <FilterBar>
+          <SelectField label={tr("Packet type")} value={type} onChange={(e) => setParams({ type: e.target.value })}>
             <option value="">{tr("All types")}</option>
             {types.map((t) => <option key={t} value={t}>{packetType(t)}</option>)}
-          </select>
-          <input type="search" aria-label={tr("Filter packets")} placeholder={tr("Repeater name, key or packet hash…")} className={`${field} min-w-0 flex-1 sm:max-w-sm`}
+          </SelectField>
+          <SearchField label={tr("Filter packets")} placeholder={tr("Repeater name, key or packet hash…")}
             value={text} onChange={(e) => { setText(e.target.value); setParams({ q: e.target.value.trim() }); }} />
-        </div>
+        </FilterBar>
         <DataTable label={tr("Recent packets")} columns={columns} data={rows} rowKey={(r) => r.h} virtual
           sort={params.sort || "t"} dir={params.dir === "1" ? 1 : -1} onSort={(k, d) => setParams({ sort: k === "t" ? "" : k, dir: d > 0 ? "1" : "" })}
           onRow={(h) => setParams({ h })} />

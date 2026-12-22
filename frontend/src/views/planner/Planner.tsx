@@ -12,6 +12,7 @@ import { regionEdge } from "@/lib/engines/minimap";
 import { esc, tipRow } from "@/lib/engines/shared";
 import { useRoute } from "@/app/route";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
+import { StatusMark } from "@/design/StatusMark";
 import { DataTable } from "@/design/DataTable";
 import { useMiniMap, type MiniFeature } from "@/design/MiniMap";
 import { Button } from "@/design/ui/button";
@@ -82,7 +83,7 @@ function SiteCard({ pick, P }: { pick: Chosen; P: Plan }) {
   return (
     <>
       <h3 className="type-title text-base">{pick.title}</h3>
-      <p className="text-xs text-ink-2">{where(s.near)} · <span className="[font-family:var(--mono)]">{fmt(s.lat, 5)}, {fmt(s.lon, 5)}</span>{height === null ? "" : ` · ${fmt(height, 0)} m`}</p>
+      <p className="text-xs text-ink-2">{where(s.near)} · {fmt(s.lat, 5)}, {fmt(s.lon, 5)}{height === null ? "" : ` · ${fmt(height, 0)} m`}</p>
       <dl className="mt-2 text-sm">
         <Kv k={tr("P(joins the main mesh)")} v={pct(s.p_connected)} />
         {s.coverage_people != null && <Kv k={tr("Residents gained (expected)")} v={fmt(s.coverage_people, 0)} />}
@@ -150,15 +151,15 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
   }, [map, P, gr, layers]);
   useEffect(() => {
     if (!map) return;
-    map.set("region", regionEdge({ lat: reg.lat, lon: reg.lon, radius_km: reg.radius_km }, { color: "--s1", width: 1.2, dash: [3, 3] }) as MiniFeature[]);
+    map.set("region", regionEdge(reg, { color: "--ink", width: 1.2 }) as MiniFeature[]);
     const line = (u: string, v: string, dash?: number[]): MiniFeature[] => pos.has(u) && pos.has(v)
-      ? [{ type: "line", path: [pos.get(u)!, pos.get(v)!], color: "--ink-2", width: 1, opacity: 0.35, dash }] : [];
+      ? [{ type: "line", path: [pos.get(u)!, pos.get(v)!], color: "--ink-2", width: 1, opacity: 0.15, dash }] : [];
     map.set("links", [...live.flatMap(([u, v]) => line(u, v)), ...(P.evidence_edges || []).flatMap(([u, v]) => line(u, v, [2, 4]))]);
     const { main, exposed } = C.base;
     map.set("nodes", C.nodes.map((n): MiniFeature => {
       const state = !n.region ? null : !main.has(n.pk) ? tr("outside the main mesh") : exposed.has(n.pk) ? tr("hangs on one repeater") : tr("well connected");
-      return { type: "point", lat: n.lat, lon: n.lon, id: n.pk, radius: n.region ? 4.5 : 3, color: "--surface", weight: 1, fillOpacity: n.region ? 0.95 : 0.6,
-        fill: !n.region ? "--ink-2" : !main.has(n.pk) ? "--critical" : exposed.has(n.pk) ? "--warning" : "--good",
+      return { type: "point", lat: n.lat, lon: n.lon, id: n.pk,
+        ...(n.region ? { status: !main.has(n.pk) ? "down" : exposed.has(n.pk) ? "uncertain" : "up" } : { radius: 3, color: "--surface", weight: 1, fillOpacity: 0.6, fill: "--ink-2" }),
         tip: `<b>${esc(nameOf(n.pk))}</b>${tipRow(tr("Transmit effect"), fmtS(n.tx, 1) + " dB")}${tipRow(tr("Receive effect"), fmtS(n.rx, 1) + " dB")}${state ? tipRow(tr("State"), esc(state)) : ""}` };
     }));
     map.fit();
@@ -199,8 +200,8 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
       ]} />
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <Section title={tr("Where a new repeater or observer would help most")}>
-          <Cap>{tr("Green wash: chance that a handheld at street level reaches the main mesh today. Dot colours:")} <span className="text-good">●</span> {tr("well connected,")}{" "}
-            <span className="text-warning">●</span> {tr("hangs on a single repeater,")} <span className="text-critical">●</span> {tr("outside the main mesh. Numbered pins: the sites ranked for the chosen objective.")}{" "}
+          <Cap>{tr("Green wash: chance that a handheld at street level reaches the main mesh today. Dot colours:")} <StatusMark status="up" decorative /> {tr("well connected,")}{" "}
+            <StatusMark status="uncertain" decorative /> {tr("hangs on a single repeater,")} <StatusMark status="down" decorative /> {tr("outside the main mesh. Numbered pins: the sites ranked for the chosen objective.")}{" "}
             <b>{tr("Click anywhere on the map")}</b> {tr("to test a repeater there.")}</Cap>
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {OBJECTIVES.map((key) => <Button key={key} size="sm" aria-pressed={objective === key} onClick={() => choose(key)}
@@ -242,7 +243,7 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
         <DataTable label={tr("Repeater deployment sequence")} data={P.greedy.map((g, k) => ({ ...g, k }))} rowKey={(r) => String(r.k)} sort="k" dir={1}
           onRow={(_, r) => { choose("greedy", r.k); map?.center(r.lat, r.lon); }} columns={[
             { key: "k", name: tr("Step"), num: true, cell: (r) => r.k + 1 },
-            { key: "near", name: tr("Where"), open: true, className: "min-w-44", value: (r) => r.k, cell: (r) => <>{where(r.near)}<div className="[font-family:var(--mono)] text-xs text-ink-2">{fmt(r.lat, 5)}, {fmt(r.lon, 5)}</div></> },
+            { key: "near", name: tr("Where"), open: true, className: "min-w-44", value: (r) => r.k, cell: (r) => <>{where(r.near)}<div className="text-xs text-ink-2">{fmt(r.lat, 5)}, {fmt(r.lon, 5)}</div></> },
             { key: "p_connected", name: tr("P(joins)"), num: true, cell: (r) => pct(r.p_connected) },
             { key: "resilience", name: tr("Resilience"), num: true, cell: resilienceCell, title: tr("Expected 3 × repeaters off a single point of failure + 4 × joined to the main mesh + 1 × given a second neighbour") },
             { key: "coverage_people", name: tr("Coverage"), num: true, cell: coverageCell, value: (r) => r.coverage_people ?? r.coverage_km2 },

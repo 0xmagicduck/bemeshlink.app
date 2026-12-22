@@ -6,12 +6,14 @@ import { local, locale, tr } from "@/lib/i18n";
 import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
 import { nameOf, type Report } from "@/lib/report";
 import { statusOf } from "@/lib/status";
+import { StatusMark } from "@/design/StatusMark";
 import { useRoute } from "@/app/route";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
 import { LineChart, SegBar } from "@/design/charts";
 import { ChartEmpty } from "@/design/charts/frame";
 import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
+import { ScoreSwatch, scoreBand } from "@/design/Score";
 import { AiNote } from "@/views/ask/AiNote";
 
 type Num = number | null | undefined;
@@ -19,7 +21,7 @@ export type Score = { value: Num; prev?: Num; ci: Num[]; method?: string; pillar
   history?: { ts: number; score: Num; method?: string; pillars?: Record<string, number> }[] };
 type Insight = { severity: "critical" | "warning" | "info" | "good"; title: string; detail: string; title_fr?: string; detail_fr?: string; nodes?: string[] };
 
-import { Pillars, pillarWeight, scoreBand, type Pillar } from "@/views/regions/Pillars";
+import { Pillars, pillarWeight, type Pillar } from "@/views/regions/Pillars";
 
 function ScoreTile({ score }: { score?: Score }) {
   const v = score?.value ?? null, state = scoreBand(v);
@@ -33,17 +35,17 @@ function ScoreTile({ score }: { score?: Score }) {
       <div className="relative grid size-34 place-items-center">
         <svg viewBox="0 0 136 136" className="absolute inset-0" aria-hidden>
           <circle cx={68} cy={68} r={R} fill="none" stroke="var(--grid)" strokeWidth={8} />
-          <circle cx={68} cy={68} r={R} fill="none" stroke={`var(${state[1]})`} strokeWidth={8} transform="rotate(-90 68 68)"
+          <circle cx={68} cy={68} r={R} fill="none" stroke="var(--ink)" strokeWidth={8} transform="rotate(-90 68 68)"
             strokeDasharray={`${C * (v ?? 0) / 100} ${C}`} />
         </svg>
         <div className="text-center">
-          <div data-testid="score-value" className="type-title text-2xl leading-none tabular-nums">{fmt(v, 1)}</div>
+          <div data-testid="score-value" className="type-title text-xl leading-none tabular-nums">{fmt(v, 1)}</div>
           <div className="text-xs text-ink-2">{tr("out of 100")}</div>
         </div>
       </div>
       <div className="min-w-0 flex-1 text-sm">
-        <p className="flex items-center gap-2 font-semibold"><i aria-hidden className="size-2.5 rounded-full" style={{ background: `var(${state[1]})` }} />{state[0]}</p>
-        <p className="mt-1 text-xs text-ink-2">{ci}{dlt !== null && <>{ci && " · "}<span className={dlt > 0.05 ? "text-good" : dlt < -0.05 ? "text-critical" : undefined}>{tr`${fmtS(dlt, 1)} vs previous`}</span></>}</p>
+        <p className="flex items-center gap-2 font-semibold"><ScoreSwatch value={v} />{state.label}</p>
+        <p className="mt-1 text-xs text-ink-2">{ci}{dlt !== null && (ci ? " · " : "") + tr`${fmtS(dlt, 1)} vs previous`}</p>
         <p className="mt-1 text-xs text-ink-2">{v === null ? tr("No measured score in this window.") : tr`${fmt(measured, 1)} of ${total} weight points measured`}</p>
       </div>
     </div>
@@ -73,16 +75,16 @@ function keyFigures(D: Report) {
 }
 
 const SEVERITY: Record<Insight["severity"], [() => string, string]> = {
-  critical: [() => tr("Critical"), "var(--signal)"], warning: [() => tr("Warning"), "var(--brown)"],
-  info: [() => tr("Information"), "var(--ink-2)"], good: [() => tr("Good news"), "var(--green)"],
+  critical: [() => tr("Critical"), "down"], warning: [() => tr("Warning"), "uncertain"],
+  info: [() => tr("Information"), "idle"], good: [() => tr("Good news"), "up"],
 };
 
 function Finding({ i }: { i: Insight }) {
   const { openNode } = useRoute();
-  const [label, color] = SEVERITY[i.severity] || SEVERITY.info;
+  const [label, status] = SEVERITY[i.severity] || SEVERITY.info;
   return (
-    <li className="grid grid-cols-[3px_1fr] gap-3 border-b border-grid py-2">
-      <span role="img" aria-label={label()} style={{ background: color }} />
+    <li className="grid grid-cols-[1rem_1fr] gap-3 border-b border-grid py-2">
+      <span role="img" aria-label={label()} className="pt-[3px]"><StatusMark status={status} size={14} decorative /></span>
       <div className="min-w-0">
         <b className="mb-0.5 block font-semibold">{local(i, "title")}</b>
         <span className="text-xs text-ink-2">{local(i, "detail")}</span>
@@ -90,7 +92,7 @@ function Finding({ i }: { i: Insight }) {
           <div className="mt-1.5 flex flex-wrap gap-1">
             {i.nodes.slice(0, 8).map((pk) => (
               <button key={pk} type="button" onClick={() => openNode(pk)}
-                className="rounded border border-[var(--rule-2)] px-1.5 py-0.5 text-xs hover:border-ink max-sm:min-h-11">{nameOf(pk)}</button>
+                className="rounded border border-[var(--rule-2)] px-2 py-1 text-xs hover:border-ink max-sm:min-h-11">{nameOf(pk)}</button>
             ))}
           </div>
         )}
@@ -99,28 +101,30 @@ function Finding({ i }: { i: Insight }) {
   );
 }
 
-const METHODS: [string, string, () => string][] = [
-  ["hierarchical-evidence", "--ink", () => tr("Weighted by evidence")],
-  ["hierarchical-paths", "--s2", () => tr("Observed paths")],
-  ["hierarchical", "--s1", () => tr("Hierarchical score")],
-  ["link-probability", "--s2", () => tr("Link probability")],
-  ["terrain-radio", "--s3", () => tr("Terrain-adjusted radio")],
-  ["censored-radio", "--s1", () => tr("Censored radio")],
-  ["legacy-signal", "--ink-2", () => tr("Legacy signal")],
+const METHODS: [string, () => string][] = [
+  ["hierarchical-evidence", () => tr("Weighted by evidence")],
+  ["hierarchical-paths", () => tr("Observed paths")],
+  ["hierarchical", () => tr("Hierarchical score")],
+  ["link-probability", () => tr("Link probability")],
+  ["terrain-radio", () => tr("Terrain-adjusted radio")],
+  ["censored-radio", () => tr("Censored radio")],
+  ["legacy-signal", () => tr("Legacy signal")],
 ];
 
 function History({ score }: { score?: Score }) {
   const h = score?.history || [];
   if (h.length < 2) return <ChartEmpty text={tr`History appears after the second run (${h.length} so far).`} />;
   const methods = METHODS.filter(([method]) => h.some((r) => r.score != null && (r.method || "legacy-signal") === method));
+  // the method in use in ink; what earlier ones gave stays readable but does not compete, nor compare
+  const now = score!.method, colour = (m: string) => (m === now ? "var(--data)" : "var(--rule-2)");
   const pillarName = (pk: string) => tr(score!.pillars.find((p) => p.key === pk)?.name || pk);
   return (
     <>
       <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
-        {methods.map(([m, color, label]) => <li key={m}><i aria-hidden className="mr-1.5 inline-block size-2.5 align-[-1px]" style={{ background: `var(${color})` }} />{label()}</li>)}
+        {methods.slice().sort((a, b) => Number(b[0] === now) - Number(a[0] === now)).map(([m, label]) => <li key={m} className="flex items-center gap-1.5"><i aria-hidden className="w-3 border-t-2" style={{ borderColor: colour(m) }} />{label()}{m !== now && ` (${tr("earlier method")})`}</li>)}
       </ul>
       <LineChart x={h.map((r) => r.ts)} yMin={0} yMaxFixed={100} fmtY={(v) => fmt(v, 0)} height={200}
-        series={methods.map(([method, color, label]) => ({ name: label(), color: `var(${color})`, area: method === score!.method,
+        series={methods.map(([method, label]) => ({ name: label(), color: colour(method), area: method === now,
           values: h.map((r) => (r.method || "legacy-signal") === method ? r.score : null) }))}
         fmtX={(t, long) => new Date(t * 1000).toLocaleString(locale(), long ? { dateStyle: "medium", timeStyle: "short" } : { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
         extra={(k) => Object.entries(h[k].pillars || {}).map(([pk, pv]) => <TipRow key={pk} k={pillarName(pk)} v={fmt(pv, 0)} />)} />
@@ -164,7 +168,7 @@ export function Overview({ report = REPORT }: { report?: Report }) {
         </Section>
         <div className="grid content-start gap-8">
           <Section title={tr("Repeater status")} aside={<Button size="sm" onClick={() => navigate("repeaters")}>{tr("View repeaters")}</Button>}>
-            <SegBar parts={ORDER.filter((k) => counts[k]).map((k) => ({ label: statusOf(k).label, value: counts[k], color: `var(${statusOf(k).color})` }))} />
+            <SegBar parts={ORDER.filter((k) => counts[k]).map((k) => ({ label: statusOf(k).label, value: counts[k], status: k }))} />
           </Section>
           <Section title={tr("Composite score over time")}><History score={score} /></Section>
         </div>

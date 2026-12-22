@@ -132,7 +132,7 @@ function RadioModel({ report, R }: { report: Report; R: RadioData }) {
   const receivers: Column<Receiver>[] = [
     { key: "name", name: tr("Observer"), value: (r) => r.name.toLowerCase(), cell: (r) => <>
       <b>{r.name}</b>{r.region && <span className="ml-1.5 rounded border border-[var(--rule-2)] px-1 text-xs">{tr("in region")}</span>}
-      <div className="[font-family:var(--mono)] text-xs text-ink-2">{r.model || ""}</div></> },
+      <div className="text-xs text-ink-2">{r.model || ""}</div></> },
     { key: "n", name: tr("Receptions"), num: true, cell: (r) => compact(r.n) },
     { key: "rssi_semantics", name: tr("RSSI reads"), title: tr("signal: power of the packet itself (rises 1 dB per dB of SNR at low SNR); total: everything in the channel"),
       cell: (r) => <>{r.rssi_semantics} <span className="text-ink-2">({tr(r.semantics_basis)}{r.slope !== null ? tr`, slope ${fmt(r.slope, 2)}` : ""})</span></> },
@@ -171,7 +171,7 @@ function RadioModel({ report, R }: { report: Report; R: RadioData }) {
       ]} />
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
         <Section title={tr("Path loss once the missing links are modelled")}>
-          <Cap>{tr("One dot per directed link touching the region: its mean SNR, estimated from what was decoded")} <em>{tr("and")}</em> {tr("what was not (failed attempts, saturated readings, pairs that never decoded). Black: fitted distance law. Dashed orange: the naive fit on decoded links only, flattened because weak links are never seen.")}</Cap>
+          <Cap>{tr("One dot per directed link touching the region: its mean SNR, estimated from what was decoded")} <em>{tr("and")}</em> {tr("what was not (failed attempts, saturated readings, pairs that never decoded). Black: fitted distance law. Dashed purple: the naive fit on decoded links only, flattened because weak links are never seen.")}</Cap>
           <Legend items={[[tr("Observer-measured"), "var(--s1)"], [tr("Repeater-measured"), "var(--s2)"], [tr("Never decoded"), "var(--ink-2)"]]}>
             <li className="ml-auto"><label className="inline-flex items-center gap-1.5 max-sm:min-h-11">
               <input type="checkbox" checked={showSilent} onChange={(e) => setParams({ silent: e.target.checked ? "" : "0" })} />{tr("show never-decoded pairs")}
@@ -186,7 +186,7 @@ function RadioModel({ report, R }: { report: Report; R: RadioData }) {
             fmtX={(x) => fmt(Math.pow(10, x), Math.pow(10, x) < 1 ? 1 : 0) + " km"} />
         </Section>
         <Section title={tr("SNR as the radios report it")}>
-          <Cap>{tr("Every reception in the window. Nothing is logged below the decode threshold (truncation), and the estimate stops climbing in the low teens (saturation): above the orange line the model reads the signal from the RSSI and the receiver's noise floor instead.")}</Cap>
+          <Cap>{tr("Every reception in the window. Nothing is logged below the decode threshold (truncation), and the estimate stops climbing in the low teens (saturation): above the purple line the model reads the signal from the RSSI and the receiver's noise floor instead.")}</Cap>
           <Histogram bins={R.snr_hist.filter(([x]) => x >= -25 && x <= 25)} marks={[
             { x: R.decode_threshold, label: tr`effective threshold ${fmt(R.decode_threshold, 1)} dB`, color: "var(--critical)", right: true },
             { x: R.datasheet_floor, label: tr`datasheet ${fmt(R.datasheet_floor, 0)} dB`, color: "var(--ink-2)", dash: "4 3", right: true },

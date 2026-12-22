@@ -21,8 +21,23 @@ export const barRight = (x: number, y: number, w: number, h: number) => {
   return `M${x},${y} h${w - r} a${r},${r} 0 0 1 ${r},${r} v${h - 2 * r} a${r},${r} 0 0 1 -${r},${r} h-${w - r} Z`;
 };
 
-/** The width of a chart label: about 6.5 px a character at the charts' 10.5 px mono figures (tokens.css). */
+/** The width of a chart label: at most about 6.5 px a character at the charts' 11 px figures (tokens.css). */
 export const textW = (s: string) => s.length * 6.5;
 
 /** A left margin wide enough for the longest y tick label, never under the usual 44 px. */
 export const leftFor = (labels: string[]) => Math.max(44, Math.ceil(Math.max(0, ...labels.map(textW))) + 10);
+
+/** The left margin of rows named on the left: room for the longest name, within a share of the chart's width. */
+export const nameMargin = (labels: string[], W: number) => Math.min(190, Math.round(W * 0.42), Math.max(64, leftFor(labels)));
+/** A name cut to what its margin holds. */
+export const fitName = (label: string, margin: number) => shorten(label, Math.max(6, Math.floor((margin - 10) / 6)));
+
+/** Which ticks keep their label: those that do not run into the one before (a log axis crowds its decades on a phone). */
+export function fitTicks(labels: string[], at: number[], gap = 8) {
+  let end = -Infinity;
+  return labels.map((l, i) => {
+    const w = textW(l) / 2, ok = at[i] - w >= end + gap;
+    if (ok) end = at[i] + w;
+    return ok;
+  });
+}

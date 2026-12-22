@@ -79,7 +79,7 @@ function Workspace() {
   // the wardriving session's clock runs from page load, wherever the reader is
   useEffect(() => { if (sections === "ready") bootLive(); }, [sections]);
   return (
-    <div className="relative min-h-[calc(100dvh-3.5rem)]">
+    <div className="relative min-h-[calc(100dvh-3.5rem-var(--notice,0px))]">
       <AtlasStage>
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div key={key} className={sheet ? "relative z-10 min-h-full bg-page" : "pointer-events-none relative z-10 lg:absolute lg:inset-0"}

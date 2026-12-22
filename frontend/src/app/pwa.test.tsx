@@ -58,7 +58,7 @@ test("watching a repeater asks for notifications, follows it and lists it in My 
 
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "More" }));
   expect(screen.getByRole("menuitemcheckbox", { name: "Alerts" })).toHaveAttribute("aria-checked", "true");
   await userEvent.click(screen.getByRole("menuitem", { name: "My alerts" }));
   const list = await screen.findByRole("dialog", { name: "My alerts" });

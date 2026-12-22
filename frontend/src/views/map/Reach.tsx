@@ -10,6 +10,7 @@ import { Button } from "@/design/ui/button";
 import { cn } from "@/design/cn";
 import { useSections } from "@/lib/page";
 import { SectionsNote } from "@/design/SectionsNote";
+import { Note } from "@/design/States";
 import { useAtlas } from "./Atlas";
 
 type Model = { devices: Record<string, { db: number }>; nodes: { pk: string; lat: number; lon: number }[] };
@@ -136,7 +137,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
                 {tr`Around this point, buildings and trees cover ${pct(r.clutter.cover)} of the ground, ${fmt(r.clutter.height, 0)} m tall on average: ${fmtS(r.offsetDb[device], 0)} dB for this device against a rooftop node (${fmtS(model.devices[device].db, 0)} dB in a typical place).`}
               </p>
             )}
-            {outside && <p className="border-l-2 border-serious pl-2 text-xs">{tr("This point is outside the analysed region, where repeaters are less well known: the estimate is rough.")}</p>}
+            {outside && <Note className="text-xs">{tr("This point is outside the analysed region, where repeaters are less well known: the estimate is rough.")}</Note>}
             <div role="group" aria-label={tr("Chance by device")} className="grid grid-cols-3 gap-1">
               {Object.keys(model!.devices).map((k) => (
                 <button key={k} type="button" aria-pressed={k === device} onClick={() => pick(k)}

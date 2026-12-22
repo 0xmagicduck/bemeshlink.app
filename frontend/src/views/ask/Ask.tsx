@@ -8,6 +8,7 @@ import { VIEW_IDS, type ViewId } from "@/app/route";
 import { VIEWS } from "@/app/views";
 import { Button } from "@/design/ui/button";
 import { ViewPage } from "@/design/ViewPage";
+import { Note } from "@/design/States";
 import { MAX_QUESTION, reset, running, send, setDraft, stop, useDraft, useTurns, type Source, type Turn } from "./session";
 import { Prose, plain } from "./Prose";
 
@@ -52,7 +53,7 @@ function Answer({ turn }: { turn: Turn }) {
             <span aria-hidden className="h-3 w-[3px] animate-pulse bg-sun" />{doing(turn.tools.at(-1))}…
           </p>
         )}
-        {turn.state === "error" && <p className="border-l-2 border-serious pl-3 text-sm">{problem(turn.code)}</p>}
+        {turn.state === "error" && <Note>{problem(turn.code)}</Note>}
         {turn.state === "stopped" && <p className="text-sm text-ink-2">{tr("Stopped.")}</p>}
         {turn.cut && <p className="text-sm text-ink-2">{tr("This answer was cut short: ask for one part of it.")}</p>}
       </div>

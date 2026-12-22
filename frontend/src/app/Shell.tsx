@@ -1,16 +1,17 @@
 // The frame around every view: the black band (mark, freshness, mode, languages, theme, menu), the
-// view rail on a desk, a bottom bar (Simple) or a scrolling strip (Expert) on a phone.
+// view rail on a desk; on a phone a bottom bar of four views and "More", whose sheet holds the rest.
 import { useEffect, useRef, useState } from "react";
 import { DropdownMenu } from "radix-ui";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Ellipsis, SunMoon, X } from "lucide-react";
 import { locale, tr } from "@/lib/i18n";
-import { ago } from "@/lib/format";
+import { ago, duration } from "@/lib/format";
 import { nameOf, nodeOf, type Shell as ShellData } from "@/lib/report";
 import { useReport } from "@/lib/page";
 import { freshness, lastReception, liveBadge } from "@/lib/logic/live.js";
 import { cn } from "@/design/cn";
 import { Segmented } from "@/design/ui/toggle-group";
+import { Button } from "@/design/ui/button";
 import { Sheet } from "@/design/ui/sheet";
 import { StatusMark } from "@/design/StatusMark";
 import { DUR, EASE, useCalm } from "@/design/motion";
@@ -36,22 +37,49 @@ function useTheme() {
   return [theme, flip] as const;
 }
 
-function NavLink({ view, label, compact = false }: { view: ViewId; label: string; compact?: boolean }) {
+function NavLink({ view, label, onGo }: { view: ViewId; label: string; onGo?(): void }) {
   const route = useRoute();
   const active = route.view === view;
   const Icon = VIEWS[view].icon;
   return (
     <a href={hashFor(view)} aria-current={active ? "page" : undefined}
-      onClick={(e) => { e.preventDefault(); if (!active || route.node) route.navigate(view); }}
+      onClick={(e) => { e.preventDefault(); onGo?.(); if (!active || route.node) route.navigate(view); }}
       className={cn(
-        "relative flex items-center gap-3 rounded text-sm font-medium transition-colors duration-150",
-        compact ? "min-h-11 flex-col justify-center gap-0.5 px-1 text-[11px]" : "min-h-10 px-3",
+        "relative flex min-h-10 items-center gap-3 rounded px-3 text-sm font-medium transition-colors duration-150 max-lg:min-h-11",
         active ? "bg-slab text-on-slab" : "text-ink-2 hover:bg-surface-2 hover:text-ink")}>
-      {active && !compact && <motion.span layoutId="nav-mark" className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-sun"
+      {active && !onGo && <motion.span layoutId="nav-mark" className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-sun"
         transition={{ duration: DUR.base, ease: EASE }} />}
-      <Icon size={compact ? 20 : 17} strokeWidth={1.75} aria-hidden />
-      <span className={cn(!compact && "truncate")}>{label}</span>
+      <Icon size={17} strokeWidth={1.75} aria-hidden className="shrink-0" />
+      <span className="min-w-0 leading-tight">{label}</span>
     </a>
+  );
+}
+
+const TAB = "flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded text-2xs font-medium text-ink-2 aria-[current=page]:font-bold aria-[current=page]:text-ink";
+const TAB_ICON = "grid h-6 w-11 place-items-center rounded transition-colors duration-150";
+
+/** The phone's bottom bar: four views and "More", lit when the open view is one of its sheet's. */
+function PhoneBar({ onMore, moreOpen }: { onMore(): void; moreOpen: boolean }) {
+  const route = useRoute();
+  const inBar = PHONE_BAR.some((n) => n.view === route.view);
+  return (
+    <nav aria-label={tr("Main destinations")}
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-ink bg-page px-1 pt-1 pb-[max(4px,env(safe-area-inset-bottom))] lg:hidden">
+      {PHONE_BAR.map(({ view, label }) => {
+        const Icon = VIEWS[view].icon, active = route.view === view;
+        return (
+          <a key={view} href={hashFor(view)} aria-current={active ? "page" : undefined} className={TAB}
+            onClick={(e) => { e.preventDefault(); if (!active || route.node) route.navigate(view); }}>
+            <span className={cn(TAB_ICON, active && "bg-sun text-on-sun")}><Icon size={20} strokeWidth={1.75} aria-hidden /></span>
+            <span className="max-w-full truncate">{label()}</span>
+          </a>
+        );
+      })}
+      <button type="button" aria-haspopup="dialog" aria-expanded={moreOpen} aria-current={inBar ? undefined : "page"} onClick={onMore} className={TAB}>
+        <span className={cn(TAB_ICON, !inBar && "bg-sun text-on-sun")}><Ellipsis size={20} aria-hidden /></span>
+        <span>{tr("More")}</span>
+      </button>
+    </nav>
   );
 }
 
@@ -74,16 +102,22 @@ function Rail({ hasAreas }: { hasAreas: boolean }) {
   );
 }
 
+/** Where the menu leads, on a desk (Menu) as on a phone (More): the guides, the network's own links, then the data. */
+const menuLinks = (shell: ShellData) => [
+  { href: "#join", label: tr("Join the mesh") },
+  { href: "#help", label: tr("Help and glossary") },
+  { href: "#method", label: tr("Method") },
+  { href: shell.networkLink.href, label: shell.networkLink.label },
+  ...shell.links,
+];
+const dataLinks = (shell: ShellData) => [
+  { href: shell.apiPage, label: "API" }, { href: `${shell.apiPage}#mcp`, label: tr("Install MCP") },
+  { href: "report.json", label: tr("Download report JSON"), download: true },
+];
+
 function Menu({ shell, onWatched }: { shell: ShellData; onWatched(): void }) {
   const item = "flex min-h-10 items-center rounded px-3 text-sm outline-none data-[highlighted]:bg-surface-2";
   const [pwa, app] = usePwa();
-  const links = [
-    { href: "#join", label: tr("Join the mesh") },
-    { href: "#help", label: tr("Help and glossary") },
-    { href: "#method", label: tr("Method") },
-    { href: shell.networkLink.href, label: shell.networkLink.label },
-    ...shell.links,
-  ];
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="grid size-10 place-items-center rounded text-on-slab hover:bg-white/10" aria-label={tr("More")}>
@@ -103,20 +137,68 @@ function Menu({ shell, onWatched }: { shell: ShellData; onWatched(): void }) {
             </>
           )}
           {(pwa.install || pwa.alerts) && <DropdownMenu.Separator className="my-1 h-px bg-grid" />}
-          {links.map((l) => <DropdownMenu.Item key={l.href} asChild className={item}><a href={l.href}>{l.label}</a></DropdownMenu.Item>)}
+          {menuLinks(shell).map((l) => <DropdownMenu.Item key={l.href} asChild className={item}><a href={l.href}>{l.label}</a></DropdownMenu.Item>)}
           <DropdownMenu.Separator className="my-1 h-px bg-grid" />
-          <DropdownMenu.Item asChild className={item}><a href={shell.apiPage}>API</a></DropdownMenu.Item>
-          <DropdownMenu.Item asChild className={item}><a href={`${shell.apiPage}#mcp`}>{tr("Install MCP")}</a></DropdownMenu.Item>
-          <DropdownMenu.Item asChild className={item}><a href="report.json" download>{tr("Download report JSON")}</a></DropdownMenu.Item>
-          <DropdownMenu.Separator className="my-1 h-px bg-grid" />
-          {shell.languages.map((l) => (
-            <DropdownMenu.Item key={l.code} asChild className={item}>
-              <a href={l.href + location.hash} hrefLang={l.code} lang={l.code}>{l.label}</a>
-            </DropdownMenu.Item>
-          ))}
+          {dataLinks(shell).map(({ label, ...l }) => <DropdownMenu.Item key={l.href} asChild className={item}><a {...l}>{label}</a></DropdownMenu.Item>)}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/** The phone's "More": every view the bar does not hold, then the display choices and the menu's links. */
+function More({ shell, hasAreas, open, onOpenChange, onWatched, theme, flipTheme }: {
+  shell: ShellData; hasAreas: boolean; open: boolean; onOpenChange(open: boolean): void; onWatched(): void; theme: string; flipTheme(): void;
+}) {
+  const route = useRoute();
+  const [pwa, app] = usePwa();
+  const close = () => onOpenChange(false);
+  const rest = (v: ViewId) => present(v, hasAreas) && !PHONE_BAR.some((n) => n.view === v);
+  const groups = route.mode === "simple" ? [{ label: null, items: SIMPLE_NAV.filter((n) => rest(n.view)) }]
+    : EXPERT_FAMILIES.map((f) => ({ label: f.label(), items: f.views.filter(rest).map((view) => ({ view, label: VIEWS[view].label })) }));
+  const head = "type-title mb-1 text-xs text-ink-2", row = "flex min-h-11 items-center text-sm underline decoration-ink/25 underline-offset-4";
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} side="bottom" title={tr("More")}>
+      <nav aria-label={tr("Dashboard views")} className="grid gap-4">
+        {groups.map((g, i) => (
+          <div key={i}>
+            {g.label && <p className={head}>{g.label}</p>}
+            <div className="grid grid-cols-2 gap-1">{g.items.map((n) => <NavLink key={n.view} view={n.view} label={n.label()} onGo={close} />)}</div>
+          </div>
+        ))}
+      </nav>
+      <div className="mt-5 grid gap-3 border-t border-ink pt-4 text-sm md:hidden">
+        <div className="flex items-center justify-between gap-3"><span>{tr("Display mode")}</span>
+          <ModeSwitch tone="page" /></div>
+        <div className="flex items-center justify-between gap-3"><span>{tr("Theme")}</span>
+          <Segmented label={tr("Theme")} value={theme} onChange={flipTheme} options={[{ value: "light", label: tr("Light") }, { value: "dark", label: tr("Dark") }]} /></div>
+        <div className="flex items-center justify-between gap-3"><span>{tr("Language")}</span>
+          <span className="flex gap-1">{shell.languages.map((l) => (
+            <a key={l.code} href={l.href + location.hash} hrefLang={l.code} lang={l.code} className="grid min-h-11 place-items-center rounded border border-axis px-3 font-semibold hover:bg-surface-2">{l.label}</a>
+          ))}</span></div>
+        {(pwa.install || pwa.alerts) && (
+          <div className="flex flex-wrap gap-2">
+            {pwa.install && <Button onClick={() => app.install()}>{tr("Install the app")}</Button>}
+            {pwa.alerts && <Button aria-pressed={pwa.enabled} disabled={pwa.busy} onClick={() => app.toggleAlerts()}>{tr("Alerts")}{pwa.enabled && <Check size={16} aria-hidden />}</Button>}
+            {pwa.alerts && <Button onClick={() => { close(); onWatched(); }}>{tr("My alerts")}</Button>}
+          </div>
+        )}
+        <ul className="grid grid-cols-2 gap-x-4 border-t border-grid pt-2">
+          {[...menuLinks(shell).filter((l) => l.href !== "#join" && l.href !== "#help"), ...dataLinks(shell)].map(({ label, ...l }) => (
+            <li key={l.href}><a {...l} onClick={close} className={row}>{label}</a></li>
+          ))}
+        </ul>
+      </div>
+    </Sheet>
+  );
+}
+
+function ModeSwitch({ tone }: { tone: "slab" | "page" }) {
+  const route = useRoute();
+  return (
+    <Segmented tone={tone} label={tr("Display mode")} value={route.mode} onChange={(m) => route.setMode(m as "simple" | "expert")}
+      options={[{ value: "simple", label: tr("Simple"), title: tr("Plain language, the essentials") },
+        { value: "expert", label: tr("Expert"), title: tr("Every measurement and model") }]} />
   );
 }
 
@@ -199,7 +281,7 @@ function Watched({ open, onOpenChange }: { open: boolean; onOpenChange(open: boo
   );
 }
 
-const DOT = { none: "bg-[#ff6b7a]", delayed: "bg-[#ff6b7a]", awaiting: "bg-[#f0a35e]", current: "bg-[#4fd1a5]" } as const;
+const DOT = { none: "bg-slab-critical", delayed: "bg-slab-critical", awaiting: "bg-slab-warning", current: "bg-slab-good" } as const;
 
 /** How old the snapshot is. Every figure of the page is the analysis's: live packets say the feed works,
  *  they do not make the figures newer, so they come back apart (lastPacket). */
@@ -225,7 +307,7 @@ function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeo
     <div className="ml-1 flex min-w-0 items-center gap-3 text-xs">
       {liveBadge(state.live, state.now) && (
         <a href="#packets" className="hidden items-center gap-1.5 rounded px-1.5 py-1 font-semibold text-on-slab hover:bg-white/10 sm:flex">
-          <span className="size-2 rounded-full bg-[#ff6b7a]" aria-hidden />{tr("Live")}
+          <span className="size-2 rounded-full bg-slab-good" aria-hidden />{tr("Live")}
         </a>
       )}
       <p className="flex items-center gap-2 text-on-slab/70">
@@ -235,6 +317,8 @@ function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeo
             initial={calm ? false : { scale: 1.8 }} animate={{ scale: 1 }} transition={{ duration: DUR.slow, ease: EASE }} />
           <span className="sr-only xl:not-sr-only">{label}</span>
         </span>
+        {/* a phone has no room for the date: how old the analysis is says the same */}
+        {date && <span className="whitespace-nowrap tabular-nums md:hidden">{duration(state.now - date.getTime() / 1000)}</span>}
         <span className="hidden md:inline">
           {tr("Analysis of")}{" "}
           <time dateTime={date?.toISOString() ?? shell.generatedIso} title={date?.toISOString()} className="text-on-slab">
@@ -248,31 +332,17 @@ function Freshness({ shell, state }: { shell: ShellData; state: ReturnType<typeo
   );
 }
 
-/** The Expert views on a phone, in one scrolling strip; the current one is brought into sight when it changes. */
-function ExpertStrip({ hasAreas }: { hasAreas: boolean }) {
-  const route = useRoute();
-  const strip = useRef<HTMLElement>(null);
-  useEffect(() => {
-    strip.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [route.view]);
-  return (
-    <nav ref={strip} aria-label={tr("Expert views")} className="flex gap-1 overflow-x-auto border-b border-grid bg-page px-2 py-1.5 lg:hidden">
-      {EXPERT_FAMILIES.flatMap((f) => f.views).filter((v) => present(v, hasAreas)).map((v) => (
-        <a key={v} href={hashFor(v)} aria-current={route.view === v ? "page" : undefined}
-          onClick={(e) => { e.preventDefault(); route.navigate(v); }}
-          className={cn("shrink-0 rounded px-3 py-2 text-xs font-semibold",
-            route.view === v ? "bg-slab text-on-slab" : "text-ink-2 hover:bg-surface-2")}>
-          {VIEWS[v].label()}
-        </a>
-      ))}
-    </nav>
-  );
+/** The notice's height, as --notice: the map and the page are as tall as what is left of the screen. */
+function measureNotice(el: HTMLElement | null) {
+  if (!el) return;
+  const root = document.documentElement.style, watch = new ResizeObserver(() => root.setProperty("--notice", `${el.offsetHeight}px`));
+  watch.observe(el);
+  return () => { watch.disconnect(); root.removeProperty("--notice"); };
 }
 
 export function Shell({ shell, hasAreas = true, children }: Props) {
-  const route = useRoute();
   const [theme, flipTheme] = useTheme();
-  const [watched, setWatched] = useState(false);
+  const [watched, setWatched] = useState(false), [more, setMore] = useState(false);
   const fresh = useFreshness();
   return (
     <div className="grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-[15rem_1fr]">
@@ -282,54 +352,49 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
       <header className="col-span-full flex h-14 items-center gap-2 bg-slab pl-3 pr-2 text-on-slab sm:gap-3 sm:pl-4">
         <a href={hashFor("overview")} className="flex items-center gap-2.5 rounded pr-2" aria-label={shell.brand}>
           <ChirpMark size={28} />
-          <span className="hidden flex-col sm:flex">
-            <strong className="type-place text-base leading-none">{shell.brand}</strong>
+          <span className="flex flex-col">
+            <strong className="type-place text-base leading-none max-sm:text-sm">{shell.brand}</strong>
             <ChirpFrame className="mt-1 hidden h-2 w-full text-sun sm:block" />
           </span>
         </a>
         <Freshness shell={shell} state={fresh} />
         <div className="flex-1" />
         <Search />
-        <Segmented tone="slab" label={tr("Display mode")} value={route.mode} onChange={(m) => route.setMode(m as "simple" | "expert")}
-          options={[{ value: "simple", label: tr("Simple"), title: tr("Plain language, the essentials") },
-            { value: "expert", label: tr("Expert"), title: tr("Every measurement and model") }]} />
-        <div className="hidden items-center sm:flex">
-          {shell.languages.map((l) => (
-            <a key={l.code} href={l.href + location.hash} hrefLang={l.code} lang={l.code} aria-label={`${l.code.toUpperCase()} – ${l.label}`}
-              className="grid h-10 min-w-10 place-items-center rounded px-2 text-xs font-semibold text-on-slab/80 hover:bg-white/10 hover:text-on-slab">
-              {l.code.toUpperCase()}
-            </a>
-          ))}
+        <div className="flex items-center gap-2 max-md:hidden">
+          <ModeSwitch tone="slab" />
+          <div className="flex items-center">
+            {shell.languages.map((l) => (
+              <a key={l.code} href={l.href + location.hash} hrefLang={l.code} lang={l.code} aria-label={`${l.code.toUpperCase()} – ${l.label}`}
+                className="grid h-10 min-w-10 place-items-center rounded px-2 text-xs font-semibold text-on-slab/80 hover:bg-white/10 hover:text-on-slab">
+                {l.code.toUpperCase()}
+              </a>
+            ))}
+          </div>
+          <button type="button" onClick={flipTheme} aria-label={theme === "dark" ? tr("Light theme") : tr("Dark theme")}
+            title={tr("Toggle light and dark theme")} className="grid size-10 place-items-center rounded hover:bg-white/10">
+            <SunMoon size={18} aria-hidden />
+          </button>
+          <Menu shell={shell} onWatched={() => setWatched(true)} />
         </div>
-        <button type="button" onClick={flipTheme} aria-label={theme === "dark" ? tr("Light theme") : tr("Dark theme")}
-          title={tr("Toggle light and dark theme")} className="grid size-10 place-items-center rounded hover:bg-white/10">
-          <SunMoon size={18} aria-hidden />
-        </button>
-        <Menu shell={shell} onWatched={() => setWatched(true)} />
       </header>
 
       <aside className="hidden border-r border-grid bg-page lg:block">
         <div className="sticky top-0 max-h-[calc(100dvh-3.5rem)] overflow-y-auto"><Rail hasAreas={hasAreas} /></div>
       </aside>
 
-      <main id="content" tabIndex={-1} className={cn("relative min-w-0 outline-none", route.mode === "simple" && "pb-16 lg:pb-0")}>
+      <main id="content" tabIndex={-1} className="relative min-w-0 pb-16 outline-none lg:pb-0">
         {fresh.stale && (
-          <p role="status" className="relative z-20 border-b border-critical bg-page px-4 py-2 text-sm">
+          <p ref={measureNotice} role="status" className="relative z-20 border-b border-ink bg-page px-4 py-2 text-sm lg:px-8">
             {fresh.kind === "none" ? tr("The analysis window contains no receptions.")
               : tr`The latest reception is ${ago(fresh.hours)} old. This dashboard reflects the mesh as it was then.`}
             {liveBadge(fresh.live, fresh.now) && " " + tr("Only the live packets are current.")}
           </p>
         )}
-        {route.mode === "expert" && <ExpertStrip hasAreas={hasAreas} />}
         {children}
       </main>
 
-      {route.mode === "simple" && (
-        <nav aria-label={tr("Main destinations")}
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 border-t border-grid bg-page px-1 pt-1 pb-[max(4px,env(safe-area-inset-bottom))] lg:hidden">
-          {PHONE_BAR.map((n) => <NavLink key={n.view} view={n.view} label={n.label()} compact />)}
-        </nav>
-      )}
+      <PhoneBar onMore={() => setMore(true)} moreOpen={more} />
+      <More shell={shell} hasAreas={hasAreas} open={more} onOpenChange={setMore} onWatched={() => setWatched(true)} theme={theme} flipTheme={flipTheme} />
       <Notice />
       <Watched open={watched} onOpenChange={setWatched} />
     </div>

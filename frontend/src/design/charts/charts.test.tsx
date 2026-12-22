@@ -1,11 +1,13 @@
 // Parity with the old charts: the same inputs give the same ticks, labels and data table as
 // meshinsight/web/js/10-charts.js (src/test/legacy-charts.json was written by running it under jsdom).
 import { vi } from "vitest";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { setLanguage } from "@/lib/i18n";
 import { fmt, pct } from "@/lib/format";
 import legacy from "@/test/legacy-charts.json";
 import { BarsH, Columns, DotCI, Dumbbell, Grouped, LineChart, Scatter, SegBar, Sparkline, niceTicks } from ".";
+import { ChartData } from "./frame";
+import { fitTicks } from "./scale";
 
 const { inputs: I, expected: E } = legacy;
 type Dump = { label: string | null; texts: string[]; head: string[]; rows: string[][]; legend: string[]; empty: string | null; height: string | null };
@@ -45,7 +47,7 @@ test("line chart without observations says so", () => {
 
 test("horizontal bars", () => {
   expect(draw(<BarsH items={I.bars} unit="Packets" />)).toEqual(E.bars);
-  expect(draw(<BarsH items={I.bars.map((b) => ({ ...b, value: b.value / 1000 }))} fmt={(v) => fmt(v, 1) + "%"} labelW={100} />)).toEqual(E.barsFmt);
+  expect(draw(<BarsH items={I.bars.map((b) => ({ ...b, value: b.value / 1000 }))} fmt={(v) => fmt(v, 1) + "%"} />)).toEqual(E.barsFmt);
 });
 
 test("columns label every k-th column and fold their table", () => {
@@ -103,4 +105,15 @@ test("date labels on the x axis never overlap at 540 px", () => {
   const labels = [...container.querySelectorAll("svg text")].filter((t) => t.textContent === "18/12, 11:40").map(extent);
   expect(labels.length).toBeGreaterThanOrEqual(2);
   for (let i = 1; i < labels.length; i++) expect(labels[i][0]).toBeGreaterThan(labels[i - 1][1]);
+});
+
+test("crowded ticks drop the labels that would touch the one before", () => {
+  expect(fitTicks(["1 km", "2 km", "5 km", "10 km"], [0, 20, 60, 62])).toEqual([true, false, true, false]);
+});
+
+test("a chart's rows open from its table, for who cannot click a mark", () => {
+  const open = vi.fn();
+  render(<ChartData head={["Repeater", "dB"]} rows={[["A", "1"], ["B", "2"]]} onRow={open} />);
+  fireEvent.click(screen.getByText("B"));
+  expect(open).toHaveBeenCalledWith(1);
 });
