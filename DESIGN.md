@@ -125,6 +125,7 @@ Un mot par chose, le même partout : tableau de bord, pages à partager, alertes
 | annonce | advert | advert |
 | panne | storing | outage |
 | en service · panne probable · en panne | in dienst · waarschijnlijk uitgevallen · uitgevallen | in service · likely down · down |
+| les 22 en panne : un seul mot, jamais « hors service » | uitgevallen, nooit « buiten dienst » ; une panne est een storing | out of service |
 | annonce seule | alleen adverts | advert only |
 | répéteurs suivis | gevolgde repeaters | followed repeaters |
 | liaison | verbinding | link |

@@ -19,7 +19,7 @@ import { useAtlas } from "./Atlas";
 import { LayerSwitches } from "./LayerSwitches";
 import { ReachCard } from "./Reach";
 
-const H2 = "type-title text-lg", SUB = "mt-1 text-sm text-ink-2";
+const H2 = "type-title text-balance text-lg", SUB = "mt-1 text-sm text-ink-2";
 const LIST = 8;
 const LINK = "inline-flex min-h-8 items-center underline decoration-ink/30 underline-offset-4 hover:decoration-ink max-lg:min-h-11";
 
@@ -36,12 +36,12 @@ function State({ report }: { report: Report }) {
         <List label={tr("Out of service, latest first")} className="mt-3">
           {out.slice(0, LIST).map((n) => (
             <ListRow key={n.pk} mark={<StatusMark status={n.status} size={14} />} title={n.name} meta={areaName(n.area, report.areas)}
-              trailing={<>{tr("since")} <Since ts={fell(n, now)} now={now} /></>} onOpen={() => openNode(n.pk)} />
+              trailing={<><small className="text-xs text-ink-2">{tr("since")}</small> <Since ts={fell(n, now)} now={now} /></>} onOpen={() => openNode(n.pk)} />
           ))}
         </List>
       )}
       <p className="mt-3 flex flex-wrap gap-x-5 text-sm">
-        {out.length > LIST && <a className={LINK} href={hashFor("repeaters", { view: "down" })}>{tr`All ${out.length} out of service`}</a>}
+        {out.length > LIST && <a className={LINK} href={hashFor("repeaters", { view: "down" })}>{tr`See all ${out.length} outages`}</a>}
         <a className={LINK} href="#incidents">{tr("Incidents of the week")}</a>
       </p>
     </section>
@@ -62,14 +62,14 @@ function Weak({ report }: { report: Report }) {
   return (
     <>
       <section aria-labelledby="map-title">
-        <h2 id="map-title" className={H2}>{tr("Single points of failure")}</h2>
+        <h2 id="map-title" className={H2}>{tr("Held by one repeater")}</h2>
         <p className={SUB}>{tr("They work, but others reach the network only through them. Pick one to see on the map who would be cut off.")}</p>
         {impact.length ? (
-          <List label={tr("Single points of failure")} className="mt-3">
+          <List label={tr("Held by one repeater")} className="mt-3">
             {impact.map(([pk, cut]) => (
               <ListRow key={pk} mark={<StatusMark status={nodeOf(pk)?.status || "up"} size={14} />} title={nameOf(pk)} current={pk === shown} onOpen={() => show(pk)}
                 meta={pk === shown ? <>{tr`Cut off if it stops: ${cut.slice(0, 10).map(nameOf).join(", ") + (cut.length > 10 ? "…" : "")}`}</> : areaName((nodeOf(pk) as Repeater | undefined)?.area, report.areas) || tr("outside the region")}
-                trailing={<data value={cut.length} title={tr("Nodes it alone connects")}>{tr`cuts off ${fmt(cut.length, 0)}`}</data>} />
+                trailing={<data value={cut.length} title={tr("Nodes it alone connects")}>{cut.length === 1 ? tr("cuts off 1") : tr`cuts off ${fmt(cut.length, 0)}`}</data>} />
             ))}
           </List>
         ) : <Empty good title={tr("No single point of failure among live regional repeaters.")} />}

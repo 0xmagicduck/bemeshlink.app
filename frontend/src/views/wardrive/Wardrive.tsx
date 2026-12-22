@@ -195,7 +195,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
 
   useEffect(() => {
     if (!map || !W.ok) return;
-    map.set("edge", regionEdge(region, { color: "--s1", width: 1.2, dash: [3, 3] }) as MiniFeature[]);
+    map.set("edge", regionEdge(region, { color: "--ink", width: 1.2 }) as MiniFeature[]);
     map.set("cells", cellBoxes(W, ring, region.lat));
     map.set("survey", surveyMarks(W.survey));
   }, [map, W, ring, region]);
@@ -264,7 +264,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
             {box}
           </Section>
           {expert && (
-            <div className="grid content-start gap-10 expert:gap-7">
+            <div className="contents">
               <Section title={tr("Is the predicted chance right?")}>
                 <p className={cap}>{tr("Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Grey: the model as assumed. Green: corrected, each group of squares predicted from the others.")}</p>
                 <p className="mb-1 flex gap-4 text-xs text-ink-2">

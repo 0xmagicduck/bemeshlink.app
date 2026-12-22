@@ -65,7 +65,7 @@ HOME_OUTAGES = 4
 
 def followed_out(report):
     """The followed repeaters whose outage is declared, the latest to go silent first: the open ones of
-    /statut (pages.py), as frontend/src/lib/outages.ts counts them."""
+    /statut (pages.py), as frontend/src/lib/relays.ts (outOf) counts them."""
     since = lambda n: n["silent_since"] if n.get("silent_since") is not None else n["outage_start"]
     return sorted((n for n in report.get("nodes") or [] if n.get("region") and n.get("status") != "retired"
                    and n.get("measurable") is not False and n.get("outage_start") is not None), key=lambda n: (-since(n), n["pk"]))

@@ -174,8 +174,8 @@ export function regionBounds(reg) {
 
 // room left on the map by the panels floating over it ([data-atlas-cover]), so the region is
 // framed in what shows
-function padding(container) {
-  const box = container.getBoundingClientRect(), pad = { top: 32, right: 32, bottom: 32, left: 32 };
+function padding(container, point = false) {
+  const box = container.getBoundingClientRect(), pad = { top: box.width < 600 ? 64 : 32, right: 32, bottom: 32, left: 32 };   // on a phone the buttons fill the top
   if (!box.width || !box.height) return pad;
   for (const el of document.querySelectorAll("[data-atlas-cover]")) {
     const r = el.getBoundingClientRect();
@@ -184,6 +184,7 @@ function padding(container) {
     else if (r.left - box.left < box.right - r.right) pad.left = Math.max(pad.left, r.right - box.left + 16);
     else pad.right = Math.max(pad.right, box.right - r.left + 16);
   }
+  if (point) return pad;   // a single mark fits in any gap: it stands in the middle of the one left
   // keep at least 40 % of the map for the region
   const squeeze = (a, b, room) => { const over = pad[a] + pad[b] - room * 0.6; if (over > 0) { const k = (room * 0.6) / (pad[a] + pad[b]); pad[a] *= k; pad[b] *= k; } };
   // the larger side is a panel, which hides what it covers; the other a corner (the key): it gives way first
@@ -614,7 +615,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   // to one point, in the middle of what shows: an offset, as a padding given to easeTo stays on the map and
   // the next fitBounds, which adds its own, would find no room left and not move
   function glide(lon, lat, zoom, duration) {
-    const p = padding(container);
+    const p = padding(container, true);
     S.map.easeTo({ center: [lon, lat], zoom: Math.max(S.map.getZoom(), zoom), offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration: motion.matches ? 0 : duration });
   }
   function fit(animate = true) {

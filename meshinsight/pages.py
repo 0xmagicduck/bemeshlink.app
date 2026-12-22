@@ -26,7 +26,7 @@ from .api import INCIDENTS_FEED as FEED
 from .api import APIError
 from .belgium import DOMAIN, REGIONS, leaves, outline
 from .render import HOMES as HOME
-from .render import _css, head_links
+from .render import _css, followed_out, head_links
 from .render import page as in_shell
 from .preview import draw, place
 
@@ -223,10 +223,10 @@ def located(nodes) -> list:
 
 def followed(report) -> tuple[list, list, list]:
     """The followed repeaters: in service, uncertain, and out, the latest to go silent first. The home page counts the
-    same way (frontend/src/lib/outages.ts): an outage counts once declared."""
+    same way (render.followed_out, frontend/src/lib/relays.ts): an outage counts once declared."""
     kept = [n for n in report["nodes"] if n.get("region") and n["status"] != "retired" and n.get("measurable") is not False]
-    out = sorted((n for n in kept if n.get("outage_start") is not None), key=lambda n: (-(n.get("silent_since") or n["outage_start"]), n["pk"]))
-    return [n for n in kept if n["status"] == "up"], [n for n in kept if n["status"] != "up" and n.get("outage_start") is None], out
+    live = [n for n in kept if n.get("outage_start") is None]
+    return [n for n in live if n["status"] == "up"], [n for n in live if n["status"] != "up"], followed_out(report)
 
 
 def area_name(code, lang) -> str:

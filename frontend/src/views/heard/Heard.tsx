@@ -161,12 +161,12 @@ export function Heard({ report = REPORT }: { report?: Report }) {
   const step = (n: number, title: string, body: React.ReactNode) => (
     <li className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-t border-ink pt-4 first:border-t-0 first:pt-0 sm:grid-cols-[3rem_minmax(0,1fr)]">
       <b aria-hidden className="type-place text-2xl leading-none">{n}</b>
-      <div className="min-w-0"><h2 className="type-title mb-3 text-base">{title}</h2>{body}</div>
+      <div className="min-w-0"><h2 className="type-title mb-2 text-lg">{title}</h2>{body}</div>
     </li>
   );
   return (
     <ViewPage title={tr("Am I heard?")} lede={tr("Send an advert from your radio and watch who hears it, through which repeaters and how well.")}>
-      <ol className="grid gap-7">
+      <ol className="grid gap-8">
         {step(1, tr("Choose your node"), <>
           <input ref={input} type="search" list="heard-nodes" aria-label={tr("Your node")} autoComplete="off"
             placeholder={tr("Node name or first characters of its public key…")}

@@ -14,7 +14,7 @@ export function ViewPage({ title, answer, lede, actions, children }: { title: Re
         <div className="min-w-0 flex-1">
           <h1 id={id} className="type-place text-xl">{title}</h1>
           {answer && <p className="mt-3 max-w-[62ch] text-lg">{answer}</p>}
-          {lede && <p className="mt-2 max-w-[70ch] text-sm text-ink-2">{lede}</p>}
+          {lede && <p className="mt-2 max-w-[70ch] text-pretty text-sm text-ink-2">{lede}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </header>

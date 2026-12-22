@@ -17,7 +17,7 @@ export function Ground({ lead, rest, foot, past, wide, float, className }: {
       root.setProperty("--atlas-foot", desk ? `${base.current.offsetHeight}px` : "0px");
       root.setProperty("--atlas-top", desk ? "0px" : `${head.current.offsetHeight}px`);
       root.setProperty("--atlas-side", desk ? `${panel.current!.offsetWidth + 16}px` : "0px");
-      root.setProperty("--atlas-h", wide ? "max(16rem, 32dvh)" : "max(17rem, 42dvh)");
+      root.setProperty("--atlas-h", wide ? "max(16rem, 34dvh)" : "max(17rem, 42dvh)");
     };
     measure();
     const watch = new ResizeObserver(measure);

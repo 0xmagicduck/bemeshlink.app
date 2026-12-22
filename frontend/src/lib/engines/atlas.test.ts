@@ -126,3 +126,19 @@ test("the rivers of the basemap are lines, never filled as lakes", () => {
   expect(water.map((l) => l.type)).toEqual(["fill", "line"]);
   expect(water[0].filter).toEqual(["==", ["geometry-type"], "Polygon"]);
 });
+
+test("a repeater glides to the middle of the gap between a panel and its sheet", async () => {
+  const box = (left: number, right: number) => ({ left, right, top: 0, bottom: 800, width: right - left, height: 800 }) as DOMRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "panel" ? box(0, 384) : this.id === "sheet" ? box(726, 1270) : box(0, 1270);
+  });
+  document.body.innerHTML = '<div id="panel" data-atlas-cover></div><div id="sheet" data-atlas-cover></div>';
+  const atlas = make();
+  await atlas.ready;
+  atlas.center(50.8, 4.3, 10);
+  const { offset } = (last.easeTo as ReturnType<typeof vi.fn>).mock.lastCall![0];
+  expect(1270 / 2 + offset[0]).toBe((384 + 726) / 2);
+  atlas.destroy();
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});

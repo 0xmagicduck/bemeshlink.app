@@ -75,12 +75,12 @@ function Place({ report, code }: { report: Report; code: string }) {
         <List label={tr("Out of service here")} className="mt-4">
           {out.slice(0, LIST).map((n) => (
             <ListRow key={n.pk} mark={<StatusMark status={n.status} size={14} />} title={n.name} meta={code === n.area ? undefined : areaName(n.area, areas)}
-              trailing={<>{tr("since")} <Since ts={fell(n, now)} now={now} /></>} onOpen={() => openNode(n.pk)} />
+              trailing={<><small className="text-xs text-ink-2">{tr("since")}</small> <Since ts={fell(n, now)} now={now} /></>} onOpen={() => openNode(n.pk)} />
           ))}
         </List>
       )}
       <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-        {out.length > LIST && <a className={link} href={hashFor("repeaters", { area: code, view: "down" })}>{tr`All ${out.length} out of service`}</a>}
+        {out.length > LIST && <a className={link} href={hashFor("repeaters", { area: code, view: "down" })}>{tr`See all ${out.length} outages`}</a>}
         <a className={link} href={hashFor("incidents", { area: code })}>{week === null ? tr("Its incidents") : tr`Outages over 7 days: ${week}`}</a>
         <a className={link} href={hashFor("repeaters", { area: code })}>{tr`Its repeaters: ${fmt(t.followed + t.rare, 0)}`}</a>
       </p>
