@@ -7,6 +7,10 @@ observers of the second heard it. An observer is usable when it hears MIN_HEARD 
 and some from its own province: the others are deaf, and a province with none is "not measured", never
 zero. "Heard by an observer in X" is all this says: people in X may have heard it, or not.
 
+An observer counts for the floods with a scope, or without, only if it hears some: the one of Flemish
+Brabant sits behind a repeater that drops every unscoped flood (0 of 1,815, 907 of the scoped), which
+says nothing of the province.
+
 Texts (private and channel messages) come apart from the rest, and floods with a region scope apart
 from those without: a scope may stop a flood on purpose, and the community asks repeaters to drop the
 unscoped ones after four relays.
@@ -23,6 +27,7 @@ from .belgium import province
 
 MIN_FLOODS = 20          # under this a share says nothing
 MIN_HEARD = 100          # floods an observer hears in a window when it works
+SCOPES = ("unscoped", "scoped")
 SOURCE_MIN_P = 0.8
 TEXT = (2, 5)            # TXT_MSG, GRP_TXT
 STATE = "area_reach_days"
@@ -53,29 +58,33 @@ def enrich(an, report: dict) -> None:
             source = area(first[0][0]) if len(first) == 1 else None
         if source:
             floods.append((min(o[1] for o in p["obs"]), source, {o[0] for o in p["obs"]}, bool(p["transport"]), p["type"] in TEXT))
-    heard, own = Counter(), Counter()
-    for _t, source, obs, _scoped, _text in floods:
+    heard, own, kinds = Counter(), Counter(), Counter()
+    for _t, source, obs, scoped, _text in floods:
         for o in obs:
             heard[o] += 1
+            kinds[o, SCOPES[scoped]] += 1
             own[o] += sites.get(o) == source
     used = {o for o in sites if heard[o] >= MIN_HEARD and own[o]}
-    at = defaultdict(list)
+    scopes = {o: [k for k in SCOPES if kinds[o, k] >= MIN_FLOODS] for o in used}
+    at = {k: defaultdict(list) for k in SCOPES}
     for o in sorted(used):
-        at[sites[o]].append(o)
+        for k in scopes[o]:
+            at[k][sites[o]].append(o)
+    listening = Counter(sites[o] for o in used)
 
     sent, got = Counter(), Counter()
     for t, source, obs, scoped, text in floods:
         h = int(t // 3600)
-        for a, listeners in at.items():
+        for a, listeners in at[SCOPES[scoped]].items():
             on = [o for o in listeners if h in online[o]]
             if not on:
                 continue
             ok = any(o in obs for o in on)
             for kind in ("all", "text") if text else ("all",):
-                key = source, a, kind, "scoped" if scoped else "unscoped"
+                key = source, a, kind, SCOPES[scoped]
                 sent[key] += 1
                 got[key] += ok
-    trend = _trend(an, floods, {o: sites[o] for o in sorted(used)}, online, report["meta"]["generated"])
+    trend = _trend(an, floods, {o: sites[o] for o in sorted(used) if "unscoped" in scopes[o]}, online, report["meta"]["generated"])
 
     def cell(key):
         n, k = sent[key], got[key]
@@ -86,17 +95,17 @@ def enrich(an, report: dict) -> None:
     for source, a in sorted({key[:2] for key in sent}):
         row = {"from": source, "to": a}
         for kind in ("text", "all"):
-            row[kind] = {scope: cell((source, a, kind, scope)) for scope in ("unscoped", "scoped") if sent[source, a, kind, scope]}
+            row[kind] = {scope: cell((source, a, kind, scope)) for scope in SCOPES if sent[source, a, kind, scope]}
         pairs.append({**row, "trend": trend.get((source, a))})
     # every province of the site, those nobody listens in included
     known = sorted(a for a in {n["area"] for n in report["nodes"] if n["region"] and n["area"]} | set(sites.values()))
     report["area_reach"] = {
         "source": "measured", "window_h": an.W, "min_floods": MIN_FLOODS, "floods": len(floods),
-        "areas": {a: {"observers": len(at.get(a, ())), "measured": a in at,
-                      "reason": None if a in at else "deaf" if a in sites.values() else "no_observer",
+        "areas": {a: {"observers": listening[a], "measured": a in listening, "scopes": [k for k in SCOPES if a in at[k]],
+                      "reason": None if a in listening else "deaf" if a in sites.values() else "no_observer",
                       "sent": sum(f[1] == a for f in floods)} for a in known},
         "pairs": pairs,
-        "observers": [{"id": o, "area": sites[o], "heard": heard[o], "heard_own_area": own[o], "used": o in used}
+        "observers": [{"id": o, "area": sites[o], "heard": heard[o], "heard_own_area": own[o], "used": o in used, "scopes": scopes.get(o, [])}
                       for o in sorted(sites, key=lambda o: (-heard[o], o))]}
 
 

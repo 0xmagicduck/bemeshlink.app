@@ -185,7 +185,9 @@ def outages(an, report, nodes, kept, events, collected, now) -> dict:
     # open ones first, those that cut somebody off before the others
     items.sort(key=lambda x: (x["end"] is not None, -x["impact"].get("n_cut", 0), -x["importance"], x["pk"], x["start"]))
     day = now - 86400
-    counts = {"open": sum(x["end"] is None for x in items), "closed_7d": sum(x["end"] is not None for x in items),
+    # open_followed: those whose silence shows within a day, the ones the home page counts as down
+    counts = {"open": sum(x["end"] is None for x in items),
+              "open_followed": sum(x["end"] is None and kept[x["pk"]]["measurable"] for x in items), "closed_7d": sum(x["end"] is not None for x in items),
               "started_24h": sum(x["start"] >= day for x in items), "ended_24h": sum((x["end"] or 0) >= day for x in items)}
     size, listed = 0, []
     for x in items[:MAX_ITEMS]:

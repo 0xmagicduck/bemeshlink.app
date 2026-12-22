@@ -85,7 +85,7 @@ class TestOutages(unittest.TestCase):
         self.assertEqual([x["pk"] for x in out["items"]], ["a", "b", "d", "c"])
         self.assertEqual((out["items"][0]["impact"]["cut"], out["items"][0]["impact"]["n_cut"]), (["x", "y"], 2))
         self.assertNotIn("cut", out["items"][2]["impact"])            # nobody can say who a past outage cut off
-        self.assertEqual(out["counts"], {"open": 2, "closed_7d": 2, "started_24h": 2, "ended_24h": 0, "listed": 4})
+        self.assertEqual(out["counts"], {"open": 2, "open_followed": 2, "closed_7d": 2, "started_24h": 2, "ended_24h": 0, "listed": 4})
         self.assertTrue(all(x["impact"]["relays_24h_before"] is None for x in out["items"]))      # those hours were not collected
 
     def test_closed_outages_of_a_repeater_heard_too_rarely_are_left_out(self):
@@ -258,17 +258,26 @@ class TestAreaReach(unittest.TestCase):
         return out + [(first + k % 20, BRU, ["b"], False, 4) for k in range(100)]
 
     def test_shares_and_what_nobody_measures(self):
-        got, _ = reach(self.floods() + self.floods(40, 0.0, scoped=True), self.SITES)
+        got, _ = reach(self.floods() + self.floods(40, 0.5, scoped=True), self.SITES)
         pairs = {(p["from"], p["to"]): p for p in got["pairs"]}
         cell = pairs["be-vbr", "be-bru"]["text"]
         self.assertEqual((cell["unscoped"]["sent"], cell["unscoped"]["heard"], cell["unscoped"]["share"]), (200, 50, 0.25))
-        self.assertEqual((cell["scoped"]["sent"], cell["scoped"]["share"]), (40, 0.0))       # apart: a scope may stop it on purpose
+        self.assertEqual((cell["scoped"]["sent"], cell["scoped"]["share"]), (40, 1.0))       # apart: a scope may stop it on purpose
         self.assertEqual(pairs["be-bru", "be-vbr"]["text"], {})                              # adverts are no texts
         self.assertEqual(pairs["be-bru", "be-vbr"]["all"]["unscoped"]["share"], 0.0)
         self.assertNotIn(("be-vbr", "be-van"), pairs)                                        # a deaf observer is no zero
         self.assertEqual({a: (v["measured"], v["reason"]) for a, v in got["areas"].items()},
                          {"be-bru": (True, None), "be-vbr": (True, None), "be-van": (False, "deaf"), "be-wlg": (False, "no_observer")})
         self.assertEqual({o["id"]: o["used"] for o in got["observers"]}, {"b": True, "v": True, "deaf": False})
+
+    def test_an_observer_behind_a_scope_filter_measures_no_unscoped_flood(self):
+        got, _ = reach(self.floods() + self.floods(40, 1.0, scoped=True), self.SITES)
+        got2, _ = reach(self.floods()[200:] + [(3.0, VBR, ["b", "v"], True, 5)] * 120, self.SITES)
+        self.assertEqual(got["areas"]["be-vbr"]["scopes"], ["unscoped", "scoped"])
+        self.assertEqual((got2["areas"]["be-vbr"]["measured"], got2["areas"]["be-vbr"]["scopes"]), (True, ["scoped"]))
+        (row,) = [p for p in got2["pairs"] if (p["from"], p["to"]) == ("be-vbr", "be-vbr")]
+        self.assertEqual(list(row["all"]), ["scoped"])
+        self.assertFalse([p for p in got2["pairs"] if (p["from"], p["to"]) == ("be-bru", "be-vbr")])       # not a zero
 
     def test_few_floods_have_no_share(self):
         got, _ = reach(self.floods() + [(3.0, ANT, ["b"], False, 5)] * 19, self.SITES)
