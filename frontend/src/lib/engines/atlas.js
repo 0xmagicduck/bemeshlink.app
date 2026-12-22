@@ -618,6 +618,10 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     const p = padding(container, true);
     S.map.easeTo({ center: [lon, lat], zoom: Math.max(S.map.getZoom(), zoom), offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration: motion.matches ? 0 : duration });
   }
+  function toFocus(duration) {
+    const at = S.focus && S.data.pos.get(S.focus);
+    if (at) glide(at[0], at[1], 10.5, duration);
+  }
   function fit(animate = true) {
     S.map?.fitBounds(regionBounds(S.report.meta.region), ease({ duration: animate ? 450 : 0 }));
   }
@@ -687,7 +691,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
         if (S.view !== state.view || !S.map) return;
         S.map.resize();
         apply();
-        if (!S.fitted) { fit(false); S.fitted = true; nearness(); }
+        if (!S.fitted) { fit(false); S.fitted = true; nearness(); toFocus(0); }   // a link to a repeater opens on it
         rippleLoop();
       });
     },
@@ -696,8 +700,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       S.focus = pk;
       if (!S.map) return;
       overlay();
-      const at = pk && S.data.pos.get(pk);
-      if (at && S.view) glide(at[0], at[1], 10.5, 600);
+      if (S.view) toFocus(600);
     },
     filter(pks) { S.filter = pks; overlay(); },
     /** Repeaters singled out (an incident's): ringed over a veiled map; null lets go. fit: bring them in view. */

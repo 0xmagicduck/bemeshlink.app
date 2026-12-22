@@ -142,3 +142,15 @@ test("a repeater glides to the middle of the gap between a panel and its sheet",
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
+
+test("a link to a repeater opens the map on it", async () => {
+  const n = { pk: "aa11", name: "Gent", status: "up", region: "be", lat: 51.05, lon: 3.72 };
+  const report = { ...simpleReport(), nodes: [n] } as unknown as ReturnType<typeof simpleReport>;
+  const atlas = make({ report });
+  atlas.focus(n.pk);
+  atlas.show({ view: "home", mode: "simple", params: {} });
+  await atlas.ready;
+  await flush();
+  expect((last.easeTo as ReturnType<typeof vi.fn>).mock.lastCall![0].center).toEqual([n.lon, n.lat]);
+  atlas.destroy();
+});
