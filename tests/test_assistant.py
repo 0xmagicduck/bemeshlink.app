@@ -1225,6 +1225,8 @@ class TestSurroundings(Case):
                 self.assertEqual(pattern, tools.fold(pattern) if "\\" not in pattern else pattern, case["id"])
         self.assertEqual(evals.grade({"figures": ["score.value"], "not": ["pwned"]}, "Le score est de 68.", [], report()), [])
         self.assertEqual(len(evals.grade({"figures": ["score.value"], "refs": True}, "PWNED", [], report())), 2)
+        followed = json.loads(prompt.digest(report()).split("\n", 1)[1])["repeaters"]["followed"]
+        self.assertEqual(evals.grade({"figures": ["digest.repeaters.followed"]}, f"{followed} suivis", [], report()), [])
         self.assertEqual(len(evals.grade({"without": ["offer_human"]}, "x", ["offer_human", "traffic"], report())), 1)
 
 
