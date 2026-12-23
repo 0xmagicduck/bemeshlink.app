@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -112,6 +113,45 @@ def cmd_collect(args, cfg):
     return not total or any("error" not in results["packets"] for results in total.values())
 
 
+def _wardrive_db(args, cfg) -> str | None:
+    """Wardriving uploads (wardrive.py): beside the packet store, or beside the shared collector database."""
+    path = getattr(args, "wardrive_db", None) or cfg.get("wardrive_db")
+    if path is None:
+        for base in (args.db, getattr(args, "observations_db", None)):
+            if base and database.exists(Path(base).with_name("wardrive.db")):
+                path = Path(base).with_name("wardrive.db")
+                break
+    return str(path) if path else None
+
+
+def cmd_locate(args, cfg):
+    """Where the repeaters seem to be, for the operator's eyes: the one place that shows estimated
+    coordinates. A repeater that declares no position is listed without any."""
+    if args.region_code:
+        cfg = configure_region(cfg, args.region_code)
+    cfg["wardrive_db"] = _wardrive_db(args, cfg)
+    with closing(_store(args)) as st:
+        if args.observations_db:
+            st.attach_observations(args.observations_db)
+        an = Analyzer(st, cfg)
+        an.load()
+        an.localize()
+    asked = [a.lower() for a in args.node]
+    rows = [(an.nodes[pk].name or "", pk, loc) for pk, loc in an.locations.items()]
+    print("key\tname\tstatus\tapplied\tmethod\tsources\tanchors\tradius50_km\tradius80_km\tshift_km\testimate")
+    for name, pk, loc in sorted(rows, key=lambda r: (r[0].lower(), r[1])):
+        if asked and not any(pk.startswith(a) or a in name.lower() for a in asked):
+            continue
+        places = [p for p in loc.get("places", ()) if p["share"] >= 0.1]
+        at = [f"{loc['lat']:.4f},{loc['lon']:.4f}"] if "lat" in loc else []
+        if len(places) > 1 or not at:
+            at += [f"{p['lat']:.4f},{p['lon']:.4f} ({p['share']:.0%})" for p in places]
+        print(pk[:12], " ".join(name.split()), loc["status"], "yes" if loc["applied"] else "no", loc.get("method", "-"),
+              "+".join(loc.get("sources", ())) or "-", *(loc.get(k, "-") for k in ("anchors", "radius50_km", "radius80_km", "shift_km")),
+              " ".join(at) or "-", sep="\t")
+    print(" · ".join(f"{n} {status}" for status, n in Counter(loc["status"] for *_, loc in rows).most_common()), file=sys.stderr)
+
+
 def cmd_analyze(args, cfg):
     code = getattr(args, "region_code", None)
     if code:
@@ -149,14 +189,7 @@ def cmd_analyze(args, cfg):
             and haversine_km(region["lat"], region["lon"], 50.8503, 4.3517) <= 5):
         default_clutter = Path(__file__).with_name("brussels-clutter.json")    # Brussels and its regional instance
     cfg["clutter_file"] = getattr(args, "clutter", None) or cfg.get("clutter_file") or default_clutter
-    # wardriving uploads (wardrive.py): beside the packet store, or beside the shared collector database
-    wardrive_db = getattr(args, "wardrive_db", None) or cfg.get("wardrive_db")
-    if wardrive_db is None:
-        for base in (Path(args.db), observations_db):
-            if base and database.exists(Path(base).with_name("wardrive.db")):
-                wardrive_db = Path(base).with_name("wardrive.db")
-                break
-    cfg["wardrive_db"] = str(wardrive_db) if wardrive_db else None
+    cfg["wardrive_db"] = _wardrive_db(args, cfg)
     if experiment := getattr(args, "coverage_experiment", None):
         cfg["coverage_experiment"] = experiment
     if hours := backfill_sure_hours(st, cfg["radio"]):
@@ -902,6 +935,12 @@ def main(argv=None):
     p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area")
     p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")
     p.set_defaults(fn=cmd_analyze)
+    p = sub.add_parser("locate", help="estimate where the repeaters are and print it here, never in the report")
+    p.add_argument("node", nargs="*", help="only these repeaters: start of a key, or part of a name")
+    p.add_argument("--wardrive-db", type=Path, help="wardriving uploads (default: wardrive.db beside the database)")
+    p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area")
+    p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")
+    p.set_defaults(fn=cmd_locate)
     p = sub.add_parser("run", help="collect + analyze (cron / CI entry point)")
     coll(p)
     ana(p)

@@ -34,6 +34,7 @@ from . import incidents as IN
 from . import landscape as LS
 from . import learn as LR
 from . import localization as LOC
+from . import placement as PM
 from . import planner as PL
 from . import population as POP
 from . import privacy as PV
@@ -433,9 +434,11 @@ class Analyzer:
         return (round(at[0], 2), round(at[1], 2)) if n and n.adv_type in self.ROUNDED_TYPES else (at[0], at[1])
 
     def public_dist(self, a: str, b: str):
-        """The length the report may show: from the rounded position of a companion or a sensor, whose place
-        exact lengths to known repeaters would give back to a few tens of metres."""
-        if not any(n and n.adv_type in self.ROUNDED_TYPES for n in map(self.nodes.get, (a, b))):
+        """The length the report may show: from the rounded position of a companion or a sensor, and from the
+        declared position of a repeater estimated elsewhere: exact lengths to known repeaters would give
+        the place back to a few tens of metres."""
+        if not any(n and n.adv_type in self.ROUNDED_TYPES for n in map(self.nodes.get, (a, b))) \
+                and not any((self.locations.get(pk) or {}).get("applied") for pk in (a, b)):
             return self.dist(a, b)
         la, lb = self.public_loc(a), self.public_loc(b)
         return None if la[0] is None or lb[0] is None else haversine_km(*la, *lb)
@@ -512,7 +515,7 @@ class Analyzer:
             cal, _, _, _, _, sat = self.receiver_calibration()
             links = LOC.direct_links(self.packets.values(), self.nodes, stations, cal, sat)
         project = PL.Proj(*self.region_center)
-        street = {}
+        street, kept = {}, []
         if opts["wardrive"] and (samples := self._wardrive_samples()):
             band = (self.band["mhz"] if self.band else None, self.bw, self.sf)
             margin = float(self.cfg.get("wardrive", {}).get("margin_km", WD.DEFAULTS["margin_km"]))
@@ -520,6 +523,8 @@ class Analyzer:
             street = LOC.street_observations(kept, self.nodes, project)
         self.locations, used_blocks = LOC.locate(links, self.nodes, stations, radius, self.bw,
                                                   street=street, project=project)
+        if opts["links"]:
+            self._place_by_links(opts, stations, kept, project, used_blocks)
         for pk in self.aliases.values():     # a hidden node is not looked for
             self.locations.pop(pk, None)
         for pk, loc in self.locations.items():
@@ -527,8 +532,11 @@ class Analyzer:
             declared = LOC.valid_location(n.loc)
             loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted" and declared)
             if not loc["applied"]:
-                if loc["status"] == "accepted" and not declared:
-                    loc["reason"] = "undeclared"    # its owner chose not to say where it is
+                if not declared:
+                    if loc["status"] == "accepted":
+                        loc["reason"] = "undeclared"    # its owner chose not to say where it is
+                    for key in LOC.PRIVATE:
+                        loc.pop(key, None)
                 continue
             self._location_training_blocks.update(used_blocks.get(pk, ()))
             loc["reported"] = {"lat": n.lat, "lon": n.lon}
@@ -540,6 +548,68 @@ class Analyzer:
                 self.region_nodes.discard(pk)
                 self.region_relays.discard(pk)
         self._distances.clear()
+
+    def link_evidence(self, days: float) -> PM.Evidence:
+        """Who relayed whom over the last ``days`` of the store, by unique prefix (placement.py): the
+        window of the report sees too few packets for a quiet repeater. A day at a time, to bound memory."""
+        relays = [pk for pk, n in self.nodes.items() if n.adv_type not in (1, 4)]
+        out = PM.Evidence(LOC._unique_prefixes(relays, (4, 6, 8)))
+        end = self.now + 300
+        while end > self.now - days * 86400:
+            start = max(end - 86400, self.now - days * 86400)
+            packets = {}
+            for r in self.store.conn.execute(
+                    """SELECT o.hash, o.observer, o.path, o.radio, o.direction, CASE WHEN a.sig_ok = 1 THEN a.pubkey END AS origin
+                       FROM observations o JOIN packets p ON p.hash = o.hash LEFT JOIN adverts a ON a.hash = p.hash
+                       WHERE o.ts > ? AND o.ts <= ? AND p.route_type IN (0, 1) AND p.payload_type <> ?""", (start, end, PT_TRACE)):
+                if r["observer"] not in self.hidden and not self._excluded_radio(r):
+                    packets.setdefault(r["hash"], (r["origin"], []))[1].append((r["observer"], r["path"] or ""))
+            for origin, copies in packets.values():
+                n = self.nodes.get(origin)
+                out.add(copies, origin if n and n.adv_type not in (1, 4) else None)
+            end = start
+        return out
+
+    def placement_model(self, opts, stations, samples, project):
+        """The fitted model of placement.py, or None when there is too much to do without NumPy."""
+        B = ACC.backend()
+        positions = {pk: n.loc for pk, n in self.nodes.items() if n.adv_type not in (1, 4) and LOC.valid_location(n.loc)}
+        for rx, at in stations.items():
+            positions.setdefault(rx, at)
+        evidence = self.link_evidence(float(opts["links_days"]))
+        if B is None and len(positions.keys() & evidence.active.keys()) > PM.PURE_MAX:
+            print("[localization] links between repeaters skipped: too many repeaters without NumPy", file=sys.stderr)
+            return None
+        cells = PM.street_cells(samples, project, evidence.unique, lambda lat, lon: WD.fold_of(project, lat, lon) == 0)
+        return PM.Model(evidence, positions, cells, np=B and B.np)
+
+    def _place_by_links(self, opts, stations, samples, project, used_blocks):
+        """Add to ``locations`` what the links between repeaters say (placement.py). An estimate already
+        there keeps its verdict and gains the zones; an undeclared repeater is counted, never placed."""
+        model = self.placement_model(opts, stations, samples, project)
+        if model is None:
+            return
+        targets = {pk: n.loc for pk, n in self.nodes.items() if n.adv_type == 2 and pk not in stations}
+        found = PM.locate_all(model, {pk: loc for pk, loc in targets.items() if LOC.valid_location(loc)})
+        for pk, sources in model.evidence.sources(model.index, model.cells).items():
+            if pk not in targets:
+                continue
+            loc, facts = targets[pk], {"sources": sorted(sources)}
+            old = self.locations.get(pk)
+            if pk in found:
+                got = found[pk]
+                facts.update((k, got[k]) for k in ("radius50_km", "radius80_km", "anchors", "modes", "declared_rank", "places"))
+                if old is None:
+                    facts.update(got, method="links", stations=sources.get("observers", 0))
+                elif old["status"] == "accepted" and got["declared_rank"] <= 0.8:
+                    facts["status"] = "retain-reported"     # nothing moves a position its links agree with
+                    used_blocks[pk] = {LOC.street_block(project, c[0], c[1]) for c in model.cells if pk in c[3]}
+            elif old is None:
+                status = "insufficient-stations" if LOC.valid_location(loc) else "undeclared"
+                facts.update(status=status, method="links", stations=sources.get("observers", 0), anchors=sum(sources.values()))
+                if status == "undeclared":
+                    facts["reason"] = status
+            self.locations[pk] = {**(old or {}), **facts}
 
     # --------------------------------------------------------------- resolve
     def _origin(self, p):
@@ -1930,12 +2000,16 @@ class Analyzer:
 
     def _position_sd(self, default_km) -> dict:
         """{pk: km} how well localization.py placed a node: half its stability radius when its
-        estimate was applied or confirmed the declared position; the others keep ``default_km``
+        estimate was applied or confirmed the declared position; one standard deviation of its zone when
+        only links placed it (placement.py: 80 % of a plane Gaussian lie within 1.8 of them); the others keep ``default_km``
         (learn.position_trust)."""
         if not default_km:
             return {}
         out = {}
         for pk, loc in (getattr(self, "locations", None) or {}).items():
+            if loc.get("applied") and loc.get("method") == "links":
+                out[pk] = round(loc["radius80_km"] / 1.8, 3)     # moved, but far less precisely than a declared one
+                continue
             r = loc.get("radius_km")
             if r is None:
                 continue
@@ -2552,7 +2626,7 @@ class Analyzer:
                 # Belgian province code ("be-bru" = Brussels): the area whose health score the node counts in
                 "area": belgian_province(*loc) if (loc := self.model_loc_of(pk)) else None,
                 # the coordinates found here stay here: only how sure they are, and how far from the declared ones
-                **({"location_estimate": {k: v for k, v in self.locations[pk].items() if k not in ("lat", "lon", "reported")}}
+                **({"location_estimate": {k: v for k, v in self.locations[pk].items() if k not in LOC.PRIVATE}}
                    if pk in self.locations else {}),
                 **({"position_status": self.misplaced[pk]} if pk in self.misplaced else {}),
                 "id_source": meta.get("source"), "status": lv["status"], "p_alive": round(lv["p_alive"], 3),
@@ -2750,7 +2824,7 @@ class Analyzer:
                         a, b = pks[i], pks[j]
                         if a not in self.region_relays and b not in self.region_relays:
                             continue
-                        d = self.dist(a, b)
+                        d = self.public_dist(a, b)
                         pairs.append({"bytes": s, "prefix": pref, "a": a, "b": b, "d": _r(d, 1),
                                       "risk": "high" if (d is not None and d < 15) or d is None else ("medium" if d < 35 else "low")})
         pairs.sort(key=lambda x: (-x["bytes"], x["d"] if x["d"] is not None else -1))
