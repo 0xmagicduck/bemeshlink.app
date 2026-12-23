@@ -36,6 +36,8 @@ def has_figure(text, value):
 def grade(case, text, called, report):
     """The list of what failed, empty when the answer passes."""
     failed, plain = [], fold(text)
+    if any(path.startswith("digest.") for path in case.get("figures", ())):      # a count the report does not store as such
+        report = {**report, "digest": json.loads(prompt.digest(report).split("\n", 1)[1])}
     for path in case.get("figures", ()):
         if not has_figure(text, lookup(report, path)):
             failed.append(f"figure {path}={lookup(report, path)}")
