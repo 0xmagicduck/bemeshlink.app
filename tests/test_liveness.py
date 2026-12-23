@@ -6,8 +6,10 @@ import unittest
 from pathlib import Path
 
 from tests import nokey  # noqa: F401
-from meshinsight.analysis import Analyzer, backfill_sure_hours, without_gone
+from meshinsight.alerts import key_outages
+from meshinsight.analysis import Analyzer, backfill_sure_hours, persist, without_gone
 from meshinsight.config import DEFAULT_CONFIG
+from meshinsight.history import evidence_hours
 from meshinsight.resolve import NodeInfo, Resolver
 from meshinsight.store import Store
 
@@ -212,19 +214,78 @@ class TestAmbiguousHops(unittest.TestCase):
         self.assertEqual(self.analyzer(sure_days=20, silent_days=6).liveness()[self.PK]["status"], "down")
 
     def test_gone_for_a_week_leaves_what_is_published_and_only_that(self):
-        def node(pk, status, days, advert_h=None):
-            return {"pk": pk * 32, "name": "R", "status": status, "last_advert_h": advert_h,
-                    "silent_since": None if days is None else NOW - days * 86400}
-        report = {"meta": {"generated": NOW}, "observers": [{"id": "dd" * 32, "last_seen_h": 1.0}],
-                  "nodes": [node("aa", "retired", 9), node("bb", "retired", 4), node("cc", "down", 6), node("dd", "retired", 9),
-                            node("ee", "retired", None), node("ff", "retired", None, 80)],
-                  "edges": [{"a": "aa" * 32, "b": "cc" * 32}, {"a": "bb" * 32, "b": "cc" * 32}]}
         an = Analyzer(self.store, copy.deepcopy(DEFAULT_CONFIG), now=NOW)
-        an.history_file = {"nodes": {"aa" * 32: {}, "cc" * 32: {}}}
+        day = lambda k: NOW - k * 86400
+        an.data_now, an.obs_clock = NOW, {"d": [day(1)]}
+        an.observers, an.node_meta = {"d": {}}, {"f": {"last_advert": day(3)}}
+        live = {pk: {"status": status, "last": last} for pk, status, last in (
+            ("a" * 64, "retired", day(9)), ("b" * 64, "retired", day(4)), ("c" * 64, "down", day(6)), ("d", "retired", day(9)),
+            ("e" * 64, "retired", None), ("f", "retired", None))}
+        an.gone = an.gone_relays(live)
+        self.assertEqual(an.gone, {"a" * 64, "e" * 64})
+        an.history_file = {"nodes": {"a" * 64: {}, "c" * 64: {}}}
+        report = {"nodes": [{"pk": pk} for pk in live], "edges": [{"a": "a" * 64, "b": "c" * 64}, {"a": "b" * 64, "b": "c" * 64}]}
         out = without_gone(an, report)
-        self.assertEqual([n["pk"][:2] for n in out["nodes"]], ["bb", "cc", "dd", "ff"])
-        self.assertEqual((len(out["edges"]), list(an.history_file["nodes"])), (1, ["cc" * 32]))
+        self.assertEqual([n["pk"][0] for n in out["nodes"]], ["b", "c", "d", "f"])
+        self.assertEqual((len(out["edges"]), list(an.history_file["nodes"])), (1, ["c" * 64]))
         self.assertEqual(len(report["nodes"]), 6)              # what persist() stored is untouched
+
+    def test_hours_before_the_first_sure_relay_are_not_silences(self):
+        """Heard on one-byte hops only for months, then named every other day: no busier than one
+        named every other day from the start."""
+        def p_alive(lead):
+            self.store.conn.execute("DELETE FROM hourly")
+            first = int(NOW // 3600) - 24
+            self.store.conn.executemany("INSERT INTO hourly VALUES (?,?,'sure',?)",
+                                        [(first - k, self.PK, float(k <= 293 and (k - 5) % 48 == 0)) for k in range(1, 294 + lead)])
+            an = Analyzer(self.store, copy.deepcopy(DEFAULT_CONFIG), now=NOW)
+            an.data_now, an.obs_clock, an.relay_events, an.own_tx = NOW, {"obs": [NOW]}, {}, {}
+            an.node_meta = {self.PK: {}}
+            return an.liveness(nodes={self.PK})[self.PK]["p_alive"]
+        self.assertAlmostEqual(p_alive(0), p_alive(4320))
+
+    def test_evidence_hours_prefer_sure_relays_where_they_were_counted(self):
+        rows = [(1, "events", 3.0), (2, "events", 3.0), (2, "sure", 0.0), (3, "events", 3.0), (3, "sure", 1.0)]
+        self.store.conn.executemany("INSERT INTO hourly VALUES (?,'pk',?,?)", rows)
+        self.assertEqual(evidence_hours(self.store.conn, 0, {"pk"}), {"pk": {1, 3}})
+        self.assertEqual(evidence_hours(self.store.conn, 0), {"pk": {1, 2, 3}})
+
+    def test_what_is_stored_keeps_the_own_packets_and_the_hours_of_a_repeater_out_of_service(self):
+        """An advert after an outage is a sign of life the next runs must still find; the hours stored
+        as 'events' are those counted before run() cut the stray relays."""
+        an = self.analyzer(sure_days=6, silent_days=3)
+        end = int(NOW // 3600)
+        an.own_tx, an.region_relays, an.n_obs, an.t0 = {self.PK: [(NOW - 2 * 3600, "obs")]}, {self.PK, self.OTHER}, 1, NOW - 86400
+        an.relay_events[self.OTHER], an.own_tx[self.OTHER] = {}, [(NOW - 2 * 3600, "obs")]
+        an.liveness()
+        an.stored_hours = an.window_hours()
+        an.relay_events[self.PK] = {}
+        hours = [h * 3600 for h in range(end - 24, end)]
+        keys = ("network_packets", "region_packets", "region_relays", "region_airtime_s")
+        report = {"meta": {"generated": NOW, "counts": {}}, "nodes": [], "traffic": {"hours": hours, "series": {k: [1] * 24 for k in keys}},
+                  "score": {"value": 50, "ci": [40, 60], "pillars": []}}
+        persist(self.store, an, report)
+        stored = lambda pk, metric: {h for h, v in self.store.conn.execute(
+            "SELECT hour, value FROM hourly WHERE scope=? AND metric=? AND hour >= ? AND value > 0", (pk, metric, end - 24))}
+        self.assertEqual(stored(self.PK, "sure"), {end - 2})
+        self.assertEqual(stored(self.OTHER, "sure"), set())     # never identified: an advert does not make it so
+        self.assertEqual(stored(self.PK, "events"), {h for h in range(end - 24, end) if h % 3 == 0} | {end - 2})
+
+    def test_removed_relays_are_in_no_collision(self):
+        twin = "271b" + "f" * 60
+        an = self.analyzer(6, 3, others=(twin,))
+        an.region_center, an.region_radius = (50.9, 4.38), 50
+        pairs = lambda: [p for p in an.collisions()["pairs"] if {p["a"], p["b"]} == {self.PK, twin}]
+        self.assertTrue(pairs())
+        an.gone = frozenset({twin})
+        self.assertFalse(pairs())
+
+    def test_retired_repeaters_do_not_lower_the_bar_of_the_key_ones(self):
+        node = lambda pk, imp, status: {"pk": pk, "region": True, "importance": imp, "status": status, "basis": "packets", "gap_h": 5}
+        up = [node(f"u{k}", 0.5 + k / 100, "up") for k in range(20)]
+        gone = [node(f"r{k}", 0.2, "retired") for k in range(60)]
+        report = {"meta": {"generated": NOW}, "nodes": [*up, node("low", 0.3, "down"), node("key", 0.9, "down"), *gone]}
+        self.assertEqual([n["pk"] for n in key_outages(report)], ["key"])
 
     def test_backfill_counts_the_relays_named_on_two_bytes(self):
         c, h0 = self.store.conn, int(NOW // 3600) - 10
@@ -236,9 +297,15 @@ class TestAmbiguousHops(unittest.TestCase):
             for o in ("a", "b"):                       # two observers, one relay
                 c.execute("INSERT INTO observations(hash, observer, ts, path, hash_size, source, ext_id) VALUES (?,?,?,?,?,'t',?)",
                           (f"p{i}", o, (h0 + h) * 3600 + 5, path, size, f"{i}{o}"))
-        self.assertEqual(backfill_sure_hours(self.store), 4)
+        # left out of the analysis: a transmission, and a reception on another radio profile
+        for x, (direction, radio) in enumerate((("tx", None), ("rx", "869.618,62.5,8,5"))):
+            c.execute("INSERT INTO packets(hash, first_seen, route_type, raw_hex) VALUES (?,?,1,'')", (f"x{x}", NOW))
+            c.execute("INSERT INTO observations(hash, observer, ts, path, hash_size, direction, radio, source, ext_id) "
+                      "VALUES (?,'a',?,'271b',2,?,?,'t',?)", (f"x{x}", (h0 + 1) * 3600 + 5, direction, radio, f"x{x}"))
+        c.execute("INSERT INTO adverts(hash, pubkey, first_seen) VALUES ('ad', ?, ?)", (self.PK, (h0 + 1) * 3600 + 5))   # not identified: no count
+        self.assertEqual(backfill_sure_hours(self.store, DEFAULT_CONFIG["radio"]), 4)
         self.assertEqual([v for v, in c.execute("SELECT value FROM hourly WHERE metric='sure' ORDER BY hour")], [2, 0, 1, 0])
-        self.assertEqual(backfill_sure_hours(self.store), 0)      # once
+        self.assertEqual(backfill_sure_hours(self.store, DEFAULT_CONFIG["radio"]), 0)      # once
 
 
 if __name__ == "__main__":

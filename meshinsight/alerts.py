@@ -37,7 +37,7 @@ def key_outages(report):
     analysis.insights) whose outage shows within a day, declared on two runs in a row (the node's
     ``outage_start``, history.py) and less than a day ago."""
     reg = [n for n in report["nodes"] if n.get("region") and isinstance(n.get("pk"), str)]
-    imps = sorted(n.get("importance", 0) for n in reg)
+    imps = sorted(n.get("importance", 0) for n in reg if n.get("status") != "retired")
     cut = imps[(len(imps) - 1) * 3 // 4] if imps else 0
     since = report["meta"]["generated"] - NEWS_S
 

@@ -159,7 +159,7 @@ def cmd_analyze(args, cfg):
     cfg["wardrive_db"] = str(wardrive_db) if wardrive_db else None
     if experiment := getattr(args, "coverage_experiment", None):
         cfg["coverage_experiment"] = experiment
-    if hours := backfill_sure_hours(st):
+    if hours := backfill_sure_hours(st, cfg["radio"]):
         print(f"[liveness] {hours} stored hours recounted from two-byte hops", file=sys.stderr)
     an = Analyzer(st, cfg)
     report = an.run()

@@ -110,9 +110,12 @@ def evidence_hours(conn, since: float, sure=()) -> dict[str, set[int]]:
     """{pk: hours in which it was heard} from the stored hourly history since ``since``: for the
     repeaters in ``sure`` (analysis.identified), only under a prefix no other relay has."""
     out = defaultdict(set)
-    for pk, hour, metric in conn.execute("SELECT scope, hour, metric FROM hourly WHERE metric IN ('events', 'sure') AND value >= ? AND hour >= ?",
-                                         (EVIDENCE, int(since // 3600))):
-        if (metric == "sure") == (pk in sure):
+    rows = conn.execute("SELECT scope, hour, metric, value FROM hourly WHERE metric IN ('events', 'sure') AND hour >= ?",
+                        (int(since // 3600),)).fetchall()
+    # hours older than the first count of sure relays only have 'events'
+    counted = {(pk, hour) for pk, hour, metric, _v in rows if metric == "sure" and pk in sure}
+    for pk, hour, metric, value in rows:
+        if value >= EVIDENCE and (metric == "sure") == ((pk, hour) in counted):
             out[pk].add(hour)
     return dict(out)
 
