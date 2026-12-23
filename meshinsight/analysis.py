@@ -2098,6 +2098,7 @@ class Analyzer:
                           exclude=exclude,
                           trained=((self.learned or {}).get("pings_until") or self.learned.get("trained")) if learned is not None else None,
                           prospective=self.store.get_state("wardrive_prospective"),
+                          live=set(topo["live_adj"]) | topo["region_alive"],
                           served=(self.store.get_state("wardrive_history") or {}).get("served"))
         state = out.pop("_prospective_state", None)
         if state is not None:

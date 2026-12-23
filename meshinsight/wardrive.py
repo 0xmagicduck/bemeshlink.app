@@ -719,7 +719,7 @@ class _Ping:
     """One TX ping: its outcome and its chance of reaching the main mesh as a function of the device
     effect e, g(e) = 1 - prod_sectors(1 - max_v P(link to v | e)) (coverage.Reach.probability given
     delta), tabulated every TABLE_STEP_DB over the range the fit can reach."""
-    __slots__ = ("lat", "lon", "y", "w", "fold", "ext", "dev", "e0", "table", "who", "day", "ts", "group", "sigma")
+    __slots__ = ("lat", "lon", "y", "ok", "w", "fold", "ext", "dev", "e0", "table", "who", "day", "ts", "group", "sigma")
 
     def tabulate(self, links, tau: float, lo: float, hi: float):
         self.e0 = lo
@@ -1138,10 +1138,17 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
     return out
 
 
+def answer_gone(s: dict, live: set, prefixes: set) -> bool:
+    """Whether every repeater that answered the ping ``s`` has left the mesh (``live``: the keys of
+    the live repeaters, located or not; ``prefixes``: their hop prefixes, for the TX echoes)."""
+    return bool(s["ok"] and s["hears"]) and not any(
+        h["pubkey"] in live if h.get("pubkey") else not h.get("hop") or h["hop"].lower() in prefixes for h in s["hears"])
+
+
 def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
              center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None,
              reach_folds: dict | None = None, exclude=None, engine="auto", trained: float | None = None,
-             prospective: dict | None = None, served: dict | None = None) -> dict:
+             prospective: dict | None = None, served: dict | None = None, live: set | None = None) -> dict:
     """The wardrive section of the report: the coverage model against the pings.
 
     ``reach``: a coverage.Reach on the main mesh (its terrain, clutter and projection are used);
@@ -1158,7 +1165,10 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     the section then carries ``prospective`` and, under ``_prospective_state``, the state to keep;
     ``served``: the ``served`` section of the last run: what handhelds got then (the fitted offset,
     the learned layer, the field) stays on or off until the held-out pings say otherwise by more
-    than their own error (_switch), or the residents covered would jump with nothing changed in the mesh."""
+    than their own error (_switch), or the residents covered would jump with nothing changed in the mesh;
+    ``live``: every live repeater's key, located or not. The map is drawn from them, so a ping that only
+    repeaters gone since answered counts as a failure (answer_gone): today's mesh did not answer it.
+    The published cells and ``tx.success`` keep what was measured."""
     from .coverage import GH, sector_of
     o = {**DEFAULTS, **(cfg or {})}
     kept, counts = kept_samples(samples, center, radius_km, band, float(o["margin_km"]))
@@ -1193,6 +1203,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     disc = probes(kept, o["probe_gap_s"], o["probe_near_m"], counts)
     kinds = {"TX": len(tx), "DISC": len(disc)}
     tx = sorted(tx + disc, key=lambda s: (s["ts"], s.get("id", 0)))
+    prefixes = {pk[:k] for pk in live or () for k in (2, 4, 6, 8)}
+    gone = {id(s) for s in tx if live is not None and answer_gone(s, live, prefixes)}
     groups = defaultdict(int)
     sq = o["dedupe_m"] / 1000
 
@@ -1281,7 +1293,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
 
     def build_one(rc, s, tau, nearby):
         g = _Ping()
-        g.lat, g.lon, g.y = s["lat"], s["lon"], int(s["ok"])
+        g.lat, g.lon, g.ok = s["lat"], s["lon"], int(s["ok"])
+        g.y = 0 if id(s) in gone else g.ok
         g.who, g.day, g.ts = s.get("contact") or s["contributor"], s["ts"] // 86400, s["ts"]
         g.sigma = sigma
         g.group = group_key(s)
@@ -1425,7 +1438,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         switches["shift"] = selected_cv[5]
     section["learned"] = learned
     section["tx"] = {"n": len(pings), "n_effective": round(n_eff, 1), "n_effective_handheld": round(hand_eff, 1),
-                     "success": sum(g.y for g in pings), "external_antenna": sum(g.ext for g in pings), "kinds": kinds}
+                     "success": sum(g.ok for g in pings), "answer_gone": sum(g.ok - g.y for g in pings),
+                     "external_antenna": sum(g.ext for g in pings), "kinds": kinds}
     calibration = {"applied": False, "shift_db": 0.0, "offset_db": base_db, "reason": "too-few-pings"}
     if pings:
         hand = [g for g in pings if not g.ext]
@@ -1457,7 +1471,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             x, y = P.xy(g.lat, g.lon)
             c = cells[(round(x / cs), round(y / cs))]
             c[0] += 1
-            c[1] += g.y
+            c[1] += g.ok
             c[2] += pb
             c[3] += g.p(shift, q5) if not g.ext else pb
         section["cells"] = {"step_m": o["cell_m"], "columns": ["lat", "lon", "pings", "answered", "p_model", "p_calibrated"],

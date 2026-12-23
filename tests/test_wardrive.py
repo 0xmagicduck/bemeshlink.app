@@ -371,8 +371,8 @@ class TestModelCheck(unittest.TestCase):
                         "hears": heard})
         return out
 
-    def evaluate(self, samples, served=None, **cfg):
-        return WD.evaluate(samples, served=served, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
+    def evaluate(self, samples, served=None, live=None, **cfg):
+        return WD.evaluate(samples, served=served, live=live, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
                            center=self.center, radius_km=15, band=(869.618, 62.5, 8), now=NOW, cfg=cfg)
 
     def test_fit_recovers_the_offset_and_applies_it(self):
@@ -502,6 +502,27 @@ class TestModelCheck(unittest.TestCase):
         kept = WD.probes(honest + silent + steady, counts=counts)
         self.assertEqual({g["contributor"] for g in kept}, {"honest", "steady"})     # all answered, no hole: kept
         self.assertEqual(counts["success_only"], len(silent))
+
+    def test_a_repeater_gone_since_does_not_vouch_for_the_map(self):
+        # half the repeaters have left: the map no longer draws them, and the pings only they
+        # answered are failures of today's mesh, not proof that the map is too pessimistic
+        pings = self.pings(-20.0, 600)
+        stay = sorted(self.nodes)[::2]
+        self.nodes = {pk: self.nodes[pk] for pk in stay}
+        self.reach = Reach(self.MODEL, {pk: list(n[:4]) for pk, n in self.nodes.items()}, set(stay), self.center,
+                           sigma_db=self.MODEL["sigma_tx"], table={"street": (-20.0, 1.5, 6.0)})
+        live = {*stay, "ee" + "0" * 62}                       # a live repeater without a position still answers
+        pings[0].update(ok=1, hears=[{"kind": "echo", "hop": "EE", "snr": 1.0}])
+        pings[1].update(ok=1, hears=[{"kind": "disc", "hop": None, "pubkey": "ff" + "0" * 62, "snr": 1.0}])
+        self.assertFalse(WD.answer_gone(pings[0], live, {"ee"}))
+        self.assertTrue(WD.answer_gone(pings[1], live, {"ee"}))
+        before, after = self.evaluate(pings), self.evaluate(pings, live=live)
+        self.assertGreater(before["calibration"]["fitted_offset_db"], -15.0)
+        self.assertAlmostEqual(after["calibration"]["fitted_offset_db"], -20.0, delta=2.5)
+        self.assertLess(after["scores"]["model"]["log_loss"], before["scores"]["model"]["log_loss"])
+        self.assertGreater(after["tx"]["answer_gone"], 0)
+        self.assertEqual((after["tx"]["success"], [r[:4] for r in after["cells"]["rows"]]),
+                         (before["tx"]["success"], [r[:4] for r in before["cells"]["rows"]]))
 
     def test_filters(self):
         samples = self.pings(-20.0, 10)
