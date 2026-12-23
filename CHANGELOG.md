@@ -32,6 +32,8 @@ Rapport de production du 23 décembre 2026.
 
 - Wardriving : le modèle avant correction est noté sur les mêmes pings de portables que le modèle corrigé. Un ping auquel seuls des répéteurs disparus depuis ont répondu compte comme un échec de la carte d'aujourd'hui (17 pings sur 900 ; log loss hors pli 0,647 → 0,588). C'est la mesure qui se corrige, pas la prévision : en rue, la carte ne classe toujours pas mieux que le hasard les pings suivants.
 - Prévision à 24 h : elle tient aussi compte de la part des jours passés où le répéteur a été entendu. Sur 24 883 prévisions du 8 au 18 décembre, hors apprentissage : log loss 0,2439 → 0,2399, écart [0,0024 ; 0,0057].
+- Relais d'un paquet : un lien lu entre deux sauts à candidat unique pèse plus, dans la mémoire du réseau, qu'un lien déduit. Sauts de 2 et 3 octets tronqués à 1 octet puis résolus de nouveau, 14 jours hors réglage (176 036 sauts) : exactitude 96,6 % → 98,8 %, écart [0,8 ; 4,9] points ; parmi les réponses données comme sûres, 1,15 % → 0,15 % d'erreurs. Le test est favorable : la mémoire connaît déjà la plupart de ces liens. Quand un répéteur n'a jamais été vu avec un hash long, rien ne change.
+- Livraisons : la part habituelle d'un lien suit ce que font les liens déjà comptés. Liens du lendemain (284 427) : log loss 0,1286 → 0,1264, erreur de calibration 0,010 → 0,002. La carte et le Planificateur ne changent pas.
 - Marges de liaison : comptées depuis le seuil de décodage ajusté, celui de la vue Radio, au lieu du seuil théorique.
 
 **Mesures de chargement** (téléphone de 390 px, processeur ralenti 4 fois, 4G lente)
