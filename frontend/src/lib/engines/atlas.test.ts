@@ -13,7 +13,7 @@ let fail = false, hold = false, queued: (() => void)[] | null = null, last: Reco
 // every method a no-op spy, except the style load the engine waits for
 function FakeMap(this: unknown, options: Record<string, unknown>) {
   if (fail) throw new Error("Failed to initialize WebGL");
-  const target: Record<string, unknown> = { options, touchZoomRotate: { disableRotation() {} } };
+  const target: Record<string, unknown> = { options, touchZoomRotate: { disableRotation() {} }, keyboard: { disableRotation() {} }, dragRotate: { disable() {} }, touchPitch: { disable() {} }, cameraForBounds: () => ({ center: [4.5, 50.5], zoom: 7 }) };
   target.once = (ev: string, fn: () => void) => { if (ev !== "style.load") return; if (hold) target.loaded = fn; else if (queued) queued.push(fn); else queueMicrotask(fn); };
   target.getCanvas = () => document.createElement("canvas");
   last = new Proxy(target, { get: (t, k: string) => (k in t ? t[k] : (t[k] = vi.fn())) }) as typeof last;

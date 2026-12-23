@@ -11,7 +11,7 @@ import { RouteProvider } from "@/app/route";
 import { bareModelsReport, modelsReport } from "@/test/fixtures";
 import { Planner } from "./Planner";
 
-const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(() => Promise.resolve()), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), destroy: vi.fn() });
+const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(() => Promise.resolve()), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), destroy: vi.fn() });
 
 function show(report: Report = modelsReport(), hash = "#planner") {
   history.replaceState(null, "", hash);

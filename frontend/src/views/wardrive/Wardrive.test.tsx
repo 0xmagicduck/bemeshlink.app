@@ -16,7 +16,7 @@ import { live } from "./live";
 import { WardriveView } from "./Wardrive";
 
 type Feature = { type: string; fillOpacity?: number; opacity?: number; tip?: string };
-const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), destroy: vi.fn() });
+const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), destroy: vi.fn() });
 
 // the production wardrive section (cells, repeaters and history trimmed), plus a survey: prod has none yet,
 // so its two targets are made up, in the shape wardrive.survey() writes

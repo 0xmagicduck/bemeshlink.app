@@ -103,7 +103,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 |---|---|
 | `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
-| `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`, `__ATLAS_JS__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
+| `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
 | `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), badge SVG, aperçu social PNG (`/badge/<clé>.png`, `/badge/network.png`), flux Atom des pannes |
@@ -142,13 +142,13 @@ frontend/                   application React (package.json, vite.config.ts, tsc
   src/design/               jetons Chirp (tokens.css), composants restylés (ui/), graphiques (charts/),
                             tableaux virtualisés (DataTable), chiffres animés (Figure)
   src/views/<vue>/          une vue par dossier, avec ses tests Vitest
-  src/lib/                  données du rapport (page.ts), tr() (i18n.ts), moteurs de carte et de relief (engines/)
+  src/lib/                  données du rapport (page.ts), tr() (i18n.ts), moteurs de carte, à plat et en 3D (engines/)
   src/lib/logic/            calculs en JavaScript pur, chargés aussi par Node depuis tests/js/ :
                             modèles, direct, « Suis-je entendu ? », surveillance PWA, client de wardriving
 meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jetons (__DATA__, __LATE_DATA__, __TRANSLATIONS__, __TITLE__…)
 meshinsight/web/fr.json     traductions françaises (langue par défaut)
 meshinsight/web/nl.json     traductions néerlandaises (index.nl.html), mêmes clés que fr.json
-meshinsight/web/vendor/     MapLibre GL JS, PMTiles, atlas.js (relief), polices ; Leaflet pour le visualiseur du scan
+meshinsight/web/vendor/     MapLibre GL JS, PMTiles, sol de la carte en 3D, polices ; Leaflet pour le visualiseur du scan
 meshinsight/web/sw.js, manifest*   PWA hors ligne
 meshinsight/web/theme.*     thème partagé des pages secondaires
 meshinsight/web/api.*       page API

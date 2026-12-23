@@ -666,7 +666,7 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | Leaflet 1.9.4 | `meshinsight/web/vendor/` | © Vladimir Agafonkin, CloudMade, licence BSD-2-Clause |
 | MapLibre GL JS 5.24.2 | `meshinsight/web/vendor/maplibre-*` | © contributeurs MapLibre, licence BSD-3-Clause (`maplibre-LICENSE.txt`) |
 | PMTiles 4.5.0 | `meshinsight/web/vendor/pmtiles-4.5.0.js` | © Protomaps, licence BSD-3-Clause (`pmtiles-LICENSE.txt`) |
-| Atlas (three.js, Motion) | `meshinsight/web/vendor/atlas.js` | © auteurs de three.js et Motion B.V., licence MIT (`atlas-LICENSE.txt`) |
+| Sol de la carte en 3D | `meshinsight/web/vendor/belgium-ground-1.bin` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen ; SPW, Relief de la Wallonie 2021-2022 ; Copernicus EU-DEM v1.1 |
 | Polices Archivo, B612 Mono | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |

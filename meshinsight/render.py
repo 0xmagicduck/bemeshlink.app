@@ -21,7 +21,7 @@ DEFAULT_LEGAL = DEFAULT_CONFIG["legal"]   # the owner placeholders of the privac
 # Map libraries the dashboard loads on demand, served beside index.html (cli.py copies them):
 # MapLibre's CSP build runs its worker from a file, as the production policy allows no blob: worker.
 MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/maplibre-gl-5.24.2-csp-worker.js",
-              "pmtiles": "vendor/pmtiles-4.5.0.js"}
+              "pmtiles": "vendor/pmtiles-4.5.0.js", "ground": "vendor/belgium-ground-1.bin"}
 
 
 def theme_css(font: bool = True) -> str:
@@ -126,13 +126,6 @@ def _home_first_paint(report, messages, lang):
 
 def icon_uri() -> str:
     return "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip())
-
-
-def atlas_js() -> str:
-    """The vendored 3D helpers (three.js maths, MIT) the relief engine reads as the global Atlas."""
-    vendor = WEB / "vendor"
-    licenses = (vendor / "atlas-LICENSE.txt").read_text(encoding="utf-8")
-    return f"/*! {licenses} */\n" + (vendor / "atlas.js").read_text(encoding="utf-8").replace("</script", "<\\/script")
 
 
 def _script_json(value):
@@ -363,7 +356,6 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         "__HEAD_STYLES__": f"<style>{theme_css(font=False)}</style>",
         "__FONT_STYLES__": f"<style>{fonts_css()}</style>",   # 100 KB: after the first paint, which it would hold back
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__ATLAS_JS__": atlas_js(),
         "__TRANSLATIONS__": _script_json(messages),
         "__SHELL__": _script_json(shell),
         "__DATA__": _script_json(first),

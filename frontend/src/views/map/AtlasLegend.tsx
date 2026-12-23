@@ -17,7 +17,7 @@ const Line = ({ status, children }: { status: string; children: React.ReactNode 
 );
 
 /** `codes`: the hour the map replays (AtlasHandle.at); the key then shows the states of that hour. */
-export function AtlasLegend({ report, state, ripples, codes = null }: { report: Report; state: State; ripples: boolean; codes?: Record<string, string> | null }) {
+export function AtlasLegend({ report, state, ripples, raised = false, codes = null }: { report: Report; state: State; ripples: boolean; raised?: boolean; codes?: Record<string, string> | null }) {
   const seen = new Set<string>();
   for (const n of report.nodes) {
     const status = codes ? LETTER[codes[n.pk]?.toUpperCase()] : stateOf(n as Repeater).status;
@@ -63,9 +63,10 @@ export function AtlasLegend({ report, state, ripples, codes = null }: { report: 
               <ul className="ml-1 border-l border-[var(--rule-2)] pl-2">{seen.has("down") && <Line status="down">{tr("Certain")}</Line>}{seen.has("likely-down") && <Line status="likely-down">{tr("Likely")}</Line>}</ul></li>
           )}
         </ul>
-        {(ripples || coverage || links || fragile) && (
+        {(ripples || coverage || links || fragile || raised) && (
           <ul className={cn("mt-2 border-t border-[var(--rule)] pt-2", state.view !== "map" && "max-[90rem]:hidden")}>
             {ripples && <li className={note}><i className="atlas-key-ripple" /><span>{tr("Ripples: relays in the last hour, faster when busier")}</span></li>}
+            {raised && !codes && <li className={note}><i className="atlas-key-column" /><span>{tr("Column: relays in the last 24 hours, taller when busier")}</span></li>}
             {coverage && (
               <li className={note}>
                 <span className="atlas-key-coverage" aria-hidden="true"><i /><i /><i /></span>

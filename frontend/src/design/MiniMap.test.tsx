@@ -24,7 +24,7 @@ test("without WebGL the view says the map cannot be drawn", () => {
 
 test("the engine lives as long as the view, follows the theme and reaches the latest callback", async () => {
   vi.mocked(webglAvailable).mockReturnValue(true);
-  const engine = { setTheme: vi.fn(), destroy: vi.fn() };
+  const engine = { setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), destroy: vi.fn() };
   vi.mocked(createMiniMap).mockReturnValue(engine as never);
   const first = vi.fn(), second = vi.fn();
   const { rerender, unmount } = render(<Probe onFeature={first} />);

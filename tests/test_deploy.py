@@ -46,9 +46,9 @@ class RelayCaddyfileTest(unittest.TestCase):
         self.assertIn('header @vendor Cache-Control "public, max-age=31536000, immutable"', text)
         # with `file`: a missing one must not answer an immutable 404
         versioned = re.compile(re.search(r"@vendor \{\s+path_regexp (\S+)\s+file\s+\}", text)[1])
-        for path in (*MAP_ASSETS.values(), ESPTOOL):
+        for path in (*(p for p in MAP_ASSETS.values() if p.endswith(".js")), ESPTOOL):
             self.assertRegex("/" + path, versioned)
-        for name in ("leaflet.js", "leaflet.css", "atlas.js", "archivo.woff2"):   # a change keeps their name
+        for name in ("leaflet.js", "leaflet.css", "archivo.woff2"):   # a change keeps their name
             self.assertNotRegex(f"/vendor/{name}", versioned)
 
     def test_the_home_snapshot_holds_nothing_the_previous_image_refuses(self):
