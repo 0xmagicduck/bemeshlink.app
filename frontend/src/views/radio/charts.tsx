@@ -1,9 +1,11 @@
 // The radio model's own charts (plScatter, histo and calibPlot in the old web/js/64-radio.js), on the
 // shared chart frame: same scales, ticks and labels as before.
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
 import { compact, fmt, pct } from "@/lib/format";
+import { glossary, type TermId } from "@/lib/glossary";
 import { tr } from "@/lib/i18n";
 import { Reliability } from "@/design/charts/Reliability";
+import { Term } from "@/design/Term";
 import { TipRow, useTip } from "@/design/Tip";
 import { Chart, ChartEmpty, frame, useWidth } from "@/design/charts/frame";
 import { fitTicks, lin, niceTicks, textW } from "@/design/charts/scale";
@@ -19,6 +21,7 @@ const KIND_INK = ["var(--s3)", "var(--s2)", "var(--ink-2)"];
 export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[]; model: Fit & { c: number; path_loss_exponent: number }; naive?: Fit | null; showSilent: boolean }) {
   const [box, W] = useWidth();
   const [tip, bind] = useTip();
+  const clip = useId();
   const pts = rows.filter((r) => showSilent || r[3] !== 2).sort((a, b) => Number(b[3] === 2) - Number(a[3] === 2));
   if (!pts.length) return <ChartEmpty text={tr("No link.")} />;
   const { H, m, iw, ih } = frame(W, W > 500 ? 500 : 340, { l: 50, r: 30, t: 12, b: 30 });
@@ -30,8 +33,9 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
   const X = lin(x0, x1, m.l, m.l + iw), Y = lin(y0, y1, m.t + ih, m.t);
   const cy = (v: number) => Y(Math.max(y0, Math.min(y1, v)));
   const km = [0.2, 0.5, 1, 2, 5, 10, 20, 50, 100].filter((d) => lx(d) >= x0 && lx(d) <= x1);
-  const kmShown = fitTicks(km.map((d) => `${d} km`), km.map((d) => X(lx(d))));
-  const line = (f: (x: number) => number) => Array.from({ length: 9 }, (_, k) => { const x = x0 + ((x1 - x0) * k) / 8; return `${X(x)},${cy(f(x))}`; }).join(" ");
+  const kmShown = fitTicks(km.map((d) => `${fmt(d, 1)} km`), km.map((d) => X(lx(d))));
+  // straight on this log axis: the frame cuts what leaves the plot, a clamped point would bend it
+  const law = (f: Fit) => ({ x1: X(x0), x2: X(x1), y1: Y(f.mu + f.beta * (x0 - f.xbar)), y2: Y(f.mu + f.beta * (x1 - f.xbar)), strokeWidth: 2 });
   return (
     <Chart box={box} W={W} H={H} after={tip}
       label={tr`Mean SNR of ${rows.length} links against distance; fitted path-loss exponent ${fmt(M.path_loss_exponent, 2)}`}>
@@ -40,7 +44,7 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
         {km.map((d) => <line key={d} x1={X(lx(d))} x2={X(lx(d))} y1={m.t} y2={m.t + ih} />)}
       </g>
       {niceTicks(y0, y1, 6).map((t) => <text key={t} x={m.l - 6} y={Y(t) + 4} textAnchor="end">{fmt(t, 1) + " dB"}</text>)}
-      {km.map((d, i) => kmShown[i] && <text key={d} x={X(lx(d))} y={H - 10} textAnchor="middle">{d + " km"}</text>)}
+      {km.map((d, i) => kmShown[i] && <text key={d} x={X(lx(d))} y={H - 10} textAnchor="middle">{fmt(d, 1) + " km"}</text>)}
       <line x1={m.l} x2={m.l + iw} y1={Y(M.c)} y2={Y(M.c)} stroke="var(--ink)" strokeWidth={1} />
       {pts.map((p, i) => {
         const silent = p[3] === 2;
@@ -58,8 +62,11 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
             </>)} />
         );
       })}
-      {naive?.ok && <polyline points={line((x) => naive.mu + naive.beta * (x - naive.xbar))} fill="none" stroke="var(--s2)" strokeWidth={2} strokeDasharray="5 4" />}
-      <polyline points={line((x) => M.mu + M.beta * (x - M.xbar))} fill="none" stroke="var(--ink)" strokeWidth={2} />
+      <clipPath id={clip}><rect x={m.l} y={m.t} width={iw} height={ih} /></clipPath>
+      <g clipPath={`url(#${clip})`}>
+        {naive?.ok && <line {...law(naive)} stroke="var(--s2)" strokeDasharray="5 4" />}
+        <line {...law(M)} stroke="var(--ink)" />
+      </g>
       <text data-over x={m.l + iw - 4} y={Y(M.c) - 4} textAnchor="end">{tr`decode threshold ${fmt(M.c, 1)} dB`}</text>
     </Chart>
   );
@@ -67,8 +74,11 @@ export function PathLoss({ rows, model: M, naive, showSilent }: { rows: LinkRow[
 
 type Mark = { x: number; label: string; color: string; dash?: string; right?: boolean };
 
-/** Receptions per SNR bin, with vertical marks (thresholds). */
-export function Histogram({ bins, marks, step = 0.5 }: { bins: [number, number][]; marks: Mark[]; step?: number }) {
+/** Receptions per dB of SNR, with vertical marks (thresholds). Many radios report whole dB only: narrower bins draw a comb. */
+export function Histogram({ bins: raw, marks }: { bins: [number, number][]; marks: Mark[] }) {
+  const byDb = new Map<number, number>();
+  for (const [x, n] of raw) byDb.set(Math.floor(x), (byDb.get(Math.floor(x)) || 0) + n);
+  const bins = [...byDb];
   const [box, W] = useWidth();
   const [tip, bind] = useTip();
   const xs = bins.map((b) => b[0]);
@@ -89,7 +99,7 @@ export function Histogram({ bins, marks, step = 0.5 }: { bins: [number, number][
   });
   const { H, m, iw, ih } = frame(W, 208 + 12 * rows.length, { l: 44, r: 14, t: 10 + 12 * rows.length, b: 26 });
   const X = lin(x0, x1, m.l, m.l + iw), Y = lin(0, max * 1.08, m.t + ih, m.t);
-  const bw = Math.max(1, X(x0 + step) - X(x0) - 1);
+  const bw = Math.max(1, X(x0 + 1) - X(x0) - 1);
   return (
     <Chart box={box} W={W} H={H} label={marks.map((k) => k.label).join(" · ")} after={tip}>
       <g className="grid">{niceTicks(0, max * 1.08, 4).map((t) => <line key={t} x1={m.l} x2={m.l + iw} y1={Y(t)} y2={Y(t)} />)}</g>
@@ -97,7 +107,7 @@ export function Histogram({ bins, marks, step = 0.5 }: { bins: [number, number][
       {niceTicks(x0, x1, W < 480 ? 4 : 8).map((t) => <text key={t} x={X(t)} y={H - 8} textAnchor="middle">{fmt(t, 1) + " dB"}</text>)}
       {bins.map(([x, n]) => (
         <rect key={x} x={X(x)} y={Y(n)} width={bw} height={m.t + ih - Y(n)} fill="var(--data)"
-          {...bind(() => <><b>{`SNR ${fmt(x, 1)} … ${fmt(x + step, 1)} dB`}</b><TipRow k={tr("Receptions")} v={compact(n)} /></>)} />
+          {...bind(() => <><b>{`SNR ${fmt(x)} … ${fmt(x + 1)} dB`}</b><TipRow k={tr("Receptions")} v={compact(n)} /></>)} />
       ))}
       {marks.map((k, i) => (
         <Fragment key={i}>
@@ -138,6 +148,11 @@ export function Legend({ items, children }: { items: [string, string][]; childre
 /** A chart's caption: what it shows and how to read it. */
 export const Cap = ({ children }: { children: React.ReactNode }) => <p className="mb-2 max-w-[75ch] text-xs text-ink-2">{children}</p>;
 
+/** The words of a table or a chart that need their definition, each opening it: headers sort, they cannot. */
+export const Words = ({ ids }: { ids: TermId[] }) => (
+  <p className="mb-2 flex flex-wrap gap-x-3 text-xs text-ink-2">{tr("Definitions:")}{ids.map((id) => <Term key={id} id={id}>{glossary()[id][0]}</Term>)}</p>
+);
+
 type Class = { calibrated?: number | null; observed: number; attempts: number };
 /** How far the calibrated chances are from what was received, over the packets that had one: nine attempts in ten
  *  are between pairs out of reach, and being right about those says nothing. */
@@ -145,3 +160,6 @@ export function calibrationError(classes: Class[] = []): { points: number; attem
   const kept = classes.filter((c) => c.calibrated != null && c.calibrated >= 0.05), attempts = kept.reduce((a, c) => a + c.attempts, 0);
   return attempts ? { points: (100 * kept.reduce((a, c) => a + Math.abs(c.calibrated! - c.observed) * c.attempts, 0)) / attempts, attempts } : null;
 }
+
+// why the street trees are not used (learn.py street_stage keeps the reason)
+export const streetNo = (reason?: string) => reason === "heard-links" ? tr("not learned: it misses the signal of heard links by more") : tr("not learned: no gain on the squares left out");

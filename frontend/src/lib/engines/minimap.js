@@ -98,6 +98,7 @@ export function createMiniMap(container, { region, onFeature, onPoint, onError }
   const tip = pointerTip(container);
   const credit = document.createElement("div");
   credit.className = "atlas-credit";
+  credit.style.right = "8px";   // the inset for Merle's button is for the full-page atlas
   container.appendChild(credit);
   const bar = document.createElement("div");
   bar.className = "minimap-tools";

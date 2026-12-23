@@ -766,11 +766,23 @@ class _Ping:
         return min(1.0, max(0.0, sum(wz * self.g(e + z * self.sigma) for z, wz in quad)))
 
 
+def _log_sf(x: float) -> float:
+    """log(1 - Phi(x)) without a floor: a floor hides the truncation from a likelihood far in the tail."""
+    if x < 30:
+        return math.log(0.5 * math.erfc(x / math.sqrt(2)))
+    return -0.5 * x * x - math.log(x * math.sqrt(2 * math.pi)) + math.log1p(-1 / (x * x) + 3 / x ** 4)
+
+
+BIAS_LIMIT_DB = 60.0
+BIAS_MIN_INFO = 0.1             # of what the same hearings would tell if weaker ones were uploaded too
+
+
 def _truncated_bias(pairs, tau: float, prior_db: float = 6.0):
     """Bias b of the SNRs heard against the model's expected SNR, when only decoded hearings are
     uploaded: each pair (r, t) is the residual r = snr - expected and the decode threshold
     t = c - expected; r ~ N(b, tau^2) truncated to r > t. Maximum a posteriori with a N(0, prior^2)
-    prior, and its standard error; (None, None) without pairs."""
+    prior, and its standard error; (None, None) without pairs. The error is None when b is only a
+    bound: at the search limit, or so far below the threshold that the truncation alone sets it."""
     if not pairs:
         return None, None
 
@@ -778,13 +790,19 @@ def _truncated_bias(pairs, tau: float, prior_db: float = 6.0):
         out = b * b / (2 * prior_db * prior_db)
         for r, t in pairs:
             z = (r - b) / tau
-            out += 0.5 * z * z + math.log(max(1e-12, 1.0 - Phi((t - b) / tau)))
+            out += 0.5 * z * z + _log_sf((t - b) / tau)
         return out
 
-    b = _golden(nll, -25.0, 25.0, 0.02)
+    b = _golden(nll, -BIAS_LIMIT_DB, BIAS_LIMIT_DB, 0.02)
     h = 0.1
     curv = (nll(b + h) - 2 * nll(b) + nll(b - h)) / (h * h)
-    return round(b, 1), (round(1 / math.sqrt(curv), 1) if curv > 0 else None)
+    known = abs(b) < BIAS_LIMIT_DB - h and curv - 1 / prior_db ** 2 >= BIAS_MIN_INFO * len(pairs) / tau ** 2
+    return round(b, 1), (round(1 / math.sqrt(curv), 1) if known else None)
+
+
+def _bound(*estimates) -> dict:
+    """{"bound": True} when one of these (bias, error) is a bound only, the one without an error."""
+    return {"bound": True} if any(b is not None and se is None for b, se in estimates) else {}
 
 
 def _golden(f, lo, hi, tol=0.05):
@@ -1302,7 +1320,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         sw = sum(w for _, _, w in preds)
         if not sw:
             return None
-        return {"log_loss": round(sum(w * _logloss(y, p) for y, p, w in preds) / sw, 4),
+        return {"n": len(preds), "log_loss": round(sum(w * _logloss(y, p) for y, p, w in preds) / sw, 4),
                 "brier": round(sum(w * (p - y) ** 2 for y, p, w in preds) / sw, 4),
                 "predicted": round(sum(w * p for _, p, w in preds) / sw, 3),
                 "observed": round(sum(w * y for y, _, w in preds) / sw, 3)}
@@ -1427,8 +1445,10 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             "min_pings": o["min_pings"], "prior_db": prior, "max_shift_db": lim,
             "external_shift_db": round(fit(ext), 2) if len(ext) >= 20 else None, "n_external": len(ext),
         }
-        section["scores"] = {"model": scores(base_preds), "fitted_in_sample": scores(fitted_preds), "cross_validated": cv}
-        section["reliability"] = {"model": reliability(base_preds),
+        # the same handheld pings as the corrected model: an antenna on a roof is another device
+        hand_preds = [q for g, q in zip(pings, base_preds) if not g.ext]
+        section["scores"] = {"model": scores(hand_preds), "fitted_in_sample": scores(fitted_preds), "cross_validated": cv}
+        section["reliability"] = {"model": reliability(hand_preds),
                                   "calibrated": reliability(cv_preds if cv_preds else fitted_preds)}
         # the map: cells with what happened and what was predicted
         cs = o["cell_m"] / 1000
@@ -1506,18 +1526,18 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         bd, sd = _truncated_bias(r["down"], tau)
         bu, su = _truncated_bias(r["up"], tau)
         reps.append({"pk": pk, "name": nodes[pk][4], "hearings": r["n"], "max_km": round(r["km"], 1),
-                     "down_bias_db": bd, "down_se_db": sd, "up_bias_db": bu, "up_se_db": su,
+                     "down_bias_db": bd, "down_se_db": sd, "up_bias_db": bu, "up_se_db": su, **_bound((bd, sd), (bu, su)),
                      "down_raw_db": med(r["down"]), "up_raw_db": med(r["up"]), "n_down": len(r["down"]), "n_up": len(r["up"])})
     reps.sort(key=lambda r: (-r["hearings"], r["pk"]))
     all_down = [x for r in per.values() for x in r["down"]]
     all_up = [x for r in per.values() for x in r["up"]]
     bd, sd = _truncated_bias(all_down, tau, 10.0)
     bu, su = _truncated_bias(all_up, tau, 10.0)
-    section["snr"] = {"hearings": dict(stats), "down_bias_db": bd, "down_se_db": sd, "up_bias_db": bu, "up_se_db": su,
+    section["snr"] = {"hearings": dict(stats), "down_bias_db": bd, "down_se_db": sd, "up_bias_db": bu, "up_se_db": su, **_bound((bd, sd), (bu, su)),
                       "down_raw_db": med(all_down), "up_raw_db": med(all_up),
                       "n_down": len(all_down), "n_up": len(all_up), "offset_db": round(offset_now, 2), "threshold_db": round(m["c"], 1),
                       "by_distance": [{"km": [(0.0, *SNR_BINS_KM)[k], SNR_BINS_KM[k] if k < len(SNR_BINS_KM) else None], "n": len(xs),
-                                       **dict(zip(("down_bias_db", "down_se_db"), _truncated_bias(xs, tau, 10.0)))}
+                                       "down_bias_db": (e := _truncated_bias(xs, tau, 10.0))[0], "down_se_db": e[1], **_bound(e)}
                                       for k, xs in sorted(by_km.items())],
                       "repeaters": reps}
     section["ok"] = bool(pings) or bool(reps)
@@ -1645,7 +1665,7 @@ def candidates(pings, preds, P, o) -> dict:
 
 
 def survey(grid: dict, population, measured, P, province=None, *, cell_km: float = 1.0, top: int = 30,
-           spacing_km: float = 3.0) -> dict | None:
+           spacing_km: float = 3.0, mask=None) -> dict | None:
     """Where the campaign stands and where a ping would teach the most. Residents
     (population.Population points) are grouped in squares of ``cell_km`` on the projection ``P``,
     each with the street chance of the coverage ``grid`` where they live; ``measured`` are the
@@ -1653,6 +1673,7 @@ def survey(grid: dict, population, measured, P, province=None, *, cell_km: float
     The others are ranked by residents x p (1 - p): a ping tells most where the model hesitates
     and counts most where people live. Each province first gets its best PROVINCE_TARGETS, or the
     whole campaign would go where the most people live, and the rest is filled nationally.
+    ``mask`` (coverage.inside_mask) keeps the residents that coverage.inside counts, for one total.
     ``by_province`` says how far each one is. Targets keep ``spacing_km`` between them so the list is
     not one town. Only model output and census counts: nothing about a contributor."""
     from .coverage import GRID_NODATA, grid_bytes
@@ -1664,7 +1685,7 @@ def survey(grid: dict, population, measured, P, province=None, *, cell_km: float
     squares = defaultdict(lambda: [0.0, 0.0])       # residents, residents x P
     for lat, lon, people in population.points:
         r, c = int((north - lat) / (north - south) * n), int((lon - west) / (east - west) * n)
-        if 0 <= r < n and 0 <= c < n and raw[r * n + c] != GRID_NODATA:
+        if 0 <= r < n and 0 <= c < n and raw[r * n + c] != GRID_NODATA and (mask is None or mask[r * n + c]):
             sq = squares[key(lat, lon)]
             sq[0] += people
             sq[1] += people * raw[r * n + c] / 250

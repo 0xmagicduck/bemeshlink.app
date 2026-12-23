@@ -242,6 +242,19 @@ def incidents(segs, min_runs: int = MIN_RUNS, min_s: float = MIN_INCIDENT_S, mer
     return [i for i in merged if i["runs"] >= min_runs and ((i["end"] if i["end"] is not None else end_of) - i["start"]) >= min_s]
 
 
+def median_repair(outages: list[tuple[float, bool]]) -> float | None:
+    """Kaplan-Meier median of [(duration, ended)]: the time by which half of the outages are over, those
+    not over yet counting for as long as they have lasted. None when fewer than half are over."""
+    left, still = len(outages), 1.0
+    for duration, ended in sorted(outages, key=lambda x: (x[0], not x[1])):
+        if ended:
+            still *= 1 - 1 / left
+            if still <= 0.5 + 1e-9:
+                return duration
+        left -= 1
+    return None
+
+
 def heatmap(segs, now: float, days: int = 28, tz=None) -> str:
     """168 characters, Monday 00h first: share of known time unavailable in that local weekday and
     hour over the last ``days`` days, in tenths (0-9), '.' when under 30 minutes are known."""
@@ -304,7 +317,7 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
     t7, t30 = now - 7 * 86400, now - 30 * 86400
     per_node, files = {}, {}
     up_s = 0.0
-    starts7, repairs7, too_rare = 0, [], 0
+    outages7, open7, too_rare = [], 0, 0      # outages7: (duration, whether it was repaired)
     weeks = {}
     for pk in nodes:
         delay = MEASURABLE_H if detect is None else detect.get(pk)
@@ -337,10 +350,9 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
                     up_s += max(0.0, min(b, now) - max(a, t7))
             for i in inc:
                 if i["start"] >= t7:
-                    starts7 += 1
                     # an outage closed by a change of rule was not repaired
-                    if i["end"] is not None and i["end"] not in breaks:
-                        repairs7.append(i["end"] - i["from"])
+                    outages7.append(((now if i["end"] is None else i["end"]) - i["from"], i["end"] is not None and i["end"] not in breaks))
+                    open7 += i["end"] is None and not gone
         days_ = daily(segs, now, days, tz)
         open_ = inc[-1] if inc and inc[-1]["end"] is None and not gone else None
         per_node[pk] = {"up7": None if up7 is None else round(up7, 4), "up30": None if up30 is None else round(up30, 4),
@@ -364,13 +376,17 @@ def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name
     # rarely to measure
     measured = [v["up7"] for pk, v in per_node.items()
                 if v["up7"] is not None and v["measurable"] and (current or {}).get(pk) != "retired"]
+    repairs7 = [d for d, ended in outages7 if ended]
+    median = median_repair(outages7)
     uptime = {
         "since": round(first), "history_h": round((now - first) / 3600, 1), "coverage_7d": round(covered / (7 * 86400), 3),
         "mean_up7": round(sum(measured) / len(measured), 4) if measured else None, "measured": len(measured),
         "too_rare": too_rare,
-        "incidents_7d": starts7,
-        "mtbf_h": round(up_s / starts7 / 3600, 1) if starts7 else None,
+        "incidents_7d": len(outages7),
+        "mtbf_h": round(up_s / len(outages7) / 3600, 1) if outages7 else None,
         "mttr_h": round(sum(repairs7) / len(repairs7) / 3600, 2) if repairs7 else None,
+        # the mean only knows the outages that ended; the median and "open" also tell of the others
+        "mttr_median_h": None if median is None else round(median / 3600, 1), "open": open7,
         "week": compare_weeks(weeks, areas or {}, now, breaks, first, min(covered, covered_prev)),
         "tz": tz_name if not isinstance(tz, dt.timezone) else "UTC",
         # when the rules behind a status changed: figures before and after do not compare

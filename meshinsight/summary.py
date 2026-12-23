@@ -299,23 +299,17 @@ def _sentences(region, region_fr, lvl, up, total, down, rare, flow_ratio, stale_
 
 def _areas(code, in_service):
     """Repeaters up / in service in each area one level below a Belgian ``code`` (Brussels,
-    Flanders and Wallonia for the country), counted on their located position; [] elsewhere."""
+    Flanders and Wallonia for the country), as in report.areas; [] elsewhere."""
     if not code:
         return []
-    from .belgium import REGIONS, leaves, province, subareas
+    from .belgium import REGIONS, leaves, subareas
     try:
         subs = subareas(code)
     except KeyError:
         return []
-    where = {}
-    for n in in_service:
-        lat, lon = n.get("lat"), n.get("lon")
-        if lat is None or lon is None or (abs(lat) < 0.01 and abs(lon) < 0.01):
-            continue
-        where.setdefault(province(lat, lon), []).append(n)
     out = []
     for area in subs:
-        members = [n for leaf in leaves(area) for n in where.get(leaf, [])]
+        members = [n for n in in_service if n.get("area") in leaves(area)]
         if members:
             out.append({"code": area, "name": REGIONS[area]["en"], "name_fr": REGIONS[area]["fr"], "name_nl": REGIONS[area]["nl"],
                         "up": sum(n["status"] == "up" for n in members), "in_service": len(members),

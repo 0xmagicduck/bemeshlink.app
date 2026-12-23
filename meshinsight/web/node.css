@@ -1,6 +1,6 @@
 /* My node, on top of page.css: the choice, the key, then the proof as steps that follow the request. */
 .nd-label { display: block; margin-top: 22px; }
-.nd-key { margin-top: 6px; font: 400 .9rem/1.4 var(--key) !important; }
+.nd-key { margin-top: 6px; font: 400 16px/1.4 var(--key) !important; }      /* under 16 px an iPhone zooms the page on focus */
 .nd-actions { margin: 0; padding: 0; border: 0; }
 .nd-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .nd-actions label { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 12px; border: 1px solid var(--grid); font-weight: 400; cursor: pointer; }

@@ -71,7 +71,7 @@ SECTIONS = {
     "radio": "Censored radio model, receiver estimates and calibration",
     "planner": "Coverage, candidate sites and planned upgrades",
     "coverage": "Probability of reaching the main mesh: grid over the region, devices and the repeaters it counts",
-    "uptime": "Availability record: history depth, collector coverage, mean availability, incidents, MTBF and MTTR",
+    "uptime": "Availability record: history depth, collector coverage, mean availability, incidents, MTBF, MTTR and the median time to repair with open outages counted",
     "prefixes": "Path-hash prefix holders around the region, weighted by activity, for choosing a free prefix",
     "models": "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory",
     "wardrive": "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater",

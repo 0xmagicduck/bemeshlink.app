@@ -15,7 +15,7 @@ L'original lit les résumés de l'analyseur ON8AR (CoreScope) et en tire un scor
 - la qualité radio réelle des liaisons ;
 - la structure du maillage.
 
-Le résultat est un tableau de bord HTML autonome (un seul fichier, compatible GitHub Pages) accompagné de `report.json`.
+Le résultat est un tableau de bord HTML statique (une page par langue et ses scripts dans `vendor/`, compatible GitHub Pages) accompagné de `report.json`.
 
 L'audit chiffré de l'original se trouve dans [`docs/audit-brumeshhealth.md`](docs/audit-brumeshhealth.md).
 
@@ -81,7 +81,7 @@ meshinsight/
   feedback.py     tableau public « Idées et bugs » (serve --feedback-db, /idees, /ideeen, /ideas)
   api.py · mcp.py API JSON /api/v1 (OpenAPI 3.1, flux SSE /live), serveur MCP en lecture seule (stdio et HTTP)
   compute/        calcul communautaire : file, baux et vérification des tuiles, workers bénévoles ou de confiance, /admin
-  render.py       page HTML autonome (CSS + JS + JSON intégrés)
+  render.py       page HTML (CSS et données intégrés) et ses scripts dans vendor/
   web/            app/index.html (page React compilée depuis frontend/, versionnée), fr.json et nl.json
                   (traductions, vérifiées par tests/test_i18n.py), vendor/ (MapLibre, PMTiles, polices), pages secondaires
 frontend/         sources du tableau de bord : React 19, TypeScript, Tailwind 4, Vite (routeur #vue?k=v et #node=<clé>,
@@ -607,7 +607,7 @@ Les nouvelles sections de `report.json` sont aussi disponibles sous `/api/v1/` :
 |---|---|
 | `validation` | Scores prospectifs, campagnes, postures, distances et fiabilité ; aucune trace individuelle publique |
 | `delivery` | PDR directionnel et intervalle de Wilson par lien, part attendue par le modèle (`predicted`) ; les paires muettes que le modèle n’attendait pas sont seulement comptées (`never_decoded`) ; agrégats par émetteur sur toutes les paires ; nombre de récepteurs comme redondance observée |
-| `link_margins` | SNR moins le seuil du SF configuré : médiane et décile bas par lien, réceptions réussies uniquement |
+| `link_margins` | SNR moins le seuil de décodage ajusté par le modèle radio (à défaut, celui du SF configuré) : médiane et décile bas par lien, réceptions réussies uniquement |
 | `airtime_accounting` | Coût cumulé des floods observés (tous relais inférés), part des relais, coûts par type de paquet, duty par répéteur et bande configurée |
 | `evidence_layers` | Collections déclaré / mesuré / prédit avec champ `source` obligatoire ; référence à la grille `coverage.grid` |
 

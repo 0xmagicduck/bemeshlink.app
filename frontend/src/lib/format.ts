@@ -2,23 +2,35 @@
 import { locale, tr } from "./i18n";
 
 type Maybe = number | null | undefined;
+// building an Intl formatter costs far more than using it, and a table asks for thousands of figures
+const made = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
+function kept<T extends Intl.NumberFormat | Intl.DateTimeFormat>(Kind: new (lang: string, options: never) => T, options: object): T {
+  const key = Kind.name + locale() + JSON.stringify(options);
+  if (!made.has(key)) made.set(key, new Kind(locale(), options as never));
+  return made.get(key) as T;
+}
+/** A moment of the report (seconds) in the page's language. */
+export const when = (ts: number, options: Intl.DateTimeFormatOptions) => kept(Intl.DateTimeFormat, options).format(ts * 1000);
 const finite = (v: Maybe): v is number => typeof v === "number" && Number.isFinite(v);
 
 // a real minus sign, as wide as the plus; `least`: decimals kept even when zero, so a column lines up
 export const fmt = (v: Maybe, digits = 1, least = 0) =>
-  finite(v) ? v.toLocaleString(locale(), { maximumFractionDigits: digits, minimumFractionDigits: least }).replace("-", "−") : "—";
+  finite(v) ? kept(Intl.NumberFormat, { maximumFractionDigits: digits, minimumFractionDigits: least }).format(v).replace("-", "−") : "—";
 
 export const fmtS = (v: Maybe, digits = 1, least = 0) =>
   finite(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v), digits, least) : "—";
 
 export const pct = (v: Maybe, digits = 0, least = 0) =>
-  finite(v) ? v.toLocaleString(locale(), { style: "percent", maximumFractionDigits: digits, minimumFractionDigits: least }) : "—";
+  finite(v) ? kept(Intl.NumberFormat, { style: "percent", maximumFractionDigits: digits, minimumFractionDigits: least }).format(v) : "—";
 
 export const compact = (v: Maybe, from = 1e4) =>
   finite(v) && v >= from
     // British English writes a million "m", which reads as metres here
-    ? new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(v).replace(/(\d)m$/, "$1M")
+    ? kept(Intl.NumberFormat, { notation: "compact", maximumFractionDigits: 1 }).format(v).replace(/(\d)m$/, "$1M")
     : fmt(v, 0);
+
+/** A figure and its unit, never parted by a line end. */
+export const unit = (v: string, u: string) => `${v}\u00a0${u}`;
 
 /** A length of time as people say it: "42 min", "8 h 20", "14 h", "2.5 d". */
 export function duration(seconds: Maybe) {
@@ -41,8 +53,8 @@ export function since(ts: number, now: number, past = false) {
   const day = new Date(now * 1000), today = at.toDateString() === day.toDateString();
   day.setDate(day.getDate() - 1);
   if (!today && !past && at.toDateString() === day.toDateString())
-    return `${new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-1, "day")} ${at.toLocaleTimeString(locale(), time)}`;
-  return at.toLocaleString(locale(), today ? time
+    return `${new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-1, "day")} ${when(ts, time)}`;
+  return when(ts, today ? time
     : age < 6 * 86400 ? { weekday: "short", ...time } : { day: "numeric", month: "short", ...(age > 300 * 86400 && { year: "numeric" }) });
 }
 

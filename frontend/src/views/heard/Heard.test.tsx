@@ -53,11 +53,14 @@ test("#heard?node=<key> loads that node's receptions, names the hops and opens a
 test("choosing a node by name keeps it in the address and in this browser", async () => {
   vi.stubGlobal("fetch", reply(200));
   show("#heard");
-  expect(screen.getByRole("status")).toHaveTextContent("Choose your node: type its name, or the first 8 characters or more of its public key.");
   const box = screen.getByRole("combobox", { name: "Your node" });
+  expect(box).toHaveAccessibleDescription(/^Choose your node: type its name/);
+  await userEvent.click(screen.getByRole("button", { name: "I just sent an advert" }));
+  expect(box).toHaveFocus();
+  expect(box).toBeInvalid();
   await userEvent.type(box, "be-bru");
   await userEvent.tab();
-  expect(screen.getByRole("status")).toHaveTextContent("Several nodes match: pick one from the list.");
+  expect(box).toHaveAccessibleDescription(/^Several nodes match: pick one from the list\./);
   await userEvent.clear(box);
   await userEvent.type(box, "mine");
   await userEvent.tab();
@@ -66,6 +69,20 @@ test("choosing a node by name keeps it in the address and in this browser", asyn
   expect(localStorage.getItem("mi-heard")).toBe(ME);
   await userEvent.click(screen.getByRole("button", { name: "I just sent an advert" }));
   expect(screen.getByRole("status")).toHaveTextContent("Listening for BE-BRU-Mine… Receptions usually show up within a minute.");
+});
+
+test("a node picked in the list shows its name, and leaving the field keeps it even when two nodes share it", async () => {
+  vi.stubGlobal("fetch", reply(200));
+  const r = report();
+  r.nodes[1].name = "BE-BRU-Mine";
+  show("#heard", r);
+  const box = screen.getByRole("combobox", { name: "Your node" });
+  await userEvent.click(box);
+  await userEvent.paste(ME);
+  expect(box).toHaveValue("BE-BRU-Mine");
+  await userEvent.tab();
+  expect(box).toBeValid();
+  expect(await screen.findByText(/^No advert from BE-BRU-Mine/)).toBeInTheDocument();
 });
 
 test("a static copy without the API says the check needs the live site", async () => {
@@ -79,6 +96,6 @@ test("a report without nodes still offers the check, with nothing to list", () =
   r.nodes = [];
   vi.stubGlobal("fetch", reply(200));
   show("#heard", r);
-  expect(screen.getByRole("status")).toHaveTextContent("Choose your node");
+  expect(screen.getByRole("combobox", { name: "Your node" })).toHaveAccessibleDescription(/^Choose your node/);
   expect(screen.queryByRole("table")).toBeNull();
 });

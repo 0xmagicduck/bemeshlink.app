@@ -49,6 +49,9 @@
 .pg-main .rl-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; padding: 0; list-style: none; font-size: .92rem; }
 .pg-main .rl-legend li { display: inline-flex; align-items: center; gap: 7px; margin: 0; }
 
+.rl-gap { flex: none; width: 1em; height: 1em; border-bottom: 1px solid var(--axis); background: linear-gradient(90deg, var(--grid) 1px, transparent 1px); }
+.rl-gap.is-day { height: 6px; border: 0; background: var(--grid); }
+
 .rl-bars { display: block; width: 100%; height: 48px; margin-top: 10px; }
 .rl-bars rect { fill: var(--good); }
 .rl-bars .is-some { fill: var(--warning); }

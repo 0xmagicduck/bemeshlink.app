@@ -163,6 +163,14 @@ class TestFollowedRepeaters(unittest.TestCase):
         self.assertEqual(s["repeaters_up_no_relay"], 1)
 
 
+class TestAreas(unittest.TestCase):
+    def test_regions_are_counted_on_the_published_area(self):
+        """As report.areas does: a position in Flanders of a node without an area counted it there."""
+        node = lambda area: {"status": "up", "area": area, "lat": 51.0, "lon": 3.7}
+        rows = SUM._areas("be", [node("be-vov"), node("be-van"), node(None), node("be-bru")])
+        self.assertEqual({r["code"]: r["in_service"] for r in rows}, {"be-bru": 1, "be-vlg": 2})
+
+
 class TestReportSummary(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -235,13 +243,11 @@ class TestReportSummary(unittest.TestCase):
                 self.assertIn('localStorage.getItem("mi-mode")', script.group(1))
                 self.assertIn('mode === "expert" ? "expert" : "simple"', script.group(1))
 
-    def test_map_runtime_is_embedded_and_nothing_loads_from_elsewhere(self):
+    def test_app_is_embedded_and_nothing_loads_from_elsewhere(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "index.html"
             render(self.rep, path, "fr")
             page = path.read_text(encoding="utf-8")
-            # a classic script, so it runs before the deferred app module
-            self.assertRegex(page, r"<script>/\*![^<]*?\*/\s*var Atlas=")
             self.assertNotIn('<script src=', page)
             self.assertNotIn('<link rel="stylesheet"', page)
             # every token of the page template is filled (libraries in the bundle have __NAMES__ of their own)

@@ -1,8 +1,13 @@
 """Prospective validation cannot score training data; PDR needs denominators."""
 import json
+import os
+import statistics
+import tempfile
 import unittest
-from meshinsight.assurance import delivery, metrics, path_reliability, temporal
+from meshinsight.analysis import Analyzer
+from meshinsight.assurance import delivery, enrich, metrics, path_reliability, temporal
 from meshinsight.coverage import encode_grid
+from tests.test_scenarios import T_END, cfg, make_store
 
 
 class TestAssurance(unittest.TestCase):
@@ -34,6 +39,23 @@ class TestAssurance(unittest.TestCase):
         self.assertEqual((d['never_decoded'], d['links'][0]['kind'], d['links'][1]['kind']), (1, 'relay', 'observer'))
         self.assertEqual(d['emitters'][0]['receivers'], 4)                              # emitters still count every pair
         self.assertEqual(d['emitters'][0]['receiver_opportunities'], 40)
+
+    def test_link_margins_stand_on_the_fitted_threshold(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = make_store(os.path.join(d, 'mesh.db'))
+            try:
+                an = Analyzer(st, cfg(), now=T_END)
+                r = an.run()
+                got = r['link_margins']
+                self.assertEqual(got['threshold_db'], an.radio['model']['c'] if an.radio['model'].get('ok') else an.floor)
+                an.radio['model'] = {**an.radio['model'], 'ok': True, 'c': an.floor - 3}
+                enrich(an, r)
+                self.assertEqual(r['link_margins']['threshold_db'], an.floor - 3)
+                (tx, rx), samples = next(iter(an.links.samples.items()))
+                link = next(l for l in r['link_margins']['links'] if (l['tx'], l['rx']) == (tx, rx))
+                self.assertAlmostEqual(link['median_db'], statistics.median(samples) - an.floor + 3)
+            finally:
+                st.close()
 
     def test_delivery_never_turns_decoded_only_samples_into_pdr(self):
         d = delivery([{'tx': 'a', 'rx': 'b', 'att': None, 'succ': None},

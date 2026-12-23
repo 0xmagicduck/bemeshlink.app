@@ -15,7 +15,8 @@ fieldset { border: 0; min-width: 0; }
 /* one field searches and starts a post */
 .fb-ask { margin-top: 18px; }
 .fb-ask label, .fb-field label, .fb-move legend { display: block; margin-bottom: 6px; }
-.fb-ask input { min-height: 54px; border-color: var(--ink); font-size: 1.08rem; }
+.fb-ask input { min-height: 54px; border-color: var(--ink); }
+:is(#fb-q, #fb-token) { font-size: 16px; }      /* under 16 px an iPhone zooms the page on focus */
 .fb-propose { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 12px; }
 .fb-propose span { flex: 1 0 100%; font-weight: 650; }
 .fb-propose .pg-btn { flex: 1 1 0; padding-inline: 8px; }
@@ -29,7 +30,7 @@ fieldset { border: 0; min-width: 0; }
   background: transparent; color: var(--ink-2); text-align: center; cursor: pointer; }
 .fb-stages button:first-child { border-left: 0; }
 .fb-stages b { color: var(--ink); font-size: 1.35rem; line-height: 1.1; font-stretch: 112%; font-variant-numeric: tabular-nums; }
-.fb-stages span { font-size: .76rem; overflow-wrap: anywhere; }
+.fb-stages span { font-size: .86rem; overflow-wrap: anywhere; }
 .fb-stages button:hover:not(:disabled) { background: var(--surface-2); }
 .fb-stages button[aria-pressed="true"] { background: var(--ink); color: var(--page); }
 .fb-stages button[aria-pressed="true"] b { color: inherit; }
@@ -59,7 +60,7 @@ fieldset { border: 0; min-width: 0; }
 .fb-title { font-size: 1.04rem; font-weight: 700; font-stretch: 106%; line-height: 1.3; overflow-wrap: anywhere; }
 .fb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; color: var(--ink-2); font-size: .84rem; }
 .is-hidden { opacity: .55; }
-.fb-flag { padding: 0 6px; border: 1px solid currentColor; border-radius: var(--radius); font-size: .78rem; font-weight: 650; }
+.fb-flag { padding: 0 6px; border: 1px solid currentColor; border-radius: var(--radius); font-size: .86rem; font-weight: 650; }
 .fb-empty { padding: 28px 0; color: var(--ink-2); }
 
 /* vote: a count you press */

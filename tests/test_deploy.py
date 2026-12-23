@@ -41,6 +41,14 @@ class RelayCaddyfileTest(unittest.TestCase):
         for path in MAP_ASSETS.values():
             self.assertTrue((WEB / path).is_file(), path)
 
+    def test_a_clean_address_with_a_slash_is_redirected(self):
+        text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
+        slash = re.compile(re.search(r"@slash path_regexp slash (\S+)\n\tredir @slash /\{re\.slash\.1\} 308", text)[1])
+        for path in ("/nl/", "/statut/", "/workers/", "/privacy/"):
+            self.assertRegex(path, slash)
+        for path in ("/", "/nl", "/api/v1/", "/relais/", "/tiles/"):
+            self.assertNotRegex(path, slash)
+
     def test_only_versioned_libraries_are_cached_for_good(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
         self.assertIn('header @vendor Cache-Control "public, max-age=31536000, immutable"', text)

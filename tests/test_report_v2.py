@@ -215,6 +215,22 @@ class TestReportV2(unittest.TestCase):
                                                 'radio', 'link_history', 'learned', 'wardrive', 'planner', 'coverage', 'report', 'history', 'health', 'prefixes', 'packets', 'assurance', 'forecast', 'area_reach', 'incidents'})
         self.assertIn('preset', meta['radio'])
 
+    def test_counts_agree_with_the_published_nodes(self):
+        gone = PK['D']
+        with patch.object(Analyzer, 'gone_relays', lambda an, live: frozenset({gone})):
+            store = make_store(':memory:')
+            self.addCleanup(store.close)
+            an = Analyzer(store, cfg(), now=T_END)
+            rep = an.run()
+        self.assertIn(gone, an.region_relays)
+        counts = rep['meta']['counts']
+        self.assertEqual(sum(counts['region_relays_identity'].values()), counts['region_relays'])
+        self.assertEqual(sum(rep['meta']['localization']['statuses'].values()), len(an.locations.keys() & (an.region_relays - {gone})))
+        liveness = next(p for p in rep['score']['pillars'] if p['key'] == 'liveness')
+        self.assertEqual(liveness['inputs']['retired'], sum(n['region'] and n['status'] == 'retired' for n in rep['nodes']))
+        if rep['planner'].get('ok'):
+            self.assertEqual(rep['planner']['base']['exposed'], len({x for cut in rep['resilience']['impact'].values() for x in cut}))
+
     def test_no_duplicated_or_retired_fields(self):
         gone = {'neighbors', 'ref_margin', 'clock', 'airtime_1h_s', 'airtime_24h_s', 'radio_tx', 'radio_tx_se'}
         for n in self.rep['nodes']:

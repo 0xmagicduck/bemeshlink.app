@@ -101,7 +101,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 20px; height: 2
 .pg-table td.is-number { white-space: nowrap; }
 
 .pg-fold { border-bottom: 1px solid var(--grid); }
-.pg-fold summary { min-height: 44px; padding: 10px 0; font-weight: 650; cursor: pointer; }
+.pg-fold summary { min-height: 44px; padding: 10px 0 10px 17px; text-indent: -17px; font-weight: 650; cursor: pointer; }
 .pg-fold[open] { padding-bottom: 14px; }
 .pg-fold pre, pre.pg-pre { margin: 8px 0 0; padding: 12px; overflow-x: auto; border-radius: var(--radius); background: var(--surface-2);
   line-height: 1.5; white-space: pre-wrap; user-select: all; }

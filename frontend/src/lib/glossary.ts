@@ -4,7 +4,7 @@ import { tr } from "./i18n";
 import type { Status } from "./report";
 
 export type TermId = "meshcore" | "repeater" | "followed" | "companion" | "observer" | "hop" | "flood" | "advert" | "path_hash" | "snr" | "coverage"
-  | "p_alive" | "main_mesh" | "spof" | "airtime";
+  | "p_alive" | "main_mesh" | "spof" | "airtime" | "log_loss" | "brier" | "auc" | "ece";
 
 /** Each term: [name, definition]. */
 export const glossary = (): Record<TermId, [string, string]> => ({
@@ -23,6 +23,10 @@ export const glossary = (): Record<TermId, [string, string]> => ({
   main_mesh: [tr("Main mesh"), tr("The largest group of repeaters that can all reach each other.")],
   spof: [tr("Single point of failure"), tr("A repeater that alone links part of the mesh: if it stops, the nodes behind it are cut off.")],
   airtime: [tr("Airtime"), tr("The share of time a radio spends transmitting. On this band each device may transmit at most 10% of the time.")],
+  log_loss: [tr("Log loss"), tr("How badly a forecast was wrong, counted in nats: being sure and wrong costs the most. Lower is better, and always answering 50% scores 0.693.")],
+  brier: [tr("Brier"), tr("The average squared gap between the predicted chance and what happened (0 or 1). Lower is better, and always answering 50% scores 0.25.")],
+  auc: ["AUC", tr("How often a case that came true had been given a higher chance than one that did not: 1 is perfect, 0.5 is a coin toss.")],
+  ece: ["ECE", tr("The average gap between the predicted chances and the share that came true. A forecast of 70% should come true 7 times in 10.")],
 });
 
 /** What each repeater state means, in plain words. */

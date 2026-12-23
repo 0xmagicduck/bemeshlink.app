@@ -259,13 +259,16 @@ def enrich(analyzer, report: dict) -> None:
     """Add public evidence sections without changing existing scores or report readers."""
     links = analyzer.radio.get('links', [])
     report['delivery'] = delivery(links, analyzer.radio.get('model'))
+    model = analyzer.radio.get('model') or {}
+    # the threshold the received packets show, as on the radio page: the datasheet's puts links that decode below zero
+    threshold = model['c'] if model.get('ok') else analyzer.floor
     margin_links = []
     for (tx, rx), samples in analyzer.links.samples.items():
-        margins = [s - analyzer.floor for s in samples]
+        margins = [s - threshold for s in samples]
         margin_links.append({'source': 'measured', 'tx': tx, 'rx': rx, 'n': len(margins),
                              'median_db': _q(margins, .5), 'p10_db': _q(margins, .1)})
-    report['link_margins'] = {'source': 'measured', 'threshold_db': analyzer.floor,
-                              'method': 'received-snr-minus-configured-sf-floor',
+    report['link_margins'] = {'source': 'measured', 'threshold_db': threshold,
+                              'method': 'received-snr-minus-' + ('fitted-decode-threshold' if model.get('ok') else 'configured-sf-floor'),
                               'links': sorted(margin_links, key=lambda l: l['p10_db'])}   # the weakest first: the page shows the head
     band = analyzer.band
     subband = 'unknown'

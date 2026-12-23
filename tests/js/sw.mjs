@@ -5,12 +5,14 @@ import vm from "node:vm";
 const failures = [];
 const ok = (cond, what) => { if (!cond) failures.push(what); };
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const answer = (body, status = 200) => ({ status, ok: status < 300, body, clone() { return { ...this }; } });
+const answer = (body, status = 200) => ({ status, ok: status < 300, body, clone() { return { ...this }; }, text: async () => String(body) });
 
 function worker() {
   const W = { handlers: {}, timers: [], requests: [], store: new Map(), tabs: [], opened: [], put: null, network: null };
   const cache = {
     match: async (key) => W.store.get(key),
+    keys: async () => [...W.store.keys()].map((url) => ({ url })),
+    delete: async (key) => W.store.delete(key),
     put: async (key, response) => { await W.put?.(); W.store.set(key, response); },
     addAll: async () => {},
   };
@@ -50,6 +52,12 @@ const at = (path) => "https://mesh.test/" + path;
   ok((await W.get("index.nl.html").reply).body === at("nl"), "/nl opens offline under its other name");
   ok((await W.get("nl").reply).body === at("nl"), "/nl opens offline");
   ok(W.get("privacy.html").reply === undefined, "other pages are left to the browser");
+}
+{ // a file named by its content takes the place of the one before it, and no other
+  const W = worker(), name = (stem, n) => `vendor/${stem}-1.${String(n).repeat(12)}.js`;
+  W.network = async (url) => answer(url);
+  for (const path of [name("app-fr", 1), name("app-nl", 1), "vendor/pmtiles-4.5.0.js", name("app-fr", 2)]) await W.get(path, "no-cors").settled();
+  ok(JSON.stringify([...W.store.keys()]) === JSON.stringify([name("app-nl", 1), "vendor/pmtiles-4.5.0.js", name("app-fr", 2)].map(at)), `one file per name, got ${[...W.store.keys()]}`);
 }
 { // a slow network: the copy after 2.5 s, the answer when it comes for the next visit
   const W = worker();

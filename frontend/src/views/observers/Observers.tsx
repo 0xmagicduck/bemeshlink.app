@@ -8,11 +8,12 @@ import { StatusMark } from "@/design/StatusMark";
 import { Empty } from "@/design/States";
 import { DataTable, type Column } from "@/design/DataTable";
 import { Section, ViewPage } from "@/design/ViewPage";
+import { Words } from "@/views/radio/charts";
 
 type Observer = {
   id: string; name: string; iata?: string; firmware?: string; region?: boolean; silent?: boolean; usual_rate_h?: number | null; sources?: string[];
   observations: number; unique_packets: number; region_evidence: number; unique_region_evidence: number;
-  median_snr: number | null; rx_index: number | null; rx_se: number; noise_floor?: number | null; last_seen_h: number;
+  median_snr: number | null; rx_index: number | null; rx_se: number; noise_floor?: number | null; noise_declared?: boolean; last_seen_h: number;
 };
 type Row = Observer & { deg: number | null; load: number | null };
 type Loo = { observer: string; repeaters_degraded?: number | null };
@@ -39,7 +40,7 @@ const columns = (severalSources: boolean): Column<Row>[] => [
   { key: "load", name: tr("Channel busy"), num: true, cell: (r) => dash(r.load, (v) => pct(v)), title: tr("Share of the time it hears the channel occupied") },
   { key: "median_snr", name: tr("Median SNR"), num: true, cell: (r) => dash(r.median_snr, (v) => fmt(v, 1, 1) + " dB") },
   { key: "rx_index", name: tr("Receiver bias"), num: true, cell: (r) => dash(r.rx_index, (v) => `${fmtS(v, 1, 1)} ±${fmt(1.96 * r.rx_se, 1, 1)} dB`) },
-  { key: "noise_floor", name: tr("Noise floor"), num: true, cell: (r) => dash(r.noise_floor, (v) => fmt(v, 0) + " dBm") },
+  { key: "noise_floor", name: tr("Noise floor"), num: true, cell: (r) => dash(r.noise_floor, (v) => fmt(v, 0) + " dBm" + (r.noise_declared ? ` (${tr("reported")})` : "")) },
   ...(severalSources ? [{ key: "sources", name: tr("Sources"), value: (r: Row) => (r.sources || []).join(), cell: (r: Row) => (r.sources || []).map((s) => s.replace(/^\w+:/, "")).join(", ") || "—" }] : []),
 ];
 
@@ -62,19 +63,21 @@ function NeverIdentified({ U, report }: { U: Unheard; report: Report }) {
 export function Observers({ report = REPORT }: { report?: Report }) {
   const loo = new Map(((report.signal as { loo?: { items?: Loo[] } } | undefined)?.loo?.items || []).map((x) => [x.observer, x]));
   const load = new Map((report.bottlenecks?.channel.observers || []).map((x) => [x.id, x.load]));
+  // the floor measured from its RSSI where there is one, as on the Radio page: the firmware's own can be 30 dB off
+  const noise = new Map((report.radio as { receivers?: { id: string; noise_dbm: number | null; noise_basis: string | null }[] } | undefined)?.receivers?.filter((r) => r.noise_basis === "rssi").map((r) => [r.id, r.noise_dbm]));
   const all = report.observers as unknown as Observer[];
-  const rows = all.map((o): Row => ({ ...o, deg: loo.get(o.id)?.repeaters_degraded ?? null, load: load.get(o.id) ?? null }));
+  const rows = all.map((o): Row => ({ ...o, deg: loo.get(o.id)?.repeaters_degraded ?? null, load: load.get(o.id) ?? null, noise_floor: noise.get(o.id) ?? o.noise_floor, noise_declared: noise.get(o.id) == null }));
   const heard = all.filter((o) => o.observations > 0).length, silent = rows.filter((o) => o.silent).sort((a, b) => a.last_seen_h - b.last_seen_h);
   const U = report.unheard as Unheard | undefined;
   return (
     <ViewPage title={tr("Observers")}
       answer={rows.length ? <>
         <b>{tr`${heard} of ${all.length} observers received packets in the last ${report.meta.window_h} h.`}</b>{" "}
-        {silent.length ? tr`${silent.length} went silent although others still receive: ${silent.slice(0, 3).map((o) => `${o.name.trim()} (${ago(o.last_seen_h)})`).join(", ")}${silent.length > 3 ? "…" : "."}` : tr("None went silent unexpectedly.")}
+        {silent.length === 1 ? tr`One went silent although others still receive: ${silent[0].name.trim()} (${ago(silent[0].last_seen_h)}).` : silent.length ? tr`${silent.length} went silent although others still receive: ${silent.slice(0, 3).map((o) => `${o.name.trim()} (${ago(o.last_seen_h)})`).join(", ")}${silent.length > 3 ? "…" : "."}` : tr("None went silent unexpectedly.")}
       </> : undefined}
       lede={tr("What each observer contributes and how much the analysis leans on it. \"Repeaters relying on it\" = repeaters that would lose their 'up' status if it disappeared (top contributors only).")}>
       {rows.length
-        ? <DataTable label={tr("Observers")} columns={columns(new Set(all.flatMap((o) => o.sources || [])).size > 1)} data={rows} rowKey={(r) => r.id} sort="region_evidence" />
+        ? <div><Words ids={["snr", "observer"]} /><DataTable label={tr("Observers")} columns={columns(new Set(all.flatMap((o) => o.sources || [])).size > 1)} data={rows} rowKey={(r) => r.id} sort="region_evidence" /></div>
         : <Empty title={tr("Not in this snapshot.")} />}
       {!!U?.count && <NeverIdentified U={U} report={report} />}
     </ViewPage>

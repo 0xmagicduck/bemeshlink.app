@@ -4,6 +4,46 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.74.0 — Carte en 3D, chargement plus rapide et chiffres recomptés
+
+Suite d'un nouvel audit de tout le site : chaque chiffre affiché a été recalculé depuis le rapport de production, chaque vue parcourue en trois langues, du téléphone au grand écran.
+
+**Ce qui change sur le site**
+
+- Carte en 3D, sur l'accueil, Incidents et Carte : la même carte se soulève et s'incline. Le sol est l'altitude mesurée ; la hauteur d'une colonne suit les relais du répéteur en 24 heures ; les paquets relayés courent de l'un à l'autre. Elle remplace l'ancienne vue Relief, et s'arrête quand on demande moins d'animations.
+- Chargement : l'application, les polices et les deux grandes grilles sortent de la page vers `vendor/`, sous un nom qui suit leur contenu ; le navigateur et Cloudflare les gardent. La page reste lisible hors ligne et depuis un fichier.
+- Une analyse dont les règles ont changé n'est plus comparée à la semaine d'avant dans la bande des 7 jours.
+- Une portée qu'aucune distance n'atteint s'affiche « jamais 50 % » au lieu de « < 0,1 km ». Un biais de wardriving qui n'est qu'une limite s'affiche comme une limite, sans marge d'erreur.
+- Téléphone et tablette : plus aucun débordement de 320 à 1 440 px, cibles tactiles de 44 px, focus rendu à l'endroit attendu quand une fiche se ferme, thème à fort contraste pris en charge.
+- Une adresse courte tapée avec une barre finale (`/statut/`) mène à la page.
+
+**Chiffres publiés qui changent**
+
+Rapport de production du 23 décembre 2026.
+
+| Chiffre | Avant | Après |
+|---|---:|---:|
+| Identités tirées de leurs propres annonces | 111 % | 98 % |
+| Répéteurs plus entendus, pilier Vivacité | 102 | 18 |
+| Répéteurs suspendus à un seul autre, Planificateur | 59 | 18 |
+| Trafic de Flandre orientale, accueil | 42 % | 44 % |
+| Retour en service | moyenne des seules pannes finies : 12,3 h | médiane, pannes en cours comprises |
+
+- Wardriving : le modèle avant correction est noté sur les mêmes pings de portables que le modèle corrigé. Un ping auquel seuls des répéteurs disparus depuis ont répondu compte comme un échec de la carte d'aujourd'hui (17 pings sur 900 ; log loss hors pli 0,647 → 0,588). C'est la mesure qui se corrige, pas la prévision : en rue, la carte ne classe toujours pas mieux que le hasard les pings suivants.
+- Marges de liaison : comptées depuis le seuil de décodage ajusté, celui de la vue Radio, au lieu du seuil théorique.
+
+**Mesures de chargement** (téléphone de 390 px, processeur ralenti 4 fois, 4G lente)
+
+| Mesure | Avant | Après |
+|---|---:|---:|
+| Plus grand élément affiché | 4,9 s | 0,4 s |
+| Prête à l'usage, première visite | 5,2 s | 5,1 s |
+| Prête à l'usage, visite suivante | 5,0 s | 2,2 s |
+| Décalage de mise en page | 0,101 | 0,003 |
+| Téléchargé à la visite suivante | 1 672 Ko | 807 Ko |
+
+**Rapport** : `uptime.mttr_median_h` et `uptime.open`, `incidents.areas_closed`, `bound` sur les biais de wardriving, `n` sur ses scores ; `null` au lieu de 0 pour une portée inexistante.
+
 ## 2.73.0 — Vivacité : un répéteur en panne ne reste plus « en service » à cause de sauts ambigus
 
 - Vivacité : un saut d'un octet désigne une dizaine de répéteurs, et l'attribuer au plus probable gardait « en service » des répéteurs muets depuis des jours (BE-BRU-ARB02 : plus aucun relais certain depuis le 16 décembre, affiché à 100 %). Un répéteur déjà identifié par des sauts de 2 octets ou plus n'est désormais jugé que sur ces relais-là et sur ses annonces. Ceux qu'on n'entend que sur 1 octet restent jugés comme avant.

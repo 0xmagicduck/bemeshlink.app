@@ -42,6 +42,13 @@ class TestFlashPage(unittest.TestCase):
         self.assertNotRegex(fr + en, r"__[A-Z_]+__")
         self.assertIn(f'"./{ESPTOOL}"', fr)
 
+    def test_notes_in_another_language_say_so(self):
+        js = (WEB / "flash.js").read_text(encoding="utf-8")
+        self.assertIn("m.notes_i18n?.[lang]", js)
+        self.assertIn('$("fl-notes").lang = "fr"', js)
+        page = render_flash("nl")
+        self.assertLess(page.index('id="fl-unsupported"'), page.index('id="fl-release"'))      # what blocks comes first
+
     def test_vendored_esptool_is_the_npm_bundle(self):
         # esptool-js 0.7.1, package/bundle.js of the npm tarball
         got = hashlib.sha256((WEB / ESPTOOL).read_bytes()).hexdigest()

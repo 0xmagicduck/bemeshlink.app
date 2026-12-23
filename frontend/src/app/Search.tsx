@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Command } from "cmdk";
 import { Dialog } from "radix-ui";
-import { Search as SearchIcon } from "lucide-react";
+import { Search as SearchIcon, X } from "lucide-react";
 import { REPORT, HAS_AREAS, HAS_ASK, HAS_SUPPORT, MERLE } from "@/lib/page";
 import { send } from "@/views/ask/session";
 import { nodePage, privacyPage, toChat } from "@/views/merle/panel";
@@ -16,7 +16,7 @@ import { clockTime, loadPackets, packetsLoaded, packetType } from "@/lib/packets
 import { EXPERT_ONLY, VIEW_IDS, useRoute, type ViewId } from "./route";
 import { EXPERT_FAMILIES, SIMPLE_NAV, VIEWS, present } from "./views";
 
-type Entry = { kind: "view" | "link" | "area" | "node" | "observer" | "packet"; id: string; name: string; sub: string; rank?: number; /** Other words that find it. */ also?: string };
+type Entry = { kind: "view" | "link" | "area" | "node" | "observer" | "packet"; id: string; name: string; sub?: string; rank?: number; /** Other words that find it. */ also?: string };
 
 function entries(report: Report, mode: string): Entry[] {
   // views of the current mode first, under the names its navigation gives them; the others stay findable
@@ -26,7 +26,7 @@ function entries(report: Report, mode: string): Entry[] {
   const views: Entry[] = [...nav, ...VIEW_IDS.map((v) => ({ view: v, label: VIEWS[v].label() }))]
     .filter((v) => present(v.view, HAS_AREAS) && !seen.has(v.view) && !!seen.add(v.view))
     .map((v, i) => ({ kind: "view", id: v.view, name: v.label,
-      sub: i < nav.length || !EXPERT_ONLY.has(v.view) ? tr("View") : tr("View · Expert mode") }));
+      sub: i < nav.length || !EXPERT_ONLY.has(v.view) ? undefined : tr("View · Expert mode") }));
   const nodes = (report.nodes as Repeater[]).map((n): Entry => ({ kind: "node", id: n.pk, name: n.name,
     sub: `${stateOf(n).label} · ${n.pk.slice(0, 8)}${n.region ? "" : " · " + tr("outside the region")}`, rank: (n.region ? 2 : 1) + n.importance }));
   const observers = (report.observers || []).filter((o) => !nodeOf(o.id)).map((o): Entry => ({ kind: "observer", id: o.id, name: o.name || o.id.slice(0, 8),
@@ -97,29 +97,36 @@ export function Search({ report = REPORT }: { report?: Report }) {
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (o) { setQuery(""); setChosen(null); } }}>
       <Dialog.Trigger aria-label={tr("Search a repeater or a view")} title={tr("Search (Ctrl+K)")} aria-keyshortcuts="Control+K"
-        className="flex h-10 items-center gap-2 rounded px-2.5 text-sm text-on-slab hover:bg-white/10 sm:border sm:border-white/25">
+        className="flex h-10 items-center gap-2 rounded px-2.5 text-sm text-on-slab hover:bg-white/10 max-lg:size-11 max-lg:justify-center sm:border sm:border-white/25">
         <SearchIcon size={16} aria-hidden />
-        <span className="hidden md:inline">{tr("Search")}</span>
+        <span className="hidden lg:inline">{tr("Search")}</span>
         <kbd aria-hidden className="hidden rounded-sm border border-white/25 px-1 text-[10px] text-on-slab/70 lg:inline">{tr("Ctrl K")}</kbd>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-backdrop" />
         <Dialog.Content aria-describedby={undefined}
-          // a repeater's sheet takes the focus itself; give it back to the button only otherwise
-          onCloseAutoFocus={(ev) => { if (chosen && !["view", "area", "link"].includes(chosen.kind)) ev.preventDefault(); }}
+          // what was chosen takes the focus itself (a sheet, or a new view on its title): the button has it back only otherwise
+          onCloseAutoFocus={(ev) => {
+            if (!chosen) return;
+            ev.preventDefault();
+            if (document.activeElement === document.body) document.querySelector<HTMLElement>("#content h1[tabindex]")?.focus({ preventScroll: true });   // the view already open
+          }}
           className="fixed inset-x-3 top-[10dvh] z-50 mx-auto max-w-xl rounded border border-ink bg-page text-ink">
           <Dialog.Title className="sr-only">{tr("Search")}</Dialog.Title>
           <Command label={tr("Search")} shouldFilter={false} loop>
+            <div className="flex items-center border-b border-grid">
             <Command.Input value={query} onValueChange={setQuery} aria-label={tr("Search")} autoComplete="off" spellCheck={false}
               placeholder={tr("Repeater name, key prefix or view…")}
-              className="h-12 w-full border-b border-grid bg-transparent px-4 text-base outline-none placeholder:text-ink-2" />
+              className="h-12 min-w-0 flex-1 bg-transparent px-4 text-base text-ellipsis outline-none placeholder:text-ink-2" />
+              <Dialog.Close aria-label={tr("Close")} className="hidden size-11 shrink-0 place-items-center rounded pointer-coarse:grid"><X size={18} aria-hidden /></Dialog.Close>
+            </div>
             <Command.List label={tr("Results")} className="max-h-[50dvh] overflow-y-auto p-1.5">
               <Command.Empty className="px-3 py-2 text-ink-2">{tr("No results")}</Command.Empty>
               {found.map((e) => (
                 <Command.Item key={key(e)} value={key(e)} onSelect={() => choose(e)}
                   className="flex min-h-11 cursor-pointer flex-col justify-center rounded px-3 py-1.5 data-[selected=true]:bg-surface-2">
                   <b className="font-semibold">{e.name}</b>
-                  <span className="text-xs text-ink-2">{e.sub}</span>
+                  {e.sub && <span className="text-xs text-ink-2">{e.sub}</span>}
                 </Command.Item>
               ))}
               {HAS_ASK && query.trim().length > 2 && (
@@ -131,7 +138,7 @@ export function Search({ report = REPORT }: { report?: Report }) {
               )}
             </Command.List>
           </Command>
-          <p className="border-t border-grid px-4 py-2 text-xs text-ink-2">{tr("↑ ↓ to choose · Enter to open · Esc to close")}</p>
+          <p className="border-t border-grid px-4 py-2 text-xs text-ink-2 pointer-coarse:hidden">{tr("↑ ↓ to choose · Enter to open · Esc to close")}</p>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

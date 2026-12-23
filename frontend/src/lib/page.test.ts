@@ -39,6 +39,21 @@ test("a newer report wins over the late sections of the page's own", async () =>
   expect(page.REPORT.clock).toBeUndefined();
 });
 
+test("a heavy grid is fetched when first needed and joins the report", async () => {
+  embed(LATE);
+  document.body.insertAdjacentHTML("beforeend", `<script id="shell" type="application/json">{"parts":{"reach":"vendor/reach-1.0.js"}}</script>`);
+  const { act, renderHook } = await import("@testing-library/react");
+  const page = await import("./page");
+  const part = renderHook(() => page.usePart("reach"));
+  expect(part.result.current).toBe("loading");
+  expect(renderHook(() => page.usePart("grid")).result.current).toBe("ready");   // a report with no such part
+  const script = document.head.querySelector<HTMLScriptElement>('script[src="vendor/reach-1.0.js"]')!;
+  (globalThis as { PARTS?: unknown }).PARTS = { reach: { coverage: { field: { cells: [1] } } } };
+  act(() => { script.onload!(new Event("load")); });
+  expect(part.result.current).toBe("ready");
+  expect(page.REPORT.coverage).toEqual({ ok: true, main: [key], field: { cells: [1] } });
+});
+
 test("a page cut short keeps its first sections and says the rest is missing", async () => {
   embed(LATE.slice(0, 40));
   vi.spyOn(console, "warn").mockImplementation(() => {});

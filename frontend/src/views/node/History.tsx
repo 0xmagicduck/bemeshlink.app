@@ -100,29 +100,30 @@ export function History({ n, file, retry }: { n: Repeater; file: HistoryFile | n
   const h = file?.nodes?.[n.pk];
   if (!file || !h) return <p className="text-sm text-ink-2">{file ? tr("No availability record for this repeater yet.") : tr("The availability record is served with the dashboard over http(s).")}</p>;
   const last = Math.floor(file.generated / 3600);
+  const rare = h.measurable === false;     // no silence of its own proves an outage
   const hours = [...h.hours].map((c, i): StripHour => {
-    const [status, value, tone] = HOUR[c] ?? [null, null, undefined];
+    const [status, value, tone] = HOUR[rare && /[LD]/.test(c) ? "Q" : c] ?? [null, null, undefined];
     return { ts: (last - h.hours.length + 1 + i) * 3600, value, tone, label: status ? statusOf(status).label : tr("not known") };
   });
   const inc = h.incidents.slice().reverse();
   const item = (i: Outage) => {
-    const began = i.last ?? i.start, len = duration((i.end ?? file.generated) - began), s = statusOf(i.worst);
+    const began = i.last ?? i.start, len = duration((i.end ?? file.generated) - began);
     return (
       <li key={i.start} className="flex flex-wrap items-baseline gap-x-2">
-        <span className="self-center"><StatusMark status={i.worst} decorative /></span>
+        {!rare && <span className="self-center"><StatusMark status={i.worst} decorative /></span>}
         <b>{new Date(began * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</b>
-        <span className="text-ink-2">{i.end === null ? tr`silent for ${len}, not back yet` : tr`silent for ${len}`} · {s.label}</span>
+        <span className="text-ink-2">{i.end === null ? tr`silent for ${len}, not back yet` : tr`silent for ${len}`}{!rare && ` · ${statusOf(i.worst).label}`}</span>
       </li>
     );
   };
   const young = (file.generated - file.since) / 86400 < 30;
   return (
     <div className="text-sm">
-      <TimeStrip label={tr("Hour by hour, last 7 days")} hours={hours} breaks={(file.breaks || []).map((ts) => ({ ts, label: tr("new rules: before and after do not compare") }))}
-        rest={h.measurable === false ? tr("Heard too rarely to measure its outages: gaps are ordinary.") : tr("The taller the bar, the surer it was working. Point at an hour to read it.")} />
+      <TimeStrip label={tr("Hour by hour, last 7 days")} hours={hours} breaks={(file.breaks || []).map((ts) => ({ ts, label: tr("the measurement rule changed: do not compare before and after") }))}
+        rest={rare ? tr("Heard too rarely to measure its outages: gaps are ordinary.") : tr("The taller the bar, the surer it was working. Point at an hour to read it.")} />
       {/* heard too rarely: no silence on record proves nothing */}
-      {(inc.length > 0 || h.measurable !== false) && <h4 className={H4}>{tr("Silences of the last 30 days")}</h4>}
-      {!inc.length ? h.measurable !== false && <p className="text-ink-2">{isOut(n) ? tr("No outage of 30 minutes or more before this one in 30 days.") : tr("No outage of 30 minutes or more in 30 days.")}</p> : (
+      {(inc.length > 0 || !rare) && <h4 className={H4}>{tr("Silences of the last 30 days")}</h4>}
+      {!inc.length ? !rare && <p className="text-ink-2">{isOut(n) ? tr("No outage of 30 minutes or more before this one in 30 days.") : tr("No outage of 30 minutes or more in 30 days.")}</p> : (
         <>
           <ol className="grid gap-1.5">{inc.slice(0, 5).map(item)}</ol>
           {inc.length > 5 && (

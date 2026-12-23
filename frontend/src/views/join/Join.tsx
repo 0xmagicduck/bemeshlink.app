@@ -63,7 +63,7 @@ export function Join({ report = REPORT }: { report?: Report }) {
             <div><dt className="font-semibold">{tr("To send messages")}</dt><dd className="mt-1 text-ink-2">{tr("A small LoRa radio for 868 MHz that MeshCore supports. It pairs with the app on your phone: this is where to start.")}</dd></div>
             <div><dt className="font-semibold">{tr("To extend the mesh")}</dt><dd className="mt-1 text-ink-2">{tr("A repeater, outdoors and as high as possible. It passes on everyone’s messages, day and night.")}</dd></div>
           </dl>
-          <p className="mt-4"><Button size="touch" asChild><a href="#map?reach=1">{tr("Check that the mesh reaches you")}</a></Button></p>
+          <p className="mt-4"><Button size="touch" asChild className="h-auto min-h-11 whitespace-normal py-2 text-left"><a href="#map?reach=1">{tr("Check that the mesh reaches you")}</a></Button></p>
         </>)}
         {step(2, tr("Set it up"), <>
           <p className="text-sm">{tr("Install MeshCore from its web flasher: the companion firmware for a phone, the repeater firmware for a fixed site.")}{" "}
@@ -71,11 +71,11 @@ export function Join({ report = REPORT }: { report?: Report }) {
           <h3 className="mt-4 mb-2 text-sm font-semibold">{tr("Then enter these four settings, exactly")}</h3>
           {P ? (
             <>
-              <dl aria-label={tr("Radio settings used in the region")} className="grid grid-cols-[auto_1fr] gap-x-4 border-y border-grid sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
+              <dl aria-label={tr("Radio settings used in the region")} className="grid grid-cols-2 gap-x-4 border-y border-grid sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
                 {([[tr("Frequency"), freq], [tr("Bandwidth"), `${fmt(P.bw_khz, 1)} kHz`], [tr("Spreading factor"), `SF${P.sf}`], [tr("Coding rate"), `CR${P.cr}`]] as const).map(([k, v]) => (
                   <div key={k} className="flex flex-col justify-between py-2.5 pr-3">
                     <dt className="text-xs text-ink-2">{k}</dt>
-                    <dd className="type-title mt-0.5 text-lg whitespace-nowrap tabular-nums">{v}</dd>
+                    <dd className="type-title mt-0.5 text-lg whitespace-nowrap tabular-nums max-[22rem]:text-base">{v}</dd>
                   </div>
                 ))}
               </dl>

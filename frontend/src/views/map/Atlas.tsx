@@ -1,8 +1,8 @@
 // The map ground: one atlas engine for the app's lifetime, under every view (hidden behind sheet
 // views), flat or raised in 3D as the reader picks. Views reach it through useAtlas(): camera, motion, focus and filter, and projectNode for animations that start on a node.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createAtlas, webglAvailable } from "@/lib/engines/atlas";
-import { REPORT, useReportVersion, useSections } from "@/lib/page";
+import { createAtlas, layerOn, webglAvailable } from "@/lib/engines/atlas";
+import { REPORT, usePart, useReportVersion, useSections } from "@/lib/page";
 import { tr } from "@/lib/i18n";
 import { cn } from "@/design/cn";
 import { LoadFailed } from "@/design/LoadFailed";
@@ -127,6 +127,8 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   // a newer report from the live feed: the atlas redraws its layers
   const version = useReportVersion();
   const sections = useSections();   // the elevation layer draws the planner's terrain, which arrives later
+  const drawn = (key: string) => !!atlasView && layerOn(key, { view: atlasView, mode, params });
+  const grid = usePart(drawn("cov") ? "grid" : undefined), terrain = usePart(drawn("relief") ? "reach" : undefined);
   useEffect(() => { if (version) engine.current?.refresh(REPORT); }, [version]);
 
   const calm = useCalm();
@@ -136,7 +138,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
     if (!e) return;
     if (atlasView) e.show({ view: atlasView, mode, params });
     else e.hide();
-  }, [atlasView, mode, params, attempt, sections]);
+  }, [atlasView, mode, params, attempt, sections, grid, terrain]);
   const setStage = useCallback((next: Stage) => { store("mi-stage", next); setStageState(next); }, []);
   const setPaused = useCallback((on: boolean) => { store("mi-motion", on ? "paused" : "on"); setPausedState(on); }, []);
 
@@ -167,7 +169,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
         {available && !failed && atlasView && (
           <>
             <AtlasLegend report={REPORT} state={{ view: atlasView, mode, params }} ripples={!calm && near && !raised} raised={raised} codes={codes} />
-            <div className="absolute top-3 right-3 z-[4] flex flex-col items-end gap-2 max-lg:flex-row-reverse max-lg:items-start">
+            <div className={cn("absolute top-3 right-3 z-[4] flex flex-row-reverse items-start gap-2", atlasView === "map" && "lg:flex-col lg:items-end")}>
               <AtlasTools api={api} raised={raised} moves={!calm && (near || raised)} />
               {canRaise && !figure && <Segmented label={tr("Map style")} value={stage} onChange={(v) => setStage(v as Stage)}
                 className="bg-[var(--paper)]" options={[{ value: "plan", label: tr("Plan") }, { value: "relief", label: tr("3D") }]} />}

@@ -45,7 +45,10 @@ export function Sheet({ open, onOpenChange, title, side = "right", origin, besid
                 // unless what closed the sheet already moved the focus on (Merle's panel)
                 const at = document.activeElement;
                 if (at && at !== document.body && !(e.currentTarget as HTMLElement).contains(at)) return;
-                if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+                // opened from something already gone (the search): the page's title, so Tab goes on from the page
+                const title = document.querySelector<HTMLElement>("#content h1");
+                if (opener.current instanceof HTMLElement && opener.current !== document.body && opener.current.isConnected) opener.current.focus();
+                else if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
               }}>
               <m.div
                 className={cn("fixed z-50 flex flex-col bg-page text-ink border-ink",

@@ -86,6 +86,7 @@ class TestOutages(unittest.TestCase):
         self.assertEqual((out["items"][0]["impact"]["cut"], out["items"][0]["impact"]["n_cut"]), (["x", "y"], 2))
         self.assertNotIn("cut", out["items"][2]["impact"])            # nobody can say who a past outage cut off
         self.assertEqual(out["counts"], {"open": 2, "open_followed": 2, "closed_7d": 2, "started_24h": 2, "ended_24h": 0, "listed": 4})
+        self.assertEqual(out["areas_closed"], {out["items"][2]["area"]: 2})
         self.assertTrue(all(x["impact"]["relays_24h_before"] is None for x in out["items"]))      # those hours were not collected
 
     def test_closed_outages_of_a_repeater_heard_too_rarely_are_left_out(self):

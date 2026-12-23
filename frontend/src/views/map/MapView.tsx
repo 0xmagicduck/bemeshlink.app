@@ -63,7 +63,7 @@ function Weak({ report }: { report: Report }) {
     <>
       <section aria-labelledby="map-title">
         <h2 id="map-title" className={H2}>{tr("Held by one repeater")}</h2>
-        <p className={SUB}>{tr("They work, but others reach the network only through them. Pick one to see on the map who would be cut off.")}</p>
+        <p className={SUB}>{tr("Others reach the network only through them. Pick one to see on the map who would be cut off.")}</p>
         {impact.length ? (
           <List label={tr("Held by one repeater")} className="mt-3">
             {impact.map(([pk, cut]) => (

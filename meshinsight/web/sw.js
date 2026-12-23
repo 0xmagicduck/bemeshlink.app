@@ -1,8 +1,8 @@
 /* Each installation has its own cache, including on hosted project subpaths. */
 const root = new URL(self.registration.scope);
 const prefix = `brumesh:${root.pathname}:`;
-const cacheName = prefix + "v12";
-// the pages (~1.5 MB each) are not precached: the fetch handler keeps the one actually opened
+const cacheName = prefix + "v13";
+// the pages (~0.5 MB each) are not precached: the fetch handler keeps the one actually opened
 const shell = ["manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
 const data = ["dashboard.v2.json", "dashboard.json", "report.json", "history.json", "packets.json"];
 const asset = (path) => new URL(path, root).href;
@@ -31,7 +31,13 @@ self.addEventListener("activate", (event) => {
       if (!page) continue;
       try {
         const response = await fetch(url.href, { cache: "force-cache" });
-        if (response.ok) await cache.put(asset(page), response);
+        if (!response.ok) continue;
+        const html = await response.clone().text();
+        await cache.put(asset(page), response);
+        for (const [, path] of html.matchAll(/ src="(vendor\/[^"]+)"/g)) {
+          const script = await fetch(asset(path), { cache: "force-cache" });
+          if (script.ok) await cache.put(asset(path), script);
+        }
       } catch { /* offline, or the storage is full: the next visit keeps it */ }
     }
   })());
@@ -49,8 +55,11 @@ self.addEventListener("fetch", (event) => {
   // the copy is stored beside the answer: the reader gets the first bytes at once, and a full storage costs nothing
   event.waitUntil(network.then(async (response) => {
     if (!response.ok) return;
-    const copy = response.clone();
-    await (await caches.open(cacheName)).put(key, copy);
+    const copy = response.clone(), cache = await caches.open(cacheName);
+    await cache.put(key, copy);
+    // a file named by its content (render.py: _vendor) takes the place of the one before it
+    const stem = /^vendor\/.+-1\.(?=[0-9a-f]{12}\.js$)/.exec(path)?.[0];
+    if (stem) for (const { url } of await cache.keys()) if (url !== key && url.startsWith(asset(stem))) await cache.delete(url);
   }).catch(() => {}));
   event.respondWith((async () => {
     try {

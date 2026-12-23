@@ -47,7 +47,7 @@ test("/ opens it too; a key prefix finds the repeater, a click opens it", async 
 test("an empty search lists the views; a neighbour says it is outside the region; nothing found says so", async () => {
   open();
   await userEvent.click(screen.getByRole("button", { name: "Search a repeater or a view" }));
-  expect(options()).toContain("RepeatersView");
+  expect(options()).toContain("Repeaters");
   const box = screen.getByRole("combobox", { name: "Search" });
   await userEvent.type(box, "de-nw");
   expect(options()[0]).toBe("DE-NW-BO-CenterUp · 010bb100 · outside the region");

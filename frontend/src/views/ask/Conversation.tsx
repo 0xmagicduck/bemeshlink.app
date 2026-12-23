@@ -45,19 +45,19 @@ export const spoken = (t?: Turn) => !t ? "" : running(t) ? doing(t.tools.at(-1))
 
 // what to ask first here and now; `here` needs what is on screen, the others stay without it and share one kept answer
 type Suggestion = { text: string; here?: boolean };
-function suggestions(view: ViewId, context: Context | null): Suggestion[] {
+function suggestions(view: ViewId, context: Context | null, expert: boolean): Suggestion[] {
   const down = REPORT.summary?.problems?.some((p) => p.severity === "critical" && p.nodes?.some((pk) => /down/.test(statusAt(pk) || "")));
   const outages = { text: tr("Which important repeaters are down?") }, changed = { text: tr("What changed since yesterday?") },
-    site = { text: tr("Where would a new repeater help most?") }, score = { text: tr("Why is the score not higher?") }, radio = { text: tr("Which radio settings do I need to join?") };
+    site = { text: tr("Where would a new repeater help most?") }, stuck = { text: tr("Where does the network get stuck?") }, score = { text: tr("Why is the score not higher?") }, radio = { text: tr("Which radio settings do I need to join?") };
   const now = down ? outages : { text: tr("Is the network working well right now?") };
   const join = [radio, { text: tr("Nobody hears my node: what can I check?") }], cover = [{ text: tr("How is the coverage computed?") }, site];
   const own: Partial<Record<ViewId, Suggestion[]>> = {
-    incidents: [{ text: tr("What happened last night?") }, outages, { text: tr("Where does the network get stuck?") }],
+    incidents: [{ text: tr("What happened last night?") }, outages, stuck],
     regions: context?.area ? [{ text: tr("How is this area doing?"), here: true }, { text: tr("Do its messages reach the other provinces?"), here: true }, site] : [site], map: cover, planner: cover,
     join, heard: [...join].reverse(), observers: [{ text: tr("How do I become an observer?") }], wardrive: [{ text: tr("How do I take part in wardriving?") }],
   };
   const all = [...(context?.relay ? [{ text: tr("How is this repeater doing?"), here: true }, { text: tr("Who depends on this repeater?"), here: true }] : own[view] || []),
-    now, changed, score, site, radio];
+    now, changed, expert ? score : stuck, site, radio];
   return all.filter((s, i) => all.findIndex((o) => o.text === s.text) === i);
 }
 
@@ -168,7 +168,7 @@ function Answer({ turn, last, panel, focus }: { turn: Turn; last: boolean; panel
 
 export function Conversation({ panel }: { panel: boolean }) {
   useReport();      // the suggestions follow the state of the network
-  const { view } = useRoute();
+  const { view, mode } = useRoute();
   const turns = useTurns(), draft = useDraft(), context = useContextNow(), pinned = !!usePanel().pinned;
   const field = useRef<HTMLTextAreaElement>(null), list = useRef<HTMLDivElement>(null);
   const last = turns.at(-1), busy = running(last), started = turns.length > 0;
@@ -191,7 +191,7 @@ export function Conversation({ panel }: { panel: boolean }) {
             {panel && <p className="mb-5 flex items-start gap-3"><MerleMark size={40} />
               <span className="min-w-0 self-center text-base leading-snug">{tr`Hello, I am ${assistant()}, the AI that keeps an eye on the network. What would you like to know?`}</span></p>}
             <ul aria-label={tr("For example")} className={panel ? "border-t border-ink" : "-mt-6"}>
-              {suggestions(view, context).slice(0, panel ? 3 : 5).map((s) => (
+              {suggestions(view, context, mode === "expert").slice(0, panel ? 3 : 5).map((s) => (
                 <li key={s.text} className="border-b border-grid">
                   <button type="button" onClick={() => submit(s.text, s.here ? context : null)} className={cn("min-h-11 w-full rounded py-2.5 text-left hover:bg-surface-2/60", panel ? "text-sm" : "text-base")}>{s.text}</button>
                 </li>

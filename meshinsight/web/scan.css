@@ -1,6 +1,7 @@
 /* Street scan pilot, on top of page.css. */
-.sc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 18px; }
-.sc-badge { font: 680 .72rem/1.5 var(--mono); border: 1px solid var(--ring); color: var(--warning-ink); border-radius: var(--radius); padding: 2px 6px; }
+.sc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#scan-app:has(#sc-consent[hidden]) > .pg-lead { display: none; }      /* the walk has started */
+.sc-badge { font: 680 .86rem/1.5 var(--mono); border: 1px solid var(--ring); color: var(--warning-ink); border-radius: var(--radius); padding: 2px 6px; }
 .sc-guidance { margin-top: 20px; border-top: 1px solid var(--ring); }
 .sc-guidance ul { padding: 0 0 12px 19px; margin: 0; color: var(--ink-2); }
 .sc-guidance li + li { margin-top: 5px; }
@@ -16,9 +17,9 @@
 .sc-stats > div { padding: 9px 3px; }
 .sc-stats > div + div { border-left: 1px solid var(--ring); }
 .sc-num { display: block; font: 700 clamp(1.05rem, 3.8vw, 1.45rem)/1.4 var(--mono); color: var(--ink); }
-.sc-lbl { display: block; font-size: .73rem; color: var(--ink-2); }
+.sc-lbl { display: block; font-size: .86rem; color: var(--ink-2); }
 .sc-status { min-height: 1.4em; color: var(--ink-2); }
-.sc-states { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; text-align: center; font-size: .8rem; }
+.sc-states { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; text-align: center; font-size: .86rem; }
 .sc-states li { border-top: 4px solid var(--ring); padding-top: 6px; color: var(--ink-2); overflow-wrap: anywhere; }
 .sc-states li.on { border-color: var(--accent); color: var(--ink); font-weight: 660; }
 .sc-states li.bad { border-color: var(--warning); color: var(--ink); font-weight: 660; }

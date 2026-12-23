@@ -66,11 +66,14 @@
   #root { min-height: 100dvh; }
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   /* widths of the one variable family: the place name, titles, reading */
-  .type-place { font-stretch: 125%; font-weight: 800; letter-spacing: -0.01em; }
+  .type-place { font-family: "Chirp Titles", var(--sans); font-stretch: 125%; font-weight: 800; letter-spacing: -0.01em; }
   .type-title { font-stretch: 112%; font-weight: 700; }
   .type-key { font-family: var(--key); }
   /* the first paint render.py writes, replaced by the app on mount */
-  .first-paint { padding: 24px 16px; max-width: 40rem; }
+  /* where the app will draw the same text: under the band, the headline beside its mark, in the panel on a desk */
+  .first-paint { border-top: 3.5rem solid var(--color-slab, #000); padding: 20px; }
+  .first-paint h1 { display: flex; padding-left: 34px; text-wrap: balance; }
+  @media (min-width: 1024px) { .first-paint { padding: 37px calc(100% - 619px) 20px 277px; } }
   .first-paint h2 { margin: 0 0 4px; font-size: 1rem; font-weight: 700; }
   .first-paint h2:has(+ .first-paint-findings:empty) { display: none; }
   .first-paint-wait { margin: 0 0 16px; color: var(--ink-2); font-size: 0.875rem; }
@@ -83,6 +86,15 @@
   .first-paint-figures { display: flex; gap: 24px; margin: 0; }
   .first-paint-figures dd { margin: 0; white-space: nowrap; font-size: 1.75rem; font-stretch: 112%; font-weight: 700; }
   .first-paint-figures dt { font-size: 0.75rem; color: var(--ink-2); }
+}
+
+/* the focused element never hides under the phone's bottom bar */
+@media (max-width: 1023px) { html { scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom)); } }
+
+/* Windows contrast themes drop every background: a choice in use takes the system's highlight, and colours that are data stay */
+@media (forced-colors: active) {
+  [aria-current="page"], [data-state="on"], [aria-pressed="true"] { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
+  i, svg, [role="gridcell"] { forced-color-adjust: none; }   /* the marks are <i>: bars, keys, swatches */
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -122,7 +134,7 @@
   /* MapLibre sets .maplibregl-map relative: the stage keeps its map filling it */
   .atlas-stage > .atlas-map { position: absolute; inset: 0; }
   .atlas-credit { position: absolute; background: color-mix(in srgb, var(--paper) 85%, transparent); right: 8px; bottom: calc(var(--atlas-foot, 0px) + var(--atlas-key, 0px) + 6px); z-index: 2; font-size: 0.6875rem; color: var(--ink-2); }
-  @media (min-width: 1024px) { .atlas-credit { right: calc(8px + var(--bubble, 0px)); } }      /* --bubble: views/merle/Bubble.tsx */
+  @media (min-width: 1024px) { .atlas-credit { right: calc(8px + var(--bubble, 0px)); max-width: calc(100% - var(--atlas-side, 0px) - var(--bubble, 0px) - 9rem); text-align: right; } }      /* --bubble: views/merle/Bubble.tsx */
   .atlas-credit a { color: inherit; }
   .engine-tip { position: absolute; top: 0; left: 0; z-index: 20; max-width: min(320px, calc(100vw - 16px)); padding: 6px 9px;
     pointer-events: none; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); font-size: 0.75rem; }
@@ -134,6 +146,7 @@
   .choro-label { display: grid; justify-items: center; padding: 1px 6px; border-radius: 4px; background: var(--paper); color: var(--ink); font-size: 0.75rem;
     line-height: 1.25; white-space: nowrap; pointer-events: none; }
   .choro-label span { max-width: 5.5rem; white-space: normal; text-align: center; }
+  :not([data-close]) > .atlas-map .choro-label span { display: none; }   /* from afar the names would cover the colours */
   @media (max-width: 639px) { .choro-label { padding: 0 3px; } .choro-label b { font-size: 0.75rem !important; } }
   .choro-label b { font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
   .atlas-aim { position: absolute; z-index: 3; margin: 0; pointer-events: none; }

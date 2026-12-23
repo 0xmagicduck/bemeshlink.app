@@ -11,13 +11,13 @@ export type Bin = { lo: number; hi: number; n: number; predicted: number; observ
 export function Calibration({ model, corrected }: { model?: Bin[]; corrected?: Bin[] }) {
   const [box, W] = useWidth();
   const [tip, bind] = useTip();
-  const { H, m, iw, ih } = frame(W, 260, { l: 44, r: 16, t: 10, b: 30 });
+  const { H, m, iw, ih } = frame(W, 260, { l: 44, r: 16, t: 22, b: 30 });
   const sz = Math.min(iw, ih);
   const X = lin(0, 1, m.l, m.l + sz), Y = lin(0, 1, m.t + ih, m.t + ih - sz);
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   const series = [
     { name: tr("Model as assumed"), bins: model || [], color: "var(--ink-2)" },
-    { name: tr("Corrected"), bins: corrected || [], color: "var(--s1)" },
+    { name: tr("Corrected"), bins: corrected || [], color: "var(--s3)" },
   ].filter((s) => s.bins.length);
   const rows = series.flatMap((s) => s.bins.map((b) => [`${s.name} · ${pct(b.lo)}–${pct(b.hi)}`, pct(b.predicted, 1), pct(b.observed, 1), compact(b.n)]));
 
@@ -32,7 +32,7 @@ export function Calibration({ model, corrected }: { model?: Bin[]; corrected?: B
         <text x={X(t)} y={H - 10} textAnchor="middle">{pct(t)}</text>
       </g>)}
       <line x1={X(0)} y1={Y(0)} x2={X(1)} y2={Y(1)} stroke="var(--ink-2)" strokeDasharray="4 3" />
-      <text x={X(0) + 4} y={Y(1) + 10}>{tr("Answered")}</text>
+      <text x={0} y={m.t - 10}>{tr("Answered")}</text>
       <text x={X(1)} y={Y(0) - 7} textAnchor="end">{tr("Predicted")}</text>
       {series.map((s) => {
         const max = Math.max(...s.bins.map((b) => b.n), 1);

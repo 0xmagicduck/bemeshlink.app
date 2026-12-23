@@ -70,12 +70,18 @@ function flashMd5(bytes) {
         : T("The version could not be read. Check your connection, then reload the page.");
       return;
     }
-    const date = Date.parse(m.date);
+    const date = Date.parse(m.date), lang = document.documentElement.lang;
     $("fl-release").textContent = `BeMeshLink ${m.version}` + (isNaN(date) ? "" :
-      ` · ${T("published")} ${new Date(date).toLocaleDateString(document.documentElement.lang, { dateStyle: "long" })}`);
-    if (m.notes) {
-      $("fl-notes").textContent = m.notes;
-      $("fl-notes").hidden = false;
+      ` · ${T("published")} ${new Date(date).toLocaleDateString(lang === "en" ? "en-GB" : lang + "-BE", { dateStyle: "long" })}`);
+    const own = m.notes_i18n?.[lang], notes = own || m.notes;     // notes: French, as the release script writes them
+    if (notes) {
+      $("fl-notes").textContent = notes;
+      $("fl-news").hidden = false;
+      if (!own && lang !== "fr") {
+        $("fl-notes").lang = "fr";
+        $("fl-news").open = false;
+        $("fl-news").firstElementChild.textContent = T("What is new (in French)");
+      }
     }
     if (!m.factory || !m.factory_size || !/^[0-9a-f]{64}$/.test(m.factory_sha256 || "")) {
       state(T("This version has no installation image: install it from a computer with PlatformIO, or wait for the next release."), "error");

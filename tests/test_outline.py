@@ -50,11 +50,11 @@ class InsideShareTest(unittest.TestCase):
 class AreasTest(unittest.TestCase):
     def test_repeaters_counted_by_region(self):
         nodes = [
-            {"lat": 50.85, "lon": 4.35, "status": "up"},          # Brussels
-            {"lat": 51.05, "lon": 3.72, "status": "up"},          # Ghent
-            {"lat": 51.22, "lon": 4.40, "status": "down"},        # Antwerp
-            {"lat": 50.47, "lon": 4.87, "status": "up"},          # Namur
-            {"lat": 0.0, "lon": 0.0, "status": "up"},             # not located
+            {"area": "be-bru", "status": "up"},          # Brussels
+            {"area": "be-vov", "status": "up"},          # Ghent
+            {"area": "be-van", "status": "down"},        # Antwerp
+            {"area": "be-wna", "status": "up"},          # Namur
+            {"area": None, "status": "up"},                 # not located
         ]
         got = {a["code"]: (a["up"], a["in_service"], a["down"]) for a in summary._areas("be", nodes)}
         self.assertEqual(got, {"be-bru": (1, 1, 0), "be-vlg": (1, 2, 1), "be-wal": (1, 1, 0)})

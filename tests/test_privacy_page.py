@@ -16,7 +16,7 @@ from unittest import mock
 from tests import nokey
 from meshinsight.api import Snapshot, serve
 from meshinsight.config import DEFAULT_CONFIG, load_config
-from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, legal_footer, privacy_values, render_api, render_community,
+from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, privacy_values, render_api, render_community,
                                 render_feedback, render_flash, render_privacy, render_scan)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,7 +74,7 @@ class TestPrivacyPage(unittest.TestCase):
         self.assertIn("BE 0123.456.789", out)
         default = render_privacy("fr", DEFAULT_CONFIG)
         self.assertIn("Réceptions et paquets bruts : 7 jours", default)
-        self.assertIn("vérification de sa signature et l'heure de l'horloge) : 60 jours", default)
+        self.assertIn("vérification de sa signature et l’heure de l’horloge) : 60 jours", default)
         cfg.update(retention_days=0, street_scan={"retention_days": 0, "results_retention_days": 0})
         zero = privacy_values("en", cfg)   # 0 deletes at once (prune, scanwork); only results keep 0 = never purged
         self.assertEqual((zero["retention_observations"], zero["scan_originals"]), ("0 days", "0 days"))
@@ -117,9 +117,16 @@ class TestPrivacyPage(unittest.TestCase):
         with mock.patch.dict("os.environ", nokey.ADMIN):
             self.assertIn("12 days", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
 
+    def test_the_address_is_left_readable(self):          # Cloudflare rewrites one outside these comments
+        cfg = {**DEFAULT_CONFIG, "legal": {"email": "privacy@example.org"}}
+        for lang in PRIVACY_PAGES:
+            page = render_privacy(lang, cfg)
+            self.assertEqual(page.count("mailto:"), page.count('<!--email_off--><a href="mailto:'), lang)
+            self.assertEqual(page.count("mailto:"), page.count("</a><!--/email_off-->"), lang)
+
     def test_every_public_page_links_to_it(self):
         for page in (render_flash("fr"), render_api("fr"), render_feedback("fr"), render_scan("fr")):
-            self.assertIn(legal_footer("fr"), page)
+            self.assertIn('<a href="privacy.html#legal">Mentions légales</a>', page)
         for page in (render_flash("en"), render_api("en"), render_feedback("en"), render_scan("en")):
             self.assertIn('<a href="privacy.en.html#legal">Legal notice</a>', page)
         for lang, page in PRIVACY_PAGES.items():

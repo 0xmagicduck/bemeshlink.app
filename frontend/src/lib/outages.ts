@@ -2,7 +2,7 @@
 // and the words for a cause and for what to check (the same ones as meshinsight/pages.py).
 import { fmt, pct } from "./format";
 import { language, locale, tr } from "./i18n";
-import { nodeOf, type ActionCode, type AreaHeat, type Incident, type Report, type Status } from "./report";
+import { nodeOf, type ActionCode, type Incident, type Report, type Status } from "./report";
 import { areaName, byImportance, inArea, isFollowed, outOf, type Repeater } from "./relays";
 
 /** The provinces and Brussels: the areas no other one belongs to. */
@@ -11,15 +11,10 @@ export function provinces(report: Report) {
   const parents = new Set(Object.values(areas).map((a) => a.parent));
   return Object.keys(areas).filter((code) => code.includes("-") && !parents.has(code));
 }
-/** Relays of a province over its last three whole hours against the same hours before; null when that says nothing. */
-export function trafficOf(report: Report, code: string) {
-  const h = (report.traffic as { heat?: Record<string, AreaHeat> } | undefined)?.heat?.[code];
-  if (!h || h.few) return null;
-  const last = h.relays.map((v, i) => [v, h.usual[i], h.seen[i]] as const).filter(([v]) => v !== null).slice(-3);
-  const usual = last.reduce((s, [, u]) => s + (u ?? 0), 0);
-  if (last.length < 3 || usual < 30 || last.some(([, u, seen]) => u === null || seen < 0.5)) return null;
-  return last.reduce((s, [v]) => s + v!, 0) / usual;
-}
+/** Relays of a province over the last whole hours against the same hours of past days (analysis.py: area_traffic);
+ *  null when that says nothing. */
+export const trafficOf = (report: Report, code: string) =>
+  (report.traffic as { areas?: Record<string, { ratio: number | null }> } | undefined)?.areas?.[code]?.ratio ?? null;
 
 export function causeText({ code, evidence: e = {} }: Incident["cause"]) {
   const n = Number(e.n), of = Number(e.of), days = Number(e.days);

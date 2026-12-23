@@ -30,8 +30,19 @@ afterEach(() => { vi.unstubAllGlobals(); fail = hold = false; queued = null; set
 test("the map's canvas is named in the page language", async () => {
   setLanguage("fr", { "Network map": "Carte du réseau" });
   const atlas = make();
+  atlas.show({ view: "home", mode: "simple", params: {} });
   await atlas.ready;
   expect((last.options.locale as Record<string, string>)["Map.Title"]).toBe("Carte du réseau");
+  atlas.destroy();
+});
+
+test("a view without a map builds none", async () => {
+  const before = last, atlas = make();
+  await flush();
+  expect(last).toBe(before);
+  atlas.show({ view: "home", mode: "simple", params: {} });
+  await atlas.ready;
+  expect(last).not.toBe(before);
   atlas.destroy();
 });
 
@@ -40,6 +51,7 @@ test("a map that cannot be built once the library is in says so", async () => {
   const onError = vi.fn();
   const quiet = vi.spyOn(console, "warn").mockImplementation(() => {});
   const atlas = make({ onError });
+  atlas.show({ view: "home", mode: "simple", params: {} });
   await atlas.ready;
   expect(onError).toHaveBeenCalled();
   quiet.mockRestore();
@@ -49,6 +61,7 @@ test("a map that cannot be built once the library is in says so", async () => {
 test("destroyed while its style loads, the atlas adds nothing and stops repainting", async () => {
   hold = true;
   const atlas = make();
+  atlas.show({ view: "home", mode: "simple", params: {} });
   await flush();
   const map = last;
   atlas.show({ view: "home", mode: "simple", params: {} });
@@ -64,6 +77,7 @@ const rippled = () => (last.addLayer as ReturnType<typeof vi.fn>).mock.calls.fil
 
 test("overlapping redraws add the ripples once, for the latest style", async () => {
   const atlas = make();
+  atlas.show({ view: "home", mode: "simple", params: {} });
   await atlas.ready;
   (last.addLayer as ReturnType<typeof vi.fn>).mockClear();
   await Promise.all([atlas.setTheme(), atlas.refresh(simpleReport()), atlas.setTheme()]);
@@ -74,6 +88,7 @@ test("overlapping redraws add the ripples once, for the latest style", async () 
 test("a theme change while the first style loads leaves the ripples to the restyle", async () => {
   queued = [];
   const atlas = make();
+  atlas.show({ view: "home", mode: "simple", params: {} });
   await flush();
   const restyled = atlas.setTheme();
   await flush();
@@ -99,6 +114,7 @@ test("replaying an hour redraws the repeaters as they were, and highlight rings 
   const base = simpleReport(), report = { ...base, nodes: base.nodes.slice(0, 3).map((n, i) => ({ ...n, region: true, lat: 50.5 + i / 10, lon: 4.5 })) };
   const onAt = vi.fn();
   const atlas = make({ report, onAt });
+  atlas.show({ view: "home", mode: "simple", params: {} });
   await atlas.ready;
   (last as unknown as { getSource: unknown }).getSource = (id: string) => ({ setData: (d: never) => { sent[id] = d; } });
   const [a, b] = report.nodes;
@@ -136,6 +152,7 @@ test("a repeater glides to the middle of the gap between a panel and its sheet",
   });
   document.body.innerHTML = '<div id="panel" data-atlas-cover></div><div id="sheet" data-atlas-cover></div>';
   const atlas = make();
+  atlas.show({ view: "home", mode: "simple", params: {} });
   await atlas.ready;
   atlas.center(50.8, 4.3, 10);
   const { offset } = (last.easeTo as ReturnType<typeof vi.fn>).mock.lastCall![0];

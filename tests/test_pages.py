@@ -82,6 +82,32 @@ class TestPages(PagesCase):
             self.assertNotIn("En panne", page)
         self.assertIn("Entendu trop rarement pour mesurer ses pannes.", self.get("/relais/" + D))
 
+    def test_what_is_not_measured_is_not_told(self):
+        page = self.get("/relais/" + A)
+        self.assertIn("Dernières pannes", page)
+        self.assertIn("</i>Pas de mesure</li>", page)                    # a gap in the week, a grey block in the month
+        self.assertIn("</i>Pas assez de mesures</li>", page)
+        rep = report()
+        rep["nodes"][0].update(measurable=False, outage_start=None)
+        self.write(rep)
+        page = self.get("/relais/" + A)
+        self.assertNotIn("Dernières pannes", page)
+        self.assertNotIn("Disponible 95", page)
+        self.assertEqual(page.count("Entendu trop rarement pour mesurer ses pannes."), 1)
+
+    def test_the_important_ones_come_first_and_are_named_so(self):
+        rep = report()
+        rep["summary"]["problems"] = [{"kind": "repeaters_down", "nodes": [C]}]
+        rep["nodes"] += [node(f"{k:02x}" * 32, f"Autre {k}", status="down", silent_since=NOW - k, outage_start=NOW - k) for k in range(1, 13)]
+        self.write(rep)
+        page = self.get("/statut")
+        important, others = page.split("<h3>Répéteurs importants</h3>")[1].split("<h3>Autres pannes</h3>")
+        self.assertEqual((important.count("<li>"), "Clé" in important), (1, True))
+        others = others.split("</section>")[0]
+        self.assertEqual(others.count("<li>"), 9)
+        self.assertNotIn("Clé", others)
+        self.assertIn("Et 5 de plus", others)                            # 15 out, 10 listed
+
     def test_a_repeater_in_three_languages(self):
         for path, lang, words, other in (("/relais/", "fr", "En panne", "/repeater/"), ("/repeater/", "nl", "Uitgevallen", "/relay/"), ("/relay/", "en", "Down", "/relais/")):
             page = self.get(path + A)
@@ -98,7 +124,7 @@ class TestPages(PagesCase):
             self.assertIn(f"#node={A}", page)
             self.assertEqual(page.count("<rect class="), 30)
             self.assertEqual(page.count("<svg viewBox=\"0 0 24 20\""), 7)          # a row a day
-        self.assertIn("Sans lui, un répéteur n&#x27;a plus de chemin", self.get("/relais/" + A))
+        self.assertIn("Sans lui, un répéteur n’a plus de chemin", self.get("/relais/" + A))
         self.assertNotIn("%", self.get("/relais/" + B).split('class="pg-figures"')[1].split("</dl>")[0])       # no history: a dash, not 0 %
 
     def test_a_short_key_opens_one_repeater_or_none(self):
@@ -134,8 +160,8 @@ class TestPages(PagesCase):
         page = self.get("/statut")
         figures = re.findall(r"<dt>.*?([^>]+)</dt><dd>([^<]+)</dd>", page)
         self.assertEqual([value for _label, value in figures], ["2 / 7", "3", "2", "71 / 100", "43 / 100"])
-        rows = re.findall(r'is-number">(\d+) / (\d+)</td><td class="is-number">(?:<b>)?(\d+)', page)
-        self.assertEqual([sum(int(row[k]) for row in rows) for k in range(3)], [2, 7, 3])      # those without a position have their row
+        rows = re.findall(r'is-number">(\d+) / (\d+)</td><td class="is-number">(?:<b>)?(\d+)(?:</b>)?</td><td class="is-number">(\d+)', page)
+        self.assertEqual([sum(int(row[k]) for row in rows) for k in range(4)], [2, 7, 3, 2])      # those without a position have their row
         self.assertIn("Sans position en Belgique", page)
         self.assertIn("5 autres sont entendus trop rarement", page)
         self.assertEqual(page.count('class="rl-pin'), 2)              # what is out or uncertain, and located

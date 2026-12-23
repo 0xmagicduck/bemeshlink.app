@@ -17,6 +17,7 @@ import { CLOCK_ORDER, ClockCell, fmtOffset } from "@/design/ClockCell";
 import type { Clock } from "@/lib/report";
 import { PrefixOverview } from "@/views/prefixes/Prefixes";
 import { Parts, usePart } from "@/design/Parts";
+import { Words } from "@/views/radio/charts";
 
 type Reliability = { confidence: number; accuracy: number; n: number };
 type Check = { ok: boolean; packets: number; hops: number; ambiguous_share: number; accuracy_map: number; accuracy_legacy: number;
@@ -43,6 +44,7 @@ function Check({ q }: { q?: QualityData }) {
   const R = V.reliability.filter((b) => b.n >= 5);
   return (
     <>
+      <Words ids={["hop", "path_hash", "ece"]} />
       <p className={cap}>{tr`${fmt(V.packets, 0)} packets whose ${fmt(V.hops, 0)} hops are known for sure (2- or 3-byte hashes, one candidate each) are cut back to 1 byte and resolved again, without their own share of the link memory. ${pct(V.ambiguous_share)} of those hops then match several repeaters.`}</p>
       <dl className="my-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
         {([[tr("Right repeater, joint path"), pct(V.accuracy_map, 1)], [tr("Version 1 prior, no memory"), pct(V.accuracy_legacy, 1)],
@@ -65,6 +67,10 @@ function PriorChart({ M }: { M?: Resolver }) {
       <p className={cap}>{P.source === "learned"
         ? tr`Learned from ${fmt(M.learned_from.linked_pairs, 0)} links between ${fmt(M.learned_from.active_located, 0)} located nodes, seen on unambiguous hops only. A node without a position counts as ${pct(P.kbar / P.values[0], 1)} of a next-door neighbour (it was ${pct(L.kbar / L.values[0], 0)} in version 1). Relays absent from the directory: ${pct(M.p_unk, 1)}. Room servers relay ${pct(M.role_w["3"] ?? 1, 0)} as often as repeaters.`
         : tr("Too few unambiguous links in this window: the version 1 prior is used.")}</p>
+      <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
+        <li><i aria-hidden className="mr-1.5 inline-block w-3 border-t-2 border-data align-middle" />{tr("Learned, relative to 0 km")}</li>
+        <li><i aria-hidden className="mr-1.5 inline-block w-3 border-t-2 border-dashed border-ink-2 align-middle" />{tr("Version 1")}</li>
+      </ul>
       <LineChart x={mids.map((_, i) => i)} height={200} yMin={0} yMaxFixed={1} fmtY={(v) => pct(v)}
         fmtX={(i) => `${fmt(mids[Math.round(i)], mids[Math.round(i)] < 1 ? 2 : 0)} km`}
         series={[{ name: tr("Learned, relative to 0 km"), values: norm(P.values), color: "var(--data)" }]}
@@ -174,8 +180,8 @@ export function Quality({ report = REPORT }: { report?: Report }) {
           <Section title={tr("Link plausibility by distance")}><PriorChart M={(report.models as { resolver?: Resolver } | undefined)?.resolver} /></Section>
           <Section title={tr("Hop ambiguity by hash size")}>
             <p className={cap}>{tr("Share of transmissions whose hash matches several relay-capable nodes.")}{q?.share_single_candidate != null && " " + tr`All sizes together, ${pct(q.share_single_candidate)} of hops have a single candidate.`}</p>
-            {q ? <BarsH items={Object.keys(cnt).filter((k) => k !== "4").map((k) => ({ label: tr`${k}-byte hops`, value: (amb[k] || 0) * 100, tip: <TipRow k={tr("Transmissions")} v={compact(cnt[k])} /> }))}
-              fmt={(v) => fmt(v, 1) + "%"} unit={tr("Ambiguous (several candidates)")} /> : <Missing />}
+            {q ? <BarsH items={Object.keys(cnt).filter((k) => k !== "4").map((k) => ({ label: tr`${k}-byte hops`, value: amb[k] || 0, tip: <TipRow k={tr("Transmissions")} v={compact(cnt[k])} /> }))}
+              fmt={(v) => pct(v, 1)} unit={tr("Ambiguous (several candidates)")} /> : <Missing />}
           </Section>
           </div>
         </div>

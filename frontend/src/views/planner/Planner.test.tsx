@@ -31,8 +31,8 @@ afterEach(() => history.replaceState(null, "", "#"));
 test("the key figures, the plan and the first step read as the legacy planner on the production report", () => {
   const e = show();
   expect(figure("Residents within handheld reach")).toHaveTextContent("16%");
-  expect(figure("Residents within handheld reach")).toHaveTextContent("expected 2,287,770 of 11,672,296");
-  expect(figure("Hanging on one repeater")).toHaveTextContent("71 / 536");
+  expect(figure("Residents within handheld reach")).toHaveTextContent("about 2.3M residents expected");
+  expect(figure("Hanging on one repeater")).toHaveTextContent("71 / 476");
   expect(figure("Outside the main mesh")).toHaveTextContent("60");
   expect(figure("A single neighbour")).toHaveTextContent("115");
   expect(side()).toHaveTextContent("Step 1 of the plan");

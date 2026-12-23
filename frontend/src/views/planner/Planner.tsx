@@ -3,19 +3,20 @@
 // there with planSite (lib/logic/models.js), the same evaluation, checked against Python by
 // tests/test_planner.py.
 import { useEffect, useMemo, useState } from "react";
-import { REPORT } from "@/lib/page";
+import { REPORT, usePart } from "@/lib/page";
 import { tr } from "@/lib/i18n";
-import { compass, fmt, fmtS, pct } from "@/lib/format";
+import { compact, compass, fmt, fmtS, pct, unit } from "@/lib/format";
 import { nameOf, placeName, type Report } from "@/lib/report";
 import { elevation, planContext, planSite } from "@/lib/logic/models.js";
 import { regionEdge } from "@/lib/engines/minimap";
 import { esc, tipRow } from "@/lib/engines/shared";
 import { useRoute } from "@/app/route";
+import { SectionsNote } from "@/design/SectionsNote";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
 import { DataTable } from "@/design/DataTable";
 import { useMiniMap, type MiniFeature } from "@/design/MiniMap";
 import { Button } from "@/design/ui/button";
-import { Cap } from "@/views/radio/charts";
+import { Cap, Words } from "@/views/radio/charts";
 
 type Near = { name: string; km: number; dir: string } | null;
 type Site = { area?: string; score?: number; lat: number; lon: number; near?: Near; p_connected: number; coverage_people?: number | null; people_50?: number; coverage_km2: number;
@@ -42,8 +43,8 @@ const OBJECTIVE_NAME: Record<Objective, () => string> = {
 const OFFSETS: [string, () => string][] = [["-10", () => tr("Window / street level (−10 dB)")], ["0", () => tr("Average rooftop (0 dB)")],
   ["6", () => tr("High roof, good antenna (+6 dB)")], ["12", () => tr("Tower or hilltop (+12 dB)")]];
 
-const where = (nr?: Near) => (nr ? tr`${fmt(nr.km, 1)} km ${compass(nr.dir)} of ${nr.name}` : "");
-const siteDb = (v?: number | null) => (v === null || v === undefined ? tr("more than +20 dB") : v <= -10 ? tr("−10 dB or less (window, street level)") : `${fmtS(v, 0)} dB`);
+const where = (nr?: Near) => (nr ? tr`${unit(fmt(nr.km, 1), "km")} ${compass(nr.dir)} of ${nr.name}` : "");
+const siteDb = (v?: number | null) => (v === null || v === undefined ? tr("more than +20 dB") : v <= -10 ? tr("−10 dB or less (window, street level)") : unit(fmtS(v, 0), "dB"));
 const listOf = (P: Plan, key: Objective) => key === "greedy" ? P.greedy : key === "province" ? P.provinces || [] : key === "observer" ? P.observer_sites : P.sites[key] || [];
 const titleOf = (key: Objective, i: number) => ({
   province: () => tr`Province site #${i + 1}`,
@@ -59,7 +60,7 @@ const pickOf = (P: Plan, key: Objective, i: number): Chosen | null => {
 const areaName = (report: Report, code: string) => placeName((report.areas?.[code] || { name: code }) as Record<string, unknown>);
 
 function Kv({ k, v }: { k: string; v: React.ReactNode }) {
-  return <div className="flex justify-between gap-4 border-b border-grid py-1"><dt className="text-ink-2">{k}</dt><dd className="shrink-0 tabular-nums">{v}</dd></div>;
+  return <div className="flex justify-between gap-4 border-b border-grid py-1"><dt className="min-w-0 text-ink-2">{k}</dt><dd className="max-w-1/2 shrink-0 text-right tabular-nums">{v}</dd></div>;
 }
 
 function SiteCard({ pick, P, name }: { pick: Chosen; P: Plan; name?: string }) {
@@ -85,12 +86,12 @@ function SiteCard({ pick, P, name }: { pick: Chosen; P: Plan; name?: string }) {
   return (
     <>
       <h3 className="type-title text-base">{pick.title}{name && ` · ${name}`}</h3>
-      <p className="text-xs text-ink-2">{where(s.near)} · {fmt(s.lat, 5)}, {fmt(s.lon, 5)}{height === null ? "" : ` · ${fmt(height, 0)} m`}</p>
+      <p className="text-xs text-ink-2">{where(s.near)} · {fmt(s.lat, 5)}, {fmt(s.lon, 5)}{height === null ? "" : ` · ${unit(fmt(height, 0), "m")}`}</p>
       <dl className="mt-2 text-sm">
         <Kv k={tr("P(joins the main mesh)")} v={pct(s.p_connected)} />
         {s.coverage_people != null && <Kv k={tr("Residents gained (expected)")} v={fmt(s.coverage_people, 0)} />}
         {!pick.rough && s.coverage_people != null && s.people_50! > 0 && <Kv k={tr("Residents brought above 50%")} v={fmt(s.people_50, 0)} />}
-        <Kv k={tr("Handheld coverage gained")} v={`${fmt(s.coverage_km2, 1)} km²`} />
+        <Kv k={tr("Handheld coverage gained")} v={unit(fmt(s.coverage_km2, 1), "km²")} />
         <Kv k={tr("Resilience gain")} v={fmt(s.resilience, 1)} />
         <Kv k={tr("Repeaters taken off a single point of failure")} v={fmt(s.exposed_fixed, 1)} />
         <Kv k={tr("Repeaters joined to the main mesh")} v={fmt(s.joined_main, 1)} />
@@ -197,8 +198,8 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
   const cov = P.coverage, nR = (P as unknown as { region_alive: string[] }).region_alive.length, ppl = P.unit === "people";
   // the fine coverage map inside the border, as on the home page; the planner's coarse grid over the circle otherwise
   const ins = (report.coverage as { inside?: { people_50: number | null; people_expected: number; residents: number } } | undefined)?.inside;
-  const near = ins?.people_50 != null ? { share: ins.people_50, expected: ins.people_expected * ins.residents, total: ins.residents }
-    : { share: cov.people_share_50, expected: cov.people_expected, total: cov.people_total };
+  const near = ins?.people_50 != null ? { share: ins.people_50, expected: ins.people_expected * ins.residents }
+    : { share: cov.people_share_50, expected: cov.people_expected };
   const best = P.provinces?.[0], survey = (report.wardrive as { survey?: { by_province?: Record<string, { measured_squares: number }> } } | undefined)?.survey?.by_province;
   const without = best ? Object.entries(report.areas || {}).filter(([code, a]) => (a as { outline?: unknown }).outline && !P.provinces!.some((x) => x.area === code)).map(([code]) => areaName(report, code)) : [];
   const resilienceCell = (r: Gains) => <>{fmt(r.resilience, 1)} <span className="text-ink-2">({fmt(r.exposed_fixed, 1)} / {fmt(r.joined_main, 1)} / {fmt(r.second_neighbour, 1)})</span></>;
@@ -216,9 +217,9 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
     </>}>
       <Kpis items={[
         ppl ? { label: tr("Residents within handheld reach"), value: pct(near.share),
-          note: tr`live in a cell where a handheld at street level reaches the main mesh with P ≥ 50% · expected ${fmt(near.expected, 0)} of ${fmt(near.total, 0)}` }
+          note: tr`live in a cell where a handheld at street level reaches the main mesh with P ≥ 50% · about ${compact(near.expected)} residents expected` }
           : { label: tr("Handheld coverage"), value: pct(cov.share_50), note: tr`of the region with P(link) ≥ 50% · expected ${fmt(cov.expected_km2, 0)} of ${fmt(cov.area_km2, 0)} km²` },
-        { label: tr("Hanging on one repeater"), value: `${P.base.exposed} / ${nR}`, note: tr("live regional repeaters in the main mesh cut off if a single repeater fails") },
+        { label: tr("Hanging on one repeater"), value: `${P.base.exposed} / ${P.base.in_main}`, note: tr("live regional repeaters in the main mesh cut off if a single repeater fails") },
         { label: tr("Outside the main mesh"), value: `${nR - P.base.in_main - (P.base.unobserved || 0)}`, note: tr("live regional repeaters with no path to the largest component")
           + (P.base.unobserved ? " · " + tr`${P.base.unobserved} more were never heard relaying but are probably in reach` : "") },
         { label: tr("A single neighbour"), value: `${nR - P.base.two_neighbours}`, note: tr("live regional repeaters with fewer than 2 live links") },
@@ -226,6 +227,7 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <Section title={tr("Where a new repeater or observer would help most")}>
           <Cap><b>{tr("Click anywhere on the map")}</b> {tr("to test a repeater there.")}</Cap>
+          <Words ids={["main_mesh", "spof"]} />
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {objectives.map((key) => <Button key={key} size="sm" aria-pressed={objective === key} onClick={() => choose(key)}
               className="aria-pressed:bg-ink aria-pressed:text-page max-sm:h-11">{OBJECTIVE_NAME[key]()}</Button>)}
@@ -308,9 +310,10 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
 }
 
 export function Planner({ report = REPORT }: { report?: Report }) {
-  const P = report.planner as Plan | undefined;
+  const P = report.planner as Plan | undefined, part = usePart("reach");   // the terrain and the coverage cells
   if (!P?.ok) {
     return <ViewPage title={tr("Planner")}><p className="text-sm text-ink-2">{tr`Planner unavailable · ${tr(P?.reason || "radio model unavailable")}`}</p></ViewPage>;
   }
+  if (part !== "ready") return <ViewPage title={tr("Planner")}><SectionsNote part="reach" /></ViewPage>;
   return <PlannerBody report={report} P={P} />;
 }

@@ -31,7 +31,7 @@ test("the radio model's key figures, charts and tables read as the legacy view o
 test("the view opens on how far the repeaters carry, and the receivers have a part of their own", () => {
   const { unmount } = show(modelsReport());
   expect(screen.getByRole("link", { name: "Range" })).toHaveAttribute("aria-current", "page");
-  expect(screen.getByText(/^Half of the regional repeaters have an even chance of a link at/)).toBeInTheDocument();
+  expect(screen.getByText(/^Half of the \d+ repeaters with a measured link have an even chance of another at/)).toBeInTheDocument();
   const range = screen.getByRole("table", { name: "Range of regional repeaters" });
   expect(within(range).getAllByRole("row")[1]).toHaveTextContent("BE-HEP-SaWoFi-RPT01+6.5 ±3.5 dB97.3 km1.8 km1.0 km");
   expect(screen.queryByRole("table", { name: "Receivers" })).toBeNull();
@@ -39,13 +39,14 @@ test("the view opens on how far the repeaters carry, and the receivers have a pa
   show(modelsReport(), "#radio?part=receivers");
   const receivers = screen.getByRole("table", { name: "Receivers" });
   expect(within(receivers).getAllByRole("row")).toHaveLength(11);
-  expect(screen.getByText(/Other radio profiles are reported by Erik 🏡 \| 433 \(433.65,62.5,8,8\)/)).toBeInTheDocument();
+  expect(screen.getByText(/Other radio profiles are reported by Erik 🏡 \| 433 \(433.65 MHz, 62.5 kHz, SF8, CR8\)/)).toBeInTheDocument();
 });
 
 test("the learned layer shows its scores and the directions that differ most", async () => {
   show(modelsReport(), "#radio?part=learned");
   const learned = screen.getByRole("region", { name: "Learned layer" });
-  expect(within(learned).getByText("+0.072 nat")).toBeInTheDocument();
+  expect(within(learned).getByText("+0.072")).toBeInTheDocument();
+  expect(within(within(learned).getByRole("table", { name: "Where the layer is used" })).getByRole("row", { name: /Links between repeaters/ })).toHaveTextContent("yesbeats the physical model");
   expect(within(learned).getByText("17.6 dB")).toBeInTheDocument();
   expect(within(learned).getByText("27 d")).toBeInTheDocument();
   expect(within(learned).getByText(/^23\.6 dB for the physical model/)).toBeInTheDocument();
@@ -87,6 +88,16 @@ test("a receiver with no noise floor shows a dash, as the production report has 
   show(report, "#radio?part=receivers");
   const row = within(screen.getByRole("table", { name: "Receivers" })).getByRole("row", { name: /BE-BRE-ON8AR/ });
   expect(within(row).getAllByRole("cell").slice(3, 6).map((c) => c.textContent)).toEqual(["—", "—", "—"]);
+});
+
+test("a repeater no distance gives even odds has no range, ranks last and pulls the median down", () => {
+  const report = modelsReport();
+  const own = report.nodes.filter((n) => n.region && (n.tx_links as number) > 0 && n.tx_index !== null);
+  own.forEach((n) => { n.handheld50_km = null; });
+  show(report);
+  expect(screen.getByRole("article")).toHaveTextContent(`Half of the ${own.length} repeaters with a measured link`);
+  expect(screen.getByRole("article")).toHaveTextContent("half of them never have an even chance.");
+  expect(within(screen.getByRole("table", { name: "Range of regional repeaters" })).getAllByText("never 50%")).toHaveLength(own.length);
 });
 
 test("a model that says how far it moves from day to day shows that, and warns when it did not settle", () => {

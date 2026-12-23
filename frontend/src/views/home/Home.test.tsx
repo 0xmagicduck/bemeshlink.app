@@ -46,6 +46,13 @@ test("only followed repeaters count as out, and each province with outages leads
   expect(screen.getByRole("link", { name: "East Flanders 1 down" })).toHaveAttribute("href", "#incidents?area=be-vov");
 });
 
+test("the outages by province add up: a repeater without a position has its own entry", () => {
+  const report = fullReport();
+  report.nodes.find((n) => n.pk === "bb22")!.area = null;
+  show(report);
+  expect(screen.getByText("No position in Belgium")).toHaveTextContent("No position in Belgium 1");
+});
+
 test("with no outage the home says so and lists nothing", () => {
   const report = fullReport();
   for (const n of report.nodes) n.outage_start = null;

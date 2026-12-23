@@ -53,9 +53,10 @@ export function WhenWhere({ report }: { report: Report }) {
           rows={heat.map(([code, h]) => {
             const { ratio, reason: why } = t?.areas?.[code] || {};
             const usual = cutWhole(h.usual), seen = cutWhole(h.seen) as number[];
+            const cells = cutWhole(h.relays).map((v, i) => heatCell(v, usual[i], seen[i], h.few || why === "few"));
             return { key: code, name: placeName((report.areas?.[code] || { name: code }) as Record<string, unknown>),
-              note: ratio != null ? tr`${pct(ratio)} of usual over 3 h` : why === "observer" ? tr("an observer is missing") : why === "history" ? tr("no usual level yet") : tr("too little traffic"),
-              cells: cutWhole(h.relays).map((v, i) => heatCell(v, usual[i], seen[i], h.few || why === "few")) };
+              cells,
+              note: cells.every((c) => c.value === null) ? tr("Not observed") : ratio != null ? tr`${pct(ratio)} of usual over 3 h` : why === "observer" ? tr("an observer is missing") : why === "history" ? tr("no usual level yet") : tr("too little traffic") };
           })} />
       </div>
     </Section>

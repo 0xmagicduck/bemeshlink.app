@@ -394,6 +394,36 @@ class TestModelCheck(unittest.TestCase):
         self.assertEqual(snr["hearings"]["resolved"], snr["hearings"]["hearings"])
         self.assertLess(abs(snr["down_bias_db"]), abs(snr["down_raw_db"]))
 
+    def test_the_model_and_its_correction_are_scored_on_the_same_handheld_pings(self):
+        pings = self.pings(-20.0, 300)
+        for s in pings[::3]:
+            s["external_antenna"] = 1
+        out = self.evaluate(pings)
+        sc = out["scores"]
+        n = out["tx"]["n"] - out["tx"]["external_antenna"]
+        self.assertEqual([r["n"] for r in (sc["model"], sc["fitted_in_sample"], sc["cross_validated"]["model"], sc["cross_validated"]["calibrated"])], [n] * 4)
+        self.assertEqual(sc["model"]["observed"], sc["fitted_in_sample"]["observed"])
+        self.assertEqual(sum(b["n"] for b in out["reliability"]["model"]), n)
+
+    def test_the_bias_of_truncated_hearings_never_claims_more_than_it_knows(self):
+        tau, floor = 5.776, lambda n: 1 / math.sqrt(n / 5.776 ** 2 + 1 / 36)
+        b, se = WD._truncated_bias([(5.0 + k % 5, -40.0) for k in range(50)], tau)        # nothing cut off
+        self.assertAlmostEqual(b, 6.8, delta=0.3)
+        self.assertGreaterEqual(se, round(floor(50), 1))
+        b, se = WD._truncated_bias([(30.0, -40.0)] * 60, tau)                              # beyond the former limit of 25
+        self.assertGreater(b, 28)
+        self.assertGreaterEqual(se, round(floor(60), 1))
+        # everything heard sits just above the threshold, far above any likely bias: only a bound
+        b, se = WD._truncated_bias([(20.6, 20.0)] * 22, tau)
+        self.assertLess(b, 10)
+        self.assertIsNone(se)
+        self.assertEqual(WD._bound((b, se), (None, None)), {"bound": True})
+        self.assertEqual(WD._bound((1.0, 0.5), (None, None)), {})
+        for x in (0.0, 5.0, 29.9):
+            self.assertAlmostEqual(WD._log_sf(x), math.log(0.5 * math.erfc(x / math.sqrt(2))))
+        self.assertAlmostEqual(WD._log_sf(30.0), math.log(0.5 * math.erfc(30 / math.sqrt(2))), places=6)
+        self.assertLess(WD._log_sf(100.0), WD._log_sf(50.0))
+
     def test_a_correction_switches_only_beyond_its_own_error(self):
         rng = random.Random(42)
         plain = [(rng.random() < 0.5, 0.5, 1.0) for _ in range(200)]
@@ -579,6 +609,11 @@ class TestSurvey(unittest.TestCase):
         self.assertEqual(up[2], round(250 / (1 + math.exp(-1.0))))
         self.assertTrue(all(d < r < u for d, r, u in zip(down[1:4], raw[1:4], up[1:4])))
         self.assertEqual(shift_grid(raw, 0.0), raw)
+
+    def test_the_mask_leaves_out_residents_outside_the_border(self):
+        everyone, _ = self.survey()
+        west, _ = self.survey(mask=bytes([1, 1, 0, 0] * 4))
+        self.assertEqual((everyone["residents"], west["residents"]), (7000, 2000))
 
     def test_no_resident_on_the_map_gives_no_survey(self):
         from types import SimpleNamespace

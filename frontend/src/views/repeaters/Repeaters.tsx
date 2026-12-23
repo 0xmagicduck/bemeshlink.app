@@ -4,7 +4,7 @@
 // #repeaters?view=down&area=be-vov&key=1&q=…&scope=all&sort=gap_h&dir=1 (hide=retired,idle in older links).
 import { useMemo, useState } from "react";
 import { LocateFixed } from "lucide-react";
-import { REPORT } from "@/lib/page";
+import { loadPart, REPORT } from "@/lib/page";
 import { ago, compact, fmt, fmtS, pct } from "@/lib/format";
 import { tr } from "@/lib/i18n";
 import { clockOf, placeName, type Report } from "@/lib/report";
@@ -85,7 +85,7 @@ function columns(expert: boolean, near: Near | null, report: Report): Column<Rep
     cols.push(
       { key: "observers", name: tr("Seen by"), num: true, title: tr("Distinct observers that captured its relays") },
       { key: "radio_margin_db", name: tr("Margin @5 km"), num: true, cell: (r) => (n(r, "radio_margin_db") === null ? "—" : fmtS(n(r, "radio_margin_db"), 1) + " dB"), title: tr("Debiased expected SNR margin over the demod floor for an average receiver 5 km away") },
-      { key: "range50_km", name: tr("Range 50%"), num: true, cell: (r) => (n(r, "range50_km") == null ? "—" : fmt(n(r, "range50_km"), 1) + " km"), title: tr("Distance at which a link to an average node works with probability 50% (censored radio model)") },
+      { key: "range50_km", name: tr("Range 50%"), num: true, cell: (r) => (n(r, "tx_index") == null ? "—" : n(r, "range50_km") ? fmt(n(r, "range50_km"), 1) + " km" : tr`never ${pct(0.5)}`), title: tr("Distance at which a link to an average node works with probability 50% (censored radio model)") },
       { key: "naive_snr", name: tr("Observer SNR"), num: true, cell: (r) => (n(r, "naive_snr") === null ? "—" : fmt(n(r, "naive_snr"), 1) + " dB"), title: tr("Median SNR at the observers that heard it directly — what an analyzer shows") },
       { key: "degree", name: tr("Links"), num: true },
       { key: "betweenness", name: tr("Centrality"), num: true, cell: (r) => fmt(n(r, "betweenness")! * 100, 1) },
@@ -148,9 +148,9 @@ export function Repeaters({ report = REPORT }: { report?: Report }) {
     if (near) { setNear(null); setParams({ sort: "", dir: "" }); return; }
     if (!navigator.geolocation) { setMessage(tr("This browser cannot give your position.")); return; }
     setMessage(tr("Looking for your position…"));
-    navigator.geolocation.getCurrentPosition((pos) => {
+    navigator.geolocation.getCurrentPosition(async (pos) => {
       const { latitude: lat, longitude: lon } = pos.coords;
-      const R = reachContext((report as { planner?: unknown }).planner, (report as { coverage?: unknown }).coverage) as { nodes: { pk: string }[] } | null;
+      const R = !await loadPart("reach") ? null : reachContext((report as { planner?: unknown }).planner, (report as { coverage?: unknown }).coverage) as { nodes: { pk: string }[] } | null;
       let chance: Map<string, number> | null = null;
       if (R) {
         chance = new Map(R.nodes.map((n) => [n.pk, 0]));
@@ -181,7 +181,7 @@ export function Repeaters({ report = REPORT }: { report?: Report }) {
           {chip("new", tr("Recently down"), down.filter(fresh).length)}
           {chip("key", tr("Key repeaters"), keys.length)}
         </Chips>}>
-        <SearchField label={tr("Filter repeaters")} className="max-sm:basis-full" placeholder={tr("Filter by name or key prefix…")} value={text}
+        <SearchField label={tr("Filter repeaters")} className="max-sm:basis-full" placeholder={tr("Name or start of its key")} value={text}
           onChange={(e) => { setText(e.target.value); setParams({ q: e.target.value.trim() }); }} />
         {parents.length > 0 && (
           <SelectField label={tr("Province")} className="max-sm:basis-32" value={P.area || ""} onChange={(e) => setParams({ area: e.target.value })}>

@@ -15,9 +15,9 @@ const rowOf = (table: string, name: RegExp) => within(screen.getByRole("table", 
 
 test("prospective scores, delivery, margins and airtime read the report", () => {
   show(expertReport(), "coverage");
-  expect(cells(rowOf("Prospective scores", /All prospective probes/))).toEqual(["All prospective probes", "71", "54", "0.374", "1.103", "0.396", "0.479"]);
-  expect(cells(rowOf("Prospective scores", /Window/))).toEqual(["Window", "0", "0", "—", "—", "—", "—"]);
-  expect(cells(rowOf("Prospective scores", /2026-12-14/))).toEqual(["2026-12-14", "15", "15", "0.227", expect.any(String), expect.any(String), expect.any(String)]);
+  expect(cells(rowOf("Prospective scores", /All prospective probes/))).toEqual(["All prospective probes", "71", "54.0", "0.374", "1.103", "0.396", "0.479"]);
+  expect(cells(rowOf("Prospective scores", /Window/))).toEqual(["Window", "0", "0.0", "—", "—", "—", "—"]);
+  expect(cells(rowOf("Prospective scores", /2026-12-14/))).toEqual(["2026-12-14", "15", "15.0", "0.227", expect.any(String), expect.any(String), expect.any(String)]);
   expect(screen.getByRole("article")).toHaveTextContent("71 pings sent after the map have tested it.");
   expect(screen.getByRole("img", { name: "Predicted against observed reception" })).toBeInTheDocument();
   expect(rowOf("Distance to nearest main-mesh repeater", /^Distance/)).toBeInTheDocument();
@@ -30,8 +30,8 @@ test("prospective scores, delivery, margins and airtime read the report", () => 
   expect(cells(rowOf("Measured link margins", /PerksMC/))).toEqual(["NL-ZAK-RP01-PerksMC → NL-MRN-RP Meerssen", "5.0 dB", "3.0 dB", "1,202"]);
   show(expertReport(), "airtime");
   const air = screen.getByRole("region", { name: "Flood airtime accounting" });
-  expect(air).toHaveTextContent("Floods12,986Total airtime3.1 dMean airtime per flood20.8 sRelay overhead share96%Sub-band869.4-869.65 MHz");
-  expect(cells(rowOf("Duty cycle by repeater", /BO-Center/))).toEqual(["DE-NW-BO-Center", "869.4-869.65 MHz", "0%", "0.02%"]);
+  expect(air).toHaveTextContent("Floods12,986Total airtime3.1 dMean airtime per flood20.8 sRelay overhead share96%Sub-band869.4–869.65 MHz");
+  expect(cells(rowOf("Duty cycle by repeater", /BO-Center/))).toEqual(["DE-NW-BO-Center", "869.4–869.65 MHz", "0%", "0.02%"]);
 });
 
 test("a store without validation, delivery, margins or airtime says so for each", () => {

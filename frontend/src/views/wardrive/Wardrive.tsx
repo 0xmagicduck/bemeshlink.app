@@ -17,13 +17,14 @@ import { ChartEmpty } from "@/design/charts/frame";
 import { Empty } from "@/design/States";
 import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
+import { Cap, Legend, streetNo, Words } from "@/views/radio/charts";
 import { Calibration, type Bin } from "./Calibration";
 import { LiveCard } from "./LiveCard";
 import { Mine } from "./Mine";
 import { live, setLiveReport } from "./live";
 
-type Score = { log_loss: number; brier?: number; predicted: number; observed: number };
-type Rep = { pk: string; name?: string; hearings: number; max_km: number; down_bias_db: number | null; down_se_db?: number; up_bias_db: number | null; up_se_db?: number };
+type Score = { n?: number; log_loss: number; brier?: number; predicted: number; observed: number };
+type Rep = { pk: string; name?: string; hearings: number; max_km: number; down_bias_db: number | null; down_se_db?: number | null; up_bias_db: number | null; up_se_db?: number | null };
 type Survey = { cell_km: number; residents: number; squares: number; measured_squares: number; measured_share: number; targets: [number, number, number, number, string | null][] };
 type Wardrive = {
   ok?: boolean; reason?: string; upload_url?: string; public_key?: string; days?: number; contributors?: number; last_ts?: number; assumed_db?: number;
@@ -34,11 +35,11 @@ type Wardrive = {
   cells?: { step_m: number; rows: number[][] };
   learned?: { reason?: string; physical?: Score; learned?: Score; learned_in_sample?: Score };
   field?: { reason?: string; n_cells?: number; step_km?: number; cross_validated?: { model?: Score; corrected?: Score } };
-  snr?: { hearings?: { hearings?: number; resolved?: number; ambiguous?: number; unresolved?: number }; down_bias_db?: number; up_bias_db?: number | null; repeaters?: Rep[] };
+  snr?: { hearings?: { hearings?: number; resolved?: number; ambiguous?: number; unresolved?: number }; down_bias_db?: number | null; down_se_db?: number | null; up_bias_db?: number | null; up_se_db?: number | null; repeaters?: Rep[] };
   history?: { columns: string[]; rows: (number | null)[][] };
   survey?: Survey;
 };
-type Learned = { device?: { links?: number; heard?: number; repeaters?: number; level_db?: { handheld?: number; external?: number } }; cv?: { device?: { applied?: boolean; gain_per_link?: number } } };
+type Learned = { device?: { links?: number; heard?: number; repeaters?: number; level_db?: { handheld?: number; external?: number } }; cv?: { device?: { applied?: boolean; gain_per_link?: number; reason?: string } } };
 type Region = { lat: number; lon: number; radius_km: number; outline?: [number, number][][] };
 
 const REASON = (): Record<string, string> => ({
@@ -66,8 +67,6 @@ export const LEARN = (): Record<string, string> => ({
   unavailable: tr("no learned layer in this snapshot"),
   disabled: tr("switched off in the configuration"),
 });
-
-const cap = "mb-3 max-w-[70ch] text-xs text-ink-2";
 
 function CopyButton({ value }: { value: string }) {
   const [done, setDone] = useState(false);
@@ -101,8 +100,9 @@ function Join({ W }: { W: Wardrive }) {
 
 const scoreCols = (first: string, brier: boolean): Column<{ k: string; s: Score }>[] => [
   { key: "k", name: first, cell: (r) => r.k },
-  { key: "log_loss", name: tr("Log loss"), num: true, cell: (r) => fmt(r.s.log_loss, 3), value: (r) => r.s.log_loss },
-  ...(brier ? [{ key: "brier", name: tr("Brier"), num: true, cell: (r: { s: Score }) => fmt(r.s.brier, 3), value: (r: { s: Score }) => r.s.brier }] : []),
+  { key: "n", name: tr("Pings"), num: true, cell: (r) => compact(r.s.n), value: (r) => r.s.n },
+  { key: "log_loss", name: tr("Log loss"), num: true, cell: (r) => fmt(r.s.log_loss, 3, 3), value: (r) => r.s.log_loss },
+  ...(brier ? [{ key: "brier", name: tr("Brier"), num: true, cell: (r: { s: Score }) => fmt(r.s.brier, 3, 3), value: (r: { s: Score }) => r.s.brier }] : []),
   { key: "predicted", name: tr("Predicted"), num: true, cell: (r) => pct(r.s.predicted), value: (r) => r.s.predicted },
   { key: "observed", name: tr("Answered"), num: true, cell: (r) => pct(r.s.observed), value: (r) => r.s.observed },
 ];
@@ -113,7 +113,7 @@ function Street({ learned }: { learned?: Learned }) {
   const dev = learned?.device, cvd = learned?.cv?.device;
   if (!dev || !dev.links) return null;
   const lv = dev.level_db || {};
-  const state = cvd && cvd.applied ? tr`learned: ${fmtS(cvd.gain_per_link, 3)} nats per link on the squares left out` : tr("not learned: no gain on the squares left out");
+  const state = cvd && cvd.applied ? tr`learned: ${fmtS(cvd.gain_per_link, 3)} nats per link on the squares left out` : streetNo(cvd?.reason);
   return (
     <p><b>{tr("Street links (discoveries)")}</b> · {tr`${compact(dev.links)} links measured from the street to ${dev.repeaters} repeaters, ${compact(dev.heard)} of them answered`} · {state} · {tr`handheld ${fmtS(lv.handheld, 1)} dB, external antenna ${fmtS(lv.external, 1)} dB over the assumed offset`}</p>
   );
@@ -144,9 +144,10 @@ function History({ W }: { W: Wardrive }) {
   const g = [...col("street_gain")].reverse().find((v): v is number => Number.isFinite(v));
   return (
     <>
+      <Legend items={[[tr("Physical model"), "var(--ink-2)"], [tr("With the learned layer"), "var(--s3)"]]} />
       <LineChart x={col("t") as number[]} height={200} yMin={0} fmtX={fx} fmtY={(v) => fmt(v, 3)}
         series={[{ name: tr("Physical model"), values: col("ll_physical"), color: "var(--ink-2)" },
-          { name: tr("With the learned layer"), values: col("ll_learned"), color: "var(--s1)" }]}
+          { name: tr("With the learned layer"), values: col("ll_learned"), color: "var(--s3)" }]}
         extra={(k) => <><TipRow k={tr("Pings")} v={compact(pings[k] ?? 0)} /><TipRow k={tr("Street links (discoveries)")} v={compact(street[k] ?? 0)} /></>} />
       {g !== undefined && <p className="mt-2 text-xs text-ink-2">{tr`Latest gain of the street trees on the squares left out: ${fmtS(g, 3)} nats per link.`}</p>}
     </>
@@ -193,6 +194,9 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
   const [box, map] = useMiniMap({ region, className: "h-[26rem]" });
   const ringId = useId();
 
+  // the squares are specks at the scale of the country: the map opens on them, its home button shows the rest
+  useEffect(() => { if (map && W.cells?.rows.length) map.fit(W.cells.rows.map(([la, lo]) => [la, lo])); }, [map, W]);
+
   useEffect(() => {
     if (!map || !W.ok) return;
     map.set("edge", regionEdge(region, { color: "--ink", width: 1.2 }) as MiniFeature[]);
@@ -204,7 +208,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
   const days = (ts?: number) => (ts ? new Date(ts * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : "—");
   const kpis: { label: ReactNode; value: ReactNode; note?: ReactNode }[] = [
     { label: tr("Pings in the region"), value: compact(T.n || 0), note: tr`over ${W.days} days · contributors: ${W.contributors} · last ${days(W.last_ts)}` },
-    { label: tr("Answered by a repeater"), value: pct(T.n ? (T.success || 0) / T.n : NaN), note: tr`the model expected ${pct(S.model?.predicted)}` },
+    { label: tr("Answered by a repeater"), value: pct(T.n ? (T.success || 0) / T.n : NaN), note: S.model && tr`with a handheld ${pct(S.model.observed)}, where the model expected ${pct(S.model.predicted)}` },
   ];
   // the calibration figures: Expert mode only
   if (expert) kpis.push(
@@ -215,8 +219,8 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
   );
 
   const N = W.snr || {}, h = N.hearings || {};
-  const bias = (b: number | null | undefined, se?: number) => (b === null || b === undefined ? "—"
-    : <>{fmtS(b, 1)}{se ? <> <span className="text-ink-2">± {fmt(se, 1)}</span></> : null} dB</>);
+  // no error bar: the hearings only bound the figure (wardrive.py: _truncated_bias)
+  const bias = (b?: number | null, se?: number | null) => (b == null ? "—" : se == null ? `${b < 60 ? "≤" : "≥"} ${fmtS(b, 1)} dB` : `${fmtS(b, 1)} ± ${fmt(se, 1)} dB`);
   const repCols: Column<Rep>[] = [
     { key: "name", name: tr("Repeater"), cell: (r) => r.name || nameOf(r.pk), value: (r) => (r.name || "").toLowerCase() },
     { key: "hearings", name: tr("Hearings"), num: true, cell: (r) => fmt(r.hearings, 0) },
@@ -236,11 +240,11 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
 
   const reps = (
     <Section title={tr("Repeaters heard by wardrivers")}>
-      <p className={cap}>{tr("SNR heard on the ground against the SNR the model expects for a handheld at that point. A hearing is only uploaded when it decoded, so a plain average leans high: the bias is estimated with that cut-off taken into account. Down: the repeater heard by the handheld. Up: the handheld heard by the repeater (discovery and trace). Click a row for the repeater.")}</p>
+      <Cap>{tr("SNR heard on the ground against the SNR the model expects for a handheld at that point. A hearing is only uploaded when it decoded, so a plain average leans high: the bias is estimated with that cut-off taken into account. Down: the repeater heard by the handheld. Up: the handheld heard by the repeater (discovery and trace). Click a row for the repeater.")} {tr("≤ or ≥: the hearings only give a bound.")}</Cap>
       <DataTable label={tr("Repeaters heard by wardrivers")} columns={repCols} data={N.repeaters || []} rowKey={(r) => r.pk}
         sort={params.sort || "hearings"} dir={params.dir === "1" ? 1 : -1} onSort={(k, d) => setParams({ sort: k, dir: d > 0 ? "1" : "" })}
         onRow={(pk) => openNode(pk)}
-        caption={tr`${compact(h.hearings || 0)} hearings · ${compact(h.resolved || 0)} matched to a repeater · ${compact(h.ambiguous || 0)} ambiguous · ${compact(h.unresolved || 0)} unknown. Overall: down ${fmtS(N.down_bias_db, 1)} dB, up ${N.up_bias_db === null ? "—" : fmtS(N.up_bias_db, 1) + " dB"}.`} />
+        caption={tr`${compact(h.hearings || 0)} hearings · ${compact(h.resolved || 0)} matched to a repeater · ${compact(h.ambiguous || 0)} ambiguous · ${compact(h.unresolved || 0)} unknown. Overall: down ${bias(N.down_bias_db, N.down_se_db)}, up ${bias(N.up_bias_db, N.up_se_db)}.`} />
     </Section>
   );
 
@@ -252,7 +256,8 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
         <Kpis items={kpis} />
         <div className="grid gap-10 expert:gap-7 expert:lg:grid-cols-2">
           <Section title={tr("Prediction against reality, on the ground")} id="wd-map">
-            <p className={cap}>{tr("One square per place where wardrivers sent pings. Fill: share of pings a repeater answered. Ring: what “Can I connect here?” predicted for a handheld in the street. A dark fill in a pale ring is a place the model underrates; a pale fill in a dark ring, one it overrates.")}</p>
+            <Cap>{tr("One square per place where someone tested the network from the street.")}
+              {expert && <>{" "}{tr("A dark fill in a pale ring is a place the model underrates; a pale fill in a dark ring, one it overrates.")}</>}</Cap>
             {expert && <div className="mb-2 flex items-center gap-2 text-sm">
               <label htmlFor={ringId} className="text-ink-2">{tr("Ring")}</label>
               <select id={ringId} value={ring === 5 ? "calibrated" : "model"} onChange={(ev) => setParams({ ring: ev.target.value === "calibrated" ? "calibrated" : "" })}
@@ -262,29 +267,33 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
               </select>
             </div>}
             {box}
+            <ul aria-label={tr("Map key")} className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-ink-2">
+              {[[<span key="a" className="flex gap-0.5">{[0.06, 0.41, 0.76].map((o) => <i key={o} className="size-3" style={{ background: `color-mix(in srgb, var(--good) ${100 * o}%, var(--page))` }} />)}</span>, tr("Fill: share of tests a repeater answered")],
+                [<span key="b" className="flex gap-0.5">{[0.2, 0.7].map((o) => <i key={o} className="size-3 border-2" style={{ borderColor: `color-mix(in srgb, var(--ink) ${100 * o}%, var(--page))` }} />)}</span>, tr("Outline: predicted chance")],
+                ...(SV ? [[<i key="c" className="block size-3 rounded-full border-[1.5px] border-[var(--s2)]" />, tr("To measure: nobody has yet")]] : [])]
+                .map(([mark, label], i) => <li key={i} className="flex items-center gap-1.5"><span aria-hidden>{mark}</span>{label}</li>)}
+            </ul>
           </Section>
           {expert && (
             <div className="contents">
               <Section title={tr("Is the predicted chance right?")}>
-                <p className={cap}>{tr("Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Grey: the model as assumed. Green: corrected, each group of squares predicted from the others.")}</p>
-                <p className="mb-1 flex gap-4 text-xs text-ink-2">
-                  <span className="inline-flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 bg-[var(--ink-2)]" />{tr("Model as assumed")}</span>
-                  <span className="inline-flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 bg-[var(--s1)]" />{tr("Corrected")}</span>
-                </p>
+                <Cap>{tr("Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Corrected: each group of squares predicted from the others.")}</Cap>
+                <Legend items={[[tr("Model as assumed"), "var(--ink-2)"], [tr("Corrected"), "var(--s3)"]]} />
                 <Calibration model={W.reliability?.model} corrected={W.reliability?.calibrated} />
               </Section>
               <Section title={tr("Scores")}>
-                <p className={cap}>{tr("Lower is better. Log loss and Brier score of the predicted chance against what happened, over the pings of 1.5 km squares left out of the fit.")}</p>
+                <Words ids={["log_loss", "brier"]} />
+                <Cap>{tr("Lower is better. Every row scores handheld pings. The first two use all of them, the correction being fitted on the same pings; the others only pings of 1.5 km squares left out of the fit.")}</Cap>
                 <DataTable label={tr("Scores")} columns={scoreCols(tr("Prediction"), true)} rowKey={(r) => r.k}
-                  data={scoreRows([[tr("Model as assumed, all pings"), S.model], [tr("Corrected, fitted on all pings"), S.fitted_in_sample],
+                  data={scoreRows([[tr("Model as assumed"), S.model], [tr("Corrected, fitted on the same pings"), S.fitted_in_sample],
                     ...(cv ? [[tr`Model as assumed, ${cv.folds} groups of squares`, cv.model], [tr("Corrected, each group of squares predicted from the others"), cv.calibrated]] as [string, Score][] : [])])} />
               </Section>
               <Section title={tr("What the pings correct")}>
-                <p className={cap}>{tr("Each correction switches itself on once there are enough pings and it predicts the squares left out better: the learned layer for handhelds, then a local correction of what the model still gets wrong where people measured, smoothed over a few hundred metres.")}</p>
+                <Cap>{tr("Each correction switches itself on once there are enough pings and it predicts the squares left out better: the learned layer for handhelds, then a local correction of what the model still gets wrong where people measured, smoothed over a few hundred metres.")}</Cap>
                 <Learn W={W} learned={(report as { learned?: Learned }).learned} />
               </Section>
               <Section title={tr("Over time")}>
-                <p className={cap}>{tr("Log loss of the pings of each group of squares, predicted without them, one point an hour (one a day after a week). Lower is better: the learned layer should drop below the physical model as the pings accumulate.")}</p>
+                <Cap>{tr("Log loss of the pings of each group of squares, predicted without them, one point an hour (one a day after a week). Lower is better: the learned layer should drop below the physical model as the pings accumulate.")}</Cap>
                 <History W={W} />
               </Section>
             </div>
@@ -294,7 +303,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
       </> : <Empty title={REASON()[W.reason || ""] || W.reason || ""} />}
       {SV && (
         <Section title={tr("Where to measure next")}>
-          <p className={cap}>{tr("Squares of 1 km where nobody has measured yet, ranked by what a ping there would teach: many residents, and a model that hesitates between yes and no. They are far enough apart not to be one town, and circled on the map above. Click a row to go there.")}</p>
+          <Cap>{tr("Squares of 1 km where nobody has measured yet, ranked by what a ping there would teach: many residents, and a model that hesitates between yes and no. They are far enough apart not to be one town, and circled on the map above. Click a row to go there.")}</Cap>
           <p className="mb-2 text-sm">{tr`${pct(SV.measured_share, 1)} of the ${compact(SV.residents)} residents live in a square where someone has measured: ${compact(SV.measured_squares)} of ${compact(SV.squares)} inhabited squares.`}</p>
           <DataTable label={tr("Where to measure next")} data={targets} rowKey={(r) => r.k} onRow={(_, t) => goTo(t)} columns={[
             { key: "area", name: tr("Area"), cell: (r) => (r.area && A[r.area] ? placeName(A[r.area]) : "—") },

@@ -74,8 +74,8 @@ class DashboardViewTest(unittest.TestCase):
 UNPACK_JS = """
 import { decode, unpack } from %s;
 import { readFileSync } from "node:fs";
-const { packed, first, late } = JSON.parse(readFileSync(0, "utf8"));
-console.log(JSON.stringify([unpack(packed), unpack(first), decode(late, first["~"]), unpack({ meta: { generated: 1 } })]));
+const { packed, first, late, parts } = JSON.parse(readFileSync(0, "utf8"));
+console.log(JSON.stringify([unpack(packed), unpack(first), decode(late, first["~"]), decode(parts, first["~"]), unpack({ meta: { generated: 1 } })]));
 """
 
 
@@ -85,13 +85,13 @@ class PackTest(unittest.TestCase):
         if not shutil.which("node"):
             self.skipTest("needs Node.js")
         packed = pack(view)
-        first, late = split_view(packed)
+        first, late, parts = split_view(packed)
         module = json.dumps((WEB.parents[1] / "frontend" / "src" / "lib" / "logic" / "pack.js").as_uri())
         out = subprocess.run(["node", "--input-type=module", "-e", UNPACK_JS % module], text=True, capture_output=True, check=True,
-                             input=json.dumps({"packed": packed, "first": first, "late": late}))
-        whole, first, late, plain = json.loads(out.stdout)
+                             input=json.dumps({"packed": packed, "first": first, "late": late, "parts": parts}))
+        whole, first, late, parts, plain = json.loads(out.stdout)
         self.assertEqual(plain, {"meta": {"generated": 1}})   # a plain dashboard.json still reads
-        return whole, first, late
+        return whole, first, late, parts
 
     def test_the_page_rebuilds_exactly_what_was_packed(self):
         view = dashboard_view(synthetic_report())
@@ -100,16 +100,19 @@ class PackTest(unittest.TestCase):
                        k: {k: k}, "~": "a field named like the mark", "once": "f" * 64, "upper": "A" * 64,
                        "ragged": [{"a": 1}, {"b": None}, {"a": "~", "b": k}, {"~": [k]}, {"c": [{"d": k}] * 5}],
                        "mixed": [{"a": 1}, 2, {"a": 3}, {"a": 4}, None], "hollow": [{}, {}, {}, {}], "pair": ({"a": 1}, {"a": 2})}
-        whole, first, late = self.unpack(view)
+        whole, first, late, parts = self.unpack(view)
         self.assertEqual(whole, json.loads(json.dumps(view)))
         self.assertEqual(set(first), set(view) & set(FIRST_SECTIONS))
-        self.assertEqual({**first, **late}, whole)
+        for part in ({name: section for sections in parts.values() for name, section in sections.items()},):
+            self.assertEqual({**first, **late, **{k: {**{**first, **late}[k], **v} for k, v in part.items()}}, whole)
 
     def test_the_heavy_parts_of_a_first_section_come_late_and_meet_again(self):
-        view = {"meta": {}, "coverage": {"inside": {"people_50": 0.4}, "field": {"cells": [1]}, "main": [2]}}
-        _whole, first, late = self.unpack(view)
+        view = {"meta": {}, "coverage": {"inside": {"people_50": 0.4}, "field": {"cells": [1]}, "main": [2], "grid": 3},
+                "planner": {"terrain": 4, "ok": True}}
+        _whole, first, late, parts = self.unpack(view)
         self.assertEqual(first["coverage"], {"inside": {"people_50": 0.4}})
-        self.assertEqual(late, {"coverage": {"field": {"cells": [1]}, "main": [2]}})
+        self.assertEqual(late, {"coverage": {"main": [2]}, "planner": {"ok": True}})
+        self.assertEqual(parts, {"grid": {"coverage": {"grid": 3}}, "reach": {"coverage": {"field": {"cells": [1]}}, "planner": {"terrain": 4}}})
         self.assertIsNone(split_view(pack({"coverage": None}))[0]["view"]["coverage"])
 
     def test_a_key_is_written_once(self):
@@ -120,13 +123,14 @@ class PackTest(unittest.TestCase):
 
 class PageOrderTest(unittest.TestCase):
     def test_the_first_screen_comes_before_what_would_hold_it_back(self):
-        """First paint, then the data and the app it starts on; fonts, method and the other sections after it."""
-        marks = ('class="first-paint"', '<script id="report" ', '<script id="translations"', "var Atlas=",
-                 '<script type="module" async>', "@font-face", '<template id="method-text">', '<script id="report-late" ')
+        """First paint, then the data and the app it starts on; method and the other sections after it."""
+        marks = ('class="first-paint"', '<script id="report" ', '<script async src="vendor/app-en-1.', '<template id="method-text">', '<script id="report-late" ', 'src="vendor/fonts-1.')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "index.html"
             render({**synthetic_report(), "meta": {"generated": 1.0, "window_h": 24, "region": {"name": "Belgium"}, "sources": []}}, path, "en")
             page = path.read_text(encoding="utf-8")
+            for name in re.findall(r'"(vendor/[a-z-]+-1\.[0-9a-f]{12}\.js)"', page):
+                self.assertTrue((Path(directory) / name).is_file(), name)
         places = [page.find(mark) for mark in marks]
         self.assertNotIn(-1, places)
         self.assertEqual(places, sorted(places))

@@ -923,7 +923,7 @@ def p_packet(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float
 def range_km(model: dict, tx_eff: float = 0.0, rx_eff: float = 0.0, p: float = 0.5, lo: float = 0.1, hi: float = 200.0,
              relay: bool = False):
     """Distance at which p_link falls to p (bisection in log-distance; p_link only falls with
-    distance). Cached on the summed effect and the blockage level, which is all it depends on."""
+    distance), 0.0 when it is below p at any distance. Cached on the summed effect and the blockage level, which is all it depends on."""
     cache = model.setdefault("_range_cache", {})
     key = (tx_eff + rx_eff, p, lo, hi, relay)
     r = cache.get(key)

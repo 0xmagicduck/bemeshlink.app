@@ -327,6 +327,8 @@ export function basemapStyle(C, base) {
   if (base === "vector") style.glyphs = new URL("tiles/fonts/", location.href).href + "{fontstack}/{range}.pbf";  // URL() would encode the braces
   return style;
 }
+const COVERAGE = { id: "coverage", type: "raster", source: "coverage", paint: { "raster-opacity": 1, "raster-fade-duration": 0, "raster-resampling": "nearest" } };
+const coverageSource = (canvas, grid) => ({ type: "canvas", canvas, animate: false, coordinates: gridCorners(...grid.bounds[0], ...grid.bounds[1]) });
 function atlasStyle(C, D, data, cov, base) {
   const geo = (d) => ({ type: "geojson", data: d });
   const empty = { type: "FeatureCollection", features: [] };
@@ -342,8 +344,8 @@ function atlasStyle(C, D, data, cov, base) {
     layers.find((l) => l.id === "places").minzoom = NEAR;
   }
   if (cov) {
-    sources.coverage = { type: "canvas", canvas: cov, animate: false, coordinates: gridCorners(...D.coverage.grid.bounds[0], ...D.coverage.grid.bounds[1]) };
-    layers.push({ id: "coverage", type: "raster", source: "coverage", paint: { "raster-opacity": 1, "raster-fade-duration": 0, "raster-resampling": "nearest" } });
+    sources.coverage = coverageSource(cov, D.coverage.grid);
+    layers.push(COVERAGE);
   }
   layers.push({ id: "abroad", type: "fill", source: "abroad", paint: { "fill-color": C.paper, "fill-opacity": 0.8, "fill-antialias": false } });
   if (vector) {
@@ -513,6 +515,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   }
   // ripples start and stop as the reader comes closer or steps back: from afar nothing redraws on its own
   function nearness() {
+    container.toggleAttribute("data-close", S.map.getZoom() >= 8);   // room for the provinces' names (tokens.css)
     const near = S.map.getZoom() >= NEAR;
     if (near === S.near) return;
     S.near = near;
@@ -661,7 +664,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     for (const l of links) for (const pk of [l.a, l.b]) if (!(own.get(pk)?.w >= l.w)) own.set(pk, l);
     return [...new Set([...own.values(), ...links.filter((l) => l.bridge)])];
   }
-  const coverage = () => (S.report.coverage?.ok ? coverageCanvas(S.report.coverage.grid).catch(() => null) : null);
+  const coverage = () => (S.report.coverage?.ok && S.report.coverage.grid ? coverageCanvas(S.report.coverage.grid).catch(() => null) : null);
 
   async function build() {
     try {
@@ -704,7 +707,9 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       onError?.();
     }
   }
-  const ready = build();
+  // nothing is fetched for a map nobody looks at: a view without one never builds it
+  let look;
+  const ready = new Promise((ok) => { look = ok; }).then(build);
 
   function apply() {
     const map = S.map;
@@ -716,6 +721,13 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       map.addSource("elevation", { type: "canvas", canvas: elevationCanvas(terrain), animate: false, coordinates: gridCorners(lat, lon, lat + (rows - 1) * dy, lon + (cols - 1) * dx) });
       map.addLayer({ id: "elevation", type: "raster", source: "elevation", paint: { "raster-opacity": 0.5, "raster-fade-duration": 0 } }, "areas");
     }
+    // the coverage follows the app in the page: a map drawn before it came takes it now
+    if (!map.getSource("coverage")) coverage()?.then((canvas) => {
+      if (!canvas || S.map !== map || map.getSource("coverage") || !map.getLayer("abroad")) return;
+      map.addSource("coverage", coverageSource(canvas, S.report.coverage.grid));
+      map.addLayer(COVERAGE, "abroad");
+      vis("coverage", layerOn("cov", S.state));
+    });
     vis("coverage", on("cov"));
     vis("elevation", on("relief"));
     vis("links", on("links"));
@@ -732,6 +744,8 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   // MapLibre prints flat layers onto the raised ground in batches, and a batch hides the symbols of the one before:
   // a layer that has nothing to draw must not start one
   const occupy = (ids, on) => { for (const id of ids) if (S.map.getLayer(id)) S.map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); };
+  // MapLibre makes every marker a button named "Map marker": these are only figures, and the panel beside the map says them
+  const silent = (el) => { el.removeAttribute("role"); el.removeAttribute("aria-label"); el.setAttribute("aria-hidden", "true"); };
   function choropleth() {
     const map = S.map, on = !!S.fills;
     for (const l of S.labels) l.remove();
@@ -743,13 +757,13 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     map.getSource("choro").setData({ type: "FeatureCollection", features: shapes.map(({ code, f, rings }, z) => ({ type: "Feature", properties: { code, z, step: f.step, from: f.from ? 1 : 0 },
       geometry: { type: "MultiPolygon", coordinates: rings.map((ring) => [ring.map(([la, lo]) => [lo, la])]) } })) });
     occupy(["choro", "choro-none", "choro-line"], on);
-    const wide = container.clientWidth >= 640;
     for (const { f } of shapes) {
-      if (!wide && !f.text) continue;
+      if (!f.text) continue;
       const el = document.createElement("div");
       el.className = "choro-label";
-      el.innerHTML = (wide ? `<span>${esc(f.name)}</span>` : "") + (f.text ? `<b>${esc(f.text)}</b>` : "");
+      el.innerHTML = `<span>${esc(f.name)}</span><b>${esc(f.text)}</b>`;
       S.labels.push(new window.maplibregl.Marker({ element: el }).setLngLat([f.at[1], f.at[0]]).addTo(map));
+      silent(el);
     }
   }
   // the veil and what stands above it: the opened repeater with its links and neighbours, a repeater with
@@ -833,6 +847,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     label.className = "reach-label";
     label.innerHTML = `<b>${pct(r.p)}</b> ${esc(r.label)}`;
     S.reachLabel = new window.maplibregl.Marker({ element: label, anchor: "bottom", offset: [0, -10] }).setLngLat([lon, lat]).addTo(map);
+    silent(label);
   }
   // a new report or a new theme: data and inks are redrawn, the camera stays
   async function restyle() {
@@ -873,6 +888,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
         if (S.codes) at(null);
       }
       S.view = state.view;
+      look();
       ready.then(() => {
         if (S.view !== state.view || !S.map) return;
         S.map.resize();

@@ -7,9 +7,9 @@ import { useRoute } from "@/app/route";
 
 export function LayerSwitches({ report }: { report: Report }) {
   const { mode, params, setParams } = useRoute();
-  const r = report as Report & { coverage?: { ok?: boolean }; planner?: { terrain?: unknown }; evidence_layers?: { measured?: { cells?: { rows?: unknown[] } } } };
+  const r = report as Report & { coverage?: { ok?: boolean }; planner?: { ok?: boolean }; evidence_layers?: { measured?: { cells?: { rows?: unknown[] } } } };
   const available: Record<string, boolean> = {
-    cov: !!r.coverage?.ok, measured: !!r.evidence_layers?.measured?.cells?.rows?.length, relief: !!r.planner?.terrain,
+    cov: !!r.coverage?.ok, measured: !!r.evidence_layers?.measured?.cells?.rows?.length, relief: !!r.planner?.ok,
     links: true, fragile: report.nodes.some((n) => n.articulation) || (report.edges || []).some((e) => e.bridge), obs: r.observers.length > 0,
   };
   // each question brings its own layer: the switches wait folded, open in Expert beside a wide map
