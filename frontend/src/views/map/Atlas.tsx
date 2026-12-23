@@ -190,7 +190,7 @@ function AtlasTools({ api, raised, moves }: { api: AtlasApi; raised: boolean; mo
   const motionLabel = still ? tr("Play animation") : tr("Pause animation");
   return (
     <div role="group" aria-label={tr("Map controls")}
-      className="grid divide-y divide-[var(--rule)] overflow-hidden rounded border border-[var(--rule-2)] bg-[var(--paper)] max-lg:grid-flow-col max-lg:divide-x max-lg:divide-y-0">
+      className="grid divide-y divide-[var(--rule)] overflow-hidden rounded border border-[var(--rule-2)] bg-[var(--paper)] max-lg:grid-flow-col max-lg:divide-x max-lg:divide-y-0 [@media(max-height:760px)]:grid-flow-col [@media(max-height:760px)]:divide-x [@media(max-height:760px)]:divide-y-0">
       <button type="button" className={TOOL} aria-label={tr("Zoom in")} title={tr("Zoom in")} onClick={api.closer}><Plus className="size-4" aria-hidden /></button>
       <button type="button" className={TOOL} aria-label={tr("Zoom out")} title={tr("Zoom out")} onClick={api.farther}><Minus className="size-4" aria-hidden /></button>
       <button type="button" className={TOOL} aria-label={tr("Reset view")} title={tr("Reset view")} onClick={api.recenter}><RotateCcw className="size-4" aria-hidden /></button>

@@ -229,6 +229,7 @@ class TestReportV2(unittest.TestCase):
         liveness = next(p for p in rep['score']['pillars'] if p['key'] == 'liveness')
         self.assertEqual(liveness['inputs']['retired'], sum(n['region'] and n['status'] == 'retired' for n in rep['nodes']))
         if rep['planner'].get('ok'):
+            self.assertEqual(rep['planner']['base']['exposed'], len(rep['planner']['exposed']))
             self.assertEqual(rep['planner']['base']['exposed'], len({x for cut in rep['resilience']['impact'].values() for x in cut}))
 
     def test_no_duplicated_or_retired_fields(self):

@@ -45,7 +45,7 @@ export function AtlasLegend({ report, state, ripples, raised = false, codes = nu
   return (
     <>
       {!codes && <p className="sr-only">{tallyText(tally(report.nodes as Repeater[]))}</p>}
-      <ul aria-hidden data-atlas-cover className="absolute inset-x-0 bottom-0 z-[2] flex h-11 items-center justify-between gap-3 border-t border-[var(--rule-2)] bg-page px-4 text-xs lg:hidden">
+      <ul aria-hidden data-atlas-cover className="absolute inset-x-0 bottom-0 z-[2] flex h-11 items-center justify-between gap-3 border-t border-[var(--rule-2)] bg-page px-4 text-xs max-[359px]:gap-1.5 max-[359px]:px-2 lg:hidden">
         {short.filter(([states]) => states.some((s) => seen.has(s))).map(([states, label]) => (
           <li key={label} className="flex items-center gap-1.5">
             {states.filter((s) => seen.has(s)).map((s) => <StatusMark key={s} status={s} size={13} decorative />)}

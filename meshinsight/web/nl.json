@@ -14,7 +14,7 @@
   " s/d": " s/d",
   " · range {0}–{1}": " · bereik {0}–{1}",
   "({0} observers now)": "({0} observers nu)",
-  ", slope {0}": ", helling {0}",
+  "slope {0}": "helling {0}",
   "Approx. 90% range {0}–{1}": "Bereik bij ca. 90% {0}–{1}",
   "90% interval {0}–{1} · naive fit {2}": "90%-interval {0}–{1} · naïeve fit {2}",
   "95% interval": "95%-interval",

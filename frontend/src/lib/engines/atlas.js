@@ -190,6 +190,7 @@ function padding(container, point = false) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) continue;
     if (r.width > box.width * 0.6) pad.bottom = Math.max(pad.bottom, box.bottom - r.top + 16);   // a sheet over the lower part
+    else if (r.height < 60) continue;   // the folded layers: a corner the country need not avoid
     else if (r.left - box.left < box.right - r.right) pad.left = Math.max(pad.left, r.right - box.left + 16);
     else pad.right = Math.max(pad.right, box.right - r.left + 16);
   }

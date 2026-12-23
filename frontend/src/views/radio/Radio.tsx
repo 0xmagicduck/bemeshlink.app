@@ -186,7 +186,7 @@ function ReceiversPart({ report, R }: { report: Report; R: RadioData }) {
       <div className="text-xs text-ink-2">{r.model || ""}</div></> },
     { key: "n", name: tr("Receptions"), num: true, cell: (r) => compact(r.n) },
     { key: "rssi_semantics", name: tr("RSSI reads"), title: tr("signal: power of the packet itself (rises 1 dB per dB of SNR at low SNR); total: everything in the channel"),
-      cell: (r) => <>{r.rssi_semantics}<div className="text-xs whitespace-nowrap text-ink-2">{tr(r.semantics_basis)}{r.slope !== null ? tr`, slope ${fmt(r.slope, 2)}` : ""}</div></> },
+      cell: (r) => <>{r.rssi_semantics}<div className="text-xs text-ink-2" title={r.slope !== null ? tr`slope ${fmt(r.slope, 2)}` : undefined}>{tr(r.semantics_basis)}</div></> },
     { key: "noise_dbm", name: tr("Noise floor"), num: true, cell: (r) => dash(r.noise_dbm, () => `${fmt(r.noise_dbm, 1, 1)} dBm${r.noise_basis !== "rssi" ? ` (${tr(r.noise_basis)})` : ""}`) },
     { key: "desense_db", name: tr("Desense"), num: true, cell: (r) => dash(r.desense_db, () => fmtS(r.desense_db, 1, 1) + " dB"),
       title: tr("Noise floor above kTB + noise figure: local interference, a noisy power supply, a poor filter") },

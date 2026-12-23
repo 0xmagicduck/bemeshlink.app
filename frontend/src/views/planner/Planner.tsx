@@ -28,7 +28,7 @@ type ObserverSite = { lat: number; lon: number; near?: Near; repeaters: string[]
 type Upgrade = Omit<Site, "lat" | "lon"> & { pk: string; name: string; tx: number; score: number; new_links: [string, number, number][] };
 type Plan = { ok: boolean; reason?: string; unit?: string; sigma_db: number; terrain?: unknown; blind: Record<string, number>;
   assumptions: { p_join: number; new_node_offset_db: number; companion_offset_db: number; coverage_floor: number; upgrade_db: number; grid_km: number; blind_observers: number };
-  grid: { step_km: number; kx: number; ky: number }; base: { exposed: number; in_main: number; two_neighbours: number; unobserved?: number }; provinces?: Site[]; residents_basis?: "points" | "cells" | null;
+  grid: { step_km: number; kx: number; ky: number }; base: { exposed: number; in_main: number; two_neighbours: number; unobserved?: number }; exposed?: string[]; provinces?: Site[]; residents_basis?: "points" | "cells" | null;
   coverage: { cells: [number, number, number][]; share_50: number; expected_km2: number; area_km2: number; people_share_50: number; people_expected: number; people_total: number };
   evidence_edges?: [string, string][]; greedy: Site[]; sites: Record<"balanced" | "resilience" | "coverage", Site[]>; observer_sites: ObserverSite[];
   upgrades: Upgrade[]; population?: { dataset: string; license: string } };
@@ -167,11 +167,11 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
     const line = (u: string, v: string, dash?: number[]): MiniFeature[] => pos.has(u) && pos.has(v)
       ? [{ type: "line", path: [pos.get(u)!, pos.get(v)!], color: "--ink-2", width: 1, opacity: 0.15, dash }] : [];
     map.set("links", [...live.flatMap(([u, v]) => line(u, v)), ...(P.evidence_edges || []).flatMap(([u, v]) => line(u, v, [2, 4]))]);
-    const { main, exposed } = C.base;
+    const { main } = C.base, exposed = new Set(P.exposed);   // the repeaters of the figure above the map
     // ink, not the colours of a state: these repeaters all work, only how they hold together differs
-    map.set("rings", C.nodes.filter((n) => n.region && main.has(n.pk) && exposed.has(n.pk)).map((n): MiniFeature => ({ type: "point", lat: n.lat, lon: n.lon, radius: 5.5, color: "--ink", weight: 1.3, fillOpacity: 0 })));
+    map.set("rings", C.nodes.filter((n) => exposed.has(n.pk)).map((n): MiniFeature => ({ type: "point", lat: n.lat, lon: n.lon, radius: 5.5, color: "--ink", weight: 1.3, fillOpacity: 0 })));
     map.set("nodes", C.nodes.map((n): MiniFeature => {
-      const state = !n.region ? null : !main.has(n.pk) ? tr("outside the main mesh") : exposed.has(n.pk) ? tr("hangs on one repeater") : tr("well connected");
+      const state = !n.region ? null : exposed.has(n.pk) ? tr("hangs on one repeater") : !main.has(n.pk) ? tr("outside the main mesh") : tr("well connected");
       return { type: "point", lat: n.lat, lon: n.lon, id: n.pk,
         ...(!n.region ? { radius: 1.8, weight: 0, fillOpacity: 0.45, fill: "--ink-2" } : main.has(n.pk) ? { radius: 2.4, color: "--page", weight: 0.8, fill: "--ink" } : { radius: 3.4, color: "--ink", weight: 1.4, fill: "--page" }),
         tip: `<b>${esc(nameOf(n.pk))}</b>${tipRow(tr("Transmit effect"), fmtS(n.tx, 1) + " dB")}${tipRow(tr("Receive effect"), fmtS(n.rx, 1) + " dB")}${state ? tipRow(tr("State"), esc(state)) : ""}` };

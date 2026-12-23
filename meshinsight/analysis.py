@@ -2157,7 +2157,7 @@ class Analyzer:
         if plan.get("ok"):
             # The planner's own graph also hangs repeaters on links seen once or twice: what hangs on
             # one repeater is what the resilience section says.
-            plan["base"]["exposed"] = len(topo["exposed"])
+            plan["base"]["exposed"], plan["exposed"] = len(topo["exposed"]), sorted(topo["exposed"])
         return plan
 
     def _evidence_links(self, topo) -> list[tuple[str, str]]:
