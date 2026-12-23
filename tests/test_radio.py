@@ -184,6 +184,20 @@ class TestLinkModel(unittest.TestCase):
         self.assertGreater(above, below)
         self.assertLess(above - below, 0.02)
 
+    def test_usual_share_counts_each_link_once(self):
+        links = [{"tx": f"t{k}", "rx": "r", "d": d, "kinds": ["relay"], "att": 10, "succ": good}
+                 for d, good in ((2.0, 9), (12.0, 6), (80.0, 0)) for k in range(200)]
+        links = [{**L, "tx": f"{L['tx']}-{L['d']}"} for L in links]
+        model = {"ok": True, "mu": -10.0, "beta": -28.0, "xbar": 1.0, "c": -10.0, "tau": 6.0, "omega": 3.0, "block_a0": None,
+                 "tx": {}, "rx": {}, "rho": {}, "eta": {(L["tx"], L["rx"]): (0.0, 1.0, 0.0) for L in links}}
+        busy = {**links[200], "tx": "busy", "att": 100_000, "succ": 0}      # one busy dead link does not speak for the others
+        model["eta"]["busy", "r"] = (0.0, 1.0, 0.0)
+        usual = R.usual_share(model, [*links, busy, {"tx": "a", "rx": "r", "d": 12.0, "att": None, "succ": None}])
+        self.assertLess(R.expected_share(model, links[200]), 0.5)
+        self.assertAlmostEqual(usual(links[200]), 0.6, delta=0.02)
+        self.assertLess(usual(links[400]), usual(links[200]))
+        self.assertLess(usual(links[200]), usual(links[0]))
+
     def test_calibration_curve_is_monotone(self):
         curve = R._isotonic([(0.1, 1, 10), (0.4, 8, 10), (0.8, 6, 10)])
         values = [R._interpolate(curve, x / 100) for x in range(101)]

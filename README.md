@@ -606,7 +606,7 @@ Les nouvelles sections de `report.json` sont aussi disponibles sous `/api/v1/` :
 | Section | Contenu et limites |
 |---|---|
 | `validation` | Scores prospectifs, campagnes, postures, distances et fiabilité ; aucune trace individuelle publique |
-| `delivery` | PDR directionnel et intervalle de Wilson par lien, part attendue par le modèle (`predicted`) ; les paires muettes que le modèle n’attendait pas sont seulement comptées (`never_decoded`) ; agrégats par émetteur sur toutes les paires ; nombre de récepteurs comme redondance observée |
+| `delivery` | PDR directionnel et intervalle de Wilson par lien, part attendue par le modèle (`predicted`, corrigée par ce que font les liens déjà comptés) ; les paires muettes que le modèle n’attendait pas sont seulement comptées (`never_decoded`) ; agrégats par émetteur sur toutes les paires ; nombre de récepteurs comme redondance observée |
 | `link_margins` | SNR moins le seuil de décodage ajusté par le modèle radio (à défaut, celui du SF configuré) : médiane et décile bas par lien, réceptions réussies uniquement |
 | `airtime_accounting` | Coût cumulé des floods observés (tous relais inférés), part des relais, coûts par type de paquet, duty par répéteur et bande configurée |
 | `evidence_layers` | Collections déclaré / mesuré / prédit avec champ `source` obligatoire ; référence à la grille `coverage.grid` |

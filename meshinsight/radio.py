@@ -971,6 +971,26 @@ def expected_share(model: dict, L: dict) -> float:
         terrain_loss_db=L.get("terrain_loss_db") or 0.0, relay="relay" in (L.get("kinds") or ()))
 
 
+def usual_share(model: dict, links: list[dict]):
+    """Function giving the share of its packets a counted link like ``L`` usually decodes: expected_share
+    corrected by what the window's counted links did, each link counting once.
+
+    Only for a link that has attempts. Between repeaters a pair gets them mostly when it works (the
+    miss of a node no copy reached is not seen, tree_attempts), so counted links do better than
+    expected_share says while a pair taken at random does not: this never corrects a planned link."""
+    bins = [[0.0, 0.0, 0] for _ in range(50)]
+    for L in links:
+        if L.get("att") and model.get("eta", {}).get((L["tx"], L["rx"])):
+            p = expected_share(model, L)
+            b = bins[min(int(p * 50), 49)]
+            b[0] += p
+            b[1] += L["succ"] / L["att"]
+            b[2] += 1
+    # a sparse bin leans on the physical prediction, as in calibration()
+    curve = _isotonic([(x / n, y + min(10, n) * x / n, n + min(10, n)) for x, y, n in bins if n])
+    return lambda L: _interpolate(curve, expected_share(model, L))
+
+
 def calibration(model: dict, links: list[dict], bins: int = 10) -> list[dict]:
     """Compare fitted and calibrated packet rates, with the calibration cross-fitted by transmitter.
 

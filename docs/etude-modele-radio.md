@@ -329,7 +329,17 @@ Ce que disent ces chiffres :
 1. **Au-delà de 60 km, les arbres n'ont vu que des paires qui ont décodé** (les paires muettes s'arrêtent à `max_pair_km`), et ils ajoutent environ 6 dB aux liens lointains. L'artefact existait déjà pour les liens d'observateurs ; il est maintenant mesurable. Garder les paires de relais muettes à toute distance le supprime, mais force la loi de distance à une seule pente à expliquer l'au-delà de l'horizon : la physique se dégrade alors sur les observateurs (0,082 → 0,105). La bonne correction est une perte de diffraction au-delà de l'horizon dans `terrain.py`, pas une sélection de données.
 2. *(Corrigé depuis pour le planificateur, le calibrage et les portées entre répéteurs ; la carte ne juge que des portables et garde le niveau des observateurs.)* **La carte et le planificateur gardent le blocage des observateurs**, y compris pour les liens entre un site proposé et les répéteurs existants. À 10 km ils prédisent 21 % là où 30 % des paires de répéteurs fonctionnent. Passer ces liens au niveau `block_relay` demande de toucher les trois moteurs (Python, tableaux, JavaScript) et de revalider les sites proposés.
 3. **La calibration par jour des paires connues** reste celle de la 2.60 (section 10.2), faute d'usage.
-4. Les points 1 et 5 de la section 9 restent ouverts. Les liens de relais n'utilisent que les sauts à un seul candidat : la boucle résolution ↔ modèle radio en ferait entrer davantage.
+4. **Les tentatives des liens de relais dépendent du résultat.** Un répéteur n'entre dans l'arbre que s'il relaie, et surtout derrière ceux qu'il entend : une paire atteint ses 10 tentatives surtout quand elle fonctionne. C'est la cause principale de l'écart du tableau de calibrage (`radio.calibration` : 0,35 prédit, 0,47 observé), pas une perte mal estimée. Test du 23 décembre sur des paires retirées de l'ajustement (15 jours, au moins 20 tentatives) :
+
+   | P(lien) prédite, niveau relais | Part qui fonctionne, paires comptées par les arbres | Part qui fonctionne, répéteurs qui journalisent chaque copie |
+   |---|---|---|
+   | 0,35 | 0,53 | 0,34 |
+   | 0,45 | 0,59 | 0,47 |
+   | 0,55 | 0,67 | 0,58 |
+   | 0,95 | 0,94 | 0,85 [0,76 ; 0,93] |
+
+   Dans la seconde population, les tentatives ne dépendent pas de l'état du lien, et la prévision est juste, sauf tout en haut où elle est trop haute. Le planificateur garde donc P(lien) sans correction : la courbe de calibrage le rendrait trop optimiste. Seule la « part habituelle » du tableau des livraisons, qui ne porte que sur des liens comptés, est corrigée (`radio.usual_share`) : sur les liens du lendemain, l'erreur de calibration passe de 0,010 à 0,002, et de 0,049 à 0,006 entre 0,1 et 0,7.
+5. Les points 1 et 5 de la section 9 restent ouverts. Les liens de relais n'utilisent que les sauts à un seul candidat : la boucle résolution ↔ modèle radio en ferait entrer davantage.
 
 ## Références
 
