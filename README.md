@@ -129,7 +129,13 @@ Pour qu'un nœud soit tombé, une panne doit s'être produite **pendant** le sil
 
 Pendant un même silence, P(vivant) ne remonte jamais : sans paquet, aucun fait nouveau ne plaide pour le nœud. L'heure exacte du dernier signe de vie est gardée d'une exécution à l'autre, avec sa nature (relais ou annonce).
 
-Statuts : up, uncertain, likely-down, down, idle (vu seulement par ses annonces), retired (30 jours sans relais pour un nœud qui a un historique, 72 h sans preuve sinon).
+**Seuls les sauts certains comptent.** Un saut d'un octet désigne une dizaine de répéteurs à la fois ; la résolution choisit le plus probable, même quand le vrai relais n'est aucun d'eux, et ces attributions gardaient « en service » des répéteurs muets depuis des jours. Un répéteur qui a relayé pendant au moins 6 heures sous un préfixe de 2 octets ou plus qu'il est seul à porter est donc jugé sur ces relais-là et sur ses propres annonces (métrique `sure` de `hourly`). Les autres (ancien firmware, préfixe de 2 octets partagé) restent jugés sur tous leurs relais. Au premier lancement, `backfill_sure_hours` recompte cette métrique dans les observations stockées.
+
+**Clé remplacée.** Un répéteur réinstallé reçoit une nouvelle clé. L'ancienne passe en `retired`, sans panne, quand un nœud de même nom et de même rôle, à moins de 1 km, a donné signe de vie après elle et est apparu depuis (ou est le seul des deux entendu depuis 7 jours).
+
+Statuts : up, uncertain, likely-down, down, idle (vu seulement par ses annonces), retired (7 jours sans signe de vie pour un nœud qui a un historique, 72 h sans preuve sinon, ou clé remplacée).
+
+**Sept jours sans signe de vie** : le nœud quitte tout ce qui est publié (`without_gone`), sauf s'il sert encore d'observateur. Rien n'est effacé de la base : il revient avec son historique dès qu'il est entendu.
 
 `detect_h` est le silence, en heures, au bout duquel P(vivant) passe sous 50 % : la vitesse à laquelle une panne de ce répéteur se voit. Au-delà de 24 h, le répéteur est entendu trop rarement pour être mesuré (`measurable` faux) : il garde son statut, mais ne compte ni dans la disponibilité moyenne, ni dans MTBF et MTTR, ni dans le pilier Fiabilité, ni dans le niveau de l'accueil.
 

@@ -6,8 +6,9 @@ import unittest
 from pathlib import Path
 
 from tests import nokey  # noqa: F401
-from meshinsight.analysis import Analyzer
+from meshinsight.analysis import Analyzer, backfill_sure_hours, without_gone
 from meshinsight.config import DEFAULT_CONFIG
+from meshinsight.resolve import NodeInfo, Resolver
 from meshinsight.store import Store
 
 NOW = 1_800_000_000.0
@@ -150,6 +151,94 @@ class TestHistoryLiveness(unittest.TestCase):
         an = self.analyzer(lambda h: True)
         an.data_now = an.now = NOW + 40 * 86400
         self.assertEqual(an.liveness(nodes={"pk"})["pk"]["status"], "retired")
+
+
+class TestAmbiguousHops(unittest.TestCase):
+    """A one-byte hop is shared by many repeaters: it does not keep alive one that every packet
+    naming its relays on two bytes or more has stopped naming."""
+
+    PK, OTHER = "271b" + "0" * 60, "27aa" + "0" * 60
+
+    def setUp(self):
+        self.store = Store(":memory:")
+        self.addCleanup(self.store.conn.close)
+
+    def analyzer(self, sure_days, silent_days, name="R", others=()):
+        """Named on two bytes every hour for ``sure_days``, then only by a one-byte hop every three
+        hours for ``silent_days``, up to NOW."""
+        end = int(NOW // 3600)
+        fell, first = end - silent_days * 24, end - (silent_days + sure_days) * 24
+        rows = []
+        for h in range(first, end - 24):
+            sure = 5.0 if h < fell else 0.0
+            rows += [(h, self.PK, "sure", sure), (h, self.PK, "events", sure or float(h % 3 == 0))]
+        self.store.conn.executemany("INSERT OR REPLACE INTO hourly VALUES (?,?,?,?)", rows)
+        an = Analyzer(self.store, copy.deepcopy(DEFAULT_CONFIG), now=NOW)
+        an.data_now = NOW
+        an.nodes = {pk: NodeInfo(pk, name, 2, 50.9, 4.38) for pk in (self.PK, self.OTHER, *others)}
+        an.resolver_base = Resolver(an.nodes)
+        an.obs_clock = {"obs": [NOW - 86400 + 30 * k for k in range(2881)]}
+        an.relay_events = {self.PK: {f"h{h}": [h * 3600.0 + 60, 0.8, {"obs"}] for h in range(end - 24, end) if h % 3 == 0}}
+        an.own_tx, an.node_meta, an.region_relays = {}, {self.PK: {}}, {self.PK}
+        return an
+
+    def test_one_byte_hops_do_not_keep_a_silent_repeater_up(self):
+        lv = self.analyzer(sure_days=6, silent_days=3).liveness()[self.PK]
+        self.assertEqual(lv["status"], "down", lv)
+        self.assertAlmostEqual(lv["gap_h"], 72.0, delta=1.0)
+
+    def test_a_repeater_only_ever_heard_on_one_byte_hops_is_still_judged_by_them(self):
+        """An older firmware does not forward packets with longer hops."""
+        lv = self.analyzer(sure_days=0, silent_days=6).liveness()[self.PK]
+        self.assertEqual(lv["status"], "up", lv)
+
+    def test_two_repeaters_sharing_two_bytes_are_judged_by_every_hop(self):
+        """With a second candidate no two-byte hop names either of them for sure any more."""
+        twin = "271b" + "f" * 60
+        self.assertEqual(self.analyzer(6, 3, others=(twin,)).liveness()[self.PK]["status"], "up")
+
+    def test_a_key_replaced_by_a_newer_one_is_retired(self):
+        """Reinstalled with a new key under the same name, at the same place: gone, not failing."""
+        an = self.analyzer(sure_days=0, silent_days=6)
+        an.node_meta = {self.PK: {"last_advert": NOW - 5 * 86400, "first_seen": NOW - 6 * 86400},
+                        self.OTHER: {"last_advert": NOW - 3600, "first_seen": NOW - 4 * 86400}}
+        an.region_relays = {self.PK, self.OTHER}
+        self.assertEqual(an.liveness()[self.PK]["status"], "retired")
+        an.nodes[self.OTHER].name = "S"                   # another repeater of the same site
+        self.assertEqual(an.liveness()[self.PK]["status"], "up")
+
+    def test_silent_for_a_week_is_retired(self):
+        self.assertEqual(self.analyzer(sure_days=20, silent_days=8).liveness()[self.PK]["status"], "retired")
+        self.assertEqual(self.analyzer(sure_days=20, silent_days=6).liveness()[self.PK]["status"], "down")
+
+    def test_gone_for_a_week_leaves_what_is_published_and_only_that(self):
+        def node(pk, status, days, advert_h=None):
+            return {"pk": pk * 32, "name": "R", "status": status, "last_advert_h": advert_h,
+                    "silent_since": None if days is None else NOW - days * 86400}
+        report = {"meta": {"generated": NOW}, "observers": [{"id": "dd" * 32, "last_seen_h": 1.0}],
+                  "nodes": [node("aa", "retired", 9), node("bb", "retired", 4), node("cc", "down", 6), node("dd", "retired", 9),
+                            node("ee", "retired", None), node("ff", "retired", None, 80)],
+                  "edges": [{"a": "aa" * 32, "b": "cc" * 32}, {"a": "bb" * 32, "b": "cc" * 32}]}
+        an = Analyzer(self.store, copy.deepcopy(DEFAULT_CONFIG), now=NOW)
+        an.history_file = {"nodes": {"aa" * 32: {}, "cc" * 32: {}}}
+        out = without_gone(an, report)
+        self.assertEqual([n["pk"][:2] for n in out["nodes"]], ["bb", "cc", "dd", "ff"])
+        self.assertEqual((len(out["edges"]), list(an.history_file["nodes"])), (1, ["cc" * 32]))
+        self.assertEqual(len(report["nodes"]), 6)              # what persist() stored is untouched
+
+    def test_backfill_counts_the_relays_named_on_two_bytes(self):
+        c, h0 = self.store.conn, int(NOW // 3600) - 10
+        c.execute("INSERT INTO nodes(pubkey, adv_type, source) VALUES (?, 2, 'advert')", (self.PK,))
+        c.executemany("INSERT INTO hourly VALUES (?,?,'events',1.0)", [(h, self.PK) for h in range(h0, h0 + 4)])
+        for i, (h, path, route) in enumerate(((-1, "27", 1), (0, "271b,9999", 1), (0, "271b", 1), (1, "27", 1), (2, "271B00", 0), (3, "271b", 2))):
+            c.execute("INSERT INTO packets(hash, first_seen, route_type, raw_hex) VALUES (?,?,?,'')", (f"p{i}", NOW, route))
+            size = len(path.split(",")[0]) // 2
+            for o in ("a", "b"):                       # two observers, one relay
+                c.execute("INSERT INTO observations(hash, observer, ts, path, hash_size, source, ext_id) VALUES (?,?,?,?,?,'t',?)",
+                          (f"p{i}", o, (h0 + h) * 3600 + 5, path, size, f"{i}{o}"))
+        self.assertEqual(backfill_sure_hours(self.store), 4)
+        self.assertEqual([v for v, in c.execute("SELECT value FROM hourly WHERE metric='sure' ORDER BY hour")], [2, 0, 1, 0])
+        self.assertEqual(backfill_sure_hours(self.store), 0)      # once
 
 
 if __name__ == "__main__":

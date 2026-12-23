@@ -4,6 +4,16 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.73.0 — Vivacité : un répéteur en panne ne reste plus « en service » à cause de sauts ambigus
+
+- Vivacité : un saut d'un octet désigne une dizaine de répéteurs, et l'attribuer au plus probable gardait « en service » des répéteurs muets depuis des jours (BE-BRU-ARB02 : plus aucun relais certain depuis le 16 décembre, affiché à 100 %). Un répéteur déjà identifié par des sauts de 2 octets ou plus n'est désormais jugé que sur ces relais-là et sur ses annonces. Ceux qu'on n'entend que sur 1 octet restent jugés comme avant.
+- Clé remplacée : l'ancienne clé d'un répéteur réinstallé (même nom, même rôle, moins de 1 km) est retirée au lieu de compter comme une panne ou un second répéteur.
+- Sept jours sans signe de vie : le nœud disparaît du site, de l'API et des fichiers publiés. La base garde tout, et il revient avec son historique dès qu'il est entendu. Un relais qui sert encore d'observateur reste affiché. La durée avant retrait passe de 30 à 7 jours, y compris pour le score.
+- Un répéteur en panne n'affiche plus de relais reçus après son dernier signe de vie.
+- Stockage : nouvelle métrique `sure` dans `hourly`, recomptée une fois au premier `analyze` depuis les observations gardées. Les règles de vivacité passent à la version 4 : la comparaison de deux semaines et la prévision à 24 h se taisent le temps de réunir des exécutions comparables.
+
+**Chiffres publiés qui changent** (données de production du 23 décembre, sans planificateur ni couverture) : 506 répéteurs en service → 490, 103 en panne → 69, 54 retirés → 102, dont 83 quittent le site. À cinq dates passées, 82 % des répéteurs que la nouvelle règle retire du service n'ont donné aucun signe certain dans les 24 h suivantes.
+
 ## 2.72.0 — Incidents, relecture de 7 jours, Merle, droits sur un nœud et modèles revus
 
 Suite d'un audit complet du site. Tout ce qui efface une donnée reste désactivé tant que le propriétaire ne le règle pas.

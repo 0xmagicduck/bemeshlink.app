@@ -1588,7 +1588,7 @@
   "Show all repeaters": "Voir tous les répéteurs",
   "Show them too": "Les afficher aussi",
   "Silences of the last 30 days": "Silences des 30 derniers jours",
-  "Silent for 30 days, or for 72 hours when it was never heard often enough to be followed: switched off, moved or renamed.": "Silencieux depuis 30 jours, ou depuis 72 heures s’il n’a jamais été entendu assez souvent pour être suivi : éteint, déplacé ou renommé.",
+  "Silent for 72 hours without ever being heard often enough to be followed, or replaced by a newer key under the same name. After 7 days without a sign of life, it leaves the site.": "Silencieux depuis 72 heures sans avoir jamais été entendu assez souvent pour être suivi, ou remplacé par une clé plus récente sous le même nom. Après 7 jours sans signe de vie, il quitte le site.",
   "Silent for less than a day: {0}.": "Silencieux depuis moins d’un jour : {0}.",
   "Silent for {0} while it usually relays every {1}: worth checking now.": "Silencieux depuis {0} alors qu’il relaie d’habitude toutes les {1} : à vérifier maintenant.",
   "Silent for {0}, but it is heard too rarely to conclude anything.": "Silencieux depuis {0}, mais il est entendu trop rarement pour conclure.",

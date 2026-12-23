@@ -40,7 +40,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 AVAILABLE = {"up", "uncertain"}
 UNAVAILABLE = {"likely-down", "down"}
 CODES = {"up": "U", "uncertain": "Q", "likely-down": "L", "down": "D", "idle": "I", "retired": "R"}
-RULES = 3      # version of the rules that set a status, stored with each run: bump it when they change
+RULES = 4      # version of the rules that set a status, stored with each run: bump it when they change
 # Runs stored before the version was: rule 2 (the whole stored history judges a silence, instead of
 # "retired" after one empty window) went live in production between two runs, on 18 December 2026.
 RULE_2_SINCE = 1_797_631_200.0
@@ -106,12 +106,14 @@ def load(conn, since: float, current: dict | None = None, now: float | None = No
     return times, status, rules
 
 
-def evidence_hours(conn, since: float) -> dict[str, set[int]]:
-    """{pk: hours in which it was heard} from the stored hourly history since ``since``."""
+def evidence_hours(conn, since: float, sure=()) -> dict[str, set[int]]:
+    """{pk: hours in which it was heard} from the stored hourly history since ``since``: for the
+    repeaters in ``sure`` (analysis.identified), only under a prefix no other relay has."""
     out = defaultdict(set)
-    for pk, hour in conn.execute("SELECT scope, hour FROM hourly WHERE metric='events' AND value >= ? AND hour >= ?",
-                                 (EVIDENCE, int(since // 3600))):
-        out[pk].add(hour)
+    for pk, hour, metric in conn.execute("SELECT scope, hour, metric FROM hourly WHERE metric IN ('events', 'sure') AND value >= ? AND hour >= ?",
+                                         (EVIDENCE, int(since // 3600))):
+        if (metric == "sure") == (pk in sure):
+            out[pk].add(hour)
     return dict(out)
 
 
@@ -280,17 +282,17 @@ def compare_weeks(weeks: dict, areas: dict, now: float, breaks: list, first: flo
 
 def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name: str = TZ, days: int = DAYS,
           hours: dict | None = None, last: dict | None = None, detect: dict | None = None,
-          areas: dict | None = None) -> dict:
+          areas: dict | None = None, sure=()) -> dict:
     """``nodes``: {pk: name} of the regional repeaters to report. ``hours``: {pk: hours in which it
     was heard} of the window being analysed, added to the stored ones; ``last``: {pk: last sign of
-    life}; ``detect``: {pk: hours of silence before an outage shows, or None}, without which every
+    life}; ``sure``: see evidence_hours; ``detect``: {pk: hours of silence before an outage shows, or None}, without which every
     repeater counts as measurable; ``areas``: {pk: area}, for the comparison of two weeks. Returns {"report": per-node summary fields, "uptime": network
     figures, "file": the history.json payload}."""
     tz = zone(tz_name)
     since = day_starts(now, days, tz)[0]
     times, status, rules = load(conn, since - MAX_GAP_S, current, now)
     breaks = [t for t, a, b in zip(times[1:], rules, rules[1:]) if a != b]
-    heard = evidence_hours(conn, since - EVIDENCE_DAYS * 86400)
+    heard = evidence_hours(conn, since - EVIDENCE_DAYS * 86400, sure)
     for pk, more in (hours or {}).items():
         heard[pk] = heard.get(pk, set()) | more
     collected = {h for h, in conn.execute("SELECT hour FROM hourly WHERE scope='network' AND metric='packets' AND hour >= ?",

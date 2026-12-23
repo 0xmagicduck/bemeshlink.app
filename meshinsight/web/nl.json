@@ -1588,7 +1588,7 @@
   "Show all repeaters": "Alle repeaters tonen",
   "Show them too": "Toon ze ook",
   "Silences of the last 30 days": "Stiltes van de laatste 30 dagen",
-  "Silent for 30 days, or for 72 hours when it was never heard often enough to be followed: switched off, moved or renamed.": "Al 30 dagen stil, of 72 uur als hij nooit vaak genoeg gehoord werd om gevolgd te worden: uitgeschakeld, verplaatst of hernoemd.",
+  "Silent for 72 hours without ever being heard often enough to be followed, or replaced by a newer key under the same name. After 7 days without a sign of life, it leaves the site.": "Al 72 uur stil zonder ooit vaak genoeg gehoord te zijn om gevolgd te worden, of vervangen door een nieuwere sleutel met dezelfde naam. Na 7 dagen zonder teken van leven verdwijnt hij van de site.",
   "Silent for less than a day: {0}.": "Minder dan een dag stil: {0}.",
   "Silent for {0} while it usually relays every {1}: worth checking now.": "Al {0} stil terwijl hij gewoonlijk elke {1} doorstuurt: nu nakijken.",
   "Silent for {0}, but it is heard too rarely to conclude anything.": "Al {0} stil, maar hij wordt te zelden gehoord om iets te besluiten.",
