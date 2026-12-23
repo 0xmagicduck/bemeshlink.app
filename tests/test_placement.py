@@ -175,7 +175,7 @@ class TestAnalyzer(unittest.TestCase):
         return Analyzer(self.store, cfg, now=NOW)
 
     def test_estimates_stay_inside_and_undeclared_repeaters_are_only_counted(self):
-        an = self.analyzer()
+        an = self.analyzer(links_apply=True)
         an.load()
         an.localize()
         got = {name: an.locations.get(pk) for name, pk in self.names.items()}
@@ -195,7 +195,7 @@ class TestAnalyzer(unittest.TestCase):
         self.assertNotAlmostEqual(an.dist(moved, station), an.public_dist(moved, station), 1)
         self.assertEqual(an._position_sd(1.0)[moved], round(got["moved"]["radius80_km"] / 1.8, 3))
 
-        report = self.analyzer().run()
+        report = self.analyzer(links_apply=True).run()
         for n in report["nodes"]:
             self.assertFalse(set(LOC.PRIVATE) & n.get("location_estimate", {}).keys())
         node = next(n for n in report["nodes"] if n["pk"] == moved)
@@ -207,11 +207,12 @@ class TestAnalyzer(unittest.TestCase):
             self.assertFalse(numbers & {str(value), *(str(round(value, d)) for d in range(3, 8))})
 
     def test_diagnostic_mode_and_the_option_that_turns_links_off(self):
-        an = self.analyzer(apply=False)
-        an.load()
-        an.localize()
-        self.assertEqual(an.loc_of(self.names["moved"]), self.wrong)
-        self.assertEqual(an.locations[self.names["moved"]]["status"], "accepted")
+        for opts in ({}, {"links_apply": True, "apply": False}):        # a diagnostic unless both say otherwise
+            an = self.analyzer(**opts)
+            an.load()
+            an.localize()
+            self.assertEqual(an.loc_of(self.names["moved"]), self.wrong)
+            self.assertEqual((an.locations[self.names["moved"]]["status"], an.locations[self.names["moved"]]["applied"]), ("accepted", False))
         an = self.analyzer(links=False)
         an.load()
         an.localize()
@@ -242,7 +243,7 @@ class TestAnalyzer(unittest.TestCase):
             cli.main(["--db", str(self.db), "locate"])
         rows = {line.split("\t")[0]: line.split("\t") for line in out.getvalue().splitlines()[1:]}
         moved, silent = (rows[self.names[n][:12]] for n in ("moved", "silent"))
-        self.assertEqual(moved[2:4], ["accepted", "yes"])
+        self.assertEqual(moved[2:4], ["accepted", "no"])
         lat, lon = map(float, moved[-1].split()[0].split(","))
         self.assertLess(haversine_km(*self.true["moved"], lat, lon), 5)
         self.assertEqual((silent[2], silent[-1]), ("undeclared", "-"))

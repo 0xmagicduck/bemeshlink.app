@@ -59,6 +59,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `resolve.py` | Résolution probabiliste des sauts sur l'arbre de propagation de chaque flood (marginales, paires, chemin conjoint, mémoire des liens) |
 | `signal.py` | Modèle SNR à effets fixes émetteur + récepteur + distance, débiaisé des observateurs |
 | `localization.py` | Estimation des coordonnées des répéteurs à partir des stations fixes et du wardriving |
+| `placement.py` | Zone où se trouve un répéteur, à partir des liens entre répéteurs, des observateurs et du wardriving |
 | `radio.py` | Calibration des récepteurs, tentatives entre répéteurs lues dans les arbres de diffusion, modèle de lien censuré et hiérarchique |
 | `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens (ombrage Student-t des liens entendus, `scale_nodes`), puis un second étage sur les liens rue des discoveries et des échos `TX` MeshMapper (`street_stage`), avec un effet de rue par répéteur (`street_levels`). Voir [le modèle de production](modele-production.md) |
 | `remote.py` | Entraînement de la couche apprise dans un conteneur Modal (`"learned": {"remote": "modal"}`, application `deploy/digitalocean/modal_learned.py`), sur place si l'appel échoue |
@@ -101,7 +102,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 
 | Module | Rôle |
 |---|---|
-| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
+| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `locate`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
 | `render.py` | Page HTML : remplace `__DATA__`, `__TITLE__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). `render()` écrit aussi dans `vendor/`, à côté de la page, l'application avec ses traductions, les polices et les grilles lourdes (`PARTS` : la carte de couverture ; le relief, le bâti et le champ de « Puis-je me connecter ici ? » et du planificateur), chargées à la demande par `usePart()` (`frontend/src/lib/page.ts`). Leur nom suit leur contenu : le navigateur et Cloudflare les gardent un an, `publish_vendor()` retire celles de plus de deux jours. Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
@@ -132,6 +133,31 @@ Les relevés mobiles proviennent des réponses directes de découverte (`DISC`) 
 La validation retire tour à tour une station ou une zone entière de relevés mobiles. Le rayon couvre les positions qui ajustent presque aussi bien les mesures, les variations hors zone et la sensibilité à deux autres pentes de propagation à hauteur de rue. Une correction des coordonnées annoncées exige un déplacement supérieur à ce rayon et un gain d’au moins 2 dB sur les mesures mises de côté. Des zones sont réservées à l’évaluation de la couverture, qui écarte les zones d’entraînement des coordonnées appliquées (`wardrive.counts.location_training_excluded`).
 
 Le rapport `nodes[].location_estimate` donne le statut et, selon les données disponibles, la méthode (`fixed`, `wardrive` ou `hybrid`), le nombre de stations, le nombre de cases par récepteur mobile retenues, le rayon de stabilité et l’erreur sur les mesures mises de côté. Les coordonnées estimées ne quittent jamais l’analyseur : elles servent aux distances et aux modèles en aval (radio, planificateur), tandis que la carte de couverture part de la position publiée et que le rapport donne la position annoncée (arrondie à environ 1 km pour un compagnon ou un capteur) et, dans `location_estimate`, l’incertitude et l’écart, sans coordonnées. Un nœud qui n’annonce pas de position n’est jamais placé (`reason: "undeclared"`). Le bloc `localization` propose `max_radius_km` (3 km par défaut), `apply: false` pour le mode diagnostic, `wardrive: false` pour revenir aux seules stations et `enabled: false` pour désactiver le calcul.
+
+#### Liens entre répéteurs (`placement.py`)
+
+L’estimateur ci-dessus demande cinq stations autour du répéteur : il ne se prononce que sur une quinzaine d’entre eux. `placement.py` lit les liens dans les chemins de flood des `links_days` derniers jours (7 par défaut). Ses ancres sont les répéteurs de position annoncée, les observateurs et les cases de 500 m du wardriving. Un saut ne compte que si son préfixe de deux à quatre octets désigne un seul répéteur ; le résolveur, qui s’appuie sur les positions annoncées, n’intervient pas.
+
+- **Vraisemblance** : probabilité d’un lien selon la distance et l’activité des deux nœuds, silences compris jusqu’à 60 km, puis nombre de paquets des liens observés. Le niveau de chaque répéteur (hauteur, antenne, puissance) est inconnu : il est intégré, pas estimé. Le relief n’est pas calculé : ce que les autres répéteurs du voisinage montrent de leurs propres liens corrige la loi de distance.
+- **Sortie** : un point, une zone à 50 % et une zone à 80 %, dont le rayon est celui du disque de même surface. Une zone en plusieurs morceaux est signalée (`modes`).
+- **Fuites** : les paramètres utilisés pour un répéteur sont ajustés sans ses liens, et sa position annoncée n’est lue qu’à la fin, pour la comparer.
+- **Verdict** : `accepted` demande une position annoncée hors de la zone à 80 %, à plus de deux rayons, et un gain de 8 nats sur des ancres mises de côté. Il reste un **diagnostic** : `links_apply` vaut `false`, et rien n’est déplacé dans les modèles. Quand les deux estimateurs se prononcent, celui des stations garde son verdict, sauf si la zone à 80 % contient la position annoncée : elle est alors conservée.
+
+`scripts/bench_placement.py` cache la position de répéteurs et la recherche. Pli final, ouvert une seule fois, sur l’export du 23 décembre 2026 (7 jours, 279 répéteurs localisés sur 413, dont 281 actifs) :
+
+| Méthode | Répéteurs | Médiane | P75 | P90 | `placement.py`, mêmes répéteurs |
+|---|---:|---:|---:|---:|---:|
+| `localization.py` | 2 | 0,18 km | 0,20 | 0,21 | 0,51 km |
+| Observateur au meilleur SNR | 31 | 5,09 km | 9,47 | 19,06 | 1,51 km |
+| Centroïde pondéré par le SNR | 31 | 5,09 km | 9,47 | 18,73 | 1,51 km |
+| Médiane des relais liés | 279 | 5,12 km | 10,96 | 21,10 | 2,31 km |
+| `placement.py` | 279 | 2,31 km | 4,23 | 10,44 | |
+
+Les zones à 50 % et 80 % contiennent 56 % et 80 % des positions annoncées. Avec une seule ancre, l’estimation ne vaut rien (médiane de 38 km sur 7 répéteurs, zone à 80 % juste dans 43 % des cas) ; avec deux, 4,4 km.
+
+L’étape prend environ 45 s sur l’export national avec huit fils. Sans NumPy, elle est sautée au-delà de 200 ancres. Champs ajoutés à `location_estimate` : `sources`, `anchors`, `radius50_km`, `radius80_km`, `modes`, `declared_rank` (part de la distribution plus probable que la position annoncée) et la méthode `links`. Un répéteur `undeclared` n’a que `sources` et `anchors`.
+
+`python3 -m meshinsight --db data/mesh.db locate [clé ou nom]` affiche les estimations dans le terminal de l’opérateur, seul endroit où leurs coordonnées apparaissent ; celles d’un répéteur `undeclared` ne sont pas calculées.
 
 ## Le tableau de bord
 

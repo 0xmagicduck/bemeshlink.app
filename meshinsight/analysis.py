@@ -459,6 +459,7 @@ class Analyzer:
     MOVE_KM = 2.0              # two declared positions farther apart than this are a move, not a correction
     MOVE_DAYS = 30.0
     misplaced: dict = {}       # position_status, known after the topology
+    locations: dict = {}       # localize
     DOUBTFUL_KM = 30.0         # every one of its links (DOUBTFUL_LINKS at least) longer than this: misplaced
     DOUBTFUL_LINKS = 5
 
@@ -530,7 +531,8 @@ class Analyzer:
         for pk, loc in self.locations.items():
             n = self.nodes[pk]
             declared = LOC.valid_location(n.loc)
-            loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted" and declared)
+            loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted" and declared
+                                  and (loc["method"] != "links" or opts["links_apply"]))
             if not loc["applied"]:
                 if not declared:
                     if loc["status"] == "accepted":
