@@ -21,6 +21,7 @@ from ..privacy import redact
 from ..render import followed_out
 from ..summary import silent_from
 
+LIVE_NEAR = 0.55         # cosine similarity under which a card that shares no word with the question is noise
 MAX_RESULT = 6000       # characters of one tool result
 NAME = 48
 AREAS = ("be", "be-bru", "be-vlg", "be-van", "be-vbr", "be-vov", "be-vwv", "be-vli",
@@ -69,8 +70,10 @@ TOOLS = [
           place={"type": "string", "description": "A Belgian municipality, a postcode, or 'latitude,longitude' in degrees"}),
     _tool("compare", "Score, pillars and areas now against an earlier moment, and availability figures of the week.",
           period={"type": "string", "enum": ["1h", "6h", "24h", "72h", "7d"]}),
-    _tool("search_docs", "Search the site's own documents: method and model, glossary, how to join and radio settings, API, privacy policy, "
-          "changelog. Use it for 'how does it work', 'what does X mean', 'how do I join'. Never for the current state of the network.",
+    _tool("search_site", "Search the whole site by meaning. passages: its documents (method and model, glossary, what each view and page explains, joining and "
+          "radio settings, API, privacy policy, changelog). live: its current data as cards with today's figures: repeaters, observers, areas, findings, best sites, "
+          "and the figures of the Radio, Validation, Wardriving, Packets, Quality and Planner views. Use it for 'how does it work', 'what does X mean', "
+          "for an observer, and for any figure the other tools do not give.",
           query={"type": "string", "description": "What to look for, in the user's language"}),
     _tool("offer_human", "Show the visitor a form, filled with your draft, to send a request to the people who run the site. Sends nothing by itself. "
           "Use it when the visitor asks for a person, when the tools did not settle a question about the network or the site, or when only the owner can act.",
@@ -180,8 +183,9 @@ class Tools:
     """The tools over one report. ``sources`` collects the links the page shows under the answer, ``handoff`` the request
     drafted for a person; ``human``: somebody can answer it on this server."""
 
-    def __init__(self, snapshot, docs=None, lang="en", human=False):
-        self.snapshot, self.docs, self.lang = snapshot, docs, lang
+    def __init__(self, snapshot, docs=None, lang="en", human=False, live=None):
+        """``live``: the index of the cards of this report (live.py)."""
+        self.snapshot, self.docs, self.lang, self.live = snapshot, docs, lang, live
         self.report = snapshot.read()
         self.nodes = {n["pk"]: n for n in self.report.get("nodes") or ()}
         self.window = self.report["meta"].get("window_h") or 24
@@ -539,12 +543,25 @@ class Tools:
         self.handoff = {"category": category, "summary": summary}
         return {"form": "shown below your answer", "sent": False}
 
-    def do_search_docs(self, query):
+    def _card(self, c):
+        """A card as the model reads it: found by its vector, told from the report of the moment."""
+        if c["kind"] == "repeater":
+            node = self.nodes[c["pk"]]
+            return {"kind": node["type"], **self._brief(node, **self._silence(node))}
+        return {"kind": c["kind"], "title": c["title"], **c["data"]}
+
+    def do_search_site(self, query):
         if self.docs is None:
             raise ValueError("documents unavailable")
-        found = self.docs.search(str(query)[:300], self.lang)
+        query = str(query)[:300]
+        found = self.docs.search(query, self.lang)
+        # a repeater hidden since the cards were made is no longer in the report
+        live = [c for c in (self.live.search(query, self.lang, near=LIVE_NEAR) if self.live else ()) if c["kind"] != "repeater" or c["pk"] in self.nodes]
         for i, chunk in enumerate(found[:3]):
             if chunk["href"] and (i == 0 or chunk["match"] >= 0.5):      # a weak match may feed the model, not the visitor's sources
                 self.cite(chunk["href"], chunk["title"])
         # the documents ship with the code and may quote a key as an example
-        return redact({"passages": [{"source": c["source"], "title": c["title"], "text": c["text"]} for c in found]}, self.snapshot.hidden())
+        for c in live[:2]:
+            if c["match"] >= 0.8:
+                self.cite(c["href"], c["title"] if c["kind"] == "repeater" else c["href"][1:].partition("?")[0])
+        return redact({"passages": [{"source": c["source"], "title": c["title"], "text": c["text"]} for c in found], "live": [self._card(c) for c in live]}, self.snapshot.hidden())

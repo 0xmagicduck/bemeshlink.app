@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from io import BytesIO, StringIO
@@ -22,6 +23,7 @@ from meshinsight import support
 from meshinsight.assistant import DEFAULTS, active, evals, insights, models, prompt, settings, tools
 from meshinsight.assistant.cli import main as assistant_command
 from meshinsight.assistant.docs import CHUNK, Docs, corpus
+from meshinsight.assistant.live import cards
 from meshinsight.assistant.service import VIEWS, Assistant, Refused, from_config, on_screen, parse
 from meshinsight.assistant.store import BudgetReached, Paused, Store
 from meshinsight.config import load_config
@@ -197,7 +199,7 @@ class TestPrompt(Case):
         self.assertLess(models.estimate_tokens(prompt.SYSTEM), 5000)
         # what every question reads again. Raised from 6250 for the two tools of 2.71 (an hour of the week, what a province
         # hears of another) and the words of the new screens: about 0.0002 $ more a question once cached
-        self.assertLess(models.estimate_tokens(json.dumps(tools.TOOLS) + prompt.SYSTEM), 7100)
+        self.assertLess(models.estimate_tokens(json.dumps(tools.TOOLS) + prompt.SYSTEM), 7400)
 
     def test_the_cached_layers_ignore_the_screen_the_support_and_the_known_answers(self):
         fake = Fake(*[("end_turn", [text("a")])] * 4)
@@ -261,7 +263,7 @@ class TestTools(Case):
         box = self.tools()
         for name, arguments in (("area_state", {"area": "be"}), ("area_state", {"area": "be-bru"}), ("incidents", {"area": "be", "state": "down"}),
                                 ("find_relays", {"query": "Bruxelles"}), ("relay", {"ref": UP[:8]}), ("traffic", {}), ("compare", {"period": "24h"}),
-                                ("search_docs", {"query": "duty cycle"}), *(("weak_points", {"kind": k, "area": "be"})
+                                ("search_site", {"query": "duty cycle"}), *(("weak_points", {"kind": k, "area": "be"})
                                 for k in ("single_points", "busy", "upgrades", "new_sites", "findings"))):
             result, failed = box.run(name, arguments)
             self.assertFalse(failed, (name, result))
@@ -416,7 +418,7 @@ class TestDocs(Case):
         self.assertEqual([c["title"] for c in DOCS.chunks if not c["href"]], [])
         box = tools.Tools(Snapshot(self.dir / "report.json"), NS(search=lambda *_: [
             {"source": "s", "title": t, "text": "", "href": "#help", "match": m} for t, m in (("a", 0.2), ("b", 1.0), ("c", 0.3))]))
-        box.run("search_docs", {"query": "q"})
+        box.run("search_site", {"query": "q"})
         self.assertEqual([s["label"] for s in box.sources], ["a", "b"])
         self.assertTrue(any("score" in c["text"].lower() for c in DOCS.search("Hoe wordt de gezondheidsscore berekend?", "nl")))
 
@@ -431,6 +433,51 @@ class TestDocs(Case):
         for command in pages["commands"]:
             self.assertIn(command, join)
             self.assertIn(f"`{command}`", prompt.SYSTEM)
+
+    def test_the_view_texts_are_those_of_the_dashboard(self):
+        spec = importlib.util.spec_from_file_location("build_site_texts", ROOT / "scripts/build_site_texts.py")
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        self.assertEqual(json.loads(script.OUT.read_text(encoding="utf-8")), script.build(), "run scripts/build_site_texts.py")
+        self.assertLessEqual(set(script.build()), set(VIEWS))
+        found = Docs().search("nouveautés du site", "fr")[0]
+        self.assertEqual(found["source"], "news")
+
+    def test_a_card_is_found_by_its_vector_and_told_from_the_report(self):
+        class Embed:
+            name, seen = "fake", 0
+
+            def __call__(self, texts):
+                Embed.seen += len(texts)
+                return [array("f", (float("BE-BRU-UP" in t), 1.0)) for t in texts]
+        docs, embed = Docs([]), Embed()
+        first, later = report(), report(NOW + 1800)
+        observer = {"id": "0b" * 32, "name": "Rooftop <b>", "region": True, "lat": 51.1378, "lon": 5.5902, "packets": 812, "firmware": "1.1"}
+        for r, relays in ((first, 200), (later, 777)):
+            r["nodes"][0]["relays_24h"], r["observers"] = relays, [observer]
+        said = []
+        for r in (first, later):
+            live = Docs(cards(r))
+            live.index(self.store, embed, "#live")
+            told = json.loads(tools.Tools(NS(read=lambda r=r: r, hidden=frozenset), docs, "fr", live=live).run("search_site", {"query": "BE-BRU-UP"})[0])
+            said.append(next(c["relays_24h"] for c in told["live"] if c.get("ref") == UP[:8]))
+        self.assertEqual(said, [200, 777])
+        self.assertEqual(Embed.seen - 2, len(cards(first)))         # two questions; the second analysis embedded nothing again
+        near = Docs(cards(first)).search("observateur Bree", "fr")[0]
+        self.assertEqual((near["kind"], near["title"], near["data"]["packets"]), ("observer", "Rooftop b", 812))
+        self.assertEqual(len(self.store.vectors("fake")), 0)        # the shelf of the documents is another one
+        gone = {**later, "nodes": later["nodes"][1:]}               # hidden since the cards were made
+        told = json.loads(tools.Tools(NS(read=lambda: gone, hidden=frozenset), docs, "fr", live=live).run("search_site", {"query": "BE-BRU-UP"})[0])
+        self.assertNotIn(UP[:8], json.dumps(told))
+
+    def test_the_cards_follow_the_report(self):
+        current = [report()]
+        merle = self.assistant(Fake())
+        merle.snapshot = NS(read=lambda: current[0], hidden=frozenset)
+        index = merle.shelf()
+        self.assertIs(merle.shelf(), index)
+        current[0] = report(NOW + 1800)
+        self.assertIsNot(merle.shelf(), index)
 
     def test_only_changed_passages_are_embedded_again(self):
         class Embed:

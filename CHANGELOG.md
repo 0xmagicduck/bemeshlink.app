@@ -15,6 +15,7 @@ Suite d'un nouvel audit de tout le site : chaque chiffre affiché a été recalc
 - Une analyse dont les règles ont changé n'est plus comparée à la semaine d'avant dans la bande des 7 jours.
 - Une portée qu'aucune distance n'atteint s'affiche « jamais 50 % » au lieu de « < 0,1 km ». Un biais de wardriving qui n'est qu'une limite s'affiche comme une limite, sans marge d'erreur.
 - Téléphone et tablette : plus aucun débordement de 320 à 1 440 px, cibles tactiles de 44 px, focus rendu à l'endroit attendu quand une fiche se ferme, thème à fort contraste pris en charge.
+- Merle cherche maintenant dans tout le site, par le sens : une base vectorielle couvre les textes de chaque vue et page, et une fiche par répéteur, observateur, province et constat. Il répond ainsi sur les observateurs, le modèle radio, la fiabilité des prévisions, les paquets ou les horloges, qu'il ignorait. Le vecteur sert à trouver ; les chiffres viennent toujours de l'analyse en cours. Deux questions suivantes sont proposées sous sa réponse.
 - Une adresse courte tapée avec une barre finale (`/statut/`) mène à la page.
 
 **Chiffres publiés qui changent**
@@ -30,6 +31,7 @@ Rapport de production du 23 décembre 2026.
 | Retour en service | moyenne des seules pannes finies : 12,3 h | médiane, pannes en cours comprises |
 
 - Wardriving : le modèle avant correction est noté sur les mêmes pings de portables que le modèle corrigé. Un ping auquel seuls des répéteurs disparus depuis ont répondu compte comme un échec de la carte d'aujourd'hui (17 pings sur 900 ; log loss hors pli 0,647 → 0,588). C'est la mesure qui se corrige, pas la prévision : en rue, la carte ne classe toujours pas mieux que le hasard les pings suivants.
+- Prévision à 24 h : elle tient aussi compte de la part des jours passés où le répéteur a été entendu. Sur 24 883 prévisions du 8 au 18 décembre, hors apprentissage : log loss 0,2439 → 0,2399, écart [0,0024 ; 0,0057].
 - Marges de liaison : comptées depuis le seuil de décodage ajusté, celui de la vue Radio, au lieu du seuil théorique.
 
 **Mesures de chargement** (téléphone de 390 px, processeur ralenti 4 fois, 4G lente)

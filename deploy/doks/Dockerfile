@@ -33,6 +33,7 @@ RUN pip install --no-cache-dir 'anthropic>=2.24,<3' 'fastembed>=0.10,<1' \
 FROM base AS code
 WORKDIR /app
 COPY pyproject.toml README.md CHANGELOG.md LICENSE ./
+COPY docs/modele-production.md ./docs/
 COPY meshinsight ./meshinsight
 COPY deploy/digitalocean/regions.py deploy/digitalocean/spaces.py deploy/digitalocean/check.py deploy/digitalocean/mesh.caddy ./deploy/digitalocean/
 COPY deploy/doks/runtime.py ./deploy/doks/runtime.py

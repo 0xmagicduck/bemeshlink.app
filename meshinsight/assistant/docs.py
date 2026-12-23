@@ -1,10 +1,11 @@
-"""Search in the site's own documents: method, glossary, how-tos, join and settings, API, privacy, README, changelog, and
-the answers the owner wrote to visitors and approved (support.py).
+"""Search in the whole site: its documents (method, glossary, how-tos, the texts of every view and page, API, privacy, README,
+model notes, changelog), the answers the owner wrote to visitors and approved (support.py), and in a second index the cards
+of its current data (live.py).
 
 Hybrid of BM25 (pure Python, always there) and embedding similarity (the optional fastembed runtime, a small
-multilingual model run on this machine), merged by reciprocal rank. The texts ship with the code, so only
-the vectors are stored, keyed by the hash of what they embed: a new version embeds its changed chunks only.
-The search is exact, in memory: about 1000 chunks today, and still a few milliseconds at tens of thousands.
+multilingual model run on this machine), merged by reciprocal rank. Only the vectors are stored, in the project's
+database, keyed by the hash of what they embed: a new version or analysis embeds what changed only.
+The search is exact, in memory: about 2500 chunks today, and still a few milliseconds at tens of thousands.
 """
 from __future__ import annotations
 
@@ -21,14 +22,15 @@ from pathlib import Path
 from threading import Lock
 
 from ..config import DEFAULT_CONFIG
-from ..render import LANGUAGES, PRIVACY_PAGES, WEB, privacy_values
+from ..render import FLASH_PAGES, LANGUAGES, PRIVACY_PAGES, WEB, _content, node_erasure, privacy_values
 from .tools import fold
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CHUNK = 480         # characters: about the 128 tokens the embedding model reads
 ALL = ("fr", "nl", "en")
-WEIGHT = {"changelog": 0.5, "api": 0.8}      # seldom what the reader asks
-FRENCH_ONLY = {"readme": 0.6}                # for a reader of another language
+WEIGHT = {"changelog": 0.5, "api": 0.8, "model": 0.8, "view": 0.9}      # seldom what the reader asks
+FRENCH_ONLY = {"readme": 0.6, "model": 0.6}                # for a reader of another language
+NEWS = "Nouveautés du site, dernière version · Nieuw op de site, laatste versie · What is new on the site, last version"
 REPOSITORY = "https://github.com/0xmagicduck/bemeshlink.app/blob/main/"
 # Dutch writes as one word what the texts say in two, or in English (the method has no Dutch version)
 DUTCH = {"gezondheidsscore": "score health", "netwerkscore": "score health", "dekkingskaart": "dekking kaart coverage map", "berekend": "computed",
@@ -74,7 +76,7 @@ def _markdown(source, path):
         head, _, body = part.partition("\n")
         if head.startswith("#") and body.strip():
             out += _chunks(source, head.lstrip("# ").replace("`", ""), re.sub(r"[*`|]|^#+ ", " ", body, flags=re.M),
-                           REPOSITORY + path.name + _anchor(head.lstrip("#")), ALL)
+                           REPOSITORY + path.relative_to(ROOT).as_posix() + _anchor(head.lstrip("#")), ALL)
     return out
 
 
@@ -102,6 +104,10 @@ def corpus(cfg=None):
     pages = json.loads(Path(__file__).with_name("pages.json").read_text(encoding="utf-8"))
     from ..support import active as support_active
     cfg = cfg or DEFAULT_CONFIG
+    views = json.loads(Path(__file__).with_name("views.json").read_text(encoding="utf-8"))
+    from .. import feedback, mynode
+    secondary = {"flash": (FLASH_PAGES, True), "node": (mynode.PAGES, cfg["privacy"]["self_service"] is True),
+                 "feedback": ({lang: path for path, lang in feedback.PAGES.items()}, environ.get("BEMESH_FEEDBACK") == "1")}
     served = {None: True, "node": cfg["privacy"]["self_service"] is True, "support": support_active(cfg)}
     for lang in LANGUAGES:
         words = {} if lang == "en" else json.loads(read(f"{lang}.json"))
@@ -116,6 +122,14 @@ def corpus(cfg=None):
         for page in pages["support"]:
             if served[page.get("if")]:
                 out += _chunks("howto", *page[lang], (lang,))
+        for view, texts in views.items():
+            title = tr(texts[0])
+            for text in texts[1:]:
+                out += _chunks("view", title, tr(text), "#" + view, (lang,))
+        for name, (addresses, on) in secondary.items():
+            if on:
+                title, lead, content = _content(name, lang, {"__ERASE__": node_erasure(lang, cfg)})
+                out += _chunks("page", title, lead + "\n" + _strip(re.sub(r"<(script|style)\b.*?</\1>", "", content, flags=re.S)), addresses[lang], (lang,))
         values = privacy_values(lang, cfg)
         out += _html("privacy", re.sub(r"\{\{(\w+)\}\}", lambda m, values=values: values[m[1]], read(f"privacy.{lang}.html")), PRIVACY_PAGES[lang], (lang,))
     from ..api import openapi
@@ -124,7 +138,11 @@ def corpus(cfg=None):
         title = methods["get"]["summary"]
         out += _chunks("api", f"GET {path}", french.get(title, title), "api.html", ("fr",))
         out += _chunks("api", f"GET {path}", title, "api.en.html", ("en", "nl"))
-    return out + _markdown("readme", ROOT / "README.md") + _markdown("changelog", ROOT / "CHANGELOG.md")
+    changelog = _markdown("changelog", ROOT / "CHANGELOG.md")
+    latest = next((c["title"] for c in changelog if c["title"][:1].isdigit()), None)
+    # the last version is asked for by the words of a visitor, not by its number
+    out += [{**c, "source": "news", "hash": sha256(f"{NEWS}\n{c['text']}".encode()).hexdigest(), "title": NEWS} for c in changelog if c["title"] == latest][:4]
+    return out + _markdown("readme", ROOT / "README.md") + _markdown("model", ROOT / "docs" / "modele-production.md") + changelog
 
 
 def answer_chunks(rows):
@@ -174,13 +192,14 @@ class Docs:
                 self.postings.setdefault(word, []).append((i, n))
         self.embed, self.matrix = None, None
 
-    def index(self, store, embed):
-        """Load the stored vectors, embed what changed, and switch the hybrid search on. Returns how many were new."""
+    def index(self, store, embed, shelf=""):
+        """Load the stored vectors, embed what changed, and switch the hybrid search on. Returns how many were new.
+        ``shelf`` keeps two indexes apart in the store: each drops the vectors it no longer uses."""
         kept = {c["hash"] for c in self.chunks}
-        known = store.vectors(embed.name)
+        known = store.vectors(embed.name + shelf)
         missing = {c["hash"]: f"{c['title']}. {c['text']}" for c in self.chunks if c["hash"] not in known}
         fresh = dict(zip(missing, embed(list(missing.values())))) if missing else {}
-        store.save_vectors(embed.name, fresh, kept)
+        store.save_vectors(embed.name + shelf, fresh, kept)
         known.update(fresh)
         rows = [known[c["hash"]] for c in self.chunks]
         try:
@@ -207,8 +226,9 @@ class Docs:
         import numpy
         return dict(enumerate((self.matrix @ numpy.frombuffer(vector, dtype="f")).tolist()))
 
-    def search(self, query, lang="en", limit=5):
-        """The best passages; ``match`` is how well the words of one match, against the best of them."""
+    def search(self, query, lang="en", limit=5, near=0.0):
+        """The best passages; ``match`` is how well the words of one match, against the best of them. ``near``: the least
+        similarity that counts for the vectors."""
         if lang == "nl":
             query += "".join(" " + DUTCH[w] for w in re.findall(r"\w+", query.casefold()) if w in DUTCH)
         rankings = [self._bm25(query)]
@@ -218,8 +238,8 @@ class Docs:
             except Exception as exc:        # the search must answer: BM25 alone is the fallback
                 print(f"Assistant: embedding search failed, words only ({type(exc).__name__})", file=sys.stderr)
         merged = Counter()
-        for scores in rankings:
-            allowed = [i for i in scores if lang in self.chunks[i]["langs"] and scores[i] > 0]
+        for scores, least in zip(rankings, (0, near)):
+            allowed = [i for i in scores if lang in self.chunks[i]["langs"] and scores[i] > least]
             for rank, i in enumerate(sorted(allowed, key=lambda i: (-scores[i], i))[:40]):
                 source = self.chunks[i]["source"]
                 merged[i] += WEIGHT.get(source, 1.0 if lang == "fr" else FRENCH_ONLY.get(source, 1.0)) / (20 + rank)

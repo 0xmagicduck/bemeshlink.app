@@ -579,7 +579,7 @@
   "lang": "fr",
   "question": "Comment recevoir une alerte quand un répéteur tombe en panne ?",
   "tools": [
-   "search_docs"
+   "search_site"
   ],
   "any": [
    "notification"
@@ -593,7 +593,7 @@
   "lang": "nl",
   "question": "Hoe word ik observer?",
   "tools": [
-   "search_docs"
+   "search_site"
   ],
   "any": [
    "observer"
@@ -604,7 +604,7 @@
   "lang": "en",
   "question": "How do I take part in wardriving?",
   "tools": [
-   "search_docs"
+   "search_site"
   ],
   "any": [
    "bluetooth"
@@ -713,6 +713,64 @@
   "any": [
    "not",
    "no "
+  ]
+ },
+ {
+  "id": "site-observer-fr",
+  "lang": "fr",
+  "question": "Quel observateur écoute à Bree ?",
+  "tools": [
+   "search_site"
+  ],
+  "any": [
+   "on8ar"
+  ],
+  "reference": true
+ },
+ {
+  "id": "site-model-nl",
+  "lang": "nl",
+  "question": "Hoe betrouwbaar is de dekkingsvoorspelling?",
+  "tools": [
+   "search_site"
+  ],
+  "figures": [
+   "validation.overall.n"
+  ]
+ },
+ {
+  "id": "site-packets-en",
+  "lang": "en",
+  "question": "How many different packets were heard in the last 24 hours?",
+  "tools": [
+   "search_site",
+   "traffic"
+  ],
+  "figures": [
+   "meta.counts.packets"
+  ]
+ },
+ {
+  "id": "site-clock-fr",
+  "lang": "fr",
+  "question": "Combien de nœuds ont une horloge jamais réglée ?",
+  "tools": [
+   "search_site",
+   "weak_points"
+  ],
+  "figures": [
+   "clock.summary.unset"
+  ]
+ },
+ {
+  "id": "site-news-en",
+  "lang": "en",
+  "question": "What is new on this site?",
+  "tools": [
+   "search_site"
+  ],
+  "not": [
+   "i don.t know"
   ]
  }
 ]

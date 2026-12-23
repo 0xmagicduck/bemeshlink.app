@@ -19,6 +19,7 @@ from .. import database
 from ..api import APIError, RateLimiter, json_body, network, same_origin
 from . import LANGS, api_key, client as make_client, models, prompt, settings
 from .docs import Docs, Embedder, answer_chunks
+from .live import cards
 from .store import BudgetReached, Paused, Store
 from .tools import AREAS, Tools, printable
 
@@ -143,6 +144,7 @@ class Assistant:
         """``human``: somebody can answer a request sent from this server (support.py)."""
         self.snapshot, self.conf, self.store, self.client = snapshot, conf, store, client
         self.docs, self.human, self.indexing = docs or Docs(), human, Lock()
+        self.live, self.shelving = (None, None), Lock()       # (report, index of its cards)
         self.models = models.Resolver(client, store, conf)
         self.minute, self.rates = RateLimiter(conf["per_minute"]), RateLimiter(10)
         self.days, self.day, self.active = {}, None, set()      # days: address -> [questions, USD]
@@ -159,7 +161,7 @@ class Assistant:
 
     def ask(self, question, lang, history=(), context=None, route="ask", tally=None):
         """Yield (event, data) until the answer is complete. Raises Refused, or an SDK error."""
-        tools = Tools(self.snapshot, self.docs, lang, human=self.human and route != "draft")
+        tools = Tools(self.snapshot, self.docs, lang, human=self.human and route != "draft", live=self.shelf())
         report = tools.report
         messages = prompt.conversation(question, lang, history, context)
         info = self.models.current()
@@ -345,6 +347,7 @@ class Assistant:
             time.sleep(SWEEP)
             try:
                 self.sweep(time.time())
+                self.shelf(vectors=True)
             except Exception as exc:        # the database is away: the next minute tries again
                 print(f"Assistant: cleaning failed ({type(exc).__name__})", file=sys.stderr, flush=True)
 
@@ -516,12 +519,26 @@ class Assistant:
         thread.start()
         return thread
 
+    def shelf(self, vectors=False):
+        """The index of the current report's cards, made again when the report changes. By words at once; ``vectors`` adds
+        them, which takes a moment: ``keep_clean`` does it in the background."""
+        report = self.snapshot.read()
+        with self.shelving:
+            made, index = self.live
+            if made is not report:
+                index = Docs(cards(report))
+                self.live = report, index
+        embed = self.docs.embed
+        if vectors and embed is not None and index.embed is None:
+            index.index(self.store, embed, "#live")
+        return index
+
     def warm(self):
         """Vectors in the background: until they are ready, or without the extra, the search uses words alone."""
         try:
             with self.indexing:
                 added = self.docs.index(self.store, Embedder(self.conf["embedder"]))
-            print(f"Assistant: {len(self.docs.chunks)} passages, {added} embedded again", file=sys.stderr, flush=True)
+            print(f"Assistant: {len(self.docs.chunks)} passages, {added} embedded again; {len(self.shelf(vectors=True).chunks)} cards of the current data", file=sys.stderr, flush=True)
         except Exception as exc:
             print(f"Assistant: no vector search, words only ({type(exc).__name__}: {str(exc)[:200]})", file=sys.stderr, flush=True)
 
