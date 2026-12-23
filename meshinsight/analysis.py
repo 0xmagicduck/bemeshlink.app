@@ -106,7 +106,9 @@ FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must h
                              # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
 SETTLE_S = 300.0          # late observations keep arriving: judge silences up to 5 min before data end
 HIST_MIN_ACTIVE = 6       # stored active hours a repeater needs before its history judges a silence
-RETIRE_S = 30 * 86400.0   # silent this long (no relay, no advert): retired, no longer an outage
+RETIRE_S = 7 * 86400.0    # silent this long (no relay, no advert): retired, and off the published pages
+IMPORTANCE_S = 30 * 86400.0      # runs whose importance a repeater that is not up keeps
+REPLACED_KM = 1.0         # the same name this near with another key: one repeater, reinstalled
 OBSERVER_KEEP_S = 30 * 86400.0   # an observer silent this long leaves the list
 OBSERVER_SILENT_H = 2.0   # an observer is called silent after two hours without a packet...
 OBSERVER_NEWS_H = 7 * 24.0   # a finding of the overview this long, then only a line of the list
@@ -136,6 +138,11 @@ def _pct(xs, q):
 class Analyzer:
     hidden: dict = {}       # keys of the block list and their anonymous aliases (privacy.py)
     aliases: dict = {}
+    nodes: dict = {}
+    gone: frozenset = frozenset()     # relays the published report leaves out (gone_relays)
+    stored_hours = None     # window_hours() before run() cuts the stray relays: what persist() keeps
+    resolver_base = None    # candidates of each prefix, once the hops are resolved
+    sure_relays: dict = {}  # {node: packets it relayed for sure}, a part of relay_events
 
     def __init__(self, store: Store, cfg: dict, now: float | None = None):
         self.store = store
@@ -148,6 +155,7 @@ class Analyzer:
             raise ValueError("window_hours must be a positive finite number")
         self.t0 = self.now - self.W * 3600
         self._hist = self._heard = self._observers_seen = None
+        self.identified: set[str] = set()
         r = cfg["radio"]
         self.sf, self.bw, self.cr = int(r["sf"]), float(r["bw_khz"]), int(r["cr"])
         self.floor = SNR_FLOOR.get(self.sf, -10.0)
@@ -843,6 +851,8 @@ class Analyzer:
         """Walk every packet once and derive relay events, transmissions (airtime),
         links (topology) and link SNR samples."""
         self.relay_events: dict[str, dict[str, list]] = defaultdict(dict)  # node -> hash -> [ts, conf, observers]
+        # node -> hashes relayed under a prefix of two bytes or more that only it has
+        self.sure_relays: dict[str, set[str]] = defaultdict(set)
         self.own_tx: dict[str, list[tuple[float, set]]] = defaultdict(list)  # node -> (ts, observers) of own packets
         obs_first: dict[str, dict[str, float]] = defaultdict(dict)          # observer -> packet -> first ts
         self.airtime: dict[str, list[tuple[float, float]]] = defaultdict(list)  # node -> (ts, seconds)
@@ -880,9 +890,9 @@ class Analyzer:
                 res = p.get("res_chain", [])
                 pairs = p.get("pair_chain", [])
                 for i in range(min(len(snrs), len(res))):
-                    pk, cf, _ = res[i]
+                    pk, cf, nc = res[i]
                     if pk and cf >= CONF_CERTAIN:
-                        self._relay(pk, p["hash"], first_ts, cf, None)
+                        self._relay(pk, p["hash"], first_ts, cf, None, nc == 1 and len(fields["trace_hops"][i]) >= 4)
                         if pk in region:
                             touched_region = True
                             if pk in self.region_relays:
@@ -914,9 +924,9 @@ class Analyzer:
                         continue
                     tree, ptree = p["res_tree"], p.get("pair_tree", {})
                     res = [tree[tuple(path[:k + 1])] for k in range(len(path))]
-                    for k, (pk, cf, _) in enumerate(res):
+                    for k, (pk, cf, nc) in enumerate(res):
                         if pk:
-                            self._relay(pk, p["hash"], ts, cf, obs)
+                            self._relay(pk, p["hash"], ts, cf, obs, nc == 1 and len(path[k]) >= 4)
                             if pk in region and cf >= 0.5:
                                 touched_region = True
                                 if pk in self.region_relays:
@@ -944,9 +954,9 @@ class Analyzer:
                         touched_region = True
                     if k >= 1 and longest[k:] == path:
                         for j in range(k):
-                            pk, cf, _ = res[j]
+                            pk, cf, nc = res[j]
                             if pk:
-                                self._relay(pk, p["hash"], ts, cf, obs)
+                                self._relay(pk, p["hash"], ts, cf, obs, nc == 1 and len(longest[j]) >= 4)
                                 if pk in region and cf >= 0.5:
                                     touched_region = True
                                     if pk in self.region_relays:
@@ -1012,7 +1022,9 @@ class Analyzer:
                 return max(1, len(o[4][0]) // 2)
         return 1
 
-    def _relay(self, pk, h, ts, cf, obs):
+    def _relay(self, pk, h, ts, cf, obs, sure=False):
+        if sure and cf >= CONF_CERTAIN:
+            self.sure_relays[pk].add(h)
         ev = self.relay_events[pk].get(h)
         if ev is None:
             self.relay_events[pk][h] = [ts, cf, {obs} if obs else set()]
@@ -1041,39 +1053,62 @@ class Analyzer:
         rate = float(self.cfg.get("liveness", {}).get("failures_per_day", FAILURES_PER_DAY))
         return 1.0 - math.exp(-rate * max(silence_s, 0.0) / 86400.0)
 
+    def _stored_silences(self, metric) -> dict[str, dict]:
+        """``_silence_history`` of one metric."""
+        out = {}
+        if self.store is not None:
+            first = int(self.t0 // 3600)
+            c = self.store.conn
+            tracked = dict(c.execute("SELECT scope, COUNT(*) FROM hourly WHERE metric=? AND hour < ? "
+                                     "GROUP BY scope", (metric, first)).fetchall())
+            for pk, run, n, last, sure, rn, lead in c.execute("""
+                    WITH r AS (SELECT scope, hour, value, ROW_NUMBER() OVER (PARTITION BY scope ORDER BY hour) AS rn
+                               FROM hourly WHERE metric=? AND hour < ?),
+                         a AS (SELECT scope, hour, value, rn,
+                                      rn - LAG(rn) OVER (PARTITION BY scope ORDER BY hour) - 1 AS run
+                               FROM r WHERE value > 0)
+                    SELECT scope, run, COUNT(*), MAX(hour), MAX(CASE WHEN value >= ? THEN hour END), MAX(rn), MIN(rn)
+                    FROM a GROUP BY scope, run""", (metric, first, CONF_CERTAIN)).fetchall():
+                h = out.setdefault(pk, {"runs": {}, "active": 0, "last": 0, "sure": None, "hours": 0, "lead": lead})
+                h["active"] += n
+                h["last"] = max(h["last"], last)
+                h["hours"] = max(h["hours"], rn)
+                h["lead"] = min(h["lead"], lead)
+                if sure is not None:
+                    h["sure"] = max(h["sure"] or 0, sure)
+                if run:
+                    h["runs"][run] = n
+            for pk, h in out.items():
+                h["idle"] = tracked.get(pk, h["hours"]) - h["hours"]
+                h["hours"] -= h.pop("lead") - 1      # the hours before the first active one are no silence of its own
+        return out
+
     def _silence_history(self) -> dict[str, dict]:
         """Each repeater's whole stored history before this window (store.hourly 'events', one row
         per tracked hour, never pruned): its silent runs (tracked empty hours between two active
-        hours, the current silence excluded), its active hours, its tracked hours up to the last
+        hours, the current silence excluded), its active hours, its tracked hours from the first to the last
         active one, that hour, the last one holding evidence as certain as a window's
-        (``sure``) and the tracked empty hours since (``idle``)."""
+        (``sure``) and the tracked empty hours since (``idle``).
+
+        Also fills ``identified``: the repeaters that relayed under a prefix only they have in
+        HIST_MIN_ACTIVE hours. Those alone ('sure') and their own packets tell whether they live. A
+        one-byte hop goes to the best of its candidates even when the relay is none of them, and
+        that kept repeaters "up" for days after their last relay."""
         # shortcut: rescans all of hourly each run (~5 s for 400 repeaters x 1 year on SQLite),
         # keep a per-node running summary in model_state if that grows past what a run can afford
         if self._hist is None:
-            self._hist = {}
-            if self.store is not None:
-                first = int(self.t0 // 3600)
-                c = self.store.conn
-                tracked = dict(c.execute("SELECT scope, COUNT(*) FROM hourly WHERE metric='events' AND hour < ? "
-                                         "GROUP BY scope", (first,)).fetchall())
-                for pk, run, n, last, sure, rn in c.execute("""
-                        WITH r AS (SELECT scope, hour, value, ROW_NUMBER() OVER (PARTITION BY scope ORDER BY hour) AS rn
-                                   FROM hourly WHERE metric='events' AND hour < ?),
-                             a AS (SELECT scope, hour, value, rn,
-                                          rn - LAG(rn) OVER (PARTITION BY scope ORDER BY hour) - 1 AS run
-                                   FROM r WHERE value > 0)
-                        SELECT scope, run, COUNT(*), MAX(hour), MAX(CASE WHEN value >= ? THEN hour END), MAX(rn)
-                        FROM a GROUP BY scope, run""", (first, CONF_CERTAIN)).fetchall():
-                    h = self._hist.setdefault(pk, {"runs": {}, "active": 0, "last": 0, "sure": None, "hours": 0})
-                    h["active"] += n
-                    h["last"] = max(h["last"], last)
-                    h["hours"] = max(h["hours"], rn)
-                    if sure is not None:
-                        h["sure"] = max(h["sure"] or 0, sure)
-                    if run:
-                        h["runs"][run] = n
-                for pk, h in self._hist.items():
-                    h["idle"] = tracked.get(pk, h["hours"]) - h["hours"]
+            self._hist = self._stored_silences("events")
+            sure = self._stored_silences("sure")
+            # one who shares its two bytes with another relay is named for sure by no hop of that size
+            idx = self.resolver_base.idx[2] if self.resolver_base else {}
+            for pk in sure.keys() | self.sure_relays.keys():
+                now = {int(self.relay_events[pk][h][0] // 3600) for h in self.sure_relays.get(pk, ())}
+                if (sure.get(pk, {"active": 0})["active"] + len(now) >= HIST_MIN_ACTIVE
+                        and len(idx.get(pk[:4], ())) < 2):
+                    self.identified.add(pk)
+                    self._hist.pop(pk, None)
+                    if pk in sure:
+                        self._hist[pk] = sure[pk]
         return self._hist
 
     def _history_with(self, pk, hours: set[int]) -> dict | None:
@@ -1108,9 +1143,36 @@ class Analyzer:
             state = (self.store.get_state("last_heard") if self.store is not None else None) or {}
             # P(alive) of another rule says nothing about this one
             same = state.get("rules") == HI.RULES
+            self._silence_history()          # fills identified
             self._heard = {pk: [ts, basis, p if same else None, relay]
-                           for pk, (ts, basis, p, relay) in state.get("nodes", {}).items() if ts <= self.data_now}
+                           for pk, (ts, basis, p, relay) in state.get("nodes", {}).items()
+                           if ts <= self.data_now and (same or pk not in self.identified)}
         return self._heard
+
+    def _sign(self, pk) -> float:
+        """The last time a repeater named itself for sure: its advert, or a relay under a prefix only it has."""
+        relays = [self.relay_events[pk][h][0] for h in self.sure_relays.get(pk, ())]
+        hist = self._silence_history().get(pk) if pk in self.identified else None
+        return max([self.node_meta.get(pk, {}).get("last_advert") or 0.0, *relays] + ([(hist["last"] + 1) * 3600.0] if hist else []))
+
+    def _replaced(self, nodes) -> set[str]:
+        """The keys of ``nodes`` a repeater left for another when it was reinstalled: a relay of the same
+        name and role within REPLACED_KM gave a sign of life after their last one, and appeared after
+        it or has been the only one of the two for RETIRE_S."""
+        named = defaultdict(list)
+        for pk, n in self.nodes.items():
+            if n.name and n.loc and n.adv_type in (2, 3):
+                named[n.name.strip(), n.adv_type].append(pk)
+        out = set()
+        for pks in named.values():
+            signs = {pk: self._sign(pk) for pk in pks} if len(pks) > 1 else {}
+            for a in nodes & signs.keys():
+                for b in signs:
+                    if (signs[a] < signs[b] and haversine_km(*self.nodes[a].loc, *self.nodes[b].loc) <= REPLACED_KM
+                            and (signs[a] < (self.node_meta.get(b, {}).get("first_seen") or 0.0)
+                                 or self.data_now - signs[a] > RETIRE_S)):
+                        out.add(a)
+        return out
 
     def liveness(self, exclude_observer: str | None = None, nodes=None) -> dict[str, dict]:
         """P(alive) from the silence since the last evidence, measured in *observer exposure*
@@ -1124,9 +1186,12 @@ class Analyzer:
         main = nodes is None and exclude_observer is None
         nodes = self.region_relays if nodes is None else nodes
         heard = self._last_heard()
+        self._silence_history()
+        replaced = self._replaced(nodes)
         horizon = self.data_now - SETTLE_S
         for pk in nodes:
-            relayed = list(self.relay_events.get(pk, {}).values())
+            events = self.relay_events.get(pk, {})
+            relayed = ([events[h] for h in self.sure_relays.get(pk, ())] if pk in self.identified else list(events.values()))
             times, active, last_relay, n = [], set(), None, 0.0
             share: dict[str, float] = defaultdict(float)
             excluded = {exclude_observer} if exclude_observer else set()
@@ -1213,6 +1278,10 @@ class Analyzer:
                     p, basis = 0.3, "advert-only"
                 else:
                     p, basis = 0.05, "none"
+            if pk in replaced or (last is not None and self.data_now - last > RETIRE_S):
+                p, basis, window, hist = 0.05, "none", None, None
+                if pk in replaced:
+                    last, since, last_relay = self._sign(pk) or None, "advert", None
             if window or (hist and basis == "packets"):      # an estimate, not a default
                 if before and before[2] is not None and abs(before[0] - last) < 1.0:
                     p = min(p, before[2])       # one silence: P(alive) never rises without a packet
@@ -2258,8 +2327,14 @@ class Analyzer:
         self._timed("resolve", self.resolve_all)
         self._timed("evidence", self.evidence)
         live = self._timed("liveness", self.liveness)
+        self.stored_hours = self.window_hours()
+        for pk, lv in live.items():
+            # what a repeater out of service "relayed" since its last sign of life was another's
+            if lv["status"] in ("likely-down", "down", "retired") and pk in self.relay_events:
+                self.relay_events[pk] = {h: ev for h, ev in self.relay_events[pk].items() if lv["last"] and ev[0] <= lv["last"]}
         topo = self._timed("topology", self.topology, live)
         self._topo, self.live = topo, live
+        self.gone = self.gone_relays({**topo["outside"], **live})
         self.misplaced = self._timed("positions", self.position_status, topo)
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
@@ -2310,7 +2385,8 @@ class Analyzer:
         current = {n["pk"]: n["status"] for n in report["nodes"] if n["region"]}
         h = HI.build(self.store.conn, region, report["meta"]["generated"], current=current,
                      tz_name=self.cfg.get("timezone", HI.TZ),
-                     hours={pk: {hr for hr, v in hrs.items() if v >= HI.EVIDENCE} for pk, hrs in self.window_hours().items()},
+                     hours={pk: {hr for hr, v in hrs.items() if v >= HI.EVIDENCE} for pk, hrs in self.life_hours().items()},
+                     sure=self.identified,
                      last={pk: live[pk]["last"] for pk in region}, detect={pk: live[pk]["detect_h"] for pk in region},
                      areas={n["pk"]: n["area"] for n in report["nodes"] if n["region"]})
         for n in report["nodes"]:
@@ -2328,7 +2404,7 @@ class Analyzer:
         t = report["traffic"]
         collected = {h // 3600 for h, v in zip(t["hours"], t["series"]["network_packets"]) if v and h >= self.t0}
         chance, report["validation"]["heard_24h"], state = FC.run(
-            self.store.conn, self.store.get_state("heard_forecast"), reg, self.window_hours(), collected, self.data_now)
+            self.store.conn, self.store.get_state("heard_forecast"), reg, self.life_hours(), collected, self.data_now, self.identified)
         for n in report["nodes"]:
             n["p_heard_24h"] = chance.get(n["pk"])
         if state:
@@ -2356,6 +2432,28 @@ class Analyzer:
                               "a": PX.activity(p_alive.get(pk), last, now), "name": n.name})
         located = [{"lat": self.nodes[pk].lat, "lon": self.nodes[pk].lon} for pk in self.region_relays if self.nodes[pk].loc]
         return PX.section(occupants, center, R, located)
+
+    def gone_relays(self, live) -> frozenset[str]:
+        """The relays without a sign of life for RETIRE_S, which leave everything published. One that
+        still serves as an observer stays."""
+        since = self.data_now - RETIRE_S
+        listens = lambda pk: max(self.observers.get(pk, {}).get("last_seen") or 0.0, *self.obs_clock.get(pk, [0.0])[-1:]) > since
+        return frozenset(pk for pk, lv in live.items() if lv["status"] == "retired" and not listens(pk)
+                         and max(lv["last"] or 0.0, self.node_meta.get(pk, {}).get("last_advert") or 0.0) <= since)
+
+    def sure_hours(self) -> dict[str, dict[int, int]]:
+        """{repeater: {hour: relays under a prefix only it has}} over this window; persist() stores them
+        as the hourly 'sure', with the own packets of the ``identified``."""
+        return {pk: Counter(int(self.relay_events[pk][h][0] // 3600) for h in self.sure_relays.get(pk, ()))
+                for pk in self.region_relays}
+
+    def life_hours(self) -> dict[str, dict[int, float]]:
+        """window_hours, of the ``identified`` repeaters only what liveness() counts: their sure relays
+        and own transmissions."""
+        out, sure = self.window_hours(), self.sure_hours()
+        for pk in out.keys() & self.identified:
+            out[pk] = sure[pk] + Counter(int(ts // 3600) for ts, _o in self.own_tx.get(pk, ()))
+        return out
 
     def window_hours(self) -> dict[str, dict[int, float]]:
         """{repeater: {hour: expected relays and own transmissions}} over this window, what persist()
@@ -2387,7 +2485,7 @@ class Analyzer:
             for pk, past in self.store.conn.execute(
                     "SELECT h.pubkey, AVG(h.importance) FROM node_history h JOIN runs r ON r.id = h.run_id "
                     "WHERE h.status = 'up' AND r.ts >= ? AND r.ts < ? GROUP BY h.pubkey",
-                    (self.now - RETIRE_S, self.now)).fetchall():
+                    (self.now - IMPORTANCE_S, self.now)).fetchall():
                 if past is not None and pk in importance and live[pk]["status"] != "up" and live[pk]["basis"] != "none":
                     importance[pk] = max(importance[pk], float(past))
         return importance
@@ -2536,7 +2634,7 @@ class Analyzer:
                     "packets": len(self.packets), "observations": self.n_obs,
                     "observers": len({o for p in self.packets.values() for (o, *_r2) in p["obs"]}),
                     "region_observers": len(self.region_observers), "nodes_known": len(self.nodes),
-                    "region_relays": len(self.region_relays),
+                    "region_relays": len(self.region_relays - self.gone),
                     "region_relays_identity": dict(id_src),
                 },
                 "sources": sources, "receptions_excluded": self.n_excluded, "node_link_template": cfg.get("node_link_template"),
@@ -2623,7 +2721,7 @@ class Analyzer:
         center, R = self.region_center, self.region_radius
         near = []
         for pk, n in self.nodes.items():
-            if n.adv_type in (1, 4):
+            if n.adv_type in (1, 4) or pk in self.gone:
                 continue
             if pk in self.region_relays or (n.loc and haversine_km(center[0], center[1], n.lat, n.lon) <= R + 25):
                 near.append(pk)
@@ -2654,7 +2752,7 @@ class Analyzer:
     def bemesh_check(self, nodes_out, collisions):
         """#BEmesh check (bemesh.py) of every regional repeater, by key: its own adverts over the
         clock week, its relays of unscoped floods in the window, its prefix and its clock."""
-        pks = {n["pk"] for n in nodes_out if n["region"] and n["type"] == "repeater"}
+        pks = {n["pk"] for n in nodes_out if n["region"] and n["type"] == "repeater"} - self.gone
         c = self.store.conn
         since, until = self.data_now - self.CLOCK_DAYS * 86400, self.now + 300
         flood, zero_hop = defaultdict(list), Counter()
@@ -3281,14 +3379,14 @@ class Analyzer:
         return [
             P("liveness", "Repeater liveness",
               f"Importance-weighted P(alive) over {len(keys)} in-service repeaters ({st.get('up', 0)} up, {st.get('uncertain', 0)} uncertain, "
-              f"{st.get('likely-down', 0) + st.get('down', 0)} likely down or down, {st.get('idle', 0)} advert-only); {retired} no longer heard (30 days, or 72 h without a history) excluded.",
+              f"{st.get('likely-down', 0) + st.get('down', 0)} likely down or down, {st.get('idle', 0)} advert-only); {retired} no longer heard (7 days, or 72 h without a history) excluded.",
               {"in_service": len(keys), "status": dict(st), "retired": retired},
               f"Probabilité moyenne pondérée par l’importance de {len(keys)} répéteurs. Parmi eux, {st['up']} sont en service, "
               f"{st['uncertain']} sont incertains et {st['likely-down'] + st['down']} présentent une panne possible. "
-              f"{retired} répéteurs qui ne sont plus entendus (30 jours, ou 72 h sans historique) sont exclus.",
+              f"{retired} répéteurs qui ne sont plus entendus (7 jours, ou 72 h sans historique) sont exclus.",
               f"Gemiddelde kans dat {len(keys)} repeaters werken, gewogen naar belang. Daarvan zijn er {st['up']} actief, "
               f"{st['uncertain']} onzeker en {st['likely-down'] + st['down']} mogelijk uitgevallen. "
-              f"{retired} repeaters die niet meer gehoord worden (30 dagen, of 72 u zonder geschiedenis) tellen niet mee."),
+              f"{retired} repeaters die niet meer gehoord worden (7 dagen, of 72 u zonder geschiedenis) tellen niet mee."),
             P("reliability", "Repeater reliability",
               f"Availability weighted by importance and known time over 7 days ({measured} repeaters, {known:.0f} repeater-hours). "
               f"{up.get('too_rare', 0)} others are heard too rarely for an outage to show within {HI.MEASURABLE_H:.0f} h: they are left out. "
@@ -3415,7 +3513,7 @@ class Analyzer:
         gap = lambda n: (self.data_now - SUM.silent_from(n, self.data_now)) / 3600 if n["gap_h"] is None else n["gap_h"]
         pl, c1 = SUM._plural, _fr1
         reg = [n for n in nodes if n["region"]]
-        imp_cut = _pct([n["importance"] for n in reg], 0.75) or 0
+        imp_cut = _pct([n["importance"] for n in reg if n["status"] != "retired"], 0.75) or 0
         followed = [n for n in reg if n["status"] != "retired" and n["measurable"] and n["importance"] >= imp_cut]
         down = sorted(filter(SUM.declared, followed), key=gap)     # what just fell first, not a hub dead for three weeks
 
@@ -3451,7 +3549,7 @@ class Analyzer:
         pl, c1 = SUM._plural, _fr1
         byk = {n["pk"]: n for n in nodes}
         reg = [n for n in nodes if n["region"]]
-        imp_cut = _pct([n["importance"] for n in reg], 0.75) or 0
+        imp_cut = _pct([n["importance"] for n in reg if n["status"] != "retired"], 0.75) or 0
         cuts = list(self._spof(topo).items())
         if cuts:
             a, c = cuts[0]
@@ -3837,6 +3935,67 @@ def backfill_link_history(store: Store, cfg: dict, days: int | None = None, now:
     return out
 
 
+def without_gone(an, report: dict) -> dict:
+    """The report to publish, without the relays in ``an.gone``; the packets and the availability files
+    of ``an`` lose them too. Only what is published: call it after persist(), the store keeps
+    everything and a repeater heard again comes back with its history."""
+    an.history_file = PV.redact(getattr(an, "history_file", None) or {"nodes": {}}, an.gone)
+    if getattr(an, "packets_file", None):
+        an.packets_file = PV.redact_packets(an.packets_file, an.gone)
+    return PV.redact(report, an.gone)
+
+
+def backfill_sure_hours(store: Store, radio: dict) -> int:
+    """Once, for a store older than the hourly 'sure': count it for every tracked hour the observations
+    still cover, from the flood paths (a direct path also lists the relays still to come). Without
+    it a repeater already dead at the upgrade has no sure relay to miss. ``radio``: the profile of the
+    configuration, for receptions the analysis leaves out are left out here. Returns the hours written."""
+    c = store.conn
+    if c.execute("SELECT 1 FROM hourly WHERE metric='sure' LIMIT 1").fetchone():
+        return 0
+    first, last = c.execute("SELECT min(hour), max(hour) FROM hourly WHERE metric='events'").fetchone()
+    oldest = c.execute("SELECT min(ts) FROM observations").fetchone()[0]
+    if first is None or oldest is None:
+        return 0
+    first = max(first, math.ceil(oldest / 3600))
+    owner = defaultdict(list)
+    for pk, adv_type in c.execute("SELECT pubkey, adv_type FROM nodes").fetchall():
+        if adv_type not in (1, 4):
+            for size in (4, 6):
+                owner[pk[:size]].append(pk)
+    owner = {prefix: pks[0] for prefix, pks in owner.items() if len(pks) == 1}
+    presets = {oid: parse_radio(text) for oid, text in c.execute("SELECT id, radio FROM observers").fetchall()}
+    profile = (radio["bw_khz"], radio["sf"], radio["cr"])
+    bands = Counter(round(p[0], 1) for p in presets.values() if p and p[1:] == profile)
+    mhz = bands.most_common(1)[0][0] if bands else None
+    off = lambda p: bool(p and (p[1:] != profile or mhz is not None and abs(p[0] - mhz) > 0.1))
+    hours, seen = Counter(), set()
+    for h in range(first, last + 1, 24):
+        # the relays of a packet heard on both sides of midnight count once
+        before, seen = seen, set()
+        for key, ts, path, observer, direction, text in c.execute(
+                "SELECT o.hash, o.ts, o.path, o.observer, o.direction, o.radio FROM observations o JOIN packets p ON p.hash = o.hash WHERE o.ts >= ? AND o.ts < ? "
+                "AND o.hash_size BETWEEN 2 AND 3 AND o.path <> '' AND p.route_type IN (0, 1) ORDER BY o.ts",
+                (h * 3600, min(h + 24, last + 1) * 3600)):
+            if direction == "tx" or off(parse_radio(text) or presets.get(observer)):
+                continue
+            for hop in set(path.lower().split(",")):
+                pk = owner.get(hop)
+                if pk and pk != observer and (pk, key) not in seen:
+                    seen.add((pk, key))
+                    if (pk, key) not in before:
+                        hours[int(ts // 3600), pk] += 1
+    known = Counter(pk for _hour, pk in hours)
+    for pk, ts in c.execute("SELECT pubkey, first_seen FROM adverts WHERE first_seen >= ?", (first * 3600,)).fetchall():
+        if known[pk] >= HIST_MIN_ACTIVE:         # as persist() does
+            hours[int(ts // 3600), pk] += 1
+    tracked = [(hour, pk, "sure", float(hours[hour, pk])) for hour, pk in
+               c.execute("SELECT hour, scope FROM hourly WHERE metric='events' AND hour >= ?", (first,)).fetchall()]
+    c.executemany("INSERT INTO hourly VALUES (?,?,?,?)", tracked)
+    c.commit()
+    return len(tracked)
+
+
 def persist(store: Store, analyzer: Analyzer, report: dict):
     """Save the run, per-node history and hourly aggregates (baselines for later runs)."""
     c = store.conn
@@ -3867,12 +4026,16 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
             ("region_relays", "region", "region_relays_utc"), ("region_airtime_s", "region", "region_airtime_s"),
         ):
             hourly.append((hr, scope, key, t["series"][metric][i]))
-    per_node = analyzer.window_hours()
+    per_node, sure = analyzer.stored_hours or analyzer.window_hours(), analyzer.sure_hours()
+    # the own packets of an identified repeater are signs of life too; they never make one identified
+    life = analyzer.life_hours()
+    sure.update({pk: life[pk] for pk in life.keys() & analyzer.identified})
     # an hour without a single reception is a hole of the collector, not a silence of the repeaters
     collected = [hr for hr, scope, _key, _v in hourly if scope == "network"]
     for pk in analyzer.region_relays:
         for hr in collected:
             hourly.append((hr, pk, "events", per_node[pk].get(hr, 0.0)))
+            hourly.append((hr, pk, "sure", float(sure[pk].get(hr, 0))))
     c.executemany("INSERT INTO hourly VALUES (?,?,?,?) ON CONFLICT(hour, scope, metric) "
                   "DO UPDATE SET value=excluded.value", hourly)
     # learned model state (warm starts): the analysis computes it, only this function writes it

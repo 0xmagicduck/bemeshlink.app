@@ -137,7 +137,7 @@
    "states",
    "No longer heard",
    [
-    "Silent for 30 days, or for 72 hours when it was never heard often enough to be followed: switched off, moved or renamed."
+    "Silent for 72 hours without ever being heard often enough to be followed, or replaced by a newer key under the same name. After 7 days without a sign of life, it leaves the site."
    ]
   ]
  ],

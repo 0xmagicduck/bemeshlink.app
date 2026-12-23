@@ -90,11 +90,12 @@ def _solve(a, b):
 class _Hours:
     """The stored hours of each repeater since ``first``, for questions at any past hour."""
 
-    def __init__(self, conn, first):
+    def __init__(self, conn, first, sure=()):
         series = defaultdict(list)
-        for pk, hour, v in conn.execute("SELECT scope, hour, value FROM hourly WHERE metric='events' AND hour >= ? "
-                                        "ORDER BY hour", (first,)):
-            series[pk].append((hour, v))
+        for pk, hour, v, metric in conn.execute("SELECT scope, hour, value, metric FROM hourly "
+                                                "WHERE metric IN ('events', 'sure') AND hour >= ? ORDER BY hour", (first,)):
+            if (metric == "sure") == (pk in sure):
+                series[pk].append((hour, v))
         self.node = {}
         for pk, rows in series.items():
             total, sums = 0.0, [0.0]
@@ -141,14 +142,14 @@ def training_rows(conn, hours, now_h):
     return out
 
 
-def current_inputs(conn, p_alive, window, collected, hour):
+def current_inputs(conn, p_alive, window, collected, hour, sure=()):
     """{pk: features} of this run. The store lacks the last hours until the run is saved, so they
     come from the ``window`` ({pk: {hour: events}}, over the ``collected`` hours)."""
     recent = sorted(h for h in collected if hour - RECENT_H <= h < hour)
-    past = {pk: row for pk, *row in conn.execute(
-        "SELECT scope, COUNT(*), SUM(CASE WHEN value >= ? THEN 1 ELSE 0 END), MAX(CASE WHEN value >= ? THEN hour END), MIN(hour) "
-        "FROM hourly WHERE metric='events' AND hour >= ? AND hour < ? GROUP BY scope",
-        (HI.EVIDENCE, HI.EVIDENCE, hour - LOOKBACK_H, hour - RECENT_H)).fetchall()}
+    past = {pk: row for pk, metric, *row in conn.execute(
+        "SELECT scope, metric, COUNT(*), SUM(CASE WHEN value >= ? THEN 1 ELSE 0 END), MAX(CASE WHEN value >= ? THEN hour END), MIN(hour) "
+        "FROM hourly WHERE metric IN ('events', 'sure') AND hour >= ? AND hour < ? GROUP BY scope, metric",
+        (HI.EVIDENCE, HI.EVIDENCE, hour - LOOKBACK_H, hour - RECENT_H)).fetchall() if (metric == "sure") == (pk in sure)}
     out = {}
     for pk, p in p_alive.items():
         tracked, active, last, first = past.get(pk, (0, 0, None, None))
@@ -162,14 +163,14 @@ def current_inputs(conn, p_alive, window, collected, hour):
     return out
 
 
-def run(conn, state, p_alive, window, collected, now):
+def run(conn, state, p_alive, window, collected, now, sure=()):
     """({pk: chance or None}, validation, new state or None when nothing changed)."""
     state, hour = dict(state or {}), int(now // 3600)
     changed = False
     if state.get("rules") != HI.RULES:
         state = {"rules": HI.RULES, "fit_h": None, "w": None, "n": 0, "pending": [], "scored": []}
     if state["fit_h"] is None or hour >= state["fit_h"] + 24:
-        hours = _Hours(conn, hour - (TRAIN_DAYS * 24 + LOOKBACK_H))
+        hours = _Hours(conn, hour - (TRAIN_DAYS * 24 + LOOKBACK_H), sure)
         rows = training_rows(conn, hours, hour)
         # a day old at most before it is scored, whatever the pace of the runs
         waiting, scored = [], state["scored"]
@@ -185,7 +186,7 @@ def run(conn, state, p_alive, window, collected, now):
         if len(rows) >= MIN_ROWS and len({y for _, y in rows}) == 2:
             state["w"] = [round(v, 5) for v in fit(rows)]
         changed = True
-    x = current_inputs(conn, p_alive, window, collected, hour) if state["w"] else {}
+    x = current_inputs(conn, p_alive, window, collected, hour, sure) if state["w"] else {}
     out = {pk: round(predict(state["w"], x[pk]), 3) if pk in x else None for pk in p_alive}
     if changed and x:
         state["pending"] = state["pending"] + [

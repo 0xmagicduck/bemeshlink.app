@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path
 
 from . import database, privacy
-from .analysis import Analyzer, persist, rebuild_link_memory
+from .analysis import Analyzer, backfill_sure_hours, persist, rebuild_link_memory, without_gone
 from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import enabled_sources, load_config
@@ -159,12 +159,15 @@ def cmd_analyze(args, cfg):
     cfg["wardrive_db"] = str(wardrive_db) if wardrive_db else None
     if experiment := getattr(args, "coverage_experiment", None):
         cfg["coverage_experiment"] = experiment
+    if hours := backfill_sure_hours(st, cfg["radio"]):
+        print(f"[liveness] {hours} stored hours recounted from two-byte hops", file=sys.stderr)
     an = Analyzer(st, cfg)
     report = an.run()
     hidden = {*an.hidden, *privacy.blocked(st.conn)}    # also the keys blocked while this ran
     report = privacy.scrub_analysis(an, report, hidden)
     persist(st, an, report)
     st.close()
+    report = without_gone(an, report)
     report["meta"]["region"]["node_page"] = cfg["privacy"]["self_service"] is True    # the menu links to it
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

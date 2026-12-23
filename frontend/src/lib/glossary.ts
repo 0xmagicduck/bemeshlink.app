@@ -32,5 +32,5 @@ export const stateHelp = (): Record<Status, string> => ({
   "likely-down": tr("Silent for much longer than its usual gaps, while the observers that normally hear it still receive other traffic."),
   down: tr("Silent for so long that a failure is almost certain."),
   idle: tr("Announces itself (adverts) but no relayed message from it has been seen."),
-  retired: tr("Silent for 30 days, or for 72 hours when it was never heard often enough to be followed: switched off, moved or renamed."),
+  retired: tr("Silent for 72 hours without ever being heard often enough to be followed, or replaced by a newer key under the same name. After 7 days without a sign of life, it leaves the site."),
 });
