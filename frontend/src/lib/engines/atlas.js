@@ -526,6 +526,10 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   function events(map) {
     const nodeLayers = ["focus-nodes", "nodes", "nodes-up", "nodes-calm", "outside"];
     let hovered = null;
+    // the graphics chip was taken away and given back: MapLibre redraws its own layers, not ours, and stops half-way
+    // when it measures a raised ground whose style has not come back
+    map.on("webglcontextlost", () => { map.terrain = null; });
+    map.on("webglcontextrestored", () => restyle());
     map.on("mousemove", (ev) => {
       const reach = S.near ? 2 : 4, at = [[ev.point.x - reach, ev.point.y - reach], [ev.point.x + reach, ev.point.y + reach]];   // a country-view dot is small
       const pk = S.deep?.pick(ev.point) || map.queryRenderedFeatures(at, { layers: visible(nodeLayers) })[0]?.properties.pk || null;

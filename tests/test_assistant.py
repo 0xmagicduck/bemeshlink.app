@@ -470,6 +470,21 @@ class TestDocs(Case):
         told = json.loads(tools.Tools(NS(read=lambda: gone, hidden=frozenset), docs, "fr", live=live).run("search_site", {"query": "BE-BRU-UP"})[0])
         self.assertNotIn(UP[:8], json.dumps(told))
 
+    def test_a_card_names_places_not_people(self):
+        r = report()
+        place = {"region": True, "lat": 50.4760, "lon": 4.1870, "packets": 3}
+        r["nodes"].append({"pk": "0c" * 32, "type": "chat", "name": "Somebody"})
+        r["observers"] = [{**place, "id": "0B" * 32, "name": "Rooftop"}, {**place, "id": "0C" * 32, "name": "Somebody"}]
+        r["traffic"] = None                             # an older or broken section has no card, the others stay
+        made = cards(r)
+        self.assertEqual([(c["title"], c["data"]["near"]) for c in made if c["kind"] == "observer"], [("Rooftop", "La Louvière")])
+        self.assertNotIn("Somebody", json.dumps(made))
+
+    def test_a_question_is_answered_without_the_cards(self):
+        merle = self.assistant(Fake())
+        with mock.patch("meshinsight.assistant.service.cards", side_effect=ValueError("x")), redirect_stderr(StringIO()):
+            self.assertIsNone(merle._live())
+
     def test_the_cards_follow_the_report(self):
         current = [report()]
         merle = self.assistant(Fake())

@@ -185,7 +185,7 @@ export function depthLayer({ lift, rise, time, size, glyph }) {
     },
     /** The repeater whose column passes within `reach` pixels of a point of the canvas, the nearest to the eye first; null when none does. */
     pick(point, reach = 7) {
-      if (!matrix || lift() < 1) return null;
+      if (!map || !matrix || lift() < 1) return null;
       const { clientWidth: w, clientHeight: h } = gl.canvas, unit = px(), m = metre();
       const project = (x, y, z) => { const at = (i) => matrix[i] * x + matrix[4 + i] * y + matrix[8 + i] * z + matrix[12 + i], k = at(3); return [(at(0) / k + 1) * w / 2, (1 - at(1) / k) * h / 2, k]; };
       let best = null;

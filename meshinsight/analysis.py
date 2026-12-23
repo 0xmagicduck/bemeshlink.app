@@ -2227,7 +2227,7 @@ class Analyzer:
         return self.terrain_links.loss(self.loc_of(a), self.loc_of(b), d) or 0.0
 
     def _tx_ranges(self) -> dict[str, dict]:
-        """Per regional repeater with measured links: distance at which a link to an average
+        """Per repeater with measured links: distance at which a link to an average
         repeater works with probability 50 % / 90 %, and to a handheld at street level, at the
         offset the coverage map serves (radio model)."""
         m = self.radio["model"]
@@ -2235,8 +2235,8 @@ class Analyzer:
             return {}
         comp = float({**PL.DEFAULTS, **self._street_cfg()}["companion_offset_db"])
         out = {}
-        for pk in self.region_relays:
-            if not m.get("tx_measured", {}).get(pk):
+        for pk, measured in (m.get("tx_measured") or {}).items():
+            if not measured:
                 continue
             e = m["tx"][pk]
             r50, r90, hand = RM.range_km(m, e, 0.0, 0.5, relay=True), RM.range_km(m, e, 0.0, 0.9, relay=True), RM.range_km(m, e, comp, 0.5)

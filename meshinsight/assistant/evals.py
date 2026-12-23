@@ -109,6 +109,10 @@ def run(snapshot, conf, store, client, out, docs=None, only=None, reps=1, yes=Fa
             subject = base
             if case.get("inject"):
                 subject = Assistant(Renamed(snapshot, case["inject"]), conf, store, client, base.docs, human=True)
+            try:
+                subject.shelf(vectors=True)     # as on the site, where the vectors are made in the background
+            except Exception as exc:            # by words alone, as on a site without them
+                log(f"no vectors for the current data ({type(exc).__name__})")
             before, started = store.spent(time.time())[0], time.time()
             text, called, model, verdict = "", [], None, None
             for attempt in range(3):

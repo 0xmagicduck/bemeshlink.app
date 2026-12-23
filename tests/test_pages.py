@@ -12,8 +12,9 @@ from pathlib import Path
 from unittest import mock
 
 from meshinsight import api, privacy
+from tests.test_dashboard_view import synthetic_report
 from meshinsight.mcp import _call
-from meshinsight.render import _home_sentence, followed_out
+from meshinsight.render import _home_sentence, followed_out, render
 from meshinsight.pages import FEED, FEED_ENTRIES, SHAPES, STATES, Pages, cause_text, lasted
 
 NOW = 1_797_000_000
@@ -313,6 +314,22 @@ class TestServed(PagesCase):
         link.request(method, path)
         answer = link.getresponse()
         return answer.status, dict(answer.getheaders()), answer.read().decode("utf-8")
+
+    def test_the_dashboard_starts_here_too(self):
+        """Every script the page names is served beside it, and nothing else of the folder."""
+        folder = self.snapshot.path.parent
+        render({**synthetic_report(), "meta": {"generated": NOW, "window_h": 24, "region": {"name": "Belgium"}, "sources": []}}, folder / "index.html")
+        page = self.ask("/")[2]
+        named = re.findall(r'src="(vendor/[^"]+)"', page)
+        self.assertTrue(named)
+        for name in named:
+            status, head, body = self.ask("/" + name)
+            self.assertEqual((status, head["Content-Type"]), (200, "text/javascript; charset=utf-8"), name)
+            self.assertEqual(body, (folder / name).read_text(encoding="utf-8"))
+            self.assertEqual(self.ask("/" + name, "HEAD")[::2], (200, ""))
+        (folder / "vendor" / "notes.txt").write_text("x")
+        for name in ("vendor/notes.txt", "vendor/../report.db", "vendor/%2e%2e/report.json", "vendor/none.js", "vendor/"):
+            self.assertEqual(self.ask("/" + name)[0], 404, name)
 
     def test_over_http(self):
         status, head, body = self.ask("/relais/" + A)

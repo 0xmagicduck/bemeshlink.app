@@ -532,7 +532,8 @@ class Tools:
                 **({"note": f"the way a silence is judged changed {self._ago(breaks[-1])} h ago: part of a difference across it comes from the method"} if breaks else {}),
                 "availability_7d_pct": _num(100 * up["mean_up7"]) if up.get("mean_up7") is not None else None,
                 **({"left_out_heard_too_rarely": up["too_rare"]} if up.get("too_rare") else {}), "outages_7d": up.get("incidents_7d"),
-                "hours_between_failures": up.get("mtbf_h"), "hours_to_recover": up.get("mttr_h")}
+                "hours_between_failures": up.get("mtbf_h"), "outages_under_way": up.get("open"),
+                "median_hours_to_recover": up.get("mttr_median_h") or ("unknown: fewer than half are over" if up.get("open") and "mttr_median_h" in up else None)}
 
     def do_offer_human(self, category, summary):
         if not self.human:

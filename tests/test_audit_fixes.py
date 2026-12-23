@@ -183,6 +183,8 @@ class TestRadioAnchor(unittest.TestCase):
         self.assertEqual(an._tx_ranges()[pk]["handheld50_km"], round(RM.range_km(m, m["tx"][pk], -12.0), 2))
         m["tx"][pk] = -80.0                 # not even next to it: no range, rather than one of 0 km
         self.assertEqual(set(an._tx_ranges()[pk].values()), {None})
+        an.region_relays = an.region_relays - {pk}      # beyond the region it is measured as well, and shown
+        self.assertIn(pk, an._tx_ranges())
 
     def test_an_unfinished_fit_never_anchors(self):
         path = temp_db(self)

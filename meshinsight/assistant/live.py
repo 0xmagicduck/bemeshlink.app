@@ -28,12 +28,12 @@ def _names(area):
 
 
 def _town(lat, lon):
-    """The names of the nearest municipality, within 12 km."""
+    """The names of the nearest municipality, within 12 km: none, one, or one per language."""
     if lat is None or lon is None:
-        return ""
+        return []
     squeeze = cos(radians(50.6))
     names, far = min(((names, (lat - a) ** 2 + ((lon - b) * squeeze) ** 2) for names, a, b in TOWNS), key=lambda t: t[1])
-    return " ".join(dict.fromkeys(names)) if far < (12 / 111.2) ** 2 else ""
+    return list(dict.fromkeys(names)) if far < (12 / 111.2) ** 2 else []
 
 
 def _r(value, digits=1):
@@ -71,7 +71,7 @@ SECTIONS = (
     ("overview", "Availability of the week", "Mean availability, average time between failures, time to repair, outages in seven days. Disponibilité moyenne, durée des pannes, "
      "retour en service. Gemiddelde beschikbaarheid, duur van storingen, herstel.",
      lambda r: {"mean_availability_7d_pct": _pct(r["uptime"].get("mean_up7")), **_some(r["uptime"], "measured", "too_rare", "incidents_7d", "open", "mtbf_h", "mttr_median_h", digits=1),
-                "note": "mttr_median_h: half of the outages are over within that time, those under way counted; hours"}),
+                "note": "mttr_median_h: half of the outages are over within that time, those under way (open) counted; hours; absent when fewer than half are over"}),
     ("quality", "How sure are the routes", "Identification of the repeaters a packet went through, ambiguous hops, accuracy of the resolver. Identification des relais, "
      "sauts ambigus, exactitude. Herkenning van de repeaters, dubbelzinnige hops, nauwkeurigheid.",
      lambda r: {"hops_with_one_candidate_pct": _pct(r["quality"].get("share_single_candidate")), "hops_identified_with_confidence_pct": _pct(r["quality"].get("share_confident")),
@@ -101,13 +101,14 @@ def cards(report):
     for n in report.get("nodes") or ():
         if n.get("region") and n.get("type") in ("repeater", "room") and (name := clean(n.get("name"))):
             what = "répéteur repeater" if n["type"] == "repeater" else "room salon"
-            out.append(_card("repeater", name, f"{what}. {_names(n.get('area'))}. {_town(n.get('lat'), n.get('lon'))}", "#node=" + n["pk"], pk=n["pk"]))
+            out.append(_card("repeater", name, f"{what}. {_names(n.get('area'))}. {' '.join(_town(n.get('lat'), n.get('lon')))}", "#node=" + n["pk"], pk=n["pk"]))
+    phones = {n["pk"] for n in report.get("nodes") or () if n.get("type") == "chat"}
     for o in report.get("observers") or ():
-        if o.get("region") and (name := clean(o.get("name"))):
+        if o.get("region") and str(o["id"]).lower() not in phones and (name := clean(o.get("name"))):
             heard, town = noise.get(o["id"]) or {}, _town(o.get("lat"), o.get("lon"))
-            out.append(_card("observer", name, f"observateur observer waarnemer, récepteur receiver ontvanger. {town}", "#observers", {
+            out.append(_card("observer", name, f"observateur observer waarnemer, récepteur receiver ontvanger. {' '.join(town)}", "#observers", {
                 **_some(o, "packets", "unique_packets", "observations", "median_snr", "last_seen_h", digits=1), **({"silent": True} if o.get("silent") else {}),
-                "near": town.partition(" ")[0] or None,
+                "near": town[0] if town else None,
                 **{k: clean(o[k]) for k in ("firmware", "model") if o.get(k)},
                 **({"noise_floor_dbm": _r(heard["noise_dbm"])} if heard.get("noise_dbm") is not None else {}),
                 **({"local_noise_above_thermal_db": _r(heard["desense_db"])} if heard.get("desense_db") is not None else {})}, o["id"]))
@@ -118,12 +119,12 @@ def cards(report):
     for code, a in (report.get("areas") or {}).items():
         out.append(_card("area", a["name"], f"{_names(code)}. province région provincie gewest region", f"#regions?area={code}", {"area": code, "score": a.get("value"), "in_service": a.get("in_service"), "up": a.get("up")}))
     for s in (report.get("planner") or {}).get("provinces") or ():
-        out.append(_card("site", f"Best new site: {REGIONS[s['area']]['en']}", f"Où installer un répéteur, meilleur emplacement. Beste plaats voor een nieuwe repeater. {_names(s['area'])}. {_town(s['lat'], s['lon'])}",
+        out.append(_card("site", f"Best new site: {REGIONS[s['area']]['en']}", f"Où installer un répéteur, meilleur emplacement. Beste plaats voor een nieuwe repeater. {_names(s['area'])}. {' '.join(_town(s['lat'], s['lon']))}",
                          "#planner", {"area": s["area"], **_some(s, "lat", "lon", digits=4), "residents_gained": s.get("coverage_people"), "links": s.get("n_links")}))
     for view, title, about, read in SECTIONS:
         try:
             data = read(report)
-        except (KeyError, TypeError):
+        except (AttributeError, KeyError, TypeError):
             continue
         out.append(_card("figures", title, about, "#" + view, {k: v for k, v in data.items() if v is not None}))
     return out

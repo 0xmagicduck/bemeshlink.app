@@ -11,7 +11,30 @@ const pages = { "": "index.html", "index.html": "index.html", nl: "index.nl.html
   en: "index.en.html", "index.en.html": "index.en.html" };
 const pathOf = (url) => (url.origin === root.origin && url.pathname.startsWith(root.pathname) ? url.pathname.slice(root.pathname.length) : null);
 const pageOf = (url) => { const path = pathOf(url); return path !== null && Object.hasOwn(pages, path) ? pages[path] : null; };
+// a file named by its content (render.py: _vendor): the name without its hash
+const HASHED = /^vendor\/.+-1\.(?=[0-9a-f]{12}\.js$)/;
 const PATIENCE_MS = 2500;   // a page the network has not begun to answer by then opens from its copy
+
+/** Store an answer. A page comes after the scripts it names, so a copy can always start; a script then replaces the one
+    before it, unless a page still kept names that one. */
+async function keep(cache, path, response) {
+  const html = Object.values(pages).includes(path) ? await response.clone().text() : "";
+  const scripts = [...html.matchAll(/ src="(vendor\/[^"]+)"/g)].map((m) => m[1]);
+  for (const script of scripts) {
+    if (await cache.match(asset(script))) continue;
+    const got = await fetch(asset(script), { cache: "force-cache" });
+    if (!got.ok) return;
+    await cache.put(asset(script), got);
+  }
+  await cache.put(asset(path), response);
+  const now = [path, ...scripts].filter((name) => HASHED.test(name));
+  if (!now.length) return;
+  const stems = now.map((name) => asset(HASHED.exec(name)[0]));
+  const old = (await cache.keys()).map(({ url }) => url).filter((url) => !now.some((name) => asset(name) === url) && stems.some((stem) => url.startsWith(stem)));
+  if (!old.length) return;
+  const kept = await Promise.all([...new Set(Object.values(pages))].map(async (page) => (await (await cache.match(asset(page)))?.clone().text()) || ""));
+  for (const url of old) if (!kept.some((text) => text.includes(url.slice(root.href.length)))) await cache.delete(url);
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(shell.map(asset))).then(() => self.skipWaiting()));
@@ -31,13 +54,7 @@ self.addEventListener("activate", (event) => {
       if (!page) continue;
       try {
         const response = await fetch(url.href, { cache: "force-cache" });
-        if (!response.ok) continue;
-        const html = await response.clone().text();
-        await cache.put(asset(page), response);
-        for (const [, path] of html.matchAll(/ src="(vendor\/[^"]+)"/g)) {
-          const script = await fetch(asset(path), { cache: "force-cache" });
-          if (script.ok) await cache.put(asset(path), script);
-        }
+        if (response.ok) await keep(cache, page, response);
       } catch { /* offline, or the storage is full: the next visit keeps it */ }
     }
   })());
@@ -50,16 +67,29 @@ self.addEventListener("fetch", (event) => {
   // the map library (vendor/) is cached once fetched, so the map opens offline too; basemap tiles are not
   if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !data.includes(path)) return;
   const key = asset(page || path);
-  const network = fetch(request);
   const kept = async () => (await caches.open(cacheName)).match(key);
+  if (HASHED.test(path)) {   // its content never changes under that name: the copy is the answer
+    let done;
+    event.waitUntil(new Promise((resolve) => { done = resolve; }));
+    event.respondWith((async () => {
+      try {
+        const copy = await kept();
+        if (copy) { done(); return copy; }
+        const response = await fetch(request);
+        if (!response.ok) { done(); return response; }
+        const mine = response.clone();   // before the reader starts on the body
+        caches.open(cacheName).then((cache) => keep(cache, path, mine)).catch(() => {}).then(done);
+        return response;
+      } catch { done(); return Response.error(); }
+    })());
+    return;
+  }
+  const network = fetch(request);
   // the copy is stored beside the answer: the reader gets the first bytes at once, and a full storage costs nothing
   event.waitUntil(network.then(async (response) => {
     if (!response.ok) return;
     const copy = response.clone(), cache = await caches.open(cacheName);
-    await cache.put(key, copy);
-    // a file named by its content (render.py: _vendor) takes the place of the one before it
-    const stem = /^vendor\/.+-1\.(?=[0-9a-f]{12}\.js$)/.exec(path)?.[0];
-    if (stem) for (const { url } of await cache.keys()) if (url !== key && url.startsWith(asset(stem))) await cache.delete(url);
+    await keep(cache, page || path, copy);
   }).catch(() => {}));
   event.respondWith((async () => {
     try {

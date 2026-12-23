@@ -161,7 +161,7 @@ class Assistant:
 
     def ask(self, question, lang, history=(), context=None, route="ask", tally=None):
         """Yield (event, data) until the answer is complete. Raises Refused, or an SDK error."""
-        tools = Tools(self.snapshot, self.docs, lang, human=self.human and route != "draft", live=self.shelf())
+        tools = Tools(self.snapshot, self.docs, lang, human=self.human and route != "draft", live=self._live())
         report = tools.report
         messages = prompt.conversation(question, lang, history, context)
         info = self.models.current()
@@ -532,6 +532,16 @@ class Assistant:
         if vectors and embed is not None and index.embed is None:
             index.index(self.store, embed, "#live")
         return index
+
+    def _live(self):
+        """The cards for one question, which is answered without them when they cannot be made."""
+        try:
+            return self.shelf()
+        except APIError:        # no report: there is nothing to answer from
+            raise
+        except Exception as exc:
+            print(f"Assistant: no cards of the current data ({type(exc).__name__}: {str(exc)[:200]})", file=sys.stderr, flush=True)
+            return None
 
     def warm(self):
         """Vectors in the background: until they are ready, or without the extra, the search uses words alone."""
