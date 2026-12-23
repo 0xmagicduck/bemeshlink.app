@@ -6,7 +6,7 @@ import { indexReport, type AreaReach, type Incident, type Report } from "@/lib/r
 import { RouteProvider } from "@/app/route";
 import { resetHistory, type HistoryFile } from "@/views/node/History";
 import { stateAt } from "@/views/replay/useReplay";
-import { hourName, weekHours } from "@/views/replay/Week";
+import { hourName, span, weekHours } from "@/views/replay/Week";
 import { fullReport } from "@/test/fixtures";
 import { reachOf } from "./Between";
 import { Incidents } from "./Incidents";
@@ -197,11 +197,29 @@ test("between provinces: a share, too few, nothing sent or not measured are four
   expect(of("a", "scoped").why).toMatch(/^not measured/);
 });
 
-test("the traffic of a province is judged on three collected hours, or not at all", () => {
-  const heat = (over = {}) => ({ traffic: { heat: { x: { relays: [90, 40, 50, 60, null], usual: [100, 100, 100, 100, 100], seen: [1, 1, 1, 1, 0], ...over } } } }) as unknown as Report;
-  expect(trafficOf(heat(), "x")).toBeCloseTo(0.5);
-  expect(trafficOf(heat({ seen: [1, 1, 0.2, 1, 0] }), "x")).toBeNull();
-  expect(trafficOf(heat({ few: true }), "x")).toBeNull();
-  expect(trafficOf(heat(), "y")).toBeNull();
+test("the strip compares only the hours measured by the rule of today, and not under a day of them", () => {
+  const week = (cut: number) => weekHours({ nodes: [], uptime: { breaks: [T0 + cut * HOUR - 60] },
+    hours: { t0: T0, packets: Array(61).fill(5), out: Array.from({ length: 61 }, (_, i) => (i === 5 ? 9 : i === 50 ? 4 : 2)), known: Array(61).fill(9), started: Array(61).fill(0), relays: Array(61).fill(1) } } as unknown as Report);
+  expect(week(0)).toMatchObject({ since: 0, peak: 5, usual: 2, most: 9 });
+  expect(week(30)).toMatchObject({ since: 30, peak: 50, usual: 2, most: 9, run: { from: 50, to: 50 } });
+  expect(week(40)).toMatchObject({ peak: -1, run: undefined, most: 9 });
+  expect(span(T0, T0 + 2 * HOUR)).toMatch(/^\w+ \d\d:\d\d – \d\d:\d\d$/);   // one day, named once
+  expect(span(T0, T0 + 26 * HOUR)).toMatch(/^\w+ \d\d:\d\d – \w+ \d\d:\d\d$/);
+});
+
+test("the outages that ended are counted in full, in the country and in a province, however many the report lists", async () => {
+  const r = report();
+  Object.assign(r.incidents!, { areas_closed: { "be-vbr": 3 } });
+  show("#incidents", r);
+  expect(screen.getByRole("radio", { name: "Ended 4" })).toBeInTheDocument();
+  expect(screen.getByText("3 lesser ones are not listed.")).toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Province" }), "be-vbr");
+  expect(screen.getByRole("radio", { name: "Ended 3" })).toBeInTheDocument();
+  expect(screen.getByText("2 lesser ones are not listed.")).toBeInTheDocument();
+});
+
+test("the traffic of a province is the one figure the report gives, or nothing", () => {
+  const r = { traffic: { areas: { x: { ratio: 0.44, reason: null }, y: { ratio: null, reason: "observer" } } } } as unknown as Report;
+  expect(["x", "y", "z"].map((code) => trafficOf(r, code))).toEqual([0.44, null, null]);
   expect(causeText({ code: "neighbours", evidence: { n: 2, of: 3 } } as never)).toBe("2 of its 3 known neighbours were silent at the same moment: it may only be out of earshot.");
 });

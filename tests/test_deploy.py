@@ -41,14 +41,22 @@ class RelayCaddyfileTest(unittest.TestCase):
         for path in MAP_ASSETS.values():
             self.assertTrue((WEB / path).is_file(), path)
 
+    def test_a_clean_address_with_a_slash_is_redirected(self):
+        text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
+        slash = re.compile(re.search(r"@slash path_regexp slash (\S+)\n\tredir @slash /\{re\.slash\.1\} 308", text)[1])
+        for path in ("/nl/", "/statut/", "/workers/", "/privacy/"):
+            self.assertRegex(path, slash)
+        for path in ("/", "/nl", "/api/v1/", "/relais/", "/tiles/"):
+            self.assertNotRegex(path, slash)
+
     def test_only_versioned_libraries_are_cached_for_good(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
         self.assertIn('header @vendor Cache-Control "public, max-age=31536000, immutable"', text)
         # with `file`: a missing one must not answer an immutable 404
         versioned = re.compile(re.search(r"@vendor \{\s+path_regexp (\S+)\s+file\s+\}", text)[1])
-        for path in (*MAP_ASSETS.values(), ESPTOOL):
+        for path in (*(p for p in MAP_ASSETS.values() if p.endswith(".js")), ESPTOOL):
             self.assertRegex("/" + path, versioned)
-        for name in ("leaflet.js", "leaflet.css", "atlas.js", "archivo.woff2"):   # a change keeps their name
+        for name in ("leaflet.js", "leaflet.css", "archivo.woff2"):   # a change keeps their name
             self.assertNotRegex(f"/vendor/{name}", versioned)
 
     def test_the_home_snapshot_holds_nothing_the_previous_image_refuses(self):

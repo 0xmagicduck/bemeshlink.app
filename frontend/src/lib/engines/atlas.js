@@ -5,9 +5,12 @@
 import { tr, locale } from "../i18n";
 import { ago, fmt, pct } from "../format";
 import { stateOf } from "../relays";
+import { columnHeight, depthLayer, exaggeration, groundTile, heightAt, loadGround } from "./depth";
 import { cssv, drawGlyph, esc, isDark, gridBytes, located, outerRings, pointerTip, reducedMotion, st, tipRow } from "./shared";
 
 const OSM = { tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], attribution: "© OpenStreetMap" };
+// raised, the camera leans over the country from a little west of south, and comes closer: tilted, it takes less room
+const TILT = 52, TURN = -14, CLOSER = 0.25;
 const PROBLEM = new Set(["down", "likely-down"]);
 // Under this zoom the map shows a country: what works is a quiet dot, only trouble keeps its symbol, and
 // nothing moves. From it on the reader looks at a place: full symbols, ripples, the basemap's own names.
@@ -55,10 +58,11 @@ export const layerOn = (key, state) => (state.view === "map" && state.params?.[k
 /** The towns of the country view, by name: places to check without a pointer. @returns {{name: string, lat: number, lon: number}[]} */
 export const cities = () => { const lang = { fr: 0, nl: 1 }[locale().slice(0, 2)] ?? 2; return CITIES.map((c) => ({ name: c[lang], lat: c[3], lon: c[4] })); };
 
-export function webglAvailable() {
+/** Whether the browser draws WebGL; `raised`: the WebGL 2 the map in 3D is drawn with. */
+export function webglAvailable(raised = false) {
   try {
     const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    return !!(c.getContext("webgl2") || (!raised && c.getContext("webgl")));
   } catch {
     return false;
   }
@@ -83,6 +87,7 @@ export function maplibre() {
     if (!window.maplibregl) {
       await loadScript(assets.maplibre);
       window.maplibregl.setWorkerUrl(assets.worker);
+      window.maplibregl.addProtocol("ground", groundTile);
     }
     // the Belgian vector basemap when the server has it (scripts/build_basemap.sh), else OSM rasters
     try {
@@ -185,6 +190,7 @@ function padding(container, point = false) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) continue;
     if (r.width > box.width * 0.6) pad.bottom = Math.max(pad.bottom, box.bottom - r.top + 16);   // a sheet over the lower part
+    else if (r.height < 60) continue;   // the folded layers: a corner the country need not avoid
     else if (r.left - box.left < box.right - r.right) pad.left = Math.max(pad.left, r.right - box.left + 16);
     else pad.right = Math.max(pad.right, box.right - r.left + 16);
   }
@@ -206,14 +212,18 @@ export function palette() {
     rule2: c("--rule-2"), green: c("--green"), brown: c("--brown"), blue: c("--blue"), water: c("--water"), score: [1, 2, 3, 4].map((i) => c(`--score-${i}`)) };
 }
 // the status symbols, drawn once per theme at twice the pixel density ("down-old": an outage of more than a day)
-export function statusImage(name) {
+function glyphCanvas(name) {
   const old = name.endsWith("-old"), s = st(old ? name.slice(0, -4) : name), size = 32, cv = document.createElement("canvas");
   cv.width = cv.height = size;
   const x = cv.getContext("2d");
   x.scale(size / 16, size / 16);
   if (old) { x.translate(8, 8); x.scale(0.78, 0.78); x.translate(-8, -8); }
   drawGlyph(x, s.shape, cssv(s.color), cssv("--paper"), old);
-  return { width: size, height: size, data: x.getImageData(0, 0, size, size).data };
+  return cv;
+}
+export function statusImage(name) {
+  const cv = glyphCanvas(name), { width, height } = cv;
+  return { width, height, data: cv.getContext("2d").getImageData(0, 0, width, height).data };
 }
 // paper growing towards the edges of the basemap archive, where its tiles stop
 function fadeCanvas(paper) {
@@ -318,6 +328,8 @@ export function basemapStyle(C, base) {
   if (base === "vector") style.glyphs = new URL("tiles/fonts/", location.href).href + "{fontstack}/{range}.pbf";  // URL() would encode the braces
   return style;
 }
+const COVERAGE = { id: "coverage", type: "raster", source: "coverage", paint: { "raster-opacity": 1, "raster-fade-duration": 0, "raster-resampling": "nearest" } };
+const coverageSource = (canvas, grid) => ({ type: "canvas", canvas, animate: false, coordinates: gridCorners(...grid.bounds[0], ...grid.bounds[1]) });
 function atlasStyle(C, D, data, cov, base) {
   const geo = (d) => ({ type: "geojson", data: d });
   const empty = { type: "FeatureCollection", features: [] };
@@ -333,8 +345,8 @@ function atlasStyle(C, D, data, cov, base) {
     layers.find((l) => l.id === "places").minzoom = NEAR;
   }
   if (cov) {
-    sources.coverage = { type: "canvas", canvas: cov, animate: false, coordinates: gridCorners(...D.coverage.grid.bounds[0], ...D.coverage.grid.bounds[1]) };
-    layers.push({ id: "coverage", type: "raster", source: "coverage", paint: { "raster-opacity": 1, "raster-fade-duration": 0, "raster-resampling": "nearest" } });
+    sources.coverage = coverageSource(cov, D.coverage.grid);
+    layers.push(COVERAGE);
   }
   layers.push({ id: "abroad", type: "fill", source: "abroad", paint: { "fill-color": C.paper, "fill-opacity": 0.8, "fill-antialias": false } });
   if (vector) {
@@ -459,7 +471,7 @@ function rippleLayer(points, still, colour) {
  * (a replay moved or ended: the key counts what the map shows), onArea(code) (a click on a province areas() filled), onError(). Returns the handle the React stage drives.
  */
 export function createAtlas(container, { report, paused = false, onNode, onPoint, onNear, onAt, onArea, onError }) {
-  const S = { report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
+  const S = { depth: false, lift: 0, home: 0, ground: null, deep: null, rising: 0, report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
     focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false, turn: 0, near: false, codes: null, highlight: null, cut: null, inks: null, fills: null, labels: [] };
   const host = document.createElement("div");
   host.className = "atlas-map";
@@ -476,7 +488,9 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   container.appendChild(aim);
   const middle = () => { const p = padding(container, true), box = container.getBoundingClientRect(); return [(box.width + p.left - p.right) / 2, (box.height + p.top - p.bottom) / 2]; };
   const motion = reducedMotion();
-  const still = () => S.paused || motion.matches || !S.near || !!S.codes;
+  const frozen = () => S.paused || motion.matches || !!S.codes;
+  const still = () => frozen() || !S.near || S.lift > 0;   // the ripples: they lie flat, and a raised map says it with columns
+  const quiet = () => frozen() || !(S.near || S.lift > 0);   // every movement: raised, packets run along the links from afar too
 
   // ripples need a repaint per frame: about 30 a second is smooth for rings that take 1 to 4 s
   let clock = 0;
@@ -484,7 +498,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     cancelAnimationFrame(clock);
     let last = 0;
     const tick = (now) => {
-      if (S.dead || !S.map || !S.view || still() || document.hidden) { clock = 0; return; }
+      if (S.dead || !S.map || !S.view || quiet() || document.hidden) { clock = 0; return; }
       if (now - last > 32) { last = now; S.map.triggerRepaint(); }
       clock = requestAnimationFrame(tick);
     };
@@ -502,6 +516,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   }
   // ripples start and stop as the reader comes closer or steps back: from afar nothing redraws on its own
   function nearness() {
+    container.toggleAttribute("data-close", S.map.getZoom() >= 8);   // room for the provinces' names (tokens.css)
     const near = S.map.getZoom() >= NEAR;
     if (near === S.near) return;
     S.near = near;
@@ -512,9 +527,13 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   function events(map) {
     const nodeLayers = ["focus-nodes", "nodes", "nodes-up", "nodes-calm", "outside"];
     let hovered = null;
+    // the graphics chip was taken away and given back: MapLibre redraws its own layers, not ours, and stops half-way
+    // when it measures a raised ground whose style has not come back
+    map.on("webglcontextlost", () => { map.terrain = null; });
+    map.on("webglcontextrestored", () => restyle());
     map.on("mousemove", (ev) => {
       const reach = S.near ? 2 : 4, at = [[ev.point.x - reach, ev.point.y - reach], [ev.point.x + reach, ev.point.y + reach]];   // a country-view dot is small
-      const pk = map.queryRenderedFeatures(at, { layers: visible(nodeLayers) })[0]?.properties.pk || null;
+      const pk = S.deep?.pick(ev.point) || map.queryRenderedFeatures(at, { layers: visible(nodeLayers) })[0]?.properties.pk || null;
       map.getCanvas().style.cursor = pk ? "pointer" : S.view === "map" && S.state.params.reach === "1" ? "crosshair" : "";
       if (pk !== hovered) { hovered = pk; S.over = pk; overlay(); if (!pk) tip.hide(); }
       const n = pk && S.data.byPk.get(pk);
@@ -547,12 +566,12 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
         return;
       }
       const box = [[ev.point.x - 6, ev.point.y - 6], [ev.point.x + 6, ev.point.y + 6]];
-      const hit = map.queryRenderedFeatures(box, { layers: visible(nodeLayers) })[0];
-      if (hit) { tip.hide(); onNode?.(hit.properties.pk); return; }
+      const hit = S.deep?.pick(ev.point, 9) || map.queryRenderedFeatures(box, { layers: visible(nodeLayers) })[0]?.properties.pk;
+      if (hit) { tip.hide(); onNode?.(hit); return; }
       if (S.view === "map") onPoint?.(ev.lngLat.lat, ev.lngLat.lng);
     });
     map.on("movestart", tip.hide);
-    map.on("zoom", nearness);
+    map.on("zoom", () => { nearness(); raise(); });
   }
   // status symbols are drawn on demand in the current theme's inks (and again after a new style)
   function images(map) {
@@ -563,7 +582,94 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       else if (id.startsWith("st-")) map.addImage(id, statusImage(id.slice(3)), { pixelRatio: 2 });
     });
   }
-  const coverage = () => (S.report.coverage?.ok ? coverageCanvas(S.report.coverage.grid).catch(() => null) : null);
+  // ---- the third dimension
+  /** What a new style lost: the layers drawn by hand and, in 3D, the raised ground. */
+  function dress() {
+    const map = S.map;
+    map.addLayer(rippleLayer(S.data.ripples, still, () => S.inks.green), "nodes-up");
+    S.deep = null;   // setDepth() raises a map that has just been built
+    if (S.lift > 0) deepen();
+  }
+  // the ground's makers are named while it is drawn (their licences ask for it)
+  function sources() { credit.querySelector("span")?.remove(); if (S.map?.getTerrain?.()) credit.insertAdjacentHTML("beforeend", "<span> · Digitaal Vlaanderen · SPW · Copernicus</span>"); }
+  function deepen() {
+    const map = S.map;
+    if (S.ground) {
+      const dem = (times) => ({ type: "raster-dem", tiles: [`ground://${times}/{z}/{x}/{y}`], encoding: "terrarium", tileSize: 256, minzoom: 5, maxzoom: 9 });
+      map.addSource("ground", dem(1));
+      map.addSource("shade", dem(6));
+      map.addLayer({ id: "shade", type: "hillshade", source: "shade", paint: { "hillshade-exaggeration": 0.4, "hillshade-shadow-color": S.inks.ink3, "hillshade-highlight-color": S.inks.land, "hillshade-accent-color": "rgba(0,0,0,0)" } }, map.getLayer("coverage") ? "coverage" : "abroad");
+      map.setTerrain({ source: "ground", exaggeration: 0.001 });
+    }
+    S.deep = depthLayer({ size: () => Math.min(1, Math.max(0.45, container.clientHeight / 600)), lift: () => S.lift, rise: () => (S.ground ? S.lift * exaggeration(map.getZoom()) : 0), time: () => (quiet() ? -1 : (performance.now() / 1000) % 3600), glyph: (status) => glyphCanvas(status) });
+    map.addLayer(S.deep);
+    sources();
+    raise();
+  }
+  /** The ground at the height of this zoom; MapLibre reads the property at each frame. */
+  function raise() {
+    if (!S.map?.terrain) return;
+    S.map.terrain.exaggeration = Math.max(0.001, S.lift * exaggeration(S.map.getZoom()));
+    S.map.painter.terrainFacilitator.depthDirty = true;   // else names and dots are hidden by the ground as it was
+  }
+  function flatten() {
+    const map = S.map;
+    map.setTerrain(null);
+    sources();
+    for (const id of ["depth", "shade"]) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of ["shade", "ground"]) if (map.getSource(id)) map.removeSource(id);
+    S.deep = null;
+  }
+  /** Raise or flatten the map, the camera leaning over it or straightening as it does. */
+  async function setDepth(on) {
+    if (on === S.depth) return;
+    S.depth = on;
+    await ready;
+    if (on) S.ground = await loadGround();
+    const map = S.map;
+    if (S.dead || !map || S.depth !== on) return;
+    for (const hand of [map.dragRotate, map.touchZoomRotate, map.keyboard]) hand[on ? "enableRotation" : "disableRotation"]?.();
+    map.dragRotate[on ? "enable" : "disable"]();
+    map.touchPitch[on ? "enable" : "disable"]();
+    if (on && !S.deep) { deepen(); apply(); }
+    cancelAnimationFrame(S.rising);
+    const from = S.lift, start = performance.now(), span = motion.matches ? 0 : on ? 1100 : 500;
+    const home = Math.abs(map.getZoom() - S.home - (on ? 0 : CLOSER)) < 0.05;   // the country as it was framed: frame it again
+    if (home) fit(true, span);
+    else map.easeTo({ pitch: on ? TILT : 0, bearing: on ? TURN : 0, duration: span });
+    const step = (now) => {
+      if (S.dead || S.depth !== on) return;
+      const t = span ? Math.min(1, Math.max(0, (now - start) / span)) : 1;
+      S.lift = from + ((on ? 1 : 0) - from) * (1 - (1 - t) ** 3);
+      raise();
+      map.triggerRepaint();
+      if (t < 1) S.rising = requestAnimationFrame(step);
+      else { if (!on) flatten(); apply(); rippleLoop(); }
+    };
+    step(start);
+  }
+  /** Hand the raised map its columns and arcs: every repeater, or the ones singled out, with their links or the busiest. */
+  function stand(singled, links) {
+    if (!S.deep) return;
+    if (S.fills) { S.deep.set([], []); return; }     // the provinces are the figure
+    const { byPk, pos, nodes: drawn } = S.data, now = new Map(drawn.features.map((f) => [f.properties.pk, f.properties]));
+    const busiest = Math.max(1, ...drawn.features.map((f) => byPk.get(f.properties.pk).relays_24h || 0));
+    const foot = (pk) => { const [lon, lat] = pos.get(pk); return { lon, lat, ground: heightAt(S.ground, lat, lon) }; };
+    const keep = singled ? new Set(singled) : null;
+    const columns = drawn.features.filter((f) => !keep || keep.has(f.properties.pk)).map(({ properties: { pk, status } }) => ({ pk, status, ...foot(pk),
+      // replaying, nothing is known of the traffic of that hour: every column is as tall as another
+      height: S.codes ? columnHeight(1, 8) : columnHeight(byPk.get(pk).relays_24h, busiest), head: !["up", "idle"].includes(status) || !!keep }));
+    const lines = S.codes ? [] : links || busiestLinks();
+    const top = Math.log1p(Math.max(1, ...lines.map((l) => l.w)));
+    S.deep.set(columns, lines.map((l) => ({ from: foot(l.a), to: foot(l.b), power: Math.log1p(l.w) / top })));
+  }
+  /** The country's thousands of links would be a haze: each repeater's busiest one, and those that alone hold a part of the mesh. */
+  function busiestLinks() {
+    const own = new Map(), inside = (pk) => S.data.byPk.get(pk).region, links = S.data.links.features.map((f) => f.properties).filter((l) => inside(l.a) && inside(l.b));
+    for (const l of links) for (const pk of [l.a, l.b]) if (!(own.get(pk)?.w >= l.w)) own.set(pk, l);
+    return [...new Set([...own.values(), ...links.filter((l) => l.bridge)])];
+  }
+  const coverage = () => (S.report.coverage?.ok && S.report.coverage.grid ? coverageCanvas(S.report.coverage.grid).catch(() => null) : null);
 
   async function build() {
     try {
@@ -584,27 +690,31 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       const map = new ml.Map({
         container: host, style: atlasStyle((S.inks = palette()), S.report, S.data, cov, S.base), bounds: regionBounds(S.report.meta.region),
         fitBoundsOptions: { padding: padding(container) }, attributionControl: false, dragRotate: false, pitchWithRotate: false,
-        touchPitch: false, maxZoom: 16, minZoom: 5, renderWorldCopies: false, fadeDuration: 0,
+        touchPitch: false, maxZoom: 16, minZoom: 5, maxPitch: 72, renderWorldCopies: false, fadeDuration: 0,
         locale: { "Map.Title": tr("Network map") },
       });
       map.touchZoomRotate.disableRotation();
+      map.keyboard.disableRotation();
       images(map);
       S.map = map;
       map.addControl(new ml.ScaleControl({ unit: "metric", maxWidth: 110 }), "bottom-left");
       // the style, not every tile: layers can be switched before the basemap finishes loading
       await new Promise((ok) => map.once("style.load", ok));
       if (S.dead) return;
-      if (turn === S.turn) map.addLayer(rippleLayer(S.data.ripples, still, () => S.inks.green), "nodes-up");
+      if (turn === S.turn) dress();
       events(map);
       const text = S.base === "vector" ? "© OpenStreetMap · Protomaps" : "© OpenStreetMap";
       credit.innerHTML = `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
+      sources();
     } catch (error) {
       // the library loaded but the map could not be built (no WebGL context, a bad style): say so
       console.warn("atlas:", error);
       onError?.();
     }
   }
-  const ready = build();
+  // nothing is fetched for a map nobody looks at: a view without one never builds it
+  let look;
+  const ready = new Promise((ok) => { look = ok; }).then(build);
 
   function apply() {
     const map = S.map;
@@ -616,6 +726,13 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       map.addSource("elevation", { type: "canvas", canvas: elevationCanvas(terrain), animate: false, coordinates: gridCorners(lat, lon, lat + (rows - 1) * dy, lon + (cols - 1) * dx) });
       map.addLayer({ id: "elevation", type: "raster", source: "elevation", paint: { "raster-opacity": 0.5, "raster-fade-duration": 0 } }, "areas");
     }
+    // the coverage follows the app in the page: a map drawn before it came takes it now
+    if (!map.getSource("coverage")) coverage()?.then((canvas) => {
+      if (!canvas || S.map !== map || map.getSource("coverage") || !map.getLayer("abroad")) return;
+      map.addSource("coverage", coverageSource(canvas, S.report.coverage.grid));
+      map.addLayer(COVERAGE, "abroad");
+      vis("coverage", layerOn("cov", S.state));
+    });
     vis("coverage", on("cov"));
     vis("elevation", on("relief"));
     vis("links", on("links"));
@@ -625,8 +742,15 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     vis("measured", on("measured"));
     vis("outside", S.view === "map" && S.state.mode === "expert" || S.view === "repeaters" && S.state.params.scope === "all");
     for (const [id, keep] of Object.entries(NODE_LAYERS)) if (map.getLayer(id)) map.setFilter(id, keep);
+    vis("nodes", !S.deep);   // raised, a repeater in trouble carries its symbol on top of its column
     overlay();
+    drawReach();
   }
+  // MapLibre prints flat layers onto the raised ground in batches, and a batch hides the symbols of the one before:
+  // a layer that has nothing to draw must not start one
+  const occupy = (ids, on) => { for (const id of ids) if (S.map.getLayer(id)) S.map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); };
+  // MapLibre makes every marker a button named "Map marker": these are only figures, and the panel beside the map says them
+  const silent = (el) => { el.removeAttribute("role"); el.removeAttribute("aria-label"); el.setAttribute("aria-hidden", "true"); };
   function choropleth() {
     const map = S.map, on = !!S.fills;
     for (const l of S.labels) l.remove();
@@ -637,13 +761,14 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     const shapes = Object.entries(S.fills || {}).map(([code, f]) => ({ code, f, rings: S.report.areas?.[code]?.outline || [] })).filter((x) => x.rings.length).sort((a, b) => span(b.rings) - span(a.rings));
     map.getSource("choro").setData({ type: "FeatureCollection", features: shapes.map(({ code, f, rings }, z) => ({ type: "Feature", properties: { code, z, step: f.step, from: f.from ? 1 : 0 },
       geometry: { type: "MultiPolygon", coordinates: rings.map((ring) => [ring.map(([la, lo]) => [lo, la])]) } })) });
-    const wide = container.clientWidth >= 640;
+    occupy(["choro", "choro-none", "choro-line"], on);
     for (const { f } of shapes) {
-      if (!wide && !f.text) continue;
+      if (!f.text) continue;
       const el = document.createElement("div");
       el.className = "choro-label";
-      el.innerHTML = (wide ? `<span>${esc(f.name)}</span>` : "") + (f.text ? `<b>${esc(f.text)}</b>` : "");
+      el.innerHTML = `<span>${esc(f.name)}</span><b>${esc(f.text)}</b>`;
       S.labels.push(new window.maplibregl.Marker({ element: el }).setLngLat([f.at[1], f.at[0]]).addTo(map));
+      silent(el);
     }
   }
   // the veil and what stands above it: the opened repeater with its links and neighbours, a repeater with
@@ -658,8 +783,9 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       const n = byPk.get(pk), p = now.get(pk) || (n && { status: n.status, z: rank(n.status), old: 0 });
       return n && pos.has(pk) ? { type: "Feature", properties: { pk, status: p.status, z: p.z, old: p.old, ...(ring && { ring }) }, geometry: { type: "Point", coordinates: pos.get(pk) } } : null;
     };
-    const line = (a, b, w, bridge) => ({ type: "Feature", properties: { w, bridge: bridge ? 1 : 0 }, geometry: { type: "LineString", coordinates: [pos.get(a), pos.get(b)] } });
+    const line = (a, b, w, bridge) => pairs.push({ a, b, w }) && ({ type: "Feature", properties: { w, bridge: bridge ? 1 : 0 }, geometry: { type: "LineString", coordinates: [pos.get(a), pos.get(b)] } });
     let nodes = [], links = [], veil = true;
+    const pairs = [];   // the links as pairs of keys, for the arcs
     if (S.focus && pos.has(S.focus)) {
       const near = (neigh.get(S.focus) || []).filter((x) => pos.has(x.pk));
       nodes = [...near.map((x) => feat(x.pk)), feat(S.focus), feat(S.focus, "chosen")];
@@ -680,9 +806,11 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     }
     else if (S.filter) nodes = [...S.filter].map((pk) => feat(pk));
     else veil = false;
+    stand(veil ? nodes.filter(Boolean).map((f) => f.properties.pk) : null, veil ? pairs : null);
     for (const pk of new Set([S.hover, S.over])) if (pk && pk !== S.focus) nodes.push(feat(pk), feat(pk, "mark"));
     map.getSource("focus").setData({ type: "FeatureCollection", features: nodes.filter(Boolean) });
     map.getSource("focuslinks").setData({ type: "FeatureCollection", features: links });
+    occupy(["focus-links"], links.length > 0);
     map.setLayoutProperty("veil", "visibility", veil ? "visible" : "none");
   }
   const ease = (opts) => ({ ...opts, padding: padding(container), duration: motion.matches ? 0 : opts.duration });
@@ -696,8 +824,11 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     const at = S.focus && S.data.pos.get(S.focus);
     if (at) glide(at[0], at[1], NEAR + 0.1, duration);
   }
-  function fit(animate = true) {
-    S.map?.fitBounds(regionBounds(S.report.meta.region), ease({ duration: animate ? 450 : 0 }));
+  function fit(animate = true, span = 450) {
+    if (!S.map) return;
+    const { center, zoom } = S.map.cameraForBounds(regionBounds(S.report.meta.region), { padding: padding(container) });
+    S.home = zoom;
+    S.map.easeTo({ center, ...(S.depth ? { zoom: zoom + CLOSER, pitch: TILT, bearing: TURN } : { zoom, pitch: 0, bearing: 0 }), duration: animate && !motion.matches ? span : 0 });
   }
   /** Frame repeaters: a lone one at the scale of a province, to see what is left around it; a group with room around it. */
   function frame(pks) {
@@ -712,6 +843,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     S.reachLabel?.remove();
     S.reachLabel = null;
     if (!map?.getSource("reach")) return;
+    occupy(["reach-lines"], !!r);
     if (!r) { map.getSource("reach").setData({ type: "FeatureCollection", features: [] }); return; }
     const [lat, lon] = r.point;
     const lines = r.best.map((b) => ({ type: "Feature", properties: { p: b.p }, geometry: { type: "LineString", coordinates: [[lon, lat], [b.lon, b.lat]] } }));
@@ -720,6 +852,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     label.className = "reach-label";
     label.innerHTML = `<b>${pct(r.p)}</b> ${esc(r.label)}`;
     S.reachLabel = new window.maplibregl.Marker({ element: label, anchor: "bottom", offset: [0, -10] }).setLngLat([lon, lat]).addTo(map);
+    silent(label);
   }
   // a new report or a new theme: data and inks are redrawn, the camera stays
   async function restyle() {
@@ -732,9 +865,8 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     map.setStyle(atlasStyle((S.inks = palette()), S.report, S.data, cov, S.base), { diff: false });
     await new Promise((ok) => map.once("style.load", ok));
     if (S.dead || turn !== S.turn) return;
-    map.addLayer(rippleLayer(S.data.ripples, still, () => S.inks.green), "nodes-up");
+    dress();
     apply();
-    drawReach();
   }
 
   function at(codes) {
@@ -761,6 +893,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
         if (S.codes) at(null);
       }
       S.view = state.view;
+      look();
       ready.then(() => {
         if (S.view !== state.view || !S.map) return;
         S.map.resize();
@@ -793,6 +926,10 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     fit,
     zoomIn() { S.map?.zoomIn(); },
     zoomOut() { S.map?.zoomOut(); },
+    /** Raise the map in 3D or lay it flat. */
+    setDepth,
+    /** Turn the raised map by a quarter of a right angle, for whoever cannot drag with two fingers or the right button. */
+    turn() { S.map?.easeTo({ bearing: S.map.getBearing() + 45, duration: motion.matches ? 0 : 450 }); },
     setPaused(on) { S.paused = on; rippleLoop(); S.map?.triggerRepaint(); },
     refresh(next) { S.report = next; return restyle(); },
     setTheme() { return restyle(); },
@@ -806,6 +943,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     destroy() {
       S.dead = true;
       cancelAnimationFrame(clock);
+      cancelAnimationFrame(S.rising);
       document.removeEventListener("visibilitychange", onVisibility);
       motion.removeEventListener?.("change", rippleLoop);
       S.reachLabel?.remove();

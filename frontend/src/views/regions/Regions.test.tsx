@@ -44,6 +44,14 @@ test("the table: an area picked and an order kept in the address", async () => {
   expect(location.hash).toBe("#regions?sort=rare");
 });
 
+test("what no province holds is said under the table, so the totals add up", () => {
+  const r = simpleReport();
+  r.nodes = [...r.nodes, { pk: "ffff01", name: "Nowhere", status: "down", region: "be", area: null, measurable: true, importance: 0, outage_start: 1 }];
+  const before = r.nodes.filter((n) => n.region && n.status !== "retired" && !(n.area as string in (r.areas ?? {})));
+  show("#regions", r);
+  expect(screen.getByText(/Counted in the totals without a position in Belgium/)).toHaveTextContent(`${before.filter((n) => n.measurable !== false).length} followed`);
+});
+
 test("the map selects an area; Expert reads it by score, with its alert", async () => {
   document.documentElement.dataset.mode = "expert";
   const r = simpleReport();

@@ -122,10 +122,11 @@ export function relayTags(n: Repeater): [label: string, title: string][] {
   return tags;
 }
 
-type Told = Pick<Repeater, "status" | "rate_h" | "gap_h" | "last_advert_h" | "silent_basis" | "silent_since" | "measurable" | "outage_start">;
-/** `now`: the report's time, so that "no sign of life" counts from the last relay or advert, whichever came last. */
+type Told = { type?: unknown } & Pick<Repeater, "status" | "rate_h" | "gap_h" | "last_advert_h" | "silent_basis" | "silent_since" | "measurable" | "outage_start">;
+/** Read beside the state, which it does not repeat. `now`: the report's time, so that "no sign of life" counts from the last relay or advert, whichever came last. */
 export function relayStory(n: Told, now?: number) {
   const usual = every(n.rate_h), gap = ago(n.gap_h);
+  if (n.type === "chat") return tr`Last heard ${ago(n.gap_h ?? n.last_advert_h)} ago.`;      // a phone's radio: it does not relay, and switching it off is no outage
   if (isOut(n) && n.measurable === false) return tr`Silent for ${gap}. It is heard too rarely to know whether it is down.`;
   if (early(n)) return tr`Silent for ${gap}, longer than usual. A second analysis has to find it silent before it counts as an outage.`;
   switch (n.status) {
@@ -137,8 +138,7 @@ export function relayStory(n: Told, now?: number) {
       return !usual ? tr`Quieter than usual: silent for ${gap}.` : (n.gap_h ?? 0) >= 4 && n.gap_h! * n.rate_h! >= 10
         ? tr`Silent for ${gap} while it usually relays every ${usual}: worth checking now.`
         : tr`Quieter than usual: silent for ${gap} while it usually relays every ${usual}.`;
-    case "likely-down": return usual ? tr`Silent for ${gap} while it usually relays every ${usual}: probably down.` : tr`Silent for ${gap}: probably down.`;
-    case "down": return usual ? tr`Silent for ${gap} while it usually relays every ${usual}: down.` : tr`Silent for ${gap}: down.`;
+    case "likely-down": case "down": return usual ? tr`Silent for ${gap} while it usually relays every ${usual}.` : tr`Silent for ${gap}.`;
     case "idle": return tr`Announces itself (last advert ${ago(n.last_advert_h)} ago) but no relayed message has been seen.`;
     default: return tr`No sign of life for ${ago(now && n.silent_since ? (now - n.silent_since) / 3600 : n.last_advert_h ?? n.gap_h)}.`;
   }

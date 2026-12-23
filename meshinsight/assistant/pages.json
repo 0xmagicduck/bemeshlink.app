@@ -99,6 +99,20 @@
    ]
   ],
   [
+   "glossary",
+   "Log loss",
+   [
+    "How badly a forecast was wrong, counted in nats: being sure and wrong costs the most. Lower is better, and always answering 50% scores 0.693."
+   ]
+  ],
+  [
+   "glossary",
+   "Brier",
+   [
+    "The average squared gap between the predicted chance and what happened (0 or 1). Lower is better, and always answering 50% scores 0.25."
+   ]
+  ],
+  [
    "states",
    "Up",
    [

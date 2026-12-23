@@ -83,6 +83,20 @@ class TestForecast(unittest.TestCase):
             for a, b in zip(now[pk], stored.inputs(pk, 0.7, hour)):
                 self.assertAlmostEqual(a, b, places=9)
 
+    def test_days_heard_tell_apart_what_the_hours_do_not(self):
+        spread, burst = [(24, 1)] * 10 + [(24, 0)] * 4, [(24, 10)] + [(24, 0)] * 13
+        a, b = (F.features(0.9, 5, 10, 336, 1, blocks) for blocks in (spread, burst))
+        self.assertEqual(a[:-1], b[:-1])
+        self.assertGreater(a[-1], b[-1])
+        self.assertEqual(F.features(0.9, 5, 10, 336, 1, [*burst, (F.MIN_HOURS - 1, 0)]), b)     # a day hardly collected
+        self.assertEqual(len(a), F.N_INPUTS)
+
+    def test_weights_of_an_earlier_version_are_fitted_again(self):
+        _, _, state = self.replay(range(24, 24 * 16, 12))
+        chance, _, new = self.at(24 * 16 - 6, {**state, "w": state["w"][:-1]})
+        self.assertEqual((len(new["w"]), new["fit_h"]), (F.N_INPUTS, HOUR0 + 24 * 16 - 6))
+        self.assertTrue(all(p is not None for p in chance.values()))
+
     def test_runs_made_with_other_rules_do_not_train_it(self):
         chance, validation, state = self.replay(range(24, 24 * 14, 12), rules=HI.RULES - 1)
         self.assertEqual((state["n"], validation["reason"]), (0, "too-few-runs"))

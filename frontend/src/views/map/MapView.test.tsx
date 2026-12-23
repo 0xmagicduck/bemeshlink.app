@@ -7,7 +7,6 @@ vi.mock("@/lib/engines/atlas", async (real) => ({
   webglAvailable: () => true,
   createAtlas: vi.fn(),
 }));
-vi.mock("@/lib/engines/relief", () => ({ createRelief: vi.fn() }));
 
 import { createAtlas } from "@/lib/engines/atlas";
 import { RouteProvider } from "@/app/route";
@@ -18,7 +17,7 @@ import { MapView } from "./MapView";
 
 const engine = () => ({
   ready: Promise.resolve(), show: vi.fn(), hide: vi.fn(), setPaused: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn(), fit: vi.fn(),
-  destroy: vi.fn(), setTheme: vi.fn(), project: vi.fn(() => null), reach: vi.fn(), center: vi.fn(), focus: vi.fn(), cut: vi.fn(),
+  destroy: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), project: vi.fn(() => null), reach: vi.fn(), center: vi.fn(), focus: vi.fn(), cut: vi.fn(),
 });
 
 function open(hash: string, report: Report = fullReport()) {

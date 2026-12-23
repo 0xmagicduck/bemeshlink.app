@@ -12,7 +12,7 @@ import { Fold, Parts, usePart } from "@/design/Parts";
 import { hashFor } from "@/app/route";
 import { TipRow } from "@/design/Tip";
 import { Reliability } from "@/design/charts/Reliability";
-import { calibrationError } from "@/views/radio/charts";
+import { calibrationError, Words } from "@/views/radio/charts";
 
 type Bin = { bin: [number, number]; n: number; n_effective: number; predicted: number; observed: number; ci95: [number, number] };
 type Score = { n: number; n_effective: number; brier: number | null; log_loss: number | null; auc: number | null; ece: number | null; skill?: number | null; reliability: Bin[] };
@@ -31,6 +31,8 @@ const cap = "text-xs text-ink-2";
 const FEW = 30;      // effective pings under which a skill is noise, whatever its sign
 const Missing = () => <p className="text-sm text-ink-2">{tr("Not in this snapshot.")}</p>;
 const dB = (v?: number) => fmt(v, 1, 1) + " dB";
+/** "869.4-869.65 MHz" with the page's decimals. */
+const band = (s?: string) => s?.replace("-", "–").replace(/[\d.]+/g, (x) => fmt(+x, 2)) || "—";
 const link = (l: Link) => `${nameOf(l.tx)} → ${nameOf(l.rx)}`;
 
 const skillText = (m: Score) => (m.skill == null ? "—" : m.n_effective < FEW ? <span className="text-ink-2">{tr("too few pings")}</span> : pctS(m.skill));
@@ -40,12 +42,12 @@ function scoreTable(label: string, rows: [string, Score][], by = tr("Campaign / 
   const columns: Column<[string, Score]>[] = [
     { key: "label", name: by, cell: ([l]) => l, value: ([l]) => l },
     { key: "n", name: tr("Pings"), num: true, cell: ([, m]) => String(m.n), value: ([, m]) => m.n },
-    { key: "eff", name: tr("Effective pings"), num: true, cell: ([, m]) => fmt(m.n_effective, 1), value: ([, m]) => m.n_effective },
+    { key: "eff", name: tr("Effective pings"), num: true, cell: ([, m]) => fmt(m.n_effective, 1, 1), value: ([, m]) => m.n_effective },
     // against always answering the average: the one score that reads without knowing the others
     ...(known ? [{ key: "skill", name: tr("Gain on a constant guess"), num: true, value: ([, m]: [string, Score]) => m.skill ?? null, cell: ([, m]: [string, Score]) => skillText(m) }] : []),
     ...(["brier", "log_loss", "auc", "ece"] as const).map((k, i): Column<[string, Score]> => ({
       key: k, name: ["Brier", "Log-loss", "AUC", "ECE"][i], num: true,
-      cell: ([, m]) => (m[k] == null ? "—" : fmt(m[k], 3)), value: ([, m]) => m[k],
+      cell: ([, m]) => (m[k] == null ? "—" : fmt(m[k], 3, 3)), value: ([, m]) => m[k],
     })),
   ];
   return <DataTable label={label} columns={columns} data={rows} rowKey={([l]) => l} />;
@@ -76,6 +78,7 @@ function Coverage({ v }: { v?: ValidationData }) {
       {!v.overall.n && v.reason !== "no-frozen-grid" && <p><a className="font-semibold underline decoration-ink/30 underline-offset-2 hover:decoration-ink" href={hashFor("wardrive")}>{tr("Send pings from the street")}</a></p>}
       <p className={cap}>{tr("Only probes sent after the frozen coverage map was computed are scored. Campaigns are UTC days; empty postures have no measured validation.")}</p>
       {v.overall.n > 0 && <>
+        <Words ids={["brier", "log_loss", "auc", "ece"]} />
         {scoreTable(tr("Prospective scores"), [[tr("All prospective probes"), v.overall], [tr("Street"), v.by_device.street], [tr("Window"), v.by_device.window],
           [tr("Roof"), v.by_device.roof], ...v.campaigns.map((c): [string, Score] => [c.day, c])])}
         {bins.length > 0 && <Section sub title={tr("Predicted against observed reception")}><Reliability dots={bins} cases={tr("Pings")} /></Section>}
@@ -186,19 +189,20 @@ function AirtimePart({ air }: { air?: Airtime }) {
   type R = NonNullable<Airtime["repeaters"]>[number];
   const columns: Column<R>[] = [
     { key: "pk", name: tr("Repeater"), cell: (n) => nameOf(n.pk), value: (n) => nameOf(n.pk) },
-    { key: "subband", name: tr("Sub-band") },
+    { key: "subband", name: tr("Sub-band"), cell: (n) => band(n.subband) },
     { key: "duty_1h", name: tr("Last hour"), num: true, cell: (n) => pct(n.duty_1h, 2) },
     { key: "duty_window", name: tr("Analysis window"), num: true, cell: (n) => pct(n.duty_window, 2) },
   ];
   return (
     <>
+      <Words ids={["airtime", "flood"]} />
       <p className="mb-2 text-sm">{tr("Observed lower bound, including relays. Unseen transmissions are missing.")}</p>
       <div className="max-w-md text-sm">
         <TipRow k={tr("Floods")} v={fmt(air.floods || 0, 0)} />
         <TipRow k={tr("Total airtime")} v={duration(air.total_s)} />
         <TipRow k={tr("Mean airtime per flood")} v={fmt(air.mean_flood_s, 1) + " s"} />
         <TipRow k={tr("Relay overhead share")} v={air.relay_share == null ? "—" : pct(air.relay_share)} />
-        <TipRow k={tr("Sub-band")} v={air.subband || "—"} />
+        <TipRow k={tr("Sub-band")} v={band(air.subband)} />
       </div>
       <p className={`${cap} mt-2`}>{tr("Per-repeater duty and packet-type costs are available in the airtime_accounting API section. Relay overhead is separate from application traffic.")}</p>
       <Fold summary={tr("Duty cycle by repeater")}>

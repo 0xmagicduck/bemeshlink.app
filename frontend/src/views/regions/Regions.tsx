@@ -144,13 +144,14 @@ export function Regions({ report = REPORT }: { report?: Report }) {
     const mine = nodes.filter((n) => inArea(n, c, report.areas)), out = outOf(mine);
     return { ...areas[c], code: c, parent_name: areaName(areas[c].parent, report.areas), t: tally(mine), fell: out.length ? fell(out[0]) : null };
   });
+  const lost = tally(nodes.filter((n) => !areas[n.area ?? ""]));     // in the totals, in no province
   const of = Object.fromEntries(rows.map((r) => [r.code, r]));
   const columns: Column<Row>[] = [
     { key: "name", name: tr("Province"), value: (r) => placeName(r),
       cell: (r) => <span className="grid"><b>{placeName(r)}</b>{r.parent_name && <span className="text-xs text-ink-2">{r.parent_name}</span>}</span> },
     { key: "out", name: tr("Down"), num: true, value: (r) => r.t.out,
       cell: (r) => (r.t.out ? <><StatusMark status="down" decorative />{" "}<b>{r.t.out}</b></> : "0"), title: tr("Followed repeaters down now") },
-    { key: "latest", name: tr("Latest since"), num: true, value: (r) => r.fell, cell: (r) => (r.fell ? <Since ts={r.fell} now={now} /> : "—"), title: tr("When the last of them fell silent") },
+    { key: "latest", name: tr("Latest since"), num: true, className: "max-sm:hidden", value: (r) => r.fell, cell: (r) => (r.fell ? <Since ts={r.fell} now={now} /> : "—"), title: tr("When the last of them fell silent") },
     { key: "in_service", name: tr("Followed, in service"), num: true, value: (r) => (r.t.followed ? r.t.up / r.t.followed : null), cell: (r) => `${r.t.up} / ${r.t.followed}` },
     { key: "rare", name: tr("Rarely heard"), num: true, value: (r) => r.t.rare, cell: (r) => r.t.rare, title: tr("Heard too rarely to measure its outages: a long silence is ordinary for it.") },
   ];
@@ -193,9 +194,10 @@ export function Regions({ report = REPORT }: { report?: Report }) {
       </div>
       <Section title={tr("Province by province")}>
         {/* Simple compares like with like: the provinces and Brussels, not the regions that add them up */}
-        <DataTable label={tr("Province by province")} columns={columns} data={expert ? rows : rows.filter((r) => r.outline)} rowKey={(r) => r.code}
+        <DataTable label={tr("Province by province")} className="max-h-none" columns={columns} data={expert ? rows : rows.filter((r) => r.outline)} rowKey={(r) => r.code}
           sort={params.sort || "out"} dir={params.dir === "1" ? 1 : -1} onRow={pick}
           onSort={(key, dir) => setParams({ sort: key, dir: dir > 0 ? "1" : "" })} />
+        {lost.followed + lost.rare > 0 && <p className="mt-3 text-sm text-ink-2">{tr`Counted in the totals without a position in Belgium: ${lost.followed} followed, ${lost.out} down, ${lost.rare} rarely heard.`}</p>}
         {expert && <p className="mt-3 max-w-[90ch] text-xs text-ink-2">
           {tr("Each area gets the same score as the whole network, on its own repeaters and residents. A province borrows from its region in proportion to how little it measures: with one repeater it mostly shows its region's level, with a hundred its own. Pillars are combined by a weighted geometric mean, so a collapsed pillar is not bought back by a strong one. Traffic continuity is only scored for the whole network.")}
         </p>}

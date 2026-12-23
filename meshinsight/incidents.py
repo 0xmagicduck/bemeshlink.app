@@ -196,6 +196,7 @@ def outages(an, report, nodes, kept, events, collected, now) -> dict:
             break
         listed.append(x)
     return {"from": round(t7), "counts": {**counts, "listed": len(listed)}, "items": listed,
+            "areas_closed": dict(Counter(x["area"] for x in items if x["end"] is not None and x["area"])),
             "groups": together([(pk, nodes[pk]["area"], _fell(i)) for pk, i in rows if _fell(i) >= t7 and kept[pk]["measurable"]])}
 
 

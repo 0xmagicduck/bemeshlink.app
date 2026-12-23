@@ -20,7 +20,9 @@ afterEach(() => {
 });
 
 test("the score, its pillars and the key figures read as the legacy overview on the production report", async () => {
-  show(modelsReport());
+  const report = modelsReport();
+  Object.assign(report.uptime as object, { mttr_median_h: 12.3, open: 37 });
+  show(report);
   const health = screen.getByRole("region", { name: "What drives the score" });      // the blend stands beside its pillars, without a verdict
   expect(within(health).getByTestId("score-value")).toHaveTextContent("63.8");
   expect(health).toHaveTextContent("Approx. 90% range 62.9–64.8 · −0.9 vs previous");
@@ -38,7 +40,7 @@ test("the score, its pillars and the key figures read as the legacy overview on 
   expect(figure("Regional relays")).toHaveTextContent("219.3k23,393 relays over 3 complete h");
   expect(figure("Hops resolved ≥90%")).toHaveTextContent("93%mean posterior 0.96");
   expect(figure("Identities from own adverts")).toHaveTextContent("98%");
-  expect(figure("Availability, 7 days")).toHaveTextContent("92%one outage every 5.4 days per repeater · repaired in 11.1 h on average");
+  expect(figure("Availability, 7 days")).toHaveTextContent("92%one outage every 5.4 days per repeater · half are back within 12 h, 37 still down");
 });
 
 test("four findings show, the rest fold away, and a named repeater opens its record", async () => {
@@ -50,6 +52,15 @@ test("four findings show, the rest fold away, and a named repeater opens its rec
   expect(within(findings).getAllByRole("img", { name: "Critical" })).toHaveLength(1);
   await userEvent.click(within(shown[0]).getByRole("button", { name: "2e25f39b" }));
   expect(location.hash).toMatch(/^#node=2e25f39b/);
+});
+
+test("a finding with many repeaters says how many more there are and shows them all on demand", async () => {
+  const report = modelsReport(), nodes = report.nodes.slice(0, 12).map((n) => n.pk);
+  show({ ...report, insights: [{ severity: "warning", title: "12 repeaters", detail: "", nodes }] } as unknown as Report);
+  const findings = screen.getByRole("region", { name: "Network findings" });
+  expect(within(findings).getAllByRole("button")).toHaveLength(9);
+  await userEvent.click(within(findings).getByRole("button", { name: "4 more" }));
+  expect(within(findings).getAllByRole("button")).toHaveLength(12);
 });
 
 test("findings read in French when the page is French", () => {

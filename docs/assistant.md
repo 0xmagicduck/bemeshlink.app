@@ -84,7 +84,7 @@ Le cache d'Anthropic compare des préfixes : ce qui bouge le moins vient d'abord
 
 | Bloc | Jetons (estimés) | Cache |
 |---|---:|---|
-| Outils, puis consignes, vocabulaire et méthode | 6 957 | 1 heure ; identique pour tous, dans les trois langues |
+| Outils, puis consignes, vocabulaire et méthode | 7 310 | 1 heure ; identique pour tous, dans les trois langues |
 | Résumé de l'analyse courante | 1 422 | 5 minutes ; mêmes octets jusqu'à l'analyse suivante |
 | Conversation et résultats d'outils | variable | 5 minutes, repère sur le dernier bloc |
 
@@ -125,13 +125,20 @@ Autres réglages, avec leurs défauts : `per_minute` 4 et `per_day` 10 questions
 
 `places.json` donne le nom français, néerlandais et anglais, les codes postaux et les coordonnées des communes belges, anciennes comprises (Wikidata, CC0, décembre 2026). `find_relays` et `reach` le lisent ; un hameau ou une rue n'y est pas.
 
-## Recherche dans la documentation
+## Recherche dans tout le site
 
-Les faits du moment ne viennent jamais des vecteurs, qui vieillissent. `search_docs` cherche dans ce qui change peu : méthode, README, aide, modes d'emploi (alertes, wardriving, observateur, « Mon nœud »), façon de rejoindre, API, vie privée, journal des versions, et les réponses connues que vous enregistrez dans `/admin`. La page de vie privée est lue telle que le site la publie, avec vos coordonnées et vos durées. Les textes sont découpés par section, avec un lien (vers le dépôt public pour le README et le journal) ; une empreinte par passage évite de recalculer ceux qui n'ont pas changé.
+`search_site` cherche par le sens dans deux index de la même base vectorielle :
+
+- **les documents** (1 650 passages) : méthode, README, modèle de production, aide, modes d'emploi (alertes, wardriving, observateur, « Mon nœud »), textes de chaque vue et des pages Mon nœud, Idées et Installer sur un T-Deck, façon de rejoindre, API, vie privée, journal des versions, et les réponses connues que vous enregistrez dans `/admin` ;
+- **les données du moment** (`live.py`, 737 fiches au 23 décembre 2026) : chaque répéteur, observateur et province, chaque constat, les meilleurs emplacements, et les chiffres des vues Radio, Validation, Wardriving, Paquets, Qualité, Trafic et Planificateur.
+
+Un vecteur vieillit, un chiffre ne le doit pas : le vecteur d'une fiche ne porte que ce dont elle parle (un nom, un lieu, les mots des visiteurs dans les trois langues), et ses chiffres sont lus dans l'analyse en cours au moment de la question. Une nouvelle analyse ne recalcule donc que les fiches nouvelles. L'index suit le rapport dans la minute ; avant cela, la recherche se fait par les mots. Un nœud masqué n'a pas de fiche, et son vecteur est effacé au passage suivant. Les radios de poche n'en ont jamais.
+
+Les textes des vues sont dans `views.json`, écrit par `python3 scripts/build_site_texts.py` ; un test échoue s'il n'est plus à jour. La page de vie privée est lue telle que le site la publie, avec vos coordonnées et vos durées. Les textes sont découpés par section, avec un lien (vers le dépôt public pour le README et le journal) ; une empreinte par passage évite de recalculer ceux qui n'ont pas changé.
 
 La recherche fusionne BM25, en Python pur, et des vecteurs calculés sur place par `paraphrase-multilingual-MiniLM-L12-v2` (fastembed, Apache 2.0, 384 dimensions, 0,22 Go, Python 3.11 ou plus). Sans l'extra, BM25 répond seul. Aucun texte ne part ailleurs pour cette étape. `assistant index --download` prépare le modèle et l'index ; l'image `home` contient déjà le modèle.
 
-Les vecteurs sont des `float32` dans la base du projet, SQLite ou PostgreSQL, et la recherche est exacte, en mémoire : 906 passages, 1,4 Mo, 8 ms par recherche avec NumPy. pgvector n'apporterait qu'un service de plus. La question se posera vers 100 000 passages (150 Mo en mémoire), ou 10 000 sans NumPy ; ces deux seuils sont des ordres de grandeur, non mesurés.
+Les vecteurs sont des `float32` dans la base du projet, SQLite ou PostgreSQL, et la recherche est exacte, en mémoire : 2 387 passages et fiches, 3,7 Mo, 20 ms pour les deux index avec NumPy (34 s puis 7 s de calcul la première fois). pgvector n'apporterait qu'un service de plus. La question se posera vers 100 000 passages (150 Mo en mémoire), ou 10 000 sans NumPy ; ces deux seuils sont des ordres de grandeur, non mesurés.
 
 ## Résumés et analyses
 
@@ -149,4 +156,6 @@ Après chaque analyse, la boucle du serveur lance `assistant insights`. Le résu
 
 ## Évaluer
 
-`assistant eval` pose 63 questions réelles, dont des injections, des questions hors sujet, des demandes d'aide et des demandes d'une personne, et compare les réponses au rapport. Sans `--yes`, la commande affiche seulement son coût estimé, environ 1,50 $. Lancez-la après un changement de consignes, d'outils ou de modèle ; `--case` en choisit une, `--reps` répète.
+`assistant eval` pose 74 questions réelles, dont des injections, des questions hors sujet, des demandes d'aide et des demandes d'une personne, et compare les réponses au rapport. Sans `--yes`, la commande affiche seulement son coût estimé, environ 1,70 $. Lancez-la après un changement de consignes, d'outils ou de modèle ; `--case` en choisit une, `--reps` répète.
+
+La recherche seule a été mesurée sans appel payant, sur 70 questions en trois langues : le bon passage est dans les cinq premiers pour 66 d'entre elles. Ces questions ont aussi servi à compléter les mots des fiches : sur des questions nouvelles, attendez-vous à un peu moins.

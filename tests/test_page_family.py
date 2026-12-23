@@ -5,7 +5,7 @@ import re
 import unittest
 
 from meshinsight import preview
-from meshinsight.pages import Pages, percent
+from meshinsight.pages import T, Pages, percent
 from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, WEB, render_404, render_api, render_community, render_feedback, render_flash,
                                 render_node, render_privacy)
 from meshinsight.config import DEFAULT_CONFIG
@@ -38,6 +38,14 @@ class TestFamily(unittest.TestCase):
                     self.assertRegex(page, r'<meta name="description" content="[^"]{20,}"')
                     self.assertNotRegex(re.sub(r"<script.*?</script>", "", page, flags=re.S), r"__[A-Z_]{2,}__")
 
+    def test_the_way_home_is_the_same_everywhere(self):
+        for lang, home in (("fr", "/"), ("nl", "/nl"), ("en", "/en")):
+            for name, page in family(lang).items():
+                with self.subTest(page=name, lang=lang):
+                    self.assertIn(f'<a class="pg-home" href="{home}"', page)
+                    self.assertIn(f'<footer class="legal-foot"><a href="{home}">', page)
+        self.assertIn('<footer class="legal-foot"><a href="index.nl.html">', render_flash("nl"))      # a site without the clean paths
+
     def test_dutch_holds_every_string_of_the_french_page(self):
         for name in ("api", "flash", "feedback", "node"):
             french, dutch = (json.loads((WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))
@@ -69,23 +77,28 @@ class TestWeek(unittest.TestCase):
         ended = {"last": self.NOW - 3 * day, "start": self.NOW - 3 * day, "end": self.NOW - 3 * day + 7200}
         opened = {"last": self.NOW - 3600, "start": self.NOW - 1800, "end": None}
         for incidents, node, said in (
-                ([], {}, "Disponible 98 % du temps. Aucune panne de plus de 30 minutes."),
-                ([ended], {}, "Disponible 98 % du temps. Une panne, de 2 h."),
-                ([ended, opened], {"outage_start": 1}, "Disponible 98 % du temps. 2 pannes, la plus longue de 2 h. La dernière dure encore."),
-                ([ended], {"measurable": False}, "Disponible 98 % du temps. Entendu trop rarement pour mesurer ses pannes.")):
+                ([], {}, "Disponible 98 % du temps mesuré. Aucune panne de plus de 30 minutes."),
+                ([ended], {}, "Disponible 98 % du temps mesuré. Une panne, de 2 h."),
+                ([ended, opened], {"outage_start": 1}, "Disponible 98 % du temps mesuré. 2 pannes, la plus longue de 2 h. La dernière dure encore."),
+                ([ended], {"measurable": False}, "Entendu trop rarement pour mesurer ses pannes.")):
             self.assertEqual(Pages._week({"up7": .981, "incidents": incidents}, node, self.NOW, "fr").replace(percent(.981, "fr"), "98 %"), said)
+        self.assertIn("du temps mesuré (75 h sur 168).", Pages._week({"up7": .75, "known7_h": 75.2}, {}, self.NOW, "fr"))
         self.assertNotIn("%", Pages._week({"incidents": []}, {}, self.NOW, "nl"))      # never measured: no figure
 
 
 class TestPreview(unittest.TestCase):
     def test_a_png_any_reader_opens(self):
         blank = preview.draw([], "Nord", ("good", "circle"), "En service")
-        full = preview.draw([(50.85, 4.35, "critical", "cross", True)], "Tour \U0001f4e1 " + "W" * 200, ("critical", "cross"), "En panne", "Disponible 67 % du temps sur 7 jours",
+        full = preview.draw([(50.85, 4.35, "critical", "cross", True)], "Tour \U0001f4e1 " + "W" * 200, ("critical", "cross"), "En panne", "Disponible 67 % du temps mesuré sur 7 jours",
                             (50.85, 4.35))
         self.assertNotEqual(blank, full)
         self.assertEqual(full[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual((int.from_bytes(full[16:20], "big"), int.from_bytes(full[20:24], "big")), (1200, 630))
         self.assertLess(len(full), 200_000)
+
+    def test_the_share_of_a_repeater_is_never_cut(self):
+        for t in T.values():
+            self.assertLessEqual(len(preview.lines(t["avail"].format("100 %").rstrip("."), preview.COLUMN - 56)), 2)
 
     def test_lines(self):
         self.assertEqual(preview.lines("67 % sur 7 jours"), ["67 % sur 7 jours"])

@@ -7,6 +7,7 @@ from .. import database
 from ..api import Snapshot
 from ..privacy import Blocklist
 from . import api_key, client, insights, models, settings
+from .live import cards
 from .store import Store, day_of
 
 
@@ -65,6 +66,9 @@ def main(args, cfg):
         except ImportError:
             raise ValueError("fastembed is missing (pip install 'meshinsight[assistant]', Python 3.11 or later): the search uses words alone") from None
         print(f"{docs.index(store, embedder)} of {len(docs.chunks)} passages embedded")
+        if args.report.exists():
+            live = Docs(cards(snapshot.read()))
+            print(f"{live.index(store, embedder, '#live')} of {len(live.chunks)} cards of the current data embedded")
     else:
         from . import evals
         from .docs import Docs, Embedder

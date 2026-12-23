@@ -16,7 +16,7 @@ import { live } from "./live";
 import { WardriveView } from "./Wardrive";
 
 type Feature = { type: string; fillOpacity?: number; opacity?: number; tip?: string };
-const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), destroy: vi.fn() });
+const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), destroy: vi.fn() });
 
 // the production wardrive section (cells, repeaters and history trimmed), plus a survey: prod has none yet,
 // so its two targets are made up, in the shape wardrive.survey() writes
@@ -46,27 +46,31 @@ beforeEach(() => {
 });
 
 test("the production figures read as on the legacy page", () => {
-  const e = open(populated());
+  const report = populated(), W = report.wardrive as unknown as { scores: Record<string, { n: number }>; snr: { repeaters: object[] } };
+  W.scores.model.n = W.scores.fitted_in_sample.n = 435;
+  Object.assign(W.snr.repeaters[1], { down_bias_db: -60, down_se_db: null, bound: true });
+  const e = open(report);
   const kpis = screen.getByRole("list", { name: "Key figures" });
   expect(kpis).toHaveTextContent("Pings in the region1,371over 30 days · contributors: 5 · last");
-  expect(kpis).toHaveTextContent("Answered by a repeater72%the model expected 75%");
+  expect(kpis).toHaveTextContent("Answered by a repeater72%with a handheld 78%, where the model expected 75%");
   expect(kpis).toHaveTextContent("Handheld in the street−16.2 dBfitted on the pings (± 1.2 dB), against −20 dB assumed · applied to the coverage map and the planner · external antenna −20.3 dB");
   expect(kpis).toHaveTextContent("Log loss, squares left out0.418 → 0.413model as assumed → corrected");
 
   const scores = screen.getByRole("table", { name: "Scores" });
   expect(within(scores).getAllByRole("row").map((r) => r.textContent)).toEqual([
-    "PredictionLog lossBrierPredictedAnswered",
-    "Model as assumed, all pings0.3870.11175%78%",
-    "Corrected, fitted on all pings0.3910.11468%69%",
-    "Model as assumed, 5 groups of squares0.4180.12861%69%",
-    "Corrected, each group of squares predicted from the others0.4130.12168%69%",
+    "PredictionPingsLog lossBrierPredictedAnswered",
+    "Model as assumed4350.3870.11175%78%",
+    "Corrected, fitted on the same pings4350.3910.11468%69%",
+    "Model as assumed, 5 groups of squares—0.4180.12861%69%",
+    "Corrected, each group of squares predicted from the others—0.4130.12168%69%",
   ]);
   expect(screen.getByText(/37.1k links measured from the street to 45 repeaters, 1,119 of them answered/)).toBeInTheDocument();
   expect(screen.getByText("Latest gain of the street trees on the squares left out: +0.016 nats per link.")).toBeInTheDocument();
 
   const reps = screen.getByRole("table", { name: "Repeaters heard by wardrivers" });
-  expect(reps).toHaveTextContent("2,351 hearings · 2,309 matched to a repeater · 2 ambiguous · 40 unknown. Overall: down +4.2 dB, up +2.8 dB.");
+  expect(reps).toHaveTextContent("2,351 hearings · 2,309 matched to a repeater · 2 ambiguous · 40 unknown. Overall: down +4.2 ± 0.2 dB, up +2.8 ± 0.3 dB.");
   expect(within(reps).getAllByRole("row")[1]).toHaveTextContent("BE-BRU-Chatelain3851.5 km+2 ± 0.4 dB−0.1 ± 0.6 dB");
+  expect(within(reps).getByText("≤ −60 dB")).toBeInTheDocument();
 
   expect(screen.getByText("31.3% of the 1.2M residents live in a square where someone has measured: 41 of 160 inhabited squares.")).toBeInTheDocument();
 
@@ -75,6 +79,7 @@ test("the production figures read as on the legacy page", () => {
   expect(cells).toHaveLength(12);
   expect(cells[0].opacity).toBeCloseTo(0.12 + 0.6 * 0.164);
   expect(cells[0].tip).toContain("0 of 1 pings answered");
+  expect(e.fit.mock.calls.at(-1)![0]).toHaveLength(12);   // it opens on the measured squares
   const survey = e.set.mock.calls.filter(([g]) => g === "survey").at(-1)![1] as Feature[];
   expect(survey.map((f) => f.type)).toEqual(["box", "point", "box", "point"]);
 });

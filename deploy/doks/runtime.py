@@ -51,7 +51,7 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render,
+    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
                                     render_flash, render_privacy)
     from meshinsight import assistant, support
     from meshinsight.database import exists
@@ -86,14 +86,14 @@ def refresh_dashboard():
         for lang, page in PRIVACY_PAGES.items():   # and to the privacy page, which /privacy serves
             (stage / page).write_text(render_privacy(lang, cfg, brand, PORTAL[:-1]), encoding='utf-8')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
-        assets = ('app-192.png', 'app-512.png', *MAP_ASSETS.values(), ESPTOOL)
-        (stage / 'vendor').mkdir()
-        for name in assets:
+        (stage / 'vendor').mkdir(exist_ok=True)
+        icons = ('app-192.png', 'app-512.png')
+        for name in (*icons, *MAP_ASSETS.values(), ESPTOOL):
             shutil.copyfile(WEB / name, stage / name)
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
-        (folder / 'vendor').mkdir(exist_ok=True)
-        for name in (*assets, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'dashboard.v2.json', 'index.nl.html', 'index.en.html', 'index.html'):
+        publish_vendor(stage, folder)
+        for name in (*icons, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'dashboard.v2.json', 'index.nl.html', 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
 
 

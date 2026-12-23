@@ -307,7 +307,7 @@ def scrub_site(folder: Path, hidden) -> list[str]:
     if match is None:
         return done
     from .alerts import alert_snapshot
-    from .render import dashboard_view, pack, render
+    from .render import dashboard_view, pack, publish_vendor, render
 
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
@@ -359,6 +359,7 @@ def scrub_site(folder: Path, hidden) -> list[str]:
                     page = stage / ("page-" + name)
                     render(report, page, lang=pages[name], ask='"ask":"Merle"' in text, support='"support":true' in text)   # what it offered stays
                     text = page.read_text(encoding="utf-8")
+                    publish_vendor(stage, folder)
                 else:
                     view = dashboard_view(report)
                     text = dumps(pack(view) if name == "dashboard.v2.json" else view)

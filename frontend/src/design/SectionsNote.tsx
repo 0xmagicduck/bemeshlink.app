@@ -1,9 +1,10 @@
 // What stands in for a view, or a part of one, whose sections of the report are still arriving (lib/page.ts).
-import { useSections } from "@/lib/page";
+import { type Part, usePart, useSections } from "@/lib/page";
 import { tr } from "@/lib/i18n";
 
-export function SectionsNote() {
-  const sections = useSections();
+export function SectionsNote({ part }: { part?: Part }) {
+  const inPage = useSections(), beside = usePart(part);
+  const sections = inPage === "ready" ? beside : inPage;
   if (sections === "ready") return null;
   return (
     <p role="status" className="text-sm text-ink-2">

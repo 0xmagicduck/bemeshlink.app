@@ -13,7 +13,7 @@ export type Dot = { predicted: number; observed: number; n: number; color?: stri
 export function Reliability({ dots, cases, label = tr("Predicted against observed reception") }: { dots: Dot[]; cases: string; label?: string }) {
   const [box, W] = useWidth();
   const [tip, bind] = useTip();
-  const { H, m, iw, ih } = frame(W, 280, { l: 44, r: 16, t: 10, b: 30 });
+  const { H, m, iw, ih } = frame(W, 280, { l: 44, r: 16, t: 22, b: 30 });
   const ci = dots.some((d) => d.ci95);
   const w = Math.min(iw, 2 * ih), X = lin(0, 1, m.l, m.l + w), Y = lin(0, 1, m.t + ih, m.t);
   return (
@@ -29,7 +29,7 @@ export function Reliability({ dots, cases, label = tr("Predicted against observe
         </g>
       ))}
       <line x1={X(0)} x2={X(1)} y1={Y(0)} y2={Y(1)} stroke="var(--ink-2)" strokeDasharray="4 3" />
-      <text x={X(0) + 5} y={Y(1) + 12}>{tr("Observed")}</text>
+      <text x={0} y={m.t - 10}>{tr("Observed")}</text>
       <text x={X(1)} y={Y(0) - 7} textAnchor="end">{tr("Predicted")}</text>
       {dots.map((d, i) => (
         <g key={i} stroke={d.color || "var(--data)"}>

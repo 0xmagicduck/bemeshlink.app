@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 import json
 import math
+import re
 import sys
 from collections import deque
 from http import HTTPStatus
@@ -71,7 +72,7 @@ SECTIONS = {
     "radio": "Censored radio model, receiver estimates and calibration",
     "planner": "Coverage, candidate sites and planned upgrades",
     "coverage": "Probability of reaching the main mesh: grid over the region, devices and the repeaters it counts",
-    "uptime": "Availability record: history depth, collector coverage, mean availability, incidents, MTBF and MTTR",
+    "uptime": "Availability record: history depth, collector coverage, mean availability, incidents, MTBF, MTTR and the median time to repair with open outages counted",
     "prefixes": "Path-hash prefix holders around the region, weighted by activity, for choosing a free prefix",
     "models": "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory",
     "wardrive": "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater",
@@ -789,6 +790,8 @@ def openapi(origin="/", brand="BeMeshLink"):
             "servers": [{"url": origin}], "paths": paths}
 
 
+# the files the pages load (render.publish_vendor), named one by one in them
+VENDOR_FILE = re.compile(r"vendor/[A-Za-z0-9_-][A-Za-z0-9._-]*\.(js|bin)")
 PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text/html; charset=utf-8",
                 "index.en.html": "text/html; charset=utf-8",
                 "privacy.html": "text/html; charset=utf-8", "privacy.nl.html": "text/html; charset=utf-8",
@@ -1288,7 +1291,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 body = path.read_bytes()
             except OSError:
                 raise APIError(404, "Dashboard asset unavailable") from None
-            self._send(200, body, PUBLIC_FILES[name], head)
+            self._send(200, body, PUBLIC_FILES.get(name) or ("text/javascript; charset=utf-8" if name.endswith(".js") else "application/octet-stream"), head)
 
 
         def _page(self, path, params, head):
@@ -1458,7 +1461,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     self._scan(path, head)
                 elif path.removeprefix("/") in docs:
                     self._send(200, docs[path.removeprefix("/")], "text/html; charset=utf-8", head)
-                elif not path or path.removeprefix("/") in PUBLIC_FILES:
+                elif not path or path.removeprefix("/") in PUBLIC_FILES or VENDOR_FILE.fullmatch(path.removeprefix("/")):
                     self._static(path.removeprefix("/") or "index.html", head)
                 elif path == "/privacy":   # the address the Android app links to (Caddy rewrites it the same way)
                     self._static("privacy.html", head)

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { createPwa } from "@/lib/logic/pwa.js";
 import { language, tr } from "@/lib/i18n";
 import { nameOf, nodeOf } from "@/lib/report";
-import { relayStory, statusAt, type Repeater } from "@/lib/relays";
+import { isDeclared, relayStory, stateOf, statusAt, type Repeater } from "@/lib/relays";
 import { SHELL } from "@/lib/page";
 import { notify } from "./notice";
 
@@ -14,7 +14,7 @@ let pwa: Pwa | null = null;
 /** The app's handle, created at the first use (it registers the service worker). */
 export function startPwa(): Pwa {
   return pwa ??= createPwa({
-    tr, notice: notify, nameOf, nodes: () => ({ get: nodeOf }), relayStory: (n: Repeater) => relayStory(n),
+    tr, notice: notify, nameOf, nodes: () => ({ get: nodeOf }), relayStory: (n: Repeater) => (isDeclared(n) ? stateOf(n).label + " · " : "") + relayStory(n),
     isOut: (pk: string) => ["down", "likely-down"].includes(statusAt(pk) ?? ""), brand: SHELL.brand, lang: language(),
   });
 }

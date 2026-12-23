@@ -923,7 +923,7 @@ def p_packet(model: dict, d_km: float | None, tx_eff: float = 0.0, rx_eff: float
 def range_km(model: dict, tx_eff: float = 0.0, rx_eff: float = 0.0, p: float = 0.5, lo: float = 0.1, hi: float = 200.0,
              relay: bool = False):
     """Distance at which p_link falls to p (bisection in log-distance; p_link only falls with
-    distance). Cached on the summed effect and the blockage level, which is all it depends on."""
+    distance), 0.0 when it is below p at any distance. Cached on the summed effect and the blockage level, which is all it depends on."""
     cache = model.setdefault("_range_cache", {})
     key = (tx_eff + rx_eff, p, lo, hi, relay)
     r = cache.get(key)
@@ -969,6 +969,26 @@ def expected_share(model: dict, L: dict) -> float:
     return model["rho"].get(L["rx"], 0.8) * p_packet(
         model, L.get("d"), model["tx"].get(L["tx"], 0.0), model["rx"].get(L["rx"], 0.0),
         terrain_loss_db=L.get("terrain_loss_db") or 0.0, relay="relay" in (L.get("kinds") or ()))
+
+
+def usual_share(model: dict, links: list[dict]):
+    """Function giving the share of its packets a counted link like ``L`` usually decodes: expected_share
+    corrected by what the window's counted links did, each link counting once.
+
+    Only for a link that has attempts. Between repeaters a pair gets them mostly when it works (the
+    miss of a node no copy reached is not seen, tree_attempts), so counted links do better than
+    expected_share says while a pair taken at random does not: this never corrects a planned link."""
+    bins = [[0.0, 0.0, 0] for _ in range(50)]
+    for L in links:
+        if L.get("att") and model.get("eta", {}).get((L["tx"], L["rx"])):
+            p = expected_share(model, L)
+            b = bins[min(int(p * 50), 49)]
+            b[0] += p
+            b[1] += L["succ"] / L["att"]
+            b[2] += 1
+    # a sparse bin leans on the physical prediction, as in calibration()
+    curve = _isotonic([(x / n, y + min(10, n) * x / n, n + min(10, n)) for x, y, n in bins if n])
+    return lambda L: _interpolate(curve, expected_share(model, L))
 
 
 def calibration(model: dict, links: list[dict], bins: int = 10) -> list[dict]:

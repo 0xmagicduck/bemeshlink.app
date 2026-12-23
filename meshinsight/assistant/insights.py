@@ -79,7 +79,7 @@ def facts(snapshot):
         relays_last_hour=s.get("relays_1h"), floods_relayed_pct=traffic["floods_relayed_pct"])
     up = report.get("uptime") or {}
     if up.get("mean_up7") is not None:
-        add(topic="availability over 7 days", mean_pct=round(100 * up["mean_up7"], 1), left_out_heard_too_rarely=up.get("too_rare"), outages=up.get("incidents_7d"), hours_to_recover=up.get("mttr_h"))
+        add(topic="availability over 7 days", mean_pct=round(100 * up["mean_up7"], 1), left_out_heard_too_rarely=up.get("too_rare"), outages=up.get("incidents_7d"), outages_under_way=up.get("open"), median_hours_to_recover=up.get("mttr_median_h"))
     areas = {code: a["name"] for code, a in (report.get("areas") or {}).items()}
     for code, flow in ((report.get("traffic") or {}).get("areas") or {}).items():
         if flow.get("low"):

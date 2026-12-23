@@ -4,7 +4,7 @@
  "Hide your node, show it again, export or erase what we keep about it. No account: the radio itself proves it is yours.": "Verberg je node, toon hem opnieuw, exporteer of wis wat we erover bewaren. Zonder account: de radio bewijst zelf dat hij van jou is.",
  "What would you like to do?": "Wat wil je doen?",
  "Public key of the node": "Publieke sleutel van de node",
- "64 characters, from 0 to 9 and a to f. The MeshCore app shows it on the page of your node; on a repeater, the command \"get public.key\" gives it.": "64 tekens, van 0 tot 9 en van a tot f. De MeshCore-app toont hem op de pagina van je node; op een repeater geeft het commando \"get public.key\" hem.",
+ "64 characters, from 0 to 9 and a to f. The MeshCore app shows it on the page of your node; on a repeater, the command “get public.key” gives it.": "64 tekens, van 0 tot 9 en van a tot f. De MeshCore-app toont hem op de pagina van je node; op een repeater geeft het commando “get public.key” hem.",
  "Action": "Actie",
  "Hide": "Verbergen",
  "The node leaves the site, the API and the live feed, and we no longer keep its packets. The rest is kept, hidden.": "De node verdwijnt van de site, de API en de live feed, en we bewaren zijn pakketten niet meer. Wat al bewaard was, blijft bewaard, verborgen.",

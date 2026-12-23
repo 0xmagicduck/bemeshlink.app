@@ -5,12 +5,14 @@ import vm from "node:vm";
 const failures = [];
 const ok = (cond, what) => { if (!cond) failures.push(what); };
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const answer = (body, status = 200) => ({ status, ok: status < 300, body, clone() { return { ...this }; } });
+const answer = (body, status = 200) => ({ status, ok: status < 300, body, clone() { return { ...this }; }, text: async () => String(body) });
 
 function worker() {
   const W = { handlers: {}, timers: [], requests: [], store: new Map(), tabs: [], opened: [], put: null, network: null };
   const cache = {
     match: async (key) => W.store.get(key),
+    keys: async () => [...W.store.keys()].map((url) => ({ url })),
+    delete: async (key) => W.store.delete(key),
     put: async (key, response) => { await W.put?.(); W.store.set(key, response); },
     addAll: async () => {},
   };
@@ -37,6 +39,7 @@ const at = (path) => "https://mesh.test/" + path;
   W.network = async () => answer("new");
   const { reply, settled } = W.get("");
   ok((await reply).body === "new", "the page is answered while its copy is still being stored");
+  await tick();
   store(new Error("QuotaExceededError"));
   await settled();
   ok(W.store.size === 0, "a storage that refuses is ignored");
@@ -50,6 +53,34 @@ const at = (path) => "https://mesh.test/" + path;
   ok((await W.get("index.nl.html").reply).body === at("nl"), "/nl opens offline under its other name");
   ok((await W.get("nl").reply).body === at("nl"), "/nl opens offline");
   ok(W.get("privacy.html").reply === undefined, "other pages are left to the browser");
+}
+{ // a file named by its content takes the place of the one before it, and no other
+  const W = worker(), name = (stem, n) => `vendor/${stem}-1.${String(n).repeat(12)}.js`;
+  W.network = async (url) => answer(url);
+  for (const path of [name("app-fr", 1), name("app-nl", 1), "vendor/pmtiles-4.5.0.js", name("app-fr", 2)]) await W.get(path, "no-cors").settled();
+  ok(JSON.stringify([...W.store.keys()]) === JSON.stringify([name("app-nl", 1), "vendor/pmtiles-4.5.0.js", name("app-fr", 2)].map(at)), `one file per name, got ${[...W.store.keys()]}`);
+}
+{ // the copy of such a file is the answer, and the network is not asked
+  const W = worker(), app = "vendor/app-fr-1.111111111111.js";
+  W.network = async (url) => answer(url);
+  await W.get(app, "no-cors").settled();
+  W.network = async () => { throw new TypeError("offline"); };
+  ok((await W.get(app, "no-cors").reply).body === at(app) && W.requests.length === 1, "asked once");
+}
+{ // a kept page always has its script: the new one is stored first, the old one leaves with the page that named it
+  const W = worker(), app = (n) => `vendor/app-fr-1.${String(n).repeat(12)}.js`, page = (n) => `<script src="${app(n)}"></script>`;
+  let n = 1, scripts = true;
+  W.network = async (url) => { if (!url.includes("vendor/")) return answer(page(n)); if (!scripts) throw new TypeError("offline"); return answer(url); };
+  await W.get("").settled();
+  ok(W.store.has(at(app(1))), "stored with the page");
+  n = 2; scripts = false;
+  await W.get("").settled();
+  ok(W.store.get(at("index.html")).body === page(1) && W.store.has(at(app(1))), "without its script the new page does not replace the old copy");
+  scripts = true;
+  await W.get(app(2), "no-cors").settled();
+  ok(W.store.has(at(app(1))), "the old script stays while the kept page names it");
+  await W.get("").settled();
+  ok(W.store.get(at("index.html")).body === page(2) && W.store.has(at(app(2))) && !W.store.has(at(app(1))), "then both are replaced");
 }
 { // a slow network: the copy after 2.5 s, the answer when it comes for the next visit
   const W = worker();

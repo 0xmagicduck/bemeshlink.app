@@ -22,7 +22,7 @@ test("a view that throws leaves the shell standing with a way back", async () =>
 test("#node=<pk> opens the repeater sheet over the view, whoever set it (a finding, a cut, a marker)", () => {
   history.replaceState(null, "", "#node=feedc0ffee01");
   render(<App />);
-  expect(screen.getByRole("dialog", { name: "feedc0ffee01" })).toHaveTextContent("Not a regional repeater in this window.");
+  expect(screen.getByRole("dialog", { name: "Repeater not found" })).toHaveTextContent("feedc0ffee01");
   history.replaceState(null, "", "#");
 });
 

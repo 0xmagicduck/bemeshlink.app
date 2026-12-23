@@ -28,9 +28,10 @@ export function Stuck({ report, replay }: { report: Report; replay: Replay }) {
   const { openNode, mode } = useRoute();
   const [open, setOpen] = useState(""), [every, setEvery] = useState(false);
   const b = report.bottlenecks, single = b?.single ?? [], expert = mode === "expert";
-  useMark([...(b?.busy ?? []), ...single].map((x) => x.pk), open || null);
+  const busy = (every || expert ? b?.busy : b?.busy.slice(0, 5)) ?? [];
+  useMark([...busy, ...single].map((x) => x.pk), open || null);   // those the panel names, as the map key says
   if (!b) return <Empty title={tr("This report does not say where the network gets stuck.")} />;
-  const busy = every || expert ? b.busy : b.busy.slice(0, 5), c = b.channel;
+  const c = b.channel;
   const areas = Object.entries(c.areas).sort((x, y) => (y[1].load ?? -1) - (x[1].load ?? -1)), most = Math.max(0.01, ...areas.map(([, a]) => a.load ?? 0));
   return (
     <div className="grid gap-9">

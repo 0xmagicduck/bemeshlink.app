@@ -5,7 +5,7 @@ question that the next day settles: will a relay or a transmission of this repea
 24 hours after the current one? The two differ for a healthy repeater that is seldom heard, so the
 forecast words and orders problems; it decides no status and enters no score.
 
-A logistic model on seven inputs known at the time of the run (``features``), fitted once a day on
+A logistic model on eight inputs known at the time of the run (``features``), fitted once a day on
 the last weeks of stored runs (``node_history``) and hours (``hourly`` 'events'). Only runs made
 with the current liveness rules train it, so it stays silent for a few days after they change. One
 forecast a day is frozen and scored a day later: ``validation`` publishes how it did, next to
@@ -29,15 +29,20 @@ TRAIN_STEP_H = 12       # one stored run in twelve hours: closer ones repeat the
 MIN_ROWS = 2000
 SCORED_DAYS = 14
 RIDGE = 1.0
-MIN_HOURS = 18          # of the 24 to come that must have a reception for an outcome to count
+MIN_HOURS = 18          # of 24 hours that must have a reception for that day to count
+N_INPUTS = 8
 
 
-def features(p_alive, silence_h, active, tracked, events):
-    """``active`` of the ``tracked`` hours of the lookback had an event; ``events``: over RECENT_H."""
+def features(p_alive, silence_h, active, tracked, events, blocks):
+    """``active`` of the ``tracked`` hours of the lookback had an event; ``events``: over RECENT_H;
+    ``blocks``: (tracked, active) hours of each 24 h before the run. The share of those days with an
+    event is the outcome's own past: ten active hours in one day or over ten days differ."""
     p = min(max(p_alive, 1e-4), 1 - 1e-4)
     gap = tracked / max(active, 1)
+    days = [a > 0 for t, a in blocks if t >= MIN_HOURS]
     return (1.0, math.log(p / (1 - p)), math.log(silence_h + 0.1), math.log((active + 0.5) / (tracked + 12)),
-            math.log(events + 1), max(0.0, math.log((silence_h + 0.1) / (gap + 0.1))), math.log(1 + silence_h / 24))
+            math.log(events + 1), max(0.0, math.log((silence_h + 0.1) / (gap + 0.1))), math.log(1 + silence_h / 24),
+            math.log((sum(days) + 0.5) / (len(days) - sum(days) + 0.5)))
 
 
 def predict(w, x) -> float:
@@ -112,7 +117,10 @@ class _Hours:
             return None
         a, b = bisect_left(active, hour - LOOKBACK_H), bisect_left(active, hour)
         silence = hour - active[b - 1] if b > a else hour - hours[begin]
-        return features(p_alive, silence, b - a, end - begin, sums[end] - sums[bisect_left(hours, hour - RECENT_H)])
+        days = range(hour - LOOKBACK_H, hour + 1, 24)
+        count = lambda xs: [bisect_left(xs, t + 24) - bisect_left(xs, t) for t in days[:-1]]
+        return features(p_alive, silence, b - a, end - begin, sums[end] - sums[bisect_left(hours, hour - RECENT_H)],
+                        zip(count(hours), count(active)))
 
     def outcome(self, pk, hour):
         """1 if heard in the HORIZON_H hours after ``hour``, 0 if not, None if hardly anyone was."""
@@ -146,20 +154,28 @@ def current_inputs(conn, p_alive, window, collected, hour, sure=()):
     """{pk: features} of this run. The store lacks the last hours until the run is saved, so they
     come from the ``window`` ({pk: {hour: events}}, over the ``collected`` hours)."""
     recent = sorted(h for h in collected if hour - RECENT_H <= h < hour)
-    past = {pk: row for pk, metric, *row in conn.execute(
-        "SELECT scope, metric, COUNT(*), SUM(CASE WHEN value >= ? THEN 1 ELSE 0 END), MAX(CASE WHEN value >= ? THEN hour END), MIN(hour) "
-        "FROM hourly WHERE metric IN ('events', 'sure') AND hour >= ? AND hour < ? GROUP BY scope, metric",
-        (HI.EVIDENCE, HI.EVIDENCE, hour - LOOKBACK_H, hour - RECENT_H)).fetchall() if (metric == "sure") == (pk in sure)}
+    past = defaultdict(list)
+    for pk, metric, *row in conn.execute(
+            "SELECT scope, metric, (? - hour) / 24, COUNT(*), SUM(CASE WHEN value >= ? THEN 1 ELSE 0 END), MAX(CASE WHEN value >= ? THEN hour END), MIN(hour) "
+            "FROM hourly WHERE metric IN ('events', 'sure') AND hour >= ? AND hour < ? GROUP BY 1, 2, 3",
+            (hour - 1, HI.EVIDENCE, HI.EVIDENCE, hour - LOOKBACK_H, hour - RECENT_H)).fetchall():
+        if (metric == "sure") == (pk in sure):
+            past[pk].append(row)
     out = {}
     for pk, p in p_alive.items():
-        tracked, active, last, first = past.get(pk, (0, 0, None, None))
+        blocks, rows = [[0, 0] for _ in range(LOOKBACK_H // 24)], past.get(pk, ())
+        for day, n, active, _last, _first in rows:
+            blocks[day] = [n, active]
+        last, first = max((r[3] for r in rows if r[3] is not None), default=None), min((r[4] for r in rows), default=None)
         mine = window.get(pk, {})
         heard = [h for h in recent if mine.get(h, 0) >= HI.EVIDENCE]
-        tracked += len(recent)
+        blocks[0][0] += len(recent)
+        blocks[0][1] += len(heard)
+        tracked, active = map(sum, zip(*blocks))
         if p is None or not tracked:
             continue
         since = heard[-1] if heard else last if last is not None else first if first is not None else recent[0]
-        out[pk] = features(p, hour - since, active + len(heard), tracked, sum(mine.get(h, 0) for h in recent))
+        out[pk] = features(p, hour - since, active, tracked, sum(mine.get(h, 0) for h in recent), blocks)
     return out
 
 
@@ -169,6 +185,8 @@ def run(conn, state, p_alive, window, collected, now, sure=()):
     changed = False
     if state.get("rules") != HI.RULES:
         state = {"rules": HI.RULES, "fit_h": None, "w": None, "n": 0, "pending": [], "scored": []}
+    if state["w"] and len(state["w"]) != N_INPUTS:      # fitted by an earlier version on other inputs
+        state["fit_h"] = state["w"] = None
     if state["fit_h"] is None or hour >= state["fit_h"] + 24:
         hours = _Hours(conn, hour - (TRAIN_DAYS * 24 + LOOKBACK_H), sure)
         rows = training_rows(conn, hours, hour)

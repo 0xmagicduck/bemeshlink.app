@@ -28,7 +28,7 @@ test("repeater states, the glossary and the method the page embeds", () => {
     ["Up", "Uncertain", "Likely down", "Down", "Advert only", "No longer heard"]);
   expect(states).toHaveTextContent("Silent for so long that a failure is almost certain.");
   const glossary = screen.getByRole("region", { name: "Glossary" });
-  expect(within(glossary).getAllByRole("term")).toHaveLength(15);
+  expect(within(glossary).getAllByRole("term")).toHaveLength(19);
   expect(document.getElementById("term-snr")).toHaveTextContent("SNR");
   const method = document.getElementById("method")!;
   expect(method).not.toHaveAttribute("open");

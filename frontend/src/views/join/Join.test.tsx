@@ -13,7 +13,7 @@ import { simpleReport } from "@/test/fixtures";
 import fr from "../../../../meshinsight/web/fr.json";
 import { Join } from "./Join";
 
-const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), destroy: vi.fn() });
+const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), destroy: vi.fn() });
 
 function show(report: Report) {
   const e = engine();

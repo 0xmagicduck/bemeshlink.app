@@ -1,6 +1,7 @@
 // The Expert overview: is the network well now and is it well built (the score and its pillars), when and
 // where it was not (the province matrix), what to look at, and how this week compares with the last.
 // Simple mode's overview is the home (views/home).
+import { useState } from "react";
 import { REPORT } from "@/lib/page";
 import { local, locale, tr } from "@/lib/i18n";
 import { ago, compact, fmt, fmtS, pct, since } from "@/lib/format";
@@ -48,11 +49,11 @@ function Halves({ score }: { score?: Score }) {
     .filter(([, , p]) => p?.value != null);
   if (!rows.length) return score?.value == null ? <ChartEmpty text={tr("No measured score in this window.")} /> : null;
   return (
-    <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-x-8 gap-y-5">
       {rows.map(([name, what, p, low]) => (
         <div key={name} className="grid content-start gap-1">
           <dt className="text-sm font-semibold">{name}</dt>
-          <dd className="flex items-baseline gap-2"><span className="type-place text-2xl leading-none tabular-nums">{fmt(p!.value, 0)}</span>
+          <dd className="flex flex-wrap items-baseline gap-2"><span className="type-place text-2xl leading-none tabular-nums">{fmt(p!.value, 0)}</span>
             <span className="flex items-center gap-1.5 text-sm"><ScoreSwatch value={p!.value} />{scoreBand(p!.value).label}</span></dd>
           <dd aria-hidden className="relative h-2 bg-surface-2"><i className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${p!.value}%` }} /></dd>
           <dd className="text-xs text-ink-2">{what}{low && <>. {tr`Weakest: ${tr(low.name)}, ${fmt(low.value, 0)} out of 100.`}</>}</dd>
@@ -70,8 +71,9 @@ function keyFigures(D: Report) {
   const up = reg.filter((n) => n.status === "up").length, svc = reg.filter((n) => n.basis !== "none").length;
   const t = D.traffic as { series?: { region_relays?: number[] }; last3h_region_relays?: number; recent_hours?: number } | undefined;
   const q = D.quality as { share_confident?: number; mean_posterior?: number } | undefined;
-  const c = (D.meta.counts || {}) as { packets?: number; observations?: number; observers?: number; region_observers?: number; region_relays?: number; region_relays_identity?: { advert?: number } };
+  const c = (D.meta.counts || {}) as { packets?: number; observations?: number; observers?: number; region_observers?: number; region_relays?: number; region_relays_identity?: Record<string, number> };
   const S = (D.summary || {}) as Followed;
+  const ids = c.region_relays_identity || {}, identified = Object.values(ids).reduce((a, b) => a + b, 0);   // a share of its own breakdown never passes 100%
   const rel = t?.series?.region_relays?.reduce((a, b) => a + b, 0);
   const k = [
     S.repeaters_followed ? { label: tr("Followed repeaters in service"), value: `${S.repeaters_followed_up} / ${S.repeaters_followed}`, note: tr`${S.repeaters_rarely_heard ?? 0} others are heard too rarely to judge` }
@@ -80,12 +82,13 @@ function keyFigures(D: Report) {
     { label: tr("Regional relays"), value: compact(rel), note: t ? tr`${fmt(t.last3h_region_relays, 0)} relays over ${t.recent_hours ?? 3} complete h` : undefined },
     { label: tr("Hops resolved ≥90%"), value: pct(q?.share_confident), note: q ? tr`mean posterior ${fmt(q.mean_posterior, 2)}` : undefined },
     { label: tr("Observers"), value: c.observers == null ? "—" : `${c.observers}`, note: c.observers == null ? undefined : tr`${c.region_observers} inside the region` },
-    { label: tr("Identities from own adverts"), value: c.region_relays ? pct((c.region_relays_identity?.advert || 0) / c.region_relays) : "—", note: tr("Ed25519-verified locally") },
+    { label: tr("Identities from own adverts"), value: identified ? pct((ids.advert || 0) / identified) : "—", note: tr("Ed25519-verified locally") },
   ];
-  const U = D.uptime as { mean_up7: number | null; history_h: number; mtbf_h: number | null; mttr_h: number | null; measured: number } | undefined;
+  const U = D.uptime as { mean_up7: number | null; history_h: number; mtbf_h: number | null; mttr_median_h: number | null; open: number; measured: number } | undefined;
   if (U) k.push(U.mean_up7 === null ? { label: tr("Availability, 7 days"), value: "—", note: tr`record started ${ago(U.history_h)} ago` }
     : { label: tr("Availability, 7 days"), value: pct(U.mean_up7, 1), note: U.mtbf_h === null ? tr`no outage in 7 days · ${U.measured} repeaters`
-      : tr`one outage every ${fmt(U.mtbf_h / 24, 1)} days per repeater · repaired in ${fmt(U.mttr_h ?? 0, 1)} h on average` });
+      : U.mttr_median_h == null ? tr`one outage every ${fmt(U.mtbf_h / 24, 1)} days per repeater · fewer than half are over, ${U.open} still down`
+        : tr`one outage every ${fmt(U.mtbf_h / 24, 1)} days per repeater · half are back within ${ago(U.mttr_median_h)}, ${U.open} still down` });
   return k;
 }
 
@@ -96,6 +99,7 @@ const SEVERITY: Record<Insight["severity"], [() => string, string]> = {
 
 function Finding({ i }: { i: Insight }) {
   const { openNode } = useRoute();
+  const nodes = i.nodes || [], [all, setAll] = useState(nodes.length < 11);   // never a button for one or two names
   const [label, status] = SEVERITY[i.severity] || SEVERITY.info;
   return (
     <li className="grid grid-cols-[1rem_1fr] gap-3 border-b border-grid py-2">
@@ -103,12 +107,13 @@ function Finding({ i }: { i: Insight }) {
       <div className="min-w-0">
         <b className="mb-0.5 block font-semibold">{local(i, "title")}</b>
         <span className="text-xs text-ink-2">{local(i, "detail")}</span>
-        {!!i.nodes?.length && (
+        {!!nodes.length && (
           <div className="mt-1.5 flex flex-wrap gap-1">
-            {i.nodes.slice(0, 8).map((pk) => (
+            {(all ? nodes : nodes.slice(0, 8)).map((pk) => (
               <button key={pk} type="button" onClick={() => openNode(pk)}
                 className="rounded border border-[var(--rule-2)] px-2 py-1 text-xs hover:border-ink max-sm:min-h-11">{nameOf(pk)}</button>
             ))}
+            {!all && <button type="button" onClick={() => setAll(true)} className="px-2 py-1 text-xs font-semibold underline underline-offset-2 max-sm:min-h-11">{tr`${nodes.length - 8} more`}</button>}
           </div>
         )}
       </div>

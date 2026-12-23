@@ -93,7 +93,7 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 - React 19, TypeScript strict, Tailwind CSS 4, deux espaces, `camelCase`. `frontend/src/app/` contient la coquille, le routeur et le registre des vues, `design/` les jetons et composants partagés, `views/<vue>/` une vue par dossier, `lib/` les données, `tr()` et les moteurs de carte. [`docs/architecture.md`](docs/architecture.md#le-tableau-de-bord) explique comment ajouter une vue.
 - `frontend/src/lib/logic/` reste en **JavaScript pur** (ni JSX, ni TypeScript, ni React ; types JSDoc permis) : les tests Python exécutent ces modules sous Node via `tests/js/*.mjs`.
 - Node.js 22 est nécessaire pour modifier le tableau de bord : `npm --prefix frontend ci` une fois, puis `npm --prefix frontend test` (Vitest), `npm --prefix frontend run build` et `npm --prefix frontend run size`. Versionnez la page recompilée `meshinsight/web/app/index.html` avec les sources : la CI échoue si elle diffère d'une compilation fraîche. Le poids de la page reste sous 350 Ko gzip.
-- La page doit rester **autonome** : un seul fichier HTML avec CSS, JS, polices et données intégrés ; MapLibre et PMTiles se chargent depuis `web/vendor/` à côté d'elle. Aucune ressource externe, à part les tuiles de carte.
+- La page ne dépend d'**aucun tiers** : CSS et rapport intégrés au HTML ; l'application avec ses traductions, les polices et les deux grandes grilles (`render.py: PARTS`) dans `vendor/` à côté d'elle, nommées d'après leur contenu et chargées comme scripts classiques, pour que la page s'ouvre aussi depuis un fichier et hors ligne ; MapLibre et PMTiles aussi dans `vendor/`. Aucune ressource externe, à part les tuiles de carte. Rien qui nomme un nœud ne va dans un fichier de `vendor/` : ils restent un an en cache.
 - Toute chaîne visible passe par `tr(...)` et ses traductions française et néerlandaise vont dans `web/fr.json` et `web/nl.json`. `tests/test_i18n.py` échoue si une chaîne n'a pas de traduction, si `fr.json` contient une clé morte ou si `nl.json` n'a pas exactement les mêmes clés.
 - La page doit fonctionner en thème clair et sombre, sur mobile et au clavier.
 
@@ -181,7 +181,7 @@ Le mainteneur relit, demande des changements au besoin, puis fusionne. La branch
 - Le rapport garde-t-il ses champs existants ?
 - Le cœur reste-t-il en bibliothèque standard ?
 - Les chaînes visibles sont-elles traduites dans `fr.json` et `nl.json` ?
-- La page reste-t-elle autonome et sans ressource externe ?
+- La page reste-t-elle sans ressource externe ?
 - Aucune donnée locale (`data/`, `site/`, `config.json`, `.env`, état Terraform) n'est commitée ?
 
 ## Signaler un problème

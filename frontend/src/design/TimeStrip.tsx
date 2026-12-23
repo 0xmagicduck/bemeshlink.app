@@ -131,7 +131,8 @@ export function TimeStrip({ label, hours, selected = null, onPick, breaks = [], 
       </div>
       {!line && (marks.length > 0 || hours.some((h) => h.value === null)) && (
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
-          {marks.map((b) => <li key={b.ts} className="flex items-center gap-1.5"><i aria-hidden className="h-3 border-l-2 border-dashed border-ink" /><b className="font-semibold">{dayName(b.ts)}</b>{b.label}</li>)}
+          {[...new Set(marks.map((b) => b.label))].map((text) => <li key={text} className="flex items-center gap-1.5"><i aria-hidden className="h-3 border-l-2 border-dashed border-ink" />
+            <b className="shrink-0 font-semibold">{new Intl.ListFormat(locale()).format(new Set(marks.filter((b) => b.label === text).map((b) => dayName(b.ts))))}</b>{text}</li>)}
           {hours.some((h) => h.value === null) && <li className="flex items-center gap-1.5"><i aria-hidden className="hatch size-3 border border-[var(--rule-2)]" />{tr("Not observed")}</li>}
         </ul>
       )}

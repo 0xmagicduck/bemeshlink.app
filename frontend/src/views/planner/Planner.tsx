@@ -3,19 +3,20 @@
 // there with planSite (lib/logic/models.js), the same evaluation, checked against Python by
 // tests/test_planner.py.
 import { useEffect, useMemo, useState } from "react";
-import { REPORT } from "@/lib/page";
+import { REPORT, usePart } from "@/lib/page";
 import { tr } from "@/lib/i18n";
-import { compass, fmt, fmtS, pct } from "@/lib/format";
+import { compact, compass, fmt, fmtS, pct, unit } from "@/lib/format";
 import { nameOf, placeName, type Report } from "@/lib/report";
 import { elevation, planContext, planSite } from "@/lib/logic/models.js";
 import { regionEdge } from "@/lib/engines/minimap";
 import { esc, tipRow } from "@/lib/engines/shared";
 import { useRoute } from "@/app/route";
+import { SectionsNote } from "@/design/SectionsNote";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
 import { DataTable } from "@/design/DataTable";
 import { useMiniMap, type MiniFeature } from "@/design/MiniMap";
 import { Button } from "@/design/ui/button";
-import { Cap } from "@/views/radio/charts";
+import { Cap, Words } from "@/views/radio/charts";
 
 type Near = { name: string; km: number; dir: string } | null;
 type Site = { area?: string; score?: number; lat: number; lon: number; near?: Near; p_connected: number; coverage_people?: number | null; people_50?: number; coverage_km2: number;
@@ -27,7 +28,7 @@ type ObserverSite = { lat: number; lon: number; near?: Near; repeaters: string[]
 type Upgrade = Omit<Site, "lat" | "lon"> & { pk: string; name: string; tx: number; score: number; new_links: [string, number, number][] };
 type Plan = { ok: boolean; reason?: string; unit?: string; sigma_db: number; terrain?: unknown; blind: Record<string, number>;
   assumptions: { p_join: number; new_node_offset_db: number; companion_offset_db: number; coverage_floor: number; upgrade_db: number; grid_km: number; blind_observers: number };
-  grid: { step_km: number; kx: number; ky: number }; base: { exposed: number; in_main: number; two_neighbours: number; unobserved?: number }; provinces?: Site[]; residents_basis?: "points" | "cells" | null;
+  grid: { step_km: number; kx: number; ky: number }; base: { exposed: number; in_main: number; two_neighbours: number; unobserved?: number }; exposed?: string[]; provinces?: Site[]; residents_basis?: "points" | "cells" | null;
   coverage: { cells: [number, number, number][]; share_50: number; expected_km2: number; area_km2: number; people_share_50: number; people_expected: number; people_total: number };
   evidence_edges?: [string, string][]; greedy: Site[]; sites: Record<"balanced" | "resilience" | "coverage", Site[]>; observer_sites: ObserverSite[];
   upgrades: Upgrade[]; population?: { dataset: string; license: string } };
@@ -42,8 +43,8 @@ const OBJECTIVE_NAME: Record<Objective, () => string> = {
 const OFFSETS: [string, () => string][] = [["-10", () => tr("Window / street level (−10 dB)")], ["0", () => tr("Average rooftop (0 dB)")],
   ["6", () => tr("High roof, good antenna (+6 dB)")], ["12", () => tr("Tower or hilltop (+12 dB)")]];
 
-const where = (nr?: Near) => (nr ? tr`${fmt(nr.km, 1)} km ${compass(nr.dir)} of ${nr.name}` : "");
-const siteDb = (v?: number | null) => (v === null || v === undefined ? tr("more than +20 dB") : v <= -10 ? tr("−10 dB or less (window, street level)") : `${fmtS(v, 0)} dB`);
+const where = (nr?: Near) => (nr ? tr`${unit(fmt(nr.km, 1), "km")} ${compass(nr.dir)} of ${nr.name}` : "");
+const siteDb = (v?: number | null) => (v === null || v === undefined ? tr("more than +20 dB") : v <= -10 ? tr("−10 dB or less (window, street level)") : unit(fmtS(v, 0), "dB"));
 const listOf = (P: Plan, key: Objective) => key === "greedy" ? P.greedy : key === "province" ? P.provinces || [] : key === "observer" ? P.observer_sites : P.sites[key] || [];
 const titleOf = (key: Objective, i: number) => ({
   province: () => tr`Province site #${i + 1}`,
@@ -59,7 +60,7 @@ const pickOf = (P: Plan, key: Objective, i: number): Chosen | null => {
 const areaName = (report: Report, code: string) => placeName((report.areas?.[code] || { name: code }) as Record<string, unknown>);
 
 function Kv({ k, v }: { k: string; v: React.ReactNode }) {
-  return <div className="flex justify-between gap-4 border-b border-grid py-1"><dt className="text-ink-2">{k}</dt><dd className="shrink-0 tabular-nums">{v}</dd></div>;
+  return <div className="flex justify-between gap-4 border-b border-grid py-1"><dt className="min-w-0 text-ink-2">{k}</dt><dd className="max-w-1/2 shrink-0 text-right tabular-nums">{v}</dd></div>;
 }
 
 function SiteCard({ pick, P, name }: { pick: Chosen; P: Plan; name?: string }) {
@@ -85,12 +86,12 @@ function SiteCard({ pick, P, name }: { pick: Chosen; P: Plan; name?: string }) {
   return (
     <>
       <h3 className="type-title text-base">{pick.title}{name && ` · ${name}`}</h3>
-      <p className="text-xs text-ink-2">{where(s.near)} · {fmt(s.lat, 5)}, {fmt(s.lon, 5)}{height === null ? "" : ` · ${fmt(height, 0)} m`}</p>
+      <p className="text-xs text-ink-2">{where(s.near)} · {fmt(s.lat, 5)}, {fmt(s.lon, 5)}{height === null ? "" : ` · ${unit(fmt(height, 0), "m")}`}</p>
       <dl className="mt-2 text-sm">
         <Kv k={tr("P(joins the main mesh)")} v={pct(s.p_connected)} />
         {s.coverage_people != null && <Kv k={tr("Residents gained (expected)")} v={fmt(s.coverage_people, 0)} />}
         {!pick.rough && s.coverage_people != null && s.people_50! > 0 && <Kv k={tr("Residents brought above 50%")} v={fmt(s.people_50, 0)} />}
-        <Kv k={tr("Handheld coverage gained")} v={`${fmt(s.coverage_km2, 1)} km²`} />
+        <Kv k={tr("Handheld coverage gained")} v={unit(fmt(s.coverage_km2, 1), "km²")} />
         <Kv k={tr("Resilience gain")} v={fmt(s.resilience, 1)} />
         <Kv k={tr("Repeaters taken off a single point of failure")} v={fmt(s.exposed_fixed, 1)} />
         <Kv k={tr("Repeaters joined to the main mesh")} v={fmt(s.joined_main, 1)} />
@@ -166,11 +167,11 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
     const line = (u: string, v: string, dash?: number[]): MiniFeature[] => pos.has(u) && pos.has(v)
       ? [{ type: "line", path: [pos.get(u)!, pos.get(v)!], color: "--ink-2", width: 1, opacity: 0.15, dash }] : [];
     map.set("links", [...live.flatMap(([u, v]) => line(u, v)), ...(P.evidence_edges || []).flatMap(([u, v]) => line(u, v, [2, 4]))]);
-    const { main, exposed } = C.base;
+    const { main } = C.base, exposed = new Set(P.exposed);   // the repeaters of the figure above the map
     // ink, not the colours of a state: these repeaters all work, only how they hold together differs
-    map.set("rings", C.nodes.filter((n) => n.region && main.has(n.pk) && exposed.has(n.pk)).map((n): MiniFeature => ({ type: "point", lat: n.lat, lon: n.lon, radius: 5.5, color: "--ink", weight: 1.3, fillOpacity: 0 })));
+    map.set("rings", C.nodes.filter((n) => exposed.has(n.pk)).map((n): MiniFeature => ({ type: "point", lat: n.lat, lon: n.lon, radius: 5.5, color: "--ink", weight: 1.3, fillOpacity: 0 })));
     map.set("nodes", C.nodes.map((n): MiniFeature => {
-      const state = !n.region ? null : !main.has(n.pk) ? tr("outside the main mesh") : exposed.has(n.pk) ? tr("hangs on one repeater") : tr("well connected");
+      const state = !n.region ? null : exposed.has(n.pk) ? tr("hangs on one repeater") : !main.has(n.pk) ? tr("outside the main mesh") : tr("well connected");
       return { type: "point", lat: n.lat, lon: n.lon, id: n.pk,
         ...(!n.region ? { radius: 1.8, weight: 0, fillOpacity: 0.45, fill: "--ink-2" } : main.has(n.pk) ? { radius: 2.4, color: "--page", weight: 0.8, fill: "--ink" } : { radius: 3.4, color: "--ink", weight: 1.4, fill: "--page" }),
         tip: `<b>${esc(nameOf(n.pk))}</b>${tipRow(tr("Transmit effect"), fmtS(n.tx, 1) + " dB")}${tipRow(tr("Receive effect"), fmtS(n.rx, 1) + " dB")}${state ? tipRow(tr("State"), esc(state)) : ""}` };
@@ -197,8 +198,8 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
   const cov = P.coverage, nR = (P as unknown as { region_alive: string[] }).region_alive.length, ppl = P.unit === "people";
   // the fine coverage map inside the border, as on the home page; the planner's coarse grid over the circle otherwise
   const ins = (report.coverage as { inside?: { people_50: number | null; people_expected: number; residents: number } } | undefined)?.inside;
-  const near = ins?.people_50 != null ? { share: ins.people_50, expected: ins.people_expected * ins.residents, total: ins.residents }
-    : { share: cov.people_share_50, expected: cov.people_expected, total: cov.people_total };
+  const near = ins?.people_50 != null ? { share: ins.people_50, expected: ins.people_expected * ins.residents }
+    : { share: cov.people_share_50, expected: cov.people_expected };
   const best = P.provinces?.[0], survey = (report.wardrive as { survey?: { by_province?: Record<string, { measured_squares: number }> } } | undefined)?.survey?.by_province;
   const without = best ? Object.entries(report.areas || {}).filter(([code, a]) => (a as { outline?: unknown }).outline && !P.provinces!.some((x) => x.area === code)).map(([code]) => areaName(report, code)) : [];
   const resilienceCell = (r: Gains) => <>{fmt(r.resilience, 1)} <span className="text-ink-2">({fmt(r.exposed_fixed, 1)} / {fmt(r.joined_main, 1)} / {fmt(r.second_neighbour, 1)})</span></>;
@@ -216,9 +217,9 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
     </>}>
       <Kpis items={[
         ppl ? { label: tr("Residents within handheld reach"), value: pct(near.share),
-          note: tr`live in a cell where a handheld at street level reaches the main mesh with P ≥ 50% · expected ${fmt(near.expected, 0)} of ${fmt(near.total, 0)}` }
+          note: tr`live in a cell where a handheld at street level reaches the main mesh with P ≥ 50% · about ${compact(near.expected)} residents expected` }
           : { label: tr("Handheld coverage"), value: pct(cov.share_50), note: tr`of the region with P(link) ≥ 50% · expected ${fmt(cov.expected_km2, 0)} of ${fmt(cov.area_km2, 0)} km²` },
-        { label: tr("Hanging on one repeater"), value: `${P.base.exposed} / ${nR}`, note: tr("live regional repeaters in the main mesh cut off if a single repeater fails") },
+        { label: tr("Hanging on one repeater"), value: `${P.base.exposed} / ${P.base.in_main}`, note: tr("live regional repeaters in the main mesh cut off if a single repeater fails") },
         { label: tr("Outside the main mesh"), value: `${nR - P.base.in_main - (P.base.unobserved || 0)}`, note: tr("live regional repeaters with no path to the largest component")
           + (P.base.unobserved ? " · " + tr`${P.base.unobserved} more were never heard relaying but are probably in reach` : "") },
         { label: tr("A single neighbour"), value: `${nR - P.base.two_neighbours}`, note: tr("live regional repeaters with fewer than 2 live links") },
@@ -226,6 +227,7 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <Section title={tr("Where a new repeater or observer would help most")}>
           <Cap><b>{tr("Click anywhere on the map")}</b> {tr("to test a repeater there.")}</Cap>
+          <Words ids={["main_mesh", "spof"]} />
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {objectives.map((key) => <Button key={key} size="sm" aria-pressed={objective === key} onClick={() => choose(key)}
               className="aria-pressed:bg-ink aria-pressed:text-page max-sm:h-11">{OBJECTIVE_NAME[key]()}</Button>)}
@@ -308,9 +310,10 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
 }
 
 export function Planner({ report = REPORT }: { report?: Report }) {
-  const P = report.planner as Plan | undefined;
+  const P = report.planner as Plan | undefined, part = usePart("reach");   // the terrain and the coverage cells
   if (!P?.ok) {
     return <ViewPage title={tr("Planner")}><p className="text-sm text-ink-2">{tr`Planner unavailable · ${tr(P?.reason || "radio model unavailable")}`}</p></ViewPage>;
   }
+  if (part !== "ready") return <ViewPage title={tr("Planner")}><SectionsNote part="reach" /></ViewPage>;
   return <PlannerBody report={report} P={P} />;
 }

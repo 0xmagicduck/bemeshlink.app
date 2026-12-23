@@ -13,7 +13,7 @@ import { manyPackets, packetsDoc } from "@/test/packets";
 import { loadPackets } from "./data";
 import { Packets } from "./Packets";
 
-const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), destroy: vi.fn() });
+const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), destroy: vi.fn() });
 
 async function show(hash: string, doc: unknown) {
   history.replaceState(null, "", hash);

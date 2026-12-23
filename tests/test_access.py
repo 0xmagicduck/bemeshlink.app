@@ -36,6 +36,14 @@ def json_script(page, element_id):
     return json.loads(re.search(rf'<script id="{element_id}" type="application/json">(.*?)</script>', page, re.S)[1])
 
 
+def app_of(path):
+    """(translations, code) of the script a page loads from vendor/."""
+    script = re.search(r'<script async src="(vendor/app-[^"]+)"', path.read_text(encoding="utf-8"))[1]
+    text = (path.parent / script).read_text(encoding="utf-8").removeprefix("globalThis.TRANSLATIONS=")
+    messages, end = json.JSONDecoder().raw_decode(text)
+    return messages, text[end:]
+
+
 def shell_of(page):
     return json_script(page, "shell")
 
@@ -268,7 +276,7 @@ class TestPublishedAccess(unittest.TestCase):
             shell = shell_of(page)
             self.assertIn(f'<html lang="{lang}"', page)
             self.assertEqual(shell["lang"], lang)
-            self.assertEqual(json_script(page, "translations").get("Overview", "Overview"), overview)
+            self.assertEqual(app_of(path)[0].get("Overview", "Overview"), overview)
             self.assertIn(target, [link["href"] for link in shell["languages"]])
             self.assertEqual(shell["apiPage"], api_path)
             self.assertEqual(shell["region"], "Example __DATA__ <script>")
@@ -289,8 +297,8 @@ class TestPublishedAccess(unittest.TestCase):
             path = self.directory / f"method-{lang}.html"
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
-            app = module.search(page)[1]
-            self.assertEqual(app, module.search(template)[1])
+            app = app_of(path)[1]
+            self.assertIn(module.search(template)[1], app)
             self.assertNotIn(heading, app)
             method = re.search(r'<template id="method-text">(.*?)</template>', page, re.S)[1]
             self.assertIn(f"<h3>{heading}</h3>", method)
@@ -332,7 +340,7 @@ class TestPublishedAccess(unittest.TestCase):
         value["meta"]["sources"] = []
         value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", name_nl="België", brand="Mesh Belgique")
         for lang, suffix, page_name, label in (("fr", "", "scan.html", "Scan de rue"),
-                                                ("nl", "nl", "scan.en.html", "Straatscan"),
+                                                ("nl", "nl", "scan.en.html", "Straatscan (Engels)"),
                                                 ("en", "en", "scan.en.html", "Street scan")):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)

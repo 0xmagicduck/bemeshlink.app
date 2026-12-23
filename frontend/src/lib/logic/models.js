@@ -52,8 +52,8 @@ function terrainLoss(grid, a, b, d, ha = 15, hb = 15) {
   const v = worst - 0.1;
   return worst <= -0.78 ? 0 : Math.min(18, Math.max(0, 6.9 + 20 * Math.log10(Math.hypot(v, 1) + v)));
 }
-function components(adj, extra) {
-  const nodes = new Set([...adj.keys(), ...(extra || [])]), seen = new Set(), comps = [];
+function components(adj, extra, skip) {
+  const nodes = new Set([...adj.keys(), ...(extra || [])]), seen = new Set([skip]), comps = [];
   for (const s0 of nodes) {
     if (seen.has(s0)) continue;
     const comp = new Set([s0]); seen.add(s0);
@@ -99,9 +99,7 @@ function resilience(adj, region) {
   const sub = new Map([...main].map((u) => [u, g.get(u)]));
   const exposed = new Set();
   for (const a of [...cutVertices(sub)].sort()) {
-    const rest = new Map();
-    for (const [k, vs] of sub) if (k !== a) rest.set(k, new Set([...vs].filter((v) => v !== a)));
-    const pieces = components(rest).map((c) => {
+    const pieces = components(sub, null, a).map((c) => {
       let deg = 0;
       for (const v of c) deg += g.get(v).size;
       return [c, c.size, deg, minKey(c)];

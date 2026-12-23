@@ -24,11 +24,12 @@ test("one slider: arrows step an hour, Page keys a day, Escape comes back to the
 });
 
 test("an hour nobody observed is hatched and a change of method is marked", () => {
-  const { container } = render(<TimeStrip label="Week" hours={hours} breaks={[{ ts: hours[10].ts, label: "new method" }, { ts: T - 86400, label: "older method" }]} />);
+  const { container } = render(<TimeStrip label="Week" hours={hours} breaks={[{ ts: hours[10].ts, label: "new method" }, { ts: hours[12].ts, label: "new method" }, { ts: hours[40].ts, label: "new method" }, { ts: T - 86400, label: "older method" }]} />);
   expect(container.querySelector('[data-i="3"] .hatch')).toBeTruthy();
   expect(container.querySelector('[data-i="10"] [data-break]')).toBeTruthy();
-  expect(container.querySelectorAll("[data-break]")).toHaveLength(1);
-  expect(screen.getByText("new method")).toBeInTheDocument();
+  expect(container.querySelectorAll("[data-break]")).toHaveLength(3);
+  expect(screen.getAllByText("new method")).toHaveLength(1);   // one note, each day named once
+  expect(screen.getByText("new method")).toHaveTextContent(/^\w+ \d+ and \w+ \d+new method$/);
   expect(screen.queryByText("older method")).toBeNull();   // before the strip begins: no line, no legend
   expect(screen.getByText("Not observed")).toBeInTheDocument();
 });

@@ -700,17 +700,17 @@ class Analyzer:
         counts = self._count_links(Resolver(self.nodes, prior, p_unk, role_w), jobs, fresh)
         newest = max((self.packets[h]["first_seen"] or 0.0 for h in fresh), default=cursor)
         self.persist_out_links = {"counts": {k: tuple(v) for k, v in counts.items()}, "cursor": max(cursor, newest)}
-        combined = defaultdict(float)
-        for k, (w, _u) in memory.items():
-            combined[k] += w
-        for k, (w, _u) in counts.items():
-            combined[k] += w
+        combined, sure = defaultdict(float), defaultdict(float)
+        for part in (memory, counts):
+            for k, (w, u) in part.items():
+                combined[k] += w
+                sure[k] += u
         self.memory_stats = {"pairs": len(combined), "weight": round(sum(combined.values()), 1), "cold_start": cold,
                              "fresh_packets": len(fresh), "new_links": len(counts), "half_life_d": MEMORY_HALF_LIFE_S / 86400}
         # final pass: learned prior + link memory, every packet
         self.link_memory = dict(combined)
         self.link_seen = {**self._aliased(self.store.link_last_seen(), max), **dict.fromkeys(counts, self.now)}
-        self.resolver = Resolver(self.nodes, prior, p_unk, role_w, memory=self.link_memory)
+        self.resolver = Resolver(self.nodes, prior, p_unk, role_w, memory=self.link_memory, sure=sure)
         results = ordered_map(solve_job, self.resolver, jobs.values(), workers=self.cfg.get("workers"))
         for (h, job), r in zip(jobs.items(), results):
             kind, parents, hexes, anchors, root, ex, index, heard = job
@@ -723,7 +723,7 @@ class Analyzer:
                 p["res_chain"] = r.hops if r else []
                 p["pair_chain"] = r.pairs if r else []
                 p["map_chain"] = list(zip(r.map, r.map_p)) if r else []
-        self.validation = self._validate(jobs, prior, p_unk, role_w, combined)
+        self.validation = self._validate(jobs, prior, p_unk, role_w, combined, sure)
         # quality: per observed hop (each observation's path)
         hop_total = hop_unique = hop_conf = 0
         conf_sum = 0.0
@@ -755,7 +755,7 @@ class Analyzer:
             "transmissions_by_hash_size": {str(k): tot_by_size[k] for k in sorted(tot_by_size)},
         }
 
-    def _validate(self, jobs, prior, p_unk, role_w, memory):
+    def _validate(self, jobs, prior, p_unk, role_w, memory, sure):
         """Built-in check on hops whose answer is known: packets whose every hop is a 2-3 byte
         hash with a single candidate are truncated to 1 byte, where at least one hop becomes
         ambiguous, and resolved again with their own contribution taken out of the link memory.
@@ -780,7 +780,7 @@ class Analyzer:
                         break
         if not picked:
             return {"ok": False, "reason": "no packet with 2-3 byte hops all known in this window"}
-        mem = dict(memory)
+        mem, sure = dict(memory), dict(sure)
         for h, truth in picked:
             kind, parents, hexes, anchors, root, ex, index, heard = jobs[h]
             age = max(0.0, self.now - (self.packets[h]["first_seen"] or self.now))
@@ -789,9 +789,10 @@ class Analyzer:
                 u = truth[par] if par >= 0 else (ex if kind == "tree" else None)
                 if u and u != truth[i]:
                     key = (u, truth[i]) if u < truth[i] else (truth[i], u)
-                    if key in mem:
-                        mem[key] = max(0.0, mem[key] - k)
-        current = Resolver(self.nodes, prior, p_unk, role_w, memory=mem)
+                    for part in (mem, sure):
+                        if key in part:
+                            part[key] = max(0.0, part[key] - k)
+        current = Resolver(self.nodes, prior, p_unk, role_w, memory=mem, sure=sure)
         legacy = Resolver(self.nodes)
         bins = [[0, 0.0, 0] for _ in range(10)]
         n = ok_map = ok_marg = ok_legacy = amb = 0
@@ -2026,7 +2027,8 @@ class Analyzer:
         pop = POP.cached(str(pop_file)) if pop_file else None
         if wd.get("reason") != "not-configured" and cov.get("ok") and cov.get("grid") and pop:
             wd["survey"] = WD.survey(cov["grid"], pop, (wd.get("cells") or {}).get("rows", ()), PL.Proj(*self.region_center),
-                                     belgian_province)
+                                     belgian_province, mask=COV.inside_mask(cov["grid"], [list(ring) for ring in outline])
+                                     if (outline := self.region_outline()) else None)
 
     HISTORY_COLUMNS = ["t", "pings", "handheld_eff", "street_links", "ll_physical", "ll_learned", "learned_applied",
                        "street_gain", "repeater_gain", "handheld_shift_db", "shift_applied"]
@@ -2097,6 +2099,7 @@ class Analyzer:
                           exclude=exclude,
                           trained=((self.learned or {}).get("pings_until") or self.learned.get("trained")) if learned is not None else None,
                           prospective=self.store.get_state("wardrive_prospective"),
+                          live=set(topo["live_adj"]) | topo["region_alive"],
                           served=(self.store.get_state("wardrive_history") or {}).get("served"))
         state = out.pop("_prospective_state", None)
         if state is not None:
@@ -2144,13 +2147,18 @@ class Analyzer:
                                      *((u, v) for u, vs in topo["week_adj"].items() for v in vs
                                        if u < v and v not in topo["live_adj"].get(u, ()))}),
                     workers=self.cfg.get("workers"), street=street)
+        plan = None
         if provider:      # "worker", "modal" or "worker,modal" (MESHINSIGHT_PLANNER_REMOTE)
             from . import remote
             result = remote.plan(args, provider)
             if result is not None:
                 plan, self.compute["planner"] = result
-                return plan
-        return PL.plan(**args)
+        plan = plan or PL.plan(**args)
+        if plan.get("ok"):
+            # The planner's own graph also hangs repeaters on links seen once or twice: what hangs on
+            # one repeater is what the resilience section says.
+            plan["base"]["exposed"], plan["exposed"] = len(topo["exposed"]), sorted(topo["exposed"])
+        return plan
 
     def _evidence_links(self, topo) -> list[tuple[str, str]]:
         """Relay links seen too rarely for the topology (EDGE_MIN_W) but that the radio model finds
@@ -2220,7 +2228,7 @@ class Analyzer:
         return self.terrain_links.loss(self.loc_of(a), self.loc_of(b), d) or 0.0
 
     def _tx_ranges(self) -> dict[str, dict]:
-        """Per regional repeater with measured links: distance at which a link to an average
+        """Per repeater with measured links: distance at which a link to an average
         repeater works with probability 50 % / 90 %, and to a handheld at street level, at the
         offset the coverage map serves (radio model)."""
         m = self.radio["model"]
@@ -2228,12 +2236,14 @@ class Analyzer:
             return {}
         comp = float({**PL.DEFAULTS, **self._street_cfg()}["companion_offset_db"])
         out = {}
-        for pk in self.region_relays:
-            if not m.get("tx_measured", {}).get(pk):
+        for pk, measured in (m.get("tx_measured") or {}).items():
+            if not measured:
                 continue
             e = m["tx"][pk]
-            out[pk] = {"range50_km": round(RM.range_km(m, e, 0.0, 0.5, relay=True), 1), "range90_km": round(RM.range_km(m, e, 0.0, 0.9, relay=True), 1),
-                       "handheld50_km": round(RM.range_km(m, e, comp, 0.5), 2)}
+            r50, r90, hand = RM.range_km(m, e, 0.0, 0.5, relay=True), RM.range_km(m, e, 0.0, 0.9, relay=True), RM.range_km(m, e, comp, 0.5)
+            # 0: not even the shortest link reaches that probability, there is no range
+            out[pk] = {"range50_km": round(r50, 1) if r50 else None, "range90_km": round(r90, 1) if r90 else None,
+                       "handheld50_km": round(hand, 2) if hand else None}
         return out
 
     def radio_report(self, naive_model) -> dict:
@@ -2617,8 +2627,9 @@ class Analyzer:
         sources = [{"source": r[0], "packets": int(r[1]), "observations": int(r[2]),
                     "decode_errors": int(r[3]), "hash_mismatch": int(r[4])} for r in ing]
         sources = self.source_report(sources)
-        id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in self.region_relays)
-        loc_status = Counter(item["status"] for pk, item in self.locations.items() if pk in self.region_relays)
+        shown = self.region_relays - self.gone
+        id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in shown)
+        loc_status = Counter(item["status"] for pk, item in self.locations.items() if pk in shown)
         return {
             "meta": {
                 "generated": now, "last_reception": self.last_reception,
@@ -2634,12 +2645,12 @@ class Analyzer:
                     "packets": len(self.packets), "observations": self.n_obs,
                     "observers": len({o for p in self.packets.values() for (o, *_r2) in p["obs"]}),
                     "region_observers": len(self.region_observers), "nodes_known": len(self.nodes),
-                    "region_relays": len(self.region_relays - self.gone),
+                    "region_relays": len(shown),
                     "region_relays_identity": dict(id_src),
                 },
                 "sources": sources, "receptions_excluded": self.n_excluded, "node_link_template": cfg.get("node_link_template"),
                 "localization": {"statuses": dict(loc_status),
-                                 "applied": sum(self.locations[pk]["applied"] for pk in self.region_relays & self.locations.keys())},
+                                 "applied": sum(self.locations[pk]["applied"] for pk in shown & self.locations.keys())},
                 "weights": weights,
             },
             # health_section fills it once the availability history is known
@@ -3303,7 +3314,7 @@ class Analyzer:
         """The top area's pillars as published: health.evaluate's values, weights and explanations."""
         w = self.cfg["weights"]
         keys = [pk for pk in self.region_relays if live[pk]["basis"] != "none"]
-        retired = len(self.region_relays) - len(keys)
+        retired = sum(live[pk]["basis"] == "none" for pk in self.region_relays - self.gone)      # the nodes published as retired
         st = Counter(live[pk]["status"] for pk in keys)
         margins, floor = rf["margins"], rf["threshold_db"]
         ratio, relayed = traffic["flow_ratio"], traffic["recent_relayed_share"]
@@ -3332,6 +3343,15 @@ class Analyzer:
             hung_fr += f" {n_recalled} liens vus ces sept derniers jours comptent aussi, même si aucun observateur ne les a captés aujourd’hui."
             hung_nl += f" {n_recalled} verbindingen uit de voorbije week tellen ook mee, al ving geen enkele observer ze vandaag op."
         up = report.get("uptime") or {}
+        mtbf, half, still = up.get("mtbf_h"), up.get("mttr_median_h"), up.get("open", 0)
+        back = back_fr = back_nl = ""
+        if up.get("incidents_7d"):
+            back = f" Half are back within {half:.1f} h" if half is not None else " Fewer than half are back so far"
+            back += f"; {still} still down." if still else "."
+            back_fr = f" La moitié sont terminées en moins de {_fr1(half)} h" if half is not None else " Moins de la moitié sont terminées à ce jour"
+            back_fr += f" ; {still} encore en cours." if still else "."
+            back_nl = f" De helft is voorbij binnen {_fr1(half)} u" if half is not None else " Minder dan de helft is al voorbij"
+            back_nl += f"; {still} nog bezig." if still else "."
         measured = sum(1 for r in rows if r["serving"] and r["reliability"] is not None)
         known = sum(r["known7_h"] for r in rows if r["serving"] and r["reliability"] is not None)
         cov = (self.coverage or {}).get("inside") or {}
@@ -3390,18 +3410,16 @@ class Analyzer:
             P("reliability", "Repeater reliability",
               f"Availability weighted by importance and known time over 7 days ({measured} repeaters, {known:.0f} repeater-hours). "
               f"{up.get('too_rare', 0)} others are heard too rarely for an outage to show within {HI.MEASURABLE_H:.0f} h: they are left out. "
-              f"{up.get('incidents_7d', 0)} outages in 7 days; mean time between failures {up.get('mtbf_h') or '—'} h, "
-              f"mean time to repair {up.get('mttr_h') or '—'} h.",
+              f"{up.get('incidents_7d', 0)} outages in 7 days; mean time between failures {'—' if mtbf is None else f'{mtbf:.1f}'} h." + back,
               {"repeaters": measured, "known_hours": round(known, 1), "incidents_7d": up.get("incidents_7d"),
-               "mtbf_h": up.get("mtbf_h"), "mttr_h": up.get("mttr_h"), "too_rare": up.get("too_rare")},
+               "mtbf_h": up.get("mtbf_h"), "mttr_h": up.get("mttr_h"),
+               "mttr_median_h": half, "open": up.get("open"), "too_rare": up.get("too_rare")},
               f"Disponibilité sur 7 jours pondérée par l’importance et la durée connue ({measured} répéteurs, {known:.0f} heures cumulées). "
               f"{up.get('too_rare', 0)} autres sont entendus trop rarement pour qu’une panne se voie en {HI.MEASURABLE_H:.0f} h : ils n’y comptent pas. "
-              f"{up.get('incidents_7d', 0)} pannes en 7 jours ; {up.get('mtbf_h') or '—'} h en moyenne entre deux pannes, "
-              f"{up.get('mttr_h') or '—'} h en moyenne pour un retour en service.",
+              f"{up.get('incidents_7d', 0)} pannes en 7 jours ; {'—' if mtbf is None else _fr1(mtbf)} h en moyenne entre deux pannes." + back_fr,
               f"Beschikbaarheid over 7 dagen, gewogen naar belang en gekende duur ({measured} repeaters, samen {known:.0f} uur). "
               f"{up.get('too_rare', 0)} andere worden te zelden gehoord om een uitval binnen {HI.MEASURABLE_H:.0f} u te zien: ze tellen hier niet mee. "
-              f"{up.get('incidents_7d', 0)} uitvallen in 7 dagen; gemiddeld {up.get('mtbf_h') or '—'} u tussen twee uitvallen "
-              f"en {up.get('mttr_h') or '—'} u tot het herstel."),
+              f"{up.get('incidents_7d', 0)} uitvallen in 7 dagen; gemiddeld {'—' if mtbf is None else _fr1(mtbf)} u tussen twee uitvallen." + back_nl),
             P("resilience", "Topology resilience",
               (f"Among {len(paths)} active relays, {reach:.1%} of pairs have an observed path and {backup:.1%} have two "
                "paths with no intermediate relay in common. Both shares count equally." + hung) if paths else "Too few active relays.",

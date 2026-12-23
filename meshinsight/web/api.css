@@ -5,8 +5,8 @@
 .api-example { display: inline-block; margin: 10px 0 18px; }
 .api-routes { border-top: 1px solid var(--grid); }
 .api-route summary:hover { background: var(--surface); }
-.api-route .verb { margin: 0 6px 0 2px; padding: 1px 6px; border: 1px solid var(--axis); border-radius: var(--radius); font-size: .78rem; font-weight: 700; }
-.api-route .route-title { display: block; margin: 3px 0 0 18px; color: var(--ink-2); font-size: .92rem; font-weight: 400; }
+.api-route .verb { margin: 0 6px 0 2px; padding: 1px 6px; border: 1px solid var(--axis); border-radius: var(--radius); font-size: .86rem; font-weight: 700; text-indent: 0; }
+.api-route .route-title { display: block; margin-top: 3px; text-indent: 0; color: var(--ink-2); font-size: .92rem; font-weight: 400; }
 .api-route form { padding: 10px 0 4px 18px; }
 .api-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 14px; }
 .api-fields:not(:empty) { margin: 0 0 14px; }
@@ -18,4 +18,4 @@
 .api-mcp .pg-fold:first-of-type { margin-top: 18px; border-top: 1px solid var(--grid); }
 .api-mcp textarea { margin-bottom: 10px; }
 #copy-status { margin-top: 14px; }
-@media (max-width: 899px) { .api-layout { grid-template-columns: minmax(0, 1fr); } .api-route :is(form, .route-title) { margin-left: 0; padding-left: 0; } }
+@media (max-width: 899px) { .api-layout { grid-template-columns: minmax(0, 1fr); } .api-route form { padding-left: 0; } }

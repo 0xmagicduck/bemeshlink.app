@@ -368,7 +368,7 @@ export function Shell({ shell, hasAreas = true, children }: Props) {
         {tr("Skip to content")}
       </a>
       <header className="col-span-full flex h-14 items-center gap-2 bg-slab pl-3 pr-2 text-on-slab sm:gap-3 sm:pl-4">
-        <a href={hashFor("overview")} className="flex items-center gap-2.5 rounded pr-2" aria-label={shell.brand}>
+        <a href={hashFor("overview")} className="flex min-h-11 items-center gap-2.5 rounded pr-2" aria-label={shell.brand}>
           <ChirpMark size={28} />
           <span className="flex flex-col">
             <strong className="type-place text-base leading-none max-sm:text-sm">{shell.brand}</strong>

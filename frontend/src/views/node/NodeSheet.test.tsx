@@ -76,7 +76,10 @@ test("an observer or an unknown key: its name, and a plain notice", () => {
   const r = report();
   open(`#node=${r.observers[0].id}`, r);
   const sheet = screen.getByRole("dialog", { name: "BOC-myst HA" });
-  expect(within(sheet).getByText("Not a regional repeater in this window.")).toBeInTheDocument();
+  expect(sheet).toHaveTextContent("It is an observer");
+  open("#node=deadbeef", r);
+  expect(screen.getByRole("dialog", { name: "Repeater not found" })).toHaveTextContent("deadbeef");
+  expect(screen.getByRole("dialog", { name: "Repeater not found" })).toHaveTextContent("No repeater here has this key");
 });
 
 test("without history.json the record says where it is served", async () => {
@@ -105,9 +108,37 @@ test("an outage comes first: since when, why, its effect, and one thing to do", 
   expect(within(outage).getAllByRole("term").map((t) => t.textContent)).toEqual(["Last sign of life", "Cause", "Effect", "What to do"]);
   expect(outage).toHaveTextContent("(2 h ago)");
   expect(outage).toHaveTextContent("Cause unknown. That is the usual case");
-  expect(outage).toHaveTextContent("Repeaters left with no known path to the rest of the mesh: 1. BE-HEP-SaWoFi-RPT01");
+  expect(outage).toHaveTextContent("One repeater lost its only known path: BE-HEP-SaWoFi-RPT01");
   expect(outage).toHaveTextContent("Check its power and antenna, then restart it.");
   expect(screen.queryByText("If this is your repeater")).toBeNull();   // its settings are not the cause
+});
+
+test("a phone's radio is not judged as a repeater: when it was last heard, no state, no alert, no record", () => {
+  const r = report();
+  Object.assign(r.nodes.find((x) => x.pk === HAR)!, { type: "chat", region: false, gap_h: 2 });
+  open(`#node=${HAR}`, r);
+  const sheet = screen.getByRole("dialog");
+  expect(sheet).toHaveTextContent("companion radio");
+  expect(sheet).toHaveTextContent("Last heard 2 h ago.");
+  for (const gone of ["Up", "Its activity", "If this is your repeater", "Its page, to share", "Share it"]) expect(within(sheet).queryByText(gone)).toBeNull();
+});
+
+test("rarely heard: said once, and none of its silences is called an outage", async () => {
+  const r = report(), n = r.nodes.find((x) => x.pk === HEP)!;
+  Object.assign(n, { status: "uncertain", measurable: false, gap_h: 70, last_relay: null });
+  serve({ "history.json": { ...record, nodes: { [HEP]: { ...record.nodes[HEP], measurable: false } } } });
+  open(`#node=${HEP}`, r);
+  const sheet = screen.getByRole("dialog");
+  expect((await within(sheet).findByText(/silent for 2 h/)).textContent).toBe("silent for 2 h");
+  expect(within(sheet).queryByText("rarely heard")).toBeNull();
+  expect(within(sheet).getByText("Last relay seen").nextSibling).toHaveTextContent("none in 24 h");
+});
+
+test("a range its model never reaches says never, not zero", () => {
+  const r = report();
+  Object.assign(r.nodes.find((x) => x.pk === HAR)!, { tx_index: -9, tx_se: 1, range50_km: 2.4, range90_km: null, handheld50_km: null });
+  open(`#node=${HAR}`, r);
+  expect(screen.getByText("Range 50% / 90% · handheld 50%").nextSibling).toHaveTextContent("2.4 km / never 90% · never 50%");
 });
 
 test("the sheet leads on: its page to share, its badge, the live check", () => {

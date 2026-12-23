@@ -50,6 +50,7 @@ export interface Incident {
 export interface IncidentsSection {
   from: number;
   counts: { open: number; open_followed: number; closed_7d: number; started_24h: number; ended_24h: number; listed: number };
+  areas_closed?: Record<string, number>;   // outages ended in 7 days, by province
   items: Incident[];
   groups: { area: string; from: number; to: number; nodes: string[]; n: number; chance: number }[];
 }
@@ -107,6 +108,7 @@ export interface Shell {
   window: string;
   sources: string;
   compute: string;
+  parts?: Record<string, string>;   // heavy grids in files beside the page (lib/page.ts: usePart)
   ask?: string;       // the assistant's name, when it answers on this server
   support?: boolean;  // a person can be written to on this server
 }

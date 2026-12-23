@@ -1,10 +1,12 @@
-"""Render the self-contained dashboard (single HTML file, GitHub Pages friendly)."""
+"""Render the dashboard: one HTML file carrying the report, and beside it in vendor/ the scripts it loads."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
 import json
 import re
+import time
 from os import environ
 from urllib.parse import quote, urlsplit
 from datetime import datetime, timezone
@@ -21,7 +23,7 @@ DEFAULT_LEGAL = DEFAULT_CONFIG["legal"]   # the owner placeholders of the privac
 # Map libraries the dashboard loads on demand, served beside index.html (cli.py copies them):
 # MapLibre's CSP build runs its worker from a file, as the production policy allows no blob: worker.
 MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/maplibre-gl-5.24.2-csp-worker.js",
-              "pmtiles": "vendor/pmtiles-4.5.0.js"}
+              "pmtiles": "vendor/pmtiles-4.5.0.js", "ground": "vendor/belgium-ground-1.bin"}
 
 
 def theme_css(font: bool = True) -> str:
@@ -43,6 +45,17 @@ def fonts_css() -> str:
         f'@font-face{{font-family:"{family}";src:url(data:font/woff2;base64,'
         f'{base64.b64encode((WEB / "vendor" / name).read_bytes()).decode("ascii")}) format("woff2");'
         f"font-weight:{weight};font-style:normal;font-display:swap}}" for family, name, weight in FONTS)
+
+
+# A page opened from a chat, often on a phone, carries 33 KB of letters in place of 90: Latin-1, the titles in one weight and
+# width, the text in one width. Made from archivo.woff2 with fontTools: varLib.instancer wght=750 wdth=125 for the titles,
+# wght=400:750 wdth=100 for the text, then pyftsubset (kern, and tnum for the text). They are inline, so ready at once:
+# "block" spares the flash of another face.
+TITLE_FACE, TEXT_FACE = (
+    f'@font-face{{font-family:"{family}";font-weight:{weight};font-display:block;src:url(data:font/woff2;base64,'
+    + base64.b64encode((WEB / "vendor" / name).read_bytes()).decode("ascii") + ') format("woff2")}'
+    for family, weight, name in (("Chirp Titles", "650 900", "archivo-titles.woff2"), ("Chirp", "400 750", "archivo-text.woff2")))
+SMALL_FACES = TITLE_FACE + TEXT_FACE + ':root{--titles:"Chirp Titles"}'
 
 
 def _figure(value, lang, digits=0):
@@ -128,13 +141,6 @@ def icon_uri() -> str:
     return "data:image/svg+xml," + quote((WEB / "favicon.svg").read_text(encoding="utf-8").strip())
 
 
-def atlas_js() -> str:
-    """The vendored 3D helpers (three.js maths, MIT) the relief engine reads as the global Atlas."""
-    vendor = WEB / "vendor"
-    licenses = (vendor / "atlas-LICENSE.txt").read_text(encoding="utf-8")
-    return f"/*! {licenses} */\n" + (vendor / "atlas.js").read_text(encoding="utf-8").replace("</script", "<\\/script")
-
-
 def _script_json(value):
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).replace(
         "<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
@@ -203,7 +209,10 @@ KEY = re.compile(r"[0-9a-f]{64}")
 # as soon as it has it. Every other section follows the app and joins REPORT once parsed (frontend/src/lib/page.ts).
 FIRST_SECTIONS = ("meta", "summary", "nodes", "edges", "observers", "areas", "traffic", "resilience", "evidence_layers",
                   "coverage")
-LATE_KEYS = {"coverage": ("clutter", "field", "main", "learned")}   # parts of a first section that can wait
+LATE_KEYS = {"coverage": ("main", "learned")}   # parts of a first section that can wait
+# Heavy grids in files of their own, fetched when something draws or computes with them (page.ts: usePart).
+PARTS = {"grid": {"coverage": ("grid",)},
+         "reach": {"coverage": ("clutter", "field"), "planner": ("terrain", "coverage")}}
 
 
 def pack(view: dict) -> dict:
@@ -248,10 +257,16 @@ def pack(view: dict) -> dict:
     return {"~": keys, "view": encode(view)}
 
 
-def split_view(packed: dict) -> tuple[dict, dict]:
-    """(what the page embeds before the app, the sections that follow it): "late" tells the app to expect the second."""
-    first, late = {}, {}
+def split_view(packed: dict) -> tuple[dict, dict, dict]:
+    """(what the page embeds before the app, the sections that follow it, the PARTS published beside the page):
+    "late" tells the app to expect the second."""
+    first, late, parts = {}, {}, {}
     for name, section in packed["view"].items():
+        if isinstance(section, dict):
+            for part, wanted in PARTS.items():
+                if taken := {k: section[k] for k in wanted.get(name, ()) if k in section}:
+                    parts.setdefault(part, {})[name] = taken
+                    section = {k: v for k, v in section.items() if k not in taken}
         if name not in FIRST_SECTIONS:
             late[name] = section
             continue
@@ -260,7 +275,30 @@ def split_view(packed: dict) -> tuple[dict, dict]:
             late[name] = rest
             section = {k: v for k, v in section.items() if k not in waits}
         first[name] = section
-    return {"~": packed["~"], "late": bool(late), "view": first}, late
+    return {"~": packed["~"], "late": bool(late), "view": first}, late, parts
+
+
+VENDOR_KEPT_S = 2 * 86400   # a page opened before the last analysis still finds its files
+HASHED = re.compile(r"-1\.[0-9a-f]{12}\.js")
+
+
+def _vendor(folder: Path, name: str, script: str) -> str:
+    """Write a script to vendor/ under a name that follows its content, so that browsers and the edge keep it for good
+    (mesh.caddy: @vendor). Returns its address."""
+    path = f"vendor/{name}-1.{hashlib.sha256(script.encode()).hexdigest()[:12]}.js"
+    (folder / "vendor").mkdir(exist_ok=True)
+    (folder / path).write_text(script, encoding="utf-8")
+    return path
+
+
+def publish_vendor(stage: Path, out: Path):
+    """Move what render() wrote to stage/vendor beside the published pages, before the pages that name it."""
+    (out / "vendor").mkdir(exist_ok=True)
+    for file in (stage / "vendor").iterdir():
+        file.replace(out / "vendor" / file.name)
+    for file in (out / "vendor").iterdir():
+        if HASHED.search(file.name) and file.stat().st_mtime < time.time() - VENDOR_KEPT_S:
+            file.unlink(missing_ok=True)
 
 
 BOARDS = {      # community board -> its title, and what it is
@@ -301,7 +339,11 @@ def _shell_links(region_meta, lang):
     return links
 
 
+APP = re.compile(r'<script type="module" async>(.*?)</script>', re.S)
+
+
 def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, support: bool = False):
+    """Write the page to ``path``, and the scripts it loads to vendor/ beside it (publish_vendor moves both parts)."""
     french = lang == "fr"
     dutch = lang == "nl"
     messages = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8")) if lang != "en" else {}
@@ -340,7 +382,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
     shell = {
         "lang": lang, "brand": brand, "region": region, "links": _shell_links(region_meta, lang),
         "languages": _languages(lang), "apiPage": API_PAGES[lang],
-        "networkLink": {"href": network_link, "label": messages.get(network_label, network_label)},
+        "networkLink": {"href": network_link, "label": messages.get(network_label, network_label) + (" (Engels)" if dutch and network_link == "scan.en.html" else "")},
         "generated": gen if m.get("last_reception", m["generated"]) is not None else "—",
         "generatedIso": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "window": f"{m['window_h']:g}",
         "sources": sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang],
@@ -348,7 +390,12 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         **({"ask": MERLE} if ask else {}),           # the assistant (assistant/) answers on this server: its name shows its view
         **({"support": True} if support else {}),    # a person answers (support.py): show the form
     }
-    first, late = split_view(pack(dashboard_view(report)))
+    first, late, parts = split_view(pack(dashboard_view(report)))
+    folder = Path(path).parent
+    shell["parts"] = {name: _vendor(folder, name, f"(globalThis.PARTS??={{}}).{name}={_script_json(part)}") for name, part in parts.items()}
+    app = _vendor(folder, f"app-{lang}", f'globalThis.TRANSLATIONS={_script_json(messages)};(()=>{{"use strict";{APP.search(out)[1]}\n}})()')
+    fonts = _vendor(folder, "fonts", f'document.head.append(Object.assign(document.createElement("style"),{{textContent:{json.dumps(fonts_css())}}}))')
+    out = APP.sub(lambda _: f'<script async src="{app}"></script>', out, count=1)
     assets = {
         "__TITLE__": html.escape(title),
         "__REGION__": html.escape(region),
@@ -360,14 +407,13 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": LANGUAGES[lang][2],
         "__MAP_ASSETS__": html.escape(json.dumps(MAP_ASSETS)),
-        "__HEAD_STYLES__": f"<style>{theme_css(font=False)}</style>",
-        "__FONT_STYLES__": f"<style>{fonts_css()}</style>",   # 100 KB: after the first paint, which it would hold back
+        # the titles' 8 KB with the first paint, or the headline is drawn again when the whole face arrives
+        "__HEAD_STYLES__": f'<link rel="preload" as="script" fetchpriority="high" href="{app}">\n<style>{TITLE_FACE}{theme_css(font=False)}</style>',
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
-        "__ATLAS_JS__": atlas_js(),
-        "__TRANSLATIONS__": _script_json(messages),
         "__SHELL__": _script_json(shell),
         "__DATA__": _script_json(first),
         "__LATE_DATA__": _script_json(late),
+        "__FONTS__": fonts,
         **_home_first_paint(report, messages, lang),
     }
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
@@ -384,16 +430,6 @@ STATUS_PAGES = {"fr": "statut", "nl": "toestand", "en": "status"}
 API_PAGES = {"fr": "api.html", "nl": "api.nl.html", "en": "api.en.html"}
 OG_LOCALES = {"fr": "fr_BE", "nl": "nl_BE", "en": "en_GB"}
 CURRENT = ' aria-current="page"'
-
-
-# A page opened from a chat, often on a phone, carries 33 KB of letters in place of 90: Latin-1, the titles in one weight and
-# width, the text in one width. Made from archivo.woff2 with fontTools: varLib.instancer wght=750 wdth=125 for the titles,
-# wght=400:750 wdth=100 for the text, then pyftsubset (kern, and tnum for the text).
-SMALL_FACES = "".join(
-    f'@font-face{{font-family:"{family}";font-weight:{weight};font-display:swap;src:url(data:font/woff2;base64,'
-    + base64.b64encode((WEB / "vendor" / name).read_bytes()).decode("ascii") + ') format("woff2")}'
-    for family, weight, name in (("Chirp Titles", "650 900", "archivo-titles.woff2"), ("Chirp", "400 750", "archivo-text.woff2"))
-) + ':root{--titles:"Chirp Titles"}'
 
 
 def _css(*names, font=True):
@@ -426,14 +462,16 @@ def head_links(lang, pages, title, description, brand, origin="", image=None):
 
 
 def page(lang, title, content, *, links, pages, css, brand="BeMeshLink", home=None, scripts="", tools="", root=""):
-    """One page in the shell; ``root``: prefix of the links in the footer, "/" for a page below the root."""
+    """One page in the shell; ``root``: prefix of the links in the footer, "/" for a page below the root. ``home``: HOMES on the
+    national site; without it the dashboard's own file, for a site served without the clean paths."""
+    home = home or LANGUAGES[lang][1]
     words = SHELL[lang]
     assets = {
         "__LANG__": lang, "__TITLE__": html.escape(title), "__LINKS__": links, "__BRAND__": html.escape(brand), "__ICON__": icon_uri(),
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"), "__THEME_CSS__": css[0], "__CSS__": css[1],
-        "__SKIP__": words["skip"], "__HOME__": home or LANGUAGES[lang][1], "__HOME_LABEL__": words["home"], "__TOOLS__": tools,
+        "__SKIP__": words["skip"], "__HOME__": home, "__HOME_LABEL__": words["home"], "__TOOLS__": tools,
         "__LANGUAGE_LABEL__": words["languages"], "__LANGUAGES__": language_links(lang, pages), "__CONTENT__": content,
-        "__SCRIPTS__": scripts, "__LEGAL__": legal_footer(lang, root),
+        "__SCRIPTS__": scripts, "__LEGAL__": legal_footer(lang, root, home),
     }
     return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), (WEB / "page.html").read_text(encoding="utf-8"))
 
@@ -507,6 +545,7 @@ def render_api(lang="fr", origin="", brand="BeMeshLink"):
     })
     national = origin if origin + "/" == PORTAL else ""    # the national site: absolute addresses, as on the dashboard
     return page(lang, f"{title} · {brand}", content, pages=API_PAGES, css=_css("api"), brand=brand, scripts=_script("api", lang),
+                home=HOMES[lang] if national else None,
                 links=head_links(lang, API_PAGES, title, description, brand, national))
 
 
@@ -532,7 +571,7 @@ def render_scan(lang="fr", brand="BeMeshLink"):
     scripts = (f'<script id="scan-i18n" type="application/json">{_script_json(_messages("scan", lang))}</script>\n'
                '<script>\n(function () {\n  "use strict";\n'
                + (WEB / "scan.js").read_text(encoding="utf-8").replace("</script", "<\\/script") + "\n})();\n</script>")
-    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("scan"), brand=brand, scripts=scripts,
+    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("scan"), brand=brand, home=HOMES[lang], scripts=scripts,
                 links='<meta name="robots" content="noindex">' + head_links(lang, pages, title, description, brand))
 
 
@@ -574,7 +613,7 @@ ESPTOOL = "vendor/esptool-js-0.7.1.js"   # loaded by flash.js on the first insta
 def render_flash(lang="fr", brand="BeMeshLink", origin=""):
     """The T-Deck web flasher (flash.js): one self-contained file per language, plus ESPTOOL beside it."""
     title, description, content = _content("flash", lang)
-    return page(lang, f"{title} · {brand}", content, pages=FLASH_PAGES, css=_css("flash"), brand=brand,
+    return page(lang, f"{title} · {brand}", content, pages=FLASH_PAGES, css=_css("flash"), brand=brand, home=HOMES[lang] if origin else None,
                 scripts=_script("flash", lang, "FLASH_MESSAGES"), links=head_links(lang, FLASH_PAGES, title, description, brand, origin))
 
 
@@ -583,17 +622,17 @@ def render_flash(lang="fr", brand="BeMeshLink", origin=""):
 NODE_TITLES = {"fr": "Mon nœud", "nl": "Mijn node", "en": "My node"}
 # what an erasure really does here: the queue job only runs when the publisher turned it on (config privacy.erase_queue)
 NODE_ERASE = {
-    True: {"fr": "Le nœud est masqué tout de suite, puis tout ce que nous gardons à son sujet est supprimé {after}. D'ici là, « Montrer » annule tout.",
-           "nl": "De node wordt meteen verborgen, daarna wordt alles wat we erover bewaren gewist {after}. Tot dan maakt \"Tonen\" alles ongedaan.",
-           "en": "The node is hidden at once, then everything we keep about it is deleted {after}. Until then, \"Show\" undoes it all."},
-    False: {"fr": "Le nœud est masqué tout de suite. L'éditeur supprime ensuite lui-même ce que nous gardons à son sujet, au plus tôt {after} et dans le mois. D'ici là, « Montrer » annule tout.",
-            "nl": "De node wordt meteen verborgen. De uitgever wist daarna zelf wat we erover bewaren, ten vroegste {after} en binnen een maand. Tot dan maakt \"Tonen\" alles ongedaan.",
-            "en": "The node is hidden at once. The publisher then deletes what we keep about it by hand, no sooner than {after} and within a month. Until then, \"Show\" undoes it all."}}
-NODE_AFTER = {"fr": "{} après votre preuve", "nl": "{} na uw bewijs", "en": "{} after your proof"}
+    True: {"fr": "Le nœud est masqué tout de suite, puis tout ce que nous gardons à son sujet est supprimé {after}. D’ici là, « Montrer » annule tout.",
+           "nl": "De node wordt meteen verborgen, daarna wordt alles wat we erover bewaren gewist {after}. Tot dan maakt “Tonen” alles ongedaan.",
+           "en": "The node is hidden at once, then everything we keep about it is deleted {after}. Until then, “Show” undoes it all."},
+    False: {"fr": "Le nœud est masqué tout de suite. L’éditeur supprime ensuite lui-même ce que nous gardons à son sujet, au plus tôt {after} et dans le mois. D’ici là, « Montrer » annule tout.",
+            "nl": "De node wordt meteen verborgen. De uitgever wist daarna zelf wat we erover bewaren, ten vroegste {after} en binnen een maand. Tot dan maakt “Tonen” alles ongedaan.",
+            "en": "The node is hidden at once. The publisher then deletes what we keep about it by hand, no sooner than {after} and within a month. Until then, “Show” undoes it all."}}
+NODE_AFTER = {"fr": "{} après votre preuve", "nl": "{} na het bewijs", "en": "{} after your proof"}
 
 
 NODE_HOW = {
-    True: {"fr": 'La page <a href="/noeud">Mon nœud</a> masque, montre, exporte ou efface un nœud, sans compte : la radio prouve qu\'elle est la vôtre en envoyant une annonce signée portant un code à usage unique. Vous pouvez aussi écrire à {{email}} en indiquant la clé publique : nous répondons dans le mois et pouvons demander la même preuve.',
+    True: {"fr": 'La page <a href="/noeud">Mon nœud</a> masque, montre, exporte ou efface un nœud, sans compte : la radio prouve qu’elle est la vôtre en envoyant une annonce signée portant un code à usage unique. Vous pouvez aussi écrire à {{email}} en indiquant la clé publique : nous répondons dans le mois et pouvons demander la même preuve.',
            "nl": 'Op de pagina <a href="/mijn-node">Mijn node</a> verbergt, toont, exporteert of wist u een node, zonder account: de radio bewijst dat hij van u is met een ondertekende aankondiging die een eenmalige code draagt. U kunt ook schrijven naar {{email}} met de publieke sleutel: we antwoorden binnen een maand en kunnen hetzelfde bewijs vragen.',
            "en": 'The <a href="/node">My node</a> page hides, shows, exports or erases a node, without an account: the radio proves it is yours by sending a signed advert that carries a one-time code. You can also write to {{email}} with the public key: we answer within one month and may ask for the same proof.'},
     False: {"fr": "Écrivez à {{email}} en indiquant la clé publique et ce que vous voulez : masquer, montrer, exporter ou effacer. Nous répondons dans le mois et pouvons vous demander de prouver que la radio est la vôtre, en changeant brièvement son nom.",
@@ -623,11 +662,11 @@ PRIVACY_TITLES = {"fr": "Vie privée et mentions légales", "nl": "Privacy en we
 LEGAL_LINKS = {"fr": ("Vie privée", "Mentions légales"), "nl": ("Privacy", "Wettelijke vermeldingen"),
                "en": ("Privacy", "Legal notice")}
 TODO = {"fr": "à compléter\u00a0:", "nl": "in te vullen:", "en": "to be completed:"}
-COMPANY = {"fr": "numéro d'entreprise", "nl": "ondernemingsnummer", "en": "enterprise number"}
+COMPANY = {"fr": "numéro d’entreprise", "nl": "ondernemingsnummer", "en": "enterprise number"}
 # head links: /privacy (the address the app, its Play listing and the sitemap give) is the French page's canonical
 PRIVACY_CANONICAL = {**PRIVACY_PAGES, "fr": "privacy"}
 DAYS = {"fr": "{} jours", "nl": "{} dagen", "en": "{} days"}
-FOREVER = {"fr": "sans limite de durée\u00a0: aucune suppression automatique n'est réglée",
+FOREVER = {"fr": "sans limite de durée\u00a0: aucune suppression automatique n’est réglée",
            "nl": "zonder termijn: er is geen automatische verwijdering ingesteld",
            "en": "without a time limit: no automatic deletion is set"}
 
@@ -639,22 +678,22 @@ def legal_links(lang):
     return f'<a href="{page}">{privacy}</a><a href="{page}#legal">{legal}</a>'
 
 
-def legal_footer(lang, root=""):
+def legal_footer(lang, root, home):
     """The footer every page beside the dashboard carries: the way back, then the legal notices."""
     words = SHELL[lang]
     links = (f'<a href="{STATUS_PAGES[lang]}">{words["status"]}</a><a href="{API_PAGES[lang]}">{html.escape(words["api"])}</a>'
              + legal_links(lang)).replace('href="', f'href="{root}')
-    return f'<footer class="legal-foot"><a href="{root or HOMES[lang]}">{words["home"]}</a>{links}</footer>'
+    return f'<footer class="legal-foot"><a href="{home}">{words["home"]}</a>{links}</footer>'
 
 
 # The privacy page's account of where the packets come from, built from the enabled sources of the config.
 SOURCE_TEXT = {
-    "fr": {"feeds": "BeMeshLink les reçoit de {}.", "analyzer": "l'analyseur CoreScope {} ({}), qui est un responsable de traitement distinct",
+    "fr": {"feeds": "BeMeshLink les reçoit de {}.", "analyzer": "l’analyseur CoreScope {} ({}), qui est un responsable de traitement distinct",
            "broker": "du serveur MQTT {} ({}), qui est un responsable de traitement distinct", "controller": " exploité par {}",
            "and": " et ", "own": "Les observateurs reliés à notre serveur MQTT alimentent aussi les analyses, comme les autres sources.",
-           "live": "Les réceptions des observateurs reliés à notre serveur MQTT n'alimentent que le flux en direct, pas les analyses.",
+           "live": "Les réceptions des observateurs reliés à notre serveur MQTT n’alimentent que le flux en direct, pas les analyses.",
            "map": "Une fois par jour, BeMeshLink lit aussi la carte publique {} ({}) et garde les répéteurs et salons belges dont "
-                  "l'annonce signée est valide (clé, nom, position), pour montrer ceux qu'aucun de nos observateurs n'a identifiés ; "
+                  "l’annonce signée est valide (clé, nom, position), pour montrer ceux qu’aucun de nos observateurs n’a identifiés ; "
                   "un nœud retiré de cette carte disparaît à la lecture suivante.",
            "journal": "Journal des réceptions en direct reçues par MQTT, avec ses annonces, ses nœuds et ses observateurs : 1 jour. "},
     "nl": {"feeds": "BeMeshLink krijgt ze van {}.", "analyzer": "de CoreScope-analyzer {} ({}), een afzonderlijke verwerkingsverantwoordelijke",
@@ -724,7 +763,8 @@ def privacy_values(lang, cfg):
         elif not value:
             values[key] = f'<mark class="todo">{TODO[lang]} legal.{key}</mark>'
         elif key == "email":
-            values[key] = f'<a href="mailto:{html.escape(value, quote=True)}">{html.escape(value)}</a>'
+            # Cloudflare would swap the address for a script, unreadable without JavaScript
+            values[key] = f'<!--email_off--><a href="mailto:{html.escape(value, quote=True)}">{html.escape(value)}</a><!--/email_off-->'
         else:
             values[key] = html.escape(str(value))
     how = NODE_HOW[{**DEFAULT_CONFIG["privacy"], **(cfg.get("privacy") or {})}["self_service"] is True][lang]
@@ -766,7 +806,7 @@ def _optional_notices(lang, cfg):
     return out
 
 
-PRIVACY_LEAD = {"fr": "Ce que BeMeshLink reçoit du réseau radio MeshCore, ce qu'il garde, combien de temps, et comment masquer ou effacer votre nœud.",
+PRIVACY_LEAD = {"fr": "Ce que BeMeshLink reçoit du réseau radio MeshCore, ce qu’il garde, combien de temps, et comment masquer ou effacer votre nœud.",
                 "nl": "Wat BeMeshLink van het MeshCore-radionetwerk ontvangt, wat het bewaart, hoe lang, en hoe u uw node verbergt of wist.",
                 "en": "What BeMeshLink receives from the MeshCore radio network, what it keeps, for how long, and how to hide or erase your node."}
 
@@ -779,14 +819,14 @@ def render_privacy(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
     body = re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], body)   # KeyError: a token the page must not carry
     title = PRIVACY_TITLES[lang]
     return page(lang, f"{title} · {brand}", f'<main class="pg-main" id="content">\n{body}\n</main>', pages=PRIVACY_PAGES, css=_css("privacy"),
-                brand=brand, links=head_links(lang, PRIVACY_CANONICAL, title, PRIVACY_LEAD[lang], brand, origin))
+                brand=brand, home=HOMES[lang] if origin else None, links=head_links(lang, PRIVACY_CANONICAL, title, PRIVACY_LEAD[lang], brand, origin))
 
 
 def render_404(brand="BeMeshLink"):
     """The page Caddy (and GitHub Pages) serves for unknown paths: self-contained, with system fonts rather
     than the embedded face. Links are absolute because a 404 can answer at any depth, on any host."""
     pages = {"fr": PORTAL, "nl": PORTAL + "nl", "en": PORTAL + "en"}
-    said = {"fr": ("Cette adresse ne mène nulle part", "Le lien est peut-être ancien, ou le répéteur n'est plus suivi.", ("Carte du réseau", ""), ("Tous les répéteurs", "#repeaters"), ("Rejoindre le réseau", "#join")),
+    said = {"fr": ("Cette adresse ne mène nulle part", "Le lien est peut-être ancien, ou le répéteur n’est plus suivi.", ("Carte du réseau", ""), ("Tous les répéteurs", "#repeaters"), ("Rejoindre le réseau", "#join")),
             "nl": ("Dit adres leidt nergens heen", "Misschien is de link oud, of wordt de repeater niet meer gevolgd.", ("Netwerkkaart", ""), ("Alle repeaters", "#repeaters"), ("Meedoen", "#join")),
             "en": ("This address leads nowhere", "The link may be old, or the repeater is no longer followed.", ("Network map", ""), ("All repeaters", "#repeaters"), ("Join the network", "#join"))}
     parts = []

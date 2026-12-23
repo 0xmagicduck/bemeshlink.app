@@ -30,7 +30,7 @@ function Silent({ report, title, rows, now, past }: { report: Report; title: str
   const { openNode } = useRoute();
   return (
     // a phone and a short screen keep the first two, so that the ways on below them show without scrolling
-    <section className="max-lg:[&_li:nth-child(n+3)]:hidden lg:[@media(max-height:820px)]:[&_li:nth-child(n+3)]:hidden">
+    <section className="max-lg:[&_li:nth-child(n+3)]:hidden lg:[@media(max-height:920px)]:[&_li:nth-child(n+3)]:hidden">
       <h2 className="mb-1 text-xs font-semibold text-ink-2">{title}</h2>
       <List label={title}>
         {rows.map(({ pk, since, status }) => (
@@ -46,6 +46,7 @@ function Silent({ report, title, rows, now, past }: { report: Report; title: str
 function Places({ report, out }: { report: Report; out: { [key: string]: unknown }[] }) {
   const rows = provinces(report).map((code) => ({ code, n: out.filter((x) => x.area === code).length, flow: trafficOf(report, code) }))
     .filter((r) => r.n || (r.flow !== null && r.flow < 0.6)).sort((a, b) => b.n - a.n);
+  const nowhere = out.length - rows.reduce((n, r) => n + r.n, 0);   // so that the list adds up to the outages
   if (!rows.length) return null;
   return (
     <section>
@@ -60,6 +61,7 @@ function Places({ report, out }: { report: Report; out: { [key: string]: unknown
             </a>
           </li>
         ))}
+        {nowhere > 0 && <li className="flex min-h-11 items-center gap-1.5 px-1 text-sm text-ink-2 lg:min-h-7 lg:text-xs">{tr("No position in Belgium")} <b className="tabular-nums">{nowhere}</b></li>}
       </ul>
     </section>
   );

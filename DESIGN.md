@@ -16,7 +16,7 @@ Comparaison qualitative des interfaces publiques consultées le 8 décembre 2026
 
 BeMeshLink est un instrument de veille radio, vu de nuit. L’accueil répond dans l’ordre à trois questions : le réseau va-t-il bien, qu’est-ce qui est tombé, où et depuis quand, et quand cela a-t-il mal été cette semaine ? La phrase d’état, la carte et la bande des sept jours organisent cette lecture.
 
-Le relief est l’élément mémorable de l’interface ; le reste reste sobre. Il reprend la grille de couverture du rapport. Chaque ligne de la grille devient une crête dont la hauteur est la probabilité qu’un portable dans la rue atteigne le réseau. Les seuils de 20, 50 et 80 % de la carte éclaircissent la ligne. Les répéteurs se dressent en mâts dont le symbole reprend la forme et la couleur d’état de la carte. Les liens actifs forment des arcs. Des impulsions ambre parcourent les liens, choisis selon leur nombre de paquets, à un rythme tiré des relais de la dernière heure. Un répéteur en panne clignote lentement : c’est la seule animation continue destinée à attirer l’œil. On peut figer le mouvement, changer le zoom et restaurer le cadrage initial. La préférence système de réduction des animations désactive aussi les transitions de vue. À l’échelle du pays, le relief prend la silhouette de la Belgique : seules les crêtes à l’intérieur des frontières sont tracées, les limites des provinces s’y posent, une échelle remplace les cercles de distance et seuls les liens les plus chargés restent dessinés. Sous la phrase d’état, une ligne par région donne les répéteurs en service, la longueur de la barre suivant la part du réseau qu’elle porte.
+La carte en 3D est l’élément mémorable de l’interface ; le reste reste sobre. C’est la même carte que le plan, qui se soulève et s’incline en 1,1 s : même cadrage, mêmes couches, mêmes gestes, sur l’accueil, Incidents et Carte. Rien n’y est décoratif. Le sol est l’altitude mesurée (une cellule tous les 250 m), agrandie 16 fois à l’échelle du pays et 2 fois à celle d’une ville. Chaque répéteur est une colonne dont la hauteur suit la racine de ses relais des 24 dernières heures ; ce qui est en panne ou incertain porte son symbole au sommet. Un arc relie chaque répéteur à celui avec qui il échange le plus, et ceux qui tiennent seuls une partie du maillage. Des paquets courent le long des arcs, plus vite sur les plus chargés. Pendant une relecture, le trafic de l’heure n’est pas connu : les colonnes ont toutes la même taille et les arcs disparaissent. « Entre provinces » reste à plat, car c’est une figure. La 3D est le premier affichage sur un grand écran, le plan sur téléphone ; le choix du lecteur est retenu. On peut figer le mouvement, tourner la carte avec un bouton et restaurer le cadrage. Avec la réduction des animations, la carte passe d’un état à l’autre sans mouvement et les paquets ne courent pas.
 
 L'identité « Chirp » (2.61) vient de la radio elle-même. Sur un spectrogramme, un symbole LoRa est une diagonale montante qui reboucle en haut de la bande : c'est le logo. Une trame entière (préambule, synchronisation, puis les octets du nom) forme la bande sous la marque. C'est le seul élément décoratif, et il se lit comme un vrai signal.
 
@@ -89,7 +89,7 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 | Graphiques | `design/charts/` | visx, grille et axes des jetons ; la marge gauche suit la largeur des libellés et chaque graphique expose son tableau de valeurs. |
 | Termes | `design/Term.tsx`, `Tip.tsx` | Le glossaire s'ouvre depuis le mot mesuré et annonce s'il est ouvert. |
 | Mouvement | `design/motion.ts` | Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne ; à côté de la carte, sur grand écran, elle laisse la carte utilisable. Avec la réduction des animations, tout est au repos. Une vue écrit `m.div`, jamais `motion.div` : `App.tsx` ne charge que les animations simples (`LazyMotion`, 17 Ko gzip de moins) ; `slideFrom` fait glisser un nom ou une marque d'un endroit à l'autre. |
-| Carte et relief | `lib/engines/` | MapLibre, minicarte et relief en JavaScript sans React, enveloppés par un composant ; ils s'arrêtent proprement quand la vue se ferme. |
+| Carte et 3D | `lib/engines/` | MapLibre (`atlas.js`), la troisième dimension (`depth.js` : sol, colonnes, arcs, en trois appels de dessin WebGL 2) et la minicarte, en JavaScript sans React, enveloppés par un composant ; ils s'arrêtent proprement quand la vue se ferme. |
 
 ### La carte
 
@@ -157,24 +157,9 @@ Un mot par chose, le même partout : tableau de bord, pages à partager, alertes
 
 Le néerlandais est celui de Belgique et dit « je » au lecteur ; seule la page Vie privée, un texte juridique, garde « u ». Le français dit « vous ». « Pas de mesure » n'est ni « zéro » ni « en panne », et une cause inconnue se dit telle quelle, sans alarme.
 
-## Module 3D et transitions
+## Sol de la carte en 3D
 
-Le moteur Python intègre `web/vendor/atlas.js` dans le tableau de bord, où le relief de l'accueil (`lib/engines/relief.js`) l'utilise : Three.js calcule la rotation de la scène et Canvas 2D dessine les projections. Les transitions des vues React passent par `motion/react`, compilé avec l'application. Pour reconstruire le module, exécuter depuis la racine du dépôt dans un environnement avec npm :
-
-```sh
-vendor="$PWD/meshinsight/web/vendor"
-(
-  set -e
-  cd "$(mktemp -d)"
-  npm install --ignore-scripts three@0.180.0 motion@12.43.0 esbuild@0.28.2
-  cat > atlas.js <<'JS'
-export { Matrix4 } from "three/src/math/Matrix4.js"; export { Vector3 } from "three/src/math/Vector3.js";
-export { animate } from "motion/mini";
-JS
-  node_modules/.bin/esbuild atlas.js --bundle --minify --format=iife --global-name=Atlas --outfile="$vendor/atlas.js"
-  cat node_modules/three/LICENSE node_modules/{motion,framer-motion,motion-dom,motion-utils}/LICENSE.md > "$vendor/atlas-LICENSE.txt"
-)
-```
+`web/vendor/belgium-ground-1.bin` (580 Ko) n’est téléchargé qu’à la première carte en 3D. Il vient de la grille paysage belge (voir le README, « Relief et bâti pour toute la Belgique ») et se refait avec `python3 scripts/build_ground.py belgium-landscape.json.gz` ; un nouveau sol prend un nouveau numéro. Les transitions des vues React passent par `motion/react`, compilé avec l’application.
 
 ## Vérification visuelle
 

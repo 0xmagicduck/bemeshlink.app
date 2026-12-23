@@ -15,7 +15,10 @@ export function anchor(rings: Ring[]): [number, number] {
   return [y / A, x / A];
 }
 
-export function AreaMap({ label, areas, current, onPick, className }: { label: string; areas: AreaShape[]; current?: string; onPick(code: string): void; className?: string }) {
+export function AreaMap({ label, areas: given, current, onPick, className }: { label: string; areas: AreaShape[]; current?: string; onPick(code: string): void; className?: string }) {
+  // on a phone the smaller figure would be 7 px high: the table under the map has it
+  const phone = typeof matchMedia === "function" && matchMedia("(max-width: 479px)").matches;
+  const areas = phone ? given.map((a) => ({ ...a, sub: undefined })) : given;
   const pts = areas.flatMap((a) => a.outline.flat());
   if (!pts.length) return null;
   const xs = pts.map(([, lon]) => lon * K), ys = pts.map(([lat]) => -lat);
@@ -46,9 +49,10 @@ export function AreaMap({ label, areas, current, onPick, className }: { label: s
       })}
       <g aria-hidden className="pointer-events-none type-title [font-size:22px] tabular-nums" textAnchor="middle">
         {order.map((a) => {
-          const [lat, lon] = anchor(a.outline), y = Y(lat);
-          // the area around the smallest one has its centre on it: its figure moves aside
-          const inner = near && a.code !== smallest && Math.hypot(X(lon) - X(near[1]), y - Y(near[0])) < 50;
+          const [lat, lon] = anchor(a.outline);
+          // the area around the smallest one has its centre on it: its figure moves aside, and up, where the area is wide
+          const inner = near && a.code !== smallest && Math.hypot(X(lon) - X(near[1]), Y(lat) - Y(near[0])) < 50;
+          const y = Y(lat) - (inner ? 16 : 0);
           const x = X(lon) + (inner ? 12 + w(a) / 2 : 0);
           // the smallest one (Brussels) has no room for its figure: a leader carries it out
           return a.code === smallest ? (

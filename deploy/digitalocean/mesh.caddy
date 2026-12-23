@@ -69,6 +69,9 @@
 		rewrite * /privacy.html
 		file_server
 	}
+	# A clean address typed with a slash at the end. Only these: the API and the files keep theirs.
+	@slash path_regexp slash ^/(nl|en|statut|toestand|status|noeud|mon-noeud|mijn-node|node|idees|ideeen|ideas|workers|classement-calcul|classement-wardriving|privacy)/$
+	redir @slash /{re.slash.1} 308
 	# An error, not a response, so a site's handle_errors can serve its 404 page.
 	handle {
 		error 404

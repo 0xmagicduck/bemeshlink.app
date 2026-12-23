@@ -133,8 +133,7 @@ export function PacketDetail({ P, p, region }: { P: PacketsDoc; p: Packet; regio
                 <li key={k} className="border-b border-grid py-1.5 text-sm" style={{ paddingLeft: 14 * (depth[k] - 1) }}>
                   <span className="inline-block min-w-[3.2em] font-key text-ink-2">{t[1].toUpperCase()}</span> {name(t[2])}
                   {t[2] !== null && <>{" "}
-                    <span className="rounded-full px-1.5 text-xs tabular-nums"
-                      style={{ background: `linear-gradient(90deg, color-mix(in srgb, var(--s1) 28%, transparent) ${t[3]}%, transparent ${t[3]}%)` }}>{pct(t[3] / 100)}</span>
+                    <span className="text-xs text-ink-2 tabular-nums">{pct(t[3] / 100)}</span>
                   </>}
                   <div className="text-xs text-ink-2">{t[4] === 0 ? tr("no repeater in the directory has this hash") : t[4] === 1 ? tr("one candidate") : tr`${t[4]} candidates`}</div>
                   {t[5] !== null && <div className="text-xs text-ink-2">{around(tr`or ${MARK} (${pct(t[6] / 100)})`, name(t[5]))}</div>}

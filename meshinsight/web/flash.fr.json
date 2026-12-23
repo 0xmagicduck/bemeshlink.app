@@ -3,6 +3,8 @@
   "Install BeMeshLink on a T-Deck": "Installer BeMeshLink sur un T-Deck",
   "Plug a LilyGo T-Deck Plus into this computer with a USB-C data cable, then install the firmware from this page. Later versions arrive over Wi-Fi, from the device's Update app.": "Branchez un LilyGo T-Deck Plus à cet ordinateur avec un câble USB-C de données, puis installez le firmware depuis cette page. Les versions suivantes arrivent par Wi-Fi, depuis l’app Mise à jour de l’appareil.",
   "Firmware": "Firmware",
+  "What is new": "Nouveautés",
+  "What is new (in French)": "Nouveautés (en français)",
   "Looking for the latest version…": "Recherche de la dernière version…",
   "This browser cannot talk to USB devices. Open this page in Chrome, Edge or Opera on a computer.": "Ce navigateur ne sait pas parler aux appareils USB. Ouvrez cette page dans Chrome, Edge ou Opera sur un ordinateur.",
   "Install": "Installer",

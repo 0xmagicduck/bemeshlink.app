@@ -14,9 +14,10 @@ import { liveNow, onLivePackets } from "@/app/live";
 import { DataTable, type Column } from "@/design/DataTable";
 import { Button } from "@/design/ui/button";
 import { ViewPage } from "@/design/ViewPage";
+import { StatusMark } from "@/design/StatusMark";
 
 type Reception = { feed?: string; id: number; ts: number; observer: string; observer_name?: string; path?: string; snr?: number | null; rssi?: number | null };
-type State = "idle" | "loading" | "ready" | "error" | "offline" | "ambiguous" | "unknown";
+type State = "idle" | "loading" | "ready" | "error" | "offline" | "ambiguous" | "unknown" | "empty";
 
 const DAYS = 7;
 const LIVE = "https://bemeshlink.app/#heard";
@@ -45,6 +46,8 @@ function Path({ report, path, onNode }: { report: Report; path?: string; onNode(
     );
   });
 }
+
+const shownAs = (pk: string) => nodeOf(pk)?.name || pk;
 
 export function Heard({ report = REPORT }: { report?: Report }) {
   const { params, setParams, openNode } = useRoute();
@@ -82,6 +85,7 @@ export function Heard({ report = REPORT }: { report?: Report }) {
   }
 
   function choose(next: string | false | null) {
+    if (next && input.current) input.current.value = shownAs(next);      // the name, whatever was typed or picked
     if (next && next === current.current) return;
     current.current = next || null;
     setPk(next || null);
@@ -93,7 +97,8 @@ export function Heard({ report = REPORT }: { report?: Report }) {
     setParams({ node: next });
     load(next);
   }
-  const pickTyped = () => { const v = input.current!.value; if (v.trim()) choose(heardPick(report.nodes, v)); };
+  // its own name stays what it is: two nodes may share it
+  const pickTyped = () => { const v = input.current!.value; if (v.trim() && !(current.current && v === shownAs(current.current))) choose(heardPick(report.nodes, v)); };
 
   // the feed's receptions of the chosen node's adverts join the table as they arrive
   useEffect(() => onLivePackets((batch) => {
@@ -104,18 +109,14 @@ export function Heard({ report = REPORT }: { report?: Report }) {
   // a shared #heard?node=<key>, else the node chosen last time in this browser
   useEffect(() => {
     const start = String(params.node || store.get() || "").toLowerCase();
-    if (/^[0-9a-f]{8,64}$/.test(start)) {
-      const found = heardPick(report.nodes, start);
-      if (input.current) input.current.value = (found && nodeOf(found)?.name) || String(found);
-      choose(found);
-    }
+    if (/^[0-9a-f]{8,64}$/.test(start)) choose(heardPick(report.nodes, start));
     return () => clearInterval(timer.current);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function justSent() {
     if (!current.current) pickTyped();
     const node = current.current;
-    if (!node) { input.current?.focus(); return; }
+    if (!node) { if (!input.current!.value.trim()) setState("empty"); input.current!.focus(); return; }
     // a little earlier than the press: the advert may already be on its way
     setSent(Date.now() / 1000 - 30);
     let ticks = 0;
@@ -131,6 +132,7 @@ export function Heard({ report = REPORT }: { report?: Report }) {
   const shown = [...rows.values()].sort((a, b) => b.ts - a.ts).slice(0, 200);
   const now = Date.now() / 1000;
   const name = pk ? (nodeOf(pk)?.name || pk.slice(0, 8)) : "";
+  const missing = ["empty", "ambiguous", "unknown"].includes(state);
   const status = heardStatus({ state, pk, rows: shown, sent, now }) as { kind: string; observers?: number; receptions?: number };
   const text = ({
     choose: () => tr("Choose your node: type its name, or the first 8 characters or more of its public key."),
@@ -168,14 +170,16 @@ export function Heard({ report = REPORT }: { report?: Report }) {
     <ViewPage title={tr("Am I heard?")} lede={tr("Send an advert from your radio and watch who hears it, through which repeaters and how well.")}>
       <ol className="grid gap-8">
         {step(1, tr("Choose your node"), <>
-          <input ref={input} type="search" list="heard-nodes" aria-label={tr("Your node")} autoComplete="off"
-            placeholder={tr("Node name or first characters of its public key…")}
+          <input ref={input} type="search" list="heard-nodes" aria-label={tr("Your node")} autoComplete="off" aria-describedby="heard-hint" aria-invalid={missing}
+            placeholder={tr("Name or start of its key")}
+            // a node picked in the list writes its key: its name takes the place at once
+            onChange={(ev) => { if (live.some((n) => n.pk.slice(0, 16) === ev.target.value)) pickTyped(); }}
             onBlur={pickTyped} onKeyDown={(ev) => { if (ev.key === "Enter") pickTyped(); }}
             className="h-11 w-full max-w-xl rounded border border-ink/80 bg-surface px-3 text-base sm:text-sm" />
           <datalist id="heard-nodes">
             {live.map((n) => <option key={n.pk} value={n.pk.slice(0, 16)}>{n.name}</option>)}
           </datalist>
-          <p className="mt-2 text-xs text-ink-2">{tr("Your choice stays in this browser.")}</p>
+          <p id="heard-hint" aria-live="polite" className="mt-2 max-w-[70ch] text-sm">{!pk && <>{missing && <StatusMark status="uncertain" decorative />} {text()} </>}<span className="text-xs text-ink-2">{tr("Your choice stays in this browser.")}</span></p>
         </>)}
         {step(2, tr("Send an advert from its app"), <Button variant="solid" size="touch" onClick={justSent}>{tr("I just sent an advert")}</Button>)}
         {step(3, tr("See who hears it"), <>
@@ -183,7 +187,7 @@ export function Heard({ report = REPORT }: { report?: Report }) {
             {status.kind === "offline" ? (
               <>{tr("This check needs the live site, which follows receptions as they arrive. This copy of the dashboard has none.")}{" "}
                 <a className="underline" href={LIVE}>{tr("Open it on the live site")}</a></>
-            ) : text()}
+            ) : pk && text()}
           </p>
           {shown.length > 0 ? (
             <div className="mt-4"><DataTable label={tr("Receptions of your adverts")} columns={columns} data={shown} rowKey={(p) => `${p.feed}:${p.id}`} sort="ts" /></div>

@@ -17,7 +17,7 @@ const Line = ({ status, children }: { status: string; children: React.ReactNode 
 );
 
 /** `codes`: the hour the map replays (AtlasHandle.at); the key then shows the states of that hour. */
-export function AtlasLegend({ report, state, ripples, codes = null }: { report: Report; state: State; ripples: boolean; codes?: Record<string, string> | null }) {
+export function AtlasLegend({ report, state, ripples, raised = false, codes = null }: { report: Report; state: State; ripples: boolean; raised?: boolean; codes?: Record<string, string> | null }) {
   const seen = new Set<string>();
   for (const n of report.nodes) {
     const status = codes ? LETTER[codes[n.pk]?.toUpperCase()] : stateOf(n as Repeater).status;
@@ -25,7 +25,7 @@ export function AtlasLegend({ report, state, ripples, codes = null }: { report: 
   }
   const statuses = STATUSES.filter((s) => seen.has(s));
   const coverage = layerOn("cov", state) && (report as { coverage?: { ok?: boolean } }).coverage?.ok;
-  const links = layerOn("links", state), fragile = layerOn("fragile", state);
+  const links = layerOn("links", state), fragile = layerOn("fragile", state), ringed = state.view === "incidents" && state.params.tab === "stuck";
   const note = "grid grid-cols-[30px_minmax(0,1fr)] items-center gap-2 py-0.5 leading-tight text-ink-2";
   const short: [string[], string][] = [[["up"], tr("Up")], [["uncertain"], tr("Uncertain")], [["likely-down", "down"], tr("Down")]];
   if (!statuses.length) return null;
@@ -45,13 +45,15 @@ export function AtlasLegend({ report, state, ripples, codes = null }: { report: 
   return (
     <>
       {!codes && <p className="sr-only">{tallyText(tally(report.nodes as Repeater[]))}</p>}
-      <ul aria-hidden data-atlas-cover className="absolute inset-x-0 bottom-0 z-[2] flex h-11 items-center justify-between gap-3 border-t border-[var(--rule-2)] bg-page px-4 text-xs lg:hidden">
+      <ul aria-hidden data-atlas-cover className="absolute inset-x-0 bottom-0 z-[2] flex h-11 items-center justify-between gap-3 border-t border-[var(--rule-2)] bg-page px-4 text-xs max-[359px]:gap-1.5 max-[359px]:px-2 lg:hidden">
         {short.filter(([states]) => states.some((s) => seen.has(s))).map(([states, label]) => (
-          <li key={label} className="flex min-w-0 items-center gap-1.5">
+          <li key={label} className="flex items-center gap-1.5">
             {states.filter((s) => seen.has(s)).map((s) => <StatusMark key={s} status={s} size={13} decorative />)}
-            <span className="truncate text-ink-2">{label}</span>
+            <span className="leading-tight text-ink-2">{label}</span>
           </li>
         ))}
+        {(fragile || ringed) && <li className="flex items-center gap-1.5"><i className="atlas-key-cut shrink-0" /><span className="leading-tight text-ink-2">{ringed ? tr("In the list") : tr("Cuts off others")}</span></li>}
+        {coverage && <li className="flex items-center gap-1.5"><span className="atlas-key-coverage w-7"><i /><i /><i /></span><span className="whitespace-nowrap text-ink-2">80/50/{pct(0.2)}</span></li>}
       </ul>
       <div role="group" aria-label={tr("Map key")} data-atlas-cover
         className="absolute right-3 bottom-[calc(var(--atlas-foot,0px)+max(2rem,var(--bubble,0px)+1rem))] z-[2] max-w-[17rem] rounded border border-[var(--rule-2)] bg-[var(--paper)] px-3 py-2 text-xs max-lg:hidden">
@@ -62,10 +64,12 @@ export function AtlasLegend({ report, state, ripples, codes = null }: { report: 
             <li><span className="flex min-h-5 items-center">{tr("Down")}</span>
               <ul className="ml-1 border-l border-[var(--rule-2)] pl-2">{seen.has("down") && <Line status="down">{tr("Certain")}</Line>}{seen.has("likely-down") && <Line status="likely-down">{tr("Likely")}</Line>}</ul></li>
           )}
+          {ringed && <li className="flex min-h-5 items-center gap-2"><i className="atlas-key-cut" />{tr("Repeater in the list")}</li>}
         </ul>
-        {(ripples || coverage || links || fragile) && (
+        {(ripples || coverage || links || fragile || raised) && (
           <ul className={cn("mt-2 border-t border-[var(--rule)] pt-2", state.view !== "map" && "max-[90rem]:hidden")}>
             {ripples && <li className={note}><i className="atlas-key-ripple" /><span>{tr("Ripples: relays in the last hour, faster when busier")}</span></li>}
+            {raised && !codes && <li className={note}><i className="atlas-key-column" /><span>{tr("Column: relays in the last 24 hours, taller when busier")}</span></li>}
             {coverage && (
               <li className={note}>
                 <span className="atlas-key-coverage" aria-hidden="true"><i /><i /><i /></span>

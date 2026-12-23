@@ -15,7 +15,7 @@ L'original lit les résumés de l'analyseur ON8AR (CoreScope) et en tire un scor
 - la qualité radio réelle des liaisons ;
 - la structure du maillage.
 
-Le résultat est un tableau de bord HTML autonome (un seul fichier, compatible GitHub Pages) accompagné de `report.json`.
+Le résultat est un tableau de bord HTML statique (une page par langue et ses scripts dans `vendor/`, compatible GitHub Pages) accompagné de `report.json`.
 
 L'audit chiffré de l'original se trouve dans [`docs/audit-brumeshhealth.md`](docs/audit-brumeshhealth.md).
 
@@ -81,7 +81,7 @@ meshinsight/
   feedback.py     tableau public « Idées et bugs » (serve --feedback-db, /idees, /ideeen, /ideas)
   api.py · mcp.py API JSON /api/v1 (OpenAPI 3.1, flux SSE /live), serveur MCP en lecture seule (stdio et HTTP)
   compute/        calcul communautaire : file, baux et vérification des tuiles, workers bénévoles ou de confiance, /admin
-  render.py       page HTML autonome (CSS + JS + JSON intégrés)
+  render.py       page HTML (CSS et données intégrés) et ses scripts dans vendor/
   web/            app/index.html (page React compilée depuis frontend/, versionnée), fr.json et nl.json
                   (traductions, vérifiées par tests/test_i18n.py), vendor/ (MapLibre, PMTiles, polices), pages secondaires
 frontend/         sources du tableau de bord : React 19, TypeScript, Tailwind 4, Vite (routeur #vue?k=v et #node=<clé>,
@@ -141,7 +141,7 @@ Statuts : up, uncertain, likely-down, down, idle (vu seulement par ses annonces)
 
 **Historique des pannes** (`history.py`). Une panne garde son heure de déclaration (`start`) ; `last` donne le dernier signe de vie qui la précède. La disponibilité d'un répéteur mesurable compte la panne depuis ce dernier signe, dans la limite de `detect_h`, et seulement si le collecteur a reçu des paquets à chaque heure de l'intervalle. Une panne ne se termine que si le répéteur a vraiment été entendu. Les changements de règle sont datés (`uptime.breaks`) : les chiffres d'avant et d'après ne se comparent pas.
 
-**Chance d'être entendu dans les 24 h** (`forecast.py`, champ `p_heard_24h`). P(vivant) ne se vérifie pas ; cette probabilité-ci, si, dès le lendemain. Une régression logistique sur sept grandeurs connues au moment du calcul est réajustée chaque jour sur 14 jours d'exécutions ; une prévision par jour est figée, puis notée (`validation.heard_24h`), à côté de P(vivant) lu comme la même prévision. Elle reste vide tant que 2 000 cas n'ont pas été observés avec les règles en cours. Elle ne décide d'aucun statut et n'entre dans aucun score : un répéteur sain peut rester un jour sans être entendu.
+**Chance d'être entendu dans les 24 h** (`forecast.py`, champ `p_heard_24h`). P(vivant) ne se vérifie pas ; cette probabilité-ci, si, dès le lendemain. Une régression logistique sur huit grandeurs connues au moment du calcul est réajustée chaque jour sur 14 jours d'exécutions ; une prévision par jour est figée, puis notée (`validation.heard_24h`), à côté de P(vivant) lu comme la même prévision. Elle reste vide tant que 2 000 cas n'ont pas été observés avec les règles en cours. Elle ne décide d'aucun statut et n'entre dans aucun score : un répéteur sain peut rester un jour sans être entendu.
 
 ### 3 bis. Horloges des répéteurs
 
@@ -606,8 +606,8 @@ Les nouvelles sections de `report.json` sont aussi disponibles sous `/api/v1/` :
 | Section | Contenu et limites |
 |---|---|
 | `validation` | Scores prospectifs, campagnes, postures, distances et fiabilité ; aucune trace individuelle publique |
-| `delivery` | PDR directionnel et intervalle de Wilson par lien, part attendue par le modèle (`predicted`) ; les paires muettes que le modèle n’attendait pas sont seulement comptées (`never_decoded`) ; agrégats par émetteur sur toutes les paires ; nombre de récepteurs comme redondance observée |
-| `link_margins` | SNR moins le seuil du SF configuré : médiane et décile bas par lien, réceptions réussies uniquement |
+| `delivery` | PDR directionnel et intervalle de Wilson par lien, part attendue par le modèle (`predicted`, corrigée par ce que font les liens déjà comptés) ; les paires muettes que le modèle n’attendait pas sont seulement comptées (`never_decoded`) ; agrégats par émetteur sur toutes les paires ; nombre de récepteurs comme redondance observée |
+| `link_margins` | SNR moins le seuil de décodage ajusté par le modèle radio (à défaut, celui du SF configuré) : médiane et décile bas par lien, réceptions réussies uniquement |
 | `airtime_accounting` | Coût cumulé des floods observés (tous relais inférés), part des relais, coûts par type de paquet, duty par répéteur et bande configurée |
 | `evidence_layers` | Collections déclaré / mesuré / prédit avec champ `source` obligatoire ; référence à la grille `coverage.grid` |
 
@@ -666,7 +666,7 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | Leaflet 1.9.4 | `meshinsight/web/vendor/` | © Vladimir Agafonkin, CloudMade, licence BSD-2-Clause |
 | MapLibre GL JS 5.24.2 | `meshinsight/web/vendor/maplibre-*` | © contributeurs MapLibre, licence BSD-3-Clause (`maplibre-LICENSE.txt`) |
 | PMTiles 4.5.0 | `meshinsight/web/vendor/pmtiles-4.5.0.js` | © Protomaps, licence BSD-3-Clause (`pmtiles-LICENSE.txt`) |
-| Atlas (three.js, Motion) | `meshinsight/web/vendor/atlas.js` | © auteurs de three.js et Motion B.V., licence MIT (`atlas-LICENSE.txt`) |
+| Sol de la carte en 3D | `meshinsight/web/vendor/belgium-ground-1.bin` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen ; SPW, Relief de la Wallonie 2021-2022 ; Copernicus EU-DEM v1.1 |
 | Polices Archivo, B612 Mono | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |

@@ -3,7 +3,7 @@ import { RouteProvider } from "@/app/route";
 import { indexReport, type Report } from "@/lib/report";
 import { bareReport, expertReport } from "@/test/fixtures";
 import { Traffic } from "./Traffic";
-import { heatCell } from "./WhenWhere";
+import { heatCell, WhenWhere } from "./WhenWhere";
 
 function show(report: Report) {
   indexReport(report);
@@ -30,6 +30,15 @@ test("a cell of the matrix never takes silence, or too little traffic, for a fau
   expect(heatCell(30, 100, 0.4, false).step).toBe(0);
   // an ordinary hour is the page itself; under and over it do not look alike
   expect([70, 95, 120, 150, 300].map((v) => heatCell(v, 100, 1, false).step)).toEqual([-1, 0, 0, 1, 2]);
+});
+
+test("a province nobody listens to is not observed, never a province with little traffic", () => {
+  const report = expertReport(), t = report.traffic as { hours: number[] }, all = (v: number | null) => t.hours.map(() => v);
+  const heat = { quiet: { relays: all(0), usual: all(0), seen: all(1), few: true }, deaf: { relays: all(0), usual: all(0), seen: all(0), few: true } };
+  const few = { ratio: null, reason: "few" };
+  render(<RouteProvider><WhenWhere report={{ ...report, traffic: { ...t, heat, areas: { quiet: few, deaf: few } } } as unknown as Report} /></RouteProvider>);
+  expect(screen.getByRole("rowheader", { name: /quiet/ })).toHaveTextContent("too little traffic");
+  expect(screen.getByRole("rowheader", { name: /deaf/ })).toHaveTextContent("Not observed");
 });
 
 test("a report without traffic says so instead of drawing empty charts", () => {

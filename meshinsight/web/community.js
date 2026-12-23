@@ -9,7 +9,9 @@ const states = {
   running: "En cours", validated: "Validées", failed: "Échouées", quarantined: "En quarantaine",
   submitted: "À vérifier", local: "Calculées par le site",
 };
-const categories = {"coverage-histogram-v1": "Contrôle de la couverture", "coverage-tile-v1": "Carte de couverture nationale"};
+const categories = {"coverage-histogram-v1": "Contrôle de la couverture", "coverage-tile-v1": "Carte de couverture nationale",
+  "learned-fit-v1": "Entraînement du modèle radio", "plan-sites-v1": "Recherche d’emplacements", "street-recon-v1": "Reconstruction des scans de rue"};
+const order = ["validated", "local", "submitted", "running", "queued", "quarantined", "failed"];
 const rules = {
   compute: "Chaque machine figure au classement, sous son alias aléatoire ou le pseudo choisi. Les points suivent le travail, comme sur Folding@home : une tuile de la carte de couverture validée rapporte un point par centaine de cellules calculées, une tuile de contrôle un point. Une tuile n’est validée qu’après le recalcul secret d’une partie de ses cellules par le site ; une reprise ou un envoi répété ne rapporte rien de plus.",
   wardrive: "Chaque wardriver figure au classement, sous un alias qui ne révèle ni sa radio ni sa clé : avec une clé partagée, il est identifié par la radio qui envoie les relevés ; avec une clé individuelle, par sa clé. Une découverte directe valide compte avec ou sans réponse. Chaque maille belge d’environ 1 km vaut, une fois par période, 3 points si elle n’a pas été documentée dans les 90 jours précédents, 2 si elle l’a été un seul jour, puis 1. Un score apparaît à partir de trois mailles. Les relevés d’origine restent privés.",
@@ -48,9 +50,16 @@ function table(headers, rows, empty) {
     heading.append(column);
   }
   const body = element.createTBody();
+  let group;
   for (const row of rows) {
     const line = body.insertRow();
     row.forEach((value, i) => {
+      if (headers[i] === "Catégorie") {       // said once for all its rows
+        if (group?.textContent === value) { group.rowSpan++; return; }
+        group = line.insertCell();
+        group.textContent = value;
+        return;
+      }
       const cell = line.insertCell(), number = typeof value === "number";
       cell.textContent = number ? value.toLocaleString(LOCALE) : value;
       if (number) cell.className = headers[i] === "#" ? "is-rank" : "is-number";
@@ -72,11 +81,12 @@ async function refreshWorkers() {
     panel.append(label, amount);
     return panel;
   }));
-  document.querySelector("#worker-list").replaceChildren(table(["Alias", "État"],
+  document.querySelector("#worker-list").replaceChildren(table(["Pseudo", "État"],
     data.workers.map(w => [w.alias, T(states[w.state])]), "Aucune machine pour l’instant."));
   document.querySelector("#tasks").replaceChildren(table(["Catégorie", "État", "Tâches"],
-    data.tasks.map(job => [T(categories[job.category] ?? job.category),
-      T(states[job.status]), job.count]), "Aucune tâche à afficher."));
+    data.tasks.map(job => ({...job, name: T(categories[job.category] ?? job.category)}))
+      .sort((a, b) => a.name.localeCompare(b.name) || order.indexOf(a.status) - order.indexOf(b.status))
+      .map(job => [job.name, T(states[job.status]), job.count]), "Aucune tâche à afficher."));
   document.querySelector("#workers").hidden = false;      // once there is something to say
   say(T("États arrêtés à {time}.").replace("{time}", new Date(data.updated_at * 1000).toLocaleTimeString(LOCALE, {
     hour: "2-digit", minute: "2-digit",

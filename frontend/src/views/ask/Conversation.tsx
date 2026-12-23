@@ -1,6 +1,6 @@
 // The conversation with Merle, the same in the bubble's panel and in the Ask view: the questions stand as titles over
 // their answers, then the field, the chip that says what is sent with a question, and the way to a person.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { UserRound, X } from "lucide-react";
 import { HAS_SUPPORT, REPORT, useReport } from "@/lib/page";
 import { locale, tr } from "@/lib/i18n";
@@ -22,7 +22,7 @@ import { Prose, byRef, plain } from "./Prose";
 const doing = (tool?: string) => ({
   area_state: tr("Reading the scores"), incidents: tr("Reading the outages"), find_relays: tr("Looking for the repeaters"),
   relay: tr("Reading a repeater’s record"), weak_points: tr("Looking for weak points"), traffic: tr("Reading the traffic"),
-  hour: tr("Going back to that hour"), between_areas: tr("Looking at what the provinces hear"), reach: tr("Computing the coverage there"), compare: tr("Comparing with earlier"), search_docs: tr("Searching the documentation"),
+  hour: tr("Going back to that hour"), between_areas: tr("Looking at what the provinces hear"), reach: tr("Computing the coverage there"), compare: tr("Comparing with earlier"), search_site: tr("Searching the whole site"),
   offer_human: tr("Preparing a message for a person"),
   wait: tr("Someone is asking the same thing: waiting for that answer"),
 } as Record<string, string>)[tool || ""] || tr("Thinking");
@@ -45,19 +45,19 @@ export const spoken = (t?: Turn) => !t ? "" : running(t) ? doing(t.tools.at(-1))
 
 // what to ask first here and now; `here` needs what is on screen, the others stay without it and share one kept answer
 type Suggestion = { text: string; here?: boolean };
-function suggestions(view: ViewId, context: Context | null): Suggestion[] {
+function suggestions(view: ViewId, context: Context | null, expert: boolean): Suggestion[] {
   const down = REPORT.summary?.problems?.some((p) => p.severity === "critical" && p.nodes?.some((pk) => /down/.test(statusAt(pk) || "")));
   const outages = { text: tr("Which important repeaters are down?") }, changed = { text: tr("What changed since yesterday?") },
-    site = { text: tr("Where would a new repeater help most?") }, score = { text: tr("Why is the score not higher?") }, radio = { text: tr("Which radio settings do I need to join?") };
+    site = { text: tr("Where would a new repeater help most?") }, stuck = { text: tr("Where does the network get stuck?") }, score = { text: tr("Why is the score not higher?") }, radio = { text: tr("Which radio settings do I need to join?") };
   const now = down ? outages : { text: tr("Is the network working well right now?") };
   const join = [radio, { text: tr("Nobody hears my node: what can I check?") }], cover = [{ text: tr("How is the coverage computed?") }, site];
   const own: Partial<Record<ViewId, Suggestion[]>> = {
-    incidents: [{ text: tr("What happened last night?") }, outages, { text: tr("Where does the network get stuck?") }],
+    incidents: [{ text: tr("What happened last night?") }, outages, stuck],
     regions: context?.area ? [{ text: tr("How is this area doing?"), here: true }, { text: tr("Do its messages reach the other provinces?"), here: true }, site] : [site], map: cover, planner: cover,
     join, heard: [...join].reverse(), observers: [{ text: tr("How do I become an observer?") }], wardrive: [{ text: tr("How do I take part in wardriving?") }],
   };
   const all = [...(context?.relay ? [{ text: tr("How is this repeater doing?"), here: true }, { text: tr("Who depends on this repeater?"), here: true }] : own[view] || []),
-    now, changed, score, site, radio];
+    now, changed, expert ? score : stuck, site, radio];
   return all.filter((s, i) => all.findIndex((o) => o.text === s.text) === i);
 }
 
@@ -65,7 +65,7 @@ function suggestions(view: ViewId, context: Context | null): Suggestion[] {
 // public repository, which holds the README and the changelog
 const PARTS = (): Record<string, string> => ({ reach: tr("Can I connect here?"), fragile: tr("Weak points"), stuck: tr("Where it gets stuck"), between: tr("Between provinces"), replay: tr("Replay that hour") });
 const sourceLabel = (s: Source) => PARTS()[s.label] ?? (VIEW_IDS.includes(s.label as ViewId) ? VIEWS[s.label as ViewId].label() : s.label);
-const LINK = /^(#[\w=?&-]+|(privacy|api)(\.nl|\.en)?\.html(#[\w-]+)?|https:\/\/github\.com\/0xmagicduck\/bemeshlink\.app\/[^\s?]+)$/;
+const LINK = /^(#[\w=?&-]+|(privacy|api|flash)(\.nl|\.en)?\.html(#[\w-]+)?|\/(noeud|mijn-node|node|idees|ideeen|ideas)|https:\/\/github\.com\/0xmagicduck\/bemeshlink\.app\/[^\s?]+)$/;
 
 /** What the answer lets one do next. The server names an action and a repeater; the words and the addresses are the page's. */
 function Actions({ items, answer }: { items: Action[]; answer: string }) {
@@ -110,7 +110,7 @@ function Handoff({ turn }: { turn: Turn }) {
   );
 }
 
-function Answer({ turn, last, panel, focus }: { turn: Turn; last: boolean; panel: boolean; focus(): void }) {
+function Answer({ turn, last, panel, focus, next }: { turn: Turn; last: boolean; panel: boolean; focus(): void; next(n: number, className: string): ReactNode }) {
   const [said, setSaid] = useState<string | null>(null);
   const busy = running(turn), over = turn.state === "error" || turn.state === "stopped";
   const time = turn.generated ? new Date(turn.generated * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : "";
@@ -161,6 +161,7 @@ function Answer({ turn, last, panel, focus }: { turn: Turn; last: boolean; panel
             </div>
           </div>
         )}
+        {turn.state === "done" && last && !turn.handoff && next(2, "border-t border-grid")}
       </div>
     </li>
   );
@@ -168,7 +169,7 @@ function Answer({ turn, last, panel, focus }: { turn: Turn; last: boolean; panel
 
 export function Conversation({ panel }: { panel: boolean }) {
   useReport();      // the suggestions follow the state of the network
-  const { view } = useRoute();
+  const { view, mode } = useRoute();
   const turns = useTurns(), draft = useDraft(), context = useContextNow(), pinned = !!usePanel().pinned;
   const field = useRef<HTMLTextAreaElement>(null), list = useRef<HTMLDivElement>(null);
   const last = turns.at(-1), busy = running(last), started = turns.length > 0;
@@ -182,21 +183,25 @@ export function Conversation({ panel }: { panel: boolean }) {
   const focus = () => field.current?.focus({ preventScroll: true });
   const submit = (text: string, about = context) => { if (busy || !text.trim()) return; setDraft(""); send(text, about); focus(); };
 
+  // to begin with, then what one may ask next: never a question already asked
+  const offer = (n: number, className: string) => (
+    <ul aria-label={tr("For example")} className={className}>
+      {suggestions(view, context, mode === "expert").filter((s) => !turns.some((t) => t.question === s.text)).slice(0, n).map((s) => (
+        <li key={s.text} className="border-b border-grid">
+          <button type="button" onClick={() => submit(s.text, s.here ? context : null)} className={cn("min-h-11 w-full rounded py-2.5 text-left hover:bg-surface-2/60", panel ? "text-sm" : "text-base")}>{s.text}</button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <>
       <div ref={list} tabIndex={panel ? 0 : undefined} role={panel ? "group" : undefined} aria-label={panel ? tr("Conversation") : undefined}
         className={panel ? "relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 outline-offset-[-3px] [container-type:size]" : undefined}>
-        {started ? <ol>{turns.map((t, i) => <Answer key={i} turn={t} last={i === turns.length - 1} panel={panel} focus={focus} />)}</ol> : (
+        {started ? <ol>{turns.map((t, i) => <Answer key={i} turn={t} last={i === turns.length - 1} panel={panel} focus={focus} next={offer} />)}</ol> : (
           <>
             {panel && <p className="mb-5 flex items-start gap-3"><MerleMark size={40} />
               <span className="min-w-0 self-center text-base leading-snug">{tr`Hello, I am ${assistant()}, the AI that keeps an eye on the network. What would you like to know?`}</span></p>}
-            <ul aria-label={tr("For example")} className={panel ? "border-t border-ink" : "-mt-6"}>
-              {suggestions(view, context).slice(0, panel ? 3 : 5).map((s) => (
-                <li key={s.text} className="border-b border-grid">
-                  <button type="button" onClick={() => submit(s.text, s.here ? context : null)} className={cn("min-h-11 w-full rounded py-2.5 text-left hover:bg-surface-2/60", panel ? "text-sm" : "text-base")}>{s.text}</button>
-                </li>
-              ))}
-            </ul>
+            {offer(panel ? 3 : 5, panel ? "border-t border-ink" : "-mt-6")}
           </>
         )}
       </div>

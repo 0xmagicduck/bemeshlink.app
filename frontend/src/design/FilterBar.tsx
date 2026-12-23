@@ -32,7 +32,7 @@ export function Chips({ label, children }: { label: string; children: ReactNode 
 export function FilterChip({ on, onToggle, mark, count, children }: { on: boolean; onToggle(): void; mark?: ReactNode; count?: number; children: ReactNode }) {
   return (
     <button type="button" aria-pressed={on} onClick={onToggle}
-      className="inline-flex min-h-8 items-center gap-1.5 rounded border border-axis bg-surface px-2.5 text-sm hover:bg-surface-2 max-sm:min-h-10 aria-pressed:border-ink aria-pressed:bg-surface-2 aria-pressed:font-semibold">
+      className="inline-flex min-h-8 items-center gap-1.5 rounded border border-axis bg-surface px-2.5 text-sm hover:bg-surface-2 max-sm:min-h-11 aria-pressed:border-ink aria-pressed:bg-surface-2 aria-pressed:font-semibold">
       {mark}
       <span>{children}</span>
       {count !== undefined && <data value={count} className="text-xs font-normal text-ink-2 tabular-nums">{fmt(count, 0)}</data>}

@@ -39,6 +39,7 @@ P_UNKNOWN = 0.03            # prior that a hop is a node absent from our directo
 P_NOLOC = 1 / 40.0          # neutral link density (per km) when a location is missing
 P_SAME = math.exp(-25.0)    # a node never repeats its own transmission
 EDGE_GAMMA = 0.6            # weight of the learned-link prior (pass 2)
+SURE_GAMMA = 0.4            # added for the sightings whose two ends had a single candidate: they prove the link
 TINY = 1e-300
 # distance bins (km) of the learned prior; a value per bin, interpolated in log distance
 DIST_EDGES = (0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 14.0, 20.0, 28.0, 40.0, 56.0, 80.0, 112.0, 160.0, 400.0)
@@ -170,7 +171,7 @@ class TreeResult:
 
 class Resolver:
     def __init__(self, nodes: dict[str, NodeInfo], prior: LinkPrior | None = None, p_unk: float = P_UNKNOWN,
-                 role_w: dict | None = None, memory: dict | None = None):
+                 role_w: dict | None = None, memory: dict | None = None, sure: dict | None = None):
         self.nodes = nodes
         self.prior = prior or LinkPrior.legacy()
         self.p_unk = p_unk
@@ -185,18 +186,22 @@ class Resolver:
                 self.idx[s].setdefault(pk[:2 * s], []).append(pk)
         self.W = self.W or 1.0
         self.edges: dict[tuple[str, str], float] = {}
+        self.sure: dict[tuple[str, str], float] = {}
         self._mcache: dict = {}
         self._acache: dict = {}
         self._pair: dict = {}
         if memory:
-            self.set_edge_prior(memory)
+            self.set_edge_prior(memory, sure)
 
     def candidates(self, h: str) -> list[str]:
         return self.idx.get(len(h) // 2, {}).get(h.lower(), [])
 
-    def set_edge_prior(self, edges: dict[tuple[str, str], float]):
-        """Link memory: counts of confident links, symmetric. Factor (1 + min(c, 200))^0.6."""
+    def set_edge_prior(self, edges: dict[tuple[str, str], float], sure: dict[tuple[str, str], float] | None = None):
+        """Link memory: counts of confident links, symmetric, and the part of them read off hops
+        with a single candidate. Factor (1 + min(c, 200))^0.6 (1 + min(sure, 200))^0.4: a link
+        inferred between ambiguous hops may only repeat the bias of the distances."""
         self.edges = edges
+        self.sure = sure or {}
         self._mcache = {}
         self._acache = {}
         self._pair = {}
@@ -229,6 +234,7 @@ class Resolver:
                 c = self.edges.get((u, v), 0.0) + self.edges.get((v, u), 0.0)
                 if c > 0:
                     p *= (1.0 + min(c, 200.0)) ** EDGE_GAMMA
+                    p *= (1.0 + min(self.sure.get((u, v), 0.0) + self.sure.get((v, u), 0.0), 200.0)) ** SURE_GAMMA
             self._pair[key] = p
         return p
 

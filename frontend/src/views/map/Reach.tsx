@@ -10,7 +10,7 @@ import { cities } from "@/lib/engines/atlas.js";
 import { useRoute } from "@/app/route";
 import { Button } from "@/design/ui/button";
 import { cn } from "@/design/cn";
-import { HAS_SUPPORT, useSections } from "@/lib/page";
+import { HAS_SUPPORT, usePart, useSections } from "@/lib/page";
 import { SectionsNote } from "@/design/SectionsNote";
 import { Note } from "@/design/States";
 import { useAtlas } from "./Atlas";
@@ -46,25 +46,26 @@ function inOutline(rings: [number, number][][], lat: number, lon: number) {
   return odd;
 }
 
+// `place`: the index of a town in cities(), "me" for the position, "" for a point of the map
 // the last point checked, kept while the page lives: coming back to the map shows it again
-let last: { point: [number, number]; device: string } | null = null;
+let last: { point: [number, number]; device: string; place: string } | null = null;
 
 export function ReachCard({ report, focus }: { report: Report; focus: boolean }) {
   const { openNode } = useRoute();
   const atlas = useAtlas();
-  const sections = useSections();   // the terrain, the model and the buildings follow the app in the page
-  const model = useMemo(() => reachContext((report as { planner?: unknown }).planner, (report as { coverage?: unknown }).coverage) as Model | null, [report, sections]);
+  const inPage = useSections(), beside = usePart("reach"), sections = inPage === "ready" ? beside : inPage;   // the model follows the app in the page, the terrain and the buildings are a file
+  const model = useMemo(() => sections === "ready" ? reachContext((report as { planner?: unknown }).planner, (report as { coverage?: unknown }).coverage) as Model | null : null, [report, sections]);
   const [device, setDevice] = useState(last?.device || "street");
-  const [shown, setShown] = useState<{ point: [number, number]; r: Result } | null>(null);
+  const [shown, setShown] = useState<{ point: [number, number]; r: Result; place: string } | null>(null);
   const [said, setMessage] = useState("");
   const message = said || (model ? "" : tr("The radio model is not available in this snapshot, so this check is off."));
   const locate = useRef<HTMLButtonElement>(null);
 
-  function check(lat: number, lon: number, dev = device) {
+  function check(lat: number, lon: number, dev = device, place = "") {
     if (!model) return;
     const r = reachAt(model, lat, lon, dev) as Result;
-    last = { point: [lat, lon], device: dev };
-    setShown({ point: [lat, lon], r });
+    last = { point: [lat, lon], device: dev, place };
+    setShown({ point: [lat, lon], r, place });
     const where = new Map(model.nodes.map((n) => [n.pk, n]));
     atlas?.atlas()?.reach({ point: [lat, lon], p: r.p, label: verdict(r.p),
       best: r.best.filter((b) => where.has(b.pk)).map((b) => ({ p: b.p, lat: where.get(b.pk)!.lat, lon: where.get(b.pk)!.lon })) });
@@ -76,7 +77,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
   useEffect(() => {
     if (!atlas || !model) return;
     atlas.onPoint.current = (lat, lon) => checkRef.current(lat, lon);
-    if (last) checkRef.current(...last.point, last.device);
+    if (last) checkRef.current(...last.point, last.device, last.place);
     return () => { atlas.onPoint.current = null; atlas.atlas()?.reach(null); };
   }, [atlas, model]);
 
@@ -94,11 +95,11 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
     navigator.geolocation.getCurrentPosition((pos) => {
       const { latitude: lat, longitude: lon } = pos.coords;
       atlas?.atlas()?.center(lat, lon, 12.5);
-      check(lat, lon);
+      check(lat, lon, device, "me");
     }, () => setMessage(tr("Your position is not available (permission refused or no signal). Tap the map instead.")),
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
-  const pick = (dev: string) => { setDevice(dev); if (shown) check(...shown.point, dev); };
+  const pick = (dev: string) => { setDevice(dev); if (shown) check(...shown.point, dev, shown.place); };
 
   const region = report.meta.region as { outline?: [number, number][][]; radius_km?: number };
   const r = shown?.r;
@@ -106,7 +107,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
   // the province of the point, when one more repeater there would join the mesh (planner.py)
   const site = shown && (report as { planner?: { provinces?: { area: string }[] } }).planner?.provinces?.find((p) => {
     const o = (report.areas?.[p.area] as { outline?: [number, number][][] } | undefined)?.outline; return o && inOutline(o, ...shown.point); })?.area;
-  const go = (i: string) => { const c = cities()[Number(i)]; if (!i || !c) return; setMessage(""); atlas?.atlas()?.center(c.lat, c.lon, 11); check(c.lat, c.lon); };
+  const go = (i: string) => { const c = cities()[Number(i)]; if (!i || !c) return; setMessage(""); atlas?.atlas()?.center(c.lat, c.lon, 11); check(c.lat, c.lon, device, i); };
   return (
     <section aria-labelledby="reach-title">
       <h2 id="reach-title" className="type-title text-lg">{tr("Can I connect here?")}</h2>
@@ -117,7 +118,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
         <Button ref={locate} variant="solid" size="touch" disabled={!model} onClick={useMyPosition}>{tr("Use my position")}</Button>
         <label className="grid gap-1 text-xs font-semibold text-ink-2">
           {tr("Or a town")}
-          <select value="" disabled={!model} onChange={(e) => go(e.target.value)} className="h-11 rounded border border-ink/80 bg-surface px-2 text-sm font-normal text-ink">
+          <select value={shown && shown.place !== "me" ? shown.place : ""} disabled={!model} onChange={(e) => go(e.target.value)} className="h-11 rounded border border-ink/80 bg-surface px-2 text-sm font-normal text-ink">
             <option value="">{tr("Choose…")}</option>
             {cities().map((c, i) => <option key={c.name} value={i}>{c.name}</option>)}
           </select>
@@ -133,8 +134,9 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
         </label>
       </div>
       <div aria-live="polite" className="mt-4">
-        {!r ? (sections === "ready" ? <p className="text-sm text-ink-2">{message}</p> : <SectionsNote />) : (
+        {!r ? (sections === "ready" ? <p className="text-sm text-ink-2">{message}</p> : <SectionsNote part="reach" />) : (
           <div className="grid gap-3 text-sm">
+            <h3 className="-mb-2 font-semibold">{cities()[Number(shown.place || NaN)]?.name ?? (shown.place ? tr("At your position") : tr("At the point chosen"))}</h3>
             <div className="flex items-center gap-3">
               <span className="type-title text-2xl leading-none tabular-nums">{pct(r.p)}</span>
               <div className="grid">

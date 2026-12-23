@@ -220,10 +220,10 @@ def temporal(report: dict, samples: list[dict], state: dict | None, now: float, 
 def delivery(links: list[dict], model: dict | None = None) -> dict:
     """Packets decoded over packets that could have been, per link and per emitter. Every link counts in
     the emitters; ``links`` keeps those that delivered something and the silent ones that should
-    have (``predicted``, the share typical for this distance and these nodes, at least
+    have (``predicted``, the share usual for this distance and these nodes, radio.usual_share, at least
     SILENT_MIN_P), the most packets missing first. ``never_decoded`` counts the others."""
     out, emitters, dropped = [], defaultdict(list), 0
-    predict = (lambda L: RM.expected_share(model, L)) if model and model.get('ok') else lambda L: None
+    predict = RM.usual_share(model, links) if model and model.get('ok') else lambda L: None
     for link in links:
         n, k = link.get('att'), link.get('succ')
         if not n or k is None or not 0 <= k <= n:
@@ -259,13 +259,16 @@ def enrich(analyzer, report: dict) -> None:
     """Add public evidence sections without changing existing scores or report readers."""
     links = analyzer.radio.get('links', [])
     report['delivery'] = delivery(links, analyzer.radio.get('model'))
+    model = analyzer.radio.get('model') or {}
+    # the threshold the received packets show, as on the radio page: the datasheet's puts links that decode below zero
+    threshold = model['c'] if model.get('ok') else analyzer.floor
     margin_links = []
     for (tx, rx), samples in analyzer.links.samples.items():
-        margins = [s - analyzer.floor for s in samples]
+        margins = [s - threshold for s in samples]
         margin_links.append({'source': 'measured', 'tx': tx, 'rx': rx, 'n': len(margins),
                              'median_db': _q(margins, .5), 'p10_db': _q(margins, .1)})
-    report['link_margins'] = {'source': 'measured', 'threshold_db': analyzer.floor,
-                              'method': 'received-snr-minus-configured-sf-floor',
+    report['link_margins'] = {'source': 'measured', 'threshold_db': threshold,
+                              'method': 'received-snr-minus-' + ('fitted-decode-threshold' if model.get('ok') else 'configured-sf-floor'),
                               'links': sorted(margin_links, key=lambda l: l['p10_db'])}   # the weakest first: the page shows the head
     band = analyzer.band
     subband = 'unknown'

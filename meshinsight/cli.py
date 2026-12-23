@@ -17,7 +17,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import enabled_sources, load_config
 from .geo import haversine_km
-from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render, render_404, render_api,
+from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
                      render_flash, render_privacy)
 from .store import Store
 
@@ -217,11 +217,10 @@ def cmd_analyze(args, cfg):
                 (stage / name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             else:
                 shutil.copyfile(WEB / name, stage / name)
-        (stage / "vendor").mkdir()
-        (out / "vendor").mkdir(exist_ok=True)
         for name in (*MAP_ASSETS.values(), ESPTOOL):
             shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
+        publish_vendor(stage, out)
+        for name in (*pwa, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
                      "index.nl.html", "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]

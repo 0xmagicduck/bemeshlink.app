@@ -8,7 +8,6 @@ vi.mock("@/lib/engines/atlas", async (real) => ({
   webglAvailable: vi.fn(() => false),
   createAtlas: vi.fn(),
 }));
-vi.mock("@/lib/engines/relief", () => ({ createRelief: vi.fn() }));
 
 import { createAtlas, webglAvailable } from "@/lib/engines/atlas";
 import { AtlasStage, useAtlas } from "./Atlas";
@@ -18,7 +17,7 @@ import type { Report } from "@/lib/report";
 
 const fakeEngine = () => ({
   ready: Promise.resolve(), show: vi.fn(), hide: vi.fn(), setPaused: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn(), fit: vi.fn(),
-  destroy: vi.fn(), setTheme: vi.fn(), project: vi.fn(() => null),
+  destroy: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), project: vi.fn(() => null),
 });
 
 beforeEach(() => {
@@ -34,6 +33,7 @@ test("without WebGL the map says so and the engine never starts", () => {
 });
 
 test("the pause control freezes the ripples and is remembered", async () => {
+  localStorage.setItem("mi-stage", "plan");
   const engine = fakeEngine();
   vi.mocked(webglAvailable).mockReturnValue(true);
   let near = (_: boolean) => {};
@@ -89,4 +89,19 @@ test("a view can call the engine as it mounts, after the engine has turned to it
   function View() { const atlas = useAtlas(); useEffect(() => { atlas?.atlas()?.highlight(["a"]); }, []); return null; }
   render(<RouteProvider><AtlasStage><View /></AtlasStage></RouteProvider>);
   expect(calls).toEqual(["show", "highlight"]);
+});
+
+test("the map is raised or laid flat on demand, and stays as chosen", async () => {
+  localStorage.setItem("mi-stage", "plan");
+  const engine = fakeEngine();
+  vi.mocked(webglAvailable).mockReturnValue(true);
+  vi.mocked(createAtlas).mockReturnValue(engine as never);
+  render(<RouteProvider><AtlasStage /></RouteProvider>);
+  expect(engine.setDepth).toHaveBeenLastCalledWith(false);
+  expect(screen.queryByRole("button", { name: "Turn the map" })).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "3D" }));
+  expect(engine.setDepth).toHaveBeenLastCalledWith(true);
+  expect(localStorage.getItem("mi-stage")).toBe("relief");
+  await userEvent.click(screen.getByRole("button", { name: "Turn the map" }));
+  expect(engine.turn).toHaveBeenCalled();
 });

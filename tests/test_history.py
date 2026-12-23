@@ -193,6 +193,17 @@ class TestEvidence(unittest.TestCase):
         self.assertEqual((i["start"], i["last"]), (self.start + 50 * 3600, self.start + 40 * 3600))
         self.assertAlmostEqual(out["report"]["a"]["up7"], 1 - 20 / 96, places=2)
         self.assertAlmostEqual(out["uptime"]["mttr_h"], 20.0, places=1)
+        self.assertEqual((out["uptime"]["mttr_median_h"], out["uptime"]["open"]), (20.0, 0))
+
+    def test_the_median_repair_counts_the_outages_still_open(self):
+        self.assertEqual(H.median_repair([(2, True), (4, True), (9, True)]), 4)
+        self.assertEqual(H.median_repair([(2, True), (4, True), (9, True), (50, False), (60, False)]), 9)      # not 4
+        self.assertEqual(H.median_repair([(1, False), (2, True), (5, True)]), 2)       # one younger than any repair says little
+        self.assertIsNone(H.median_repair([(2, True), (50, False), (60, False)]))
+        self.assertIsNone(H.median_repair([]))
+        self.heard((0, 40))
+        up = self.build(["up"] * 200 + ["down"] * 184, detect={"a": 12.0})["uptime"]
+        self.assertEqual((up["incidents_7d"], up["open"], up["mttr_h"], up["mttr_median_h"]), (1, 1, None, None))
 
     def test_no_backdating_over_hours_nobody_listened(self):
         self.heard((0, 40), (60, 96))
