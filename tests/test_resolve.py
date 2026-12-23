@@ -182,6 +182,16 @@ class TestStates(unittest.TestCase):
         self.assertEqual(sure.hops[1][0], o)
         self.assertGreater(sure.hops[1][1], 0.6)
 
+    def test_a_link_read_off_unique_hashes_weighs_more_than_an_inferred_one(self):
+        a, near, far = "aa" + "0" * 62, "bb" + "1" * 62, "bb" + "2" * 62
+        nodes = {a: node(a, 0, 0), near: node(near, 6, 0), far: node(far, 0, 6)}
+        ka, kb = (a, near), (a, far)
+        r = Resolver(nodes, memory={ka: 20.0, kb: 20.0}, sure={kb: 20.0}).solve([-1, 0], ["aa", "bb"])
+        p = dict(r.top[1])
+        self.assertAlmostEqual(p[far] / p[near], 21.0 ** 0.4, places=3)
+        plain = dict(Resolver(nodes, memory={ka: 20.0, kb: 20.0}).solve([-1, 0], ["aa", "bb"]).top[1])
+        self.assertAlmostEqual(plain[near], plain[far], places=6)      # no proof on either side: nothing changes
+
     def test_receiver_never_heard_itself(self):
         o = "bb" + "1" * 62
         R = Resolver({o: node(o, 1, 1)})
@@ -252,7 +262,7 @@ class TestValidation(unittest.TestCase):
             jobs[h] = ("chain", list(range(-1, len(chain) - 1)), [pk[:4] for pk in chain], {len(chain) - 1: [(end[0] + 0.01, end[1])]},
                        None, None, None, {})
         prior = LinkPrior.learn([0, 0, 0, 2, 9, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0], [1, 2, 3, 6, 12, 20, 30, 40, 60, 80, 100, 120, 150, 160, 170, 180], [1] * 16)
-        v = an._validate(jobs, prior, 0.02, {}, {})
+        v = an._validate(jobs, prior, 0.02, {}, {}, {})
         self.assertTrue(v["ok"])
         self.assertEqual(v["ambiguous_share"], 1.0)
         self.assertGreater(v["accuracy_map"], 0.9)

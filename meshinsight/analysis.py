@@ -700,17 +700,17 @@ class Analyzer:
         counts = self._count_links(Resolver(self.nodes, prior, p_unk, role_w), jobs, fresh)
         newest = max((self.packets[h]["first_seen"] or 0.0 for h in fresh), default=cursor)
         self.persist_out_links = {"counts": {k: tuple(v) for k, v in counts.items()}, "cursor": max(cursor, newest)}
-        combined = defaultdict(float)
-        for k, (w, _u) in memory.items():
-            combined[k] += w
-        for k, (w, _u) in counts.items():
-            combined[k] += w
+        combined, sure = defaultdict(float), defaultdict(float)
+        for part in (memory, counts):
+            for k, (w, u) in part.items():
+                combined[k] += w
+                sure[k] += u
         self.memory_stats = {"pairs": len(combined), "weight": round(sum(combined.values()), 1), "cold_start": cold,
                              "fresh_packets": len(fresh), "new_links": len(counts), "half_life_d": MEMORY_HALF_LIFE_S / 86400}
         # final pass: learned prior + link memory, every packet
         self.link_memory = dict(combined)
         self.link_seen = {**self._aliased(self.store.link_last_seen(), max), **dict.fromkeys(counts, self.now)}
-        self.resolver = Resolver(self.nodes, prior, p_unk, role_w, memory=self.link_memory)
+        self.resolver = Resolver(self.nodes, prior, p_unk, role_w, memory=self.link_memory, sure=sure)
         results = ordered_map(solve_job, self.resolver, jobs.values(), workers=self.cfg.get("workers"))
         for (h, job), r in zip(jobs.items(), results):
             kind, parents, hexes, anchors, root, ex, index, heard = job
@@ -723,7 +723,7 @@ class Analyzer:
                 p["res_chain"] = r.hops if r else []
                 p["pair_chain"] = r.pairs if r else []
                 p["map_chain"] = list(zip(r.map, r.map_p)) if r else []
-        self.validation = self._validate(jobs, prior, p_unk, role_w, combined)
+        self.validation = self._validate(jobs, prior, p_unk, role_w, combined, sure)
         # quality: per observed hop (each observation's path)
         hop_total = hop_unique = hop_conf = 0
         conf_sum = 0.0
@@ -755,7 +755,7 @@ class Analyzer:
             "transmissions_by_hash_size": {str(k): tot_by_size[k] for k in sorted(tot_by_size)},
         }
 
-    def _validate(self, jobs, prior, p_unk, role_w, memory):
+    def _validate(self, jobs, prior, p_unk, role_w, memory, sure):
         """Built-in check on hops whose answer is known: packets whose every hop is a 2-3 byte
         hash with a single candidate are truncated to 1 byte, where at least one hop becomes
         ambiguous, and resolved again with their own contribution taken out of the link memory.
@@ -780,7 +780,7 @@ class Analyzer:
                         break
         if not picked:
             return {"ok": False, "reason": "no packet with 2-3 byte hops all known in this window"}
-        mem = dict(memory)
+        mem, sure = dict(memory), dict(sure)
         for h, truth in picked:
             kind, parents, hexes, anchors, root, ex, index, heard = jobs[h]
             age = max(0.0, self.now - (self.packets[h]["first_seen"] or self.now))
@@ -789,9 +789,10 @@ class Analyzer:
                 u = truth[par] if par >= 0 else (ex if kind == "tree" else None)
                 if u and u != truth[i]:
                     key = (u, truth[i]) if u < truth[i] else (truth[i], u)
-                    if key in mem:
-                        mem[key] = max(0.0, mem[key] - k)
-        current = Resolver(self.nodes, prior, p_unk, role_w, memory=mem)
+                    for part in (mem, sure):
+                        if key in part:
+                            part[key] = max(0.0, part[key] - k)
+        current = Resolver(self.nodes, prior, p_unk, role_w, memory=mem, sure=sure)
         legacy = Resolver(self.nodes)
         bins = [[0, 0.0, 0] for _ in range(10)]
         n = ok_map = ok_marg = ok_legacy = amb = 0
