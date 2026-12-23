@@ -1,6 +1,7 @@
 // packets.json (about 200 KB, written beside the report) is fetched once, the first time the search
 // meets a packet hash or a repeater sheet lists its packets (old web/js/69-packets.js helpers).
 import { locale, tr } from "./i18n";
+import { lazyFile } from "./lazy";
 
 /** packets.json: nodes as [pk, name, lat, lon]; each packet's transmissions as [parent, hash, node, confidence %]. */
 export interface Packets {
@@ -8,15 +9,15 @@ export interface Packets {
   packets: { h: string; t: number; type: string; o: number | null; tx: [number, string, number | null, number][] }[];
 }
 
-let pending: Promise<Packets | null> | null = null;
 let arrived: Packets | null = null;
+const list = lazyFile<Packets>("packets.json", (P) => { arrived = P; });
 
-export const loadPackets = () => (pending ||= fetch("packets.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-  .then((P: Packets | null) => (arrived = P)));
+/** The packet list; null when this report has none, FAILED when it could not be fetched (the next call tries again). */
+export const loadPackets = list.load;
 /** The packet list once it arrived, without fetching it. */
 export const packetsLoaded = () => arrived;
 /** Forget the list (a newer report came in, or a test starts over). */
-export const resetPackets = () => { pending = null; arrived = null; };
+export const resetPackets = () => { list.reset(); arrived = null; };
 
 const PACKET_TYPE = (): Record<string, string> => ({
   ADVERT: tr("Advert"), GRP_TXT: tr("Channel message"), GRP_DATA: tr("Channel data"), TXT_MSG: tr("Direct message"),

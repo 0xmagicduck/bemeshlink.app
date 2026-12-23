@@ -1,0 +1,23 @@
+/* My node, on top of page.css: the choice, the key, then the proof as steps that follow the request. */
+.nd-label { display: block; margin-top: 22px; }
+.nd-key { margin-top: 6px; font: 400 .9rem/1.4 var(--key) !important; }
+.nd-actions { margin: 0; padding: 0; border: 0; }
+.nd-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.nd-actions label { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 12px; border: 1px solid var(--grid); font-weight: 400; cursor: pointer; }
+.nd-actions label + label { margin-top: -1px; }
+.nd-actions legend + label { border-radius: var(--radius) var(--radius) 0 0; }
+.nd-actions label:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.nd-actions label:hover { background: var(--page); }
+.nd-actions label:has(:checked) { position: relative; border-color: var(--ink); background: var(--page); }
+.nd-actions span { color: var(--ink-2); }
+.nd-actions b { display: block; color: var(--ink); }
+#nd-error { margin-top: 14px; }
+.nd-now { margin-top: 14px; font-size: 1.1rem; }
+.pg-steps .nd-code { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 10px 0; }
+.nd-code code { padding: 8px 14px; border-radius: var(--radius); background: var(--sun); color: var(--on-sun);
+  font: 700 clamp(1.3rem, 5vw, 1.8rem)/1.2 var(--key); letter-spacing: .04em; user-select: all; }
+.pg-card .nd-care { margin-top: 26px; font-weight: 400; }
+#nd-until:empty { display: none; }
+#nd-proof:not([data-open]) .nd-open { display: none; }
+.pg-steps > li:not([data-step="now"], [data-step="done"]) > :not(b) { color: var(--ink-2); }
+.nd-foot { margin-top: 20px; }

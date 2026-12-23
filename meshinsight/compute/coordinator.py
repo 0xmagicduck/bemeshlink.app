@@ -16,11 +16,11 @@ from .grid import CATEGORY, KERNEL, TILE_CELLS, blob_key, canonical, decode_valu
 
 TOLERANCE = 0.005            # GPU (FP32 terrain profiles) against CPU (FP64): < 2e-3 in tests
 SPOT_CELLS = 24
-LOCAL_CELLS = {"gpu": 120_000, "cpu": 6_000}
+LOCAL_CELLS = {"gpu": 120_000, "cpu": 60_000}
 # The site's own rate (cells/s; the CPU one per thread): the home RTX 2070 SUPER does the national
 # map in 321 s. Sharing costs the analysis ~25 % (queue round trips, a slower engine inside the
 # analysis), so below MIN_SHARE of this rate the community cannot win and the site works alone.
-LOCAL_RATE = {"gpu": 3600.0, "cpu": 30.0}
+LOCAL_RATE = {"gpu": 3600.0, "cpu": 400.0}
 MIN_SHARE = 0.3
 
 
@@ -46,6 +46,7 @@ class Distributor:
         self.ids, self.stats = [], None
         try:
             if self.store.volunteers(KERNEL) < self.min_workers:
+                self.stats = {"skipped": True, "reason": "no-workers"}
                 return None
             if self.min_share > 0:
                 local = self.local_rate(backend)
@@ -53,11 +54,12 @@ class Distributor:
                 if community < self.min_share * local:
                     log(f"carte calculée par le site seul : communauté {community:.0f} cellules/s, "
                         f"moins de {100 * self.min_share:.0f} % des {local:.0f} du site")
-                    self.stats = {"skipped": True, "capacity": round(community, 1), "local_rate": local}
+                    self.stats = {"skipped": True, "reason": "capacity", "capacity": round(community, 1), "local_rate": local}
                     return None
             return self.run(reach, radius_km, step_km, device, quad, terrain, max_samples, backend, cells)
         except Exception as exc:            # the map never depends on the community
             log(f"carte calculée localement : {type(exc).__name__}: {exc}")
+            self.stats = {"skipped": True, "reason": "error"}
             if self.ids:
                 try:                        # volunteers must not work for a map nobody will assemble
                     self.store.close_tiles(self.ids)

@@ -5,6 +5,7 @@ import struct
 import unittest
 from pathlib import Path
 
+from tests import nokey  # noqa: F401
 from meshinsight import decoder, ed25519, graph, signal
 from meshinsight.geo import lora_airtime_ms
 from meshinsight.resolve import NodeInfo, Resolver

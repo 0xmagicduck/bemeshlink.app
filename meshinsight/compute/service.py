@@ -11,6 +11,7 @@ import re
 from urllib.parse import urlsplit
 
 from .. import database
+from ..render import theme_css
 from ..s3 import S3, S3Error
 from . import grid, tasks
 from .store import (CREDENTIAL, JOB_ID, PRIVATE_CATEGORIES, QueueError, Store, private_kernel,
@@ -30,11 +31,22 @@ ADMIN_ASSETS = {
     ADMIN: ("compute-admin.html", "text/html"),
     ADMIN + "/app.js": ("compute-admin.js", "text/javascript"),
     ADMIN + "/style.css": ("compute-admin.css", "text/css"),
-    ADMIN + "/geologica.woff2": ("vendor/geologica.woff2", "font/woff2"),
+    ADMIN + "/support.js": ("support-admin.js", "text/javascript"),
+    ADMIN + "/theme.css": ("theme.css", "text/css"),
+    ADMIN + "/theme.js": ("theme.js", "text/javascript"),
+    ADMIN + "/archivo.woff2": ("vendor/archivo.woff2", "font/woff2"),
 }
 WORKER_OPERATIONS = {"claim", "heartbeat", "result", "fail", "enroll"}
 # `curl -fsSL https://bemeshlink.app/worker-install | sh` installs and enrolls a worker.
 INSTALL = "/worker-install"
+
+
+SECRET = re.compile(r"[A-Za-z0-9_-]{43,128}")
+
+
+def admin_configured():
+    """Whether this server has a control room its owner can open."""
+    return environ.get("BEMESH_COMPUTE_ENABLED") == "1" and bool(SECRET.fullmatch(environ.get("BEMESH_COMPUTE_ADMIN_SECRET", "")))
 
 
 def store_from_env():
@@ -61,7 +73,7 @@ def from_environment():
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]+\.[a-z]{2,}", host):
         raise ValueError("Configurez un hôte HTTPS dédié aux workers")
     secret = environ.get("BEMESH_COMPUTE_ADMIN_SECRET", "")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", secret):
+    if not SECRET.fullmatch(secret):
         raise ValueError("Configurez un secret propriétaire aléatoire (32 octets minimum)")
     return Service(store_from_env(), spaces_from_env(), host, secret)
 
@@ -136,22 +148,41 @@ class Service:
             if path == ADMIN + "/site":
                 handler._respond(200, handler.site_status(), head, headers=HEADERS)
                 return
+            if path == ADMIN + "/privacy":
+                handler._respond(200, handler.privacy_admin() or {}, head, headers=HEADERS)
+                return
+            if path == ADMIN + "/support" or path.startswith(ADMIN + "/support/"):
+                self.support(handler, path, head=head)
+                return
             if path == ADMIN + "/state":
                 handler._respond(200, self.store.dashboard(), head, headers=HEADERS)
                 return
             if path in ADMIN_ASSETS:
                 file, content_type = ADMIN_ASSETS[path]
                 charset = "" if content_type.startswith("font/") else "; charset=utf-8"
-                handler._send(200, (WEB / file).read_bytes(), content_type + charset, head, headers=HEADERS)
+                content = theme_css(font=False).encode() if file == "theme.css" else (WEB / file).read_bytes()     # its face is a file here
+                handler._send(200, content, content_type + charset, head, headers=HEADERS)
                 return
         # No invitations: workers enroll themselves (POST /api/compute/v1/enroll); the owner
         # keeps the kill switches (community flag, pauses) and per-worker suspend/revoke.
-        if handler.command == "POST" and path == ADMIN + "/control":
+        if handler.command == "POST" and path in (ADMIN + "/control", ADMIN + "/privacy", ADMIN + "/support"):
             # Reject browser cross-origin writes, including simple HTML form submissions.
             origin = handler.headers.get("Origin")
             if handler.headers.get("X-BeMesh-Admin") != "1" or (origin and origin != "https://" + handler.headers["Host"]):
                 raise QueueError(403, "Origine de l’action refusée")
+            if path == ADMIN + "/support":
+                self.support(handler, path, self.body(handler, 65536))
+                return
             body = self.body(handler)
+            if path == ADMIN + "/privacy":
+                try:
+                    result = handler.privacy_admin(body)
+                except ValueError as exc:
+                    raise QueueError(400, "Donnez une clé publique complète et une action connue") from exc
+                if result is None:
+                    raise QueueError(404, "Aucune base de paquets sur ce serveur")
+                handler._respond(200, result, headers=HEADERS)
+                return
             action, target = body.get("action"), body.get("target")
             if not isinstance(action, str) or not isinstance(target, str) or len(target) > 64:
                 raise QueueError(400, "Paramètres d’action invalides")
@@ -159,6 +190,18 @@ class Service:
             handler._respond(200, {"ok": True}, headers=HEADERS)
             return
         raise QueueError(404, "Route inconnue")
+
+    @staticmethod
+    def support(handler, path, body=None, head=False):
+        """The inbox of support.py; its refusals have a code the page explains."""
+        from ..api import APIError
+        thread = path.removeprefix(ADMIN + "/support").strip("/")
+        if thread and not (thread.isascii() and thread.isdecimal() and len(thread) <= 12):
+            raise QueueError(404, "Route inconnue")
+        try:
+            handler._respond(200, handler.support_admin(int(thread) if thread else None, body), head, headers=HEADERS)
+        except APIError as exc:
+            handler._respond(exc.status, {"error": str(exc), "code": getattr(exc, "code", None)}, head, headers=HEADERS)
 
     def worker(self, handler, path):
         operation = path.removeprefix(WORKER + "/")

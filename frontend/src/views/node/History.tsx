@@ -1,36 +1,45 @@
-// A repeater's availability record: history.json (history.py, about 50 KB) is fetched once, the first
-// time a sheet opens. Days, hours of the last week, outages and when they happen (old 70-node.js).
-import { useEffect, useState } from "react";
-import { fmt, pct } from "@/lib/format";
+// A repeater's availability record, from history.json (history.py), fetched once, the first time a sheet
+// opens: the last seven days hour by hour, then the days, the outages and when they happen.
+import { useCallback, useEffect, useState } from "react";
+import { duration } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
 import { statusOf } from "@/lib/status";
+import { avail, isOut, type Repeater } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { cn } from "@/design/cn";
+import { Loading, Note } from "@/design/States";
+import { StatusMark } from "@/design/StatusMark";
+import { LoadFailed } from "@/design/LoadFailed";
+import { TimeStrip, type StripHour } from "@/design/TimeStrip";
+import { FAILED, lazyFile, type Failed } from "@/lib/lazy";
 
-type Incident = { start: number; end: number | null; worst: string };
-type Record = { days: (number | null)[]; hours: string; heatmap: string; incidents: Incident[] };
-export type HistoryFile = { generated: number; since: number; day0: string; tz: string; nodes: { [pk: string]: Record } };
+/** `last`: the last sign of life before it, when known; `start`: when it was declared, later. */
+type Outage = { start: number; last?: number | null; end: number | null; worst: string };
+export type NodeRecord = { days: (number | null)[]; hours: string; heatmap: string; incidents: Outage[]; measurable?: boolean };
+export type HistoryFile = { generated: number; since: number; day0: string; tz: string; breaks?: number[]; nodes: { [pk: string]: NodeRecord } };
 
-let pending: Promise<HistoryFile | null> | null = null;
-const loadHistory = () => (pending ||= fetch("history.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+export const record = lazyFile<HistoryFile>("history.json");
 /** Forget the record (a newer report came in, or a test starts over). */
-export const resetHistory = () => { pending = null; };
+export const resetHistory = record.reset;
 
-const HOUR_STATUS: { [c: string]: string } = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
+export function useHistory() {
+  const [file, setFile] = useState<HistoryFile | null | undefined | Failed>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  useEffect(() => {
+    let live = true;
+    record.load().then((H) => live && setFile(H));
+    return () => { live = false; };
+  }, [attempt]);
+  return [file, retry] as const;
+}
+
+// the taller the better, so the strip reads without its colours
+const HOUR: { [c: string]: [status: string, value: number, tone: StripHour["tone"]] } = {
+  U: ["up", 1, "good"], Q: ["uncertain", 0.6, "warning"], L: ["likely-down", 0.3, "serious"], D: ["down", 0.12, "critical"], I: ["idle", 0.6, "data"],
+};
 const dayTone = (v: number | null) => (v === null || v === undefined ? "none" : v >= 0.99 ? "ok" : v >= 0.5 ? "part" : "bad");
 const TONE_BG = { ok: "bg-good", part: "bg-warning", bad: "bg-critical", none: "bg-[var(--ink-3)]" };
-
-function span(seconds: number) {
-  if (seconds < 3600) return tr`${fmt(seconds / 60, 0)} min`;
-  if (seconds < 2 * 86400) return tr`${fmt(seconds / 3600, 1)} h`;
-  return tr`${fmt(seconds / 86400, 1)} days`;
-}
-// parts of a time in the record's own time zone (Brussels), whatever the reader's
-function zoned(t: number, tz: string) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23", weekday: "short" })
-    .formatToParts(new Date(t * 1000)).map((x) => [x.type, x.value]));
-  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
-}
 const dayLabel = (iso: string, opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString(locale(), opts);
 
@@ -44,7 +53,7 @@ function Days({ days, day0 }: { days: (number | null)[]; day0: string }) {
     <>
       <ol aria-label={tr("Availability per day over 30 days")} className="grid h-11 grid-cols-[repeat(30,minmax(0,1fr))] items-end gap-0.5">
         {days.map((v, i) => {
-          const text = `${dayLabel(iso(i))}: ${v === null ? tr("no record") : pct(v, v > 0.99 && v < 1 ? 1 : 0)}`;
+          const text = `${dayLabel(iso(i))}: ${v === null ? tr("no record") : avail(v)}`;
           const tone = dayTone(v);
           return (
             <li key={i} title={text} className={cn(TONE_BG[tone], tone === "none" && "w-2/5 justify-self-center")}
@@ -62,110 +71,71 @@ function Days({ days, day0 }: { days: (number | null)[]; day0: string }) {
 }
 
 const ROW = "grid grid-cols-[4.2em_repeat(24,minmax(0,1fr))] items-center gap-px";
-const ROW_LABEL = "overflow-hidden whitespace-nowrap text-[10.5px] leading-tight text-ink-2 [font-family:var(--mono)]";
-// a tick every six hours, as the old grid drew it
+// a tick every six hours
 const cellClass = (h: number) => cn("h-[11px] bg-surface-2", h % 6 === 0 && h > 0 && "shadow-[-1px_0_0_var(--axis)]");
 
-function Hours({ hours, generated, tz }: { hours: string; generated: number; tz: string }) {
-  const last = Math.floor(generated / 3600), first = last - hours.length + 1;
-  const rows = new Map<string, string[]>();
-  for (let i = 0; i < hours.length; i++) {
-    const z = zoned((first + i) * 3600, tz);
-    if (!rows.has(z.day)) rows.set(z.day, Array(24).fill("."));
-    rows.get(z.day)![z.hour] = hours[i];
-  }
-  const counts: { [c: string]: number } = {};
-  for (const c of hours) counts[c] = (counts[c] || 0) + 1;
-  const summary = Object.entries(HOUR_STATUS).filter(([c]) => counts[c]).map(([c, s]) => `${statusOf(s).label}: ${counts[c]} h`).join(", ");
-  return (
-    <div role="img" aria-label={tr`Hour by hour over 7 days. ${summary || tr("no record")}`} className="grid gap-0.5">
-      {[...rows.entries()].slice(-7).map(([day, cells]) => (
-        <div key={day} className={ROW}>
-          <span className={ROW_LABEL}>{dayLabel(day, { weekday: "short", day: "numeric" })}</span>
-          {cells.map((c, h) => <i key={h} className={cellClass(h)} style={HOUR_STATUS[c] ? { background: `var(${statusOf(HOUR_STATUS[c]).color})` } : undefined} />)}
-        </div>
-      ))}
-      <div className={ROW}>{[0, 3, 6, 9, 12, 15, 18, 21].map((h) => <b key={h} className="row-start-1 text-[10px] font-normal text-ink-2 [font-family:var(--mono)]" style={{ gridColumn: h + 2 }}>{h}</b>)}</div>
-    </div>
-  );
-}
-
 function Heat({ heat }: { heat: string }) {
-  const monday = new Date("2026-01-05T12:00:00");
-  const name = (k: number) => { const d = new Date(monday); d.setDate(monday.getDate() + k); return d.toLocaleDateString(locale(), { weekday: "short" }); };
+  const name = (k: number) => new Date(2026, 0, 5 + k, 12).toLocaleDateString(locale(), { weekday: "short" });   // a Monday
   return (
     <div role="img" aria-label={tr("Share of time down by weekday and hour, last 28 days")} className="grid gap-0.5">
       {Array.from({ length: 7 }, (_, k) => (
         <div key={k} className={ROW}>
-          <span className={ROW_LABEL}>{name(k)}</span>
+          <span className="overflow-hidden whitespace-nowrap text-2xs leading-tight text-ink-2">{name(k)}</span>
           {[...heat.slice(k * 24, k * 24 + 24)].map((c, h) => c === "."
             ? <i key={h} className={cellClass(h)} />
             : <i key={h} className={cn(cellClass(h), "bg-critical")} style={{ opacity: (0.12 + 0.88 * Number(c) / 9).toFixed(2) }} />)}
         </div>
       ))}
-      <div className={ROW}>{[0, 6, 12, 18].map((h) => <b key={h} className="row-start-1 text-[10px] font-normal text-ink-2 [font-family:var(--mono)]" style={{ gridColumn: h + 2 }}>{h} h</b>)}</div>
+      <div className={ROW}>{[0, 6, 12, 18].map((h) => <b key={h} className="row-start-1 text-2xs font-normal text-ink-2" style={{ gridColumn: h + 2 }}>{h} h</b>)}</div>
     </div>
   );
 }
 
-// a repeater that drops at night and holds by day: often a solar node whose battery runs out
-function nightPattern(heat: string) {
-  const mean = (hours: number[]) => {
-    const v: number[] = [];
-    for (let d = 0; d < 7; d++) for (const h of hours) { const c = heat[d * 24 + h]; if (c !== ".") v.push(Number(c)); }
-    return v.length >= 7 ? v.reduce((a, b) => a + b, 0) / v.length : null;
-  };
-  const night = mean([0, 1, 2, 3, 4, 5]), day = mean([9, 10, 11, 12, 13, 14, 15, 16]);
-  return night !== null && day !== null && night >= 3 && day <= 1;
-}
+const H4 = "mt-5 mb-2 text-sm font-semibold";
 
-const H4 = "mt-4 mb-2 text-sm font-semibold";
-const NOTE = "mb-2 border-l-2 border-warning pl-3 text-sm";
-
-export function History({ pk }: { pk: string }) {
+export function History({ n, file, retry }: { n: Repeater; file: HistoryFile | null | undefined | Failed; retry(): void }) {
   const { mode } = useRoute();
-  const [file, setFile] = useState<HistoryFile | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    loadHistory().then((H) => live && setFile(H));
-    return () => { live = false; };
-  }, []);
-  if (file === undefined) return <p className="text-sm text-ink-2">{tr("Loading the availability record…")}</p>;
-  const h = file?.nodes?.[pk];
+  if (file === undefined) return <Loading rows={2}>{tr("Loading the availability record…")}</Loading>;
+  if (file === FAILED) return <LoadFailed retry={retry} />;
+  const h = file?.nodes?.[n.pk];
   if (!file || !h) return <p className="text-sm text-ink-2">{file ? tr("No availability record for this repeater yet.") : tr("The availability record is served with the dashboard over http(s).")}</p>;
-  const young = (file.generated - file.since) / 3600 < 30 * 24;
+  const last = Math.floor(file.generated / 3600);
+  const hours = [...h.hours].map((c, i): StripHour => {
+    const [status, value, tone] = HOUR[c] ?? [null, null, undefined];
+    return { ts: (last - h.hours.length + 1 + i) * 3600, value, tone, label: status ? statusOf(status).label : tr("not known") };
+  });
   const inc = h.incidents.slice().reverse();
-  const item = (i: Incident, k: number) => {
-    const len = (i.end ?? file.generated) - i.start, s = statusOf(i.worst);
+  const item = (i: Outage) => {
+    const began = i.last ?? i.start, len = duration((i.end ?? file.generated) - began), s = statusOf(i.worst);
     return (
-      <li key={k} className="flex flex-wrap items-baseline gap-x-2">
-        <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: `var(${s.color})` }} />
-        <b>{new Date(i.start * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</b>
-        <span className="text-ink-2">{i.end === null ? tr`ongoing for ${span(len)}` : tr`lasted ${span(len)}`} · {s.label}</span>
+      <li key={i.start} className="flex flex-wrap items-baseline gap-x-2">
+        <span className="self-center"><StatusMark status={i.worst} decorative /></span>
+        <b>{new Date(began * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</b>
+        <span className="text-ink-2">{i.end === null ? tr`silent for ${len}, not back yet` : tr`silent for ${len}`} · {s.label}</span>
       </li>
     );
   };
+  const young = (file.generated - file.since) / 86400 < 30;
   return (
     <div className="text-sm">
-      {young && <p className={NOTE}>{tr`The record started ${dayLabel(zoned(file.since, file.tz).day, { day: "numeric", month: "long" })} (${span(file.generated - file.since)} ago) and fills in over time.`}</p>}
-      {nightPattern(h.heatmap) && <p className={NOTE}>{tr("Outages mostly happen at night. If this repeater runs on solar power, its battery may not last until morning.")}</p>}
-      <h4 className={H4}>{tr("Day by day")}</h4>
-      <Days days={h.days} day0={file.day0} />
-      <h4 className={H4}>{tr("Hour by hour, last 7 days")}</h4>
-      <Hours hours={h.hours} generated={file.generated} tz={file.tz} />
-      <h4 className={H4}>{tr("Outages in 30 days")}</h4>
-      {!inc.length ? <p className="text-ink-2">{tr("No outage of 30 minutes or more in 30 days.")}</p> : (
+      <TimeStrip label={tr("Hour by hour, last 7 days")} hours={hours} breaks={(file.breaks || []).map((ts) => ({ ts, label: tr("new rules: before and after do not compare") }))}
+        rest={h.measurable === false ? tr("Heard too rarely to measure its outages: gaps are ordinary.") : tr("The taller the bar, the surer it was working. Point at an hour to read it.")} />
+      {/* heard too rarely: no silence on record proves nothing */}
+      {(inc.length > 0 || h.measurable !== false) && <h4 className={H4}>{tr("Silences of the last 30 days")}</h4>}
+      {!inc.length ? h.measurable !== false && <p className="text-ink-2">{isOut(n) ? tr("No outage of 30 minutes or more before this one in 30 days.") : tr("No outage of 30 minutes or more in 30 days.")}</p> : (
         <>
-          <ol className="grid gap-1">{inc.slice(0, 5).map(item)}</ol>
+          <ol className="grid gap-1.5">{inc.slice(0, 5).map(item)}</ol>
           {inc.length > 5 && (
-            <details className="mt-2"><summary className="cursor-pointer text-ink-2">{tr`${inc.length - 5} earlier outages`}</summary>
-              <ol className="mt-1 grid gap-1">{inc.slice(5).map(item)}</ol></details>
+            <details className="mt-2"><summary className="cursor-pointer text-ink-2 max-lg:py-2">{tr`Earlier: ${inc.length - 5}`}</summary>
+              <ol className="mt-1 grid gap-1.5">{inc.slice(5).map(item)}</ol></details>
           )}
         </>
       )}
       <details className="mt-4" open={mode === "expert"}>
-        <summary className="cursor-pointer font-semibold">{tr("When outages happen (weekday and hour)")}</summary>
-        <div className="mt-2"><Heat heat={h.heatmap} /></div>
+        <summary className="cursor-pointer font-semibold max-lg:py-2">{tr("Day by day, and when outages happen")}</summary>
+        {young && <Note tone="warning" className="my-3">{tr`The record started on ${new Date(file.since * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long" })} and fills in over time.`}</Note>}
+        <div className="mt-3"><Days days={h.days} day0={file.day0} /></div>
+        <div className="mt-5"><Heat heat={h.heatmap} /></div>
         <p className="mt-2 text-xs text-ink-2">{tr("Darker: down more often at that time over the last 28 days. Times in Brussels.")}</p>
       </details>
     </div>

@@ -63,10 +63,11 @@ function flashMd5(bytes) {
     let m;
     try {
       const response = await fetch(MANIFEST, { cache: "no-cache" });
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) throw response.status;
       m = await response.json();
     } catch (error) {
-      $("fl-release").textContent = T("No firmware is published yet.");
+      $("fl-release").textContent = error === 404 ? T("No firmware is published yet.")
+        : T("The version could not be read. Check your connection, then reload the page.");
       return;
     }
     const date = Date.parse(m.date);

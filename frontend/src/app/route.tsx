@@ -2,9 +2,10 @@
 // view). Old anchors (#overview, #repeaters, #signal, #method) keep working: links circulate.
 // Two modes share the URLs: Simple (default) shows plain-language panels, Expert every model; a view
 // that only exists in Expert switches to it, with a notice and a way back.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { HAS_ASK } from "@/lib/page";
 
-export const VIEW_IDS = ["overview", "regions", "map", "repeaters", "join", "heard", "help", "wardrive",
+export const VIEW_IDS = ["overview", "incidents", "regions", "map", "repeaters", "join", "heard", "ask", "help", "wardrive",
   "packets", "traffic", "observers", "radio", "validation", "planner", "quality"] as const;
 export type ViewId = (typeof VIEW_IDS)[number];
 export type Mode = "simple" | "expert";
@@ -13,19 +14,21 @@ export type Params = Record<string, string>;
 export const EXPERT_ONLY = new Set<ViewId>(["validation", "packets", "traffic", "radio", "planner", "observers", "quality"]);
 const ALIASES: Record<string, ViewId> = { signal: "radio", method: "help", home: "overview", relays: "repeaters" };
 // what a view stands on: "map" floats its instruments over the atlas, any other view is a sheet over it
-export const surfaceOf = (view: ViewId, mode: Mode) => (view === "overview" && mode === "simple") || view === "map" ? "map" : "sheet";
+export const surfaceOf = (view: ViewId, mode: Mode) => (view === "overview" && mode === "simple") || view === "map" || view === "incidents" ? "map" : "sheet";
 
 type Parsed = { view: ViewId; params: Params; anchor: string | null } | { node: string } | null;
 
-export function parseHash(hash: string, hasAreas = true): Parsed {
-  const bare = hash.replace(/^#/, "");
-  let raw = bare;
-  try { raw = decodeURIComponent(bare); } catch { /* a stray % in a shared link: read it as typed */ }
-  if (raw === "content") return null;   // skip link: stay where we are
-  if (raw.startsWith("node=")) return { node: raw.slice(5) };
-  const [path, query = ""] = raw.split("?");
+export function parseHash(hash: string, hasAreas = true, hasAsk = HAS_ASK): Parsed {
+  const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; /* a stray % in a shared link: read it as typed */ } };
+  let raw = hash.replace(/^#/, "");
+  if (/^node(=|%3D)/i.test(raw)) return { node: decoded(raw).slice(5) };
+  if (!raw.includes("?") && /%3F/i.test(raw)) raw = decoded(raw);   // a link encoded whole by what shared it
+  const [head, query = ""] = raw.split(/\?(.*)/s);
+  const path = decoded(head);   // the query stays as it is: URLSearchParams decodes it
+  // the skip link and a request's private link (views/merle/panel.ts) both leave the view where it is
+  if (path === "content" || /^support($|=)/i.test(path)) return null;
   const named = (ALIASES[path] || path) as ViewId;
-  const known = VIEW_IDS.includes(named) && (named !== "regions" || hasAreas);
+  const known = VIEW_IDS.includes(named) && (named !== "regions" || hasAreas) && (named !== "ask" || hasAsk);
   return { view: known ? named : "overview", params: Object.fromEntries(new URLSearchParams(query)), anchor: path === "method" || path === "signal" ? path : null };
 }
 
@@ -85,16 +88,28 @@ export function RouteProvider({ children, hasAreas = true }: { children: React.R
     }
   }, [state.view, mode, applyMode]);
 
+  const shown = useRef(state.view);
+  shown.current = state.view;
   useEffect(() => {
+    // a link of the page to another view starts at its top, as navigate() does; Back and Forward keep the browser's place
+    let clicked = false;
+    const click = (ev: MouseEvent) => {
+      if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || !(ev.target instanceof Element) || !ev.target.closest('a[href^="#"]')) return;
+      clicked = true;
+      setTimeout(() => { clicked = false; }, 100);
+    };
     const apply = () => {
       const parsed = parseHash(location.hash, hasAreas);
       if (!parsed) return;
-      if ("node" in parsed) setState((s) => ({ ...s, node: parsed.node }));
-      else setState({ ...parsed, node: null });
+      if ("node" in parsed) return setState((s) => ({ ...s, node: parsed.node }));
+      if (clicked && parsed.view !== shown.current && !parsed.anchor) scrollTo(0, 0);
+      clicked = false;
+      setState({ ...parsed, node: null });
     };
+    addEventListener("click", click, true);
     addEventListener("hashchange", apply);
     addEventListener("popstate", apply);
-    return () => { removeEventListener("hashchange", apply); removeEventListener("popstate", apply); };
+    return () => { removeEventListener("click", click, true); removeEventListener("hashchange", apply); removeEventListener("popstate", apply); };
   }, [hasAreas]);
 
   const value = useMemo<Route>(() => ({

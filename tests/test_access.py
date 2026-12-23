@@ -12,6 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from meshinsight.alerts import Push, active_alerts, alert_snapshot, failing_repeaters, watch_message
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
 from meshinsight.mcp import serve_stdio
@@ -84,7 +85,7 @@ class TestPublishedAccess(unittest.TestCase):
         replies = [json.loads(x) for x in output.getvalue().splitlines()]
         self.assertEqual([x["id"] for x in replies], [1, 2, 3, 4, 5, None])
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-11-25")
-        self.assertEqual(len(replies[1]["result"]["tools"]), 8)
+        self.assertEqual(len(replies[1]["result"]["tools"]), 9)
         self.assertEqual(replies[2]["result"]["structuredContent"]["data"]["items"][0]["pk"], "a1")
         self.assertEqual(json.loads(replies[3]["result"]["contents"][0]["text"])["data"]["value"], 44)
         self.assertTrue(replies[4]["result"]["isError"])
@@ -147,7 +148,7 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual((data["total"], data["items"][0]["pk"]), (1, "a1"))
         self.assertTrue(replies[3]["result"]["isError"])
         page = replies[4]["result"]["tools"]
-        self.assertEqual(len(page), 6)
+        self.assertEqual(len(page), 7)
         self.assertNotIn("nextCursor", replies[4]["result"])
         self.assertEqual(replies[5]["error"]["code"], -32602)
         self.assertEqual(replies[6]["error"]["code"], -32602)
@@ -258,7 +259,7 @@ class TestPublishedAccess(unittest.TestCase):
         value["meta"]["region"]["name"] = "Example __DATA__ <script>"
         for lang, overview, target, api_path in (
             ("fr", "Vue d’ensemble", "index.en.html", "api.html"),
-            ("nl", "Overzicht", "index.html", "api.en.html"),
+            ("nl", "Overzicht", "index.html", "api.nl.html"),
             ("en", "Overview", "index.nl.html", "api.en.html"),
         ):
             path = self.directory / f"{lang}.html"
@@ -313,7 +314,7 @@ class TestPublishedAccess(unittest.TestCase):
         for path, methods in published["paths"].items():
             self.assertIn(f'data-endpoint="{path}"', english)
             self.assertIn(f'data-endpoint="{PUBLIC_ORIGIN}{path}"', french)
-            self.assertIn("application/json", methods["get"]["responses"]["200"]["content"])
+            self.assertIn("application/atom+xml" if path.endswith(".atom") else "application/json", methods["get"]["responses"]["200"]["content"])
         self.assertIn(f'value="{PUBLIC_ORIGIN}{MCP_PATH}"', french)
         self.assertIn('href="openapi.json"', french)
         self.assertIn("Ajouter à Claude", french)
@@ -391,15 +392,71 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(alerts["area:be-wlx"]["fr"], "Santé en baisse · Luxembourg (province) : 41/100, habituellement 70.")
         self.assertNotIn("area:be-wna", alerts)
 
-    def test_key_repeater_alerts_from_one_percent(self):
-        def node(pk, importance, p_alive, gap_h):
-            return {"pk": pk, "name": pk, "region": True, "status": "up", "basis": "packets",
-                    "importance": importance, "p_alive": p_alive, "gap_h": gap_h}
+    NOW = time.time()      # Push.change reads the clock to tell a stale report
+
+    def outages(self, *extra):
+        """A report with key repeaters in every state an alert has to tell apart."""
+        now = self.NOW
+        def node(pk, status="down", importance=0.9, start=now - 3600, measurable=True):
+            return {"pk": pk, "name": pk, "region": True, "status": status, "basis": "packets", "importance": importance,
+                    "gap_h": 3.0, "measurable": measurable, "outage_start": start}
         value = report()
-        value["nodes"] = [node("key", 0.9, 0.985, 1.0), node("short", 0.9, 0.95, 0.1),
-                          node("calm", 0.9, 0.995, 2.0), node("minor", 0.2, 0.5, 3.0)]
-        ids = [a["id"] for a in alert_snapshot(value)["alerts"]]
-        self.assertIn("anomaly:key", ids)
+        value["meta"].update(generated=now, last_reception=now)
+        value["score"]["value"] = 80
+        value["nodes"] = [node("a1"), node("old", start=now - 3 * 86400), node("once", start=None),
+                          node("rare", measurable=False), node("quiet", status="up"), node("minor", importance=0.2),
+                          *(node(f"calm{i}", "up", 0.3, None) for i in range(20)), *(node(pk) for pk in extra)]
+        return value
+
+    def test_only_a_fresh_measured_outage_of_a_key_repeater_alerts_everyone(self):
+        alerts = alert_snapshot(self.outages())["alerts"]
+        self.assertEqual([a["id"] for a in alerts], ["down:a1"])
+        self.assertEqual((alerts[0]["pk"], alerts[0]["nl"]), ("a1", "a1 is uitgevallen (stil sinds 3,0 h)."))
+
+    def test_each_outage_is_told_once_whatever_the_others_do(self):
+        """The list of repeaters down used to be one alert whose id changed with it: any repeater
+        joining or leaving sent the whole list again."""
+        subscription, key = self.subscription(lang="en")
+        self.path.write_text(json.dumps(self.outages()), encoding="utf-8")
+        sent = []
+        push = Push(self.directory / "push.db", "https://mesh.example.org", key, lambda s, p: (sent.append(p), "sent")[1])
+        push.change(subscription, Snapshot(self.path))
+        now = self.NOW
+        push.publish(self.outages("b2"), now)
+        self.assertEqual([p["body"] for p in sent], ["b2 is down (silent for 3.0 h)."])   # a1 was down before
+        push.publish(self.outages(), now)
+        for status, start in (("uncertain", now - 3600), ("down", now - 3600), ("down", now - 2 * 86400), ("down", now - 60)):
+            value = self.outages("b2")
+            value["nodes"][-1].update(status=status, outage_start=start)
+            push.publish(value, now)
+        self.assertEqual(len(sent), 1)
+        value["nodes"][-1]["status"] = "up"
+        push.publish(value, now)
+        push.publish(self.outages("b2"), now)                                             # a new outage
+        self.assertEqual(len(sent), 2)
+
+    def test_many_outages_at_once_make_one_short_notice(self):
+        subscription, key = self.subscription(lang="fr", watch=["a5"])
+        sent = []
+        push = Push(self.directory / "push.db", "https://mesh.example.org", key, lambda s, p: (sent.append(p), "sent")[1])
+        push.change(subscription, self.snapshot)
+        push.publish(self.outages("a2", "a3", "a4", "a5"), self.NOW)
+        mesh = [p["body"] for p in sent if p["tag"] == "mesh"]
+        self.assertEqual(len(mesh), 1)
+        self.assertEqual(mesh[0].split("\n")[3:], ["et 1 de plus"])
+        self.assertEqual([p["node"] for p in sent if "node" in p], ["a5"])                # watched: its own notice only
+
+    def test_a_falling_state_and_a_quiet_province_alert(self):
+        value = self.outages()
+        value["score"].update(now={"value": 61.5}, alert={"baseline": 88.0, "threshold": 4.0})
+        value["traffic"] = {"areas": {"be-wlg": {"ratio": 0.2, "low": True}, "be-wna": {"ratio": 0.3, "low": True},
+                                      "be-bru": {"ratio": 0.3, "low": False}, "be-wlx": {"ratio": None, "low": False}}}
+        alerts = {a["id"]: a for a in alert_snapshot(value)["alerts"]}
+        self.assertEqual(alerts["score-now"]["en"], "The state of the mesh is dropping: 61.5/100, usually 88.")
+        # one id per province, so a second one going quiet does not tell the first again
+        self.assertEqual({i for i in alerts if i.startswith("flow:")}, {"flow:be-wlg", "flow:be-wna"})
+        self.assertEqual((alerts["flow:be-wlg"]["view"], alerts["flow:be-wlg"]["en"], alerts["flow:be-wlg"]["nl"]),
+                         ("regions", "Traffic in Liège is at 20% of its usual level.", "Verkeer op 20% van het gewone niveau · Luik."))
 
     def test_alert_transitions_and_expired_subscription(self):
         state = alert_snapshot(report())
@@ -483,8 +540,8 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(sent[1]["body"], "Moris is back up.")  # its recovery is still news
         value["nodes"][0].update(status="down", gap_h=2.5)
         push.publish(value, 1300)
-        self.assertEqual(len(sent), 4)
-        individual = sent[3]
+        self.assertEqual(len(sent), 3)                       # a watched repeater is not told twice
+        individual = sent[2]
         self.assertEqual((individual["title"], individual["view"], individual["node"], individual["lang"]),
                          ("Moris", "node", "a1", "en"))
         self.assertEqual(individual["body"], "Moris is down (silent for 2.5 h).")
@@ -496,7 +553,7 @@ class TestPublishedAccess(unittest.TestCase):
         value["nodes"][0]["status"] = "up"
         push.publish(value, 1500)
         push.publish(value, 1600)
-        watched = [p for p in sent[4:] if "node" in p]  # the grouped alert comes back on its own
+        watched = [p for p in sent[3:]]
         self.assertEqual([p["body"] for p in watched], ["Moris is back up."])
         self.assertEqual(watched[0]["tag"], individual["tag"])  # the recovery replaces the outage notice
 
@@ -505,7 +562,9 @@ class TestPublishedAccess(unittest.TestCase):
         value["nodes"][1].update(status="down", basis="packets", gap_h=3.0)
         self.path.write_text(json.dumps(value), encoding="utf-8")
         self.assertEqual(alert_snapshot(value)["repeaters"]["b2"], ["down", 3.0])
-        self.assertNotIn("b2", alert_snapshot(value)["alerts"][0]["id"])  # the grouped alert stays regional
+        self.assertNotIn("down:b2", [a["id"] for a in alert_snapshot(value)["alerts"]])  # mesh alerts stay regional
+        self.assertEqual(set(alert_snapshot(value)["names"]), {n["pk"] for n in value["nodes"] if n.get("status") in ("likely-down", "down")
+                                                                and n["pk"] in alert_snapshot(value)["repeaters"]})
         subscription, key = self.subscription(lang="fr", watch=["b2"])
         sent = []
         push = Push(self.directory / "push.db", "https://mesh.example.org", key,

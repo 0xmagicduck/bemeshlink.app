@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from meshinsight.belgium import DOMAIN, REGIONS, origin
+from meshinsight.config import load_config
 from meshinsight.directory import publish
 
 ROOT = Path("/srv/brumesh")
@@ -98,7 +99,7 @@ if __name__ == "__main__":
     if args.action == "setup":
         setup("http://" if args.plain_http else "")
     elif args.action == "directory":
-        publish(paths("be")[1])
+        publish(paths("be")[1], load_config(str(CONFIG / "config.json")))
     else:
         if unknown := set(args.codes) - set(INSTANCES):
             parser.error("Unknown regional instance: " + ", ".join(sorted(unknown)))

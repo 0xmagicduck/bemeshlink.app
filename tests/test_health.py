@@ -199,7 +199,7 @@ class TestBelgianInstance(unittest.TestCase):
         self.assertNotIn("outline", areas["be-vlg"])
         self.assertEqual(rep["score"]["method"], H.METHOD)
         liveness = next(p for p in rep["score"]["pillars"] if p["key"] == "liveness")
-        expected = an._liveness_pillar(an.liveness(), an._report_importance(an._topo))[0]
+        expected = an._liveness_pillar(an.liveness(), an._report_importance(an._topo, an.live))[0]
         self.assertAlmostEqual(liveness["value"], round(expected, 1))
 
     def test_score_history_keeps_area_scores_and_flags_a_sustained_drop(self):
@@ -214,6 +214,27 @@ class TestBelgianInstance(unittest.TestCase):
         self.assertEqual(rep["score"]["history"][-1]["areas"]["be-bru"], 40.0)
         self.assertEqual(rep["areas"]["be-bru"]["alert"]["baseline"], 80.0)
         self.assertIsNone(rep["areas"]["be-vbr"]["alert"])
+
+    def test_the_state_of_today_is_scored_beside_the_composite_and_alerts_when_it_drops(self):
+        st, an, rep = self.run_be()
+        score, by = rep["score"], {p["key"]: p for p in rep["score"]["pillars"]}
+        for name, keys in (("now", H.NOW), ("build", H.BUILD)):
+            values = [by[k]["value"] for k in keys if by.get(k, {}).get("value") is not None]
+            self.assertTrue(min(values) - 0.1 <= score[name]["value"] <= max(values) + 0.1, (name, values))
+        self.assertEqual(sorted(H.NOW + H.BUILD), sorted(by))
+        ts, fallen = rep["meta"]["generated"], {"value": 60.0, "ci_sampling": [58.0, 62.0]}
+        def runs(method):
+            st.conn.execute("DELETE FROM runs")
+            st.conn.executemany("INSERT INTO runs(ts, score, pillars_json, summary_json) VALUES (?,70,'[]',?)",
+                                [(ts - 2 * 86400 + i * 600, '{"now":92.0,"now_method":"%s"}' % method) for i in range(30)]
+                                + [(ts - 1800, '{"now":60.0,"now_method":"%s"}' % method)])
+        runs(H.NOW_METHOD)
+        self.assertEqual(an.score_alert(fallen, ts)["baseline"], 92.0)
+        self.assertIsNone(an.score_alert({"value": 91.0, "ci_sampling": [90.0, 92.0]}, ts))
+        runs("another")                                       # another meaning: no comparison
+        self.assertIsNone(an.score_alert(fallen, ts))
+        persist(st, an, rep)
+        self.assertEqual(rep["score"]["history"][-1]["now"], score["now"]["value"])
 
     def test_change_of_method_cannot_trigger_a_drop_or_a_delta(self):
         st, an, rep = self.run_be()

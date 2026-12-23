@@ -1,13 +1,12 @@
 // « What needs attention »: the summary's problems, critical first, each unfolding its advice and the
 // repeaters it names (a click opens the repeater's record).
-import { language, tr } from "@/lib/i18n";
-import { nameOf, nodeOf, type Problem } from "@/lib/report";
+import { local, tr } from "@/lib/i18n";
+import { nameOf, type Problem } from "@/lib/report";
+import { statusAt } from "@/lib/relays";
 import { useRoute } from "@/app/route";
 import { Accordion, AccordionItem } from "@/design/ui/accordion";
 import { StatusMark } from "@/design/StatusMark";
-import { cn } from "@/design/cn";
-
-const local = (p: Problem, key: string) => String(p[`${key}_${language()}`] || p[key] || "");
+import { Note } from "@/design/States";
 
 export function Findings({ problems }: { problems: Problem[] }) {
   const { openNode } = useRoute();
@@ -19,8 +18,8 @@ export function Findings({ problems }: { problems: Problem[] }) {
         <Accordion type="single" collapsible className="mt-1">
           {ordered.map((p, i) => (
             <AccordionItem key={i} value={String(i)} head={
-              <span className="flex items-start gap-2.5">
-                <span aria-hidden className={cn("mt-1.5 size-2 shrink-0", p.severity === "critical" ? "bg-critical" : "bg-serious")} />
+              <span className="flex items-start gap-2">
+                <span className="mt-[3px]"><StatusMark status={p.severity === "critical" ? "down" : "uncertain"} size={14} decorative /></span>
                 <span className="text-sm font-semibold leading-snug">{local(p, "simple_title")}</span>
               </span>
             }>
@@ -31,7 +30,7 @@ export function Findings({ problems }: { problems: Problem[] }) {
                     <li key={pk}>
                       <button type="button" onClick={() => openNode(pk)}
                         className="flex min-h-8 items-center gap-1.5 rounded px-1.5 text-sm underline decoration-ink/30 underline-offset-2 hover:bg-surface-2 hover:decoration-ink">
-                        <StatusMark status={nodeOf(pk)?.status || "idle"} size={11} />{nameOf(pk)}
+                        <StatusMark status={statusAt(pk) || "idle"} size={11} />{nameOf(pk)}
                       </button>
                     </li>
                   ))}
@@ -41,10 +40,10 @@ export function Findings({ problems }: { problems: Problem[] }) {
           ))}
         </Accordion>
       ) : (
-        <div className="mt-2 border-l-2 border-good pl-3">
+        <Note tone="good" className="mt-2">
           <b className="text-sm">{tr("Nothing needs attention")}</b>
           <p className="text-sm text-ink-2">{tr("No problem that concerns everyone right now.")}</p>
-        </div>
+        </Note>
       )}
     </section>
   );

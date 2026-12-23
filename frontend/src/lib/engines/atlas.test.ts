@@ -1,20 +1,20 @@
 // The atlas engine against a stand-in MapLibre: its canvas is named in the page language, a map that
 // cannot be built says so, and nothing keeps drawing once the stage destroys it.
 import { vi } from "vitest";
-import { createAtlas } from "./atlas";
+import { basemapStyle, createAtlas } from "./atlas";
 import { setLanguage } from "../i18n";
 import { simpleReport } from "@/test/fixtures";
 
-const make = (opts: { onError?: () => void } = {}) =>
-  createAtlas(document.createElement("div"), { report: simpleReport(), onNode: undefined, onPoint: undefined, onError: undefined, ...opts });
+const make = (opts: { onError?: () => void; onAt?: (codes: unknown) => void; report?: ReturnType<typeof simpleReport> } = {}) =>
+  createAtlas(document.createElement("div"), { report: simpleReport(), onNode: undefined, onPoint: undefined, onNear: undefined, onAt: undefined, onArea: undefined, onError: undefined, ...opts });
 const flush = () => new Promise((r) => setTimeout(r, 0));
-let fail = false, hold = false, last: Record<string, unknown> & { options: Record<string, unknown>; loaded?: () => void };
+let fail = false, hold = false, queued: (() => void)[] | null = null, last: Record<string, unknown> & { options: Record<string, unknown>; loaded?: () => void };
 
 // every method a no-op spy, except the style load the engine waits for
 function FakeMap(this: unknown, options: Record<string, unknown>) {
   if (fail) throw new Error("Failed to initialize WebGL");
   const target: Record<string, unknown> = { options, touchZoomRotate: { disableRotation() {} } };
-  target.once = (ev: string, fn: () => void) => { if (ev !== "style.load") return; if (hold) target.loaded = fn; else queueMicrotask(fn); };
+  target.once = (ev: string, fn: () => void) => { if (ev !== "style.load") return; if (hold) target.loaded = fn; else if (queued) queued.push(fn); else queueMicrotask(fn); };
   target.getCanvas = () => document.createElement("canvas");
   last = new Proxy(target, { get: (t, k: string) => (k in t ? t[k] : (t[k] = vi.fn())) }) as typeof last;
   return last;
@@ -25,7 +25,7 @@ beforeEach(() => {
   (window as unknown as { maplibregl: unknown }).maplibregl = { Map: FakeMap, ScaleControl: class {} };
   vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
 });
-afterEach(() => { vi.unstubAllGlobals(); fail = hold = false; setLanguage("en", {}); });
+afterEach(() => { vi.unstubAllGlobals(); fail = hold = false; queued = null; setLanguage("en", {}); });
 
 test("the map's canvas is named in the page language", async () => {
   setLanguage("fr", { "Network map": "Carte du réseau" });
@@ -58,4 +58,101 @@ test("destroyed while its style loads, the atlas adds nothing and stops repainti
   await flush();
   expect(map.addLayer).not.toHaveBeenCalled();
   expect(map.triggerRepaint).not.toHaveBeenCalled();
+});
+
+const rippled = () => (last.addLayer as ReturnType<typeof vi.fn>).mock.calls.filter(([layer]) => layer.id === "ripples").length;
+
+test("overlapping redraws add the ripples once, for the latest style", async () => {
+  const atlas = make();
+  await atlas.ready;
+  (last.addLayer as ReturnType<typeof vi.fn>).mockClear();
+  await Promise.all([atlas.setTheme(), atlas.refresh(simpleReport()), atlas.setTheme()]);
+  expect(rippled()).toBe(1);
+  atlas.destroy();
+});
+
+test("a theme change while the first style loads leaves the ripples to the restyle", async () => {
+  queued = [];
+  const atlas = make();
+  await flush();
+  const restyled = atlas.setTheme();
+  await flush();
+  for (const fn of queued) fn();   // both wait for a style, and the new one is in
+  await Promise.all([atlas.ready, restyled]);
+  expect(rippled()).toBe(1);
+  expect(last.on).toHaveBeenCalledWith("click", expect.any(Function));
+  atlas.destroy();
+});
+
+test("a map library that did not load is fetched again by the next map", async () => {
+  delete (window as unknown as { maplibregl?: unknown }).maplibregl;
+  const { maplibre } = await vi.importActual<typeof import("./atlas")>("./atlas?again");
+  const scripts = vi.spyOn(document.head, "appendChild").mockImplementation((el) => { queueMicrotask(() => (el as HTMLScriptElement).onerror?.("")); return el; });
+  await expect(maplibre()).rejects.toThrow("did not load");
+  await expect(maplibre()).rejects.toThrow("did not load");
+  expect(scripts).toHaveBeenCalledTimes(2);
+  scripts.mockRestore();
+});
+
+test("replaying an hour redraws the repeaters as they were, and highlight rings an incident's over a veil", async () => {
+  const sent: Record<string, { features: { properties: Record<string, unknown> }[] }> = {};
+  const base = simpleReport(), report = { ...base, nodes: base.nodes.slice(0, 3).map((n, i) => ({ ...n, region: true, lat: 50.5 + i / 10, lon: 4.5 })) };
+  const onAt = vi.fn();
+  const atlas = make({ report, onAt });
+  await atlas.ready;
+  (last as unknown as { getSource: unknown }).getSource = (id: string) => ({ setData: (d: never) => { sent[id] = d; } });
+  const [a, b] = report.nodes;
+  atlas.at({ [a.pk]: "D", [b.pk]: "d" });
+  expect(sent.nodes.features.map((f) => [f.properties.pk, f.properties.status, f.properties.old])).toEqual([[a.pk, "down", 0], [b.pk, "down", 1]]);
+  atlas.highlight([a.pk], { fit: false });
+  expect(last.setLayoutProperty).toHaveBeenLastCalledWith("veil", "visibility", "none");      // alone, with no link known: what stands around it stays readable
+  atlas.highlight([a.pk, b.pk], { fit: false });
+  expect(sent.focus.features.map((f) => f.properties.ring)).toEqual([undefined, "mark", undefined, "mark"]);
+  expect(sent.focus.features[0].properties.status).toBe("down");   // as it was that hour, not as it is
+  expect(last.setLayoutProperty).toHaveBeenLastCalledWith("veil", "visibility", "visible");
+  atlas.at(null);
+  expect(sent.nodes.features.length).toBe(3);
+  // another view starts from the present: a replay left on would pass for now
+  atlas.show({ view: "incidents", mode: "simple", params: {} });
+  atlas.at({ [a.pk]: "D" });
+  expect(sent.nodes.features.length).toBe(1);
+  expect(sent.outside.features).toEqual([]);
+  atlas.show({ view: "map", mode: "simple", params: {} });
+  expect(sent.nodes.features.length).toBe(3);
+  expect(onAt).toHaveBeenLastCalledWith(null);
+  atlas.destroy();
+});
+
+test("the rivers of the basemap are lines, never filled as lakes", () => {
+  const water = (basemapStyle(new Proxy({}, { get: () => "#000" }), "vector").layers as { type: string; filter?: unknown; "source-layer"?: string }[]).filter((l) => l["source-layer"] === "water");
+  expect(water.map((l) => l.type)).toEqual(["fill", "line"]);
+  expect(water[0].filter).toEqual(["==", ["geometry-type"], "Polygon"]);
+});
+
+test("a repeater glides to the middle of the gap between a panel and its sheet", async () => {
+  const box = (left: number, right: number) => ({ left, right, top: 0, bottom: 800, width: right - left, height: 800 }) as DOMRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.id === "panel" ? box(0, 384) : this.id === "sheet" ? box(726, 1270) : box(0, 1270);
+  });
+  document.body.innerHTML = '<div id="panel" data-atlas-cover></div><div id="sheet" data-atlas-cover></div>';
+  const atlas = make();
+  await atlas.ready;
+  atlas.center(50.8, 4.3, 10);
+  const { offset } = (last.easeTo as ReturnType<typeof vi.fn>).mock.lastCall![0];
+  expect(1270 / 2 + offset[0]).toBe((384 + 726) / 2);
+  atlas.destroy();
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+test("a link to a repeater opens the map on it", async () => {
+  const n = { pk: "aa11", name: "Gent", status: "up", region: "be", lat: 51.05, lon: 3.72 };
+  const report = { ...simpleReport(), nodes: [n] } as unknown as ReturnType<typeof simpleReport>;
+  const atlas = make({ report });
+  atlas.focus(n.pk);
+  atlas.show({ view: "home", mode: "simple", params: {} });
+  await atlas.ready;
+  await flush();
+  expect((last.easeTo as ReturnType<typeof vi.fn>).mock.lastCall![0].center).toEqual([n.lon, n.lat]);
+  atlas.destroy();
 });

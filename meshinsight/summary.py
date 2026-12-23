@@ -7,16 +7,26 @@ who tune the network (``expert``), with a short title and a suggested action.
 
 Status rules (the first that matches wins; documented in the method):
 
-* bad:  no regional repeater in service, fewer than 60 % of them up, regional relaying under 30 % of
-  its usual level, a health score under 35, or no packet for more than 6 h;
-* warn: fewer than 85 % up, an important repeater probably down, relaying under 60 % of its usual
-  level, a score under 55, or no packet for more than 2 h;
+* bad:  no regional repeater in service, fewer than 60 % of the followed ones up, regional relaying
+  under 30 % of its usual level, a score of the present state (score.now) under 35, or no packet for
+  more than 6 h;
+* warn: fewer than 85 % of the followed ones up, more than 5 % of the key ones (top quarter by
+  importance) down, relaying under 60 % of its usual level, a score of the present state below its
+  usual level (score.alert), or no packet for more than 2 h;
 * ok otherwise.
+
+"Followed" repeaters are those heard often enough for an outage to show within a day (the node's
+``measurable``). One key repeater or another is down on most days of a mesh of 600: each is told by
+its finding and its alert, the level waits for more than the usual.
 """
 from __future__ import annotations
 
 LEVELS = ("ok", "warn", "bad")
 MAX_PROBLEMS = 3
+MAX_OUTAGES = 5
+OUTAGE_NEW_H = 24.0
+FAILING = ("down", "likely-down")
+KEY_DOWN = 0.05         # share of the key repeaters down from which the level says so
 
 
 def _plural(n, one, many):
@@ -43,9 +53,9 @@ GUIDE = {
         ("{n} repeater alone links part of the mesh", "{n} repeaters alone link parts of the mesh"),
         ("{n} répéteur relie seul une partie du réseau", "{n} répéteurs relient seuls des parties du réseau"),
         ("{n} repeater verbindt als enige een deel van de mesh", "{n} repeaters verbinden als enige delen van de mesh"),
-        "If one of them stops, the nodes behind it are cut off. A repeater nearby, or a better antenna on a neighbour, adds a second path: the Planner shows where.",
-        "Si l’un d’eux s’arrête, les nœuds qui en dépendent sont coupés du reste. Un répéteur à proximité, ou une meilleure antenne chez un voisin, ajoute un second chemin : la planification indique où.",
-        "Valt er één uit, dan raken de knooppunten erachter afgesneden. Een repeater in de buurt, of een betere antenne bij een buur, voegt een tweede pad toe: de Planner toont waar."),
+        "If one of them stops, the nodes behind it lose the only path seen in the past 7 days. A repeater nearby, or a better antenna on a neighbour, would add a second one.",
+        "Si l’un d’eux s’arrête, les nœuds qui en dépendent perdent le seul chemin vu en 7 jours. Un répéteur à proximité, ou une meilleure antenne chez un voisin, en ajouterait un second.",
+        "Valt er één uit, dan verliezen de knooppunten erachter het enige pad dat in 7 dagen is gezien. Een repeater in de buurt, of een betere antenne bij een buur, zou een tweede toevoegen."),
     "one_byte_hashes": ("simple",
         ("{n}% of messages still use 1-byte repeater addresses", "{n}% of messages still use 1-byte repeater addresses"),
         ("{n} % des messages utilisent encore des adresses de répéteurs d’un octet", "{n} % des messages utilisent encore des adresses de répéteurs d’un octet"),
@@ -130,6 +140,18 @@ GUIDE = {
         "Often a busy repeater or an observer has stopped: look at the repeaters list.",
         "Souvent, un répéteur très utilisé ou un observateur s’est arrêté : consultez la liste des répéteurs.",
         "Vaak is een drukke repeater of een observer gestopt: bekijk de lijst van repeaters."),
+    "area_traffic_low": ("simple",
+        None, None, None,
+        "Look for a busy repeater that stopped in that province. Its observers are still receiving, so this is not a gap in the measurements.",
+        "Cherchez un répéteur très utilisé qui s’est arrêté dans cette province. Ses observateurs reçoivent toujours : ce n’est pas un trou dans les mesures.",
+        "Zoek een drukke repeater die in die provincie is gestopt. De observers daar ontvangen nog steeds: dit is geen gat in de metingen."),
+    "observers_silent": ("expert",
+        ("{n} observer stopped sending packets", "{n} observers stopped sending packets"),
+        ("{n} observateur n’envoie plus de paquets", "{n} observateurs n’envoient plus de paquets"),
+        ("{n} observer stuurt geen pakketten meer", "{n} observers sturen geen pakketten meer"),
+        "If one is yours, check its power, its internet connection and its MQTT settings.",
+        "Si l’un d’eux est à vous, vérifiez son alimentation, sa connexion internet et ses réglages MQTT.",
+        "Is er één van jou, controleer dan de voeding, de internetverbinding en de MQTT-instellingen."),
     "radio_exponent": ("expert",
         ("How fast signals fade with distance", "How fast signals fade with distance"),
         ("Vitesse d’affaiblissement des signaux avec la distance", "Vitesse d’affaiblissement des signaux avec la distance"),
@@ -164,6 +186,38 @@ GUIDE = {
 }
 
 
+def declared(n):
+    """Whether a repeater counts as out of service: a declared outage (history.py). A report written before that
+    field, which a new version serves until its first analysis, has only the state."""
+    return n["outage_start"] is not None if "outage_start" in n else n["status"] in FAILING
+
+
+def silent_from(n, now):
+    """When it fell silent: its last sign of life, else when its outage was declared, else what its silence says."""
+    start = n["silent_since"] if n.get("silent_since") is not None else n.get("outage_start")
+    return start if start is not None else now - (n.get("gap_h") or 0) * 3600
+
+
+def _important_out(pks, nodes):
+    """Those of ``pks`` every page counts as down: followed, and the outage declared."""
+    by = {n["pk"]: n for n in nodes}
+    return [by[pk] for pk in pks if pk in by and by[pk].get("region") and by[pk].get("status") != "retired"
+            and by[pk].get("measurable") is not False and declared(by[pk])]
+
+
+def important_out(report):
+    """The important repeaters that are down, most important first: what the verdict must say before anything good."""
+    problems = (report.get("summary") or {}).get("problems") or ()
+    return _important_out([pk for p in problems if p.get("kind") == "repeaters_down" for pk in p.get("nodes") or ()], report.get("nodes") or ())
+
+
+def verdict(report):
+    """The level as the pages say it: "partly" when all is well but for important repeaters that are down
+    (frontend/src/lib/outages.ts: verdict)."""
+    lvl = (report.get("summary") or {}).get("level")
+    return "partly" if lvl == "ok" and important_out(report) else lvl
+
+
 def annotate(insights):
     """Add audience, simple_title(_fr, _nl) and action(_fr, _nl) to every finding (in place)."""
     for i in insights:
@@ -172,13 +226,14 @@ def annotate(insights):
         i["audience"] = audience
         i["simple_title"] = _plural(n, *en) if en else i["title"]
         i["simple_title_fr"] = _plural(n, *fr) if fr else i.get("title_fr", i["title"])
-        i["simple_title_nl"] = _plural(n, *nl) if nl else i["title"]   # analysis titles exist in en and fr only
+        i["simple_title_nl"] = _plural(n, *nl) if nl else i.get("title_nl", i["title"])
         i["action"], i["action_fr"], i["action_nl"] = action, action_fr, action_nl
     return insights
 
 
-def level(share_up, in_service, flow_ratio, score, stale_h, important_down):
-    """(level, reasons) from the rules in the module docstring."""
+def level(share_up, in_service, flow_ratio, now, stale_h, important_down, dropped=False):
+    """(level, reasons) from the rules in the module docstring. ``now``: the score of the present
+    state (report.score.now); ``dropped``: it raised an alert (report.score.alert)."""
     bad, warn = [], []
     if not in_service:
         bad.append("no_repeaters")
@@ -193,11 +248,10 @@ def level(share_up, in_service, flow_ratio, score, stale_h, important_down):
             bad.append("traffic_low")
         elif flow_ratio < 0.6:
             warn.append("traffic_low")
-    if score is not None:
-        if score < 35:
-            bad.append("low_score")
-        elif score < 55:
-            warn.append("low_score")
+    if now is not None and now < 35:
+        bad.append("low_score")
+    elif dropped:
+        warn.append("low_score")
     if stale_h is not None:
         if stale_h > 6:
             bad.append("stale")
@@ -218,19 +272,22 @@ def _of_fr(name: str) -> str:
     return f"d’{name}" if name[:1].upper() in "AEIOUÉÈ" else f"de {name}"
 
 
-def _sentences(region, region_fr, lvl, up, total, down, flow_ratio, stale_h):
+def _sentences(region, region_fr, lvl, up, total, down, rare, flow_ratio, stale_h):
     lead = {"ok": f"The {region} mesh is working well", "warn": f"The {region} mesh is working, with some problems",
-            "bad": f"The {region} mesh is badly disrupted"}[lvl]
+            "partly": f"The {region} mesh is working, except in places", "bad": f"The {region} mesh is badly disrupted"}[lvl]
     of = _of_fr(region_fr)
     lead_fr = {"ok": f"Le réseau {of} fonctionne bien", "warn": f"Le réseau {of} fonctionne, avec quelques problèmes",
-               "bad": f"Le réseau {of} est fortement perturbé"}[lvl]
+               "partly": f"Le réseau {of} fonctionne, sauf par endroits", "bad": f"Le réseau {of} est fortement perturbé"}[lvl]
     if not total:
         en, fr = f"{lead}: no repeater in the region is in service.", f"{lead_fr} : aucun répéteur de la région n’est en service."
     else:
-        en = f"{lead}: {up} of {total} repeaters are up" + (
+        en = f"{lead}: {up} of {total} {'followed ' if rare else ''}repeaters are up" + (
             f", {down} seem{'s' if down == 1 else ''} to be down." if down else ".")
-        fr = f"{lead_fr} : {up} répéteur{'s' if up > 1 else ''} sur {total} {'sont' if up > 1 else 'est'} en service" + (
+        fr = f"{lead_fr} : {up} répéteur{'s' if up > 1 else ''} {'suivis ' if rare else ''}sur {total} {'sont' if up > 1 else 'est'} en service" + (
             f", {down} semble{'nt' if down > 1 else ''} en panne." if down else ".")
+        if rare:
+            en += f" {rare} other{' is' if rare == 1 else 's are'} heard too rarely to judge."
+            fr += f" {rare} autre{' est entendu' if rare == 1 else 's sont entendus'} trop rarement pour en juger."
     if flow_ratio is not None and flow_ratio < 0.6:
         en += f" Relayed traffic is at {flow_ratio * 100:.0f}% of its usual level."
         fr += f" Le trafic relayé est à {flow_ratio * 100:.0f} % de son niveau habituel."
@@ -277,25 +334,48 @@ def build(report):
     down = sum(n["status"] in ("down", "likely-down") for n in in_service)
     uncertain = sum(n["status"] == "uncertain" for n in in_service)
     share = up / len(in_service) if in_service else 0.0
+    # A repeater heard once a day is seldom "up" at any given hour, whatever its health: the light
+    # follows those whose outage would show (measurable), dead ones included.
+    followed = [n for n in in_service if n.get("measurable", True)] or in_service
+    followed_up = sum(n["status"] == "up" for n in followed)
+    # what the home and the status page count as out: a declared outage (history.py), not yet a doubtful silence
+    followed_down = sum(map(declared, followed))
+    rare = len(in_service) - len(followed)
+    failing = [n for n in in_service if n["status"] in FAILING]
+    fresh = sorted((n for n in failing if (n.get("gap_h") or 0) < OUTAGE_NEW_H),
+                   key=lambda n: (n.get("gap_h") or 0, -n.get("importance", 0)))
     flow = report.get("traffic", {}).get("flow_ratio")
-    score = report.get("score", {}).get("value")
+    now = (report.get("score", {}).get("now") or {}).get("value")
+    dropped = bool(report.get("score", {}).get("alert"))
     last = meta.get("last_reception")
     stale_h = round(max(0.0, (meta["computed_at"] - last) / 3600), 1) if last else None
     insights = report.get("insights", [])
-    important_down = any(i["kind"] == "repeaters_down" for i in insights)
-    lvl, reasons = level(share, len(in_service), flow, score, stale_h, important_down)
-    sentence, sentence_fr = _sentences(region, region_fr, lvl, up, len(in_service), down, flow, stale_h)
+    weights = sorted(n.get("importance") or 0 for n in in_service)
+    key = [n for n in followed if (n.get("importance") or 0) >= weights[(len(weights) - 1) * 3 // 4]]
+    important_down = sum(n["status"] in FAILING for n in key) > KEY_DOWN * len(key)
+    lvl, reasons = level(followed_up / len(followed) if followed else 0.0, len(in_service), flow, now, stale_h, important_down, dropped)
+    worst = next((i.get("nodes", []) for i in insights if i["kind"] == "repeaters_down"), [])
+    told = "partly" if lvl == "ok" and _important_out(worst, report["nodes"]) else lvl
+    sentence, sentence_fr = _sentences(region, region_fr, told, followed_up, len(followed), followed_down, rare, flow, stale_h)
     # reaching the main mesh (coverage.py); the planner's best single link if that is missing
     cov = report.get("coverage") if (report.get("coverage") or {}).get("ok") else (report.get("planner") or {}).get("coverage") or {}
     area = cov.get("inside") or cov
     problems = [{k: i.get(k) for k in ("kind", "severity", "simple_title", "simple_title_fr", "simple_title_nl",
                                      "action", "action_fr", "action_nl")}
-                | {"nodes": i.get("nodes", [])[:8]}
+                | {"nodes": i.get("nodes", []) if i["kind"] == "repeaters_down" else i.get("nodes", [])[:8]}      # its length is the count shown
                 for i in insights if i.get("audience") == "simple" and i["severity"] in ("critical", "warning")][:MAX_PROBLEMS]
     return {
         "level": lvl, "reasons": reasons, "sentence": sentence, "sentence_fr": sentence_fr,
         "repeaters_up": up, "repeaters_in_service": len(in_service), "repeaters_down": down,
         "repeaters_uncertain": uncertain, "share_up": round(share, 3),
+        "repeaters_followed": len(followed), "repeaters_followed_up": followed_up, "repeaters_rarely_heard": rare,
+        # alive, but nothing seen passing through: no observer near, or no traffic
+        "repeaters_up_no_relay": sum(n["status"] == "up" and (n.get("relays_24h") or 0) < 1 for n in in_service),
+        # by silence, not by when it was declared; the two counts add up to repeaters_down
+        "outages": [{"pk": n["pk"], "area": n.get("area"), "status": n["status"],
+                     "since": n.get("silent_since") or round(meta["generated"] - (n.get("gap_h") or 0) * 3600)}
+                    for n in fresh[:MAX_OUTAGES]],
+        "outages_recent": len(fresh), "outages_older": len(failing) - len(fresh),
         "coverage_share": None if area.get("share_50") is None else round(area["share_50"], 3), "coverage_km2": area.get("expected_km2"),
         "coverage_scope": "inside" if cov.get("inside") else "disc",
         "coverage_people": area.get("people_50"), "residents": area.get("residents"), "areas": _areas(meta["region"].get("code"), in_service),

@@ -5,7 +5,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { RouteProvider } from "@/app/route";
-import { swapReport } from "@/lib/page";
+import { REPORT, swapReport } from "@/lib/page";
 import { indexReport, type Report } from "@/lib/report";
 import { fullReport } from "@/test/fixtures";
 import { SHELL } from "@/test/shell";
@@ -13,7 +13,7 @@ import { Heard } from "@/views/heard/Heard";
 import { Home } from "@/views/home/Home";
 import { LivePackets } from "@/views/packets/LivePackets";
 import { Shell } from "./Shell";
-import { startLive, stopLive } from "./live";
+import { enterView, startLive, stopLive } from "./live";
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -52,7 +52,7 @@ test("the live card lists the streamed receptions, newest first, and pause freez
   expect(screen.getByRole("status")).toHaveTextContent("Feed connected");
   const table = () => screen.getByRole("table", { name: "Live packet receptions" });
   expect(within(table()).getByText("Observer Ixelles")).toBeInTheDocument();
-  expect(within(table()).getByText("-92 dBm")).toBeInTheDocument();
+  expect(within(table()).getByText("−92 dBm")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Pause" }));
   FakeEventSource.last.emit("packets", { packets: [reception(2, { type: "TXT_MSG", observer: "obs9", observer_name: "New monitor" })] });
   expect(within(table()).queryByText("New monitor")).toBeNull();
@@ -78,7 +78,7 @@ test("« Am I heard? » adds the node's adverts from the feed, without polling t
   expect(fetch).toHaveBeenCalledTimes(1);   // the first load only: the feed is up
 });
 
-test("the header says how old the data is; a live reception makes it current again", () => {
+test("live receptions do not make an old analysis current: its age and its banner stay", () => {
   const r = report();
   r.meta.last_reception = now() - 3 * 3600;
   swapReport(r);
@@ -86,22 +86,66 @@ test("the header says how old the data is; a live reception makes it current aga
   expect(screen.getByText("Data delayed")).toBeInTheDocument();
   expect(screen.getByText(/The latest reception is 3 h old/)).toBeInTheDocument();
   FakeEventSource.last.emit("hello", { generated: 0, reset: true, packets: [reception(1)] });
-  expect(screen.getByText("Data current")).toBeInTheDocument();
-  expect(screen.queryByText(/The latest reception is/)).toBeNull();
-  expect(screen.getByRole("link", { name: "Live" })).toHaveAttribute("href", "#packets");
+  expect(screen.getByText("Data delayed")).toBeInTheDocument();
+  expect(screen.getByText(/The latest reception is 3 h old.*Only the live packets are current\./)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Live" })).toHaveAttribute("href", "#packets?part=live");
 });
 
 test("a newer analysis from the feed makes the home figures move to its values", async () => {
   const r = report();
   r.meta.generated = 1000;
-  r.summary = { ...r.summary, repeaters_up: 40 };
+  r.summary = { ...r.summary, repeaters_followed_up: 40 };
   swapReport(r);
   const next = structuredClone(r);
   next.meta.generated = 2000;
-  next.summary!.repeaters_up = 44;
+  next.summary!.repeaters_followed_up = 44;
   vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "dashboard.json" ? { ok: true, status: 200, json: async () => next } : { ok: false, status: 404 })));
   render(<RouteProvider><Home /></RouteProvider>);
   expect(screen.getAllByTestId("home-figure")[0]).toHaveTextContent("40");
   FakeEventSource.last.emit("report", { generated: 2000 });
   await waitFor(() => expect(screen.getAllByTestId("home-figure")[0]).toHaveTextContent("44"), { timeout: 2000 });
+});
+
+/** The page shows the analysis of 1000 and the server has the one of 2000. */
+function newer(meta: Record<string, unknown> = {}) {
+  const r = report();
+  r.meta.generated = 1000;
+  act(() => swapReport(r));
+  const next = structuredClone(r);
+  Object.assign(next.meta, { generated: 2000 }, meta);
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => next })));
+  return () => FakeEventSource.last.emit("report", { generated: 2000 });
+}
+const shell = () => render(<RouteProvider><Shell shell={SHELL}><input aria-label="filter" /></Shell></RouteProvider>);
+
+test("a newer analysis waits while the reader uses the view, and shows on demand or in the next view", async () => {
+  const announce = newer();
+  shell();
+  act(() => enterView(false));
+  await userEvent.type(screen.getByRole("textbox", { name: "filter" }), "Gent");
+  announce();
+  expect(await screen.findByText(/^New analysis of /)).toBeInTheDocument();
+  expect(REPORT.meta.generated).toBe(1000);
+  announce();   // what is held is not downloaded again
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Show" }));
+  expect(REPORT.meta.generated).toBe(2000);
+  expect(screen.queryByText(/^New analysis of /)).toBeNull();
+
+  newer()();
+  await screen.findByText(/^New analysis of /);
+  act(() => enterView(false));
+  expect(REPORT.meta.generated).toBe(2000);
+});
+
+test("a view nobody touched, and the home, take a newer analysis at once", async () => {
+  shell();
+  const announce = newer();
+  act(() => enterView(false));
+  announce();
+  await waitFor(() => expect(REPORT.meta.generated).toBe(2000));
+  act(() => enterView(true));
+  await userEvent.type(screen.getByRole("textbox", { name: "filter" }), "x");
+  newer()();
+  await waitFor(() => expect(REPORT.meta.generated).toBe(2000));
 });

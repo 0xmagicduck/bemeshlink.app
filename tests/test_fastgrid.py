@@ -266,7 +266,7 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(C.map_step(18.0, 1.0, "gpu"), (0.1, 5))
         self.assertEqual(C.map_step(152.0, 5.0, "gpu"), (0.25, 5))
         self.assertEqual(C.map_step(152.0, 5.0, "gpu", {"map_cells": 400_000}), (0.5, 5))
-        self.assertEqual(C.map_step(152.0, 5.0, "cpu"), (2.0, 3))
+        self.assertEqual(C.map_step(152.0, 5.0, "cpu"), (0.5, 3))
         self.assertEqual(C.map_step(18.0, 1.0, "gpu", {"map_step_km": 0.25}), (0.25, 5))
 
 

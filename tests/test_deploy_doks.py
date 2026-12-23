@@ -6,6 +6,7 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from deploy.doks import modal_prune, runtime
 from deploy.doks.bootstrap import state
 from meshinsight import recon
@@ -28,15 +29,23 @@ class DoksTests(unittest.TestCase):
         self.assertIn('import mesh-private-mqtt', caddyfile)
         self.assertIn('handle_errors 404', caddyfile.partition(sites[1])[0])
 
+    def test_caddy_never_logs_the_request(self):
+        # a visitor who leaves during the live stream is a warning, with address, URL and headers unless filtered
+        for tunnel in (True, False):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'GENERATED', Path(tmp)):
+                runtime.caddy(tunnel=tunnel)
+                options = (Path(tmp) / 'Caddyfile').read_text().partition('\n}\n')[0]
+            self.assertRegex(options, r'(?s)^\{\n\tlog \{\s+format filter \{\s+wrap json\s+fields \{\s+request delete')
+
     def test_restart_publishes_the_map_library_with_the_page(self):
         from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
-                patch('meshinsight.render.render', lambda report, path, lang='fr': path.write_text(lang)):
+                patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False, support=False: path.write_text(lang)):
             folder = runtime.site('be')
             folder.mkdir(parents=True)
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
             runtime.refresh_dashboard()
-            for name in ('index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(),
+            for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(),
                          *PRIVACY_PAGES.values()):
                 self.assertTrue((folder / name).is_file(), name)
 

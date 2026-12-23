@@ -1,4 +1,6 @@
+import contextlib
 import http.client
+import io
 import json
 import math
 import random
@@ -11,9 +13,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests import nokey  # noqa: F401
 from meshinsight import wardrive as WD
 from meshinsight.api import Snapshot, openapi, serve
 from meshinsight.coverage import Reach
+from meshinsight.planner import Proj
 from meshinsight.radio import mean_snr, p_open
 
 NOW = 1796400000.0
@@ -109,7 +113,8 @@ class TestServer(unittest.TestCase):
         self.assertEqual(sorted(len(r["hears"]) for r in rows), [0, 2])
         self.assertEqual(self.store.stats()["contributors"], 1)
 
-    def test_analysis_defers_future_dated_training_samples(self):
+    def test_analysis_reads_whole_days_from_the_next_morning(self):
+        """Two reports a few minutes apart must never show the square someone is in (PRIV-04)."""
         from meshinsight.analysis import Analyzer
         from meshinsight.config import DEFAULT_CONFIG
         from meshinsight.store import Store
@@ -117,12 +122,55 @@ class TestServer(unittest.TestCase):
         store = Store(self.dir / "mesh.db")
         self.addCleanup(store.close)
         cfg = {**DEFAULT_CONFIG, "wardrive_db": self.dir / "wardrive.db"}
-        self.w.custom(KEY, {"data": [tx(ts=NOW), tx(ts=NOW + 60)]}, NOW)
-        for t, expected in ((NOW, [NOW]), (NOW + 60, [NOW, NOW + 60])):
+        day = NOW // 86400 * 86400
+        self.w.custom(KEY, {"data": [tx(ts=day + 60), tx(ts=day + 86400 + 60)]}, day + 86400 + 120)
+        for t, expected in ((day + 7200, []), (day + 86400 + 6 * 3600 - 1, []), (day + 86400 + 6 * 3600, [day + 60]),
+                            (day + 2 * 86400, [day + 60]), (day + 2 * 86400 + 6 * 3600, [day + 60, day + 86400 + 60])):
             analyzer = Analyzer(store, cfg, now=t)
             analyzer.load()
             for days in (30, 90):
                 self.assertEqual([s["ts"] for s in analyzer._wardrive_samples(days)], expected)
+
+    def test_a_radio_is_erased_by_its_contact_whatever_the_key(self):
+        self.store.add([tx(contact="A1B2C3D4")], contributor="mesh", via="custom", now=NOW)
+        self.store.add([tx(contact="FFFFFFFF")], contributor="mesh", via="custom", now=NOW)
+        self.store.open_session("a1b2c3d4" + "0" * 56, "mesh", None, "BRU", NOW, {})
+        for bad in ({}, {"contact": "a1"}, {"contact": "a1b2c3d%"}, {"contact": "a1b2c3d4", "contributor": "x"}, {"radio": "a1b2c3d4"}):
+            with self.assertRaises(ValueError):
+                self.store.erase(**bad)
+        self.assertEqual(self.store.erase(contact="a1b2c3d4" + "0" * 56), {"samples": 1, "sessions": 1})
+        self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+
+    def test_the_owner_answers_a_request_from_the_command_line(self):
+        from meshinsight.cli import main
+        self.store.add([tx(contact="A1B2C3D4")], contributor="mesh", via="custom", now=NOW)
+
+        def run(command, *args, db="wardrive.db"):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(["--db", str(self.dir / "mesh.db"), command, "--contact", "a1b2c3d4", "--wardrive-db", str(self.dir / db), *args])
+            return json.loads(out.getvalue())
+        self.assertEqual(len(run("wardrive-mine")["data"]), 1)
+        self.assertEqual(run("wardrive-erase")["would_erase"], {"samples": 1, "sessions": 0})
+        self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+        self.assertEqual(run("wardrive-erase", "--yes"), {"erased": {"samples": 1, "sessions": 0}})
+        self.assertEqual(self.store.stats()["samples"], {})
+        with self.assertRaises(SystemExit):
+            run("wardrive-mine", db="typo.db")
+        self.assertFalse((self.dir / "typo.db").exists())
+
+    def test_uploads_age_only_when_configured_and_never_while_still_read(self):
+        from meshinsight.config import DEFAULT_CONFIG
+        old = NOW - 130 * 86400
+        self.store.add([tx(ts=old)], contributor="alice", via="custom", now=old)
+        self.store.add([tx(ts=old - 9)], contributor="alice", via="custom", now=NOW)      # an old drive uploaded today
+        self.w.housekeeping(NOW)
+        self.assertEqual(self.store.stats()["samples"], {"TX": 2})
+        self.w.retention_days = 125
+        self.w.housekeeping(NOW)
+        self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+        with self.assertRaisesRegex(ValueError, "retention_days"):
+            WD.from_environment(self.dir / "other.db", {**DEFAULT_CONFIG, "wardrive": {"retention_days": 30}})
 
     def test_native_api_session_lifecycle(self):
         self.assertEqual(self.w.native("status", {"key": "bad", "lat": 50.85, "lng": 4.35}, NOW)[1]["reason"], "bad_key")
@@ -232,7 +280,7 @@ class TestHTTP(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
-        wardrive = WD.Wardrive(store, {KEY: "alice"}, ZONE)
+        wardrive = WD.Wardrive(store, {KEY: "alice"}, ZONE, public_keys=["mesh"])
         self.thread = threading.Thread(target=serve, args=(Snapshot(directory / "report.json"), "127.0.0.1", self.port),
                                        kwargs={"wardrive": wardrive}, daemon=True)
         self.thread.start()
@@ -268,6 +316,28 @@ class TestHTTP(unittest.TestCase):
         self.assertEqual((status, json.loads(body)["data"]), (200, {"ok": False}))
         self.assertIn("post", openapi()["paths"]["/api/v1/wardrive"])
 
+    def test_the_holder_of_an_individual_key_takes_or_erases_their_measurements(self):
+        mine, now = "/api/v1/wardrive/mine", time.time() - 5
+        self.request("POST", "/api/v1/wardrive", {"data": [tx(ts=now), tx(ts=now - 60, contact="a1b2c3d4")]}, {"X-API-Key": KEY})
+        self.store.add([tx(ts=now, contact="ffffffff")], contributor="mesh", via="custom")
+        self.store.open_session("a1" * 32, "alice", None, "BRU", now, {})
+        for method in ("GET", "DELETE"):
+            self.assertEqual(self.request(method, mine)[0], 401)
+            self.assertEqual(self.request(method, mine, headers={"X-API-Key": "mesh"})[0], 403)     # shared: proves nothing
+        status, headers, body = self.request("GET", mine, headers={"X-API-Key": KEY})
+        self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
+        copy = json.loads(body)
+        self.assertEqual((len(copy["data"]), len(copy["sessions"])), (2, 1))
+        self.assertNotIn("wire_key", body.decode())
+        other = WD.WardriveStore(self.store.path.with_name("copy.db"))
+        self.addCleanup(other.close)
+        self.assertEqual(other.add(copy["data"], contributor="alice", via="import")["accepted"], 2)
+        status, _, body = self.request("DELETE", mine, headers={"X-API-Key": KEY})
+        self.assertEqual((status, json.loads(body)), (200, {"erased": {"samples": 2, "sessions": 1}}))
+        self.assertEqual(self.store.stats()["samples"], {"TX": 1})
+        self.assertEqual(self.store.conn.execute("SELECT COUNT(*) FROM hears WHERE sample_id NOT IN (SELECT id FROM samples)").fetchone()[0], 0)
+        self.assertEqual(set(openapi()["paths"][mine]), {"get", "delete"})
+
 
 class TestModelCheck(unittest.TestCase):
     """Pings drawn from the coverage model itself with a known street offset: the fit finds it."""
@@ -301,8 +371,8 @@ class TestModelCheck(unittest.TestCase):
                         "hears": heard})
         return out
 
-    def evaluate(self, samples, **cfg):
-        return WD.evaluate(samples, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
+    def evaluate(self, samples, served=None, **cfg):
+        return WD.evaluate(samples, served=served, model=self.MODEL, reach=self.reach, nodes=self.nodes, base_db=-20.0, spread_db=6.0,
                            center=self.center, radius_km=15, band=(869.618, 62.5, 8), now=NOW, cfg=cfg)
 
     def test_fit_recovers_the_offset_and_applies_it(self):
@@ -323,6 +393,33 @@ class TestModelCheck(unittest.TestCase):
         snr = out["snr"]
         self.assertEqual(snr["hearings"]["resolved"], snr["hearings"]["hearings"])
         self.assertLess(abs(snr["down_bias_db"]), abs(snr["down_raw_db"]))
+
+    def test_a_correction_switches_only_beyond_its_own_error(self):
+        rng = random.Random(42)
+        plain = [(rng.random() < 0.5, 0.5, 1.0) for _ in range(200)]
+        groups = list(range(200))
+        tilt = lambda s: [(y, 0.5 + (s if y else -s) + rng.uniform(-0.35, 0.35), w) for y, _, w in plain]
+        near, state, seen = [tilt(s) for s in (0.05, 0.03) * 10], True, set()
+        for other in near:                              # some score better, some worse, all within one error
+            on, d = WD._switch(plain, other, groups, state)
+            if abs(d["gain"]) <= d["se"]:
+                seen.add(d["gain"] > 0)
+                self.assertEqual((on, WD._switch(plain, other, groups, False)[0]), (True, False))
+        self.assertEqual(seen, {True, False})
+        self.assertTrue(WD._switch(plain, tilt(0.15), groups, False)[0])
+        self.assertFalse(WD._switch(plain, tilt(-0.15), groups, True)[0])
+        one, many = (WD._switch(plain, near[0], g, None)[1]["se"] for g in (groups, [k // 10 for k in groups]))
+        self.assertNotEqual(one, many)
+
+    def test_the_served_offset_stays_until_the_pings_contradict_it(self):
+        samples = self.pings(-19.0, 300)
+        plain = self.evaluate(samples)
+        d = plain["served"]["shift"]
+        self.assertLessEqual(abs(d["gain"]), d["se"])                 # these pings decide nothing
+        for on in (True, False):
+            out = self.evaluate(samples, served={"shift": {"on": on, "since": 5}})
+            self.assertEqual((out["calibration"]["applied"], out["served"]["shift"]["since"]), (on, 5))
+        self.assertEqual(sum(b["n"] for b in plain["snr"]["by_distance"]), plain["snr"]["n_down"])
 
     def test_one_source_cannot_steer_the_fit(self):
         honest = self.pings(-20.0, 600)
@@ -421,6 +518,21 @@ class TestSurvey(unittest.TestCase):
         # 1000 x 0.25 beats 5000 x 0.96 x 0.04; the neighbour 1 km away is skipped, the far small one kept
         self.assertEqual([t[2:] for t in out["targets"]], [[1000, 0.5, "be-x"], [5000, 0.96, "be-x"], [100, 0.5, "be-x"]])
         self.assertLess(haversine_m(out["targets"][0][:2], P.ll(-7, -7)), 5)
+
+    def test_every_province_gets_targets_before_the_densest_takes_the_rest(self):
+        from types import SimpleNamespace
+        from meshinsight.coverage import encode_grid
+        P = Proj(50.0, 4.0)
+        (south, west), (north, east) = P.ll(-20, -20), P.ll(20, 20)
+        grid = {"size": 4, "bounds": [[south, west], [north, east]], **encode_grid(bytes([125] * 16), 4)}
+        dense = [(*P.ll(-19 + 3 * a, -19 + 3 * b), 9000.0) for a in range(6) for b in range(12)]
+        sparse = [(*P.ll(5 + 4 * a, 0), 50.0) for a in range(3)]
+        area = lambda lat, lon: None if P.xy(lat, lon)[1] > 13 else "be-a" if P.xy(lat, lon)[0] < 0 else "be-b"
+        out = WD.survey(grid, SimpleNamespace(points=dense + sparse), [[*P.ll(5, 0), 1, 1, .5, .5]], P, area, top=10)
+        got = [t[4] for t in out["targets"]]
+        self.assertEqual((len(got), got.count("be-b")), (10, 2))
+        self.assertEqual(out["by_province"]["be-b"], {"residents": 150, "measured_squares": 1, "measured_share": 0.3333, "targets": 2})
+        self.assertNotIn(None, out["by_province"])
 
     def test_a_measured_square_leaves_the_list_and_counts_its_residents(self):
         out, P = self.survey(measured=[[*P_LL(-7, -7), 3, 2, 0.5, 0.5]])

@@ -28,7 +28,7 @@ python3 -m http.server -d site 8000        # puis http://localhost:8000
 
 Les tuiles OpenStreetMap exigent une page servie en http(s). Ouverte directement depuis le disque (`file://`), la page fonctionne, mais la carte n'a pas de fond.
 
-Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`) s'installent à la demande, voir `pyproject.toml`. La version courante et l'historique des versions sont dans [CHANGELOG.md](CHANGELOG.md). Le tableau de bord est une application React compilée en une seule page (`frontend/`, voir [CONTRIBUTING.md](CONTRIBUTING.md)), qui embarque son JavaScript, ses styles, ses polices et les données ; MapLibre GL JS et PMTiles (`meshinsight/web/vendor/`) sont servis à côté d'elle. Le fond de carte est un extrait vectoriel Protomaps auto-hébergé (`tiles/belgium.pmtiles`, données OpenStreetMap, construit par `scripts/build_basemap.sh`) ; sans lui, la carte charge les tuiles OpenStreetMap en ligne.
+Le cœur n'utilise que la bibliothèque standard (Python ≥ 3.10), sans NumPy. Les extras optionnels (`mqtt`, `companion`, `push`, `fast`/`gpu`, `radio-fast`, `remote`, `postgres`, `assistant`) s'installent à la demande, voir `pyproject.toml`. La version courante et l'historique des versions sont dans [CHANGELOG.md](CHANGELOG.md). Le tableau de bord est une application React compilée en une seule page (`frontend/`, voir [CONTRIBUTING.md](CONTRIBUTING.md)), qui embarque son JavaScript, ses styles, ses polices et les données ; MapLibre GL JS et PMTiles (`meshinsight/web/vendor/`) sont servis à côté d'elle. Le fond de carte est un extrait vectoriel Protomaps auto-hébergé (`tiles/belgium.pmtiles`, données OpenStreetMap, construit par `scripts/build_basemap.sh`) ; sans lui, la carte charge les tuiles OpenStreetMap en ligne.
 
 ---
 
@@ -75,8 +75,10 @@ meshinsight/
   localization.py estimation des coordonnées des répéteurs (stations fixes, wardriving), planner.py sites de répéteurs et d'observateurs
   assurance.py    calibration publique, livraison conditionnelle et coût observé des floods
   bemesh.py       contrôle #BEmesh : écart de chaque répéteur aux réglages communautaires belges
+  forecast.py     chance que chaque répéteur soit entendu dans les 24 h, notée le lendemain (report.validation.heard_24h)
   health.py       score de santé d'une zone et de chaque zone belge en dessous (Fay–Herriot, moyenne géométrique)
-  feedback.py     tableau public « Idées et bugs » (serve --feedback-db, /idees, /ideas)
+  preview.py      aperçu social d'un répéteur ou du réseau, en PNG
+  feedback.py     tableau public « Idées et bugs » (serve --feedback-db, /idees, /ideeen, /ideas)
   api.py · mcp.py API JSON /api/v1 (OpenAPI 3.1, flux SSE /live), serveur MCP en lecture seule (stdio et HTTP)
   compute/        calcul communautaire : file, baux et vérification des tuiles, workers bénévoles ou de confiance, /admin
   render.py       page HTML autonome (CSS + JS + JSON intégrés)
@@ -125,9 +127,15 @@ La probabilité d'un silence aussi long chez un nœud en marche se calcule à pa
 
 Pour qu'un nœud soit tombé, une panne doit s'être produite **pendant** le silence. L'a priori de panne vaut donc 1 − exp(−λ·t), où t est la durée murale du silence et λ une panne par répéteur et par mois (réglable : `"liveness": {"failures_per_day": …}`). Une accalmie de 20 minutes chez un répéteur très actif n'est plus une alerte ; des heures de silence chez un nœud qui relaie toutes les trois minutes en restent une.
 
+Pendant un même silence, P(vivant) ne remonte jamais : sans paquet, aucun fait nouveau ne plaide pour le nœud. L'heure exacte du dernier signe de vie est gardée d'une exécution à l'autre, avec sa nature (relais ou annonce).
+
 Statuts : up, uncertain, likely-down, down, idle (vu seulement par ses annonces), retired (30 jours sans relais pour un nœud qui a un historique, 72 h sans preuve sinon).
 
-Alerte « Silence inhabituel sur répéteur clé » : pour le quart le plus important des répéteurs, dès que P(en service) ≤ 0,99 (1 % de risque de panne) après au moins 15 minutes de silence.
+`detect_h` est le silence, en heures, au bout duquel P(vivant) passe sous 50 % : la vitesse à laquelle une panne de ce répéteur se voit. Au-delà de 24 h, le répéteur est entendu trop rarement pour être mesuré (`measurable` faux) : il garde son statut, mais ne compte ni dans la disponibilité moyenne, ni dans MTBF et MTTR, ni dans le pilier Fiabilité, ni dans le niveau de l'accueil.
+
+**Historique des pannes** (`history.py`). Une panne garde son heure de déclaration (`start`) ; `last` donne le dernier signe de vie qui la précède. La disponibilité d'un répéteur mesurable compte la panne depuis ce dernier signe, dans la limite de `detect_h`, et seulement si le collecteur a reçu des paquets à chaque heure de l'intervalle. Une panne ne se termine que si le répéteur a vraiment été entendu. Les changements de règle sont datés (`uptime.breaks`) : les chiffres d'avant et d'après ne se comparent pas.
+
+**Chance d'être entendu dans les 24 h** (`forecast.py`, champ `p_heard_24h`). P(vivant) ne se vérifie pas ; cette probabilité-ci, si, dès le lendemain. Une régression logistique sur sept grandeurs connues au moment du calcul est réajustée chaque jour sur 14 jours d'exécutions ; une prévision par jour est figée, puis notée (`validation.heard_24h`), à côté de P(vivant) lu comme la même prévision. Elle reste vide tant que 2 000 cas n'ont pas été observés avec les règles en cours. Elle ne décide d'aucun statut et n'entre dans aucun score : un répéteur sain peut rester un jour sans être entendu.
 
 ### 3 bis. Horloges des répéteurs
 
@@ -197,9 +205,9 @@ Le graphe des liaisons est construit à partir des sauts consécutifs fiables (p
 
 ### 5 bis. Planifier les répéteurs et les observateurs
 
-L'onglet **Planner** classe les sites par résilience, par habitants nouvellement couverts ou par un équilibre des deux. Un nouveau répéteur a une qualité de site incertaine (± l'écart des effets radio) commune à toutes ses liaisons ; les liaisons d'un même secteur de 45° comptent pour une chance. Un site est proposé dès qu'il rejoint le maillage principal avec une probabilité d'au moins 50 %, même sans liaison isolée à 50 % : c'est ce qui permet de proposer des sites dans les trous entre répéteurs. La résilience est une espérance sur les liaisons du site, la couverture compte les habitants (Kontur Population, CC BY 4.0, fichier `meshinsight/belgium-population.json.gz` reconstruit par `scripts/build_population.py`). Chaque site indique aussi la qualité de site nécessaire pour se raccorder à 50 % et 90 %. Le graphe des relais inclut les liaisons vues trop rarement pour la topologie mais plausibles pour le modèle radio. La carte et le formulaire de coordonnées refont le même calcul dans la page. Les listes d'améliorations et de sites d'observation ciblent respectivement les répéteurs existants et les zones faiblement observées.
+L'onglet **Planner** classe les sites par résilience, par habitants nouvellement couverts ou par un équilibre des deux. Un nouveau répéteur a une qualité de site incertaine (± l'écart des effets radio) commune à toutes ses liaisons ; les liaisons d'un même secteur de 45° comptent pour une chance. Un site est proposé dès qu'il rejoint le maillage principal avec une probabilité d'au moins 50 %, même sans liaison isolée à 50 % : c'est ce qui permet de proposer des sites dans les trous entre répéteurs. La résilience est une espérance sur les liaisons du site, la couverture compte les habitants (Kontur Population, CC BY 4.0, fichier `meshinsight/belgium-population.json.gz` reconstruit par `scripts/build_population.py`). Chaque site indique aussi la qualité de site nécessaire pour se raccorder à 50 % et 90 %. Le graphe des relais inclut les liaisons vues trop rarement pour la topologie mais plausibles pour le modèle radio. Un répéteur actif sans aucune liaison observée, mais que le modèle place déjà à portée du maillage principal, est listé à part (`planner.unobserved`) : le « raccorder » ne rapporte rien. La grille ne sert que de présélection : chaque site affiché est essayé en 25 points de sa maille, et ses habitants sont comptés à leur point de population avec le modèle de « Puis-je me connecter ici ? ». `planner.provinces` donne le meilleur site raccordable de chaque province. La carte et le formulaire de coordonnées refont dans la page le calcul de la grille, sans ce comptage fin. Les listes d'améliorations et de sites d'observation ciblent respectivement les répéteurs existants et les zones faiblement observées.
 
-`grid_km`, `margin_km` et `spacing_km` règlent le maillage des candidats et leur espacement. `p_join` fixe la probabilité de raccordement exigée et `p_link` le seuil d'une liaison « probable ». `companion_offset_db`, `new_node_offset_db` et `upgrade_db` règlent les scénarios radio ; `coverage_floor` écarte les liaisons portatives trop improbables. `picks` et `top` limitent les listes, `draws` fixe le nombre de tirages de résilience. `blind_observers` fixe le nombre maximal d'observateurs d'un répéteur considéré comme insuffisamment observé. `population_file` (racine de la configuration) remplace la grille de population.
+`grid_km`, `margin_km` et `spacing_km` règlent le maillage des candidats et leur espacement. `p_join` fixe la probabilité de raccordement exigée et `p_link` le seuil d'une liaison « probable ». `companion_offset_db`, `new_node_offset_db` et `upgrade_db` règlent les scénarios radio ; `site_sigma_db` (4 dB) est l’incertitude d’un site que personne n’a mesuré, sur la carte de couverture aussi ; `coverage_floor` écarte les liaisons portatives trop improbables. `picks` et `top` limitent les listes, `draws` fixe le nombre de tirages de résilience. `blind_observers` fixe le nombre maximal d'observateurs d'un répéteur considéré comme insuffisamment observé. `population_file` (racine de la configuration) remplace la grille de population.
 
 Le planificateur utilise la distance, les effets radio estimés et le profil d’altitude disponible. Les résultats restent des hypothèses à vérifier sur place pour l'altitude, le relief, les obstacles et le montage d'antenne.
 
@@ -219,7 +227,7 @@ Le score est une moyenne géométrique pondérée des piliers disponibles, chacu
 
 **Fiabilité.** Chaque répéteur compte en proportion de son importance et de ses heures connues (`known7_h`). Le poids du pilier est lui-même multiplié par la fraction des 168 heures documentée sur le parc, pondérée par l’importance (`history_share`). Avec une demi-semaine connue pour tout le parc, la fiabilité dispose de 7,5 points de poids sur les 15 prévus, avant renormalisation. Les heures inconnues ne comptent ni en succès ni en panne.
 
-**Résilience.** Sur le graphe non orienté des liaisons observées, une paire de relais vaut 0 sans chemin, 50 avec un chemin et 100 avec deux chemins sans intermédiaire commun. Un pont unique n’offre aucun secours. Un relais actif doit avoir une liaison retenue ou un relais de paquet attribué avec au moins 60 % de confiance. Un relais qui a relayé a reçu ce paquet : il a au moins une liaison. S’il a été vu trop rarement pour qu’une liaison atteigne le seuil de deux paquets, il est sous-observé et non coupé : il entre dans le calcul des chemins comme une feuille accrochée à sa liaison brute la plus lourde (un chemin, aucun secours), sans rejoindre la carte ni les points de coupure. Avant la 2.66, ces relais comptaient pour zéro chemin et la résilience suivait la position des observateurs. Le calcul des chemins reprend aussi les liaisons vues depuis moins de sept jours entre deux relais actifs (mémoire du résolveur, poids décru d’au moins deux paquets) : une liaison relie deux sites fixes, et la fenêtre d’un jour ne contient que celles dont le trafic est passé devant un observateur ce jour-là. La carte et les points de coupure ne montrent que les liaisons de la fenêtre. Une simple annonce ne suffit pas. Le calcul demande deux relais actifs dans l’instance. Pour chaque zone, les départs sont locaux et les destinations couvrent toute l’instance. Les trajets peuvent passer par des relais actifs à l’étranger. Ces chemins ont été déduits des observations de la fenêtre, sans garantie de simultanéité ni de fonctionnement dans les deux sens.
+**Résilience.** Sur le graphe non orienté des liaisons observées, une paire de relais vaut 0 sans chemin, 50 avec un chemin et 100 avec deux chemins sans intermédiaire commun. Un pont unique n’offre aucun secours. Un relais actif doit avoir une liaison retenue ou un relais de paquet attribué avec au moins 60 % de confiance. Un relais qui a relayé a reçu ce paquet : il a au moins une liaison. S’il a été vu trop rarement pour qu’une liaison atteigne le seuil de deux paquets, il est sous-observé et non coupé : il entre dans le calcul des chemins comme une feuille accrochée à sa liaison brute la plus lourde (un chemin, aucun secours), sans rejoindre la carte ni les points de coupure. Avant la 2.66, ces relais comptaient pour zéro chemin et la résilience suivait la position des observateurs. Le calcul des chemins reprend aussi les liaisons vues depuis moins de sept jours entre deux relais actifs (mémoire du résolveur, poids décru d’au moins deux paquets) : une liaison relie deux sites fixes, et la fenêtre d’un jour ne contient que celles dont le trafic est passé devant un observateur ce jour-là. La carte ne montre que les liaisons de la fenêtre. Un point de coupure doit l’être dans les deux graphes, celui du jour et celui de la semaine : sur huit jours rejoués, le lendemain démentait 35 % des points tirés du seul graphe du jour, et 17 % de ceux qui restent. Une simple annonce ne suffit pas. Le calcul demande deux relais actifs dans l’instance. Pour chaque zone, les départs sont locaux et les destinations couvrent toute l’instance. Les trajets peuvent passer par des relais actifs à l’étranger. Ces chemins ont été déduits des observations de la fenêtre, sans garantie de simultanéité ni de fonctionnement dans les deux sens.
 
 **RF.** La marge n’est connue que pour les répéteurs qu’un observateur entend directement. Le poids du pilier est donc multiplié par leur part du parc en service, pondérée par l’importance (`measured_share`), comme la fiabilité l’est par l’historique. « Un récepteur moyen » est la moyenne des observateurs mesurés : la fourchette du pilier ajoute l’erreur type de cette moyenne (l’écart-type de leurs effets de réception, au moins `sigma_rx`, divisé par `√n`), une erreur commune à toutes les zones, qui ne se réduit pas avec le nombre de répéteurs. Le terrain derrière la probabilité (niveau, pente, part de trajets masqués et dispersion du modèle radio) ne change pas d’une exécution à l’autre, mais son ajustement suit les observateurs en service : le pilier garde celui des exécutions passées, avec une demi-vie d’une semaine (`Analyzer.rf_past`). Les effets d’émission des répéteurs restent ceux de la fenêtre. Quand un quart, la moitié ou les trois quarts des observateurs tombent, le pilier bouge de 0,5, 1,3 et 0,7 point au lieu de 6,0, 11,4 et 23,4.
 
@@ -229,7 +237,7 @@ Le score est une moyenne géométrique pondérée des piliers disponibles, chacu
 
 Les fourchettes à 90 % sont indicatives. Elles utilisent la dispersion des répéteurs rapportée à leur effectif efficace de Kish (`n_eff`). Le calcul combine les bornes comme si les piliers variaient ensemble. Elles incluent deux erreurs que davantage de répéteurs ne réduisent pas : le récepteur de référence du pilier RF, et l’écart d’un portable dans la rue sur lequel repose la carte de couverture (son erreur d’ajustement quand les pings du wardriving l’ont calé ; quand leur correction est ajustée mais laissée de côté, le décalage qu’elle proposait et son erreur réunis ; 4 dB sans ajustement, les pings ayant déplacé l’écart national de 3,8 dB ; chaque cellule de la carte est déplacée d’autant sur l’échelle logit). Une baisse d’une zone est jugée contre la seule dispersion des répéteurs (`ci_sampling`), ces deux erreurs étant les mêmes d’une exécution à l’autre. Le calcul ne modélise ni les dépendances entre chemins, ni l’incertitude du flux. [Exemple de lecture du score](docs/screenshots/score.png).
 
-Sur une instance belge, le même score est calculé pour chaque région (Bruxelles, Flandre, Wallonie) et chaque province (`report.areas`, vue Régions). Les provinces suivent une estimation pour petits domaines de type Fay–Herriot, comme les instituts statistiques pour les petites communes :
+Sur une instance belge, le même score est calculé pour chaque région (Bruxelles, Flandre, Wallonie) et chaque province (`report.areas`, vue Provinces). Les provinces suivent une estimation pour petits domaines de type Fay–Herriot, comme les instituts statistiques pour les petites communes :
 
 - une province emprunte à sa région d'autant plus qu'elle mesure peu ;
 - la variance entre provinces est estimée par l'équation des moments de Fay–Herriot, mise en commun sur toutes les provinces ;
@@ -237,6 +245,8 @@ Sur une instance belge, le même score est calculé pour chaque région (Bruxell
 - une province d'un seul répéteur montre surtout le niveau de sa région, sauf si l'écart dépasse nettement le bruit ;
 - le niveau de preuve (`solid`, `partial`, `weak`) dit quelle part de la valeur est mesurée sur place ;
 - une zone sans répéteur en service garde sa couverture et affiche « Sans score ».
+
+À côté du score composite, `score.now` réunit les piliers qui décrivent l’état du jour et `score.build` ceux qui décrivent la construction du réseau (même calcul, sous-ensembles de piliers de `health.py`). Le composite ne change pas. L’accueil et l’alerte `score-now` lisent `score.now` : la couverture se construit en années et n’a pas à garder le voyant orange.
 
 Chaque exécution enregistre le score de chaque zone. Une baisse ne devient une alerte (`area:<code>`, notification push) que si elle dure au moins deux exécutions et dépasse à la fois le bruit habituel (3 × MAD), la demi-largeur de la fourchette et 5 points. La référence est la médiane des exécutions vieilles d’au moins 24 h. Les variations, tendances régionales et alertes utilisent uniquement les exécutions de même méthode (`hierarchical-paths` depuis la 2.59).
 
@@ -261,7 +271,7 @@ python3 -m unittest discover -s tests            # suite complète
 
 ### Dépendre moins d'ON8AR
 
-Toutes les sources alimentent le même magasin et sont dédoublonnées par hachage de paquet. Elles peuvent donc se compléter.
+Toutes les sources alimentent le même magasin et peuvent se compléter. Une réception que deux sources apportent (même paquet, même observateur, même chemin, même sens) n'est comptée qu'une fois : la seconde copie remplit seulement ce qui manquait à la première (SNR, RSSI, radio). `observer_sources` garde qui a fourni quel observateur, et `meta.sources` du rapport le résume.
 
 ```bash
 # 1. sans l'annuaire ON8AR : les identités viennent uniquement des annonces signées
@@ -277,11 +287,17 @@ python3 -m meshinsight companion --port /dev/ttyUSB0 --lat 50.85 --lon 4.35
 python3 -m meshinsight import capture.jsonl --observer mon-noeud
 ```
 
-Pour ajouter une autre instance CoreScope, ou désactiver ON8AR, modifiez `sources` dans la configuration (voir `config.example.json`) :
+Pour ajouter une source ou désactiver ON8AR, modifiez `sources` dans la configuration. L'ordre est celui de la confiance : quand deux sources décrivent le même observateur ou le même nœud, la première l'emporte. `config.example.json` donne les entrées connues, toutes désactivées sauf ON8AR :
 
 ```bash
 python3 -m meshinsight --config config.json run
 ```
+
+- **`corescope`** : une autre instance CoreScope (`url`, `seed_nodes`, `interval_s`). Pendant la collecte continue (`live`), chaque source a son propre rythme et attend de plus en plus longtemps après une panne (15 minutes au plus), sans ralentir les autres.
+- **`mqtt`** : un broker `meshcoretomqtt` lu par `live` à côté de CoreScope (`host`, `port`, `tls`, `websocket_path`, `topics`, `username_env`, `password_env` ; le mot de passe vient toujours d'une variable d'environnement). La clé publique du sujet dit qui a entendu le paquet, jamais le contenu du message ; une horloge d'observateur fausse est remplacée par l'heure d'arrivée. Les radios du pilote « Observateurs privés » sont écartées.
+- **`meshcore_map`** : la carte publique MeshCore, lue une fois par jour par `python3 -m meshinsight map-sync`. Seules les annonces signées et valides de répéteurs belges sont gardées. Le rapport liste alors dans `unheard` ceux qu'aucun observateur n'a identifiés. Un répéteur qui ne relaie qu'avec des hachages d'un octet peut y figurer alors qu'il fonctionne.
+
+Demandez l'accord de l'opérateur avant d'activer sa source : la page « Vie privée » la nomme alors d'elle-même (`label`, `link`, `controller`). LetsMesh ne se lit qu'avec un compte d'abonné et un accord écrit.
 
 Un observateur placé là où le tableau de bord signale un « observateur le plus sollicité » ou des répéteurs entendus par un seul observateur améliore directement la vivacité et le modèle de signal.
 
@@ -337,6 +353,10 @@ Les routes `/api/v1/packets?node=<clé ou préfixe>&type=ADVERT` et `/api/v1/pac
 
 La route `/api/v1/history/<clé>` renvoie l’historique de disponibilité d’un répéteur (30 jours, 168 heures, pannes et grille jour × heure), publié aussi dans `history.json`. L’historique vient de la base du collecteur du serveur maison (PostgreSQL auto-hébergé depuis la 2.56.1).
 
+La route `/api/v1/incidents?area=be-vbr&open=true` liste les pannes : celles en cours d’abord, puis les plus importantes des 7 derniers jours, avec le dernier signe de vie, les répéteurs coupés du réseau, ce qui a été observé à ce moment (`cause.code`, `unknown` le plus souvent) et ce qu’il faut vérifier. `/api/v1/area_reach` donne la part des messages envoyés d’une province qu’un observateur d’une autre a entendus ; une province sans observateur en état d’écouter est « non mesurée », jamais zéro.
+
+Le serveur de l’API rend aussi des pages à partager, en trois langues : `/relais/<clé>` (`/repeater/`, `/relay/`) pour un répéteur, `/statut` (`/toestand`, `/status`) pour le réseau, `/badge/<clé>.svg?lang=nl` pour afficher un état sur un autre site. La clé peut se limiter à ses 8 premiers caractères si un seul répéteur commence ainsi. Le flux Atom `/api/v1/incidents.atom?area=be-vbr&lang=fr` annonce les pannes importantes et les groupes de répéteurs tombés dans la même heure.
+
 La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `window` ou `roof`) indique la probabilité qu’une radio à cet endroit joigne le maillage principal, les répéteurs les plus susceptibles de répondre et un conseil. Le serveur ne journalise jamais les paramètres de requête. Le tableau de bord fait le même calcul dans le navigateur, sans envoyer la position.
 
 **Langues.** Le tableau de bord existe en français (`index.html`), en néerlandais (`index.nl.html`, servi aussi sous `/nl`) et en anglais (`index.en.html`, sous `/en`). Les traductions sont dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ; `tests/test_i18n.py` vérifie qu’il n’en manque aucune.
@@ -345,13 +365,13 @@ La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `
 
 **Contrôle #BEmesh.** `meshinsight/bemesh.py` compare chaque répéteur belge aux réglages convenus par la communauté (#BEmesh, NodeNet.be, Radio-Actief) à partir de ses propres paquets : taille du hachage de chemin, intervalle des annonces, portée, position, préfixe, horloge. La fiche du répéteur donne la commande à taper pour corriger. Le résultat est publié dans la section `bemesh` du rapport et sous `/api/v1/bemesh`.
 
-**Idées et bugs.** `serve --feedback-db <base>` ouvre un tableau public d’idées et de bugs (`/idees`, `/ideas`) : chacun propose, vote et commente sans compte, et le propriétaire répond avec son jeton. Sur l’origine maison, l’option `BEMESH_FEEDBACK=1` l’active (voir [deploy/home/README.md](deploy/home/README.md#page--idées-et-bugs-)).
+**Idées et bugs.** `serve --feedback-db <base>` ouvre un tableau public d’idées et de bugs (`/idees`, `/ideeen`, `/ideas`) : chacun propose, vote et commente sans compte, et le propriétaire répond avec son jeton. Sur l’origine maison, l’option `BEMESH_FEEDBACK=1` l’active (voir [deploy/home/README.md](deploy/home/README.md#page--idées-et-bugs-)).
 
 Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. La carte Belgique publie le rapport `report.json`, la page API et la spécification `openapi.json`.
 
 La section **Installer le MCP** propose un lien prérempli pour Claude, des liens d’installation pour VS Code et Cursor, et un accès à la configuration de ChatGPT. L’URL du serveur et un prompt de configuration sont copiables depuis la page. Pour le serveur public, sélectionnez **Aucune authentification** dans ChatGPT. ChatGPT et Claude ont besoin d’une URL HTTPS publique.
 
-Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste, de recherche, d’historique (`get_node_history`), de vérification de couverture (`check_reach`), de choix de préfixe (`suggest_prefixes`) et d’exploration des paquets (`list_packets`, `get_packet`) ainsi que des ressources `brumesh://report/…` et quatre prompts guidés (`diagnose_mesh_health`, `diagnose_repeater`, `check_reach_here`, `plan_new_repeater`). Chaque outil déclare un schéma de sortie et renvoie son résultat en `structuredContent` dès la version 2025-06-18 ; les résultats et les ressources sont plafonnés à 1 Mo, avec un message invitant à resserrer la requête (pagination, filtres, identifiant exact).
+Pour un client MCP, déclarez la commande suivante avec un chemin absolu vers le rapport. Le processus expose en lecture seule des outils de consultation, de liste, de recherche, d’historique (`get_node_history`), de pannes (`list_incidents`), de vérification de couverture (`check_reach`), de choix de préfixe (`suggest_prefixes`) et d’exploration des paquets (`list_packets`, `get_packet`) ainsi que des ressources `brumesh://report/…` et quatre prompts guidés (`diagnose_mesh_health`, `diagnose_repeater`, `check_reach_here`, `plan_new_repeater`). Chaque outil déclare un schéma de sortie et renvoie son résultat en `structuredContent` dès la version 2025-06-18 ; les résultats et les ressources sont plafonnés à 1 Mo, avec un message invitant à resserrer la requête (pagination, filtres, identifiant exact).
 
 ```json
 {
@@ -372,7 +392,7 @@ Les clients distants peuvent utiliser `https://<hôte>/api/v1/mcp` en transport 
 
 Installez BeMeshLink depuis un navigateur compatible sous HTTPS ou sur localhost. Après la première visite, le dernier tableau de bord reste accessible hors ligne, avec les données et le relief mis en cache. Les tuiles OpenStreetMap se chargent avec une connexion.
 
-Le bouton **Alertes** demande l’autorisation d’afficher des notifications. Les alertes signalent les pannes possibles de répéteurs, un score inférieur à 55 ou deux heures sans réception. Sur un hébergement statique, les vérifications s’exécutent pendant que le tableau de bord est ouvert. La fiche d’un répéteur propose aussi **Me prévenir en cas de panne** : chaque nouvelle panne de ce répéteur envoie alors sa propre notification, qui ouvre sa fiche au toucher.
+Le bouton **Alertes** demande l’autorisation d’afficher des notifications. Les alertes signalent la panne récente (moins de 24 h) d’un répéteur clé dont le silence se mesure, une seule fois par panne, une baisse de l’état du réseau ou d’une zone, une province dont le trafic tombe sous 35 % de son niveau habituel, un score inférieur à 55 ou deux heures sans réception. Sur un hébergement statique, les vérifications s’exécutent pendant que le tableau de bord est ouvert. La fiche d’un répéteur propose aussi **Me prévenir en cas de panne** : chaque nouvelle panne de ce répéteur envoie alors sa propre notification, qui ouvre sa fiche au toucher.
 
 Pour recevoir les alertes quand l’application est fermée, installez l’option `push`, configurez une paire de clés VAPID et servez le tableau de bord et l’API sur la même origine HTTPS.
 
@@ -421,6 +441,8 @@ possède une copie des modèles et du relief : réduisez ce nombre si la mémoir
 ou si plusieurs analyses tournent simultanément. Sur l’origine maison, le job national utilise les processeurs de
 l’hôte, et le planificateur peut travailler sur Modal pendant les diagnostics d’observateurs.
 Le GPU calcule la grille dans un seul processus et NumPy la répartit par lots sur CPU.
+Sur CPU, la carte nationale est tracée à 0,5 km (`coverage.map_cells` fixe le nombre maximal de cases)
+et la part d’habitants couverts est lue au point de population de chacun, pas dans la case.
 Le gain total dépend du temps passé dans les
 étapes parallélisées et doit se mesurer sur une base représentative (`meta.timings`).
 
@@ -443,7 +465,7 @@ Le calcul lourd peut sortir du serveur maison (`meshinsight/compute/`, voir [dep
 
 - **Tuiles de couverture bénévoles.** La carte nationale est découpée en tuiles (`coverage-tile-v1`) que des workers bénévoles calculent dans un conteneur isolé. Chaque tuile reçue est revérifiée par recalcul d’un échantillon secret et par une copie d’un second worker ; une tuile fausse part en quarantaine et compte une faute. Un point est gagné par centaine de cellules validées, comme sur Folding@home. L’installation tient en une commande (`curl -fsSL https://bemeshlink.app/worker-install | sh`) : le worker s’inscrit seul, sans secret du propriétaire, sur Linux, macOS ou WSL. Le dispatch (2.51) choisit la tâche la plus prioritaire que la machine peut tenir (mémoire, mémoire GPU, cœurs déclarés) avant l’échéance de la tuile.
 - **Workers de confiance.** Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : entraînement de la couche apprise (`learned-fit-v1`), sites du planificateur (`plan-sites-v1`) et reconstruction des scans de rue (`street-recon-v1`). La chaîne de repli se règle par fournisseur, par exemple `"worker,modal"` ou `"remote": "worker,modal"` : worker de confiance d’abord, puis Modal, puis la machine du site. Le site vérifie l’empreinte SHA-256 du résultat, refuse tout écart et supprime l’entrée et le résultat dès lecture. Ces tâches ne vont jamais aux bénévoles ; repasser un worker en bénévole renvoie ses tâches privées en file.
-- **Classements obligatoires.** Chaque worker et chaque radio de wardriving figurent au classement de leur domaine (calcul ou wardriving), sous un alias aléatoire ou un pseudo choisi. Le retrait est refusé.
+- **Classements, avec retrait.** Chaque worker et chaque radio de wardriving figurent par défaut au classement de leur domaine (calcul ou wardriving), sous un alias aléatoire ou un pseudo choisi. Le détenteur d’un jeton de worker ou d’une clé individuelle en sort lui-même ; pour une radio qui envoie avec la clé publique partagée, le propriétaire lance `python3 -m meshinsight.compute ranking-hide wardriver-… --wardrive-db …` (`--show` pour annuler).
 - **Salle de contrôle.** La page privée `/admin` (2.50) dit en une ligne si tout fonctionne ou liste les points à vérifier (service en retard, worker silencieux, tâches en échec ou en quarantaine), montre chaque worker en unité de rack avec ses slots, et pilote les files CPU/GPU et les inscriptions par interrupteurs.
 
 Le coordinateur se pilote en ligne de commande : `python3 -m meshinsight.compute migrate`, `enqueue`, `assemble`, `maintain` (production) ou `cycle` (contrôle qualité), et `offload` pour exécuter une tâche privée sur un worker de confiance. Sans worker ni Modal, tout se calcule sur place comme avant, et un échec du calcul distribué laisse le dernier rapport local en service.
@@ -510,15 +532,24 @@ L'application refuse une clé vide. Chaque tableau de bord affiche donc sa propr
 python3 -m meshinsight wardrive-import export-meshmapper.json --contributor moi
 ```
 
+**Vie privée des contributeurs.** Un ping entre dans le rapport le lendemain matin (jours UTC entiers, à partir de 6 h), une case publiée ne compte jamais plus de 10 pings, et `last_ts` est arrondi au jour. Avec une clé nominative, chacun récupère (`GET`) ou efface (`DELETE`) tout ce qu'il a envoyé par `/api/v1/wardrive/mine` (en-tête `X-API-Key`), ou depuis la section « Vos mesures » de l'onglet ; il y quitte aussi le classement. Une clé partagée (`mesh`) ne prouve rien : le propriétaire répond alors à la demande en ligne de commande, d'après la clé de contact de la radio (8 caractères, que n'importe qui peut imiter : `node erase` et la page « Mon nœud » n'effacent donc que les sessions ouvertes avec la clé complète).
+
+```bash
+python3 -m meshinsight wardrive-mine --contact <clé publique de la radio>          # copie JSON
+python3 -m meshinsight wardrive-erase --contact <clé publique de la radio> --yes   # sans --yes : compte seulement
+```
+
+`"wardrive": {"retention_days": 125}` efface chaque heure les envois plus anciens (121 au moins, car l'apprentissage lit jusqu'à 90 jours). Par défaut (`null`), rien n'est effacé.
+
 À chaque analyse, `analyze` lit `wardrive.db` à côté de la base (ou de `--observations-db` pour une instance régionale) et compare chaque ping TX de la région, sur 30 jours, à ce que « Puis-je me connecter ici ? » prédisait à cet endroit pour un portable dans la rue. Un ping réussit quand un répéteur l'a répété et que la radio a entendu cette répétition directement : c'est l'événement du modèle, une liaison qui fonctionne dans les deux sens avec un répéteur du maillage principal. Le mode « découverte » de MeshMapper envoie une requête sans saut et téléverse un élément DISC par répéteur qui a répondu directement, ou un seul sans répéteur si personne n'a répondu. Les éléments d'une même découverte (même contact, à moins de 4 s et 150 m) comptent pour un ping, réussi si un répéteur a répondu : c'est le même événement. Avant la version 2.16.1, seuls les TX comptaient, si bien qu'une session MeshMapper en découverte n'apparaissait pas sur la carte de l'onglet Mesurer.
 
-- **Calibrage.** L'écart du portable est ajusté par maximum de vraisemblance, avec un a priori N(0, 10²) sur la correction. L'effet propre de l'appareil et les secteurs sont intégrés comme dans `coverage.py`, et les pings d'un même contributeur dans un même carré de 100 m le même jour partagent un poids de 1. Le poids cumulé d’un contributeur est plafonné à 40 par jour (`max_per_day`). L’effectif de Kish est calculé sur les poids totaux des groupes contributeur–jour–case. Répéter une mesure au même endroit ne permet donc pas de franchir seul le seuil. Le calibrage (±15 dB au maximum) s’applique à la couverture et à la planification à partir de `min_pings` mesures effectives de portables (50 par défaut, 200 dans la configuration d’exemple), si le log loss diminue sur les carrés géographiques mis de côté.
+- **Calibrage.** L'écart du portable est ajusté par maximum de vraisemblance, avec un a priori N(0, 10²) sur la correction. L'effet propre de l'appareil et les secteurs sont intégrés comme dans `coverage.py`, et les pings d'un même contributeur dans un même carré de 100 m le même jour partagent un poids de 1. Le poids cumulé d’un contributeur est plafonné à 40 par jour (`max_per_day`). L’effectif de Kish est calculé sur les poids totaux des groupes contributeur–jour–case. Répéter une mesure au même endroit ne permet donc pas de franchir seul le seuil. Le calibrage (±15 dB au maximum) s’applique à la couverture et à la planification à partir de `min_pings` mesures effectives de portables (50 par défaut, 200 dans la configuration d’exemple), si le log loss diminue sur les carrés géographiques mis de côté. Une correction en service (décalage, couche apprise ou correction locale) ne change d’état que lorsque l’écart apparié entre les deux scores dépasse son erreur type : en deçà, le dernier choix reste (`wardrive.served`, avec la date de la dernière bascule).
 - **Couche apprise pour les portables.** Chaque ping est prédit deux fois, avec la physique seule et avec la couche apprise. Quand la couche s'est entraînée sur les discoveries et les échos des pings (étage rue, avec un effet de rue par répéteur), chaque ping est prédit par les arbres ajustés sans les relevés de son carré de 1,5 km : liens rue et pings partagent les mêmes carrés (`wardrive.fold_of`), sinon la couche se jugerait sur ses propres données. La couche passe sur la carte des portables quand elle donne un meilleur log loss hors échantillon, que l'étage rue gagne aussi sur ses carrés mis de côté, et avec au moins `min_learned_pings` (150) mesures effectives de portables. La comparaison utilise les seules mesures sans antenne externe, avec le décalage que chaque modèle peut appliquer. Si un groupe de carrés manque parmi les modèles de validation de l’étage rue, la couche reste désactivée. L'onglet affiche aussi le score en échantillon, pour référence, et l'historique des scores (`wardrive.history`, un point par heure).
 - **Verdict prospectif.** Chaque ping postérieur au dernier entraînement est enregistré une fois, avec ce que prédisaient la physique et la couche apprise. Les deux sont comparées sur les mêmes pings, sur 30 jours (`wardrive.prospective`). Si la physique gagne nettement, la couche ne sert plus les portables (`prospective-regression`) jusqu'à ce que les pings suivants disent l'inverse. Voir [le modèle de production](docs/modele-production.md).
 - **Correction locale.** Ce que les pings disent encore une fois l'écart ajusté devient une correction en logit sur une grille de 200 m, lissée par un noyau gaussien de 400 m et rétrécie vers zéro (`field_prior`). Elle ne touche la carte que là où des gens ont mesuré, et ne s'applique qu'avec au moins `min_field_pings` (100) mesures effectives de portables et un meilleur log loss sur les portables des carrés mis de côté (`field`, `field_bandwidth_m`, `field_step_m`, `field_max_logit`).
 - **SNR.** Le SNR entendu est comparé au SNR attendu par répéteur, dans les deux sens. Une écoute n'est envoyée que décodée : le biais est donc estimé sur une loi normale tronquée au seuil de décodage, et non par une simple moyenne qui pencherait vers le haut.
 
-L'onglet **Wardriving** (mode Expert) affiche la carte prédiction/réalité, la courbe de calibrage, les scores et le tableau des répéteurs. On y trouve aussi la marche à suivre pour contribuer, et **où mesurer en priorité** (`wardrive.survey`) : la part des habitants qui vivent dans un carré de 1 km déjà mesuré, et les trente carrés non mesurés où un ping apprendrait le plus, classés par habitants × p (1 − p), p étant la chance prédite dans la rue, et espacés de 3 km. La liste ne repose que sur la carte de couverture et la grille de population ; elle est publiée dès qu’une instance reçoit des envois, avant le premier ping. Les paramètres `days`, `margin_km`, `min_pings`, `prior_db`, `max_shift_db`, `apply`, `cell_m`, `dedupe_m`, `max_pings` et `max_per_day` de la section `"wardrive"` règlent l'analyse.
+L'onglet **Wardriving** (mode Expert) affiche la carte prédiction/réalité, la courbe de calibrage, les scores et le tableau des répéteurs. On y trouve aussi la marche à suivre pour contribuer, et **où mesurer en priorité** (`wardrive.survey`) : la part des habitants qui vivent dans un carré de 1 km déjà mesuré, son détail par province (`by_province`), et les trente carrés non mesurés où un ping apprendrait le plus (d’abord deux par province), classés par habitants × p (1 − p), p étant la chance prédite dans la rue, et espacés de 3 km. La liste ne repose que sur la carte de couverture et la grille de population ; elle est publiée dès qu’une instance reçoit des envois, avant le premier ping. Les paramètres `days`, `margin_km`, `min_pings`, `prior_db`, `max_shift_db`, `apply`, `cell_m`, `dedupe_m`, `max_pings` et `max_per_day` de la section `"wardrive"` règlent l'analyse.
 
 ### Exporter le dataset privé
 
@@ -569,7 +600,7 @@ Les nouvelles sections de `report.json` sont aussi disponibles sous `/api/v1/` :
 | Section | Contenu et limites |
 |---|---|
 | `validation` | Scores prospectifs, campagnes, postures, distances et fiabilité ; aucune trace individuelle publique |
-| `delivery` | PDR directionnel et intervalle de Wilson par lien, agrégats par émetteur ; nombre de récepteurs comme redondance observée |
+| `delivery` | PDR directionnel et intervalle de Wilson par lien, part attendue par le modèle (`predicted`) ; les paires muettes que le modèle n’attendait pas sont seulement comptées (`never_decoded`) ; agrégats par émetteur sur toutes les paires ; nombre de récepteurs comme redondance observée |
 | `link_margins` | SNR moins le seuil du SF configuré : médiane et décile bas par lien, réceptions réussies uniquement |
 | `airtime_accounting` | Coût cumulé des floods observés (tous relais inférés), part des relais, coûts par type de paquet, duty par répéteur et bande configurée |
 | `evidence_layers` | Collections déclaré / mesuré / prédit avec champ `source` obligatoire ; référence à la grille `coverage.grid` |
@@ -579,7 +610,7 @@ l’activité du récepteur. Les transmissions manquées par tous les collecteur
 sont pas connues. Le PDR d’un émetteur agrège les opportunités par récepteur, sans
 prétendre mesurer la livraison unique bout en bout. `delivery.paths` expose jusqu’à
 250 chemins observés : leur fiabilité prédite est le produit des PDR directionnels
-sous hypothèse d’indépendance des sauts, ou `null` dès qu’un saut est inconnu.
+sous hypothèse d’indépendance des sauts ; un chemin dont un saut est inconnu n’est pas publié.
 La redondance de récepteurs ne garantit pas des routes indépendantes.
 
 Le temps d’antenne et le duty-cycle restent des **bornes inférieures observées**.
@@ -598,6 +629,10 @@ Deux pilotes expérimentaux restent éteints tant qu’on ne les allume pas :
 
 - **Observateurs privés** (`privobs.py`, [docs/observateurs-prives.md](docs/observateurs-prives.md)) : un broker MQTT privé alimente une base séparée (`private-ingest`), puis `private-compare` mesure ce que ces observateurs changent face à ON8AR seul, sur des blocs mis de côté.
 - **Scan de rue** (`scan.py`, `scanwork.py`, [docs/scan-de-rue.md](docs/scan-de-rue.md)) : des photos de rue envoyées depuis un téléphone confrontent le modèle de couverture au terrain, dans leur propre base `scan.db`. Tant que `"street_scan": {"enabled": false}` (défaut), le serveur ne sert ni la page ni les routes du scan, et aucun résultat n’entre dans le modèle public. La reconstruction 3D (`recon.py`) peut partir chez un worker GPU de confiance ou sur Modal (chaîne `worker,modal`).
+
+## Assistant
+
+Merle, l’assistant du site, répond aux questions sur le réseau avec Claude Opus (API d’Anthropic), à partir des chiffres publiés, et l’accueil peut montrer un résumé écrit par IA. Il est allumé par défaut mais n’appelle rien sans une clé sur le serveur, et un budget maximal par jour et par mois le borne : voir [docs/assistant.md](docs/assistant.md). Un visiteur peut aussi écrire à une personne, qui répond dans `/admin` : voir [docs/support.md](docs/support.md).
 
 ## BBS : tableau d’affichage MeshCore
 
@@ -626,7 +661,7 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | MapLibre GL JS 5.24.2 | `meshinsight/web/vendor/maplibre-*` | © contributeurs MapLibre, licence BSD-3-Clause (`maplibre-LICENSE.txt`) |
 | PMTiles 4.5.0 | `meshinsight/web/vendor/pmtiles-4.5.0.js` | © Protomaps, licence BSD-3-Clause (`pmtiles-LICENSE.txt`) |
 | Atlas (three.js, Motion) | `meshinsight/web/vendor/atlas.js` | © auteurs de three.js et Motion B.V., licence MIT (`atlas-LICENSE.txt`) |
-| Polices Archivo, B612 Mono, Geologica | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
+| Polices Archivo, B612 Mono | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |
 | Population | `meshinsight/belgium-population.json.gz` | Kontur Population 2023-11-01, CC BY 4.0 |

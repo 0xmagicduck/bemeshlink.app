@@ -17,8 +17,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
                                                                        api.py (HTTP) · mcp.py (stdio/HTTP)
 ```
 
-1. **Ingestion.** Chaque source fournit des paquets bruts en hexadécimal. `decoder.py` les décode et recalcule le hachage MeshCore : un paquet dont le hachage ne correspond pas est rejeté. Une transmission devient **un paquet** plus **N observations** (une par observateur, avec SNR, RSSI et chemin). Les sources sont dédoublonnées par hachage et gardent chacune leur curseur.
-2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`.
+1. **Ingestion.** Chaque source fournit des paquets bruts en hexadécimal. `decoder.py` les décode et recalcule le hachage MeshCore : un paquet dont le hachage ne correspond pas est rejeté. Une transmission devient **un paquet** plus **N observations** (une par observateur, avec SNR, RSSI et chemin). Une réception apportée par deux sources (même paquet, observateur, chemin et sens) n'est stockée qu'une fois ; chaque source garde son curseur.
+2. **Magasin.** `store.py` conserve la preuve radio brute dans SQLite. Tables principales : `packets`, `observations`, `observers`, `nodes`, `adverts`, `cursors`, et pour les droits sur un nœud `blocked` (clés masquées) et `privacy_requests`. L'état accumulé d'une analyse à l'autre est dans `runs`, `node_history`, `hourly`, `model_state`, `link_memory`, `link_days` et `ingest_stats`. `observer_sources` retient quelle source a fourni quel observateur.
 3. **Analyse.** `parallel.py` répartit les résolutions par paquet, les évaluations des candidats du planificateur et les lots de couverture CPU dans des processus `spawn` ; seuls les modèles nécessaires y sont copiés, jamais le magasin SQLite. Les résultats reviennent dans leur ordre initial. `workers`/`--workers`/`MESHINSIGHT_WORKERS` règlent le nombre de processus (`0` automatique, `1` séquentiel).
 
     `Analyzer.run()` enchaîne les étapes, chacune chronométrée dans `report["meta"]["timings"]` : `load → localization → resolve → evidence → liveness → topology → signal → radio → link_history → learned → wardrive → planner ∥ report_observers → coverage → report → history → health → prefixes → packets → assurance` (`report_observers`, les diagnostics « sans cet observateur », tourne en parallèle du planificateur). Ensuite, `persist()` réécrit dans le magasin les scores, les références horaires, la mémoire des liens du résolveur, l'état de la couche apprise, son registre d'entraînements (`model_registry`) et les pings prospectifs (`wardrive_prospective`) : **les résultats dépendent de l'historique accumulé, pas seulement de la fenêtre courante.**
@@ -43,7 +43,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `ed25519.py` | Vérification Ed25519 (RFC 8032) en Python pur, pour les signatures des annonces |
 | `store.py` | Magasin SQLite (WAL), dédoublonnage, curseurs, rétention |
 | `sources/corescope.py` | Une instance CoreScope (par ex. ON8AR) comme flux de paquets bruts, avec rattrapage par tranches |
-| `sources/mqtt.py` | Broker `meshcoretomqtt` (extra `mqtt`) |
+| `sources/mqtt.py` | Broker `meshcoretomqtt` (extra `mqtt`), en commande `mqtt` ou comme source lue par `live` |
+| `sources/meshcore_map.py` | Répéteurs belges annoncés sur la carte publique MeshCore (`map-sync`, une fois par jour, désactivé par défaut), pour la section `unheard` du rapport |
 | `sources/companion.py` | Votre radio compagnon comme observateur (extra `companion`) ; avec `--publish`, vers le broker privé du pilote « Observateurs privés » |
 | `sources/jsonl.py` | Journaux JSON ligne par ligne, de n'importe quel outil de capture |
 | `sources/common.py` | Fonctions partagées par les collecteurs de flux |
@@ -64,6 +65,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `graph.py` | Brandes, Tarjan (articulations, ponts et composantes biconnexes), connectivité et redondance entre relais, k-core et impact d’isolement |
 | `clock.py` | Santé des horloges, à partir des horodatages signés des annonces (dérive, redémarrages) |
 | `history.py` | Disponibilité par répéteur sur 7 et 30 jours, pannes, MTBF, MTTR |
+| `forecast.py` | Chance que chaque répéteur soit entendu dans les 24 h (`p_heard_24h`) : régression logistique réajustée chaque jour en Python pur, une prévision par jour figée puis notée |
 | `coverage.py` | « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal |
 | `planner.py`, `population.py` | Où placer un répéteur ou un observateur, pondéré par les habitants atteints |
 | `prefixes.py` | Préfixes de hachage de chemin libres pour un nouveau répéteur |
@@ -71,13 +73,16 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `wardrive.py` | Envois compatibles MeshMapper, liens rue pour la couche apprise (`device_links`), confrontation du modèle de couverture au terrain et verdict prospectif entre la physique et la couche apprise (`prospective_rows`) |
 | `accel.py`, `fastgrid.py`, `learnfast.py`, `forestfast.py`, `radiofast.py` | Moteurs de tableaux facultatifs (NumPy, CuPy, XGBoost, Numba) des chemins chauds ; `forestfast.py` compile sur CPU la forêt de la couche apprise, avec les sommes de `ml.GBDT.predict` bit pour bit, et `radiofast.py` les postérieurs de liens indépendants du modèle physique. `accel.backend()` renvoie `None` sans les extras et chaque appelant garde son chemin en Python pur, qui reste la référence : un moteur de tableaux doit reproduire ses chiffres (le noyau de terrain est compilé sans contraction FMA pour cette raison). `meta.compute` indique le moteur utilisé |
 | `compute/` | Pilote de calcul communautaire : file et baux (`store.py`), routes des workers et de `/admin` (`service.py`), worker multi-slots (`worker.py`), classements (`community.py`), et la carte nationale partagée en tuiles vérifiées par échantillonnage (`grid.py` pour le calcul d'une tuile, dont le code fait l'empreinte du noyau, `coordinator.py` pour le partage et les contrôles côté site, voir [COMMUNITY.md](../deploy/compute/COMMUNITY.md)) |
-| `feedback.py` | Page « Idées et bugs » (`/idees`, `/ideas`, `serve --feedback-db`), désactivée par défaut : messages, votes et commentaires sans compte dans `feedback.db` (schéma PostgreSQL `feedback`), réponses, étapes et masquage réservés au propriétaire (`BEMESH_FEEDBACK_ADMIN_TOKEN`), limites par visiteur et par jour |
+| `feedback.py` | Page « Idées et bugs » (`/idees`, `/ideeen`, `/ideas`, `serve --feedback-db`), désactivée par défaut : messages, votes et commentaires sans compte dans `feedback.db` (schéma PostgreSQL `feedback`), réponses, étapes et masquage réservés au propriétaire (`BEMESH_FEEDBACK_ADMIN_TOKEN`), limites par visiteur et par jour |
 | `summary.py` | Synthèse en langage clair et action suggérée pour chaque constat |
 | `health.py` | Score de santé de chaque zone : piliers par zone, emprunt des provinces à leur région (Fay–Herriot), moyenne géométrique pondérée, alerte de baisse |
 | `alerts.py` | Règles d'alerte partagées, suivis individuels par répéteur et Web Push facultatif (`alerts.json`) |
 | `assurance.py` | Calibration publique, livraison conditionnelle et coût observé des floods : seules des sondes futures notent les grilles de couverture figées |
 | `bemesh.py` | Contrôle #BEmesh : à quel point un répéteur suit les réglages de la communauté belge, lu dans ses propres paquets (`ok`, `warn` ou `unknown` par contrôle) |
+| `incidents.py` | Pannes en cours et de la semaine avec leur cause observée (« inconnue » le plus souvent), pannes groupées, goulots d'étranglement, 168 heures du réseau, relais par province et par heure |
+| `areareach.py` | D'une province à l'autre : part des envois entendus par un observateur, messages à part, avec ou sans portée régionale ; une province sans observateur est « non mesurée », jamais zéro |
 | `wardrive_dataset.py` | Instantanés d'entraînement privés et versionnés des pings de wardriving tentés |
+| `privacy.py`, `mynode.py` | Droits sur un nœud : liste des clés masquées appliquée à la collecte, à l'analyse, à l'API et au direct, export et effacement d'une clé (commande `node`), et page « Mon nœud » (`/noeud`, `/mijn-node`, `/node`) où une annonce signée portant un code à usage unique prouve la clé. `privacy.erase_queue` est désactivé par défaut : rien n'est supprimé tout seul |
 | `privobs.py` | Pilote « Observateurs privés », désactivé par défaut : publication MQTT du collecteur Companion ou du firmware observateur MQTT, `private.db` séparée, rapprochement paquet / émission / réception, comparaison avec ON8AR sur des blocs mis de côté (voir [observateurs-prives.md](observateurs-prives.md)) |
 | `scan.py`, `scanwork.py`, `s3.py` | Pilote « Scan de rue », désactivé par défaut : sessions, URL présignées vers un Space privé, file SQLite (`scan.db`), worker et rétention (voir [scan-de-rue.md](scan-de-rue.md)) |
 | `recon.py`, `blur.py` | Reconstruction 3D d’une marche, hors du cœur et dans leurs propres environnements GPU : floutage EgoBlur Gen2, COLMAP, Gaussian splatting, recalage GPS ; lancés par le worker via `reconstruct_cmd`. Avec `--remote modal`, seul le floutage reste local : la reconstruction tourne au profil `hd` sur une carte Modal (`deploy/digitalocean/modal_scan.py`), avec repli local |
@@ -98,10 +103,14 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 |---|---|
 | `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
-| `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`, `__ATLAS_JS__`… dans la page compilée `web/app/index.html`. `__DATA__` reçoit `dashboard_view(report)`, le rapport réduit à ce que lit le tableau de bord, aussi publié en `dashboard.json` |
+| `render.py` | Page HTML autonome : remplace `__DATA__`, `__TRANSLATIONS__`, `__TITLE__`, `__ATLAS_JS__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
+| `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), badge SVG, aperçu social PNG (`/badge/<clé>.png`, `/badge/network.png`), flux Atom des pannes |
+| `preview.py` | L'aperçu social en 1200 × 630, dessiné avec la seule bibliothèque standard sur un fond préparé par `scripts/build_preview.py` |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
+| `assistant/` | Questions en langage courant (`POST /api/v1/ask`, Merle, vue « Demander à Merle ») et résumés par IA (`insights-ai.json`), allumés par défaut et muets sans clé : outils sur le `Snapshot`, recherche dans la documentation, cache de prompt, budget. Voir [assistant.md](assistant.md) |
+| `support.py` | Demandes à une personne (`/api/v1/support`), lues et répondues dans `/admin` (`web/support-admin.js`), base à part. Voir [support.md](support.md) |
 
 ### Données embarquées
 
@@ -122,7 +131,7 @@ Les relevés mobiles proviennent des réponses directes de découverte (`DISC`) 
 
 La validation retire tour à tour une station ou une zone entière de relevés mobiles. Le rayon couvre les positions qui ajustent presque aussi bien les mesures, les variations hors zone et la sensibilité à deux autres pentes de propagation à hauteur de rue. Une correction des coordonnées annoncées exige un déplacement supérieur à ce rayon et un gain d’au moins 2 dB sur les mesures mises de côté. Des zones sont réservées à l’évaluation de la couverture, qui écarte les zones d’entraînement des coordonnées appliquées (`wardrive.counts.location_training_excluded`).
 
-Le rapport `nodes[].location_estimate` donne le statut et, selon les données disponibles, la méthode (`fixed`, `wardrive` ou `hybrid`), le nombre de stations, le nombre de cases par récepteur mobile retenues, le rayon de stabilité et l’erreur sur les mesures mises de côté. Les coordonnées appliquées servent aux distances et aux modèles en aval. Les coordonnées initiales restent dans SQLite et dans `location_estimate.reported`. Le bloc `localization` propose `max_radius_km` (3 km par défaut), `apply: false` pour le mode diagnostic, `wardrive: false` pour revenir aux seules stations et `enabled: false` pour désactiver le calcul.
+Le rapport `nodes[].location_estimate` donne le statut et, selon les données disponibles, la méthode (`fixed`, `wardrive` ou `hybrid`), le nombre de stations, le nombre de cases par récepteur mobile retenues, le rayon de stabilité et l’erreur sur les mesures mises de côté. Les coordonnées estimées ne quittent jamais l’analyseur : elles servent aux distances et aux modèles en aval (radio, planificateur), tandis que la carte de couverture part de la position publiée et que le rapport donne la position annoncée (arrondie à environ 1 km pour un compagnon ou un capteur) et, dans `location_estimate`, l’incertitude et l’écart, sans coordonnées. Un nœud qui n’annonce pas de position n’est jamais placé (`reason: "undeclared"`). Le bloc `localization` propose `max_radius_km` (3 km par défaut), `apply: false` pour le mode diagnostic, `wardrive: false` pour revenir aux seules stations et `enabled: false` pour désactiver le calcul.
 
 ## Le tableau de bord
 
@@ -136,7 +145,7 @@ frontend/                   application React (package.json, vite.config.ts, tsc
   src/lib/                  données du rapport (page.ts), tr() (i18n.ts), moteurs de carte et de relief (engines/)
   src/lib/logic/            calculs en JavaScript pur, chargés aussi par Node depuis tests/js/ :
                             modèles, direct, « Suis-je entendu ? », surveillance PWA, client de wardriving
-meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jetons (__DATA__, __TRANSLATIONS__, __TITLE__…)
+meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jetons (__DATA__, __LATE_DATA__, __TRANSLATIONS__, __TITLE__…)
 meshinsight/web/fr.json     traductions françaises (langue par défaut)
 meshinsight/web/nl.json     traductions néerlandaises (index.nl.html), mêmes clés que fr.json
 meshinsight/web/vendor/     MapLibre GL JS, PMTiles, atlas.js (relief), polices ; Leaflet pour le visualiseur du scan
@@ -145,9 +154,11 @@ meshinsight/web/theme.*     thème partagé des pages secondaires
 meshinsight/web/api.*       page API
 meshinsight/web/belgium.*   ancien annuaire belge (directory.py), plus servi en production
 meshinsight/web/feedback.*  page « Idées et bugs » (servie par l’API)
-meshinsight/web/flash.*     installateur web du T-Deck (flash.html, flash.en.html), avec vendor/esptool-js-*.js
+meshinsight/web/flash.*     installateur web du T-Deck (flash.html, .nl, .en), avec vendor/esptool-js-*.js
 meshinsight/web/method.*.html   page méthodologie
+meshinsight/web/page.*      coquille et pièces communes des pages hors tableau de bord (render.page, DESIGN.md)
 meshinsight/web/privacy.*   vie privée et mentions légales (privacy.html, .nl, .en ; /privacy), valeurs du propriétaire dans `legal` de la configuration
+meshinsight/web/node.*      page « Mon nœud » (servie par l’API)
 meshinsight/web/scan.*      page mobile du pilote « Scan de rue » (servie par l’API)
 meshinsight/web/scan-viewer.*   visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin
 ```
@@ -158,9 +169,10 @@ Pour ajouter une vue :
 
 1. créez `frontend/src/views/ma-vue/` avec le composant et son test Vitest (`MaVue.test.tsx`) ;
 2. ajoutez son identifiant à `VIEW_IDS` dans `src/app/route.tsx` (et à `EXPERT_ONLY` si elle n'existe qu'en mode Expert), puis enregistrez-la dans `VIEWS` (libellé, icône), `VIEW_COMPONENTS` et, pour une vue Expert, une famille de `EXPERT_FAMILIES` dans `src/app/views.tsx` ;
-3. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ;
-4. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html`), `npm --prefix frontend run size` (320 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
-5. vérifiez la page dans un navigateur (`analyze --out site`, puis `python3 -m http.server -d site`), en thème clair et sombre, à 1 440 et 390 px.
+3. lisez le rapport par `useReport()` (`src/lib/page.ts`). Une vue attend par défaut le rapport entier : si elle ne lit que des sections de `FIRST_SECTIONS` (`render.py`), ajoutez-la à `waitsForSections` (`views.tsx`) pour qu'elle s'affiche sans attendre, sinon ne changez rien. Un texte écrit par le serveur en trois langues se lit par `local(objet, "title")` ; une série horaire, par `hourly(report)` (`src/lib/hours.ts`), qui écarte les heures incomplètes ;
+4. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ;
+5. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html`), `npm --prefix frontend run size` (350 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
+6. vérifiez la page dans un navigateur (`analyze --out site`, puis `python3 -m http.server -d site`), en thème clair et sombre, à 1 440 et 390 px.
 
 ## Déploiements
 
@@ -172,4 +184,4 @@ Le BBS MeshCore (`bbs/`, déployé par `deploy/bbs/`) est un service à part sur
 
 ## Tests
 
-`tests/` contient un fichier par domaine (`test_resolve.py`, `test_liveness.py`, `test_radio.py`…). Il contient aussi des scénarios de bout en bout (`test_scenarios.py` : vraie panne contre panne d'observateur), les contrôles de déploiement (`test_deploy.py`) et de traduction (`test_i18n.py`). Les paquets réels servant aux tests sont dans `tests/fixtures/`. `tests/js/` exécute sous Node.js les modules de `frontend/src/lib/logic/` (client de wardriving, direct, surveillance PWA). Les tests du tableau de bord lui-même sont des tests Vitest, à côté de chaque composant (`npm --prefix frontend test`).
+`tests/` contient un fichier par domaine (`test_resolve.py`, `test_liveness.py`, `test_radio.py`…). Il contient aussi des scénarios de bout en bout (`test_scenarios.py` : vraie panne contre panne d'observateur), les contrôles de déploiement (`test_deploy.py`) et de traduction (`test_i18n.py`). Les paquets réels servant aux tests sont dans `tests/fixtures/`. `tests/js/` exécute sous Node.js les modules de `frontend/src/lib/logic/` (client de wardriving, direct, surveillance PWA) et le service worker `web/sw.js`. Les tests du tableau de bord lui-même sont des tests Vitest, à côté de chaque composant (`npm --prefix frontend test`).

@@ -1,11 +1,4 @@
 (() => {
-  try {
-    const theme = localStorage.getItem("mi-theme");
-    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-  } catch {
-    // The browser may disable its local storage.
-  }
-
   const field = document.getElementById("mcp-url");
   const prompt = document.getElementById("mcp-prompt");
   const endpoint = new URL(field.value, document.baseURI);
@@ -24,7 +17,7 @@
   });
   if (endpoint.protocol === "https:" && !endpoint.port) {
     claude.href = "https://claude.ai/customize/connectors?" + new URLSearchParams({
-      modal: "add-custom-connector", connectorName: document.body.dataset.brand, connectorUrl: endpoint.href,
+      modal: "add-custom-connector", connectorName: document.getElementById("content").dataset.brand, connectorUrl: endpoint.href,
     });
   }
   vscode.hidden = cursor.hidden = false;
@@ -37,9 +30,11 @@
       try {
         await navigator.clipboard.writeText(source.value);
         copyStatus.textContent = copyStatus.dataset.copied;
+        copyStatus.dataset.kind = "done";
       } catch {
         source.select();
         copyStatus.textContent = copyStatus.dataset.failed;
+        copyStatus.dataset.kind = "warn";
       }
     });
   }

@@ -50,7 +50,7 @@ export function createRelief(host, { report: D, paused = false, regionName, onNo
   }
   const C = {
     land: cssv("--land"), terrain: cssv("--terrain"), ink: cssv("--ink"), ink2: cssv("--ink-2"), ring: cssv("--ring"),
-    signal: cssv("--coverage"), accent: cssv("--s2"), bridge: cssv("--s2"), sans: cssv("--sans"),
+    signal: cssv("--coverage"), accent: cssv("--ink"), bridge: cssv("--ink"), sans: cssv("--sans"),
   };
   // ---- the ridges: ROWS lines of COLS samples over the disc, heights filled once the grid is read
   const ROWS = outline ? 76 : 58, COLS = outline ? Math.min(150, Math.round(ROWS * 1.5 * hx / hy)) : 92;

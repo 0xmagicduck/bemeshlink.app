@@ -22,13 +22,24 @@ export function watchTransitions(watch, seen, states, nodes) {
 }
 
 /**
+ * Which mesh alerts to show now, and which ids stay seen (same rules as Push.publish in alerts.py): a
+ * watched repeater has a notification of its own, and an outage already told stays seen until the
+ * repeater is up again, even after it left the alerts.
+ */
+export function meshNotices(active, seen, watch, states) {
+  const known = new Set(seen), ids = active.map((alert) => alert.id);
+  const lasting = [...known].filter((id) => id.startsWith("down:") && !ids.includes(id) && states[id.slice(5)]?.[0] !== "up");
+  return { fresh: active.filter((alert) => !known.has(alert.id) && !watch.includes(alert.pk)), seen: [...ids, ...lasting] };
+}
+
+/**
  * The app's alerts and install state. `app`: { tr, notice(text), nameOf(pk), nodes() (Map),
  * relayStory(node), brand, lang }. The returned handle is a small store: get() gives the current
  * state (a new object after each change), subscribe(fn) follows it.
  */
 export function createPwa(app) {
   const { tr } = app;
-  let state = { supported: false, alerts: false, enabled: false, install: false, busy: false,
+  let state = { supported: false, alerts: false, enabled: false, install: false, busy: false, push: false,
     states: /** @type {Record<string, [string, number]>} */ ({}), watch: /** @type {string[]} */ ([]) };
   const listeners = new Set();
   const set = (patch) => { state = { ...state, ...patch }; for (const fn of listeners) fn(); };
@@ -48,6 +59,7 @@ export function createPwa(app) {
     isWatched: (pk) => (getSettings().watch || []).includes(pk),
     // without a service worker (no HTTPS, old browser) nothing is offered: these stay no-ops
     install() {}, toggleAlerts() {}, toggleWatch: async (pk) => { void pk; }, loadStates: async () => {},
+    pushSubscription: async () => /** @type {PushSubscriptionJSON | null} */ (null),
   };
   state.watch = getSettings().watch || [];
   if (!globalThis.isSecureContext || !("serviceWorker" in navigator)) return handle;
@@ -94,11 +106,11 @@ export function createPwa(app) {
       const settings = getSettings();
       const states = data.repeaters || {};
       set({ states });
-      const seen = new Set(settings.seen || []);
-      const fresh = active.filter((alert) => !seen.has(alert.id));
+      const { fresh, seen } = meshNotices(active, settings.seen || [], settings.watch || [], states);
       const reg = await registration;
       if (fresh.length && !initial && enabled) {
-        await reg.showNotification(app.brand || "BeMeshLink", { body: fresh.map((a) => a[lang] || a.en).join("\n"),
+        await reg.showNotification(app.brand || "BeMeshLink", { body: [...fresh.slice(0, 3).map((a) => a[lang] || a.en),
+          ...(fresh.length > 3 ? [tr`and ${fresh.length - 3} more`] : [])].join("\n"),
           tag: "mesh", icon: "app-192.png", data: { lang, view: fresh[0].view } });
       }
       // watched repeaters get their own notification, which opens that repeater
@@ -116,7 +128,7 @@ export function createPwa(app) {
             tag: "mesh-" + pk.slice(0, 16), icon: "app-192.png", data: { lang, view: "node", node: pk } });
         }
       }
-      if (enabled) saveSettings({ enabled: true, seen: active.map((a) => a.id), seenWatch: watched.seen });
+      if (enabled) saveSettings({ enabled: true, seen, seenWatch: watched.seen });
     } catch {
       // A temporary disconnect is retried at the next poll.
     } finally {
@@ -129,7 +141,7 @@ export function createPwa(app) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...subscription.toJSON(), lang, watch: getSettings().watch || [] }) });
     if (!response.ok) throw new Error("push-registration-failed");
-    if (remove) await subscription.unsubscribe();
+    if (remove && !getSettings().support) await subscription.unsubscribe();
   }
 
   // watched repeaters follow the subscription: the server pushes their outages too
@@ -147,9 +159,10 @@ export function createPwa(app) {
   registration.then(async (reg) => {
     if (!("Notification" in globalThis)) return;
     const sub = await reg.pushManager?.getSubscription();
-    remote = Boolean(sub);
+    // the browser has one subscription for the whole site: one made for answers to a request (support) is not mesh alerts
+    remote = Boolean(sub) && (Boolean(getSettings().enabled) || !getSettings().support);
     enabled = Notification.permission === "granted" && (remote || Boolean(getSettings().enabled));
-    set({ alerts: true, enabled });
+    set({ alerts: true, enabled, push: Boolean(reg.pushManager) });
     if (remote) changeSubscription(sub, false).catch(() => {});
     else if (enabled) checkAlerts();
     setInterval(checkAlerts, 60_000);
@@ -190,13 +203,29 @@ export function createPwa(app) {
     const existing = await reg.pushManager?.getSubscription();
     if (existing) {
       try { await changeSubscription(existing, true); }
-      catch { await existing.unsubscribe(); }
+      catch { await existing.unsubscribe(); }   // the server did not hear it: silence it here
     }
     enabled = remote = false;
     saveSettings({ enabled: false });
     feedback(tr("Mesh alerts disabled."));
     set({ enabled });
   }
+  // for the answers to a request (views/support/Thread.tsx): the browser's subscription, without turning mesh alerts on
+  handle.pushSubscription = async () => {
+    try {
+      const reg = await registration;
+      if (!reg.pushManager || await Notification.requestPermission() !== "granted") return null;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const reply = await fetch("api/v1/push", { cache: "no-store" });
+        const config = reply.ok ? await reply.json() : {};
+        if (!config.public_key) return null;
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: config.public_key });
+      }
+      saveSettings({ support: true, enabled });
+      return sub.toJSON();
+    } catch { return null; }
+  };
   handle.toggleAlerts = async () => {
     set({ busy: true });
     try {
@@ -231,7 +260,7 @@ export function createPwa(app) {
     saveSettings({ watch: [...(getSettings().watch || []), pk] });
     // a repeater that is already down counts as seen: only the next outage notifies
     if (!remote) await checkAlerts(true).catch(() => {});
-    app.notice(tr`You will be notified if ${app.nameOf(pk)} goes down.`);
+    app.notice(app.isOut?.(pk) ? tr`You will be notified when ${app.nameOf(pk)} is back, then if it goes down again.` : tr`You will be notified if ${app.nameOf(pk)} goes down.`);
     syncWatch();
   };
   // "My alerts" shows each watched repeater's latest state: the poll's when it answers

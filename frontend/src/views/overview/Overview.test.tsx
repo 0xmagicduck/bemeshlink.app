@@ -21,9 +21,8 @@ afterEach(() => {
 
 test("the score, its pillars and the key figures read as the legacy overview on the production report", async () => {
   show(modelsReport());
-  const health = screen.getByRole("region", { name: "Network health" });
+  const health = screen.getByRole("region", { name: "What drives the score" });      // the blend stands beside its pillars, without a verdict
   expect(within(health).getByTestId("score-value")).toHaveTextContent("63.8");
-  expect(health).toHaveTextContent("Degraded");
   expect(health).toHaveTextContent("Approx. 90% range 62.9–64.8 · −0.9 vs previous");
   expect(health).toHaveTextContent("99 of 100 weight points measured");
   const pillar = screen.getByRole("button", { name: /Repeater reliability/ });
@@ -60,11 +59,22 @@ test("findings read in French when the page is French", () => {
   expect(screen.getByRole("region", { name: "Constats sur le réseau" })).toHaveTextContent(/probablement/);
 });
 
+test("findings read in Dutch when the report carries it, and in English before that", () => {
+  setLanguage("nl", {});
+  const report = modelsReport();
+  const [first, ...rest] = report.insights as { title_nl?: string }[];
+  show({ ...report, insights: [{ ...first, title_nl: "3 belangrijke repeaters waarschijnlijk uitgevallen" }, ...rest] } as Report);
+  const findings = screen.getByRole("region", { name: "Network findings" });
+  expect(findings).toHaveTextContent("3 belangrijke repeaters waarschijnlijk uitgevallen");
+  expect(findings).not.toHaveTextContent("3 important repeater(s) probably down");
+  expect(findings).not.toHaveTextContent("probablement");
+});
+
 test("the status bar counts the regional repeaters and the history charts each method", () => {
   show(modelsReport());
   const status = screen.getByRole("region", { name: "Repeater status" });
   expect(status).toHaveTextContent("Up · 81 (85%)");
-  expect(status).toHaveTextContent("Retired (≥72 h) · 3");
+  expect(status).toHaveTextContent("No longer heard · 3");
   const history = screen.getByRole("region", { name: "Composite score over time" });
   expect(within(history).getAllByText("Observed paths")[0]).toBeInTheDocument();
 });
@@ -76,4 +86,21 @@ test("a fresh store without score, findings or traffic shows each part's empty s
   expect(screen.getByRole("region", { name: "Network findings" })).toHaveTextContent("No notable event.");
   expect(screen.getByRole("region", { name: "Composite score over time" })).toHaveTextContent("History appears after the second run (0 so far).");
   expect(figure("Packets analysed")).toHaveTextContent("Packets analysed—");
+});
+
+test("the answer counts the declared outages and names the last to go silent, where and since when", () => {
+  const report = modelsReport(), now = report.meta.generated;
+  report.areas = { "be-van": { name: "Antwerp" } } as unknown as Report["areas"];
+  report.summary = { repeaters_followed: 5, repeaters_followed_up: 2 } as unknown as Report["summary"];
+  const node = (name: string, more: object) => ({ pk: name, name, region: true, status: "down", area: "be-van", outage_start: now - 3000, ...more });
+  report.nodes = [node("Old", { silent_since: now - 90000 }), node("Last", { silent_since: now - 7200 }), node("Gone", { status: "retired", silent_since: now - 60 }),
+    node("Too rare", { measurable: false }), node("Abroad", { region: false }), node("Fine", { status: "up", outage_start: null })] as unknown as Report["nodes"];
+  const { unmount } = show(report);
+  const time = new Date((now - 7200) * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  expect(screen.getByRole("article")).toHaveTextContent(`2 of the 5 followed repeaters are in service. 2 are down, the last to go silent being Last (Antwerp) since ${time}.`);
+  expect(screen.getByRole("link", { name: "2 are down" })).toHaveAttribute("href", "#incidents");
+  unmount();
+  report.nodes = report.nodes.filter((n) => n.status === "up");
+  show(report);
+  expect(screen.queryByRole("link", { name: /down$/ })).toBeNull();
 });

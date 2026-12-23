@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
 import { RouteProvider } from "@/app/route";
 import { indexReport, type Report } from "@/lib/report";
 import { bareReport, expertReport } from "@/test/fixtures";
@@ -16,10 +17,27 @@ test("each observer's contribution, by regional evidence first", async () => {
   expect(rows().map((r) => within(r).getAllByRole("cell")[0].querySelector("b")?.textContent))
     .toEqual(["BE-BRE-ON8AR🔋", "BE-BRU-Bécodok", "BE-DUF-SiSCD-01", "BE-EGM-RRY112-OBS01🔋"]);
   const cells = within(rows()[1]).getAllByRole("cell").map((c) => c.textContent);
-  expect(cells).toEqual(["BE-BRU-Bécodokin regionBRU · v1.18.0.6-observer-860011d", "15.1k", "331", "35.1k", "14.8k", "3", "3 dB", "−4.7 ±0.8 dB", "-101 dBm", "3.5 h"]);
-  expect(within(rows()[0]).getAllByRole("cell")[5]).toHaveTextContent(/^0$/);
+  expect(cells).toEqual(["BE-BRU-BécodokBRU · in region · v1.18.0.6-observer-860011d", "3 h 31", "15.1k", "331", "35.1k", "14.8k", "3", "—", "3.0 dB", "−4.7 ±0.8 dB", "−101 dBm"]);
+  expect(within(rows()[0]).getAllByRole("cell")[6]).toHaveTextContent(/^0$/);
   await userEvent.click(screen.getByRole("button", { name: "Observer" }));
   expect(rows()[0]).toHaveTextContent("BE-EGM-RRY112-OBS01🔋");
+});
+
+// the list is virtual: jsdom has no layout, so give its scrolling box a height
+const layout = () => { for (const side of ["client", "offset"] as const) vi.spyOn(HTMLElement.prototype, `${side}Height`, "get").mockReturnValue(640); };
+afterEach(() => { vi.restoreAllMocks(); });
+
+test("the repeaters nobody identified are listed with what that proves, and only when the map was read", () => {
+  layout();
+  const report = expertReport();
+  const { unmount } = show(report);
+  expect(screen.queryByRole("region", { name: "Repeaters no observer has identified" })).toBeNull();
+  unmount();
+  show({ ...report, unheard: { source: "map.meshcore", link: "https://map.example", fetched: report.meta.now, days: 7, listed: 40, count: 1, areas: {},
+    items: [{ pk: "ab".repeat(32), name: "BE-ARL-Quiet", type: 2, lat: 49.7, lon: 5.8, advert_h: 12, area: null }] } } as unknown as Report);
+  const region = screen.getByRole("region", { name: "Repeaters no observer has identified" });
+  expect(region).toHaveTextContent("1 of the 40 repeaters announced on the MeshCore map in the last 7 days were never identified here. That does not make them silent");
+  expect(within(region).getByRole("row", { name: /BE-ARL-Quiet/ })).toBeInTheDocument();
 });
 
 test("a store with no observer says so", () => {

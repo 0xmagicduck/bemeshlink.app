@@ -40,9 +40,9 @@ def export(report_path, destination):
         "coverage": {
             **select(coverage, "ok reason sigma_db devices share_50 share_80 expected_km2 area_km2"),
             "grid": select(grid, "device size step_km bounds encoding data"),
-            "learned": select(coverage.get("learned") or {}, "ok applied tau max_up features trees te device street_cv device_shift"),
+            "learned": select(coverage.get("learned") or {}, "ok applied tau max_up features trees device street_cv device_shift"),
         },
-        "radio": {**select(radio, "band decode_threshold"), "model": radio.get("model", {})},
+        "radio": {**select(radio, "band decode_threshold"), "model": {k: v for k, v in (radio.get("model") or {}).items() if k != "implausible"}},
         "learned": select(report.get("learned") or {}, "ok applied reason trained n_links n_heard cv"),
         "wardrive": {
             "counts": select(wardrive.get("tx") or {}, "n n_effective n_effective_handheld success external_antenna"),
@@ -50,6 +50,9 @@ def export(report_path, destination):
         },
     }
     data = json_bytes(snapshot)
+    # a Space keeps every revision: a node's key published there could never be taken back
+    if re.search(rb'"[0-9a-fA-F]{64}"', data):
+        raise ValueError("The snapshot holds a node's public key")
     sha = hashlib.sha256(data).hexdigest()
     revision = f"v{version}-{code}-{timestamp}-{sha[:12]}"
     path = destination / "snapshots" / f"{revision}.json"

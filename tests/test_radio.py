@@ -155,6 +155,34 @@ class TestLinkModel(unittest.TestCase):
         self.assertTrue(m['ok'])
         self.assertLess(m['block_relay'], -1.0)
         self.assertGreater(R.p_open(m, 5.0, relay=True), R.p_open(m, 5.0) + 0.3)
+        self.assertGreater(R.p_link(m, 5.0, relay=True), R.p_link(m, 5.0) + 0.3)
+        self.assertGreater(R.range_km(m, relay=True), R.range_km(m))
+        # the calibration scores each pair at its own level: relay pairs decode 80 % here
+        relay = [L for L in links.links() if "relay" in L["kinds"]]
+        rows = R.calibration(m, relay)
+        n = sum(r["attempts"] for r in rows)
+        predicted, observed = (sum(r[k] * r["attempts"] for r in rows) / n for k in ("predicted", "observed"))
+        self.assertAlmostEqual(predicted, observed, delta=0.12)
+        self.assertAlmostEqual(R.p_open({**m, "block_relay": None}, 5.0, relay=True), R.p_open(m, 5.0))   # older models
+
+    def test_a_small_receiver_has_no_availability_threshold(self):
+        # num / den or the typical value, switched at 20 expected decodes: a receiver next to the
+        # switch crossed it on alternate steps and the national fit never converged
+        def availability(extra):
+            rng = random.Random(3)
+            links = []
+            for i in range(12):
+                for j in range(6):
+                    d = 10 ** rng.uniform(0, 0.8)
+                    y = [v for _ in range(40) if (v := rng.gauss(18 - 30 * math.log10(d), 2.5)) >= -11 and rng.random() < 0.6]
+                    links.append({"tx": f"t{i}", "rx": f"r{j}", "d": d, "y": y, "rc": [], "att": 40, "succ": len(y), "kinds": ["obs"]})
+            links.append({"tx": "t0", "rx": "small", "d": 1.0, "y": [18.0] * extra, "rc": [], "att": extra, "succ": extra, "kinds": ["obs"]})
+            model = R.fit(links, -11, boot=0)
+            self.assertTrue(model["converged"])
+            return model["rho"]["small"]
+        below, above = availability(19), availability(21)
+        self.assertGreater(above, below)
+        self.assertLess(above - below, 0.02)
 
     def test_calibration_curve_is_monotone(self):
         curve = R._isotonic([(0.1, 1, 10), (0.4, 8, 10), (0.8, 6, 10)])

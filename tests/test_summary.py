@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import nokey  # noqa: F401
 from meshinsight import summary as SUM
 from meshinsight.analysis import Analyzer
 from meshinsight.render import render
@@ -19,15 +20,30 @@ class TestLevel(unittest.TestCase):
     def test_healthy_network_is_ok(self):
         self.assertEqual(SUM.level(0.95, 60, 1.0, 80, 0.2, False), ("ok", []))
 
+    def test_an_important_outage_is_said_before_anything_good(self):
+        node = {"pk": "a", "region": True, "status": "down", "measurable": True, "outage_start": 1.0}
+        report = {"summary": {"level": "ok", "problems": [{"kind": "repeaters_down", "nodes": ["a"]}]}, "nodes": [node]}
+        self.assertEqual(SUM.verdict(report), "partly")
+        node["outage_start"] = None      # silent, not declared: not an outage yet
+        self.assertEqual(SUM.verdict(report), "ok")
+        node["outage_start"], report["summary"]["level"] = 1.0, "bad"
+        self.assertEqual(SUM.verdict(report), "bad")
+
     def test_warning_rules(self):
         for args, reason in [((0.8, 60, 1.0, 80, 0.2, False), "some_down"),
                              ((0.95, 60, 1.0, 80, 0.2, True), "important_down"),
                              ((0.95, 60, 0.5, 80, 0.2, False), "traffic_low"),
-                             ((0.95, 60, 1.0, 50, 0.2, False), "low_score"),
+                             ((0.95, 60, 1.0, 80, 0.2, False, True), "low_score"),
                              ((0.95, 60, 1.0, 80, 3.0, False), "stale")]:
             lvl, reasons = SUM.level(*args)
             self.assertEqual(lvl, "warn", args)
             self.assertIn(reason, reasons)
+
+    def test_a_young_mesh_that_works_today_is_ok(self):
+        """The level reads the score of the present state: coverage that takes years to build, or a
+        composite that sits at 50, is no warning. A drop below the usual level is."""
+        self.assertEqual(SUM.level(0.95, 60, 1.0, 50, 0.2, False), ("ok", []))
+        self.assertEqual(SUM.level(0.95, 60, 1.0, 50, 0.2, False, dropped=True), ("warn", ["low_score"]))
 
     def test_bad_rules_win_over_warnings(self):
         for args, reason in [((0.5, 60, 1.0, 80, 0.2, True), "few_up"),
@@ -85,7 +101,7 @@ class TestLocalizeTemplate(unittest.TestCase):
 class TestGuide(unittest.TestCase):
     def test_every_kind_emitted_by_the_analysis_has_guidance(self):
         kinds = set(re.findall(r'"kind": "(\w+)"', ANALYSIS.read_text(encoding="utf-8")))
-        self.assertEqual(len(kinds), 20)
+        self.assertEqual(len(kinds), 22)
         self.assertEqual(kinds, set(SUM.GUIDE))
 
     def test_every_guide_entry_is_complete(self):
@@ -96,6 +112,55 @@ class TestGuide(unittest.TestCase):
             self.assertEqual(en is None, nl is None, kind)
             for pair in filter(None, (en, fr, nl)):
                 self.assertEqual(len(pair), 2, kind)
+
+
+class TestFollowedRepeaters(unittest.TestCase):
+    """The level judges the repeaters whose outage would show within a day; the others are counted
+    apart. A mesh in good health with many rarely heard repeaters could never be "ok"."""
+
+    def summary(self, followed_up, followed_down, rare, silent_h=5.0, **score):
+        now = 1_800_000_000
+        node = lambda i, status, measurable, gap=0.1: {
+            "pk": f"{i}{status}{measurable}", "region": True, "status": status, "measurable": measurable, "area": "be-bru",
+            "gap_h": gap, "silent_since": now - round(gap * 3600), "importance": 0.3, "relays_24h": 0 if i == 0 else 9, "relays_1h": 1}
+        return SUM.build({
+            "meta": {"region": {"name": "Belgium", "name_fr": "Belgique"}, "generated": now, "computed_at": now, "last_reception": now},
+            "score": {"now": {"value": 88.0}, "alert": None, **score}, "traffic": {"flow_ratio": 1.0},
+            "nodes": [node(i, "up", True) for i in range(followed_up)] + [node(i, "down", True, silent_h * (i + 1)) for i in range(followed_down)]
+                     + [node(i, "likely-down", False, 90.0) for i in range(rare)]})
+
+    def test_rarely_heard_repeaters_do_not_hold_the_level(self):
+        s = self.summary(95, 5, 60)
+        self.assertEqual((s["level"], s["reasons"]), ("ok", []))
+        self.assertEqual((s["repeaters_followed"], s["repeaters_followed_up"], s["repeaters_rarely_heard"]), (100, 95, 60))
+        self.assertEqual((s["repeaters_up"], s["repeaters_in_service"], s["repeaters_down"]), (95, 160, 65))    # unchanged meaning
+        self.assertIn("95 of 100 followed repeaters are up", s["sentence"])
+        self.assertIn("60 others are heard too rarely to judge", s["sentence"])
+        self.assertIn("95 répéteurs suivis sur 100 sont en service", s["sentence_fr"])
+
+    def test_a_silence_not_yet_declared_an_outage_is_not_said_to_be_down(self):
+        """The home and /statut count declared outages; the sentence said 24 where they said 22."""
+        now = 1_800_000_000
+        node = lambda i, **more: {"pk": str(i), "region": True, "status": "likely-down", "measurable": True, "gap_h": 5, **more}
+        s = SUM.build({"meta": {"region": {"name": "Belgium"}, "generated": now, "computed_at": now},
+                       "nodes": [node(0, status="up", outage_start=None), node(1, outage_start=now - 60), node(2, outage_start=None)]})
+        self.assertIn("1 seems to be down", s["sentence"])
+        self.assertEqual(s["repeaters_down"], 2)    # unchanged meaning: every failing state
+
+    def test_one_key_repeater_down_among_many_is_told_without_changing_the_level(self):
+        self.assertEqual(self.summary(96, 4, 0)["reasons"], [])                       # all weigh the same: all are key
+        self.assertEqual(self.summary(94, 6, 0)["reasons"], ["important_down"])
+
+    def test_losing_a_fifth_of_the_followed_ones_warns(self):
+        self.assertEqual(self.summary(80, 20, 0)["reasons"], ["some_down", "important_down"])
+
+    def test_outages_newest_first_and_split_by_age(self):
+        s = self.summary(95, 9, 3)
+        self.assertEqual([o["since"] for o in s["outages"]], [1_800_000_000 - h * 3600 for h in (5, 10, 15, 20)])
+        self.assertEqual((s["outages_recent"], s["outages_older"]), (4, 8))
+        self.assertEqual(s["outages_recent"] + s["outages_older"], s["repeaters_down"])
+        self.assertEqual(set(s["outages"][0]), {"pk", "area", "status", "since"})
+        self.assertEqual(s["repeaters_up_no_relay"], 1)
 
 
 class TestReportSummary(unittest.TestCase):
@@ -120,6 +185,30 @@ class TestReportSummary(unittest.TestCase):
             for key in ("simple_title", "simple_title_fr", "simple_title_nl", "action", "action_fr", "action_nl"):
                 self.assertTrue(i[key], (i["kind"], key))
                 self.assertNotIn("{", i[key])
+
+    def test_every_text_the_server_writes_exists_in_dutch_too(self):
+        """A Dutch page fell back to English for the findings and the pillars' explanations."""
+        found = 0
+        def walk(x, where):
+            nonlocal found
+            if isinstance(x, dict):
+                for k, v in x.items():
+                    if k in ("title_fr", "detail_fr", "simple_title_fr", "action_fr") and v:
+                        found += 1
+                        dutch = x.get(k[:-2] + "nl")
+                        self.assertTrue(dutch, (where, k))
+                        self.assertNotIn(dutch, (v, x.get(k[:-3])), (where, k))
+                    walk(v, f"{where}.{k}")
+            elif isinstance(x, list):
+                for i, v in enumerate(x):
+                    walk(v, f"{where}[{i}]")
+        walk({"insights": self.rep["insights"], "score": self.rep["score"], "summary": self.rep["summary"]}, "")
+        self.assertGreater(found, 10)
+        source = ANALYSIS.read_text(encoding="utf-8")   # and the findings this scenario does not raise
+        for text in ("title", "detail"):
+            french = len(re.findall(rf"\b{text}_fr=", source))
+            self.assertGreater(french, 10)
+            self.assertEqual(len(re.findall(rf"\b{text}_nl=", source)), french)
 
     def test_summary_section(self):
         s = self.rep["summary"]
@@ -161,7 +250,8 @@ class TestReportSummary(unittest.TestCase):
                 self.assertNotIn(token, re.sub(r'<script id="\w+" type="application/json">.*?</script>', "", page, flags=re.S))
 
     def test_home_first_paint_carries_the_summary(self):
-        """The cartouche is written into the page, so its figures and findings paint before the report is parsed."""
+        """The cartouche is written into the page, so its figures and outages paint before the report is parsed."""
+        from meshinsight.render import HOME_OUTAGES, followed_out
         s = self.rep["summary"]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "index.html"
@@ -172,12 +262,10 @@ class TestReportSummary(unittest.TestCase):
                     head = page[:page.index('id="report"')]
                     group = {"fr": "\u202f", "nl": "."}.get(lang, ",")
                     figure = lambda v: f"{v:,}".replace(",", group)
-                    self.assertIn(f'<dd>{figure(s["repeaters_up"])} / {figure(s["repeaters_in_service"])}</dd>', head)
-                    self.assertIn(f'<dd>{figure(s["relays_1h"])}</dd>', head)
+                    self.assertIn(f'<dd>{figure(s["repeaters_followed_up"])} / {figure(s["repeaters_followed"])}</dd>', head)
                     self.assertIn(f'data-level="{s["level"]}"', head)
-                    for problem in s["problems"]:
-                        title = problem.get("simple_title_" + lang, problem["simple_title"])
-                        self.assertIn(html.escape(title), head)
+                    for node in followed_out(self.rep)[:HOME_OUTAGES]:
+                        self.assertIn(f"<li>{html.escape(node['name'])}</li>", head)
                     self.assertNotIn("__HOME_", page)
 
 

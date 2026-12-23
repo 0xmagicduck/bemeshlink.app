@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
@@ -17,7 +17,7 @@ const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), fit: vi.fn(), ce
 
 async function show(hash: string, doc: unknown) {
   history.replaceState(null, "", hash);
-  vi.stubGlobal("fetch", vi.fn(async () => (doc ? { ok: true, json: async () => doc } : { ok: false })));
+  vi.stubGlobal("fetch", vi.fn(async () => (doc ? { ok: true, json: async () => doc } : { ok: false, status: 404 })));
   loadPackets(true);
   const e = engine();
   vi.mocked(createMiniMap).mockReset().mockReturnValue(e as never);
@@ -61,7 +61,7 @@ test("a shared link lands on the same type, filter and packet; changing them rew
   expect(hops).toHaveTextContent("CC33 Kortrijk 61%3 candidatesor Somewhere (30%)");
   const rx = within(detail).getByRole("table", { name: "Receptions" });
   expect(within(rx).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").map((c) => c.textContent)))
-    .toEqual([["0 ms", "Obs Gent", "Gent Noord", "-3.5 dB", "-101 dBm"], ["850 ms", "Obs Brugge", "Brugge Zuid", "2.3 dB", "-95 dBm"], ["1.5 s", "Obs Gent", "Kortrijk", "—", "—"]]);
+    .toEqual([["0 ms", "Obs Gent", "Gent Noord", "−3.5 dB", "−101 dBm"], ["850 ms", "Obs Brugge", "Brugge Zuid", "2.3 dB", "−95 dBm"], ["1.5 s", "Obs Gent", "Kortrijk", "—", "—"]]);
   expect(detail).toHaveTextContent("1 receptions far from the region not shown");
   const drawn = e.set.mock.calls.at(-1)![1] as { type: string; tip?: string }[];
   expect(drawn.find((f) => f.tip?.startsWith("Brugge Zuid · BB22 · 92%"))).toMatchObject({ type: "point", lat: 51.19, lon: 3.22 });
@@ -72,7 +72,7 @@ test("a shared link lands on the same type, filter and packet; changing them rew
   await userEvent.clear(screen.getByRole("searchbox", { name: "Filter packets" }));
   await userEvent.click(within(bodyRows(await list())[2]).getAllByRole("button")[0]);
   expect(location.hash).toBe("#packets?h=0011223344556677");
-  expect(screen.getByRole("region", { name: /^Trace · / })).toHaveTextContent("SNR measured at each hop of the trace: 4.3 dB, -1 dB");
+  expect(screen.getByRole("region", { name: /^Trace · / })).toHaveTextContent("SNR measured at each hop of the trace: 4.3 dB, −1 dB");
   await userEvent.click(within(screen.getByRole("list", { name: "Hops" })).getByRole("button", { name: "Gent Noord" }));
   expect(location.hash).toBe("#node=aa11aa11aa11");
 });
@@ -88,4 +88,26 @@ test("without packets.json the view says the list is not available", async () =>
   await show("#packets", null);
   expect(await screen.findByText("The packet list is not available in this snapshot.")).toBeInTheDocument();
   expect(screen.queryByRole("table")).toBeNull();
+});
+
+test("a packet list whose download broke is asked for again, not remembered as missing", async () => {
+  await show("#packets", null);
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+  loadPackets(true);
+  cleanup();
+  render(<RouteProvider><Packets report={expertReport()} /></RouteProvider>);
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 })));
+  await userEvent.click(retry);
+  expect(await screen.findByText("The packet list is not available in this snapshot.")).toBeInTheDocument();
+});
+
+test("live packets have a part of their own, and the packet opened takes the focus", async () => {
+  await show("#packets?part=live", packetsDoc());
+  expect(screen.getByRole("region", { name: "Live packets" })).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Recent packets" })).toBeNull();
+  cleanup();
+  await show("#packets?h=a1b2c3d4e5f60718", packetsDoc());
+  const detail = await screen.findByRole("region", { name: /^Direct message · / });
+  expect(document.activeElement).toContainElement(detail);
 });

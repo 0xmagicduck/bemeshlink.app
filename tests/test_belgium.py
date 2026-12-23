@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests import nokey  # noqa: F401
 from meshinsight.analysis import Analyzer
 from meshinsight.belgium import REGIONS, configure, contains, leaves, origin, province
 from meshinsight.config import load_config

@@ -4,37 +4,56 @@
 // Ported from web/js/22-atlas.js, without the Leaflet fallback: no WebGL shows a notice instead.
 import { tr, locale } from "../i18n";
 import { ago, fmt, pct } from "../format";
-import { cssv, esc, isDark, gridBytes, located, pointerTip, reducedMotion, st, tipRow } from "./shared";
+import { stateOf } from "../relays";
+import { cssv, drawGlyph, esc, isDark, gridBytes, located, outerRings, pointerTip, reducedMotion, st, tipRow } from "./shared";
 
 const OSM = { tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], attribution: "© OpenStreetMap" };
 const PROBLEM = new Set(["down", "likely-down"]);
+// Under this zoom the map shows a country: what works is a quiet dot, only trouble keeps its symbol, and
+// nothing moves. From it on the reader looks at a place: full symbols, ripples, the basemap's own names.
+const NEAR = 8.5;
+// the archive scripts/build_basemap.sh cuts: past it there is no basemap, so the map fades to paper
+const ARCHIVE = { south: 49.3, west: 2.3, north: 51.7, east: 6.6 };
+// the names a country view needs, over the markers (fr, nl, en); the basemap's come in closer
+const CITIES = [
+  ["Bruxelles", "Brussel", "Brussels", 50.847, 4.357], ["Anvers", "Antwerpen", "Antwerp", 51.221, 4.4], ["Gand", "Gent", "Ghent", 51.054, 3.725],
+  ["Liège", "Luik", "Liège", 50.633, 5.568], ["Bruges", "Brugge", "Bruges", 51.209, 3.225], ["Namur", "Namen", "Namur", 50.467, 4.867],
+  ["Charleroi", "Charleroi", "Charleroi", 50.411, 4.444], ["Mons", "Bergen", "Mons", 50.454, 3.952], ["Louvain", "Leuven", "Leuven", 50.879, 4.701],
+  ["Hasselt", "Hasselt", "Hasselt", 50.93, 5.338], ["Arlon", "Aarlen", "Arlon", 49.683, 5.816], ["Courtrai", "Kortrijk", "Kortrijk", 50.828, 3.265],
+  ["Ostende", "Oostende", "Ostend", 51.225, 2.92], ["Bastogne", "Bastenaken", "Bastogne", 50.004, 5.715],
+];
 
 /**
  * The map layers: key, label, on by default in Simple, in Expert.
  * @returns {[string, string, boolean, boolean][]}
  */
 export const atlasLayers = () => [
-  ["cov", tr("Predicted coverage"), true, false],
+  ["cov", tr("Predicted coverage"), false, false],
   ["links", tr("Links between repeaters"), false, true],
+  ["fragile", tr("Fragile links and repeaters"), false, false],
   ["obs", tr("Observers"), false, true],
   ["measured", tr("Measured field probes"), false, false],
-  ["estimated", tr("Predicted repeater positions"), false, false],
   ["relief", tr("Elevation data"), false, false],
 ];
 
 /**
- * Whether a layer shows: home draws coverage only, the map view follows the URL, else the mode's default.
+ * Whether a layer shows until the reader decides: the map view asks one question at a time (its state, #map?reach=1
+ * the coverage, #map?fragile=1 the weak points) and each comes with its layer; home draws coverage only.
  * @param {string} key
  * @param {{view: string, mode: string, params?: Record<string, string>}} state
  * @returns {boolean}
  */
-export function layerOn(key, { view, mode, params = {} }) {
-  if (view === "home") return key === "cov";
-  if (view === "repeaters") return false;
+export function layerDefault(key, { view, mode, params = {} }) {
+  if (view === "home" || params.reach === "1") return key === "cov";
+  if (view !== "map" || params.fragile === "1") return false;
   const def = atlasLayers().find((l) => l[0] === key);
-  if (!def) return false;
-  return params[key] ? params[key] === "1" : mode === "simple" ? def[2] : def[3];
+  return !!def && (mode === "simple" ? def[2] : def[3]);
 }
+/** Whether a layer shows: the map view follows the address first. @type {typeof layerDefault} */
+export const layerOn = (key, state) => (state.view === "map" && state.params?.[key] ? state.params[key] === "1" : layerDefault(key, state));
+
+/** The towns of the country view, by name: places to check without a pointer. @returns {{name: string, lat: number, lon: number}[]} */
+export const cities = () => { const lang = { fr: 0, nl: 1 }[locale().slice(0, 2)] ?? 2; return CITIES.map((c) => ({ name: c[lang], lat: c[3], lon: c[4] })); };
 
 export function webglAvailable() {
   try {
@@ -50,13 +69,14 @@ function loadScript(src) {
     const s = document.createElement("script");
     s.src = src;
     s.onload = ok;
-    s.onerror = () => ko(new Error(`${src} did not load`));
+    s.onerror = () => { s.remove(); ko(new Error(`${src} did not load`)); };
     document.head.appendChild(s);
   });
 }
 
 let library = null;
-/** MapLibre GL from vendor/, once; resolves to the basemap: "vector" (tiles/belgium.pmtiles) or "raster". */
+/** MapLibre GL from vendor/, once (a failed download is tried again at the next call); resolves to the
+ *  basemap: "vector" (tiles/belgium.pmtiles) or "raster". */
 export function maplibre() {
   return (library ||= (async () => {
     const assets = JSON.parse(document.documentElement.dataset.mapAssets || "{}");
@@ -74,7 +94,7 @@ export function maplibre() {
       }
     } catch { /* no basemap on this server */ }
     return "raster";
-  })());
+  })().catch((error) => { library = null; throw error; }));
 }
 
 // ---------------------------------------------------------------- the data
@@ -83,21 +103,36 @@ export function maplibre() {
 const seconds = (name, fallback) => parseFloat(cssv(name)) || fallback;
 function phaseOf(pk) { let h = 0; for (let i = 0; i < 8; i++) h = (h * 31 + pk.charCodeAt(i)) >>> 0; return (h % 1000) / 1000; }
 
-function atlasData(D) {
+// the letters of history.json's hours, as at() reads them; lower case: out for more than a day by then
+/** @type {Record<string, string>} */
+export const LETTER = { U: "up", Q: "uncertain", L: "likely-down", D: "down", I: "idle", R: "retired" };
+/** An outage of more than a day is known, and the silence of a repeater rarely heard proves little: both stay on the map, drawn lighter than an outage that has just begun. */
+const isOld = (n, now) => PROBLEM.has(n.status) && (n.measurable === false || now - (n.silent_since ?? n.outage_start ?? now - (n.gap_h || 0) * 3600) > 86400);
+const rank = (status) => (PROBLEM.has(status) ? 2e6 : status === "uncertain" ? 1e6 : 0);
+
+/** The repeaters as they are drawn, of the region and around it, and the ripples of those that relay; codes: as they were (at()). */
+function nodeData(D, codes = null) {
   const fast = 1 / seconds("--ripple-fast", 1), slow = 1 / seconds("--ripple-slow", 4);
   const regional = D.nodes.filter((n) => n.region && located(n));
   const busiest = Math.max(1, ...regional.filter((n) => n.status === "up").map((n) => n.relays_1h || 0));
   const nodes = [], outside = [], ripples = [];
   for (const n of D.nodes) {
     if (!located(n)) continue;
-    const p = { pk: n.pk, status: n.status, imp: n.importance || 0, src: n.source || "declared" };
+    const code = codes?.[n.pk], status = codes ? LETTER[code?.toUpperCase()] : stateOf(n).status;
+    if (!status) continue;   // replaying: nothing was known of it at that hour
+    const p = { pk: n.pk, status, imp: n.importance || 0, cut: n.articulation ? 1 : 0,
+      old: (codes ? code !== code.toUpperCase() : isOld(n, D.meta.generated)) ? 1 : 0 };
     const f = { type: "Feature", properties: p, geometry: { type: "Point", coordinates: [n.lon, n.lat] } };
     if (!n.region) { outside.push(f); continue; }
-    p.z = (PROBLEM.has(n.status) ? 2e6 : n.status === "uncertain" ? 1e6 : 0) + p.imp;
+    p.z = rank(status) + (p.old ? -5e5 : 0) + p.imp;
     nodes.push(f);
     const r = n.relays_1h || 0;
     if (n.status === "up" && r > 0) ripples.push([n.lon, n.lat, slow + (fast - slow) * Math.log1p(r) / Math.log1p(busiest), phaseOf(n.pk)]);
   }
+  return { nodes: { type: "FeatureCollection", features: nodes }, outside: { type: "FeatureCollection", features: outside }, ripples };
+}
+
+function atlasData(D, codes = null) {
   const pos = new Map(D.nodes.filter(located).map((n) => [n.pk, [n.lon, n.lat]]));
   const byPk = new Map(D.nodes.map((n) => [n.pk, n]));
   const neigh = new Map();
@@ -108,7 +143,7 @@ function atlasData(D) {
     }
   }
   const links = (D.edges || []).filter((e) => pos.has(e.a) && pos.has(e.b)).map((e) => ({ type: "Feature",
-    properties: { a: e.a, b: e.b, w: e.w, bridge: e.bridge ? 1 : 0 }, geometry: { type: "LineString", coordinates: [pos.get(e.a), pos.get(e.b)] } }));
+    properties: { a: e.a, b: e.b, w: e.w, bridge: e.bridge && byPk.get(e.a).region && byPk.get(e.b).region ? 1 : 0, far: byPk.get(e.a).region || byPk.get(e.b).region ? 0 : 1 }, geometry: { type: "LineString", coordinates: [pos.get(e.a), pos.get(e.b)] } }));
   const observers = (D.observers || []).filter((o) => Number.isFinite(o.lat) && Number.isFinite(o.lon) && !byPk.has(o.id)).map((o) => ({ type: "Feature",
     properties: { id: o.id, name: o.name, iata: o.iata || "" }, geometry: { type: "Point", coordinates: [o.lon, o.lat] } }));
   const measured = (D.evidence_layers?.measured?.cells?.rows || []).map((c) => ({ type: "Feature",
@@ -117,10 +152,16 @@ function atlasData(D) {
   const rings = (outline) => (outline || []).map((ring) => ring.map(([la, lo]) => [lo, la]));
   const areas = Object.entries(D.areas || {}).filter(([code]) => code !== region.code).map(([code, a]) => ({ type: "Feature",
     properties: { code, level: a.parent === region.code ? 1 : 2 }, geometry: { type: "MultiLineString", coordinates: rings(a.outline) } }));
-  const border = { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: rings(region.outline) } };
+  const edge = rings(outerRings(region.outline || []));
+  const border = { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: edge } };
+  // the country as the figure: everything outside it lies under a sheet of paper
+  const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], { south, west, north, east } = ARCHIVE;
+  const sheet = (holes) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [world, ...holes] } });
   const fc = (features) => ({ type: "FeatureCollection", features });
-  return { nodes: fc(nodes), outside: fc(outside), links: fc(links), observers: fc(observers), measured: fc(measured),
-    areas: fc(areas), border: fc(region.outline ? [border] : []), ripples, pos, byPk, neigh };
+  return { ...nodeData(D, codes), links: fc(links), observers: fc(observers), measured: fc(measured),
+    areas: fc(areas), border: fc(edge.length ? [border] : []),
+    land: fc(edge.map((ring) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }))),
+    abroad: fc(edge.length ? [sheet(edge)] : []), beyond: fc([sheet([[[west, south], [east, south], [east, north], [west, north], [west, south]]])]), pos, byPk, neigh };
 }
 
 // the region's frame: its outline when it has one, else the analysis disc
@@ -137,8 +178,8 @@ export function regionBounds(reg) {
 
 // room left on the map by the panels floating over it ([data-atlas-cover]), so the region is
 // framed in what shows
-function padding(container) {
-  const box = container.getBoundingClientRect(), pad = { top: 32, right: 32, bottom: 32, left: 32 };
+function padding(container, point = false) {
+  const box = container.getBoundingClientRect(), pad = { top: box.width < 600 ? 64 : 32, right: 32, bottom: 32, left: 32 };   // on a phone the buttons fill the top
   if (!box.width || !box.height) return pad;
   for (const el of document.querySelectorAll("[data-atlas-cover]")) {
     const r = el.getBoundingClientRect();
@@ -147,8 +188,12 @@ function padding(container) {
     else if (r.left - box.left < box.right - r.right) pad.left = Math.max(pad.left, r.right - box.left + 16);
     else pad.right = Math.max(pad.right, box.right - r.left + 16);
   }
+  if (point) return pad;   // a single mark fits in any gap: it stands in the middle of the one left
   // keep at least 40 % of the map for the region
   const squeeze = (a, b, room) => { const over = pad[a] + pad[b] - room * 0.6; if (over > 0) { const k = (room * 0.6) / (pad[a] + pad[b]); pad[a] *= k; pad[b] *= k; } };
+  // the larger side is a panel, which hides what it covers; the other a corner (the key): it gives way first
+  const slight = pad.left < pad.right ? "left" : "right";
+  pad[slight] = Math.max(32, Math.min(pad[slight], box.width * 0.6 - pad[slight === "left" ? "right" : "left"]));
   squeeze("left", "right", box.width);
   squeeze("top", "bottom", box.height);
   return pad;
@@ -157,23 +202,40 @@ function padding(container) {
 // ---------------------------------------------------------------- colours and symbols
 export function palette() {
   const c = (name) => cssv(name);
-  return { paper: c("--paper"), paper2: c("--paper-2"), ink: c("--ink"), ink2: c("--ink-2"), ink3: c("--ink-3"), rule: c("--rule"),
-    rule2: c("--rule-2"), green: c("--green"), brown: c("--brown"), blue: c("--blue"), signal: c("--signal"), water: c("--water") };
+  return { land: c("--surface"), sun: c("--sun"), paper: c("--paper"), paper2: c("--paper-2"), ink: c("--ink"), ink2: c("--ink-2"), ink3: c("--ink-3"), rule: c("--rule"),
+    rule2: c("--rule-2"), green: c("--green"), brown: c("--brown"), blue: c("--blue"), water: c("--water"), score: [1, 2, 3, 4].map((i) => c(`--score-${i}`)) };
 }
-// the status symbols, drawn once per theme at twice the pixel density
-export function statusImage(status) {
-  const s = st(status), size = 32, k = size / 16, cv = document.createElement("canvas");
+// the status symbols, drawn once per theme at twice the pixel density ("down-old": an outage of more than a day)
+export function statusImage(name) {
+  const old = name.endsWith("-old"), s = st(old ? name.slice(0, -4) : name), size = 32, cv = document.createElement("canvas");
   cv.width = cv.height = size;
-  const x = cv.getContext("2d"), col = cssv(s.color), paper = cssv("--paper");
-  x.scale(k, k);
-  x.lineJoin = "round";
-  const halo = () => { x.lineWidth = 1.6; x.strokeStyle = paper; x.stroke(); };
-  if (s.shape === "circle") { x.beginPath(); x.arc(8, 8, 4.6, 0, 7); x.fillStyle = col; x.fill(); halo(); }
-  else if (s.shape === "diamond") { x.beginPath(); x.moveTo(8, 3); x.lineTo(13, 8); x.lineTo(8, 13); x.lineTo(3, 8); x.closePath(); x.fillStyle = paper; x.fill(); x.lineWidth = 1.7; x.strokeStyle = col; x.stroke(); }
-  else if (s.shape === "tri") { x.beginPath(); x.moveTo(2.6, 4); x.lineTo(13.4, 4); x.lineTo(8, 13.2); x.closePath(); x.fillStyle = col; x.fill(); halo(); }
-  else if (s.shape === "cross") { x.beginPath(); x.moveTo(4, 4); x.lineTo(12, 12); x.moveTo(12, 4); x.lineTo(4, 12); x.lineCap = "square"; x.lineWidth = 4.4; x.strokeStyle = paper; x.stroke(); x.lineWidth = 2.4; x.strokeStyle = col; x.stroke(); }
-  else if (s.shape === "ring") { x.beginPath(); x.arc(8, 8, 4, 0, 7); x.fillStyle = paper; x.fill(); x.lineWidth = 1.6; x.strokeStyle = col; x.stroke(); }
-  else { x.beginPath(); x.arc(8, 8, 2.2, 0, 7); x.fillStyle = col; x.fill(); }
+  const x = cv.getContext("2d");
+  x.scale(size / 16, size / 16);
+  if (old) { x.translate(8, 8); x.scale(0.78, 0.78); x.translate(-8, -8); }
+  drawGlyph(x, s.shape, cssv(s.color), cssv("--paper"), old);
+  return { width: size, height: size, data: x.getImageData(0, 0, size, size).data };
+}
+// paper growing towards the edges of the basemap archive, where its tiles stop
+function fadeCanvas(paper) {
+  const cv = document.createElement("canvas"), n = (cv.width = cv.height = 128), x = cv.getContext("2d");
+  x.fillStyle = paper;
+  x.fillRect(0, 0, 1, 1);
+  const [r, g, b] = x.getImageData(0, 0, 1, 1).data, img = x.createImageData(n, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const edge = Math.min(i, j, n - 1 - i, n - 1 - j) / (n * 0.09), a = edge >= 1 ? 0 : (1 - edge) ** 1.5;
+    img.data.set([r, g, b, Math.round(255 * a)], 4 * (j * n + i));
+  }
+  x.putImageData(img, 0, 0);
+  return cv;
+}
+// the hatch of what nobody measured, as the pages draw it
+function hatchImage() {
+  const size = 16, cv = document.createElement("canvas");
+  cv.width = cv.height = size;
+  const x = cv.getContext("2d");
+  x.fillStyle = cssv("--surface"); x.fillRect(0, 0, size, size);
+  x.strokeStyle = cssv("--rule-2"); x.lineWidth = 1.5;
+  for (const d of [-size, 0, size]) { x.beginPath(); x.moveTo(d, size); x.lineTo(d + size, 0); x.stroke(); }
   return { width: size, height: size, data: x.getImageData(0, 0, size, size).data };
 }
 function outsideImage() {
@@ -222,8 +284,9 @@ function vectorBase(C) {
     { id: "earth", type: "fill", source: "base", "source-layer": "earth", paint: { "fill-color": C.paper } },
     { id: "urban", type: "fill", source: "base", "source-layer": "landuse", filter: ["in", ["get", "kind"], ["literal", ["residential", "urban_area", "industrial", "commercial"]]],
       paint: { "fill-color": C.paper2 } },
-    { id: "water", type: "fill", source: "base", "source-layer": "water", paint: { "fill-color": C.water } },
-    { id: "waterways", type: "line", source: "base", "source-layer": "physical_line", filter: ["in", ["get", "kind"], ["literal", ["river", "canal"]]],
+    { id: "water", type: "fill", source: "base", "source-layer": "water", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": C.water } },
+    // the same layer holds the rivers as lines: filled, each would draw a false lake between its bends
+    { id: "waterways", type: "line", source: "base", "source-layer": "water", filter: ["all", ["==", ["geometry-type"], "LineString"], ["in", ["get", "kind"], ["literal", ["river", "canal"]]]],
       paint: { "line-color": C.water, "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.6, 14, 2.4] } },
     { id: "roads-major", type: "line", source: "base", "source-layer": "roads", filter: ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]],
       paint: { "line-color": C.rule, "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.4, 14, 2.2] } },
@@ -260,45 +323,87 @@ function atlasStyle(C, D, data, cov, base) {
   const empty = { type: "FeatureCollection", features: [] };
   const style = basemapStyle(C, base), { sources, layers } = style;
   Object.assign(sources, { nodes: geo(data.nodes), outside: geo(data.outside), links: geo(data.links), observers: geo(data.observers),
-    measured: geo(data.measured), areas: geo(data.areas), border: geo(data.border), focus: geo(empty), focuslinks: geo(empty), reach: geo(empty),
+    measured: geo(data.measured), areas: geo(data.areas), border: geo(data.border), land: geo(data.land), abroad: geo(data.abroad), beyond: geo(data.beyond),
+    choro: geo(empty), focus: geo(empty), focuslinks: geo(empty), reach: geo(empty),
     veil: geo({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } }) });
+  const vector = base === "vector";
+  if (vector) {
+    // the country stands on the page as a lighter sheet, under its own water and roads
+    layers.splice(layers.findIndex((l) => l.id === "earth") + 1, 0, { id: "land", type: "fill", source: "land", paint: { "fill-color": C.land } });
+    layers.find((l) => l.id === "places").minzoom = NEAR;
+  }
   if (cov) {
     sources.coverage = { type: "canvas", canvas: cov, animate: false, coordinates: gridCorners(...D.coverage.grid.bounds[0], ...D.coverage.grid.bounds[1]) };
     layers.push({ id: "coverage", type: "raster", source: "coverage", paint: { "raster-opacity": 1, "raster-fade-duration": 0, "raster-resampling": "nearest" } });
   }
+  layers.push({ id: "abroad", type: "fill", source: "abroad", paint: { "fill-color": C.paper, "fill-opacity": 0.8, "fill-antialias": false } });
+  if (vector) {
+    sources.fade = { type: "canvas", canvas: fadeCanvas(C.paper), animate: false, coordinates: gridCorners(ARCHIVE.south, ARCHIVE.west, ARCHIVE.north, ARCHIVE.east) };
+    layers.push({ id: "fade", type: "raster", source: "fade", paint: { "raster-fade-duration": 0 } },
+      { id: "beyond", type: "fill", source: "beyond", paint: { "fill-color": C.paper, "fill-antialias": false } });
+  }
+  const byZoom = (...stops) => ["interpolate", ["linear"], ["zoom"], ...stops], weight = ["ln", ["+", 1, ["get", "w"]]];
+  const icon = { "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "z"],
+    "icon-image": ["concat", "st-", ["get", "status"], ["case", ["==", ["get", "old"], 1], "-old", ""]] };
   layers.push(
-    { id: "areas", type: "line", source: "areas", paint: { "line-color": C.ink2, "line-opacity": ["match", ["get", "level"], 1, 0.7, 0.35],
-      "line-width": ["match", ["get", "level"], 1, 0.9, 0.6], "line-dasharray": [3, 2] } },
-    { id: "border", type: "line", source: "border", paint: { "line-color": C.ink, "line-width": 1.1 } },
+    { id: "areas", type: "line", source: "areas", filter: ["==", ["get", "level"], 2],
+      paint: { "line-color": C.ink2, "line-opacity": byZoom(8.5, 0.38, 10, 0), "line-width": byZoom(6, 0.5, 9, 0.9) } },
+    { id: "border", type: "line", source: "border", layout: { "line-join": "round" }, // close up, the basemap draws both borders finer than these outlines
+      paint: { "line-color": C.ink, "line-opacity": byZoom(8.5, 1, 10.5, 0.3), "line-width": byZoom(6, 1.1, 10, 1.8) } },
     { id: "links", type: "line", source: "links", layout: { "line-cap": "round" },
-      paint: { "line-color": ["case", ["==", ["get", "bridge"], 1], C.signal, C.ink2], "line-opacity": ["case", ["==", ["get", "bridge"], 1], 0.9, 0.32],
-        "line-width": ["interpolate", ["linear"], ["ln", ["+", 1, ["get", "w"]]], 0, 0.5, 8, 2.6] } },
-    { id: "measured", type: "circle", source: "measured", paint: { "circle-radius": 5, "circle-color": C.green, "circle-opacity": 0.55, "circle-stroke-color": C.paper, "circle-stroke-width": 1 } },
-    { id: "observers", type: "circle", source: "observers", paint: { "circle-radius": 3.4, "circle-color": C.paper, "circle-stroke-color": C.blue, "circle-stroke-width": 1.6 } },
-    { id: "outside", type: "symbol", source: "outside", layout: { "icon-image": "outside", "icon-allow-overlap": true, "icon-ignore-placement": true,
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.55, 12, 0.9] } },
-    { id: "nodes", type: "symbol", source: "nodes", layout: { "icon-image": ["concat", "st-", ["get", "status"]], "icon-allow-overlap": true,
-      "icon-ignore-placement": true, "symbol-sort-key": ["get", "z"], "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.62, 9, 0.85, 13, 1.15] } },
-    { id: "veil", type: "fill", source: "veil", layout: { visibility: "none" }, paint: { "fill-color": C.paper, "fill-opacity": 0.72 } },
+      paint: { "line-color": C.ink2, "line-opacity": byZoom(6, ["match", ["get", "far"], 1, 0.03, 0.11], 8, ["match", ["get", "far"], 1, 0.06, 0.2], 10, ["match", ["get", "far"], 1, 0.2, 0.42]), "line-width": byZoom(6, ["interpolate", ["linear"], weight, 0, 0.3, 8, 1.1],
+        11, ["interpolate", ["linear"], weight, 0, 0.6, 8, 3]) } },
+    { id: "fragile-links", type: "line", source: "links", filter: ["all", ["==", ["get", "bridge"], 1], ["==", ["get", "far"], 0]], layout: { visibility: "none", "line-cap": "round" },
+      // ink, not the red of an outage: what is fragile still works
+      paint: { "line-color": C.ink, "line-width": byZoom(6, 1.2, 11, 2.6) } },
+    { id: "measured", type: "circle", source: "measured", paint: { "circle-radius": byZoom(6, 2, 10, 5), "circle-color": C.green, "circle-opacity": 0.55, "circle-stroke-color": C.paper, "circle-stroke-width": 1 } },
+    { id: "outside", type: "symbol", source: "outside", layout: { "icon-image": "outside", "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": byZoom(6, 0.3, 12, 0.9) },
+      paint: { "icon-opacity": byZoom(6, 0.35, 10, 1) } },
+    { id: "observers", type: "circle", source: "observers", paint: { "circle-radius": byZoom(6, 2.2, 10, 3.8), "circle-color": C.paper, "circle-stroke-color": C.blue, "circle-stroke-width": byZoom(6, 1.2, 10, 1.8) } },
+    { id: "nodes-calm", type: "circle", source: "nodes", maxzoom: NEAR, paint: { "circle-radius": byZoom(5, 1.3, 7, 2.1, NEAR, 3.1),
+      "circle-color": ["match", ["get", "status"], "up", C.green, C.paper], "circle-stroke-color": ["match", ["get", "status"], "up", C.land, C.ink2], "circle-stroke-width": byZoom(6, 0.4, NEAR, 0.9) } },
+    { id: "nodes-up", type: "symbol", source: "nodes", minzoom: NEAR, layout: { ...icon, "icon-size": byZoom(NEAR, 0.72, 13, 1.15) } },
+    { id: "fragile-nodes", type: "circle", source: "nodes", layout: { visibility: "none" },
+      paint: { "circle-radius": byZoom(6, 4.5, 12, 11), "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": C.ink, "circle-stroke-width": byZoom(6, 1.1, 12, 1.8) } },
+    { id: "nodes", type: "symbol", source: "nodes", layout: { ...icon,
+      "icon-size": byZoom(6, ["match", ["get", "status"], "uncertain", 0.44, 0.62], 9, ["match", ["get", "status"], "uncertain", 0.72, 0.92], 13, 1.2) } },
+  );
+  // the provinces as one figure, over everything else (areas()): a step of the score's earths each, hatched when not measured
+  layers.push(
+    { id: "choro", type: "fill", source: "choro", filter: [">", ["get", "step"], 0], layout: { "fill-sort-key": ["get", "z"] }, paint: { "fill-color": ["match", ["get", "step"], 1, C.score[0], 2, C.score[1], 3, C.score[2], C.score[3]] } },
+    { id: "choro-none", type: "fill", source: "choro", filter: ["==", ["get", "step"], 0], paint: { "fill-pattern": "hatch" } },
+    { id: "choro-line", type: "line", source: "choro", layout: { "line-join": "round", "line-sort-key": ["get", "from"] }, paint: { "line-color": ["case", ["==", ["get", "from"], 1], C.ink, C.paper], "line-width": ["case", ["==", ["get", "from"], 1], 3.5, 1.5] } },
+  );
+  if (vector) {
+    sources.cities = geo({ type: "FeatureCollection", features: cities().map((c, i) => ({ type: "Feature", properties: { name: c.name, i }, geometry: { type: "Point", coordinates: [c.lon, c.lat] } })) });
+    layers.push({ id: "cities", type: "symbol", source: "cities", maxzoom: NEAR, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": byZoom(6, 11, NEAR, 14),
+      "symbol-sort-key": ["get", "i"], "text-padding": 8 }, paint: { "text-color": C.ink, "text-halo-color": C.land, "text-halo-width": 1.8 } });
+  }
+  layers.push(
+    { id: "veil", type: "fill", source: "veil", layout: { visibility: "none" }, paint: { "fill-color": C.paper, "fill-opacity": 0.76 } },
     { id: "focus-links", type: "line", source: "focuslinks", layout: { "line-cap": "round" },
-      paint: { "line-color": C.ink, "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["ln", ["+", 1, ["get", "w"]]], 0, 0.5, 8, 2.4] } },
-    { id: "focus-nodes", type: "symbol", source: "focus", filter: ["!=", ["get", "ring"], 1], layout: { "icon-image": ["concat", "st-", ["get", "status"]],
-      "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "z"], "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.75, 13, 1.2] } },
-    { id: "focus-ring", type: "circle", source: "focus", filter: ["==", ["get", "ring"], 1],
-      paint: { "circle-radius": 11, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": C.ink, "circle-stroke-width": 1.6 } },
+      paint: { "line-color": C.ink, "line-opacity": ["case", ["==", ["get", "bridge"], 1], 1, 0.5],
+        "line-width": ["interpolate", ["linear"], weight, 0, 0.8, 8, 3] } },
+    // the one chosen stands on the brand's yellow; the one under the pointer, or in an incident, is ringed
+    { id: "focus-ring", type: "circle", source: "focus", filter: ["has", "ring"], paint: { "circle-radius": ["match", ["get", "ring"], "chosen", 13, 10],
+      "circle-color": ["match", ["get", "ring"], "chosen", C.sun, "rgba(0,0,0,0)"], "circle-stroke-color": C.ink, "circle-stroke-width": ["match", ["get", "ring"], "chosen", 2, 1.5] } },
+    { id: "focus-nodes", type: "symbol", source: "focus", filter: ["!", ["has", "ring"]], layout: { ...icon, "icon-size": byZoom(6, 0.75, 13, 1.2) } },
     { id: "reach-lines", type: "line", source: "reach", filter: ["==", ["geometry-type"], "LineString"],
       paint: { "line-color": C.ink, "line-width": ["+", 1, ["*", 3, ["get", "p"]]], "line-dasharray": [2, 1.5] } },
     { id: "reach-point", type: "circle", source: "reach", filter: ["==", ["geometry-type"], "Point"],
-      paint: { "circle-radius": 6, "circle-color": C.ink, "circle-stroke-color": C.paper, "circle-stroke-width": 2.5 } },
+      paint: { "circle-radius": 7, "circle-color": C.sun, "circle-stroke-color": C.ink, "circle-stroke-width": 2 } },
   );
   return style;
 }
+// which repeaters each layer draws: trouble alone in "nodes", over everything that works
+const TROUBLE = ["in", ["get", "status"], ["literal", ["uncertain", "likely-down", "down"]]];
+const NODE_LAYERS = { "nodes-calm": ["in", ["get", "status"], ["literal", ["up", "idle"]]], "nodes-up": ["!", TROUBLE], nodes: TROUBLE, "fragile-nodes": ["==", ["get", "cut"], 1] };
 
 // ---------------------------------------------------------------- ripples (WebGL)
 // One draw call for every relaying repeater: a ring grows from the node and fades, at the node's
 // own frequency (atlasData). The phase comes from the clock in the shader, so a frame costs the
 // GPU a few hundred points and the main thread nothing but a repaint.
-function rippleLayer(points, still) {
+function rippleLayer(points, still, colour) {
   let program, buffer, count = 0, uMatrix, uTime, uScale, uColor, map;
   const vs = `attribute vec2 a_pos; attribute vec2 a_wave; uniform mat4 u_matrix; uniform float u_time; uniform float u_scale;
     varying float v_phase; void main() { v_phase = fract(u_time * a_wave.x + a_wave.y);
@@ -335,7 +440,7 @@ function rippleLayer(points, still) {
       gl.uniformMatrix4fv(uMatrix, false, new Float32Array(args.defaultProjectionData?.mainMatrix || args.modelViewProjectionMatrix));
       gl.uniform1f(uTime, (performance.now() / 1000) % 3600);
       gl.uniform1f(uScale, devicePixelRatio * Math.min(1.25, Math.max(0.7, (map.getZoom() - 5) / 5)));
-      const c = cssv("--green").match(/[\da-f]{2}/gi)?.map((h) => parseInt(h, 16) / 255) || [0.2, 0.4, 0.3];
+      const c = colour().match(/[\da-f]{2}/gi)?.map((h) => parseInt(h, 16) / 255) || [0.2, 0.4, 0.3];
       gl.uniform4f(uColor, c[0], c[1], c[2], 1);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       const pos = gl.getAttribLocation(program, "a_pos"), wave = gl.getAttribLocation(program, "a_wave");
@@ -350,11 +455,12 @@ function rippleLayer(points, still) {
 // ---------------------------------------------------------------- the engine
 /**
  * Build the atlas in `container`. opts: report, paused, onNode(pk), onPoint(lat, lon) (a click on the
- * empty map in the map view), onError(). Returns the handle the React stage drives.
+ * empty map in the map view), onNear(near) (the view came close enough for ripples, or left), onAt(codes)
+ * (a replay moved or ended: the key counts what the map shows), onArea(code) (a click on a province areas() filled), onError(). Returns the handle the React stage drives.
  */
-export function createAtlas(container, { report, paused = false, onNode, onPoint, onError }) {
+export function createAtlas(container, { report, paused = false, onNode, onPoint, onNear, onAt, onArea, onError }) {
   const S = { report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
-    focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false };
+    focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false, turn: 0, near: false, codes: null, highlight: null, cut: null, inks: null, fills: null, labels: [] };
   const host = document.createElement("div");
   host.className = "atlas-map";
   container.appendChild(host);
@@ -362,8 +468,15 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   const credit = document.createElement("div");
   credit.className = "atlas-credit";
   container.appendChild(credit);
+  // the middle of what shows, for whoever checks a point from the keyboard
+  const aim = document.createElement("p");
+  aim.className = "atlas-aim";
+  aim.hidden = true;
+  aim.innerHTML = `<i></i><span>${esc(tr("Arrows move the map, Enter checks the middle."))}</span>`;
+  container.appendChild(aim);
+  const middle = () => { const p = padding(container, true), box = container.getBoundingClientRect(); return [(box.width + p.left - p.right) / 2, (box.height + p.top - p.bottom) / 2]; };
   const motion = reducedMotion();
-  const still = () => S.paused || motion.matches;
+  const still = () => S.paused || motion.matches || !S.near || !!S.codes;
 
   // ripples need a repaint per frame: about 30 a second is smooth for rings that take 1 to 4 s
   let clock = 0;
@@ -382,17 +495,28 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   motion.addEventListener?.("change", rippleLoop);
 
   function nodeTip(n) {
-    const s = st(n.status);
-    return `<b class="engine-tip-name">${esc(n.name)}</b>${tipRow(tr("State"), esc(s.label))}${tipRow(tr("Last relay"), ago(n.gap_h))}${tipRow(tr("Relays in the last hour"), fmt(n.relays_1h || 0, 0))}${n.up7 == null ? "" : tipRow(tr("Available, last 7 days"), pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0))}`;
+    const name = `<b class="engine-tip-name">${esc(n.name)}</b>`;
+    // replaying: its state at that hour, and none of the present's figures
+    if (S.codes) return name + tipRow(tr("State"), esc(st(LETTER[S.codes[n.pk]?.toUpperCase()] || "idle").label));
+    return `${name}${tipRow(tr("State"), esc(stateOf(n).label))}${tipRow(tr("Last heard"), ago(n.gap_h))}${tipRow(tr("Relays in the last hour"), fmt(n.relays_1h || 0, 0))}${n.up7 == null ? "" : tipRow(tr("Available, last 7 days"), pct(n.up7, n.up7 > 0.99 && n.up7 < 1 ? 1 : 0))}`;
+  }
+  // ripples start and stop as the reader comes closer or steps back: from afar nothing redraws on its own
+  function nearness() {
+    const near = S.map.getZoom() >= NEAR;
+    if (near === S.near) return;
+    S.near = near;
+    onNear?.(near);
+    rippleLoop();
   }
   const visible = (ids) => ids.filter((id) => S.map.getLayer(id) && S.map.getLayoutProperty(id, "visibility") !== "none");
   function events(map) {
-    const nodeLayers = ["focus-nodes", "nodes", "outside"];
+    const nodeLayers = ["focus-nodes", "nodes", "nodes-up", "nodes-calm", "outside"];
     let hovered = null;
     map.on("mousemove", (ev) => {
-      const pk = map.queryRenderedFeatures(ev.point, { layers: visible(nodeLayers) })[0]?.properties.pk || null;
-      map.getCanvas().style.cursor = pk ? "pointer" : S.view === "map" ? "crosshair" : "";
-      if (pk !== hovered) { hovered = pk; if (!pk) tip.hide(); }
+      const reach = S.near ? 2 : 4, at = [[ev.point.x - reach, ev.point.y - reach], [ev.point.x + reach, ev.point.y + reach]];   // a country-view dot is small
+      const pk = map.queryRenderedFeatures(at, { layers: visible(nodeLayers) })[0]?.properties.pk || null;
+      map.getCanvas().style.cursor = pk ? "pointer" : S.view === "map" && S.state.params.reach === "1" ? "crosshair" : "";
+      if (pk !== hovered) { hovered = pk; S.over = pk; overlay(); if (!pk) tip.hide(); }
       const n = pk && S.data.byPk.get(pk);
       if (n) tip.show(ev.originalEvent, nodeTip(n));
       else if (!pk) {
@@ -401,20 +525,41 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
         else tip.hide();
       }
     });
-    map.getCanvas().addEventListener("mouseleave", () => { hovered = null; tip.hide(); });
+    map.getCanvas().addEventListener("mouseleave", () => { hovered = S.over = null; overlay(); tip.hide(); });
+    const canvas = map.getCanvas(), aims = () => S.view === "map" && S.state.params.reach === "1";
+    canvas.addEventListener("focus", () => {
+      if (!aims() || !canvas.matches(":focus-visible")) return;
+      const [x, y] = middle();
+      aim.style.left = `${x}px`; aim.style.top = `${y}px`;
+      aim.hidden = false;
+    });
+    canvas.addEventListener("blur", () => { aim.hidden = true; });
+    canvas.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" || !aims()) return;
+      ev.preventDefault();
+      const at = map.unproject(middle());
+      onPoint?.(at.lat, at.lng);
+    });
     map.on("click", (ev) => {
+      if (S.fills) {
+        const over = map.queryRenderedFeatures(ev.point, { layers: ["choro", "choro-none"] }).sort((a, b) => b.properties.z - a.properties.z)[0];
+        if (over) onArea?.(over.properties.code);
+        return;
+      }
       const box = [[ev.point.x - 6, ev.point.y - 6], [ev.point.x + 6, ev.point.y + 6]];
       const hit = map.queryRenderedFeatures(box, { layers: visible(nodeLayers) })[0];
       if (hit) { tip.hide(); onNode?.(hit.properties.pk); return; }
       if (S.view === "map") onPoint?.(ev.lngLat.lat, ev.lngLat.lng);
     });
     map.on("movestart", tip.hide);
+    map.on("zoom", nearness);
   }
   // status symbols are drawn on demand in the current theme's inks (and again after a new style)
   function images(map) {
     map.on("styleimagemissing", ({ id }) => {
       if (map.hasImage(id)) return;
-      if (id === "outside") map.addImage(id, outsideImage(), { pixelRatio: 2 });
+      if (id === "hatch") map.addImage(id, hatchImage(), { pixelRatio: 2 });
+      else if (id === "outside") map.addImage(id, outsideImage(), { pixelRatio: 2 });
       else if (id.startsWith("st-")) map.addImage(id, statusImage(id.slice(3)), { pixelRatio: 2 });
     });
   }
@@ -432,11 +577,12 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     // destroy() may come during any await below: each one checks before touching the map again
     try {
       const ml = window.maplibregl;
-      S.data = atlasData(S.report);
       const cov = await coverage();
       if (S.dead) return;
+      S.data = atlasData(S.report, S.codes);
+      const turn = ++S.turn;   // a restyle may start before this style is in: the latest one adds the layers
       const map = new ml.Map({
-        container: host, style: atlasStyle(palette(), S.report, S.data, cov, S.base), bounds: regionBounds(S.report.meta.region),
+        container: host, style: atlasStyle((S.inks = palette()), S.report, S.data, cov, S.base), bounds: regionBounds(S.report.meta.region),
         fitBoundsOptions: { padding: padding(container) }, attributionControl: false, dragRotate: false, pitchWithRotate: false,
         touchPitch: false, maxZoom: 16, minZoom: 5, renderWorldCopies: false, fadeDuration: 0,
         locale: { "Map.Title": tr("Network map") },
@@ -448,7 +594,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       // the style, not every tile: layers can be switched before the basemap finishes loading
       await new Promise((ok) => map.once("style.load", ok));
       if (S.dead) return;
-      map.addLayer(rippleLayer(S.data.ripples, still), "nodes");
+      if (turn === S.turn) map.addLayer(rippleLayer(S.data.ripples, still, () => S.inks.green), "nodes-up");
       events(map);
       const text = S.base === "vector" ? "© OpenStreetMap · Protomaps" : "© OpenStreetMap";
       credit.innerHTML = `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
@@ -473,38 +619,92 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     vis("coverage", on("cov"));
     vis("elevation", on("relief"));
     vis("links", on("links"));
+    vis("fragile-links", on("fragile"));
+    vis("fragile-nodes", on("fragile"));
     vis("observers", on("obs"));
     vis("measured", on("measured"));
     vis("outside", S.view === "map" && S.state.mode === "expert" || S.view === "repeaters" && S.state.params.scope === "all");
-    map.setFilter("nodes", on("estimated") ? null : ["!=", ["get", "src"], "predicted"]);
+    for (const [id, keep] of Object.entries(NODE_LAYERS)) if (map.getLayer(id)) map.setFilter(id, keep);
     overlay();
   }
-  // the veil and what stands above it: the opened repeater with its links and neighbours, or the
-  // repeaters a table keeps, or the one under the pointer in a table
+  function choropleth() {
+    const map = S.map, on = !!S.fills;
+    for (const l of S.labels) l.remove();
+    S.labels = [];
+    if (map.getLayer("cities")) map.setLayoutProperty("cities", "visibility", on ? "none" : "visible");
+    // the largest first: Brussels lies over the province around it
+    const span = (rings) => { const la = rings.flat().map((p) => p[0]); return Math.max(...la) - Math.min(...la); };
+    const shapes = Object.entries(S.fills || {}).map(([code, f]) => ({ code, f, rings: S.report.areas?.[code]?.outline || [] })).filter((x) => x.rings.length).sort((a, b) => span(b.rings) - span(a.rings));
+    map.getSource("choro").setData({ type: "FeatureCollection", features: shapes.map(({ code, f, rings }, z) => ({ type: "Feature", properties: { code, z, step: f.step, from: f.from ? 1 : 0 },
+      geometry: { type: "MultiPolygon", coordinates: rings.map((ring) => [ring.map(([la, lo]) => [lo, la])]) } })) });
+    const wide = container.clientWidth >= 640;
+    for (const { f } of shapes) {
+      if (!wide && !f.text) continue;
+      const el = document.createElement("div");
+      el.className = "choro-label";
+      el.innerHTML = (wide ? `<span>${esc(f.name)}</span>` : "") + (f.text ? `<b>${esc(f.text)}</b>` : "");
+      S.labels.push(new window.maplibregl.Marker({ element: el }).setLngLat([f.at[1], f.at[0]]).addTo(map));
+    }
+  }
+  // the veil and what stands above it: the opened repeater with its links and neighbours, a repeater with
+  // what it would cut off, an incident's repeaters, or the ones a table keeps; and the one under the pointer
   function overlay() {
     const map = S.map;
     if (!map?.getSource("focus")) return;   // the style is still loading: apply() draws this once it is in
-    const { pos, byPk, neigh } = S.data;
-    const feat = (pk, extra = {}) => {
-      const n = byPk.get(pk);
-      return n && pos.has(pk) ? { type: "Feature", properties: { pk, status: n.status, z: (PROBLEM.has(n.status) ? 2e6 : 0) + (n.importance || 0), ...extra }, geometry: { type: "Point", coordinates: pos.get(pk) } } : null;
+    choropleth();
+    const { pos, byPk, neigh, nodes: drawn } = S.data;
+    const now = new Map(drawn.features.map((f) => [f.properties.pk, f.properties]));
+    const feat = (pk, ring) => {
+      const n = byPk.get(pk), p = now.get(pk) || (n && { status: n.status, z: rank(n.status), old: 0 });
+      return n && pos.has(pk) ? { type: "Feature", properties: { pk, status: p.status, z: p.z, old: p.old, ...(ring && { ring }) }, geometry: { type: "Point", coordinates: pos.get(pk) } } : null;
     };
-    let nodes = [], links = [];
-    const focused = S.focus && pos.has(S.focus);
-    if (focused) {
+    const line = (a, b, w, bridge) => ({ type: "Feature", properties: { w, bridge: bridge ? 1 : 0 }, geometry: { type: "LineString", coordinates: [pos.get(a), pos.get(b)] } });
+    let nodes = [], links = [], veil = true;
+    if (S.focus && pos.has(S.focus)) {
       const near = (neigh.get(S.focus) || []).filter((x) => pos.has(x.pk));
-      nodes = [...near.map((x) => feat(x.pk)), feat(S.focus), feat(S.focus, { ring: 1 })];
-      links = near.map((x) => ({ type: "Feature", properties: { w: x.w }, geometry: { type: "LineString", coordinates: [pos.get(S.focus), pos.get(x.pk)] } }));
-    } else if (S.filter) {
-      nodes = [...S.filter].map((pk) => feat(pk));
+      nodes = [...near.map((x) => feat(x.pk)), feat(S.focus), feat(S.focus, "chosen")];
+      links = near.map((x) => line(S.focus, x.pk, x.w));
+      veil = near.length > 0;      // with no link known, the repeaters around it are what there is to read
+    } else if (S.cut && pos.has(S.cut)) {
+      // what hangs on it: the repeaters its failure isolates, and the links that hold them
+      const lost = new Set(S.report.resilience?.impact?.[S.cut] || []);
+      nodes = [...lost].flatMap((pk) => [feat(pk), feat(pk, "mark")]).concat(feat(S.cut), feat(S.cut, "chosen"));
+      for (const e of S.report.edges || []) if (pos.has(e.a) && pos.has(e.b) && (lost.has(e.a) || lost.has(e.b))) links.push(line(e.a, e.b, e.w, e.bridge || e.a === S.cut || e.b === S.cut));
+    } else if (S.highlight) {
+      nodes = [...S.highlight].flatMap((pk) => [feat(pk), feat(pk, "mark")]);
+      // a lone one keeps its neighbours and their links, so that what stands around it can be read
+      const [lone] = S.highlight.size === 1 ? S.highlight : [], near = lone && pos.has(lone) ? (neigh.get(lone) || []).filter((x) => pos.has(x.pk)) : [];
+      nodes.unshift(...near.map((x) => feat(x.pk)));
+      links = near.map((x) => line(lone, x.pk, x.w));
+      veil = !lone || near.length > 0;
     }
-    if (S.hover && S.hover !== S.focus) nodes.push(feat(S.hover), feat(S.hover, { ring: 1 }));
+    else if (S.filter) nodes = [...S.filter].map((pk) => feat(pk));
+    else veil = false;
+    for (const pk of new Set([S.hover, S.over])) if (pk && pk !== S.focus) nodes.push(feat(pk), feat(pk, "mark"));
     map.getSource("focus").setData({ type: "FeatureCollection", features: nodes.filter(Boolean) });
     map.getSource("focuslinks").setData({ type: "FeatureCollection", features: links });
-    map.setLayoutProperty("veil", "visibility", focused || S.filter ? "visible" : "none");
+    map.setLayoutProperty("veil", "visibility", veil ? "visible" : "none");
+  }
+  const ease = (opts) => ({ ...opts, padding: padding(container), duration: motion.matches ? 0 : opts.duration });
+  // to one point, in the middle of what shows: an offset, as a padding given to easeTo stays on the map and
+  // the next fitBounds, which adds its own, would find no room left and not move
+  function glide(lon, lat, zoom, duration) {
+    const p = padding(container, true);
+    S.map.easeTo({ center: [lon, lat], zoom: Math.max(S.map.getZoom(), zoom), offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration: motion.matches ? 0 : duration });
+  }
+  function toFocus(duration) {
+    const at = S.focus && S.data.pos.get(S.focus);
+    if (at) glide(at[0], at[1], NEAR + 0.1, duration);
   }
   function fit(animate = true) {
-    S.map?.fitBounds(regionBounds(S.report.meta.region), { padding: padding(container), animate, duration: animate ? 450 : 0 });
+    S.map?.fitBounds(regionBounds(S.report.meta.region), ease({ duration: animate ? 450 : 0 }));
+  }
+  /** Frame repeaters: a lone one at the scale of a province, to see what is left around it; a group with room around it. */
+  function frame(pks) {
+    const at = [...pks].map((pk) => S.data?.pos.get(pk)).filter(Boolean);
+    if (!S.map || !at.length) return;
+    const lon = at.map((p) => p[0]), lat = at.map((p) => p[1]);
+    S.map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], ease({ maxZoom: at.length > 1 ? 10.5 : NEAR + 0.1, duration: 320 }));
   }
   // a pin at the point and dashed lines to the repeaters most likely to answer
   function drawReach() {
@@ -525,30 +725,47 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   async function restyle() {
     const map = S.map;
     if (!map) return;
-    S.data = atlasData(S.report);
+    const turn = ++S.turn;
     const cov = await coverage();
-    if (S.dead) return;
-    map.setStyle(atlasStyle(palette(), S.report, S.data, cov, S.base), { diff: false });
+    if (S.dead || turn !== S.turn) return;
+    S.data = atlasData(S.report, S.codes);
+    map.setStyle(atlasStyle((S.inks = palette()), S.report, S.data, cov, S.base), { diff: false });
     await new Promise((ok) => map.once("style.load", ok));
-    if (S.dead) return;
-    map.addLayer(rippleLayer(S.data.ripples, still), "nodes");
+    if (S.dead || turn !== S.turn) return;
+    map.addLayer(rippleLayer(S.data.ripples, still, () => S.inks.green), "nodes-up");
     apply();
     drawReach();
   }
-  const ease = (opts) => ({ ...opts, padding: padding(container), duration: motion.matches ? 0 : opts.duration });
+
+  function at(codes) {
+    S.codes = codes;
+    onAt?.(codes);
+    const source = S.map?.getSource("nodes");
+    if (!source || !S.data) return;   // the style is loading: build() and restyle() read S.codes
+    const { nodes, outside } = nodeData(S.report, codes);
+    Object.assign(S.data, { nodes, outside });
+    source.setData(nodes);
+    S.map.getSource("outside").setData(outside);
+    overlay();
+    rippleLoop();
+    S.map.triggerRepaint();
+  }
 
   return {
     ready,
-    /** Draw the atlas for a view: state = {view: "home"|"map"|"repeaters", mode, params}. */
+    /** Draw the atlas for a view: state = {view: "home"|"map"|"repeaters", mode, params}. Another view starts from the present, with nothing singled out. */
     show(state) {
       S.state = state;
-      if (S.view !== state.view && state.view !== "repeaters") S.filter = S.hover = null;
+      if (S.view !== state.view && state.view !== "repeaters") {
+        S.filter = S.hover = S.highlight = S.cut = S.fills = null;
+        if (S.codes) at(null);
+      }
       S.view = state.view;
       ready.then(() => {
         if (S.view !== state.view || !S.map) return;
         S.map.resize();
         apply();
-        if (!S.fitted) { fit(false); S.fitted = true; }
+        if (!S.fitted) { fit(false); S.fitted = true; nearness(); toFocus(0); }   // a link to a repeater opens on it
         rippleLoop();
       });
     },
@@ -557,12 +774,20 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       S.focus = pk;
       if (!S.map) return;
       overlay();
-      const at = pk && S.data.pos.get(pk);
-      if (at && S.view) S.map.easeTo(ease({ center: at, zoom: Math.max(S.map.getZoom(), 10.5), duration: 600 }));
+      if (S.view) toFocus(320);
     },
     filter(pks) { S.filter = pks; overlay(); },
+    /** Repeaters singled out (an incident's): ringed over a veiled map; null lets go. fit: bring them in view. */
+    highlight(pks, { fit: bring = true } = {}) { S.highlight = pks ? new Set(pks) : null; overlay(); if (pks && bring) ready.then(() => frame(pks)); },
+    /** What a repeater holds together: itself, the ones its failure cuts off and their links; null lets go. */
+    cut(pk) { S.cut = pk; overlay(); if (pk) ready.then(() => frame([pk, ...(S.report.resilience?.impact?.[pk] || [])])); },
+    /** The provinces as a figure over the map: {code: {step: 0 (hatched) to 4, name, text, at: [lat, lon] of its label, from: the one chosen}}; null lets go. */
+    areas(fills) { S.fills = fills; overlay(); },
+    /** Replay: draw every repeater as it was. codes = {pk: "U"|"Q"|"L"|"D"|"I"|"R"}, "l" and "d" for an outage already
+     *  more than a day old, a missing pk for one not known then; null comes back to the present. */
+    at,
     hover(pk) { if (S.hover === pk) return; S.hover = pk; overlay(); },
-    center(lat, lon, zoom) { S.map?.easeTo(ease({ center: [lon, lat], zoom: Math.max(S.map.getZoom(), zoom), duration: 500 })); },
+    center(lat, lon, zoom) { if (S.map) glide(lon, lat, zoom, 500); },
     /** r = {point: [lat, lon], p, label, best: [{p, lat, lon}]}, or null to clear. */
     reach(r) { S.reach = r; drawReach(); },
     fit,
@@ -584,6 +809,8 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       document.removeEventListener("visibilitychange", onVisibility);
       motion.removeEventListener?.("change", rippleLoop);
       S.reachLabel?.remove();
+      for (const l of S.labels) l.remove();
+      aim.remove();
       S.map?.remove();
       S.map = null;
       tip.remove();

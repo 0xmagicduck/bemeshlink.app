@@ -12,55 +12,69 @@ from urllib.parse import urlsplit
 
 from . import database
 from .api import APIError, json_bytes
+from .belgium import REGIONS
 
 STALE_AFTER = 7200
 PUSH_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com",
               "push.apple.com", "wns2-par02p.notify.windows.com"}
 FAILING = ("likely-down", "down")
-ANOMALY_P_ALIVE = 0.99   # 1 % chance of outage
+NEWS_S = 86400.0         # an outage declared longer ago is no news for someone who just subscribed
+MAX_LINES = 3            # of one notification that tells several alerts at once
 # followed repeaters ride inside the subscription body, capped at 4 KB by the API
 WATCH_LIMIT = 40
 
 
 def failing_repeaters(report, region=True):
     """Repeaters out of service (or probably so), most important first: regional ones for the
-    grouped alert, every listed one for watches (a repeater the instance cannot place still counts)."""
+    mesh alerts, every listed one for watches (a repeater the instance cannot place still counts)."""
     return sorted((n for n in report["nodes"] if (n.get("region") or not region) and n.get("status") in FAILING
                    and n.get("basis") == "packets" and isinstance(n.get("pk"), str)),
                   key=lambda n: (-n.get("importance", 0), n["pk"]))
 
 
-def alert_snapshot(report):
-    meta = report["meta"]
-    last = meta.get("last_reception", meta["generated"]) if meta["counts"]["observations"] else None
-    failing = failing_repeaters(report)
-    alerts = []
-    if failing:
-        names = ", ".join(n["name"][:64] for n in failing[:3])
-        count = len(failing)
-        alerts.append({"id": "repeaters:" + ",".join(sorted(n["pk"] for n in failing)), "view": "repeaters",
-                       "fr": f"Pannes possibles ({count}) · {names}", "en": f"Possible repeater outages ({count}) · {names}",
-                       "nl": f"Mogelijke uitval van repeaters ({count}) · {names}"})
-    # key repeaters (top quarter by importance, as analysis.insights) alert from a 1 % outage chance,
-    # once silent past the 15 min floor below which liveness never downgrades a repeater
+def key_outages(report):
+    """The outages worth a notice to everyone: key repeaters (top quarter by importance, as
+    analysis.insights) whose outage shows within a day, declared on two runs in a row (the node's
+    ``outage_start``, history.py) and less than a day ago."""
     reg = [n for n in report["nodes"] if n.get("region") and isinstance(n.get("pk"), str)]
     imps = sorted(n.get("importance", 0) for n in reg)
     cut = imps[(len(imps) - 1) * 3 // 4] if imps else 0
-    odd = sorted((n for n in reg if n.get("importance", 0) >= cut and n.get("basis") == "packets"
-                  and n.get("status") not in FAILING and (n.get("p_alive") or 1) <= ANOMALY_P_ALIVE
-                  and (n.get("gap_h") or 0) >= 0.25), key=lambda n: (-n.get("importance", 0), n["pk"]))
-    if odd:
-        names = ", ".join(n["name"][:64] for n in odd[:3])
-        alerts.append({"id": "anomaly:" + ",".join(sorted(n["pk"] for n in odd)), "view": "repeaters",
-                       "fr": f"Silence inhabituel sur répéteur clé ({len(odd)}) · {names}",
-                       "en": f"Unusual silence on key repeater ({len(odd)}) · {names}",
-                       "nl": f"Ongewone stilte bij sleutelrepeater ({len(odd)}) · {names}"})
+    since = report["meta"]["generated"] - NEWS_S
+
+    def fresh(n):
+        if "outage_start" not in n:        # a report written before the field
+            return (n.get("gap_h") or 0) <= NEWS_S / 3600
+        return n["outage_start"] is not None and n["outage_start"] >= since
+    return [n for n in failing_repeaters(report) if n.get("importance", 0) >= cut and n.get("measurable", True) and fresh(n)]
+
+
+def alert_snapshot(report):
+    meta = report["meta"]
+    last = meta.get("last_reception", meta["generated"]) if meta["counts"]["observations"] else None
+    # One alert per repeater, with an id that is its own: a reader is told of an outage once, not
+    # each time another repeater of a list changes state.
+    alerts = [{"id": "down:" + n["pk"], "view": "repeaters", "pk": n["pk"],
+               **{lang: watch_message(n, lang) for lang in ("fr", "en", "nl")}} for n in key_outages(report)]
     score = report["score"]["value"]
     if score is not None and score < 55:
         alerts.append({"id": "low-score", "view": "overview",
                        "fr": f"Le score réseau est sous 55/100 ({score:g}).",
                        "en": f"The mesh score is below 55/100 ({score:g}).",
                        "nl": f"De meshscore ligt onder 55/100 ({score:g})."})
+    now = report["score"].get("now") or {}
+    if drop := report["score"].get("alert"):
+        alerts.append({"id": "score-now", "view": "overview",
+                       "fr": f"L’état du réseau se dégrade : {now['value']:g}/100, habituellement {drop['baseline']:g}.",
+                       "en": f"The state of the mesh is dropping: {now['value']:g}/100, usually {drop['baseline']:g}.",
+                       "nl": f"De toestand van de mesh verslechtert: {now['value']:g}/100, gewoonlijk {drop['baseline']:g}."})
+    # one alert per province: a joint one would be told again each time another province joins or leaves
+    for code, v in (report.get("traffic", {}).get("areas") or {}).items():
+        if v["low"]:
+            name, share = REGIONS[code], f"{v['ratio'] * 100:.0f}"
+            alerts.append({"id": "flow:" + code, "view": "regions",
+                           "fr": f"Trafic à {share} % de son niveau habituel · {name['fr']}.",
+                           "en": f"Traffic in {name['en']} is at {share}% of its usual level.",
+                           "nl": f"Verkeer op {share}% van het gewone niveau · {name['nl']}."})
     # an area's score below its usual level by more than its noise (health.alarm, set by persist)
     for code, area in (report.get("areas") or {}).items():
         if drop := area.get("alert"):
@@ -74,6 +88,10 @@ def alert_snapshot(report):
               if (n.get("region") or n.get("basis") == "packets") and isinstance(n.get("pk"), str)}
     return {"last_reception": last, "stale_after": STALE_AFTER, "alerts": alerts,
             "repeaters": states,
+            # so that an app names the outage without asking the API about the repeater it follows; only
+            # those out now: every name would add 30 % to a file fetched every minute
+            "names": {n["pk"]: (n.get("name") or n["pk"][:8])[:64] for n in report["nodes"]
+                      if n.get("status") in FAILING and n.get("pk") in states},
             "stale": {"id": "stale", "view": "overview", "fr": "Aucune réception récente du réseau.",
                       "en": "No recent mesh reception.", "nl": "Geen recente ontvangst van de mesh."}}
 
@@ -107,6 +125,14 @@ def watch_message(node, lang):
 def recovery_message(node, lang):
     name = node["name"][:64]
     return {"fr": f"{name} est de nouveau en service.", "nl": f"{name} is weer in dienst."}.get(lang, f"{name} is back up.")
+
+
+def notice_body(alerts, lang):
+    """The text of one notification: the first alerts, then how many more."""
+    lines = [a.get(lang, a["en"]) for a in alerts[:MAX_LINES]]
+    if more := len(alerts) - MAX_LINES if len(alerts) > MAX_LINES else 0:
+        lines.append({"fr": f"et {more} de plus", "nl": f"en nog {more}"}.get(lang, f"and {more} more"))
+    return "\n".join(lines)
 
 
 def active_alerts(snapshot, now):
@@ -240,9 +266,16 @@ class Push:
             rows = db.execute("SELECT endpoint, credentials, lang, seen, watch FROM subscriptions").fetchall()
             for endpoint, credentials, lang, previous, stored_watch in rows:
                 seen = set(json.loads(previous))
-                pending = [a for a in alerts if a["id"] not in seen]
+                try:
+                    watch = json.loads(stored_watch or "[]")
+                except ValueError:
+                    watch = []
+                if not isinstance(watch, list):
+                    watch = []
+                # a watched repeater has its own notice below
+                pending = [a for a in alerts if a["id"] not in seen and a.get("pk") not in watch]
                 if pending:
-                    payload = {"body": "\n".join(a.get(lang, a["en"]) for a in pending), "tag": "mesh",
+                    payload = {"body": notice_body(pending, lang), "tag": "mesh",
                                "view": pending[0]["view"], "lang": lang}
                     result = self.send(json.loads(credentials), payload)
                     if result == "expired":
@@ -252,12 +285,6 @@ class Push:
                     if result != "sent":
                         continue
                     seen |= {a["id"] for a in pending}
-                try:
-                    watch = json.loads(stored_watch or "[]")
-                except ValueError:
-                    watch = []
-                if not isinstance(watch, list):
-                    watch = []
                 expired = False
                 for pk in watch:
                     # "watch:pk" stays in seen from the outage notice until the recovery notice
@@ -283,7 +310,8 @@ class Push:
                 if expired:
                     continue
                 # an outage stays seen while the repeater is uncertain or missing: one notice each way
-                current = set(active) | {"watch:" + pk for pk in watch if "watch:" + pk in seen}
+                current = (set(active) | {"watch:" + pk for pk in watch if "watch:" + pk in seen}
+                           | {i for i in seen if i.startswith("down:") and nodes.get(i[5:], {}).get("status") != "up"})
                 if current != set(json.loads(previous)):
                     with db:
                         db.execute("UPDATE subscriptions SET seen=? WHERE endpoint=? AND credentials=? AND seen=?",

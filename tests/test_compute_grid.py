@@ -639,7 +639,7 @@ class CommunityMap(unittest.TestCase):
         expected = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1)
         got = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=self.distributor)
         self.assertEqual(got["data"], expected["data"])
-        self.assertIsNone(self.distributor.stats)               # nobody available: not even published
+        self.assertEqual(self.distributor.stats, {"skipped": True, "reason": "no-workers"})   # said, not silent
         self.assertEqual(self.spaces.objects, {})
         self.store.claim(self.honest, self.caps)
 
@@ -650,6 +650,7 @@ class CommunityMap(unittest.TestCase):
         broken = coordinator.Distributor(self.store, Broken(), tile_cells=40)
         got = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1, distribute=broken)
         self.assertEqual(got["data"], expected["data"])
+        self.assertEqual(broken.stats, {"skipped": True, "reason": "error"})
 
     def test_the_site_works_alone_while_the_community_is_too_small_to_win(self):
         from meshinsight.compute.store import SLOT_RATE

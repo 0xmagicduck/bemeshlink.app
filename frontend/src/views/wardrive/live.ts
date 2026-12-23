@@ -22,15 +22,16 @@ export type LiveState = {
 };
 type Action = "connect" | "disconnect" | "start" | "stop" | "ping" | "upload";
 
-let report: Report = REPORT;
-/** The report the session reads its upload door, cells and region from. */
-export const setLiveReport = (r: Report) => { report = r; };
+let given: Report | null = null;
+/** The report the session reads its upload door, cells and region from: the page's, unless a view was given another. */
+export const setLiveReport = (r: Report) => { given = r === REPORT ? null : r; };
+const report = () => given ?? REPORT;
 
 // storage is reached on each call: in some private modes merely touching localStorage throws
 const storage = { getItem: (k: string) => localStorage.getItem(k), setItem: (k: string, v: string) => localStorage.setItem(k, v) };
 
 export const live = createWardriveLive({
-  report: () => report, tr, navigator, storage, fetch: (url: string, o: RequestInit) => fetch(url, o),
+  report, tr, navigator, storage, fetch: (url: string, o: RequestInit) => fetch(url, o),
   get secure() { return isSecureContext; },
   visible: () => document.visibilityState === "visible",
 }) as unknown as {
@@ -55,7 +56,8 @@ export const useLive = () => useSyncExternalStore(live.subscribe, live.version);
 let booted = false;
 /** The session's clock, from page load as on the old page: a queue left by a lost connection goes out at once. */
 export function bootLive() {
-  if (booted) return;
+  const door = report().wardrive as { upload_url?: string; public_key?: string } | undefined;
+  if (booted || !door?.upload_url || !door.public_key) return;
   booted = true;
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { live.wakeLock(); live.upload(); } });
   setInterval(() => { const S = live.state; if (S.device || S.auto || S.gps) live.tick(); }, 2000);

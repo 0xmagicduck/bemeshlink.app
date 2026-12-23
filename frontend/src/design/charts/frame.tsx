@@ -41,12 +41,12 @@ export function Chart({ label, W, H, box, children, after, className }: {
   );
 }
 
-/** The numbers behind a chart, folded under it (chartData). */
-export function ChartData({ head, rows }: { head: string[]; rows: string[][] }) {
+/** The numbers behind a chart, folded under it (chartData). With `onRow` a row's name opens it: the keyboard's way to what a click on the drawing does. */
+export function ChartData({ head, rows, onRow }: { head: string[]; rows: string[][]; onRow?(index: number): void }) {
   if (!rows.length) return null;
   return (
     <details className="mt-1.5 text-xs">
-      <summary className="w-max cursor-pointer text-ink-2">{tr("Data table")}</summary>
+      <summary className="w-max cursor-pointer text-ink-2 max-sm:py-3.5">{tr("Data table")}</summary>
       <div className="max-h-80 max-w-full overflow-auto">
         <table className="mt-1.5 w-full border-collapse">
           <thead>
@@ -54,7 +54,7 @@ export function ChartData({ head, rows }: { head: string[]; rows: string[][] }) 
           </thead>
           <tbody>
             {rows.map((r, j) => (
-              <tr key={j}>{r.map((v, i) => <td key={i} className={cn("border-b border-grid px-2 py-1", i ? "text-right tabular-nums [font-family:var(--mono)] whitespace-nowrap" : "text-left")}>{v}</td>)}</tr>
+              <tr key={j}>{r.map((v, i) => <td key={i} className={cn("border-b border-grid px-2 py-1", i ? "text-right tabular-nums whitespace-nowrap" : "text-left")}>{i === 0 && onRow ? <button type="button" className="text-left underline decoration-ink/30 underline-offset-2 max-sm:min-h-11" onClick={() => onRow(j)}>{v}</button> : v}</td>)}</tr>
             ))}
           </tbody>
         </table>

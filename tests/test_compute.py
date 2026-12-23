@@ -4,6 +4,7 @@ import base64
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import select
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from time import perf_counter
 import unittest
 from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
 from meshinsight import api, coverage
 from meshinsight import __version__
 KERNEL_V = "learned-fit-v1@" + __version__
@@ -56,7 +58,7 @@ class Artifacts:
 
 
 @contextmanager
-def http_servers(compute, artifacts, community=None, *, downloads=None):
+def http_servers(compute, artifacts, community=None, *, downloads=None, mynode=None):
     ready = Event()
     instances = []
     failures = []
@@ -69,7 +71,7 @@ def http_servers(compute, artifacts, community=None, *, downloads=None):
 
     def serve_api():
         try:
-            api.serve(None, "127.0.0.1", 0, compute=compute, community=community)
+            api.serve(None, "127.0.0.1", 0, compute=compute, community=community, mynode=mynode)
         except BaseException as exc:
             failures.append(exc)
             ready.set()
@@ -509,7 +511,33 @@ class QueueTests(QueueFixture, unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(headers["Cache-Control"], "no-store")
             self.assertEqual(json.loads(body), dict.fromkeys(
-                ("report", "reception", "wardrive", "scans"), {"status": "disabled"}))
+                ("report", "reception", "wardrive", "scans", "assistant"), {"status": "disabled"}))
+
+    def test_owner_hides_a_node_and_queues_an_erasure(self):
+        from meshinsight import privacy
+        from meshinsight.config import load_config
+        from meshinsight.mynode import MyNode
+        from meshinsight.store import Store as PacketStore
+        db, key = self.root / "mesh.db", "ab" * 32
+        PacketStore(db).close()
+        mynode = MyNode(db, privacy.Blocklist(db), load_config(None))
+        write = {"X-BeMesh-Admin": "1", "Origin": "https://bemeshlink.test"}
+        with http_servers(self.service, self.artifacts, mynode=mynode) as port:
+            self.assertEqual(call(port, "/admin/privacy")[0], 401)
+            self.assertEqual(call(port, "/admin/privacy", body={"action": "block", "key": key}, headers=write)[0], 401)
+            self.assertEqual(call(port, "/admin/privacy", basic=self.admin, body={"action": "block", "key": key})[0], 403)
+            for bad in ({"action": "block", "key": key[:8]}, {"action": "wipe", "key": key}, {}):
+                self.assertEqual(call(port, "/admin/privacy", basic=self.admin, body=bad, headers=write)[0], 400)
+            self.assertEqual(json.loads(call(port, "/admin/privacy", basic=self.admin)[2])["blocked"], [])
+            status, _, body = call(port, "/admin/privacy", basic=self.admin, body={"action": "erase", "key": key}, headers=write)
+            state = json.loads(body)
+            self.assertEqual((status, [b["key"] for b in state["blocked"]], state["erase_queue"]), (200, [key], False))
+            self.assertEqual([(r["action"], r["state"]) for r in state["requests"]], [("erase", "queued")])
+            self.assertEqual(mynode.blocklist.keys(), {key})
+            state = json.loads(call(port, "/admin/privacy", basic=self.admin, body={"action": "unblock", "key": key}, headers=write)[2])
+            self.assertEqual((state["blocked"], state["requests"][0]["state"]), ([], "cancelled"))
+        with http_servers(self.service, self.artifacts) as port:
+            self.assertEqual(call(port, "/admin/privacy", basic=self.admin)[2], b"{}")
 
     def test_http_owner_authentication_and_two_real_worker_clients(self):
         first, _ = self.enqueue("first")
@@ -517,6 +545,11 @@ class QueueTests(QueueFixture, unittest.TestCase):
         with http_servers(self.service, self.artifacts, downloads=Barrier(2)) as port:
             self.assertEqual(call(port, "/admin")[0], 401)
             self.assertEqual(call(port, "/admin/style.css")[0], 401)
+            page = call(port, "/admin", basic=self.admin)[2].decode()
+            for asset in re.findall(r'(?:src|href)="(/admin/[^"]+)"', page):       # everything the page loads is served
+                status, _, body = call(port, asset, basic=self.admin)
+                self.assertEqual(status, 200, asset)
+                self.assertNotIn(b"__ARCHIVO__", body)
             self.assertEqual(call(port, "/admin/state", token=self.cpu1)[0], 401)
             self.store.control("flag", "community", False)
             self.assertEqual(call(port, "/api/compute/v1/enroll", host="127.0.0.1", body={})[0], 403)

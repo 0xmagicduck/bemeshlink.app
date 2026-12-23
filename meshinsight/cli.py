@@ -8,22 +8,29 @@ import shutil
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
-from . import database
+from . import database, privacy
 from .analysis import Analyzer, persist, rebuild_link_memory
 from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
-from .config import load_config
+from .config import enabled_sources, load_config
 from .geo import haversine_km
-from .render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, render, render_404, render_api,
+from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render, render_404, render_api,
                      render_flash, render_privacy)
 from .store import Store
 
 
-def _store(args) -> Store:
+def _store(args, cfg=None) -> Store:
+    """The packet store; a command that ingests passes ``cfg``, whose ``ciphertext_days`` the store applies."""
+    days = (cfg or {}).get("ciphertext_days")
+    if days is not None and not 0 <= days < float("inf"):
+        sys.exit("ciphertext_days must be null or a number of days, 0 or more")
     Path(args.db).parent.mkdir(parents=True, exist_ok=True)
-    return Store(args.db, verify_signatures=not getattr(args, "no_verify", False))
+    st = Store(args.db, verify_signatures=not getattr(args, "no_verify", False))
+    st.ciphertext_days = days
+    return st
 
 
 def cmd_memory_rebuild(args, cfg):
@@ -52,15 +59,36 @@ def cmd_learn_history(args, cfg):
         st.close()
 
 
-def cmd_collect(args, cfg):
+def _corescopes(cfg, quiet, live=False):
+    """[(source, its config entry)] of the enabled CoreScope feeds. While live, the sources after the first
+    get one short attempt per request: they are polled in turn, and must not hold the first one back."""
     from .sources.corescope import CoreScopeSource
-    st = _store(args)
+    feeds = []
+    for src in enabled_sources(cfg, "corescope"):
+        patient = not live or not feeds
+        limits = {key: float(src[key]) for key in ("interval_s", "timeout_s") if src.get(key) is not None}
+        if not all(0 < v < 86400 for v in limits.values()):
+            sys.exit(f"{src['url']}: interval_s and timeout_s must be positive numbers of seconds")
+        feeds.append((CoreScopeSource(
+            src["url"], name=src.get("name"), page_size=src.get("page_size", 1000), verbose=not quiet,
+            timeout=limits.get("timeout_s", 90 if patient else 15), attempts=3 if patient else 1,
+            interval_s=limits.get("interval_s")), src))
+    return feeds
+
+
+def _source_order(cfg):
+    """The names of the enabled packet feeds as the store knows them, most trusted first."""
+    from .sources.corescope import CoreScopeSource
+    from .sources.mqtt import source_name
+    return [source_name(src) if src["type"] == "mqtt" else CoreScopeSource(src["url"], name=src.get("name")).name
+            for src in enabled_sources(cfg, "corescope", "mqtt") if src.get("host" if src["type"] == "mqtt" else "url")]
+
+
+def cmd_collect(args, cfg):
+    st = _store(args, cfg)
+    st.source_order = _source_order(cfg)
     total = {}
-    for src in cfg["sources"]:
-        if src.get("type") != "corescope" or src.get("enabled", True) is False:
-            continue
-        cs = CoreScopeSource(src["url"], name=src.get("name"), page_size=src.get("page_size", 1000),
-                             verbose=not args.quiet)
+    for cs, src in _corescopes(cfg, args.quiet):
         tasks = [("observers", lambda: cs.sync_observers(st))]
         if src.get("seed_nodes", True) and not args.no_seed:
             tasks.append(("nodes", lambda: cs.seed_nodes(st)))
@@ -71,12 +99,14 @@ def cmd_collect(args, cfg):
         for label, fn in tasks:
             try:
                 results[label] = fn()
-            except RuntimeError as exc:
+            except Exception as exc:      # one source's trouble is not the others'
+                st.rollback()
                 print(f"[collect] {cs.name} {label}: {exc}", file=sys.stderr)
                 results[label] = {"error": str(exc)}
     retention = cfg.get("retention_days", 7)
     if retention is not None:
         st.prune(float(retention))
+    st.age_ciphertext(time.time())
     st.close()
     print(json.dumps(total))
     return not total or any("error" not in results["packets"] for results in total.values())
@@ -131,30 +161,37 @@ def cmd_analyze(args, cfg):
         cfg["coverage_experiment"] = experiment
     an = Analyzer(st, cfg)
     report = an.run()
+    hidden = {*an.hidden, *privacy.blocked(st.conn)}    # also the keys blocked while this ran
+    report = privacy.scrub_analysis(an, report, hidden)
     persist(st, an, report)
     st.close()
+    report["meta"]["region"]["node_page"] = cfg["privacy"]["self_service"] is True    # the menu links to it
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
     from .api import PUBLIC_ORIGIN, openapi
     origin = region_origin(code) if code else PUBLIC_ORIGIN
+    published = origin if code == "be" else ""      # the national site: only its address answers with these pages
     brand = report["meta"]["region"].get("brand", "BeMeshLink")
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp)
         (stage / "report.json").write_text(
             json.dumps(report, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-        (stage / "dashboard.json").write_text(
-            json.dumps(dashboard_view(report), default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-        render(report, stage / "index.html")
-        render(report, stage / "index.nl.html", lang="nl")
-        render(report, stage / "index.en.html", lang="en")
-        (stage / "api.html").write_text(render_api("fr", origin, brand), encoding="utf-8")
-        (stage / "api.en.html").write_text(render_api("en", origin, brand), encoding="utf-8")
+        view = dashboard_view(report)
+        for name, slim in (("dashboard.v2.json", pack(view)), ("dashboard.json", view)):
+            (stage / name).write_text(json.dumps(slim, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+        from . import assistant, support
+        ask, human = assistant.active(cfg), support.active(cfg)
+        render(report, stage / "index.html", ask=ask, support=human)
+        render(report, stage / "index.nl.html", lang="nl", ask=ask, support=human)
+        render(report, stage / "index.en.html", lang="en", ask=ask, support=human)
+        for lang, page in API_PAGES.items():
+            (stage / page).write_text(render_api(lang, origin, brand), encoding="utf-8")
         (stage / "404.html").write_text(render_404(brand), encoding="utf-8")
         for lang, page in FLASH_PAGES.items():
-            (stage / page).write_text(render_flash(lang, brand), encoding="utf-8")
+            (stage / page).write_text(render_flash(lang, brand, published), encoding="utf-8")
         for lang, page in PRIVACY_PAGES.items():
-            (stage / page).write_text(render_privacy(lang, cfg, brand), encoding="utf-8")
+            (stage / page).write_text(render_privacy(lang, cfg, brand, published), encoding="utf-8")
         (stage / "openapi.json").write_text(json.dumps(openapi(origin, brand), indent=2) + "\n", encoding="utf-8")
         (stage / "alerts.json").write_text(json.dumps(alert_snapshot(report), ensure_ascii=False), encoding="utf-8")
         (stage / "history.json").write_text(
@@ -162,6 +199,10 @@ def cmd_analyze(args, cfg):
         (stage / "packets.json").write_text(
             json.dumps(getattr(an, "packets_file", None) or {"nodes": [], "observers": [], "packets": []},
                        separators=(",", ":"), ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        for page in ("report.json", "dashboard.json", "dashboard.v2.json", "alerts.json", "history.json", "packets.json",
+                     "index.html", "index.nl.html", "index.en.html"):
+            if hidden and (found := privacy.leaks((stage / page).read_text(encoding="utf-8"), hidden, page.endswith(".html"))):
+                sys.exit(f"{page} still names the hidden node {found[:8]}: nothing published, the previous report stays")
         pwa = ("manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "sw.js")
         for name in pwa:
             if code and name.endswith(".webmanifest"):
@@ -177,7 +218,7 @@ def cmd_analyze(args, cfg):
         (out / "vendor").mkdir(exist_ok=True)
         for name in (*MAP_ASSETS.values(), ESPTOOL):
             shutil.copyfile(WEB / name, stage / name)
-        for name in (*pwa, *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "openapi.json", "api.en.html", "api.html", "404.html",
+        for name in (*pwa, *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
                      "index.nl.html", "index.en.html", "index.html"):
             (stage / name).replace(out / name)
     s = report["score"]
@@ -199,7 +240,7 @@ def cmd_backfill(args, cfg):
         sys.exit("Backfill requires ordered ISO timestamps (--since and --until)")
     cs = CoreScopeSource(args.url, page_size=args.page_size, verbose=not args.quiet)
     key = f"{cs.name}:backfill:{start}:{end}"
-    st = _store(args)
+    st = _store(args, cfg)
     try:
         cur = float(st.get_cursor(key) or start)
         while cur < end:
@@ -218,7 +259,9 @@ def cmd_mqtt(args, cfg):
     port = args.port if args.port is not None else (443 if websocket_path and tls else 1883)
     if args.retention_days is not None and not 0 < args.retention_days < float("inf"):
         sys.exit("MQTT retention must be positive and finite")
-    st = _store(args)
+    st = _store(args, cfg)
+    if args.blocklist_db:
+        st.blocklist = privacy.Blocklist(args.blocklist_db)
     try:
         n = run_mqtt(st, host, port, args.topic, args.user, args.password, tls, args.duration,
                      websocket_path=websocket_path, retention_days=args.retention_days)
@@ -228,64 +271,130 @@ def cmd_mqtt(args, cfg):
 
 
 def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_min=2.0,
-                 retention_days=None, prune_interval=3600.0):
+                 retention_days=None, prune_interval=3600.0, directories=(), pending=None, streams=()):
     """Poll every source's incremental cursor until stopped: the continuous counterpart
-    of cmd_collect, without seeding or advert backfill (the cycle still does those once).
-    Retention pruning runs here hourly, so no second collector needs to share the cursor."""
+    of cmd_collect, without advert backfill (``collect`` does that once).
+    Retention pruning runs here hourly, so no second collector needs to share the cursor.
+
+    Each source is polled every ``interval_s`` of its own (``interval`` otherwise) and waits twice as long
+    after each failure, up to 15 min (2 min for the first source, whose return matters most). ``directories``:
+    (label, task(store), every seconds), run at the start and then on their own clock, again a minute after a
+    failure. ``pending`` is the queue the MQTT ``streams`` fill, drained between the polls.
+
+    A failure is the source's: rolled back, logged, tried again. Only a lost database connection ends the
+    loop (Store.rollback), so that whoever supervises it starts a process with a fresh one."""
     if interval <= 0:
         raise ValueError("live interval must be positive")
     deadline = time.monotonic() + duration if duration is not None else None
     last_prune = time.monotonic()
     cycles = 0
+    every = [getattr(cs, "interval_s", None) or interval for cs in sources]
+    wait, due = list(every), [last_prune] * len(sources)
+    directory_due = [last_prune] * len(directories)
+
+    def failed(label, exc):
+        if rollback := getattr(st, "rollback", None):
+            rollback()
+        if log:
+            log(f"{label}: {type(exc).__name__}: {exc}" if not isinstance(exc, RuntimeError) else f"{label}: {exc}")
+
     while deadline is None or time.monotonic() < deadline:
-        for cs in sources:
+        for i, (label, task, period) in enumerate(directories):
+            if time.monotonic() >= directory_due[i]:
+                try:
+                    task(st)
+                    directory_due[i] = time.monotonic() + period
+                except Exception as exc:
+                    failed(label, exc)
+                    directory_due[i] = time.monotonic() + min(60.0, period)
+        for i, cs in enumerate(sources):
+            if time.monotonic() < due[i]:
+                continue
             try:
                 stats = cs.collect(st, backfill_hours=1.0, overlap_min=overlap_min)
-            except RuntimeError as exc:
-                if log:
-                    log(f"{cs.name}: {exc}")
+            except Exception as exc:
+                failed(cs.name, exc)
+                wait[i] = min(2 * wait[i], max(every[i], 900.0 if i else 120.0))
+                due[i] = time.monotonic() + wait[i]
                 continue
+            wait[i] = every[i]
+            due[i] = time.monotonic() + wait[i]
             cycles += 1
             if log and (stats.get("new_packets") or stats.get("observations")):
                 log(f"{cs.name}: {stats['observations']} observations")
-        if retention_days is not None and time.monotonic() - last_prune >= prune_interval:
+        if time.monotonic() - last_prune >= prune_interval:
             try:
-                st.prune(float(retention_days))
+                if retention_days is not None:
+                    st.prune(float(retention_days))
+                st.age_ciphertext(time.time())
             except Exception as exc:
-                if log:
-                    log(f"prune: {exc}")
+                failed("prune", exc)
             last_prune = time.monotonic()
         if deadline is not None and time.monotonic() >= deadline:
             break
-        time.sleep(interval)
+        until = min([*due, *directory_due, time.monotonic() + interval, *([deadline] if deadline is not None else [])])
+        if pending is None:
+            time.sleep(max(0.0, until - time.monotonic()))
+            continue
+        from .sources.mqtt import drain
+        try:
+            drain(st, pending, until)
+            for stream in streams:
+                stream.log_stats(st)
+        except Exception as exc:
+            failed("mqtt", exc)
     return cycles
 
 
+OBSERVERS_EVERY_S, NODES_EVERY_S = 600.0, 3600.0      # how often the live collector re-reads a source's directories
+
+
 def cmd_live(args, cfg):
-    from .sources.corescope import CoreScopeSource
+    from queue import Queue
+    from .sources.mqtt import streams_from_config
     if args.interval <= 0 or (args.duration is not None and args.duration <= 0):
         sys.exit("Live collection requires a positive --interval and --duration")
-    feeds = []
-    for src in cfg["sources"]:
-        if src.get("type") != "corescope" or src.get("enabled", True) is False:
-            continue
-        cs = CoreScopeSource(src["url"], name=src.get("name"), page_size=src.get("page_size", 1000),
-                             verbose=not args.quiet)
-        feeds.append((cs, bool(src.get("seed_nodes", True))))
-    if not feeds:
+    feeds = _corescopes(cfg, args.quiet, live=True)
+    directories = []
+    for cs, src in feeds:
+        directories.append((f"{cs.name} observers", cs.sync_observers, OBSERVERS_EVERY_S))
+        if src.get("seed_nodes", True):
+            directories.append((f"{cs.name} nodes", cs.seed_nodes, NODES_EVERY_S))
+    brokers = enabled_sources(cfg, "mqtt")
+    pending = Queue(maxsize=20000) if brokers else None      # rides out a slow poll of another source
+    # the private observers pilot stays apart: its radios never enter the shared store, whatever they publish to
+    private = {str(o["pubkey"]).lower() for o in (cfg.get("private_observers") or {}).get("observers") or ()
+               if isinstance(o, dict) and o.get("pubkey")}
+    streams = streams_from_config(brokers, pending, private)
+    if not feeds and not streams:
         sys.exit("No enabled packet feed for the live collector")
-    st = _store(args)
+    st = _store(args, cfg)
+    st.source_order = _source_order(cfg)
     try:
-        for cs, seed in feeds:
-            tasks = [("observers", cs.sync_observers)] + ([("nodes", cs.seed_nodes)] if seed else [])
-            for label, fn in tasks:
-                try:
-                    fn(st)
-                except RuntimeError as exc:
-                    print(f"[live] {cs.name} {label}: {exc}", file=sys.stderr)
+        for stream in streams:
+            stream.start()
         log = None if args.quiet else lambda line: print(f"[live] {line}", file=sys.stderr)
         live_collect(st, [cs for cs, _ in feeds], interval=args.interval, duration=args.duration, log=log,
-                     retention_days=cfg.get("retention_days", 7))
+                     retention_days=cfg.get("retention_days", 7), directories=directories, pending=pending, streams=streams)
+    finally:
+        for stream in streams:
+            stream.stop()
+        st.close()
+
+
+def cmd_map_sync(args, cfg):
+    """Daily job: the repeaters announced on the public MeshCore map (sources/meshcore_map.py)."""
+    from .sources import meshcore_map
+    source = next(iter(enabled_sources(cfg, "meshcore_map")), None)
+    st = _store(args)
+    try:
+        if source is None:      # switched off: what an earlier run kept goes too
+            st.put_state(meshcore_map.STATE, None)
+            print("No enabled meshcore_map source; any earlier list was deleted")
+            return
+        print(json.dumps(meshcore_map.sync(st, source, time.time())))
+    except RuntimeError as exc:
+        sys.exit(str(exc))
     finally:
         st.close()
 
@@ -318,7 +427,7 @@ def cmd_companion(args, cfg):
                                                  ble=args.ble, duration_s=args.duration)))
         return
     from .sources.companion import run_companion
-    st = _store(args)
+    st = _store(args, cfg)
     n = run_companion(st, port=args.port, host=args.host, ble=args.ble, observer_id=args.observer_id,
                       lat=args.lat, lon=args.lon, duration_s=args.duration)
     st.close()
@@ -331,6 +440,8 @@ def cmd_private_ingest(args, cfg):
     path = _private_db(args, conf)
     path.parent.mkdir(parents=True, exist_ok=True)
     store = PrivateStore(path)
+    if database.exists(args.db):
+        store.blocklist = privacy.Blocklist(args.db)
     try:
         print(json.dumps(run_ingest(store, conf, args.duration, log=None if args.quiet else log)))
     finally:
@@ -385,10 +496,70 @@ def cmd_private_compare(args, cfg):
 
 def cmd_import(args, cfg):
     from .sources.jsonl import import_jsonl
-    st = _store(args)
+    st = _store(args, cfg)
     ok, bad = import_jsonl(st, args.file, source=args.source, observer=args.observer)
     st.close()
     print(f"imported {ok} records ({bad} rejected)")
+
+
+def _node_databases(args) -> dict:
+    """Every database that can hold something about a node, beside the packet store unless told otherwise."""
+    beside = lambda name, given: given or Path(args.db).with_name(name)
+    return {"states": args.state_db or [], "assistant": beside("assistant.db", None), "support": beside("support.db", None), "push": beside("push.db", args.push_db),
+            "wardrive": beside("wardrive.db", args.wardrive_db), "private": beside("private.db", args.private_db)}
+
+
+def cmd_node(args, cfg):
+    """Hide, show, export or erase nodes by public key; everything but list and export is a dry run without --yes."""
+    now, action = time.time(), args.action
+    places = _node_databases(args)
+    keys = [privacy.key_of(k) for k in args.key]
+    if args.file:
+        keys += [privacy.key_of(line.split()[0]) for line in args.file.read_text(encoding="utf-8").splitlines()
+                 if line.strip() and not line.startswith("#")]
+    if keys and action in ("list", "run-queue") or not keys and action not in ("list", "run-queue"):
+        sys.exit(f"node {action} takes " + ("no key" if keys else "at least one key, or --from"))
+    if action == "run-queue":
+        with closing(privacy.connect(args.db)) as conn, conn:
+            privacy.purge(conn, now)
+    if action == "run-queue" and cfg["privacy"]["erase_queue"] is not True:
+        print(json.dumps({"erase_queue": "off (privacy.erase_queue)"}))
+        return
+    with closing(privacy.connect(args.db)) as conn, conn:
+        if action == "list":
+            print(json.dumps({"blocked": [dict(zip(("key", "since", "origin"), row)) for row in
+                                          conn.execute("SELECT pubkey, since, origin FROM blocked ORDER BY since")],
+                              "requests": privacy.requests(conn)}, indent=1))
+            return
+        if action == "run-queue":
+            keys = privacy.due(conn, now)
+        for key in keys if args.yes and action in ("block", "erase", "unblock") else ():
+            if action == "unblock":
+                privacy.unblock(conn, key, now)
+            else:
+                privacy.block(conn, key, "owner", now)
+        listed = privacy.blocked(conn)
+        since = max([row[0] for row in conn.execute("SELECT since FROM blocked") if keys], default=0.0)
+    if action == "export":
+        for key in keys:
+            print(json.dumps(privacy.export(key, args.db, places["states"], places["wardrive"]), indent=1))
+        return
+    erasing = action in ("erase", "run-queue") or action == "block" and args.erase
+    apply = args.yes or action == "run-queue"
+    if erasing and apply and keys:
+        # the collectors re-read the list every LIST_TTL_S: before that they could store the key again
+        time.sleep(max(0.0, min(privacy.LIST_TTL_S, since + privacy.LIST_TTL_S - time.time())))
+    for key in keys:
+        out = {"key": key, "action": action, "applied": apply, "hidden": key in listed}
+        if erasing:
+            out["rows"] = privacy.erase(key, args.db, places["states"], places["push"], places["wardrive"],
+                                        places["private"], places["assistant"], places["support"], apply=apply)
+            if apply:
+                with closing(privacy.connect(args.db)) as conn, conn:
+                    privacy.finish(conn, key, time.time())
+        print(json.dumps(out))
+    if not apply:
+        print("Dry run: nothing written. Add --yes to do it.", file=sys.stderr)
 
 
 def cmd_status(args, cfg):
@@ -404,7 +575,8 @@ def cmd_status(args, cfg):
     print("observers    ", q("SELECT COUNT(*) FROM observers")[0][0])
     for src, n in q("SELECT source, COUNT(*) FROM nodes GROUP BY source"):
         print(f"nodes {src:34s} {n}")
-    print("adverts (sig ok/bad)", tuple(q("SELECT SUM(sig_ok=1), SUM(sig_ok=0) FROM adverts")[0]))
+    print("adverts (sig ok/bad)", tuple(q("SELECT COUNT(CASE WHEN sig_ok=1 THEN 1 END), "
+                                              "COUNT(CASE WHEN sig_ok=0 THEN 1 END) FROM adverts")[0]))
     print("runs         ", q("SELECT COUNT(*) FROM runs")[0][0])
     st.close()
 
@@ -447,7 +619,9 @@ def cmd_push_keys(args, cfg):
 
 def cmd_api(args, cfg):
     from .api import Snapshot, serve
-    snapshot = Snapshot(args.report)
+    # the hidden nodes are listed in the packet store the live feed reads
+    blocklist = privacy.Blocklist(args.live_db, ttl=10.0) if args.live_db else None
+    snapshot = Snapshot(args.report, blocklist)
     wardrive = None
     if args.wardrive_db:
         from .wardrive import from_environment
@@ -493,17 +667,50 @@ def cmd_api(args, cfg):
     if args.feedback_db:
         from .feedback import from_environment as feedback_from_environment
         try:
-            feedback = feedback_from_environment(args.feedback_db, args.brand)
+            feedback = feedback_from_environment(args.feedback_db, args.brand, cfg)
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             # like the pilots: a board that cannot start never takes the dashboard down
             print(f"Ideas and bugs board disabled: {exc}", file=sys.stderr)
+    if wardrive is not None:
+        wardrive.store.blocklist = blocklist
+    mynode = None
+    if args.live_db:
+        from .mynode import MyNode
+        try:
+            mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand, (args.public_origin or "").rstrip("/"))
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Node self-service disabled: {exc}", file=sys.stderr)
+    support = None
+    if args.support_db:
+        from .support import from_config as support_from_config
+        try:
+            support = support_from_config(snapshot, args.support_db, cfg, push)
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Support disabled: {exc}", file=sys.stderr)
+    jobs = [part.housekeeping for part in (wardrive, feedback, support) if part]
+    if args.support_db and support is None:
+        from .support import retention
+        try:
+            jobs += filter(None, [retention(args.support_db, cfg)])
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Support retention not running: {exc}", file=sys.stderr)
+    assistant = None
+    if args.assistant_db:
+        from .assistant.service import from_config as assistant_from_config
+        try:
+            assistant = assistant_from_config(snapshot, args.assistant_db, cfg, support.store.answers() if support else (), human=support is not None)
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Assistant disabled: {exc}", file=sys.stderr)
+    if support is not None:
+        support.assistant = assistant
     if (compute or community) and args.host not in ("127.0.0.1", "::1"):
         sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
-              feedback=feedback)
+              feedback=feedback, mynode=mynode, assistant=assistant, support=support,
+              jobs=jobs)
     except KeyboardInterrupt:
         pass
 
@@ -600,6 +807,29 @@ def cmd_wardrive_import(args, cfg):
         store.close()
 
 
+def cmd_wardrive_person(args, cfg):
+    """The owner's hand, for a request by mail: a copy of what one person sent, or its erasure."""
+    from .wardrive import WardriveStore
+    path = args.wardrive_db or cfg.get("wardrive_db") or Path(args.db).with_name("wardrive.db")
+    if not database.exists(path):
+        sys.exit(f"{path} does not exist")      # an empty new store would answer "nothing stored" about anyone
+    store = WardriveStore(path)
+    who = {"contributor": args.contributor} if args.contributor else {"contact": args.contact}
+    try:
+        if args.cmd == "wardrive-erase" and args.yes:
+            print(json.dumps({"erased": store.erase(**who)}))
+            return
+        found = store.export_own(**who)
+        if args.cmd == "wardrive-mine":
+            print(json.dumps(found, ensure_ascii=False))
+        else:
+            print(json.dumps({"would_erase": {"samples": len(found["data"]), "sessions": len(found["sessions"])}, "confirm": "--yes"}))
+    except ValueError as exc:
+        sys.exit(str(exc))
+    finally:
+        store.close()
+
+
 def cmd_wardrive_export(args, cfg):
     from .sources.corescope import iso_to_epoch
     from .wardrive_dataset import export
@@ -617,6 +847,14 @@ def cmd_wardrive_export(args, cfg):
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     print(json.dumps(summary))
+
+
+def cmd_assistant(args, cfg):
+    from .assistant.cli import main as assistant_main
+    try:
+        assistant_main(args, cfg)
+    except ValueError as exc:
+        sys.exit(f"Assistant: {exc}")
 
 
 def cmd_mcp(args, cfg):
@@ -677,11 +915,15 @@ def main(argv=None):
     p.add_argument("--tls", action="store_true")
     p.add_argument("--duration", type=float, default=None, help="seconds (default: forever)")
     p.add_argument("--retention-days", type=float, help="prune a dedicated live journal hourly")
+    p.add_argument("--blocklist-db", type=Path, help="packet store holding the list of hidden nodes, for a dedicated live journal")
     p.set_defaults(fn=cmd_mqtt)
     p = sub.add_parser("live", help="collect packets continuously for the live feed (same sources as collect)")
     p.add_argument("--interval", type=float, default=10.0, help="seconds between polls of each source (default: 10)")
     p.add_argument("--duration", type=float, default=None, help="seconds to run, then stop (default: forever)")
     p.set_defaults(fn=cmd_live)
+    p = sub.add_parser("map-sync", help="read the public MeshCore map once (its entry in sources enabled): repeaters "
+                       "announced there that no observer identified")
+    p.set_defaults(fn=cmd_map_sync)
     p = sub.add_parser("companion", help="use your own companion radio as an observer (needs meshcore)")
     p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB0")
     p.add_argument("--host", help="TCP companion host")
@@ -724,6 +966,19 @@ def main(argv=None):
     p.add_argument("--region-code", choices=REGIONS, help="Belgian MeshCore analysis area (regional state database)")
     p.add_argument("--observations-db", type=Path, help="read raw observations from a separate collector database")
     p.set_defaults(fn=cmd_learn_history)
+    p = sub.add_parser("node", help="node rights: hide, show, export or erase what is kept about a public key",
+                       description="block hides a node everywhere; erase hides it, then deletes everything kept about it; "
+                       "run-queue carries out the self-service erasures that are due (privacy.erase_queue).")
+    p.add_argument("action", choices=("block", "unblock", "erase", "export", "list", "run-queue"))
+    p.add_argument("key", nargs="*", help="full public keys (64 hexadecimal characters)")
+    p.add_argument("--from", dest="file", type=Path, help="read the keys from a file, one per line (a saved block list)")
+    p.add_argument("--erase", action="store_true", help="block: erase as well (after restoring an older backup)")
+    p.add_argument("--yes", action="store_true", help="do it; without it, only say what would happen")
+    p.add_argument("--state-db", type=Path, action="append", help="analysis state database apart from the store (repeatable)")
+    p.add_argument("--push-db", type=Path, help="default: push.db beside the store")
+    p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the store")
+    p.add_argument("--private-db", type=Path, help="default: private.db beside the store")
+    p.set_defaults(fn=cmd_node)
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")
@@ -751,6 +1006,8 @@ def main(argv=None):
     p.add_argument("--brand", default="BeMeshLink", help="dashboard name used in API documentation")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.add_argument("--live-db", type=Path, help="packet store watched by the SSE live feed (/api/v1/live)")
+    p.add_argument("--state-db", type=Path, action="append", help="analysis state database apart from the store, for the "
+                   "export of a node (repeatable)")
     p.add_argument("--live-mqtt-db", type=Path, help="additional MQTT journal watched by the SSE live feed")
     p.add_argument("--mcp-origin", help="allow this Origin header on the MCP HTTP endpoint")
     p.add_argument("--push-origin", action="append", help="enable Web Push for this public HTTPS origin (repeatable)")
@@ -761,6 +1018,10 @@ def main(argv=None):
                    "MESHINSIGHT_SCAN_SECRET): sessions and queue in this database")
     p.add_argument("--feedback-db", type=Path, help="public board of ideas and bugs (/idees, /ideas) in this database; "
                    "the owner's token is BEMESH_FEEDBACK_ADMIN_TOKEN, else BEMESH_COMPUTE_ADMIN_SECRET")
+    p.add_argument("--assistant-db", type=Path, help="answer questions with Claude (key in /etc/brumesh/anthropic.key or the file named by "
+                   "MESHINSIGHT_ANTHROPIC_KEY_FILE; silent without one), budget and totals in this database")
+    p.add_argument("--support-db", type=Path, help="requests to a person, answered in /admin, in this database; needs the control room "
+                   "(BEMESH_COMPUTE_ENABLED, BEMESH_COMPUTE_ADMIN_SECRET)")
     p.add_argument("--region-code", choices=sorted(REGIONS), help="regional instance: the region scans are checked against")
     p.add_argument("--scan-admin", action="store_true", help="also serve the private viewer of the walks "
                    "(scan-viewer.html, token in MESHINSIGHT_SCAN_ADMIN_TOKEN)")
@@ -797,6 +1058,16 @@ def main(argv=None):
     p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")
     p.add_argument("--contributor", default="import", help="name recorded for items without a contact key")
     p.set_defaults(fn=cmd_wardrive_import)
+    for name, text in (("wardrive-mine", "print everything one person sent (a request for access)"),
+                       ("wardrive-erase", "erase everything one person sent (a request for erasure); counts only, without --yes")):
+        p = sub.add_parser(name, help=text)
+        who = p.add_mutually_exclusive_group(required=True)
+        who.add_argument("--contributor", help="the name of their individual key")
+        who.add_argument("--contact", help="their radio's public key, or its first 8 hex digits (uploads with a shared key)")
+        p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")
+        if name == "wardrive-erase":
+            p.add_argument("--yes", action="store_true", help="erase for good")
+        p.set_defaults(fn=cmd_wardrive_person)
     p = sub.add_parser("wardrive-export", help="export a private training snapshot as gzip-compressed JSON Lines")
     p.add_argument("--out", type=Path, required=True, help="destination .jsonl.gz file")
     p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the packet store")
@@ -806,6 +1077,16 @@ def main(argv=None):
     p = sub.add_parser("push-keys", help="generate a new VAPID pair for optional Web Push")
     p.add_argument("private_key", type=Path, help="new path for the private PEM key")
     p.set_defaults(fn=cmd_push_keys)
+    p = sub.add_parser("assistant", help="questions answered by Claude: state and cost, document index, AI insights, evaluation")
+    p.add_argument("action", choices=("status", "index", "insights", "eval", "pause", "resume"))
+    p.add_argument("--assistant-db", type=Path, default=Path("data/assistant.db"))
+    p.add_argument("--report", type=Path, default=Path("site/report.json"))
+    p.add_argument("--download", action="store_true", help="index: allow the one-time download of the embedding model")
+    p.add_argument("--out", type=Path, default=Path("data/assistant-eval.jsonl"), help="eval: results file, also the point to resume from")
+    p.add_argument("--case", action="append", help="eval: only this case (repeatable)")
+    p.add_argument("--reps", type=int, default=1, help="eval: times each question is asked")
+    p.add_argument("--yes", action="store_true", help="eval: really send the questions, which costs money")
+    p.set_defaults(fn=cmd_assistant)
     p = sub.add_parser("mcp", help="expose a published analysis snapshot over MCP stdio")
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.set_defaults(fn=cmd_mcp)

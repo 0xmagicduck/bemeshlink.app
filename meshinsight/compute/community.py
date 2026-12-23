@@ -1,4 +1,4 @@
-"""Public projections and opt-in standings. All source samples stay on the origin."""
+"""Public projections, and standings everyone may leave. All source samples stay on the origin."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -11,17 +11,17 @@ import re
 from threading import Lock
 import time
 import unicodedata
+from urllib.parse import parse_qs, urlsplit
 
 from .. import database
 from ..belgium import contains
-from ..wardrive import contributor_for
 from .service import HEADERS, WEB, Service
 from .store import BUCKET, QueueError
 
 PROFILES = """
 CREATE TABLE IF NOT EXISTS profiles (
     board TEXT NOT NULL, owner TEXT NOT NULL, nickname TEXT NOT NULL,
-    slug TEXT NOT NULL, joined REAL NOT NULL, PRIMARY KEY (board,owner), UNIQUE(board,slug)
+    slug TEXT NOT NULL, joined REAL NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (board,owner), UNIQUE(board,slug)
 );
 """
 WARD_DATA = """
@@ -36,10 +36,11 @@ CREATE INDEX IF NOT EXISTS wardrive_score_discoveries ON samples(type,received);
 FLAGS = {"workers": "BEMESH_PUBLIC_WORKERS", "wardrive": "BEMESH_WARDRIVE_RANKING"}
 PAGES = {"/workers": "workers", "/classement-calcul": "compute", "/classement-wardriving": "wardrive"}
 API = "/api/community/v1"
-# /community-theme.css is not a file: render.theme_css() with the Archivo face embedded (the CSP allows data: fonts).
+# /community-theme.css is not a file: render.theme_css() with the Archivo face embedded (the CSP allows data: fonts), then page.css.
 ASSETS = {"/community.js": ("community.js", "text/javascript"), "/community.css": ("community.css", "text/css"),
           "/theme.js": ("theme.js", "text/javascript"), "/community-theme.css": (None, "text/css")}
 MIN_CELLS = 3
+WORKER_DAYS = 30        # /workers lists the machines seen this recently, not every one that ever joined
 PERIODS = {"week", "month"}
 
 
@@ -64,9 +65,17 @@ def period_range(period, now):
     return start.timestamp(), end.timestamp()
 
 
-def migrate(store, wardrive_store=None):
+def ensure_profiles(store):
     with store.connect(write=True) as conn:
         conn.execute(PROFILES)
+        if store.path is None:
+            conn.execute("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS hidden INTEGER NOT NULL DEFAULT 0")
+        elif "hidden" not in {row[1] for row in conn.execute("PRAGMA table_info(profiles)")}:
+            conn.execute("ALTER TABLE profiles ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+
+
+def migrate(store, wardrive_store=None):
+    ensure_profiles(store)
     if wardrive_store:
         with wardrive_store.lock, wardrive_store.conn as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -81,7 +90,7 @@ def migrate(store, wardrive_store=None):
 
 
 def backfill(wardrive, secret):
-    """Credit past direct discoveries of every individual key (standings became mandatory in 2.47).
+    """Credit past direct discoveries of every individual key (everyone is ranked by default since 2.47).
 
     Samples already carry the key's contributor name; only keys whose name is unique and not a
     shared public key are attributed, exactly as at ingestion. Idempotent."""
@@ -121,8 +130,7 @@ def nickname(value):
 
 
 def wardrive_identity(wardrive, secret, key):
-    name = contributor_for(wardrive.keys, key)
-    if name is None or name in wardrive.public_keys or list(wardrive.keys.values()).count(name) != 1:
+    if wardrive.personal(key) is None:
         return None
     return hmac.digest(secret, b"bemesh-wardrive-score-v1\0" + key.encode(), "sha256").hex()
 
@@ -139,6 +147,44 @@ def wardrive_alias(owner):
     return "wardriver-" + owner[:8]
 
 
+def withdraw_owner(conn, board, owner, alias, now):
+    """Out of the standings: the row stays, so that the automatic ranking does not bring them back."""
+    conn.execute("INSERT INTO profiles(board,owner,nickname,slug,joined,hidden) VALUES (?,?,?,?,?,1)"
+                 " ON CONFLICT(board,owner) DO UPDATE SET hidden=1", (board, owner, alias, alias, now))
+
+
+def wardrivers(path, cfg):
+    """Every ranked wardriver's keyed identity, to find the one behind an alias (owner's command)."""
+    from ..wardrive import from_environment
+    secret = environ.get("BEMESH_WARDRIVE_SCORE_SECRET", "").encode()
+    wardrive = from_environment(path, cfg)
+    try:
+        contacts = wardrive.store.conn.execute("SELECT DISTINCT contact FROM samples WHERE contact<>''").fetchall()
+    finally:
+        wardrive.store.close()
+    return [owner for owner in (wardrive_identity(wardrive, secret, key) for key in wardrive.keys) if owner] \
+        + [contact_identity(secret, row["contact"]) for row in contacts]
+
+
+def set_hidden(store, name, hidden, owners=()):
+    """The owner's hand, for who holds no key to withdraw with: hide or show a name of the standings."""
+    ensure_profiles(store)
+    slug = name.strip().casefold()
+    with store.connect(write=True) as conn:
+        found = [(row["board"], row["owner"], row["nickname"]) for row in conn.execute(
+            "SELECT board,owner,nickname FROM profiles WHERE slug=?", (slug,))]
+        found = found or [("compute", row["id"], slug) for row in conn.execute("SELECT id FROM workers WHERE alias=?", (slug,))]
+        found = found or [("wardrive", owner, slug) for owner in owners if wardrive_alias(owner) == slug]
+        if not found:
+            raise QueueError(404, "Personne n’est classé sous ce nom")
+        for board, owner, alias in found:
+            if hidden:
+                withdraw_owner(conn, board, owner, alias, store.clock())
+            else:
+                conn.execute("UPDATE profiles SET hidden=0 WHERE board=? AND owner=?", (board, owner))
+    return [board for board, _, _ in found]
+
+
 def cell(lat, lon):
     # Fixed national chart, approximately 1 km on both axes at Belgian latitudes.
     return math.floor((lat - 50) * 111.2), math.floor((lon - 4) * 70.5)
@@ -153,10 +199,15 @@ class Community:
         self.profile_limit = RateLimiter(15)
         self._cache = {}
         self._cache_lock = Lock()
+        try:
+            ensure_profiles(store)      # every merge deploys: a new column cannot wait for a command by hand
+        except (OSError,) + database.errors() as exc:
+            print(f"Classements : schéma des profils non mis à jour ({exc})", flush=True)
         if "wardrive" in boards:
             if wardrive is None or not isinstance(secret, bytes) or len(secret) < 43:
                 raise ValueError("Le classement wardriving requiert l’ingestion et un secret de provenance")
             wardrive.score_identity = self.provenance
+            wardrive.forget_profile = self.forget_wardriver
             try:
                 added = backfill(wardrive, secret)
                 if added:
@@ -166,29 +217,41 @@ class Community:
                 print(f"Classement wardriving : rattrapage impossible ({exc})", flush=True)
 
     def provenance(self, key):
-        # Mandatory standings: every individual key is credited, without a sign-up step.
+        # Ranked by default: every individual key is credited, without a sign-up step.
         return wardrive_identity(self.wardrive, self.secret, key)
+
+    def forget_wardriver(self, key):
+        """Their measurements were erased: the nickname goes too. A withdrawal stays, without the nickname."""
+        owner = wardrive_identity(self.wardrive, self.secret, key)
+        with self._cache_lock, self.store.connect(write=True) as conn:
+            conn.execute("DELETE FROM profiles WHERE board='wardrive' AND owner=? AND hidden=0", (owner,))
+            conn.execute("UPDATE profiles SET nickname=?,slug=? WHERE board='wardrive' AND owner=?",
+                         (wardrive_alias(owner), wardrive_alias(owner), owner))
+            self._cache.clear()
 
     def set_profile(self, board, token, value, withdraw):
         with self._cache_lock, self.store.connect(write=True) as conn:
             if board not in ("compute", "wardrive"):
                 raise QueueError(404, "Classement inconnu")
-            if withdraw:
-                # Both standings are mandatory: a profile only renames, it never opts in or out.
-                raise QueueError(409, "Le classement est obligatoire : seul le pseudo peut être changé")
             if board == "compute":
-                owner = self.store.authenticate(conn, token)["id"]
+                worker = self.store.authenticate(conn, token)
+                owner, alias = worker["id"], worker["alias"]
             else:
                 owner = wardrive_identity(self.wardrive, self.secret, token)
                 if owner is None:
                     raise QueueError(401, "Clé d’ingestion individuelle requise")
+                alias = wardrive_alias(owner)
+            if withdraw:
+                withdraw_owner(conn, board, owner, alias, self.store.clock())
+                self._cache.clear()
+                return
             name = nickname(value)
             slug = name.casefold()
             taken = conn.execute("SELECT owner FROM profiles WHERE board=? AND slug=?", (board, slug)).fetchone()
             if taken and taken["owner"] != owner:
                 raise QueueError(409, "Ce pseudo est déjà utilisé")
             conn.execute("INSERT INTO profiles(board,owner,nickname,slug,joined) VALUES (?,?,?,?,?)"
-                         " ON CONFLICT(board,owner) DO UPDATE SET nickname=excluded.nickname,slug=excluded.slug",
+                         " ON CONFLICT(board,owner) DO UPDATE SET nickname=excluded.nickname,slug=excluded.slug,hidden=0",
                          (board, owner, name, slug, self.store.clock()))
             self._cache.clear()
 
@@ -198,9 +261,11 @@ class Community:
             rows = conn.execute(
                 "SELECT w.alias,(SELECT state FROM worker_activity a WHERE a.worker=w.id AND a.bucket<=?"
                 " AND a.bucket>=? ORDER BY bucket DESC LIMIT 1) AS state FROM workers w"
-                # Every worker is public under its random alias, like the mandatory standings.
-                " WHERE w.created<? AND w.status!='revoked'"
-                " ORDER BY w.alias LIMIT 1000", (cutoff, cutoff - 1, (cutoff + 1) * BUCKET))
+                # Every worker is public under its random alias, like the standings, unless it withdrew.
+                " LEFT JOIN profiles p ON p.board='compute' AND p.owner=w.id"
+                " WHERE w.created<? AND w.status!='revoked' AND COALESCE(p.hidden,0)=0 AND COALESCE(w.seen,w.created)>=?"
+                " ORDER BY w.alias LIMIT 1000",
+                (cutoff, cutoff - 1, (cutoff + 1) * BUCKET, self.store.clock() - WORKER_DAYS * 86400))
             workers = [{"alias": row["alias"], "state": row["state"] or "offline"} for row in rows]
             row = conn.execute("SELECT counts FROM queue_activity WHERE bucket<=? ORDER BY bucket DESC LIMIT 1",
                                (cutoff,)).fetchone()
@@ -212,14 +277,14 @@ class Community:
         start, end = period_range(period, now)
         if board == "compute":
             with self.store.connect() as conn:
-                # Mandatory standings: every non-revoked worker is ranked, under its chosen
+                # Every non-revoked worker is ranked unless it withdrew, under its chosen
                 # nickname or else its random alias. A validated unit counts once, for its cost
                 # (1 for a QA tile, one point per hundred cells of a coverage tile).
                 rows = conn.execute(
                     "SELECT COALESCE(p.nickname,w.alias) AS nickname,w.resource,SUM(j.cost) AS points FROM jobs j"
                     " JOIN workers w ON w.id=j.worker AND w.status!='revoked'"
                     " LEFT JOIN profiles p ON p.board='compute' AND p.owner=j.worker"
-                    " WHERE j.status='validated' AND j.ended>=? AND j.ended<?"
+                    " WHERE j.status='validated' AND j.ended>=? AND j.ended<? AND COALESCE(p.hidden,0)=0"
                     " GROUP BY COALESCE(p.nickname,w.alias),w.resource"
                     " ORDER BY points DESC,nickname,w.resource LIMIT 500",
                     (start, end))
@@ -239,12 +304,13 @@ class Community:
 
     def wardrive_scores(self, start, end):
         with self.store.connect() as conn:
-            names = {row["owner"]: row["nickname"] for row in conn.execute(
-                "SELECT owner,nickname FROM profiles WHERE board='wardrive'")}
-        # Every current individual key is ranked; a rotated or removed key drops out.
+            rows = conn.execute("SELECT owner,nickname,hidden FROM profiles WHERE board='wardrive'").fetchall()
+        names = {row["owner"]: row["nickname"] for row in rows}
+        hidden = {row["owner"] for row in rows if row["hidden"]}
+        # Every current individual key is ranked unless its holder withdrew; a rotated or removed key drops out.
         profiles = {owner: names.get(owner, wardrive_alias(owner))
                     for owner in (wardrive_identity(self.wardrive, self.secret, key) for key in self.wardrive.keys)
-                    if owner}
+                    if owner and owner not in hidden}
         shared = sorted(set(self.wardrive.public_keys.values()))
         locations = defaultdict(set)
         store = self.wardrive.store
@@ -265,6 +331,8 @@ class Community:
                     (*shared, start, end, start, end)):
                     if contains("be", "", (row["lat"], row["lon"])):
                         owner = contact_identity(self.secret, row["contact"])
+                        if owner in hidden:
+                            continue
                         profiles.setdefault(owner, wardrive_alias(owner))
                         locations[owner].add(cell(row["lat"], row["lon"]))
             locations = {owner: grids for owner, grids in locations.items() if len(grids) >= MIN_CELLS}
@@ -298,13 +366,16 @@ class Community:
                 file, content_type = ASSETS[path]
                 if file is None:
                     from ..render import theme_css
-                    body = theme_css().encode("utf-8")
+                    body = (theme_css() + (WEB / "page.css").read_text(encoding="utf-8")).encode("utf-8")
                 else:
                     body = (WEB / file).read_bytes()
                 handler._send(200, body, content_type + "; charset=utf-8", head, headers=HEADERS)
                 return
             if read and path in PAGES and PAGES[path] in self.boards:
-                handler._send(200, (WEB / "community.html").read_bytes(), "text/html; charset=utf-8", head, headers=HEADERS)
+                from ..render import render_community
+                lang = parse_qs(urlsplit(handler.path).query).get("lang", ["fr"])[0]
+                body = render_community(path, self.boards, lang if lang in ("nl", "en") else "fr").encode("utf-8")
+                handler._send(200, body, "text/html; charset=utf-8", head, headers=HEADERS)
                 return
             parts = path.removeprefix(API + "/").split("/")
             if read and parts == ["features"]:

@@ -14,7 +14,7 @@ Comparaison qualitative des interfaces publiques consultées le 8 décembre 2026
 
 ## Direction visuelle
 
-BeMeshLink est un instrument de veille radio, vu de nuit. L’accueil répond dans l’ordre à trois questions : le réseau fonctionne-t-il, où puis-je me connecter et qu’est-ce qui mérite une vérification ? La phrase d’état, le relief radio et la bande de trois chiffres organisent cette lecture.
+BeMeshLink est un instrument de veille radio, vu de nuit. L’accueil répond dans l’ordre à trois questions : le réseau va-t-il bien, qu’est-ce qui est tombé, où et depuis quand, et quand cela a-t-il mal été cette semaine ? La phrase d’état, la carte et la bande des sept jours organisent cette lecture.
 
 Le relief est l’élément mémorable de l’interface ; le reste reste sobre. Il reprend la grille de couverture du rapport. Chaque ligne de la grille devient une crête dont la hauteur est la probabilité qu’un portable dans la rue atteigne le réseau. Les seuils de 20, 50 et 80 % de la carte éclaircissent la ligne. Les répéteurs se dressent en mâts dont le symbole reprend la forme et la couleur d’état de la carte. Les liens actifs forment des arcs. Des impulsions ambre parcourent les liens, choisis selon leur nombre de paquets, à un rythme tiré des relais de la dernière heure. Un répéteur en panne clignote lentement : c’est la seule animation continue destinée à attirer l’œil. On peut figer le mouvement, changer le zoom et restaurer le cadrage initial. La préférence système de réduction des animations désactive aussi les transitions de vue. À l’échelle du pays, le relief prend la silhouette de la Belgique : seules les crêtes à l’intérieur des frontières sont tracées, les limites des provinces s’y posent, une échelle remplace les cercles de distance et seuls les liens les plus chargés restent dessinés. Sous la phrase d’état, une ligne par région donne les répéteurs en service, la longueur de la barre suivant la part du réseau qu’elle porte.
 
@@ -26,16 +26,21 @@ L'identité « Chirp » (2.61) vient de la radio elle-même. Sur un spectrogramm
 | Encre · secondaire | `#000000` · `#3d464c` | `#f3f5f5` · `#b1bbc0` |
 | Filets | `#bfc7cc` · `#76818a` | `#30373b` · `#6f7a81` |
 | Vert (en service, couverture) | `#006b4f` | `#4fd1a5` |
-| Brun (incertain) | `#8f4700` | `#f0a35e` |
-| Bleu (observateurs) | `#1c57a5` | `#82b4f2` |
-| Rouge (panne, ponts) | `#c20f2b` | `#ff6b7a` |
+| Ambre (incertain) | `#a67a10` | `#ffe07a` |
+| Orange brûlé (panne probable) | `#ad4208` | `#fb9a4b` |
+| Rouge (en panne) | `#980020` | `#ff4d55` |
+| Prune · bleu (séries de graphique, observateurs) | `#a4569d` · `#1c4f9c` | `#efb0e4` · `#6ea4ee` |
 | Jaune de marque · dalle noire | `#fdda24` · `#000000` | identiques |
 
-Le jaune est un aplat : il porte du texte noir (bouton principal) ou se pose sur la dalle noire (repère de la vue ouverte, trame). Il ne sert jamais de couleur de texte ni d'aplat sur le zinc, où il ne se lit pas. Le rouge n'apparaît que pour ce qui est en panne. La forme des symboles double toujours la couleur.
+Le jaune est un aplat : il porte du texte noir (bouton principal) ou se pose sur la dalle noire (repère de la vue ouverte, trame). Il ne sert jamais de couleur de texte ni d'aplat sur le zinc, où il ne se lit pas.
 
-Une seule famille, Archivo, est intégrée en base64 sous le nom « Chirp ». Sa largeur variable remplace une seconde police : élargie (125 %, graisse 800) pour le nom du lieu et la marque, semi-élargie (112 %, 700) pour les titres, normale pour la lecture. Les chiffres sont tabulaires. B612 Mono (« Chirp Key ») reste réservée aux clés publiques et au code.
+Une couleur n'a qu'un sens. Les quatre couleurs d'état ne servent à rien d'autre qu'un état. Mesurées dans `theme.css` : contraste sur la page de 5,3 (vert), 3,1 (ambre), 4,7 (orange) et 7,2 (rouge) en clair, 9,3 · 13,6 · 8,3 · 5,4 en sombre ; écart OKLab (× 100) entre deux états d'au moins 10,9 en clair et 15,8 en sombre, et d'au moins 6,7 et 9,9 pour un lecteur daltonien (deutan, protan, tritan). L'ambre clair est donc une couleur de symbole, jamais de petit texte : `--warning-ink` (`#785600`) prend le relais. Un volume ordinaire (relais par heure, paquets) est à l'encre (`--data`), un score est une gamme à part : vert pâle quand la zone est saine, puis des tons de terre de plus en plus foncés (de plus en plus clairs en sombre) à mesure qu'il baisse, pour qu'une zone dégradée ne se lise jamais comme une bonne nouvelle. Un pont ou un répéteur fragile fonctionne encore : il est tracé à l'encre, pas en rouge. La forme double la couleur partout, légendes, barres et listes comprises : disque (en service), losange (incertain), triangle (panne probable), croix (en panne), anneau (annonce seule), point (inactif). Le tableau `lib/status.ts` relie une fois pour toutes un état, sa couleur et sa forme ; les composants et les cartes dessinent les mêmes tracés.
 
-Un bandeau noir porte la marque, la recherche, la fraîcheur des données et les outils. À partir de 1 024 px, une colonne latérale liste les vues ; en Expert elle les range en quatre familles (Réseau, Trafic, Modèles, Données) et un repère jaune glisse jusqu'à la vue ouverte. L'accueil pose un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres à son pied.
+Les filets colorés en bord de texte et les encadrés teintés n'existent pas : un avertissement est précédé du symbole de son état.
+
+Une seule famille, Archivo, est intégrée en base64 sous le nom « Chirp ». Sa largeur variable remplace une seconde police : élargie (125 %, graisse 800) pour le nom du lieu et la marque, semi-élargie (112 %, 700) pour les titres, normale pour la lecture. Les chiffres sont tabulaires. B612 Mono (« Chirp Key ») reste réservée aux clés publiques et aux empreintes ; une commande à recopier prend la police à chasse fixe du système, où le point se lit mieux ; une heure ou une mesure est en Archivo.
+
+Un bandeau noir porte la marque, la recherche, la fraîcheur des données et les outils. À partir de 1 024 px, une colonne latérale liste les vues ; en Expert elle les range en quatre familles (Réseau, Trafic, Modèles, Données) et un repère jaune glisse jusqu'à la vue ouverte. « Incidents » est la deuxième entrée dans les deux modes : après « le réseau fonctionne-t-il ? » vient « qu'est-ce qui est tombé, et quand ? ». L'accueil pose un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres à son pied.
 
 Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent par un filet d'encre. Les mouvements répondent aux actions du lecteur ou portent une donnée.
 
@@ -43,16 +48,19 @@ Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent p
 
 | Surface | Composition et interaction |
 | --- | --- |
-| Accueil simple | Trois indicateurs existants dans une bande unique. Carte et état général sont alignés sur une même grille, avec une légende commune sous les deux panneaux. Les problèmes s’ouvrent en accordéon et peuvent mener à un relais. |
-| Carte et planificateur | La carte est prioritaire. Les filtres et la légende la bordent. Le résultat ponctuel ou le site proposé apparaît dans l’inspecteur. Les cartes des paquets, des préfixes et des mesures reprennent les mêmes contrôles. |
-| Répéteurs et recherche | Regroupement par état en mode Simple et tableau filtrable en mode Expert. La recherche globale et les marqueurs ouvrent la même fiche avec historique, liens et détails techniques. |
-| Diagnostic Expert | Vue d’ensemble, paquets, trafic, radio, planificateur, mesures, observateurs et qualité partagent en-têtes, graphiques et tableaux. Les nombres et unités réels du rapport alimentent l’affichage. |
-| Rejoindre, aide, méthode | Étapes et préréglages pour configurer une radio. Glossaire et méthode en colonnes de lecture confortables, avec accès aux termes depuis les mesures. |
+| Accueil simple | La carte est le fond. Un panneau posé dessus dit l’état, puis combien de répéteurs importants sont en panne (la première phrase, qui est aussi un lien), puis le compte complet. Un répéteur important en panne suffit pour « Le réseau fonctionne, sauf par endroits » et un losange ambre (`summary.py: verdict`, repris par `lib/outages.ts`, `/statut`, l’aperçu et Merle). Viennent les pannes qui comptent le plus, par importance, l’endroit où les messages ne passent pas et les provinces touchées. Sur téléphone, dans l’ordre : l’état et sa phrase, la semaine en une ligne à toucher, une carte d’environ 260 px, deux pannes, les boutons, les provinces. En service, en panne et incertains s’additionnent toujours au total suivi. Au pied, la semaine heure par heure et trois chiffres. On compte les répéteurs suivis, comme `/statut` (`lib/outages.ts`, `render.py: followed_out`). Le premier affichage écrit par Python porte les mêmes mots et les mêmes chiffres. |
+| Incidents | Même carte, panneau plus large, trois onglets : pannes (en cours, groupées, terminées), endroits où ça coince, écoute entre provinces. Province, état et onglet vivent dans l’adresse. « Entre provinces » remplit les provinces sur la carte, hachure ce qui n’est pas mesuré, et un clic change le point de départ ; la réponse est écrite avant la carte (« Presque aucun message ne passe : … »). Un silence qu’une seconde analyse n’a pas confirmé est « incertain » partout et se range sous « À confirmer ». Sur téléphone, la carte est plus basse et la relecture tient en un bouton posé dessus : les pannes restent dans le premier écran. Une panne dépliée cercle sur la carte le répéteur et ceux qu’elle isole. Une cause inconnue se dit posément ; ce qui n’est pas mesuré se dit « non mesuré », sans barre ni zéro. |
+| Relecture des 7 jours | La bande au pied de l’accueil et d’Incidents (`views/replay/`). Elle dit d’abord ce qu’il faut y voir : un trait au niveau habituel, les heures calmes en gris, un crochet sur la pire période, une phrase, et « Revoir le pire moment » comme bouton principal. Choisir ou lire une heure encadre la carte de jaune, passe les commandes sur la dalle noire « Vous regardez le passé » et laisse une seule sortie, « Revenir à maintenant ». L’heure choisie porte une tête jaune et les heures suivantes pâlissent. Sur téléphone, cette dalle reste au-dessus de la barre du bas quand on défile. L’heure en cours n’est pas dans la bande : c’est le présent, dit par la page. Un lien vers une heure trop ancienne le dit. La lecture avance de 400 ms par heure, 1,2 s quand le système demande moins de mouvement. Un changement de règle de mesure est tracé dans la bande. |
+| Carte et planificateur | La carte est prioritaire. Les filtres et la légende la bordent. Le résultat ponctuel ou le site proposé apparaît dans l’inspecteur. Sur la carte du planificateur, la façon dont un répéteur tient au réseau est à l’encre (point plein ; point cerclé s’il tient à un seul autre ; cercle vide hors du maillage) : le vert n’y est que la couverture et aucune couleur d’état n’y paraît. La clé est au pied de la carte. Les cartes des paquets, des préfixes et des mesures reprennent les mêmes contrôles. |
+| Provinces | La carte dit combien de répéteurs sont en panne : sans remplissage à zéro, puis trois tons de terre ; en dessous, plus petit, ceux en service. Les incertains sont comptés à part, avec leur losange. |
+| Répéteurs et recherche | Un tableau et une rangée de pastilles à choix unique (tous, un état, panne récente, répéteurs clés). La recherche globale trouve chaque mot tapé, dans n’importe quel ordre, une espace valant un tiret ou un point, et les pages que l’on cherche par un autre nom (« mes données », « contact »). Elle et les marqueurs ouvrent la même fiche avec historique, liens et détails techniques. |
+| Diagnostic Expert | La vue d’ensemble ouvre sur la même phrase que l’accueil, puis deux chiffres égaux, « Aujourd’hui » et « Structure » ; le score composite, sans mot de jugement, est rangé avec ses composantes. Vue d’ensemble, paquets, trafic, radio, planificateur, mesures, observateurs et qualité partagent en-têtes, graphiques et tableaux. Les nombres et unités réels du rapport alimentent l’affichage. |
+| Rejoindre, aide, méthode | « MeshCore, c’est quoi ? » en deux phrases, puis étapes et préréglages pour configurer une radio. Glossaire et méthode en colonnes de lecture confortables, avec accès aux termes depuis les mesures. |
 | Répertoire belge | Carte administrative et liste régionale synchronisées. Le tableau national est l’action principale. Français, néerlandais et anglais sont disponibles. |
 | API et MCP | Référence des routes avec paramètres dépliables. Connexion MCP accessible à côté de la référence sur grand écran et par lien direct sur téléphone. |
 | Scan de rue | Consentement avec des détails dépliables, puis prise de vue, compteur de session et suivi d’envoi. Le visualiseur privé associe la liste des parcours à la carte et ouvre les mesures de la capture. |
 
-À partir de 1 024 px, les vues du tableau de bord se trouvent dans la colonne latérale. En dessous, les vues Expert défilent horizontalement dans une bande qui garde la vue ouverte visible. En mode Simple sur téléphone, les destinations principales occupent le bas de l’écran. Les indicateurs passent en rangées et le panneau d’état suit la carte à mesure que l’espace se réduit. Les tableaux larges défilent dans leur propre cadre.
+À partir de 1 024 px, les vues du tableau de bord se trouvent dans la colonne latérale. En dessous, une barre au pied de l’écran donne Accueil, Incidents, Carte, Répéteurs et « Plus » dans les deux modes ; « Plus » ouvre une feuille avec toutes les autres vues rangées par famille, le mode, le thème, la langue, les alertes et les liens. Aucune vue ne se cache au bout d’une bande qui défile. Le bandeau du téléphone ne garde que la marque, l’âge des données, la recherche et Merle. Sur l’accueil et Incidents, le début du panneau vient d’abord, puis la carte, la semaine et la suite du panneau. Les tableaux larges défilent dans leur propre cadre : la colonne du nom reste en place et le bord où il reste des colonnes s’estompe.
 
 L’interface cible un contraste de texte d’au moins 4,5:1 et des cibles principales de 44 px sur téléphone. Le focus est visible au clavier. Les états vides et périmés gardent un libellé explicite. Le réglage de réduction des animations s’applique aux transitions. [Contraste WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Taille des cibles WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
 
@@ -66,15 +74,88 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 | --- | --- | --- |
 | Jetons | `design/tokens.css` | Les couleurs de `web/theme.css` exposées à Tailwind 4 (`@theme`). Aucune teinte hors du tableau ci-dessus ; six tailles de texte (libellé, corps, accroche, titre, affichage, lieu). |
 | Composants de base | `design/ui/` | Primitives Radix (feuille, info-bulle, popover, accordéon, bascules) restylées : rayon 4 px, filet d'encre, pas d'ombre. |
-| États | `design/StatusMark.tsx` | La forme double la couleur, comme sur la carte. |
+| États | `lib/status.ts`, `design/StatusMark.tsx` | Un état, une couleur, une forme ; `decorative` quand le mot est écrit à côté. `meshinsight/pages.py` (`STATES`, `SHAPES`) reprend couleurs et formes pour les pages à partager : un test les compare. |
+| Page | `design/ViewPage.tsx` | Titre élargi, chapeau d'une ou deux lignes, filet d'encre ; `Section` et sa note, `Kpis` pour une bande de chiffres. |
+| Réponse et parties | `design/Parts.tsx`, `answer` de `ViewPage` | Une vue Expert répond d’abord en une phrase, chiffres compris, puis montre le détail. Une longue vue se découpe en parties (`#radio?part=receivers`), une seule à l’écran ; `Fold` replie ce que seul un spécialiste ouvre. |
+| Listes | `design/List.tsx` | `ListRow` : symbole, nom, précision, chiffre au bout ; toute la ligne est la cible (44 px). `Plate` encadre, `Tag` qualifie. |
+| Filtres | `design/FilterBar.tsx` | Recherche, choix, puis pastilles à choix unique avec leur symbole et leur nombre ; celle qui sert est en gras, sur un fond, au filet d’encre ; sur téléphone tout passe à la ligne, rien ne se cache. |
+| Vide, attente, avertissement | `design/States.tsx` | `Empty` dit ce que l'absence veut dire, `Loading` garde la place des lignes, `Note` prévient avec le symbole d'un état. |
+| Temps | `design/TimeStrip.tsx`, `Since.tsx`, `lib/format.ts` | Sept jours heure par heure, à lire et à parcourir (doigt, souris, flèches) ; une rupture de méthode est un trait tireté ; une durée s'écrit « 45 min », « 3 h 20 », « 4,2 j » et un instant du jour « 23:58 », de la veille « hier 23:58 ». |
+| Matrice | `design/Heat.tsx` | Zones par heures. Un niveau se lit à l’encre (plus d'encre, plus d'activité). Comparée à l'habitude (`step`), une heure ordinaire est le fond de la page, un manque prend les tons de terre du score (le pire ressort le plus), un surplus reste neutre ou cerclé ; les lignes vont de la province qui manque le plus aujourd’hui à celle qui va bien, et la pire case est écrite au-dessus. Un vrai zéro est un point, trop peu pour comparer un tiret, non observé des hachures. La légende ne montre que les cases présentes. Le nom de la ligne porte sa note. |
+| Fiabilité | `design/charts/Reliability.tsx` | Prédit contre observé, la diagonale pour référence, l'intervalle à 95 % en trait : tout modèle vérifié se lit sur ce même graphique. |
+| Scores | `design/Score.tsx`, `AreaMap.tsx` | Vert pour « sain » seulement, puis des tons de terre ; une zone sans score est hachurée, comme une zone qui a moins de 5 répéteurs suivis : peu de répéteurs n'est pas une panne. |
 | Chiffres | `design/Figure.tsx` | Chiffres tabulaires ; ils glissent vers la nouvelle valeur quand le direct apporte un rapport, jamais au premier affichage. |
 | Tableaux | `design/DataTable.tsx` | TanStack Table et Virtual : tri au clavier, en-tête collant, longues listes virtualisées dans leur propre cadre. |
 | Graphiques | `design/charts/` | visx, grille et axes des jetons ; la marge gauche suit la largeur des libellés et chaque graphique expose son tableau de valeurs. |
 | Termes | `design/Term.tsx`, `Tip.tsx` | Le glossaire s'ouvre depuis le mot mesuré et annonce s'il est ouvert. |
-| Mouvement | `design/motion.ts` | Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne. Avec la réduction des animations, tout est au repos. |
+| Mouvement | `design/motion.ts` | Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne ; à côté de la carte, sur grand écran, elle laisse la carte utilisable. Avec la réduction des animations, tout est au repos. Une vue écrit `m.div`, jamais `motion.div` : `App.tsx` ne charge que les animations simples (`LazyMotion`, 17 Ko gzip de moins) ; `slideFrom` fait glisser un nom ou une marque d'un endroit à l'autre. |
 | Carte et relief | `lib/engines/` | MapLibre, minicarte et relief en JavaScript sans React, enveloppés par un composant ; ils s'arrêtent proprement quand la vue se ferme. |
 
+### La carte
+
+La Belgique est la figure : elle se pose en plaque claire sur la page, sous son contour à l'encre. Les voisins passent sous un voile, les limites de provinces sont des filets fins, qui s'effacent de près quand le fond de carte trace les siennes. À l'échelle du pays, un répéteur en service est un petit point calme et ce qui est tombé se pose au-dessus, avec sa forme ; une panne de plus d'un jour, ou le silence d'un répéteur rarement entendu, est dessinée plus légère qu'une panne récente. Les symboles complets et les ondes n'arrivent qu'à partir du zoom 8,5. Le répéteur choisi se pose sur le jaune de la marque, ceux d'un incident sont cerclés d'encre, et le reste passe sous le voile. Un répéteur seul se cadre à l’échelle d’une province, avec ses voisins et leurs liaisons nets ; sans liaison connue, il n’y a pas de voile. La légende nomme les symboles sans les compter : la carte montre tous les répéteurs, les pages comptent les répéteurs suivis. Sur téléphone, elle tient en une ligne au pied de la carte.
+
+`useAtlas()?.atlas()` donne la même carte à toutes les vues : `at(codes)` redessine une heure passée, `highlight(pks)` cercle les répéteurs d'un incident, `cut(pk)` montre ce que la panne d'un répéteur isole, `filter`, `hover`, `focus`, `center` et `fit` font le reste. `null` rend la main, et changer de vue aussi : une autre vue repart du présent. Pendant une relecture, la légende et l'infobulle disent l'heure montrée. La carte ne se dessine que sous une vue déclarée « map » dans `surfaceOf` (`app/route.tsx`) ; une telle vue peut appeler l'atlas dès son montage.
+
 Une vue tient dans `views/<vue>/` et se compose de ces pièces ; une couleur, une ombre ou une durée qui n'existe pas dans les jetons n'a pas sa place dans une vue.
+
+### Merle
+
+Merle est l'assistant : un merle noir au bec jaune, le noir et le jaune de la marque. Sa tête est la dalle noire du logo, l'anneau de l'œil et le bec sont des aplats du jaune. Le dessin est toujours doublé par un mot à côté de lui ; il n'annonce jamais rien seul.
+
+| État | Dessin | Mouvement |
+| --- | --- | --- |
+| Au repos | œil ouvert, bec fermé | aucun |
+| Cherche | anneau de l'œil ouvert, pupille vers le haut | l'anneau tourne, un tour en 1,6 s |
+| Répond | bec entrouvert | le bec s'ouvre et se ferme en 0,5 s |
+| Une personne suit la demande | œil fermé, pastille jaune avec une silhouette | aucun |
+| Indisponible | œil fermé, tout en gris | aucun |
+
+Ces deux mouvements portent une donnée (une réponse est en route) et s'arrêtent avec elle. Avec la réduction des animations, les mêmes dessins restent immobiles.
+
+Sur ordinateur, la bulle (`views/merle/Bubble.tsx`) est un bouton de 52 px au coin de chaque vue ; sur téléphone, où elle couvrait les listes, le même bouton est dans le bandeau, à côté de la recherche. Il est partout sauf « Demander à Merle » qui dessine la même conversation en pleine page. Elle ne s'ouvre jamais seule, se masque depuis son menu et revient par celui du site. Tant qu'elle est là, elle pose `--bubble` sur la page : la légende et le crédit de la carte, la colonne de droite des pages lui laissent la place. Sans assistant, elle porte une bouée et ouvre le formulaire : le visage de Merle n'apparaît jamais là où il ne répond pas, et le formulaire s'intitule « Aide », pas « Merle ». Dans une demande déjà envoyée, il a l'œil fermé et porte la pastille. Sur ordinateur, le panneau prend la place de la bulle, au coin de la page, qui reste utilisable ; sur téléphone il prend tout l'écran et suit le clavier.
+
+Une personne se reconnaît d'un coup d'œil : plaque à filet d'encre, silhouette sur le jaune, « Écrit par une personne », ou « Préparé avec l’IA, relu et envoyé par une personne » quand elle est partie d’un brouillon. Merle n'a ni plaque ni pastille. « Parler à une personne » reste sous le champ dans tous les états. Rien ne part vers une personne sans la plaque « Ce qui sera envoyé », dessinée à partir de l'objet même qui part.
+
+## Les pages à côté du tableau de bord
+
+API, vie privée, installateur du T-Deck, idées et bugs, « Mon nœud », répéteur, état du réseau, calculateurs, classements, scan de rue et page introuvable sont une seule famille, écrite en Python et sans React. `/admin` a sa propre feuille (`web/compute-admin.css`) mais prend les mêmes jetons, la même police et une forme par niveau ; une demande de sécurité y passe en tête, et un téléphone montre la liste ou la demande, jamais les deux. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.
+
+| Élément | Classe | Règle |
+| --- | --- | --- |
+| Titre et chapeau | `page-title`, `pg-lead` | Un seul titre, qui donne aussi celui de l'onglet et de l'aperçu ; une ou deux phrases dessous. |
+| Boutons | `pg-btn`, `is-primary` | Un bouton jaune par écran : la prochaine chose à faire. Les autres sont au filet d'encre. |
+| Réponse de la page | `pg-state` et `data-kind` | La forme de l'état, puis les mots : disque (fait), triangle (attention), croix (erreur), anneau (en attente). |
+| Étapes | `pg-steps` et `data-step` | Numérotées sur un rail ; l'étape en cours porte le jaune, celles qui sont faites une coche. |
+| Chiffres, tableaux, plis | `pg-figures`, `pg-table`, `pg-fold` | Les mêmes filets que le tableau de bord ; un chiffre inconnu est un tiret. |
+
+Les pages d'un répéteur et de l'état du réseau s'ouvrent depuis une conversation, souvent sur un téléphone : elles n'embarquent que les lettres latines d'Archivo, une graisse pour les titres et 400 à 750 pour le texte (33 Ko au lieu de 90). Leur aperçu social est une image dessinée à la demande par `preview.py` (la carte, l'état, la phrase de la page) ; `scripts/build_preview.py` en refait le fond et les lettres après un changement de marque.
+
+`/statut` montre la carte avant les listes : un point calme pour un répéteur en service, sa forme pour ce qui est tombé ou incertain, le contour du pays à l'encre et les provinces en filets. La carte, les chiffres et la table des provinces comptent les mêmes répéteurs suivis que l'accueil, et leurs totaux tombent juste : en service, en panne, incertains. La page d'un répéteur le situe sur la même carte, posé sur le jaune.
+
+## Mots
+
+Un mot par chose, le même partout : tableau de bord, pages à partager, alertes et API.
+
+| Français | Néerlandais | Anglais |
+| --- | --- | --- |
+| répéteur | repeater | repeater |
+| observateur | observer | observer |
+| annonce | advert | advert |
+| panne | storing | outage |
+| en service · panne probable · en panne | in dienst · waarschijnlijk uitgevallen · uitgevallen | in service · likely down · down |
+| les 22 en panne : un seul mot, jamais « hors service » | uitgevallen, nooit « buiten dienst » ; une panne est een storing | down, jamais « out of service » |
+| province (jamais « région » ni « zone » pour elle) | provincie | province |
+| messages ouverts à tous · limités à une région (scope) | zonder scope · met scope | messages open to all · kept to a region |
+| annonce seule | alleen adverts | advert only |
+| répéteurs suivis | gevolgde repeaters | followed repeaters |
+| liaison | verbinding | link |
+| portée (scope) | scope | scope |
+| état du réseau | toestand van het netwerk | network status |
+| pseudo · classement | bijnaam · ranglijst | nickname · leaderboard |
+| calculateur bénévole | vrijwillige rekenaar | volunteer worker |
+
+Le néerlandais est celui de Belgique et dit « je » au lecteur ; seule la page Vie privée, un texte juridique, garde « u ». Le français dit « vous ». « Pas de mesure » n'est ni « zéro » ni « en panne », et une cause inconnue se dit telle quelle, sans alarme.
 
 ## Module 3D et transitions
 

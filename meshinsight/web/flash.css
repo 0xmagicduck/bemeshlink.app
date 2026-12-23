@@ -1,51 +1,13 @@
-/* T-Deck web flasher. Chirp identity (DESIGN.md): black band, zinc plates held by an ink hairline, 4 px radii,
-   yellow only as a fill under black text. */
-body { font-size: 15px; }
-h1, h2, p, ol { margin: 0; }
-
-.fl-band { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px;
-  padding: max(8px, env(safe-area-inset-top)) var(--gutter) 8px; background: #000; color: #fff; }
-.fl-brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none;
-  font-size: 1.1rem; font-weight: 800; font-stretch: 125%; letter-spacing: -.02em; }
-.fl-brand img { display: block; }
-.fl-lang { display: inline-grid; place-items: center; min-width: 40px; min-height: 40px; color: #b1bbc0;
-  font-weight: 650; text-decoration: none; border-radius: var(--radius); }
-.fl-lang:hover { color: #fff; }
-.fl-band :focus-visible { outline-color: #fdda24; }
-
-.fl-main { max-width: 44rem; margin: 0 auto; padding: clamp(20px, 3vw, 36px) var(--gutter) 48px; }
-.fl-main .page-title { font-size: clamp(1.9rem, 2.6vw, 2.4rem); }
-.fl-lead { margin-top: 8px; color: var(--ink-2); }
-
-.fl-card { margin-top: 20px; padding: 16px 18px; border: 1px solid var(--ink); border-radius: var(--radius);
-  background: var(--surface); }
-.fl-card h2 { margin-bottom: 8px; font-size: 1.05rem; }
-.fl-notes { margin-top: 8px; color: var(--ink-2); white-space: pre-line; }
-.fl-warn { margin-top: 20px; padding: 12px 14px; border-radius: var(--radius); background: var(--serious);
-  color: var(--on-strong); font-weight: 650; }
-
-.fl-steps { padding-left: 1.3em; line-height: 1.6; }
-.fl-check { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; }
-.fl-check input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--ink); }
-
-.fl-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; margin-top: 16px;
-  padding: 8px 28px; border: 1px solid #000; border-radius: var(--radius); background: var(--sun);
-  color: var(--on-sun); font-size: 1.05rem; font-weight: 750; cursor: pointer; }
-.fl-btn:hover { filter: brightness(.94); }
-.fl-btn:disabled { opacity: .5; cursor: not-allowed; filter: none; }
-
-.fl-progress { height: 10px; margin-top: 14px; border: 1px solid var(--ink); border-radius: var(--radius);
-  overflow: hidden; }
+/* T-Deck web flasher, on top of page.css. */
+.fl-notes { color: var(--ink-2); white-space: pre-line; }
+.fl-warn { margin-top: 20px; }
+.fl-check { display: flex; gap: 12px; align-items: flex-start; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--grid);
+  font-weight: 400; cursor: pointer; }
+.fl-go { margin-top: 18px; }
+.fl-progress { height: 10px; margin-top: 16px; border: 1px solid var(--ink); border-radius: var(--radius); overflow: hidden; }
 .fl-progress div { width: 0; height: 100%; background: var(--sun); }
-#fl-state { margin-top: 10px; font-weight: 650; }
-#fl-state[data-kind="error"] { color: var(--serious); }
-#fl-state[data-kind="done"] { color: var(--good); }
-
-.fl-help { margin-top: 14px; }
-.fl-help summary { cursor: pointer; font-weight: 650; }
-.fl-help p { margin-top: 8px; color: var(--ink-2); }
-.fl-log { max-height: 16rem; margin: 8px 0 0; padding: 10px; overflow: auto; border-radius: var(--radius);
-  background: var(--surface-2); font: 12px/1.45 var(--mono); white-space: pre-wrap; }
-.fl-foot { margin-top: 20px; color: var(--ink-2); font-size: .9rem; }
-
+#fl-state { margin-top: 14px; }
+.fl-more { margin-top: 20px; border-top: 1px solid var(--grid); }
+.fl-log { max-height: 16rem; overflow: auto; }
+.pg-main > .pg-help { margin-top: 20px; }
 @media (prefers-reduced-motion: no-preference) { .fl-progress div { transition: width .2s linear; } }

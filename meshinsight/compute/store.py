@@ -912,6 +912,24 @@ class Store:
                                   (now - older,))
             return max(0, cursor.rowcount or 0)
 
+    def age(self, days):
+        """Forget the volunteers unseen for ``days``: machine description, nickname and access; and the
+        operator's log of that age. Their validated tiles stay counted."""
+        if not 30 <= days < float("inf"):
+            raise ValueError("compute.retention_days must be null or 30 or more")
+        before = self.clock() - days * 86400
+        stale = "(SELECT id FROM workers WHERE COALESCE(seen,created)<?)"
+        with self.connect(write=True) as conn:
+            gone = conn.execute("UPDATE workers SET caps=NULL,status='revoked' WHERE COALESCE(seen,created)<?"
+                                " AND (caps IS NOT NULL OR status<>'revoked')", (before,)).rowcount
+            conn.execute("DELETE FROM audit WHERE at<?", (before,))
+        try:
+            with self.connect(write=True) as conn:
+                conn.execute(f"DELETE FROM profiles WHERE board='compute' AND owner IN {stale}", (before,))
+        except database.errors():
+            pass        # the community pages were never set up: no nickname
+        return max(0, gone)
+
     def fail(self, token, job_id, lease):
         with self.connect(write=True) as conn:
             worker = self.authenticate(conn, token)

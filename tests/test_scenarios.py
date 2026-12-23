@@ -1,13 +1,16 @@
 """End-to-end scenarios on a synthetic mesh: the liveness model must catch a real
 outage and must NOT turn an observer outage into repeater outages."""
 import copy
+import json
 import math
 import os
 import random
+import shutil
 import tempfile
 import unittest
 from unittest import mock
 
+from tests import nokey  # noqa: F401
 from meshinsight.analysis import Analyzer, persist
 from meshinsight import health, radio
 from meshinsight.geo import haversine_km
@@ -119,6 +122,33 @@ class TestScenarios(unittest.TestCase):
         self.assertGreater(ac["att"], 100)
         self.assertNotIn((PK["E"], PK["F"]), links)             # known only through F's own relay
 
+    def test_a_travelling_repeater_has_no_place_in_the_radio_model(self):
+        path = os.path.join(tempfile.mkdtemp(), "m.db")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        st = make_store(path)
+        self.addCleanup(st.close)
+        places = {"D": [(50.85, 4.42), (51.40, 4.42), (50.85, 4.42)],         # 60 km away and back
+                  "E": [(51.40, 4.46), (50.85, 4.46)]}                        # moved once, to its final place
+        for k, locs in places.items():
+            for i, (lat, lon) in enumerate(locs):
+                h, seen = f"{k}{i}", T_END - (5 - i) * 86400
+                st.conn.execute("INSERT INTO adverts(hash, pubkey, first_seen, claimed_ts, sig_ok) VALUES (?,?,?,?,1)", (h, PK[k], seen, seen))
+                st.conn.execute("INSERT INTO packets(hash, first_seen, raw_hex, fields_json) VALUES (?,?,'',?)",
+                                (h, seen, json.dumps({"lat": lat, "lon": lon})))
+        an = Analyzer(st, cfg(), now=T_END)
+        rep = an.run()
+        self.assertEqual({n["name"][-1]: n["position_status"] for n in rep["nodes"] if "position_status" in n}, {"D": "mobile"})
+        self.assertFalse([L for L in an.radio["links"] if PK["D"] in (L["tx"], L["rx"]) and L["d"] is not None])
+        self.assertNotIn(PK["D"], rep["planner"]["nodes"])
+        self.assertIn(PK["E"], rep["planner"]["nodes"])
+        node = next(n for n in rep["nodes"] if n["pk"] == PK["D"])
+        self.assertIsNone(node["area"])
+        self.assertEqual(node["status"], "up")
+        an.nodes[PK["E"]].lat = 51.40                                         # every neighbour 60 km away
+        an._distances.clear()
+        an.DOUBTFUL_LINKS = 1
+        self.assertEqual(an.position_status(an._topo).get(PK["E"]), "doubtful")
+
     def test_real_outage_is_detected(self):
         st, an, rep, n = self.run_case(dead_node="D", dead_from=T_END - 3 * 3600)
         self.assertIn(n["D"]["status"], ("down", "likely-down"), n["D"])
@@ -126,6 +156,39 @@ class TestScenarios(unittest.TestCase):
         for k in "ABC":
             self.assertEqual(n[k]["status"], "up", (k, n[k]))
         self.assertTrue(any("probably down" in i["title"] or "quiet" in i["title"] for i in rep["insights"]))
+
+    def test_the_critical_finding_counts_declared_outages_only(self):
+        _, an, rep, _ = self.run_case(dead_node="D", dead_from=T_END - 3 * 3600)
+        found = {i["kind"]: i for i in rep["insights"]}
+        self.assertNotIn("repeaters_down", found)                       # one analysis is not enough, as on every page
+        self.assertIn(PK["D"], found["repeaters_quiet"]["nodes"])
+        node = lambda pk, **kw: {"pk": pk, "name": pk, "region": True, "status": "down", "importance": 1.0, "measurable": True,
+                                 "gap_h": 5.0, "rate_h": 2.0, "outage_start": T_END - 3600, **kw}
+        down, quiet = an.outage_insights([node("told"), node("old", gap_h=55.4, rate_h=0.0), node("new", outage_start=None),
+                                          node("rare", measurable=False), node("gone", status="retired")])
+        self.assertEqual((down["nodes"], quiet["nodes"]), (["told", "old"], ["new"]))
+        self.assertEqual(down["detail"], "told (silent 5.0 h, usual 2.0 relays/h); old (silent 55.4 h)")      # no pace of zero
+        self.assertIn("old (silence de 55,4 h)", down["detail_fr"])
+
+    def test_no_published_length_gives_a_companion_away(self):
+        path = os.path.join(tempfile.mkdtemp(), "m.db")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        st = make_store(path)
+        self.addCleanup(st.close)
+        phone = OBS_ID["O3"]                                            # a companion that feeds an observer
+        st.seed_node(phone, "Phone", 1, 50.8537, 4.3862, T_END - 86400, "seed:test")
+        an = Analyzer(st, cfg(), now=T_END)
+        rep = an.run()
+        exact = {round(an.dist(phone, pk), 2) for pk in an.nodes if pk != phone}
+        at = {n["pk"]: (n["lat"], n["lon"]) for n in rep["nodes"]}
+        self.assertEqual(at[phone], (50.85, 4.39))
+        edges = [e for e in rep["edges"] if phone in (e["a"], e["b"])]
+        self.assertTrue(edges)
+        for e in edges:
+            self.assertEqual(e["d"], round(haversine_km(*at[e["a"]], *at[e["b"]]), 1))
+        lengths = {row[0] for section in ("signal", "radio") for row in rep[section]["scatter"]}
+        self.assertTrue(lengths)
+        self.assertFalse(lengths & exact)
 
     def test_observer_outage_is_not_a_repeater_outage(self):
         # O2 is the only observer that can hear G; it goes offline for the last 3 hours
@@ -249,6 +312,29 @@ class TestScenarios(unittest.TestCase):
             self.assertEqual(topo["n_recalled"], second_route)
             self.assertEqual(topo["peer_paths"][PK["D"]], (1, second_route))
             self.assertNotIn(PK["B"], topo["live_adj"][PK["D"]])     # the map shows today's links only
+            # A alone carried D today: a single point of failure only if no other path was seen this week
+            self.assertEqual(PK["A"] in topo["aps"], not second_route)
+            self.assertEqual(bool(an._spof(topo)), not second_route)
+
+    def test_a_link_longer_than_a_radio_hop_never_makes_a_single_point_of_failure(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        for key, lat, lon in (("A", 50.85, 4.42), ("B", 50.85, 4.43), ("C", 50.86, 4.43), ("D", 50.85, 8.0)):
+            store.seed_node(PK[key], key, 2, lat, lon, T_END - 5 * 86400, "seed:test")   # D declares 250 km away
+        an = Analyzer(store, cfg(), now=T_END)
+        an.load()
+        an.evidence()
+        an.region_relays, an.region_radius = {PK[k] for k in "ABCD"}, 200.0      # the country, not a city
+        for u, v in ("AB", "BC", "CA", "AD"):
+            for h in ("first", "second", "third"):
+                an._edge(PK[u], PK[v], 1, h, T_END)
+        an.relay_events[PK["D"]]["first"] = (T_END, 1.0, None)
+        an.link_memory = {(PK["A"], PK["D"]): 5.0}
+        an.link_seen = {(PK["A"], PK["D"]): T_END}
+        topo = an.topology({k: {"p_alive": 1.0} for k in an.region_relays})
+        self.assertEqual((topo["aps"], topo["bridges"], topo["n_recalled"], topo["n_hung"]), (set(), set(), 0, 0))
+        self.assertNotIn(PK["D"], topo["adj"])
+        self.assertEqual(topo["far"][PK["D"]], {PK["A"]})        # still told to the check of declared positions
 
     def test_congestion_is_the_channel_load_heard_near_each_repeater(self):
         st, an, rep, n = self.run_case()
@@ -330,11 +416,96 @@ class TestScenarios(unittest.TestCase):
         self.assertEqual(curve, sorted(curve))
 
         def with_past(age):
-            st.put_state("rf_environment", {"t": T_END - age, "curve": [40.0] * 41})
+            st.put_state("rf_environment", {"version": radio.FIT_VERSION, "t": T_END - age, "curve": [40.0] * 41})
             return rf(Analyzer(st, cfg(), now=T_END).run())["value"]
         self.assertEqual(with_past(0), 40.0)                                    # the past runs all said 40
         self.assertAlmostEqual(with_past(7 * 86400), (40.0 + rf(rep)["value"]) / 2, delta=0.11)   # a week on, half of it
         self.assertEqual(with_past(-900), rf(rep)["value"])                     # a state from the future is not a past
+
+    def test_a_dead_hub_keeps_the_weight_it_had(self):
+        st, an, rep, n = self.run_case()
+        persist(st, an, rep)
+        weight = n["C"]["importance"]
+        st.conn.execute("DELETE FROM observations")
+        later = Analyzer(st, cfg(), now=T_END + 30 * 3600)
+        later.data_now = later.now
+        later.load(), later.localize(), later.resolve_all(), later.evidence()
+        later.region_relays = set(PK.values())
+        live = {pk: {"p_alive": 0.0, "status": "down", "basis": "packets"} for pk in PK.values()}
+        self.assertAlmostEqual(later._report_importance(later.topology(live), live)[PK["C"]], weight, places=3)
+        live[PK["C"]]["basis"] = "none"                     # retired: no longer part of the mesh
+        self.assertLess(later._report_importance(later.topology(live), live)[PK["C"]], weight)
+
+    def test_single_points_name_the_points_themselves(self):
+        _, an, rep, n = self.run_case()
+        found = next(i for i in rep["insights"] if i["kind"] == "single_points")
+        self.assertEqual(set(found["nodes"]), {pk for pk in found["nodes"] if pk in rep["resilience"]["impact"]})
+        self.assertIn(PK["F"], found["nodes"])
+        self.assertEqual(found["cut_off"], rep["resilience"]["impact"][found["nodes"][0]])
+
+    def test_an_observer_that_stops_stays_listed_and_is_a_finding(self):
+        st, *_ = self.run_case(obs_off="O2", obs_off_from=T_END - 4 * 3600)
+        st.conn.execute("UPDATE observers SET last_seen = ?", (T_END - 21 * 3600,))     # a copy of the directory, made once
+        an = Analyzer(st, cfg(), now=T_END)
+        rep = an.run()
+        o1, o2 = (next(o for o in rep["observers"] if o["name"] == name) for name in ("O1", "O2"))
+        self.assertLess(o1["last_seen_h"], 0.5)
+        self.assertFalse(o1["silent"])
+        self.assertAlmostEqual(o2["last_seen_h"], 4.0, delta=0.2)
+        self.assertTrue(o2["silent"])
+        found = next(i for i in rep["insights"] if i["kind"] == "observers_silent")
+        self.assertEqual((found["nodes"], found["audience"]), ([OBS_ID["O2"]], "expert"))
+        persist(st, an, rep)
+        # days later nothing of it is left in the window
+        for days, listed in ((3, True), (40, False)):
+            now = T_END + days * 86400
+            st.ingest(raw(*flood("AB", random.Random(days))), OBS_ID["O1"], now - 60, 5, -100, "test",
+                      path=[PK[k][:2] for k in "AB"])
+            st.commit()
+            after = Analyzer(st, cfg(), now=now).run()
+            row = next((o for o in after["observers"] if o["id"] == OBS_ID["O2"]), None)
+            self.assertEqual(row is not None, listed, days)
+            if listed:
+                self.assertEqual((row["silent"], row["observations"]), (True, 0))
+                self.assertAlmostEqual(row["last_seen_h"], days * 24 + 4, delta=0.2)
+
+    def test_an_hour_without_any_reception_is_not_stored_as_silence(self):
+        st, an, rep, _ = self.run_case()
+        empty = int(T_END // 3600) - 5
+        hours = rep["traffic"]["hours"]
+        rep["traffic"]["series"]["network_packets"][hours.index(empty * 3600)] = 0
+        persist(st, an, rep)
+        rows = {h for h, in st.conn.execute("SELECT hour FROM hourly WHERE metric = 'events'")}
+        self.assertNotIn(empty, rows)
+        self.assertIn(empty - 1, rows)
+
+    def quiet_province(self, **kw):
+        """A mesh whose province usually relays ten times today's traffic, from a week of stored hours."""
+        st, an, rep, _ = self.run_case(**kw)
+        c, cur = st.conn, int(an.data_now // 3600)
+        for h in range(cur - 8 * 24, cur - 24):
+            c.execute("INSERT OR REPLACE INTO hourly VALUES (?, 'network', 'packets', 90)", (h,))
+            c.executemany("INSERT OR REPLACE INTO hourly VALUES (?, ?, 'events', 400)", [(h, PK[k]) for k in LON])
+        return st
+
+    def test_a_quiet_province_is_told_after_two_runs(self):
+        st = self.quiet_province()
+        seen = []
+        for _ in range(2):
+            an = Analyzer(st, cfg(), now=T_END)
+            rep = an.run()
+            seen.append((rep["traffic"]["areas"]["be-bru"], [i for i in rep["insights"] if i["kind"] == "area_traffic_low"]))
+            st.put_state("area_flow_low", an.persist_out["area_flow_low"])
+        self.assertLess(seen[0][0]["ratio"], 0.35)
+        self.assertEqual([v["low"] for v, _ in seen], [False, True])
+        self.assertEqual([len(found) for _, found in seen], [0, 1])
+        self.assertIn("be-bru", seen[1][1][0]["areas"])
+        self.assertTrue(seen[1][1][0]["title_nl"])
+
+    def test_a_province_is_not_quiet_because_its_observer_stopped(self):
+        st = self.quiet_province(obs_off="O2", obs_off_from=T_END - 4 * 3600)
+        area = Analyzer(st, cfg(), now=T_END).run()["traffic"]["areas"]["be-bru"]
+        self.assertEqual((area["reason"], area["ratio"]), ("observer", None))
 
     def test_topology_and_render(self):
         st, an, rep, n = self.run_case()

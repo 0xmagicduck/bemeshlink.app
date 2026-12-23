@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 import json
 import math
+import sys
 from collections import deque
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,16 +14,19 @@ from itertools import takewhile
 from time import time
 from pathlib import Path
 from os import environ, fstat
+from sys import stderr
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
+from weakref import WeakSet
 
 from . import __version__, database, decoder
 from . import coverage as COV
 from . import packets as PK
 from . import prefixes as PX
+from . import privacy as PV
 from . import wardrive as WD
-from .belgium import origin
+from .belgium import REGIONS, leaves, origin
 
 PREFIX = "/api/v1"
 MCP_PATH = f"{PREFIX}/mcp"
@@ -30,11 +34,14 @@ OPENAPI_PATH = f"{PREFIX}/openapi.json"
 REACH_PATH = f"{PREFIX}/reach"
 HISTORY_PATH = f"{PREFIX}/history"
 PREFIXES_PATH = f"{PREFIX}/prefixes/suggest"
+INCIDENTS_PATH = f"{PREFIX}/incidents"     # GET: outages by area, open or over
+INCIDENTS_FEED = f"{PREFIX}/incidents.atom"   # GET: Atom feed of the outages (pages.py)
 PACKETS_PATH = f"{PREFIX}/packets"
 LIVE_PATH = f"{PREFIX}/live"               # GET: Server-Sent Events (recent packets + new snapshot)
 HEARD_PATH = f"{PREFIX}/heard"             # GET: latest receptions of one node's adverts (live store)
 HEARD_DAYS, HEARD_LIMIT = 7, 200
 WARDRIVE_PATH = f"{PREFIX}/wardrive"          # POST: MeshMapper's Custom API Endpoint; GET: the report section
+WARDRIVE_MINE = f"{WARDRIVE_PATH}/mine"       # GET, DELETE: what the holder of an individual key sent
 MESHMAPPER_PATH = "/wardrive-api.php/"        # the MeshMapper app's own API, for a build pointed here
 SCAN_PATH = f"{PREFIX}/scan"                  # street scan pilot (scan.py), only with street_scan.enabled
 SCAN_PAGES = {"scan.html": "fr", "scan.en.html": "en"}
@@ -43,7 +50,7 @@ PACKET_TYPES = ("REQ", "RESPONSE", "TXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_D
 PUBLIC_ORIGIN = origin("be")
 SECTIONS = {
     "validation": "Prospective coverage validation against future wardriving campaigns",
-    "delivery": "Conditional multi-observer link and emitter PDR with intervals",
+    "delivery": "Conditional multi-observer link and emitter PDR with intervals: every link that delivered a packet or was expected to, never_decoded counts the others",
     "link_margins": "Measured median and lower-decile SNR margins per link",
     "airtime_accounting": "Observed flood airtime, relay overhead and per-band duty",
     "evidence_layers": "Strictly separate declared, measured and predicted map data",
@@ -69,6 +76,11 @@ SECTIONS = {
     "models": "Learned model parameters: the hop resolver's distance prior, unknown-node rate, role weights and link memory",
     "wardrive": "Wardriving pings against the coverage model: scores, calibration of the street offset, map cells, SNR residuals per repeater",
     "learned": "Learned radio layer: boosted trees on the censored link likelihood, out-of-fold scores against the physical model, sector residuals",
+    "unheard": "Repeaters announced on the MeshCore map that no observer has identified (only with that source enabled)",
+    "incidents": "Outages of the repeaters: every open one, then the most important closed ones of the last 7 days, with who lost its only path, what was seen at that moment and what to check",
+    "bottlenecks": "Where the network gets stuck: repeaters close to the legal airtime, single points of failure, channel load per province and busiest hours",
+    "hours": "The last 168 hours: packets, relays and airtime of the network, repeaters out and outages begun",
+    "area_reach": "Floods sent from each province that an observer of each other one heard: texts apart, scoped and unscoped, with intervals and which observers count",
     "bemesh": "#BEmesh check: how far each Belgian repeater follows the community settings (path hash size, advert interval, scope, position, prefix), with the command to fix it",
 }
 COLLECTIONS = {"nodes", "edges", "observers", "insights"}
@@ -77,6 +89,8 @@ NODE_STATUSES = ("up", "uncertain", "likely-down", "down", "idle", "retired")
 # uploads may come from the app's web build (wd.meshmapper.net) or a fork of it: any origin, no cookies
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, X-API-Key"}
+HEAVY_PER_MINUTE = 60     # /reach, /prefixes/suggest and /heard, in MCP too: up to 0.3 s of CPU or a database query each
+LIVE_PER_CLIENT = 10      # live streams one address may hold, of MESHINSIGHT_LIVE_MAX_STREAMS in all
 DEFAULT_LIMIT = 25
 MAX_LIMIT = 200
 MAX_OFFSET = 2**31 - 1
@@ -86,6 +100,39 @@ class APIError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
+
+
+def same_origin(handler):
+    """Whether a write comes from a page of this site; a client that is no browser says nothing and passes."""
+    origin, site = handler.headers.get("Origin"), handler.headers.get("Sec-Fetch-Site")
+    return site in (None, "same-origin") and (not origin or origin.split("://")[-1] == handler.headers.get("Host"))
+
+
+def network(address):
+    """What the limits count an address by: an IPv6 visitor by its /56, what a provider gives one customer."""
+    if ":" in address:
+        try:
+            return str(ipaddress.ip_network(address + "/56", strict=False))
+        except ValueError:
+            pass
+    return address
+
+
+def json_body(handler, limit):
+    """The JSON object of a request, read only within ``limit`` bytes."""
+    try:
+        size = int(handler.headers.get("Content-Length", ""))
+    except ValueError:
+        size = -1
+    if not 0 < size <= limit or handler.headers.get_content_type() != "application/json":
+        raise APIError(413 if size > limit else 400, "Expected a JSON body")
+    try:
+        body = json.loads(handler.rfile.read(size))
+    except (ValueError, RecursionError):
+        raise APIError(400, "Invalid JSON") from None
+    if not isinstance(body, dict):
+        raise APIError(400, "Expected a JSON object")
+    return body
 
 
 def forwarded_client(forwarded):
@@ -105,13 +152,18 @@ def json_bytes(value):
 
 
 class Snapshot:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, blocklist=None):
         self.path = path
+        self.blocklist = blocklist      # privacy.Blocklist: hidden nodes leave every answer, the file rewritten or not
         self._cached = None
         self._history = None
         self._packets = None
+        self._body = None
         self._terrain = (None, None)
         self._clutter = (None, None)
+
+    def hidden(self) -> frozenset:
+        return self.blocklist.keys() if self.blocklist is not None else frozenset()
 
     def history(self):
         """history.json next to the report (availability per repeater), re-read when replaced."""
@@ -119,13 +171,14 @@ class Snapshot:
         try:
             with path.open("rb") as stream:
                 info = fstat(stream.fileno())
-                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size, hidden := self.hidden())
                 cached = self._history
                 if cached is not None and cached[0] == stamp:
                     return cached[1]
                 data = json.load(stream)
                 if not isinstance(data, dict) or not isinstance(data.get("nodes"), dict):
                     raise ValueError("missing history nodes")
+                data = PV.redact(data, hidden)
                 self._history = stamp, data
                 return data
         except (OSError, ValueError) as exc:
@@ -137,13 +190,14 @@ class Snapshot:
         try:
             with path.open("rb") as stream:
                 info = fstat(stream.fileno())
-                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size, hidden := self.hidden())
                 cached = self._packets
                 if cached is not None and cached[0] == stamp:
                     return cached[1]
                 data = json.load(stream)
                 if not isinstance(data, dict) or not isinstance(data.get("packets"), list):
                     raise ValueError("missing packets")
+                data = PV.redact_packets(data, hidden)
                 index = {p["h"]: p for p in data["packets"]}
                 self._packets = stamp, (data, index)
                 return data, index
@@ -162,23 +216,40 @@ class Snapshot:
             self._clutter = (report, COV.clutter_from_report(report.get("coverage") or {}))
         return self._clutter[1]
 
+    def body(self):
+        """(bytes, ETag) of report.json as published, read and hashed once per snapshot."""
+        self.read()                  # an unreadable report answers 503 here as everywhere
+        stamp, cached = self._cached[0], self._body
+        if cached is None or cached[0] != stamp:
+            data, hidden = self.path.read_bytes(), stamp[-1]
+            if hidden and PV.leaks(data.decode("utf-8"), hidden):       # not rewritten yet, or it could not be
+                data = json_bytes(self._cached[1])
+            cached = self._body = stamp, data, '"' + hashlib.sha256(data).hexdigest() + '"'
+        return cached[1:]
+
     def read(self):
         try:
             with self.path.open("rb") as stream:
                 # The publisher replaces the file atomically. Take the stamp from the
                 # same file descriptor used to read the snapshot.
                 info = fstat(stream.fileno())
-                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size, hidden := self.hidden())
                 cached = self._cached
                 if cached is not None and cached[0] == stamp:
                     return cached[1]
                 report = json.load(stream)
                 if not isinstance(report, dict) or not isinstance(report.get("meta"), dict):
                     raise ValueError("missing report metadata")
+                report = PV.redact_report(report, hidden)
                 self._cached = stamp, report
                 return report
         except (OSError, ValueError) as exc:
             raise APIError(503, "Analysis snapshot unavailable") from exc
+
+
+def _visible(rows, hidden):
+    """Live receptions without those of a hidden station, nor the packets a hidden node sent."""
+    return [r for r in rows if r["observer"] not in hidden and r["origin"] not in hidden] if hidden else rows
 
 
 def _file_stamp(path):
@@ -312,8 +383,10 @@ class SharedFeed:
 
 
 class RateLimiter:
-    """Fixed-window per-client limiter, same shape as the scan and wardriving ones:
-    ``allow`` returns the seconds to wait before retrying, or 0 to proceed."""
+    """Fixed-window per-client limiter: ``allow`` returns the seconds to wait before retrying, or 0 to proceed.
+    ``serve`` sweeps every limiter each minute: an address stays in memory for its window, as the privacy page says."""
+
+    everyone = WeakSet()
 
     def __init__(self, rate_per_minute):
         if rate_per_minute <= 0:
@@ -321,8 +394,10 @@ class RateLimiter:
         self.rate = rate_per_minute
         self._hits = {}
         self._lock = Lock()
+        RateLimiter.everyone.add(self)
 
-    def allow(self, client, now=None):
+    def allow(self, client, now=None, cost=1, rate=None):
+        """``rate``: another limit than the usual one, for this client."""
         now = time() if now is None else now
         with self._lock:
             if len(self._hits) > 10000:
@@ -330,10 +405,15 @@ class RateLimiter:
             start, count = self._hits.get(client, (now, 0))
             if now - start >= 60:
                 start, count = now, 0
-            if count >= self.rate:
+            if count + cost > (self.rate if rate is None else rate):
                 return max(1, math.ceil(60 - (now - start)))
-            self._hits[client] = (start, count + 1)
+            self._hits[client] = (start, count + cost)
             return 0
+
+    def sweep(self, now):
+        """Forget the addresses whose minute is over."""
+        with self._lock:
+            self._hits = {client: hit for client, hit in self._hits.items() if now - hit[0] < 60}
 
 
 def _integer(values, key, default, minimum, maximum):
@@ -546,6 +626,31 @@ def history_data(snapshot, pk, params=None):
                      "day0": history.get("day0"), "tz": history.get("tz"), **item}}
 
 
+def incidents_data(snapshot, params):
+    """Outages with the name of each repeater, open ones first, of one Belgian area or of all."""
+    if params.keys() - {"area", "open", "limit", "offset"}:
+        raise APIError(400, "incidents take area, open, limit and offset")
+    area = params.get("area")
+    if area is not None and area not in REGIONS:
+        raise APIError(400, "area must be a Belgian area code such as be-vbr")
+    opened = params.get("open")
+    opened = {"true": True, "false": False}.get(opened, opened)      # a string in a URL, a boolean from MCP
+    if opened not in (None, True, False):
+        raise APIError(400, "open must be true or false")
+    limit = _integer(params, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)
+    offset = _integer(params, "offset", 0, 0, MAX_OFFSET)
+    envelope = section_data(snapshot, "incidents")
+    section, names = envelope["data"], {n["pk"]: n.get("name") for n in snapshot.read()["nodes"]}
+    inside = None if area is None else {area, *leaves(area)}
+    items = [{"name": names.get(x["pk"]), **x} for x in section["items"]
+             if (inside is None or x["area"] in inside) and opened in (None, x["end"] is None)]
+    end = offset + limit
+    # counts: of the whole country, whatever the filters; total: of what they keep
+    return {**envelope, "data": {"from": section["from"], "counts": section["counts"], "groups": [g for g in section["groups"] if inside is None or g["area"] in inside],
+                                 "items": items[offset:end], "total": len(items), "limit": limit, "offset": offset,
+                                 "next_offset": end if end < len(items) else None}}
+
+
 def openapi(origin="/", brand="BeMeshLink"):
     def parameter(name, description, schema, location="query"):
         return {"name": name, "description": description, "in": location,
@@ -605,6 +710,12 @@ def openapi(origin="/", brand="BeMeshLink"):
     paths[f"{PACKETS_PATH}/{{hash}}"] = operation(
         "One packet: transmissions with the chosen repeater, confidence and runner-up, and receptions", envelope(obj),
         [parameter("hash", "Packet hash", {"type": "string", "minLength": 1}, "path")])
+    paths[INCIDENTS_FEED] = {"get": {
+        "summary": "Atom feed of the outages that matter: important repeaters, those that cut others off, and groups that fell together",
+        "parameters": [parameter("area", "Belgian area code; the whole country by default", {"type": "string", "enum": sorted(REGIONS)}),
+                       parameter("lang", "Language of the entries", {"type": "string", "enum": ["fr", "nl", "en"]})],
+        "responses": {"200": {"description": "Successful response", "content": {"application/atom+xml": {"schema": {"type": "string"}}}},
+                      "400": response("Invalid parameters", error), "503": response("No snapshot available", error)}}}
     wardrive_item = {"type": "object", "required": ["type", "lat", "lon", "timestamp"], "properties": {
         "type": {"type": "string", "enum": ["TX", "RX", "DISC", "TRACE", "DEFER", "SCOPES"]},
         "lat": {"type": "number"}, "lon": {"type": "number"}, "timestamp": {"type": "integer"},
@@ -625,6 +736,17 @@ def openapi(origin="/", brand="BeMeshLink"):
         "responses": {"200": response("Items stored", {"type": "object", "properties": {
             "success": {"type": "boolean"}, "accepted": integer, "duplicates": integer, "rejected": integer}}),
             "401": response("Missing or unknown key", error), "429": response("Too many uploads", error)}}}
+    mine = {"parameters": [{"name": "X-API-Key", "in": "header", "required": True, "schema": {"type": "string"},
+                            "description": "An individual key: a shared one does not prove whose measurements they are"}]}
+    refusals = {"401": response("Missing or unknown key", error), "403": response("The key is shared", error),
+                "429": response("Too many requests", error)}
+    paths[WARDRIVE_MINE] = {
+        "get": {"summary": "Everything stored about the holder of this key", **mine, "responses": {
+            "200": response("Items as uploaded, and sessions", {"type": "object", "properties": {
+                "data": {"type": "array", "items": wardrive_item}, "sessions": {"type": "array", "items": obj}}}), **refusals}},
+        "delete": {"summary": "Erase everything the holder of this key sent, and their ranking nickname", **mine, "responses": {
+            "200": response("Erased", {"type": "object", "properties": {"erased": {"type": "object", "properties": {
+                "samples": integer, "sessions": integer}}}}), **refusals}}}
     paths[PREFIXES_PATH] = operation(
         "Free path-hash prefixes for a new repeater at this point, and the risk of a given prefix there",
         envelope(obj),
@@ -634,7 +756,12 @@ def openapi(origin="/", brand="BeMeshLink"):
          parameter("prefix", "A public key or its first bytes, to check at this point", {"type": "string", "maxLength": 64, "pattern": "^([0-9a-fA-F]{2}){1,32}$"})])
     for section, title in SECTIONS.items():
         parameters = []
-        if section in COLLECTIONS:
+        if section == "incidents":
+            parameters += [
+                parameter("area", "Belgian area code; the whole country by default", {"type": "string", "enum": sorted(REGIONS)}),
+                parameter("open", "true: the outages under way; false: those that ended", {"type": "boolean"}),
+            ]
+        if section in COLLECTIONS or section == "incidents":
             parameters += [
                 parameter("limit", "Maximum items to return",
                           {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT}),
@@ -666,18 +793,25 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
                 "index.en.html": "text/html; charset=utf-8",
                 "privacy.html": "text/html; charset=utf-8", "privacy.nl.html": "text/html; charset=utf-8",
                 "privacy.en.html": "text/html; charset=utf-8",
+                "flash.html": "text/html; charset=utf-8", "flash.nl.html": "text/html; charset=utf-8",
+                "flash.en.html": "text/html; charset=utf-8",
                 "manifest.webmanifest": "application/manifest+json", "manifest.nl.webmanifest": "application/manifest+json",
                 "manifest.en.webmanifest": "application/manifest+json", "sw.js": "text/javascript; charset=utf-8",
                 "app-192.png": "image/png", "app-512.png": "image/png",
                 "alerts.json": "application/json", "report.json": "application/json", "dashboard.json": "application/json",
+                "dashboard.v2.json": "application/json",
                 "history.json": "application/json",
-                "packets.json": "application/json"}
+                "packets.json": "application/json", "insights-ai.json": "application/json"}
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
-          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None):
-    from .mcp import PROTOCOLS, process_request
-    from .render import render_api, render_scan
+          wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None,
+          mynode=None, assistant=None, support=None, jobs=()):
+    """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
+    from .alerts import STALE_AFTER
+    from .mcp import MAX_BATCH, PROTOCOLS, process_request
+    from .pages import FRESH, Pages
+    from .render import API_PAGES, render_404, render_api, render_scan
 
     regional_max_age = int(environ.get("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS", "3600"))
     if regional_max_age <= 0:
@@ -686,6 +820,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         mcp_limiter = RateLimiter(int(environ.get("MESHINSIGHT_MCP_RATE_PER_MINUTE", "180")))
     except ValueError:
         raise ValueError("MESHINSIGHT_MCP_RATE_PER_MINUTE must be a positive integer") from None
+    heavy_limiter = RateLimiter(HEAVY_PER_MINUTE)
     live_stores = {name: path for name, path in (("collector", live_db), ("mqtt", live_mqtt_db)) if path is not None}
     live_stream_id = uuid4().hex
     try:
@@ -700,12 +835,12 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         raise ValueError("MESHINSIGHT_LIVE_MAX_STREAMS must be a positive integer") from None
     if live_max <= 0:
         raise ValueError("MESHINSIGHT_LIVE_MAX_STREAMS must be a positive integer")
-    live_state = {"streams": 0, "lock": Lock()}
+    live_state = {"streams": 0, "clients": {}, "lock": Lock()}
     live_feeds = {name: SharedFeed(path, live_poll) for name, path in live_stores.items()}
 
     page_origin = (public_origin or "").rstrip("/")  # the national origin gets the canonical address (render_api)
-    docs = {"api.html": render_api("fr", page_origin, brand).encode("utf-8"),
-            "api.en.html": render_api("en", page_origin, brand).encode("utf-8")}
+    pages, missing = Pages(snapshot, page_origin, brand), render_404(brand).encode("utf-8")
+    docs = {page: render_api(lang, page_origin, brand).encode("utf-8") for lang, page in API_PAGES.items()}
     scan_pages = {name: render_scan(lang, brand=brand).encode("utf-8") for name, lang in SCAN_PAGES.items()} if scan else {}
     if scan is not None and scan.admin_token:
         from .render import render_scan_viewer
@@ -717,22 +852,59 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         while not stopped.is_set():
             try:
                 push.publish(snapshot.read(), time.time())
-            except (APIError, OSError):
-                pass
+            except APIError:
+                pass      # no report yet
+            except Exception as exc:      # a database restart must not end the alerts until the next deploy
+                print(f"[push] {type(exc).__name__}: {exc}", file=stderr, flush=True)
             if stopped.wait(60):
                 return
     def sweep_compute():
         while not stopped.wait(15):
             try:
                 compute.store.sweep()
-            except (OSError,) + database.errors():
-                pass
+            except Exception as exc:
+                print(f"[compute] {type(exc).__name__}: {exc}", file=stderr, flush=True)
+
+    unhidden = False        # whether the published files may still name a hidden node: /healthz says so
+
+    def forget_addresses():
+        while not stopped.wait(60):
+            for limiter in list(RateLimiter.everyone):
+                limiter.sweep(time())
+
+    def hide():
+        # Caddy serves the site's files itself: rewrite those that name a node hidden since the last analysis
+        nonlocal unhidden
+        done = None
+        while not stopped.wait(15):
+            try:
+                hidden, stamp = snapshot.hidden(), _file_stamp(snapshot.path)
+                if hidden and (hidden, stamp) != done:
+                    if changed := PV.scrub_site(snapshot.path.parent, hidden):
+                        print(f"[privacy] hidden nodes removed from {', '.join(changed)}", file=sys.stderr, flush=True)
+                    done = hidden, _file_stamp(snapshot.path)
+                unhidden = False
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                unhidden = True
+                print(f"[privacy] published files not rewritten: {exc!r}", file=sys.stderr, flush=True)
+    def housekeeping():
+        wait = 60
+        while not stopped.wait(wait):
+            wait = 3600
+            for run in jobs:
+                try:
+                    run()
+                except (APIError, OSError) + database.errors() as exc:
+                    print(f"[housekeeping] {exc}", file=sys.stderr, flush=True)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30    # a stalled client must not hold its thread: every body read and write is bounded
 
         def do_GET(self):
-            self._read()
+            if urlsplit(self.path).path == WARDRIVE_MINE:
+                self._mine()
+            else:
+                self._read()
 
         def do_HEAD(self):
             self._read(head=True)
@@ -769,8 +941,11 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             def reception():
                 feed = LiveFeed(live_db)
                 try:
-                    return dict(feed.conn.execute(
-                        "SELECT MAX(ts) AS latest FROM observations").fetchone())
+                    row = feed.conn.execute("SELECT (SELECT MAX(ts) FROM observations) AS latest, "
+                                            "(SELECT MAX(updated) FROM observers) AS directory").fetchone()
+                    # how long ago a source's observer list was last read: every 10 min while live collection works
+                    return {"latest": row["latest"], "observers_age_seconds":
+                            None if row["directory"] is None else max(0, round(time() - row["directory"]))}
                 finally:
                     feed.close()
 
@@ -788,7 +963,16 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return {"counts": [dict(row) for row in rows]}
 
             return {"report": probe(snapshot, published), "reception": probe(live_db, reception),
-                    "wardrive": probe(wardrive, uploads), "scans": probe(scan, scans)}
+                    "wardrive": probe(wardrive, uploads), "scans": probe(scan, scans),
+                    "assistant": probe(assistant, lambda: assistant.status())}
+
+        def privacy_admin(self, body=None):
+            """Hidden nodes and requests for the control room, or None on a server without a packet store."""
+            return None if mynode is None else mynode.admin(body)
+
+        def support_admin(self, thread=None, body=None):
+            """The inbox of the control room (support.py), one of its threads, or an action; {} without support."""
+            return {} if support is None else support.admin(thread, body)
 
         def _compute(self, path, head=False):
             if compute is not None:
@@ -803,6 +987,15 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return True
             if feedback is not None and feedback.is_route(path):
                 feedback.serve(self, path, head)
+                return True
+            if mynode is not None and mynode.is_route(path):
+                mynode.serve(self, path, head)
+                return True
+            if assistant is not None and assistant.is_route(path):
+                assistant.serve(self, path, head)
+                return True
+            if support is not None and support.is_route(path):
+                support.serve(self, path, head)
                 return True
             return False
 
@@ -866,8 +1059,10 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                     status, value, headers = wardrive.native(path[len(MESHMAPPER_PATH):].strip("/"), body)
                 else:
                     status, value, headers = wardrive.custom(self.headers.get("X-API-Key"), body)
-            except database.errors():
+            except (OSError, *database.errors()):
                 status, value, headers = 503, {"success": False, "error": "Storage unavailable"}, {"Retry-After": "30"}
+            except UnicodeError:      # a lone surrogate in a field used as text
+                status, value, headers = 400, {"success": False, "reason": "invalid_request", "error": "Invalid text"}, {}
             answer(status, value, headers)
 
         def do_DELETE(self):
@@ -878,8 +1073,23 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self._scan(path)
             elif self.path == MCP_PATH:
                 self._mcp(head=False)
+            elif path == WARDRIVE_MINE:
+                self._mine(erase=True)
             else:
                 self._push(delete=True)
+
+        def _mine(self, erase=False):
+            key, private = self.headers.get("X-API-Key"), {"Cache-Control": "no-store"}
+            if wardrive is None:
+                status, value, headers = 404, {"error": "Wardriving uploads are not enabled on this server"}, {}
+            elif wait := wardrive.allow(self._client(), key=key):
+                status, value, headers = 429, {"error": "Too many requests"}, {"Retry-After": str(wait)}
+            else:
+                try:
+                    status, value, headers = wardrive.mine(key, erase)
+                except database.errors():
+                    status, value, headers = 503, {"error": "Storage unavailable"}, {"Retry-After": "30"}
+            self._respond(status, value, headers={**private, **headers})
 
         def _scan(self, path, head=False):
             """The street scan pilot: sessions, presigned uploads, finalization, status."""
@@ -1026,7 +1236,14 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             elif protocol not in PROTOCOLS:
                 self._respond(400, {"error": "Unsupported MCP protocol version"}, head)
                 return
-            wait = mcp_limiter.allow(self._client())
+            # a batch is as many requests as it holds; the costly tools also count with their GET routes
+            items = parsed if isinstance(parsed, list) else [parsed]
+            heavy = sum(isinstance(item, dict) and isinstance(item.get("params"), dict)
+                        and item["params"].get("name") in ("check_reach", "suggest_prefixes") for item in items)
+            if not 0 < len(items) <= MAX_BATCH:      # refused as a whole by process_request
+                items, heavy = [None], 0
+            wait = mcp_limiter.allow(network(self._client()), cost=len(items)) or (
+                heavy_limiter.allow(network(self._client()), cost=heavy) if heavy else 0)
             if wait:
                 self._respond(429, {"error": "Too many MCP requests"}, head, headers={"Retry-After": str(wait)})
                 return
@@ -1062,6 +1279,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self._respond(exc.status, {"error": str(exc)})
             except ValueError:
                 self._respond(400, {"error": "Invalid JSON subscription"})
+            except database.errors():
+                self._respond(503, {"error": "Storage unavailable"}, headers={"Retry-After": "5"})
 
         def _static(self, name, head):
             try:
@@ -1072,6 +1291,18 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             self._send(200, body, PUBLIC_FILES[name], head)
 
 
+        def _page(self, path, params, head):
+            """A shareable page, a badge or the feed (pages.py); a repeater that is not there answers a page too."""
+            try:
+                body, kind = pages.respond(path, params)
+            except APIError as exc:
+                if exc.status != 404:
+                    raise
+                self._send(404, missing, "text/html; charset=utf-8", head)
+                return
+            private = {"X-Robots-Tag": "noindex"} if kind.startswith(("text/html", "image/")) and path.count("/") > 1 else {}
+            self._send(200, body, kind, head, headers={"Cache-Control": FRESH, **private})
+
         def _live(self, head=False):
             if not live_stores:
                 self._respond(404, {"error": "Live feed unavailable"}, head)
@@ -1079,16 +1310,23 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             if head:
                 self._send(405, b"", "text/plain", head, "GET")
                 return
+            client, clients = network(self._client()), live_state["clients"]
             with live_state["lock"]:
-                if live_state["streams"] >= live_max:
-                    self._respond(503, {"error": "Live feed busy"}, head, headers={"Retry-After": "5"})
-                    return
-                live_state["streams"] += 1
+                full = live_state["streams"] >= live_max or clients.get(client, 0) >= LIVE_PER_CLIENT
+                if not full:
+                    live_state["streams"] += 1
+                    clients[client] = clients.get(client, 0) + 1
+            if full:
+                self._respond(503, {"error": "Live feed busy"}, head, headers={"Retry-After": "5"})
+                return
             try:
                 self._stream_live()
             finally:
                 with live_state["lock"]:
                     live_state["streams"] -= 1
+                    clients[client] -= 1
+                    if not clients[client]:
+                        del clients[client]
 
         def _heard(self, params, head=False):
             if not live_stores:
@@ -1098,7 +1336,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 raise APIError(400, "heard takes node: 8 to 64 hexadecimal characters of a public key")
             since = time() - HEARD_DAYS * 86400
             items = sorted(({**packet, "feed": name} for name, feed in live_feeds.items()
-                            for packet in feed.heard(node.lower(), since)), key=lambda p: -p["ts"])[:HEARD_LIMIT]
+                            for packet in _visible(feed.heard(node.lower(), since), snapshot.hidden())), key=lambda p: -p["ts"])[:HEARD_LIMIT]
             self._respond(200, {"node": node.lower(), "days": HEARD_DAYS, "data": {"items": items}}, head,
                           headers={"Cache-Control": "no-store"})
 
@@ -1115,7 +1353,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 last_ids = dict(zip(feeds, cursors)) if resume else latest.copy()
                 initial = [] if resume else [
                     {**packet, "feed": name}
-                    for name, feed in feeds.items() for packet in feed.recent(latest[name])
+                    for name, feed in feeds.items() for packet in _visible(feed.recent(latest[name]), snapshot.hidden())
                 ]
             except Exception:
                 self._respond(503, {"error": "Live feed unavailable"}, headers={"Retry-After": "5"})
@@ -1151,8 +1389,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                         rows = feed.since(last_ids[name])
                         if rows:
                             last_ids[name] = rows[-1]["id"]
-                            send("packets", {"packets": [{**packet, "feed": name} for packet in rows]},
-                                 with_cursor=True)
+                            if shown := _visible(rows, snapshot.hidden()):
+                                send("packets", {"packets": [{**packet, "feed": name} for packet in shown]},
+                                     with_cursor=True)
                             sent_at = time()
                         backlog |= len(rows) == 100
                     new_stamp = _file_stamp(snapshot.path)
@@ -1181,19 +1420,30 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 query = parse_qs(url.query, keep_blank_values=True, max_num_fields=12)
                 if any(len(v) != 1 for v in query.values()):
                     raise APIError(400, "Filters cannot be repeated")
+                if path in (REACH_PATH, PREFIXES_PATH, HEARD_PATH):
+                    if wait := heavy_limiter.allow(network(self._client())):
+                        self._respond(429, {"error": "Too many requests"}, head, headers={"Retry-After": str(wait)})
+                        return
                 if path == "/healthz" and public_origin:
                     meta = snapshot.read()["meta"]
                     age = max(0, round(time() - meta["computed_at"]))
+                    last = meta["last_reception"]
+                    silence = None if last is None else max(0, round(time() - last))
                     self._respond(200 if age < regional_max_age else 503, {
                         "status": "ok" if age < regional_max_age else "stale",
                         "region": meta["region"].get("code") or meta["region"].get("name"),
                         "analysis_age_seconds": age, "max_analysis_age_seconds": regional_max_age,
-                        "last_reception": meta["last_reception"],
+                        "last_reception": last, "reception_age_seconds": silence,
+                        # apart from status: a feed that stops is no reason to roll a release back
+                        "reception": "ok" if silence is not None and silence <= STALE_AFTER else "stale",
+                        "hidden_nodes": "failed" if unhidden else "ok",
                     }, head)
                 elif path == MCP_PATH:
                     self._mcp(head)
                 elif path == LIVE_PATH:
                     self._live(head)
+                elif pages.is_route(path):
+                    self._page(path, {k: v[0] for k, v in query.items()}, head)
                 elif path == HEARD_PATH:
                     self._heard({k: v[0] for k, v in query.items()}, head)
                 elif path.removeprefix("/") == SCAN_VIEWER:
@@ -1215,6 +1465,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 elif path.startswith(HISTORY_PATH + "/"):
                     key = unquote(path[len(HISTORY_PATH) + 1:])
                     self._respond(200, history_data(snapshot, key, {k: v[0] for k, v in query.items()}), head)
+                elif path == INCIDENTS_PATH:
+                    self._respond(200, incidents_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path == PACKETS_PATH:
                     self._respond(200, packets_data(snapshot, {k: v[0] for k, v in query.items()}), head)
                 elif path.startswith(PACKETS_PATH + "/"):
@@ -1232,6 +1484,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                                        "mcp": MCP_PATH, "live": LIVE_PATH, "heard": HEARD_PATH, "sections": SECTIONS}, head)
                 elif path in (OPENAPI_PATH, "/openapi.json") and not query:
                     self._respond(200, openapi(public_origin or "/", brand), head)
+                elif path == f"{PREFIX}/report" and not query:
+                    body, etag = snapshot.body()
+                    self._send(200, body, "application/json; charset=utf-8", head, etag=etag)
                 elif path.startswith(PREFIX + "/"):
                     section, _, key = path[len(PREFIX) + 1:].partition("/")
                     data = section_data(snapshot, section, {k: v[0] for k, v in query.items()}, unquote(key) if key else None)
@@ -1242,6 +1497,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 self._respond(exc.status, {"error": str(exc)}, head)
             except ValueError:
                 self._respond(400, {"error": "Invalid request"}, head)
+            except database.errors():      # the feed reconnects at the next request
+                self._respond(503, {"error": "Storage unavailable"}, head, headers={"Retry-After": "5"})
 
         def log_request(self, code="-", size="-"):
             # the path only: a query string can carry a position (/reach)
@@ -1250,9 +1507,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         def _respond(self, status, value, head=False, allow=None, headers=None):
             self._send(status, json_bytes(value), "application/json; charset=utf-8", head, allow, headers=headers)
 
-        def _send(self, status, body, content_type, head, allow=None, cors=False, headers=None):
+        def _send(self, status, body, content_type, head, allow=None, cors=False, headers=None, etag=None):
             private = headers and headers.get("Cache-Control") == "no-store"
-            etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+            etag = etag or '"' + hashlib.sha256(body).hexdigest() + '"'
             if not private and status == HTTPStatus.OK and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
@@ -1283,6 +1540,11 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             Thread(target=publish, daemon=True).start()
         if compute:
             Thread(target=sweep_compute, daemon=True).start()
+        if getattr(snapshot, "blocklist", None) is not None:
+            Thread(target=hide, daemon=True).start()
+        Thread(target=forget_addresses, daemon=True).start()
+        if jobs:
+            Thread(target=housekeeping, daemon=True).start()
         try:
             server.serve_forever()
         finally:

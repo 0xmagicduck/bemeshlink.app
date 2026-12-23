@@ -1,6 +1,5 @@
 {
   "Suggest an idea, report a bug and follow what happens to it. No account needed.": "Proposez une idée, signalez un bug et suivez ce qu’il devient. Sans compte.",
-  "Skip to the posts": "Aller aux messages",
   "Leave owner mode": "Quitter le mode propriétaire",
   "Ideas and bugs": "Idées et bugs",
   "Suggest an idea, report a bug, vote for what matters to you. No account needed.": "Proposez une idée, signalez un bug, votez pour ce qui compte pour vous. Sans compte.",
@@ -78,6 +77,9 @@
   "Hide the post": "Masquer le message",
   "File as an idea": "Classer comme idée",
   "File as a bug": "Classer comme bug",
+  "Delete for good": "Supprimer définitivement",
+  "Delete this comment for good?": "Supprimer définitivement ce commentaire ?",
+  "Delete this post, its votes and its comments for good?": "Supprimer définitivement ce message, ses votes et ses commentaires ?",
   "Sort the posts": "Trier les messages",
   "Most wanted first": "Les plus demandés",
   "Newest first": "Les plus récents",

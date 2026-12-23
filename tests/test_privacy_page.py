@@ -11,14 +11,21 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from tests import nokey
 from meshinsight.api import Snapshot, serve
 from meshinsight.config import DEFAULT_CONFIG, load_config
-from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, legal_footer, privacy_values, render_api,
+from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, legal_footer, privacy_values, render_api, render_community,
                                 render_feedback, render_flash, render_privacy, render_scan)
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPUTED = {"retention_observations", "retention_adverts", "scan_originals", "scan_results"}   # set from the deployment's config
+ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_storage"}   # empty while the assistant is off
+SUPPORT = {"support_toc", "support", "support_storage"}                                 # and while nobody can answer a request
+COMPUTED = ASSISTANT | SUPPORT | {
+    "retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
+    "compute_inactive", "private_receptions", "scan_positions", "scan_originals", "scan_results", "node_how", "node_erase",
+    "sources", "source_names", "mqtt_journal"}   # set from the deployment's config
 
 
 class TestPrivacyPage(unittest.TestCase):
@@ -42,7 +49,8 @@ class TestPrivacyPage(unittest.TestCase):
             for key in set(DEFAULT_LEGAL) - {"company_number"}:   # optional: shown only when set
                 self.assertIn(f"legal.{key}</mark>", out)
             self.assertNotIn("legal.company_number", out)
-            self.assertIn(f'<link rel="canonical" href="{"privacy" if lang == "fr" else page}">', out)
+            self.assertIn(f'<link rel="canonical" href="https://bemeshlink.app/{"privacy" if lang == "fr" else page}">',
+                          render_privacy(lang, DEFAULT_CONFIG, origin="https://bemeshlink.app"))
             self.assertIn('hreflang="fr" href="privacy"', out)   # the sitemap's /privacy is in its own set
             self.assertIn('class="legal-foot"', out)
             self.assertIn(f'href="{page}" hreflang="{lang}" lang="{lang}" aria-current="page"', out)
@@ -73,10 +81,41 @@ class TestPrivacyPage(unittest.TestCase):
         self.assertEqual(zero["retention_adverts"], "60 days")
         self.assertIn("without a time limit", zero["scan_results"])
 
+    def test_no_period_is_promised_before_the_configuration_sets_it(self):
+        aged = {"ciphertext_days": 30, "wardrive": {"retention_days": 125}, "feedback": {"client_days": 2, "vote_days": 91},
+                "compute": {"retention_days": 365}, "private_observers": {"retention_days": 181}, "street_scan": {"positions_retention_days": 182}}
+        for lang, word in (("fr", "jours"), ("nl", "dagen"), ("en", "days")):
+            unset, page = render_privacy(lang, {**DEFAULT_CONFIG, "retention_days": None}), render_privacy(lang, {**DEFAULT_CONFIG, "retention_days": None, **aged})
+            for days in (30, 125, 2, 91, 365, 181, 182):
+                self.assertIn(f": {days} {word}", page.replace("\u00a0", " "), (lang, days))
+                if days != 30:
+                    self.assertNotIn(f" {days} {word}", unset.replace("\u00a0", " "), (lang, days))
+        self.assertEqual(privacy_values("fr", {**DEFAULT_CONFIG, "retention_days": 7, "ciphertext_days": 30})["retention_ciphertext"], "7 jours")
+
     def test_owner_placeholders_are_listed_in_the_example_config(self):
         example = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
         self.assertEqual(set(example["legal"]), set(DEFAULT_LEGAL))
         self.assertEqual(load_config(None)["legal"], DEFAULT_LEGAL)
+
+    def test_merle_and_the_requests_are_described_only_where_they_are_served(self):
+        cfg = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}
+        anchors = {}
+        for ask, human in ((False, False), (True, False), (False, True), (True, True)):
+            with nokey.awake() if ask else contextlib.nullcontext(), mock.patch.dict("os.environ", nokey.ADMIN if human else {}):
+                for lang in PRIVACY_PAGES:
+                    page = render_privacy(lang, cfg).replace("\u00a0", " ")
+                    self.assertNotRegex(page, r"\{\w+\}\}?")
+                    self.assertEqual(('<h2 id="assistant">' in page, "mi-merle" in page, "Merle" in page), (ask,) * 3, lang)
+                    self.assertEqual(('<h2 id="support">' in page, "mi-support" in page), (human,) * 2, lang)
+                    self.assertEqual("Anthropic" in page, ask, lang)
+                    if human:
+                        self.assertRegex(page, "90 (jours|dagen|days)")
+                        self.assertIn("mailto:privacy@example.org", page[page.index('<h2 id="support">'):])
+                    ids = re.findall(r'id="([\w-]+)"', page)
+                    self.assertEqual(anchors.setdefault((ask, human), ids), ids, lang)
+                    self.assertLessEqual(set(re.findall(r'href="#([\w-]+)"', page)), set(ids), lang)
+        with mock.patch.dict("os.environ", nokey.ADMIN):
+            self.assertIn("12 days", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
 
     def test_every_public_page_links_to_it(self):
         for page in (render_flash("fr"), render_api("fr"), render_feedback("fr"), render_scan("fr")):
@@ -86,7 +125,7 @@ class TestPrivacyPage(unittest.TestCase):
         for lang, page in PRIVACY_PAGES.items():
             links = _shell_links({"code": "be"}, lang) + _shell_links({}, lang)
             self.assertEqual([link["href"] for link in links].count(page), 2)
-        self.assertIn('href="/privacy.html"', (WEB / "community.html").read_text(encoding="utf-8"))
+        self.assertIn('href="/privacy.html"', render_community("/workers", {"workers": "/workers"}))
         self.assertIn("__LEGAL_LINKS__", (WEB / "belgium.html").read_text(encoding="utf-8"))
 
     def test_built_by_analyze_and_served(self):

@@ -79,6 +79,7 @@ DEFAULTS = {
     "margin_km": 2.0,               # pictures this far beyond the region radius are refused
     "retention_days": 7.0,          # originals in the bucket
     "results_retention_days": 180.0,
+    "positions_retention_days": None,   # positions per picture, browser version (None: kept with the scan's record)
     "max_attempts": 3,
     "lease_s": 900,
     "poll_s": 10.0,
@@ -167,7 +168,7 @@ class ScanStore:
         self.schema = database.schema_for(path)
         self.lock = threading.RLock()
         if self.schema:
-            self.conn = database.Postgres(self.schema, immediate=True)
+            self.conn = database.Postgres(self.schema, immediate=True, reconnect=True)
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30, isolation_level=None)
@@ -331,6 +332,14 @@ class ScanStore:
                                      " AND finished<?", (now - retention_s,)).fetchall()
         return [(r["id"], r["result_key"]) for r in rows]
 
+    def forget_positions(self, now: float, retention_s: float) -> int:
+        """The walk itself (a row per picture, the browser) of the scans finished that long ago whose
+        originals are gone: the rows also hold the bucket keys the purge still needs."""
+        old = "purged IS NOT NULL AND COALESCE(finished, created)<?"
+        with self.tx() as c:
+            c.execute(f"UPDATE scans SET device=NULL, client_hash='' WHERE {old}", (now - retention_s,))
+            return max(0, c.execute(f"DELETE FROM images WHERE scan_id IN (SELECT id FROM scans WHERE {old})", (now - retention_s,)).rowcount)
+
     # ---------------------------------------------------------------- viewer artifacts
     def set_artifacts(self, sid: str, rows: list[dict], now: float) -> list[str]:
         """Replace the scan's artifacts with ``rows`` (key, kind, idx, size); returns the keys
@@ -380,24 +389,13 @@ class StreetScan:
         self.store, self.s3, self.o = store, s3, settings(cfg)
         self.region = region
         self.prefix = self.o["spaces"]["prefix"].strip("/")
-        self._hits: dict[str, tuple] = {}
-        self._hits_lock = threading.Lock()
+        from .api import RateLimiter        # it imports this package's services
+        self._limiter = RateLimiter(int(self.o["rate_per_minute"]))
         self._finalizing = threading.BoundedSemaphore(int(self.o["max_finalizing"]))
 
     # ---------------------------------------------------------------- helpers
     def allow(self, client: str, now: float | None = None) -> int:
-        now = time.time() if now is None else now
-        rate = int(self.o["rate_per_minute"])
-        with self._hits_lock:
-            if len(self._hits) > 10000:
-                self._hits.clear()
-            start, n = self._hits.get(client, (now, 0))
-            if now - start >= 60:
-                start, n = now, 0
-            if n >= rate:
-                return max(1, math.ceil(60 - (now - start)))
-            self._hits[client] = (start, n + 1)
-            return 0
+        return self._limiter.allow(client, now)
 
     def key(self, sid: str, idx: int) -> str:
         return f"{self.prefix}/incoming/{sid}/{idx:04d}.jpg"
@@ -528,7 +526,7 @@ class StreetScan:
                 return 503, {"error": "daily_volume"}, {"Retry-After": "3600"}
             sid, token = secrets.token_urlsafe(16), secrets.token_urlsafe(32)
             lang = body.get("lang") if body.get("lang") in ("fr", "en") else None
-            device = body.get("device")[:80] if isinstance(body.get("device"), str) else None
+            device = database.text(body.get("device"), 80)
             region = self.region.get("code")
             c.execute("INSERT INTO scans(id, token_hash, client_hash, day, created, expires, state, consent, lang, device, region)"
                       " VALUES (?,?,?,?,?,?,?,?,?,?,?)",

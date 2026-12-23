@@ -1,9 +1,13 @@
+import json
 import math
 import random
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from tests import nokey  # noqa: F401
+from meshinsight import coverage as COV, packets
 from meshinsight.analysis import Analyzer
 from meshinsight.config import load_config
 from meshinsight.decoder import PT_ADVERT
@@ -66,19 +70,21 @@ class TestLocalization(unittest.TestCase):
         wardrive = WardriveStore(cfg["wardrive_db"])
         self.addCleanup(wardrive.close)
         target, road, off_band = ("aa" * 32, "bb" * 32, "cc" * 32)
-        store.conn.executemany("INSERT INTO nodes(pubkey, name, adv_type, source) VALUES (?, ?, 2, 'advert')",
-                               ((pk, "BE-BRU",) for pk in (target, road, off_band)))
-        now = 1765000000
+        silent = "dd" * 32          # as well measured as the target, but it declares no position
+        declared = project.ll(3, -2)
+        store.conn.executemany("INSERT INTO nodes(pubkey, name, adv_type, lat, lon, source) VALUES (?, 'BE-BRU', 2, ?, ?, 'advert')",
+                               ((target, *declared), (road, None, None), (off_band, None, None), (silent, None, None)))
+        now = 1765000000 // 86400 * 86400 + 6 * 3600        # the first report that reads the day before
         true_xy = (0.25, 0.35)
         track = [(a / 2 + 0.15, b / 2 + 0.15) for a in range(-8, 9) for b in range(-8, 9)
                  if 1.5 <= math.hypot(a / 2, b / 2) <= 4 and (a + b) % 2 == 0]
         items = []
-        for pk, points in ((target, track + [track[0]] * 20), (off_band, track),
+        for pk, points in ((target, track + [track[0]] * 20), (off_band, track), (silent, track),
                            (road, [(x / 2 + 0.15, 0.15) for x in range(-10, 11) if abs(x) > 2])):
             for i, (x, y) in enumerate(points):
                 lat, lon = project.ll(x, y)
                 snr = 8 - 30 * math.log10(math.hypot(x - true_xy[0], y - true_xy[1]))
-                item = {"timestamp": now - i * 5, "lat": lat, "lon": lon,
+                item = {"timestamp": now - 7 * 3600 - i * 5, "lat": lat, "lon": lon,
                         "radio_freq": "869.618,62.5,9,8" if pk == off_band else "869.618,62.5,8,8"}
                 if pk == target and i % 2:
                     item.update(type="RX", heard_repeats=f"{pk[:4]}({snr:.2f})")
@@ -97,7 +103,12 @@ class TestLocalization(unittest.TestCase):
         self.assertLess(haversine_km(*project.ll(*true_xy), *analyzer.loc_of(target)), 0.3)
         self.assertEqual(analyzer.locations[road]["status"], "poor-geometry")
         self.assertNotIn(off_band, analyzer.locations)
-        self.assertIsNone(store.conn.execute("SELECT lat FROM nodes WHERE pubkey=?", (target,)).fetchone()[0])
+        self.assertEqual(tuple(store.conn.execute("SELECT lat, lon FROM nodes WHERE pubkey=?", (target,)).fetchone()), declared)
+        self.assertEqual(analyzer.public_loc(target), declared)
+        self.assertEqual({k: analyzer.locations[silent][k] for k in ("status", "applied", "reason")},
+                         {"status": "accepted", "applied": False, "reason": "undeclared"})
+        self.assertIsNone(analyzer.loc_of(silent))
+        self.assertEqual(analyzer.public_loc(silent), (None, None))
 
         used = analyzer._location_training_blocks
         self.assertTrue(used)
@@ -178,8 +189,41 @@ class TestLocalization(unittest.TestCase):
         self.assertLess(haversine_km(*self.project.ll(*true_xy), *analyzer.loc_of(target)), 0.5)
         self.assertEqual(tuple(conn.execute("SELECT lat, lon FROM nodes WHERE pubkey=?", (target,)).fetchone()), reported)
 
+        with patch("meshinsight.analysis.COV.build", wraps=COV.build) as mapped:
+            report = Analyzer(store, cfg, now=now).run()
+        # the coverage map, and the tiles volunteers compute, start from the published position too
+        self.assertEqual(tuple(mapped.call_args.args[0]["nodes"][target][:2]), reported)
+        node = next(n for n in report["nodes"] if n["pk"] == target)
+        self.assertEqual((node["lat"], node["lon"], node["source"]), (*reported, "declared"))
+        self.assertTrue(node["location_estimate"]["applied"])
+        self.assertIn(target, {n["pk"] for n in report["evidence_layers"]["declared"]["nodes"]})
+        for estimate_out in (n["location_estimate"] for n in report["nodes"] if "location_estimate" in n):
+            self.assertFalse({"lat", "lon", "reported"} & estimate_out.keys())
+        self.assertNotIn(str(round(loc["lat"], 5)), json.dumps(report))
+
         cfg["localization"]["apply"] = False
         analyzer.load()
         analyzer.localize()
         self.assertFalse(analyzer.locations[target]["applied"])
         self.assertEqual(analyzer.loc_of(target), reported)
+
+    def test_companions_and_sensors_are_shown_to_about_a_kilometre(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        keys = {1: "a1" * 32, 2: "a2" * 32, 3: "a3" * 32, 4: "a4" * 32}
+        for kind, pk in keys.items():
+            store.conn.execute("INSERT INTO nodes(pubkey, name, adv_type, lat, lon, source) VALUES (?, 'n', ?, 50.84567, 4.35678, 'advert')",
+                               (pk, kind))
+            store.conn.execute("INSERT INTO observers(id, lat, lon) VALUES (?, 50.84567, 4.35678)", (pk,))
+        an = Analyzer(store, load_config(None), now=1765000000)
+        an.load()
+        an.localize()
+        for kind, pk in keys.items():
+            self.assertEqual(an.public_loc(pk), (50.85, 4.36) if kind in (1, 4) else (50.84567, 4.35678))
+            self.assertEqual(an.loc_of(pk), (50.84567, 4.35678))
+        stats = {"ts": 0, "region": True, "hash": "h"}
+        an.data_now = an.now
+        an.packets, an.pkt_stats = {"h": {"type": 4}}, [stats]
+        with patch("meshinsight.packets._packet", lambda an, h, s, node, obs: [node(keys[1]), obs(keys[4])]):
+            doc = packets.export(an)
+        self.assertEqual((doc["nodes"][0][2:], doc["observers"][0][2:]), ([50.85, 4.36], [50.85, 4.36]))

@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 DEFAULT_CONFIG = {
     "region": {
@@ -21,14 +22,21 @@ DEFAULT_CONFIG = {
     },
     "window_hours": 24.0,
     "retention_days": 7.0,
+    # days the bytes of the encrypted packets are kept (store.age_ciphertext); None: as long as the packet
+    "ciphertext_days": None,
     "radio": {"sf": 8, "bw_khz": 62.5, "cr": 8},
     "liveness": {"failures_per_day": 1 / 30},   # prior outage rate per repeater (see analysis.liveness)
     # censored radio model (radio.py): receiver noise figure, SNR above which RSSI replaces it,
     # farthest never-decoded pair modelled, prior spread of transmitter / receiver effects
-    "radio_model": {"noise_figure_db": 6.0, "sat_snr": 10.0, "max_pair_km": 60.0, "sigma_tx_db": 4.0, "sigma_rx_db": 6.0, "relay_links": True},
+    "radio_model": {"noise_figure_db": 6.0, "sat_snr": 10.0, "max_pair_km": 60.0, "sigma_tx_db": 8.0, "sigma_rx_db": 6.0, "relay_links": True},
     "localization": {"enabled": True, "apply": True, "max_radius_km": 3.0, "wardrive": True},
     # node planner (planner.py): see planner.DEFAULTS for every key
-    "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0},
+    "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0,
+                "site_sigma_db": 4.0},      # spread of a site nobody measured, coverage map included
+    # packet feeds, most trusted first: "corescope" (url, seed_nodes, page_size), "mqtt" (host, port, tls,
+    # websocket_path, topics, username or username_env, password_env) and "meshcore_map" (repeaters announced on
+    # the MeshCore map). Every entry also takes "enabled", "name", "interval_s", "timeout_s" and, for the
+    # privacy page, "label", "link" and "controller". config.example.json lists the known ones, all off but ON8AR
     "sources": [
         {"type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": True},
     ],
@@ -36,8 +44,21 @@ DEFAULT_CONFIG = {
     "weights": {"liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10},
     # street scan pilot (scan.py, scanwork.py): off; see scan.DEFAULTS for every key
     "street_scan": {"enabled": False},
+    # ideas and bugs board (feedback.py): days the hashed addresses are kept on posts and comments, and on votes
+    "feedback": {"client_days": None, "vote_days": None},
+    # compute pool (compute maintain): a worker unseen this many days loses its machine description and nickname
+    "compute": {"retention_days": None},
     # private observers pilot (privobs.py): off; see privobs.DEFAULTS for every key
     "private_observers": {"enabled": False},
+    # node rights (privacy.py): the "my node" page, and the erasures asked for there. A proven erasure hides the
+    # node at once and waits erase_delay_days; nothing is ever deleted by itself unless erase_queue is true.
+    "privacy": {"self_service": True, "erase_delay_days": 7.0, "erase_queue": False},
+    # Merle, questions answered by Claude, and AI briefs (assistant/): on, silent until the host has a key; see
+    # assistant.DEFAULTS and docs/assistant.md. "explicit" is written by load_config, never by hand
+    "assistant": {"enabled": True, "explicit": False},
+    # requests answered by a person in /admin (support.py): on, served only where /admin has its password;
+    # retention_days counts from the closing of a request, or from its last message
+    "support": {"enabled": True, "retention_days": 90},
     # privacy policy and legal notice (render.render_privacy): what only the site's owner knows, filled in once.
     # An empty value shows a visible "to be completed" marker on the page instead of inventing it.
     "legal": {
@@ -51,6 +72,25 @@ DEFAULT_CONFIG = {
 }
 
 
+def enabled_sources(cfg: dict, *types: str) -> list[dict]:
+    """The source entries in use, in the order of the config, of these types or of any."""
+    return [s for s in cfg.get("sources") or () if isinstance(s, dict) and s.get("enabled", True) is not False
+            and (not types or s.get("type") in types)]
+
+
+def source_label(src: dict) -> str:
+    """How the site names a source: its ``label``, else its host."""
+    if local_broker(src):
+        return src.get("label") or "mqtt.bemeshlink.app"
+    host = src.get("host") or urlsplit(src.get("url") or "").netloc or "map.meshcore.io"     # the only url with a default
+    return src.get("label") or {"analyzer.on8ar.eu": "ON8AR", "map.meshcore.io": "MeshCore map"}.get(host, host)
+
+
+def local_broker(src: dict) -> bool:
+    """Whether an ``mqtt`` source reads our own broker, which runs beside the collector."""
+    return src.get("host") in ("127.0.0.1", "::1", "localhost", "mqtt.bemeshlink.app")
+
+
 def _merge(base: dict, over: dict) -> dict:
     out = copy.deepcopy(base)
     for k, v in over.items():
@@ -62,6 +102,9 @@ def _merge(base: dict, over: dict) -> dict:
 
 
 def load_config(path: str | Path | None) -> dict:
-    if path and Path(path).exists():
-        return _merge(DEFAULT_CONFIG, json.loads(Path(path).read_text(encoding="utf-8")))
-    return copy.deepcopy(DEFAULT_CONFIG)
+    given = json.loads(Path(path).read_text(encoding="utf-8")) if path and Path(path).exists() else {}
+    cfg = _merge(DEFAULT_CONFIG, given)
+    # Merle is on by default, but a generic ANTHROPIC_API_KEY of the environment may only spend money when the
+    # file itself says so (assistant.api_key): the merge above would lose that difference
+    cfg["assistant"] = {**(cfg["assistant"] or {}), "explicit": (given.get("assistant") or {}).get("enabled") is True}
+    return cfg

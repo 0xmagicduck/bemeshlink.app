@@ -5,9 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Salle de contrôle · BeMeshLink</title>
-  <link rel="preload" href="/admin/geologica.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/admin/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <script data-system src="/admin/theme.js"></script>
+  <link rel="stylesheet" href="/admin/theme.css">
   <link rel="stylesheet" href="/admin/style.css">
   <script defer src="/admin/app.js"></script>
+  <script defer src="/admin/support.js"></script>
 </head>
 <body>
   <header class="masthead">
@@ -51,6 +54,69 @@
     </aside>
 
     <div class="hall">
+      <section class="flow" id="support" aria-labelledby="support-title" hidden>
+        <div class="bay-head">
+          <h2 id="support-title">Demandes des visiteurs</h2>
+          <p id="support-counts"></p>
+        </div>
+        <p class="alarm" id="support-alarm" role="alert" hidden></p>
+        <div class="desk-tools">
+          <label for="support-filter">Sujet</label>
+          <select id="support-filter"><option value="">Tous les sujets</option></select>
+          <button type="button" class="switch" id="support-push" role="switch" aria-checked="false" hidden>
+            <span>Notifications sur ce navigateur</span><span class="toggle"></span>
+          </button>
+        </div>
+        <ul class="requests" id="support-queue"></ul>
+
+        <article class="request" id="support-thread" aria-labelledby="thread-title" hidden>
+          <div class="bay-head">
+            <h3 id="thread-title" tabindex="-1"></h3>
+            <button type="button" class="quiet" id="thread-hide">← Retour aux demandes</button>
+          </div>
+          <dl id="thread-facts"></dl>
+          <details id="thread-talk">
+            <summary>Conversation avec Merle, transmise par le navigateur du visiteur (non vérifiée)</summary>
+            <ol class="talk"></ol>
+          </details>
+          <ol class="talk" id="thread-messages" aria-live="polite"></ol>
+          <form id="thread-form">
+            <label for="thread-text">Votre message</label>
+            <p class="note" id="thread-ai" hidden>Brouillon écrit par IA : relisez-le avant d’envoyer. Même modifiée, la réponse sera présentée au visiteur comme préparée avec l’IA ; videz le champ pour écrire la vôtre.</p>
+            <textarea id="thread-text" rows="6" maxlength="4000" required></textarea>
+            <div class="actions">
+              <button type="submit" class="solid" value="reply">Répondre</button>
+              <button type="submit" class="quiet" value="note">Note interne</button>
+              <button type="button" class="quiet" id="thread-draft">Brouillon par IA</button>
+            </div>
+          </form>
+          <div class="actions">
+            <button type="button" class="quiet" id="thread-close">Fermer la demande</button>
+            <button type="button" class="quiet" id="thread-learn">Enregistrer comme réponse connue</button>
+            <button type="button" class="danger" id="thread-block"></button>
+            <button type="button" class="danger" id="thread-delete">Supprimer</button>
+          </div>
+        </article>
+
+        <details id="known">
+          <summary></summary>
+          <p class="note">Merle les cherche avec la documentation. Elles sont publiques : ni nom, ni adresse, ni clé.</p>
+          <ul class="requests" id="known-list"></ul>
+          <form id="known-form">
+            <label for="known-lang">Langue</label>
+            <select id="known-lang"><option value="fr">Français</option><option value="nl">Néerlandais</option><option value="en">Anglais</option></select>
+            <label for="known-question">Question</label>
+            <input id="known-question" required minlength="5" maxlength="200" autocomplete="off">
+            <label for="known-text">Réponse</label>
+            <textarea id="known-text" rows="4" required minlength="25" maxlength="1500"></textarea>
+            <div class="actions">
+              <button type="submit" class="solid" id="known-save"></button>
+              <button type="reset" class="quiet">Vider</button>
+            </div>
+          </form>
+        </details>
+      </section>
+
       <section class="bay" aria-labelledby="rack-title">
         <div class="bay-head">
           <h2 id="rack-title">Workers</h2>
@@ -70,6 +136,22 @@
         </div>
         <div class="pipeline" id="pipeline"></div>
         <div class="scroll" id="jobs"></div>
+      </section>
+
+      <section class="flow" id="privacy" aria-labelledby="privacy-title" hidden>
+        <div class="bay-head">
+          <h2 id="privacy-title">Nœuds masqués et demandes</h2>
+          <p id="privacy-scope"></p>
+        </div>
+        <form class="key-form" id="privacy-form">
+          <label for="privacy-key">Clé publique complète</label>
+          <input id="privacy-key" required pattern="[0-9a-fA-F]{64}" maxlength="64" autocomplete="off" spellcheck="false">
+          <button type="submit" class="quiet" value="block">Masquer</button>
+          <button type="submit" class="danger" value="erase">Effacer</button>
+        </form>
+        <div class="scroll" id="privacy-blocked"></div>
+        <div class="scroll" id="privacy-requests"></div>
+        <p class="table-foot" id="privacy-queue"></p>
       </section>
     </div>
   </main>

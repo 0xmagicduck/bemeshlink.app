@@ -50,7 +50,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import database
-from . import __version__, decoder
+from . import __version__, decoder, privacy
 from .store import Store
 
 COLLECTOR = f"meshinsight-companion/{__version__}"
@@ -77,6 +77,7 @@ DEFAULTS = {
     "ingest_client_id": "meshinsight-private-ingest",
     "heartbeat_s": 30.0,
     "stall_s": 900.0,              # receive counter frozen this long: not listening (0 disables)
+    "retention_days": None,        # receptions and heartbeats older than this are deleted (None: kept)
     "radio": None,                 # expected profile "MHz,kHz,sf,cr"; another one is not listening to this mesh
     # [{"id", "name", "placement": "fixed", "lat", "lon", "height_m", "antenna", "gain_dbi"}]; an observer on the
     # MeshCore observer firmware adds "pubkey" (its 64-hex public key, the topic's device segment) and
@@ -149,6 +150,8 @@ def settings(cfg: dict) -> dict:
         if v is None or v < low:
             raise ValueError(f"private_observers.{key} must be a number of at least {low:g}")
         conf[key] = v
+    if conf["retention_days"] is not None and ((v := _num(conf["retention_days"])) is None or v < 1):
+        raise ValueError("private_observers.retention_days must be null or at least 1")
     return conf
 
 
@@ -386,6 +389,7 @@ class PrivateStore:
             self.conn = sqlite3.connect(str(self.path), timeout=60)
             self.conn.row_factory = sqlite3.Row
             self.conn.executescript(SCHEMA)
+        self.blocklist = None       # privacy.Blocklist of the packet store: a hidden node is not kept here either
         self._radios: dict[str, str | None] = {}
 
     def close(self):
@@ -394,6 +398,13 @@ class PrivateStore:
 
     def commit(self):
         self.conn.commit()
+
+    def prune(self, now: float, days: float) -> int:
+        """Forget what was received more than ``days`` ago; the observers' own records stay."""
+        gone = sum(max(0, self.conn.execute(f"DELETE FROM {table} WHERE received<?", (now - days * 86400,)).rowcount)
+                   for table in ("receptions", "heartbeats"))
+        self.conn.commit()
+        return gone
 
     def _bump(self, name: str, n: int = 1):
         self.conn.execute("INSERT INTO counters(name, n) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET n = counters.n + ?",
@@ -411,6 +422,10 @@ class PrivateStore:
                    antenna=excluded.antenna, gain_dbi=excluded.gain_dbi, updated=excluded.updated""",
                 (o["id"], o.get("name"), o.get("placement", "fixed"), _num(o.get("lat")), _num(o.get("lon")),
                  _num(o.get("height_m")), o.get("antenna"), _num(o.get("gain_dbi")), now if now is not None else time.time()))
+
+    def _hidden(self, pubkey, fields: dict) -> bool:
+        keys = self.blocklist.keys() if self.blocklist else ()
+        return bool(keys) and ((pubkey or "").lower() in keys or privacy.names(fields, keys))
 
     def _reject(self, reason: str) -> str:
         self._bump("rejected:" + reason)
@@ -449,6 +464,9 @@ class PrivateStore:
             key = f"{observer}:{session}:{seq}"
         else:
             return self._reject("seq")
+        if isinstance(msg.get("radio_pubkey"), str) and self._hidden(msg["radio_pubkey"], {}):
+            self._bump("ignored:hidden")
+            return "ignored"
         if kind == "rx":
             return self._rx(msg, key, seq, source, received)
         return self._status(msg, key, seq, source, received)
@@ -465,6 +483,9 @@ class PrivateStore:
             pkt = decoder.decode(raw)
         except decoder.DecodeError:
             return self._reject("decode")
+        if self._hidden(None, pkt.fields):
+            self._bump("ignored:hidden")
+            return "ignored"
         snr, rssi = _num(msg.get("snr")), _num(msg.get("rssi"))
         row = self.conn.execute("SELECT hash, ts, snr, rssi FROM receptions WHERE msg_key=?", (key,)).fetchone()
         if row is not None:
@@ -522,6 +543,9 @@ class PrivateStore:
         obs = firmware.get(pk.upper())
         if obs is None:
             return self._reject("unknown_observer")
+        if self._hidden(pk, {}):
+            self._bump("ignored:hidden")
+            return "ignored"
         ts = _iso_ts(msg.get("timestamp"))
         if ts is None or ts > received + MAX_FUTURE_S or ts < received - MAX_AGE_S:
             return self._reject("ts")
@@ -547,6 +571,9 @@ class PrivateStore:
             pkt = decoder.decode(raw)
         except decoder.DecodeError:
             return self._reject("decode")
+        if self._hidden(None, pkt.fields):
+            self._bump("ignored:hidden")
+            return "ignored"
         snr, rssi, raw_hex = _num(msg.get("SNR")), _num(msg.get("RSSI")), pkt.raw.hex()
         digest = hashlib.sha256(f"{msg.get('timestamp')}|{raw_hex}|{snr}|{rssi}".encode()).hexdigest()[:24]
         key = f"{obs['id']}:fw:{digest}"
@@ -664,7 +691,7 @@ def run_ingest(store: PrivateStore, conf: dict, duration_s: float | None = None,
     store.upsert_observers(conf["observers"])
     client.connect(b["host"], int(b["port"]), keepalive=int(b.get("keepalive") or 60))
     deadline = None if duration_s is None else time.monotonic() + duration_s
-    next_commit = time.monotonic() + 5
+    next_commit = next_prune = time.monotonic() + 5
     client.loop_start()
     try:
         while deadline is None or time.monotonic() < deadline:
@@ -676,6 +703,9 @@ def run_ingest(store: PrivateStore, conf: dict, duration_s: float | None = None,
             if time.monotonic() >= next_commit:
                 store.commit()
                 next_commit = time.monotonic() + 5
+            if conf["retention_days"] is not None and time.monotonic() >= next_prune:
+                store.prune(time.time(), conf["retention_days"])
+                next_prune = time.monotonic() + 3600
     except KeyboardInterrupt:
         pass
     finally:

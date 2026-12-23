@@ -14,11 +14,13 @@ import { DataTable, type Column } from "@/design/DataTable";
 import { useMiniMap, type MiniFeature } from "@/design/MiniMap";
 import { LineChart } from "@/design/charts";
 import { ChartEmpty } from "@/design/charts/frame";
+import { Empty } from "@/design/States";
 import { TipRow } from "@/design/Tip";
 import { Button } from "@/design/ui/button";
 import { Calibration, type Bin } from "./Calibration";
 import { LiveCard } from "./LiveCard";
-import { bootLive, setLiveReport } from "./live";
+import { Mine } from "./Mine";
+import { live, setLiveReport } from "./live";
 
 type Score = { log_loss: number; brier?: number; predicted: number; observed: number };
 type Rep = { pk: string; name?: string; hearings: number; max_km: number; down_bias_db: number | null; down_se_db?: number; up_bias_db: number | null; up_se_db?: number };
@@ -39,10 +41,6 @@ type Wardrive = {
 type Learned = { device?: { links?: number; heard?: number; repeaters?: number; level_db?: { handheld?: number; external?: number } }; cv?: { device?: { applied?: boolean; gain_per_link?: number } } };
 type Region = { lat: number; lon: number; radius_km: number; outline?: [number, number][][] };
 
-// the session's clock runs from page load wherever the reader is, as on the old page
-const door = (REPORT as { wardrive?: Wardrive }).wardrive;
-if (door?.upload_url && door.public_key) bootLive();
-
 const REASON = (): Record<string, string> => ({
   "not-configured": tr("This instance does not read wardriving uploads."),
   "no-radio-model": tr("The radio model is not available in this snapshot, so the pings cannot be compared with it."),
@@ -53,13 +51,15 @@ const REASON = (): Record<string, string> => ({
 const CAL = (): Record<string, string> => ({
   applied: tr("applied to the coverage map and the planner"),
   "too-few-pings": tr("not applied yet: too few pings"),
+  "prospective-regression": tr("not applied: on the pings that came after, it predicted worse"),
   "no-gain": tr("not applied: it does not predict the squares left out better"),
   "one-fold": tr("not applied: the pings all fall in one group of squares and cannot be checked against others"),
   disabled: tr("not applied: switched off in the configuration"),
 });
-const LEARN = (): Record<string, string> => ({
+export const LEARN = (): Record<string, string> => ({
   applied: tr("applied: it predicts the squares left out better"),
   "too-few-pings": tr("waiting: too few pings to judge"),
+  "prospective-regression": tr("not applied: on the pings that came after, it predicted worse"),
   "no-gain": tr("not applied: it does not predict the squares left out better"),
   "one-fold": tr("waiting: the pings all fall in one group of squares and cannot be checked against others"),
   "no-held-out": tr("waiting: the street trees have no model left out of each group of squares yet (next training)"),
@@ -78,7 +78,7 @@ function CopyButton({ value }: { value: string }) {
 }
 
 const Url = ({ value }: { value: string }) => (
-  <span className="mt-1 flex flex-wrap items-center gap-2"><code className="break-all [font-family:var(--mono)] text-xs">{value}</code><CopyButton value={value} /></span>
+  <span className="mt-1 flex flex-wrap items-center gap-2"><code className="break-all font-mono text-xs">{value}</code><CopyButton value={value} /></span>
 );
 
 function Join({ W }: { W: Wardrive }) {
@@ -94,7 +94,7 @@ function Join({ W }: { W: Wardrive }) {
         <li>{tr("Leave Include Contact Key on, and map as usual. Every upload MeshMapper accepts is also sent here.")}</li>
         <li>{tr("Discovery pings are the most useful: each answer names the repeater and the SNR it was heard at, and the learned model trains on them directly.")}</li>
       </ol>
-      <p className="mt-3 max-w-[70ch] text-xs text-ink-2">{tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export.")}</p>
+      <p className="mt-3 max-w-[70ch] text-xs text-ink-2">{tr("The app forwards an upload only after meshmapper.net accepts it, so you have to be inside an active MeshMapper region. Positions stay on the server: this page only shows squares of a few hundred metres, without times or names. Offline sessions can be imported from the JSON export.")} {tr("Measurements appear on this page the next morning, never the same day, so that nobody can follow a drive as it happens.")}</p>
     </Section>
   );
 }
@@ -153,6 +153,7 @@ function History({ W }: { W: Wardrive }) {
   );
 }
 
+// a square never counts past 10 pings (wardrive.CELL_PINGS): there, only the share is right
 function cellBoxes(W: Wardrive, ring: 4 | 5, lat0: number): MiniFeature[] {
   const cells = W.cells || { rows: [], step_m: 300 };
   const dlat = cells.step_m / 2 / 110574, dlon = cells.step_m / 2 / (111320 * Math.cos((lat0 * Math.PI) / 180));
@@ -161,7 +162,7 @@ function cellBoxes(W: Wardrive, ring: 4 | 5, lat0: number): MiniFeature[] {
     return {
       type: "box", south: la - dlat, west: lo - dlon, north: la + dlat, east: lo + dlon,
       color: "--ink", width: 0.6 + 2 * p, opacity: 0.12 + 0.6 * p, fill: "--good", fillOpacity: 0.06 + 0.7 * share,
-      tip: `<b>${esc(tr`${ok} of ${n} pings answered`)}</b>${tipRow(tr("Answered"), pct(share))}${tipRow(tr("Model as assumed"), pct(r[4]))}${tipRow(tr("Corrected"), pct(r[5]))}`,
+      tip: `<b>${esc(n >= 10 ? tr("10 pings or more") : tr`${ok} of ${n} pings answered`)}</b>${tipRow(tr("Answered"), pct(share))}${tipRow(tr("Model as assumed"), pct(r[4]))}${tipRow(tr("Corrected"), pct(r[5]))}`,
     };
   });
 }
@@ -194,7 +195,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
 
   useEffect(() => {
     if (!map || !W.ok) return;
-    map.set("edge", regionEdge(region, { color: "--s1", width: 1.2, dash: [3, 3] }) as MiniFeature[]);
+    map.set("edge", regionEdge(region, { color: "--ink", width: 1.2 }) as MiniFeature[]);
     map.set("cells", cellBoxes(W, ring, region.lat));
     map.set("survey", surveyMarks(W.survey));
   }, [map, W, ring, region]);
@@ -202,7 +203,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
   const T = W.tx || {}, C = W.calibration || {}, S = W.scores || {}, cv = S.cross_validated;
   const days = (ts?: number) => (ts ? new Date(ts * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : "—");
   const kpis: { label: ReactNode; value: ReactNode; note?: ReactNode }[] = [
-    { label: tr("Pings in the region"), value: compact(T.n || 0), note: tr`over ${W.days} days · ${W.contributors} contributor(s) · last ${days(W.last_ts)}` },
+    { label: tr("Pings in the region"), value: compact(T.n || 0), note: tr`over ${W.days} days · contributors: ${W.contributors} · last ${days(W.last_ts)}` },
     { label: tr("Answered by a repeater"), value: pct(T.n ? (T.success || 0) / T.n : NaN), note: tr`the model expected ${pct(S.model?.predicted)}` },
   ];
   // the calibration figures: Expert mode only
@@ -243,28 +244,29 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
     </Section>
   );
 
+  const phone = !!(W.public_key && W.upload_url);   // a browser that can measure is offered it first
   return (
-    <ViewPage title={expert ? tr("Wardriving") : tr("Measure")}>
-      {W.public_key && W.upload_url && <LiveCard />}
+    <ViewPage title={expert ? tr("Wardriving") : tr("Measure")} lede={tr("Where people went to check on the ground what the coverage map predicts.")}>
+      {phone && live.available() && <LiveCard />}
       {W.ok ? <>
         <Kpis items={kpis} />
-        <div className="grid gap-10 lg:grid-cols-2 expert:gap-7">
+        <div className="grid gap-10 expert:gap-7 expert:lg:grid-cols-2">
           <Section title={tr("Prediction against reality, on the ground")} id="wd-map">
             <p className={cap}>{tr("One square per place where wardrivers sent pings. Fill: share of pings a repeater answered. Ring: what “Can I connect here?” predicted for a handheld in the street. A dark fill in a pale ring is a place the model underrates; a pale fill in a dark ring, one it overrates.")}</p>
-            <div className="mb-2 flex items-center gap-2 text-sm">
+            {expert && <div className="mb-2 flex items-center gap-2 text-sm">
               <label htmlFor={ringId} className="text-ink-2">{tr("Ring")}</label>
               <select id={ringId} value={ring === 5 ? "calibrated" : "model"} onChange={(ev) => setParams({ ring: ev.target.value === "calibrated" ? "calibrated" : "" })}
                 className="h-10 rounded border border-ink/80 bg-page px-2 text-sm max-sm:h-11">
                 <option value="model">{tr("Model as assumed")}</option>
                 <option value="calibrated">{tr("Model corrected by the pings")}</option>
               </select>
-            </div>
+            </div>}
             {box}
           </Section>
           {expert && (
-            <div className="grid content-start gap-10 expert:gap-7">
+            <div className="contents">
               <Section title={tr("Is the predicted chance right?")}>
-                <p className={cap}>{tr("Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Grey: the model as assumed. Blue: corrected, each group of squares predicted from the others.")}</p>
+                <p className={cap}>{tr("Pings grouped by predicted chance. On the dashed line, a prediction of 30% is answered 30% of the time. Grey: the model as assumed. Green: corrected, each group of squares predicted from the others.")}</p>
                 <p className="mb-1 flex gap-4 text-xs text-ink-2">
                   <span className="inline-flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 bg-[var(--ink-2)]" />{tr("Model as assumed")}</span>
                   <span className="inline-flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 bg-[var(--s1)]" />{tr("Corrected")}</span>
@@ -288,8 +290,8 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
             </div>
           )}
         </div>
-        {reps}
-      </> : <p className="border-l-2 border-grid pl-3 text-sm text-ink-2">{REASON()[W.reason || ""] || W.reason || ""}</p>}
+        {expert && reps}
+      </> : <Empty title={REASON()[W.reason || ""] || W.reason || ""} />}
       {SV && (
         <Section title={tr("Where to measure next")}>
           <p className={cap}>{tr("Squares of 1 km where nobody has measured yet, ranked by what a ping there would teach: many residents, and a model that hesitates between yes and no. They are far enough apart not to be one town, and circled on the map above. Click a row to go there.")}</p>
@@ -302,7 +304,9 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
           ]} />
         </Section>
       )}
+      {phone && !live.available() && <LiveCard />}
       {W.upload_url && <Join W={W} />}
+      {W.upload_url && <Mine door={W.upload_url} />}
     </ViewPage>
   );
 }

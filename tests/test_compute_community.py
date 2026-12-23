@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from meshinsight.compute.community import API, Community, backfill, enabled, migrate, period_range
+from meshinsight.compute.community import API, Community, backfill, contact_identity, enabled, migrate, period_range, set_hidden
 from meshinsight.compute.store import BUCKET, QueueError
 from meshinsight.wardrive import Wardrive, WardriveStore
 from tests.test_compute import QueueFixture, call, http_servers
@@ -49,7 +49,7 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         with self.store.connect() as conn:
             return conn.execute("SELECT alias FROM workers WHERE id=?", (token.split(".")[0],)).fetchone()["alias"]
 
-    def test_compute_points_are_mandatory_and_count_retry_once(self):
+    def test_compute_points_count_a_retry_once_until_the_worker_withdraws(self):
         worker, put = self.cpu1, self.artifacts.put
         reserve = self.cpu2
         job_id, result = self.enqueue("validated")
@@ -70,9 +70,11 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         self.boards.set_profile("compute", worker, "Orbite locale", False)
         self.assertEqual(self.boards.standings("compute", "week")["scores"],
                          [{"nickname": "Orbite locale", "points": 1, "resource": "cpu"}])
-        with self.assertRaises(QueueError) as refused_withdrawal:
-            self.boards.set_profile("compute", worker, None, True)
-        self.assertEqual(refused_withdrawal.exception.status, 409)
+        self.boards.set_profile("compute", worker, None, True)
+        self.assertEqual(self.boards.standings("compute", "week")["scores"], [])
+        self.now += BUCKET * 2
+        self.assertNotIn(self.alias(worker), {w["alias"] for w in self.boards.workers()["workers"]})
+        self.boards.set_profile("compute", worker, "Orbite locale", False)      # a nickname brings it back
         with self.assertRaises(QueueError):
             self.boards.set_profile("compute", reserve, "Worker-imposteur", False)
         self.assertEqual(len(self.boards.standings("compute", "week")["scores"]), 1)
@@ -105,7 +107,7 @@ class CommunityTests(QueueFixture, unittest.TestCase):
     def sample(self, ts, lon, rid=None, kind="DISC"):
         return {"timestamp": ts, "lat": 50.85, "lon": lon, "type": kind, "repeater_id": rid}
 
-    def test_wardriving_is_mandatory_weights_direct_attempts_and_caps_privacy(self):
+    def test_wardriving_weights_direct_attempts_and_caps_privacy(self):
         start, _ = period_range("week", self.now)
         for n in (1, 2):
             ts = start - n * 86400
@@ -136,9 +138,10 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         self.boards.set_profile("wardrive", self.key, "Tournesol", False)
         self.assertEqual(self.boards.standings("wardrive", "week")["scores"],
                          [{"nickname": "Tournesol", "points": 6}])
-        with self.assertRaises(QueueError) as refused:
-            self.boards.set_profile("wardrive", self.key, None, True)
-        self.assertEqual(refused.exception.status, 409)
+        self.boards.set_profile("wardrive", self.key, None, True)
+        self.assertEqual(self.boards.standings("wardrive", "week")["scores"], [])       # at once, cache or not
+        self.boards.set_profile("wardrive", self.key, "Tournesol", False)
+        self.assertEqual(len(self.boards.standings("wardrive", "week")["scores"]), 1)
         with self.assertRaises(QueueError):
             self.boards.set_profile("wardrive", self.key, "wardriver-12345678", False)
         self.assertTrue(self.wardrive.store.stats()["samples"])
@@ -169,6 +172,62 @@ class CommunityTests(QueueFixture, unittest.TestCase):
         self.assertTrue(all(score["nickname"].startswith("wardriver-") for score in scores))
         self.assertNotIn("A1B2C3D4", json.dumps(scores).upper())
 
+    def test_the_owner_hides_a_radio_that_holds_no_key(self):
+        now = self.now + 60
+        self.wardrive.custom("public-demo", {"data": [dict(self.sample(now, lon), contact="a1b2c3d4") for lon in (4.32, 4.36, 4.40)]}, now=now)
+        alias = self.boards.wardrive_scores(now - 3600, now + 86400)[0]["nickname"]
+        contacts = [contact_identity(b"w" * 43, "A1B2C3D4")]
+        with self.assertRaises(QueueError):
+            set_hidden(self.store, "wardriver-00000000", True, contacts)
+        self.assertEqual(set_hidden(self.store, alias, True, contacts), ["wardrive"])
+        self.assertEqual(self.boards.wardrive_scores(now - 3600, now + 86400), [])
+        set_hidden(self.store, alias, False)
+        self.assertEqual(len(self.boards.wardrive_scores(now - 3600, now + 86400)), 1)
+
+    def test_erasing_measurements_drops_the_nickname_and_keeps_a_withdrawal(self):
+        now = self.now + 60
+        rows = [self.sample(now, lon) for lon in (4.32, 4.36, 4.40)]
+        profile = lambda: [tuple(row) for row in self.store_rows("SELECT nickname,hidden FROM profiles WHERE board='wardrive'")]
+        for withdrawn in (False, True):
+            self.wardrive.custom(self.key, {"data": rows}, now=now)
+            self.boards.set_profile("wardrive", self.key, "Tournesol", False)
+            if withdrawn:
+                self.boards.set_profile("wardrive", self.key, None, True)
+            status, body, _ = self.wardrive.mine(self.key, erase=True)
+            self.assertEqual((status, body["erased"]["samples"]), (200, 3))
+            store = self.wardrive.store.conn
+            self.assertEqual(store.execute("SELECT COUNT(*) FROM wardrive_score_samples").fetchone()[0], 0)
+            self.assertEqual([name.startswith("wardriver-") and hidden for name, hidden in profile()], [1] if withdrawn else [])
+
+    def store_rows(self, sql):
+        with self.store.connect() as conn:
+            return conn.execute(sql).fetchall()
+
+    def test_an_older_profiles_table_gets_its_column_at_start(self):
+        with self.store.connect(write=True) as conn:
+            conn.execute("DROP TABLE profiles")
+            conn.execute("CREATE TABLE profiles (board TEXT NOT NULL, owner TEXT NOT NULL, nickname TEXT NOT NULL,"
+                         " slug TEXT NOT NULL, joined REAL NOT NULL, PRIMARY KEY (board,owner), UNIQUE(board,slug))")
+        Community(self.store, {"compute"}).set_profile("compute", self.cpu1, None, True)
+        self.assertEqual([row["hidden"] for row in self.store_rows("SELECT hidden FROM profiles")], [1])
+
+    def test_a_volunteer_long_gone_is_forgotten_only_when_configured(self):
+        with self.store.connect(write=True) as conn:
+            conn.execute("UPDATE workers SET caps='{}',seen=?", (self.now,))
+            conn.execute("UPDATE audit SET at=?", (self.now,))
+        self.boards.set_profile("compute", self.cpu1, "Luciole", False)
+        self.now += 31 * 86400
+        self.assertEqual(self.boards.workers()["workers"], [])      # unseen for a month: not listed
+        self.now += 400 * 86400
+        with self.assertRaises(ValueError):
+            self.store.age(7)
+        with self.store.connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM workers").fetchone()[0]
+        self.assertEqual(self.store.age(365), total)
+        self.assertEqual(self.store.age(365), 0)
+        self.assertEqual({tuple(row) for row in self.store_rows("SELECT caps,status FROM workers")}, {(None, "revoked")})
+        self.assertEqual((self.store_rows("SELECT * FROM profiles"), self.store_rows("SELECT * FROM audit")), ([], []))
+
     def test_native_attribution_requires_the_named_key_to_match_the_session(self):
         self.boards.set_profile("wardrive", self.key, "Sortie directe", False)
         self.boards.set_profile("wardrive", self.other, "Autre clé", False)
@@ -198,8 +257,8 @@ class CommunityTests(QueueFixture, unittest.TestCase):
             self.assertEqual(call(port, API + "/compute/profile", body={"withdraw": False})[0], 401)
             self.assertEqual(call(port, API + "/compute/profile", token=worker,
                                   body={"withdraw": False, "nickname": "Luciole"})[0], 200)
-            self.assertEqual(call(port, API + "/compute/profile", token=worker, body={"withdraw": True})[0], 409)
+            self.assertEqual(call(port, API + "/compute/profile", token=worker, body={"withdraw": True})[0], 200)
             self.assertEqual(call(port, API + "/wardrive/profile", token=self.key,
                                   body={"withdraw": False, "nickname": "Tournesol"})[0], 200)
-            self.assertEqual(call(port, API + "/wardrive/profile", token=self.key, body={"withdraw": True})[0], 409)
+            self.assertEqual(call(port, API + "/wardrive/profile", token=self.key, body={"withdraw": True})[0], 200)
             self.assertEqual(call(port, API + "/workers", host="127.0.0.1")[0], 404)

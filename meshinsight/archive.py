@@ -33,7 +33,7 @@ def _inventory(db: sqlite3.Connection) -> dict:
         return {"counts": counts, "first_sample": first, "last_sample": last}
     counts = {table: db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in (
         "packets", "observations", "observers", "nodes", "adverts", "runs", "node_history", "hourly",
-        "ingest_stats", "cursors",
+        "ingest_stats", "cursors", *(["observer_sources"] if "observer_sources" in present else []),   # 2.72+
     )}
     first, last = db.execute("SELECT min(ts), max(ts) FROM observations").fetchone()
     return {"counts": counts, "first_observation": first, "last_observation": last}

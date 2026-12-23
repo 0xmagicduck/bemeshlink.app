@@ -18,6 +18,11 @@ test("an untranslated template interpolates in English", () => {
   expect(tr`${3} repeaters`).toBe("3 repeaters");
 });
 
+test("no French line starts with a colon or a question mark", () => {
+  setLanguage("fr", { "Is it «up»?": "Est-il « actif » : {0} ?" });
+  expect(tr("Is it «up»?")).toBe("Est-il «\u00a0actif\u00a0»\u00a0: {0}\u00a0?");
+});
+
 test("the locale follows the page language", () => {
   setLanguage("fr", {});
   expect(locale()).toBe("fr-BE");

@@ -22,29 +22,35 @@ from .belgium import province as belgian_province
 from .belgium import REGIONS, leaves, subareas
 from . import __version__
 from . import accel as ACC
+from . import areareach as AR
 from . import bemesh as BM
 from . import clock as CK
 from . import coverage as COV
+from . import forecast as FC
 from . import graph as G
 from . import health as H
 from . import history as HI
+from . import incidents as IN
 from . import landscape as LS
 from . import learn as LR
 from . import localization as LOC
 from . import planner as PL
 from . import population as POP
+from . import privacy as PV
 from . import packets as PK
 from . import prefixes as PX
 from . import radio as RM
 from . import signal as S
 from . import summary as SUM
 from . import wardrive as WD
+from .config import enabled_sources, source_label
 from .decoder import ADV_TYPES, PAYLOAD_NAMES, PT_ADVERT, PT_CONTROL, PT_TRACE, decode, parse_radio
 from .geo import SNR_FLOOR, haversine_km, lora_airtime_ms
 from .resolve import DIST_EDGES, LinkPrior, NodeInfo, Resolver
 from .clutter import Clutter
 from . import terrain as TR
 from .terrain import OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M, Terrain
+from .sources import meshcore_map as MAP
 from .store import Store, text_to_path
 
 
@@ -60,6 +66,10 @@ MEMORY_HALF_LIFE_S = 7 * 86400.0   # link memory: a confident link counts half a
 MEMORY_MIN_JOINT = 0.9    # pair posterior a link needs (memory-free pass) to enter the memory
 VALIDATION_MAX = 400      # packets of the built-in validation (2-3 byte hops truncated to 1 byte)
 EDGE_MIN_W = 2.0          # expected packets for a link to count in topology
+# Two located ends farther apart than this are not one radio hop: a declared position is wrong or
+# the hop was given to the wrong repeater. On 21 December 2026 the links relayed most reached
+# 125 km; past 140 km six were left, 208 to 324 km, each held by two to five packets.
+MAX_LINK_KM = 160.0
 PATH_MEMORY_S = 7 * 86400.0   # the path count also takes a link last seen this long ago at most
 STREET_OFFSET_SE_DB = 4.0  # error of a street offset no ping has checked: the pings moved the national one by 3.8 dB
 
@@ -86,12 +96,21 @@ CHANNEL_MIN_R = 0.7       # the model stands in for that rule only when it follo
 # observers (ten provinces) the congestion pillar of a province moved 1.76 times its published
 # standard error without this term (Limburg 3.4, Brussels 2.9, Liege 2.6), 0.85 times with it.
 CHANNEL_LOCAL_SHARE = 0.5
+AREA_FLOW_DAYS = 14       # days a province's traffic is compared with, at the same hours
+AREA_FLOW_MIN_DAYS = 3
+AREA_FLOW_MIN = 30.0      # relays expected in those hours below which a ratio is noise
+AREA_FLOW_LOST = 0.1      # share of a province's relays heard by observers now deaf that voids the comparison
+AREA_FLOW_LOW = 0.35
 EVIDENCE_MIN_P = 0.2      # a rarer link still joins the planner's relay graph when the radio model gives it this much
 FAILURES_PER_DAY = 1 / 30.0  # prior outage rate of a repeater: a failure must have happened *during* the silence,
                              # so P(down) grows with its wall-clock length instead of being a flat 3 % at every run
 SETTLE_S = 300.0          # late observations keep arriving: judge silences up to 5 min before data end
 HIST_MIN_ACTIVE = 6       # stored active hours a repeater needs before its history judges a silence
 RETIRE_S = 30 * 86400.0   # silent this long (no relay, no advert): retired, no longer an outage
+OBSERVER_KEEP_S = 30 * 86400.0   # an observer silent this long leaves the list
+OBSERVER_SILENT_H = 2.0   # an observer is called silent after two hours without a packet...
+OBSERVER_NEWS_H = 7 * 24.0   # a finding of the overview this long, then only a line of the list
+OBSERVER_MISSED = 50.0    # ... in which it usually hears this many: some log fewer than 50 a day
 MIN_SILENCE_S = 900.0     # never downgrade a repeater on a silence shorter than this: the dashboard refreshes
                           # every 15-30 min, and very regular busy nodes otherwise flap on a few quiet minutes
 
@@ -115,6 +134,9 @@ def _pct(xs, q):
 
 
 class Analyzer:
+    hidden: dict = {}       # keys of the block list and their anonymous aliases (privacy.py)
+    aliases: dict = {}
+
     def __init__(self, store: Store, cfg: dict, now: float | None = None):
         self.store = store
         self.cfg = cfg
@@ -125,7 +147,7 @@ class Analyzer:
         if not math.isfinite(self.W) or self.W <= 0:
             raise ValueError("window_hours must be a positive finite number")
         self.t0 = self.now - self.W * 3600
-        self._hist = None
+        self._hist = self._heard = self._observers_seen = None
         r = cfg["radio"]
         self.sf, self.bw, self.cr = int(r["sf"]), float(r["bw_khz"]), int(r["cr"])
         self.floor = SNR_FLOOR.get(self.sf, -10.0)
@@ -157,17 +179,33 @@ class Analyzer:
         self._topo = None
         self.nodes: dict[str, NodeInfo] = {}
         self.node_meta: dict[str, dict] = {}
+        self.hidden = PV.blocked(c)
         for row in c.execute("SELECT * FROM nodes"):
             d = dict(row)
+            if d["pubkey"] in self.hidden:
+                continue
             self.nodes[d["pubkey"]] = NodeInfo(d["pubkey"], d["name"], d["adv_type"], d["lat"], d["lon"])
             self.node_meta[d["pubkey"]] = d
+        # a hidden relay still carries other people's packets: it stays a candidate, without name or place, or
+        # its hops would be given to a neighbour that shares the prefix
+        self.aliases = {key: PV.alias(key) for key in self.hidden}
+        for key, adv_type in self.hidden.items():
+            pk = self.aliases[key]
+            self.nodes[pk] = NodeInfo(pk, None, adv_type, None, None)
         self.observers: dict[str, dict] = {}
         for row in c.execute("SELECT * FROM observers"):
             d = dict(row)
+            if d["id"] in self.hidden:
+                continue
             nd = self.nodes.get(d["id"])
             if nd and nd.loc:
                 d["lat"], d["lon"] = nd.lat, nd.lon   # prefer the location signed in its own advert
             self.observers[d["id"]] = d
+        # {observer: {source: its last reception there}} over the window: who supplies whom
+        self.observer_sources: dict[str, dict[str, float]] = defaultdict(dict)
+        for oid, source, last in self.store.sources_since(self.t0):
+            if oid not in self.hidden:
+                self.observer_sources[oid][source] = last
         # observers that are also nodes but unknown to the directory: add them (they are repeaters/rooms)
         for oid, o in self.observers.items():
             if oid not in self.nodes and len(oid) == 64:
@@ -249,21 +287,39 @@ class Analyzer:
                     grid.mhz = self.band["mhz"]
         self.n_excluded = {"off_preset": 0, "tx": 0}
         self.packets: dict[str, dict] = {}
+        dropped = set()                    # packets that name a hidden key
         for r in rows:
+            if r["observer"] in self.hidden or r["hash"] in dropped:
+                continue
             reason = self._excluded_radio(r)
             if reason:
                 self.n_excluded[reason] += 1
                 continue
             p = self.packets.get(r["hash"])
             if p is None:
+                fields = json.loads(r["fields_json"] or "{}")
+                if self.hidden:
+                    if PV.names(fields, self.hidden):
+                        dropped.add(r["hash"])
+                        continue
+                    if fields.get("trace_hops"):
+                        fields["trace_hops"] = PV.shorten(fields["trace_hops"], self.hidden)
                 p = self.packets[r["hash"]] = {
                     "hash": r["hash"], "route": r["route_type"], "type": r["payload_type"],
                     "payload_len": r["payload_len"], "transport": r["transport"], "origin": r["origin"],
-                    "signed": r["sig_ok"] == 1, "fields": json.loads(r["fields_json"] or "{}"),
+                    "signed": r["sig_ok"] == 1, "fields": fields,
                     "first_seen": r["first_seen"], "obs": [],
                 }
             p["obs"].append((r["observer"], r["ts"], r["snr"], r["rssi"], text_to_path(r["path"])))
         self.n_obs = sum(len(p["obs"]) for p in self.packets.values())
+
+    def _aliased(self, links: dict, join) -> dict:
+        """Stored links with their hidden ends renamed; ``join`` merges two rows that become one."""
+        out = {}
+        for pair, value in links.items():
+            pair = tuple(sorted(self.aliases.get(pk, pk) for pk in pair))
+            out[pair] = join(out[pair], value) if pair in out else value
+        return out
 
     def _filter_radio(self, rows):
         self._presets = {}
@@ -353,6 +409,29 @@ class Analyzer:
             return (o["lat"], o["lon"])
         return None
 
+    ROUNDED_TYPES = (1, 4)      # companions and sensors: carried by a person, or at their home
+
+    def public_loc(self, pk: str | None) -> tuple[float | None, float | None]:
+        """The position the report may show, (None, None) without one: the position the node declares,
+        never one estimated here, and to about 1 km (two decimals) for a companion or a sensor. Every
+        published position goes through here; the analysis itself works on ``loc_of``."""
+        n = self.nodes.get(pk)
+        loc = self.locations.get(pk) or {}
+        if loc.get("applied"):
+            return loc["reported"]["lat"], loc["reported"]["lon"]
+        at = self.loc_of(pk)
+        if not at:
+            return None, None
+        return (round(at[0], 2), round(at[1], 2)) if n and n.adv_type in self.ROUNDED_TYPES else (at[0], at[1])
+
+    def public_dist(self, a: str, b: str):
+        """The length the report may show: from the rounded position of a companion or a sensor, whose place
+        exact lengths to known repeaters would give back to a few tens of metres."""
+        if not any(n and n.adv_type in self.ROUNDED_TYPES for n in map(self.nodes.get, (a, b))):
+            return self.dist(a, b)
+        la, lb = self.public_loc(a), self.public_loc(b)
+        return None if la[0] is None or lb[0] is None else haversine_km(*la, *lb)
+
     def dist(self, a: str | None, b: str | None):
         if not a or not b:
             return None
@@ -361,6 +440,55 @@ class Analyzer:
             la, lb = self.loc_of(a), self.loc_of(b)
             self._distances[key] = haversine_km(*la, *lb) if la and lb else None
         return self._distances[key]
+
+    def too_far(self, a: str, b: str) -> bool:
+        d = self.dist(a, b)
+        return d is not None and d > MAX_LINK_KM
+
+    MOVE_KM = 2.0              # two declared positions farther apart than this are a move, not a correction
+    MOVE_DAYS = 30.0
+    misplaced: dict = {}       # position_status, known after the topology
+    DOUBTFUL_KM = 30.0         # every one of its links (DOUBTFUL_LINKS at least) longer than this: misplaced
+    DOUBTFUL_LINKS = 5
+
+    def position_status(self, topo) -> dict[str, str]:
+        """{pk: "mobile" | "doubtful"}: the relays whose declared position the radio model must not
+        use. Mobile: at least two moves in MOVE_DAYS of signed adverts (one is a repeater put in
+        its final place: 27 of the 31 that moved in the export of 18 December 2026). Doubtful: no
+        close neighbour at all. One travelling repeater left 65 km from its last advert took the
+        largest transmit effect of the country (+24 dB) and carried the coverage of a province."""
+        rows = self.store.conn.execute(
+            "SELECT a.pubkey, p.fields_json FROM adverts a JOIN packets p ON p.hash = a.hash "
+            "WHERE a.first_seen >= ? AND a.first_seen <= ? AND (a.sig_ok IS NULL OR a.sig_ok = 1) "
+            "ORDER BY a.pubkey, a.first_seen, a.hash", (self.now - self.MOVE_DAYS * 86400, self.now + 300))
+        last, moves = {}, Counter()
+        for pk, text in rows:
+            n = self.nodes.get(pk)
+            if n is None or n.adv_type not in (2, 3, None):
+                continue
+            f = json.loads(text) if text else {}
+            loc = (f.get("lat"), f.get("lon"))
+            if None in loc or not LOC.valid_location(loc):
+                continue
+            if pk in last and haversine_km(*last[pk], *loc) > self.MOVE_KM:
+                moves[pk] += 1
+            last[pk] = loc
+        out = {pk: "mobile" for pk, k in moves.items() if k >= 2}
+        far = topo["far"]
+        for pk in topo["live_adj"].keys() | far.keys():
+            vs = topo["live_adj"].get(pk, set()) | far.get(pk, set())
+            ds = [d for v in vs if (d := self.dist(pk, v)) is not None]
+            if len(ds) >= self.DOUBTFUL_LINKS and min(ds) > self.DOUBTFUL_KM:
+                out.setdefault(pk, "doubtful")
+        return out
+
+    def model_loc_of(self, pk: str | None):
+        """loc_of for the radio model and what rests on it (planner, coverage, areas): None for a
+        relay that is not where it says (position_status)."""
+        return None if pk in self.misplaced else self.loc_of(pk)
+
+    def model_dist(self, a: str | None, b: str | None):
+        return None if a in self.misplaced or b in self.misplaced else self.dist(a, b)
 
     def localize(self):
         opts = {**LOC.DEFAULTS, **self.cfg.get("localization", {})}
@@ -384,13 +512,18 @@ class Analyzer:
             street = LOC.street_observations(kept, self.nodes, project)
         self.locations, used_blocks = LOC.locate(links, self.nodes, stations, radius, self.bw,
                                                   street=street, project=project)
+        for pk in self.aliases.values():     # a hidden node is not looked for
+            self.locations.pop(pk, None)
         for pk, loc in self.locations.items():
-            loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted")
+            n = self.nodes[pk]
+            declared = LOC.valid_location(n.loc)
+            loc["applied"] = bool(opts["apply"] and loc["status"] == "accepted" and declared)
             if not loc["applied"]:
+                if loc["status"] == "accepted" and not declared:
+                    loc["reason"] = "undeclared"    # its owner chose not to say where it is
                 continue
             self._location_training_blocks.update(used_blocks.get(pk, ()))
-            n = self.nodes[pk]
-            loc["reported"] = {"lat": n.lat, "lon": n.lon} if LOC.valid_location(n.loc) else None
+            loc["reported"] = {"lat": n.lat, "lon": n.lon}
             n.lat, n.lon = loc["lat"], loc["lon"]
             if self._in_region(n.name, n.loc):
                 self.region_nodes.add(pk)
@@ -551,7 +684,8 @@ class Analyzer:
         jobs = {h: self._tree_jobs(p) for h, p in self.packets.items()}
         prior, p_unk, role_w = self._resolver_learn(jobs)
         # pass A, memory-free, on packets not yet counted: confident links feed the link memory
-        memory = self.store.decayed_links(self.now, MEMORY_HALF_LIFE_S)
+        memory = self._aliased(self.store.decayed_links(self.now, MEMORY_HALF_LIFE_S),
+                               lambda a, b: (a[0] + b[0], a[1] + b[1]))
         cursor = float(self.store.get_cursor("analysis:memory") or 0.0)
         cold = not memory
         fresh = [h for h, p in self.packets.items() if cold or (p["first_seen"] or 0.0) > cursor]
@@ -567,7 +701,7 @@ class Analyzer:
                              "fresh_packets": len(fresh), "new_links": len(counts), "half_life_d": MEMORY_HALF_LIFE_S / 86400}
         # final pass: learned prior + link memory, every packet
         self.link_memory = dict(combined)
-        self.link_seen = {**self.store.link_last_seen(), **dict.fromkeys(counts, self.now)}
+        self.link_seen = {**self._aliased(self.store.link_last_seen(), max), **dict.fromkeys(counts, self.now)}
         self.resolver = Resolver(self.nodes, prior, p_unk, role_w, memory=self.link_memory)
         results = ordered_map(solve_job, self.resolver, jobs.values(), workers=self.cfg.get("workers"))
         for (h, job), r in zip(jobs.items(), results):
@@ -910,7 +1044,9 @@ class Analyzer:
     def _silence_history(self) -> dict[str, dict]:
         """Each repeater's whole stored history before this window (store.hourly 'events', one row
         per tracked hour, never pruned): its silent runs (tracked empty hours between two active
-        hours, the current silence excluded), its tracked and active hours, its last active hour."""
+        hours, the current silence excluded), its active hours, its tracked hours up to the last
+        active one, that hour, the last one holding evidence as certain as a window's
+        (``sure``) and the tracked empty hours since (``idle``)."""
         # shortcut: rescans all of hourly each run (~5 s for 400 repeaters x 1 year on SQLite),
         # keep a per-node running summary in model_state if that grows past what a run can afford
         if self._hist is None:
@@ -920,18 +1056,41 @@ class Analyzer:
                 c = self.store.conn
                 tracked = dict(c.execute("SELECT scope, COUNT(*) FROM hourly WHERE metric='events' AND hour < ? "
                                          "GROUP BY scope", (first,)).fetchall())
-                for pk, run, n, last in c.execute("""
+                for pk, run, n, last, sure, rn in c.execute("""
                         WITH r AS (SELECT scope, hour, value, ROW_NUMBER() OVER (PARTITION BY scope ORDER BY hour) AS rn
                                    FROM hourly WHERE metric='events' AND hour < ?),
-                             a AS (SELECT scope, hour, rn - LAG(rn) OVER (PARTITION BY scope ORDER BY hour) - 1 AS run
+                             a AS (SELECT scope, hour, value, rn,
+                                          rn - LAG(rn) OVER (PARTITION BY scope ORDER BY hour) - 1 AS run
                                    FROM r WHERE value > 0)
-                        SELECT scope, run, COUNT(*), MAX(hour) FROM a GROUP BY scope, run""", (first,)).fetchall():
-                    h = self._hist.setdefault(pk, {"runs": {}, "active": 0, "last": 0, "hours": tracked.get(pk, 0)})
+                        SELECT scope, run, COUNT(*), MAX(hour), MAX(CASE WHEN value >= ? THEN hour END), MAX(rn)
+                        FROM a GROUP BY scope, run""", (first, CONF_CERTAIN)).fetchall():
+                    h = self._hist.setdefault(pk, {"runs": {}, "active": 0, "last": 0, "sure": None, "hours": 0})
                     h["active"] += n
                     h["last"] = max(h["last"], last)
+                    h["hours"] = max(h["hours"], rn)
+                    if sure is not None:
+                        h["sure"] = max(h["sure"] or 0, sure)
                     if run:
                         h["runs"][run] = n
+                for pk, h in self._hist.items():
+                    h["idle"] = tracked.get(pk, h["hours"]) - h["hours"]
         return self._hist
+
+    def _history_with(self, pk, hours: set[int]) -> dict | None:
+        """The stored history followed by this window's active ``hours``: the silence that ended on
+        the first of them counts as one the repeater survived. Without it a repeater heard every
+        other day looked busier than it is, and its P(alive) rose when the packet left the window."""
+        h = self._silence_history().get(pk)
+        if not hours:
+            return h
+        first, hrs = int(self.t0 // 3600), sorted(hours)
+        gaps = [b - a - 1 for a, b in zip(hrs, hrs[1:])]
+        if h:
+            gaps.append(h["idle"] + hrs[0] - first)
+        runs = Counter(h["runs"] if h else ())
+        runs.update(g for g in gaps if g > 0)
+        return {"runs": runs, "active": len(hrs) + (h["active"] if h else 0), "last": hrs[-1],
+                "hours": (h["hours"] + h["idle"] + hrs[-1] - first + 1) if h else hrs[-1] - hrs[0] + 1}
 
     @staticmethod
     def _p_quiet_hist(h, x_h: float) -> float:
@@ -942,82 +1101,132 @@ class Analyzer:
         tail = max(m, *runs) if runs else m
         return (sum(c * max(L - x_h, 0.0) for L, c in runs.items()) + m * math.exp(-x_h / tail)) / (h["hours"] + m)
 
+    def _last_heard(self) -> dict[str, list]:
+        """{repeater: [last sign of life, "relay" or "advert", P(alive), last relay]} as the previous
+        run left it (persist): the exact time of a sign of life that has left the window."""
+        if self._heard is None:
+            state = (self.store.get_state("last_heard") if self.store is not None else None) or {}
+            # P(alive) of another rule says nothing about this one
+            same = state.get("rules") == HI.RULES
+            self._heard = {pk: [ts, basis, p if same else None, relay]
+                           for pk, (ts, basis, p, relay) in state.get("nodes", {}).items() if ts <= self.data_now}
+        return self._heard
+
     def liveness(self, exclude_observer: str | None = None, nodes=None) -> dict[str, dict]:
         """P(alive) from the silence since the last evidence, measured in *observer exposure*
         rather than wall-clock time: a silence only counts against a node if the observers that
         normally capture its traffic kept capturing packets meanwhile. An observer outage (or the
-        collector lagging) therefore never looks like a repeater outage."""
+        collector lagging) therefore never looks like a repeater outage.
+
+        ``detect_h`` is the silence, in hours, after which P(alive) falls below one half: how fast
+        an outage of this repeater shows at all (None: not within RETIRE_S)."""
         out = {}
+        main = nodes is None and exclude_observer is None
         nodes = self.region_relays if nodes is None else nodes
+        heard = self._last_heard()
+        horizon = self.data_now - SETTLE_S
         for pk in nodes:
-            evs = list(self.relay_events.get(pk, {}).values()) + [[t, 1.0, o] for (t, o) in self.own_tx.get(pk, ())]
-            times, n = [], 0.0
+            relayed = list(self.relay_events.get(pk, {}).values())
+            times, active, last_relay, n = [], set(), None, 0.0
             share: dict[str, float] = defaultdict(float)
             excluded = {exclude_observer} if exclude_observer else set()
-            for (ts, cf, obss) in evs:
+            for k, (ts, cf, obss) in enumerate(relayed + [[t, 1.0, o] for (t, o) in self.own_tx.get(pk, ())]):
                 if excluded and obss == excluded:
                     continue
                 if cf >= CONF_CERTAIN:
                     times.append(ts)
+                    if k < len(relayed):
+                        last_relay = max(last_relay or 0.0, ts)
+                active.add(int(ts // 3600))
                 n += cf
                 kept = [o for o in obss if o != exclude_observer]
                 for o in kept:
                     share[o] += cf / len(kept)
             meta = self.node_meta.get(pk, {})
             last_adv = meta.get("last_advert")
+            before = heard.get(pk)
             last = max(times) if times else None
             tot = sum(share.values())
+            since = None if last is None else "relay" if last == last_relay else "advert"
+            window = hist = detect = None
+            gaps = []
+
+            def p_after(silence, x):
+                """P(alive) after a silence of (seconds, observer exposure), from what is known of the repeater."""
+                p_quiet = max(window(x) if window else 0.0,
+                              self._p_quiet_hist(hist, max(silence - SETTLE_S, 0.0) / 3600.0) if hist else 0.0)
+                q = self._p_failed(silence)
+                alive = (1 - q) * p_quiet
+                return alive / (alive + q) if q else 1.0
             if last is not None and tot > 0:
                 w = {o: v / tot for o, v in share.items()}
                 expo = lambda a, b=None: sum(wi * self._obs_count(o, a, b) for o, wi in w.items())
-                horizon = self.data_now - SETTLE_S
                 x = expo(last, horizon) if last < horizon else 0.0   # exposure since the last evidence
                 ts_sorted = sorted(set(times))
                 gaps = self._exposure_gaps(ts_sorted, w, expo)
                 gaps = [g for g in gaps if g > 0]
+                mean_g = sum(gaps) / len(gaps) if gaps else 0.0
+                total = expo(self.t0)
+                rate = n / total if total > 0 else 0.0
+                # silences this repeater already had on any stored day, not only in this window
+                stored = self._silence_history().get(pk) or {"active": 0}
+                hist = self._history_with(pk, active)
+                if (stored if len(gaps) >= 4 else hist)["active"] < HIST_MIN_ACTIVE:
+                    hist = None             # the window's own packets time a silence better than a few hours do
                 if len(gaps) >= 4:
+                    max_g, sum_g = max(gaps), sum(gaps)
+                    expected = x / mean_g if mean_g > 0 else None
                     # length-biased residual life of the node's own (bursty) inter-evidence process:
                     # P(silence already >= x | alive) = sum(max(g - x, 0)) / sum(g), with a smooth tail
-                    mean_g, max_g = sum(gaps) / len(gaps), max(gaps)
-                    p_quiet = (sum(max(g - x, 0.0) for g in gaps) + mean_g * math.exp(-x / max(max_g, mean_g))) / (sum(gaps) + mean_g)
-                    expected = x / mean_g if mean_g > 0 else None
+                    window = lambda x: (sum(max(g - x, 0.0) for g in gaps) + mean_g * math.exp(-x / max(max_g, mean_g))) / (sum_g + mean_g)
                 else:
-                    X = expo(self.t0)
-                    rate = n / X if X > 0 else 0.0
                     expected = rate * x
                     n_eff = max(1.0, min(n, 10.0))
-                    p_quiet = (1.0 + expected / n_eff) ** (-n_eff)
-                hist = self._silence_history().get(pk)
-                if hist and hist["active"] >= HIST_MIN_ACTIVE:
-                    # silences this repeater already had on any stored day, not only in this window
-                    p_quiet = max(p_quiet, self._p_quiet_hist(hist, max(self.data_now - SETTLE_S - last, 0.0) / 3600.0))
-                q = self._p_failed(self.data_now - last)
-                alive = (1 - q) * p_quiet
-                p = alive / (alive + q) if q else 1.0
-                if self.data_now - last < MIN_SILENCE_S:
-                    p = max(p, 0.9)
-                basis = "packets"
+                    window = lambda x: (1.0 + rate * x / n_eff) ** (-n_eff)
+                p, basis = p_after(self.data_now - last, x), "packets"
+                per_s = total / (horizon - self.t0)
             elif last is not None:
                 expected, p, basis = None, 0.8, "packets"
             else:
                 expected = None
                 adv_age = (self.data_now - last_adv) / 3600.0 if last_adv else None
                 hist = self._silence_history().get(pk)
-                hist_last = (hist["last"] + 1) * 3600.0 if hist else None
-                if hist and hist["active"] >= HIST_MIN_ACTIVE and self.data_now - hist_last <= RETIRE_S:
+                # the exact time while the window still held it, else the end of its stored hour
+                if before:
+                    last, since, _p, last_relay = before
+                elif hist:
+                    last, since = ((hist["sure"] or hist["last"]) + 1) * 3600.0, "hour"
+                if last is not None and last_adv and last < last_adv <= self.data_now:
+                    last, since = last_adv, "advert"
+                if hist and hist["active"] >= HIST_MIN_ACTIVE and self.data_now - last <= RETIRE_S:
                     # silent for the whole window: judge the silence against the stored history
                     # instead of dropping the repeater to idle/retired after one day
-                    last = max(hist_last, last_adv or 0.0)
-                    silence = max(self.data_now - SETTLE_S - last, 0.0)
-                    q = self._p_failed(silence)
-                    alive = (1 - q) * self._p_quiet_hist(hist, silence / 3600.0)
-                    p, basis = (alive / (alive + q) if q else 1.0), "packets"
+                    p, basis, per_s = p_after(self.data_now - last, 0.0), "packets", 0.0
+                elif (before and before[2] is not None and before[2] < 0.5 and abs(before[0] - last) < 1.0
+                      and self.data_now - last <= 72 * 3600):
+                    # too little history to judge by, but already found down in this same silence:
+                    # its last packet leaving the window is no sign of life
+                    p, basis, hist = before[2], "packets", None
                 elif adv_age is not None and adv_age <= 50:
                     p, basis = 0.6, "advert-only"
                 elif adv_age is not None and adv_age <= 72:
                     p, basis = 0.3, "advert-only"
                 else:
                     p, basis = 0.05, "none"
+            if window or (hist and basis == "packets"):      # an estimate, not a default
+                if before and before[2] is not None and abs(before[0] - last) < 1.0:
+                    p = min(p, before[2])       # one silence: P(alive) never rises without a packet
+                if self.data_now - last < MIN_SILENCE_S:
+                    p = max(p, 0.9)
+                if main:
+                    if hist and len(gaps) < 4:
+                        window = None      # what is left of a busy day once it slid out of the window
+                    lo, hi = MIN_SILENCE_S, RETIRE_S
+                    if p_after(hi, hi * per_s) < 0.5:
+                        for _ in range(12):
+                            mid = math.sqrt(lo * hi)
+                            lo, hi = (mid, hi) if p_after(mid, mid * per_s) >= 0.5 else (lo, mid)
+                        detect = hi / 3600.0
             if p >= 0.9:
                 status = "up"
             elif p >= 0.5:
@@ -1030,12 +1239,18 @@ class Analyzer:
                 status = "idle"
             elif basis == "none":
                 status = "retired"
-            gap = max(0.0, (self.data_now - last) / 3600.0) if last is not None else None
+            gap = max(0.0, (self.data_now - last) / 3600.0) if last is not None and basis == "packets" else None
             out[pk] = {
                 "p_alive": p, "status": status, "basis": basis, "last": last, "gap_h": gap,
                 "rate_h": n / self.W, "events": n, "observers": len(share),
-                "expected_missing": expected,
+                "expected_missing": expected, "since_basis": since, "last_relay": last_relay, "detect_h": detect,
             }
+        if main:
+            self.persist_out["last_heard"] = {"rules": HI.RULES, "nodes": {
+                # only an estimate is worth keeping: an advert-only default says nothing of a silence
+                pk: [round(lv["last"], 1), lv["since_basis"],
+                     round(lv["p_alive"], 4) if lv["basis"] == "packets" else None, lv["last_relay"]]
+                for pk, lv in out.items() if lv["last"] is not None}}
         return out
 
     # -------------------------------------------------------------- topology
@@ -1058,10 +1273,12 @@ class Analyzer:
                 if x in self.region_nodes or (loc and haversine_km(center[0], center[1], loc[0], loc[1]) <= R * 2.5):
                     wide.add(x)
         adj: dict[str, set[str]] = defaultdict(set)
+        far: dict[str, set[str]] = defaultdict(set)      # position_status only
         for (u, v), e in self.edges.items():
             if e["w"] >= EDGE_MIN_W and u in wide and v in wide:
-                adj[u].add(v)
-                adj[v].add(u)
+                side = far if self.too_far(u, v) else adj
+                side[u].add(v)
+                side[v].add(u)
         adj = dict(adj)
         bc = G.betweenness(adj) if adj else {}
         core = G.core_number(adj) if adj else {}
@@ -1071,6 +1288,7 @@ class Analyzer:
         transit = alive | {pk for pk, lv in outside.items()
                            if self.nodes[pk].adv_type in (2, 3, None) and lv["p_alive"] >= 0.5}
         live_adj = {u: vs & transit for u, vs in adj.items() if u in transit}
+        far = {u: near for u, vs in far.items() if u in transit and (near := vs & transit)}
         blocks = []
         aps, bridges = G.articulation_points(live_adj, blocks=blocks)
         region_alive = alive & self.region_relays
@@ -1081,7 +1299,7 @@ class Analyzer:
         # even when none of their links cleared the topology's two-packet threshold.
         peers = {pk for pk in region_alive if live_adj.get(pk) or
                  any(cf >= CONF_CERTAIN for _, cf, _ in self.relay_events.get(pk, {}).values())}
-        # Paths, unlike the map and the cut vertices, also take the links of the past week. A link
+        # Paths, unlike the map, also take the links of the past week. A link
         # joins two fixed sites: 81 % of a day's links are seen again the next day and as many two
         # days later, and two thirds of the missing ones show below the threshold. A day's window
         # only holds the links whose traffic passed an observer that day.
@@ -1089,17 +1307,28 @@ class Analyzer:
         recalled = 0
         for (u, v), w in self.link_memory.items():
             if (w >= EDGE_MIN_W and self.now - self.link_seen.get((u, v), 0.0) <= PATH_MEMORY_S
-                    and u in transit and v in transit and v not in path_adj.get(u, ())):
+                    and u in transit and v in transit and v not in path_adj.get(u, ())
+                    and not self.too_far(u, v)):
                 path_adj.setdefault(u, set()).add(v)
                 path_adj.setdefault(v, set()).add(u)
                 recalled += 1
+        # A single point of failure has no way around it in either graph: today's alone blames a
+        # repeater whose neighbours reached the mesh another way yesterday.
+        week_adj = {u: set(vs) for u, vs in path_adj.items()}
+        if recalled:
+            week_aps, week_bridges = G.articulation_points(week_adj)
+            week_comps = G.components(week_adj)
+            main = min(week_comps, key=lambda c: (-len(c), -len(c & region_alive), min(c)), default=set())
+            around = G.isolation_impact(week_adj, week_aps, focus=region_alive, main=main)
+            aps, bridges = aps & week_aps, bridges & week_bridges
+            impact = {a: both for a, cut in impact.items() if (both := [x for x in cut if x in set(around.get(a, ()))])}
         # A forwarder received what it relayed: it has a link. One seen too rarely for the
         # two-packet threshold is under-observed, not cut off: it joins the path count as a
         # leaf on its heaviest raw link, so the pillar does not follow where the observers are.
         loose, hang = {pk for pk in peers if not path_adj.get(pk)}, {}
         for (u, v), e in self.edges.items():
             for a, b in ((u, v), (v, u)):
-                if a in loose and b in transit and e["w"] > hang.get(a, (0.0, None))[0]:
+                if a in loose and b in transit and not self.too_far(a, b) and e["w"] > hang.get(a, (0.0, None))[0]:
                     hang[a] = (e["w"], b)
         for a, (_, b) in hang.items():
             path_adj.setdefault(a, set()).add(b)
@@ -1111,18 +1340,20 @@ class Analyzer:
             path_comps = G.components(path_adj)
         paths = G.peer_connectivity(path_comps, path_blocks, peers)
         in_main = len(region_alive & main)
-        deg2 = sum(len(live_adj.get(pk, ())) >= 2 for pk in region_alive)
+        deg2 = sum(len(week_adj.get(pk, ())) >= 2 for pk in region_alive)
         exposed = set()
         for a, cut in impact.items():
             exposed |= set(cut) & region_alive
         return {
-            "adj": adj, "betweenness": bc, "core": core, "aps": aps, "bridges": bridges,
+            "adj": adj, "far": far, "betweenness": bc, "core": core, "aps": aps, "bridges": bridges,
             "impact": impact, "main_share": in_main / len(region_alive) if region_alive else 0.0,
             "deg2_share": deg2 / len(region_alive) if region_alive else 0.0,
             "exposed_share": len(exposed) / len(region_alive) if region_alive else 0.0,
             "exposed": exposed, "n_region_alive": len(region_alive), "wide": wide,
             "outside": outside, "peer_paths": paths, "n_peers": len(peers), "n_hung": len(hang), "n_recalled": recalled,
-            "live_adj": live_adj, "alive": alive, "region_alive": region_alive, "main": main,
+            # today's links; with those of the past week; with the under-observed relays hung on them
+            "live_adj": live_adj, "week_adj": week_adj, "path_adj": path_adj,
+            "alive": alive, "region_alive": region_alive, "main": main,
         }
 
     # ---------------------------------------------------------------- signal
@@ -1198,11 +1429,12 @@ class Analyzer:
         if self._rf_past is None:
             keep, past, curve = 0.0, None, [fresh(e) for e in self.RF_EFFECTS]
             state = self.store.get_state("rf_environment")
-            if isinstance(state, dict) and isinstance(state.get("t"), (int, float)) and state["t"] <= self.now \
+            if isinstance(state, dict) and state.get("version") == RM.FIT_VERSION \
+                    and isinstance(state.get("t"), (int, float)) and state["t"] <= self.now \
                     and len(state.get("curve") or ()) == len(curve):
                 keep, past = 0.5 ** ((self.now - state["t"]) / self.RF_ENVIRONMENT_S), state["curve"]
                 curve = [keep * a + (1.0 - keep) * b for a, b in zip(past, curve)]
-            self.persist_out["rf_environment"] = {"t": self.now, "curve": curve}
+            self.persist_out["rf_environment"] = {"version": RM.FIT_VERSION, "t": self.now, "curve": curve}
             self._rf_past = keep, past
         return self._rf_past
 
@@ -1215,6 +1447,7 @@ class Analyzer:
     # ----------------------------------------------------------- radio model
     DUP_SHARE = 0.05      # observers with more duplicate receptions than this log every copy they hear
     RADIO_ANCHOR_S = 86400  # a cold radio fit re-anchors the warm starts at least once a day
+    EXPONENT_DAYS = 14    # daily cold fits whose path-loss exponents give the published range
     SCATTER_MAX = 2500    # links drawn in the radio-model scatter
 
     def radio_model(self):
@@ -1228,16 +1461,26 @@ class Analyzer:
         # between blockage and a steep slope (blockage logit -2.48 to -2.79 over 60 runs on
         # unchanged data, every run "converged"), so the parameters depended on the run history.
         anchor = self.store.get_state("radio_anchor")
-        init = None
-        if isinstance(anchor, dict) and isinstance(anchor.get("t"), (int, float)) \
-                and 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
-            init = anchor.get("state")
-        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 4.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
+        init, exponents = None, []
+        if isinstance(anchor, dict) and anchor.get("version") == RM.FIT_VERSION and isinstance(anchor.get("t"), (int, float)):
+            exponents = anchor.get("exponents") or []
+            if 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
+                init = anchor.get("state")
+        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 8.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
                        init=init, keep_state=True, bw_khz=self.bw, workers=self.cfg.get("workers"))
         if model.get("compute"):
             self.compute["radio"] = model["compute"]
-        if not model.get("warm_start") and model.get("ok"):
-            self.persist_out["radio_anchor"] = {"t": self.now, "state": RM.export_state(model)}
+        if model.get("ok") and not model["converged"]:
+            print(f"[radio] fit stopped after {model['iterations']} evaluations without converging "
+                  f"(last change {model['last_change']:.1f} times the tolerance)", file=sys.stderr)
+        elif model.get("ok") and not model["warm_start"]:
+            # an unfinished fit would seed every warm start of the day
+            exponents = [*exponents, [self.now, round(model["path_loss_exponent"], 3)]][-self.EXPONENT_DAYS:]
+            self.persist_out["radio_anchor"] = {"version": RM.FIT_VERSION, "t": self.now, "state": RM.export_state(model),
+                                                "exponents": exponents}
+        if len(exponents) >= self.EXPONENT_DAYS // 2:
+            # how far the daily fits disagree: exponent_ci holds the rest of the model fixed and covers little of it
+            model["exponent_range"] = [min(e for _, e in exponents), max(e for _, e in exponents)]
         self.radio = {"model": model, **R}
 
     def receiver_calibration(self):
@@ -1287,7 +1530,7 @@ class Analyzer:
                     pairs[o] += 1
                     multi[o] += k > 1
         dup = {o: multi[o] / n for o, n in pairs.items() if n}
-        counting = {o for o, sh in dup.items() if sh >= self.DUP_SHARE and pairs[o] >= 300 and self.loc_of(o)}
+        counting = {o for o, sh in dup.items() if sh >= self.DUP_SHARE and pairs[o] >= 300 and self.model_loc_of(o)}
         RL = RM.RadioLinks()
         RL.censor_rx = set(counting)
         relay = bool(rc.get("relay_links", True))
@@ -1297,10 +1540,10 @@ class Analyzer:
             v = cache.get(tx)
             if v is None:
                 v = cache[tx] = {}
-                if self.loc_of(tx):
+                if self.model_loc_of(tx):
                     for o in counting:
                         if o != tx:
-                            d = self.dist(tx, o)
+                            d = self.model_dist(tx, o)
                             if d is not None and d <= pair_km:
                                 v[o] = d
             return v
@@ -1327,11 +1570,11 @@ class Analyzer:
             if relay:
                 # hops with a single candidate only: the resolver ranks the others by distance,
                 # and links chosen that way would teach the radio model its own prior
-                sure = {key: r[0] if r[0] and r[2] == 1 and self.loc_of(r[0]) else None for key, r in tree.items()}
-                decoded, missed = RM.tree_attempts(sure, seen, origin if origin and self.loc_of(origin) else None)
+                sure = {key: r[0] if r[0] and r[2] == 1 and self.model_loc_of(r[0]) else None for key, r in tree.items()}
+                decoded, missed = RM.tree_attempts(sure, seen, origin if origin and self.model_loc_of(origin) else None)
                 for ok, pairs_ in ((True, decoded), (False, missed)):
                     for a, b in pairs_:
-                        RL.relay(a, b, ok, self.dist(a, b))
+                        RL.relay(a, b, ok, self.model_dist(a, b))
             if not wit:
                 continue
             interval = int(p["obs"][0][1] // 600)
@@ -1351,7 +1594,7 @@ class Analyzer:
                     heard.add(o)
                     if RM.valid_snr(snr):
                         v, cens = RM.true_snr(snr, rssi, cal.get(o), sat)
-                        RL.add(pk, o, v, cens, "obs", self.dist(pk, o))
+                        RL.add(pk, o, v, cens, "obs", self.model_dist(pk, o))
                 eligible = active.get(interval)
                 candidates = cands(pk)
                 if eligible and candidates:
@@ -1368,7 +1611,7 @@ class Analyzer:
         for tx, rx, snr, kind in self.rep_samples:
             if RM.valid_snr(snr):
                 v, cens = RM.true_snr(snr, None, None, sat)
-                RL.add(tx, rx, v, cens, kind, self.dist(tx, rx))
+                RL.add(tx, rx, v, cens, kind, self.model_dist(tx, rx))
         links = RL.links(pair_km)
         self._link_terrain(links)
         return {"links": links, "cal": cal, "c": c, "thermal": thermal, "nf": nf, "sat": sat,
@@ -1383,13 +1626,13 @@ class Analyzer:
             E = Engine(B, self.terrain_links)
             for rx_height in (OBSERVER_HEIGHT_M, REPEATER_HEIGHT_M):
                 todo = [L for L in links if LR.link_rx_height(L["kinds"]) == rx_height]
-                ok = [L for L in todo if L.get("d") is not None and self.loc_of(L["tx"]) and self.loc_of(L["rx"])]
+                ok = [L for L in todo if L.get("d") is not None and self.model_loc_of(L["tx"]) and self.model_loc_of(L["rx"])]
                 for L in todo:
                     L["terrain_loss_db"] = None
                 if not ok:
                     continue
-                a = [self.loc_of(L["tx"]) for L in ok]
-                b = [self.loc_of(L["rx"]) for L in ok]
+                a = [self.model_loc_of(L["tx"]) for L in ok]
+                b = [self.model_loc_of(L["rx"]) for L in ok]
                 xp = B.xp
                 got = B.asnumpy(E.terrain_loss(xp.asarray([p[0] for p in a]), xp.asarray([p[1] for p in a]),
                                                xp.asarray([p[0] for p in b]), xp.asarray([p[1] for p in b]),
@@ -1400,7 +1643,7 @@ class Analyzer:
             return
         for link in links:
             rx_height = LR.link_rx_height(link["kinds"])
-            link["terrain_loss_db"] = self.terrain_links.loss(self.loc_of(link["tx"]), self.loc_of(link["rx"]), link["d"],
+            link["terrain_loss_db"] = self.terrain_links.loss(self.model_loc_of(link["tx"]), self.model_loc_of(link["rx"]), link["d"],
                                                         hb=rx_height)
 
     def link_history(self):
@@ -1451,7 +1694,8 @@ class Analyzer:
         else:
             trigger = "growth" if grown else ("drift" if drifted else "schedule")
         since = self.now - float(o["history_days"]) * 86400.0 if o.get("history_days") else None
-        rows = list(self.store.link_days(since=since))
+        gone = {*self.hidden, *self.aliases.values()}
+        rows = [r for r in self.store.link_days(since=since) if r["tx"] not in gone and r["rx"] not in gone]
         day = self.persist_out.get("link_day")
         if day:
             rows += [(day[0], *r) for r in day[1]]
@@ -1461,7 +1705,7 @@ class Analyzer:
         links = LR.merge_days(rows)
         for L in links:
             # Use the same geometry for the historical baseline and for the terrain features.
-            L["d"] = self.dist(L["tx"], L["rx"])
+            L["d"] = self.model_dist(L["tx"], L["rx"])
         self._link_terrain(links)
         try:
             base = LR.history_baseline(model, links, nu=o.get("shadow_nu"), bw_khz=self.bw)
@@ -1469,7 +1713,7 @@ class Analyzer:
             for L in links:
                 for pk in (L["tx"], L["rx"]):
                     if pk not in locs:
-                        locs[pk] = self.loc_of(pk)
+                        locs[pk] = self.model_loc_of(pk)
             # only the settings the config names: learn.fit lays them over its own defaults, which
             # on the array path are learnfast.XGB_DEFAULTS (more and deeper trees); passing ``o``
             # pinned the pure Python settings (150 rounds) on the GPU too
@@ -1498,6 +1742,7 @@ class Analyzer:
                           "days_per_link": round(statistics.fmean(L["days"] for L in links), 2) if links else 0.0,
                           "nodes_from_history": base["new_nodes"], "implausible": base.get("implausible", 0)}
         out["trained"] = self.now
+        out["pings_until"] = self._wardrive_until()     # it may have trained on every ping before
         out["street_anchor"] = LR.street_anchor(model, device)
         out["drift"] = None
         out["retrain"] = {"trigger": trigger, "drift": drift}
@@ -1535,27 +1780,34 @@ class Analyzer:
         cards = (cards + [self.model_card(out)])[-self.REGISTRY_CARDS:]
         self.persist_out["model_registry"] = {"version": 1, "cards": cards}
 
+    WARDRIVE_DELAY_S = 6 * 3600.0
+
+    def _wardrive_until(self) -> float:
+        return (self.now - self.WARDRIVE_DELAY_S) // 86400 * 86400
+
     def _wardrive_samples(self, days: float | None = None):
         """Read a single snapshot of the uploads for localization, learning and evaluation: the
-        last ``days`` of it (``wardrive.days`` by default; the street links read ``street_days``)."""
+        last ``days`` of it (``wardrive.days`` by default; the street links read ``street_days``).
+
+        Whole UTC days only, each from 06:00 the next day: the report is rebuilt every few minutes,
+        and two reports would otherwise show the square someone is standing in."""
         path = self.cfg.get("wardrive_db")
         if not path:
             return None
         o = {**WD.DEFAULTS, **self.cfg.get("wardrive", {})}
+        until = self._wardrive_until()
         if self._wardrive_data is None:
             longest = max(float(o["days"]), float(o.get("street_days") or 0.0))
             try:
-                # Ingest tolerates advanced clocks. Defer those probes until their
-                # timestamps arrive so a fit cannot score its own future-dated inputs.
                 self._wardrive_data = WD.load(path, self.region_center, self.region_radius + float(o["margin_km"]),
-                                              self.now - longest * 86400, self.now)
+                                              until - longest * 86400, until)
             except (OSError, *database.errors()):
                 return None
             self._wardrive_views = {}
         days = float(o["days"] if days is None else days)
         view = self._wardrive_views.get(days)
         if view is None:
-            since = self.now - days * 86400
+            since = until - days * 86400
             view = self._wardrive_views[days] = [s for s in self._wardrive_data if s["ts"] >= since]
         return view
 
@@ -1572,7 +1824,7 @@ class Analyzer:
         pks = {h["pubkey"] for s in samples for h in s["hears"] if h.get("pubkey")}
         if o.get("street_tx", True) and any(s["type"] == "TX" for s in samples):
             pks |= self._echo_candidates(float(o["disc_max_km"]))
-        locs = {pk: loc for pk in pks if (loc := self.loc_of(pk))}
+        locs = {pk: loc for pk in pks if (loc := self.model_loc_of(pk))}
         if not locs:
             return [], {}
         band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
@@ -1629,7 +1881,7 @@ class Analyzer:
         out = set()
         for pk in live:
             n = self.nodes.get(pk)
-            loc = self.loc_of(pk)
+            loc = self.model_loc_of(pk)
             if (n is None or n.adv_type in (2, None)) and loc and \
                     haversine_km(self.region_center[0], self.region_center[1], *loc) <= self.region_radius + reach_km:
                 out.add(pk)
@@ -1663,13 +1915,18 @@ class Analyzer:
         model = self.radio["model"]
         nodes = {}
         for pk in set(topo["live_adj"]) | topo["region_alive"]:
-            loc = self.loc_of(pk)
+            loc = self.model_loc_of(pk)
             if not loc:
                 continue
             n = self.nodes.get(pk)
             nodes[pk] = {"lat": loc[0], "lon": loc[1], "name": (n.name if n else None) or self.observers.get(pk, {}).get("name") or pk[:8],
                          "region": pk in self.region_relays, "tx": model["tx"].get(pk, 0.0), "rx": model["rx"].get(pk, 0.0)}
         return nodes
+
+    def _site_sigma(self) -> float:
+        """Spread (dB) of a site nobody measured, for the planner and the coverage map: a setting of its
+        own, so that the fit's prior on the nodes it did measure can change without it."""
+        return float(self.cfg.get("planner", {}).get("site_sigma_db", 4.0))
 
     def _street_cfg(self) -> dict:
         """The planner's settings, with the street handheld's offset learned from wardriving when applied."""
@@ -1720,7 +1977,7 @@ class Analyzer:
         hour = lambda r: int(r[0] // 3600)
         rows = sorted([r for r in rows if hour(r) != hour(row)] + [row], key=lambda r: r[0])
         rows = [r for r in rows if r[0] >= self.now - 365 * 86400]
-        self.persist_out["wardrive_history"] = {"columns": self.HISTORY_COLUMNS, "rows": rows}
+        self.persist_out["wardrive_history"] = {"columns": self.HISTORY_COLUMNS, "rows": rows, "served": wd.get("served")}
         recent = [r for r in rows if r[0] >= self.now - 7 * 86400]
         daily = {}
         for r in rows:
@@ -1751,12 +2008,12 @@ class Analyzer:
         ref = self.clutter.reference(self.region_center, self.region_radius,
                                      {k: v[1] for k, v in table.items() if k in COV.CLUTTER_DEVICES}) if self.clutter else None
         pts = {pk: [n["lat"], n["lon"], n["tx"], n["rx"]] for pk, n in nodes.items()}
-        reach = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+        reach = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref)
         learned = COV.learned_section(self.learned, main)
         reach_learned = None
         if learned is not None:
-            reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain,
+            reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain,
                                       table=table, clutter=self.clutter, clutter_ref=ref, learned=learned)
             reach_learned.centre_learned(self.region_radius)
         reach_folds = self._fold_reaches(learned, model, pts, main, table, ref) if reach_learned is not None else None
@@ -1768,8 +2025,10 @@ class Analyzer:
                           nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
                           base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
                           radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg(),
-                          exclude=exclude, trained=(self.learned or {}).get("trained") if learned is not None else None,
-                          prospective=self.store.get_state("wardrive_prospective"))
+                          exclude=exclude,
+                          trained=((self.learned or {}).get("pings_until") or self.learned.get("trained")) if learned is not None else None,
+                          prospective=self.store.get_state("wardrive_prospective"),
+                          served=(self.store.get_state("wardrive_history") or {}).get("served"))
         state = out.pop("_prospective_state", None)
         if state is not None:
             self.persist_out["wardrive_prospective"] = state
@@ -1786,7 +2045,7 @@ class Analyzer:
         for f, v in sf["folds"].items():
             lf = {**learned, "trees": {**trees, "trees": trees["trees"][:n1] + v["trees"]}, "max_up": v["max_up"],
                   "street_effects": v.get("street_effects") or {}}
-            r = COV.Reach(model, pts, main, self.region_center, sigma_db=model["sigma_tx"], terrain=self.terrain, table=table,
+            r = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref, learned=lf)
             r.centre_learned(self.region_radius)
             out[int(f)] = r
@@ -1801,11 +2060,21 @@ class Analyzer:
         obs_count = {pk: live[pk]["observers"] for pk in topo["region_alive"] if pk in live}
         pop_file = self.cfg.get("population_file", POP.DEFAULT)
         population = POP.cached(str(pop_file)) if pop_file else None
-        args = dict(model={k: model[k] for k in (*PL.MODEL_FIELDS, "ok", "sigma_tx")},
+        # the handheld of "Can I connect here?", for the residents a site gains (planner._StreetResidents)
+        table = COV.devices({**self._street_cfg(), **self.cfg.get("coverage", {})})
+        ref = self.clutter.reference(self.region_center, self.region_radius, {"street": table["street"][1]}) if self.clutter else None
+        field = (self.wardrive or {}).get("field") or {}
+        street = {"device": list(table["street"]), "clutter": self.clutter.data if self.clutter else None, "clutter_ref": ref,
+                  "field": field if field.get("applied") else None}
+        args = dict(model={**{k: model.get(k) for k in (*PL.MODEL_FIELDS, "ok")}, "sigma_tx": self._site_sigma()},
                     nodes=nodes, adj=topo["live_adj"], region_alive=topo["region_alive"], center=self.region_center,
                     radius_km=self.region_radius, cfg=self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx,
-                    terrain=self.terrain, population=population, evidence=self._evidence_links(topo),
-                    workers=self.cfg.get("workers"))
+                    terrain=self.terrain, population=population,
+                    # the links of the past week too: no site to back up a repeater the week already does
+                    evidence=sorted({*self._evidence_links(topo),
+                                     *((u, v) for u, vs in topo["week_adj"].items() for v in vs
+                                       if u < v and v not in topo["live_adj"].get(u, ()))}),
+                    workers=self.cfg.get("workers"), street=street)
         if provider:      # "worker", "modal" or "worker,modal" (MESHINSIGHT_PLANNER_REMOTE)
             from . import remote
             result = remote.plan(args, provider)
@@ -1828,38 +2097,39 @@ class Analyzer:
                 continue
             if any(x in self.region_relays and x not in alive for x in (u, v)) or v in live.get(u, ()):
                 continue
-            d = self.dist(u, v)
+            d = self.model_dist(u, v)
             if d is None:
                 continue
             loss = self._terrain_loss(u, v, d)
-            p = min(RM.p_link(m, d, m["tx"].get(u, 0.0), m["rx"].get(v, 0.0), terrain_loss_db=loss),
-                    RM.p_link(m, d, m["tx"].get(v, 0.0), m["rx"].get(u, 0.0), terrain_loss_db=loss))
+            p = min(RM.p_link(m, d, m["tx"].get(u, 0.0), m["rx"].get(v, 0.0), terrain_loss_db=loss, relay=True),
+                    RM.p_link(m, d, m["tx"].get(v, 0.0), m["rx"].get(u, 0.0), terrain_loss_db=loss, relay=True))
             if p >= EVIDENCE_MIN_P:
                 out.append((u, v))
         return sorted(out)
 
     def coverage_section(self, topo):
         """"Can I connect here?": P(reach the main mesh) on a grid over the region (coverage.py)."""
-        model = self.radio["model"]
         if not self.plan.get("ok"):
             return {"ok": False, "reason": self.plan.get("reason", "radio model unavailable")}
         main = PL.main_mesh(topo["live_adj"], topo["region_alive"])
         names = {pk: n.name for pk, n in self.nodes.items() if n.name}
         # handhelds get the learned layer and the field's correction only once the pings back them
         wd = self.wardrive or {}
-        cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=model["sigma_tx"],
+        pop_file = self.cfg.get("population_file", POP.DEFAULT)
+        pop = POP.cached(str(pop_file)) if pop_file else None
+        cov = COV.build(self.plan, main, self.region_center, self.region_radius, sigma_db=self._site_sigma(),
                          cfg={**{k: v for k, v in self._street_cfg().items() if k == "companion_offset_db"},
                               **self.cfg.get("coverage", {})}, workers=self.cfg.get("workers"), names=names, clutter=self.clutter,
                          learned=self.learned if wd.get("learned", {}).get("applied") else None,
                          field=wd["field"] if wd.get("field", {}).get("applied") else None,
                          terrain_map=self.terrain_links if self.compute.get("terrain_step_m") else None,
-                         experiment=self.cfg.get("coverage_experiment"), distribute=community_map())
+                         experiment=self.cfg.get("coverage_experiment"), distribute=community_map(),
+                         population=pop)
+        self.residents_p = cov.pop("_residents", None)
         # a Belgian area also gets its shares inside its borders: the disc the grid spans spills
         # into the neighbouring countries (more than half of it for Belgium as a whole)
         if cov.get("ok") and (outline := self.region_outline()):
-            pop_file = self.cfg.get("population_file", POP.DEFAULT)
-            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline],
-                                             population=POP.cached(str(pop_file)) if pop_file else None)
+            cov["inside"] = COV.inside_share(cov["grid"], [list(ring) for ring in outline], population=pop, at=self.residents_p)
         return cov
 
     def region_outline(self):
@@ -1876,35 +2146,38 @@ class Analyzer:
         """Diffraction loss between two located relays (repeater height at both ends), or 0."""
         if not self.terrain_links or d is None:
             return 0.0
+        if d != self.dist(a, b):        # public_dist: the prediction must not give the exact place back either
+            return self.terrain_links.loss(self.public_loc(a), self.public_loc(b), d) or 0.0
         return self.terrain_links.loss(self.loc_of(a), self.loc_of(b), d) or 0.0
 
     def _tx_ranges(self) -> dict[str, dict]:
-        """Per regional repeater with measured links: distance at which a link to an average node
-        works with probability 50 % / 90 %, and to a handheld at street level (radio model)."""
+        """Per regional repeater with measured links: distance at which a link to an average
+        repeater works with probability 50 % / 90 %, and to a handheld at street level, at the
+        offset the coverage map serves (radio model)."""
         m = self.radio["model"]
         if not m.get("ok"):
             return {}
-        comp = float({**PL.DEFAULTS, **self.cfg.get("planner", {})}["companion_offset_db"])
+        comp = float({**PL.DEFAULTS, **self._street_cfg()}["companion_offset_db"])
         out = {}
         for pk in self.region_relays:
             if not m.get("tx_measured", {}).get(pk):
                 continue
             e = m["tx"][pk]
-            out[pk] = {"range50_km": round(RM.range_km(m, e, 0.0, 0.5), 1), "range90_km": round(RM.range_km(m, e, 0.0, 0.9), 1),
-                       "handheld50_km": round(RM.range_km(m, e, comp, 0.5), 1)}
+            out[pk] = {"range50_km": round(RM.range_km(m, e, 0.0, 0.5, relay=True), 1), "range90_km": round(RM.range_km(m, e, 0.0, 0.9, relay=True), 1),
+                       "handheld50_km": round(RM.range_km(m, e, comp, 0.5), 2)}
         return out
 
     def radio_report(self, naive_model) -> dict:
         R = self.radio
         m = R["model"]
         keep = ("ok", "reason", "mu", "beta", "xbar", "c", "tau", "omega", "sigma_tx", "sigma_rx", "path_loss_exponent",
-                "exponent_ci", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
+                "exponent_ci", "exponent_range", "r2", "iterations", "converged", "warm_start", "n_links", "n_samples", "n_right_censored", "n_attempt_links",
                 "n_never_decoded", "blocked_expected", "attempts", "failures", "downweighted", "block_a0", "block_a1", "block_relay",
                 "n_excluded_no_distance", "n_terrain_links", "n_terrain_obstructed", "n_implausible")
         mo = {k: (_r(m.get(k), 3) if isinstance(m.get(k), float) else m.get(k)) for k in keep if k in m}
         if m.get("implausible"):
             name = lambda k: (self.nodes[k].name if k in self.nodes and self.nodes[k].name else None) or self.observers.get(k, {}).get("name") or k[:8]
-            mo["implausible"] = [{**r, "tx_name": name(r["tx"]), "rx_name": name(r["rx"])} for r in m["implausible"]]
+            mo["implausible"] = [{**r, "d_km": _r(self.public_dist(r["tx"], r["rx"]), 2), "tx_name": name(r["tx"]), "rx_name": name(r["rx"])} for r in m["implausible"]]
         if mo.get("exponent_ci"):
             mo["exponent_ci"] = [_r(x, 2) for x in mo["exponent_ci"]]
         noise_med = _median([cl["noise_dbm"] for cl in R["cal"].values() if cl["noise_basis"] == "rssi"])
@@ -1941,7 +2214,7 @@ class Analyzer:
                     continue
                 eta, sd, blk = posterior
                 code = 2 if not (L["y"] or L["rc"] or L["succ"]) else (1 if ("trace" in L["kinds"] or "discover" in L["kinds"]) else 0)
-                scatter.append([round(L["d"], 2), round(eta, 1), round(sd, 1), code, len(L["y"]) + len(L["rc"]),
+                scatter.append([round(self.public_dist(L["tx"], L["rx"]), 2), round(eta, 1), round(sd, 1), code, len(L["y"]) + len(L["rc"]),
                                 L["att"] if L["att"] is not None else -1, L["succ"] if L["succ"] is not None else -1, round(blk, 2), _r(L.get("terrain_loss_db"), 1)])
             # every measured link, then never-decoded pairs thinned evenly to the display budget
             heard = sorted((r for r in scatter if r[3] != 2), key=lambda r: r[4] == 0)   # links with values first, relay counts after
@@ -1986,14 +2259,15 @@ class Analyzer:
         self._timed("evidence", self.evidence)
         live = self._timed("liveness", self.liveness)
         topo = self._timed("topology", self.topology, live)
-        self._topo = topo
+        self._topo, self.live = topo, live
+        self.misplaced = self._timed("positions", self.position_status, topo)
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
         self._timed("link_history", self.link_history)
         self.learned = self._timed("learned", self.learned_model)
         self.wardrive = self._timed("wardrive", self.wardrive_section, topo)
         planner_provider = os.environ.get("MESHINSIGHT_PLANNER_REMOTE")
-        importance = self._report_importance(topo)
+        importance = self._report_importance(topo, live)
         observers = None
         if planner_provider and self.radio["model"].get("ok"):
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -2002,15 +2276,25 @@ class Analyzer:
                 self.plan = plan.result()
         else:
             self.plan = self._timed("planner", self.planner, live, topo)
+        # planned with the analysis positions; from here on public ones, for the map must not betray an
+        # estimate, volunteers compute its tiles, and the point check reads the same nodes
+        for pk, row in (self.plan.get("nodes") or {}).items():
+            if self.public_loc(pk) != self.loc_of(pk):
+                row[:2] = self.public_loc(pk)
         self.coverage = self._timed("coverage", self.coverage_section, topo)
         self.wardrive_survey()
         report = self._timed("report", self.build_report, live, topo, model, links, importance, observers)
-        self._timed("history", self.history_section, report)
+        self._timed("history", self.history_section, report, live)
         self._timed("health", self.health_section, report, live, topo, model, importance)
         report["prefixes"] = self._timed("prefixes", self.prefixes_section, report)
         self.packets_file = self._timed("packets", PK.export, self)
         from .assurance import enrich
         self._timed("assurance", enrich, self, report)
+        self._timed("forecast", self.forecast_section, report)
+        self._timed("area_reach", AR.enrich, self, report)
+        self._timed("incidents", IN.build, self, report)
+        if unheard := self.unheard_section():
+            report["unheard"] = unheard
         report["summary"] = SUM.build(report)
         report["meta"]["compute_s"] = round(time.monotonic() - t_start, 2)
         report["meta"]["timings"] = dict(self.timings)
@@ -2018,17 +2302,37 @@ class Analyzer:
         report["meta"]["compute"] = {**self.compute, **(B.describe() if B is not None else {})}
         return report
 
-    def history_section(self, report):
-        """Availability per regional repeater from the stored runs plus this one (history.py):
+    def history_section(self, report, live):
+        """Availability per regional repeater from the stored runs plus this one, which persist()
+        only stores after the report (history.py):
         summary fields on each node, report.uptime, and the history.json payload."""
         region = {n["pk"]: n["name"] for n in report["nodes"] if n["region"]}
         current = {n["pk"]: n["status"] for n in report["nodes"] if n["region"]}
         h = HI.build(self.store.conn, region, report["meta"]["generated"], current=current,
-                     tz_name=self.cfg.get("timezone", HI.TZ))
+                     tz_name=self.cfg.get("timezone", HI.TZ),
+                     hours={pk: {hr for hr, v in hrs.items() if v >= HI.EVIDENCE} for pk, hrs in self.window_hours().items()},
+                     last={pk: live[pk]["last"] for pk in region}, detect={pk: live[pk]["detect_h"] for pk in region},
+                     areas={n["pk"]: n["area"] for n in report["nodes"] if n["region"]})
         for n in report["nodes"]:
             n.update(h["report"].get(n["pk"], {}))
+        report["insights"] = self.outage_insights(report["nodes"]) + report["insights"]
         report["uptime"] = h["uptime"]
         self.history_file = h["file"]
+
+    def forecast_section(self, report):
+        """``p_heard_24h`` on each regional node (None until enough runs trained it) and how the
+        past forecasts did, in report.validation.heard_24h (forecast.py)."""
+        reg = {n["pk"]: n["p_alive"] for n in report["nodes"] if n["region"]}
+        if self.store is None:
+            return
+        t = report["traffic"]
+        collected = {h // 3600 for h, v in zip(t["hours"], t["series"]["network_packets"]) if v and h >= self.t0}
+        chance, report["validation"]["heard_24h"], state = FC.run(
+            self.store.conn, self.store.get_state("heard_forecast"), reg, self.window_hours(), collected, self.data_now)
+        for n in report["nodes"]:
+            n["p_heard_24h"] = chance.get(n["pk"])
+        if state:
+            self.persist_out["heard_forecast"] = state
 
     def prefixes_section(self, report):
         """Who holds each path-hash prefix around the region, weighted by activity (prefixes.py)."""
@@ -2047,13 +2351,29 @@ class Analyzer:
             meta = self.node_meta.get(pk, {})
             last = max([meta.get("last_advert") or 0.0, meta.get("first_seen") or 0.0]
                        + [t for (t, _cf, _o) in self.relay_events.get(pk, {}).values()])
-            occupants.append({"pk": pk, "lat": n.lat if n.loc else None, "lon": n.lon if n.loc else None,
+            lat, lon = self.public_loc(pk) if n.loc else (None, None)
+            occupants.append({"pk": pk, "lat": lat, "lon": lon,
                               "a": PX.activity(p_alive.get(pk), last, now), "name": n.name})
         located = [{"lat": self.nodes[pk].lat, "lon": self.nodes[pk].lon} for pk in self.region_relays if self.nodes[pk].loc]
         return PX.section(occupants, center, R, located)
 
+    def window_hours(self) -> dict[str, dict[int, float]]:
+        """{repeater: {hour: expected relays and own transmissions}} over this window, what persist()
+        stores as the hourly 'events'."""
+        out = {}
+        for pk in self.region_relays if self.n_obs else ():
+            out[pk] = hours = defaultdict(float)
+            for (ts, cf, _o) in self.relay_events.get(pk, {}).values():
+                hours[int(ts // 3600)] += cf
+            for (ts, _o) in self.own_tx.get(pk, ()):
+                hours[int(ts // 3600)] += 1
+        return out
+
     # --------------------------------------------------------------- report
-    def _report_importance(self, topo):
+    def _report_importance(self, topo, live):
+        """How much the mesh leans on each repeater, 0.2 to 1. One that is not up keeps at least the
+        weight it had while it was: a dead hub relays nothing, and today's window alone would drop
+        it from the key repeaters, and lighten it in the score, a day after it fell."""
         bc = topo["betweenness"]
         bc_max = max((bc.get(pk, 0) for pk in self.region_relays), default=0) or 1.0
         relays24 = {pk: sum(cf for (_t, cf, _o) in self.relay_events.get(pk, {}).values()) for pk in self.region_relays}
@@ -2062,6 +2382,14 @@ class Analyzer:
         for pk in self.region_relays:
             cut = len(topo["impact"].get(pk, []))
             importance[pk] = 0.2 + 0.4 * bc.get(pk, 0) / bc_max + 0.3 * math.sqrt(relays24[pk] / r_max) + 0.1 * min(cut, 5) / 5
+        if self.store is not None:
+            # only runs that found it up: an importance raised here is never read back
+            for pk, past in self.store.conn.execute(
+                    "SELECT h.pubkey, AVG(h.importance) FROM node_history h JOIN runs r ON r.id = h.run_id "
+                    "WHERE h.status = 'up' AND r.ts >= ? AND r.ts < ? GROUP BY h.pubkey",
+                    (self.now - RETIRE_S, self.now)).fetchall():
+                if past is not None and pk in importance and live[pk]["status"] != "up" and live[pk]["basis"] != "none":
+                    importance[pk] = max(importance[pk], float(past))
         return importance
 
     def build_report(self, live, topo, model, links, importance, observers=None) -> dict:
@@ -2109,14 +2437,23 @@ class Analyzer:
             obs_bias = (sum(b * n_ for b, n_ in bias_w) / sum(n_ for _, n_ in bias_w)) if bias_w else None
             measured = radio_fit.get("tx_measured", {}).get(pk, 0) if radio_fit.get("ok") else 0
             rng = ranges.get(pk, {})
+            lat, lon = self.public_loc(pk) if n and n.loc else (None, None)
             nodes_out.append({
                 "pk": pk, "name": (n.name if n else None) or pk[:8], "type": ADV_TYPES.get(n.adv_type if n else None, "?"),
-                "lat": n.lat if n else None, "lon": n.lon if n else None, "region": in_reg,
+                "lat": lat, "lon": lon, "region": in_reg,
                 # Belgian province code ("be-bru" = Brussels): the area whose health score the node counts in
-                "area": belgian_province(*loc) if (loc := self.loc_of(pk)) else None,
-                **({"location_estimate": self.locations[pk]} if pk in self.locations else {}),
+                "area": belgian_province(*loc) if (loc := self.model_loc_of(pk)) else None,
+                # the coordinates found here stay here: only how sure they are, and how far from the declared ones
+                **({"location_estimate": {k: v for k, v in self.locations[pk].items() if k not in ("lat", "lon", "reported")}}
+                   if pk in self.locations else {}),
+                **({"position_status": self.misplaced[pk]} if pk in self.misplaced else {}),
                 "id_source": meta.get("source"), "status": lv["status"], "p_alive": round(lv["p_alive"], 3),
                 "basis": lv["basis"], "gap_h": _r(lv["gap_h"], 2), "rate_h": _r(lv["rate_h"], 2),
+                # the last sign of life and what it was: a relay, the repeater's own advert, or only the
+                # stored hour it was heard in; then its last relay, and how long an outage takes to show
+                "silent_since": None if lv["last"] is None else round(lv["last"]), "silent_basis": lv["since_basis"],
+                "last_relay": None if lv["last_relay"] is None else round(lv["last_relay"]),
+                "detect_h": _r(lv["detect_h"], 1),
                 "relays_1h": round(r1, 1), "relays_24h": round(r24, 1), "observers": lv["observers"],
                 "own_tx_24h": len(self.own_tx.get(pk, [])),
                 "last_advert_h": _r((now - meta["last_advert"]) / 3600, 1) if meta.get("last_advert") else None,
@@ -2147,6 +2484,7 @@ class Analyzer:
         bemesh = self.bemesh_check(nodes_out, collisions)
         # ---------------- traffic
         traffic = self.traffic()
+        traffic["areas"] = self.area_traffic(traffic, nodes_out)
         # ---------------- clock
         clock = self.clock()
         # ---------------- observers & robustness
@@ -2160,7 +2498,7 @@ class Analyzer:
             for v in vs:
                 if u < v:
                     e = self.edges[(u, v)]
-                    d = self.dist(u, v)
+                    d = self.public_dist(u, v)
                     mu_, mv_ = meas.get((u, v)), meas.get((v, u))
                     loss = self._terrain_loss(u, v, d)
                     edges_out.append({
@@ -2180,6 +2518,7 @@ class Analyzer:
         # PostgreSQL SUM(bigint) returns a Decimal, whereas SQLite returns an int.
         sources = [{"source": r[0], "packets": int(r[1]), "observations": int(r[2]),
                     "decode_errors": int(r[3]), "hash_mismatch": int(r[4])} for r in ing]
+        sources = self.source_report(sources)
         id_src = Counter(self.node_meta.get(pk, {}).get("source", "?").split(":")[0] for pk in self.region_relays)
         loc_status = Counter(item["status"] for pk, item in self.locations.items() if pk in self.region_relays)
         return {
@@ -2231,6 +2570,53 @@ class Analyzer:
             "learned": self.learned_report(),
             "models": {"resolver": {**self.resolver_model, "memory": self.memory_stats}},
         }
+
+    # --------------------------------------------------------------- sources
+    def source_report(self, totals):
+        """meta.sources: the totals since the store began, as ever, with the window's own figures. A poll
+        reads the last two minutes again, so the total of ``packets`` counts one packet many times;
+        ``window_new_packets`` counts it once, for the source that brought it first."""
+        by = {row["source"]: row for row in totals}
+        for src, new, obs, errors, mismatch in self.store.conn.execute(
+                "SELECT source, SUM(new_packets), SUM(observations), SUM(decode_errors), SUM(hash_mismatch) "
+                "FROM ingest_stats WHERE ts >= ? AND ts <= ? GROUP BY source", (self.t0, self.now + 300)).fetchall():
+            if src in by:
+                by[src].update(window_new_packets=int(new or 0), window_observations=int(obs or 0),
+                               window_decode_errors=int(errors or 0), window_hash_mismatch=int(mismatch or 0))
+        for name in {s for heard in self.observer_sources.values() for s in heard} - by.keys():
+            by[name] = {"source": name, "packets": 0, "observations": 0, "decode_errors": 0, "hash_mismatch": 0}
+        for name, row in by.items():
+            mine = [heard for heard in self.observer_sources.values() if name in heard]
+            for key in ("window_new_packets", "window_observations", "window_decode_errors", "window_hash_mismatch"):
+                row.setdefault(key, 0)
+            row.update(observers=len(mine), observers_only_here=sum(len(heard) == 1 for heard in mine),
+                       last_reception=max((heard[name] for heard in mine), default=None))
+        return [by[name] for name in [*(row["source"] for row in totals), *sorted(by.keys() - {r["source"] for r in totals})]]
+
+    UNHEARD_DAYS = 30      # a signed advert older than this no longer says the repeater exists
+
+    def unheard_section(self):
+        """Regional repeaters announced on the MeshCore map that no observer of ours ever identified
+        (sources/meshcore_map.py), or None without that source. "Not identified", not "silent": one that
+        relays with 1-byte hops may carry traffic we cannot tell from another's."""
+        source = next(iter(enabled_sources(self.cfg, "meshcore_map")), None)
+        state = self.store.get_collector_state(MAP.STATE) if source else None
+        if not state or self.now - state["fetched"] > 3 * 86400:
+            return None      # a list no longer refreshed would keep what its owner removed from the map
+        listed, items = 0, []
+        for pk, e in state["nodes"].items():
+            if pk in self.hidden or (e["sf"] is not None and e["sf"] != self.sf) or not self._in_region(e["name"], (e["lat"], e["lon"])):
+                continue
+            listed += 1
+            age = self.now - e["claimed"]
+            if pk not in self.nodes and -300 <= age <= self.UNHEARD_DAYS * 86400:
+                items.append({"pk": pk, "name": e["name"] or pk[:8], "type": e["type"], "lat": round(e["lat"], 5),
+                              "lon": round(e["lon"], 5), "advert_h": round(max(0.0, age) / 3600, 1),
+                              "area": belgian_province(e["lat"], e["lon"])})
+        items.sort(key=lambda r: (r["area"] or "", r["name"], r["pk"]))
+        return {"source": source_label(source), "link": source.get("link") or "https://map.meshcore.io",
+                "fetched": state["fetched"], "days": self.UNHEARD_DAYS, "listed": listed, "count": len(items),
+                "areas": dict(sorted(Counter(r["area"] for r in items if r["area"]).items())), "items": items}
 
     # ------------------------------------------------------------ collisions
     def collisions(self):
@@ -2382,6 +2768,43 @@ class Analyzer:
             "region_floods": total_floods,
         }
 
+    def area_traffic(self, traffic, nodes) -> dict[str, dict]:
+        """Relays of each province over the last complete hours against the same hours of the previous
+        days, from the hourly 'events' of its repeaters: {"relays", "expected", "days", "ratio",
+        "reason" (why there is no ratio), "low" (under AREA_FLOW_LOW on this run and the last)}."""
+        cur, n = int(self.data_now // 3600), traffic["recent_hours"]
+        area = {n_["pk"]: n_["area"] for n_ in nodes if n_["region"] and n_["area"]}
+        if not n or traffic["missing_hours"] or self.store is None:
+            return {}
+        now, hours, recent = self.window_hours(), range(cur - n, cur), Counter()
+        for pk, a in area.items():
+            recent[a] += sum(now.get(pk, {}).get(h, 0.0) for h in hours)
+        past = [h - 24 * d for d in range(1, AREA_FLOW_DAYS + 1) for h in hours]
+        marks = ",".join("?" * len(past))
+        c = self.store.conn
+        kept = {h for h, in c.execute(f"SELECT hour FROM hourly WHERE scope='network' AND metric='packets' AND hour IN ({marks})", past)}
+        days = {d for d in range(1, AREA_FLOW_DAYS + 1) if all(h - 24 * d in kept for h in hours)}
+        by_day = defaultdict(Counter)
+        for h, pk, v in c.execute(f"SELECT hour, scope, value FROM hourly WHERE metric='events' AND hour IN ({marks})", past):
+            if pk in area and (d := (cur - 1 - h) // 24) in days:
+                by_day[area[pk]][d] += v
+        # a province falls quiet when the observer that heard it stops: that is not its traffic
+        seen = self.observer_memory()
+        deaf = [o for o, v in seen.items() if v["rate_h"] * n >= OBSERVER_MISSED and
+                any(not self._obs_count(o, h * 3600.0, (h + 1) * 3600.0) for h in hours)]
+        was_low, low, out = set(self.store.get_state("area_flow_low") or ()), [], {}
+        for a in sorted(set(area.values())):
+            expected = statistics.median(by_day[a][d] for d in days) if len(days) >= AREA_FLOW_MIN_DAYS else None
+            reason = ("history" if expected is None else "few" if expected < AREA_FLOW_MIN else
+                      "observer" if sum(seen[o]["areas"].get(a, 0.0) for o in deaf) > AREA_FLOW_LOST else None)
+            ratio = None if reason else recent[a] / expected
+            if ratio is not None and ratio < AREA_FLOW_LOW:
+                low.append(a)
+            out[a] = {"relays": round(recent[a], 1), "expected": _r(expected, 1), "days": len(days), "ratio": _r(ratio, 3),
+                      "reason": reason, "low": a in low and a in was_low}
+        self.persist_out["area_flow_low"] = low
+        return out
+
     def _baseline(self, hours, metric):
         rows = self.store.conn.execute(
             "SELECT hour, value FROM hourly WHERE scope='region' AND metric=? AND hour >= ?",
@@ -2413,11 +2836,12 @@ class Analyzer:
         for h, pk, seen, claimed in c.execute(
                 "SELECT hash, pubkey, first_seen, claimed_ts FROM adverts WHERE first_seen >= ? AND first_seen <= ? "
                 "AND claimed_ts IS NOT NULL AND (sig_ok IS NULL OR sig_ok = 1)", (since, until)):
-            adverts[h] = [pk, seen, claimed, []]
+            if pk not in self.hidden:
+                adverts[h] = [pk, seen, claimed, []]
         for h, o, ts, hops in c.execute(
                 "SELECT o.hash, o.observer, o.ts, o.hops FROM observations o JOIN adverts a ON a.hash = o.hash "
                 "WHERE a.first_seen >= ? AND a.first_seen <= ?", (since, until)):
-            if h in adverts:
+            if h in adverts and o not in self.hidden:
                 adverts[h][3].append((o, ts, hops))
         series: dict[str, list] = defaultdict(list)
         for pk, seen, claimed, rec in adverts.values():
@@ -2452,12 +2876,13 @@ class Analyzer:
 
     # ------------------------------------------------------------ observers
     def observer_analysis(self, live, topo, model, importance):
-        per = defaultdict(lambda: {"obs": 0, "packets": set(), "region_ev": 0, "unique_region_ev": 0, "snr": []})
+        per = defaultdict(lambda: {"obs": 0, "packets": set(), "region_ev": 0, "unique_region_ev": 0, "snr": [], "last": None})
         for p in self.packets.values():
             for (o, ts, snr, rssi, path) in p["obs"]:
                 d = per[o]
                 d["obs"] += 1
                 d["packets"].add(p["hash"])
+                d["last"] = max(d["last"] or ts, ts)
                 if snr is not None:
                     d["snr"].append(snr)
         for pk in self.region_relays:
@@ -2509,22 +2934,61 @@ class Analyzer:
                 "rf_delta_db": _r((wmed(m2) - base_rf_db) if (m2 and base_rf_db is not None) else None, 2),
                 "repeaters_degraded": degraded,
             })
+        usual = self.observer_memory()
+        # one that has gone silent is why the map goes blind somewhere: keep it on the list
+        lost = [(oid, {"obs": 0, "packets": (), "region_ev": 0, "unique_region_ev": 0, "snr": [], "last": None})
+                for oid in sorted(self.region_observers - per.keys() - self.off_band)
+                if self.now - max(self.observers[oid].get("last_seen") or 0.0, usual.get(oid, {}).get("last", 0.0)) <= OBSERVER_KEEP_S]
         out = []
-        for oid, d in ranked:
+        for oid, d in ranked + lost:
             o = self.observers.get(oid, {})
+            # the directory's date is a copy taken now and then; the packets themselves do not lie
+            last = max(o.get("last_seen") or 0.0, d["last"] or 0.0, usual.get(oid, {}).get("last", 0.0))
+            rate = usual.get(oid, {}).get("rate_h")
+            silence = max(0.0, self.data_now - last) / 3600
+            lat, lon = self.public_loc(oid)
             out.append({
-                "id": oid, "name": o.get("name") or oid[:8], "iata": o.get("iata"), "lat": o.get("lat"), "lon": o.get("lon"),
+                "id": oid, "name": o.get("name") or oid[:8], "iata": o.get("iata"), "lat": lat, "lon": lon,
                 "region": oid in self.region_observers, "observations": d["obs"], "packets": len(d["packets"]),
                 "unique_packets": uniq.get(oid, 0), "region_evidence": d["region_ev"],
                 "unique_region_evidence": d["unique_region_ev"],
                 "median_snr": _r(_median(d["snr"]), 1), "rx_index": _r(model.get("rx", {}).get(oid) if model.get("ok") else None, 2),
                 "rx_se": _r(model.get("rx_se", {}).get(oid) if model.get("ok") else None, 2),
                 "noise_floor": o.get("noise_floor"),
-                "last_seen_h": _r((self.now - o["last_seen"]) / 3600, 2) if o.get("last_seen") else None,
+                "last_seen_h": _r(max(0.0, self.now - last) / 3600, 2) if last else None,
+                "usual_rate_h": _r(rate, 1),
+                "silent": bool(last and rate and silence >= OBSERVER_SILENT_H and rate * silence >= OBSERVER_MISSED),
                 "firmware": o.get("firmware"), "model": o.get("model"),
+                "sources": sorted(self.observer_sources.get(oid, ())),
             })
         return out, {"items": loo, "naive_median_snr": _r(naive_base, 2), "naive_score": _r(self._naive_score(naive_base), 2),
                      "base_rf": _r(base_rf, 2), "base_liveness": _r(base_live, 2)}
+
+    def observer_memory(self) -> dict[str, dict]:
+        """{observer: {"last": its last reception, "rate_h": receptions an hour while it was on the
+        air, "areas": {area: share of the area's relays it was the one to hear}}}, updated from this
+        window over what the previous runs left (persist): an observer that dies is still known a
+        day later, when nothing of it is left in the window."""
+        if self._observers_seen is None:
+            old = (self.store.get_state("observers_seen") if self.store is not None else None) or {}
+            seen = {o: v for o, v in old.items() if self.now - OBSERVER_KEEP_S <= v["last"] <= self.data_now}
+            total, heard = Counter(), defaultdict(Counter)
+            for pk in self.region_relays:
+                area = belgian_province(*loc) if (loc := self.model_loc_of(pk)) else None
+                for (_ts, cf, obss) in self.relay_events.get(pk, {}).values() if area else ():
+                    total[area] += cf
+                    for o in obss:
+                        heard[o][area] += cf / len(obss)
+            for o, ts in self.obs_clock.items():
+                on_h = (ts[-1] - self.t0) / 3600
+                # under six hours of it left in the window: what it was before says more
+                if on_h >= 6 or o not in seen:
+                    seen[o] = {"last": ts[-1], "rate_h": round(len(ts) / max(1.0, on_h), 2),
+                               "areas": {a: s for a, v in heard[o].items() if (s := round(v / total[a], 3)) > 0}}
+                else:
+                    seen[o] = {**seen[o], "last": max(seen[o]["last"], ts[-1])}
+            self._observers_seen = self.persist_out["observers_seen"] = seen
+        return self._observers_seen
 
     def _naive_samples(self) -> dict[str, list[float]]:
         """What an analyzer shows as 'signal' for the region: SNR at whichever observer heard a
@@ -2568,10 +3032,10 @@ class Analyzer:
         who transmits, before any scaling: each transmitter's share of the window on air x P(link
         to the site) (radio model)."""
         m = self.radio["model"]
-        on_air = [(tx, sum(s for _t, s in sent) / (self.W * 3600.0)) for tx, sent in self.airtime.items() if self.loc_of(tx)]
+        on_air = [(tx, sum(s for _t, s in sent) / (self.W * 3600.0)) for tx, sent in self.airtime.items() if self.model_loc_of(tx)]
         reach = float(self.cfg.get("radio_model", {}).get("max_pair_km", RM.MAX_PAIR_KM))
         return lambda site, rx: sum(share * RM.p_link(m, max(d, 0.1), m["tx"].get(tx, 0.0), rx) for tx, share in on_air
-                                    if tx != site and (d := self.dist(tx, site)) is not None and d <= reach)
+                                    if tx != site and (d := self.model_dist(tx, site)) is not None and d <= reach)
 
     def channel_model(self, load: dict):
         """(heard, fit). ``heard(site, rx)`` is channel_raw scaled to what the copy-logging observers
@@ -2581,7 +3045,7 @@ class Analyzer:
         speaks. On 18 December 2026, 19 sites: r = 0.92, slope 0.79; 0.88 to 0.94 on halves of
         the observers. With an average receiver in place of the observer's, r = 0.69."""
         m = self.radio["model"]
-        sites = [o for o in load if self.loc_of(o)]
+        sites = [o for o in load if self.model_loc_of(o)]
         if not m.get("ok") or len(sites) < 3:
             return None, None
         raw = self.channel_raw()
@@ -2619,7 +3083,7 @@ class Analyzer:
         rf["median_margin_db"] = _r(self._wmedian([(v, importance.get(k, 0.2)) for k, v in refm.items()]), 2)
         nodes = {n["pk"]: n for n in report["nodes"]}
         paths = topo["peer_paths"]
-        rows = []
+        rows, self.channel_at = [], {}      # {repeater: channel load at its receiver}, for the bottlenecks
         self.channel = load = self.channel_load() if self.n_obs else {}
         heard, self.channel_fit = self.channel_model(load) if load else (None, None)
         rx_of = self.radio["model"].get("rx", {})
@@ -2627,15 +3091,18 @@ class Analyzer:
             n, lv = nodes.get(pk, {}), live[pk]
             # the load at the repeater's own receiver; without a model, what the nearest observer hears
             if heard:
-                busy = heard(pk, rx_of.get(pk, 0.0)) if self.loc_of(pk) else None
+                busy = heard(pk, rx_of.get(pk, 0.0)) if self.model_loc_of(pk) else None
             else:
                 near = min(((d, o) for o in load if (d := self.dist(pk, o)) is not None and d <= CHANNEL_KM), default=None)
                 busy = load[near[1]] if near else None
+            if busy is not None:
+                self.channel_at[pk] = busy
             # A pair contributes 0 without a path, half with a single path, and
             # full credit with two paths that share no intermediate repeater.
             res = sum(paths[pk]) / 2 if pk in paths else None
             rows.append({"area": n.get("area"), "w": importance.get(pk, 0.2), "serving": lv["basis"] != "none",
-                         "up": lv["status"] == "up", "liveness": lv["p_alive"], "reliability": n.get("up7"),
+                         "up": lv["status"] == "up", "liveness": lv["p_alive"], "reliability": n.get("up7") if n.get("measurable") else None,
+                         "measurable": bool(n.get("measurable")),
                          "known7_h": n.get("known7_h", 0.0),
                          "resilience": res, "rf": scale(refm[pk]) if pk in refm else None,
                          # A transmission gets through when nothing else is on air while it lasts and
@@ -2666,13 +3133,14 @@ class Analyzer:
             se, basis = street_offset_error((self.wardrive or {}).get("calibration"))
             tau = (cov.get("learned") or {}).get("tau") or self.radio["model"]["tau"]
             shift = H.Z90 * se * 1.702 / math.hypot(tau, cov["sigma_db"], cov["devices"]["street"]["spread_db"])
-            moved = COV.shift_grid(raw, -shift), COV.shift_grid(raw, shift)
+            at = getattr(self, "residents_p", None)
+            moved = [(COV.shift_grid(raw, s), at and [p if p is None else COV.shift_p(p, s) for p in at]) for s in (-shift, shift)]
             cov["street_offset_se_db"] = _r(se, 2)       # published with the map (the report holds this dict)
             cov["street_offset_basis"] = basis
             for a in parent:
                 rings = [list(ring) for ring in (self.region_outline() if a == root else belgian_outline(a))]
                 mask = COV.inside_mask(grid, rings) if rings else None
-                p, lo, hi = ((COV.people_share(grid, pop, mask, r) or {}).get("people_expected") for r in (raw, *moved))
+                p, lo, hi = ((COV.people_share(grid, pop, mask, r, a_) or {}).get("people_expected") for r, a_ in ((raw, at), *moved))
                 if p is not None:
                     cover[a], cover_var[a] = 100.0 * p, (100.0 * (hi - lo) / (2 * H.Z90)) ** 2
         t = report["traffic"]
@@ -2715,7 +3183,10 @@ class Analyzer:
                 systematic["congestion"] = {a: shared + local(a) for a in parent}
         scores = H.evaluate(groups, parent, shrink, cover, {"flow": flow}, weights, systematic)
         top = scores[root]
-        report["score"] = {"value": top["value"], "ci": top["ci"], "method": H.METHOD,
+        report["score"] = {"value": top["value"], "ci": top["ci"], "ci_sampling": top["ci_sampling"], "method": H.METHOD,
+                           # is it working right now, and how well is it built: the pillars, split
+                           "now": {**top["now"], "method": H.NOW_METHOD}, "build": top["build"],
+                           "alert": self.score_alert(top["now"], report["meta"]["generated"]),
                            "pillars": self.pillars(live, topo, t, report, top["pillars"], rf, rows)}
         report["areas"] = {
             a: {"name": REGIONS[a]["en"], "name_fr": REGIONS[a]["fr"], "name_nl": REGIONS[a]["nl"], "parent": parent[a] or None,
@@ -2723,6 +3194,12 @@ class Analyzer:
                 **scores[a], "alert": None,
                 **({} if subareas(a) else {"outline": belgian_outline(a, 1.0)})}
             for a in parent if a != root}
+
+    def score_alert(self, now: dict, ts: float) -> dict | None:
+        """{"baseline", "threshold"} when ``now`` has dropped below its usual level (health.alarm)."""
+        runs = self.store.conn.execute("SELECT ts, summary_json FROM runs WHERE ts < ? ORDER BY ts DESC LIMIT 400", (ts,)).fetchall()
+        points = [(t, s["now"]) for t, raw in reversed(runs) if (s := json.loads(raw or "{}")).get("now_method") == H.NOW_METHOD]
+        return H.alarm(points, now["value"], now["ci_sampling"], ts)
 
     def pillars(self, live, topo, traffic, report, values, rf, rows):
         """The top area's pillars as published: health.evaluate's values, weights and explanations."""
@@ -2735,7 +3212,7 @@ class Analyzer:
         paths = topo["peer_paths"]
         reach, backup = (statistics.fmean(col) for col in zip(*paths.values())) if paths else (None, None)
         reach_fr, backup_fr = (f"{(v or 0) * 100:.1f}".replace(".", ",") for v in (reach, backup))
-        ref = ref_fr = ""
+        ref = ref_fr = ref_nl = ""
         if "reference_se_db" in rf:
             ref = (f" The average receiver is known through {rf['reference_receivers']} observers (± {rf['reference_se_db']:.1f} dB): "
                    "the range includes what another set of observers would change. The terrain behind the probability "
@@ -2744,12 +3221,18 @@ class Analyzer:
                       f"(± {rf['reference_se_db']:.1f}".replace(".", ",") + " dB) : la fourchette inclut ce qu’un autre jeu d’observateurs changerait."
                       " Le terrain derrière la probabilité (niveau, pente, trajets masqués, dispersion) est moyenné sur les semaines passées :"
                       " un observateur qui tombe ne le déplace pas.")
+            ref_nl = (f" De gemiddelde ontvanger is alleen gekend via {rf['reference_receivers']} observers "
+                      f"(± {rf['reference_se_db']:.1f}".replace(".", ",") + " dB): het interval omvat wat een andere groep observers zou veranderen."
+                      " Het terrein achter de kans (niveau, helling, versperde paden, spreiding) is een gemiddelde over de voorbije weken:"
+                      " een observer die wegvalt, verschuift het niet.")
         n_hung = topo.get("n_hung", 0)
         hung = f" {n_hung} relays seen too rarely to place their links count by their single best link." if n_hung else ""
         hung_fr = f" {n_hung} relais vus trop rarement pour situer leurs liens comptent par leur seul meilleur lien." if n_hung else ""
+        hung_nl = f" {n_hung} repeaters die te zelden gezien zijn om hun verbindingen te plaatsen, tellen mee met hun beste verbinding." if n_hung else ""
         if n_recalled := topo.get("n_recalled", 0):
             hung += f" {n_recalled} links seen in the past week count too, though no observer caught them today."
             hung_fr += f" {n_recalled} liens vus ces sept derniers jours comptent aussi, même si aucun observateur ne les a captés aujourd’hui."
+            hung_nl += f" {n_recalled} verbindingen uit de voorbije week tellen ook mee, al ving geen enkele observer ze vandaag op."
         up = report.get("uptime") or {}
         measured = sum(1 for r in rows if r["serving"] and r["reliability"] is not None)
         known = sum(r["known7_h"] for r in rows if r["serving"] and r["reliability"] is not None)
@@ -2758,6 +3241,8 @@ class Analyzer:
         checked = ((self.wardrive or {}).get("survey") or {}).get("measured_share")
         field = f" Wardriving has measured where {checked * 100:.1f}% of residents live." if checked is not None else ""
         field_fr = (f" Le wardriving a mesuré là où vivent {checked * 100:.1f}".replace(".", ",") + " % des habitants."
+                    if checked is not None else "")
+        field_nl = (f" Wardriving heeft gemeten waar {checked * 100:.1f}".replace(".", ",") + "% van de inwoners woont."
                     if checked is not None else "")
         street_se = (self.coverage or {}).get("street_offset_se_db")
         if street_se is not None:
@@ -2772,30 +3257,53 @@ class Analyzer:
                             "checked": "les pings situent l’écart supposé à cette distance ; leur correction est laissée de côté, "
                                        "elle ne prédit pas mieux les carrés mis à part."}.get(
                                 basis, "c’est une hypothèse tant que des pings ne la vérifient pas."))
+            field_nl += (f" Het interval toont wat ± {street_se:.1f}".replace(".", ",") + " dB op de afwijking van een handtoestel op straat verandert: "
+                         + {"fitted": "die is afgeleid uit de pings.",
+                            "checked": "de pings plaatsen de aangenomen afwijking zo dichtbij; hun correctie wordt niet gebruikt, "
+                                       "want ze voorspelt de weggelaten vakken niet beter."}.get(
+                                basis, "dat blijft een aanname zolang pings ze niet bevestigen."))
+        # the pillar is one national volume: name the province furthest below its own usual level
+        low = min((a for a, v in traffic["areas"].items() if v["ratio"] is not None),
+                  key=lambda a: traffic["areas"][a]["ratio"], default=None)
+        low_en = low_fr = low_nl = ""
+        if low:
+            share = f"{traffic['areas'][low]['ratio'] * 100:.0f}"
+            low_en = f" Lowest province against its own usual level: {REGIONS[low]['en']}, {share}%."
+            low_fr = f" Province la plus basse par rapport à son niveau habituel : {REGIONS[low]['fr']}, {share} %."
+            low_nl = f" Laagste provincie tegenover haar eigen gewone niveau: {REGIONS[low]['nl']}, {share}%."
         busy, fit = sorted(self.channel.values()), self.channel_fit
         busy_fr = [f"{x * 100:.1f}".replace(".", ",") for x in (statistics.median(busy), busy[-1])] if busy else None
-        def P(key, name, detail, inputs, detail_fr):
+        def P(key, name, detail, inputs, detail_fr, detail_nl):
             p = values.get(key) or {}
             return {"key": key, "name": name, "weight": w.get(key, 0), "value": p.get("value"), "ci": p.get("ci"),
-                    "detail": detail, "detail_fr": detail_fr, "inputs": inputs,
+                    "detail": detail, "detail_fr": detail_fr, "detail_nl": detail_nl, "inputs": inputs,
                     **{k: p[k] for k in ("n_eff", "history_share", "measured_share") if k in p}}
         return [
             P("liveness", "Repeater liveness",
               f"Importance-weighted P(alive) over {len(keys)} in-service repeaters ({st.get('up', 0)} up, {st.get('uncertain', 0)} uncertain, "
-              f"{st.get('likely-down', 0) + st.get('down', 0)} likely down or down, {st.get('idle', 0)} advert-only); {retired} retired (no evidence ≥72 h) excluded.",
+              f"{st.get('likely-down', 0) + st.get('down', 0)} likely down or down, {st.get('idle', 0)} advert-only); {retired} no longer heard (30 days, or 72 h without a history) excluded.",
               {"in_service": len(keys), "status": dict(st), "retired": retired},
               f"Probabilité moyenne pondérée par l’importance de {len(keys)} répéteurs. Parmi eux, {st['up']} sont en service, "
               f"{st['uncertain']} sont incertains et {st['likely-down'] + st['down']} présentent une panne possible. "
-              f"{retired} répéteurs inactifs depuis au moins 72 h sont exclus."),
+              f"{retired} répéteurs qui ne sont plus entendus (30 jours, ou 72 h sans historique) sont exclus.",
+              f"Gemiddelde kans dat {len(keys)} repeaters werken, gewogen naar belang. Daarvan zijn er {st['up']} actief, "
+              f"{st['uncertain']} onzeker en {st['likely-down'] + st['down']} mogelijk uitgevallen. "
+              f"{retired} repeaters die niet meer gehoord worden (30 dagen, of 72 u zonder geschiedenis) tellen niet mee."),
             P("reliability", "Repeater reliability",
               f"Availability weighted by importance and known time over 7 days ({measured} repeaters, {known:.0f} repeater-hours). "
+              f"{up.get('too_rare', 0)} others are heard too rarely for an outage to show within {HI.MEASURABLE_H:.0f} h: they are left out. "
               f"{up.get('incidents_7d', 0)} outages in 7 days; mean time between failures {up.get('mtbf_h') or '—'} h, "
               f"mean time to repair {up.get('mttr_h') or '—'} h.",
               {"repeaters": measured, "known_hours": round(known, 1), "incidents_7d": up.get("incidents_7d"),
-               "mtbf_h": up.get("mtbf_h"), "mttr_h": up.get("mttr_h")},
+               "mtbf_h": up.get("mtbf_h"), "mttr_h": up.get("mttr_h"), "too_rare": up.get("too_rare")},
               f"Disponibilité sur 7 jours pondérée par l’importance et la durée connue ({measured} répéteurs, {known:.0f} heures cumulées). "
+              f"{up.get('too_rare', 0)} autres sont entendus trop rarement pour qu’une panne se voie en {HI.MEASURABLE_H:.0f} h : ils n’y comptent pas. "
               f"{up.get('incidents_7d', 0)} pannes en 7 jours ; {up.get('mtbf_h') or '—'} h en moyenne entre deux pannes, "
-              f"{up.get('mttr_h') or '—'} h en moyenne pour un retour en service."),
+              f"{up.get('mttr_h') or '—'} h en moyenne pour un retour en service.",
+              f"Beschikbaarheid over 7 dagen, gewogen naar belang en gekende duur ({measured} repeaters, samen {known:.0f} uur). "
+              f"{up.get('too_rare', 0)} andere worden te zelden gehoord om een uitval binnen {HI.MEASURABLE_H:.0f} u te zien: ze tellen hier niet mee. "
+              f"{up.get('incidents_7d', 0)} uitvallen in 7 dagen; gemiddeld {up.get('mtbf_h') or '—'} u tussen twee uitvallen "
+              f"en {up.get('mttr_h') or '—'} u tot het herstel."),
             P("resilience", "Topology resilience",
               (f"Among {len(paths)} active relays, {reach:.1%} of pairs have an observed path and {backup:.1%} have two "
                "paths with no intermediate relay in common. Both shares count equally." + hung) if paths else "Too few active relays.",
@@ -2804,7 +3312,10 @@ class Analyzer:
                "links_from_past_week": n_recalled},
               (f"Sur {len(paths)} relais actifs, {reach_fr} % des paires ont un chemin observé et {backup_fr} % "
                "en ont deux sans relais intermédiaire commun. Les deux parts comptent autant." + hung_fr)
-              if paths else "Trop peu de relais actifs."),
+              if paths else "Trop peu de relais actifs.",
+              (f"Van {len(paths)} actieve repeaters heeft {reach_fr}% van de paren een waargenomen pad en {backup_fr}% "
+               "twee paden zonder gemeenschappelijke tussenliggende repeater. Beide aandelen tellen even zwaar." + hung_nl)
+              if paths else "Te weinig actieve repeaters."),
             P("rf", "RF link margin",
               (f"Importance-weighted probability that an average receiver {self.REF_KM:.0f} km away has a working link with the repeater, "
                f"obstacles and link-to-link variation included. Based on {len(margins)} repeaters with measured links and a {floor:.1f} dB threshold."
@@ -2817,7 +3328,11 @@ class Analyzer:
               (f"Probabilité, pondérée par l’importance, qu’un récepteur moyen situé à {self.REF_KM:.0f} km ait une liaison qui fonctionne "
                f"avec le répéteur, obstacles et écarts d’une liaison à l’autre compris. Le seuil estimé est de {floor:.1f} dB à partir des liaisons "
                f"de {len(margins)} répéteurs." + ref_fr) if rf["method"] == "link-probability" else
-              "Marge estimée avec le modèle de signal ajusté sur les liaisons décodées."),
+              "Marge estimée avec le modèle de signal ajusté sur les liaisons décodées.",
+              (f"Kans, gewogen naar belang, dat een gemiddelde ontvanger op {self.REF_KM:.0f} km een werkende verbinding met de repeater heeft, "
+               f"met hindernissen en verschillen tussen verbindingen inbegrepen. De drempel wordt geschat op {_fr1(floor)} dB uit de verbindingen "
+               f"van {len(margins)} repeaters." + ref_nl) if rf["method"] == "link-probability" else
+              "Marge geschat met het signaalmodel op de gedecodeerde verbindingen."),
             P("coverage", "Resident coverage",
               (f"Mean probability that a resident reaches the mesh with a handheld in the street: {cov['people_expected'] * 100:.0f}% "
                f"over {cov['residents']:,} residents; {cov['people_50'] * 100:.0f}% live where it is at least 50%." + field)
@@ -2827,7 +3342,11 @@ class Analyzer:
               (f"Probabilité moyenne qu’un habitant joigne le maillage avec une radio portative dans la rue : {cov['people_expected'] * 100:.0f} % "
                f"sur {cov['residents']:,} habitants ; {cov['people_50'] * 100:.0f} % vivent là où elle atteint au moins 50 %.".replace(",", "\u202f")
                + field_fr)
-              if cov.get("people_expected") is not None else "Carte de couverture ou grille de population indisponible."),
+              if cov.get("people_expected") is not None else "Carte de couverture ou grille de population indisponible.",
+              (f"Gemiddelde kans dat een inwoner de mesh bereikt met een handtoestel op straat: {cov['people_expected'] * 100:.0f}% "
+               f"over {cov['residents']:,} inwoners; {cov['people_50'] * 100:.0f}% woont waar die kans minstens 50% is.".replace(",", ".")
+               + field_nl)
+              if cov.get("people_expected") is not None else "Dekkingskaart of bevolkingsraster niet beschikbaar."),
             P("congestion", "Airtime & congestion",
               f"How often a transmission finds the channel free, from the airtime heard by the {len(busy)} observers that log every copy: "
               f"the channel is busy {statistics.median(busy) * 100:.1f}% of the time at the median site, {busy[-1] * 100:.1f}% at the busiest. "
@@ -2844,16 +3363,28 @@ class Analyzer:
                  f"(corrélation {fit['r']:.2f}".replace(".", ",") + f" sur {fit['sites']} sites). " if fit else
                  f"Chaque répéteur prend le plus proche d’entre eux à moins de {CHANNEL_KM:.0f} km. ")
               + "Les émissions perdues dans une collision ne sont pas entendues : c’est un plancher."
-              if busy else "Aucun observateur ne note chaque copie entendue : la charge du canal est inconnue."),
+              if busy else "Aucun observateur ne note chaque copie entendue : la charge du canal est inconnue.",
+              f"Aandeel van de uitzendingen dat het kanaal vrij vindt, volgens de zendtijd die de {len(busy)} observers horen die elke kopie noteren: "
+              f"het kanaal is {busy_fr[0]}% van de tijd bezet op de mediane plek en {busy_fr[1]}% op de drukste. "
+              + (f"De belasting van elke repeater volgt uit de zenders en het radiomodel bij zijn ontvanger, geschaald naar deze metingen "
+                 f"(correlatie {fit['r']:.2f}".replace(".", ",") + f" over {fit['sites']} plekken). " if fit else
+                 f"Elke repeater neemt de dichtstbijzijnde observer binnen {CHANNEL_KM:.0f} km. ")
+              + "Uitzendingen die door een botsing verloren gaan, worden niet gehoord: dit is een ondergrens."
+              if busy else "Geen enkele observer noteert elke kopie die hij hoort: de belasting van het kanaal is onbekend."),
             P("flow", "Traffic continuity",
               (f"Regional relays over {traffic['recent_hours']} complete hours: {traffic['last3h_region_relays']:.0f} vs baseline {traffic['baseline3h']:.0f}. "
                + (f"{traffic['recent_relayed']} of {traffic['recent_floods']} floods relayed locally." if relayed is not None else
-                  "No floods observed. Only relay volume counts.")) if ratio is not None else "Incomplete observations or missing baseline.",
-              {"ratio": ratio, "relayed_share": relayed, "floods": traffic["recent_floods"], "missing_hours": traffic["missing_hours"]},
+                  "No floods observed. Only relay volume counts.") + low_en) if ratio is not None else "Incomplete observations or missing baseline.",
+              {"ratio": ratio, "relayed_share": relayed, "floods": traffic["recent_floods"], "missing_hours": traffic["missing_hours"],
+               "lowest_area": low, "lowest_ratio": traffic["areas"][low]["ratio"] if low else None},
               (f"{traffic['last3h_region_relays']:.0f} relais régionaux sur {traffic['recent_hours']} h complètes, contre "
                f"{traffic['baseline3h']:.0f} attendus. " + (f"{traffic['recent_relayed']} diffusions relayées localement sur {traffic['recent_floods']}."
-               if relayed is not None else "Aucune diffusion observée. Seul le volume de relais compte."))
-              if ratio is not None else "Observations incomplètes ou référence indisponible."),
+               if relayed is not None else "Aucune diffusion observée. Seul le volume de relais compte.") + low_fr)
+              if ratio is not None else "Observations incomplètes ou référence indisponible.",
+              (f"{traffic['last3h_region_relays']:.0f} regionaal doorgestuurde pakketten over {traffic['recent_hours']} volledige uren, tegenover "
+               f"{traffic['baseline3h']:.0f} verwacht. " + (f"{traffic['recent_relayed']} van de {traffic['recent_floods']} floods lokaal doorgestuurd."
+               if relayed is not None else "Geen floods waargenomen. Alleen het volume telt.") + low_nl)
+              if ratio is not None else "Onvolledige waarnemingen of geen referentie beschikbaar."),
         ]
 
     # ---------------------------------------------------------------- signal
@@ -2866,7 +3397,7 @@ class Analyzer:
         scatter = []
         for lk in links:
             if lk["d"] is not None and (lk["tx"] in self.region_nodes or lk["rx"] in self.region_nodes):
-                scatter.append([round(lk["d"], 2), round(lk["median"], 1), lk["n"], "trace" in lk["kinds"]])
+                scatter.append([round(self.public_dist(lk["tx"], lk["rx"]), 2), round(lk["median"], 1), lk["n"], "trace" in lk["kinds"]])
         m = {k: model.get(k) for k in ("ok", "mu", "beta", "sigma", "r2", "n_links", "path_loss_exponent", "xbar", "reason")}
         m["ref_km"] = self.REF_KM
         m["discover_samples"] = getattr(self, "discover_links", 0)
@@ -2877,40 +3408,66 @@ class Analyzer:
         }
 
     # --------------------------------------------------------------- insights
+    def outage_insights(self, nodes):
+        """The important repeaters out of service or doubtful, counted as every page does (summary.declared): only a
+        declared outage is one, and a repeater heard too rarely to judge is neither. Needs the history's fields."""
+        out = []
+        gap = lambda n: (self.data_now - SUM.silent_from(n, self.data_now)) / 3600 if n["gap_h"] is None else n["gap_h"]
+        pl, c1 = SUM._plural, _fr1
+        reg = [n for n in nodes if n["region"]]
+        imp_cut = _pct([n["importance"] for n in reg], 0.75) or 0
+        followed = [n for n in reg if n["status"] != "retired" and n["measurable"] and n["importance"] >= imp_cut]
+        down = sorted(filter(SUM.declared, followed), key=gap)     # what just fell first, not a hub dead for three weeks
+
+        def told(items, silent, usual):
+            # the pace is that of the window: after a longer silence it is zero, not the usual one
+            return [f"{n['name']} ({silent(n)}{usual(n) if gap(n) < self.W else ''})" for n in items[:5]]
+        if down:
+            out.append({"kind": "repeaters_down", "n": len(down), "severity": "critical", "title": f"{len(down)} important repeater(s) probably down",
+                        "detail": "; ".join(told(down, lambda n: f"silent {gap(n):.1f} h", lambda n: f", usual {n['rate_h']:.1f} relays/h")),
+                        "nodes": [n["pk"] for n in down]})
+            out[-1].update(
+                title_fr=pl(len(down), "{n} répéteur important probablement en panne", "{n} répéteurs importants probablement en panne"),
+                detail_fr=" · ".join(told(down, lambda n: f"silence de {c1(gap(n))} h", lambda n: f", rythme habituel {c1(n['rate_h'])} relais/h")),
+                title_nl=pl(len(down), "{n} belangrijke repeater waarschijnlijk uitgevallen", "{n} belangrijke repeaters waarschijnlijk uitgevallen"),
+                detail_nl=" · ".join(told(down, lambda n: f"{c1(gap(n))} u stil", lambda n: f", gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u")),
+            )
+        # a silence that looks like an outage stays doubtful until a second analysis finds it too
+        unc = [n for n in followed if n["status"] in ("uncertain", *SUM.FAILING) and not SUM.declared(n)]
+        if unc:
+            out.append({"kind": "repeaters_quiet", "n": len(unc), "severity": "warning", "title": f"{len(unc)} key repeater(s) unusually quiet",
+                        "detail": "; ".join(told(unc, lambda n: f"silent {gap(n):.1f} h", lambda n: f", usual {n['rate_h']:.1f}/h")),
+                        "nodes": [n["pk"] for n in unc]})
+            out[-1].update(
+                title_fr=pl(len(unc), "{n} répéteur important inhabituellement silencieux", "{n} répéteurs importants inhabituellement silencieux"),
+                detail_fr=" · ".join(told(unc, lambda n: f"silence de {c1(gap(n))} h", lambda n: f", rythme habituel {c1(n['rate_h'])} relais/h")),
+                title_nl=pl(len(unc), "{n} belangrijke repeater ongewoon stil", "{n} belangrijke repeaters ongewoon stil"),
+                detail_nl=" · ".join(told(unc, lambda n: f"{c1(gap(n))} u stil", lambda n: f", gewoonlijk {c1(n['rate_h'])} doorgestuurde pakketten/u")),
+            )
+        return SUM.annotate(out)
+
     def insights(self, nodes, topo, collisions, clock, traffic, signal, observers):
         out = []
         pl, c1 = SUM._plural, _fr1
         byk = {n["pk"]: n for n in nodes}
         reg = [n for n in nodes if n["region"]]
         imp_cut = _pct([n["importance"] for n in reg], 0.75) or 0
-        down = [n for n in reg if n["status"] in ("down", "likely-down") and n["importance"] >= imp_cut and n["basis"] == "packets"]
-        if down:
-            out.append({"kind": "repeaters_down", "n": len(down), "severity": "critical", "title": f"{len(down)} important repeater(s) probably down",
-                        "detail": "; ".join(f"{n['name']} (P(alive)={n['p_alive']:.2f}, silent {n['gap_h']:.1f} h vs {n['rate_h']:.1f} relays/h usual)" for n in down[:5]),
-                        "nodes": [n["pk"] for n in down]})
-            out[-1].update(
-                title_fr=pl(len(down), "{n} répéteur important probablement en panne", "{n} répéteurs importants probablement en panne"),
-                detail_fr=" · ".join(f"{n['name']} (en service à {round(n['p_alive'] * 100)} %, silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in down[:5]),
-            )
-        unc = [n for n in reg if n["status"] == "uncertain" and n["importance"] >= imp_cut]
-        if unc:
-            out.append({"kind": "repeaters_quiet", "n": len(unc), "severity": "warning", "title": f"{len(unc)} key repeater(s) unusually quiet",
-                        "detail": "; ".join(f"{n['name']} (silent {n['gap_h']:.1f} h, usual {n['rate_h']:.1f}/h)" for n in unc[:5]),
-                        "nodes": [n["pk"] for n in unc]})
-            out[-1].update(
-                title_fr=pl(len(unc), "{n} répéteur important inhabituellement silencieux", "{n} répéteurs importants inhabituellement silencieux"),
-                detail_fr=" · ".join(f"{n['name']} (silence de {c1(n['gap_h'])} h, rythme habituel {c1(n['rate_h'])} relais/h)" for n in unc[:5]),
-            )
         cuts = list(self._spof(topo).items())
         if cuts:
             a, c = cuts[0]
+            # most points cut off one or two nodes: worth knowing, not a problem of the day
+            serious = len(c) >= 3 or any((byk.get(pk) or {}).get("importance", 0) >= imp_cut for pk, _ in cuts)
             nm = lambda pk: (byk.get(pk) or {}).get("name") or (self.nodes.get(pk).name if pk in self.nodes else pk[:8]) or pk[:8]
-            out.append({"kind": "single_points", "n": len(cuts), "severity": "warning", "title": f"{len(cuts)} single point(s) of failure in the relay graph",
-                        "detail": f"Worst: if {nm(a)} fails, {len(c)} node(s) lose their only path to the main mesh ({', '.join(nm(x) for x in c[:6])}{'…' if len(c) > 6 else ''}).",
-                        "nodes": [a] + list(c)})
+            out.append({"kind": "single_points", "n": len(cuts), "severity": "warning" if serious else "info", "title": f"{len(cuts)} repeater(s) alone hold part of the mesh",
+                        "detail": f"Worst: if {nm(a)} fails, {len(c)} node(s) lose their only path to the main mesh ({', '.join(nm(x) for x in c[:6])}{'…' if len(c) > 6 else ''}). "
+                                  f"No other path was seen in the past 7 days; each of them cuts off at most {len(c)} node(s).",
+                        # the points themselves, worst first; the nodes the worst one would cut off apart
+                        "nodes": [pk for pk, _ in cuts], "cut_off": list(c)})
             out[-1].update(
-                title_fr=pl(len(cuts), "{n} point unique de défaillance dans le graphe", "{n} points uniques de défaillance dans le graphe"),
-                detail_fr=f"La perte de {nm(a)} isolerait {pl(len(c), '{n} nœud', '{n} nœuds')} du maillage principal, dont {', '.join(nm(x) for x in c[:6])}.",
+                title_fr=pl(len(cuts), "{n} répéteur tient seul une partie du réseau", "{n} répéteurs tiennent seuls une partie du réseau"),
+                detail_fr=f"La perte de {nm(a)} isolerait {pl(len(c), '{n} nœud', '{n} nœuds')} du maillage principal, dont {', '.join(nm(x) for x in c[:6])}. Aucun autre chemin n’a été vu en 7 jours ; chacun isole au plus {pl(len(c), '{n} nœud', '{n} nœuds')}.",
+                title_nl=pl(len(cuts), "Een deel van het netwerk hangt af van {n} repeater", "Delen van het netwerk hangen af van {n} repeaters"),
+                detail_nl=f"Als {nm(a)} uitvalt, {pl(len(c), 'verliest {n} knooppunt', 'verliezen {n} knooppunten')} het enige pad naar de hoofdmesh, waaronder {', '.join(nm(x) for x in c[:6])}. In 7 dagen is geen ander pad gezien; elk ervan snijdt hoogstens {pl(len(c), '{n} knooppunt', '{n} knooppunten')} af.",
             )
         hs = traffic.get("hash_size_mix", {})
         tot = sum(hs.values())
@@ -2923,6 +3480,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=f"{hs.get('1', 0) / tot * 100:.0f} % des diffusions régionales utilisent un préfixe d’un octet",
                 detail_fr=f"{collisions['region_relays_sharing_1byte']} répéteurs régionaux sur {collisions['region_relays']} partagent leur préfixe. {len(hi)} paires se trouvent à moins de 15 km. Des préfixes de deux ou trois octets réduisent les collisions.",
+                title_nl=f"{hs.get('1', 0) / tot * 100:.0f}% van de regionale floods gebruikt nog padhashes van 1 byte",
+                detail_nl=f"{collisions['region_relays_sharing_1byte']} van de {collisions['region_relays']} regionale repeaters delen hun prefix van 1 byte. {len(hi)} paren liggen minder dan 15 km uit elkaar. Padhashes van 2 of 3 bytes verminderen de verwarring.",
             )
         two = [p for p in collisions["pairs"] if p["bytes"] == 2]
         if two:
@@ -2933,6 +3492,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(two), "{n} paire partage un préfixe même sur deux octets", "{n} paires partagent un préfixe même sur deux octets"),
                 detail_fr=" · ".join(f"{nm2(p['a'])} et {nm2(p['b'])} partagent {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) + ". Leurs préfixes diffèrent à trois octets.",
+                title_nl=pl(len(two), "{n} paar deelt zelfs een prefix van 2 bytes", "{n} paren delen zelfs een prefix van 2 bytes"),
+                detail_nl=" · ".join(f"{nm2(p['a'])} en {nm2(p['b'])} delen {p['prefix'].upper()} ({p['d']} km)" for p in two[:4]) + ". Alleen padhashes van 3 bytes onderscheiden ze.",
             )
         ck = defaultdict(list)
         for r in clock["nodes"]:
@@ -2954,6 +3515,9 @@ class Analyzer:
                 title_fr=pl(len(rs), "{n} répéteur régional dont l’horloge est restée à la date du micrologiciel",
                             "{n} répéteurs régionaux dont l’horloge est restée à la date du micrologiciel"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". Après un redémarrage, des annonces datées avant celles déjà enregistrées peuvent être ignorées par les compagnons.",
+                title_nl=pl(len(rs), "{n} regionale repeater met een klok die sinds het opstarten nooit is ingesteld",
+                            "{n} regionale repeaters met een klok die sinds het opstarten nooit is ingesteld"),
+                detail_nl=", ".join(r['name'] for r in rs[:6]) + ". Na een herstart kunnen companions adverts negeren die ouder gedateerd zijn dan wat ze al hebben opgeslagen.",
             )
         if ck["wrong"]:
             rs = ck["wrong"]
@@ -2967,6 +3531,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(rs), "{n} répéteur régional avec plus d’une heure d’écart d’horloge", "{n} répéteurs régionaux avec plus d’une heure d’écart d’horloge"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". Une annonce datée dans le futur peut retarder la prise en compte des annonces suivantes, même après correction de l’horloge.",
+                title_nl=pl(len(rs), "{n} regionale repeater met een klok die meer dan een uur afwijkt", "{n} regionale repeaters met een klok die meer dan een uur afwijkt"),
+                detail_nl=", ".join(r['name'] for r in rs[:6]) + ". Een advert met een datum in de toekomst kan de volgende adverts tegenhouden, ook nadat de klok is gelijkgezet.",
             )
         if ck["reset"]:
             rs = ck["reset"]
@@ -2979,6 +3545,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(rs), "{n} répéteur régional a perdu l’heure au redémarrage", "{n} répéteurs régionaux ont perdu l’heure au redémarrage"),
                 detail_fr=", ".join(r['name'] for r in rs[:6]) + ". L’annonce de démarrage utilise la date du micrologiciel. Une nouvelle annonce permettra de vérifier si l’heure a été réglée.",
+                title_nl=pl(len(rs), "{n} regionale repeater is herstart en de tijd kwijt", "{n} regionale repeaters zijn herstart en de tijd kwijt"),
+                detail_nl=", ".join(r['name'] for r in rs[:6]) + ". De advert bij het opstarten draagt de standaarddatum van de firmware. De volgende advert zal tonen of de klok is ingesteld.",
             )
         flaky = sorted([r for r in clock["nodes"] if r["reboots"] >= 2], key=lambda r: -r["reboots"])
         if flaky:
@@ -2990,6 +3558,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(flaky), "{n} répéteur régional a redémarré plusieurs fois cette semaine", "{n} répéteurs régionaux ont redémarré plusieurs fois cette semaine"),
                 detail_fr=" · ".join(f"{r['name']} ({r['reboots']}×)" for r in flaky[:6]) + ". Les remises à zéro de l’horloge signée peuvent signaler une alimentation instable ou un problème de micrologiciel.",
+                title_nl=pl(len(flaky), "{n} regionale repeater is deze week meermaals herstart", "{n} regionale repeaters zijn deze week meermaals herstart"),
+                detail_nl=" · ".join(f"{r['name']} ({r['reboots']}×)" for r in flaky[:6]) + ". Terugspringende klokken in de ondertekende adverts kunnen wijzen op een onstabiele voeding of een firmwareprobleem.",
             )
         weak = [n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] <= -5
                 and n["tx_index"] + 1.96 * (n["tx_se"] or 99) < 0]
@@ -3002,6 +3572,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(weak), "{n} répéteur reçu au moins 5 dB sous la valeur attendue", "{n} répéteurs reçus au moins 5 dB sous la valeur attendue"),
                 detail_fr=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in weak[:5]) + ". Effet d’émission du modèle radio, corrigé de la distance, du relief et des récepteurs : vérifiez l’antenne, le câble, la hauteur ou la puissance.",
+                title_nl=pl(len(weak), "{n} repeater minstens 5 dB zwakker ontvangen dan verwacht", "{n} repeaters minstens 5 dB zwakker ontvangen dan verwacht"),
+                detail_nl=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in weak[:5]) + ". Zendeffect uit het radiomodel, gecorrigeerd voor afstand, terrein en ontvangers: controleer antenne, kabel, hoogte of vermogen.",
             )
         strong = sorted([n for n in reg if n["tx_index"] is not None and n["tx_links"] >= 2 and n["tx_index"] >= 2
                          and n["tx_index"] - 1.96 * (n["tx_se"] or 99) > 0], key=lambda n: -n["tx_index"])[:4]
@@ -3012,6 +3584,8 @@ class Analyzer:
             out[-1].update(
                 title_fr="Répéteurs les mieux reçus après correction du biais des observateurs",
                 detail_fr=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in strong) + " par rapport à un nœud moyen à la même distance.",
+                title_nl="Best ontvangen repeaters na correctie voor de observers",
+                detail_nl=" · ".join(f"{n['name']} ({c1(n['tx_index'], '+')} dB ±{c1(1.96 * n['tx_se'])})" for n in strong) + " tegenover een gemiddeld knooppunt op dezelfde afstand.",
             )
         hot = sorted([n for n in reg if n["duty_1h"] >= 0.05], key=lambda n: -n["duty_1h"])
         if hot:
@@ -3021,6 +3595,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(hot), "{n} répéteur en émission plus de 5 % du temps", "{n} répéteurs en émission plus de 5 % du temps"),
                 detail_fr=" · ".join(f"{n['name']} ({c1(n['duty_1h'] * 100)} %)" for n in hot[:5]) + ". Borne inférieure calculée sur la dernière heure.",
+                title_nl=pl(len(hot), "{n} repeater zendt meer dan 5% van de tijd", "{n} repeaters zenden meer dan 5% van de tijd"),
+                detail_nl=" · ".join(f"{n['name']} ({c1(n['duty_1h'] * 100)}%)" for n in hot[:5]) + ". Ondergrens, berekend over het laatste uur.",
             )
         loo = signal.get("loo", {}).get("items", [])
         if loo:
@@ -3032,6 +3608,8 @@ class Analyzer:
             out[-1].update(
                 title_fr="Sensibilité des mesures au retrait d’un observateur",
                 detail_fr=f"Le retrait d’un observateur déplace le SNR brut médian de {c1(abs(wn['naive_snr_delta'] or 0))} dB au maximum ({wn['name']}) et la marge corrigée de {c1(abs(wo['rf_delta_db'] or 0))} dB ({wo['name']}).",
+                title_nl="Gevoeligheid van de metingen voor het wegvallen van één observer",
+                detail_nl=f"Zonder één observer verschuift de ruwe mediaan van de SNR met hoogstens {c1(abs(wn['naive_snr_delta'] or 0))} dB ({wn['name']}) en de gecorrigeerde marge met hoogstens {c1(abs(wo['rf_delta_db'] or 0))} dB ({wo['name']}).",
             )
             dep = max(loo, key=lambda x: x["repeaters_degraded"])
             if dep["repeaters_degraded"] > 0:
@@ -3041,7 +3619,39 @@ class Analyzer:
                 out[-1].update(
                     title_fr=f"Observateur dont dépend le plus le réseau · {dep['name']}",
                     detail_fr=f"Sans lui, {pl(dep['repeaters_degraded'], '{n} répéteur perdrait', '{n} répéteurs perdraient')} le statut « En service ». Variation du score de disponibilité de {c1(dep['liveness_delta'], '+')} points.",
+                    title_nl=f"Observer waar het netwerk het meest op steunt · {dep['name']}",
+                    detail_nl=f"Zonder hem {pl(dep['repeaters_degraded'], 'zou {n} repeater', 'zouden {n} repeaters')} de status ‘actief’ verliezen. De bereikbaarheidsscore verandert met {c1(dep['liveness_delta'], '+')} punten.",
                 )
+        mute = sorted((o for o in observers if o["silent"] and o["region"] and o["last_seen_h"] <= OBSERVER_NEWS_H), key=lambda o: o["last_seen_h"])
+        if mute:
+            out.append({"kind": "observers_silent", "n": len(mute), "severity": "warning", "title": f"{len(mute)} observer(s) stopped sending packets",
+                        "detail": "; ".join(f"{o['name']} (silent {o['last_seen_h']:.1f} h, usually {o['usual_rate_h']:.0f} receptions/h)" for o in mute[:5]) +
+                                  ". What only they heard is now unseen: a repeater near them can look quiet without having changed.",
+                        "nodes": [o["id"] for o in mute]})
+            out[-1].update(
+                title_fr=pl(len(mute), "{n} observateur n’envoie plus de paquets", "{n} observateurs n’envoient plus de paquets"),
+                detail_fr=" · ".join(f"{o['name']} (silence de {c1(o['last_seen_h'])} h, {o['usual_rate_h']:.0f} réceptions/h d’habitude)" for o in mute[:5]) +
+                          ". Ce qu’eux seuls entendaient n’est plus vu : un répéteur proche peut sembler silencieux sans avoir changé.",
+                title_nl=pl(len(mute), "{n} observer stuurt geen pakketten meer", "{n} observers sturen geen pakketten meer"),
+                detail_nl=" · ".join(f"{o['name']} ({c1(o['last_seen_h'])} u stil, gewoonlijk {o['usual_rate_h']:.0f} ontvangsten/u)" for o in mute[:5]) +
+                          ". Wat alleen zij hoorden, zien we niet meer: een repeater in de buurt kan stil lijken zonder dat er iets veranderd is.",
+            )
+        weak_areas = sorted((a for a, v in traffic["areas"].items() if v["low"]), key=lambda a: traffic["areas"][a]["ratio"])
+        if weak_areas:
+            told = [(REGIONS[a], traffic["areas"][a]) for a in weak_areas]
+            r, v = told[0]
+            out.append({"kind": "area_traffic_low", "n": len(told), "severity": "warning", "areas": weak_areas,
+                        "title": f"Traffic in {r['en']} is at {v['ratio'] * 100:.0f}% of its usual level",
+                        "detail": "; ".join(f"{r['en']}: {v['relays']:.0f} relays over {traffic['recent_hours']} hours vs {v['expected']:.0f} "
+                                            "at the same hours of the previous days" for r, v in told) + ".", "nodes": []})
+            out[-1].update(
+                title_fr=f"Trafic à {v['ratio'] * 100:.0f} % de son niveau habituel · {r['fr']}",
+                title_nl=f"Verkeer op {v['ratio'] * 100:.0f}% van het gewone niveau · {r['nl']}",
+                detail_fr=" · ".join(f"{r['fr']} : {v['relays']:.0f} relais en {traffic['recent_hours']} h, contre {v['expected']:.0f} "
+                                     "aux mêmes heures les jours précédents" for r, v in told) + ".",
+                detail_nl=" · ".join(f"{r['nl']}: {v['relays']:.0f} doorgestuurde pakketten in {traffic['recent_hours']} u, tegenover {v['expected']:.0f} "
+                                     "op dezelfde uren van de vorige dagen" for r, v in told) + ".",
+            )
         fl = traffic.get("flow_ratio")
         if fl is not None and fl < 0.6:
             out.append({"kind": "traffic_low", "n": round(fl * 100), "severity": "warning", "title": f"Regional relaying at {fl * 100:.0f}% of baseline",
@@ -3049,6 +3659,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=f"Relais régionaux à {fl * 100:.0f} % du niveau de référence",
                 detail_fr=f"{traffic['last3h_region_relays']:.0f} relais en {traffic['recent_hours']} h complètes, contre {traffic['baseline3h']:.0f} attendus.",
+                title_nl=f"Regionaal doorsturen op {fl * 100:.0f}% van het gebruikelijke niveau",
+                detail_nl=f"{traffic['last3h_region_relays']:.0f} doorgestuurde pakketten in {traffic['recent_hours']} volledige uren, tegenover {traffic['baseline3h']:.0f} verwacht.",
             )
         rank = {"critical": 0, "warning": 1, "info": 2, "good": 3}
         out.sort(key=lambda x: rank[x["severity"]])
@@ -3070,6 +3682,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=f"Exposant d’atténuation de {c1(m['path_loss_exponent'])} après prise en compte des mesures censurées",
                 detail_fr=f"Le modèle brut donne {c1(radio['naive_exponent'])}. Le modèle censuré considère {m['failures']} échecs sur {m['attempts']} tentatives et {m['n_never_decoded']} paires jamais décodées. Intervalle à 90 % de {str(ci[0]).replace('.', ',')} à {str(ci[1]).replace('.', ',')}.",
+                title_nl=f"Dempingsexponent van {c1(m['path_loss_exponent'])} zodra gecensureerde metingen meetellen",
+                detail_nl=f"Het ruwe model geeft {c1(radio['naive_exponent'])}. Het gecensureerde model telt {m['failures']} mislukkingen op {m['attempts']} pogingen en {m['n_never_decoded']} nooit gedecodeerde paren mee. Interval van 90%: {str(ci[0]).replace('.', ',')} tot {str(ci[1]).replace('.', ',')}.",
             )
         deaf = sorted([r for r in radio["receivers"] if r["noise_basis"] == "rssi" and (r["desense_db"] or 0) >= 10 and r["n"] >= 200],
                       key=lambda r: -r["desense_db"])
@@ -3083,6 +3697,9 @@ class Analyzer:
                 title_fr=pl(len(deaf), "{n} observateur avec un bruit local supérieur d’au moins 10 dB au plancher thermique",
                             "{n} observateurs avec un bruit local supérieur d’au moins 10 dB au plancher thermique"),
                 detail_fr=" · ".join(f"{r['name']} ({r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB)" for r in deaf[:5]) + ". L’étalonnage du RSSI varie selon le matériel.",
+                title_nl=pl(len(deaf), "{n} observer met lokale ruis van minstens 10 dB boven de thermische ruisvloer",
+                            "{n} observers met lokale ruis van minstens 10 dB boven de thermische ruisvloer"),
+                detail_nl=" · ".join(f"{r['name']} ({r['noise_dbm']:.0f} dBm, +{r['desense_db']:.0f} dB)" for r in deaf[:5]) + ". De kalibratie van de RSSI verschilt per toestel.",
             )
         if radio["off_band"]:
             out.append({"kind": "off_band", "n": len(radio['off_band']), "severity": "info", "title": f"{len(radio['off_band'])} observer(s) tuned to another band or preset",
@@ -3091,6 +3708,8 @@ class Analyzer:
             out[-1].update(
                 title_fr=pl(len(radio["off_band"]), "{n} observateur déclare un autre profil radio", "{n} observateurs déclarent un autre profil radio"),
                 detail_fr=" · ".join(f"{o['name']} ({o['radio']})" for o in radio['off_band'][:4]) + ". Le filtrage utilise en priorité le profil déclaré par chaque réception.",
+                title_nl=pl(len(radio["off_band"]), "{n} observer meldt een ander radioprofiel", "{n} observers melden een ander radioprofiel"),
+                detail_nl=" · ".join(f"{o['name']} ({o['radio']})" for o in radio['off_band'][:4]) + ". Ze blijven buiten het radiomodel: hun paden komen van een ander netwerk.",
             )
         if plan.get("ok"):
             g = plan.get("greedy") or []
@@ -3112,6 +3731,8 @@ class Analyzer:
                 out[-1].update(
                     title_fr=f"Site le mieux classé pour un répéteur · à {str(near.get('km', '?')).replace('.', ',')} km de {near.get('name') or '?'}",
                     detail_fr=f"À {s0['lat']:.4f}, {s0['lon']:.4f}, un nouveau répéteur pourrait relier {pl(s0['n_links'], '{n} nœud', '{n} nœuds')} et ajouter environ {s0['coverage_km2']:.0f} km² de couverture portative. Voir la planification pour le détail.",
+                    title_nl=f"Best gerangschikte plek voor een repeater · op {str(near.get('km', '?')).replace('.', ',')} km van {near.get('name') or '?'}",
+                    detail_nl=f"Op {s0['lat']:.4f}, {s0['lon']:.4f} zou een nieuwe repeater {pl(s0['n_links'], '{n} knooppunt', '{n} knooppunten')} kunnen verbinden en ongeveer {s0['coverage_km2']:.0f} km² dekking voor handtoestellen toevoegen. Zie de Planner voor de details.",
                 )
             ups = [u for u in plan.get("upgrades", []) if u["score"] > 0]
             if ups:
@@ -3123,6 +3744,8 @@ class Analyzer:
                 out[-1].update(
                     title_fr=f"Répéteur le mieux classé pour une amélioration · {u['name']}",
                     detail_fr=f"Un gain de {plan['assumptions']['upgrade_db']:g} dB ajouterait {pl(len(u['new_links']), '{n} liaison', '{n} liaisons')} et environ {u['coverage_km2']:.0f} km² de couverture portative.",
+                    title_nl=f"Best gerangschikte repeater voor een verbetering · {u['name']}",
+                    detail_nl=f"Een winst van {plan['assumptions']['upgrade_db']:g} dB zou {pl(len(u['new_links']), '{n} verbinding', '{n} verbindingen')} en ongeveer {u['coverage_km2']:.0f} km² dekking voor handtoestellen toevoegen.",
                 )
         rank = {"critical": 0, "warning": 1, "info": 2, "good": 3}
         out.sort(key=lambda x: rank[x["severity"]])
@@ -3221,7 +3844,8 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
                     (report["meta"]["generated"], report["score"]["value"],
                      json.dumps(report["score"]["pillars"]),
                      json.dumps({"counts": report["meta"]["counts"], "ci": report["score"]["ci"],
-                                 "score_method": report["score"].get("method"),
+                                 "score_method": report["score"].get("method"), "liveness": HI.RULES,
+                                 **({"now": now["value"], "now_method": now["method"]} if (now := report["score"].get("now")) else {}),
                                  **({"areas": {code: a["value"] for code, a in areas.items()}}
                                     if (areas := report.get("areas")) else {})})))
     c.executemany("""INSERT INTO node_history VALUES (?,?,?,?,?,?,?,?)
@@ -3243,15 +3867,11 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
             ("region_relays", "region", "region_relays_utc"), ("region_airtime_s", "region", "region_airtime_s"),
         ):
             hourly.append((hr, scope, key, t["series"][metric][i]))
-    per_node = defaultdict(lambda: defaultdict(float))
-    for pk in analyzer.region_relays if analyzer.n_obs else ():
-        for (ts, cf, _o) in analyzer.relay_events.get(pk, {}).values():
-            per_node[pk][int(ts // 3600)] += cf
-        for (ts, _o) in analyzer.own_tx.get(pk, ()):
-            per_node[pk][int(ts // 3600)] += 1
-    first_full = math.ceil(analyzer.t0 / 3600)
+    per_node = analyzer.window_hours()
+    # an hour without a single reception is a hole of the collector, not a silence of the repeaters
+    collected = [hr for hr, scope, _key, _v in hourly if scope == "network"]
     for pk in analyzer.region_relays:
-        for hr in range(first_full, cur_hour):
+        for hr in collected:
             hourly.append((hr, pk, "events", per_node[pk].get(hr, 0.0)))
     c.executemany("INSERT INTO hourly VALUES (?,?,?,?) ON CONFLICT(hour, scope, metric) "
                   "DO UPDATE SET value=excluded.value", hourly)
@@ -3279,6 +3899,7 @@ def persist(store: Store, analyzer: Analyzer, report: dict):
         summary = json.loads(r[3] or "{}")
         series.append({"ts": r[0], "score": r[1], "pillars": {p["key"]: p["value"] for p in json.loads(r[2] or "[]")},
                        "method": summary.get("score_method", "legacy-signal"),
+                       **({"now": summary["now"]} if summary.get("now_method") == H.NOW_METHOD else {}),
                        **({"areas": summary["areas"]} if summary.get("areas") else {})})
     earlier = [r for r in series[:-1] if r["ts"] < series[-1]["ts"] and r["method"] == series[-1]["method"]]
     report["score"]["prev"] = next((r["score"] for r in reversed(earlier) if r["score"] is not None), None)

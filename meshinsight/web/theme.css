@@ -19,23 +19,30 @@
     --grid: #bfc7cc;
     --axis: #3d464c;
     --ring: #bfc7cc;
-    --s1: #006b4f;
-    --s2: #8f4700;
-    --s3: #1c57a5;
+    --s1: var(--good);
+    --s2: #a4569d;
+    --s3: #1c4f9c;
     --s1-wash: #cfe0db;
     --accent: #000000;
     --terrain: #006b4f;
     --land: #d3d9dc;
     --accent-wash: #d3d9dc;
     --on-accent: #e3e7e9;
+    /* states: one meaning per colour, measured against --page and --surface and between each other
+       (normal, deutan, protan and tritan vision) in DESIGN.md; a shape always doubles them */
     --good: #006b4f;
-    --warning: #8f4700;
-    --serious: #c20f2b;
-    --critical: #c20f2b;
+    --warning: #a67a10;
+    --serious: #ad4208;
+    --critical: #980020;
     --idle: #3d464c;
     --retired: #66717a;
+    /* a health score, best to worst: green for healthy only, then earth; more ink = worse. Never a state colour. */
+    --score-1: #cfe6dc; --score-2: #e3cd95; --score-3: #bd8746; --score-4: #74451f;
+    --on-score-1: #000000; --on-score-2: #000000; --on-score-3: #000000; --on-score-4: #ffffff;
+    /* a plain volume (relays per hour): neither good nor bad */
+    --data: #000000;
     --on-strong: #ffffff;
-    --on-warning: #ffffff;
+    --on-warning: #000000;
     --sun: #fdda24; --on-sun: #000000;
     --map: #e3e7e9;
     --coverage: var(--s1);
@@ -45,8 +52,8 @@
     --gutter: clamp(16px, 2.5vw, 36px);
     --ease: cubic-bezier(.2, .75, .3, 1);
     --sans: Chirp, system-ui, -apple-system, "Segoe UI", sans-serif;
-    --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
-    --title: clamp(2rem, 3.6vw, 3.25rem);
+    --mono: var(--sans);   /* figures: the same face, tabular */
+    --key: "Chirp Key", ui-monospace, "SFMono-Regular", Consolas, monospace;   /* keys and code */
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
@@ -60,9 +67,9 @@
     --grid: #30373b;
     --axis: #b1bbc0;
     --ring: #30373b;
-    --s1: #4fd1a5;
-    --s2: #f0a35e;
-    --s3: #82b4f2;
+    --s1: var(--good);
+    --s2: #efb0e4;
+    --s3: #6ea4ee;
     --s1-wash: #173d32;
     --accent: #f3f5f5;
     --terrain: #4fd1a5;
@@ -70,21 +77,25 @@
     --accent-wash: #2a3034;
     --on-accent: #16191b;
     --good: #4fd1a5;
-    --warning: #f0a35e;
-    --serious: #ff6b7a;
-    --critical: #ff6b7a;
+    --warning: #ffe07a;
+    --serious: #fb9a4b;
+    --critical: #ff4d55;
     --idle: #b1bbc0;
     --retired: #808b92;
-    --on-strong: #101e1b;
-    --on-warning: #231608;
+    --score-1: #1f4a3c; --score-2: #66501f; --score-3: #b98340; --score-4: #f3c48d;
+    --on-score-1: #ffffff; --on-score-2: #ffffff; --on-score-3: #000000; --on-score-4: #000000;
+    --data: #f3f5f5;
+    --on-strong: #000000;
+    --on-warning: #000000;
     --map: #16191b;
     --backdrop: #000000c2;
   }
   :root {
     --good-ink: var(--good);
-    --warning-ink: var(--warning);
+    --warning-ink: #785600;   /* the mark's amber is too light for small text on paper */
     --bad-ink: var(--critical);
   }
+  :root[data-theme="dark"] { --warning-ink: var(--warning); }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 var(--sans); }
   a { color: inherit; text-underline-offset: .18em; }
@@ -95,24 +106,3 @@
     border-radius: var(--radius); background: var(--surface); transform: translateY(calc(-100% - 12px)); }
   .skip:focus { transform: none; }
 }
-.page-bar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  min-height: 68px; gap: 10px 20px; padding-block: 10px; border-bottom: 1px solid var(--ring);
-}
-.page-brand {
-  display: inline-flex; gap: 10px; align-items: center; color: var(--ink);
-  text-decoration: none; font-size: 1.15rem; font-weight: 800; font-stretch: 125%; letter-spacing: -.02em;
-}
-.page-brand img { display: block; width: 36px; height: 36px; }
-.page-brand span { color: inherit; }
-.page-bar nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.page-bar nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 40px;
-  padding: 6px 10px; border-radius: 7px; color: var(--ink-2); text-decoration: none; font-weight: 650; }
-.page-bar nav a:hover { background: var(--surface-2); color: var(--ink); }
-.page-bar nav a[aria-current] { background: none; color: var(--ink); box-shadow: inset 0 -2px var(--ink); }
-.page-title { margin: 0; font-size: var(--title); line-height: 1.05; letter-spacing: -.03em; font-weight: 800; font-stretch: 125%; }
-/* privacy and legal notice links at the foot of every standalone page (render.legal_footer) */
-.legal-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; padding: 18px var(--gutter) 28px;
-  font-size: .85rem; }
-.legal-foot a { color: var(--ink-2); }
-.legal-foot a:hover { color: var(--ink); }

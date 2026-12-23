@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { parseHash, hashFor, RouteProvider, useRoute } from "./route";
 
@@ -21,6 +22,15 @@ test("a repeater link carries its decoded key", () => {
 
 test("view parameters come from the query", () => {
   expect(parseHash("#map?reach=1&layer=coverage")).toMatchObject({ view: "map", params: { reach: "1", layer: "coverage" } });
+});
+
+test.each(["a&b", "C+D", "50% x", "a#b", "é ?=", "%3F"])("a filter keeps its text through the address: %s", (q) => {
+  expect(parseHash(hashFor("repeaters", { q, scope: "all" }))).toMatchObject({ view: "repeaters", params: { q, scope: "all" } });
+});
+
+test("a link encoded whole by what shared it still opens its view and filters", () => {
+  expect(parseHash("#map%3Freach%3D1%26layer%3Dcoverage")).toMatchObject({ view: "map", params: { reach: "1", layer: "coverage" } });
+  expect(parseHash("#node%3Dab12")).toEqual({ node: "ab12" });
 });
 
 test("the skip link keeps the current view", () => {
@@ -56,4 +66,21 @@ test("a repeater opens over the current view and closes back to it", () => {
 
 test("a malformed escape in a shared link still lands on its view", () => {
   expect(parseHash("#map?x=50%")).toMatchObject({ view: "map" });
+});
+
+test("a link of the page opens another view at its top; Back keeps the browser's place", () => {
+  history.replaceState(null, "", "#overview");
+  const top = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  renderHook(() => useRoute(), { wrapper: RouteProvider });
+  const go = (hash: string) => act(() => { history.replaceState(null, "", hash); dispatchEvent(new HashChangeEvent("hashchange")); });
+  const a = Object.assign(document.createElement("a"), { href: "#join" });
+  a.onclick = (e) => e.preventDefault();
+  document.body.append(a);
+  a.click();
+  go("#join");
+  expect(top).toHaveBeenCalledTimes(1);
+  go("#overview");
+  expect(top).toHaveBeenCalledTimes(1);
+  a.remove();
+  top.mockRestore();
 });

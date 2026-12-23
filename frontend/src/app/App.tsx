@@ -1,17 +1,25 @@
 import { Component, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { tr } from "@/lib/i18n";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { HAS_AREAS, SHELL, useReportVersion } from "@/lib/page";
+import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "motion/react";
+import { HAS_AREAS, SHELL, useReportVersion, useSections } from "@/lib/page";
+import { nameOf, nodeOf } from "@/lib/report";
+import { stateOf, type Repeater } from "@/lib/relays";
 import { TooltipProvider } from "@/design/ui/tooltip";
 import { DUR, EASE, useCalm } from "@/design/motion";
 import { RouteProvider, surfaceOf, useRoute } from "./route";
 import { Shell } from "./Shell";
-import { viewComponent } from "./views";
+import { VIEWS, viewComponent, waitsForSections } from "./views";
+import { SectionsNote } from "@/design/SectionsNote";
+import { ViewPage } from "@/design/ViewPage";
 import { AtlasStage } from "@/views/map/Atlas";
 import { NodeSheet } from "@/views/node/NodeSheet";
 import { Home } from "@/views/home/Home";
 import { Heard } from "@/views/heard/Heard";
-import { startLive } from "./live";
+import { Ask } from "@/views/ask/Ask";
+import { bootLive } from "@/views/wardrive/live";
+import { enterView, startLive } from "./live";
+
+const HOME_TITLE = document.title;   // render.py's, with the region
 
 // one broken view must not blank the page: the shell and its navigation stay usable
 class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -41,27 +49,47 @@ function FocusTitle({ skip }: { skip: boolean }) {
   return <span ref={mark} hidden />;
 }
 
+// the tab, the history and a bookmark name what is open
+function useTitle() {
+  const { view, mode, node } = useRoute();
+  const version = useReportVersion();
+  useEffect(() => {
+    const n = node ? nodeOf(node) : undefined;
+    document.title = node ? [nameOf(node), n && stateOf(n as Repeater).label, SHELL.brand].filter(Boolean).join(" · ")
+      : view === "overview" && mode === "simple" ? HOME_TITLE : `${VIEWS[view].label()} · ${SHELL.brand}`;
+  }, [view, mode, node, version]);
+}
+
 function Workspace() {
   const { view, mode } = useRoute();
+  useTitle();
   const View = viewComponent(view, mode);
   const sheet = surfaceOf(view, mode) === "sheet";
   // a newer report redraws a view from scratch; the home keeps its figures (they glide to the new
-  // values) and « Am I heard? » keeps listening
+  // values), « Am I heard? » keeps listening and Ask keeps the question being typed
   const version = useReportVersion();
-  const keep = View === Home || View === Heard;
+  const keep = View === Home || View === Heard || View === Ask;
   const calm = useCalm();   // reduced motion: views change at once, no fade either
-  const shown = useRef(false);
-  useEffect(() => { shown.current = true; }, []);
+  const key = `${view}:${mode}`;
+  const first = useRef(key);
+  if (first.current !== key) first.current = "";
+  const sections = useSections();
+  const waiting = sections !== "ready" && waitsForSections(view, mode);
+  useEffect(() => enterView(keep), [key, keep]);
+  // the wardriving session's clock runs from page load, wherever the reader is
+  useEffect(() => { if (sections === "ready") bootLive(); }, [sections]);
   return (
-    <div className="relative min-h-[calc(100dvh-3.5rem)]">
+    <div className="relative min-h-[calc(100dvh-3.5rem-var(--notice,0px))]">
       <AtlasStage>
         <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div key={`${view}:${mode}`} className={sheet ? "relative z-10 min-h-full bg-page" : "pointer-events-none relative z-10 lg:absolute lg:inset-0"}
+          <m.div key={key} className={sheet ? "relative z-10 min-h-full bg-page" : "pointer-events-none relative z-10 lg:absolute lg:inset-0"}
             initial={calm ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={calm ? undefined : { opacity: 0 }}
             transition={{ duration: calm ? 0 : DUR.base, ease: EASE }}>
-            <FocusTitle skip={!shown.current} />
-            <ViewBoundary key={keep ? 0 : version}><Suspense fallback={null}>{View && <View />}</Suspense></ViewBoundary>
-          </motion.div>
+            <FocusTitle key={String(waiting)} skip={first.current === key} />
+            <ViewBoundary key={keep ? 0 : version}>
+              {waiting ? <ViewPage title={VIEWS[view].label()}><SectionsNote /></ViewPage> : <Suspense fallback={null}>{View && <View />}</Suspense>}
+            </ViewBoundary>
+          </m.div>
         </AnimatePresence>
         <NodeSheet />
       </AtlasStage>
@@ -72,12 +100,12 @@ function Workspace() {
 export function App() {
   useEffect(() => { startLive(); }, []);
   return (
-    <MotionConfig reducedMotion="user">
+    <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user">
       <TooltipProvider>
         <RouteProvider hasAreas={HAS_AREAS}>
           <Shell shell={SHELL} hasAreas={HAS_AREAS}><Workspace /></Shell>
         </RouteProvider>
       </TooltipProvider>
-    </MotionConfig>
+    </MotionConfig></LazyMotion>
   );
 }

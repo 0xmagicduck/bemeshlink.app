@@ -6,24 +6,22 @@
 <meta name="robots" content="noindex, nofollow">
 <title>__TITLE__</title>
 <link rel="icon" href="__ICON__">
-<meta name="theme-color" content="#16191b">
+<meta name="theme-color" content="#000000">
 <script>document.documentElement.dataset.theme = "dark";</script>
 <style>__LEAFLET_CSS__</style>
 <style>__THEME_CSS__</style>
 <style>
-.page-bar { padding-inline: var(--gutter); justify-content: flex-start; background: var(--chrome); }
-.page-bar > span { color: var(--ink-2); }
 #sv-login { width: min(460px, calc(100% - 32px)); margin: clamp(24px, 9vh, 100px) auto; padding: clamp(16px, 4vw, 28px);
   background: var(--surface); border: 1px solid var(--ring); border-radius: var(--radius); }
 #sv-login p { color: var(--ink-2); }
 #sv-login label { display: block; margin-top: 20px; font-weight: 650; }
 #sv-login input { width: 100%; min-height: 44px; padding: 8px 11px; margin: 5px 0 12px;
-  border: 1px solid var(--ring); border-radius: 7px; background: var(--page); color: var(--ink); }
-button { cursor: pointer; border: 1px solid var(--ring); background: var(--surface-2); color: var(--ink); border-radius: 7px; min-height: 40px; padding: 8px 12px; }
+  border: 1px solid var(--ring); border-radius: var(--radius); background: var(--page); color: var(--ink); }
+button { cursor: pointer; border: 1px solid var(--ring); background: var(--surface-2); color: var(--ink); border-radius: var(--radius); min-height: 40px; padding: 8px 12px; }
 button:hover { border-color: var(--s1); }
-#sv-login button { width: 100%; min-height: 44px; color: var(--on-strong); background: var(--s1); border-color: var(--s1); font-weight: 700; }
+#sv-login button { width: 100%; min-height: 48px; color: var(--on-sun); background: var(--sun); border-color: #000; font-weight: 700; }
 #sv-login .err { color: var(--critical); }
-#sv-main { display: grid; grid-template-columns: clamp(250px, 25vw, 340px) minmax(0, 1fr); height: calc(100dvh - 68px); }
+#sv-main { display: grid; grid-template-columns: clamp(250px, 25vw, 340px) minmax(0, 1fr); height: calc(100dvh - 56px); }
 #sv-side { overflow: auto; border-right: 1px solid var(--ring); padding: 14px; }
 #sv-list { list-style: none; margin: 0; padding: 0; }
 #sv-list li button { width: 100%; text-align: left; margin-bottom: 8px; line-height: 1.5; }
@@ -32,14 +30,14 @@ button:hover { border-color: var(--s1); }
 #sv-map .leaflet-bar a, #sv-map .leaflet-control-attribution { background: var(--surface); color: var(--ink); border-color: var(--ring); }
 .sv-tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: .79rem; color: var(--s3); background: var(--page); }
 .sv-tag.ok { color: var(--good); } .sv-tag.bad { color: var(--warning); }
-#sv-view { position: relative; height: calc(100dvh - 68px); background: var(--page); }
+#sv-view { position: relative; height: calc(100dvh - 56px); background: var(--page); }
 #sv-canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; background: var(--map); }
 #sv-bar { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 #sv-bar button, #sv-capture, #sv-facts { background: var(--surface); color: var(--ink); border: 1px solid var(--ring); }
-#sv-capture { padding: 6px 10px; border-radius: 7px; font-family: var(--mono); }
-#sv-facts { position: absolute; left: 10px; bottom: 36px; max-width: min(640px, 52vw); padding: 8px 10px; border-radius: 7px; font-size: .89rem; }
+#sv-capture { padding: 6px 10px; border-radius: var(--radius); font-family: var(--key); }
+#sv-facts { position: absolute; left: 10px; bottom: 36px; max-width: min(640px, 52vw); padding: 8px 10px; border-radius: var(--radius); font-size: .89rem; }
 #sv-status { position: absolute; left: 10px; right: 10px; bottom: 8px; color: var(--ink); font-size: .83rem; }
-#sv-photo { position: absolute; right: 10px; bottom: 36px; width: min(360px, 38vw); border: 1px solid var(--ring); border-radius: 7px; overflow: hidden; cursor: zoom-in; background: var(--page); }
+#sv-photo { position: absolute; right: 10px; bottom: 36px; width: min(360px, 38vw); border: 1px solid var(--ring); border-radius: var(--radius); overflow: hidden; cursor: zoom-in; background: var(--page); }
 #sv-photo img { width: 100%; display: block; }
 #sv-photo.big { left: 10px; top: 54px; bottom: 34px; width: auto; cursor: zoom-out; }
 #sv-photo.big img { height: 100%; object-fit: contain; }
@@ -52,7 +50,7 @@ button:hover { border-color: var(--s1); }
 </style>
 </head>
 <body>
-<header class="page-bar"><div class="page-brand"><img src="__ICON__" width="36" height="36" alt="">__BRAND__</div><span>Scans de rue · visualiseur privé</span></header>
+<header class="pg-band"><div class="pg-brand"><img src="__ICON__" width="32" height="32" alt="">__BRAND__</div><span>Scans de rue · visualiseur privé</span></header>
 <main id="sv-app">
   <form id="sv-login">
     <h1 class="page-title">Accès réservé</h1>

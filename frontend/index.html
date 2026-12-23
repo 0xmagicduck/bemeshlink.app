@@ -17,17 +17,22 @@ __ALTERNATES__
 <meta property="og:site_name" content="__BRAND__">
 <meta property="og:title" content="__TITLE__">
 <meta property="og:description" content="Live map of the __REGION__ MeshCore network: repeaters, radio coverage and packet-level health corrected for observer bias">
-<meta property="og:image" content="https://bemeshlink.app/app-512.png">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://bemeshlink.app/badge/network.png?lang=__LANG__">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 __HEAD_STYLES__
 </head>
 <body>
-<div id="root"><div class="first-paint" data-level="__HOME_LEVEL__"><p class="first-paint-state">__HOME_STATE__</p><ul class="first-paint-findings">__HOME_FINDINGS__</ul><dl class="first-paint-figures"><div><dt>Repeaters in service</dt><dd>__HOME_UP__ / __HOME_IN_SERVICE__</dd></div><div><dt>Residents covered</dt><dd>__HOME_COVERAGE__</dd></div><div><dt>Relays in the last hour</dt><dd>__HOME_RELAYS__</dd></div></dl></div></div>
-<template id="method-text">__METHOD__</template>
+<div id="root"><div class="first-paint" data-level="__HOME_LEVEL__"><p class="type-title text-sm">__REGION__</p><h1 class="type-place mt-2 text-xl leading-[1.1]">__HOME_STATE__</h1><p class="mt-2 mb-3 max-w-[60ch] text-sm">__HOME_SENTENCE__</p><p class="first-paint-wait">Loading the network…</p><h2>The outages that matter most</h2><ul class="first-paint-findings">__HOME_FINDINGS__</ul><dl class="first-paint-figures"><div><dt>Followed repeaters up</dt><dd>__HOME_UP__ / __HOME_IN_SERVICE__</dd></div><div><dt>Residents covered</dt><dd>__HOME_COVERAGE__</dd></div><div><dt>Relayed traffic</dt><dd>__HOME_TRAFFIC__</dd></div></dl></div></div>
 <script id="report" type="application/json">__DATA__</script>
 <script id="translations" type="application/json">__TRANSLATIONS__</script>
 <script id="shell" type="application/json">__SHELL__</script>
 <script>__ATLAS_JS__</script>
 <script type="module" src="/src/main.tsx"></script>
+<!--app-->
+__FONT_STYLES__
+<template id="method-text">__METHOD__</template>
+<script id="report-late" type="application/json">__LATE_DATA__</script>
 </body>
 </html>

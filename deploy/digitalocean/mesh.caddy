@@ -14,13 +14,20 @@
 	# and MapLibre fetches the OpenStreetMap tiles and the /tiles/ basemap instead of using <img>.
 	@not_scan not path /scan.html /scan.en.html /scan-viewer.html
 	header @not_scan Content-Security-Policy "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org; base-uri 'none'; worker-src 'self'; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'"
-	@api path /api/v1 /api/v1/* /api.html /api.en.html /openapi.json /wardrive-api.php/* /scan.html /scan.en.html /scan-viewer.html /idees /ideas
+	@api path /api/v1 /api/v1/* /api.html /api.nl.html /api.en.html /openapi.json /wardrive-api.php/* /scan.html /scan.en.html /scan-viewer.html /idees /ideeen /ideas /noeud /mon-noeud /mijn-node /node
 	handle @api {
 		header Cache-Control no-cache
 		reverse_proxy 127.0.0.1:{args[1]} {
 			# The Droplet relays visitors to the home origin (Caddyfile.edge): keep their address.
 			trusted_proxies 10.77.0.1/32
 			flush_interval -1
+		}
+	}
+	# Shareable pages of a repeater and of the network, and their badges (pages.py): they keep the cache header above.
+	@pages path /relais/* /repeater/* /relay/* /badge/* /statut /toestand /status
+	handle @pages {
+		reverse_proxy 127.0.0.1:{args[1]} {
+			trusted_proxies 10.77.0.1/32
 		}
 	}
 	# The vector basemap (scripts/build_basemap.sh) sits outside the site: the home origin keeps the site in a
@@ -45,10 +52,16 @@
 		header @image Cache-Control "public, max-age=31536000, immutable"
 		file_server
 	}
-	@public path /index.html /index.nl.html /index.en.html /flash.html /flash.en.html /privacy.html /privacy.nl.html /privacy.en.html /report.json /dashboard.json /history.json /packets.json /alerts.json /manifest.webmanifest /manifest.nl.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png /vendor/*
+	@public path /index.html /index.nl.html /index.en.html /flash.html /flash.nl.html /flash.en.html /privacy.html /privacy.nl.html /privacy.en.html /report.json /dashboard.json /dashboard.v2.json /history.json /packets.json /insights-ai.json /alerts.json /manifest.webmanifest /manifest.nl.webmanifest /manifest.en.webmanifest /sw.js /app-192.png /app-512.png /vendor/*
 	handle @public {
 		@manifest path /manifest.webmanifest /manifest.nl.webmanifest /manifest.en.webmanifest
 		header @manifest Content-Type "application/manifest+json"
+		# Only the libraries that carry their version in their name, and only a file that exists, as above.
+		@vendor {
+			path_regexp ^/vendor/[^/]+-\d+\.[^/]+\.js$
+			file
+		}
+		header @vendor Cache-Control "public, max-age=31536000, immutable"
 		file_server
 	}
 	# The privacy policy at the address the Android app and its Play listing give.

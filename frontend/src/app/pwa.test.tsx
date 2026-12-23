@@ -15,9 +15,10 @@ import { resetPwa } from "./pwa";
 const HAR = "093fb12259441f640b643151a61b30cb2a56d7d9f6261822689ea94a19c1a766";
 const report = () => structuredClone(data) as unknown as Report;
 
-function page() {
+function page(state: Partial<Report["nodes"][number]> = {}) {
   history.replaceState(null, "", `#node=${HAR}`);
   const r = report();
+  Object.assign(r.nodes.find((n) => n.pk === HAR)!, state);
   indexReport(r);
   return render(<RouteProvider><Shell shell={SHELL}><NodeSheet report={r} /></Shell></RouteProvider>);
 }
@@ -46,6 +47,14 @@ test("without a service worker the sheet offers no watch", () => {
   expect(screen.queryByRole("button", { name: "Alert me if it goes down" })).toBeNull();
 });
 
+test("a repeater already down is watched for its return", async () => {
+  browserWithAlerts();
+  page({ status: "down", outage_start: 1 });
+  await userEvent.click(screen.getByRole("button", { name: "Alert me when it is back" }));
+  expect(await screen.findByRole("button", { name: "You will be told when it is back" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("You will be notified when BE-HAR-Rijksweg is back, then if it goes down again.")).toBeInTheDocument();
+});
+
 test("watching a repeater asks for notifications, follows it and lists it in My alerts", async () => {
   browserWithAlerts();
   page();
@@ -58,7 +67,7 @@ test("watching a repeater asks for notifications, follows it and lists it in My 
 
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "More" }));
   expect(screen.getByRole("menuitemcheckbox", { name: "Alerts" })).toHaveAttribute("aria-checked", "true");
   await userEvent.click(screen.getByRole("menuitem", { name: "My alerts" }));
   const list = await screen.findByRole("dialog", { name: "My alerts" });
@@ -66,4 +75,30 @@ test("watching a repeater asks for notifications, follows it and lists it in My 
   expect(within(list).getByRole("img", { name: "Down" })).toBeInTheDocument();   // the poll's state, not the snapshot's
   await userEvent.click(within(list).getByRole("button", { name: "Stop alerts for BE-HAR-Rijksweg" }));
   await waitFor(() => expect(within(list).getByText(/No repeater watched yet/)).toBeInTheDocument());
+});
+
+test("the subscription made for a request's answers never turns mesh alerts on, and outlives them", async () => {
+  const { startPwa } = await import("./pwa");
+  let sub: any = null;
+  const unsubscribe = vi.fn(async () => { sub = null; });
+  const pushManager = { getSubscription: async () => sub, subscribe: async () => (sub = { toJSON: () => ({ endpoint: "https://push.example/1", keys: {} }), unsubscribe }) };
+  vi.stubGlobal("isSecureContext", true);
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { register: async () => ({ pushManager, showNotification() {} }) } });
+  vi.stubGlobal("Notification", { permission: "granted", requestPermission: async () => "granted" });
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, json: async () => ({ public_key: "k" }) }));
+  vi.stubGlobal("fetch", fetch);
+  const load = async () => { resetPwa(); const app = startPwa(); await waitFor(() => expect(app.get().push).toBe(true)); return app; };
+  const registered = () => fetch.mock.calls.filter(([url, init]) => String(url).endsWith("/subscriptions") && init!.method === "POST").length;
+
+  let app = await load();
+  expect(await app.pushSubscription()).toMatchObject({ endpoint: "https://push.example/1" });
+  app = await load();
+  expect(app.get().enabled).toBe(false);
+  expect(registered()).toBe(0);
+  await app.toggleAlerts();
+  expect(app.get().enabled).toBe(true);
+  expect((await load()).get().enabled).toBe(true);
+  await app.toggleAlerts();
+  expect(unsubscribe).not.toHaveBeenCalled();
+  expect((await load()).get().enabled).toBe(false);
 });

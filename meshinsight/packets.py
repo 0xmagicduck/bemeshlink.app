@@ -10,7 +10,7 @@ packet. The file stays under MAX_BYTES by dropping the oldest packets.
 Compact format: nodes and observers are tables, a packet refers to them by index.
 
     tx: [parent, hash, node, confidence %, candidates, alternative node, alternative %]
-        node = the joint path's choice (max-product), None for a relay absent from the directory
+        node = the joint path's choice (max-product), None for a relay absent from the directory, or hidden
     rx: [transmission, observer, ms after the first reception, SNR, RSSI]
         transmission -1 = the origin's own transmission
 """
@@ -51,23 +51,28 @@ def export(an, count: int = COUNT, max_bytes: int = MAX_BYTES) -> dict:
             break
     nodes, observers, node_at, obs_at = [], [], {}, {}
 
+    hidden = set(an.aliases.values())             # relays whose owner had them hidden (privacy.py): unknown ones here
+
     def node_ref(pk):
-        if pk is None:
+        if pk is None or pk in hidden:
             return None
         if pk not in node_at:
             n = an.nodes.get(pk)
             node_at[pk] = len(nodes)
-            nodes.append([pk, (n.name if n else None) or pk[:8], n.lat if n and n.loc else None, n.lon if n and n.loc else None])
+            nodes.append([pk, (n.name if n else None) or pk[:8], *(an.public_loc(pk) if n and n.loc else (None, None))])
         return node_at[pk]
 
     def obs_ref(oid):
         if oid not in obs_at:
             o = an.observers.get(oid, {})
             obs_at[oid] = len(observers)
-            observers.append([oid, o.get("name") or oid[:8], o.get("lat"), o.get("lon")])
+            observers.append([oid, o.get("name") or oid[:8], *an.public_loc(oid)])
         return obs_at[oid]
 
     packets = [_packet(an, h, stats[h], node_ref, obs_ref) for h in picked]
+    for p in packets if hidden else ():
+        for t in p["tx"]:
+            t[3], t[6] = t[3] if t[2] is not None else 0, t[6] if t[5] is not None else 0
     doc = {"generated": round(an.data_now), "window_h": an.W, "nodes": nodes, "observers": observers, "packets": packets,
            "selection": {"traces": TRACES, "advert_share": ADVERT_SHARE, "max_tx": MAX_TX}}
     while packets and _size(doc) > max_bytes:

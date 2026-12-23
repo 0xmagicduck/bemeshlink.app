@@ -17,8 +17,9 @@ SNR at both ends), TRACE, DEFER and SCOPES. Two doors take them in:
 
 Items go to their own SQLite file (``wardrive.db`` beside the packet store), never into the
 packet store: they are positions of people, kept on the server. The report only publishes
-aggregates (cells of ``cell_m``, counts, residuals per repeater), never a track, a time or a
-contributor.
+aggregates (cells of ``cell_m``, counts capped at ``CELL_PINGS``, residuals per repeater), never a
+track, a time or a contributor. A cell may come from one person: the analysis only reads whole
+days, from the next morning on (Analyzer._wardrive_samples), so it never says where someone is now.
 
 The analysis then asks, for every TX ping in the region (and every discovery, the DISC items of
 one request merged into a ping that succeeded when a repeater answered, see ``probes``): what did "Can I connect here?" predict
@@ -51,7 +52,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import database
-from . import accel, decoder
+from . import accel, decoder, privacy
 from .belgium import PORTAL
 from .ed25519 import verify as ed_verify
 from .geo import haversine_km
@@ -67,11 +68,13 @@ MAX_BODY = 256 * 1024
 MAX_ITEM_JSON = 4096
 SESSION_TTL_S = 300             # the app heartbeats one minute before expires_at
 MIN_KEY_LEN = 16
+CELL_PINGS = 10                 # a published square never counts higher: forty pings a day is somebody's street
 EARLIEST_TS = 1577836800        # 2020-01-01: offline sessions can be uploaded long after
 HEARD = re.compile(r"^\s*([0-9A-Fa-f]{2,8})\((-?\d+(?:\.\d+)?|null)\)\s*$")
 HEX64 = re.compile(r"^[0-9A-Fa-f]{64}$")
 DEFAULTS = {
     "days": 30,                 # pings older than this are left out (repeaters come and go)
+    "retention_days": None,     # the uploads themselves are deleted after this many days (None: kept)
     "margin_km": 2.0,           # pings this far beyond the region radius still count
     "min_pings": 50,            # handheld TX pings and DISC probes (effective, after de-duplication) before applying
     "probe_gap_s": 4.0,         # DISC answers this close in time and place are one discovery
@@ -114,6 +117,8 @@ DEFAULTS = {
     "candidate_min_gap": 0.3,   # |answered share - predicted share|
     "candidate_min_z": 2.5,     # and that far from the prediction in binomial standard deviations
 }
+PROVINCE_TARGETS = 2             # survey targets each province gets before the national ranking
+SNR_BINS_KM = (0.5, 1.0, 2.0, 5.0)
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS samples (
@@ -165,7 +170,7 @@ def contributor_for(keys: dict[str, str], key) -> str | None:
         return None
     found = None
     for known, name in keys.items():
-        if hmac.compare_digest(known.encode(), key.encode()):
+        if hmac.compare_digest(known.encode(), key.encode("utf-8", "surrogatepass")):
             found = name
     return found
 
@@ -263,17 +268,17 @@ def normalise(item, *, contributor: str, now: float, contact: str | None = None)
     identity = contact or contributor
     uid = hashlib.sha256(json.dumps([identity, kind, int(ts), round(lat, 5), round(lon, 5), key]).encode()).hexdigest()
     clean = {k: v for k, v in item.items() if k not in ("key", "session_id")}
-    blob = json.dumps(clean, separators=(",", ":"), ensure_ascii=False)
+    blob = json.dumps(clean, separators=(",", ":"))   # ASCII: PostgreSQL refuses the whole batch over one lone surrogate
     if len(blob) > MAX_ITEM_JSON:
         blob = json.dumps({k: clean[k] for k in ("type", "lat", "lon", "timestamp") if k in clean})
-    freq = item.get("radio_freq")
+    short = lambda key, size: (v if isinstance(v := item.get(key), str) and re.fullmatch(r"[ -~]{1,%d}" % size, v)
+                               else None)
     row = {
         "uid": uid, "type": kind, "ts": int(ts), "lat": lat, "lon": lon, "contributor": contributor, "contact": contact,
         "altitude": alt if alt_ref else None, "altitude_ref": alt_ref if alt is not None else None,
         "noisefloor": _num(item.get("noisefloor"), -160, -20), "power_w": _power_w(item.get("power")),
         "external_antenna": None if not isinstance(item.get("external_antenna"), bool) else int(item["external_antenna"]),
-        "radio_freq": freq[:40] if isinstance(freq, str) else None,
-        "iata": item["iata"][:8] if isinstance(item.get("iata"), str) else None, "ok": ok, "item_json": blob,
+        "radio_freq": short("radio_freq", 40), "iata": short("iata", 8), "ok": ok, "item_json": blob,
     }
     return row, hears
 
@@ -286,7 +291,7 @@ class WardriveStore:
         self.path = Path(path)
         self.schema = database.schema_for(path)
         if self.schema:
-            self.conn = database.Postgres(self.schema, readonly=readonly)
+            self.conn = database.Postgres(self.schema, readonly=readonly, reconnect=True)
         elif readonly:
             self.conn = sqlite3.connect(self.path.resolve(strict=True).as_uri() + "?mode=ro", uri=True,
                                         check_same_thread=False, timeout=30)
@@ -297,6 +302,7 @@ class WardriveStore:
         if not self.schema:
             self.conn.row_factory = sqlite3.Row
         self.lock = threading.Lock()
+        self.blocklist = None       # privacy.Blocklist of the packet store: a hidden repeater is not named here either
 
     def close(self):
         self.conn.close()
@@ -312,8 +318,10 @@ class WardriveStore:
             except Rejected as exc:
                 out["rejected"] += 1
                 out["reasons"][str(exc)] = out["reasons"].get(str(exc), 0) + 1
+        hidden = self.blocklist.keys() if self.blocklist else ()
         with self.lock, self.conn:
             for row, hears in rows:
+                privacy.mask_upload(row, hears, hidden)
                 sample_id = database.inserted_id(self.conn,
                     "INSERT INTO samples(uid, received, via, contributor, contact, session, type, ts, lat, lon, altitude,"
                     " altitude_ref, noisefloor, power_w, external_antenna, radio_freq, iata, ok, item_json)"
@@ -357,7 +365,7 @@ class WardriveStore:
             return row
 
     def session(self, sid) -> dict | None:
-        if not isinstance(sid, str) or len(sid) > 40:
+        if not isinstance(sid, str) or len(sid) > 40 or not sid.isprintable():
             return None
         with self.lock:
             row = self.conn.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
@@ -373,6 +381,55 @@ class WardriveStore:
     def close_session(self, sid: str, now: float):
         with self.lock, self.conn:
             self.conn.execute("UPDATE sessions SET closed=? WHERE id=? AND closed IS NULL", (now, sid))
+
+    # what one person sent: theirs to take away and to erase
+    @staticmethod
+    def _of(contributor: str | None, contact: str | None, radio: str | None = None):
+        """(samples filter, sessions filter) of one key's name, of one radio (the contact it declares, 8 digits), or of
+        one ``radio`` by its full key: the sessions it opened and what they sent, nothing eight digits only point to."""
+        if (contributor, contact, radio).count(None) != 2:
+            raise ValueError("give a contributor, a contact or a radio")
+        if radio is not None:
+            if not re.fullmatch(r"[0-9A-Fa-f]{64}", radio):
+                raise ValueError("a radio is its full public key")
+            return (("session IN (SELECT id FROM sessions WHERE LOWER(public_key)=?)", (radio.lower(),)),
+                    ("LOWER(public_key)=?", (radio.lower(),)))
+        if contributor is not None:
+            return ("contributor=?", (contributor,)), ("contributor=?", (contributor,))
+        if not re.fullmatch(r"[0-9A-Fa-f]{8,64}", contact):
+            raise ValueError("a contact is at least the first 8 hex digits of the radio's public key")
+        return ("contact=?", (contact[:8].upper(),)), ("public_key LIKE ?", (contact[:8].lower() + "%",))
+
+    def export_own(self, *, contributor: str | None = None, contact: str | None = None, radio: str | None = None) -> dict:
+        """Everything stored about them; ``data`` holds the items as uploaded, ready for ``wardrive-import``."""
+        (where, args), (swhere, sargs) = self._of(contributor, contact, radio)
+        with self.lock:
+            rows = self.conn.execute(f"SELECT received, via, session, contact, item_json FROM samples WHERE {where} ORDER BY ts, id", args).fetchall()
+            sessions = self.conn.execute(f"SELECT id, public_key, who, created, expires, closed, meta_json FROM sessions WHERE {swhere}"
+                                         " ORDER BY created", sargs).fetchall()
+        return {"data": [{**json.loads(r["item_json"]), **({"contact": r["contact"]} if r["contact"] else {}),
+                          "received": r["received"], "via": r["via"], "session": r["session"]} for r in rows],
+                "sessions": [dict(s) for s in sessions]}
+
+    def erase(self, *, contributor: str | None = None, contact: str | None = None, radio: str | None = None) -> dict:
+        """Delete everything stored about them. The next report is computed without it."""
+        (where, args), (swhere, sargs) = self._of(contributor, contact, radio)
+        with self.lock, self.conn:
+            return {"samples": self._forget(where, args),
+                    "sessions": max(0, self.conn.execute(f"DELETE FROM sessions WHERE {swhere}", sargs).rowcount)}
+
+    def prune(self, now: float, days: float) -> int:
+        """Forget the uploads received more than ``days`` ago, and the sessions a week after they ended."""
+        with self.lock, self.conn:
+            self.conn.execute("DELETE FROM sessions WHERE expires<?", (now - 7 * 86400,))
+            return self._forget("received<?", (now - days * 86400,))
+
+    def _forget(self, where: str, args) -> int:
+        self.conn.execute(f"DELETE FROM hears WHERE sample_id IN (SELECT id FROM samples WHERE {where})", args)
+        # PostgreSQL cascades; SQLite only would with a pragma nobody sets, and may not have the table
+        if not self.schema and self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='wardrive_score_samples'").fetchone():
+            self.conn.execute(f"DELETE FROM wardrive_score_samples WHERE sample_id IN (SELECT id FROM samples WHERE {where})", args)
+        return max(0, self.conn.execute(f"DELETE FROM samples WHERE {where}", args).rowcount)
 
     # reading for the analysis
     def samples(self, center, radius_km: float, since: float, until: float) -> list[dict]:
@@ -443,9 +500,11 @@ class Wardrive:
         self.public_keys = {k: k for k in ([public_keys] if isinstance(public_keys, str) else public_keys) if k}
         self.public_rate = public_rate
         self.score_identity = None
+        self.forget_profile = None      # compute/community.py: drop the ranking profile behind a key
+        self.retention_days = None      # config wardrive.retention_days: uploads older than this are deleted
         self.rate = rate
-        self._hits: dict[str, list] = {}
-        self._hits_lock = threading.Lock()
+        from .api import RateLimiter        # api.py imports this module
+        self._limiter = RateLimiter(max(1, rate))
 
     def who(self, key) -> str | None:
         """The contributor a key stands for: a named key's owner, a public key itself, else None."""
@@ -454,21 +513,34 @@ class Wardrive:
             name = contributor_for(self.public_keys, key)
         return name
 
+    def personal(self, key) -> str | None:
+        """The contributor of a key only one person holds: neither public nor under a name two keys share."""
+        name = contributor_for(self.keys, key)
+        return None if name in self.public_keys or list(self.keys.values()).count(name) != 1 else name
+
+    def mine(self, key, erase: bool = False):
+        """What the holder of an individual key sent: a copy, or its erasure (``/api/v1/wardrive/mine``)."""
+        name = self.personal(key)
+        if name is None:
+            if self.who(key) is None:
+                return 401, {"error": "invalid or missing X-API-Key"}, {}
+            return 403, {"error": "This key is shared: it does not prove which measurements are yours. "
+                                  "Write to the address on the privacy page."}, {}
+        if not erase:
+            return 200, self.store.export_own(contributor=name), {}
+        erased = self.store.erase(contributor=name)
+        if self.forget_profile:
+            self.forget_profile(key)
+        return 200, {"erased": erased}, {}
+
+    def housekeeping(self, now: float | None = None):
+        if self.retention_days is not None:
+            self.store.prune(time.time() if now is None else now, self.retention_days)
+
     def allow(self, client: str, now: float | None = None, key=None) -> int:
         """Seconds to wait before this client may post again (0: go ahead): ``rate`` posts a minute,
         ``public_rate`` with the public key (or no known key)."""
-        now = time.time() if now is None else now
-        rate = self.rate if contributor_for(self.keys, key) else self.public_rate
-        with self._hits_lock:
-            if len(self._hits) > 10000:
-                self._hits.clear()
-            start, n = self._hits.get(client, (now, 0))
-            if now - start >= 60:
-                start, n = now, 0
-            if n >= rate:
-                return max(1, math.ceil(60 - (now - start)))
-            self._hits[client] = (start, n + 1)
-            return 0
+        return self._limiter.allow(client, now, rate=self.rate if contributor_for(self.keys, key) else self.public_rate)
 
     def custom(self, api_key, body, now: float | None = None):
         now = time.time() if now is None else now
@@ -546,9 +618,9 @@ class Wardrive:
         if lat is not None and lon is not None and not self._where(lat, lon)[0]:
             return {"success": False, "reason": "outside_zone", "message": f"Outside the {self.zone['name']} zone"}
         meta = {k: body.get(k) for k in ("ver", "power", "iata", "model", "radio_freq", "offline_mode") if body.get(k) is not None}
-        who_name = body.get("who") if isinstance(body.get("who"), str) else None
+        who_name = database.text(body.get("who"), 64)
         try:
-            s = self.store.open_session(pk, who, who_name[:64] if who_name else None, self.zone["code"], now, meta)
+            s = self.store.open_session(pk, who, who_name, self.zone["code"], now, meta)
         except OverflowError:
             return {"success": False, "reason": "zone_full", "message": "No session left today"}
         return {"success": True, "session_id": s["id"], "tx_allowed": True, "rx_allowed": True, "expires_at": int(s["expires"]),
@@ -571,7 +643,8 @@ class Wardrive:
         res = self.store.add(data, contributor=s["contributor"], via="native", session=s["id"],
                              contact=s["public_key"][:8], now=now,
                              score_owner=score_owner if s["contributor"] == contributor else None)
-        counters = [int(x["ping_counter"]) for x in data if isinstance(x, dict) and isinstance(x.get("ping_counter"), int)]
+        counters = [int(x["ping_counter"]) for x in data if isinstance(x, dict) and isinstance(x.get("ping_counter"), int)
+                    and 0 <= x["ping_counter"] < 2**31]
         return {"success": True, "expires_at": int(self.store.touch(s["id"], now, max(counters, default=0))),
                 "accepted": res["accepted"], "duplicates": res["duplicates"], "rejected": res["rejected"]}
 
@@ -611,8 +684,15 @@ def from_environment(path: str | Path, cfg: dict) -> Wardrive:
         raise ValueError("no public key and no MESHINSIGHT_WARDRIVE_KEYS (name=key, comma separated)")
     zone = {"code": "BRU", "name": region.get("name", "Region"), "lat": region["lat"], "lon": region["lon"], "radius_km": 200.0,
             **w.get("zone", {})}
-    return Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)), public_keys=public,
-                    public_rate=int(w.get("public_rate_per_minute", PUBLIC_RATE)))
+    keep = w.get("retention_days")
+    # the street model reads street_days, and a month's ranking the 90 days before it
+    least = max(121.0, *(float(w.get(k) or DEFAULTS[k]) for k in ("days", "street_days")))
+    if keep is not None and not least <= keep < math.inf:
+        raise ValueError(f"wardrive.retention_days must be null or at least {least:g}: younger uploads are still read")
+    out = Wardrive(WardriveStore(path), keys, zone, rate=int(w.get("rate_per_minute", 120)), public_keys=public,
+                   public_rate=int(w.get("public_rate_per_minute", PUBLIC_RATE)))
+    out.retention_days = keep
+    return out
 
 
 # --------------------------------------------------------------------------- model check
@@ -1043,7 +1123,7 @@ def device_links(samples: list[dict], locs: dict, *, center, radius_km: float, b
 def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: float, spread_db: float,
              center, radius_km: float, band: tuple | None, now: float, cfg: dict | None = None, reach_learned=None,
              reach_folds: dict | None = None, exclude=None, engine="auto", trained: float | None = None,
-             prospective: dict | None = None) -> dict:
+             prospective: dict | None = None, served: dict | None = None) -> dict:
     """The wardrive section of the report: the coverage model against the pings.
 
     ``reach``: a coverage.Reach on the main mesh (its terrain, clutter and projection are used);
@@ -1055,9 +1135,12 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     resolve the hop prefixes heard; ``base_db``: the street device's offset; ``band``: the
     region's (MHz, kHz, SF); ``exclude``: whether a sample's block trained an applied location;
     ``engine``: the array backend that computes the link losses ahead ("auto": accel.backend(),
-    None: pure Python, the reference); ``trained``: when the learned layer of ``reach_learned`` was
-    trained, and ``prospective`` the stored state of the prospective comparison (``prospective_rows``):
-    the section then carries ``prospective`` and, under ``_prospective_state``, the state to keep."""
+    None: pure Python, the reference); ``trained``: the time before which the learned layer of
+    ``reach_learned`` may have trained on a ping, and ``prospective`` the stored state of the prospective comparison (``prospective_rows``):
+    the section then carries ``prospective`` and, under ``_prospective_state``, the state to keep;
+    ``served``: the ``served`` section of the last run: what handhelds got then (the fitted offset,
+    the learned layer, the field) stays on or off until the held-out pings say otherwise by more
+    than their own error (_switch), or the residents covered would jump with nothing changed in the mesh."""
     from .coverage import GH, sector_of
     o = {**DEFAULTS, **(cfg or {})}
     kept, counts = kept_samples(samples, center, radius_km, band, float(o["margin_km"]))
@@ -1070,7 +1153,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         by_type[s["type"]] += 1
     section = {"ok": False, "days": o["days"], "counts": {**counts, "by_type": dict(by_type)},
                "contributors": len({s.get("contact") or s["contributor"] for s in kept}),
-               "last_ts": max((s["ts"] for s in kept), default=None), "assumed_db": base_db}
+               # to the day: the exact second would date someone's last ping
+               "last_ts": max((s["ts"] // 86400 * 86400 for s in kept), default=None), "assumed_db": base_db}
     sigma = math.hypot(reach.sigma, spread_db)
     losses = {}
 
@@ -1247,24 +1331,29 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     hand_eff = effective([g for g in pings if not g.ext])
     enough_hand = hand_eff >= o["min_pings"]
 
+    before = served if isinstance(served, dict) else {}
+    was_on = lambda name: (before.get(name) or {}).get("on")
+    switches = {}
+
     def handheld_cv(subset):
         """Compare each candidate at the offset it can actually serve."""
         hand = [g for g in subset if not g.ext]
         folds = sorted({g.fold for g in hand})
         if len(folds) < 2:
-            return None, [], False
-        preds = []
+            return None, [], False, [], [], None
+        preds, plain, groups = [], [], []
         for k in folds:
             shift = fit([g for g in hand if g.fold != k])
             preds.extend((g.y, g.p(shift, q5), g.w) for g in hand if g.fold == k)
-        base = scores([(g.y, g.p(0.0, q5), g.w) for g in hand])
-        calibrated = scores(preds)
-        use_shift = bool(o["apply"] and enough_hand and calibrated["log_loss"] < base["log_loss"])
-        return {"folds": len(folds), "model": base, "calibrated": calibrated}, preds, use_shift
+            plain.extend((g.y, g.p(0.0, q5), g.w) for g in hand if g.fold == k)
+            groups.extend(g.group for g in hand if g.fold == k)
+        better, said = _switch(plain, preds, groups, was_on("shift"))
+        use_shift = bool(o["apply"] and enough_hand and better)
+        return ({"folds": len(folds), "model": scores(plain), "calibrated": scores(preds)}, preds, use_shift,
+                preds if use_shift else plain, groups, said)
 
-    def served(result):
-        cv, _, use_shift = result
-        return cv["calibrated" if use_shift else "model"]
+    def as_served(result):
+        return result[0]["calibrated" if result[2] else "model"]
 
     physical_cv = selected_cv = handheld_cv(pings)
     # ---- the learned layer for handhelds: switched on by the pings, never by the links alone
@@ -1286,14 +1375,14 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         if pings_l is None:
             learned["reason"] = "no-held-out"
         elif physical_cv[0] is not None:
-            sp, sl = served(physical_cv), served(learned_cv)
-            better = sl["log_loss"] < sp["log_loss"]
+            sp, sl = as_served(physical_cv), as_served(learned_cv)
+            better, switches["learned"] = _switch(physical_cv[3], learned_cv[3], physical_cv[4], was_on("learned"))
             if street:
                 # the street links held out by square (learn.fit, cv.device) must agree
                 held = (reach_learned.learned.payload.get("street_cv") or {}).get("gain_per_link")
                 better = better and held is not None and held > 0
                 learned["street_gain_per_link"] = held
-                learned["learned_in_sample"] = served(handheld_cv(pings_full))
+                learned["learned_in_sample"] = as_served(handheld_cv(pings_full))
             enough = hand_eff >= o["min_learned_pings"]
             learned.update(physical=sp, learned=sl, applied=bool(better and enough), street_trained=street, held_out=True,
                            reason="applied" if better and enough else ("too-few-pings" if not enough else "no-gain"))
@@ -1314,6 +1403,8 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         # the held-out predictions from here on: the offsets and the field are fitted on what
         # the layer predicts where it never saw the discoveries, as it will on a new street
         pings, reach, selected_cv = pings_l, reach_learned, learned_cv
+    if selected_cv[5]:
+        switches["shift"] = selected_cv[5]
     section["learned"] = learned
     section["tx"] = {"n": len(pings), "n_effective": round(n_eff, 1), "n_effective_handheld": round(hand_eff, 1),
                      "success": sum(g.y for g in pings), "external_antenna": sum(g.ext for g in pings), "kinds": kinds}
@@ -1326,7 +1417,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
         se = 1 / math.sqrt(curv) if curv > 0 else None
         ext = [g for g in pings if g.ext]
         base_preds = [(g.y, g.p(0.0, q5), g.w) for g in pings]
-        cv, cv_preds, applied = selected_cv
+        cv, cv_preds, applied, *_ = selected_cv
         fitted_preds = [(g.y, g.p(shift, q5), g.w) for g in hand]
         calibration = {
             "applied": applied, "shift_db": round(shift, 2), "se_db": round(se, 2) if se else None,
@@ -1350,12 +1441,18 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             c[2] += pb
             c[3] += g.p(shift, q5) if not g.ext else pb
         section["cells"] = {"step_m": o["cell_m"], "columns": ["lat", "lon", "pings", "answered", "p_model", "p_calibrated"],
-                            "rows": [[*(round(v, 5) for v in P.ll(i * cs, j * cs)), c[0], c[1], round(c[2] / c[0], 3), round(c[3] / c[0], 3)]
+                            "rows": [[*(round(v, 5) for v in P.ll(i * cs, j * cs)), min(c[0], CELL_PINGS),
+                                      c[1] if c[0] <= CELL_PINGS else round(CELL_PINGS * c[1] / c[0]), round(c[2] / c[0], 3), round(c[3] / c[0], 3)]
                                      for (i, j), c in sorted(cells.items())]}
         if o["candidates"]:
             section["candidates"] = candidates(pings, base_preds, P, o)
     section["calibration"] = calibration
-    section["field"] = _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes)
+    section["field"] = _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes, was_on("field"), switches)
+    section["served"] = {}
+    for name, on in (("shift", calibration["applied"]), ("learned", learned["applied"]), ("field", section["field"]["applied"])):
+        last = before.get(name) or {}
+        section["served"][name] = {"on": bool(on), "since": last["since"] if last.get("on") == bool(on) and last.get("since") else round(now),
+                                   **switches.get(name, {"gain": None, "se": None})}
 
     # ---- hearings: the SNR heard against the model's expected link SNR (the model handhelds get)
     tau = reach.model["tau"]
@@ -1366,6 +1463,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             by_prefix[pk[:k]].append(pk)
     per = defaultdict(lambda: {"down": [], "up": [], "n": 0, "km": 0.0})
     stats = defaultdict(int)
+    by_km = defaultdict(list)       # the bias by distance: a missing short-range term would show here
     for s in kept:
         for h in s["hears"]:
             stats["hearings"] += 1
@@ -1399,6 +1497,7 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
             floor = m["c"] - (down if h["kind"] == "rx" else min(up, down))
             if h.get("snr") is not None:
                 r["down"].append((h["snr"] - down, floor))
+                by_km[sum(d >= km for km in SNR_BINS_KM)].append(r["down"][-1])
             if h.get("remote_snr") is not None:
                 r["up"].append((h["remote_snr"] - up, floor))
     med = lambda xs: round(statistics.median(x for x, _ in xs), 1) if xs else None
@@ -1417,6 +1516,9 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     section["snr"] = {"hearings": dict(stats), "down_bias_db": bd, "down_se_db": sd, "up_bias_db": bu, "up_se_db": su,
                       "down_raw_db": med(all_down), "up_raw_db": med(all_up),
                       "n_down": len(all_down), "n_up": len(all_up), "offset_db": round(offset_now, 2), "threshold_db": round(m["c"], 1),
+                      "by_distance": [{"km": [(0.0, *SNR_BINS_KM)[k], SNR_BINS_KM[k] if k < len(SNR_BINS_KM) else None], "n": len(xs),
+                                       **dict(zip(("down_bias_db", "down_se_db"), _truncated_bias(xs, tau, 10.0)))}
+                                      for k, xs in sorted(by_km.items())],
                       "repeaters": reps}
     section["ok"] = bool(pings) or bool(reps)
     if not section["ok"]:
@@ -1549,7 +1651,9 @@ def survey(grid: dict, population, measured, P, province=None, *, cell_km: float
     each with the street chance of the coverage ``grid`` where they live; ``measured`` are the
     published wardrive cells ([lat, lon, ...]). A square counts as measured once it holds a ping.
     The others are ranked by residents x p (1 - p): a ping tells most where the model hesitates
-    and counts most where people live. Targets keep ``spacing_km`` between them so the list is
+    and counts most where people live. Each province first gets its best PROVINCE_TARGETS, or the
+    whole campaign would go where the most people live, and the rest is filled nationally.
+    ``by_province`` says how far each one is. Targets keep ``spacing_km`` between them so the list is
     not one town. Only model output and census counts: nothing about a contributor."""
     from .coverage import GRID_NODATA, grid_bytes
     raw, n = grid_bytes(grid), grid["size"]
@@ -1568,21 +1672,58 @@ def survey(grid: dict, population, measured, P, province=None, *, cell_km: float
     if total <= 0:
         return None
     done = {key(row[0], row[1]) for row in measured} & squares.keys()
+    area = {k: province(*P.ll(k[0] * cell_km, k[1] * cell_km)) if province else None for k in squares}
+    ranked = [(gain, k) for gain, k in sorted(((sq[1] * (1 - sq[1] / sq[0]), k) for k, sq in squares.items() if k not in done),
+                                              reverse=True) if gain > 0]
+    picked, per = {}, defaultdict(int)
+    for quota in (PROVINCE_TARGETS, None):
+        for gain, k in ranked:
+            if len(picked) >= top:
+                break
+            if k in picked or quota and (area[k] is None or per[area[k]] >= quota):
+                continue
+            if all(math.dist(k, a) * cell_km >= spacing_km for a in picked):
+                picked[k] = gain
+                per[area[k]] += 1
     targets = []
-    for gain, (i, j) in sorted(((sq[1] * (1 - sq[1] / sq[0]), k) for k, sq in squares.items() if k not in done), reverse=True):
-        if gain <= 0 or len(targets) >= top:
-            break
-        if all(math.hypot(i - a, j - b) * cell_km >= spacing_km for a, b, *_ in targets):
-            people, expected = squares[(i, j)]
-            lat, lon = P.ll(i * cell_km, j * cell_km)
-            targets.append((i, j, round(lat, 4), round(lon, 4), round(people), round(expected / people, 2),
-                            province(lat, lon) if province else None))
+    for i, j in sorted(picked, key=lambda k: (picked[k], k), reverse=True):
+        people, expected = squares[(i, j)]
+        lat, lon = P.ll(i * cell_km, j * cell_km)
+        targets.append((i, j, round(lat, 4), round(lon, 4), round(people), round(expected / people, 2), area[(i, j)]))
+    provinces = {a: {"residents": 0.0, "measured_squares": 0, "measured": 0.0} for a in sorted({a for a in area.values() if a})}
+    for k, (people, _) in squares.items():
+        if row := provinces.get(area[k]):
+            row["residents"] += people
+            row["measured_squares"] += k in done
+            row["measured"] += people if k in done else 0.0
     return {"cell_km": cell_km, "residents": round(total), "squares": len(squares), "measured_squares": len(done),
             "measured_share": round(sum(squares[k][0] for k in done) / total, 4),
+            "by_province": {a: {"residents": round(r["residents"]), "measured_squares": r["measured_squares"],
+                                "measured_share": round(r["measured"] / r["residents"], 4), "targets": per[a]}
+                            for a, r in provinces.items() if r["residents"] > 0},
             "columns": ["lat", "lon", "residents", "p_model", "area"], "targets": [list(t[2:]) for t in targets]}
 
 
-def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes) -> dict:
+def _switch(plain, other, groups, was_on) -> tuple[bool, dict]:
+    """Whether ``other``'s predictions should serve in place of ``plain``'s, [(outcome, p, weight)] of
+    the same held-out pings in the same order, ``groups`` their units of weighting (repeated readings
+    of one place on one day must not shrink the error). Past one standard error of the paired log loss
+    difference the pings decide; inside it the last choice (``was_on``) stands, or the better score
+    when there is none. Returns (decision, {"gain": log loss saved, "se"})."""
+    d = [(_logloss(y, p) - _logloss(y, q), w) for (y, p, w), (_, q, _) in zip(plain, other)]
+    sw = sum(w for _, w in d)
+    if not sw:
+        return False, {"gain": None, "se": None}
+    gain = sum(w * v for v, w in d) / sw
+    units = defaultdict(float)
+    for (v, w), g in zip(d, groups):
+        units[g] += w * (v - gain)
+    se = math.sqrt(sum(u * u for u in units.values())) / sw
+    decided = abs(gain) > se or was_on is None
+    return gain > 0 if decided else bool(was_on), {"gain": round(gain, 4), "se": round(se, 4)}
+
+
+def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes, was_on=None, switches=None) -> dict:
     """The spatial correction (Field): what the pings still say once each device class's offset is
     fitted, checked on held-out squares (the field of the other folds, the offsets of the other
     folds) and applied only with enough pings and a better held-out log loss."""
@@ -1595,7 +1736,7 @@ def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes) -> dict:
     if len(folds) < 2:
         out["reason"] = "one-fold"
         return out
-    base, fielded = [], []
+    base, fielded, groups = [], [], []
     for k in folds:
         # Fit both offsets and local residuals on the same training partition.
         # Using every training point's own CV offset would include the test fold.
@@ -1608,10 +1749,13 @@ def _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes) -> dict:
             if g.fold == k and not g.ext:
                 p = g.p(shifts[False], q5)
                 base.append((g.y, p, g.w))
+                groups.append(g.group)
                 fielded.append((g.y, F.apply(p, g.lat, g.lon), g.w))
     sb, sf = scores(base), scores(fielded)
     enough = hand_eff >= o["min_field_pings"]
-    better = sf["log_loss"] < sb["log_loss"]
+    better, said = _switch(base, fielded, groups, was_on)
+    if switches is not None:
+        switches["field"] = said
     # the handheld at the offset the map uses, the external antennas at their own level
     shift = {False: calibration["shift_db"] if calibration.get("applied") else 0.0, True: fit_classes(pings)[True]}
     F = mk().fit([(g.lat, g.lon, g.y, g.p(shift[g.ext], q5), g.w) for g in pings])

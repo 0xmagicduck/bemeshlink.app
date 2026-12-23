@@ -2,9 +2,10 @@
 // shared with whoever else reads it (search, a repeater's sheet). Each packet carries its propagation
 // tree as the resolver sees it: per transmission the hash, the repeater on the most probable joint
 // path, its confidence and the runner-up.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fmt } from "@/lib/format";
 import { locale, tr } from "@/lib/i18n";
+import { FAILED, type Failed } from "@/lib/lazy";
 import { loadPackets as sharedLoad, resetPackets } from "@/lib/packets";
 export { clockTime, packetType } from "@/lib/packets";
 
@@ -23,18 +24,20 @@ export type Place = { pk: string; name: string; lat: number | null; lon: number 
 /** The packet list, fetched once for the whole page (lib/packets.ts); `fresh` fetches it again. */
 export function loadPackets(fresh = false) {
   if (fresh) resetPackets();
-  return sharedLoad() as unknown as Promise<PacketsDoc | null>;
+  return sharedLoad() as unknown as Promise<PacketsDoc | null | Failed>;
 }
 
-/** The packet list once loaded: undefined while it loads, null when there is none. */
+/** [the packet list, retry]: undefined while it loads, null when there is none, FAILED when the download broke. */
 export function usePackets() {
-  const [doc, setDoc] = useState<PacketsDoc | null | undefined>(undefined);
+  const [doc, setDoc] = useState<PacketsDoc | null | undefined | Failed>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
     let live = true;
-    loadPackets().then((d) => { if (live) setDoc(d?.packets ? d : null); });
+    loadPackets().then((d) => { if (live) setDoc(d === FAILED || d?.packets ? d : null); });
     return () => { live = false; };
-  }, []);
-  return doc;
+  }, [attempt]);
+  return [doc, retry] as const;
 }
 
 export const pNode = (P: PacketsDoc, i: number | null | undefined): Place | null =>

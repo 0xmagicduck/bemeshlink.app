@@ -1,0 +1,50 @@
+<meta name="description" content="Hide, show, export or erase your own MeshCore node. The radio itself proves it is yours. No account needed.">
+<main class="pg-main" id="content">
+  <h1 class="page-title">My node</h1>
+  <p class="pg-lead">Hide your node, show it again, export or erase what we keep about it. No account: the radio itself proves it is yours.</p>
+
+  <form class="pg-card" id="nd-form">
+    <h2>What would you like to do?</h2>
+    <fieldset class="nd-actions">
+      <legend class="nd-legend">Action</legend>
+      <label><input type="radio" name="action" value="hide" checked><span><b>Hide</b> The node leaves the site, the API and the live feed, and we no longer keep its packets. The rest is kept, hidden.</span></label>
+      <label><input type="radio" name="action" value="show"><span><b>Show</b> Undo a hiding, or give up an erasure that has not been carried out yet.</span></label>
+      <label><input type="radio" name="action" value="export"><span><b>Export</b> Download what we keep about it: directory entry, adverts, availability, links and, if it is an observer, its receptions.</span></label>
+      <label><input type="radio" name="action" value="erase"><span><b>Erase</b> __ERASE__</span></label>
+    </fieldset>
+    <label class="nd-label" for="nd-key">Public key of the node</label>
+    <input class="nd-key" id="nd-key" required minlength="64" maxlength="64" pattern="[0-9a-fA-F]{64}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="nd-key-help nd-error">
+    <p class="pg-help" id="nd-key-help">64 characters, from 0 to 9 and a to f. The MeshCore app shows it on the page of your node; on a repeater, the command "get public.key" gives it.</p>
+    <div class="pg-actions"><button type="submit" class="pg-btn is-primary" id="nd-go">Get my code</button></div>
+    <p class="pg-state" id="nd-error" role="alert" data-kind="error"></p>
+  </form>
+
+  <section class="pg-card" id="nd-proof" tabindex="-1" aria-labelledby="nd-proof-h" hidden>
+    <h2 id="nd-proof-h">Prove it with the radio</h2>
+    <p id="nd-what"></p>
+    <p class="pg-state nd-now" id="nd-state" role="status"></p>
+    <div class="pg-actions" id="nd-ready" hidden><button type="button" class="pg-btn is-primary" id="nd-download">Download my data</button></div>
+    <ol class="pg-steps" id="nd-steps">
+      <li><b>Rename the node with this code</b>
+        <div class="nd-open">
+          <p class="nd-code"><code id="nd-code"></code><button type="button" class="pg-btn" id="nd-copy">Copy the code</button></p>
+          <p>Write down its current name first: you put it back at step 4.</p>
+        </div></li>
+      <li><b>Send an advert to the whole network</b>
+        <div class="nd-open">
+          <p>With the app: send a flood advert from the settings of the node.</p>
+          <p>On a repeater, over the serial port or the remote command line:</p>
+          <pre class="pg-pre" id="nd-cli"></pre>
+        </div></li>
+      <li><b>One of our observers hears it</b>
+        <p id="nd-heard"></p></li>
+      <li><b>Put the usual name back</b>
+        <p>Then send an advert again. The code is never stored as a name nor shown on the site.</p></li>
+    </ol>
+    <p class="pg-state nd-open nd-care" data-kind="warn">Never use a code someone sent you: it would let that person act on your node or download its data.</p>
+    <p class="pg-help" id="nd-until"></p>
+    <div class="pg-actions"><button type="button" class="pg-btn" id="nd-again">Make another request</button></div>
+  </section>
+
+  <p class="pg-help nd-foot">Your request can also be sent in writing: the address is on the <a href="__PRIVACY__">privacy page</a>. Other sites that listen to the mesh are independent of this one: hiding a node here hides nothing there.</p>
+</main>

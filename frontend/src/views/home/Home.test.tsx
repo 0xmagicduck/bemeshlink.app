@@ -26,51 +26,48 @@ test.each(["en", "fr"] as Lang[])("the state and the figures read as the server 
   const paint = expected[lang as "en" | "fr"];
   show(fullReport());
   expect(screen.getByTestId("home-state").textContent).toBe(paint.__HOME_STATE__);
-  expect(figures()).toEqual([paint.__HOME_UP__, paint.__HOME_IN_SERVICE__, paint.__HOME_COVERAGE__, paint.__HOME_RELAYS__]);
+  expect(figures()).toEqual([paint.__HOME_UP__, paint.__HOME_IN_SERVICE__, paint.__HOME_COVERAGE__, paint.__HOME_TRAFFIC__]);
+  expect(screen.getByTestId("home-sentence").textContent).toBe(paint.__HOME_SENTENCE__.replace(/<[^>]+>/g, ""));
+  const outages = screen.getByRole("list", { name: lang === "fr" ? "Les pannes qui comptent le plus" : "The outages that matter most" });
+  expect(within(outages).getAllByRole("button").map((b) => `<li>${/Gent Noord|Leuven Oost/.exec(b.textContent!)![0]}</li>`).join("")).toBe(paint.__HOME_FINDINGS__);
 });
 
-test("critical findings come first and a named repeater opens its record", async () => {
+test("the outages come with their place, and a name opens the record", async () => {
   show(fullReport());
-  const findings = screen.getByRole("region", { name: "What needs attention" });
-  const heads = within(findings).getAllByRole("button");
-  expect(heads[0]).toHaveTextContent("3 important repeaters seem to be down");
-  expect(heads[1]).toHaveTextContent("5 repeaters are quieter than usual");
-  await userEvent.click(heads[0]);
-  await userEvent.click(within(findings).getByRole("button", { name: /Gent Noord/ }));
+  const row = screen.getByRole("button", { name: /Gent Noord/ });
+  expect(row).toHaveTextContent("East Flanders");
+  await userEvent.click(row);
   expect(location.hash).toBe("#node=aa11");
 });
 
-test("with no problem the home says nothing needs attention", () => {
+test("only followed repeaters count as out, and each province with outages leads to them", () => {
+  show(fullReport());
+  for (const name of ["Rarely Heard", "Abroad", "Gone"]) expect(screen.queryByText(name)).toBeNull();
+  expect(screen.getByRole("link", { name: "East Flanders 1 down" })).toHaveAttribute("href", "#incidents?area=be-vov");
+});
+
+test("with no outage the home says so and lists nothing", () => {
   const report = fullReport();
-  report.summary!.problems = [];
+  for (const n of report.nodes) n.outage_start = null;
   show(report);
-  expect(screen.getByText("Nothing needs attention")).toBeInTheDocument();
+  expect(screen.getByTestId("home-sentence")).toHaveTextContent("None is down.");
+  expect(screen.queryByText("The outages that matter most")).toBeNull();
 });
 
 test("a report without summary, areas or coverage still renders, with empty figures", () => {
   show(strippedReport());
   expect(screen.getByTestId("home-state").textContent).toBe("No summary in this report.");
   expect(figures()).toEqual(["—", "—", "—", "—"]);
-  expect(screen.queryByRole("table")).toBeNull();
-  expect(screen.queryByRole("region", { name: "What needs attention" })).toBeNull();
-});
-
-test("the region lines show each region's repeaters up out of in service", () => {
-  show(fullReport());
-  const table = screen.getByRole("table", { name: "Repeaters up by region" });
-  const flanders = within(table).getByRole("row", { name: /Flanders/ });
-  expect(flanders).toHaveTextContent("403/ 465");
-  expect(within(flanders).getByRole("link", { name: /70/ })).toHaveAttribute("href", "#regions?area=be-vlg");
+  expect(screen.queryByText("The outages that matter most")).toBeNull();
 });
 
 // was test_home_map_links_have_localized_labels_and_routes (the map's own name: lib/engines/atlas.test.ts)
 test.each([
-  ["en", "Open the map", "Can I connect here?"],
-  ["fr", "Ouvrir la carte", "Puis-je me connecter ici ?"],
-] as [Lang, string, string][])("the home's ways into the map are labelled in the page language (%s)", (lang, open, reach) => {
+  ["en", "Can I connect here?"],
+  ["fr", "Puis-je me connecter ici\u00a0?"],
+] as [Lang, string][])("the home's ways into the map are labelled in the page language (%s)", (lang, reach) => {
   setLanguage(lang, lang === "fr" ? fr : {});
   show(fullReport());
-  expect(screen.getByRole("link", { name: open })).toHaveAttribute("href", "#map");
   expect(screen.getByRole("link", { name: reach })).toHaveAttribute("href", "#map?reach=1");
-  expect(screen.getByRole("link", { name: lang === "fr" ? "Suis-je entendu ?" : "Am I heard?" })).toHaveAttribute("href", "#heard");
+  expect(screen.getByRole("link", { name: lang === "fr" ? "Suis-je entendu\u00a0?" : "Am I heard?" })).toHaveAttribute("href", "#heard");
 });

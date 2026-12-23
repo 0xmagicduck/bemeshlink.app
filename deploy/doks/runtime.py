@@ -51,11 +51,17 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, render,
+    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, render,
                                     render_flash, render_privacy)
+    from meshinsight import assistant, support
+    from meshinsight.database import exists
+    from meshinsight.privacy import Blocklist, scrub_site
 
     folder = site('be')
     path = folder / 'report.json'
+    # the restored site may predate a hiding: no file of it is served before the list was applied
+    if path.exists() and exists(DATA / 'mesh.db') and (changed := scrub_site(folder, Blocklist(DATA / 'mesh.db').keys())):
+        print(f"[privacy] hidden nodes removed from {', '.join(changed)}", flush=True)
     try:
         with path.open() as stream:
             previous = os.fstat(stream.fileno())
@@ -63,18 +69,22 @@ def refresh_dashboard():
     except (FileNotFoundError, json.JSONDecodeError):
         return
     report['meta']['region']['brand'] = REGIONS['be']['brand']
+    cfg = load_config(CONFIG)
+    report['meta']['region']['node_page'] = cfg['privacy']['self_service'] is True
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
-        (stage / 'dashboard.json').write_text(json.dumps(dashboard_view(report), separators=(',', ':')), encoding='utf-8')
-        render(report, stage / 'index.html')
-        render(report, stage / 'index.nl.html', lang='nl')
-        render(report, stage / 'index.en.html', lang='en')
+        view = dashboard_view(report)
+        for name, slim in (('dashboard.v2.json', pack(view)), ('dashboard.json', view)):
+            (stage / name).write_text(json.dumps(slim, separators=(',', ':')), encoding='utf-8')
+        ask, human = assistant.active(cfg), support.active(cfg)
+        render(report, stage / 'index.html', ask=ask, support=human)
+        render(report, stage / 'index.nl.html', lang='nl', ask=ask, support=human)
+        render(report, stage / 'index.en.html', lang='en', ask=ask, support=human)
         brand = report['meta']['region'].get('brand', 'BeMeshLink')
         for lang, page in FLASH_PAGES.items():   # the menu links to the T-Deck flasher
-            (stage / page).write_text(render_flash(lang, brand), encoding='utf-8')
-        cfg = load_config(CONFIG)
+            (stage / page).write_text(render_flash(lang, brand, PORTAL[:-1]), encoding='utf-8')
         for lang, page in PRIVACY_PAGES.items():   # and to the privacy page, which /privacy serves
-            (stage / page).write_text(render_privacy(lang, cfg, brand), encoding='utf-8')
+            (stage / page).write_text(render_privacy(lang, cfg, brand, PORTAL[:-1]), encoding='utf-8')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         assets = ('app-192.png', 'app-512.png', *MAP_ASSETS.values(), ESPTOOL)
         (stage / 'vendor').mkdir()
@@ -83,8 +93,13 @@ def refresh_dashboard():
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
         (folder / 'vendor').mkdir(exist_ok=True)
-        for name in (*assets, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'index.nl.html', 'index.en.html', 'index.html'):
+        for name in (*assets, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'dashboard.v2.json', 'index.nl.html', 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
+
+
+# Caddy writes no access log, but a warning about a visitor who left, or an upstream that failed, carries the whole
+# request: address, URL with its query, headers. The privacy page promises none of that is kept.
+CADDY_LOG = "\tlog {\n\t\tformat filter {\n\t\t\twrap json\n\t\t\tfields {\n\t\t\t\trequest delete\n\t\t\t}\n\t\t}\n\t}\n"
 
 
 def caddy(tunnel=False):
@@ -95,7 +110,7 @@ def caddy(tunnel=False):
     if tunnel:
         from meshinsight.sources.mqtt import DEFAULT_HOST
 
-        global_options = ("{\n\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
+        global_options = ("{\n" + CADDY_LOG + "\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
                           "\tservers {\n\t\ttrusted_proxies static 127.0.0.1/32\n"
                           "\t\tclient_ip_headers CF-Connecting-IP\n\t}\n}\n")
         shared = shared.replace('trusted_proxies 10.77.0.1/32', 'header_up X-Forwarded-For {client_ip}')
@@ -177,7 +192,7 @@ http://{DEFAULT_HOST}:8780 {{
             blocks.append(worker_proxy)
         write_caddy(blocks)
         return
-    global_options = "{\n\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
+    global_options = "{\n" + CADDY_LOG + "\tadmin off\n\thttp_port 8080\n\thttps_port 8443\n}\n"
     ready_port = 8080
     blocks = [global_options, f"http://:{ready_port} {{\n\trespond /runtime-ready 200\n}}\n", shared,
               f'''{national_host} {{
@@ -239,9 +254,11 @@ http://{DEFAULT_HOST}:8780 {{
 def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {PORTAL}sitemap.xml\n')
-    pages = ['', 'nl', 'en', 'api.html', 'api.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
+    pages = ['', 'nl', 'en', 'api.html', 'api.nl.html', 'api.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
+    if load_config(CONFIG)['privacy']['self_service'] is True:
+        pages += ['noeud', 'mijn-node', 'node']
     if os.environ.get('BEMESH_FEEDBACK') == '1':  # the ideas board exists only when feedback.py is on
-        pages += ['idees', 'ideas']
+        pages += ['idees', 'ideeen', 'ideas']
     urls = ''.join(f'  <url><loc>{PORTAL}{page}</loc></url>\n' for page in pages)
     (GENERATED / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
                                            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -252,6 +269,8 @@ def write_caddy(blocks):
 def api_args(code, port, scan_enabled):
     args = [*MESH, 'serve', '--port', str(port), '--report', str(site(code) / 'report.json'),
             '--live-db', str(DATA / 'mesh.db'), '--region-code', code]
+    if code != 'be-bru':     # Brussels keeps its state in the packet store itself
+        args += ['--state-db', str(site(code).parent / 'data/state.db')]
     if code == 'be-bru':
         args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--scan-admin',
                  '--public-origin', origin('be-bru')]
