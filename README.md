@@ -72,7 +72,7 @@ meshinsight/
   coverage.py     « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal par appareil, grille de couverture
   summary.py      synthèse en langage clair (niveau ok/warn/bad, phrase, chiffres clés) et action suggérée par constat
   radio.py        modèle radio censuré et hiérarchique ; learn.py/ml.py couche apprise (arbres boostés)
-  localization.py estimation des coordonnées des répéteurs (stations fixes, wardriving), planner.py sites de répéteurs et d'observateurs
+  localization.py estimation des coordonnées des répéteurs (stations fixes, wardriving), placement.py zone probable d'après les liens entre répéteurs, planner.py sites de répéteurs et d'observateurs
   assurance.py    calibration publique, livraison conditionnelle et coût observé des floods
   bemesh.py       contrôle #BEmesh : écart de chaque répéteur aux réglages communautaires belges
   forecast.py     chance que chaque répéteur soit entendu dans les 24 h, notée le lendemain (report.validation.heard_24h)
@@ -270,6 +270,7 @@ python3 -m meshinsight analyze --window-hours 6  # réanalyse sans collecter
 python3 -m meshinsight backfill --since 2026-12-01T00:00:00Z --until 2026-12-02T00:00:00Z  # historique CoreScope par tranches de 6 h (reprenable)
 python3 -m meshinsight live                      # collecte continue pour le flux en direct (/api/v1/live)
 python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des liens du résolveur
+python3 -m meshinsight locate "bru"                # position probable des répéteurs, dans ce terminal seulement
 python3 -m meshinsight snapshot data/snapshots   # archive vérifiée du magasin (restore pour la relire)
 python3 scripts/compare_original.py              # chiffres de l'audit
 python3 -m unittest discover -s tests            # suite complète

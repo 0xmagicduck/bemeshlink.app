@@ -10,7 +10,9 @@ from .decoder import PT_ADVERT, PT_TRACE
 from .geo import haversine_km
 from .planner import Proj
 
-DEFAULTS = {"enabled": True, "apply": True, "max_radius_km": 3.0, "wardrive": True}
+DEFAULTS = {"enabled": True, "apply": True, "max_radius_km": 3.0, "wardrive": True, "links": True, "links_days": 7.0,
+            "links_apply": False}
+PRIVATE = ("lat", "lon", "reported", "places")      # of an estimate: where the repeater would be, never published
 MIN_PACKETS = 3
 MIN_STATIONS = 5
 STATION_SEPARATION_KM = 0.5

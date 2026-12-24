@@ -4,6 +4,18 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.75.0 — Localisation des répéteurs par leurs liens
+
+`placement.py` estime où se trouve un répéteur à partir des liens lus dans les chemins de flood, des réceptions des observateurs et du wardriving, avec une zone à 50 % et une zone à 80 %. C'est un **diagnostic** : aucune position publiée ni aucun modèle ne change, et les coordonnées estimées ne quittent pas le terminal de l'opérateur.
+
+- `nodes[].location_estimate` couvre 1 206 nœuds du rapport au lieu de 15 (export national du 23 décembre 2026 ; 1 124 ont des zones). Champs ajoutés : `sources`, `anchors`, `radius50_km`, `radius80_km`, `modes`, `declared_rank`. Un répéteur qui n'annonce pas de position est compté (`undeclared`), jamais placé.
+- Test sur des répéteurs dont la position était cachée, pli final ouvert une seule fois (279 localisés sur 413, dont 281 actifs) : erreur médiane 2,31 km, P75 4,23, P90 10,44. La zone à 80 % contient la position annoncée dans 80 % des cas. Sur les 31 répéteurs entendus par un observateur, 1,51 km contre 5,09 km pour l'observateur au meilleur SNR et pour le centroïde pondéré par le SNR.
+- Limite : sur les deux répéteurs de ce pli que `localization.py` sait placer, il reste plus précis (0,18 km contre 0,51). Son verdict garde donc la priorité, et `localization.links_apply` vaut `false`.
+- Une correction de l'ancien estimateur est refusée quand la zone à 80 % des liens contient la position annoncée.
+- Commande `locate` : estimations dans le terminal de l'opérateur, sans coordonnées pour un répéteur `undeclared`.
+- Les longueurs de liens et de paires de préfixes publiées partent de la position annoncée, même quand une position corrigée sert en interne : elles auraient permis de la retrouver.
+- `scripts/bench_placement.py` rejoue la validation. L'étape `localization` passe de 0,8 à 43 s ; sans NumPy, les liens sont ignorés au-delà de 200 ancres.
+
 ## 2.74.0 — Carte en 3D, chargement plus rapide et chiffres recomptés
 
 Suite d'un nouvel audit de tout le site : chaque chiffre affiché a été recalculé depuis le rapport de production, chaque vue parcourue en trois langues, du téléphone au grand écran.

@@ -29,7 +29,9 @@ DEFAULT_CONFIG = {
     # censored radio model (radio.py): receiver noise figure, SNR above which RSSI replaces it,
     # farthest never-decoded pair modelled, prior spread of transmitter / receiver effects
     "radio_model": {"noise_figure_db": 6.0, "sat_snr": 10.0, "max_pair_km": 60.0, "sigma_tx_db": 8.0, "sigma_rx_db": 6.0, "relay_links": True},
-    "localization": {"enabled": True, "apply": True, "max_radius_km": 3.0, "wardrive": True},
+    "localization": {"enabled": True, "apply": True, "max_radius_km": 3.0, "wardrive": True,
+                     "links": True, "links_days": 7.0,      # links between repeaters (placement.py) and days of them read
+                     "links_apply": False},                 # let them correct a position in the models: a diagnostic until then
     # node planner (planner.py): see planner.DEFAULTS for every key
     "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0,
                 "site_sigma_db": 4.0},      # spread of a site nobody measured, coverage map included
