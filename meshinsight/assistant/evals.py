@@ -28,8 +28,9 @@ def lookup(report, path):
 
 
 def has_figure(text, value):
-    """The value as a person writes it: exact, rounded, with a decimal comma or grouped thousands."""
+    """The value as a person writes it: exact, rounded, with a decimal comma or thousands grouped by a space, a comma or a dot."""
     found = {float(re.sub(r"[   ]", "", n).replace(",", ".")) for n in re.findall(r"\d+(?:[   ]\d{3})*(?:[.,]\d+)?", text)}
+    found |= {float(re.sub(r"[.,]", "", n)) for n in re.findall(r"(?<![\d.,])[1-9]\d{0,2}(?:[.,]\d{3})+(?!\d)", text)}
     return any(round(float(value), digits) in found for digits in (0, 1, 2))
 
 

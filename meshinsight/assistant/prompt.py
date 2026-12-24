@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from functools import cache
 
 from .. import history
+from ..render import WEB
 from ..summary import important_out, silent_from, verdict
 from . import LANGS
 from .tools import TOOLS, clean, comparable, counts, outages, part, tally
@@ -129,6 +131,20 @@ def system(report):
             {"type": "text", "text": digest(report), "cache_control": {"type": "ephemeral"}}]
 
 
+# the menu's labels (frontend/src/app/views.tsx), which SYSTEM names in English
+MENU = ("Home", "Incidents", "Map", "Repeaters", "Provinces", "Am I heard?", "Join", "Measure", "Help", "Traffic & airtime", "Packets",
+        "Observers", "Radio & signal", "Model validation", "Planner", "Data quality")
+
+
+@cache
+def _menu(lang):
+    """What the visitor's menu calls the views, after the cached layers since it follows the language."""
+    if lang == "en":
+        return ""
+    words = json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8"))
+    return f" The site's menu says {', '.join(f'{words[name]} for {name}' for name in MENU if words[name] != name)}: name the views so."
+
+
 def _screen(context):
     """What the visitor looks at (service.on_screen), after the cached layers: a hint, never a name."""
     parts = [f"{label} {value}" for label, value in (("view", context.get("view")), ("repeater", context.get("relay") and f"[[{context['relay']}]]"),
@@ -155,7 +171,7 @@ def conversation(question, lang, history=(), context=None):
             turns.append({"role": role, "content": [{"type": "text", "text": text}]})
     if turns and turns[-1]["role"] == "user":
         turns.pop()         # a question that got no answer
-    return turns + [{"role": "user", "content": [{"type": "text", "text": f"{question}\n\n(Answer in {LANGS[lang]}.{_screen(context or {})})"}]}]
+    return turns + [{"role": "user", "content": [{"type": "text", "text": f"{question}\n\n(Answer in {LANGS[lang]}.{_menu(lang)}{_screen(context or {})})"}]}]
 
 
 def mark_tail(messages):

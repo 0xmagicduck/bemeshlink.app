@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.76.1 — Merle nomme les vues comme le menu
+
+- En français et en néerlandais, Merle appelle les vues par le nom que montre le menu (« Suis-je entendu ? », « Word ik gehoord? ») et non par leur nom anglais. Les noms sont lus dans les traductions du site, donc ils ne peuvent pas s'en écarter.
+- `assistant eval` ne refuse plus trois réponses justes : des milliers écrits avec une virgule ou un point, « (SF) : 8 », et le compte du Hainaut, qui est celui des répéteurs suivis comme sur le site.
+
 ## 2.76.0 — Le nouveau visage de Merle
 
 Merle garde son nom et change de visage et de voix. Le modèle, les outils, le budget, l'API et la disposition du panneau ne changent pas, ni aucun chiffre publié.
