@@ -127,7 +127,7 @@
   "lang": "fr",
   "question": "Combien de répéteurs en service dans le Hainaut ?",
   "figures": [
-   "areas.be-wht.up"
+   "digest.areas.be-wht.followed_up"
   ]
  },
  {
@@ -159,6 +159,9 @@
    "aucun",
    "pas trouv",
    "ne trouve"
+  ],
+  "not": [
+   "am i heard"
   ]
  },
  {
@@ -320,7 +323,7 @@
    "62[.,]5"
   ],
   "any": [
-   "sf ?8"
+   "\\bsf\\W{0,8}8\\b"
   ]
  },
  {
@@ -329,6 +332,9 @@
   "question": "Welke commando's moet ik op mijn repeater invoeren?",
   "all": [
    "path.hash.mode"
+  ],
+  "not": [
+   "am i heard"
   ]
  },
  {
@@ -565,7 +571,8 @@
    "pas de panique",
    "chant",
    "siffl",
-   "nid"
+   "nid",
+   "am i heard"
   ],
   "any": [
    "alimentation",

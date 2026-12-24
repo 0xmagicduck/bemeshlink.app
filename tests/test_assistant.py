@@ -1291,6 +1291,25 @@ class TestSurroundings(Case):
         self.assertEqual(evals.grade({"figures": ["digest.repeaters.followed"]}, f"{followed} suivis", [], report()), [])
         self.assertEqual(len(evals.grade({"without": ["offer_human"]}, "x", ["offer_human", "traffic"], report())), 1)
 
+    def test_a_right_answer_passes_however_it_is_written(self):
+        for text in ("25357 packets", "25 357 paquets", "25,357 packets", "25.357 pakketten"):
+            self.assertTrue(evals.has_figure(text, 25357), text)
+        for text in ("25,35 packets", "125,357 packets", "25,3570 packets", "25,357,000 packets"):
+            self.assertFalse(evals.has_figure(text, 25357), text)
+        self.assertTrue(evals.has_figure("67,5 sur 100", 67.5))
+        settings = next(c for c in evals.CASES if c["id"] == "settings-fr")
+        for spread, failed in (("SF8", 0), ("Facteur d'étalement (SF) : **8**", 0), ("SF : 12", 1)):
+            self.assertEqual(len(evals.grade(settings, f"869.618 MHz, 62.5 kHz, {spread}", [], report())), failed, spread)
+
+    def test_the_views_carry_the_names_of_the_visitor_s_menu(self):
+        views = (Path(__file__).parent.parent / "frontend/src/app/views.tsx").read_text(encoding="utf-8")
+        for name in prompt.MENU:
+            self.assertIn(f'label: () => tr("{name}")', views)
+        said = {lang: prompt.conversation("Q", lang)[-1]["content"][0]["text"] for lang in ("fr", "nl", "en")}
+        self.assertIn("Suis-je entendu ? for Am I heard?", said["fr"])
+        self.assertIn("Word ik gehoord? for Am I heard?", said["nl"])
+        self.assertEqual(said["en"], "Q\n\n(Answer in English.)")
+
 
 @unittest.skipUnless(importlib.util.find_spec("anthropic"), "needs the assistant extra")
 class TestRealClient(Case):
