@@ -8,6 +8,7 @@ import { tr } from "@/lib/i18n";
 import { compact, compass, fmt, fmtS, pct, unit } from "@/lib/format";
 import { nameOf, placeName, type Report } from "@/lib/report";
 import { elevation, planContext, planSite } from "@/lib/logic/models.js";
+import { coverageClasses } from "@/lib/engines/atlas";
 import { regionEdge } from "@/lib/engines/minimap";
 import { esc, tipRow } from "@/lib/engines/shared";
 import { useRoute } from "@/app/route";
@@ -15,6 +16,7 @@ import { SectionsNote } from "@/design/SectionsNote";
 import { Kpis, Section, ViewPage } from "@/design/ViewPage";
 import { DataTable } from "@/design/DataTable";
 import { useMiniMap, type MiniFeature } from "@/design/MiniMap";
+import { CoverageSwatch } from "@/design/CoverageSwatch";
 import { Button } from "@/design/ui/button";
 import { Cap, Words } from "@/views/radio/charts";
 
@@ -157,8 +159,10 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
   useEffect(() => {
     if (!map) return;
     const dlat = gr.step_km / 2 / gr.ky, dlon = gr.step_km / 2 / gr.kx;
-    map.set("coverage", layers.coverage ? P.coverage.cells.filter(([, , p]) => p >= 0.02).map(([la, lo, p]): MiniFeature =>
-      ({ type: "box", south: la - dlat, west: lo - dlon, north: la + dlat, east: lo + dlon, fill: "--good", fillOpacity: 0.55 * p })) : []);
+    map.set("coverage", layers.coverage ? P.coverage.cells.flatMap(([la, lo, p]): MiniFeature[] => {
+      const c = coverageClasses().find(([from]) => p >= from);
+      return c ? [{ type: "box", south: la - dlat, west: lo - dlon, north: la + dlat, east: lo + dlon, fill: c[1], fillOpacity: c[2] }] : [];
+    }) : []);
     map.image("terrain", layers.terrain ? P.terrain : null);
   }, [map, P, gr, layers]);
   useEffect(() => {
@@ -247,7 +251,7 @@ function PlannerBody({ report, P }: { report: Report; P: Plan }) {
           <ul aria-label={tr("Map key")} className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-ink-2">
             {[[<b key="p" className="grid size-4 place-items-center rounded-full bg-ink text-2xs leading-none text-page">1</b>, tr("Proposed site, by rank")],
               [<Dot key="a" />, tr("Well connected")], [<Dot key="b" ring />, tr("Hangs on one repeater")], [<Dot key="c" hollow />, tr("Outside the main mesh")],
-              ...(layers.coverage ? [[<span key="d" className="atlas-key-coverage w-8" aria-hidden><i /><i /><i /></span>, tr("A handheld in the street likely reaches the mesh")]] : [])]
+              ...(layers.coverage ? [[null, tr("Handheld in the street, as calculated")], ...coverageClasses().map(([, ink, opacity, label]) => [<CoverageSwatch key="d" ink={ink} opacity={opacity} />, label])] : [])]
               .map(([mark, label], i) => <li key={i} className="flex items-center gap-1.5">{mark}{label}</li>)}
           </ul>
           <form className="mt-2 flex flex-wrap items-end gap-3 text-xs" onSubmit={(e) => {

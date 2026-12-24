@@ -7,7 +7,7 @@
 // scrolls the page on a touch screen and two move the map (a hint says so). A hidden map is framed
 // as soon as it gets a size.
 import { tr } from "../i18n";
-import { basemapStyle, coverageCanvas, elevationCanvas, gridCorners, maplibre, palette, regionBounds, statusImage } from "./atlas";
+import { basemapStyle, elevationCanvas, gridCorners, maplibre, palette, regionBounds, statusImage } from "./atlas";
 import { cssv, esc, outerRings, pointerTip, reducedMotion } from "./shared";
 
 /** A colour: a theme property ("--s1") read in the current theme, or any CSS colour as is. */
@@ -157,29 +157,22 @@ export function createMiniMap(container, { region, onFeature, onPoint, onError }
           ...(dash && { "line-dasharray": dash.split(" ").map(Number) }) } }, id + ":circle");
     }
   }
-  async function drawImage(kind) {
+  function drawImage(kind) {
     const map = S.map, id = "img:" + kind, data = S.images.get(kind);
     if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(id)) map.removeSource(id);
     if (!data) return;
-    const canvas = kind === "coverage" ? await coverageCanvas(data).catch(() => null) : elevationCanvas(data);
-    if (!canvas || S.dead || S.images.get(kind) !== data || map.getSource(id)) return;
-    let corners;
-    if (kind === "coverage") corners = gridCorners(...data.bounds[0], ...data.bounds[1]);
-    else {
-      const [cols, rows] = data.size, [lat, lon] = data.origin, [dy, dx] = data.step;
-      corners = gridCorners(lat, lon, lat + (rows - 1) * dy, lon + (cols - 1) * dx);
-    }
-    map.addSource(id, { type: "canvas", canvas, animate: false, coordinates: corners });
+    const [cols, rows] = data.size, [lat, lon] = data.origin, [dy, dx] = data.step;
+    map.addSource(id, { type: "canvas", canvas: elevationCanvas(data), animate: false, coordinates: gridCorners(lat, lon, lat + (rows - 1) * dy, lon + (cols - 1) * dx) });
     // images lie under every group
-    map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": kind === "coverage" ? 1 : 0.5, "raster-fade-duration": 0 } },
+    map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0.5, "raster-fade-duration": 0 } },
       layerIds(map).find((l) => l.startsWith("g:")));
   }
   // live: the style is in, so a group or an image set now is drawn at once
   const drawAll = async () => {
     for (const name of S.groups.keys()) drawGroup(name);
     S.live = true;
-    await Promise.all([...S.images.keys()].map(drawImage));
+    for (const kind of S.images.keys()) drawImage(kind);
   };
 
   // ---- camera: a hidden map (0 × 0) is framed once it has a size (fitWhenVisible)
@@ -276,10 +269,10 @@ export function createMiniMap(container, { region, onFeature, onPoint, onError }
       S.groups.set(name, features || []);
       if (S.live) drawGroup(name);
     },
-    /** An image under the groups: "coverage" (report.coverage.grid) or "terrain" (planner.terrain); null removes it. */
+    /** An image under the groups: "terrain" (planner.terrain); null removes it. */
     image(kind, data) {
       S.images.set(kind, data || null);
-      return S.live ? drawImage(kind) : Promise.resolve();
+      if (S.live) drawImage(kind);
     },
     /** Frame these [lat, lon] points (one: centred at zoom 12), or the region when none. */
     fit(points, { maxZoom = 13 } = {}) {

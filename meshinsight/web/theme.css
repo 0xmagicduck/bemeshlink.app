@@ -45,7 +45,6 @@
     --on-warning: #000000;
     --sun: #fdda24; --on-sun: #000000;
     --map: #e3e7e9;
-    --coverage: var(--s1);
     --backdrop: #00000099;
     --shadow: 0 16px 48px #080f1c40;
     --radius: 4px;

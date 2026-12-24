@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.76.2 — Le vert de la couverture commence à une chance sur deux
+
+La carte de couverture peignait ses trois classes (20, 50 et 80 %) avec la même encre verte. Le 24 décembre 2026, 66 % de la surface verte était dans la classe 20–50 %, où un portable échoue plus souvent qu'il ne passe. Aucun chiffre publié ne change.
+
+- Carte et accueil : le vert commence à 50 %. La classe 20–50 % est grise. La légende dit ce que chaque classe veut dire dans la rue, avec des mots qui tiennent face aux essais de terrain (71, 58 et 47 % de réponses pour les trois classes, de la meilleure à la moins bonne).
+- Les essais de terrain s'affichent avec la couverture : carré plein où au moins la moitié des essais ont reçu une réponse, carré vide sinon. Sans carré, la couverture est seulement calculée. L'interrupteur « Mesures de terrain » les masque toujours.
+- Planificateur : mêmes classes et mêmes couleurs. Il peignait en vert dès 2 % de chance.
+- Wardriving : un carré où moins d'un essai sur deux a reçu une réponse est gris, et non plus vert pâle.
+- « Puis-je me connecter ici ? » : la barre n'est verte qu'à partir de 50 %. La note ne dit plus que le calcul est plutôt trop bas : les chances élevées se sont révélées trop hautes.
+- La légende et les cartes lisent les mêmes seuils et les mêmes encres (`atlas.js: coverageClasses`).
+
 ## 2.76.1 — Merle nomme les vues comme le menu
 
 - En français et en néerlandais, Merle appelle les vues par le nom que montre le menu (« Suis-je entendu ? », « Word ik gehoord? ») et non par leur nom anglais. Les noms sont lus dans les traductions du site, donc ils ne peuvent pas s'en écarter.

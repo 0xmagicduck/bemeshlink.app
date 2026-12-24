@@ -159,7 +159,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
     <AtlasContext.Provider value={api}>
       <div ref={ground} aria-hidden={atlasView ? undefined : true}
         className={cn("atlas-stage absolute inset-x-0 top-0 z-0 h-[calc(100dvh-3.5rem-var(--notice,0px))] max-lg:top-[var(--atlas-top)] max-lg:h-[var(--atlas-h)]",
-          atlasView ? "max-lg:[--atlas-key:2.75rem]" : "invisible")}>
+          atlasView ? drawn("cov") ? "max-lg:[--atlas-key:4.25rem]" : "max-lg:[--atlas-key:2.75rem]" : "invisible")}>
         {(!available || failed) && atlasView && (
           <div className="absolute inset-x-4 top-4 z-10 max-w-md lg:left-auto border border-ink bg-surface px-3 py-2 text-sm">
             {available ? <LoadFailed retry={retry}>{tr("The map library did not load.")}</LoadFailed>

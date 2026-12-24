@@ -31,6 +31,7 @@
  ],
  "map": [
   "Map & topology",
+  "Tested in the street: got through, failed. No square: only calculated.",
   "Others reach the network only through them. Pick one to see on the map who would be cut off.",
   "A handheld radio should usually work here. Indoors or behind tall buildings, move to a window.",
   "In the street it is uncertain. At a window or on a balcony facing the repeaters below, it should work.",
@@ -43,7 +44,7 @@
   "No site studied near this point would join the mesh with one repeater: it takes several, or a very high spot.",
   "This point is outside the analysed region, where repeaters are less well known: the estimate is rough.",
   "Estimated from the radio model fitted on the region’s packets, terrain at 1 km resolution and, around Brussels, LiDAR buildings and trees every 200 m; single buildings in the path are not modelled.",
-  "Where nobody has measured yet, the figure for the street tends to be too low: a real test may do better."
+  "In street tests, high chances came out too high and low ones too low."
  ],
  "repeaters": [
   "Repeaters",

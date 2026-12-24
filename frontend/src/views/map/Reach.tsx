@@ -144,7 +144,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
                 <span className="text-xs text-ink-2">{deviceLabel(device)}{region.outline ? "" : ` · ${tr`${fmt(r.km, 1)} km from the centre`}`}</span>
               </div>
             </div>
-            <span aria-hidden className="block h-1.5 bg-[var(--rule)]"><span className="block h-full bg-[var(--green)]" style={{ width: `${Math.round(100 * r.p)}%` }} /></span>
+            <span aria-hidden className="block h-1.5 bg-[var(--rule)]"><span className="block h-full" style={{ width: `${Math.round(100 * r.p)}%`, background: `var(${r.p >= 0.5 ? "--green" : "--ink-2"})` }} /></span>
             <p>{adviceText(r.advice)}</p>
             {r.advice === "repeater" && <p>{site ? <a className="underline" href={`#planner?site=${site}`}>{tr`See the best site for a repeater in ${areaName(site, report.areas)}`}</a>
               : <>{tr("No site studied near this point would join the mesh with one repeater: it takes several, or a very high spot.")}{" "}
@@ -183,7 +183,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
       <details className="mt-4 text-xs text-ink-2">
         <summary className="cursor-pointer py-1 max-lg:py-3">{tr("How it is estimated")}</summary>
         <p className="mt-1">{tr("Estimated from the radio model fitted on the region’s packets, terrain at 1 km resolution and, around Brussels, LiDAR buildings and trees every 200 m; single buildings in the path are not modelled.")}{" "}
-          {tr("Where nobody has measured yet, the figure for the street tends to be too low: a real test may do better.")}{" "}
+          {tr("In street tests, high chances came out too high and low ones too low.")}{" "}
           <a className="underline" href="#method">{tr("How it works")}</a></p>
       </details>
     </section>
