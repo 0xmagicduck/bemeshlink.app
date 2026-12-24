@@ -8,7 +8,7 @@ Seule la dernière version de `main` est maintenue. C'est elle qui tourne en pro
 
 **N'ouvrez pas d'issue publique pour une faille de sécurité.**
 
-Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis **Report a vulnerability**. Si ce bouton n'est pas disponible, contactez le mainteneur en privé via son profil GitHub ([0xmagicduck](https://github.com/0xmagicduck)), sans détail technique dans le premier message.
+Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis **Report a vulnerability**. Si ce bouton n'est pas disponible, écrivez à [mail@bemeshlink.app](mailto:mail@bemeshlink.app) ou contactez le mainteneur en privé via son profil GitHub ([0xmagicduck](https://github.com/0xmagicduck)), sans détail technique dans le premier message.
 
 Indiquez si possible :
 
