@@ -101,18 +101,18 @@
   *, ::before, ::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
 }
 
-/* Merle (views/merle/MerleMark.tsx): the eye turns while it reads, the beak moves while it answers, and both stop with
+/* Merle (views/merle/MerleMark.tsx): the head tilts while it reads, the beak moves while it answers, and both stop with
    the answer. At rest and under reduced motion the drawings below stand still. */
 @layer components {
-  .merle-ring { transform-origin: 25px 25px; }
-  .merle-upper, .merle-lower { transform-origin: 34px 38px; }
-  .merle[data-mood="thinking"] .merle-ring { animation: merle-look 1.6s linear infinite; }
-  .merle[data-mood="answering"] .merle-upper { transform: rotate(-9deg); animation: merle-beak 0.25s ease-in-out infinite alternate; }
-  .merle[data-mood="answering"] .merle-lower { transform: rotate(9deg); animation: merle-beak 0.25s ease-in-out infinite alternate; }
+  .merle-head { transform-origin: 26.5px 31px; }
+  .merle-upper, .merle-lower { transform-origin: 40px 32px; }
+  .merle[data-mood="thinking"] .merle-head { animation: merle-look 0.8s ease-in-out infinite alternate; }
+  .merle[data-mood="answering"] .merle-upper { transform: rotate(-25deg); animation: merle-beak 0.25s ease-in-out infinite alternate; }
+  .merle[data-mood="answering"] .merle-lower { transform: rotate(27deg); animation: merle-beak 0.25s ease-in-out infinite alternate; }
   .merle-panel { animation: merle-open 0.2s var(--ease-chirp); }
 }
-@keyframes merle-look { to { transform: rotate(360deg); } }
-@keyframes merle-beak { from { transform: none; } }
+@keyframes merle-look { from { transform: rotate(14deg); } }
+@keyframes merle-beak { from { transform: rotate(0deg); } }
 @keyframes merle-open { from { opacity: 0; transform: translateY(12px); } }
 @keyframes expand { from { height: 0; opacity: 0; } to { height: var(--radix-accordion-content-height); opacity: 1; } }
 @keyframes collapse { from { height: var(--radix-accordion-content-height); opacity: 1; } to { height: 0; opacity: 0; } }

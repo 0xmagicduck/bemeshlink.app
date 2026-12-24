@@ -2,7 +2,7 @@
 // their answers, then the field, the chip that says what is sent with a question, and the way to a person.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { UserRound, X } from "lucide-react";
-import { HAS_SUPPORT, REPORT, useReport } from "@/lib/page";
+import { HAS_SUPPORT, REPORT, SHELL, useReport } from "@/lib/page";
 import { locale, tr } from "@/lib/i18n";
 import { nameOf } from "@/lib/report";
 import { statusAt } from "@/lib/relays";
@@ -20,12 +20,12 @@ import { MAX_QUESTION, decline, rate, reset, retry, running, send, setDraft, sto
 import { Prose, byRef, plain } from "./Prose";
 
 const doing = (tool?: string) => ({
-  area_state: tr("Reading the scores"), incidents: tr("Reading the outages"), find_relays: tr("Looking for the repeaters"),
-  relay: tr("Reading a repeater’s record"), weak_points: tr("Looking for weak points"), traffic: tr("Reading the traffic"),
-  hour: tr("Going back to that hour"), between_areas: tr("Looking at what the provinces hear"), reach: tr("Computing the coverage there"), compare: tr("Comparing with earlier"), search_site: tr("Searching the whole site"),
-  offer_human: tr("Preparing a message for a person"),
-  wait: tr("Someone is asking the same thing: waiting for that answer"),
-} as Record<string, string>)[tool || ""] || tr("Thinking");
+  area_state: tr("I am reading the scores"), incidents: tr("I am looking at the outages"), find_relays: tr("I am looking for the repeaters"),
+  relay: tr("I am reading a repeater’s record"), weak_points: tr("I am looking for weak points"), traffic: tr("I am looking at the traffic"),
+  hour: tr("I am going back to that hour"), between_areas: tr("I am looking at what the provinces hear"), reach: tr("I am computing the coverage there"), compare: tr("I am comparing with earlier"), search_site: tr("I am searching the whole site"),
+  offer_human: tr("I am preparing a message for a person"),
+  wait: tr("Someone is asking the same thing: I am waiting for that answer"),
+} as Record<string, string>)[tool || ""] || tr("I am thinking");
 
 const problem = (code?: string) => ({
   busy: tr`${assistant()} is busy. Try again in a moment.`, rate: tr("Too many questions at once. Wait a minute."),
@@ -34,7 +34,7 @@ const problem = (code?: string) => ({
   paused: tr`${assistant()} is switched off for now. The rest of the site works as usual.`,
   refusal: tr`${assistant()} will not answer this question. Try asking about the network.`,
   too_long: tr("This question is too long."), network: tr("The connection was lost. Try again."),
-} as Record<string, string>)[code || ""] || tr`${assistant()} is not available right now.`;
+} as Record<string, string>)[code || ""] || tr`${assistant()} is not available right now. The rest of the site works as usual.`;
 
 /** Merle cannot answer for now, whatever the question: a person is then the main way on. */
 export const isOff = (t?: Turn) => t?.state === "error" && !["busy", "rate", "refusal", "too_long", "network"].includes(t.code || "");
@@ -200,7 +200,7 @@ export function Conversation({ panel }: { panel: boolean }) {
         {started ? <ol>{turns.map((t, i) => <Answer key={i} turn={t} last={i === turns.length - 1} panel={panel} focus={focus} next={offer} />)}</ol> : (
           <>
             {panel && <p className="mb-5 flex items-start gap-3"><MerleMark size={40} />
-              <span className="min-w-0 self-center text-base leading-snug">{tr`Hello, I am ${assistant()}, the AI that keeps an eye on the network. What would you like to know?`}</span></p>}
+              <span className="min-w-0 self-center text-base leading-snug">{tr`Hello, I am ${assistant()}, the AI of ${SHELL.brand}. I read the network’s figures and tell you what they show. What would you like to know?`}</span></p>}
             {offer(panel ? 3 : 5, panel ? "border-t border-ink" : "-mt-6")}
           </>
         )}
