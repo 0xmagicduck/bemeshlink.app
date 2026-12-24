@@ -11,6 +11,7 @@ import { SHELL } from "@/test/shell";
 import { Ask } from "@/views/ask/Ask";
 import { restore, reset, send, setHidden } from "@/views/ask/session";
 import { NodeSheet } from "@/views/node/NodeSheet";
+import { MerleMark, type Mood } from "./MerleMark";
 import { patchPanel } from "./panel";
 
 const has = vi.hoisted(() => ({ ask: true, support: true }));
@@ -71,6 +72,17 @@ afterEach(async () => {
   await act(async () => { refreshAll(); await new Promise((r) => setTimeout(r)); });
   vi.unstubAllGlobals();
   history.replaceState(null, "", "#");
+});
+
+test("the five states differ in shape, without the colour or the motion, and load nothing", () => {
+  const shapes = (["idle", "thinking", "answering", "human", "off"] as Mood[]).map((mood) => {
+    const { container, unmount } = render(<MerleMark mood={mood} />), html = container.innerHTML;
+    unmount();
+    return html.replace(/ (fill|stroke)="[^"]*"/g, "");
+  });
+  // the open beak is a pose of tokens.css: here it shows as its state
+  expect(new Set(shapes.map((s) => (s.includes('data-mood="answering"') ? s : s.replace(/ data-mood="\w+"/, "")))).size).toBe(5);
+  for (const s of shapes) expect(s).not.toMatch(/href|url\(|<image/);
 });
 
 test("there is no bubble without either service, and no Merle when only a person answers", async () => {
@@ -134,7 +146,7 @@ test("the live region says the step then the end, never the words; the Ask view 
   await ask("Well?");
   const says = () => within(panel()).getByRole("status").textContent;
   await write(["status", { tool: "incidents" }]);
-  expect(says()).toBe("Reading the outages");
+  expect(says()).toBe("I am looking at the outages");
   await write(["text", { t: "Everything works." }]);
   expect(within(panel()).getByText("Everything works.")).toBeInTheDocument();
   expect(says()).not.toContain("Everything");

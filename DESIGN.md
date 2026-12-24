@@ -101,17 +101,19 @@ Une vue tient dans `views/<vue>/` et se compose de ces pièces ; une couleur, un
 
 ### Merle
 
-Merle est l'assistant : un merle noir au bec jaune, le noir et le jaune de la marque. Sa tête est la dalle noire du logo, l'anneau de l'œil et le bec sont des aplats du jaune. Le dessin est toujours doublé par un mot à côté de lui ; il n'annonce jamais rien seul.
+Merle est l'assistant : un merle noir au bec jaune, le noir et le jaune de la marque. La dalle noire du logo est coupée par sa diagonale à 45° : l'oiseau est noir sur le jaune, l'anneau de l'œil et le bec sont jaunes sur le noir. En anglais, « chirp » désigne à la fois le cri d'un oiseau et le signal de la radio LoRa. Le dessin vient de [Figma](https://www.figma.com/design/B6lqzwWlSoBtYwKcaDKkSI) ; dans le code, une seule tête prend cinq poses, qui se distinguent sans la couleur ni le mouvement, à partir de 24 px. Le dessin est toujours doublé par un mot à côté de lui ; il n'annonce jamais rien seul.
 
 | État | Dessin | Mouvement |
 | --- | --- | --- |
-| Au repos | œil ouvert, bec fermé | aucun |
-| Cherche | anneau de l'œil ouvert, pupille vers le haut | l'anneau tourne, un tour en 1,6 s |
-| Répond | bec entrouvert | le bec s'ouvre et se ferme en 0,5 s |
+| Au repos | tête droite, œil ouvert, bec fermé | aucun |
+| Cherche | tête levée, anneau de l'œil interrompu | la tête se baisse et se relève en 1,6 s |
+| Répond | bec grand ouvert | le bec s'ouvre et se ferme en 0,5 s |
 | Une personne suit la demande | œil fermé, pastille jaune avec une silhouette | aucun |
-| Indisponible | œil fermé, tout en gris | aucun |
+| Indisponible | tête basse, œil fermé, tout en gris | aucun |
 
 Ces deux mouvements portent une donnée (une réponse est en route) et s'arrêtent avec elle. Avec la réduction des animations, les mêmes dessins restent immobiles.
+
+Merle parle à la première personne et dit ce que les chiffres montrent : « Je regarde les pannes… », pas « Lecture des pannes ». Il vouvoie en français et tutoie en néerlandais. Il se présente comme l'IA du site, sans emoji, et ne plaisante jamais sur une panne. Quand il ne répond pas, le texte est celui du site, à la troisième personne : il dit que le reste fonctionne et mène à une personne.
 
 Sur ordinateur, la bulle (`views/merle/Bubble.tsx`) est un bouton de 52 px au coin de chaque vue ; sur téléphone, où elle couvrait les listes, le même bouton est dans le bandeau, à côté de la recherche. Il est partout sauf « Demander à Merle » qui dessine la même conversation en pleine page. Elle ne s'ouvre jamais seule, se masque depuis son menu et revient par celui du site. Tant qu'elle est là, elle pose `--bubble` sur la page : la légende et le crédit de la carte, la colonne de droite des pages lui laissent la place. Sans assistant, elle porte une bouée et ouvre le formulaire : le visage de Merle n'apparaît jamais là où il ne répond pas, et le formulaire s'intitule « Aide », pas « Merle ». Dans une demande déjà envoyée, il a l'œil fermé et porte la pastille. Sur ordinateur, le panneau prend la place de la bulle, au coin de la page, qui reste utilisable ; sur téléphone il prend tout l'écran et suit le clavier.
 

@@ -4,6 +4,15 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.76.0 — Le nouveau visage de Merle
+
+Merle garde son nom et change de visage et de voix. Le modèle, les outils, le budget, l'API et la disposition du panneau ne changent pas, ni aucun chiffre publié.
+
+- Visage : la dalle noire du logo est coupée par sa diagonale, et l'on y reconnaît un merle, noir sur jaune, au bec jaune. Tête levée quand il cherche, bec grand ouvert quand il répond, œil fermé et pastille quand une personne suit la demande, tête basse et grise quand il est indisponible.
+- Voix : il parle à la première personne pendant l'attente (« Je regarde les pannes… » au lieu de « Lecture des pannes »), et son accueil dit ce qu'il fait, en français, néerlandais et anglais.
+- Indisponible, il dit aussi que le reste du site fonctionne.
+- Consignes du modèle : seules la phrase d'identité et la partie « Who you are » changent. Quand il ne sait pas, il le dit d'abord, puis pourquoi, puis ce que l'on peut vérifier.
+
 ## 2.75.0 — Localisation des répéteurs par leurs liens
 
 `placement.py` estime où se trouve un répéteur à partir des liens lus dans les chemins de flood, des réceptions des observateurs et du wardriving, avec une zone à 50 % et une zone à 80 %. C'est un **diagnostic** : aucune position publiée ni aucun modèle ne change, et les coordonnées estimées ne quittent pas le terminal de l'opérateur.

@@ -49,7 +49,7 @@ test("a question streams its steps, its answer, its sources and its model; a rep
   await userEvent.type(screen.getByRole("textbox", { name: "Your question" }), "What is down?{Enter}");
   expect(asked(s.fetch.mock.calls[0])).toEqual({ question: "What is down?", lang: "en", history: [] });
   await s.write(sse(["status", { tool: "incidents" }]));
-  expect(screen.getByRole("status")).toHaveTextContent("Reading the outages");
+  expect(screen.getByRole("status")).toHaveTextContent("I am looking at the outages");
   await s.write(sse(["text", { t: "Let me look" }], ["discard", {}], ["text", { t: "**One** is down: [[8454" }]));
   expect(screen.queryByText(/Let me look|8454/)).toBeNull();
   await s.write(sse(["text", { t: "52b9]].\n- <img src=x onerror=alert(1)>" }],

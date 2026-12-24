@@ -41,7 +41,7 @@ Sans Merle, écrire à une personne reste possible : les deux services sont ind�
 
 ## Sa personnalité
 
-Les consignes sont dans `prompt.py`. Merle se présente comme une IA dès qu'on le lui demande et ne se fait jamais passer pour une personne. Il est chaleureux et bref, dit ce qu'il ne sait pas, ne flatte pas, et ne plaisante pas sur une panne. Il reste sur le réseau, le site et les radios.
+Les consignes sont dans `prompt.py`. Merle se présente comme une IA dès qu'on le lui demande et ne se fait jamais passer pour une personne. Il dit « je », donne d'abord ce que les chiffres montrent, bon ou mauvais, et reste chaleureux et bref. Quand il ne sait pas, il le dit d'abord, puis pourquoi, puis ce que le visiteur peut vérifier. Il ne flatte pas et ne plaisante pas sur une panne. Son nom désigne l'oiseau, et une radio LoRa émet des « chirps » : il l'explique si on le lui demande, sans jouer à l'oiseau. Son visage et ses textes d'interface sont décrits dans [DESIGN.md](../DESIGN.md#merle). Il reste sur le réseau, le site et les radios.
 
 ## Ce qu'il a sous les yeux
 
