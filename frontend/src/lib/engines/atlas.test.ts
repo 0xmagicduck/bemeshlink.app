@@ -1,7 +1,7 @@
 // The atlas engine against a stand-in MapLibre: its canvas is named in the page language, a map that
 // cannot be built says so, and nothing keeps drawing once the stage destroys it.
 import { vi } from "vitest";
-import { basemapStyle, createAtlas } from "./atlas";
+import { basemapStyle, coverageCanvas, coverageClasses, createAtlas, layerOn } from "./atlas";
 import { setLanguage } from "../i18n";
 import { simpleReport } from "@/test/fixtures";
 
@@ -172,4 +172,33 @@ test("a link to a repeater opens the map on it", async () => {
   await flush();
   expect((last.easeTo as ReturnType<typeof vi.fn>).mock.lastCall![0].center).toEqual([n.lon, n.lat]);
   atlas.destroy();
+});
+
+test("the coverage map is green from one chance in two and never under", async () => {
+  const root = document.documentElement.style, ink: Record<string, number[]> = { "#006b4f": [0, 107, 79, 255], "#3d464c": [61, 70, 76, 255] };
+  root.setProperty("--green", "#006b4f");
+  root.setProperty("--ink-2", "#3d464c");
+  let painted: Uint8ClampedArray = new Uint8ClampedArray();
+  const context = { fillStyle: "", fillRect() {}, getImageData() { return { data: ink[this.fillStyle] }; }, createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h) }), putImageData: (img: { data: Uint8ClampedArray }) => { painted = img.data; } };
+  const spy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+  const bytes = Array.from({ length: 256 }, (_, b) => b);   // 0..250: the chance × 250, 255: no data
+  await coverageCanvas({ size: 16, data: btoa(String.fromCharCode(...bytes)) });
+  spy.mockRestore();
+  root.removeProperty("--green");
+  root.removeProperty("--ink-2");
+  const at = (p: number) => [...painted.slice(1000 * p, 1000 * p + 4)];
+  for (let b = 0; b <= 250; b++) {
+    const [r, g, , alpha] = at(b / 250), green = alpha > 0 && g > r + 20;
+    expect([b, green, alpha > 0]).toEqual([b, b >= 125, b >= 50]);
+  }
+  expect(at(0.8)[3]).toBeGreaterThan(at(0.5)[3]);
+  expect(painted[4 * 255 + 3]).toBe(0);
+  // no state colour but green, whatever a class is called tomorrow
+  expect(coverageClasses().map(([from, name]) => [name === "--green", from >= 0.5, /^--(green|ink)/.test(name)])).toEqual([[true, true, true], [true, true, true], [false, false, true]]);
+});
+
+test("the field tests come with the coverage they checked, unless the reader hides them", () => {
+  const map = (params: Record<string, string>) => layerOn("measured", { view: "map", mode: "simple", params });
+  expect(layerOn("measured", { view: "home", mode: "simple" })).toBe(true);
+  expect([map({}), map({ reach: "1" }), map({ cov: "1" }), map({ cov: "1", measured: "0" }), map({ measured: "1" })]).toEqual([false, true, true, false, true]);
 });

@@ -19,7 +19,7 @@ export type MiniFeature =
 export interface MiniMapHandle {
   ready: Promise<void>;
   set(group: string, features: MiniFeature[]): void;
-  image(kind: "coverage" | "terrain", data: unknown | null): Promise<void>;
+  image(kind: "terrain", data: unknown | null): void;
   fit(points?: [number, number][], opts?: { maxZoom?: number }): void;
   center(lat: number, lon: number, minZoom?: number): void;
   setTheme(): Promise<void>;

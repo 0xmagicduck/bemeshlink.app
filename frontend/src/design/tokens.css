@@ -68,7 +68,6 @@
   /* widths of the one variable family: the place name, titles, reading */
   .type-place { font-family: "Chirp Titles", var(--sans); font-stretch: 125%; font-weight: 800; letter-spacing: -0.01em; }
   .type-title { font-stretch: 112%; font-weight: 700; }
-  .type-key { font-family: var(--key); }
   /* the first paint render.py writes, replaced by the app on mount */
   /* where the app will draw the same text: under the band, the headline beside its mark, in the panel on a desk */
   .first-paint { border-top: 3.5rem solid var(--color-slab, #000); padding: 20px; }
@@ -120,7 +119,7 @@
 /* The atlas inks: the engines read them with getComputedStyle, which resolves the aliases. The state
    inks are theme.css's, so a marker, a table and a bar can never disagree. */
 :root {
-  --green: var(--good); --brown: var(--warning); --signal: var(--critical); --blue: var(--s3);
+  --green: var(--good); --brown: var(--warning); --blue: var(--s3);
   --paper: var(--page); --paper-2: var(--surface-2); --ink-3: var(--retired); --rule: var(--grid);
   --rule-2: #76818a; --water: #c2ced6;
   --ripple-fast: 1s; --ripple-slow: 4s;
@@ -159,11 +158,8 @@
   .atlas-key-ripple { position: relative; justify-self: center; width: 14px; height: 14px; border: 1.2px solid var(--green); border-radius: 50%; }
   .atlas-key-ripple::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--green); }
   .atlas-key-column { justify-self: center; width: 16px; height: 14px; background: linear-gradient(var(--green), var(--green)) 0 100% / 4px 5px, linear-gradient(var(--green), var(--green)) 50% 100% / 4px 9px, linear-gradient(var(--green), var(--green)) 100% 100% / 4px 14px; background-repeat: no-repeat; }
-  .atlas-key-coverage { display: flex; height: 10px; }
-  .atlas-key-coverage i { flex: 1; }
-  .atlas-key-coverage i:nth-child(1) { background: color-mix(in srgb, var(--green) 42%, var(--paper)); }
-  .atlas-key-coverage i:nth-child(2) { background: color-mix(in srgb, var(--green) 24%, var(--paper)); }
-  .atlas-key-coverage i:nth-child(3) { background: color-mix(in srgb, var(--green) 11%, var(--paper)); }
+  .atlas-key-coverage { flex-shrink: 0; justify-self: center; width: 14px; height: 10px; background: linear-gradient(var(--wash) 0 0), var(--surface); }   /* the land under it, as on the map */
+  .atlas-key-tested { flex-shrink: 0; width: 7px; height: 7px; border: 1px solid var(--ink); }
   /* a box that scrolls sideways (design/Scroller.tsx): the edge that hides something fades, and a
      pinned column draws its own edge once the rest slides under it */
   .scroller::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 28px; z-index: 3; pointer-events: none; opacity: 0;

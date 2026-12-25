@@ -45,6 +45,13 @@ test("the key figures, the plan and the first step read as the legacy planner on
   expect(within(screen.getByRole("table", { name: "Upgrades that pay off" })).getAllByRole("row")).toHaveLength(7);
 });
 
+test("the planner's coverage is green where a handheld gets through at least one time in two, grey under", () => {
+  const cells = (modelsReport().planner as { coverage: { cells: [number, number, number][] } }).coverage.cells;
+  const drawn = lastSet(show(), "coverage") as { fill: string }[];
+  expect(drawn.filter((c) => c.fill === "--green")).toHaveLength(cells.filter(([, , p]) => p >= 0.5).length);
+  expect(drawn.filter((c) => c.fill !== "--green").map((c) => c.fill)).toEqual(cells.filter(([, , p]) => p >= 0.2 && p < 0.5).map(() => "--ink-2"));
+});
+
 test("with a site for every province, the planner opens on them and says which one helps most", () => {
   const report = modelsReport();
   const P = report.planner as { coverage: Record<string, unknown>[]; provinces?: unknown };

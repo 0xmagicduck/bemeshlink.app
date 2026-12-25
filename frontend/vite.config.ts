@@ -27,6 +27,7 @@ export default defineConfig({
     outDir: "../meshinsight/web/app",
     emptyOutDir: true,
     assetsInlineLimit: 100_000_000,
+    modulePreload: { polyfill: false },   // one script in one page: nothing to preload
     target: "es2022",
   },
   test: {

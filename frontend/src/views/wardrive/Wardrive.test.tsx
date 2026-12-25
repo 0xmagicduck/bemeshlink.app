@@ -15,7 +15,7 @@ import { viewComponent } from "@/app/views";
 import { live } from "./live";
 import { WardriveView } from "./Wardrive";
 
-type Feature = { type: string; fillOpacity?: number; opacity?: number; tip?: string };
+type Feature = { type: string; fill?: string; fillOpacity?: number; opacity?: number; tip?: string };
 const engine = () => ({ ready: Promise.resolve(), set: vi.fn(), image: vi.fn(), fit: vi.fn(), center: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), destroy: vi.fn() });
 
 // the production wardrive section (cells, repeaters and history trimmed), plus a survey: prod has none yet,
@@ -79,6 +79,8 @@ test("the production figures read as on the legacy page", () => {
   expect(cells).toHaveLength(12);
   expect(cells[0].opacity).toBeCloseTo(0.12 + 0.6 * 0.164);
   expect(cells[0].tip).toContain("0 of 1 pings answered");
+  const rows = (wardrive as { wardrive: { cells: { rows: number[][] } } }).wardrive.cells.rows;
+  expect(cells.map((c) => c.fill)).toEqual(rows.map(([, , n, ok]) => (ok / n >= 0.5 ? "--good" : "--ink-2")));
   expect(e.fit.mock.calls.at(-1)![0]).toHaveLength(12);   // it opens on the measured squares
   const survey = e.set.mock.calls.filter(([g]) => g === "survey").at(-1)![1] as Feature[];
   expect(survey.map((f) => f.type)).toEqual(["box", "point", "box", "point"]);

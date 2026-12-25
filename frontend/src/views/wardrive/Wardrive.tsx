@@ -154,6 +154,9 @@ function History({ W }: { W: Wardrive }) {
   );
 }
 
+// green says "works more often than it fails", as on the coverage map (atlas.js: coverageClasses)
+const fillOf = (share: number) => (share >= 0.5 ? "--good" : "--ink-2");
+
 // a square never counts past 10 pings (wardrive.CELL_PINGS): there, only the share is right
 function cellBoxes(W: Wardrive, ring: 4 | 5, lat0: number): MiniFeature[] {
   const cells = W.cells || { rows: [], step_m: 300 };
@@ -162,7 +165,7 @@ function cellBoxes(W: Wardrive, ring: 4 | 5, lat0: number): MiniFeature[] {
     const [la, lo, n, ok] = r, share = ok / n, p = r[ring];
     return {
       type: "box", south: la - dlat, west: lo - dlon, north: la + dlat, east: lo + dlon,
-      color: "--ink", width: 0.6 + 2 * p, opacity: 0.12 + 0.6 * p, fill: "--good", fillOpacity: 0.06 + 0.7 * share,
+      color: "--ink", width: 0.6 + 2 * p, opacity: 0.12 + 0.6 * p, fill: fillOf(share), fillOpacity: 0.06 + 0.7 * share,
       tip: `<b>${esc(n >= 10 ? tr("10 pings or more") : tr`${ok} of ${n} pings answered`)}</b>${tipRow(tr("Answered"), pct(share))}${tipRow(tr("Model as assumed"), pct(r[4]))}${tipRow(tr("Corrected"), pct(r[5]))}`,
     };
   });
@@ -268,7 +271,7 @@ export function WardriveView({ report = REPORT }: { report?: Report }) {
             </div>}
             {box}
             <ul aria-label={tr("Map key")} className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-ink-2">
-              {[[<span key="a" className="flex gap-0.5">{[0.06, 0.41, 0.76].map((o) => <i key={o} className="size-3" style={{ background: `color-mix(in srgb, var(--good) ${100 * o}%, var(--page))` }} />)}</span>, tr("Fill: share of tests a repeater answered")],
+              {[[<span key="a" className="flex gap-0.5">{[0, 0.4, 0.5, 1].map((s) => <i key={s} className="size-3" style={{ background: `color-mix(in srgb, var(${fillOf(s)}) ${6 + 70 * s}%, var(--page))` }} />)}</span>, tr("Fill: share of tests answered, green from one in two")],
                 [<span key="b" className="flex gap-0.5">{[0.2, 0.7].map((o) => <i key={o} className="size-3 border-2" style={{ borderColor: `color-mix(in srgb, var(--ink) ${100 * o}%, var(--page))` }} />)}</span>, tr("Outline: predicted chance")],
                 ...(SV ? [[<i key="c" className="block size-3 rounded-full border-[1.5px] border-[var(--s2)]" />, tr("To measure: nobody has yet")]] : [])]
                 .map(([mark, label], i) => <li key={i} className="flex items-center gap-1.5"><span aria-hidden>{mark}</span>{label}</li>)}

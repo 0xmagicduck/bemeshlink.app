@@ -9,7 +9,7 @@ vi.mock("@/lib/engines/atlas", async (real) => ({
   createAtlas: vi.fn(),
 }));
 
-import { createAtlas, webglAvailable } from "@/lib/engines/atlas";
+import { coverageClasses, createAtlas, webglAvailable } from "@/lib/engines/atlas";
 import { AtlasStage, useAtlas } from "./Atlas";
 import { AtlasLegend } from "./AtlasLegend";
 import { RouteProvider } from "@/app/route";
@@ -71,6 +71,16 @@ test("the map key names the states drawn and leaves the counting to the pages", 
   expect(key).toHaveTextContent(/^UpDown/);
   expect(key).not.toHaveTextContent(/No longer heard|2/);
   expect(screen.getByText("Followed repeaters in service: 2 of 3.")).toBeInTheDocument();
+});
+
+test("the key paints the coverage as the map does, and tells what was tested from what is calculated", () => {
+  const report = { meta: { generated: 0, window_h: 24, region: {} }, nodes: [{ pk: "a", status: "up", region: "be", lat: 50.8, lon: 4.3 }], edges: [], observers: [],
+    coverage: { ok: true }, evidence_layers: { measured: { cells: { rows: [[50.8, 4.3, 2, 1]] } } } } as unknown as Report;
+  render(<AtlasLegend report={report} state={{ view: "map", mode: "simple", params: { reach: "1" } }} ripples={false} />);
+  const key = screen.getByRole("group", { name: "Map key" });
+  expect(key).toHaveTextContent("Works most of the time · ≥ 80%Works more often than it fails · ≥ 50%Uncertain: often fails · ≥ 20%Tested in the street");
+  expect([...key.querySelectorAll<HTMLElement>(".atlas-key-coverage")].map((i) => i.style.getPropertyValue("--wash")))
+    .toEqual(coverageClasses().map(([, ink, opacity]) => `color-mix(in srgb, var(${ink}) ${100 * opacity}%, transparent)`));
 });
 
 test("during a replay the key shows the states of that hour", () => {

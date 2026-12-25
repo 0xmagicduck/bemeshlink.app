@@ -42,11 +42,13 @@ export const atlasLayers = () => [
 /**
  * Whether a layer shows until the reader decides: the map view asks one question at a time (its state, #map?reach=1
  * the coverage, #map?fragile=1 the weak points) and each comes with its layer; home draws coverage only.
+ * The coverage never shows without the field tests that checked it.
  * @param {string} key
  * @param {{view: string, mode: string, params?: Record<string, string>}} state
  * @returns {boolean}
  */
 export function layerDefault(key, { view, mode, params = {} }) {
+  if (key === "measured") return layerOn("cov", { view, mode, params });
   if (view === "home" || params.reach === "1") return key === "cov";
   if (view !== "map" || params.fragile === "1") return false;
   const def = atlasLayers().find((l) => l[0] === key);
@@ -248,28 +250,42 @@ function hatchImage() {
   for (const d of [-size, 0, size]) { x.beginPath(); x.moveTo(d, size); x.lineTo(d + size, 0); x.stroke(); }
   return { width: size, height: size, data: x.getImageData(0, 0, size, size).data };
 }
-function outsideImage() {
+// a repeater outside the analysis, or a square tested in the street: "met" when at least half the pings were answered, "missed"
+function pointImage(id) {
   const size = 32, cv = document.createElement("canvas");
   cv.width = cv.height = size;
   const x = cv.getContext("2d");
   x.scale(2, 2);
-  x.beginPath(); x.arc(8, 8, 2.6, 0, 7); x.fillStyle = cssv("--paper"); x.fill(); x.lineWidth = 1.1; x.strokeStyle = cssv("--ink-2"); x.stroke();
+  const out = id === "outside", ink = cssv(out ? "--ink-2" : "--ink");
+  x.beginPath();
+  if (out) x.arc(8, 8, 2.6, 0, 7); else x.rect(5, 5, 6, 6);
+  x.fillStyle = id === "met" ? ink : cssv("--paper"); x.fill(); x.lineWidth = 1.1; x.strokeStyle = ink; x.stroke();
   return { width: size, height: size, data: x.getImageData(0, 0, size, size).data };
 }
-// P(reach the main mesh) for a handheld in the street, in three classes of the coverage ink
+/**
+ * What P(reach the main mesh) means for a handheld in the street, best first: from, ink, opacity, words. Every map and
+ * key reads it here. Green starts where a try works more often than it fails; the words hold against the field tests
+ * (wardrive.reliability: 71 %, 58 % and 47 % answered on 24 December 2026).
+ * @returns {[number, string, number, string][]}
+ */
+export const coverageClasses = () => [
+  [0.8, "--green", 0.65, tr("Works most of the time")],
+  [0.5, "--green", 0.42, tr("Works more often than it fails")],
+  [0.2, "--ink-2", 0.2, tr("Uncertain: often fails")],
+];
 export async function coverageCanvas(grid) {
   const bytes = await gridBytes(grid), n = grid.size, cv = document.createElement("canvas");
   cv.width = cv.height = n;
   const x = cv.getContext("2d");
-  x.fillStyle = cssv("--coverage");
-  x.fillRect(0, 0, 1, 1);
-  const rgb = x.getImageData(0, 0, 1, 1).data, img = x.createImageData(n, n), alpha = isDark() ? [0.42, 0.26, 0.13] : [0.38, 0.22, 0.1];
+  const inks = coverageClasses().map(([from, ink, opacity]) => {
+    x.fillStyle = cssv(ink);
+    x.fillRect(0, 0, 1, 1);
+    const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
+    return { from: from * 250, rgba: [r, g, b, Math.round(opacity * 255)] };
+  }), img = x.createImageData(n, n);
   for (let k = 0; k < n * n; k++) {
-    const b = bytes[k];
-    if (b === 255) continue;
-    const v = b / 250, a = v >= 0.8 ? alpha[0] : v >= 0.5 ? alpha[1] : v >= 0.2 ? alpha[2] : 0;
-    if (!a) continue;
-    img.data[4 * k] = rgb[0]; img.data[4 * k + 1] = rgb[1]; img.data[4 * k + 2] = rgb[2]; img.data[4 * k + 3] = Math.round(a * 255);
+    const ink = bytes[k] < 255 && inks.find((c) => bytes[k] >= c.from);
+    if (ink) img.data.set(ink.rgba, 4 * k);
   }
   x.putImageData(img, 0, 0);
   return cv;
@@ -368,7 +384,8 @@ function atlasStyle(C, D, data, cov, base) {
     { id: "fragile-links", type: "line", source: "links", filter: ["all", ["==", ["get", "bridge"], 1], ["==", ["get", "far"], 0]], layout: { visibility: "none", "line-cap": "round" },
       // ink, not the red of an outage: what is fragile still works
       paint: { "line-color": C.ink, "line-width": byZoom(6, 1.2, 11, 2.6) } },
-    { id: "measured", type: "circle", source: "measured", paint: { "circle-radius": byZoom(6, 2, 10, 5), "circle-color": C.green, "circle-opacity": 0.55, "circle-stroke-color": C.paper, "circle-stroke-width": 1 } },
+    { id: "measured", type: "symbol", source: "measured", layout: { "icon-image": ["case", [">=", ["get", "ok"], ["/", ["get", "n"], 2]], "met", "missed"],
+      "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": byZoom(6, 0.15, 9, 0.35, 11, 0.7, 13, 1.3) } },
     { id: "outside", type: "symbol", source: "outside", layout: { "icon-image": "outside", "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": byZoom(6, 0.3, 12, 0.9) },
       paint: { "icon-opacity": byZoom(6, 0.35, 10, 1) } },
     { id: "observers", type: "circle", source: "observers", paint: { "circle-radius": byZoom(6, 2.2, 10, 3.8), "circle-color": C.paper, "circle-stroke-color": C.blue, "circle-stroke-width": byZoom(6, 1.2, 10, 1.8) } },
@@ -578,7 +595,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     map.on("styleimagemissing", ({ id }) => {
       if (map.hasImage(id)) return;
       if (id === "hatch") map.addImage(id, hatchImage(), { pixelRatio: 2 });
-      else if (id === "outside") map.addImage(id, outsideImage(), { pixelRatio: 2 });
+      else if (["outside", "met", "missed"].includes(id)) map.addImage(id, pointImage(id), { pixelRatio: 2 });
       else if (id.startsWith("st-")) map.addImage(id, statusImage(id.slice(3)), { pixelRatio: 2 });
     });
   }
