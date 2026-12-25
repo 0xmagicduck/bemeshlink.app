@@ -32,10 +32,12 @@ The pure Python path is the reference; NumPy computes the same sums for whole bl
 from __future__ import annotations
 
 import hashlib
+import importlib
 import math
 import os
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+
+from .parallel import ordered_map
 
 KX, KY = 111.32, 110.574        # km per degree
 MIN_KM = 0.3                    # nearer than this, distance says nothing more
@@ -166,6 +168,12 @@ class Model:
             self.a_lat, self.a_lon, self.a_cos = (np.array(v, float) for v in (self.lat, self.lon, self.cos))
             self.a_size, self.a_ok = np.array(self.size, float), np.array(self.silent_ok, bool)
         self._pairs()
+
+    def __getstate__(self):                 # a module does not pickle: its name travels to the processes
+        return {**self.__dict__, "np": self.np and self.np.__name__}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state, np=state["np"] and importlib.import_module(state["np"]))
 
     def _pairs(self):
         """Every pair of anchors that teaches something: linked, or silent within CUT_KM."""
@@ -381,7 +389,7 @@ class Model:
         rows = close.any(0)
         K = np.where(close[:, rows], np.exp(-d[:, rows] / KRIGE_KM), 0.0)
         near = np.ix_(J[rows], A)
-        # einsum and not @: the threads of the BLAS would fight the ones of locate_all (ten times slower)
+        # einsum and not @: the threads of the BLAS would fight the processes of locate_all (ten times slower)
         shift = np.einsum("ij,jk->ik", K, M["R"][near]) / (np.einsum("ij,jk->ik", K, M["V"][near]) + KRIGE_PRIOR)
         e = th[0] + th[1] * x + th[2] * s + th[3] * cell + M["u"][A] + np.clip(shift, -KRIGE_MAX, KRIGE_MAX)
         odds = np.exp(-e)
@@ -559,18 +567,19 @@ def judge(model: Model, pk: str, found: dict, declared) -> dict:
     return {"status": "retain-reported" if found["declared_rank"] <= 0.8 else "uncertain"}
 
 
-def locate_all(model: Model, targets: dict, workers: int | None = None) -> dict[str, dict]:
-    """{pk: Model.locate, with the verdict of ``judge``} for ``targets`` {pk: declared position or None}."""
-    def one(pk):
-        found, declared = model.locate(pk, targets[pk]), targets[pk]
-        return found and declared and {**found, **judge(model, pk, found, declared)} or found
+def _locate_one(state: tuple, pk: str) -> dict | None:
+    model, targets = state
+    found, declared = model.locate(pk, targets[pk]), targets[pk]
+    return found and declared and {**found, **judge(model, pk, found, declared)} or found
 
+
+def locate_all(model: Model, targets: dict, workers: int | None = None) -> dict[str, dict]:
+    """{pk: Model.locate, with the verdict of ``judge``} for ``targets`` {pk: declared position or None}.
+
+    Processes and not threads: the sums are short, so threads spent their time waiting for the
+    interpreter lock (eight of them kept barely two cores busy)."""
     keys = sorted(targets)
-    for fold in range(FOLDS):
+    for fold in range(FOLDS):               # fitted once here, not once per process
         model.fit(fold)
-    if model.np is None:
-        found = [one(pk) for pk in keys]
-    else:                                   # NumPy releases the interpreter lock during the sums
-        with ThreadPoolExecutor(workers or min(8, os.cpu_count() or 1)) as pool:
-            found = list(pool.map(one, keys))
+    found = ordered_map(_locate_one, (model, targets), keys, workers=workers or min(8, os.cpu_count() or 1), chunksize=8)
     return {pk: f for pk, f in zip(keys, found) if f}

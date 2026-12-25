@@ -70,7 +70,7 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 | ajouter une sous-commande | `meshinsight/cli.py` |
 | toucher au calcul communautaire | `meshinsight/compute/`, `deploy/compute/` |
 | toucher au BBS MeshCore | `bbs/`, `deploy/bbs/` (service séparé de `meshinsight`) |
-| toucher à la production | `deploy/home/` (voir son README) |
+| toucher à la production | `deploy/vps/` et `deploy/home/` (voir leurs README) |
 | comprendre un choix de modélisation | le [README](README.md) et [`docs/audit-brumeshhealth.md`](docs/audit-brumeshhealth.md) |
 
 **Agents de code** (Claude Code, Codex, Copilot…) : leurs consignes sont dans [`AGENTS.md`](AGENTS.md), que `CLAUDE.md` se contente d'importer. Modifiez `AGENTS.md` seulement.
@@ -170,7 +170,7 @@ Chaque changement versionné ajoute son entrée en tête de [CHANGELOG.md](CHANG
 2. Gardez la PR centrée sur un seul sujet. Une refonte et une correction font deux PR.
 3. Remplissez le modèle : **Summary** (ce qui change et pourquoi), **Checks** (commandes lancées, résultats, mesures), captures d'écran pour tout changement visible du tableau de bord (clair et sombre si le style change).
 4. La CI doit être verte : les cinq vérifications (`tests (Python 3.10)` à `tests (Python 3.13)` et `package`) sont obligatoires pour fusionner.
-5. Mettez à jour la documentation concernée : README pour un comportement visible, `deploy/home/README.md` pour la production, `CHANGELOG.md` pour un changement versionné.
+5. Mettez à jour la documentation concernée : README pour un comportement visible, `deploy/vps/README.md` pour la production, `CHANGELOG.md` pour un changement versionné.
 6. Liez l'issue (`Closes #12`).
 
 Le mainteneur relit, demande des changements au besoin, puis fusionne. La branche de la PR est supprimée automatiquement après la fusion. Pour la reprendre, recréez-la depuis `main`.
@@ -210,7 +210,7 @@ Les questions générales sur MeshCore ont plutôt leur place dans la communaut�
 
 ## Publication et déploiement
 
-- L’origine de [BeMeshLink](https://bemeshlink.app) tourne sur le serveur maison. Cloudflare termine le HTTPS ; PostgreSQL et Garage (S3) conservent les données sur ce même serveur. Voir le [guide de déploiement](deploy/home/README.md).
+- L’origine de [BeMeshLink](https://bemeshlink.app) tourne sur un VPS. Cloudflare termine le HTTPS ; PlanetScale (PostgreSQL) et R2 conservent les données. Voir le [guide de déploiement](deploy/vps/README.md).
 - Chaque push sur `main` lance `.github/workflows/deploy.yml` : la suite de tests, puis la reconstruction de l’image et le redémarrage de l’origine sur le runner auto-hébergé du serveur maison, suivis d’un contrôle du site.
 - **GitHub Pages** publie la redirection vers la carte Belgique lors d’un changement à cette page ou au workflow `pages.yml`.
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=BeMeshLink backup (PlanetScale, R2) to the R2 backup bucket
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ops
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/local/bin/bemeshlink-backup

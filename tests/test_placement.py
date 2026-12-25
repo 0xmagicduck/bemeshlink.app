@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import io
 import json
 import math
@@ -134,6 +135,16 @@ class TestPlacement(unittest.TestCase):
             self.assertEqual(a.keys(), b.keys())
             for k in a:
                 self.assertAlmostEqual(a[k], b[k], 6, k)
+
+    def test_processes_give_the_numbers_of_one_process(self):
+        B = accel.backend()
+        for np in {None, B and B.np}:
+            model, targets = self.model(np=np), dict(self.places, **{self.names["moved"]: self.project.ll(24, -20)})
+            targets = dict(list(targets.items())[-8:])
+            with patch.object(PM, "ordered_map", functools.partial(PM.ordered_map, minimum=2)):
+                split = PM.locate_all(model, targets, workers=2)
+            self.assertEqual(split, PM.locate_all(model, targets, workers=1))
+            self.assertGreater(len(split), 4)
 
 
 class TestAnalyzer(unittest.TestCase):

@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
 done
 case "$url" in
   */enroll) echo '{"worker":"w","token":"0123456789abcdef0123456789abcdef.tok"}' ;;
-  */bootstrap) echo '{"origin":"https://workers.example","space_host":"bucket.ams3.digitaloceanspaces.com"}' ;;
+  */bootstrap) echo '{"origin":"https://workers.example","space_host":"current.example"}' ;;
   *tarball*) cp "$FAKE_TARBALL" "$out" ;;
   *) exit 22 ;;
 esac
@@ -56,7 +56,7 @@ class WorkerInstallerTest(unittest.TestCase):
         self.assertNotIn("docker compose", script)
         for flag in ("--read-only", "--cap-drop ALL", "no-new-privileges:true", "--internal",
                      "gateway_mode_ipv4=isolated", "--pids-limit 128", "HTTPS_PROXY=http://egress:3128",
-                     "nosuid,nodev", "--healthcheck", "--cpu-shares 2", "dst=/cache"):
+                     "nosuid,nodev", "--healthcheck", "--cpu-shares 2", "dst=/cache,volume-nocopy"):
             self.assertIn(flag, script)
         for setting in ("read_only: true", "internal: true", "gateway_mode_ipv4: isolated", "pids_limit: 128",
                         "HTTPS_PROXY: http://egress:3128", "--healthcheck", "cpu_shares: 2", "/cache"):
@@ -117,6 +117,13 @@ class WorkerInstallerTest(unittest.TestCase):
         self.assertIn("--memory 1728m", self.worker(calls))
         self.assertIn("BEMESH_WORKER_SLOTS=4", self.worker(calls))
 
+    def test_an_update_forgets_the_retired_storage_host(self):
+        # update.sh re-runs the installer with the host saved in install.env
+        for saved, kept in (("s3.bemeshlink.app", "current.example"), ("own.example", "own.example"),
+                            ("bucket.ams3.digitaloceanspaces.com", "current.example")):
+            _, _, files = self.install(ncpu=4, mem_mb=1024, extra={"BEMESH_WORKER_SPACE_HOST": saved})
+            self.assertIn(f"SPACE_HOST='{kept}'", files["install.env"])
+
     def test_a_gpu_gets_its_own_worker_and_keeps_a_core_to_feed_it(self):
         done, calls, files = self.install(ncpu=12, mem_mb=32768, arch="x86_64", gpu=True)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -127,6 +134,12 @@ class WorkerInstallerTest(unittest.TestCase):
         self.assertIn("BEMESH_WORKER_RESOURCE=gpu", gpu)
         self.assertIn("token-gpu", files)
         self.assertIn("RTX 4070", done.stdout)
+        self.assertIn("--cpus 2 --cpu-shares 2 --memory 3072m", gpu)
+        # a trusted GPU worker trains only with 4096 MB, and an update keeps its size
+        done, calls, files = self.install(ncpu=12, mem_mb=32768, arch="x86_64", gpu=True,
+                                          extra={"BEMESH_WORKER_GPU_CPUS": "10", "BEMESH_WORKER_GPU_MEMORY_MB": "8192"})
+        self.assertIn("--cpus 10 --cpu-shares 2 --memory 8192m", self.worker(calls, "bemeshlink-worker-gpu"))
+        self.assertIn("BEMESH_WORKER_GPU_MEMORY_MB='8192'", files["install.env"])
         done, calls, _ = self.install(ncpu=12, mem_mb=32768, arch="x86_64", gpu=True,
                                       extra={"BEMESH_WORKER_RESOURCE": "cpu", "BEMESH_WORKER_CPUS": "3"})
         self.assertEqual(done.returncode, 0, done.stderr)

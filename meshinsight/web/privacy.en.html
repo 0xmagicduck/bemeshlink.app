@@ -1,5 +1,5 @@
 <h1 class="page-title">Privacy and legal notice</h1>
-<p class="pv-date">Last updated: 22 December 2026. This page covers bemeshlink.app and its subdomains (mesh., brumesh., mqtt., s3., bbs. and the regional addresses, which redirect here): the website, its API, the installable web app, the BBS, the BeMeshLink Android app and the BeMeshLink firmware for the T-Deck distributed by the site.</p>
+<p class="pv-date">Last updated: 25 December 2026. This page covers bemeshlink.app and its subdomains (mesh., brumesh., mqtt., s3., bbs. and the regional addresses, which redirect here): the website, its API, the installable web app, the BBS, the BeMeshLink Android app and the BeMeshLink firmware for the T-Deck distributed by the site.</p>
 
 <section class="pv-brief" id="summary" aria-label="In short">
   <ul>
@@ -136,7 +136,9 @@
 
 {{assistant}}{{support}}<h2 id="recipients">Providers and transfers outside the European Union</h2>
 <ul>
-  <li><strong>Cloudflare, Inc.</strong> (United States): carries all traffic of the website, the API, the app, the MQTT server and the picture storage through a tunnel, and terminates HTTPS encryption there. It therefore sees IP addresses and full request addresses.</li>
+  <li><strong>Cloudflare, Inc.</strong> (United States): carries all traffic of the website, the API, the app and the MQTT server through a tunnel, and terminates HTTPS encryption there. It therefore sees IP addresses and full request addresses. It also stores the scan pictures, the reports and the backups, within the European Union.</li>
+  <li><strong>PlanetScale, Inc.</strong> (United States): hosts the database in Frankfurt, on Amazon Web Services servers.</li>
+  <li><strong>Contabo GmbH</strong> (Germany): rents out the site's server, located in France.</li>
   <li><strong>Modal Labs, Inc.</strong> (United States): remote computation of the learned radio model and the planner (link history with node keys, positions, street links from wardriving) and 3D reconstruction of scans (blurred copies and positions).</li>
   <li><strong>Compute workers</strong>: volunteers' machines only receive public data. Jobs that contain personal data only go to machines the publisher has explicitly marked as trusted; the publisher may rent compute machines from Vast.ai or DigitalOcean.</li>
   <li><strong>Hugging Face, Inc.</strong> (United States): hosts a daily public snapshot of the model validation, taken from <code>report.json</code>. It holds aggregates and the coverage grid, without any node key. Snapshots published before 22 December 2026 still contain the keys of about 700 repeaters, until they are rewritten. The history is kept.</li>
@@ -146,7 +148,7 @@
 <p>Safeguards for transfers outside the European Union: {{transfers}}.</p>
 
 <h2 id="hosting">Hosting, security and backups</h2>
-<p>The website, the API, the databases and the picture storage run on a server operated by the publisher in Belgium; the databases only listen on the machine itself. A nightly backup goes to a dedicated disk (14 days) and to a NAS of the publisher (60 days): erased data leaves the backups at most 60 days later.</p>
+<p>The website and the API run on a server rented from Contabo, in France; the BBS runs on a server of the publisher in Belgium. The database is hosted by PlanetScale in Frankfurt (Germany), over encrypted connections. Pictures, reports and backups are in Cloudflare's R2 storage, restricted to the European Union. Nightly backups are deleted after 60 days: erased data leaves the backups at most 60 days later.</p>
 
 <h2 id="rights">Your rights</h2>
 <p>You can ask for access to your data, its rectification, its erasure, the restriction of its processing and its portability, and object to processing based on legitimate interest. You can withdraw a consent at any time, without effect on what was done before. Write to {{email}}; for radio data, give the public key concerned and see the limits explained under <a href="#radio">radio data</a>. We answer within one month. No automated decision with legal effects is made about you.</p>
@@ -155,7 +157,7 @@
 <h2 id="legal">Legal notice</h2>
 <dl class="pv-facts">
   <dt>Publisher</dt><dd>{{controller}}{{company_number}}, {{address}}, {{email}}.</dd>
-  <dt>Hosting</dt><dd>Server operated by the publisher in Belgium, reached through the tunnel of Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, United States.</dd>
+  <dt>Hosting</dt><dd>Contabo GmbH, Welfenstraße 22, 81541 Munich, Germany (server in France), reached through the tunnel of Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, United States.</dd>
   <dt>Source code</dt><dd>Published under the MIT licence: <a href="https://github.com/0xmagicduck/bemeshlink.app">github.com/0xmagicduck/bemeshlink.app</a>.</dd>
   <dt>Data</dt><dd>Radio data received by the community's observers, with {{source_names}}. Basemap © OpenStreetMap contributors (ODbL), tiles by Protomaps. Population: Statbel.</dd>
 </dl>

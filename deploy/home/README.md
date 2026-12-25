@@ -1,5 +1,7 @@
 # BeMeshLink sur le serveur maison
 
+> La production a déménagé le 25 décembre 2026 : lisez d’abord [deploy/vps/README.md](../vps/README.md). Ce guide reste la référence pour le lanceur, la configuration et les pages optionnelles. Ses parties « Stockage » et GPU décrivent l’ancienne production, gardée pour un retour arrière.
+
 Le serveur maison exécute la collecte, l’analyse nationale, l’API et les traitements de scan. Le connecteur Cloudflare Tunnel rejoint Caddy sur `127.0.0.1:8780`. La carte nationale, les API et le visualiseur de scan sont servis sur `https://bemeshlink.app`. Les observateurs MeshCore peuvent utiliser `wss://mqtt.bemeshlink.app/mqtt` lorsque ce nom est publié par le tunnel.
 
 PostgreSQL conserve les paquets, les historiques régionaux, les sessions de wardriving, les abonnements Web Push, les observations privées et les métadonnées de scan. Les rapports publiés et les données de démarrage sont dans le bucket privé `brumesh-arborisis-history` sous `home/`. Les photos et les reconstructions utilisent le bucket du pilote. PostgreSQL et le stockage S3 (Garage) tournent sur le même serveur (voir [Stockage](#stockage)). Le conteneur utilise des `tmpfs` pour les fichiers de travail et récupère les rapports depuis Garage au redémarrage. Le répertoire de configuration de l’hôte contient le code de lancement et les identifiants des services.

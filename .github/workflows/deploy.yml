@@ -1,4 +1,4 @@
-# Deploys main to the home server (deploy/home/README.md). The deploy job runs on the self-hosted
+# Deploys main to the VPS (deploy/vps/README.md). The deploy job runs on the self-hosted
 # runner installed on that host: it reads the host's own runtime.env, so GitHub holds no secret.
 name: deploy
 
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: brumesh-home-production
+  group: bemeshlink-production
   cancel-in-progress: false
 
 jobs:
@@ -30,15 +30,17 @@ jobs:
 
   deploy:
     needs: test
-    runs-on: [self-hosted, linux, brumesh-home]
+    runs-on: [self-hosted, linux, bemeshlink-vps]
     environment: production
     timeout-minutes: 60
+    env:
+      BRUMESH_HOME_GPU: '0'   # the GPU workers stay at home (deploy/vps/README.md)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Build the home image
-        run: docker build --target home -t "bemeshlink-home:$GITHUB_SHA" -f deploy/doks/Dockerfile .
+        run: docker build --build-arg GPU=0 --target home -t "bemeshlink-home:$GITHUB_SHA" -f deploy/doks/Dockerfile .
       # The last image that served the site, for the rollback below; empty on a first deployment.
       - name: Remember the running image
         run: echo "PREVIOUS_IMAGE=$(docker inspect --format '{{.Image}}' brumesh-origin 2>/dev/null || true)" >> "$GITHUB_ENV"
