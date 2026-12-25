@@ -1,5 +1,5 @@
 <h1 class="page-title">Privacy en wettelijke vermeldingen</h1>
-<p class="pv-date">Laatst bijgewerkt: 22 december 2026. Deze pagina geldt voor bemeshlink.app en zijn subdomeinen (mesh., brumesh., mqtt., s3., bbs. en de regionale adressen, die hierheen doorverwijzen): de website, de API, de installeerbare webapp, het BBS, de Android-app BeMeshLink en de BeMeshLink-firmware voor de T-Deck die de site verspreidt.</p>
+<p class="pv-date">Laatst bijgewerkt: 25 december 2026. Deze pagina geldt voor bemeshlink.app en zijn subdomeinen (mesh., brumesh., mqtt., s3., bbs. en de regionale adressen, die hierheen doorverwijzen): de website, de API, de installeerbare webapp, het BBS, de Android-app BeMeshLink en de BeMeshLink-firmware voor de T-Deck die de site verspreidt.</p>
 
 <section class="pv-brief" id="summary" aria-label="Kort">
   <ul>
@@ -136,7 +136,9 @@
 
 {{assistant}}{{support}}<h2 id="recipients">Dienstverleners en doorgiften buiten de Europese Unie</h2>
 <ul>
-  <li><strong>Cloudflare, Inc.</strong> (Verenigde Staten): geeft al het verkeer van de website, de API, de app, de MQTT-server en de foto-opslag door via een tunnel en beëindigt daar de HTTPS-versleuteling. Het ziet dus IP-adressen en volledige adressen van verzoeken.</li>
+  <li><strong>Cloudflare, Inc.</strong> (Verenigde Staten): geeft al het verkeer van de website, de API, de app en de MQTT-server door via een tunnel en beëindigt daar de HTTPS-versleuteling. Het ziet dus IP-adressen en volledige adressen van verzoeken. Het bewaart ook de foto's van de scans, de rapporten en de back-ups, binnen de Europese Unie.</li>
+  <li><strong>PlanetScale, Inc.</strong> (Verenigde Staten): host de database in Frankfurt, op servers van Amazon Web Services.</li>
+  <li><strong>Contabo GmbH</strong> (Duitsland): verhuurt de server van de site, die in Frankrijk staat.</li>
   <li><strong>Modal Labs, Inc.</strong> (Verenigde Staten): rekenwerk op afstand voor het aangeleerde radiomodel en de planner (verbindingsgeschiedenis met sleutels van nodes, posities, straatverbindingen uit wardriving) en 3D-reconstructie van scans (vervaagde kopieën en posities).</li>
   <li><strong>Rekenaars</strong>: machines van vrijwilligers krijgen alleen openbare gegevens. Taken met persoonsgegevens gaan alleen naar machines die de uitgever uitdrukkelijk als vertrouwd heeft aangeduid; de uitgever kan rekenmachines huren bij Vast.ai of DigitalOcean.</li>
   <li><strong>Hugging Face, Inc.</strong> (Verenigde Staten): host een dagelijkse openbare momentopname van de modelvalidatie, genomen uit <code>report.json</code>. Ze bevat totalen en het dekkingsraster, zonder sleutels van nodes. Momentopnamen van vóór 22 december 2026 bevatten nog de sleutels van ongeveer 700 repeaters, zolang ze niet herschreven zijn. De geschiedenis blijft bewaard.</li>
@@ -146,7 +148,7 @@
 <p>Waarborgen voor doorgiften buiten de Europese Unie: {{transfers}}.</p>
 
 <h2 id="hosting">Hosting, beveiliging en back-ups</h2>
-<p>De website, de API, de databases en de foto-opslag draaien op een server die de uitgever in België beheert; de databases luisteren alleen op de machine zelf. Elke nacht gaat een back-up naar een aparte schijf (14 dagen) en naar een NAS van de uitgever (60 dagen): gewiste gegevens verdwijnen uiterlijk 60 dagen later uit de back-ups.</p>
+<p>De website en de API draaien op een server die bij Contabo gehuurd wordt, in Frankrijk; het BBS draait op een server van de uitgever in België. De database staat bij PlanetScale in Frankfurt (Duitsland) en de verbindingen ermee zijn versleuteld. De foto's, de rapporten en de back-ups staan in de R2-opslag van Cloudflare, beperkt tot de Europese Unie. De nachtelijke back-ups worden na 60 dagen gewist: gewiste gegevens verdwijnen uiterlijk 60 dagen later uit de back-ups.</p>
 
 <h2 id="rights">Uw rechten</h2>
 <p>U kunt inzage in uw gegevens vragen, rectificatie, wissing, beperking van de verwerking en overdraagbaarheid, en bezwaar maken tegen een verwerking op basis van gerechtvaardigd belang. U kunt een toestemming op elk moment intrekken, zonder gevolg voor wat ervoor gebeurde. Schrijf naar {{email}}; vermeld voor radiogegevens de betrokken publieke sleutel en zie de grenzen die onder <a href="#radio">radiogegevens</a> uitgelegd worden. We antwoorden binnen een maand. Er wordt geen geautomatiseerd besluit met rechtsgevolgen over u genomen.</p>
@@ -155,7 +157,7 @@
 <h2 id="legal">Wettelijke vermeldingen</h2>
 <dl class="pv-facts">
   <dt>Uitgever</dt><dd>{{controller}}{{company_number}}, {{address}}, {{email}}.</dd>
-  <dt>Hosting</dt><dd>Server beheerd door de uitgever in België, bereikbaar via de tunnel van Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, Verenigde Staten.</dd>
+  <dt>Hosting</dt><dd>Contabo GmbH, Welfenstraße 22, 81541 München, Duitsland (server in Frankrijk), bereikbaar via de tunnel van Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, Verenigde Staten.</dd>
   <dt>Broncode</dt><dd>Gepubliceerd onder de MIT-licentie: <a href="https://github.com/0xmagicduck/bemeshlink.app">github.com/0xmagicduck/bemeshlink.app</a>.</dd>
   <dt>Gegevens</dt><dd>Radiogegevens ontvangen door de observers van de gemeenschap, met {{source_names}}. Achtergrondkaart © OpenStreetMap-bijdragers (ODbL), tegels van Protomaps. Bevolking: Statbel.</dd>
 </dl>

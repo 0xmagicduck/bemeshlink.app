@@ -22,7 +22,8 @@
 # bemeshlink-worker* and, for updates, a systemd timer or a crontab line.
 # Options (env): BEMESH_WORKER_ORIGIN, BEMESH_WORKER_SPACE_HOST, BEMESH_WORKER_RESOURCE
 # (auto: CPU plus GPU when present | cpu | gpu), BEMESH_WORKER_CPUS and BEMESH_WORKER_MEMORY_MB (caps
-# for the CPU worker), BEMESH_WORKER_TOKEN, BEMESH_WORKER_UPDATES=0 (no hourly update check),
+# for the CPU worker), BEMESH_WORKER_GPU_CPUS and BEMESH_WORKER_GPU_MEMORY_MB (the GPU worker: 2 cores and
+# 3072 MB; the training of a trusted worker asks for 4096 MB), BEMESH_WORKER_TOKEN, BEMESH_WORKER_UPDATES=0 (no hourly update check),
 # BEMESH_REF (git ref, default main), GITHUB_TOKEN (only if the repository is private).
 set -eu
 
@@ -30,6 +31,8 @@ REPO="${BEMESH_REPO:-0xmagicduck/bemeshlink.app}"
 REF="${BEMESH_REF:-main}"
 ORIGIN="${BEMESH_WORKER_ORIGIN:-https://workers.bemeshlink.app}"
 SPACE_HOST="${BEMESH_WORKER_SPACE_HOST:-}"   # empty: read from $ORIGIN/api/compute/v1/bootstrap
+# Installs made before 2026-12-25 saved the home server's storage host, which is gone: read the current one.
+[ "$SPACE_HOST" = s3.bemeshlink.app ] && SPACE_HOST=""
 RESOURCE="${BEMESH_WORKER_RESOURCE:-auto}"
 HOME_DIR="${BEMESH_WORKER_HOME:-$HOME/.bemeshlink-worker}"
 INSTALL_URL="${BEMESH_INSTALL_URL:-https://bemeshlink.app/worker-install}"
@@ -159,6 +162,10 @@ if [ "$gpu" = 1 ]; then
 fi
 rm -rf "$src"
 
+gpu_cpus="${BEMESH_WORKER_GPU_CPUS:-2}"
+gpu_memory="${BEMESH_WORKER_GPU_MEMORY_MB:-3072}"
+case "$gpu_cpus$gpu_memory" in *[!0-9]*) die "BEMESH_WORKER_GPU_CPUS and BEMESH_WORKER_GPU_MEMORY_MB must be whole numbers" ;; esac
+
 # Sizing. The CPU worker takes every core (a GPU keeps one to feed it) at the lowest priority,
 # 65 % of the memory at most, and one slot per core within it.
 cpus="${BEMESH_WORKER_CPUS:-$ncpu}"
@@ -193,6 +200,8 @@ done
   printf "BEMESH_WORKER_HOME='%s'\nBEMESH_REF='%s'\nBEMESH_REPO='%s'\nBEMESH_INSTALL_URL='%s'\n" "$HOME_DIR" "$REF" "$REPO" "$INSTALL_URL"
   [ -n "${BEMESH_WORKER_CPUS:-}" ] && printf "BEMESH_WORKER_CPUS='%s'\n" "$BEMESH_WORKER_CPUS"
   [ -n "${BEMESH_WORKER_MEMORY_MB:-}" ] && printf "BEMESH_WORKER_MEMORY_MB='%s'\n" "$BEMESH_WORKER_MEMORY_MB"
+  [ -n "${BEMESH_WORKER_GPU_CPUS:-}" ] && printf "BEMESH_WORKER_GPU_CPUS='%s'\n" "$BEMESH_WORKER_GPU_CPUS"
+  [ -n "${BEMESH_WORKER_GPU_MEMORY_MB:-}" ] && printf "BEMESH_WORKER_GPU_MEMORY_MB='%s'\n" "$BEMESH_WORKER_GPU_MEMORY_MB"
   true
 } > "$HOME_DIR/install.env"
 
@@ -216,6 +225,7 @@ $DOCKER network connect bemeshlink-worker-outbound bemeshlink-worker-egress
 run_worker() {  # name class image cpus memory_mb slots [docker options...]
   name="$1"; class="$2"; image="$3"; c="$4"; m="$5"; n="$6"; shift 6
   # The cache volume (terrain and model blobs, Numba code) survives updates and belongs to the worker's user.
+  # volume-nocopy: Docker gives an empty volume the owner of the image's /cache again at every start, undoing the chown.
   $DOCKER volume create "$name-cache" >/dev/null
   $DOCKER run --rm --user 0 --entrypoint chown --network none -v "$name-cache:/cache" "$image" -R "$uid:$gid" /cache \
     </dev/null >/dev/null
@@ -223,7 +233,7 @@ run_worker() {  # name class image cpus memory_mb slots [docker options...]
   # shellcheck disable=SC2086
   $DOCKER run -d --name "$name" $harden "$@" --user "$uid:$gid" --stop-timeout 10 \
     --tmpfs /tmp:size=64m,noexec,nosuid,nodev --cpus "$c" --cpu-shares 2 --memory "${m}m" --pids-limit 128 \
-    --mount "type=volume,src=$name-cache,dst=/cache" \
+    --mount "type=volume,src=$name-cache,dst=/cache,volume-nocopy" \
     --health-cmd "python -m meshinsight.compute.worker --healthcheck" --health-interval 60s --health-retries 3 \
     -e BEMESH_WORKER_ORIGIN="$ORIGIN" -e BEMESH_WORKER_RESOURCE="$class" -e BEMESH_WORKER_SLOTS="$n" \
     -e BEMESH_WORKER_TOKEN_FILE=/run/secrets/worker_token -e HTTPS_PROXY=http://egress:3128 \
@@ -236,7 +246,7 @@ if [ "$RESOURCE" != gpu ]; then
   summary="CPU: $slots slot(s) on $cpus core(s), ${memory} MB"
 fi
 if [ "$gpu" = 1 ]; then
-  run_worker bemeshlink-worker-gpu gpu bemeshlink-worker:gpu 2 3072 4 --gpus all -e CUPY_CACHE_DIR=/cache/cupy
+  run_worker bemeshlink-worker-gpu gpu bemeshlink-worker:gpu "$gpu_cpus" "$gpu_memory" 4 --gpus all -e CUPY_CACHE_DIR=/cache/cupy
   summary="${summary:+$summary; }GPU: $(nvidia-smi -L 2>/dev/null | head -n 1 | cut -d'(' -f1)"
 fi
 

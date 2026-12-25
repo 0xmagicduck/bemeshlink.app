@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.76.3 — La production passe sur un VPS
+
+Le site tourne sur un VPS en France, la base de données chez PlanetScale à Francfort, les fichiers et les sauvegardes dans R2 (Union européenne). Aucun chiffre publié ne change. Voir [deploy/vps/README.md](deploy/vps/README.md).
+
+- Vie privée et mentions légales : les trois pages nomment les nouveaux prestataires (Contabo, PlanetScale) et disent où sont les données et les sauvegardes.
+- Installateur des workers : une mise à jour oublie l'ancien hôte de stockage (`s3.bemeshlink.app`) et demande l'actuel. Relancez `worker-install` sur un worker déjà en place si ses tâches échouent.
+- Installateur des workers : `BEMESH_WORKER_GPU_CPUS` et `BEMESH_WORKER_GPU_MEMORY_MB` fixent la taille du worker GPU, qui n'avait pas assez de mémoire pour l'apprentissage.
+- Installateur des workers : le cache d'un nouveau worker GPU appartenait au mauvais utilisateur (Docker recopie le propriétaire de l'image tant que le volume est vide), et le worker calculait sur le processeur. Relancez `worker-install` si son journal affiche `GPU unavailable (PermissionError)`.
+- Localisation : les calculs passent par des processus et non plus par des fils, qui s'attendaient les uns les autres. Mêmes résultats, environ trois fois plus vite sur 8 cœurs.
+- Image : `--build-arg GPU=0` laisse de côté CuPy et ses bibliothèques CUDA.
+
 ## 2.76.2 — Le vert de la couverture commence à une chance sur deux
 
 La carte de couverture peignait ses trois classes (20, 50 et 80 %) avec la même encre verte. Le 24 décembre 2026, 66 % de la surface verte était dans la classe 20–50 %, où un portable échoue plus souvent qu'il ne passe. Aucun chiffre publié ne change.

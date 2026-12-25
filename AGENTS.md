@@ -12,7 +12,7 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 ## Policy
 
 - Never push to `main`: it is protected. Branch from a freshly fetched `origin/main` as `<area>/<short-topic>` (`fix/`, `perf/`, `deploy/`, `docs/`, `chore/`, `experiment/`, or a domain such as `wardrive/`) and open a pull request; the five required checks (`tests (Python 3.10)` to `3.13`, `package`) must be green.
-- Finish a change by committing it, pushing the branch and opening the pull request. Never merge it unless asked: every push to `main` deploys production (`deploy.yml` rebuilds the image and restarts the home origin). After a merge, check the `deploy` run and the live site.
+- Finish a change by committing it, pushing the branch and opening the pull request. Never merge it unless asked: every push to `main` deploys production (`deploy.yml` rebuilds the image and restarts the origin on the VPS). After a merge, check the `deploy` run and the live site.
 - `main` moves often: `git fetch origin && git rebase origin/main` before pushing, and never force-push over someone else's work.
 - Never commit `data/`, `site/`, `config.json`, `.env`, `*.tfstate` or `*.tfplan`. Start local configuration from `config.example.json`.
 - Never add a third-party dependency to the core. Put it behind an optional extra in `pyproject.toml`, import it lazily and keep a pure Python fallback: the tests and CI run with no extra installed.
@@ -26,7 +26,7 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 - Dashboard: sources in `frontend/src/`, compiled page `meshinsight/web/app/index.html`, filled by `meshinsight/render.py`. Adding a view? Follow the steps in `docs/architecture.md`, section « Le tableau de bord ». Changing its look? Read `DESIGN.md`.
 - API and MCP: `meshinsight/api.py`, `meshinsight/mcp.py`. Community compute: `meshinsight/compute/`, `deploy/compute/`.
 - `bbs/` is a separate service (deployed by `deploy/bbs/`): share no code or data between it and `meshinsight`.
-- Production runs from `deploy/home/` (see its README). Do not extend the Terraform, systemd and Kubernetes parts of `deploy/digitalocean/` and `deploy/doks/`, which are history; those folders stay for what the home image and workflows still use (`spaces.py`, `runtime.py`, `Dockerfile`, `smoke.py`, the Modal apps, the Pages redirect).
+- Production runs on a VPS described in `deploy/vps/README.md` (PlanetScale PostgreSQL, R2, Cloudflare Tunnel), started by `deploy/home/` (launcher and configuration, see its README); the GPU worker and the BBS stay on the home server. Do not extend the Terraform, systemd and Kubernetes parts of `deploy/digitalocean/` and `deploy/doks/`, which are history; those folders stay for what the home image and workflows still use (`spaces.py`, `runtime.py`, `Dockerfile`, `smoke.py`, the Modal apps, the Pages redirect).
 - Environment variables (`MESHINSIGHT_*`, `BEMESH_*`): documented in `README.md` and `deploy/home/README.md`.
 
 ## Running and verifying

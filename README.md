@@ -90,7 +90,7 @@ bbs/              service BBS séparé : tableau d'affichage texte sur le web et
 tests/            décodeur sur paquets réels, RFC 8032, temps d'antenne Semtech, résolveur, graphes,
                   modèle de signal, scénarios de bout en bout (vraie panne vs panne d'observateur)
 scripts/          run.sh (cron), live.sh (flux continu), build_population.py, compare_original.py (rejoue l'heuristique d'origine)
-deploy/           home/ (production actuelle sur serveur maison : PostgreSQL et Garage S3 auto-hébergés, sauvegarde NAS),
+deploy/           vps/ (production actuelle : VPS, PostgreSQL PlanetScale, R2), home/ (lanceur et configuration de la production),
                   compute/ (workers), bbs/ (conteneur du BBS) ; digitalocean/ et doks/ sont les anciens déploiements, que la production n'utilise plus depuis la 2.56.1
 docs/             architecture.md (carte du code), audit-brumeshhealth.md, etude-modele-radio.md, modele-production.md,
                   observateurs-prives.md, scan-de-rue.md
@@ -310,7 +310,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 
 ### Automatisation
 
-- **Serveur maison**. [BeMeshLink](https://bemeshlink.app) est accessible via Cloudflare Tunnel. Le calcul tourne sur le serveur maison et les données persistantes restent sur le même serveur : PostgreSQL et un stockage S3 (Garage) sur un miroir de SSD, sauvegardés chaque nuit sur un disque dédié et sur le NAS. Voir le [guide de déploiement](deploy/home/README.md).
+- **VPS**. [BeMeshLink](https://bemeshlink.app) est accessible via Cloudflare Tunnel. Le site et le calcul national tournent sur un VPS, la base PostgreSQL est chez PlanetScale à Francfort, les fichiers et les sauvegardes sont dans R2, et un worker GPU reste à la maison. Voir le [guide de déploiement](deploy/vps/README.md).
 
 - **GitHub Pages**. Les liens historiques pointent vers la carte Belgique.
 - **En local (facultatif)** : cron `*/15 * * * * /chemin/meshinsight/scripts/run.sh` (journal dans `data/run.log`), ou systemd : copier `deploy/meshinsight.{service,timer}` dans `~/.config/systemd/user/`, adapter `WorkingDirectory`, puis lancer `systemctl --user enable --now meshinsight.timer`. Ce magasin local est indépendant de celui de production.

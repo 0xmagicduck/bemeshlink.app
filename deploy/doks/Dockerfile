@@ -21,7 +21,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
     && apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
 FROM scan-deps AS home-deps
-RUN pip install --no-cache-dir 'cupy-cuda12x[ctk]>=13,<15' 'numba>=0.61,<0.64'
+# GPU=0 leaves out CuPy and its CUDA libraries (several GB): the VPS has no GPU, its workers at home do.
+ARG GPU=1
+RUN pip install --no-cache-dir 'numba>=0.61,<0.64' \
+    && if [ "$GPU" = 1 ]; then pip install --no-cache-dir 'cupy-cuda12x[ctk]>=13,<15'; fi
 ENV NUMBA_CACHE_DIR=/tmp/numba CUPY_CACHE_DIR=/tmp/cupy
 # The assistant (extra "assistant" of pyproject.toml), with its embedding model in the image: the container is
 # read-only and never downloads it. The name is assistant.DEFAULTS["embedder"].

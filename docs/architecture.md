@@ -202,7 +202,7 @@ Pour ajouter une vue :
 
 ## Déploiements
 
-La production tourne sur le serveur maison (`deploy/home/`, voir [son guide](../deploy/home/README.md)). Chaque push sur `main` lance `.github/workflows/deploy.yml`, qui rejoue les tests, reconstruit l'image, redémarre l'origine et vérifie le site. L'historique vit dans PostgreSQL et Garage (S3) sur ce serveur, avec des sauvegardes nocturnes sur disque et NAS.
+La production tourne sur un VPS (`deploy/vps/`, voir [son guide](../deploy/vps/README.md)), avec le lanceur de `deploy/home/`. Chaque push sur `main` lance `.github/workflows/deploy.yml`, qui rejoue les tests, reconstruit l'image, redémarre l'origine et vérifie le site. L'historique vit dans PostgreSQL chez PlanetScale et dans R2 (Cloudflare), avec une sauvegarde chaque nuit dans un bucket R2 verrouillé.
 
 GitHub Pages ne publie plus qu'une redirection vers la carte nationale (`.github/workflows/pages.yml`, `deploy/doks/pages/`).
 
