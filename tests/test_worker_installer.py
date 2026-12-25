@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
 done
 case "$url" in
   */enroll) echo '{"worker":"w","token":"0123456789abcdef0123456789abcdef.tok"}' ;;
-  */bootstrap) echo '{"origin":"https://workers.example","space_host":"bucket.ams3.digitaloceanspaces.com"}' ;;
+  */bootstrap) echo '{"origin":"https://workers.example","space_host":"current.example"}' ;;
   *tarball*) cp "$FAKE_TARBALL" "$out" ;;
   *) exit 22 ;;
 esac
@@ -119,10 +119,10 @@ class WorkerInstallerTest(unittest.TestCase):
 
     def test_an_update_forgets_the_retired_storage_host(self):
         # update.sh re-runs the installer with the host saved in install.env
-        _, _, files = self.install(ncpu=4, mem_mb=1024, extra={"BEMESH_WORKER_SPACE_HOST": "s3.bemeshlink.app"})
-        self.assertIn("SPACE_HOST='bucket.ams3.digitaloceanspaces.com'", files["install.env"])
-        _, _, files = self.install(ncpu=4, mem_mb=1024, extra={"BEMESH_WORKER_SPACE_HOST": "own.example"})
-        self.assertIn("SPACE_HOST='own.example'", files["install.env"])
+        for saved, kept in (("s3.bemeshlink.app", "current.example"), ("own.example", "own.example"),
+                            ("bucket.ams3.digitaloceanspaces.com", "current.example")):
+            _, _, files = self.install(ncpu=4, mem_mb=1024, extra={"BEMESH_WORKER_SPACE_HOST": saved})
+            self.assertIn(f"SPACE_HOST='{kept}'", files["install.env"])
 
     def test_a_gpu_gets_its_own_worker_and_keeps_a_core_to_feed_it(self):
         done, calls, files = self.install(ncpu=12, mem_mb=32768, arch="x86_64", gpu=True)

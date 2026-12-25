@@ -31,8 +31,8 @@ REPO="${BEMESH_REPO:-0xmagicduck/bemeshlink.app}"
 REF="${BEMESH_REF:-main}"
 ORIGIN="${BEMESH_WORKER_ORIGIN:-https://workers.bemeshlink.app}"
 SPACE_HOST="${BEMESH_WORKER_SPACE_HOST:-}"   # empty: read from $ORIGIN/api/compute/v1/bootstrap
-# Installs made before 2026-12-25 saved the home server's storage host, which is gone: read the current one.
-[ "$SPACE_HOST" = s3.bemeshlink.app ] && SPACE_HOST=""
+# Installs made before 2026-12-25 saved a storage host that is gone (DigitalOcean, then the home server): read the current one.
+case "$SPACE_HOST" in s3.bemeshlink.app|*.digitaloceanspaces.com) SPACE_HOST="" ;; esac
 RESOURCE="${BEMESH_WORKER_RESOURCE:-auto}"
 HOME_DIR="${BEMESH_WORKER_HOME:-$HOME/.bemeshlink-worker}"
 INSTALL_URL="${BEMESH_INSTALL_URL:-https://bemeshlink.app/worker-install}"
