@@ -1,0 +1,24 @@
+# One GitHub release for each version of the Home Assistant integration: HACS offers the releases to its
+# users. Without any, it follows every commit of main and asks for an update after each merge to the site.
+name: home-assistant-release
+
+on:
+  push:
+    branches: [main]
+    paths: [custom_components/bemeshlink/manifest.json]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version custom_components/bemeshlink/manifest.json)
+          gh release view "$version" >/dev/null 2>&1 || gh release create "$version" --target "$GITHUB_SHA" \
+            --title "Home Assistant integration $version" \
+            --notes "Guide : https://github.com/$GITHUB_REPOSITORY/blob/main/docs/home-assistant.md"

@@ -41,7 +41,7 @@
       "repeaters_up": {
         "default": "mdi:access-point-check"
       },
-      "repeaters_in_service": {
+      "repeaters_known": {
         "default": "mdi:access-point-network"
       },
       "repeaters_uncertain": {
@@ -114,6 +114,7 @@
         "default": "mdi:access-point-check",
         "state": {
           "uncertain": "mdi:access-point-minus",
+          "silent": "mdi:access-point-minus",
           "likely_down": "mdi:access-point-remove",
           "down": "mdi:access-point-off",
           "idle": "mdi:access-point",
@@ -207,11 +208,6 @@
       },
       "advert_heard": {
         "default": "mdi:bullhorn"
-      }
-    },
-    "geo_location": {
-      "outage": {
-        "default": "mdi:access-point-off"
       }
     }
   },

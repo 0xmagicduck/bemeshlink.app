@@ -20,7 +20,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: BemeshC
     # what a place receives would give it away
     data["places"] = {key: value is not None for key, value in data["places"].items()}
     # long, and public anyway
-    data["incidents"], data["failing"] = len(data["incidents"]), len(data["failing"])
+    data["incidents"], data["out"] = len(data["incidents"]), len(data["out"])
     data["tropo"] = {key: value for key, value in (data["tropo"] or {}).items() if key not in ("values", "past")}
     data["score"] = {key: value for key, value in data["score"].items() if key != "history"}
     data["meta"] = {key: value for key, value in data["meta"].items() if key != "region"}

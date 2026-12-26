@@ -29,6 +29,10 @@ class BemeshRejected(BemeshError):
     """The server refused the parameters; its message says why."""
 
 
+class BemeshUnexpected(BemeshError):
+    """Something answered, but not a BeMeshLink server."""
+
+
 class BemeshAmbiguous(BemeshError):
     """Several repeaters match."""
 
@@ -54,14 +58,18 @@ class BemeshClient:
                     raise (BemeshNotFound if answer.status == 404 else BemeshRejected)(reason)
                 if answer.status != 200:
                     raise BemeshError(f"HTTP {answer.status}")
-                value = await answer.json()
+                try:
+                    value = await answer.json()
+                except (aiohttp.ContentTypeError, ValueError):
+                    value = None
                 if not isinstance(value, dict):
-                    raise BemeshError("Unexpected answer")
+                    raise BemeshUnexpected("Unexpected answer")
                 if cached and (etag := answer.headers.get("ETag")):
                     self._known[path] = (etag, value)
                 return value
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
-            raise BemeshError(str(exc) or type(exc).__name__) from exc
+            # the others may quote the address with the position it asks about, and this text goes to the log
+            raise BemeshError(str(exc) if isinstance(exc, aiohttp.ClientConnectorError) else type(exc).__name__) from None
 
     @staticmethod
     async def _reason(answer: aiohttp.ClientResponse) -> str:
@@ -74,7 +82,7 @@ class BemeshClient:
         """One section of the analysis, with its envelope."""
         envelope = await self.get(f"{API}/{name}", cached=cached, **params)
         if "data" not in envelope:
-            raise BemeshError("Unexpected answer")
+            raise BemeshUnexpected("Unexpected answer")
         return envelope
 
     async def data(self, name: str, **params: Any) -> Any:
@@ -90,7 +98,7 @@ class BemeshClient:
                 out += page["items"]
                 offset = page["next_offset"]
             except (KeyError, TypeError) as exc:
-                raise BemeshError("Unexpected answer") from exc
+                raise BemeshUnexpected("Unexpected answer") from exc
             if offset is None:
                 break
         return out

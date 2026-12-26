@@ -18,14 +18,6 @@ blueprint:
           filter:
             - integration: bemeshlink
               domain: sensor
-    peak_time:
-      name: Heure du pic tropo / Tropo peak time
-      selector:
-        entity:
-          filter:
-            - integration: bemeshlink
-              domain: sensor
-              device_class: timestamp
     level:
       name: Seuil / Level
       description: "40 : air normal / normal air. 100 : liens inhabituels fréquents / unusual links frequent."
@@ -47,9 +39,11 @@ triggers:
     entity_id: !input peak
     above: !input level
 
+# coming back from "unavailable" above the level is not a rise
+conditions: "{{ trigger.from_state is not none and is_number(trigger.from_state.state) }}"
+
 variables:
-  peak_time_entity: !input peak_time
   index: "{{ trigger.to_state.state | int }}"
-  when: "{{ as_local(as_datetime(states(peak_time_entity))).strftime('%d/%m %H:%M') if has_value(peak_time_entity) else '?' }}"
+  when: "{{ as_local(as_datetime(trigger.to_state.attributes.at)).strftime('%d/%m %H:%M') }}"
 
 actions: !input actions

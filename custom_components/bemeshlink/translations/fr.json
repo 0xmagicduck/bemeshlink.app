@@ -149,8 +149,8 @@
       "repeaters_up": {
         "name": "Répéteurs actifs"
       },
-      "repeaters_in_service": {
-        "name": "Répéteurs en service"
+      "repeaters_known": {
+        "name": "Répéteurs connus"
       },
       "repeaters_uncertain": {
         "name": "Répéteurs incertains"
@@ -223,6 +223,7 @@
         "state": {
           "up": "Actif",
           "uncertain": "Incertain",
+          "silent": "Silencieux, rarement entendu",
           "likely_down": "Probablement en panne",
           "down": "En panne",
           "idle": "Annonces seulement",
@@ -501,7 +502,7 @@
       "fields": {
         "location": {
           "name": "Position",
-          "description": "Elle est envoyée au serveur BeMeshLink."
+          "description": "Déplacez le repère, même pour votre maison : Home Assistant ne transmet pas la position affichée au départ. Elle est envoyée au serveur BeMeshLink, arrondie à une dizaine de mètres."
         },
         "device": {
           "name": "Antenne",
@@ -519,7 +520,7 @@
       "fields": {
         "location": {
           "name": "Position",
-          "description": "Elle est envoyée au serveur BeMeshLink."
+          "description": "Déplacez le repère, même pour votre maison : Home Assistant ne transmet pas la position affichée au départ. Elle est envoyée au serveur BeMeshLink, arrondie à une dizaine de mètres."
         },
         "prefix": {
           "name": "Préfixe à vérifier",

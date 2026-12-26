@@ -18,8 +18,8 @@ Ensuite : **Paramètres → Appareils et services → Ajouter une intégration �
 
 | Appareil | Entités |
 |---|---|
-| Le réseau | État, score de santé et ses piliers, répéteurs actifs, en service et en panne, pannes commencées et terminées en 24 h, disponibilité sur 7 jours, habitants couverts, relais, trafic, charge du canal, indice tropo, pic à venir et son heure, liens lointains, problème, baisse inhabituelle, ouverture tropo, événement **Panne** |
-| Une région ou une province | Score de santé, répéteurs actifs, en service et en panne, charge du canal, baisse inhabituelle |
+| Le réseau | État, score de santé et ses piliers, répéteurs actifs, connus et en panne, pannes commencées et terminées en 24 h, disponibilité sur 7 jours, habitants couverts, relais, trafic, charge du canal, indice tropo, pic à venir et son heure, liens lointains, problème, baisse inhabituelle, ouverture tropo, événement **Panne** |
+| Une région ou une province | Score de santé, répéteurs actifs, connus et en panne, baisse inhabituelle, charge du canal (provinces et Bruxelles) |
 | Un répéteur | En ligne, état, probabilité d'être actif, dernière activité, en panne depuis, relais, observateurs qui l'entendent, temps d'antenne, SNR médian, disponibilité, pannes, importance, voisins, horloge, réglages conseillés (#BEmesh), point de passage unique, événement **Annonce entendue** (flux en direct) |
 | Un lieu | Accès depuis la rue, une fenêtre et le toit, meilleur répéteur, indice et pic tropo à cet endroit |
 
@@ -29,21 +29,26 @@ Certaines entités sont désactivées au départ (piliers, portée estimée, dé
 
 - **Une panne n'est pas annoncée à la seconde.** Le serveur publie une analyse toutes les 15 à 30 minutes et ne déclare une panne qu'après un silence anormal pour ce répéteur. L'intégration interroge le serveur toutes les deux minutes, par une requête sans contenu tant que rien n'a changé.
 - **« En ligne » reste allumé quand l'état est « incertain »** : le répéteur est plus silencieux que d'habitude, mais pas assez pour conclure. L'entité **État** donne le détail.
+- **Certains répéteurs sont entendus trop rarement pour être jugés.** Comme le site, l'intégration n'annonce jamais leur panne : leur silence se lit « Silencieux, rarement entendu », **En ligne** devient inconnu, et leur disponibilité n'est pas donnée. Ils ne comptent ni dans les répéteurs en panne, ni dans la part de répéteurs actifs.
+- **« En panne depuis » donne le dernier signe de vie**, comme le site. Le serveur déclare la panne plus tard, souvent d'une demi-journée.
 - **Le flux en direct** signale une annonce au moment où un observateur l'entend. Il occupe une connexion permanente, et le serveur en a un nombre limité (200 par défaut) pour tous ses visiteurs : il est désactivé au départ.
 - **Une coupure de moins de 15 minutes** (un déploiement, par exemple) ne rend rien indisponible. L'entité **Analyse en retard** s'allume quand la dernière analyse a plus d'une heure.
-- **Un répéteur silencieux depuis une semaine** n'est plus publié : ses entités deviennent indisponibles et un avis apparaît dans **Réparations**.
+- **Un répéteur silencieux depuis une semaine** n'est plus publié : ses entités deviennent indisponibles et un avis apparaît dans **Corrections**.
+- **Après un redémarrage de Home Assistant**, « En ligne » garde le dernier état connu jusqu'à la première lecture, deux minutes au plus : une panne ou un retour survenus entre-temps déclenchent ainsi vos automatisations. L'événement **Panne** rattrape de même les dernières 24 heures.
 - **Vie privée.** La position de votre maison ne quitte pas Home Assistant : les distances sont calculées chez vous. La position d'un **lieu** suivi, arrondie à une dizaine de mètres, est envoyée au serveur à chaque nouvelle analyse ; il ne la journalise pas. Les diagnostics à joindre à un bug ne contiennent pas vos lieux.
 
 ## Automatisations
 
-Deux modèles sont prêts à importer (**Paramètres → Automatisations → Modèles → Importer un modèle**) :
+Deux blueprints sont prêts à importer (**Paramètres → Automatisations et scènes → Blueprints → Importer un blueprint**) :
 
 - [Répéteur en panne](https://github.com/0xmagicduck/bemeshlink.app/blob/main/blueprints/automation/bemeshlink/repeater_alert.yaml) : prévient quand un de vos répéteurs tombe, puis quand il revient.
 - [Ouverture tropo](https://github.com/0xmagicduck/bemeshlink.app/blob/main/blueprints/automation/bemeshlink/tropo_alert.yaml) : prévient quand la prévision à trois jours dépasse un seuil.
 
-Sans modèle, l'événement **Panne** couvre tout le pays. Cet exemple ne garde que les pannes du Brabant flamand qui isolent d'autres répéteurs. Les identifiants dépendent de la langue de votre Home Assistant : reprenez les vôtres.
+Sans blueprint, l'événement **Panne** couvre tout le pays. Cet exemple ne garde que les pannes du Brabant flamand qui isolent d'autres répéteurs. Les identifiants dépendent de la langue de votre Home Assistant : reprenez les vôtres.
 
 ```yaml
+mode: queued     # plusieurs pannes peuvent arriver avec la même analyse
+max: 50
 triggers:
   - trigger: state
     entity_id: event.bemeshlink_belgique_panne
@@ -58,7 +63,7 @@ actions:
       message: "{{ trigger.to_state.attributes.name }} est en panne et isole {{ trigger.to_state.attributes.cuts_off }} répéteur(s)."
 ```
 
-Attributs de l'événement : `event_type` (`outage_started`, `outage_ended`), `name`, `public_key`, `area`, `area_name`, `tracked` (un de vos répéteurs), `importance`, `cuts_off`, `cause`, `action`, `started_at`, `ended_at`.
+Attributs de l'événement : `event_type` (`outage_started`, `outage_ended`), `name`, `public_key`, `area`, `area_name`, `tracked` (un de vos répéteurs), `importance`, `cuts_off`, `cause`, `action`, `started_at` (dernier signe de vie), `declared_at`, `ended_at`.
 
 ## Tableau de bord
 
@@ -78,7 +83,7 @@ Les pannes en cours, de la plus importante à la moins importante (20 au plus) :
 type: markdown
 content: |
   {% for o in state_attr('sensor.bemeshlink_belgique_repeteurs_en_panne', 'outages') or [] %}
-  - **{{ o.name }}** ({{ o.area }}), depuis {{ relative_time(as_datetime(o.since)) }}
+  - **{{ o.name }}** ({{ o.area }}), depuis le {{ as_local(as_datetime(o.since)).strftime('%d/%m à %H:%M') }}
   {% endfor %}
 ```
 
@@ -110,7 +115,7 @@ Elles renvoient des données (`response_variable`) aux scripts, aux modèles et 
 
 ## Développer
 
-Le code est dans `custom_components/bemeshlink/`. Il ne partage rien avec `meshinsight` et n'a aucune dépendance. Sa version est celle de `manifest.json`, indépendante de celle du site : augmentez-la à chaque changement de l'intégration.
+Le code est dans `custom_components/bemeshlink/`. Il ne partage rien avec `meshinsight` et n'a aucune dépendance. Sa version est celle de `manifest.json`, indépendante de celle du site : augmentez-la à chaque changement de l'intégration. Une fois sur `main`, une nouvelle version est publiée sur GitHub par `.github/workflows/home-assistant-release.yml` : c'est elle que HACS propose aux utilisateurs.
 
 | Fichier | Rôle |
 |---|---|

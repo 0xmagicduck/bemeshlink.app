@@ -24,8 +24,9 @@ SUBENTRY_REPEATER = "repeater"
 SUBENTRY_PLACE = "place"
 CONF_PUBLIC_KEY = "public_key"
 
-STATUSES = ["up", "uncertain", "likely_down", "down", "idle", "retired"]
+STATUSES = ["up", "uncertain", "silent", "likely_down", "down", "idle", "retired"]
 FAILING = ("likely-down", "down")
+DOUBTFUL = ("uncertain", *FAILING)       # an outage stays declared while its repeater climbs back to "uncertain" unheard
 DEVICES = ("street", "window", "roof")
 
 

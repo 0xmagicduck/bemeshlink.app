@@ -12,6 +12,7 @@ from .api import BemeshClient
 from .const import CONF_AREAS, CONF_LIVE, DOMAIN
 from .coordinator import BemeshConfigEntry, BemeshCoordinator, RuntimeData
 from .entity import LIVE_KEYS, area_device, network_device
+from .event import outage_store
 from .services import async_setup_services
 from .stream import LiveStream
 
@@ -27,6 +28,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: BemeshConfigEntry) -> bool:
     """Read the network once, then create its device and the entities."""
+    entry.async_on_unload(entry.add_update_listener(_reload))       # first: what is added during the setup counts too
     client = BemeshClient(async_get_clientsession(hass), entry.data[CONF_URL])
     coordinator = BemeshCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
@@ -36,7 +38,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: BemeshConfigEntry) -> bo
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     if entry.runtime_data.stream:
         entry.runtime_data.stream.start()
-    entry.async_on_unload(entry.add_update_listener(_reload))
     return True
 
 
@@ -47,6 +48,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: BemeshConfigEntry) -> b
         for pk in coordinator.tracked:
             ir.async_delete_issue(hass, DOMAIN, coordinator.issue_id(pk))
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: BemeshConfigEntry) -> None:
+    await outage_store(hass, entry.entry_id).async_remove()
 
 
 async def _reload(hass: HomeAssistant, entry: BemeshConfigEntry) -> None:

@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .const import ATTRIBUTION, ATTRIBUTION_TROPO, CONF_AREAS, CONF_PUBLIC_KEY, DOMAIN, FAILING, SUBENTRY_PLACE, SUBENTRY_REPEATER
-from .coordinator import BemeshConfigEntry, BemeshCoordinator, Snapshot
+from .coordinator import BemeshConfigEntry, BemeshCoordinator, Snapshot, is_out
 
 # ends of the unique ids of what only the live feed gives
 LIVE_KEYS = ("_advert_heard", "_live_receptions", "_live_feed")
@@ -52,6 +52,7 @@ class BemeshDescription(EntityDescription):
     value_fn: Callable[[Any], Any]
     attrs_fn: Callable[[Any, str], dict[str, Any]] | None = None
     tropo: bool = False
+    leaf_only: bool = False     # the server gives it for the smallest areas only, not for those that hold others
 
 
 def network_device(coordinator: BemeshCoordinator) -> dict[str, Any]:
@@ -195,7 +196,8 @@ def add_all(entry: BemeshConfigEntry, async_add_entities: AddConfigEntryEntities
     coordinator = entry.runtime_data.coordinator
     (one, ones), (zone, zones) = network, area
     async_add_entities([*(one(coordinator, d) for d in ones),
-                        *(zone(coordinator, d, code) for code in entry.options.get(CONF_AREAS, ()) for d in zones)])
+                        *(zone(coordinator, d, code) for code in entry.options.get(CONF_AREAS, ()) for d in zones
+                          if not d.leaf_only or coordinator.data.within(code) == {code})])
     kinds = {SUBENTRY_REPEATER: repeater, SUBENTRY_PLACE: place}
     for subentry in entry.subentries.values():
         if kind := kinds.get(subentry.subentry_type):
@@ -204,5 +206,19 @@ def add_all(entry: BemeshConfigEntry, async_add_entities: AddConfigEntryEntities
 
 def is_online(node: dict[str, Any]) -> bool | None:
     """Quieter than usual is not down: the site waits for more before it says so, and so does this."""
-    status = node.get("status")
-    return None if status is None else status not in (*FAILING, "retired")
+    if (status := node.get("status")) in (None, "retired"):
+        return None if status is None else False
+    out = is_out(node)
+    return None if out is None else not out
+
+
+def state_of(node: dict[str, Any]) -> str:
+    """One of STATUSES: the word of the site for this repeater, which is not always the raw status."""
+    status, out = node.get("status") or "", is_out(node)
+    if status == "retired":
+        return status
+    if out is None:
+        return "silent"
+    if out != (status in FAILING):      # an outage not confirmed yet, or one that lasts though its odds improve
+        return "down" if out else "uncertain"
+    return status.replace("-", "_")

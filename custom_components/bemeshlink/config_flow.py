@@ -16,7 +16,7 @@ from homeassistant.helpers.selector import (BooleanSelector, LocationSelector, L
                                             TextSelectorConfig, TextSelectorType)
 from homeassistant.util.location import distance
 
-from .api import BemeshAmbiguous, BemeshClient, BemeshError, BemeshNotFound
+from .api import BemeshAmbiguous, BemeshClient, BemeshError, BemeshNotFound, BemeshRejected, BemeshUnexpected
 from .const import CONF_AREAS, CONF_LIVE, CONF_OUTAGE_MAP, CONF_PUBLIC_KEY, DEFAULT_URL, DOMAIN, SUBENTRY_PLACE, SUBENTRY_REPEATER
 from .entity import localized
 
@@ -56,11 +56,13 @@ class BemeshConfigFlow(ConfigFlow, domain=DOMAIN):
                     meta = await BemeshClient(async_get_clientsession(self.hass), url).data("meta")
                     region = meta["region"]
                     title = f"{region.get('brand') or 'BeMeshLink'} {localized(region, 'name', self.hass.config.language) or ''}".strip()
+                except (BemeshNotFound, BemeshRejected, BemeshUnexpected, KeyError, TypeError, AttributeError):
+                    errors["base"] = "not_bemeshlink"
                 except BemeshError:
                     errors["base"] = "cannot_connect"
-                except (KeyError, TypeError, AttributeError):
-                    errors["base"] = "not_bemeshlink"
                 else:
+                    if current is not None and current.update_listeners:       # they reload it
+                        return self.async_update_and_abort(current, data={CONF_URL: url})
                     if current is not None:
                         return self.async_update_reload_and_abort(current, data={CONF_URL: url})
                     return self.async_create_entry(title=title, data={CONF_URL: url})

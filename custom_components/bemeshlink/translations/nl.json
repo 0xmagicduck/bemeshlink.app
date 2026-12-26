@@ -149,8 +149,8 @@
       "repeaters_up": {
         "name": "Actieve repeaters"
       },
-      "repeaters_in_service": {
-        "name": "Repeaters in dienst"
+      "repeaters_known": {
+        "name": "Bekende repeaters"
       },
       "repeaters_uncertain": {
         "name": "Onzekere repeaters"
@@ -223,6 +223,7 @@
         "state": {
           "up": "Actief",
           "uncertain": "Onzeker",
+          "silent": "Stil, zelden gehoord",
           "likely_down": "Waarschijnlijk uitgevallen",
           "down": "Uitgevallen",
           "idle": "Alleen adverts",
@@ -275,7 +276,7 @@
         "name": "Klok",
         "state": {
           "ok": "Op tijd",
-          "drift": "Loopt af",
+          "drift": "Wijkt af",
           "wrong": "Verkeerd",
           "reset": "Gereset na een herstart",
           "unset": "Nooit ingesteld"
@@ -501,7 +502,7 @@
       "fields": {
         "location": {
           "name": "Positie",
-          "description": "Deze wordt naar de BeMeshLink-server gestuurd."
+          "description": "Verplaats de markering, ook voor je huis: Home Assistant geeft de positie die eerst getoond wordt niet door. Ze wordt naar de BeMeshLink-server gestuurd, afgerond op ongeveer tien meter."
         },
         "device": {
           "name": "Antenne",
@@ -519,7 +520,7 @@
       "fields": {
         "location": {
           "name": "Positie",
-          "description": "Deze wordt naar de BeMeshLink-server gestuurd."
+          "description": "Verplaats de markering, ook voor je huis: Home Assistant geeft de positie die eerst getoond wordt niet door. Ze wordt naar de BeMeshLink-server gestuurd, afgerond op ongeveer tien meter."
         },
         "prefix": {
           "name": "Na te kijken prefix",

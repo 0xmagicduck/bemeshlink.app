@@ -12,9 +12,9 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import tropo
 from .const import STATUSES
-from .coordinator import BemeshConfigEntry
+from .coordinator import BemeshConfigEntry, Snapshot, is_out
 from .entity import (AreaEntity, BemeshDescription, BemeshEntity, PlaceEntity, RepeaterEntity, add_all, dig, localized,
-                     moment, percent)
+                     moment, percent, state_of)
 from .stream import LiveStream
 
 PARALLEL_UPDATES = 0
@@ -47,8 +47,21 @@ def choice(key: str, value_fn: Any, options: list[str], **more: Any) -> BemeshSe
 
 
 def outage_list(outages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{"name": i.get("name"), "area": i.get("area"), "since": start.isoformat() if (start := moment(i.get("start"))) else None,
+    """``since``: the last sign of life, as on the site. The outage is declared later, often by half a day."""
+    return [{"name": i.get("name"), "area": i.get("area"),
+             "since": last.isoformat() if (last := moment(i.get("last") or i.get("start"))) else None,
              "cuts_off": dig(i, "impact", "n_cut") or 0} for i in outages[:LISTED]]
+
+
+def share_up(s: Snapshot) -> float | None:
+    """Among the repeaters heard often enough to be judged, as on the site."""
+    up, followed = s.summary.get("repeaters_followed_up"), s.summary.get("repeaters_followed")
+    return s.summary.get("share_up") if up is None or not followed else up / followed
+
+
+def measured(key: str) -> Any:
+    """A figure the site withholds for a repeater heard too rarely: its gaps are missed receptions, not outages."""
+    return lambda n: None if n.get("measurable") is False else n.get(key)
 
 
 def pillar(name: str) -> BemeshSensorDescription:
@@ -59,6 +72,12 @@ def pillar(name: str) -> BemeshSensorDescription:
 def interval(source: dict[str, Any]) -> dict[str, Any]:
     ci = source.get("ci") or (None, None)
     return {"interval_low": ci[0], "interval_high": ci[1]}
+
+
+def peak_attrs(doc: dict[str, Any] | None, *where: float) -> dict[str, Any]:
+    """The time goes with the value: another entity still holds the time of the last peak when an automation reads it."""
+    at = peak_time(doc, *where)
+    return {"at": at.isoformat() if at else None}
 
 
 def peak_time(doc: dict[str, Any] | None, *where: float) -> Any:
@@ -83,10 +102,10 @@ NETWORK = (
     figure("health_build", lambda s: dig(s.score, "build", "value"), digits=1, **OFF),
     *(pillar(name) for name in PILLARS),
     figure("repeaters_up", lambda s: s.summary.get("repeaters_up")),
-    figure("repeaters_in_service", lambda s: s.summary.get("repeaters_in_service")),
+    figure("repeaters_known", lambda s: s.summary.get("repeaters_in_service")),
     figure("repeaters_uncertain", lambda s: s.summary.get("repeaters_uncertain"), **OFF),
-    figure("repeaters_down", lambda s: s.summary.get("repeaters_down"), attrs_fn=lambda s, _: {"outages": outage_list(s.outages)}),
-    figure("share_up", lambda s: percent(s.summary.get("share_up")), PERCENTAGE, 1),
+    figure("repeaters_down", lambda s: len(s.out), attrs_fn=lambda s, _: {"outages": outage_list(s.outages)}),
+    figure("share_up", lambda s: percent(share_up(s)), PERCENTAGE, 1),
     figure("outages_started", lambda s: s.incident_counts.get("started_24h")),
     figure("outages_ended", lambda s: s.incident_counts.get("ended_24h")),
     figure("availability_7d", lambda s: percent(s.uptime.get("mean_up7")), PERCENTAGE, 1),
@@ -99,7 +118,7 @@ NETWORK = (
     figure("channel_load", lambda s: percent(dig(s.bottlenecks, "channel", "median")), PERCENTAGE, 1),
     figure("observers", lambda s: dig(s.meta, "counts", "observers"), **DIAGNOSTIC),
     figure("tropo_index", lambda s: tropo.current(s.tropo, time()), tropo=True),
-    figure("tropo_peak", lambda s: peak_value(s.tropo), tropo=True),
+    figure("tropo_peak", lambda s: peak_value(s.tropo), tropo=True, attrs_fn=lambda s, _: peak_attrs(s.tropo)),
     date("tropo_peak_time", lambda s: peak_time(s.tropo), tropo=True),
     figure("tropo_far_links", lambda s: dig(s.tropo, "far"), tropo=True),
     date("last_analysis", lambda s: moment(s.computed_at), **DIAGNOSTIC),
@@ -110,33 +129,33 @@ AREA = (
     figure("health_score", lambda a: a.get("value"), digits=1, attrs_fn=lambda a, _: {**interval(a), "evidence": a.get("evidence")}),
     figure("health_now", lambda a: dig(a, "now", "value"), digits=1, **OFF),
     figure("repeaters_up", lambda a: a.get("up")),
-    figure("repeaters_in_service", lambda a: a.get("in_service")),
+    figure("repeaters_known", lambda a: a.get("in_service")),
     figure("repeaters_down", lambda a: len(a["outages"]), attrs_fn=lambda a, _: {"outages": outage_list(a["outages"])}),
-    figure("channel_load", lambda a: percent(dig(a, "channel", "load")), PERCENTAGE, 1),
+    figure("channel_load", lambda a: percent(dig(a, "channel", "load")), PERCENTAGE, 1, leaf_only=True),
 )
 
 REPEATER = (
-    choice("repeater_status", lambda n: (n.get("status") or "").replace("-", "_"), STATUSES),
+    choice("repeater_status", state_of, STATUSES),
     figure("alive_probability", lambda n: percent(n.get("p_alive")), PERCENTAGE),
     date("last_activity", lambda n: moment(n.get("silent_since"))),
-    date("outage_since", lambda n: moment(n.get("outage_start"))),
+    date("outage_since", lambda n: moment(n.get("silent_since") or n.get("outage_start")) if is_out(n) else None),
     figure("node_relays_1h", lambda n: n.get("relays_1h")),
     figure("node_relays_24h", lambda n: n.get("relays_24h")),
     figure("heard_by", lambda n: n.get("observers")),
     figure("duty_1h", lambda n: percent(n.get("duty_1h")), PERCENTAGE, 2, **OFF),
     figure("duty_24h", lambda n: percent(n.get("duty_24h")), PERCENTAGE, 2),
     figure("snr", lambda n: n.get("naive_snr"), SIGNAL_STRENGTH_DECIBELS, 1, device_class=SensorDeviceClass.SIGNAL_STRENGTH),
-    figure("availability_7d", lambda n: percent(n.get("up7")), PERCENTAGE, 1),
-    figure("availability_30d", lambda n: percent(n.get("up30")), PERCENTAGE, 1, **OFF),
-    figure("outages_30d", lambda n: n.get("incidents30")),
-    figure("importance", lambda n: percent(n.get("importance")), PERCENTAGE),
+    figure("availability_7d", lambda n: percent(measured("up7")(n)), PERCENTAGE, 1),
+    figure("availability_30d", lambda n: percent(measured("up30")(n)), PERCENTAGE, 1, **OFF),
+    figure("outages_30d", measured("incidents30")),
+    figure("importance", lambda n: percent(n.get("importance") or None), PERCENTAGE),       # 0: not computed abroad
     figure("neighbours", lambda n: n.get("degree")),
     figure("range", lambda n: n.get("range50_km"), UnitOfLength.KILOMETERS, 1, device_class=SensorDeviceClass.DISTANCE, **OFF),
     figure("advert_age", lambda n: n.get("last_advert_h"), UnitOfTime.HOURS, 1, device_class=SensorDeviceClass.DURATION, **OFF, **DIAGNOSTIC),
     choice("clock", lambda n: dig(n, "clock", "category"), CLOCKS, **DIAGNOSTIC),
     figure("clock_offset", lambda n: dig(n, "clock", "offset_s"), UnitOfTime.SECONDS, device_class=SensorDeviceClass.DURATION, **OFF, **DIAGNOSTIC),
     choice("settings", lambda n: dig(n, "settings", "state"), ["ok", "warn"], **DIAGNOSTIC, attrs_fn=lambda n, _: {
-        "to_review": [name for name, check in (dig(n, "settings", "checks") or {}).items() if dig(check, 0) not in ("ok", None)]}),
+        "to_review": [name for name, check in (dig(n, "settings", "checks") or {}).items() if dig(check, 0) == "warn"]}),
 )
 
 
@@ -151,7 +170,8 @@ PLACE = (
         attrs_fn=lambda p, _: {"repeaters": [{"name": b.get("name"), "chance": percent(b.get("p")), "distance_km": b.get("km"),
                                              "direction": b.get("dir")} for b in dig(p, "reach", "best") or ()]}),
     figure("tropo_index", lambda p: tropo.current(p["tropo"], time(), p["lat"], p["lon"]), tropo=True),
-    figure("tropo_peak", lambda p: peak_value(p["tropo"], p["lat"], p["lon"]), tropo=True),
+    figure("tropo_peak", lambda p: peak_value(p["tropo"], p["lat"], p["lon"]), tropo=True,
+           attrs_fn=lambda p, _: peak_attrs(p["tropo"], p["lat"], p["lon"])),
     date("tropo_peak_time", lambda p: peak_time(p["tropo"], p["lat"], p["lon"]), tropo=True),
 )
 

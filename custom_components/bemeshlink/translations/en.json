@@ -149,8 +149,8 @@
       "repeaters_up": {
         "name": "Repeaters up"
       },
-      "repeaters_in_service": {
-        "name": "Repeaters in service"
+      "repeaters_known": {
+        "name": "Repeaters known"
       },
       "repeaters_uncertain": {
         "name": "Repeaters uncertain"
@@ -223,6 +223,7 @@
         "state": {
           "up": "Up",
           "uncertain": "Uncertain",
+          "silent": "Silent, rarely heard",
           "likely_down": "Probably down",
           "down": "Down",
           "idle": "Adverts only",
@@ -501,7 +502,7 @@
       "fields": {
         "location": {
           "name": "Position",
-          "description": "It is sent to the BeMeshLink server."
+          "description": "Move the marker, even for your home: Home Assistant does not pass on the position it shows at first. It is sent to the BeMeshLink server, rounded to about ten metres."
         },
         "device": {
           "name": "Antenna",
@@ -519,7 +520,7 @@
       "fields": {
         "location": {
           "name": "Position",
-          "description": "It is sent to the BeMeshLink server."
+          "description": "Move the marker, even for your home: Home Assistant does not pass on the position it shows at first. It is sent to the BeMeshLink server, rounded to about ten metres."
         },
         "prefix": {
           "name": "Prefix to check",

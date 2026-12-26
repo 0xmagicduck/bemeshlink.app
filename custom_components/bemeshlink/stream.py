@@ -34,7 +34,8 @@ class LiveStream:
     def __init__(self, hass: HomeAssistant, entry: BemeshConfigEntry, coordinator: BemeshCoordinator) -> None:
         self.hass, self.entry, self.coordinator = hass, entry, coordinator
         self.connected = False
-        self._heard: deque[float] = deque()             # when each reception of the last minute came
+        self._heard: list[float] = []                   # receptions of the last minute received, by the time they carry
+        self._heard_at = 0.0
         self._adverts: deque[str] = deque(maxlen=512)   # one advert is heard by many observers
         self._cursor: str | None = None
         self._cancel_refresh = None
@@ -45,10 +46,9 @@ class LiveStream:
 
     @property
     def receptions_per_minute(self) -> int:
-        horizon = monotonic() - WINDOW
-        while self._heard and self._heard[0] < horizon:
-            self._heard.popleft()
-        return len(self._heard)
+        """The feed comes in batches, every 45 seconds or so, and replays what a lost connection missed: count by the time
+        of the packets, not by that of their arrival."""
+        return len(self._heard) if monotonic() - self._heard_at < 3 * WINDOW else 0
 
     async def _run(self) -> None:
         wait = FIRST_WAIT
@@ -76,15 +76,16 @@ class LiveStream:
                 _LOGGER.debug("Live feed refused: HTTP %s", answer.status)
                 asked = answer.headers.get("Retry-After", "")
                 return min(int(asked), 3600) if asked.isdecimal() else 0
-            event, data = "", []
+            event, data, cursor = "", [], self._cursor
             async for raw in answer.content:
                 line = raw.decode("utf-8", "replace").rstrip("\r\n")
                 if not line:
                     if data:
                         self._received(event, json.loads("\n".join(data)))
+                    self._cursor = cursor       # only now: a message cut halfway is asked again
                     event, data = "", []
                 elif line.startswith("id:"):
-                    self._cursor = line[3:].strip()
+                    cursor = line[3:].strip()
                 elif line.startswith("event:"):
                     event = line[6:].strip()
                 elif line.startswith("data:"):
@@ -96,9 +97,11 @@ class LiveStream:
         if event == "hello":        # what it brings is past, already in the analysis
             self._set_connected(True)
         elif event == "packets":
-            now = monotonic()
-            for packet in value.get("packets") or ():
-                self._heard.append(now)
+            packets = value.get("packets") or ()
+            times = [*self._heard, *(p["ts"] for p in packets if p.get("ts"))]
+            self._heard = [t for t in times if t > max(times) - WINDOW]
+            self._heard_at = monotonic()
+            for packet in packets:
                 self._advert(packet)
         elif event == "report" and self._cancel_refresh is None:
             self._cancel_refresh = async_call_later(self.hass, uniform(1, SPREAD), self._refresh)
@@ -111,9 +114,11 @@ class LiveStream:
         self._adverts.append(packet.get("hash"))
         async_dispatcher_send(self.hass, signal_advert(self.entry.entry_id, pk), packet)
 
-    async def _refresh(self, _now: Any) -> None:
+    @callback
+    def _refresh(self, _now: Any) -> None:
         self._cancel_refresh = None
-        await self.coordinator.async_request_refresh()
+        # a task of the entry, cancelled with it
+        self.entry.async_create_background_task(self.hass, self.coordinator.async_request_refresh(), "bemeshlink new analysis")
 
     @callback
     def _stop_refresh(self) -> None:

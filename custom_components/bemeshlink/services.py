@@ -48,13 +48,17 @@ async def get_packets(client: BemeshClient, a: dict[str, Any]) -> Any:
     return await client.data("packets", node=node, type=a.get("type"), limit=a["limit"])
 
 
+def position(a: dict[str, Any]) -> dict[str, float]:
+    """Rounded to about ten metres, as for a followed place: enough for the model, and no more than needed."""
+    return {"lat": round(a[CONF_LOCATION][CONF_LATITUDE], 4), "lon": round(a[CONF_LOCATION][CONF_LONGITUDE], 4)}
+
+
 async def check_coverage(client: BemeshClient, a: dict[str, Any]) -> Any:
-    return await client.data("reach", lat=a[CONF_LOCATION][CONF_LATITUDE], lon=a[CONF_LOCATION][CONF_LONGITUDE], device=a["device"])
+    return await client.data("reach", **position(a), device=a["device"])
 
 
 async def suggest_prefix(client: BemeshClient, a: dict[str, Any]) -> Any:
-    return await client.data("prefixes/suggest", lat=a[CONF_LOCATION][CONF_LATITUDE], lon=a[CONF_LOCATION][CONF_LONGITUDE],
-                             prefix=a.get("prefix"), limit=a["limit"])
+    return await client.data("prefixes/suggest", **position(a), prefix=a.get("prefix"), limit=a["limit"])
 
 
 REPEATER = {vol.Required("repeater"): cv.string}

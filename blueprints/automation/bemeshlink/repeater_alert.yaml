@@ -5,7 +5,7 @@ blueprint:
     Tells you when one of your repeaters goes down, then when it is back.
 
 
-    Variables : `name`, `down` (true / false), `status`.
+    Variables : `name`, `down` (true / false).
   domain: automation
   source_url: https://github.com/0xmagicduck/bemeshlink.app/blob/main/blueprints/automation/bemeshlink/repeater_alert.yaml
   homeassistant:
@@ -22,6 +22,9 @@ blueprint:
               device_class: connectivity
     patience:
       name: Attendre avant de prévenir / Wait before telling
+      description: >-
+        Une panne plus courte n'est pas annoncée, son retour non plus. /
+        A shorter outage is not told, nor its end.
       default:
         minutes: 0
       selector:
@@ -36,9 +39,9 @@ mode: queued
 max: 50
 
 triggers:
+  # no "from": a wait cut short by a reload or by a silent server starts again when the state comes back
   - trigger: state
     entity_id: !input repeaters
-    from: "on"
     to: "off"
     for: !input patience
   - trigger: state
@@ -47,8 +50,26 @@ triggers:
     to: "on"
 
 variables:
+  patience: !input patience
   down: "{{ trigger.to_state.state == 'off' }}"
   name: "{{ device_attr(trigger.entity_id, 'name_by_user') or device_attr(trigger.entity_id, 'name') }}"
-  status: "{{ trigger.to_state.state }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {% set before = trigger.from_state %}
+      {% set wait = timedelta(**patience) %}
+      {% if before is none %}
+        false
+      {% elif not down %}
+        {% set declared = before.attributes.get('declared_at') %}
+        {{ declared is none or trigger.to_state.last_changed - as_datetime(declared) >= wait }}
+      {% elif before.state == 'on' %}
+        true
+      {% else %}
+        {# it was off before being unavailable: told already, unless the wait was still running #}
+        {% set declared = trigger.to_state.attributes.get('declared_at') %}
+        {{ declared is not none and as_datetime(declared) + wait > before.last_changed }}
+      {% endif %}
 
 actions: !input actions

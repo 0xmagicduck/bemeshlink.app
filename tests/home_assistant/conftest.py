@@ -36,13 +36,15 @@ class Server:
     def __init__(self) -> None:
         self.data = copy.deepcopy(SAMPLE)
         self.computed_at = 1_798_307_612.8
-        self.down = False
+        self.down = self.html = False
         self.refused: dict[str, int] = {}
         self.calls: list[str] = []
         self.streams: list[web.StreamResponse] = []
         self.cursors: list[str | None] = []
         self.url = ""
         self.closing = asyncio.Event()
+        self.hold, self.held = asyncio.Event(), 0       # cleared, every answer but the live feed waits for it
+        self.hold.set()
 
     def publish(self) -> None:
         """A new analysis."""
@@ -51,15 +53,25 @@ class Server:
     def node(self, pk: str) -> dict:
         return next(n for n in self.data["nodes"] if n["pk"] == pk)
 
+    def set(self, pk: str, status: str, declared: bool | None = None) -> None:
+        """A state of a repeater, its outage declared with it unless told otherwise."""
+        declared = status in ("likely-down", "down") if declared is None else declared
+        self.node(pk).update(status=status, outage_start=self.computed_at if declared else None)
+
     async def handle(self, request: web.Request) -> web.StreamResponse:
         path = request.path.removeprefix("/mirror").removeprefix("/api/v1/")
         self.calls.append(path)
+        if self.html:
+            return web.Response(text="<html>Sign in</html>", content_type="text/html")
         if self.down:
             return web.Response(status=502, text="<html>Bad gateway</html>", content_type="text/html")
         if path in self.refused:
             return web.json_response({"error": "Refused"}, status=self.refused[path])
         if path == "live":
             return await self.live(request)
+        if not self.hold.is_set():
+            self.held += 1
+            await self.hold.wait()
         value = self.answer(path, request.query)
         if value is None:
             return web.json_response({"error": "Unknown identifier"}, status=404)
@@ -113,7 +125,7 @@ class Server:
 
     @staticmethod
     def advert(pk: str, packet_hash: str, **more) -> dict:
-        return {"hash": packet_hash, "type": "ADVERT", "origin": pk, "observer_name": "BE-OBS", "snr": 7.5, "rssi": -90.0, "hops": 2, **more}
+        return {"hash": packet_hash, "type": "ADVERT", "origin": pk, "observer_name": "BE-OBS", "snr": 7.5, "rssi": -90.0, "hops": 2, "ts": 1000.0, **more}
 
     async def send(self, event: str, value: dict, cursor: str | None = None) -> None:
         head = f"id: {cursor}\n" if cursor else ""
@@ -134,6 +146,7 @@ async def server(aiohttp_server) -> AsyncGenerator[Server]:
     fake.url = str((await aiohttp_server(app)).make_url("")).rstrip("/")
     yield fake
     fake.closing.set()
+    fake.hold.set()
 
 
 @pytest.fixture

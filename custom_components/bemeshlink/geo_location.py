@@ -11,7 +11,7 @@ from homeassistant.util.location import distance
 
 from .const import ATTRIBUTION, CONF_OUTAGE_MAP, DOMAIN
 from .coordinator import BemeshConfigEntry
-from .entity import moment
+from .entity import moment, state_of
 
 PARALLEL_UPDATES = 0
 
@@ -24,7 +24,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BemeshConfigEntry, async
 
     @callback
     def refresh() -> None:
-        failing = {n["pk"]: n for n in coordinator.data.failing if n.get("lat") is not None and n.get("lon") is not None}
+        failing = {pk: n for pk, n in coordinator.data.out.items() if n.get("lat") is not None and n.get("lon") is not None}
         for pk in shown.keys() - failing.keys():
             hass.async_create_task(shown.pop(pk).async_remove(force_remove=True))
         fresh = []
@@ -48,16 +48,16 @@ class OutagePoint(GeolocationEvent):
     _attr_source = DOMAIN
     _attr_attribution = ATTRIBUTION
     _attr_unit_of_measurement = UnitOfLength.KILOMETERS
-    _attr_translation_key = "outage"
+    _attr_icon = "mdi:access-point-off"      # not in icons.json, which only serves entities of the registry
 
     def __init__(self, node: dict[str, Any]) -> None:
         self._read(node)
 
     def _read(self, node: dict[str, Any]) -> None:
-        since = moment(node.get("outage_start") or node.get("silent_since"))
+        since = moment(node.get("silent_since") or node.get("outage_start"))
         self._attr_name = node.get("name") or node["pk"][:8]
         self._attr_latitude, self._attr_longitude = node["lat"], node["lon"]
-        self._attr_extra_state_attributes = {"public_key": node["pk"], "status": (node.get("status") or "").replace("-", "_"),
+        self._attr_extra_state_attributes = {"public_key": node["pk"], "status": state_of(node),
                                              "area": node.get("area"), "since": since.isoformat() if since else None}
 
     async def async_added_to_hass(self) -> None:

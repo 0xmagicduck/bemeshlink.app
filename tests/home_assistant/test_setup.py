@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.components.diagnostics import get_diagnostics_for_config_entry
 from homeassistant.util import dt as dt_util
 
-from conftest import MINE, OTHER, at, load, poll
+from conftest import MINE, OTHER, at, load, poll, until
 
 FOLDER = Path(__file__).parents[2] / "custom_components" / DOMAIN
 
@@ -30,9 +30,13 @@ async def test_first_setup(hass, server):
     assert (await give("ftp://example.org"))["errors"] == {"url": "invalid_url"}
     server.down = True
     assert (await give(server.url))["errors"] == {"base": "cannot_connect"}
-    server.down, region = False, server.data["meta"].pop("region")
+    server.down, server.html = False, True
     assert (await give(server.url))["errors"] == {"base": "not_bemeshlink"}
-    server.data["meta"]["region"] = region
+    server.html, meta = False, server.data.pop("meta")
+    assert (await give(server.url))["errors"] == {"base": "not_bemeshlink"}
+    server.data["meta"] = {k: v for k, v in meta.items() if k != "region"}
+    assert (await give(server.url))["errors"] == {"base": "not_bemeshlink"}
+    server.data["meta"] = meta
     done = await give(server.url + "/?lang=fr")
     assert done["type"] is FlowResultType.CREATE_ENTRY
     assert (done["title"], done["data"]) == ("BeMeshLink Belgium", {"url": server.url})
@@ -43,13 +47,15 @@ async def test_first_setup(hass, server):
     assert again["reason"] == "already_configured"
 
 
-async def test_the_address_can_change(hass, server, entry):
+async def test_the_address_can_change(hass, server, entry, caplog):
     await load(hass, entry)
+    server.calls.clear()
     flow = await entry.start_reconfigure_flow(hass)
     done = await hass.config_entries.flow.async_configure(flow["flow_id"], {"url": server.url + "/mirror/"})
     await hass.async_block_till_done()
     assert done["reason"] == "reconfigure_successful"
     assert entry.data["url"] == server.url + "/mirror" and entry.state is ConfigEntryState.LOADED
+    assert server.calls.count("summary") == 1 and "update listener" not in caplog.text      # set up again once
 
 
 async def test_add_a_repeater(hass, server, entry):
@@ -58,7 +64,7 @@ async def test_add_a_repeater(hass, server, entry):
     flow = await hass.config_entries.subentries.async_init((entry.entry_id, "repeater"), context={"source": SOURCE_USER})
     options = flow["data_schema"].schema["public_key"].config["options"]
     # nearest first, no position last, neither those followed nor those of other countries
-    assert [o["value"][:2] for o in options] == ["c3", "c4"]
+    assert [o["value"][:2] for o in options] == ["c3", "e5", "c4"]
 
     async def give(text):
         return await hass.config_entries.subentries.async_configure(flow["flow_id"], {"public_key": text})
@@ -93,6 +99,19 @@ async def test_add_then_move_a_place(hass, server, entry):
     await hass.async_block_till_done()
     assert entry.subentries[place.subentry_id].title == "Roof"
     assert entry.runtime_data.coordinator.sites[place.subentry_id] == (50.2, 4.9)
+
+
+async def test_a_place_added_during_the_setup_is_read(hass, server, entry):
+    entry.add_to_hass(hass)
+    server.hold.clear()
+    setup = hass.async_create_task(hass.config_entries.async_setup(entry.entry_id))
+    await until(lambda: server.held)
+    start = await hass.config_entries.subentries.async_init((entry.entry_id, "place"), context={"source": SOURCE_USER})
+    await hass.config_entries.subentries.async_configure(start["flow_id"], {"name": "Attic", "location": {"latitude": 50.1, "longitude": 4.9}})
+    server.hold.set()
+    await setup
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.attic_reach_from_a_window").state == "80.4"
 
 
 async def test_options_add_and_remove_devices(hass, server, entry):
@@ -190,10 +209,15 @@ async def test_a_place_refused_costs_only_the_place_and_is_asked_again(hass, ser
     await poll(hass, entry)
     assert hass.states.get("sensor.bemeshlink_belgium_health_score").state == "12.3"
     assert hass.states.get("sensor.cabin_reach_from_the_roof").state == "100.0"     # the last answer
+    server.refused = {"areas": 500}                     # the new attempt fails elsewhere: the place is still owed
+    await poll(hass, entry)
     server.refused.clear()
     server.calls.clear()
     await poll(hass, entry)
     assert "reach" in server.calls
+    server.calls.clear()
+    await poll(hass, entry)
+    assert server.calls == ["summary"]
 
 
 @pytest.mark.parametrize("gone", ["uptime", "areas", "bottlenecks", "bemesh", "tropo", "reach"])

@@ -6,15 +6,16 @@ from time import time
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity, BinarySensorEntityDescription
-from homeassistant.const import EntityCategory
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 
 from . import tropo
 from .const import STALE_AFTER, signal_live
-from .coordinator import BemeshConfigEntry, BemeshCoordinator
-from .entity import AreaEntity, BemeshDescription, BemeshEntity, PlaceEntity, RepeaterEntity, add_all, is_online
+from .coordinator import BemeshConfigEntry, BemeshCoordinator, is_out
+from .entity import AreaEntity, BemeshDescription, BemeshEntity, PlaceEntity, RepeaterEntity, add_all, is_online, moment
 from .stream import LiveStream
 
 PARALLEL_UPDATES = 0
@@ -28,6 +29,13 @@ class BemeshBinaryDescription(BemeshDescription, BinarySensorEntityDescription):
 def above(doc: dict[str, Any] | None, *where: float) -> bool | None:
     index = tropo.current(doc, time(), *where)
     return None if index is None else index >= tropo.threshold(doc)
+
+
+def online_attrs(node: dict[str, Any], _language: str) -> dict[str, Any]:
+    """Its position puts it on the map card; the time of the declaration tells an automation a new outage from an old one."""
+    declared = moment(node.get("outage_start")) if is_out(node) else None
+    return {**{k: node[f] for k, f in (("latitude", "lat"), ("longitude", "lon")) if node.get(f) is not None},
+            "declared_at": declared.isoformat() if declared else None}
 
 
 def health_drop(source: Any) -> bool:
@@ -49,9 +57,8 @@ AREA = (
                             value_fn=health_drop),
 )
 REPEATER = (
-    # its position puts it on the map card
     BemeshBinaryDescription(key="online", translation_key="online", device_class=BinarySensorDeviceClass.CONNECTIVITY, value_fn=is_online,
-                            attrs_fn=lambda n, _: {k: n[f] for k, f in (("latitude", "lat"), ("longitude", "lon")) if n.get(f) is not None}),
+                            attrs_fn=online_attrs),
     BemeshBinaryDescription(key="single_point_of_failure", translation_key="single_point_of_failure",
                             entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda n: n.get("articulation"),
                             attrs_fn=lambda n, _: {"cuts_off": len(n.get("cuts_off") or ())}),
@@ -82,8 +89,39 @@ class AreaBinary(AreaEntity, NetworkBinary):
     """A state of an area."""
 
 
-class RepeaterBinary(RepeaterEntity, NetworkBinary):
-    """A state of a tracked repeater."""
+class RepeaterBinary(RepeaterEntity, NetworkBinary, RestoreEntity):
+    """A state of a tracked repeater. What changed during a restart, a long cut or a week of silence is written as a change
+    from the last known state, on to off or off to on: an automation waiting for that change would miss it otherwise."""
+
+    _last: bool | None = None       # known state, before what hid it
+    _held = False                   # shown in place of the present one
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if before := await self.async_get_last_extra_data():
+            self._last = before.as_dict().get("last")
+        self._held = self._last is not None     # until the next poll: at startup, automations do not listen yet
+        if not self._held:
+            self._last = self._value
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        return RestoredExtraData({"last": self._last})
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._last if self._held else self._value
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        shown = self.hass.states.get(self.entity_id)
+        if self.available and self._value is not None:
+            if self._last not in (None, self._value) and shown and shown.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                self._held = True
+                self.async_write_ha_state()
+            self._last = self._value
+        self._held = False
+        super()._handle_coordinator_update()
 
 
 class PlaceBinary(PlaceEntity, NetworkBinary):
