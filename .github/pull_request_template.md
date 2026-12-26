@@ -13,7 +13,7 @@ sinon une phrase qui nomme la zone et le comportement. Voir CONTRIBUTING.md.
 
 <!-- Commandes lancées et résultats. -->
 
-- [ ] `python3 -m unittest discover -s tests` passe
+- [ ] `python3 scripts/run_tests.py` passe
 - [ ] Tests ajoutés ou adaptés pour le comportement modifié
 - [ ] Tableau de bord vérifié dans un navigateur (clair et sombre), captures ci-dessous *(si changement visible)*
 - [ ] Chaînes visibles traduites dans `meshinsight/web/fr.json` et `nl.json` *(si changement d'interface)*
