@@ -273,7 +273,7 @@ python3 -m meshinsight memory-rebuild --days 7     # recompte la mémoire des li
 python3 -m meshinsight locate "bru"                # position probable des répéteurs, dans ce terminal seulement
 python3 -m meshinsight snapshot data/snapshots   # archive vérifiée du magasin (restore pour la relire)
 python3 scripts/compare_original.py              # chiffres de l'audit
-python3 -m unittest discover -s tests            # suite complète
+python3 scripts/run_tests.py                     # suite complète
 ```
 
 ### Dépendre moins d'ON8AR

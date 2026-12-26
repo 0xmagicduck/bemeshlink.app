@@ -32,7 +32,7 @@ Python 3.10 ou plus récent suffit. Le cœur n'utilise que la bibliothèque stan
 ```bash
 git clone https://github.com/0xmagicduck/bemeshlink.app.git
 cd bemeshlink.app
-python3 -m unittest discover -s tests            # la suite complète doit passer
+python3 scripts/run_tests.py                     # la suite complète doit passer
 python3 -m meshinsight run --out site            # collecte + analyse → site/index.html
 python3 -m http.server -d site 8000              # http://localhost:8000 (la carte exige http)
 ```
@@ -106,7 +106,7 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests                       # tout
+python3 scripts/run_tests.py                                # tout, un processus par module (comme la CI)
 python3 -m unittest tests.test_resolve                      # un module
 python3 -m unittest tests.test_resolve.TestX.test_y         # un test
 ```

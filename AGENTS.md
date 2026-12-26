@@ -31,7 +31,7 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 
 ## Running and verifying
 
-- Test with `python3 -m unittest discover -s tests` (unittest, not pytest). The full suite takes about 4.5 minutes: run one module while iterating (`python3 -m unittest tests.test_clock`) and the whole suite before pushing.
+- Test with `python3 scripts/run_tests.py` (unittest, not pytest; one process per test module, as CI does; `python3 -m unittest discover -s tests` runs the same tests in one process). The full suite takes two to three minutes: run one module while iterating (`python3 -m unittest tests.test_clock`) and the whole suite before pushing.
 - Lint with `ruff check` (pyflakes rules only, configured in `pyproject.toml`); CI runs it. There is no formatter: do not reformat code you are not changing. The only build step is the dashboard's (below).
 - Put global options before the subcommand: `python3 -m meshinsight --config config.json --db data/mesh.db analyze --out site`.
 - `python3 -m meshinsight run --out site` collects then analyzes; `analyze --out site` rebuilds from the local store without collecting; `serve` serves the dashboard and the API on :8081.

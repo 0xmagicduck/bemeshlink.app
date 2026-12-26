@@ -31,7 +31,7 @@ jobs:
       - name: Byte-compile
         run: python -m compileall -q meshinsight scripts tests deploy/digitalocean
       - name: Tests (Node.js is preinstalled, so the browser wardriving client runs too)
-        run: python -m unittest discover -s tests
+        run: python scripts/run_tests.py
       - name: Compare compiled radio posteriors with the scalar model
         if: matrix.python == '3.12'
         run: |
