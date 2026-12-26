@@ -499,6 +499,8 @@ La prévision est désactivée par défaut. Pour l'activer, ajoutez `"tropo": { 
 
 Tout est conservé dans la table `hourly`, portée `tropo` : l'indice de chaque heure pour la Belgique (`belgium`) et pour chaque point de la grille (`50.5,4.5`), et, pour chaque heure complète, le nombre de paires entendues dont l'émetteur est certain (`links`) et celui des liens inhabituels de plus de 60 km (`far_links`). Chaque renouvellement redemande les deux derniers jours : il comble une panne et remplace une prévision par une valeur plus proche de ce qui s'est passé. Aucun nœud n'y est nommé.
 
+Merle répond aux questions sur la tropo avec l'outil `tropo` : il lit `tropo.json`, qui publie aussi la dernière semaine de l'archive (indice belge et liens inhabituels, heure par heure), et il cherche dans le texte de la page.
+
 La couverture et le modèle radio n'utilisent pas l'indice : essayé sur 27 jours, il n'améliore pas leurs prévisions de façon prouvée ([étude](docs/etude-modele-radio.md), section 11).
 
 ## Bâtiments et « Puis-je me connecter ici ? »

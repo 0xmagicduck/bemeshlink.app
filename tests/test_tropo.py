@@ -119,6 +119,13 @@ class TestUpdate(unittest.TestCase):
             self.assertIsNone(tropo.update(self.store, self.analyzer(NOW + 120, packets), refuse))
         self.assertEqual((self.archive("far_links"), self.archive("links")), ({NOW // 3600 - 1: 2}, {NOW // 3600 - 1: 2}))
 
+    def test_the_last_week_of_the_archive_is_published(self):
+        tropo.update(self.store, self.analyzer(), weather)
+        past = tropo.update(self.store, self.analyzer(NOW + 3 * 3600), refuse)["past"]
+        self.assertEqual((past["from"], len(past["belgium"]), len(past["far_links"])), (NOW + 3 * 3600 - 7 * 86400, 169, 169))
+        self.assertEqual([v is not None for v in past["belgium"][-5:]], [False, True, True, True, True])      # kept from the first renewal on
+        self.assertEqual(set(past["far_links"]), {None})
+
     def test_history_comes_from_the_stored_days(self):
         for day in range(12):
             self.store.put_link_day(NOW - day * 86400, [("usual", "o", 100.0, "obs", "[1.0]", "[]", 1, 0, None, None),
