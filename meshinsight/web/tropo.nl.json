@@ -13,7 +13,7 @@
   "How to read it": "Hoe lees je dit",
   "The number beside each city is the index: the steepest fall of the air's refractivity with height, in N units per km, in the first 1,600 m. The higher it is, the more the waves follow the ground. From 157, they can be trapped in a duct and travel very far.": "Het getal naast elke stad is de index: de sterkste daling van de brekingsindex van de lucht met de hoogte, in N-eenheden per km, in de eerste 1.600 m. Hoe hoger, hoe meer de golven de grond volgen. Vanaf 157 kunnen ze in een duct gevangen raken en heel ver komen.",
   "It is a tendency, not a promise. From 20 November to 18 December 2026, the network heard about 6 times more unusual links beyond 60 km when the index over Belgium reached 100 than below 80, but some days with the same index brought almost none.": "Het is een tendens, geen belofte. Van 20 november tot 18 december 2026 hoorde het netwerk ongeveer 6 keer meer ongewone verbindingen van meer dan 60 km wanneer de index boven België 100 bereikte dan onder 80, maar sommige dagen met dezelfde index leverden er bijna geen op.",
-  "The coverage map does not use this forecast.": "De dekkingskaart gebruikt deze voorspelling niet.",
+  "The coverage map does not use this forecast: within 60 km, we measured no clear effect on reception.": "De dekkingskaart gebruikt deze voorspelling niet: binnen 60 km hebben we geen duidelijk effect op de ontvangst gemeten.",
   "Weather data by Open-Meteo.com": "Weergegevens van Open-Meteo.com",
   "CC BY 4.0": "CC BY 4.0",
   "Index computed by BeMeshLink. Borders: Natural Earth.": "Index berekend door BeMeshLink. Grenzen: Natural Earth.",

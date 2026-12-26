@@ -4,6 +4,13 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.78.0 — L'historique tropo est conservé
+
+La prévision tropo ne gardait que son dernier état, et les réceptions brutes sont effacées après une semaine. Tout est maintenant archivé. Aucun chiffre publié ne change.
+
+- L'indice de chaque heure, pour la Belgique et les 120 points de la grille, et le nombre de liens inhabituels de plus de 60 km entendus à chaque heure entrent dans la table `hourly` (portée `tropo`), sans migration et sans nommer de nœud. Chaque renouvellement redemande les deux derniers jours pour combler une panne.
+- Le modèle radio et la couverture ne lisent pas l'indice : essayé sur 27 jours, il n'a pas d'effet net à moins de 60 km et son gain au-delà n'est pas prouvé. Mesures dans [docs/etude-modele-radio.md](docs/etude-modele-radio.md), section 11.
+
 ## 2.77.0 — Une prévision de la propagation tropo
 
 Certains jours, l'air courbe les ondes vers le sol et des nœuds s'entendent bien plus loin que d'habitude. Une page le prévoit à trois jours. Aucun chiffre publié ne change : ni la couverture ni le modèle radio ne lisent cette prévision.

@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -25,9 +26,9 @@ NOW = 1_797_000_000 - 1_797_000_000 % 86400
 HEIGHTS = (100, 320, 540, 770, 1000, 1480)
 
 
-def weather(hours=96, warm=0.0):
+def weather(hours=96, warm=0.0, start=NOW):
     """A standard day at every point; ``warm``: degrees added from 540 m up, dry: an inversion."""
-    hourly = {"time": [NOW + i * 3600 for i in range(hours)], "temperature_2m": [10.0] * hours, "relative_humidity_2m": [80.0] * hours,
+    hourly = {"time": [start + i * 3600 for i in range(hours)], "temperature_2m": [10.0] * hours, "relative_humidity_2m": [80.0] * hours,
               "surface_pressure": [1008.0] * hours}
     for p, z in zip(tropo.PRESSURES, HEIGHTS):
         above = z >= 540 and warm
@@ -47,9 +48,9 @@ class TestIndex(unittest.TestCase):
         self.assertAlmostEqual(tropo.refractivity(0, 100, 1000), 314.65, 2)         # 3.73e5 e / T², e = 6.11 hPa
 
     def test_an_inversion_raises_the_index(self):
-        usual = tropo.forecast(weather(), NOW)["belgium"][0]
+        usual = tropo.indices(weather())[0][2]
         self.assertTrue(20 < usual < 80, usual)
-        self.assertGreater(tropo.forecast(weather(warm=8), NOW)["belgium"][0], 100)
+        self.assertGreater(tropo.indices(weather(warm=8))[0][2], 100)
 
     def test_levels_under_the_ground_or_unknown_are_left_out(self):
         surface = (10.0, 80.0, 950.0)
@@ -58,14 +59,17 @@ class TestIndex(unittest.TestCase):
         self.assertIsNone(tropo.index(500, (None, 80.0, 950.0), [above]))
 
     def test_the_grid_covers_every_step(self):
-        doc = tropo.forecast(weather(), NOW)
+        rows = tropo.indices(weather())
+        self.assertEqual([r[0] for r in tropo.indices(weather())], [NOW + i * 3600 for i in range(96)])
+        self.assertEqual(tropo.forecast(rows, NOW + 4 * 3600)["times"][0], NOW + 3 * 3600)       # the past steps go
+        doc = tropo.forecast(rows, NOW)
         self.assertEqual((len(doc["times"]), len(doc["values"]), {len(row) for row in doc["values"]}), (32, 32, {120}))
         self.assertEqual({t % 10800 for t in doc["times"]}, {0})
 
     def test_an_incomplete_answer_is_refused(self):
         for bad in ({"error": True}, weather()[:-1]):
             with self.assertRaises(ValueError):
-                tropo.forecast(bad, NOW)
+                tropo.indices(bad)
 
 
 class TestUpdate(unittest.TestCase):
@@ -76,7 +80,7 @@ class TestUpdate(unittest.TestCase):
         self.addCleanup(self.store.close)
 
     def analyzer(self, now=NOW, packets=()):
-        return SimpleNamespace(now=now, packets=dict(enumerate(packets)), cfg={"window_hours": 24.0}, _origin=lambda p: p.get("origin"),
+        return SimpleNamespace(now=now, t0=now - 86400, packets=dict(enumerate(packets)), cfg={"window_hours": 24.0}, _origin=lambda p: p.get("origin"),
                                dist=lambda a, b: 100.0)
 
     def test_renewed_when_old_and_kept_when_the_service_fails(self):
@@ -93,6 +97,28 @@ class TestUpdate(unittest.TestCase):
         with redirect_stderr(StringIO()):
             self.assertIsNone(tropo.update(self.store, self.analyzer(), refuse))
 
+    def archive(self, metric):
+        return dict(tuple(r) for r in self.store.conn.execute("SELECT hour, value FROM hourly WHERE scope='tropo' AND metric=?", (metric,)))
+
+    def test_every_hour_of_the_index_is_kept(self):
+        tropo.update(self.store, self.analyzer(), weather)
+        first = self.archive("belgium")
+        self.assertEqual(sorted(first), [NOW // 3600 + i for i in range(7)])                      # until the next renewal, no further
+        self.assertEqual(self.store.conn.execute("SELECT COUNT(DISTINCT metric) FROM hourly WHERE scope='tropo'").fetchone()[0], 121)
+        self.assertEqual(self.archive("50.5,4.5")[NOW // 3600], first[NOW // 3600])
+        tropo.update(self.store, self.analyzer(NOW + 6 * 3600), lambda: weather(warm=8))
+        self.assertGreater(self.archive("belgium")[NOW // 3600], first[NOW // 3600])              # the later answer wins
+        self.assertEqual(len(self.archive("belgium")), 13)
+
+    def test_far_links_are_kept_by_whole_hour_even_without_a_forecast(self):
+        for day in range(12):
+            self.store.put_link_day(NOW - day * 86400, [("x", "y", 100.0, "obs", "[1.0]", "[]", 1, 0, None, None)])
+        packets = [{"route": 1, "origin": who, "obs": [("o", ts, 1.0, -120, [])]}
+                   for who, ts in (("a", NOW - 3600), ("b", NOW - 3000), ("a", NOW - 90000), ("a", NOW + 60))]
+        with redirect_stderr(StringIO()):
+            self.assertIsNone(tropo.update(self.store, self.analyzer(NOW + 120, packets), refuse))
+        self.assertEqual((self.archive("far_links"), self.archive("links")), ({NOW // 3600 - 1: 2}, {NOW // 3600 - 1: 2}))
+
     def test_history_comes_from_the_stored_days(self):
         for day in range(12):
             self.store.put_link_day(NOW - day * 86400, [("usual", "o", 100.0, "obs", "[1.0]", "[]", 1, 0, None, None),
@@ -103,7 +129,9 @@ class TestUpdate(unittest.TestCase):
 
 class TestFarLinks(unittest.TestCase):
     def count(self, packet, km=100.0, history=None, days=12):
-        return tropo.far_links([{"route": 1, **packet}], lambda p: p.get("origin"), lambda a, b: km, history or {}, days)
+        heard = tropo.heard_pairs([{"route": 1, **packet}], lambda p: p.get("origin"), lambda a, b: km)
+        far = tropo.far_links(heard, history or {}, days)
+        return None if far is None else sum(map(len, far.values()))
 
     def heard(self, path, tree=None, **more):
         return {"obs": [("o", NOW, 1.0, -120, path)] * 2, "res_tree": tree or {}, **more}
@@ -139,8 +167,9 @@ class TestPage(unittest.TestCase):
 
     def test_analyze_publishes_it_when_on(self):
         from meshinsight.cli import main
+        ahead = int(time.time()) // 86400 * 86400 + 86400        # analyze reads the clock: a whole forecast still to come
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()), \
-                patch.object(tropo, "urlopen", lambda *a, **k: StringIO(json.dumps(weather()))):
+                patch.object(tropo, "urlopen", lambda *a, **k: StringIO(json.dumps(weather(start=ahead)))):
             folder = Path(tmp)
             for name, config, expected in (("off", {}, False), ("on", {"tropo": {"enabled": True}}, True)):
                 (folder / "config.json").write_text(json.dumps(config))
