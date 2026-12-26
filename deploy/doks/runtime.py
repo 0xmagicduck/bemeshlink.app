@@ -51,8 +51,8 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
-                                    render_flash, render_privacy)
+    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
+                                    render_flash, render_privacy, render_tropo)
     from meshinsight import assistant, support
     from meshinsight.database import exists
     from meshinsight.privacy import Blocklist, scrub_site
@@ -71,6 +71,7 @@ def refresh_dashboard():
     report['meta']['region']['brand'] = REGIONS['be']['brand']
     cfg = load_config(CONFIG)
     report['meta']['region']['node_page'] = cfg['privacy']['self_service'] is True
+    report['meta']['region']['tropo'] = cfg['tropo']['enabled'] is True
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
         view = dashboard_view(report)
@@ -85,6 +86,10 @@ def refresh_dashboard():
             (stage / page).write_text(render_flash(lang, brand, PORTAL[:-1]), encoding='utf-8')
         for lang, page in PRIVACY_PAGES.items():   # and to the privacy page, which /privacy serves
             (stage / page).write_text(render_privacy(lang, cfg, brand, PORTAL[:-1]), encoding='utf-8')
+        if cfg['tropo']['enabled'] is True:   # its tropo.json comes with the next national run
+            for lang, page in TROPO_PAGES.items():
+                (stage / page).write_text(render_tropo(lang, brand, PORTAL[:-1]), encoding='utf-8')
+                (stage / page).replace(folder / page)
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         (stage / 'vendor').mkdir(exist_ok=True)
         icons = ('app-192.png', 'app-512.png')
@@ -255,8 +260,11 @@ def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {PORTAL}sitemap.xml\n')
     pages = ['', 'nl', 'en', 'api.html', 'api.nl.html', 'api.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
-    if load_config(CONFIG)['privacy']['self_service'] is True:
+    cfg = load_config(CONFIG)
+    if cfg['privacy']['self_service'] is True:
         pages += ['noeud', 'mijn-node', 'node']
+    if cfg['tropo']['enabled'] is True:
+        pages += ['tropo.html', 'tropo.nl.html', 'tropo.en.html']
     if os.environ.get('BEMESH_FEEDBACK') == '1':  # the ideas board exists only when feedback.py is on
         pages += ['idees', 'ideeen', 'ideas']
     urls = ''.join(f'  <url><loc>{PORTAL}{page}</loc></url>\n' for page in pages)

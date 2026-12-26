@@ -69,6 +69,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `forecast.py` | Chance que chaque répéteur soit entendu dans les 24 h (`p_heard_24h`) : régression logistique réajustée chaque jour en Python pur, une prévision par jour figée puis notée |
 | `coverage.py` | « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal |
 | `planner.py`, `population.py` | Où placer un répéteur ou un observateur, pondéré par les habitants atteints |
+| `tropo.py` | Prévision de la propagation troposphérique sur trois jours (Open-Meteo, `"tropo": {"enabled": true}`) et liens inhabituels de plus de 60 km ; aucun modèle ne la lit |
 | `prefixes.py` | Préfixes de hachage de chemin libres pour un nouveau répéteur |
 | `packets.py` | Explorateur des derniers paquets régionaux et de leur arbre résolu (`packets.json`) |
 | `wardrive.py` | Envois compatibles MeshMapper, liens rue pour la couche apprise (`device_links`), confrontation du modèle de couverture au terrain et verdict prospectif entre la physique et la couche apprise (`prospective_rows`) |
@@ -181,6 +182,7 @@ meshinsight/web/api.*       page API
 meshinsight/web/belgium.*   ancien annuaire belge (directory.py), plus servi en production
 meshinsight/web/feedback.*  page « Idées et bugs » (servie par l’API)
 meshinsight/web/flash.*     installateur web du T-Deck (flash.html, .nl, .en), avec vendor/esptool-js-*.js
+meshinsight/web/tropo.*     prévision tropo (tropo.html, .nl, .en), qui lit tropo.json
 meshinsight/web/method.*.html   page méthodologie
 meshinsight/web/page.*      coquille et pièces communes des pages hors tableau de bord (render.page, DESIGN.md)
 meshinsight/web/privacy.*   vie privée et mentions légales (privacy.html, .nl, .en ; /privacy), valeurs du propriétaire dans `legal` de la configuration

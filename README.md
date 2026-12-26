@@ -491,6 +491,12 @@ python3 -m meshinsight.landscape --out data/belgium-landscape.json.gz --work dat
 
 La construction reprend où elle s'est arrêtée. `analyze` cherche `belgium-landscape.json.gz` à côté de la base, puis à côté de la base du collecteur (instances régionales), puis dans le paquet (ou `"landscape_file"`). Les liens radio, le modèle physique et la couche apprise lisent la grille entière : relief et bâti sont connus pour tous les liens belges, plus seulement dans un disque de 24 km autour de Bruxelles. Le planificateur, la couverture et le rapport en lisent une découpe autour de la région, regroupée en mailles plus grandes quand la région est vaste, pour que la page reste légère. Une grille régionale (`terrain.json`, `clutter.json` à côté de la base, `--terrain`, `--clutter`) garde la priorité.
 
+## Prévision tropo
+
+`meshinsight/tropo.py` prévoit sur trois jours où l'air peut porter les ondes plus loin que d'habitude, sur la page `tropo.html`. L'indice est la plus forte baisse de la réfractivité avec l'altitude dans les 1 600 premiers mètres (unités N par km), calculée tous les 0,5° à partir des données d'[Open-Meteo](https://open-meteo.com/) (CC BY 4.0, gratuit pour un usage non commercial). À partir de 157, l'onde peut suivre la courbure de la Terre.
+
+La prévision est désactivée par défaut. Pour l'activer, ajoutez `"tropo": { "enabled": true }` à la configuration : `analyze` interroge alors Open-Meteo environ toutes les six heures. Les seuils 80 et 100 viennent de 27 jours de réceptions, avec peu d'épisodes forts : c'est une tendance. La couverture et le modèle radio ne l'utilisent pas.
+
 ## Bâtiments et « Puis-je me connecter ici ? »
 
 Le modèle radio est ajusté sur des liaisons entre répéteurs, presque tous sur des toits. Un portable dans la rue compte donc −20 dB par rapport à un nœud moyen (de 10–15 m à 1,5 m, environ 20 dB de gain de hauteur à 868 MHz, plus le corps et une antenne courte), une fenêtre −10 dB, une antenne sur le toit 0 dB. Pour un appareil, une liaison suit le cœur gaussien de l’ombrage, et l’effet propre de l’appareil, commun à toutes ses liaisons, ajoute 6 dB d’écart dans la rue et 4 dB à une fenêtre aux 4 dB du modèle.
@@ -672,6 +678,7 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |
 | Population | `meshinsight/belgium-population.json.gz` | Kontur Population 2023-11-01, CC BY 4.0 |
+| Frontières de la page tropo | `meshinsight/web/tropo.html` | [Natural Earth](https://www.naturalearthdata.com/), domaine public |
 | Limites administratives | `meshinsight/belgium-boundaries.json` | Statbel, via [belgium-topojson](https://github.com/bmesuere/belgium-topojson) |
 | Fond vectoriel Protomaps (PMTiles auto-hébergé ; tuiles OpenStreetMap en ligne à défaut) | `tiles/belgium.pmtiles` | © les contributeurs d'OpenStreetMap, ODbL |
 
