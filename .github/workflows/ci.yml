@@ -70,6 +70,38 @@ jobs:
           echo "meshinsight/__init__.py: $init, pyproject.toml: $toml"
           test "$init" = "$toml"
 
+  # custom_components/bemeshlink in a real Home Assistant: the oldest release it accepts (hacs.json) and a recent one
+  home-assistant:
+    name: Home Assistant ${{ matrix.core }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - core: "2026.8.0"
+            harness: "0.13.354"
+          - core: "2026.10.4"
+            harness: "0.13.375"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: >-
+          pip install --quiet pytest-homeassistant-custom-component==${{ matrix.harness }}
+          -c https://raw.githubusercontent.com/home-assistant/core/${{ matrix.core }}/homeassistant/package_constraints.txt
+      - run: python -m pytest -c tests/home_assistant/pytest.ini --rootdir . tests/home_assistant -n auto
+
+  hassfest:
+    name: hassfest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Home Assistant's own check of the manifest, the translations, the icons and the actions
+        uses: home-assistant/actions/hassfest@master
+
   # The dashboard page is built from frontend/ and committed (meshinsight/web/app/index.html), so
   # pip and the Python jobs need no Node.js. This job checks the committed build matches the sources.
   frontend:

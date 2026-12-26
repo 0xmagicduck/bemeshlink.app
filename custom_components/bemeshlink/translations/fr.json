@@ -1,0 +1,559 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "url": "Adresse du serveur"
+        },
+        "data_description": {
+          "url": "Gardez l’adresse par défaut pour suivre le réseau belge, ou donnez celle de votre propre serveur."
+        },
+        "description": "BeMeshLink mesure la santé du réseau MeshCore belge. Aucun compte ni clé n’est nécessaire. Une fois l’intégration ajoutée, utilisez « Ajouter un répéteur » pour suivre les vôtres."
+      },
+      "reconfigure": {
+        "data": {
+          "url": "Adresse du serveur"
+        },
+        "data_description": {
+          "url": "Gardez l’adresse par défaut pour suivre le réseau belge, ou donnez celle de votre propre serveur."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Ce n’est pas une adresse web. Elle commence par http:// ou https://.",
+      "cannot_connect": "Le serveur ne répond pas. Réessayez dans quelques minutes.",
+      "not_bemeshlink": "Ce serveur répond, mais pas comme un serveur BeMeshLink."
+    },
+    "abort": {
+      "already_configured": "Ce serveur est déjà configuré.",
+      "reconfigure_successful": "L’adresse a été modifiée."
+    }
+  },
+  "options": {
+    "abort": {
+      "entry_not_loaded": "L’intégration n’est pas chargée. Vérifiez que le serveur répond, puis réessayez."
+    },
+    "step": {
+      "init": {
+        "title": "Ce qu’il faut suivre",
+        "data": {
+          "areas": "Régions et provinces",
+          "outage_map": "Afficher les pannes sur la carte",
+          "live": "Flux en direct"
+        },
+        "data_description": {
+          "areas": "Chacune reçoit son propre appareil.",
+          "outage_map": "Une entité geo_location par répéteur en panne.",
+          "live": "Vous prévient dès qu’une annonce de vos répéteurs est entendue. Occupe une connexion permanente, et le serveur en a un nombre limité pour tout le monde : activez-le seulement si vous vous en servez."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "repeater": {
+      "entry_type": "Répéteur",
+      "initiate_flow": {
+        "user": "Ajouter un répéteur"
+      },
+      "step": {
+        "user": {
+          "title": "Suivre un répéteur",
+          "data": {
+            "public_key": "Répéteur"
+          },
+          "data_description": {
+            "public_key": "Les plus proches de chez vous viennent en premier. Vous pouvez aussi taper un nom ou le début d’une clé publique."
+          }
+        }
+      },
+      "error": {
+        "unknown_repeater": "Aucun répéteur ne porte ce nom ou cette clé.",
+        "ambiguous_repeater": "Plusieurs répéteurs correspondent. Tapez davantage de caractères de la clé publique.",
+        "cannot_connect": "Le serveur ne répond pas. Réessayez dans quelques minutes."
+      },
+      "abort": {
+        "cannot_connect": "Le serveur ne répond pas. Réessayez dans quelques minutes.",
+        "entry_not_loaded": "L’intégration n’est pas chargée. Vérifiez que le serveur répond, puis réessayez.",
+        "already_configured": "Vous suivez déjà ce répéteur."
+      }
+    },
+    "place": {
+      "entry_type": "Lieu",
+      "initiate_flow": {
+        "user": "Ajouter un lieu",
+        "reconfigure": "Modifier le lieu"
+      },
+      "step": {
+        "user": {
+          "title": "Suivre un lieu",
+          "description": "Vos chances de joindre le mesh depuis ce lieu, et la prévision tropo. La position, arrondie à une dizaine de mètres, est envoyée au serveur BeMeshLink à chaque nouvelle analyse.",
+          "data": {
+            "name": "Nom",
+            "location": "Position"
+          }
+        },
+        "reconfigure": {
+          "title": "Suivre un lieu",
+          "description": "Vos chances de joindre le mesh depuis ce lieu, et la prévision tropo. La position, arrondie à une dizaine de mètres, est envoyée au serveur BeMeshLink à chaque nouvelle analyse.",
+          "data": {
+            "name": "Nom",
+            "location": "Position"
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Le lieu a été modifié."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "État",
+        "state": {
+          "ok": "Fonctionne",
+          "warn": "Quelques problèmes",
+          "bad": "Problèmes sérieux"
+        }
+      },
+      "health_score": {
+        "name": "Score de santé"
+      },
+      "health_now": {
+        "name": "État actuel"
+      },
+      "health_build": {
+        "name": "Construction du réseau"
+      },
+      "pillar_liveness": {
+        "name": "Pilier : répéteurs actifs"
+      },
+      "pillar_reliability": {
+        "name": "Pilier : fiabilité"
+      },
+      "pillar_resilience": {
+        "name": "Pilier : résilience"
+      },
+      "pillar_rf": {
+        "name": "Pilier : marge radio"
+      },
+      "pillar_coverage": {
+        "name": "Pilier : couverture"
+      },
+      "pillar_congestion": {
+        "name": "Pilier : congestion"
+      },
+      "pillar_flow": {
+        "name": "Pilier : trafic"
+      },
+      "repeaters_up": {
+        "name": "Répéteurs actifs"
+      },
+      "repeaters_known": {
+        "name": "Répéteurs connus"
+      },
+      "repeaters_uncertain": {
+        "name": "Répéteurs incertains"
+      },
+      "repeaters_down": {
+        "name": "Répéteurs en panne"
+      },
+      "share_up": {
+        "name": "Part de répéteurs actifs"
+      },
+      "outages_started": {
+        "name": "Pannes commencées en 24 h"
+      },
+      "outages_ended": {
+        "name": "Pannes terminées en 24 h"
+      },
+      "availability_7d": {
+        "name": "Disponibilité sur 7 jours"
+      },
+      "availability_30d": {
+        "name": "Disponibilité sur 30 jours"
+      },
+      "repair_time": {
+        "name": "Durée médiane de réparation"
+      },
+      "coverage_people": {
+        "name": "Habitants couverts"
+      },
+      "coverage_land": {
+        "name": "Territoire couvert"
+      },
+      "relays_1h": {
+        "name": "Relais en 1 h"
+      },
+      "traffic_level": {
+        "name": "Trafic par rapport à l’habitude"
+      },
+      "packets_24h": {
+        "name": "Paquets en 24 h"
+      },
+      "channel_load": {
+        "name": "Charge du canal"
+      },
+      "observers": {
+        "name": "Observateurs"
+      },
+      "tropo_index": {
+        "name": "Indice tropo"
+      },
+      "tropo_peak": {
+        "name": "Pic tropo à venir"
+      },
+      "tropo_peak_time": {
+        "name": "Heure du pic tropo"
+      },
+      "tropo_far_links": {
+        "name": "Liens lointains inhabituels"
+      },
+      "last_analysis": {
+        "name": "Dernière analyse"
+      },
+      "last_reception": {
+        "name": "Dernière réception"
+      },
+      "live_receptions": {
+        "name": "Réceptions de la dernière minute"
+      },
+      "repeater_status": {
+        "name": "État",
+        "state": {
+          "up": "Actif",
+          "uncertain": "Incertain",
+          "silent": "Silencieux, rarement entendu",
+          "likely_down": "Probablement en panne",
+          "down": "En panne",
+          "idle": "Annonces seulement",
+          "retired": "N’est plus entendu"
+        }
+      },
+      "alive_probability": {
+        "name": "Probabilité d’être actif"
+      },
+      "last_activity": {
+        "name": "Dernière activité"
+      },
+      "outage_since": {
+        "name": "En panne depuis"
+      },
+      "node_relays_1h": {
+        "name": "Relais en 1 h"
+      },
+      "node_relays_24h": {
+        "name": "Relais en 24 h"
+      },
+      "heard_by": {
+        "name": "Entendu par des observateurs"
+      },
+      "duty_1h": {
+        "name": "Temps d’antenne sur 1 h"
+      },
+      "duty_24h": {
+        "name": "Temps d’antenne sur 24 h"
+      },
+      "snr": {
+        "name": "SNR médian"
+      },
+      "outages_30d": {
+        "name": "Pannes en 30 jours"
+      },
+      "importance": {
+        "name": "Importance"
+      },
+      "neighbours": {
+        "name": "Voisins"
+      },
+      "range": {
+        "name": "Portée estimée"
+      },
+      "advert_age": {
+        "name": "Temps depuis la dernière annonce"
+      },
+      "clock": {
+        "name": "Horloge",
+        "state": {
+          "ok": "À l’heure",
+          "drift": "Dérive",
+          "wrong": "Fausse",
+          "reset": "Remise à zéro après un redémarrage",
+          "unset": "Jamais réglée"
+        }
+      },
+      "clock_offset": {
+        "name": "Décalage d’horloge"
+      },
+      "settings": {
+        "name": "Réglages conseillés",
+        "state": {
+          "ok": "Suivis",
+          "warn": "À revoir"
+        }
+      },
+      "reach_street": {
+        "name": "Accès depuis la rue"
+      },
+      "reach_window": {
+        "name": "Accès depuis une fenêtre"
+      },
+      "reach_roof": {
+        "name": "Accès depuis le toit"
+      },
+      "best_repeater": {
+        "name": "Meilleur répéteur"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Problème"
+      },
+      "health_drop": {
+        "name": "Baisse inhabituelle de la santé"
+      },
+      "tropo_opening": {
+        "name": "Ouverture tropo",
+        "state": {
+          "on": "Probable",
+          "off": "Peu probable"
+        }
+      },
+      "analysis_late": {
+        "name": "Analyse en retard"
+      },
+      "online": {
+        "name": "En ligne"
+      },
+      "single_point_of_failure": {
+        "name": "Point de passage unique",
+        "state": {
+          "on": "Oui",
+          "off": "Non"
+        }
+      },
+      "live_feed": {
+        "name": "Flux en direct"
+      }
+    },
+    "event": {
+      "outage": {
+        "name": "Panne",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "outage_started": "Panne commencée",
+              "outage_ended": "Panne terminée"
+            }
+          }
+        }
+      },
+      "advert_heard": {
+        "name": "Annonce entendue",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "advert_heard": "Annonce entendue"
+            }
+          }
+        }
+      }
+    }
+  },
+  "issues": {
+    "repeater_missing": {
+      "title": "{name} n’est plus publié",
+      "description": "BeMeshLink ne publie plus le répéteur {name} (clé {public_key}…), en général parce que personne ne l’a entendu depuis une semaine. Ses entités sont indisponibles. S’il revient, cet avis disparaît tout seul. S’il a disparu pour de bon ou a changé de clé, supprimez-le de l’intégration et ajoutez le nouveau."
+    }
+  },
+  "exceptions": {
+    "update_failed": {
+      "message": "Le serveur BeMeshLink ne répond pas : {error}"
+    },
+    "refused": {
+      "message": "BeMeshLink a refusé la demande : {error}"
+    },
+    "ambiguous": {
+      "message": "Plusieurs répéteurs correspondent : {names}. Donnez davantage de caractères de la clé publique."
+    }
+  },
+  "system_health": {
+    "info": {
+      "can_reach_server": "Joindre le serveur BeMeshLink",
+      "last_analysis": "Dernière analyse"
+    }
+  },
+  "services": {
+    "search_repeaters": {
+      "name": "Chercher des répéteurs",
+      "description": "Liste les répéteurs de la région avec leur état et leurs chiffres.",
+      "fields": {
+        "query": {
+          "name": "Recherche",
+          "description": "Une partie du nom, ou le début d’une clé publique."
+        },
+        "status": {
+          "name": "État",
+          "description": "Seulement les répéteurs dans cet état."
+        },
+        "limit": {
+          "name": "Limite",
+          "description": "Le nombre maximal d’éléments renvoyés."
+        },
+        "config_entry_id": {
+          "name": "Serveur",
+          "description": "Utile seulement si plusieurs serveurs sont configurés."
+        }
+      }
+    },
+    "get_repeater": {
+      "name": "Lire un répéteur",
+      "description": "Tout ce qu’on sait d’un répéteur, avec ses voisins et son horloge.",
+      "fields": {
+        "repeater": {
+          "name": "Répéteur",
+          "description": "Son nom, ou le début de sa clé publique."
+        },
+        "config_entry_id": {
+          "name": "Serveur",
+          "description": "Utile seulement si plusieurs serveurs sont configurés."
+        }
+      }
+    },
+    "get_history": {
+      "name": "Lire l’historique de disponibilité",
+      "description": "Les 30 derniers jours et 168 dernières heures d’un répéteur, avec ses pannes.",
+      "fields": {
+        "repeater": {
+          "name": "Répéteur",
+          "description": "Son nom, ou le début de sa clé publique."
+        },
+        "config_entry_id": {
+          "name": "Serveur",
+          "description": "Utile seulement si plusieurs serveurs sont configurés."
+        }
+      }
+    },
+    "get_receptions": {
+      "name": "Lire les réceptions",
+      "description": "Qui a entendu les annonces d’un répéteur ces 7 derniers jours, les plus récentes d’abord.",
+      "fields": {
+        "repeater": {
+          "name": "Répéteur",
+          "description": "Son nom, ou le début de sa clé publique."
+        },
+        "limit": {
+          "name": "Limite",
+          "description": "Le nombre maximal d’éléments renvoyés."
+        },
+        "config_entry_id": {
+          "name": "Serveur",
+          "description": "Utile seulement si plusieurs serveurs sont configurés."
+        }
+      }
+    },
+    "get_outages": {
+      "name": "Lire les pannes",
+      "description": "Les pannes en cours et celles des 7 derniers jours, avec qui a perdu son seul chemin et quoi vérifier.",
+      "fields": {
+        "area": {
+          "name": "Zone",
+          "description": "Un code de zone belge comme be-vbr. Tout le pays par défaut."
+        },
+        "open": {
+          "name": "En cours",
+          "description": "Activé : seulement les pannes en cours. Désactivé : seulement celles qui sont terminées."
+        },
+        "limit": {
+          "name": "Limite",
+          "description": "Le nombre maximal d’éléments renvoyés."
+        },
+        "config_entry_id": {
+          "name": "Serveur",
+          "description": "Utile seulement si plusieurs serveurs sont configurés."
+        }
+      }
+    },
+    "get_packets": {
+      "name": "Lire les paquets",
+      "description": "Les derniers paquets passés par la région, les plus récents d’abord.",
+      "fields": {
+        "repeater": {
+          "name": "Répéteur",
+          "description": "Seulement les paquets qu’il a émis ou relayés."
+        },
+        "type": {
+          "name": "Type",
+          "description": "Seulement ce type de paquet."
+        },
+        "limit": {
+          "name": "Limite",
+          "description": "Le nombre maximal d’éléments renvoyés."
+        },
+        "config_entry_id": {
+          "name": "Serveur",
+          "description": "Utile seulement si plusieurs serveurs sont configurés."
+        }
+      }
+    },
+    "check_coverage": {
+      "name": "Vérifier la couverture",
+      "description": "Les chances de joindre le mesh principal depuis une position, avec les meilleurs répéteurs.",
+      "fields": {
+        "location": {
+          "name": "Position",
+          "description": "Déplacez le repère, même pour votre maison : Home Assistant ne transmet pas la position affichée au départ. Elle est envoyée au serveur BeMeshLink, arrondie à une dizaine de mètres."
+        },
+        "device": {
+          "name": "Antenne",
+          "description": "Dans la rue, à une fenêtre ou sur le toit."
+        },
+        "config_entry_id": {
+          "name": "Serveur",
+          "description": "Utile seulement si plusieurs serveurs sont configurés."
+        }
+      }
+    },
+    "suggest_prefix": {
+      "name": "Proposer un préfixe",
+      "description": "Des préfixes de clé libres pour un nouveau répéteur à une position, et le risque d’un préfixe donné.",
+      "fields": {
+        "location": {
+          "name": "Position",
+          "description": "Déplacez le repère, même pour votre maison : Home Assistant ne transmet pas la position affichée au départ. Elle est envoyée au serveur BeMeshLink, arrondie à une dizaine de mètres."
+        },
+        "prefix": {
+          "name": "Préfixe à vérifier",
+          "description": "Une clé publique ou ses premiers octets, en hexadécimal."
+        },
+        "limit": {
+          "name": "Limite",
+          "description": "Le nombre maximal d’éléments renvoyés."
+        },
+        "config_entry_id": {
+          "name": "Serveur",
+          "description": "Utile seulement si plusieurs serveurs sont configurés."
+        }
+      }
+    }
+  },
+  "selector": {
+    "status": {
+      "options": {
+        "up": "Actif",
+        "uncertain": "Incertain",
+        "likely-down": "Probablement en panne",
+        "down": "En panne",
+        "idle": "Annonces seulement",
+        "retired": "N’est plus entendu"
+      }
+    },
+    "device": {
+      "options": {
+        "street": "Dans la rue",
+        "window": "À une fenêtre",
+        "roof": "Sur le toit"
+      }
+    }
+  }
+}

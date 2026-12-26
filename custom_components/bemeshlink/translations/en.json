@@ -1,0 +1,559 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "url": "Server address"
+        },
+        "data_description": {
+          "url": "Keep the default address to follow the Belgian network, or give the address of your own server."
+        },
+        "description": "BeMeshLink measures the health of the Belgian MeshCore network. No account or key is needed. Once added, use “Add repeater” to follow yours."
+      },
+      "reconfigure": {
+        "data": {
+          "url": "Server address"
+        },
+        "data_description": {
+          "url": "Keep the default address to follow the Belgian network, or give the address of your own server."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "This is not a web address. It starts with http:// or https://.",
+      "cannot_connect": "The server does not answer. Try again in a few minutes.",
+      "not_bemeshlink": "This server answers, but not as a BeMeshLink server."
+    },
+    "abort": {
+      "already_configured": "This server is already set up.",
+      "reconfigure_successful": "The address was changed."
+    }
+  },
+  "options": {
+    "abort": {
+      "entry_not_loaded": "The integration is not loaded. Check that the server answers, then try again."
+    },
+    "step": {
+      "init": {
+        "title": "What to follow",
+        "data": {
+          "areas": "Regions and provinces",
+          "outage_map": "Show outages on the map",
+          "live": "Live feed"
+        },
+        "data_description": {
+          "areas": "Each one gets its own device.",
+          "outage_map": "One geo_location entity for each repeater that is down.",
+          "live": "Tells you the moment an advert of your repeaters is heard. Holds a permanent connection, and the server has a limited number of them for everyone: turn it on only if you use it."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "repeater": {
+      "entry_type": "Repeater",
+      "initiate_flow": {
+        "user": "Add repeater"
+      },
+      "step": {
+        "user": {
+          "title": "Follow a repeater",
+          "data": {
+            "public_key": "Repeater"
+          },
+          "data_description": {
+            "public_key": "The nearest to your home come first. You can also type a name or the start of a public key."
+          }
+        }
+      },
+      "error": {
+        "unknown_repeater": "No repeater has this name or this key.",
+        "ambiguous_repeater": "Several repeaters match. Type more of the public key.",
+        "cannot_connect": "The server does not answer. Try again in a few minutes."
+      },
+      "abort": {
+        "cannot_connect": "The server does not answer. Try again in a few minutes.",
+        "entry_not_loaded": "The integration is not loaded. Check that the server answers, then try again.",
+        "already_configured": "You already follow this repeater."
+      }
+    },
+    "place": {
+      "entry_type": "Place",
+      "initiate_flow": {
+        "user": "Add place",
+        "reconfigure": "Change place"
+      },
+      "step": {
+        "user": {
+          "title": "Follow a place",
+          "description": "Your chances of reaching the mesh from there, and the tropo forecast. The position, rounded to about ten metres, is sent to the BeMeshLink server at each new analysis.",
+          "data": {
+            "name": "Name",
+            "location": "Position"
+          }
+        },
+        "reconfigure": {
+          "title": "Follow a place",
+          "description": "Your chances of reaching the mesh from there, and the tropo forecast. The position, rounded to about ten metres, is sent to the BeMeshLink server at each new analysis.",
+          "data": {
+            "name": "Name",
+            "location": "Position"
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "The place was changed."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "ok": "Working",
+          "warn": "Some problems",
+          "bad": "Serious problems"
+        }
+      },
+      "health_score": {
+        "name": "Health score"
+      },
+      "health_now": {
+        "name": "Current state"
+      },
+      "health_build": {
+        "name": "Network build"
+      },
+      "pillar_liveness": {
+        "name": "Pillar: repeaters up"
+      },
+      "pillar_reliability": {
+        "name": "Pillar: reliability"
+      },
+      "pillar_resilience": {
+        "name": "Pillar: resilience"
+      },
+      "pillar_rf": {
+        "name": "Pillar: radio margin"
+      },
+      "pillar_coverage": {
+        "name": "Pillar: coverage"
+      },
+      "pillar_congestion": {
+        "name": "Pillar: congestion"
+      },
+      "pillar_flow": {
+        "name": "Pillar: traffic"
+      },
+      "repeaters_up": {
+        "name": "Repeaters up"
+      },
+      "repeaters_known": {
+        "name": "Repeaters known"
+      },
+      "repeaters_uncertain": {
+        "name": "Repeaters uncertain"
+      },
+      "repeaters_down": {
+        "name": "Repeaters down"
+      },
+      "share_up": {
+        "name": "Share of repeaters up"
+      },
+      "outages_started": {
+        "name": "Outages started in 24 h"
+      },
+      "outages_ended": {
+        "name": "Outages ended in 24 h"
+      },
+      "availability_7d": {
+        "name": "Availability over 7 days"
+      },
+      "availability_30d": {
+        "name": "Availability over 30 days"
+      },
+      "repair_time": {
+        "name": "Median repair time"
+      },
+      "coverage_people": {
+        "name": "Residents covered"
+      },
+      "coverage_land": {
+        "name": "Land covered"
+      },
+      "relays_1h": {
+        "name": "Relays in 1 h"
+      },
+      "traffic_level": {
+        "name": "Traffic compared with usual"
+      },
+      "packets_24h": {
+        "name": "Packets in 24 h"
+      },
+      "channel_load": {
+        "name": "Channel load"
+      },
+      "observers": {
+        "name": "Observers"
+      },
+      "tropo_index": {
+        "name": "Tropo index"
+      },
+      "tropo_peak": {
+        "name": "Tropo peak to come"
+      },
+      "tropo_peak_time": {
+        "name": "Tropo peak time"
+      },
+      "tropo_far_links": {
+        "name": "Unusual long links"
+      },
+      "last_analysis": {
+        "name": "Last analysis"
+      },
+      "last_reception": {
+        "name": "Last reception"
+      },
+      "live_receptions": {
+        "name": "Receptions in the last minute"
+      },
+      "repeater_status": {
+        "name": "Status",
+        "state": {
+          "up": "Up",
+          "uncertain": "Uncertain",
+          "silent": "Silent, rarely heard",
+          "likely_down": "Probably down",
+          "down": "Down",
+          "idle": "Adverts only",
+          "retired": "No longer heard"
+        }
+      },
+      "alive_probability": {
+        "name": "Probability of being up"
+      },
+      "last_activity": {
+        "name": "Last activity"
+      },
+      "outage_since": {
+        "name": "Down since"
+      },
+      "node_relays_1h": {
+        "name": "Relays in 1 h"
+      },
+      "node_relays_24h": {
+        "name": "Relays in 24 h"
+      },
+      "heard_by": {
+        "name": "Heard by observers"
+      },
+      "duty_1h": {
+        "name": "Airtime over 1 h"
+      },
+      "duty_24h": {
+        "name": "Airtime over 24 h"
+      },
+      "snr": {
+        "name": "Median SNR"
+      },
+      "outages_30d": {
+        "name": "Outages in 30 days"
+      },
+      "importance": {
+        "name": "Importance"
+      },
+      "neighbours": {
+        "name": "Neighbours"
+      },
+      "range": {
+        "name": "Estimated range"
+      },
+      "advert_age": {
+        "name": "Time since last advert"
+      },
+      "clock": {
+        "name": "Clock",
+        "state": {
+          "ok": "On time",
+          "drift": "Drifting",
+          "wrong": "Wrong",
+          "reset": "Reset after a reboot",
+          "unset": "Never set"
+        }
+      },
+      "clock_offset": {
+        "name": "Clock offset"
+      },
+      "settings": {
+        "name": "Recommended settings",
+        "state": {
+          "ok": "Followed",
+          "warn": "To review"
+        }
+      },
+      "reach_street": {
+        "name": "Reach from the street"
+      },
+      "reach_window": {
+        "name": "Reach from a window"
+      },
+      "reach_roof": {
+        "name": "Reach from the roof"
+      },
+      "best_repeater": {
+        "name": "Best repeater"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem"
+      },
+      "health_drop": {
+        "name": "Unusual drop in health"
+      },
+      "tropo_opening": {
+        "name": "Tropo opening",
+        "state": {
+          "on": "Likely",
+          "off": "Unlikely"
+        }
+      },
+      "analysis_late": {
+        "name": "Analysis late"
+      },
+      "online": {
+        "name": "Online"
+      },
+      "single_point_of_failure": {
+        "name": "Single point of failure",
+        "state": {
+          "on": "Yes",
+          "off": "No"
+        }
+      },
+      "live_feed": {
+        "name": "Live feed"
+      }
+    },
+    "event": {
+      "outage": {
+        "name": "Outage",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "outage_started": "Outage started",
+              "outage_ended": "Outage ended"
+            }
+          }
+        }
+      },
+      "advert_heard": {
+        "name": "Advert heard",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "advert_heard": "Advert heard"
+            }
+          }
+        }
+      }
+    }
+  },
+  "issues": {
+    "repeater_missing": {
+      "title": "{name} is no longer published",
+      "description": "BeMeshLink no longer publishes the repeater {name} (key {public_key}…), usually because nobody has heard it for a week. Its entities are unavailable. If it comes back, this notice goes away by itself. If it is gone for good or has a new key, delete it from the integration and add the new one."
+    }
+  },
+  "exceptions": {
+    "update_failed": {
+      "message": "The BeMeshLink server does not answer: {error}"
+    },
+    "refused": {
+      "message": "BeMeshLink refused the request: {error}"
+    },
+    "ambiguous": {
+      "message": "Several repeaters match: {names}. Give more of the public key."
+    }
+  },
+  "system_health": {
+    "info": {
+      "can_reach_server": "Reach BeMeshLink server",
+      "last_analysis": "Last analysis"
+    }
+  },
+  "services": {
+    "search_repeaters": {
+      "name": "Search repeaters",
+      "description": "Lists the repeaters of the region with their status and figures.",
+      "fields": {
+        "query": {
+          "name": "Search",
+          "description": "Part of a name, or the start of a public key."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Only the repeaters in this state."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The most items to return."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Needed only when several servers are set up."
+        }
+      }
+    },
+    "get_repeater": {
+      "name": "Get repeater",
+      "description": "Everything known about one repeater, with its neighbours and its clock.",
+      "fields": {
+        "repeater": {
+          "name": "Repeater",
+          "description": "Its name, or the start of its public key."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Needed only when several servers are set up."
+        }
+      }
+    },
+    "get_history": {
+      "name": "Get availability history",
+      "description": "The last 30 days and 168 hours of one repeater, with its outages.",
+      "fields": {
+        "repeater": {
+          "name": "Repeater",
+          "description": "Its name, or the start of its public key."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Needed only when several servers are set up."
+        }
+      }
+    },
+    "get_receptions": {
+      "name": "Get receptions",
+      "description": "Who heard the adverts of one repeater in the last 7 days, newest first.",
+      "fields": {
+        "repeater": {
+          "name": "Repeater",
+          "description": "Its name, or the start of its public key."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The most items to return."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Needed only when several servers are set up."
+        }
+      }
+    },
+    "get_outages": {
+      "name": "Get outages",
+      "description": "The outages under way and those of the last 7 days, with who lost its only path and what to check.",
+      "fields": {
+        "area": {
+          "name": "Area",
+          "description": "A Belgian area code such as be-vbr. The whole country by default."
+        },
+        "open": {
+          "name": "Under way",
+          "description": "On: only the outages under way. Off: only those that ended."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The most items to return."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Needed only when several servers are set up."
+        }
+      }
+    },
+    "get_packets": {
+      "name": "Get packets",
+      "description": "The latest packets that touched the region, newest first.",
+      "fields": {
+        "repeater": {
+          "name": "Repeater",
+          "description": "Only the packets it sent or relayed."
+        },
+        "type": {
+          "name": "Type",
+          "description": "Only this type of packet."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The most items to return."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Needed only when several servers are set up."
+        }
+      }
+    },
+    "check_coverage": {
+      "name": "Check coverage",
+      "description": "Chances of reaching the main mesh from a position, with the best repeaters.",
+      "fields": {
+        "location": {
+          "name": "Position",
+          "description": "Move the marker, even for your home: Home Assistant does not pass on the position it shows at first. It is sent to the BeMeshLink server, rounded to about ten metres."
+        },
+        "device": {
+          "name": "Antenna",
+          "description": "In the street, at a window, or on the roof."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Needed only when several servers are set up."
+        }
+      }
+    },
+    "suggest_prefix": {
+      "name": "Suggest prefix",
+      "description": "Free key prefixes for a new repeater at a position, and the risk of a given one.",
+      "fields": {
+        "location": {
+          "name": "Position",
+          "description": "Move the marker, even for your home: Home Assistant does not pass on the position it shows at first. It is sent to the BeMeshLink server, rounded to about ten metres."
+        },
+        "prefix": {
+          "name": "Prefix to check",
+          "description": "A public key or its first bytes, in hexadecimal."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The most items to return."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Needed only when several servers are set up."
+        }
+      }
+    }
+  },
+  "selector": {
+    "status": {
+      "options": {
+        "up": "Up",
+        "uncertain": "Uncertain",
+        "likely-down": "Probably down",
+        "down": "Down",
+        "idle": "Adverts only",
+        "retired": "No longer heard"
+      }
+    },
+    "device": {
+      "options": {
+        "street": "In the street",
+        "window": "At a window",
+        "roof": "On the roof"
+      }
+    }
+  }
+}

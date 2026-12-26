@@ -1,0 +1,240 @@
+{
+  "entity": {
+    "sensor": {
+      "status": {
+        "default": "mdi:lan-check",
+        "state": {
+          "warn": "mdi:lan-pending",
+          "bad": "mdi:lan-disconnect"
+        }
+      },
+      "health_score": {
+        "default": "mdi:heart-pulse"
+      },
+      "health_now": {
+        "default": "mdi:pulse"
+      },
+      "health_build": {
+        "default": "mdi:crane"
+      },
+      "pillar_liveness": {
+        "default": "mdi:access-point-check"
+      },
+      "pillar_reliability": {
+        "default": "mdi:calendar-check"
+      },
+      "pillar_resilience": {
+        "default": "mdi:shield-check"
+      },
+      "pillar_rf": {
+        "default": "mdi:signal"
+      },
+      "pillar_coverage": {
+        "default": "mdi:map-check"
+      },
+      "pillar_congestion": {
+        "default": "mdi:traffic-light"
+      },
+      "pillar_flow": {
+        "default": "mdi:swap-horizontal"
+      },
+      "repeaters_up": {
+        "default": "mdi:access-point-check"
+      },
+      "repeaters_known": {
+        "default": "mdi:access-point-network"
+      },
+      "repeaters_uncertain": {
+        "default": "mdi:access-point-minus"
+      },
+      "repeaters_down": {
+        "default": "mdi:access-point-off"
+      },
+      "share_up": {
+        "default": "mdi:percent"
+      },
+      "outages_started": {
+        "default": "mdi:alert-plus"
+      },
+      "outages_ended": {
+        "default": "mdi:alert-remove"
+      },
+      "availability_7d": {
+        "default": "mdi:calendar-check"
+      },
+      "availability_30d": {
+        "default": "mdi:calendar-month"
+      },
+      "repair_time": {
+        "default": "mdi:wrench-clock"
+      },
+      "coverage_people": {
+        "default": "mdi:home-group"
+      },
+      "coverage_land": {
+        "default": "mdi:map-check"
+      },
+      "relays_1h": {
+        "default": "mdi:repeat"
+      },
+      "traffic_level": {
+        "default": "mdi:chart-line"
+      },
+      "packets_24h": {
+        "default": "mdi:package-variant"
+      },
+      "channel_load": {
+        "default": "mdi:gauge"
+      },
+      "observers": {
+        "default": "mdi:ear-hearing"
+      },
+      "tropo_index": {
+        "default": "mdi:weather-partly-cloudy"
+      },
+      "tropo_peak": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "tropo_peak_time": {
+        "default": "mdi:clock-star-four-points"
+      },
+      "tropo_far_links": {
+        "default": "mdi:map-marker-distance"
+      },
+      "last_analysis": {
+        "default": "mdi:update"
+      },
+      "last_reception": {
+        "default": "mdi:message-badge"
+      },
+      "live_receptions": {
+        "default": "mdi:message-fast"
+      },
+      "repeater_status": {
+        "default": "mdi:access-point-check",
+        "state": {
+          "uncertain": "mdi:access-point-minus",
+          "silent": "mdi:access-point-minus",
+          "likely_down": "mdi:access-point-remove",
+          "down": "mdi:access-point-off",
+          "idle": "mdi:access-point",
+          "retired": "mdi:access-point-off"
+        }
+      },
+      "alive_probability": {
+        "default": "mdi:heart-pulse"
+      },
+      "last_activity": {
+        "default": "mdi:clock-check"
+      },
+      "outage_since": {
+        "default": "mdi:clock-alert"
+      },
+      "node_relays_1h": {
+        "default": "mdi:repeat"
+      },
+      "node_relays_24h": {
+        "default": "mdi:repeat"
+      },
+      "heard_by": {
+        "default": "mdi:ear-hearing"
+      },
+      "duty_1h": {
+        "default": "mdi:timer-sand"
+      },
+      "duty_24h": {
+        "default": "mdi:timer-sand"
+      },
+      "outages_30d": {
+        "default": "mdi:alert-circle"
+      },
+      "importance": {
+        "default": "mdi:star"
+      },
+      "neighbours": {
+        "default": "mdi:graph"
+      },
+      "advert_age": {
+        "default": "mdi:bullhorn"
+      },
+      "clock": {
+        "default": "mdi:clock-check",
+        "state": {
+          "drift": "mdi:clock-alert",
+          "wrong": "mdi:clock-alert",
+          "reset": "mdi:clock-remove",
+          "unset": "mdi:clock-remove"
+        }
+      },
+      "clock_offset": {
+        "default": "mdi:clock-fast"
+      },
+      "settings": {
+        "default": "mdi:cog",
+        "state": {
+          "warn": "mdi:cog-refresh"
+        }
+      },
+      "reach_street": {
+        "default": "mdi:walk"
+      },
+      "reach_window": {
+        "default": "mdi:window-closed-variant"
+      },
+      "reach_roof": {
+        "default": "mdi:home-roof"
+      },
+      "best_repeater": {
+        "default": "mdi:access-point"
+      }
+    },
+    "binary_sensor": {
+      "tropo_opening": {
+        "default": "mdi:weather-partly-cloudy",
+        "state": {
+          "on": "mdi:earth-arrow-right"
+        }
+      },
+      "single_point_of_failure": {
+        "default": "mdi:graph",
+        "state": {
+          "on": "mdi:link-variant"
+        }
+      }
+    },
+    "event": {
+      "outage": {
+        "default": "mdi:access-point-off"
+      },
+      "advert_heard": {
+        "default": "mdi:bullhorn"
+      }
+    }
+  },
+  "services": {
+    "search_repeaters": {
+      "service": "mdi:magnify"
+    },
+    "get_repeater": {
+      "service": "mdi:access-point"
+    },
+    "get_history": {
+      "service": "mdi:history"
+    },
+    "get_receptions": {
+      "service": "mdi:ear-hearing"
+    },
+    "get_outages": {
+      "service": "mdi:access-point-off"
+    },
+    "get_packets": {
+      "service": "mdi:package-variant"
+    },
+    "check_coverage": {
+      "service": "mdi:map-check"
+    },
+    "suggest_prefix": {
+      "service": "mdi:key-variant"
+    }
+  }
+}

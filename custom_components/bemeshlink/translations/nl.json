@@ -1,0 +1,559 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "url": "Serveradres"
+        },
+        "data_description": {
+          "url": "Behoud het standaardadres om het Belgische netwerk te volgen, of geef het adres van je eigen server."
+        },
+        "description": "BeMeshLink meet de gezondheid van het Belgische MeshCore-netwerk. Een account of sleutel is niet nodig. Gebruik daarna “Repeater toevoegen” om die van jou te volgen."
+      },
+      "reconfigure": {
+        "data": {
+          "url": "Serveradres"
+        },
+        "data_description": {
+          "url": "Behoud het standaardadres om het Belgische netwerk te volgen, of geef het adres van je eigen server."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Dit is geen webadres. Het begint met http:// of https://.",
+      "cannot_connect": "De server antwoordt niet. Probeer het over enkele minuten opnieuw.",
+      "not_bemeshlink": "Deze server antwoordt, maar niet als een BeMeshLink-server."
+    },
+    "abort": {
+      "already_configured": "Deze server is al ingesteld.",
+      "reconfigure_successful": "Het adres is gewijzigd."
+    }
+  },
+  "options": {
+    "abort": {
+      "entry_not_loaded": "De integratie is niet geladen. Controleer of de server antwoordt en probeer opnieuw."
+    },
+    "step": {
+      "init": {
+        "title": "Wat te volgen",
+        "data": {
+          "areas": "Gewesten en provincies",
+          "outage_map": "Storingen op de kaart tonen",
+          "live": "Live feed"
+        },
+        "data_description": {
+          "areas": "Elk krijgt een eigen apparaat.",
+          "outage_map": "Eén geo_location-entiteit per uitgevallen repeater.",
+          "live": "Verwittigt je zodra een advert van je repeaters gehoord wordt. Houdt een permanente verbinding open, en de server heeft er een beperkt aantal voor iedereen: zet dit alleen aan als je het gebruikt."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "repeater": {
+      "entry_type": "Repeater",
+      "initiate_flow": {
+        "user": "Repeater toevoegen"
+      },
+      "step": {
+        "user": {
+          "title": "Een repeater volgen",
+          "data": {
+            "public_key": "Repeater"
+          },
+          "data_description": {
+            "public_key": "De dichtstbijzijnde staan bovenaan. Je kunt ook een naam of het begin van een publieke sleutel typen."
+          }
+        }
+      },
+      "error": {
+        "unknown_repeater": "Geen enkele repeater heeft deze naam of sleutel.",
+        "ambiguous_repeater": "Meerdere repeaters komen overeen. Typ meer van de publieke sleutel.",
+        "cannot_connect": "De server antwoordt niet. Probeer het over enkele minuten opnieuw."
+      },
+      "abort": {
+        "cannot_connect": "De server antwoordt niet. Probeer het over enkele minuten opnieuw.",
+        "entry_not_loaded": "De integratie is niet geladen. Controleer of de server antwoordt en probeer opnieuw.",
+        "already_configured": "Je volgt deze repeater al."
+      }
+    },
+    "place": {
+      "entry_type": "Plaats",
+      "initiate_flow": {
+        "user": "Plaats toevoegen",
+        "reconfigure": "Plaats wijzigen"
+      },
+      "step": {
+        "user": {
+          "title": "Een plaats volgen",
+          "description": "Je kans om het mesh daar te bereiken, en de tropo-voorspelling. De positie, afgerond op ongeveer tien meter, wordt bij elke nieuwe analyse naar de BeMeshLink-server gestuurd.",
+          "data": {
+            "name": "Naam",
+            "location": "Positie"
+          }
+        },
+        "reconfigure": {
+          "title": "Een plaats volgen",
+          "description": "Je kans om het mesh daar te bereiken, en de tropo-voorspelling. De positie, afgerond op ongeveer tien meter, wordt bij elke nieuwe analyse naar de BeMeshLink-server gestuurd.",
+          "data": {
+            "name": "Naam",
+            "location": "Positie"
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "De plaats is gewijzigd."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "ok": "Werkt",
+          "warn": "Enkele problemen",
+          "bad": "Ernstige problemen"
+        }
+      },
+      "health_score": {
+        "name": "Gezondheidsscore"
+      },
+      "health_now": {
+        "name": "Huidige toestand"
+      },
+      "health_build": {
+        "name": "Opbouw van het netwerk"
+      },
+      "pillar_liveness": {
+        "name": "Pijler: actieve repeaters"
+      },
+      "pillar_reliability": {
+        "name": "Pijler: betrouwbaarheid"
+      },
+      "pillar_resilience": {
+        "name": "Pijler: veerkracht"
+      },
+      "pillar_rf": {
+        "name": "Pijler: radiomarge"
+      },
+      "pillar_coverage": {
+        "name": "Pijler: dekking"
+      },
+      "pillar_congestion": {
+        "name": "Pijler: drukte"
+      },
+      "pillar_flow": {
+        "name": "Pijler: verkeer"
+      },
+      "repeaters_up": {
+        "name": "Actieve repeaters"
+      },
+      "repeaters_known": {
+        "name": "Bekende repeaters"
+      },
+      "repeaters_uncertain": {
+        "name": "Onzekere repeaters"
+      },
+      "repeaters_down": {
+        "name": "Uitgevallen repeaters"
+      },
+      "share_up": {
+        "name": "Aandeel actieve repeaters"
+      },
+      "outages_started": {
+        "name": "Storingen begonnen in 24 u"
+      },
+      "outages_ended": {
+        "name": "Storingen beëindigd in 24 u"
+      },
+      "availability_7d": {
+        "name": "Beschikbaarheid over 7 dagen"
+      },
+      "availability_30d": {
+        "name": "Beschikbaarheid over 30 dagen"
+      },
+      "repair_time": {
+        "name": "Mediane hersteltijd"
+      },
+      "coverage_people": {
+        "name": "Gedekte inwoners"
+      },
+      "coverage_land": {
+        "name": "Gedekt gebied"
+      },
+      "relays_1h": {
+        "name": "Relays in 1 u"
+      },
+      "traffic_level": {
+        "name": "Verkeer tegenover normaal"
+      },
+      "packets_24h": {
+        "name": "Pakketten in 24 u"
+      },
+      "channel_load": {
+        "name": "Kanaalbelasting"
+      },
+      "observers": {
+        "name": "Observers"
+      },
+      "tropo_index": {
+        "name": "Tropo-index"
+      },
+      "tropo_peak": {
+        "name": "Komende tropopiek"
+      },
+      "tropo_peak_time": {
+        "name": "Tijdstip van de tropopiek"
+      },
+      "tropo_far_links": {
+        "name": "Ongewone verre verbindingen"
+      },
+      "last_analysis": {
+        "name": "Laatste analyse"
+      },
+      "last_reception": {
+        "name": "Laatste ontvangst"
+      },
+      "live_receptions": {
+        "name": "Ontvangsten in de laatste minuut"
+      },
+      "repeater_status": {
+        "name": "Status",
+        "state": {
+          "up": "Actief",
+          "uncertain": "Onzeker",
+          "silent": "Stil, zelden gehoord",
+          "likely_down": "Waarschijnlijk uitgevallen",
+          "down": "Uitgevallen",
+          "idle": "Alleen adverts",
+          "retired": "Niet meer gehoord"
+        }
+      },
+      "alive_probability": {
+        "name": "Kans dat hij actief is"
+      },
+      "last_activity": {
+        "name": "Laatste activiteit"
+      },
+      "outage_since": {
+        "name": "Uitgevallen sinds"
+      },
+      "node_relays_1h": {
+        "name": "Relays in 1 u"
+      },
+      "node_relays_24h": {
+        "name": "Relays in 24 u"
+      },
+      "heard_by": {
+        "name": "Gehoord door observers"
+      },
+      "duty_1h": {
+        "name": "Zendtijd over 1 u"
+      },
+      "duty_24h": {
+        "name": "Zendtijd over 24 u"
+      },
+      "snr": {
+        "name": "Mediane SNR"
+      },
+      "outages_30d": {
+        "name": "Storingen in 30 dagen"
+      },
+      "importance": {
+        "name": "Belang"
+      },
+      "neighbours": {
+        "name": "Buren"
+      },
+      "range": {
+        "name": "Geschat bereik"
+      },
+      "advert_age": {
+        "name": "Tijd sinds laatste advert"
+      },
+      "clock": {
+        "name": "Klok",
+        "state": {
+          "ok": "Op tijd",
+          "drift": "Wijkt af",
+          "wrong": "Verkeerd",
+          "reset": "Gereset na een herstart",
+          "unset": "Nooit ingesteld"
+        }
+      },
+      "clock_offset": {
+        "name": "Klokafwijking"
+      },
+      "settings": {
+        "name": "Aanbevolen instellingen",
+        "state": {
+          "ok": "Gevolgd",
+          "warn": "Na te kijken"
+        }
+      },
+      "reach_street": {
+        "name": "Bereik vanaf de straat"
+      },
+      "reach_window": {
+        "name": "Bereik vanaf een raam"
+      },
+      "reach_roof": {
+        "name": "Bereik vanaf het dak"
+      },
+      "best_repeater": {
+        "name": "Beste repeater"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Probleem"
+      },
+      "health_drop": {
+        "name": "Ongewone daling van de gezondheid"
+      },
+      "tropo_opening": {
+        "name": "Tropo-opening",
+        "state": {
+          "on": "Waarschijnlijk",
+          "off": "Onwaarschijnlijk"
+        }
+      },
+      "analysis_late": {
+        "name": "Analyse vertraagd"
+      },
+      "online": {
+        "name": "Online"
+      },
+      "single_point_of_failure": {
+        "name": "Enige schakel",
+        "state": {
+          "on": "Ja",
+          "off": "Nee"
+        }
+      },
+      "live_feed": {
+        "name": "Live feed"
+      }
+    },
+    "event": {
+      "outage": {
+        "name": "Storing",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "outage_started": "Storing begonnen",
+              "outage_ended": "Storing beëindigd"
+            }
+          }
+        }
+      },
+      "advert_heard": {
+        "name": "Advert gehoord",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "advert_heard": "Advert gehoord"
+            }
+          }
+        }
+      }
+    }
+  },
+  "issues": {
+    "repeater_missing": {
+      "title": "{name} wordt niet meer gepubliceerd",
+      "description": "BeMeshLink publiceert de repeater {name} (sleutel {public_key}…) niet meer, meestal omdat niemand hem een week lang gehoord heeft. Zijn entiteiten zijn niet beschikbaar. Komt hij terug, dan verdwijnt deze melding vanzelf. Is hij definitief weg of heeft hij een nieuwe sleutel, verwijder hem dan uit de integratie en voeg de nieuwe toe."
+    }
+  },
+  "exceptions": {
+    "update_failed": {
+      "message": "De BeMeshLink-server antwoordt niet: {error}"
+    },
+    "refused": {
+      "message": "BeMeshLink weigerde de aanvraag: {error}"
+    },
+    "ambiguous": {
+      "message": "Meerdere repeaters komen overeen: {names}. Geef meer van de publieke sleutel."
+    }
+  },
+  "system_health": {
+    "info": {
+      "can_reach_server": "BeMeshLink-server bereiken",
+      "last_analysis": "Laatste analyse"
+    }
+  },
+  "services": {
+    "search_repeaters": {
+      "name": "Repeaters zoeken",
+      "description": "Toont de repeaters van de regio met hun status en cijfers.",
+      "fields": {
+        "query": {
+          "name": "Zoekterm",
+          "description": "Een deel van de naam, of het begin van een publieke sleutel."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Alleen de repeaters met deze status."
+        },
+        "limit": {
+          "name": "Limiet",
+          "description": "Het maximale aantal resultaten."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Alleen nodig als er meerdere servers zijn ingesteld."
+        }
+      }
+    },
+    "get_repeater": {
+      "name": "Repeater opvragen",
+      "description": "Alles wat bekend is over één repeater, met zijn buren en zijn klok.",
+      "fields": {
+        "repeater": {
+          "name": "Repeater",
+          "description": "De naam, of het begin van de publieke sleutel."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Alleen nodig als er meerdere servers zijn ingesteld."
+        }
+      }
+    },
+    "get_history": {
+      "name": "Beschikbaarheid opvragen",
+      "description": "De laatste 30 dagen en 168 uur van één repeater, met zijn storingen.",
+      "fields": {
+        "repeater": {
+          "name": "Repeater",
+          "description": "De naam, of het begin van de publieke sleutel."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Alleen nodig als er meerdere servers zijn ingesteld."
+        }
+      }
+    },
+    "get_receptions": {
+      "name": "Ontvangsten opvragen",
+      "description": "Wie de adverts van één repeater hoorde in de laatste 7 dagen, nieuwste eerst.",
+      "fields": {
+        "repeater": {
+          "name": "Repeater",
+          "description": "De naam, of het begin van de publieke sleutel."
+        },
+        "limit": {
+          "name": "Limiet",
+          "description": "Het maximale aantal resultaten."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Alleen nodig als er meerdere servers zijn ingesteld."
+        }
+      }
+    },
+    "get_outages": {
+      "name": "Storingen opvragen",
+      "description": "De lopende storingen en die van de laatste 7 dagen, met wie zijn enige pad verloor en wat na te kijken.",
+      "fields": {
+        "area": {
+          "name": "Zone",
+          "description": "Een Belgische zonecode zoals be-vbr. Standaard het hele land."
+        },
+        "open": {
+          "name": "Lopend",
+          "description": "Aan: alleen de lopende storingen. Uit: alleen de beëindigde."
+        },
+        "limit": {
+          "name": "Limiet",
+          "description": "Het maximale aantal resultaten."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Alleen nodig als er meerdere servers zijn ingesteld."
+        }
+      }
+    },
+    "get_packets": {
+      "name": "Pakketten opvragen",
+      "description": "De laatste pakketten die de regio raakten, nieuwste eerst.",
+      "fields": {
+        "repeater": {
+          "name": "Repeater",
+          "description": "Alleen de pakketten die hij verstuurde of doorstuurde."
+        },
+        "type": {
+          "name": "Type",
+          "description": "Alleen dit type pakket."
+        },
+        "limit": {
+          "name": "Limiet",
+          "description": "Het maximale aantal resultaten."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Alleen nodig als er meerdere servers zijn ingesteld."
+        }
+      }
+    },
+    "check_coverage": {
+      "name": "Dekking nakijken",
+      "description": "De kans om het hoofdmesh te bereiken vanaf een positie, met de beste repeaters.",
+      "fields": {
+        "location": {
+          "name": "Positie",
+          "description": "Verplaats de markering, ook voor je huis: Home Assistant geeft de positie die eerst getoond wordt niet door. Ze wordt naar de BeMeshLink-server gestuurd, afgerond op ongeveer tien meter."
+        },
+        "device": {
+          "name": "Antenne",
+          "description": "Op straat, aan een raam of op het dak."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Alleen nodig als er meerdere servers zijn ingesteld."
+        }
+      }
+    },
+    "suggest_prefix": {
+      "name": "Prefix voorstellen",
+      "description": "Vrije sleutelprefixen voor een nieuwe repeater op een positie, en het risico van een gegeven prefix.",
+      "fields": {
+        "location": {
+          "name": "Positie",
+          "description": "Verplaats de markering, ook voor je huis: Home Assistant geeft de positie die eerst getoond wordt niet door. Ze wordt naar de BeMeshLink-server gestuurd, afgerond op ongeveer tien meter."
+        },
+        "prefix": {
+          "name": "Na te kijken prefix",
+          "description": "Een publieke sleutel of de eerste bytes, hexadecimaal."
+        },
+        "limit": {
+          "name": "Limiet",
+          "description": "Het maximale aantal resultaten."
+        },
+        "config_entry_id": {
+          "name": "Server",
+          "description": "Alleen nodig als er meerdere servers zijn ingesteld."
+        }
+      }
+    }
+  },
+  "selector": {
+    "status": {
+      "options": {
+        "up": "Actief",
+        "uncertain": "Onzeker",
+        "likely-down": "Waarschijnlijk uitgevallen",
+        "down": "Uitgevallen",
+        "idle": "Alleen adverts",
+        "retired": "Niet meer gehoord"
+      }
+    },
+    "device": {
+      "options": {
+        "street": "Op straat",
+        "window": "Aan een raam",
+        "roof": "Op het dak"
+      }
+    }
+  }
+}

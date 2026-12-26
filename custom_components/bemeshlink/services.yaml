@@ -1,0 +1,166 @@
+search_repeaters:
+  fields:
+    query:
+      example: BE-BRU
+      selector:
+        text:
+    status:
+      selector:
+        select:
+          translation_key: status
+          options:
+            - up
+            - uncertain
+            - likely-down
+            - down
+            - idle
+            - retired
+    limit:
+      default: 25
+      selector:
+        number:
+          min: 1
+          max: 200
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: bemeshlink
+
+get_repeater:
+  fields:
+    repeater:
+      required: true
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: bemeshlink
+
+get_history:
+  fields:
+    repeater:
+      required: true
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: bemeshlink
+
+get_receptions:
+  fields:
+    repeater:
+      required: true
+      selector:
+        text:
+    limit:
+      default: 25
+      selector:
+        number:
+          min: 1
+          max: 200
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: bemeshlink
+
+get_outages:
+  fields:
+    area:
+      example: be-vbr
+      selector:
+        text:
+    open:
+      selector:
+        boolean:
+    limit:
+      default: 25
+      selector:
+        number:
+          min: 1
+          max: 200
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: bemeshlink
+
+get_packets:
+  fields:
+    repeater:
+      required: false
+      selector:
+        text:
+    type:
+      selector:
+        select:
+          options:
+            - REQ
+            - RESPONSE
+            - TXT_MSG
+            - ACK
+            - ADVERT
+            - GRP_TXT
+            - GRP_DATA
+            - ANON_REQ
+            - PATH
+            - TRACE
+            - MULTIPART
+            - CONTROL
+            - RAW_CUSTOM
+    limit:
+      default: 25
+      selector:
+        number:
+          min: 1
+          max: 200
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: bemeshlink
+
+check_coverage:
+  fields:
+    location:
+      required: true
+      selector:
+        location:
+    device:
+      default: street
+      selector:
+        select:
+          translation_key: device
+          options:
+            - street
+            - window
+            - roof
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: bemeshlink
+
+suggest_prefix:
+  fields:
+    location:
+      required: true
+      selector:
+        location:
+    prefix:
+      example: "4e7a"
+      selector:
+        text:
+    limit:
+      default: 8
+      selector:
+        number:
+          min: 1
+          max: 32
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: bemeshlink
