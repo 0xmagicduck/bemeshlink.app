@@ -13,7 +13,7 @@ build/
 *.tfplan
 *.auto.tfvars
 # local tooling
-.venv/
+.venv*/
 venv/
 .idea/
 .vscode/

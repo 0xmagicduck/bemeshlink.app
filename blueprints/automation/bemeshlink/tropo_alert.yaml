@@ -1,0 +1,55 @@
+blueprint:
+  name: "BeMeshLink: ouverture tropo / tropo opening"
+  description: >-
+    Prévient quand la prévision à trois jours dépasse un seuil : des liens bien plus longs que d'habitude deviennent
+    probables. / Tells you when the three-day forecast rises above a level: links far longer than usual become likely.
+
+
+    Variables : `index`, `when`.
+  domain: automation
+  source_url: https://github.com/0xmagicduck/bemeshlink.app/blob/main/blueprints/automation/bemeshlink/tropo_alert.yaml
+  homeassistant:
+    min_version: 2026.8.0
+  input:
+    peak:
+      name: Pic tropo à venir / Tropo peak to come
+      selector:
+        entity:
+          filter:
+            - integration: bemeshlink
+              domain: sensor
+    peak_time:
+      name: Heure du pic tropo / Tropo peak time
+      selector:
+        entity:
+          filter:
+            - integration: bemeshlink
+              domain: sensor
+              device_class: timestamp
+    level:
+      name: Seuil / Level
+      description: "40 : air normal / normal air. 100 : liens inhabituels fréquents / unusual links frequent."
+      default: 100
+      selector:
+        number:
+          min: 50
+          max: 300
+          step: 5
+    actions:
+      name: Actions
+      selector:
+        action:
+
+mode: single
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input peak
+    above: !input level
+
+variables:
+  peak_time_entity: !input peak_time
+  index: "{{ trigger.to_state.state | int }}"
+  when: "{{ as_local(as_datetime(states(peak_time_entity))).strftime('%d/%m %H:%M') if has_value(peak_time_entity) else '?' }}"
+
+actions: !input actions

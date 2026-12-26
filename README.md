@@ -395,6 +395,10 @@ Le module `meshinsight` doit être installé dans cet interpréteur ou importabl
 
 Les clients distants peuvent utiliser `https://<hôte>/api/v1/mcp` en transport **Streamable HTTP** sur une instance servie par Python. Si `MESHINSIGHT_MCP_TOKEN` est défini, le client doit envoyer `Authorization: Bearer <jeton>`. Pour un client qui envoie un en-tête `Origin`, configurez son origine avec `serve --mcp-origin https://client.example.org`. Le serveur est sans état : la réponse à `initialize` porte un en-tête `Mcp-Session-Id` que le client peut renvoyer sans y être tenu, et la version négociée dans `MCP-Protocol-Version`. Les POST MCP sont limités par client (`MESHINSIGHT_MCP_RATE_PER_MINUTE`, 180 par minute par défaut).
 
+### Home Assistant
+
+L’intégration `custom_components/bemeshlink` amène dans Home Assistant la santé du réseau, vos répéteurs, les pannes et la prévision tropo, à partir de cette même API. Elle s’installe par HACS : ajoutez ce dépôt comme dépôt personnalisé de type **Intégration**. Voir [docs/home-assistant.md](docs/home-assistant.md).
+
 ## PWA et alertes
 
 Installez BeMeshLink depuis un navigateur compatible sous HTTPS ou sur localhost. Après la première visite, le dernier tableau de bord reste accessible hors ligne, avec les données et le relief mis en cache. Les tuiles OpenStreetMap se chargent avec une connexion.
