@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.79.0 — Merle connaît la tropo
+
+- Assistant : nouvel outil `tropo`. Merle donne la prévision à trois jours pour la Belgique ou une commune, le moment le plus fort, l'indice de chaque jour de la dernière semaine et les liens inhabituels de plus de 60 km. Il cherche aussi dans le texte de la page tropo, là où elle est activée.
+- `tropo.json` publie en plus la dernière semaine de l'archive (`past` : indice belge et liens inhabituels, heure par heure), sans nommer de nœud.
+- La part fixe de chaque question grandit d'environ 180 jetons.
+
 ## 2.78.0 — L'historique tropo est conservé
 
 La prévision tropo ne gardait que son dernier état, et les réceptions brutes sont effacées après une semaine. Tout est maintenant archivé. Aucun chiffre publié ne change.

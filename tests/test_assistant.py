@@ -199,7 +199,8 @@ class TestPrompt(Case):
         self.assertLess(models.estimate_tokens(prompt.SYSTEM), 5000)
         # what every question reads again. Raised from 6250 for the two tools of 2.71 (an hour of the week, what a province
         # hears of another) and the words of the new screens: about 0.0002 $ more a question once cached
-        self.assertLess(models.estimate_tokens(json.dumps(tools.TOOLS) + prompt.SYSTEM), 7400)
+        # 7400 before the tropo tool of 2.79
+        self.assertLess(models.estimate_tokens(json.dumps(tools.TOOLS) + prompt.SYSTEM), 7600)
 
     def test_the_cached_layers_ignore_the_screen_the_support_and_the_known_answers(self):
         fake = Fake(*[("end_turn", [text("a")])] * 4)
@@ -258,6 +259,31 @@ class TestTools(Case):
         if value:
             self.publish(value)
         return tools.Tools(Snapshot(self.dir / "report.json"), DOCS, "en")
+
+    def test_tropo_reads_the_published_forecast_and_the_week_before(self):
+        self.assertIn("no tropo forecast", self.tools().run("tropo", {"place": "be"})[0])
+        day = NOW // 86400 * 86400
+        times = [day + 86400 + i * 10800 for i in range(4)]
+        (self.dir / "tropo.json").write_text(json.dumps({
+            "generated": NOW, "levels": [80, 100, 157], "far": 2, "times": times, "belgium": [40, 90, 120, None],
+            "grid": {"south": 49.0, "west": 1.0, "step": 0.5, "rows": 8, "cols": 15}, "values": [[i * 1000 + k for k in range(120)] for i in range(4)],
+            "past": {"from": day - 86400, "belgium": [50, 110, None], "far_links": [None, 3, 1]}}))
+        box = self.tools()
+        country = json.loads(box.run("tropo", {"place": "be"})[0])
+        self.assertEqual((country["place"], country["strongest"]["index"], country["unusual_links_beyond_60km_last_24h"]), ("Belgium", 120, 2))
+        self.assertEqual([step["index"] for step in country["forecast_every_3h"]], [40, 90, 120, None])
+        self.assertEqual([(d["max_index"], d["most_unusual_links_in_an_hour"]) for d in country["belgium_past_days"]], [(110, 3)])
+        self.assertEqual(box.sources[-1], {"href": "tropo.en.html", "label": "tropo"})
+        gent = json.loads(box.run("tropo", {"place": "Gent"})[0])          # 51.05 N, 3.72 E: row 4, column 5
+        self.assertEqual((gent["place"], gent["forecast_every_3h"][1]["index"]), ("Gand", 1000 + 4 * 15 + 5))
+        self.assertIn("unknown place", box.run("tropo", {"place": "Atlantis"})[0])
+
+    def test_the_tropo_page_is_searched_only_where_it_is_published(self):
+        from meshinsight.assistant.docs import corpus
+        from meshinsight.config import DEFAULT_CONFIG
+        on = corpus({**DEFAULT_CONFIG, "tropo": {"enabled": True}})
+        self.assertTrue(any(c["href"] == "tropo.nl.html" for c in on))
+        self.assertFalse(any(c["href"].startswith("tropo") for c in corpus()))
 
     def test_every_tool_answers_or_explains(self):
         box = self.tools()
@@ -587,9 +613,9 @@ class TestMoney(Case):
 
     def test_questions_leave_a_part_of_the_budget_to_the_insights(self):
         with self.assertRaises(BudgetReached):
-            list(self.assistant(Fake(), daily_usd=0.4).ask("q", "en"))
+            list(self.assistant(Fake(), daily_usd=0.42).ask("q", "en"))
         fake = Fake(("end_turn", [text("a")]))
-        list(self.assistant(fake, daily_usd=0.4, insights=False).ask("q", "en"))
+        list(self.assistant(fake, daily_usd=0.42, insights=False).ask("q", "en"))
         self.assertEqual(len(fake.calls), 1)
 
     def test_the_worst_case_covers_a_real_question(self):

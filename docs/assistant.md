@@ -123,7 +123,7 @@ Autres réglages, avec leurs défauts : `per_minute` 4 et `per_day` 10 questions
 
 ## Lieux
 
-`places.json` donne le nom français, néerlandais et anglais, les codes postaux et les coordonnées des communes belges, anciennes comprises (Wikidata, CC0, décembre 2026). `find_relays` et `reach` le lisent ; un hameau ou une rue n'y est pas.
+`places.json` donne le nom français, néerlandais et anglais, les codes postaux et les coordonnées des communes belges, anciennes comprises (Wikidata, CC0, décembre 2026). `find_relays`, `reach` et `tropo` le lisent ; un hameau ou une rue n'y est pas.
 
 ## Recherche dans tout le site
 

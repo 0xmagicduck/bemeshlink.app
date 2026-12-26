@@ -68,6 +68,9 @@ TOOLS = [
     _tool("reach", "Predicted chance that a radio at a place reaches the network, in the street, at a window and with a roof antenna, "
           "and the repeaters it would use.",
           place={"type": "string", "description": "A Belgian municipality, a postcode, or 'latitude,longitude' in degrees"}),
+    _tool("tropo", "Tropo (tropospheric propagation, ducting: the air carries radio far beyond the usual range): index forecast for three days, strongest "
+          "moment, each day of the last week, and the unusual links beyond 60 km heard. About 40 is normal air. A tendency; the coverage map does not use it.",
+          place={"type": "string", "description": "A Belgian municipality, a postcode or 'latitude,longitude'; 'be' for the whole country"}),
     _tool("compare", "Score, pillars and areas now against an earlier moment, and availability figures of the week.",
           period={"type": "string", "enum": ["1h", "6h", "24h", "72h", "7d"]}),
     _tool("search_site", "Search the whole site by meaning. passages: its documents (method and model, glossary, what each view and page explains, joining and "
@@ -511,6 +514,36 @@ class Tools:
         return {"place": clean(name), "lat": lat, "lon": lon, "predicted_chance_pct": {k: round(100 * v) for k, v in data["by_device"].items()},
                 "note": "model prediction at the centre of the town, not a measurement",
                 "repeaters": [self._who(b["pk"], km=b["km"], direction=b["dir"], street_chance_pct=round(100 * b["p"])) for b in data["best"][:4]]}
+
+    def do_tropo(self, place):
+        try:
+            doc = json.loads((self.snapshot.path.parent / "tropo.json").read_text(encoding="utf-8"))
+            grid, times = doc["grid"], doc["times"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ValueError("this site publishes no tropo forecast")
+        when = lambda t: datetime.fromtimestamp(t, self.tz).strftime("%Y-%m-%d %H")
+        series, name = doc["belgium"], "Belgium"
+        if str(place).strip().lower() not in ("", "be", "belgium", "belgique", "belgie", "belgië"):
+            town = locate(str(place)[:80])
+            if town is None:
+                raise ValueError("unknown place: ask for a Belgian municipality, a postcode, coordinates 'latitude,longitude', or 'be'")
+            row = min(grid["rows"] - 1, max(0, round((town[1] - grid["south"]) / grid["step"])))
+            col = min(grid["cols"] - 1, max(0, round((town[2] - grid["west"]) / grid["step"])))
+            series, name = [values[row * grid["cols"] + col] for values in doc["values"]], clean(town[0])
+        self.cite({"fr": "tropo.html", "nl": "tropo.nl.html"}.get(self.lang, "tropo.en.html"), "tropo")
+        known = [(v, t) for v, t in zip(series, times) if v is not None]
+        days, past = {}, doc.get("past") or {}
+        for i, (index, links) in enumerate(zip(past.get("belgium") or (), past.get("far_links") or ())):
+            day = days.setdefault(when(past["from"] + i * 3600)[:10], {"max_index": None, "most_unusual_links_in_an_hour": None})
+            for key, value in (("max_index", index), ("most_unusual_links_in_an_hour", links)):
+                if value is not None:
+                    day[key] = max(day[key] or 0, round(value))
+        return {"place": name, "computed": when(doc["generated"]), "local_time": "Belgian", "levels": dict(zip(("improved", "distant_links_likely", "wave_follows_the_earth"), doc["levels"])),
+                "strongest": {"at": when(max(known)[1]), "index": max(known)[0]} if known else None,
+                "forecast_every_3h": [{"at": when(t), "index": v} for v, t in zip(series, times)],
+                "unusual_links_beyond_60km_last_24h": doc.get("far"),
+                "belgium_past_days": [{"day": day, **found} for day, found in days.items()],
+                "note": "the index is computed from a weather model (Open-Meteo); past days are for Belgium as a whole; null = not recorded"}
 
     def do_compare(self, period):
         self.cite("#overview", "overview")

@@ -22,7 +22,7 @@ from pathlib import Path
 from threading import Lock
 
 from ..config import DEFAULT_CONFIG
-from ..render import FLASH_PAGES, LANGUAGES, PRIVACY_PAGES, WEB, _content, node_erasure, privacy_values
+from ..render import FLASH_PAGES, LANGUAGES, PRIVACY_PAGES, TROPO_PAGES, WEB, _content, node_erasure, privacy_values
 from .tools import fold
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -106,7 +106,7 @@ def corpus(cfg=None):
     cfg = cfg or DEFAULT_CONFIG
     views = json.loads(Path(__file__).with_name("views.json").read_text(encoding="utf-8"))
     from .. import feedback, mynode
-    secondary = {"flash": (FLASH_PAGES, True), "node": (mynode.PAGES, cfg["privacy"]["self_service"] is True),
+    secondary = {"flash": (FLASH_PAGES, True), "tropo": (TROPO_PAGES, cfg["tropo"]["enabled"] is True), "node": (mynode.PAGES, cfg["privacy"]["self_service"] is True),
                  "feedback": ({lang: path for path, lang in feedback.PAGES.items()}, environ.get("BEMESH_FEEDBACK") == "1")}
     served = {None: True, "node": cfg["privacy"]["self_service"] is True, "support": support_active(cfg)}
     for lang in LANGUAGES:

@@ -35,6 +35,7 @@ LEVELS = (80, 100, 157)
 STEP_H = 3
 DAYS = 4                # calendar days asked for: three full days whatever the hour
 PAST_DAYS = 2           # days before asked for again: they fill what a failure left out of the archive
+PAST_H = 7 * 24         # hours of the archive published in tropo.json, for whoever asks what the air did (the assistant)
 SCOPE = "tropo"         # of its rows in the store's hourly
 REFRESH_S = 6 * 3600
 FAR_KM, ABSURD_KM = 60.0, 400.0     # beyond the second, a wrong position rather than a reception
@@ -149,7 +150,8 @@ def far_links(heard: dict, history: dict, days: int) -> dict[int, set] | None:
 
 
 def update(store, analyzer, load=fetch) -> dict | None:
-    """What tropo.json publishes: the stored forecast, renewed when it is old, and the unusual links of the window.
+    """What tropo.json publishes: the stored forecast, renewed when it is old, the unusual links of the window and the
+    last week of the archive, hour by hour.
     A service that fails leaves the last forecast; None when there never was one."""
     now = analyzer.now
     doc = store.get_state("tropo")
@@ -176,4 +178,9 @@ def update(store, analyzer, load=fetch) -> dict | None:
     store.conn.commit()
     if doc is None:
         return None
+    since = int(now // 3600) - PAST_H
+    past = {(r[0], r[1]): r[2] for r in store.conn.execute(
+        "SELECT hour, metric, value FROM hourly WHERE scope=? AND metric IN ('belgium', 'far_links') AND hour >= ? AND hour <= ?",
+        (SCOPE, since, int(now // 3600)))}
+    doc = {**doc, "past": {"from": since * 3600, **{name: [past.get((since + i, name)) for i in range(PAST_H + 1)] for name in ("belgium", "far_links")}}}
     return {**doc, "far": None if far is None else len(set().union(*far.values())), "far_km": FAR_KM, "window_h": analyzer.cfg["window_hours"]}
