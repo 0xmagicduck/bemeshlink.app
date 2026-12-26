@@ -18,8 +18,8 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import enabled_sources, load_config
 from .geo import haversine_km
-from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
-                     render_flash, render_privacy)
+from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
+                     render_flash, render_privacy, render_tropo)
 from .store import Store
 
 
@@ -199,9 +199,12 @@ def cmd_analyze(args, cfg):
     hidden = {*an.hidden, *privacy.blocked(st.conn)}    # also the keys blocked while this ran
     report = privacy.scrub_analysis(an, report, hidden)
     persist(st, an, report)
+    from . import tropo
+    air = tropo.update(st, an) if cfg["tropo"]["enabled"] is True else None
     st.close()
     report = without_gone(an, report)
     report["meta"]["region"]["node_page"] = cfg["privacy"]["self_service"] is True    # the menu links to it
+    report["meta"]["region"]["tropo"] = cfg["tropo"]["enabled"] is True               # and to this one
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
@@ -226,6 +229,11 @@ def cmd_analyze(args, cfg):
         (stage / "404.html").write_text(render_404(brand), encoding="utf-8")
         for lang, page in FLASH_PAGES.items():
             (stage / page).write_text(render_flash(lang, brand, published), encoding="utf-8")
+        if cfg["tropo"]["enabled"] is True:
+            for lang, page in TROPO_PAGES.items():
+                (stage / page).write_text(render_tropo(lang, brand, published), encoding="utf-8")
+        if air:
+            (stage / "tropo.json").write_text(json.dumps(air, separators=(",", ":"), allow_nan=False), encoding="utf-8")
         for lang, page in PRIVACY_PAGES.items():
             (stage / page).write_text(render_privacy(lang, cfg, brand, published), encoding="utf-8")
         (stage / "openapi.json").write_text(json.dumps(openapi(origin, brand), indent=2) + "\n", encoding="utf-8")
@@ -256,6 +264,9 @@ def cmd_analyze(args, cfg):
         for name in (*pwa, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
                      "index.nl.html", "index.en.html", "index.html"):
             (stage / name).replace(out / name)
+        for name in (*TROPO_PAGES.values(), "tropo.json"):      # none of them when the forecast is off
+            if (stage / name).exists():
+                (stage / name).replace(out / name)
     s = report["score"]
     print(f"Health {s['value']}/100 (90% CI {s['ci'][0]}–{s['ci'][1]}) · "
           f"{report['meta']['counts']['packets']} packets / {report['meta']['counts']['observations']} observations · "

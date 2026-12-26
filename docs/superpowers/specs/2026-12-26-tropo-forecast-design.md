@@ -1,6 +1,6 @@
 # Prévision tropo : conception courte
 
-Statut : à valider.
+Statut : validé le 26 décembre 2026.
 
 ## Pourquoi
 

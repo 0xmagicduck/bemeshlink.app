@@ -327,6 +327,8 @@ def _shell_links(region_meta, lang):
             links.append({"href": {"fr": "/idees", "nl": "/ideeen", "en": "/ideas"}[lang],
                           "label": {"fr": "Idées et bugs", "nl": "Ideeën en bugs", "en": "Ideas and bugs"}[lang]})
         links += [{"href": community_path(url, lang), "label": BOARDS[lang][board][0]} for url, board in PAGES.items() if board in boards]
+        if region_meta.get("tropo"):        # config tropo.enabled
+            links.append({"href": TROPO_PAGES[lang], "label": {"fr": "Prévision tropo", "nl": "Tropo-voorspelling", "en": "Tropo forecast"}[lang]})
         links.append({"href": FLASH_PAGES[lang],
                       "label": {"fr": "Installer sur un T-Deck", "nl": "Installeren op een T-Deck", "en": "Install on a T-Deck"}[lang]})
         if region_meta.get("node_page"):    # hide, export or erase one's own node (mynode.py), config privacy.self_service
@@ -608,6 +610,16 @@ def render_community(path, boards, lang="fr", brand="BeMeshLink"):
 
 FLASH_PAGES = {"fr": "flash.html", "nl": "flash.nl.html", "en": "flash.en.html"}
 ESPTOOL = "vendor/esptool-js-0.7.1.js"   # loaded by flash.js on the first install (Web Serial flasher)
+
+
+TROPO_PAGES = {"fr": "tropo.html", "nl": "tropo.nl.html", "en": "tropo.en.html"}
+
+
+def render_tropo(lang="fr", brand="BeMeshLink", origin=""):
+    """The tropospheric forecast (tropo.py): one self-contained file per language, which reads tropo.json beside it."""
+    title, description, content = _content("tropo", lang)
+    return page(lang, f"{title} · {brand}", content, pages=TROPO_PAGES, css=_css("tropo"), brand=brand, home=HOMES[lang] if origin else None,
+                scripts=_script("tropo", lang, "TROPO_MESSAGES"), links=head_links(lang, TROPO_PAGES, title, description, brand, origin))
 
 
 def render_flash(lang="fr", brand="BeMeshLink", origin=""):

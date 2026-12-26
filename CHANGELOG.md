@@ -4,6 +4,15 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.77.0 — Une prévision de la propagation tropo
+
+Certains jours, l'air courbe les ondes vers le sol et des nœuds s'entendent bien plus loin que d'habitude. Une page le prévoit à trois jours. Aucun chiffre publié ne change : ni la couverture ni le modèle radio ne lisent cette prévision.
+
+- Page « Prévision tropo » (`tropo.html`, `tropo.nl.html`, `tropo.en.html`), liée depuis le menu : une carte de la Belgique et de ses voisins, un curseur par pas de trois heures, le moment le plus fort, et le nombre de liens inhabituels de plus de 60 km entendus dans la fenêtre d'analyse, sans nommer les nœuds.
+- `tropo.py` calcule l'indice (plus forte baisse de la réfractivité, UIT-R P.453, dans les 1 600 premiers mètres) avec les données d'Open-Meteo (CC BY 4.0), renouvelées toutes les six heures. Si le service ne répond pas, la dernière prévision reste affichée avec son heure.
+- Mesure du 20 novembre au 18 décembre 2026 : 0,4 lien inhabituel par heure quand l'indice belge est sous 80, 2,6 à partir de 100. Peu d'épisodes portent cet écart.
+- Désactivé par défaut : `"tropo": {"enabled": true}` l'active.
+
 ## 2.76.3 — La production passe sur un VPS
 
 Le site tourne sur un VPS en France, la base de données chez PlanetScale à Francfort, les fichiers et les sauvegardes dans R2 (Union européenne). Aucun chiffre publié ne change. Voir [deploy/vps/README.md](deploy/vps/README.md).

@@ -1,0 +1,19 @@
+/* Tropo forecast, on top of page.css. One blue ink, paler to denser: no state colour, a forecast is neither good nor bad. */
+:root { --tr-0: var(--surface-2); --tr-1: color-mix(in srgb, var(--s3) 28%, var(--surface-2)); --tr-2: color-mix(in srgb, var(--s3) 62%, var(--surface-2)); --tr-3: var(--s3); }
+.tr-best { font-size: 1.06rem; font-weight: 650; }
+.tr-map { position: relative; aspect-ratio: 1000 / 790; margin-top: 14px; overflow: hidden; border: 1px solid var(--ink); border-radius: var(--radius); }
+.tr-map :is(canvas, svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tr-map path { fill: none; stroke: var(--ink); vector-effect: non-scaling-stroke; }
+.tr-coast { stroke-width: 1.5; }
+.tr-border { stroke-width: 1; stroke-dasharray: 4 3; }
+.tr-map circle { fill: var(--ink); }
+.tr-map text { fill: var(--ink); stroke: var(--page); stroke-width: 6px; paint-order: stroke; font-size: 25px; font-weight: 650; }
+.tr-map tspan { font-weight: 800; font-variant-numeric: tabular-nums; }
+.tr-time { display: block; margin-top: 16px; }
+.tr-steps { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.tr-steps input { flex: 1; min-width: 0; min-height: 44px; }
+.tr-steps .pg-btn { flex: none; padding-inline: 12px; }
+.pg-main .tr-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; padding: 0; list-style: none; font-size: .92rem; }
+.pg-main .tr-key li { display: flex; align-items: center; gap: 8px; margin: 0; }
+.tr-key i { width: 22px; height: 16px; border: 1px solid var(--ink); border-radius: 2px; }
+@media (max-width: 520px) { .tr-map text { font-size: 36px; } .tr-map .is-minor { display: none; } }

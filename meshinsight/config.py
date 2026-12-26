@@ -46,6 +46,8 @@ DEFAULT_CONFIG = {
     "weights": {"liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10},
     # street scan pilot (scan.py, scanwork.py): off; see scan.DEFAULTS for every key
     "street_scan": {"enabled": False},
+    # tropospheric propagation forecast (tropo.py): off; asks Open-Meteo about every six hours when on
+    "tropo": {"enabled": False},
     # ideas and bugs board (feedback.py): days the hashed addresses are kept on posts and comments, and on votes
     "feedback": {"client_days": None, "vote_days": None},
     # compute pool (compute maintain): a worker unseen this many days loses its machine description and nickname
