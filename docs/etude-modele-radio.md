@@ -341,6 +341,32 @@ Ce que disent ces chiffres :
    Dans la seconde population, les tentatives ne dépendent pas de l'état du lien, et la prévision est juste, sauf tout en haut où elle est trop haute. Le planificateur garde donc P(lien) sans correction : la courbe de calibrage le rendrait trop optimiste. Seule la « part habituelle » du tableau des livraisons, qui ne porte que sur des liens comptés, est corrigée (`radio.usual_share`) : sur les liens du lendemain, l'erreur de calibration passe de 0,010 à 0,002, et de 0,049 à 0,006 entre 0,1 et 0,7.
 5. Les points 1 et 5 de la section 9 restent ouverts. Les liens de relais n'utilisent que les sauts à un seul candidat : la boucle résolution ↔ modèle radio en ferait entrer davantage.
 
+## 11. Étude du 26 décembre : la propagation troposphérique (version 2.78)
+
+Question : l'indice tropo (`tropo.py`, plus forte baisse de la réfractivité, en N/km) doit-il entrer dans le modèle radio et dans la couverture ? Règle habituelle : un changement entre si le gain de log-vraisemblance hors échantillon dépasse son erreur appariée.
+
+Données : export de production, 27 jours (20 novembre au 18 décembre 2026), 306 447 paires-heures, 1 265 paires, météo d'Open-Meteo aux mêmes heures. Les effets sont mesurés à l'intérieur de chaque paire, pour +40 N/km.
+
+| Distance | Effet sur le SNR des paquets entendus |
+|---|---|
+| < 10 km | −0,14 dB [−0,26 ; +0,02] |
+| 10–30 km | +0,04 dB [−0,22 ; +0,36] |
+| 30–60 km | −0,07 dB [−0,31 ; +0,17] |
+| > 60 km | −0,08 dB [−1,12 ; +0,81] |
+
+La probabilité d'entendre ne bouge pas sous 30 km, à peine entre 30 et 60 km (pente logistique de +0,05 à +0,22), et monte nettement au-delà de 60 km (+1,05 à +2,16, dans tous les découpages). L'effet physique existe donc, mais seulement loin. Il ne suffit pas à mieux prévoir :
+
+| Essai, gain de log-vraisemblance (positif = mieux) | Gain ± erreur appariée |
+|---|---|
+| Terme tropo, toutes distances, 21 jours → 7 jours | −0,00009 ± 0,00026 |
+| Terme tropo, > 60 km, 21 jours → 7 jours | −0,00058 ± 0,00174 |
+| Terme tropo, > 60 km, chaque semaine mise de côté | +0,00203 ± 0,00154 ; −0,00039 ± 0,00086 ; +0,00331 ± 0,00176 ; −0,00154 ± 0,00179 |
+| Retirer de l'entraînement les liens > 60 km des jours tropo (indice ≥ 100), 3 jours suivants, cinq dates | +0,0004 ± 0,0002 ; 0 ; 0 ; −0,0001 ± 0,0006 ; 0 |
+
+**Décision : aucun des deux modèles ne lit l'indice.** La couverture se joue presque toujours à moins de 60 km, où il n'apporte rien. Au-delà, deux semaines sur quatre gagnent et le test en avant ne gagne pas.
+
+Limites : peu d'épisodes forts en 27 jours, tous en fin d'automne, alors que la saison tropo est surtout l'été ; le SNR n'est connu que des paquets entendus ; le retrait des jours tropo n'a été essayé que sur le modèle physique, pas sur la couche apprise. L'indice et les liens inhabituels sont archivés heure par heure depuis la 2.78 : l'essai est à refaire quand l'archive contiendra davantage d'épisodes.
+
 ## Références
 
 - Agrawal, P., Patwari, N. « Correlated link shadow fading in multi-hop wireless networks ». *IEEE Trans. Wireless Commun.* 8(8), 2009.

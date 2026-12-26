@@ -495,7 +495,11 @@ La construction reprend où elle s'est arrêtée. `analyze` cherche `belgium-lan
 
 `meshinsight/tropo.py` prévoit sur trois jours où l'air peut porter les ondes plus loin que d'habitude, sur la page `tropo.html`. L'indice est la plus forte baisse de la réfractivité avec l'altitude dans les 1 600 premiers mètres (unités N par km), calculée tous les 0,5° à partir des données d'[Open-Meteo](https://open-meteo.com/) (CC BY 4.0, gratuit pour un usage non commercial). À partir de 157, l'onde peut suivre la courbure de la Terre.
 
-La prévision est désactivée par défaut. Pour l'activer, ajoutez `"tropo": { "enabled": true }` à la configuration : `analyze` interroge alors Open-Meteo environ toutes les six heures. Les seuils 80 et 100 viennent de 27 jours de réceptions, avec peu d'épisodes forts : c'est une tendance. La couverture et le modèle radio ne l'utilisent pas.
+La prévision est désactivée par défaut. Pour l'activer, ajoutez `"tropo": { "enabled": true }` à la configuration : `analyze` interroge alors Open-Meteo environ toutes les six heures. Les seuils 80 et 100 viennent de 27 jours de réceptions, avec peu d'épisodes forts : c'est une tendance.
+
+Tout est conservé dans la table `hourly`, portée `tropo` : l'indice de chaque heure pour la Belgique (`belgium`) et pour chaque point de la grille (`50.5,4.5`), et, pour chaque heure complète, le nombre de paires entendues dont l'émetteur est certain (`links`) et celui des liens inhabituels de plus de 60 km (`far_links`). Chaque renouvellement redemande les deux derniers jours : il comble une panne et remplace une prévision par une valeur plus proche de ce qui s'est passé. Aucun nœud n'y est nommé.
+
+La couverture et le modèle radio n'utilisent pas l'indice : essayé sur 27 jours, il n'améliore pas leurs prévisions de façon prouvée ([étude](docs/etude-modele-radio.md), section 11).
 
 ## Bâtiments et « Puis-je me connecter ici ? »
 

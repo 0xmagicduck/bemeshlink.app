@@ -7,15 +7,18 @@ curve of the Earth. Temperature, humidity and heights come from Open-Meteo (CC B
 grid, at the surface and on six pressure levels.
 
 The levels 80 and 100 come from 27 days of receptions (20 November to 18 December 2026): 0.4 unusual link beyond
-60 km per hour below 80, 2.6 from 100. A tendency carried by a few episodes: the forecast is shown, no model reads it.
+60 km per hour below 80, 2.6 from 100. A tendency carried by a few episodes: the forecast is shown and kept, no model
+reads it. Within 60 km, where coverage is decided, the index left the SNR unchanged and the share of packets heard
+nearly so; beyond, it helped to predict two held-out weeks out of four (docs/etude-modele-radio.md, section 11).
 
 ``update`` runs at the end of an analysis (config ``tropo``, off by default), keeps the forecast in model_state and
-returns what tropo.json publishes."""
+its archive in hourly, and returns what tropo.json publishes."""
 from __future__ import annotations
 
 import json
 import math
 import sys
+from collections import defaultdict
 from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -31,6 +34,8 @@ CLEAR_M = 50.0          # a pressure level closer to the ground than this repeat
 LEVELS = (80, 100, 157)
 STEP_H = 3
 DAYS = 4                # calendar days asked for: three full days whatever the hour
+PAST_DAYS = 2           # days before asked for again: they fill what a failure left out of the archive
+SCOPE = "tropo"         # of its rows in the store's hourly
 REFRESH_S = 6 * 3600
 FAR_KM, ABSURD_KM = 60.0, 400.0     # beyond the second, a wrong position rather than a reception
 FAR_SHARE = 1 / 3       # a pair heard on more of the days than this is a usual link
@@ -59,23 +64,23 @@ def index(ground_m: float, surface: tuple, levels: list[tuple]) -> int | None:
     return round(max(falls)) if falls else None
 
 
-def fetch(timeout: float = 30) -> list[dict]:
+def fetch(past_days: int = PAST_DAYS, timeout: float = 30) -> list[dict]:
     points = grid()
     names = [f"{v}_{p}hPa" for v in ("temperature", "relative_humidity", "geopotential_height") for p in PRESSURES]
     query = urlencode({"latitude": ",".join(f"{lat:g}" for lat, _ in points), "longitude": ",".join(f"{lon:g}" for _, lon in points),
                        "hourly": ",".join([*names, "temperature_2m", "relative_humidity_2m", "surface_pressure"]),
-                       "forecast_days": DAYS, "timeformat": "unixtime", "timezone": "UTC"}, safe=",")
+                       "past_days": past_days, "forecast_days": DAYS, "timeformat": "unixtime", "timezone": "UTC"}, safe=",")
     with urlopen(f"{ENDPOINT}?{query}", timeout=timeout) as answer:
         return json.load(answer)
 
 
-def forecast(places: list[dict], now: float) -> dict:
-    """The index at every grid point and step, from Open-Meteo's answer. ValueError when it is not the grid asked for."""
+def indices(places: list[dict]) -> list[tuple]:
+    """(time, index at every grid point, mean over Belgium) of each hour of Open-Meteo's answer. ValueError when it is
+    not the grid asked for."""
     points = grid()
     if not isinstance(places, list) or len(places) != len(points):
         raise ValueError("Open-Meteo returned an incomplete grid")
     hours = places[0]["hourly"]["time"]
-    steps = [i for i, t in enumerate(hours) if t % (STEP_H * 3600) == 0]
     columns = []
     for place in places:
         h = place["hourly"]
@@ -83,44 +88,64 @@ def forecast(places: list[dict], now: float) -> dict:
             raise ValueError("Open-Meteo returned hours that differ between places")
         columns.append([index(place["elevation"], (h["temperature_2m"][i], h["relative_humidity_2m"][i], h["surface_pressure"][i]),
                               [(h[f"geopotential_height_{p}hPa"][i], h[f"temperature_{p}hPa"][i], h[f"relative_humidity_{p}hPa"][i], p)
-                               for p in PRESSURES]) for i in steps])
-    values = [list(row) for row in zip(*columns)]
+                               for p in PRESSURES]) for i in range(len(hours))])
     inside = [k for k, point in enumerate(points) if province(*point)]
-    belgium = []
-    for row in values:
+    out = []
+    for t, row in zip(hours, zip(*columns)):
         known = [row[k] for k in inside if row[k] is not None]
-        belgium.append(round(sum(known) / len(known)) if known else None)
-    if not any(v is not None for v in belgium):
+        out.append((t, list(row), round(sum(known) / len(known)) if known else None))
+    if not any(belgium is not None for _, _, belgium in out):
         raise ValueError("Open-Meteo returned no usable profile")
+    return out
+
+
+def forecast(rows: list[tuple], now: float) -> dict:
+    """The steps to come, the current one included, of ``indices``."""
+    steps = [r for r in rows if r[0] % (STEP_H * 3600) == 0 and r[0] > now - STEP_H * 3600]
     return {"version": VERSION, "generated": int(now), "source": "Open-Meteo.com, CC BY 4.0", "levels": list(LEVELS),
             "grid": {"south": SOUTH, "west": WEST, "step": STEP_DEG, "rows": ROWS, "cols": COLS},
-            "step_h": STEP_H, "times": [hours[i] for i in steps], "values": values, "belgium": belgium}
+            "step_h": STEP_H, "times": [r[0] for r in steps], "values": [r[1] for r in steps], "belgium": [r[2] for r in steps]}
 
 
-def far_links(packets, origin, dist, history: dict, days: int) -> int | None:
-    """How many pairs beyond FAR_KM were heard in these packets though they rarely are. Only a sender nobody can mistake
-    counts: the signed origin heard directly, or a last hop of two bytes or more that a single node bears.
-    ``origin`` and ``dist``: the analyzer's; ``history``: {(sender, observer): days it was heard}, of ``days`` known.
-    None while they are too few to judge."""
-    if days < MIN_DAYS:
-        return None
-    found = set()
+def _keep(store, rows):
+    store.conn.executemany("INSERT INTO hourly VALUES (?,?,?,?) ON CONFLICT(hour, scope, metric) DO UPDATE SET value=excluded.value",
+                           [(hour, SCOPE, metric, value) for hour, metric, value in rows if value is not None])
+
+
+def record(store, rows: list[tuple], now: float):
+    """Keep the index of every hour until the next renewal in the store's ``hourly`` (scope ``tropo``): one metric a
+    grid point ("lat,lon"), and "belgium". A later answer, closer to what the air did, replaces an earlier one."""
+    names = [f"{lat:g},{lon:g}" for lat, lon in grid()]
+    _keep(store, [(int(t // 3600), name, value) for t, values, belgium in rows if t <= now + REFRESH_S
+                  for name, value in zip([*names, "belgium"], [*values, belgium])])
+
+
+def heard_pairs(packets, origin, dist) -> dict[int, dict[tuple, float]]:
+    """{hour: {(sender, observer): km}} of the receptions whose sender nobody can mistake: the signed origin heard
+    directly, or a last hop of two bytes or more that a single node bears. ``origin`` and ``dist``: the analyzer's."""
+    out = defaultdict(dict)
     for p in packets:
         if p["route"] not in (0, 1):
             continue
-        for observer, _ts, _snr, _rssi, path in p["obs"]:
+        for observer, ts, _snr, _rssi, path in p["obs"]:
             if path:
                 sender, _, candidates = (p.get("res_tree") or {}).get(tuple(path)) or (None, 0, 0)
                 if candidates != 1 or len(path[-1]) < 4:
                     continue
             else:
                 sender = origin(p)
-            if not sender or sender == observer or (sender, observer) in found:
-                continue
-            km = dist(sender, observer)
-            if km is not None and FAR_KM < km <= ABSURD_KM and history.get((sender, observer), 0) <= days * FAR_SHARE:
-                found.add((sender, observer))
-    return len(found)
+            if sender and sender != observer and (km := dist(sender, observer)) is not None and km <= ABSURD_KM:
+                out[int(ts // 3600)][sender, observer] = km
+    return out
+
+
+def far_links(heard: dict, history: dict, days: int) -> dict[int, set] | None:
+    """{hour: pairs of ``heard`` beyond FAR_KM that rarely hear each other}. ``history``: {pair: days it was heard}, of
+    ``days`` known. None while they are too few to judge."""
+    if days < MIN_DAYS:
+        return None
+    return {hour: {pair for pair, km in pairs.items() if km > FAR_KM and history.get(pair, 0) <= days * FAR_SHARE}
+            for hour, pairs in heard.items()}
 
 
 def update(store, analyzer, load=fetch) -> dict | None:
@@ -132,15 +157,23 @@ def update(store, analyzer, load=fetch) -> dict | None:
         doc = None
     if doc is None or not 0 <= now - doc["generated"] < REFRESH_S:
         try:
-            doc = forecast(load(), now)
+            rows = indices(load())
+            doc = forecast(rows, now)
             store.put_state("tropo", doc)
+            record(store, rows, now)
             store.conn.commit()
         except (OSError, HTTPException, ValueError, KeyError, TypeError, IndexError) as exc:
             print(f"[tropo] forecast not renewed: {type(exc).__name__}: {exc}", file=sys.stderr)
-    if doc is None:
-        return None
     days = store.conn.execute("SELECT COUNT(DISTINCT day_end) FROM link_days").fetchone()[0]
     history = {(r[0], r[1]): r[2] for r in store.conn.execute(
         "SELECT tx, rx, COUNT(*) FROM link_days WHERE d > ? AND n_y + n_rc > 0 GROUP BY tx, rx", (FAR_KM,))}
-    far = far_links(analyzer.packets.values(), analyzer._origin, analyzer.dist, history, days)
-    return {**doc, "far": far, "far_km": FAR_KM, "window_h": analyzer.cfg["window_hours"]}
+    heard = heard_pairs(analyzer.packets.values(), analyzer._origin, analyzer.dist)
+    far = far_links(heard, history, days)
+    # what the air did to the network, hour by hour: the receptions themselves are pruned after a week
+    whole = [hour for hour in heard if hour * 3600 >= analyzer.t0 and hour < now // 3600]
+    _keep(store, [(hour, "links", len(heard[hour])) for hour in whole]
+          + [(hour, "far_links", len(far[hour])) for hour in whole if far is not None])
+    store.conn.commit()
+    if doc is None:
+        return None
+    return {**doc, "far": None if far is None else len(set().union(*far.values())), "far_km": FAR_KM, "window_h": analyzer.cfg["window_hours"]}
