@@ -51,8 +51,8 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
-                                    render_flash, render_privacy, render_tropo)
+    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
+                                    render_flash, render_privacy, render_solar, render_tropo)
     from meshinsight import assistant, support
     from meshinsight.database import exists
     from meshinsight.privacy import Blocklist, scrub_site
@@ -84,6 +84,8 @@ def refresh_dashboard():
         brand = report['meta']['region'].get('brand', 'BeMeshLink')
         for lang, page in FLASH_PAGES.items():   # the menu links to the T-Deck flasher
             (stage / page).write_text(render_flash(lang, brand, PORTAL[:-1]), encoding='utf-8')
+        for lang, page in SOLAR_PAGES.items():
+            (stage / page).write_text(render_solar(lang, brand, PORTAL[:-1]), encoding='utf-8')
         for lang, page in PRIVACY_PAGES.items():   # and to the privacy page, which /privacy serves
             (stage / page).write_text(render_privacy(lang, cfg, brand, PORTAL[:-1]), encoding='utf-8')
         if cfg['tropo']['enabled'] is True:   # its tropo.json comes with the next national run
@@ -98,7 +100,7 @@ def refresh_dashboard():
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
         publish_vendor(stage, folder)
-        for name in (*icons, *FLASH_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'dashboard.v2.json', 'index.nl.html', 'index.en.html', 'index.html'):
+        for name in (*icons, *FLASH_PAGES.values(), *SOLAR_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'dashboard.v2.json', 'index.nl.html', 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
 
 
@@ -259,7 +261,7 @@ http://{DEFAULT_HOST}:8780 {{
 def write_caddy(blocks):
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {PORTAL}sitemap.xml\n')
-    pages = ['', 'nl', 'en', 'api.html', 'api.nl.html', 'api.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
+    pages = ['', 'nl', 'en', 'api.html', 'api.nl.html', 'api.en.html', 'solar.html', 'solar.nl.html', 'solar.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
     cfg = load_config(CONFIG)
     if cfg['privacy']['self_service'] is True:
         pages += ['noeud', 'mijn-node', 'node']

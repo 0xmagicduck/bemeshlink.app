@@ -499,6 +499,12 @@ python3 -m meshinsight.landscape --out data/belgium-landscape.json.gz --work dat
 
 La construction reprend où elle s'est arrêtée. `analyze` cherche `belgium-landscape.json.gz` à côté de la base, puis à côté de la base du collecteur (instances régionales), puis dans le paquet (ou `"landscape_file"`). Les liens radio, le modèle physique et la couche apprise lisent la grille entière : relief et bâti sont connus pour tous les liens belges, plus seulement dans un disque de 24 km autour de Bruxelles. Le planificateur, la couverture et le rapport en lisent une découpe autour de la région, regroupée en mailles plus grandes quand la région est vaste, pour que la page reste légère. Une grille régionale (`terrain.json`, `clutter.json` à côté de la base, `--terrain`, `--clutter`) garde la priorité.
 
+## Soleil d'un nœud solaire
+
+La page `solar.html` aide à placer le panneau d'un nœud solaire. Elle montre la course du soleil pour un lieu de Belgique et un jour, puis la dessine sur l'image de la caméra du téléphone pour voir si un toit, un arbre ou une colline le cachera. Tout est calculé dans le navigateur (`meshinsight/web/solar.js`) : rien n'est envoyé ni enregistré.
+
+La position suit les équations de la NOAA, à 0,011° près de JPL Horizons. Sur place, c'est la boussole du téléphone qui limite : la page affiche son incertitude, tient les réponses de la boussole seule pour provisoires, et demande de régler le nord sur le soleil ou sur un repère. La déclinaison magnétique vient d'un ajustement du World Magnetic Model 2025, valable jusqu'en 2030.
+
 ## Prévision tropo
 
 `meshinsight/tropo.py` prévoit sur trois jours où l'air peut porter les ondes plus loin que d'habitude, sur la page `tropo.html`. L'indice est la plus forte baisse de la réfractivité avec l'altitude dans les 1 600 premiers mètres (unités N par km), calculée tous les 0,5° à partir des données d'[Open-Meteo](https://open-meteo.com/) (CC BY 4.0, gratuit pour un usage non commercial). À partir de 157, l'onde peut suivre la courbure de la Terre.

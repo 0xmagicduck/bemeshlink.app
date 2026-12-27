@@ -18,7 +18,7 @@ from urllib.error import URLError
 from meshinsight import tropo
 from meshinsight.api import PUBLIC_FILES
 from meshinsight.config import DEFAULT_CONFIG
-from meshinsight.render import TROPO_PAGES, _shell_links
+from meshinsight.render import SOLAR_PAGES, TROPO_PAGES, _shell_links
 from meshinsight.store import Store
 from tests.test_flash_page import NODE, ROOT, WEB
 
@@ -183,6 +183,8 @@ class TestPage(unittest.TestCase):
                 main(["--config", str(folder / "config.json"), "--quiet", "--db", str(folder / "mesh.db"), "analyze", "--out", str(folder / name)])
                 for file in (*TROPO_PAGES.values(), "tropo.json"):
                     self.assertEqual((folder / name / file).exists(), expected, file)
+                for file in SOLAR_PAGES.values():               # always published: the menu links to it
+                    self.assertTrue((folder / name / file).exists(), file)
             self.assertEqual(len(json.loads((folder / "on" / "tropo.json").read_text())["times"]), 32)
 
     def test_served_by_the_api_and_caddy(self):

@@ -185,6 +185,7 @@ meshinsight/web/belgium.*   ancien annuaire belge (directory.py), plus servi en 
 meshinsight/web/feedback.*  page « Idées et bugs » (servie par l’API)
 meshinsight/web/image*.*    page « Partager une image » et page d’un lien (servies par l’API)
 meshinsight/web/flash.*     installateur web du T-Deck (flash.html, .nl, .en), avec vendor/esptool-js-*.js
+meshinsight/web/solar.*     soleil d’un nœud solaire (solar.html, .nl, .en) : calcul, diagramme et vue par la caméra, tout dans le navigateur
 meshinsight/web/tropo.*     prévision tropo (tropo.html, .nl, .en), qui lit tropo.json
 meshinsight/web/method.*.html   page méthodologie
 meshinsight/web/page.*      coquille et pièces communes des pages hors tableau de bord (render.page, DESIGN.md)

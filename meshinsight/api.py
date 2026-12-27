@@ -798,6 +798,8 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
                 "privacy.en.html": "text/html; charset=utf-8",
                 "flash.html": "text/html; charset=utf-8", "flash.nl.html": "text/html; charset=utf-8",
                 "flash.en.html": "text/html; charset=utf-8",
+                "solar.html": "text/html; charset=utf-8", "solar.nl.html": "text/html; charset=utf-8",
+                "solar.en.html": "text/html; charset=utf-8",
                 "tropo.html": "text/html; charset=utf-8", "tropo.nl.html": "text/html; charset=utf-8",
                 "tropo.en.html": "text/html; charset=utf-8", "tropo.json": "application/json",
                 "manifest.webmanifest": "application/manifest+json", "manifest.nl.webmanifest": "application/manifest+json",

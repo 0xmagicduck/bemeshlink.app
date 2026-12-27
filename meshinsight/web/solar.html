@@ -1,0 +1,104 @@
+<meta name="description" content="Where the sun passes at the place of a solar MeshCore node, on a diagram or over your phone's camera, to find the roof, tree or hill that will shade its panel.">
+<main class="pg-main" id="content">
+  <h1 class="page-title">Sun for a solar node</h1>
+  <p class="pg-lead">In December the sun stays low, and a roof, a tree or a hill can keep a panel in the shade all day. See where the sun passes at the place of your node, then check it on site with your phone.</p>
+
+  <section class="pg-card" aria-labelledby="so-set">
+    <h2 id="so-set">Place and day</h2>
+    <div class="so-fields">
+      <p><label for="so-place">Place</label>
+        <select id="so-place">
+          <option value="50.85,4.35">Brussels</option>
+          <option value="51.22,4.40">Antwerp</option>
+          <option value="49.68,5.82">Arlon</option>
+          <option value="51.21,3.22">Bruges</option>
+          <option value="50.41,4.44">Charleroi</option>
+          <option value="51.05,3.72">Ghent</option>
+          <option value="50.93,5.34">Hasselt</option>
+          <option value="50.88,4.70">Leuven</option>
+          <option value="50.63,5.57">Liège</option>
+          <option value="50.45,3.95">Mons</option>
+          <option value="50.47,4.87">Namur</option>
+          <option value="51.22,2.92">Ostend</option>
+          <option value="50.72,4.61">Wavre</option>
+          <option value="">Coordinates</option>
+        </select></p>
+      <p><label for="so-day">Day</label>
+        <select id="so-day">
+          <option value="12-21">21 December, the lowest sun</option>
+          <option value="03-20">20 March, close to 23 September</option>
+          <option value="06-21">21 June, the highest sun</option>
+          <option value="today">Today</option>
+          <option value="">Another day</option>
+        </select></p>
+      <p class="so-exact" hidden><label for="so-lat">Latitude</label><input id="so-lat" type="number" inputmode="decimal" min="49" max="52" step="any" required></p>
+      <p class="so-exact" hidden><label for="so-lon">Longitude</label><input id="so-lon" type="number" inputmode="decimal" min="2" max="7" step="any" required></p>
+      <p id="so-other" hidden><label for="so-date">Date</label><input id="so-date" type="date" min="2020-01-01" max="2039-12-31" required></p>
+    </div>
+    <div class="pg-actions">
+      <button type="button" class="pg-btn is-primary" id="so-open">Look through the camera</button>
+      <button type="button" class="pg-btn" id="so-here">Use my position</button>
+    </div>
+    <p class="pg-state" id="so-state" role="status"></p>
+    <p class="pg-help">The camera is for a phone, on site. The picture, your position and the sensors stay on it: nothing is sent or saved.</p>
+  </section>
+
+  <div id="so-view">
+    <dl class="pg-figures" id="so-figures">
+      <div><dt>Sunrise</dt><dd id="so-rise">–</dd></div>
+      <div><dt>Sunset</dt><dd id="so-sunset">–</dd></div>
+      <div><dt>Daylight</dt><dd id="so-long">–</dd></div>
+      <div><dt>Highest</dt><dd id="so-top">–</dd></div>
+    </dl>
+    <section class="pg-card" aria-labelledby="so-title">
+      <h2 id="so-title"></h2>
+      <p id="so-now"></p>
+      <div class="so-plot"><svg id="so-chart" viewBox="0 0 1000 560" role="img"></svg></div>
+      <label class="so-time" for="so-step">Time (Belgium)</label>
+      <div class="so-steps">
+        <button type="button" class="pg-btn" id="so-prev" aria-label="A quarter of an hour earlier">−15 min</button>
+        <input type="range" id="so-step" min="0" step="1" value="0">
+        <button type="button" class="pg-btn" id="so-next" aria-label="A quarter of an hour later">+15 min</button>
+      </div>
+      <details class="pg-fold"><summary>Hour by hour</summary>
+        <table class="pg-table"><thead><tr><th scope="col">Time</th><th scope="col" class="is-number">Azimuth</th><th scope="col" class="is-number">Height</th></tr></thead><tbody id="so-hours"></tbody></table>
+      </details>
+    </section>
+  </div>
+
+  <h2>On site, with a phone</h2>
+  <ol>
+    <li>Hold the phone where the panel will be, and turn towards the south.</li>
+    <li>Set north: aim the cross at the sun, or at a landmark whose bearing you read on a map. A phone's compass alone is often wrong by 10° or more, above all near metal. Set it again after a few minutes.</li>
+    <li>Aim the cross at the top of the roof, the tree or the hill. The page says whether it hides the sun on the day you chose.</li>
+  </ol>
+  <p><strong>Look at the screen, never at the sun.</strong> <span>And do not keep the camera on it: that can damage the sensor.</span></p>
+
+  <h2>How to read it</h2>
+  <p>The azimuth is the direction: 90° is east, 180° south, 270° west, from true north. The height is the angle above a flat horizon: 0° on the horizon, 90° straight up. The dashed curves are the other reference days: over a year, the sun stays between the one of December and the one of June.</p>
+  <p>The computed position is right to about 0.01° (compared with NASA's Horizons ephemeris). What limits the camera view is the phone: the cross is the place to read, because the drawing can drift from the picture towards the edges, as a page cannot know the exact angle of your lens.</p>
+</main>
+
+<dialog class="so-ar" id="so-ar" aria-labelledby="so-ar-title">
+  <video id="so-video" playsinline muted></video>
+  <canvas id="so-sky" aria-hidden="true"></canvas>
+  <header>
+    <h2 id="so-ar-title"></h2>
+    <button type="button" class="pg-btn" id="so-close">Close</button>
+  </header>
+  <footer>
+    <p id="so-say" role="status"></p>
+    <p id="so-verdict"></p>
+    <p id="so-aim"></p>
+    <details id="so-north">
+      <summary>Set north</summary>
+      <p id="so-how"></p>
+      <button type="button" class="pg-btn is-primary" id="so-sun">The sun is in the cross</button>
+      <p class="so-mark"><label for="so-bearing">Bearing of a landmark, read on a map (°)</label>
+        <input id="so-bearing" type="number" inputmode="decimal" min="0" max="360" step="any" required>
+        <button type="button" class="pg-btn" id="so-mark">The landmark is in the cross</button></p>
+      <label for="so-lens">Lens: if the drawing slides over the picture when you turn</label>
+      <input id="so-lens" type="range" min="45" max="85" step="1" value="68">
+    </details>
+  </footer>
+</dialog>
