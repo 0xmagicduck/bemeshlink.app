@@ -1,11 +1,11 @@
 """Stop the Modal apps of former releases.
 
-doks.yml deploys one Modal app per commit (``brumesh-learned-<sha>``, ``brumesh-scan-<sha>``) so the
+doks.yml deploys one Modal app per commit (``brumesh-learned-<sha>``) so the
 pods of a release, and a Helm rollback, call the functions of their own version. Run after the
 deploy is verified, this keeps the current app and the most recent previous ones of each family
 and stops the rest:
 
-    python deploy/doks/modal_prune.py --keep 3 brumesh-learned-<sha> brumesh-scan-<sha>
+    python deploy/doks/modal_prune.py --keep 3 brumesh-learned-<sha>
 """
 from __future__ import annotations
 

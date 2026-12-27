@@ -82,9 +82,6 @@ spec:
             - {name: MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS, value: {{ .Values.regionalHealthMaxAgeSeconds | quote }}}
           envFrom:
             - secretRef: {name: brumesh-api}
-            {{- if .Values.streetScan }}
-            - secretRef: {name: brumesh-scan}
-            {{- end }}
           readinessProbe:
             exec: {command: [python, /app/deploy/doks/runtime.py, ready]}
             periodSeconds: 10
@@ -136,24 +133,6 @@ spec:
             limits: {memory: 512Mi}
           volumeMounts:
             {{- include "brumesh.appMounts" . | nindent 12 }}
-        {{- if .Values.streetScan }}
-        - name: scan-worker
-          image: {{ required "Set scanImage when streetScan is enabled" .Values.scanImage }}
-          args: [scan]
-          securityContext:
-            {{- include "brumesh.security" . | nindent 12 }}
-          env:
-            - {name: BRUMESH_SCAN_APP, value: {{ .Values.modal.scanApp | quote }}}
-            - {name: OMP_NUM_THREADS, value: '2'}
-          envFrom:
-            - secretRef: {name: brumesh-scan}
-            - secretRef: {name: brumesh-modal}
-          resources:
-            requests: {cpu: 300m, memory: 1Gi}
-            limits: {cpu: '2', memory: 3Gi}
-          volumeMounts:
-            {{- include "brumesh.appMounts" . | nindent 12 }}
-        {{- end }}
       volumes:
         {{- include "brumesh.appVolumes" . | nindent 8 }}
         - name: vapid

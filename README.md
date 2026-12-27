@@ -95,7 +95,7 @@ scripts/          run.sh (cron), live.sh (flux continu), build_population.py, co
 deploy/           vps/ (production actuelle : VPS, PostgreSQL PlanetScale, R2), home/ (lanceur et configuration de la production),
                   compute/ (workers), bbs/ (conteneur du BBS) ; digitalocean/ et doks/ sont les anciens déploiements, que la production n'utilise plus depuis la 2.56.1
 docs/             architecture.md (carte du code), audit-brumeshhealth.md, etude-modele-radio.md, modele-production.md,
-                  observateurs-prives.md, scan-de-rue.md
+                  observateurs-prives.md
 ```
 
 ### 1. Décodage et contrôle d'intégrité
@@ -479,7 +479,7 @@ Mesures sur le serveur maison (i7 12 fils, RTX 2070 SUPER), instance nationale `
 Le calcul lourd peut sortir du serveur maison (`meshinsight/compute/`, voir [deploy/compute/README.md](deploy/compute/README.md) et [COMMUNITY.md](deploy/compute/COMMUNITY.md)) :
 
 - **Tuiles de couverture bénévoles.** La carte nationale est découpée en tuiles (`coverage-tile-v1`) que des workers bénévoles calculent dans un conteneur isolé. Chaque tuile reçue est revérifiée par recalcul d’un échantillon secret et par une copie d’un second worker ; une tuile fausse part en quarantaine et compte une faute. Un point est gagné par centaine de cellules validées, comme sur Folding@home. L’installation tient en une commande (`curl -fsSL https://bemeshlink.app/worker-install | sh`) : le worker s’inscrit seul, sans secret du propriétaire, sur Linux, macOS ou WSL. Le dispatch (2.51) choisit la tâche la plus prioritaire que la machine peut tenir (mémoire, mémoire GPU, cœurs déclarés) avant l’échéance de la tuile.
-- **Workers de confiance.** Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : entraînement de la couche apprise (`learned-fit-v1`), sites du planificateur (`plan-sites-v1`) et reconstruction des scans de rue (`street-recon-v1`). La chaîne de repli se règle par fournisseur, par exemple `"worker,modal"` ou `"remote": "worker,modal"` : worker de confiance d’abord, puis Modal, puis la machine du site. Le site vérifie l’empreinte SHA-256 du résultat, refuse tout écart et supprime l’entrée et le résultat dès lecture. Ces tâches ne vont jamais aux bénévoles ; repasser un worker en bénévole renvoie ses tâches privées en file.
+- **Workers de confiance.** Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : entraînement de la couche apprise (`learned-fit-v1`) et sites du planificateur (`plan-sites-v1`). La chaîne de repli se règle par fournisseur, par exemple `"worker,modal"` ou `"remote": "worker,modal"` : worker de confiance d’abord, puis Modal, puis la machine du site. Le site vérifie l’empreinte SHA-256 du résultat, refuse tout écart et supprime l’entrée et le résultat dès lecture. Ces tâches ne vont jamais aux bénévoles ; repasser un worker en bénévole renvoie ses tâches privées en file.
 - **Classements, avec retrait.** Chaque worker et chaque radio de wardriving figurent par défaut au classement de leur domaine (calcul ou wardriving), sous un alias aléatoire ou un pseudo choisi. Le détenteur d’un jeton de worker ou d’une clé individuelle en sort lui-même ; pour une radio qui envoie avec la clé publique partagée, le propriétaire lance `python3 -m meshinsight.compute ranking-hide wardriver-… --wardrive-db …` (`--show` pour annuler).
 - **Salle de contrôle.** La page privée `/admin` (2.50) dit en une ligne si tout fonctionne ou liste les points à vérifier (service en retard, worker silencieux, tâches en échec ou en quarantaine), montre chaque worker en unité de rack avec ses slots, et pilote les files CPU/GPU et les inscriptions par interrupteurs.
 
@@ -684,10 +684,9 @@ par défaut. Les champs historiques restent compatibles ; `meta.field_sources` p
 
 ## Pilotes désactivés par défaut
 
-Deux pilotes expérimentaux restent éteints tant qu’on ne les allume pas :
+Un pilote expérimental reste éteint tant qu’on ne l’allume pas :
 
 - **Observateurs privés** (`privobs.py`, [docs/observateurs-prives.md](docs/observateurs-prives.md)) : un broker MQTT privé alimente une base séparée (`private-ingest`), puis `private-compare` mesure ce que ces observateurs changent face à ON8AR seul, sur des blocs mis de côté.
-- **Scan de rue** (`scan.py`, `scanwork.py`, [docs/scan-de-rue.md](docs/scan-de-rue.md)) : des photos de rue envoyées depuis un téléphone confrontent le modèle de couverture au terrain, dans leur propre base `scan.db`. Tant que `"street_scan": {"enabled": false}` (défaut), le serveur ne sert ni la page ni les routes du scan, et aucun résultat n’entre dans le modèle public. La reconstruction 3D (`recon.py`) peut partir chez un worker GPU de confiance ou sur Modal (chaîne `worker,modal`).
 
 ## Assistant
 

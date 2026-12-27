@@ -32,17 +32,9 @@ def env(archive, name, prefixes):
 
 def values(archive, vapid_key=None):
     config = json.loads(read(archive, 'etc/brumesh/config.json'))
-    if config.get('street_scan', {}).get('enabled'):
-        config['street_scan'].update(
-            reconstruct_cmd=['/usr/local/bin/python', '-I', '/app/meshinsight/recon.py',
-                             '--models', '/srv/brumesh/models/egoblur', '--blur-python', '/usr/local/bin/python',
-                             '--blur-device', 'cpu', '--remote', 'modal', '--require-remote', '--blur-timeout', '3600'],
-            reconstruct_timeout_s=7200,
-        )
     yield 'brumesh-config', {'config.json': json.dumps(config).encode()}
     groups = {
         'brumesh-api': [('push', ('MESHINSIGHT_VAPID_',)), ('wardrive', ('MESHINSIGHT_WARDRIVE_',))],
-        'brumesh-scan': [('scan', ('MESHINSIGHT_SCAN_',))],
         'brumesh-private': [('private', ('MESHINSIGHT_PRIVATE_',))],
         'brumesh-spaces': [('spaces', ('SPACES_', 'AWS_'))],
         'brumesh-modal': [('modal', ('MODAL_',))],

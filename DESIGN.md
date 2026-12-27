@@ -58,7 +58,6 @@ Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent p
 | Rejoindre, aide, méthode | « MeshCore, c’est quoi ? » en deux phrases et un film de douze secondes, puis étapes et préréglages pour configurer une radio. Glossaire et méthode en colonnes de lecture confortables, avec accès aux termes depuis les mesures. |
 | Répertoire belge | Carte administrative et liste régionale synchronisées. Le tableau national est l’action principale. Français, néerlandais et anglais sont disponibles. |
 | API et MCP | Référence des routes avec paramètres dépliables. Connexion MCP accessible à côté de la référence sur grand écran et par lien direct sur téléphone. |
-| Scan de rue | Consentement avec des détails dépliables, puis prise de vue, compteur de session et suivi d’envoi. Le visualiseur privé associe la liste des parcours à la carte et ouvre les mesures de la capture. |
 
 À partir de 1 024 px, les vues du tableau de bord se trouvent dans la colonne latérale. En dessous, une barre au pied de l’écran donne Accueil, Incidents, Carte, Répéteurs et « Plus » dans les deux modes ; « Plus » ouvre une feuille avec toutes les autres vues rangées par famille, le mode, le thème, la langue, les alertes et les liens. Aucune vue ne se cache au bout d’une bande qui défile. Le bandeau du téléphone ne garde que la marque, l’âge des données, la recherche et Merle. Sur l’accueil et Incidents, le début du panneau vient d’abord, puis la carte, la semaine et la suite du panneau. Les tableaux larges défilent dans leur propre cadre : la colonne du nom reste en place et le bord où il reste des colonnes s’estompe.
 
@@ -121,7 +120,7 @@ Une personne se reconnaît d'un coup d'œil : plaque à filet d'encre, silhouett
 
 ## Les pages à côté du tableau de bord
 
-API, vie privée, installateur du T-Deck, soleil d’un nœud solaire, idées et bugs, partage d’image, « Mon nœud », répéteur, état du réseau, calculateurs, classements, scan de rue et page introuvable sont une seule famille, écrite en Python et sans React. `/admin` a sa propre feuille (`web/compute-admin.css`) mais prend les mêmes jetons, la même police et une forme par niveau ; une demande de sécurité y passe en tête, et un téléphone montre la liste ou la demande, jamais les deux. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.
+API, vie privée, installateur du T-Deck, soleil d’un nœud solaire, idées et bugs, partage d’image, « Mon nœud », répéteur, état du réseau, calculateurs, classements et page introuvable sont une seule famille, écrite en Python et sans React. `/admin` a sa propre feuille (`web/compute-admin.css`) mais prend les mêmes jetons, la même police et une forme par niveau ; une demande de sécurité y passe en tête, et un téléphone montre la liste ou la demande, jamais les deux. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.
 
 | Élément | Classe | Règle |
 | --- | --- | --- |
@@ -190,7 +189,7 @@ Tout se refait avec les scripts de `scripts/blender/` (Blender 5.2 LTS) : `journ
 
 ## Vérification visuelle
 
-Les maquettes générées servent de référence pour la composition et la hiérarchie. Les captures Chromium utilisent le rapport public de Bruxelles. La session du scan et le visualiseur utilisent des données de test.
+Les maquettes générées servent de référence pour la composition et la hiérarchie. Les captures Chromium utilisent le rapport public de Bruxelles.
 
 | Élément comparé | Décision validée dans le navigateur |
 | --- | --- |
@@ -198,7 +197,7 @@ Les maquettes générées servent de référence pour la composition et la hiér
 | Indicateurs et libellés | Trois mesures réelles dans la bande. La fraîcheur, le périmètre et les actions correspondent à la vue active. |
 | Carte et légende | Fond vectoriel MapLibre avec couche de couverture calculée, états par forme et légende séparée. Le cadrage régional s’adapte à la fenêtre et les touches Entrée et Espace ouvrent le relais sélectionné. |
 | Diagnostic | La série de trafic et le détail relais reprennent les couleurs, la grille et les chiffres alignés. Les graphiques exposent aussi leur tableau de valeurs. |
-| Référence API et pages de scan | Les routes et le panneau MCP suivent les mêmes surfaces. Les consignes se déplient sur le téléphone. Le formulaire du visualiseur met l’action d’accès au premier plan. |
+| Référence API | Les routes et le panneau MCP suivent les mêmes surfaces. |
 | Répertoire belge | Les libellés et les couleurs permettent de relier Bruxelles, la Flandre et la Wallonie à leurs entrées dans le répertoire. |
 
 Le contrôle couvre 1 440 px sur ordinateur et 390 × 844 px en émulation mobile (captures `docs/screenshots/react-*`). Il vérifie les vues Simple et Expert, les thèmes sombre et clair, les langues, l’absence de débordement horizontal et l’ouverture des fiches, de la recherche et des couches.

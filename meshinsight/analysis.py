@@ -1957,7 +1957,7 @@ class Analyzer:
         """(wardrive.device_links with each link's assumed device effect ``off``, {pk: location}
         of the repeaters they name): the discoveries uploaded in the region over the wardrive
         window, as the learned layer reads them."""
-        wcfg = self._wardrive_cfg()
+        wcfg = self.cfg.get("wardrive", {})
         o = {**WD.DEFAULTS, **wcfg}
         if not (samples := self._wardrive_samples(o.get("street_days") or o["days"])):
             return [], {}
@@ -2132,12 +2132,6 @@ class Analyzer:
                 daily[int(r[0] // 86400)] = r
         return {"columns": self.HISTORY_COLUMNS, "rows": [daily[k] for k in sorted(daily)] + recent}
 
-    def _wardrive_cfg(self):
-        """The wardrive settings; the street scan pilot turns on the candidate segments."""
-        out = dict(self.cfg.get("wardrive", {}))
-        out.setdefault("candidates", bool((self.cfg.get("street_scan") or {}).get("enabled")))
-        return out
-
     def _wardrive_check(self, topo):
         path = self.cfg.get("wardrive_db")
         model = self.radio["model"]
@@ -2171,7 +2165,7 @@ class Analyzer:
         out = WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned, reach_folds=reach_folds,
                           nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
                           base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
-                          radius_km=self.region_radius, band=band, now=self.now, cfg=self._wardrive_cfg(),
+                          radius_km=self.region_radius, band=band, now=self.now, cfg=self.cfg.get("wardrive", {}),
                           exclude=exclude,
                           trained=((self.learned or {}).get("pings_until") or self.learned.get("trained")) if learned is not None else None,
                           prospective=self.store.get_state("wardrive_prospective"),

@@ -19,7 +19,6 @@ from meshinsight.config import load_config
 ROOT = Path('/srv/brumesh')
 CONFIG = '/etc/brumesh/config.json'
 DATA = ROOT / 'data'
-SCAN = ROOT / 'scan/scan.db'
 MESH = [sys.executable, '-m', 'meshinsight', '--config', CONFIG]
 DEPLOY = Path('deploy/digitalocean')
 PORTS = {'be-bru': 8081, 'be': 8090}
@@ -33,8 +32,7 @@ def site(code):
 def initialize():
     umask = os.umask(0o027)
     try:
-        for path, mode in [(DATA, 0o700), (SCAN.parent, 0o700), (ROOT / 'mqtt', 0o700),
-                           (ROOT / 'tls', 0o2770), (ROOT / 'models', 0o700)]:
+        for path, mode in [(DATA, 0o700), (ROOT / 'mqtt', 0o700), (ROOT / 'tls', 0o2770)]:
             path.mkdir(mode=mode, exist_ok=True)
             path.chmod(mode)
         for code in PORTS:
@@ -162,9 +160,6 @@ def caddy(tunnel=False):
         }}
     }}
 """
-        if compute_routes:
-            shared = shared.replace("@not_scan not path ", "@not_scan not path /admin /admin/* /worker-install "
-                                    "/workers /classement-calcul /classement-wardriving /community.css /community.js ")
         blocks = [global_options, shared, f'''http://{DOMAIN}:8780 {{
 {compute_routes}
     @seo path /robots.txt /sitemap.xml
@@ -210,10 +205,6 @@ http://{DEFAULT_HOST}:8780 {{
         path /api/v1/wardrive /api/v1/wardrive/ /wardrive-api.php/*
     }}
     handle @wards {{
-        reverse_proxy 127.0.0.1:{brussels}
-    }}
-    @scanAdmin path /scan-viewer.html /api/v1/scan/admin/*
-    handle @scanAdmin {{
         reverse_proxy 127.0.0.1:{brussels}
     }}
     handle /en {{
@@ -280,22 +271,19 @@ def write_caddy(blocks):
     (GENERATED / 'retire-sw.js').write_bytes(Path('deploy/doks/pages/sw.js').read_bytes())
 
 
-def api_args(code, port, scan_enabled):
+def api_args(code, port):
     args = [*MESH, 'serve', '--port', str(port), '--report', str(site(code) / 'report.json'),
-            '--live-db', str(DATA / 'mesh.db'), '--region-code', code]
+            '--live-db', str(DATA / 'mesh.db')]
     if code != 'be-bru':     # Brussels keeps its state in the packet store itself
         args += ['--state-db', str(site(code).parent / 'data/state.db')]
     if code == 'be-bru':
-        args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--scan-admin',
-                 '--public-origin', origin('be-bru')]
+        args += ['--wardrive-db', str(DATA / 'wardrive.db'), '--public-origin', origin('be-bru')]
     else:
         args += ['--public-origin', origin(code), '--mcp-origin', origin(code), '--brand', REGIONS[code]['brand']]
         if os.environ.get('MESHINSIGHT_VAPID_PUBLIC'):
             args += ['--push-db', str(DATA / 'push.db'),
                      '--push-origin', origin(code), '--push-origin', origin('be-bru'),
                      '--push-origin', f"https://{REGIONS['be']['host']}.{DOMAIN}"]
-    if scan_enabled:
-        args += ['--scan-db', str(SCAN)]
     return args
 
 
@@ -306,11 +294,10 @@ def apis():
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    scan_enabled = load_config(CONFIG)['street_scan']['enabled']
     children = []
     try:
         for code, port in PORTS.items():
-            children.append((code, subprocess.Popen(api_args(code, port, scan_enabled))))
+            children.append((code, subprocess.Popen(api_args(code, port))))
         while True:
             for code, child in children:
                 if (status := child.poll()) is not None:
@@ -345,7 +332,7 @@ def archive():
 
 
 def main():
-    modes = ('init', 'api', 'ready', 'collect', 'live', 'national', 'archive', 'check', 'scan', 'scan-cleanup', 'ingest')
+    modes = ('init', 'api', 'ready', 'collect', 'live', 'national', 'archive', 'check', 'ingest')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=modes)
     mode = parser.parse_args().mode
@@ -366,8 +353,6 @@ def main():
             'live': ([*MESH, '--db', str(DATA / 'mesh.db'), 'live'], 5),
             'national': ([sys.executable, str(DEPLOY / 'regions.py'), 'render', 'be'], 5),
             'check': ([sys.executable, str(DEPLOY / 'check.py')], 0),
-            'scan': ([*MESH, 'scan-worker', '--scan-db', str(SCAN), '--wardrive-db', str(DATA / 'wardrive.db')], 10),
-            'scan-cleanup': ([*MESH, 'scan-cleanup', '--scan-db', str(SCAN)], 10),
             'ingest': ([*MESH, 'private-ingest', '--private-db', str(DATA / 'private.db')], 0),
         }[mode]
         replace(args, priority)

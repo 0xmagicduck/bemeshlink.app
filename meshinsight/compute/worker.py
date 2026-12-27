@@ -85,7 +85,7 @@ def engine_for(resource):
 
 def gpu_profile() -> dict:
     """The card the coordinator matches jobs against (name, memory, CUDA capability), {} without one:
-    through CuPy, else torch (the worker-recon image)."""
+    through CuPy, else torch (an image without CuPy)."""
     try:
         import cupy
         props = cupy.cuda.runtime.getDeviceProperties(0)
@@ -105,17 +105,7 @@ def gpu_profile() -> dict:
 
 # Trusted-only jobs: the same remote functions Modal runs, on this machine's code version.
 # (module, function), called with the job's bytes; the worker's result is what they return.
-OFFLOAD = {"learned-fit-v1": ("remote", "run_job"), "plan-sites-v1": ("remote", "run_plan_job"),
-           "street-recon-v1": ("recon", "run_job")}
-
-
-def recon_ready() -> bool:
-    """Whether this image can reconstruct street scans (gsplat and pycolmap: the worker-recon image)."""
-    from importlib.util import find_spec
-    try:
-        return find_spec("gsplat") is not None and find_spec("pycolmap") is not None
-    except (ImportError, ValueError):
-        return False
+OFFLOAD = {"learned-fit-v1": ("remote", "run_job"), "plan-sites-v1": ("remote", "run_plan_job")}
 
 
 GPU_SLOTS = 4                  # leases in flight per GPU: one computes while the others talk to the coordinator
@@ -208,8 +198,6 @@ class Worker:
                 self.caps["kernels"]["learned-fit-v1"] = private_kernel("learned-fit-v1")
             if resource == "gpu":
                 self.caps["kernels"]["plan-sites-v1"] = private_kernel("plan-sites-v1")
-                if recon_ready():
-                    self.caps["kernels"]["street-recon-v1"] = private_kernel("street-recon-v1")
         if resource == "gpu":
             self.caps.update(gpu_profile())
         self.cache = BlobCache(cache if cache is not None else os.environ.get("BEMESH_WORKER_CACHE", "/cache"))
@@ -264,8 +252,7 @@ class Worker:
         if sha256(raw).hexdigest() != job["input_hash"]:
             raise ValueError("Objet incomplet ou modifié")
         module, function = OFFLOAD[job["category"]]
-        run = getattr(import_module(f"meshinsight.{module}"), function)
-        out = run(raw, where="worker") if module == "recon" else run(raw)
+        out = getattr(import_module(f"meshinsight.{module}"), function)(raw)
         if not 0 < len(out) <= MAX_PRIVATE:
             raise ValueError("Résultat hors limites")
         self.upload(job["result_url"], out)

@@ -90,13 +90,13 @@ KEEP_CHECKS = 200
 CAPACITY = {"cpu": 8192, "gpu": 2048}
 MAX_SLOTS = 32
 SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to compute before it has tiles
-# Claim order: the map in progress first (planner 20, training 10, street scan 5 to come); the
-# claim reads CLAIM_BATCH queued jobs in that order and gives the first the worker can hold.
+# Claim order: the map in progress first (planner 20, training 10); the claim reads
+# CLAIM_BATCH queued jobs in that order and gives the first the worker can hold.
 TILE_PRIORITY = 30
 CLAIM_BATCH = 20
 NEEDS = ("memory_mb", "gpu_memory_mb", "cores")
 # Trusted-only jobs (training, planner): their input and result stay in the private compute Space.
-MAX_PRIVATE = 512 << 20      # a street scan: 90 pictures of up to 4 MB in, ~100 MB of splats out
+MAX_PRIVATE = 512 << 20      # bytes of one job's input, or of its result
 PRIVATE_PREFIX = "compute/v1/private/"
 
 
@@ -105,7 +105,7 @@ def private_result_key(job, lease):
     return f"{PRIVATE_PREFIX}{job}.{tasks.digest(lease.encode())[:16]}.result"
 
 
-PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1", "street-recon-v1")
+PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1")
 
 
 def private_kernel(category):
@@ -952,7 +952,7 @@ class Store:
                     conn.execute("UPDATE jobs SET expires=? WHERE status='running' AND worker=?", (now, target))
                     self.expire(conn, now)
             elif action in ("trust", "distrust"):
-                # Trusted workers receive private jobs (training, planner, street scans): the owner's call.
+                # Trusted workers receive private jobs (training, planner): the owner's call.
                 row = conn.execute("SELECT status FROM workers WHERE id=?", (target,)).fetchone()
                 if row is None or row["status"] == "revoked":
                     raise QueueError(404, "Worker indisponible")

@@ -30,7 +30,6 @@ Sont concernés en particulier :
 - les images partagées (`meshinsight/images.py`, `meshinsight/imageclean.py`, `/partage`, `/i/`, `/api/v1/images`) : envois anonymes, métadonnée qui survivrait au nettoyage, image encore visible après son heure, jeton de suppression ;
 - la page « Canaux » (`meshinsight/channels.py`, `frontend/src/pages/channels.js`, `/api/v1/channels`) : tout ce qui ferait sortir une clé de l'appareil, ou exécuter le texte d'un message ;
 - le calcul communautaire (`meshinsight/compute/`) : coordinateur, API des workers, administration `/admin` ;
-- le pilote « Scan de rue » (`meshinsight/scan.py`) : URL présignées d'envoi des photos ;
 - les fichiers de déploiement : `deploy/home/` (`start.sh`, stockage PostgreSQL et Garage) et ce qu'il reprend des anciens dossiers (configuration Caddy `deploy/digitalocean/mesh.caddy`, `deploy/doks/runtime.py`, `Dockerfile`).
 
 Ne sont pas concernés :

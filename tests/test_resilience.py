@@ -329,7 +329,7 @@ class TestOriginSupervisor(unittest.TestCase):
         service = run.Service("live", ("sleep", "60"))
         service.start(0)
         job = subprocess.Popen(["sleep", "60"], start_new_session=True)
-        run.shut_down([service, run.Service("scan", ("x",))], {"national": (job, 0)})
+        run.shut_down([service, run.Service("ingest", ("x",))], {"national": (job, 0)})
         self.assertEqual((service.child.returncode, job.returncode), (-signal.SIGTERM, -signal.SIGTERM))
 
     def test_every_job_has_a_period_a_first_run_and_a_limit(self):

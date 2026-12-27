@@ -44,8 +44,6 @@ DEFAULT_CONFIG = {
     ],
     "node_link_template": "https://analyzer.on8ar.eu/#/nodes/{pubkey}",
     "weights": {"liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10},
-    # street scan pilot (scan.py, scanwork.py): off; see scan.DEFAULTS for every key
-    "street_scan": {"enabled": False},
     # tropospheric propagation forecast (tropo.py): off; asks Open-Meteo about every six hours when on
     "tropo": {"enabled": False},
     # weather and aircraft of the moment on the 3D map (sky.py): off; serve asks Open-Meteo and adsb.lol while somebody looks

@@ -16,7 +16,7 @@ import tarfile
 import tempfile
 
 
-GROUPS = ('data', 'regions', 'scan', 'site', 'mqtt')
+GROUPS = ('data', 'regions', 'site', 'mqtt')
 IGNORED = {'cache', 'cupy-cache', 'home', 'gpu.lock', '__pycache__'}
 
 

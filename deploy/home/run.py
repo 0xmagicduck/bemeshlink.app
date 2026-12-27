@@ -21,10 +21,10 @@ RUN = (sys.executable, 'deploy/doks/runtime.py')
 RETRY_S = (5, 300)            # first and longest pause before a collector that stopped is started again
 STEADY_S = 600                # a collector that ran this long starts over from the first pause
 STOP_S = 40                   # everything must be down before `docker stop -t 60` kills the container
-PERIODS = {'national': 1800, 'scan-cleanup': 1800, 'compute': 900, 'map': 86400}
-FIRST = {'national': 60, 'scan-cleanup': 300, 'compute': 180, 'map': 600}
+PERIODS = {'national': 1800, 'compute': 900, 'map': 86400}
+FIRST = {'national': 60, 'compute': 180, 'map': 600}
 # A stuck run holds its place in the cycle for good, so every job has a time limit.
-LIMITS = {'national': 2700, 'scan-cleanup': 1800, 'compute': 900, 'map': 900}
+LIMITS = {'national': 2700, 'compute': 900, 'map': 900}
 
 
 class Service:
@@ -120,7 +120,6 @@ def loop():
     runtime.refresh_dashboard()
     rehearsal = os.environ.get('BRUMESH_REHEARSAL') == '1'
     cfg = load_config(runtime.CONFIG)
-    scan = cfg['street_scan']['enabled']
     mqtt_db = None
     # With our broker enabled as a source, the live process stores its receptions: a journal beside it
     # would show each of them twice in the live feed.
@@ -132,10 +131,10 @@ def loop():
         # the same reception, with its own observation ID and receive timestamp.
         mqtt_db = Path('/tmp/bemeshlink-mqtt.db')
         Store(mqtt_db).close()
-    api = runtime.api_args('be', runtime.PORTS['be'], scan)
+    api = runtime.api_args('be', runtime.PORTS['be'])
     if mqtt_db is not None:
         api += ['--live-mqtt-db', str(mqtt_db)]
-    api += ['--wardrive-db', str(runtime.DATA / 'wardrive.db'), '--scan-admin']
+    api += ['--wardrive-db', str(runtime.DATA / 'wardrive.db')]
     if os.environ.get('BEMESH_FEEDBACK') == '1':
         # Ideas and bugs board (/idees, /ideas): its tables live in the PostgreSQL schema "feedback".
         api += ['--feedback-db', str(runtime.DATA / 'feedback.db')]
@@ -171,13 +170,9 @@ def loop():
             if mqtt_db is not None:
                 launch('mqtt journal', (*runtime.MESH, '--db', str(mqtt_db), 'mqtt', '--retention-days', '1',
                                         '--blocklist-db', str(runtime.DATA / 'mesh.db')))
-            if scan:
-                launch('scan', (*RUN, 'scan'))
         # Collection is continuous (the live process above); a periodic collect job would
         # share its cursor and contend on the same rows, so only national runs on a cycle.
         names = ['national']
-        if scan:
-            names.append('scan-cleanup')
         if os.environ.get('BEMESH_COMPUTE_ENABLED') == '1':
             # The national run itself shares its coverage map with the community workers
             # (BEMESH_COMPUTE_COVERAGE=1, compute/grid.py); this only keeps the queue tidy.

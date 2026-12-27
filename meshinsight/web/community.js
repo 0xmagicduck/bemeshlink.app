@@ -10,7 +10,7 @@ const states = {
   submitted: "À vérifier", local: "Calculées par le site",
 };
 const categories = {"coverage-histogram-v1": "Contrôle de la couverture", "coverage-tile-v1": "Carte de couverture nationale",
-  "learned-fit-v1": "Entraînement du modèle radio", "plan-sites-v1": "Recherche d’emplacements", "street-recon-v1": "Reconstruction des scans de rue"};
+  "learned-fit-v1": "Entraînement du modèle radio", "plan-sites-v1": "Recherche d’emplacements"};
 const order = ["validated", "local", "submitted", "running", "queued", "quarantined", "failed"];
 const rules = {
   compute: "Chaque machine figure au classement, sous son alias aléatoire ou le pseudo choisi. Les points suivent le travail, comme sur Folding@home : une tuile de la carte de couverture validée rapporte un point par centaine de cellules calculées, une tuile de contrôle un point. Une tuile n’est validée qu’après le recalcul secret d’une partie de ses cellules par le site ; une reprise ou un envoi répété ne rapporte rien de plus.",

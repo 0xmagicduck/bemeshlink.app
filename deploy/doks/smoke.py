@@ -48,18 +48,15 @@ def check_region(code, region, ip, home=False, previous=False):
                 check(host, path, ip, expected=307, location=national + path)
             check(host, '/sw.js', ip, contents=b'self.registration.unregister()')
             return None
-        for path in ('/healthz', '/api/v1/meta', '/api/v1/push', '/api/v1/scan'):
+        for path in ('/healthz', '/api/v1/meta', '/api/v1/push'):
             check(host, path, ip)
         check(host, '/', ip, contents=title)
-        check(host, '/scan.html', ip, contents=b'id="scan-app"')
         origin = 'https://' + (host if '.' in host else f'{host}.bemeshlink.app')
         check(host, '/api/v1/wardrive', ip, expected=401, post_origin=origin, contents=b'X-API-Key')
         check(host, '/api/v1/push/subscriptions', ip, expected=400, post_origin=origin,
               contents=b'Invalid push subscription')
         check(host, '/api/v1/push/subscriptions', ip, expected=403, post_origin='https://example.invalid',
               contents=b'Invalid request origin')
-        if code == 'be-bru' or home:
-            check(host, '/api/v1/scan/admin/scans', ip, expected=401)
         if code == 'be':
             check(host, '/nl', ip, contents=b'<html lang="nl"')
             check(host, '/en', ip, contents=title)

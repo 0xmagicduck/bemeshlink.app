@@ -10,12 +10,12 @@ import sqlite3
 import psycopg
 from psycopg import sql
 
-from meshinsight import alerts, database, privobs, scan, store, wardrive
+from meshinsight import alerts, database, privobs, store, wardrive
 
 
 SCHEMAS = {
     'mesh': store.SCHEMA, 'wardrive': wardrive.SCHEMA, 'push': alerts.SCHEMA,
-    'private_obs': privobs.SCHEMA, 'scan': scan.SCHEMA,
+    'private_obs': privobs.SCHEMA,
 }
 
 
@@ -76,7 +76,7 @@ def main():
     root = args.snapshot_root.resolve(strict=True)
     os.environ['MESHINSIGHT_POSTGRES_ROOT'] = str(root)
     dsn = os.environ['MESHINSIGHT_POSTGRES_DSN']
-    required = ('data/mesh.db', 'data/wardrive.db', 'data/push.db', 'data/private.db', 'scan/scan.db',
+    required = ('data/mesh.db', 'data/wardrive.db', 'data/push.db', 'data/private.db',
                 'regions/be/data/state.db')
     for name in required:
         if not (root / name).is_file():

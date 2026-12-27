@@ -1,6 +1,6 @@
 #!/bin/sh
 # Nightly BeMeshLink backup to the R2 bucket bemeshlink-backup: a verified dump of the PlanetScale database, and a
-# mirror of the three other buckets. R2 rules on that bucket: postgres/ locked 14 days and deleted after 60,
+# mirror of the reports and compute buckets. R2 rules on that bucket: postgres/ locked 14 days and deleted after 60,
 # deleted/ (what the mirror replaced or removed) deleted after 14. Runs as ops, which can use Docker.
 set -eu
 config=${BRUMESH_HOME_CONFIG:-"$HOME/.local/share/brumesh-home"}
@@ -26,7 +26,7 @@ rc() { docker run --rm --network host --user "$(id -u):$(id -g)" --env-file "$co
     rclone/rclone:1 "$@"; }
 rc copyto /backup/brumesh.dump "R2:bemeshlink-backup/postgres/brumesh-$day.dump" -q
 rc copyto /backup/blocked-nodes.txt "R2:bemeshlink-backup/postgres/blocked-nodes-$day.txt" -q
-for bucket in history compute scan; do
+for bucket in history compute; do
     rc sync "R2:bemeshlink-$bucket" "R2:bemeshlink-backup/mirror/$bucket" --checksum --transfers 16 -q \
         --backup-dir "R2:bemeshlink-backup/deleted/$day/$bucket"
 done
