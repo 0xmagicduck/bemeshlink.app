@@ -4,6 +4,16 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.84.0 — Le voyage d’un message, et de vrais répéteurs sur la carte
+
+Aucun chiffre publié ne change.
+
+- Rejoindre : un film de douze secondes, « Le voyage d’un message », montre comment un message va d’une petite radio à un toit, à une colline, puis à son destinataire. En boucle, muet jusqu’à ce qu’on demande le son (forêt, cloche, relais, et une note par trait de lumière, placés autour de la tête au casque), avec un bouton pause ; les quatre étapes sont écrites dessous. Il ne se charge qu’à l’approche de l’écran, et pas du tout avec la réduction des animations, où une image fixe le remplace.
+- Carte en 3D : de près, chaque colonne devient un répéteur solaire. Le mât suit toujours les relais des 24 dernières heures, une bague porte la couleur de l’état et le symbole reste au sommet. De loin rien ne change, et les colonnes restent si le modèle ne se charge pas.
+- Carte en 3D : le sol était décalé d’une demi-cellule (environ 100 m), ce qui enterrait ou soulevait le pied des répéteurs vus de près.
+- Le moteur 3D de la carte n’est plus dans l’application : il se charge quand la carte se soulève. S’il ne vient pas, le choix revient sur « Plan ».
+- Serveur : les fichiers de `vendor/` se lisent par morceaux (`Range`), ce que Safari exige pour une vidéo, et la politique de sécurité admet les vidéos du site lui-même.
+
 ## 2.83.0 — Lire les canaux MeshCore
 
 Une page permet de lire les canaux publics et de suivre ses canaux privés. Elle ne fait que lire. Aucun chiffre publié ne change.

@@ -3,6 +3,7 @@
 import { vi } from "vitest";
 import { basemapStyle, coverageCanvas, coverageClasses, createAtlas, layerOn } from "./atlas";
 import { setLanguage } from "../i18n";
+import { STATUSES } from "../status";
 import { simpleReport } from "@/test/fixtures";
 
 const make = (opts: { onError?: () => void; onAt?: (codes: unknown) => void; report?: ReturnType<typeof simpleReport> } = {}) =>
@@ -13,7 +14,7 @@ let fail = false, hold = false, queued: (() => void)[] | null = null, last: Reco
 // every method a no-op spy, except the style load the engine waits for
 function FakeMap(this: unknown, options: Record<string, unknown>) {
   if (fail) throw new Error("Failed to initialize WebGL");
-  const target: Record<string, unknown> = { options, touchZoomRotate: { disableRotation() {} }, keyboard: { disableRotation() {} }, dragRotate: { disable() {} }, touchPitch: { disable() {} }, cameraForBounds: () => ({ center: [4.5, 50.5], zoom: 7 }) };
+  const target: Record<string, unknown> = { options, painter: { terrainFacilitator: {} }, touchZoomRotate: { disableRotation() {} }, keyboard: { disableRotation() {} }, dragRotate: { enable() {}, disable() {} }, touchPitch: { enable() {}, disable() {} }, cameraForBounds: () => ({ center: [4.5, 50.5], zoom: 7 }) };
   target.once = (ev: string, fn: () => void) => { if (ev !== "style.load") return; if (hold) target.loaded = fn; else if (queued) queued.push(fn); else queueMicrotask(fn); };
   target.getCanvas = () => document.createElement("canvas");
   last = new Proxy(target, { get: (t, k: string) => (k in t ? t[k] : (t[k] = vi.fn())) }) as typeof last;
@@ -107,6 +108,60 @@ test("a map library that did not load is fetched again by the next map", async (
   await expect(maplibre()).rejects.toThrow("did not load");
   expect(scripts).toHaveBeenCalledTimes(2);
   scripts.mockRestore();
+});
+
+test("the 3D engine is loaded when the map is raised; without it the map stays flat and the next attempt asks again", async () => {
+  const { createAtlas: fresh } = await vi.importActual<typeof import("./atlas")>("./atlas?depth");
+  document.documentElement.dataset.mapAssets = JSON.stringify({ depth: "vendor/depth-1.0.js" });
+  const said = vi.spyOn(console, "warn").mockImplementation(() => {});
+  let found = false;
+  const layer = { id: "depth", set: vi.fn(), pick: () => null };
+  const engine = { loadGround: vi.fn(async () => new Int16Array(1)), groundTile: vi.fn(), exaggeration: () => 2, heightAt: () => 0, columnHeight: () => 5, depthLayer: vi.fn((_: Record<string, unknown>) => layer) };
+  const scripts = vi.spyOn(document.head, "appendChild").mockImplementation((el) => {
+    const s = el as HTMLScriptElement;
+    queueMicrotask(() => { if (!found) { s.onerror?.(""); return; } vi.stubGlobal("DEPTH", engine); s.onload?.(new Event("load")); });
+    return el;
+  });
+  const steps: string[] = [];
+  Object.assign((window as unknown as { maplibregl: object }).maplibregl, { addProtocol: (name: string, load: unknown) => { expect(load).toBe(engine.groundTile); steps.push(`protocol ${name}`); } });
+  const atlas = fresh(document.createElement("div"), { report: simpleReport() } as never);
+  atlas.show({ view: "home", mode: "simple", params: {} });
+  await atlas.ready;
+  await flush();
+  expect(scripts).not.toHaveBeenCalled();                       // flat, nobody pays for it
+  const map = last as unknown as Record<string, ReturnType<typeof vi.fn>>;
+  map.addSource.mockImplementation((id: string) => { steps.push(`source ${id}`); });
+  (last as unknown as { getSource: unknown }).getSource = () => ({ setData() {} });
+
+  await atlas.setDepth(true);
+  expect(scripts).toHaveBeenCalledTimes(1);
+  expect((scripts.mock.lastCall![0] as HTMLScriptElement).getAttribute("src")).toBe("vendor/depth-1.0.js");
+  expect(said).toHaveBeenCalledTimes(1);
+  expect(steps).toEqual([]);
+  expect(map.addLayer).not.toHaveBeenCalledWith(layer);
+  expect(map.easeTo.mock.lastCall![0]).toMatchObject({ pitch: 0, bearing: 0 });
+  const { getZoom } = map, home = (last as unknown as { cameraForBounds(): { zoom: number } }).cameraForBounds().zoom;
+  Object.assign(map, { getZoom: () => home + 0.25 });                                // the camera had come closer for the raised map
+  await atlas.setDepth(true);
+  expect(map.easeTo.mock.lastCall![0]).toMatchObject({ zoom: home, pitch: 0, bearing: 0 });
+  map.getZoom = getZoom; scripts.mockClear(); said.mockClear();
+  atlas.fit();
+  expect(map.easeTo.mock.lastCall![0]).toMatchObject({ pitch: 0, bearing: 0 });      // flat for whoever moves on
+
+  found = true;
+  await atlas.setDepth(true);
+  expect(scripts).toHaveBeenCalledTimes(1);
+  expect(steps).toEqual(["protocol ground", "source ground", "source shade"]);       // MapLibre asks for tiles as soon as the source is there
+  expect(map.addLayer).toHaveBeenCalledWith(layer);
+  expect(Object.keys((engine.depthLayer.mock.lastCall![0].colours as { states: object }).states)).toEqual(STATUSES);
+  expect(layer.set).toHaveBeenCalled();
+  await atlas.setDepth(false);
+  await atlas.setDepth(true);
+  expect(scripts).toHaveBeenCalledTimes(1);
+  atlas.destroy();
+  delete document.documentElement.dataset.mapAssets;
+  scripts.mockRestore();
+  said.mockRestore();
 });
 
 test("replaying an hour redraws the repeaters as they were, and highlight rings an incident's over a veil", async () => {

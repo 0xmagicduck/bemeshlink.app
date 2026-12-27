@@ -76,7 +76,7 @@ export function AtlasLegend({ report, state, ripples, raised = false, codes = nu
         {(ripples || coverage || tested || links || fragile || raised) && (
           <ul className={cn("mt-2 border-t border-[var(--rule)] pt-2", state.view !== "map" && "max-[90rem]:hidden")}>
             {ripples && <li className={note}><i className="atlas-key-ripple" /><span>{tr("Ripples: relays in the last hour, faster when busier")}</span></li>}
-            {raised && !codes && <li className={note}><i className="atlas-key-column" /><span>{tr("Column: relays in the last 24 hours, taller when busier")}</span></li>}
+            {raised && !codes && <li className={note}><i className="atlas-key-column" /><span>{tr("Height: relays in the last 24 hours, taller when busier")}</span></li>}
             {coverage && (
               <>
                 <li>{tr("Handheld in the street, as calculated")}</li>

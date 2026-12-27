@@ -20,10 +20,13 @@ from .summary import declared, important_out, silent_from, verdict
 
 WEB = Path(__file__).with_name("web")
 DEFAULT_LEGAL = DEFAULT_CONFIG["legal"]   # the owner placeholders of the privacy page, listed once
-# Map libraries the dashboard loads on demand, served beside index.html (cli.py copies them):
+# What the dashboard loads on demand, served beside index.html (cli.py copies them) and kept for good by browsers and
+# the edge (mesh.caddy: @vendor): a file that changes takes the next number.
 # MapLibre's CSP build runs its worker from a file, as the production policy allows no blob: worker.
 MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/maplibre-gl-5.24.2-csp-worker.js",
-              "pmtiles": "vendor/pmtiles-4.5.0.js", "ground": "vendor/belgium-ground-1.bin"}
+              "pmtiles": "vendor/pmtiles-4.5.0.js", "ground": "vendor/belgium-ground-1.bin", "repeater": "vendor/repeater-1.bin",
+              "film": "vendor/message-journey-1.mp4", "filmTall": "vendor/message-journey-tall-1.mp4",
+              "filmPoster": "vendor/message-journey-1.webp", "filmTallPoster": "vendor/message-journey-tall-1.webp"}
 
 
 def theme_css(font: bool = True) -> str:
@@ -404,6 +407,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
     shell["parts"] = {name: _vendor(folder, name, f"(globalThis.PARTS??={{}}).{name}={_script_json(part)}") for name, part in parts.items()}
     app = _vendor(folder, f"app-{lang}", f'globalThis.TRANSLATIONS={_script_json(messages)};(()=>{{"use strict";{APP.search(out)[1]}\n}})()')
     fonts = _vendor(folder, "fonts", f'document.head.append(Object.assign(document.createElement("style"),{{textContent:{json.dumps(fonts_css())}}}))')
+    depth = _vendor(folder, "depth", (WEB / "app" / "depth.js").read_text(encoding="utf-8"))   # the 3D map, loaded when it is raised
     out = APP.sub(lambda _: f'<script async src="{app}"></script>', out, count=1)
     assets = {
         "__TITLE__": html.escape(title),
@@ -415,7 +419,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         "__ICON__": icon_uri(),
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": LANGUAGES[lang][2],
-        "__MAP_ASSETS__": html.escape(json.dumps(MAP_ASSETS)),
+        "__MAP_ASSETS__": html.escape(json.dumps({**MAP_ASSETS, "depth": depth})),
         # the titles' 8 KB with the first paint, or the headline is drawn again when the whole face arrives
         "__HEAD_STYLES__": f'<link rel="preload" as="script" fetchpriority="high" href="{app}">\n<style>{TITLE_FACE}{theme_css(font=False)}</style>',
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),

@@ -1,5 +1,6 @@
 """The dashboard's slim view of the report (render.dashboard_view): it keeps what the React app (frontend/src) reads and drops the rest."""
 import copy
+import html
 import json
 import re
 import shutil
@@ -9,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from tests import nokey  # noqa: F401
-from meshinsight.render import FIRST_SECTIONS, KEY, SECTION_TRIM, SHOWN, UNREAD, WEB, dashboard_view, pack, render, split_view
+from meshinsight.render import FIRST_SECTIONS, KEY, MAP_ASSETS, SECTION_TRIM, SHOWN, UNREAD, WEB, dashboard_view, pack, render, split_view
 from tests.test_i18n import dashboard_sources
 
 
@@ -131,6 +132,10 @@ class PageOrderTest(unittest.TestCase):
             page = path.read_text(encoding="utf-8")
             for name in re.findall(r'"(vendor/[a-z-]+-1\.[0-9a-f]{12}\.js)"', page):
                 self.assertTrue((Path(directory) / name).is_file(), name)
+            assets = json.loads(html.unescape(re.search(r'data-map-assets="([^"]+)"', page)[1]))
+            self.assertRegex(assets["depth"], r"^vendor/depth-1\.[0-9a-f]{12}\.js$")
+            self.assertRegex((Path(directory) / assets["depth"]).read_text(encoding="utf-8"), r"^var DEPTH\b")   # a classic script: also from file://
+            self.assertEqual({**assets, **MAP_ASSETS}, assets)
         places = [page.find(mark) for mark in marks]
         self.assertNotIn(-1, places)
         self.assertEqual(places, sorted(places))

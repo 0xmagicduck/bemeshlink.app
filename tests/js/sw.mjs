@@ -82,6 +82,31 @@ const at = (path) => "https://mesh.test/" + path;
   await W.get("").settled();
   ok(W.store.get(at("index.html")).body === page(2) && W.store.has(at(app(2))) && !W.store.has(at(app(1))), "then both are replaced");
 }
+{ // the 3D engine is named in the page's data, not in a src: kept once the map was raised, dropped when no kept page names it
+  const W = worker(), engine = (n) => `vendor/depth-1.${String(n).repeat(12)}.js`, page = (n) => `<html data-map-assets="{&quot;depth&quot;: &quot;${engine(n)}&quot;}">`;
+  let n = 1;
+  W.network = async (url) => answer(url.includes("vendor/") ? url : page(n));
+  await W.get("").settled();
+  await W.get("nl").settled();
+  ok(!W.store.has(at(engine(1))), "not fetched with the page");
+  await W.get(engine(1), "no-cors").settled();
+  n = 2;
+  await W.get("").settled();
+  await W.get(engine(2), "no-cors").settled();
+  ok(W.store.has(at(engine(1))) && W.store.has(at(engine(2))), "/nl, kept from before, still names the old one");
+  await W.get("nl").settled();
+  n = 3;
+  await W.get("").settled();
+  await W.get(engine(3), "no-cors").settled();
+  ok(!W.store.has(at(engine(1))) && W.store.has(at(engine(2))) && W.store.has(at(engine(3))), `the one no page names is gone, got ${[...W.store.keys()]}`);
+}
+{ // the film goes straight to the network, its poster is kept
+  const W = worker();
+  W.network = async (url) => answer(url);
+  ok(W.get("vendor/message-journey-1.mp4", "no-cors").reply === undefined && !W.requests.length, "the worker leaves the film to the browser");
+  await W.get("vendor/message-journey-1.webp", "no-cors").settled();
+  ok(W.store.has(at("vendor/message-journey-1.webp")), "the poster is kept");
+}
 { // a slow network: the copy after 2.5 s, the answer when it comes for the next visit
   const W = worker();
   W.store.set(at("index.html"), answer("old"));

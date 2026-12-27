@@ -1,17 +1,20 @@
 // The atlas in 3D: the measured ground of Belgium raised under the map (MapLibre terrain), a column per
 // repeater as tall as its traffic with its state on top, and the busiest links as arcs along which packets
-// run. Two custom WebGL2 layers, three draw calls; the movement is computed in the shaders from the clock.
-import { cssv } from "./shared";
-import { STATUSES, statusOf } from "../status";
+// run. A custom WebGL2 layer, three draw calls, two more once close; the movement is computed in the shaders from the clock.
+// Close to the ground a column becomes a repeater as people build them, whose mast is as tall as the column was.
+// Built as a script of its own (vite.depth.config.ts) that atlas.js loads the first time the map is raised: it imports
+// nothing, or the page and this script would each carry a copy.
 
 // ---------------------------------------------------------------- the ground
 // the "ground" of <html data-map-assets> (render.py: MAP_ASSETS), written by scripts/build_ground.py: metres per 250 m cell, rows south to north
 const GROUND = { cols: 1118, rows: 935, lat: 49.4511242, lon: 2.5017673, dlat: 0.0022483025315886505, dlon: 0.0035346321567288645 };
+const asset = (name) => fetch(JSON.parse(document.documentElement.dataset.mapAssets || "{}")[name]).then(async (r) => {
+  if (!r.ok) throw new Error(`${name}: ${r.status}`);
+  return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+});
 let ground = null;
 /** The elevations, once (a failed download is tried again at the next call); null where they cannot be had: the map tilts flat. */
-export const loadGround = () => (ground ||= fetch(JSON.parse(document.documentElement.dataset.mapAssets || "{}").ground).then(async (r) => {
-  if (!r.ok) throw new Error(`ground: ${r.status}`);
-  const raw = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+export const loadGround = () => (ground ||= asset("ground").then((raw) => {
   const { cols, rows } = GROUND, n = cols * rows, z = new Int16Array(n);
   for (let k = 0; k < n; k++) z[k] = (raw[k] | (raw[n + k] << 8)) + (k >= cols ? z[k - cols] : 0);
   return z;
@@ -33,10 +36,10 @@ const mercator = (lon, lat) => [(lon + 180) / 360, (1 - Math.asinh(Math.tan(lat 
 export async function groundTile({ url }) {
   const [times, tz, tx, ty] = url.slice("ground://".length).split("/").map(Number), z = await loadGround();
   const n = 256, span = 2 ** tz, img = new ImageData(n, n);
-  for (let y = 0; y < n; y++) {
-    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + (y + 0.5) / n) / span))) / RAD;
+  for (let y = 0; y < n; y++) {       // MapLibre reads a pixel at its corner, not at its middle
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + y / n) / span))) / RAD;
     for (let x = 0; x < n; x++) {
-      const v = heightAt(z, lat, ((tx + (x + 0.5) / n) / span) * 360 - 180) * times + 32768, k = 4 * (y * n + x);
+      const v = heightAt(z, lat, ((tx + x / n) / span) * 360 - 180) * times + 32768, k = 4 * (y * n + x);
       img.data[k] = v >> 8; img.data[k + 1] = v & 255; img.data[k + 2] = (v % 1) * 256; img.data[k + 3] = 255;
     }
   }
@@ -51,8 +54,28 @@ export const exaggeration = (zoom) => Math.max(2, 16 * 2 ** (0.75 * (7 - zoom)))
 const STUB = 5, TALL = 84;
 export const columnHeight = (relays, busiest) => STUB + (TALL - STUB) * Math.sqrt(Math.max(0, relays || 0) / Math.max(1, busiest));
 
+// ---------------------------------------------------------------- the repeater, close to the ground
+/** From this zoom a column narrows into a mast, and over `BLEND` levels its equipment grows; drawn whole it adds `RIG` pixels, whatever the traffic; the links reach its antenna `MOUNT` metres up. */
+const SWITCH = 12, BLEND = 1, RIG = 130, MOUNT = 1.9;
+/** How much of the repeater stands: 0 the column alone, 1 the mast with all it carries. */
+export const standing = (zoom) => { const t = Math.min(1, Math.max(0, (zoom - SWITCH) / BLEND)); return t * t * (3 - 2 * t); };
+
+/** The model written by scripts/blender/repeater.py, whose docstring gives the format; throws on anything else. */
+export function readRepeater(raw) {
+  const at = new DataView(raw.buffer, raw.byteOffset, raw.byteLength), head = 36;
+  if (raw.length < head || String.fromCharCode(...raw.subarray(0, 6)) !== "BMLREP" || at.getUint16(6, true) !== 1) throw new Error("repeater: not a model");
+  const points = at.getUint16(8, true), faces = at.getUint16(10, true), [half, height, wide, ...tip] = [12, 16, 20, 24, 28, 32].map((k) => at.getFloat32(k, true));
+  if (!faces || raw.length !== head + 16 * points + 6 * faces || !(half > 0 && height > 0 && wide > 0 && tip.every(Number.isFinite))) throw new Error("repeater: a broken model");
+  const vertices = raw.slice(head, head + 16 * points), order = new Uint16Array(raw.slice(head + 16 * points).buffer);
+  if (order.some((k) => k >= points)) throw new Error("repeater: a broken model");
+  return { vertices, order, half, height, wide, tip };
+}
+let model = null, coming = null;
+/** The model, once (tried again like the ground); null where it cannot be had: the columns stay at every zoom. */
+const loadRepeater = () => (coming ||= asset("repeater").then((raw) => (model = readRepeater(raw))).catch((error) => { console.warn("atlas:", error); coming = null; return null; }));
+
 const ORIGIN = mercator(4.47, 50.5);   // positions are sent from here: 32 bits hold a metre, not a place on Earth
-const SIDES = 6, SEGMENTS = 28;
+const SIDES = 6, SEGMENTS = 28, ROW = 8;     // ROW: numbers per repeater in the buffer
 const rgb = (colour) => { const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); c.fillStyle = colour; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v / 255); };
 
 const COMMON = `precision highp float; uniform mat4 u_matrix; uniform float u_px; uniform float u_metre; uniform float u_lift;`;
@@ -62,12 +85,13 @@ const PRISM = [`${COMMON} attribute vec3 a_at; attribute vec2 a_spot; attribute 
     float z = a_size.x * u_metre + (top > 0.5 ? a_size.y * u_px * u_lift : -4.0 * u_px);
     gl_Position = u_matrix * vec4(a_spot + side * u_wide * u_px, z, 1.0); }`,
 `precision mediump float; varying vec3 v_ink; void main() { gl_FragColor = vec4(v_ink, 1.0); }`];
-const HEAD = [`${COMMON} attribute vec2 a_spot; attribute vec2 a_size; attribute float a_state; uniform float u_dot; varying float v_state;
-  void main() { v_state = a_state; gl_Position = u_matrix * vec4(a_spot, a_size.x * u_metre + (a_size.y * u_lift + 5.0) * u_px, 1.0); gl_PointSize = a_state < 0.0 ? 0.0 : u_dot; }`,
+const HEAD = [`${COMMON} attribute vec2 a_spot; attribute vec2 a_size; attribute float a_state; uniform float u_dot; uniform vec3 u_tip; varying float v_state;
+  void main() { v_state = a_state; gl_Position = u_matrix * vec4(a_spot + u_tip.xy * u_px, a_size.x * u_metre + (a_size.y * u_lift + u_tip.z + 5.0) * u_px, 1.0); gl_PointSize = a_state < 0.0 ? 0.0 : u_dot; }`,
 `precision mediump float; uniform sampler2D u_glyphs; uniform float u_states; varying float v_state;
   void main() { vec4 c = texture2D(u_glyphs, vec2((v_state + gl_PointCoord.x) / u_states, gl_PointCoord.y)); if (c.a < 0.35) discard; gl_FragColor = c; }`];
-const ARC = [`${COMMON} attribute vec2 a_t; attribute vec4 a_ends; attribute vec4 a_bow; uniform vec2 u_view; uniform float u_width; varying float v_t; varying float v_wave; varying float v_power; varying float v_edge;
-  vec4 at(float t) { float lift = 4.0 * t * (1.0 - t) * a_bow.z * u_lift; return u_matrix * vec4(mix(a_ends.xy, a_ends.zw, t), mix(a_bow.x, a_bow.y, t) * u_metre + lift + 2.0 * u_px, 1.0); }
+const ARC = [`${COMMON} attribute vec2 a_t; attribute vec4 a_ends; attribute vec4 a_bow; attribute vec2 a_tops; uniform vec2 u_view; uniform vec4 u_mount; uniform float u_width; varying float v_t; varying float v_wave; varying float v_power; varying float v_edge;
+  float mount(float height) { return height < 0.0 ? 0.0 : u_mount.x * height + u_mount.y; }     // up the mast to the antenna, once there is one
+  vec4 at(float t) { float lift = 4.0 * t * (1.0 - t) * a_bow.z * u_lift; return u_matrix * vec4(mix(a_ends.xy, a_ends.zw, t) + u_mount.zw * u_px, mix(a_bow.x, a_bow.y, t) * u_metre + lift + (2.0 + mix(mount(a_tops.x), mount(a_tops.y), t)) * u_px, 1.0); }
   void main() { vec4 p = at(a_t.x), q = at(a_t.x + (a_t.x > 0.5 ? -0.02 : 0.02)); vec2 d = (q.xy / q.w - p.xy / p.w) * u_view * (a_t.x > 0.5 ? -1.0 : 1.0); d = normalize(d + 1e-6);
     p.xy += vec2(-d.y, d.x) * a_t.y * (u_width + 0.9 * a_bow.w) / u_view * p.w; gl_Position = p; v_t = a_t.x; v_edge = a_t.y; v_power = a_bow.w; v_wave = fract(a_ends.x * 91357.0 + a_ends.w * 53791.0); }`,
 `precision highp float; uniform vec3 u_ink; uniform vec3 u_spark; uniform float u_time; uniform float u_lift; varying float v_t; varying float v_wave; varying float v_power; varying float v_edge;
@@ -75,6 +99,50 @@ const ARC = [`${COMMON} attribute vec2 a_t; attribute vec4 a_ends; attribute vec
     float spark = u_time < 0.0 ? 0.0 : step(0.0, behind) * smoothstep(0.16, 0.0, behind);
     float a = (0.2 + 0.4 * v_power) * u_lift * smoothstep(1.0, 0.45, abs(v_edge)); a = max(a, spark * u_lift * smoothstep(1.0, 0.6, abs(v_edge)));
     gl_FragColor = vec4(mix(u_ink, u_spark, spark) * a, a); }`];
+
+// The repeater. u_rig: pixels of a metre of the model; the sun stands in the south-west, where it does in the afternoon, and the panel looks south.
+const SUN = [-0.5, -0.62, 0.605];
+// its depth is that of a point a few pixels nearer to the eye: on a slope the ground would cut the plate and the shadow
+const PLACE = `uniform vec3 u_eye; vec4 place(vec3 at) { vec4 p = u_matrix * vec4(at, 1.0), q = u_matrix * vec4(at + vec3(u_eye.x, -u_eye.y, u_eye.z) * 10.0 * u_px, 1.0); p.z = q.z / q.w * p.w; return p; }`;
+const RIGGED = [`#version 300 es
+  ${COMMON} ${PLACE} in vec4 a_at; in vec4 a_normal; in vec4 a_skin; in vec2 a_spot; in vec2 a_size; in vec3 a_ink; uniform float u_rig; uniform float u_half;
+  out vec3 v_at; out vec3 v_normal; out vec2 v_uv; out float v_open; flat out int v_kind; flat out vec3 v_ink;
+  void main() { v_at = a_at.xyz / 32767.0 * u_half; v_normal = a_normal.xyz; v_uv = a_skin.zw / 255.0; v_open = a_skin.x / 255.0; v_kind = int(a_skin.y); v_ink = a_ink;
+    vec3 p = v_at * u_rig; gl_Position = place(vec3(a_spot + vec2(p.x, -p.y) * u_px, a_size.x * u_metre + (p.z + a_at.w * a_size.y * u_lift) * u_px)); }`,
+`#version 300 es
+  precision highp float; precision highp int; in vec3 v_at; in vec3 v_normal; in vec2 v_uv; in float v_open; flat in int v_kind; flat in vec3 v_ink; uniform vec3 u_eye; uniform vec3 u_sun; uniform float u_dark; out vec4 colour;
+  // by material (repeater.py: MATERIALS): colour in linear light, how metallic, how glossy
+  const vec4 INK[7] = vec4[7](vec4(0.47, 0.51, 0.55, 0.7), vec4(0.47, 0.5, 0.5, 0.0), vec4(0.006, 0.012, 0.032, 0.0), vec4(0.55, 0.57, 0.56, 0.0), vec4(0.018, 0.019, 0.021, 0.0), vec4(0.72, 0.73, 0.75, 0.85), vec4(0.0));
+  const float GLOSS[7] = float[7](18.0, 26.0, 1000.0, 40.0, 22.0, 50.0, 30.0);
+  float grain(vec3 p) { p = floor(p); return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5); }
+  float line(float x, float times, float width) { float w = fwidth(x * times), d = 0.5 - abs(fract(x * times) - 0.5); return min(1.0, width / max(w, 1e-4)) * (1.0 - smoothstep(width, width + w, d)); }
+  void main() {     // the glass bows a little: the sun crosses it as a streak, not all at once
+    vec3 n = normalize(normalize(v_normal) + (v_kind == 2 ? vec3(0.4, 0.12, 0.16) * (v_uv.xyy - 0.5) : vec3(0.0))), r = reflect(-u_eye, n), h = normalize(u_sun + u_eye), ink = INK[v_kind].rgb; float metal = INK[v_kind].a, gloss = GLOSS[v_kind];
+    if (v_kind == 6) ink = v_ink * v_ink;
+    if (v_kind == 0) { float g = grain(v_at * 90.0 + 0.5 * grain(v_at * 55.0)); ink *= 0.88 + 0.24 * g; n = normalize(n + 0.07 * (g - 0.5)); }
+    if (v_kind == 2) ink = mix(ink, vec3(0.3, 0.32, 0.36), max(0.75 * line(v_uv.x, 18.0, 0.035), max(line(v_uv.x, 6.0, 0.02), line(v_uv.y, 4.0, 0.02))));
+    float facing = clamp(dot(n, u_eye), 0.0, 1.0), edge = pow(1.0 - facing, 5.0), key = max(dot(n, u_sun), 0.0) * mix(v_open, 1.0, 0.45);
+    float light = mix(1.0, 0.62, u_dark), day = mix(1.0, 0.36, u_dark);
+    vec3 above = vec3(0.62, 0.72, 0.86) * day, below = vec3(0.26, 0.28, 0.3) * day, sun = vec3(1.3, 1.22, 1.08) * light;
+    vec3 round = mix(below, above, n.z * 0.5 + 0.5) * v_open, seen = mix(below, mix(vec3(0.95, 0.95, 0.93) * day, above, smoothstep(0.0, 0.8, r.z)), smoothstep(-0.25, 0.1, r.z)) * v_open;
+    vec3 mirror = mix(vec3(0.04), ink, metal); mirror += (1.0 - mirror) * edge * (v_kind == 0 ? 0.3 : 0.7);
+    float glint = pow(max(dot(n, h), 0.0), gloss) * (gloss + 8.0) / 60.0 * step(0.0, dot(n, u_sun));
+    vec3 c = ink * (1.0 - metal) * (round + sun * key) + mirror * (seen + sun * (glint + metal * key * 0.7));
+    if (v_kind == 6) c = ink * (0.62 + 0.38 * key + 0.25 * v_open) + 0.05 * glint;
+    colour = vec4(sqrt(c), 1.0); }`];
+// what the repeater leaves on the ground: the dark at its foot, and its shadow, softer the further it falls
+const SHADE = [`#version 300 es
+  ${COMMON} ${PLACE} in vec2 a_corner; in vec2 a_spot; in vec2 a_size; uniform float u_rig; uniform vec3 u_sun; uniform float u_tall; out vec2 v_at; flat out float v_mast;
+  void main() { vec2 way = -normalize(u_sun.xy); v_mast = a_size.y * u_lift / max(u_rig, 0.01); float far = (u_tall + v_mast) * length(u_sun.xy) / u_sun.z;
+    v_at = vec2(mix(-0.45, far, a_corner.x), a_corner.y * 0.5); vec2 p = (v_at.x * way + v_at.y * vec2(-way.y, way.x)) * u_rig;
+    gl_Position = place(vec3(a_spot + vec2(p.x, -p.y) * u_px, a_size.x * u_metre + u_px)); }`,
+`#version 300 es
+  precision highp float; in vec2 v_at; flat in float v_mast; uniform vec3 u_sun; uniform float u_tall; uniform float u_dark; out vec4 colour;
+  float slab(vec2 p, vec2 half_, float soft) { vec2 d = smoothstep(half_ + soft, half_ - soft, abs(p)); return d.x * d.y; }
+  void main() { float k = length(u_sun.xy) / u_sun.z, far = (u_tall + v_mast) * k, s = max(v_at.x, 0.0), soft = 0.015 + 0.03 * s, up = v_mast * k;
+    float foot = exp(-dot(v_at, v_at) * 22.0), mast = step(0.0, v_at.x) * smoothstep(0.03 + soft, 0.0, abs(v_at.y)) * 0.04 / (0.04 + soft * 0.4);
+    float rig = max(slab(v_at - vec2(0.62 * k + up, 0.0), vec2(0.17, 0.2), soft), slab(v_at - vec2(1.14 * k + up, 0.0), vec2(0.17, 0.11), soft));
+    float a = max(0.6 * foot, max(mast, 0.7 * rig) * 0.45 * (1.0 - 0.8 * s / far)); colour = vec4(vec3(0.0), a * mix(0.8, 1.0, u_dark)); }`];
 
 // a column: SIDES faces and a lid; z is 0 at the foot, 1 at the rim, 2 on the lid
 function prism() {
@@ -86,42 +154,69 @@ const strip = () => new Float32Array(Array.from({ length: SEGMENTS + 1 }, (_, i)
 
 /**
  * The layer over the raised ground. opts: lift() (0 flat to 1 raised), rise() (the exaggeration in use), time() (seconds, negative when still),
- * size() (1 on a large map, less on a small one),
- * glyph(status) (its symbol as an image).
+ * size() (1 on a large map, less on a small one), colours ({arc, spark, states: {status: its colour}}, in CSS),
+ * glyph(status) (its symbol as an image), dark (the theme: a repeater stands in the evening, not in the day).
  */
-export function depthLayer({ lift, rise, time, size, glyph }) {
+export function depthLayer({ lift, rise, time, size, colours, glyph, dark }) {
+  const STATUSES = Object.keys(colours.states);
   let gl, map, programs, buffers, glyphs, matrix = null, columns = [], arcs = [], stale = true, inks = null;
+  let stands = null, seen = null, rig = 0, asked = false, since = -Infinity;   // the repeaters, those on screen, how much of them is drawn
   function compile([vs, fs]) {
     const program = gl.createProgram(), uniforms = {}, attributes = {};
     for (const [type, source] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); gl.attachShader(program, s); }
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) console.warn("atlas 3D:", gl.getProgramInfoLog(program), ...gl.getAttachedShaders(program).map((s) => gl.getShaderInfoLog(s)));
+    const linked = gl.getProgramParameter(program, gl.LINK_STATUS);
+    if (!linked) console.warn("atlas 3D:", gl.getProgramInfoLog(program), ...gl.getAttachedShaders(program).map((s) => gl.getShaderInfoLog(s)));
     for (let i = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i--;) { const { name } = gl.getActiveUniform(program, i); uniforms[name] = gl.getUniformLocation(program, name); }
     for (let i = gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES); i--;) { const { name } = gl.getActiveAttrib(program, i); attributes[name] = gl.getAttribLocation(program, name); }
-    return { program, uniforms, attributes };
+    return { program, linked, uniforms, attributes };
   }
   // the attributes of one buffer, [name, size]…, once per instance or per vertex
   function bind({ attributes }, buffer, fields, divisor) {
-    const stride = 4 * fields.reduce((sum, [, size]) => sum + size, 0);
+    const stride = fields.reduce((sum, [, size, , bytes = 4 * size]) => sum + bytes, 0);
     let offset = 0;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    for (const [name, size] of fields) {
+    for (const [name, size, type = gl.FLOAT, bytes = 4 * size] of fields) {
       const at = attributes[name];
-      if (at !== undefined) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, stride, offset); gl.vertexAttribDivisor(at, divisor); }
-      offset += 4 * size;
+      if (at !== undefined) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, type, false, stride, offset); gl.vertexAttribDivisor(at, divisor); }
+      offset += bytes;
     }
   }
   const release = ({ attributes }) => { for (const at of Object.values(attributes)) { gl.vertexAttribDivisor(at, 0); gl.disableVertexAttribArray(at); } };
   function upload() {
     const spot = (lon, lat) => { const [x, y] = mercator(lon, lat); return [x - ORIGIN[0], y - ORIGIN[1]]; };
     const head = (c) => (c.head ? STATUSES.indexOf(c.status) : -1);
-    const send = (buffer, rows) => { gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(rows.flat()), gl.STATIC_DRAW); };
-    send(buffers.columns, columns.map((c) => [...spot(c.lon, c.lat), c.ground, c.height, ...inks.states[c.status], head(c)]));
-    send(buffers.arcs, arcs.map((a) => { const p = spot(a.from.lon, a.from.lat), q = spot(a.to.lon, a.to.lat); return [...p, ...q, a.from.ground, a.to.ground, 0.32 * Math.hypot(q[0] - p[0], q[1] - p[1]), a.power]; }));
+    const send = (buffer, rows) => { const data = new Float32Array(rows.flat()); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return data; };
+    stands = send(buffers.columns, columns.map((c) => [...spot(c.lon, c.lat), c.ground, c.height, ...inks.states[c.status], head(c)]));
+    const tops = new Map(columns.map((c) => [c.pk, c.height]));
+    send(buffers.arcs, arcs.map((a) => { const p = spot(a.from.lon, a.from.lat), q = spot(a.to.lon, a.to.lat); return [...p, ...q, a.from.ground, a.to.ground, 0.32 * Math.hypot(q[0] - p[0], q[1] - p[1]), a.power, tops.get(a.from.pk) ?? -1, tops.get(a.to.pk) ?? -1]; }));
+    seen = new Float32Array(stands.length);
     stale = false;
   }
+  const project = (x, y, z) => [0, 1, 3].map((i) => matrix[i] * x + matrix[4 + i] * y + matrix[8 + i] * z + matrix[12 + i]);
+  /** How much of the repeaters stands in this frame; the model is asked for when the map first comes close, and again at each approach until it is there. */
+  function grown() {
+    const zoom = map.getZoom();
+    if (zoom < SWITCH - 0.5) asked = false;
+    else if (!asked) { asked = true; if (!model) loadRepeater().then(() => { if (time() >= 0) since = performance.now(); map?.triggerRepaint(); }); }
+    const here = Math.min(1, (performance.now() - since) / 400);     // it came late: it grows instead of appearing
+    if (model && here < 1) map.triggerRepaint();
+    return model ? standing(zoom) * here : 0;
+  }
+  /** The repeaters on screen, handed to the graphics chip; how many they are. */
+  function gather(unit, m, up) {
+    let n = 0;
+    for (let i = 0; i < stands.length; i += ROW) {
+      const x = stands[i], y = stands[i + 1], z = stands[i + 2] * m, tall = (stands[i + 3] * up + RIG * rig) * unit;
+      const ends = [project(x, y, z), project(x, y, z + tall), project(x - SUN[0] / SUN[2] * tall, y + SUN[1] / SUN[2] * tall, z)];   // its foot, its top, the end of its shadow
+      if (ends[0][2] <= 0 || [[0, 1, 1.12], [0, -1, 1.12], [1, 1, 1.05], [1, -1, 1.05]].some(([axis, way, edge]) => ends.every((p) => way * p[axis] > edge * p[2]))) continue;
+      seen.set(stands.subarray(i, i + ROW), n); n += ROW;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.seen); gl.bufferData(gl.ARRAY_BUFFER, seen.subarray(0, n), gl.DYNAMIC_DRAW);
+    return n / ROW;
+  }
   function ink() {
-    inks = { arc: rgb(cssv("--green")), spark: rgb(cssv("--ink")), states: Object.fromEntries(STATUSES.map((s) => [s, rgb(cssv(statusOf(s).color))])) };
+    inks = { arc: rgb(colours.arc), spark: rgb(colours.spark), states: Object.fromEntries(STATUSES.map((s) => [s, rgb(colours.states[s])])) };
     const size = 64, cv = document.createElement("canvas"), x = cv.getContext("2d");
     cv.width = size * STATUSES.length; cv.height = size;
     STATUSES.forEach((s, i) => x.drawImage(glyph(s), i * size, 0, size, size));
@@ -135,14 +230,15 @@ export function depthLayer({ lift, rise, time, size, glyph }) {
   const metre = () => rise() / (40075016.7 * Math.cos(map.getCenter().lat * RAD));   // a metre of ground as it is drawn
   return {
     id: "depth", type: "custom", renderingMode: "3d",
-    /** columns: [{pk, lon, lat, ground (m), height (px), status, head: its symbol stands on top}]; arcs: [{from, to: {lon, lat, ground}, power 0..1}] */
+    /** columns: [{pk, lon, lat, ground (m), height (px), status, head: its symbol stands on top}]; arcs: [{from, to: {pk, lon, lat, ground}, power 0..1}] */
     set(nextColumns, nextArcs) { columns = nextColumns; arcs = nextArcs; stale = true; map?.triggerRepaint(); },
     onAdd(m, context) {
       map = m; gl = context;
       programs = [PRISM, HEAD, ARC].map(compile);
-      buffers = { prism: gl.createBuffer(), strip: gl.createBuffer(), columns: gl.createBuffer(), arcs: gl.createBuffer() };
+      buffers = { prism: gl.createBuffer(), strip: gl.createBuffer(), columns: gl.createBuffer(), arcs: gl.createBuffer(), seen: gl.createBuffer(), corners: gl.createBuffer() };
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers.prism); gl.bufferData(gl.ARRAY_BUFFER, prism(), gl.STATIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers.strip); gl.bufferData(gl.ARRAY_BUFFER, strip(), gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.corners); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 1, -1, 0, 1, 1, 1]), gl.STATIC_DRAW);
       glyphs = gl.createTexture();
       ink();
       stale = true;
@@ -164,21 +260,52 @@ export function depthLayer({ lift, rise, time, size, glyph }) {
       };
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
       gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      use(prisms);
-      gl.uniform1f(prisms.uniforms.u_wide, 1.5 + 2.6 * close);
-      bind(prisms, buffers.prism, [["a_at", 3]], 0); bind(prisms, buffers.columns, spot, 1);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, SIDES * 9, columns.length);
-      release(prisms);
+      rig = grown();
+      if (rig > 0 && !buffers.mesh) {      // nothing of this is prepared for a reader who stays far
+        programs.push(...[SHADE, RIGGED].map(compile));
+        buffers.mesh = gl.createBuffer(); buffers.order = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffers.mesh); gl.bufferData(gl.ARRAY_BUFFER, model.vertices, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers.order); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, model.order, gl.STATIC_DRAW);
+      }
+      if (programs.some((p) => !p.linked)) rig = 0;      // a graphics chip that refuses the model keeps the columns
+      if (rig < 1) {
+        use(prisms);
+        gl.uniform1f(prisms.uniforms.u_wide, (1.5 + 2.6 * close) * (1 - rig));
+        bind(prisms, buffers.prism, [["a_at", 3]], 0); bind(prisms, buffers.columns, spot, 1);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, SIDES * 9, columns.length);
+        release(prisms);
+      }
+      const k = model ? rig * up * RIG / model.height : 0, tip = k ? [k * model.tip[0], -k * model.tip[1], k * model.tip[2]] : [0, 0, 0];     // pixels of a metre of the model; where its antenna ends
+      if (k > 0) {
+        const [, , , shades, rigs] = programs, n = gather(px(), metre(), up), lean = map.getPitch() * RAD, way = map.getBearing() * RAD, eye = [-Math.sin(lean) * Math.sin(way), -Math.sin(lean) * Math.cos(way), Math.cos(lean)];
+        gl.depthMask(false);
+        use(shades);
+        gl.uniform1f(shades.uniforms.u_rig, k); gl.uniform3f(shades.uniforms.u_eye, ...eye); gl.uniform3f(shades.uniforms.u_sun, ...SUN); gl.uniform1f(shades.uniforms.u_tall, model.height); gl.uniform1f(shades.uniforms.u_dark, dark ? 1 : 0);
+        bind(shades, buffers.corners, [["a_corner", 2]], 0); bind(shades, buffers.seen, spot, 1);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+        release(shades);
+        gl.depthMask(true); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW);
+        use(rigs);
+        gl.uniform1f(rigs.uniforms.u_rig, k); gl.uniform1f(rigs.uniforms.u_half, model.half); gl.uniform1f(rigs.uniforms.u_dark, dark ? 1 : 0); gl.uniform3f(rigs.uniforms.u_sun, ...SUN);
+        gl.uniform3f(rigs.uniforms.u_eye, ...eye);
+        bind(rigs, buffers.mesh, [["a_at", 4, gl.SHORT, 8], ["a_normal", 4, gl.BYTE, 4], ["a_skin", 4, gl.UNSIGNED_BYTE, 4]], 0); bind(rigs, buffers.seen, spot, 1);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers.order);
+        gl.drawElementsInstanced(gl.TRIANGLES, model.order.length, gl.UNSIGNED_SHORT, 0, n);
+        release(rigs);
+        gl.disable(gl.CULL_FACE);
+      }
       gl.depthMask(false);
       use(bows);
       gl.uniform2f(bows.uniforms.u_view, canvas.width / 2, canvas.height / 2); gl.uniform1f(bows.uniforms.u_width, (0.8 + 0.5 * close) * dpr);
       gl.uniform1f(bows.uniforms.u_time, time()); gl.uniform3f(bows.uniforms.u_ink, ...inks.arc); gl.uniform3f(bows.uniforms.u_spark, ...inks.spark);
-      bind(bows, buffers.strip, [["a_t", 2]], 0); bind(bows, buffers.arcs, [["a_ends", 4], ["a_bow", 4]], 1);
+      gl.uniform4f(bows.uniforms.u_mount, rig * up, k * MOUNT, tip[0], tip[1]);
+      bind(bows, buffers.strip, [["a_t", 2]], 0); bind(bows, buffers.arcs, [["a_ends", 4], ["a_bow", 4], ["a_tops", 2]], 1);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (SEGMENTS + 1), arcs.length);
       release(bows);
       use(heads);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, glyphs);
       gl.uniform1i(heads.uniforms.u_glyphs, 0); gl.uniform1f(heads.uniforms.u_states, STATUSES.length); gl.uniform1f(heads.uniforms.u_dot, (10 + 6 * close) * dpr * (0.4 + 0.6 * size()));
+      gl.uniform3f(heads.uniforms.u_tip, ...tip);
       bind(heads, buffers.columns, spot, 0);
       gl.drawArrays(gl.POINTS, 0, columns.length);
       release(heads);
@@ -187,13 +314,15 @@ export function depthLayer({ lift, rise, time, size, glyph }) {
     pick(point, reach = 7) {
       if (!map || !matrix || lift() < 1) return null;
       const { clientWidth: w, clientHeight: h } = gl.canvas, unit = px(), m = metre();
-      const project = (x, y, z) => { const at = (i) => matrix[i] * x + matrix[4 + i] * y + matrix[8 + i] * z + matrix[12 + i], k = at(3); return [(at(0) / k + 1) * w / 2, (1 - at(1) / k) * h / 2, k]; };
+      const screen = (...at) => { const [x, y, k] = project(...at); return [(x / k + 1) * w / 2, (1 - y / k) * h / 2, k]; };
+      const [cx, cy] = mercator(map.getCenter().lng, map.getCenter().lat), middle = project(cx - ORIGIN[0], cy - ORIGIN[1], 0)[2], half = rig ? rig * RIG * model.wide / model.height * size() : 0;
       let best = null;
       for (const c of columns) {
         const [mx, my] = mercator(c.lon, c.lat), x = mx - ORIGIN[0], y = my - ORIGIN[1];
-        const [ax, ay] = project(x, y, c.ground * m), [bx, by, far] = project(x, y, c.ground * m + (c.height + (c.head ? 5 : 0)) * unit);
+        const tall = c.height + rig * RIG;
+        const [ax, ay] = screen(x, y, c.ground * m), [bx, by, far] = screen(x, y, c.ground * m + (tall + (c.head ? 5 : 0)) * unit);
         const t = Math.min(1, Math.max(0, ((point.x - ax) * (bx - ax) + (point.y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
-        if (Math.hypot(point.x - ax - t * (bx - ax), point.y - ay - t * (by - ay)) <= reach && (!best || far < best.far)) best = { pk: c.pk, far };
+        if (Math.hypot(point.x - ax - t * (bx - ax), point.y - ay - t * (by - ay)) <= (t * tall > c.height ? Math.max(reach, half * middle / far) : reach) && (!best || far < best.far)) best = { pk: c.pk, far };
       }
       return best?.pk ?? null;
     },

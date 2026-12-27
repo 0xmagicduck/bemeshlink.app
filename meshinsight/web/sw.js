@@ -65,7 +65,8 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || path === null) return;
   const page = request.mode === "navigate" ? pageOf(new URL(request.url)) : null;
   // the map library (vendor/) is cached once fetched, so the map opens offline too; basemap tiles are not
-  if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !data.includes(path)) return;
+  // nor is the film: megabytes for an ornament, and a player asks for parts, which a cache cannot store
+  if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !data.includes(path) || path.endsWith(".mp4")) return;
   const key = asset(page || path);
   const kept = async () => (await caches.open(cacheName)).match(key);
   if (HASHED.test(path)) {   // its content never changes under that name: the copy is the answer

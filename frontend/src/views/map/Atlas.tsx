@@ -38,7 +38,7 @@ export interface AtlasHandle {
   zoomIn(): void;
   zoomOut(): void;
   setPaused(on: boolean): void;
-  setDepth(on: boolean): Promise<void>;
+  setDepth(on: boolean): Promise<false | void>;
   turn(): void;
   refresh(report: unknown): Promise<void>;
   setTheme(): Promise<void>;
@@ -122,7 +122,8 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   useEffect(() => { engine.current?.setPaused(paused); }, [paused]);
   // the provinces as one figure ("between provinces") are read flat
   const figure = atlasView === "incidents" && params.tab === "between", raised = stage === "relief" && canRaise && !figure;
-  useEffect(() => { engine.current?.setDepth(raised); }, [raised, attempt]);
+  // the 3D engine did not load: say "Plan", which is what is drawn, without forgetting what the reader prefers
+  useEffect(() => { engine.current?.setDepth(raised)?.then((done) => { if (done === false) setStageState("plan"); }); }, [raised, attempt]);
 
   // a newer report from the live feed: the atlas redraws its layers
   const version = useReportVersion();
