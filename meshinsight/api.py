@@ -811,7 +811,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None,
-          mynode=None, assistant=None, support=None, jobs=()):
+          mynode=None, assistant=None, support=None, images=None, jobs=()):
     """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
     from .alerts import STALE_AFTER
     from .mcp import MAX_BATCH, PROTOCOLS, process_request
@@ -869,6 +869,13 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 compute.store.sweep()
             except Exception as exc:
                 print(f"[compute] {type(exc).__name__}: {exc}", file=stderr, flush=True)
+
+    def sweep_images():
+        while not stopped.wait(30):
+            try:
+                images.sweep()
+            except Exception as exc:      # a database restart must not end the deletions until the next deploy
+                print(f"[images] {type(exc).__name__}: {exc}", file=stderr, flush=True)
 
     unhidden = False        # whether the published files may still name a hidden node: /healthz says so
 
@@ -1001,6 +1008,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return True
             if support is not None and support.is_route(path):
                 support.serve(self, path, head)
+                return True
+            if images is not None and images.is_route(path):
+                images.serve(self, path, head)
                 return True
             return False
 
@@ -1545,6 +1555,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             Thread(target=publish, daemon=True).start()
         if compute:
             Thread(target=sweep_compute, daemon=True).start()
+        if images:
+            Thread(target=sweep_images, daemon=True).start()
         if getattr(snapshot, "blocklist", None) is not None:
             Thread(target=hide, daemon=True).start()
         Thread(target=forget_addresses, daemon=True).start()

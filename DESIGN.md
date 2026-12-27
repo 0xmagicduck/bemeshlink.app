@@ -121,7 +121,7 @@ Une personne se reconnaît d'un coup d'œil : plaque à filet d'encre, silhouett
 
 ## Les pages à côté du tableau de bord
 
-API, vie privée, installateur du T-Deck, idées et bugs, « Mon nœud », répéteur, état du réseau, calculateurs, classements, scan de rue et page introuvable sont une seule famille, écrite en Python et sans React. `/admin` a sa propre feuille (`web/compute-admin.css`) mais prend les mêmes jetons, la même police et une forme par niveau ; une demande de sécurité y passe en tête, et un téléphone montre la liste ou la demande, jamais les deux. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.
+API, vie privée, installateur du T-Deck, idées et bugs, partage d’image, « Mon nœud », répéteur, état du réseau, calculateurs, classements, scan de rue et page introuvable sont une seule famille, écrite en Python et sans React. `/admin` a sa propre feuille (`web/compute-admin.css`) mais prend les mêmes jetons, la même police et une forme par niveau ; une demande de sécurité y passe en tête, et un téléphone montre la liste ou la demande, jamais les deux. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.
 
 | Élément | Classe | Règle |
 | --- | --- | --- |

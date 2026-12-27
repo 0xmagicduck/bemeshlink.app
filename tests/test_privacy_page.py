@@ -22,7 +22,8 @@ from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links,
 ROOT = Path(__file__).resolve().parent.parent
 ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_storage"}   # empty while the assistant is off
 SUPPORT = {"support_toc", "support", "support_storage"}                                 # and while nobody can answer a request
-COMPUTED = ASSISTANT | SUPPORT | {
+IMAGES = {"images_toc", "images", "images_storage"}                                     # and while no image is shared
+COMPUTED = ASSISTANT | SUPPORT | IMAGES | {
     "retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
     "compute_inactive", "private_receptions", "scan_positions", "scan_originals", "scan_results", "node_how", "node_erase",
     "sources", "source_names", "mqtt_journal"}   # set from the deployment's config
@@ -116,6 +117,21 @@ class TestPrivacyPage(unittest.TestCase):
                     self.assertLessEqual(set(re.findall(r'href="#([\w-]+)"', page)), set(ids), lang)
         with mock.patch.dict("os.environ", nokey.ADMIN):
             self.assertIn("12 days", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
+
+    def test_shared_images_are_described_only_where_they_are_served(self):
+        cfg, anchors = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}, set()
+        for on in (False, True):
+            with mock.patch.dict("os.environ", {"BEMESH_IMAGES": "1" if on else ""}):
+                for lang in PRIVACY_PAGES:
+                    page = render_privacy(lang, cfg)
+                    self.assertEqual(('<h2 id="images">' in page, 'href="#images"' in page, "bi-images" in page), (on,) * 3, lang)
+                    self.assertNotIn("{{", page)
+                    if on:
+                        anchors.add(tuple(re.findall(r'id="([\w-]+)"', page)))
+                        self.assertIn("mailto:privacy@example.org", page[page.index('<h2 id="images">'):page.index('<h2 id="scan">')])
+        self.assertEqual(len(anchors), 1)
+        with mock.patch.dict("os.environ", {"BEMESH_IMAGES": "1"}):          # a report is kept as long as a request
+            self.assertIn("12 days after it is closed", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
 
     def test_the_address_is_left_readable(self):          # Cloudflare rewrites one outside these comments
         cfg = {**DEFAULT_CONFIG, "legal": {"email": "privacy@example.org"}}

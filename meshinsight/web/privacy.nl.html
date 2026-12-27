@@ -1,5 +1,5 @@
 <h1 class="page-title">Privacy en wettelijke vermeldingen</h1>
-<p class="pv-date">Laatst bijgewerkt: 25 december 2026. Deze pagina geldt voor bemeshlink.app en zijn subdomeinen (mesh., brumesh., mqtt., s3., bbs. en de regionale adressen, die hierheen doorverwijzen): de website, de API, de installeerbare webapp, het BBS, de Android-app BeMeshLink en de BeMeshLink-firmware voor de T-Deck die de site verspreidt.</p>
+<p class="pv-date">Laatst bijgewerkt: 27 december 2026. Deze pagina geldt voor bemeshlink.app en zijn subdomeinen (mesh., brumesh., mqtt., s3., bbs. en de regionale adressen, die hierheen doorverwijzen): de website, de API, de installeerbare webapp, het BBS, de Android-app BeMeshLink en de BeMeshLink-firmware voor de T-Deck die de site verspreidt.</p>
 
 <section class="pv-brief" id="summary" aria-label="Kort">
   <ul>
@@ -21,7 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observers en rekenaars</a></li>
     <li><a href="#feedback">Ideeën en bugs</a></li>
-    <li><a href="#scan">Straatscan</a></li>
+{{images_toc}}    <li><a href="#scan">Straatscan</a></li>
     <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Dienstverleners en doorgiften</a></li>
     <li><a href="#hosting">Hosting en back-ups</a></li>
@@ -76,7 +76,7 @@
   <li><code>mi-heard</code>: de sleutel die u zocht in "Word ik gehoord?";</li>
   <li><code>mi-alerts:…</code>: ingeschakelde meldingen en gevolgde repeaters;</li>
 {{assistant_storage}}{{support_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardrivingmetingen die nog verstuurd moeten worden, en instellingen;</li>
-  <li><code>fb-name</code>, <code>fb-owner</code>: getoonde naam en eigenaarstoegang op het ideeënbord;</li>
+{{images_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: getoonde naam en eigenaarstoegang op het ideeënbord;</li>
   <li>de cache van de service worker, die de openbare bestanden van de site bewaart voor gebruik zonder verbinding.</li>
 </ul>
 <p>Niets daarvan verlaat uw toestel, behalve wardrivingmetingen op het moment dat ze verstuurd worden en wat u zelf naar de site stuurt. Om alles te wissen, verwijdert u de gegevens van de site in uw browser. Cloudflare, dat het verkeer vervoert, voegt een botdetectiescript aan de pagina's toe: het draait in uw browser, leest er technische signalen uit en kan de beveiligingscookies <code>__cf_bm</code> en <code>cf_clearance</code> plaatsen. Het enige doel is de dienst te beschermen tegen misbruik en bots, wat strikt noodzakelijk is en geen toestemming vraagt; zie het <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">cookiebeleid van Cloudflare</a> (in het Engels).</p>
@@ -122,7 +122,7 @@
 <h2 id="feedback">Ideeën en bugs</h2>
 <p>Op het ideeënbord, als het open is, zijn titels, berichten, reacties en de optionele naam openbaar: zet er geen persoonsgegevens in. Om één stem per persoon te tellen en misbruik af te remmen, bewaren we een vingerafdruk met sleutel (HMAC) van uw IP-adres, nooit het adres zelf. Rechtsgrond: gerechtvaardigd belang (art. 6.1.f AVG). Die vingerafdruk wordt bewaard, bij berichten en reacties: {{feedback_clients}}; bij stemmen: {{feedback_votes}}. Berichten blijven tot ze verwijderd worden: de uitgever kan ze verbergen of definitief verwijderen, en u kunt dat vragen.</p>
 
-<h2 id="scan">Straatscan (proef)</h2>
+{{images}}<h2 id="scan">Straatscan (proef)</h2>
 <p>Als deze proef open is, fotografeert een vrijwilliger al wandelend de straat om de dekkingskaart te vergelijken met de echte gebouwen.</p>
 <dl class="pv-facts">
   <dt>Gegevens</dt><dd>De foto's (waarop voorbijgangers, nummerplaten, gevels kunnen staan), opnieuw gecodeerd zonder EXIF-metadata; per foto de positie, nauwkeurigheid, tijd, richting en snelheid; de browserversie; een vingerafdruk van het IP-adres die elke dag verandert.</dd>

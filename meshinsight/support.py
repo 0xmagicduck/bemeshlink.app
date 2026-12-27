@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import sqlite3
 import sys
 import time
@@ -37,6 +38,7 @@ MAX_BODY = 49152
 MESSAGE, CONTACT, REPLY, TURNS, QUESTION, ANSWER = 2000, 120, 4000, 12, 200, 1500       # characters, TURNS excepted
 OPEN, DAILY = 3, 5                  # threads of one network: open, and made in 24 h
 OPEN_ALL, DAILY_ALL = 200, 100      # and of the whole site
+REPORTS = "site-reports"            # the client of the thread that gathers the reports made elsewhere on the site
 IN_A_ROW, IN_ALL = 10, 100          # visitor messages of a thread: without a reply, and in all
 BLOCK_S = 30 * 86400
 CLOSED_LISTED = 50
@@ -202,6 +204,18 @@ class Store:
             db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'visitor',?)", (thread, now, values["message"]))
             db.execute("INSERT INTO made(client, at) VALUES (?,?)", (client, now))     # counted even once deleted
             return self._seen(db, self._by_id(db, thread)), True
+
+    def report(self, body, lang, now):
+        """A report made elsewhere on the site joins the open thread of reports, or opens one. Nobody holds its secret: only the owner
+        reads it. One thread and no count, so that a flood of reports never takes the place of the visitors' requests."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT id FROM threads WHERE client=? AND state<>'closed'", (REPORTS,)).fetchone()
+            thread = row[0] if row else database.inserted_id(
+                db, "INSERT INTO threads(secret, client, lang, category, created, updated, waiting) VALUES (?,?,?,'security',?,?,?)",
+                (secrets.token_hex(32), REPORTS, lang, now, now, now))
+            db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'visitor',?)", (thread, now, body))
+            db.execute("UPDATE threads SET state='waiting', waiting=COALESCE(waiting, ?), updated=? WHERE id=?", (now, now, thread))
 
     def write(self, secret, client, body, now):
         """A further message of the visitor: (thread, its category)."""
@@ -393,6 +407,11 @@ class Support:
         if self.push is not None and not self.pushes.allow("owner"):
             self._notify(self.store.owners(), {"title": "Support", "body": f"{what} : {CATEGORIES[category]}", "tag": "support-admin",
                                                "view": "admin", "lang": "fr"})
+
+    def file(self, message, lang):
+        """A report made elsewhere on the site (images.py)."""
+        self.store.report(message, lang, time.time())
+        self._tell_owner("Signalement", "security")
 
     # --- visitors ---
 
