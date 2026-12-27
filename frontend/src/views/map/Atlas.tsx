@@ -8,7 +8,7 @@ import { cn } from "@/design/cn";
 import { LoadFailed } from "@/design/LoadFailed";
 import { surfaceOf, useRoute } from "@/app/route";
 import { useCalm } from "@/design/motion";
-import { Minus, Pause, Play, Plus, RotateCcw, Rotate3d } from "lucide-react";
+import { Minus, Pause, Play, Plus, RotateCcw, Rotate3d, Trees } from "lucide-react";
 import { AtlasLegend } from "./AtlasLegend";
 import { Segmented } from "@/design/ui/toggle-group";
 
@@ -39,6 +39,8 @@ export interface AtlasHandle {
   zoomOut(): void;
   setPaused(on: boolean): void;
   setDepth(on: boolean): Promise<false | void>;
+  /** The scenery of the map in 3D: woods, houses, weather, aircraft. */
+  setLiving(on: boolean): void;
   turn(): void;
   refresh(report: unknown): Promise<void>;
   setTheme(): Promise<void>;
@@ -51,6 +53,8 @@ interface AtlasApi {
   setStage(stage: Stage): void;
   paused: boolean;
   setPaused(on: boolean): void;
+  living: boolean;
+  setLiving(on: boolean): void;
   closer(): void;
   farther(): void;
   recenter(): void;
@@ -84,21 +88,22 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   const [canRaise] = useState(() => webglAvailable(true));
   const [stage, setStageState] = useState<Stage>(() => (stored("mi-stage") as Stage | null) ?? (raisedAtFirst() ? "relief" : "plan"));
   const [paused, setPausedState] = useState(() => stored("mi-motion") === "paused");
+  const [living, setLivingState] = useState(() => stored("mi-scenery") !== "off");
   const [near, setNear] = useState(false);   // close enough for ripples (lib/engines/atlas.js)
   const [codes, setCodes] = useState<Record<string, string> | null>(null);   // the hour replayed, for the key
   const ground = useRef<HTMLDivElement>(null);
   const engine = useRef<AtlasHandle | null>(null);
   const onPoint = useRef<((lat: number, lon: number) => void) | null>(null);
   const onArea = useRef<((code: string) => void) | null>(null);
-  const live = useRef({ openNode, paused });
-  live.current = { openNode, paused };
+  const live = useRef({ openNode, paused, living });
+  live.current = { openNode, paused, living };
 
   // layout effects, so the engine exists and shows the new view before that view's own effects call it:
   // a view may highlight() or at() as it mounts
   useLayoutEffect(() => {
     if (!available || !ground.current) return;
     const atlas = createAtlas(ground.current, {
-      report: REPORT, paused: live.current.paused, onNode: (pk: string) => live.current.openNode(pk),
+      report: REPORT, paused: live.current.paused, living: live.current.living, onNode: (pk: string) => live.current.openNode(pk),
       onPoint: (lat: number, lon: number) => onPoint.current?.(lat, lon), onNear: setNear, onAt: setCodes, onArea: (code: string) => onArea.current?.(code), onError: () => setFailed(true),
     }) as AtlasHandle;
     engine.current = atlas;
@@ -120,6 +125,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   }, []);
 
   useEffect(() => { engine.current?.setPaused(paused); }, [paused]);
+  useEffect(() => { engine.current?.setLiving(living); }, [living]);
   // the provinces as one figure ("between provinces") are read flat
   const figure = atlasView === "incidents" && params.tab === "between", raised = stage === "relief" && canRaise && !figure;
   // the 3D engine did not load: say "Plan", which is what is drawn, without forgetting what the reader prefers
@@ -142,9 +148,10 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   }, [atlasView, mode, params, attempt, sections, grid, terrain]);
   const setStage = useCallback((next: Stage) => { store("mi-stage", next); setStageState(next); }, []);
   const setPaused = useCallback((on: boolean) => { store("mi-motion", on ? "paused" : "on"); setPausedState(on); }, []);
+  const setLiving = useCallback((on: boolean) => { store("mi-scenery", on ? "on" : "off"); setLivingState(on); }, []);
 
   const api = useMemo<AtlasApi>(() => ({
-    stage, setStage, paused, setPaused, onPoint, onArea,
+    stage, setStage, paused, setPaused, living, setLiving, onPoint, onArea,
     closer: () => engine.current?.zoomIn(),
     farther: () => engine.current?.zoomOut(),
     recenter: () => engine.current?.fit(),
@@ -154,7 +161,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
       const at = engine.current?.project(pk), box = ground.current?.getBoundingClientRect();
       return at && box ? { x: box.left + at.x, y: box.top + at.y } : null;
     },
-  }), [stage, setStage, paused, setPaused]);
+  }), [stage, setStage, paused, setPaused, living, setLiving]);
 
   return (
     <AtlasContext.Provider value={api}>
@@ -183,7 +190,7 @@ export function AtlasStage({ children }: { children?: ReactNode }) {
   );
 }
 
-const TOOL = "grid size-11 lg:size-9 place-items-center text-ink hover:bg-[var(--paper-2)] focus-visible:-outline-offset-3";
+const TOOL = "grid size-11 max-[389px]:w-9 lg:size-9 place-items-center text-ink hover:bg-[var(--paper-2)] focus-visible:-outline-offset-3";
 
 /** Zoom, reset and the one pause control for every animation on the map ground. */
 function AtlasTools({ api, raised, moves }: { api: AtlasApi; raised: boolean; moves: boolean }) {
@@ -196,6 +203,7 @@ function AtlasTools({ api, raised, moves }: { api: AtlasApi; raised: boolean; mo
       <button type="button" className={TOOL} aria-label={tr("Zoom out")} title={tr("Zoom out")} onClick={api.farther}><Minus className="size-4" aria-hidden /></button>
       <button type="button" className={TOOL} aria-label={tr("Reset view")} title={tr("Reset view")} onClick={api.recenter}><RotateCcw className="size-4" aria-hidden /></button>
       {raised && <button type="button" className={TOOL} aria-label={tr("Turn the map")} title={tr("Turn the map")} onClick={api.turn}><Rotate3d className="size-4" aria-hidden /></button>}
+      {raised && <button type="button" className={cn(TOOL, !api.living && "opacity-50")} aria-label={tr("Scenery")} title={tr("Scenery")} aria-pressed={api.living} onClick={() => api.setLiving(!api.living)}><Trees className="size-4" aria-hidden /></button>}
       {moves && (
         <button type="button" className={TOOL} aria-label={motionLabel} title={motionLabel} aria-pressed={still} onClick={() => api.setPaused(!still)}>
           {still ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}

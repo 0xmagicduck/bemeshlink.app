@@ -73,6 +73,7 @@ def refresh_dashboard():
     report['meta']['region']['node_page'] = cfg['privacy']['self_service'] is True
     report['meta']['region']['tropo'] = cfg['tropo']['enabled'] is True
     report['meta']['region']['channels'] = cfg['channels']['enabled'] is True
+    report['meta']['region']['sky'] = cfg['sky']['enabled'] is True
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
         view = dashboard_view(report)

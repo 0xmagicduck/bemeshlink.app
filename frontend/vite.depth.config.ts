@@ -8,6 +8,6 @@ export default defineConfig({
     outDir: "../meshinsight/web/app",
     emptyOutDir: false,   // the page is built first, in the same folder
     target: "es2022",
-    lib: { entry: fileURLToPath(new URL("./src/lib/engines/depth.js", import.meta.url)), formats: ["iife"], name: "DEPTH", fileName: () => "depth.js" },
+    lib: { entry: fileURLToPath(new URL("./src/lib/engines/raised.js", import.meta.url)), formats: ["iife"], name: "DEPTH", fileName: () => "depth.js" },
   },
 });

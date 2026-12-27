@@ -70,6 +70,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `coverage.py` | « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal |
 | `planner.py`, `population.py` | Où placer un répéteur ou un observateur, pondéré par les habitants atteints |
 | `tropo.py` | Prévision de la propagation troposphérique sur trois jours (Open-Meteo, `"tropo": {"enabled": true}`) et liens inhabituels de plus de 60 km, archivés heure par heure dans `hourly` (portée `tropo`) ; aucun modèle ne la lit |
+| `sky.py` | Ciel de la carte en 3D (`"sky": {"enabled": true}`) : météo (Open-Meteo ; de près, celle de l'endroit affiché) et avions (adsb.lol) du moment, demandés seulement quand quelqu'un regarde et gardés en mémoire (`/api/v1/sky`) |
 | `channels.py` | Page Canaux (`"channels": {"enabled": true}`) : les messages de canal des derniers jours, encore chiffrés et les mêmes pour tous, lus dans le stockage ; le navigateur les déchiffre |
 | `prefixes.py` | Préfixes de hachage de chemin libres pour un nouveau répéteur |
 | `packets.py` | Explorateur des derniers paquets régionaux et de leur arbre résolu (`packets.json`) |
@@ -176,10 +177,10 @@ frontend/                   application React (package.json, vite.config.ts, tsc
   src/lib/logic/            calculs en JavaScript pur, chargés aussi par Node depuis tests/js/ :
                             modèles, direct, « Suis-je entendu ? », surveillance PWA, client de wardriving
 meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jetons (__DATA__, __LATE_DATA__, __TRANSLATIONS__, __TITLE__…)
-meshinsight/web/app/depth.js     moteur de la carte en 3D (`engines/depth.js`), compilé à part et chargé quand la carte se soulève
+meshinsight/web/app/depth.js     moteur de la carte en 3D (`engines/raised.js` : relief et répéteurs dans `depth.js`, décor vivant dans `living.js`, `sky.js` et `tiles.js`), compilé à part et chargé quand la carte se soulève
 meshinsight/web/fr.json     traductions françaises (langue par défaut)
 meshinsight/web/nl.json     traductions néerlandaises (index.nl.html), mêmes clés que fr.json
-meshinsight/web/vendor/     MapLibre GL JS, PMTiles, sol et répéteur de la carte en 3D, film « Le voyage d’un message », polices ; Leaflet pour le visualiseur du scan
+meshinsight/web/vendor/     MapLibre GL JS, PMTiles, sol, répéteur, décor, fêtes et monuments de la carte en 3D, film « Le voyage d’un message », polices ; Leaflet pour le visualiseur du scan
 meshinsight/web/sw.js, manifest*   PWA hors ligne
 meshinsight/web/theme.*     thème partagé des pages secondaires
 meshinsight/web/api.*       page API

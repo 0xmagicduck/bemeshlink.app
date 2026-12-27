@@ -97,6 +97,12 @@ docker exec -i brumesh-origin python -m meshinsight --config /etc/brumesh/config
 
 La seconde commande efface aussi les nœuds simplement masqués : retirez du fichier ceux dont l'historique doit rester.
 
+## Ciel de la carte en 3D
+
+Ajoutez `"sky": { "enabled": true }` à `config.json`, puis redémarrez l'origine : elle ouvre `/api/v1/sky` et l'annonce à la carte. L'origine doit pouvoir joindre `api.open-meteo.com` et `api.adsb.lol` en HTTPS ; aucune clé n'est nécessaire. Les deux quotas comptent par adresse IP : 10 000 appels par jour pour Open-Meteo, partagés avec la prévision tropo (le ciel en prend 6 552 au plus : 3 744 pour le pays, 2 808 pour les endroits regardés de près), et 500 requêtes par jour pour adsb.lol, que l'origine étale d'elle-même jusqu'à la remise à zéro. Une panne d'un service laisse une ligne `[sky]` dans le journal, et la carte garde la dernière réponse tant qu'elle est récente.
+
+Pour l'éteindre, remettez `false` et redémarrez l'origine.
+
 ## Déploiement automatique
 
 `.github/workflows/deploy.yml` se déclenche à chaque push sur `main` (et à la demande, via `workflow_dispatch`). Après la suite de tests, le job `deploy` s’exécute sur un runner GitHub auto-hébergé installé sur le serveur maison avec le libellé `brumesh-home`. Il construit l’image `home` étiquetée par le SHA, remplace le conteneur `brumesh-origin` avec `start.sh` puis exécute `python3 deploy/doks/smoke.py --home`. Si ce contrôle échoue, il remet l’image précédente en service, la contrôle à son tour et le workflow reste rouge : le nouveau commit reste à corriger. S’il réussit, il supprime les anciennes images `bemeshlink-home` et garde les trois plus récentes pour un retour arrière.

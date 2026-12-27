@@ -80,7 +80,10 @@ function loadScript(src) {
   });
 }
 
-let library = null;
+let library = null, protocol = null;
+/** The bytes of a tile of the vector basemap, as MapLibre reads them; null where there is none. */
+const tileOf = async (z, x, y) => (await protocol?.tiles.get(BASEMAP())?.getZxy(z, x, y))?.data ?? null;
+const BASEMAP = () => new URL("tiles/belgium.pmtiles", location.href).href;
 /** MapLibre GL from vendor/, once (a failed download is tried again at the next call); resolves to the
  *  basemap: "vector" (tiles/belgium.pmtiles) or "raster". */
 export function maplibre() {
@@ -95,7 +98,7 @@ export function maplibre() {
       const r = await fetch("tiles/belgium.pmtiles", { headers: { Range: "bytes=0-6" }, cache: "no-cache" });
       if (r.ok && (await r.text()).startsWith("PMTiles")) {
         await loadScript(assets.pmtiles);
-        window.maplibregl.addProtocol("pmtiles", new window.pmtiles.Protocol().tile);
+        window.maplibregl.addProtocol("pmtiles", (protocol = new window.pmtiles.Protocol()).tile);
         return "vector";
       }
     } catch { /* no basemap on this server */ }
@@ -335,7 +338,7 @@ function vectorBase(C) {
 export function basemapStyle(C, base) {
   const sources = {}, layers = [{ id: "paper", type: "background", paint: { "background-color": C.paper } }];
   if (base === "vector") {
-    sources.base = { type: "vector", url: "pmtiles://" + new URL("tiles/belgium.pmtiles", location.href).href, attribution: "© OpenStreetMap · Protomaps" };
+    sources.base = { type: "vector", url: "pmtiles://" + BASEMAP(), attribution: "© OpenStreetMap · Protomaps" };
     layers.push(...vectorBase(C));
   } else {
     sources.osm = { type: "raster", tiles: OSM.tiles, tileSize: 256, maxzoom: 19, attribution: OSM.attribution };
@@ -491,8 +494,8 @@ function rippleLayer(points, still, colour) {
  * empty map in the map view), onNear(near) (the view came close enough for ripples, or left), onAt(codes)
  * (a replay moved or ended: the key counts what the map shows), onArea(code) (a click on a province areas() filled), onError(). Returns the handle the React stage drives.
  */
-export function createAtlas(container, { report, paused = false, onNode, onPoint, onNear, onAt, onArea, onError }) {
-  const S = { depth: false, engine: null, lift: 0, home: 0, ground: null, deep: null, rising: 0, report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
+export function createAtlas(container, { report, paused = false, living = true, onNode, onPoint, onNear, onAt, onArea, onError }) {
+  const S = { depth: false, engine: null, lift: 0, home: 0, ground: null, deep: null, living, alive: null, veiled: false, rising: 0, report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
     focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false, turn: 0, near: false, codes: null, highlight: null, cut: null, inks: null, fills: null, labels: [] };
   const host = document.createElement("div");
   host.className = "atlas-map";
@@ -562,7 +565,11 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       else if (!pk) {
         const o = map.queryRenderedFeatures(ev.point, { layers: visible(["observers"]) })[0];
         if (o) tip.show(ev.originalEvent, `<b class="engine-tip-name">${esc(o.properties.name)}</b>${tipRow(tr("Observer"), esc(o.properties.iata))}`);
-        else tip.hide();
+        else {
+          const p = S.alive?.pick(ev.point);
+          if (p) tip.show(ev.originalEvent, `<b class="engine-tip-name">${esc(p.name || tr("Aircraft"))}</b>${tipRow(tr("Altitude"), `${fmt(p.alt, 0)} m`)}${tipRow(tr("Speed"), `${fmt(p.speed * 3.6, 0)} km/h`)}`);
+          else tip.hide();
+        }
       }
     });
     map.getCanvas().addEventListener("mouseleave", () => { hovered = S.over = null; overlay(); tip.hide(); });
@@ -608,11 +615,12 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   function dress() {
     const map = S.map;
     map.addLayer(rippleLayer(S.data.ripples, still, () => S.inks.green), "nodes-up");
-    S.deep = null;   // setDepth() raises a map that has just been built
+    S.deep = S.alive = null;   // setDepth() raises a map that has just been built
     if (S.lift > 0) deepen();
   }
   // the ground's makers are named while it is drawn (their licences ask for it)
-  function sources() { credit.querySelector("span")?.remove(); if (S.map?.getTerrain?.()) credit.insertAdjacentHTML("beforeend", "<span> · Digitaal Vlaanderen · SPW · Copernicus</span>"); }
+  function sources() { credit.querySelector("span")?.remove(); credit.insertAdjacentHTML("beforeend", `<span>${S.map?.getTerrain?.() ? " · Digitaal Vlaanderen · SPW · Copernicus" : ""}${(S.report.meta.region.sky && S.alive?.credit) || ""}</span>`); }
+  const scale = () => Math.min(1, Math.max(0.45, container.clientHeight / 600)), rise = () => (S.ground ? S.lift * S.engine.exaggeration(S.map.getZoom()) : 0), time = () => (quiet() ? -1 : (performance.now() / 1000) % 3600);
   function deepen() {
     const map = S.map;
     if (S.ground) {
@@ -620,14 +628,39 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       const dem = (times) => ({ type: "raster-dem", tiles: [`ground://${times}/{z}/{x}/{y}`], encoding: "terrarium", tileSize: 256, minzoom: 5, maxzoom: 9 });
       map.addSource("ground", dem(1));
       map.addSource("shade", dem(6));
-      map.addLayer({ id: "shade", type: "hillshade", source: "shade", paint: { "hillshade-exaggeration": 0.4, "hillshade-shadow-color": S.inks.ink3, "hillshade-highlight-color": S.inks.land, "hillshade-accent-color": "rgba(0,0,0,0)" } }, map.getLayer("coverage") ? "coverage" : "abroad");
+      map.addLayer({ id: "shade", type: "hillshade", source: "shade", paint: { "hillshade-exaggeration": 0.4, "hillshade-shadow-color": S.inks.ink3, "hillshade-highlight-color": S.inks.land, "hillshade-accent-color": "rgba(0,0,0,0)" } }, floor());
       map.setTerrain({ source: "ground", exaggeration: 0.001 });
     }
-    S.deep = S.engine.depthLayer({ size: () => Math.min(1, Math.max(0.45, container.clientHeight / 600)), lift: () => S.lift, rise: () => (S.ground ? S.lift * S.engine.exaggeration(map.getZoom()) : 0), time: () => (quiet() ? -1 : (performance.now() / 1000) % 3600),
+    S.deep = S.engine.depthLayer({ size: scale, lift: () => S.lift, rise, time, light: () => S.alive?.light(),
       colours: { arc: cssv("--green"), spark: cssv("--ink"), states: Object.fromEntries(STATUSES.map((s) => [s, cssv(st(s).color)])) }, glyph: glyphCanvas, dark: isDark() });
     map.addLayer(S.deep);
-    sources();
+    enliven();
     raise();
+  }
+  const soil = (land, water) => { S.map.setPaintProperty("land", "fill-color", land); S.map.setPaintProperty("water", "fill-color", water); };
+  /** The first layer of the data: the ground goes under it. */
+  const floor = () => (S.map.getLayer("coverage") ? "coverage" : "abroad");
+  const clear = (...ids) => { for (const id of ids) if (S.map?.getLayer(id)) S.map.removeLayer(id); };
+  /** The scenery (living.js), under every symbol and name, or its end. */
+  function enliven() {
+    const map = S.map, on = S.living && S.lift >= 0 && !!S.deep, vector = S.base === "vector";
+    if (on && !S.alive) {
+      if (vector) {
+        const { land, water, layers } = S.engine.greens(isDark());
+        for (const layer of layers) map.addLayer(layer, "water");
+        soil(land, water);
+      }
+      S.alive = S.engine.livingLayer({ ground: S.ground, lift: () => S.lift, rise, time, size: scale, dark: isDark(), tile: vector ? tileOf : async () => null, nodes: [...S.data.pos.values()], outline: S.report.meta.region.outline || [],
+        shown: () => !S.veiled && !S.fills && !S.codes, charted: () => ["cov", "links", "fragile", "relief"].some((k) => layerOn(k, S.state)), sky: async (near) => (S.report.meta.region.sky ? (await fetch("api/v1/sky" + near)).json() : null), box: container, tr, locale: locale() });
+      map.addLayer(S.alive, "measured");
+      map.addLayer(S.alive.under, floor());
+      if (vector) map.moveLayer("places", "cities");      // names stay over the woods
+    } else if (!on && S.alive) {
+      clear("soil", "living", "woods", "greens");
+      if (vector) { map.moveLayer("places", floor()); soil(S.inks.land, S.inks.water); }
+      S.alive = null;
+    }
+    sources();
   }
   /** The ground at the height of this zoom; MapLibre reads the property at each frame. */
   function raise() {
@@ -637,11 +670,12 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   }
   function flatten() {
     const map = S.map;
+    S.deep = null;
+    enliven();
     map.setTerrain(null);
     sources();
-    for (const id of ["depth", "shade"]) if (map.getLayer(id)) map.removeLayer(id);
+    clear("depth", "shade");
     for (const id of ["shade", "ground"]) if (map.getSource(id)) map.removeSource(id);
-    S.deep = null;
   }
   /** Raise or flatten the map, the camera leaning over it or straightening as it does. False when the 3D engine did not load: the map is still flat. */
   async function setDepth(on) {
@@ -718,7 +752,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       const map = new ml.Map({
         container: host, style: atlasStyle((S.inks = palette()), S.report, S.data, cov, S.base), bounds: regionBounds(S.report.meta.region),
         fitBoundsOptions: { padding: padding(container) }, attributionControl: false, dragRotate: false, pitchWithRotate: false,
-        touchPitch: false, maxZoom: 16, minZoom: 5, maxPitch: 72, renderWorldCopies: false, fadeDuration: 0,
+        touchPitch: false, maxZoom: 16, minZoom: 5, maxPitch: 78, renderWorldCopies: false, fadeDuration: 0,
         canvasContextAttributes: { antialias: S.depth && devicePixelRatio < 2 },   // masts and cables are a pixel wide; a flat map has none to smooth
         locale: { "Map.Title": tr("Network map") },
       });
@@ -835,6 +869,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     }
     else if (S.filter) nodes = [...S.filter].map((pk) => feat(pk));
     else veil = false;
+    S.veiled = veil;
     stand(veil ? nodes.filter(Boolean).map((f) => f.properties.pk) : null, veil ? pairs : null);
     for (const pk of new Set([S.hover, S.over])) if (pk && pk !== S.focus) nodes.push(feat(pk), feat(pk, "mark"));
     map.getSource("focus").setData({ type: "FeatureCollection", features: nodes.filter(Boolean) });
@@ -891,6 +926,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     const cov = await coverage();
     if (S.dead || turn !== S.turn) return;
     S.data = atlasData(S.report, S.codes);
+    clear("soil", "living", "depth");      // MapLibre drops the layers of a style without telling them
     map.setStyle(atlasStyle((S.inks = palette()), S.report, S.data, cov, S.base), { diff: false });
     await new Promise((ok) => map.once("style.load", ok));
     if (S.dead || turn !== S.turn) return;
@@ -957,6 +993,8 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     zoomOut() { S.map?.zoomOut(); },
     /** Raise the map in 3D or lay it flat. */
     setDepth,
+    /** The scenery around the repeaters in 3D: woods, houses, weather, aircraft. */
+    setLiving(on) { S.living = on; if (S.deep) enliven(); S.map?.triggerRepaint(); },
     /** Turn the raised map by a quarter of a right angle, for whoever cannot drag with two fingers or the right button. */
     turn() { S.map?.easeTo({ bearing: S.map.getBearing() + 45, duration: motion.matches ? 0 : 450 }); },
     setPaused(on) { S.paused = on; rippleLoop(); S.map?.triggerRepaint(); },
@@ -978,6 +1016,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
       S.reachLabel?.remove();
       for (const l of S.labels) l.remove();
       aim.remove();
+      clear("soil", "living", "depth");
       S.map?.remove();
       S.map = null;
       tip.remove();

@@ -17,7 +17,7 @@ import type { Report } from "@/lib/report";
 
 const fakeEngine = () => ({
   ready: Promise.resolve(), show: vi.fn(), hide: vi.fn(), setPaused: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn(), fit: vi.fn(),
-  destroy: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), turn: vi.fn(), project: vi.fn(() => null),
+  destroy: vi.fn(), setTheme: vi.fn(), setDepth: vi.fn(), setLiving: vi.fn(), turn: vi.fn(), project: vi.fn(() => null),
 });
 
 beforeEach(() => {
@@ -128,4 +128,19 @@ test("when the 3D engine does not load, the switch says what is drawn and 3D can
   engine.setDepth.mockClear();
   await userEvent.click(screen.getByRole("radio", { name: "3D" }));
   expect(engine.setDepth).toHaveBeenCalledWith(true);
+});
+
+test("the scenery comes with the map in 3D, can be put away, and stays as chosen", async () => {
+  localStorage.setItem("mi-stage", "relief");
+  const engine = fakeEngine();
+  vi.mocked(webglAvailable).mockReturnValue(true);
+  vi.mocked(createAtlas).mockReturnValue(engine as never);
+  render(<RouteProvider><AtlasStage /></RouteProvider>);
+  expect(engine.setLiving).toHaveBeenLastCalledWith(true);
+  await userEvent.click(screen.getByRole("button", { name: "Scenery", pressed: true }));
+  expect(engine.setLiving).toHaveBeenLastCalledWith(false);
+  expect(localStorage.getItem("mi-scenery")).toBe("off");
+  expect(screen.getByRole("button", { name: "Scenery", pressed: false })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "Plan" }));
+  expect(screen.queryByRole("button", { name: "Scenery" })).toBeNull();
 });

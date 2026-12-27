@@ -4,6 +4,20 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.85.0 — Une carte vivante
+
+La carte en 3D devient un paysage, à l’heure et au temps qu’il fait. Aucun chiffre publié ne change, et le plan à plat non plus.
+
+- Le soleil est à sa vraie place : sa hauteur donne la couleur de la lumière et la longueur des ombres. La nuit, les villes et les fenêtres s’allument.
+- La météo est celle du moment (Open-Meteo) : nuages poussés par le vrai vent, pluie, neige qui reste au sol, brouillard, orages. De près, c’est celle de l’endroit affiché, avec le nom de la ville. Les avions sont les vrais (adsb.lol), à leur place et à leur altitude ; survoler un vol de ligne donne son numéro.
+- Des bois là où il y a des bois, des champs, de l’eau qui brille, des maisons ; de près, chaque bâtiment a sa place et sa taille (OpenStreetMap). Églises, beffrois, moulins, phares et éoliennes sont les vrais, l’Atomium et la butte du Lion aussi.
+- Ça bouge : trains, voitures, péniches et cyclistes sur leurs vraies lignes, oiseaux qui battent des ailes, montgolfières par temps calme. Ils sont là pour la vie du paysage et ne mesurent aucun trafic.
+- Les saisons : vergers en fleur, feuilles qui jaunissent et tombent, arbres nus en hiver, cultures qui changent de couleur.
+- Les fêtes : Saint-Nicolas, Noël, Nouvel An avec un feu d’artifice toute la nuit, Pâques, fête nationale avec le sien le soir du 21 juillet, et Halloween.
+- Les répéteurs restent devant, dans une clairière, et la couverture radio se dessine par-dessus le sol peint. Le décor s’efface quand la carte montre un incident, une fiche, les provinces ou une heure passée. Le bouton « Décor vivant » l’éteint et le choix est retenu ; « Suspendre l’animation » et la réduction des animations le figent. Une machine trop lente dessine moins de choses.
+- Le navigateur ne parle qu’au site : `/api/v1/sky` garde en mémoire une réponse pour le pays et une par endroit regardé de près (à 10 km près), les mêmes pour tout le monde, demandées seulement quand quelqu’un regarde. Sans lui, le soleil, les saisons et les fêtes restent. Désactivé par défaut : `"sky": {"enabled": true}` l’active.
+- Les modèles sont faits dans Blender (`scripts/blender/` : `scenery.py`, `movers.py` et `festive.py`) et ne se chargent qu’avec la 3D.
+
 ## 2.84.0 — Le voyage d’un message, et de vrais répéteurs sur la carte
 
 Aucun chiffre publié ne change.

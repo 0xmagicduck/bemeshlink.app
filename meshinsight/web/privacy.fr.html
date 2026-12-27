@@ -64,6 +64,7 @@
 <ul>
   <li>Aucun outil de mesure d’audience, aucune publicité. Polices et bibliothèques sont servies par le site ; le seul code tiers est le script de détection des robots de Cloudflare (voir <a href="#storage">stockage dans le navigateur</a>).</li>
   <li>Le fond de carte est servi par le site. S’il manque, la carte charge les tuiles d’OpenStreetMap (<code>tile.openstreetmap.org</code>, Royaume-Uni) : votre navigateur leur envoie alors votre adresse IP et la zone affichée.</li>
+  <li>La météo et les avions de la carte en 3D viennent du site, qui interroge Open-Meteo et adsb.lol sans rien leur dire de vous. Quand vous zoomez, votre navigateur envoie au site l’endroit affiché, arrondi à environ 10 km ; le site demande à Open-Meteo la météo de cet endroit, sans dire qui regarde, et ne le note pas.</li>
   <li>« Puis-je me connecter ici ? » et les autres boutons « Utiliser ma position » du site calculent dans votre navigateur : la position n’est pas envoyée.</li>
   <li>La page sur le soleil d’un nœud solaire peut utiliser la caméra, les capteurs de mouvement et la boussole de votre téléphone, si vous l’autorisez. Tout est calculé sur le téléphone : aucune image, position ou mesure des capteurs n’est envoyée ni enregistrée.</li>
   <li>« Suis-je entendu ? » envoie la clé recherchée dans l’adresse de la requête ; le serveur ne la note pas.</li>
@@ -73,7 +74,7 @@
 <h2 id="storage">Stockage dans le navigateur</h2>
 <p>Le site lui-même ne dépose aucun cookie. Il garde dans le stockage local de votre navigateur uniquement ce qu’il faut pour un service que vous utilisez, ce qui ne demande pas de consentement (art. 5.3 de la directive 2002/58/CE) :</p>
 <ul>
-  <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code> et l’état des vues : vos choix d’affichage ;</li>
+  <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code>, <code>mi-scenery</code> et l’état des vues : vos choix d’affichage ;</li>
   <li><code>mi-heard</code> : la clé que vous avez cherchée dans « Suis-je entendu ? » ;</li>
   <li><code>mi-alerts:…</code> : alertes activées et répéteurs suivis ;</li>
 {{assistant_storage}}{{support_storage}}{{channels_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code> : mesures de wardriving en attente d’envoi et réglages ;</li>

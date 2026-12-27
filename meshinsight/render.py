@@ -25,6 +25,7 @@ DEFAULT_LEGAL = DEFAULT_CONFIG["legal"]   # the owner placeholders of the privac
 # MapLibre's CSP build runs its worker from a file, as the production policy allows no blob: worker.
 MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/maplibre-gl-5.24.2-csp-worker.js",
               "pmtiles": "vendor/pmtiles-4.5.0.js", "ground": "vendor/belgium-ground-1.bin", "repeater": "vendor/repeater-1.bin",
+              "scenery": "vendor/scenery-1.bin", "festive": "vendor/festive-1.bin", "movers": "vendor/movers-1.bin", "landmarks": "vendor/landmarks-1.bin",
               "film": "vendor/message-journey-1.mp4", "filmTall": "vendor/message-journey-tall-1.mp4",
               "filmPoster": "vendor/message-journey-1.webp", "filmTallPoster": "vendor/message-journey-tall-1.webp"}
 
