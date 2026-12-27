@@ -64,6 +64,7 @@
 <ul>
   <li>Geen bezoekersmeting, geen reclame. Lettertypes en bibliotheken komen van de site zelf; de enige code van derden is het botdetectiescript van Cloudflare (zie <a href="#storage">opslag in de browser</a>).</li>
   <li>De achtergrondkaart komt van de site. Ontbreekt ze, dan laadt de kaart tegels van OpenStreetMap (<code>tile.openstreetmap.org</code>, Verenigd Koninkrijk): uw browser stuurt hun dan uw IP-adres en het getoonde gebied.</li>
+  <li>Het weer en de vliegtuigen op de 3D-kaart komen van de site, die Open-Meteo en adsb.lol bevraagt zonder iets over u te zeggen. Als u inzoomt, stuurt uw browser de getoonde plaats naar de site, afgerond op ongeveer 10 km; de site vraagt Open-Meteo het weer daar zonder te zeggen wie kijkt, en noteert de plaats niet.</li>
   <li>"Kan ik hier verbinden?" en de andere knoppen "Mijn positie gebruiken" van de website rekenen in uw browser: de positie wordt niet verstuurd.</li>
   <li>De pagina over de zon bij een zonnenode kan de camera, de bewegingssensoren en het kompas van uw telefoon gebruiken, als u dat toestaat. Alles wordt op de telefoon berekend: er wordt geen beeld, positie of sensormeting verstuurd of bewaard.</li>
   <li>"Word ik gehoord?" stuurt de gezochte sleutel mee in het adres van het verzoek; de server noteert hem niet.</li>
@@ -73,7 +74,7 @@
 <h2 id="storage">Opslag in de browser</h2>
 <p>De website zelf plaatst geen cookies. Ze bewaart in de lokale opslag van uw browser alleen wat nodig is voor een dienst die u gebruikt, waarvoor geen toestemming nodig is (art. 5.3 van richtlijn 2002/58/EG):</p>
 <ul>
-  <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code> en de toestand van de weergaven: uw weergavekeuzes;</li>
+  <li><code>mi-theme</code>, <code>mi-mode</code>, <code>mi-stage</code>, <code>mi-motion</code>, <code>mi-scenery</code> en de toestand van de weergaven: uw weergavekeuzes;</li>
   <li><code>mi-heard</code>: de sleutel die u zocht in "Word ik gehoord?";</li>
   <li><code>mi-alerts:…</code>: ingeschakelde meldingen en gevolgde repeaters;</li>
 {{assistant_storage}}{{support_storage}}{{channels_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardrivingmetingen die nog verstuurd moeten worden, en instellingen;</li>

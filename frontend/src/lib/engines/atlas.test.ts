@@ -116,7 +116,8 @@ test("the 3D engine is loaded when the map is raised; without it the map stays f
   const said = vi.spyOn(console, "warn").mockImplementation(() => {});
   let found = false;
   const layer = { id: "depth", set: vi.fn(), pick: () => null };
-  const engine = { loadGround: vi.fn(async () => new Int16Array(1)), groundTile: vi.fn(), exaggeration: () => 2, heightAt: () => 0, columnHeight: () => 5, depthLayer: vi.fn((_: Record<string, unknown>) => layer) };
+  const scenery = { id: "living", chip: null, under: { id: "soil" }, credit: " · the sky", light: () => null, pick: () => null };
+  const engine = { livingLayer: vi.fn(() => scenery), greens: () => ({ land: "#fff", water: "#fff", layers: [] }), loadGround: vi.fn(async () => new Int16Array(1)), groundTile: vi.fn(), exaggeration: () => 2, heightAt: () => 0, columnHeight: () => 5, depthLayer: vi.fn((_: Record<string, unknown>) => layer) };
   const scripts = vi.spyOn(document.head, "appendChild").mockImplementation((el) => {
     const s = el as HTMLScriptElement;
     queueMicrotask(() => { if (!found) { s.onerror?.(""); return; } vi.stubGlobal("DEPTH", engine); s.onload?.(new Event("load")); });
@@ -155,9 +156,27 @@ test("the 3D engine is loaded when the map is raised; without it the map stays f
   expect(map.addLayer).toHaveBeenCalledWith(layer);
   expect(Object.keys((engine.depthLayer.mock.lastCall![0].colours as { states: object }).states)).toEqual(STATUSES);
   expect(layer.set).toHaveBeenCalled();
+  expect(map.addLayer).toHaveBeenCalledWith(scenery, "measured");                    // under every symbol: it hides nothing that is measured
+  expect(map.addLayer).toHaveBeenCalledWith(scenery.under, "abroad");                // and its ground is under what is drawn on the ground
+  const { shown, charted } = (engine.livingLayer.mock.lastCall as unknown as [{ shown(): boolean; charted(): boolean }])[0];
+  expect(shown()).toBe(true);
+  expect(charted()).toBe(true);                                                      // the home shows the coverage
+  atlas.highlight(simpleReport().nodes.slice(0, 2).map((n) => n.pk), { fit: false });
+  expect(shown()).toBe(false);                                                       // a veiled map is a figure, not a landscape
+  atlas.highlight(null);
   await atlas.setDepth(false);
   await atlas.setDepth(true);
   expect(scripts).toHaveBeenCalledTimes(1);
+  // MapLibre does not tell the layers of a style that it drops them: they are removed before, or their chip and their memory stay
+  const { getLayer } = map, order: string[] = [];
+  Object.assign(map, { getLayer: () => ({}) });
+  map.removeLayer.mockImplementation((id: string) => { order.push(id); });
+  map.setStyle.mockImplementationOnce(() => { order.push("style"); });
+  const restyled = atlas.setTheme();
+  await flush();
+  map.getLayer = getLayer;
+  expect(order).toEqual(["soil", "living", "depth", "style"]);
+  void restyled;
   atlas.destroy();
   delete document.documentElement.dataset.mapAssets;
   scripts.mockRestore();

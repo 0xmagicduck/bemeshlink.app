@@ -206,6 +206,7 @@ def cmd_analyze(args, cfg):
     report["meta"]["region"]["node_page"] = cfg["privacy"]["self_service"] is True    # the menu links to it
     report["meta"]["region"]["tropo"] = cfg["tropo"]["enabled"] is True               # and to this one
     report["meta"]["region"]["channels"] = cfg["channels"]["enabled"] is True
+    report["meta"]["region"]["sky"] = cfg["sky"]["enabled"] is True                   # the 3D map then asks for it
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
@@ -747,6 +748,10 @@ def cmd_api(args, cfg):
             channels = Channels(args.live_db, cfg, args.brand, (args.public_origin or "").rstrip("/"))
         except (OSError, TypeError, ValueError) as exc:
             print(f"Channels disabled: {exc}", file=sys.stderr)
+    sky = None
+    if cfg["sky"]["enabled"] is True:
+        from .sky import Sky
+        sky = Sky()
     support = None
     if args.support_db:
         from .support import from_config as support_from_config
@@ -784,7 +789,7 @@ def cmd_api(args, cfg):
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
               feedback=feedback, mynode=mynode, assistant=assistant, support=support,
-              images=images, channels=channels, jobs=jobs)
+              images=images, channels=channels, sky=sky, jobs=jobs)
     except KeyboardInterrupt:
         pass
 

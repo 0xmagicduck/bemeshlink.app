@@ -48,6 +48,8 @@ DEFAULT_CONFIG = {
     "street_scan": {"enabled": False},
     # tropospheric propagation forecast (tropo.py): off; asks Open-Meteo about every six hours when on
     "tropo": {"enabled": False},
+    # weather and aircraft of the moment on the 3D map (sky.py): off; serve asks Open-Meteo and adsb.lol while somebody looks
+    "sky": {"enabled": False},
     # MeshCore channels read in the browser (channels.py): off; the site then gives everybody the encrypted channel
     # messages of the last days. hidden_names: authors the page leaves out of the public channels
     "channels": {"enabled": False, "days": 7.0, "hidden_names": []},

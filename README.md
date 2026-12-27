@@ -523,6 +523,14 @@ Relancez ensuite `analyze`, puis `python3 -m meshinsight serve --live-db data/me
 
 La page n'envoie pas de notification : elle suit les canaux tant qu'elle est ouverte et rattrape son retard à l'ouverture. Avec Web Push, le serveur devrait savoir quels canaux vous suivez, ou réveiller votre téléphone à chaque message de tous les canaux, ce que les navigateurs interdisent.
 
+## Ciel de la carte en 3D
+
+`meshinsight/sky.py` donne à la carte en 3D la météo et les avions du moment (`/api/v1/sky`). La météo vient d'[Open-Meteo](https://open-meteo.com/) (CC BY 4.0, gratuit pour un usage non commercial) : 60 points tous les 0,5°, renouvelés toutes les 30 minutes au plus. De près (à partir du zoom 10), la carte demande en plus la météo de l'endroit affiché, au dixième de degré (environ 10 km) : `/api/v1/sky?near=50.8,4.4`. Le serveur interroge au plus 90 endroits par heure pour tous les visiteurs, et 5 par minute pour un même réseau ; au-delà, les 60 points suffisent. Les avions viennent d'[adsb.lol](https://adsb.lol/) (ODbL 1.0) : un relevé par minute au plus, moins souvent si le quota de 500 requêtes par jour l'exige.
+
+Le ciel est désactivé par défaut. Pour l'activer, ajoutez `"sky": { "enabled": true }` à la configuration, relancez `analyze`, puis `serve`. Le serveur n'interroge les deux services que lorsque quelqu'un regarde la carte, garde leur dernière réponse en mémoire et ne leur transmet rien sur les visiteurs. Une météo de plus de trois heures ou des avions de plus de cinq minutes ne sont plus donnés.
+
+Un avion n'a de nom que s'il vole sous le numéro de vol d'un opérateur (compagnie, charter, aviation d'affaires). Le serveur ne publie ni immatriculation ni identifiant OACI, et il écarte les avions signalés comme militaires ou dont le propriétaire a demandé la discrétion.
+
 ## Prévision tropo
 
 `meshinsight/tropo.py` prévoit sur trois jours où l'air peut porter les ondes plus loin que d'habitude, sur la page `tropo.html`. L'indice est la plus forte baisse de la réfractivité avec l'altitude dans les 1 600 premiers mètres (unités N par km), calculée tous les 0,5° à partir des données d'[Open-Meteo](https://open-meteo.com/) (CC BY 4.0, gratuit pour un usage non commercial). À partir de 157, l'onde peut suivre la courbure de la Terre.
@@ -712,11 +720,14 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | MapLibre GL JS 5.24.2 | `meshinsight/web/vendor/maplibre-*` | © contributeurs MapLibre, licence BSD-3-Clause (`maplibre-LICENSE.txt`) |
 | PMTiles 4.5.0 | `meshinsight/web/vendor/pmtiles-4.5.0.js` | © Protomaps, licence BSD-3-Clause (`pmtiles-LICENSE.txt`) |
 | Sol de la carte en 3D | `meshinsight/web/vendor/belgium-ground-1.bin` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen ; SPW, Relief de la Wallonie 2021-2022 ; Copernicus EU-DEM v1.1 |
+| Éoliennes, moulins, églises, phares et beffrois de la carte en 3D | `meshinsight/web/vendor/landmarks-1.bin` | © les contributeurs d'OpenStreetMap, ODbL |
 | Polices Archivo, B612 Mono | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |
 | Population | `meshinsight/belgium-population.json.gz` | Kontur Population 2023-11-01, CC BY 4.0 |
 | Frontières de la page tropo | `meshinsight/web/tropo.html` | [Natural Earth](https://www.naturalearthdata.com/), domaine public |
+| Météo de la carte en 3D (`sky`, rien d'embarqué) | `/api/v1/sky` | [Open-Meteo](https://open-meteo.com/), CC BY 4.0 |
+| Avions de la carte en 3D (`sky`, rien d'embarqué) | `/api/v1/sky` | [adsb.lol](https://adsb.lol/), ODbL 1.0 |
 | Limites administratives | `meshinsight/belgium-boundaries.json` | Statbel, via [belgium-topojson](https://github.com/bmesuere/belgium-topojson) |
 | Fond vectoriel Protomaps (PMTiles auto-hébergé ; tuiles OpenStreetMap en ligne à défaut) | `tiles/belgium.pmtiles` | © les contributeurs d'OpenStreetMap, ODbL |
 
