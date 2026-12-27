@@ -27,6 +27,7 @@ def schema_for(path, *, required=True):
         ("data", "feedback.db"): "feedback",
         ("data", "assistant.db"): "assistant",
         ("data", "support.db"): "support",
+        ("data", "images.db"): "images",
         ("scan", "scan.db"): "scan",
     }
     if parts in schemas:

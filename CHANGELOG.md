@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.81.0 — Partager une image par un lien
+
+Une photo envoyée à un groupe porte souvent la position de la maison. Le site peut maintenant la partager sans cela, pour un temps choisi. Aucun chiffre publié ne change.
+
+- Page « Partager une image » (`/partage`, `/delen`, `/share`) : une image JPEG, PNG ou WebP de 15 Mo au plus, gardée 1 heure, 1 jour, 7 jours ou 30 jours, et un lien `/i/…` impossible à deviner. Sans compte. Le navigateur qui l'a envoyée peut la supprimer plus tôt.
+- Le serveur retire les métadonnées avant d'enregistrer (`imageclean.py`) : EXIF et position GPS, XMP, IPTC, commentaires, vignettes, noms dans le profil de couleurs, et ce qui suit la fin de l'image (vidéo d'une photo animée, image d'avant le recadrage). Il ne garde que ce qui sert à l'affichage, dont l'orientation ; les pixels ne sont pas recompressés. Un format qu'il ne sait pas nettoyer (HEIC, GIF, AVIF, SVG) est refusé.
+- À l'heure dite, le lien cesse aussitôt et l'objet est effacé du bucket R2 privé, normalement dans la minute. Aucun cache ne garde l'image.
+- Chacun peut signaler une image : elle est masquée tout de suite, et le propriétaire reçoit une demande dans `/admin`.
+- La page vie privée décrit ces images quand la page est en service.
+- Désactivé par défaut : `BEMESH_IMAGES=1` et un bucket l'activent (voir [deploy/home/README.md](deploy/home/README.md#page--partager-une-image-)).
+
 ## 2.79.0 — Merle connaît la tropo
 
 - Assistant : nouvel outil `tropo`. Merle donne la prévision à trois jours pour la Belgique ou une commune, le moment le plus fort, l'indice de chaque jour de la dernière semaine et les liens inhabituels de plus de 60 km. Il cherche aussi dans le texte de la page tropo, là où elle est activée.

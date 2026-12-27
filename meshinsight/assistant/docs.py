@@ -105,9 +105,10 @@ def corpus(cfg=None):
     from ..support import active as support_active
     cfg = cfg or DEFAULT_CONFIG
     views = json.loads(Path(__file__).with_name("views.json").read_text(encoding="utf-8"))
-    from .. import feedback, mynode
+    from .. import feedback, images, mynode
     secondary = {"flash": (FLASH_PAGES, True), "tropo": (TROPO_PAGES, cfg["tropo"]["enabled"] is True), "node": (mynode.PAGES, cfg["privacy"]["self_service"] is True),
-                 "feedback": ({lang: path for path, lang in feedback.PAGES.items()}, environ.get("BEMESH_FEEDBACK") == "1")}
+                 "feedback": ({lang: path for path, lang in feedback.PAGES.items()}, environ.get("BEMESH_FEEDBACK") == "1"),
+                 "images": ({lang: path for path, lang in images.PAGES.items()}, environ.get("BEMESH_IMAGES") == "1")}
     served = {None: True, "node": cfg["privacy"]["self_service"] is True, "support": support_active(cfg)}
     for lang in LANGUAGES:
         words = {} if lang == "en" else json.loads(read(f"{lang}.json"))

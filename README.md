@@ -79,6 +79,8 @@ meshinsight/
   health.py       score de santé d'une zone et de chaque zone belge en dessous (Fay–Herriot, moyenne géométrique)
   preview.py      aperçu social d'un répéteur ou du réseau, en PNG
   feedback.py     tableau public « Idées et bugs » (serve --feedback-db, /idees, /ideeen, /ideas)
+  images.py       images partagées par lien, sans métadonnées, effacées à l’heure choisie (serve --images-db, /partage, /delen, /share)
+  imageclean.py   retire les métadonnées d’une image JPEG, PNG ou WebP sans toucher aux pixels
   api.py · mcp.py API JSON /api/v1 (OpenAPI 3.1, flux SSE /live), serveur MCP en lecture seule (stdio et HTTP)
   compute/        calcul communautaire : file, baux et vérification des tuiles, workers bénévoles ou de confiance, /admin
   render.py       page HTML (CSS et données intégrés) et ses scripts dans vendor/
@@ -373,6 +375,8 @@ La route `/api/v1/reach?lat=50.84&lon=4.36&device=street` (appareils `street`, `
 **Contrôle #BEmesh.** `meshinsight/bemesh.py` compare chaque répéteur belge aux réglages convenus par la communauté (#BEmesh, NodeNet.be, Radio-Actief) à partir de ses propres paquets : taille du hachage de chemin, intervalle des annonces, portée, position, préfixe, horloge. La fiche du répéteur donne la commande à taper pour corriger. Le résultat est publié dans la section `bemesh` du rapport et sous `/api/v1/bemesh`.
 
 **Idées et bugs.** `serve --feedback-db <base>` ouvre un tableau public d’idées et de bugs (`/idees`, `/ideeen`, `/ideas`) : chacun propose, vote et commente sans compte, et le propriétaire répond avec son jeton. Sur l’origine maison, l’option `BEMESH_FEEDBACK=1` l’active (voir [deploy/home/README.md](deploy/home/README.md#page--idées-et-bugs-)).
+
+**Partager une image.** `serve --images-db <base>` ouvre une page (`/partage`, `/delen`, `/share`) où chacun dépose une image JPEG, PNG ou WebP, choisit combien de temps elle reste et reçoit un lien. Le serveur retire les métadonnées avant de l’enregistrer dans un bucket S3 privé (`BEMESH_IMAGES_S3_*`), et l’efface à l’heure dite. Sur l’origine maison, l’option `BEMESH_IMAGES=1` l’active (voir [deploy/home/README.md](deploy/home/README.md#page--partager-une-image-)).
 
 Les dates du JSON sont des secondes Unix. `last_reception` indique la dernière réception réelle et `computed_at` l’heure de calcul. La carte Belgique publie le rapport `report.json`, la page API et la spécification `openapi.json`.
 

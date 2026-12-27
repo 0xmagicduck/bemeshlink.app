@@ -6,7 +6,7 @@ import unittest
 
 from meshinsight import preview
 from meshinsight.pages import T, Pages, percent
-from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, TROPO_PAGES, WEB, render_404, render_api, render_community, render_feedback, render_flash,
+from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, TROPO_PAGES, WEB, render_404, render_api, render_community, render_feedback, render_flash, render_images,
                                 render_node, render_privacy, render_tropo)
 from meshinsight.config import DEFAULT_CONFIG
 
@@ -16,7 +16,7 @@ BOARDS = {"workers", "compute", "wardrive"}
 
 def family(lang):
     return {
-        "api": render_api(lang, ORIGIN), "flash": render_flash(lang, origin=ORIGIN), "ideas": render_feedback(lang), "tropo": render_tropo(lang, origin=ORIGIN),
+        "api": render_api(lang, ORIGIN), "flash": render_flash(lang, origin=ORIGIN), "ideas": render_feedback(lang), "images": render_images(lang), "tropo": render_tropo(lang, origin=ORIGIN),
         "node": render_node(lang, DEFAULT_CONFIG, origin=ORIGIN), "privacy": render_privacy(lang, DEFAULT_CONFIG, origin=ORIGIN),
         "workers": render_community("/workers", BOARDS, lang),
     }
@@ -47,7 +47,7 @@ class TestFamily(unittest.TestCase):
         self.assertIn('<footer class="legal-foot"><a href="index.nl.html">', render_flash("nl"))      # a site without the clean paths
 
     def test_dutch_holds_every_string_of_the_french_page(self):
-        for name in ("api", "flash", "feedback", "node", "tropo"):
+        for name in ("api", "flash", "feedback", "images", "node", "tropo"):
             french, dutch = (json.loads((WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))
             self.assertEqual(set(french), set(dutch), name)
         english, dutch = (json.loads((WEB / f"community.{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "nl"))

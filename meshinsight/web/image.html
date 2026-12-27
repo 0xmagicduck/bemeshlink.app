@@ -1,0 +1,46 @@
+<main class="pg-main pg-wide im-view" id="content" data-state="__STATE__" data-id="__ID__" data-now="__NOW__" data-expires="__EXPIRES__">
+  <h1 class="page-title">Shared image</h1>
+
+  <div class="im-if-live">
+    <p class="pg-lead" id="im-until"></p>
+    <img class="im-picture" id="im-picture" src="/i/__ID__/image" loading="lazy" alt="The shared image">
+    <p class="pg-state" id="im-failed" role="alert" data-kind="error" hidden>The image did not load. Reload the page.</p>
+    <div class="pg-actions"><button type="button" class="pg-btn" id="im-delete" hidden>Delete the image now</button></div>
+    <details class="pg-fold" id="im-report">
+      <summary>Report this image</summary>
+      <form id="im-report-form">
+        <label for="im-why">What is wrong with it? (optional)</label>
+        <textarea id="im-why" rows="3" maxlength="1000" aria-describedby="im-why-help"></textarea>
+        <p class="pg-help" id="im-why-help">The image is hidden at once, until we have checked it. Leave an address if you want an answer.</p>
+        <div class="pg-actions"><button type="submit" class="pg-btn">Report and hide</button></div>
+      </form>
+    </details>
+  </div>
+
+  <div class="im-if-gone">
+    <p class="pg-lead">This image is no longer there: its time is up, it was deleted, or the link is incomplete.</p>
+  </div>
+
+  <div class="im-if-reported">
+    <p class="pg-lead">Someone reported this image. It is hidden until we have checked it.</p>
+    <details class="pg-fold" id="im-owner">
+      <summary>Owner access</summary>
+      <form id="im-unlock">
+        <label for="im-token">Owner token</label>
+        <input id="im-token" type="password" autocomplete="current-password" required>
+        <div class="pg-actions"><button type="submit" class="pg-btn">Look at the image</button></div>
+      </form>
+    </details>
+    <section class="pg-card" id="im-check" hidden>
+      <p id="im-reason"></p>
+      <img class="im-picture" id="im-hidden" alt="The reported image">
+      <div class="pg-actions">
+        <button type="button" class="pg-btn is-primary" id="im-restore">Show it again</button>
+        <button type="button" class="pg-btn" id="im-remove">Delete for good</button>
+      </div>
+    </section>
+  </div>
+
+  <p class="pg-state" id="im-state" role="status"></p>
+  <p><a href="__SHARE__">Share an image</a></p>
+</main>

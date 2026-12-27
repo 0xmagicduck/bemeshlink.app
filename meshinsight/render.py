@@ -160,7 +160,7 @@ def _localize_template(template, messages):
 
     def markup(part):
         return re.sub(r'(>)(?P<text>[^<>]+)(<)', translated, re.sub(
-            r'\b(?:aria-label|title|placeholder|content|data-copied|data-failed)="(?P<text>[^"]+)"', translated, part))
+            r'\b(?:alt|aria-label|title|placeholder|content|data-copied|data-failed)="(?P<text>[^"]+)"', translated, part))
 
     # only the markup: a script (the dashboard's whole bundle) carries its own translations
     parts = re.split(r"(<script\b[^>]*>.*?</script>)", template, flags=re.S)
@@ -326,6 +326,9 @@ def _shell_links(region_meta, lang):
         if environ.get("BEMESH_FEEDBACK") == "1":   # the ideas and bugs board (feedback.py), served by the same origin
             links.append({"href": {"fr": "/idees", "nl": "/ideeen", "en": "/ideas"}[lang],
                           "label": {"fr": "Idées et bugs", "nl": "Ideeën en bugs", "en": "Ideas and bugs"}[lang]})
+        if environ.get("BEMESH_IMAGES") == "1":     # images shared by link (images.py), served by the same origin
+            links.append({"href": {"fr": "/partage", "nl": "/delen", "en": "/share"}[lang],
+                          "label": {"fr": "Partager une image", "nl": "Een afbeelding delen", "en": "Share an image"}[lang]})
         links += [{"href": community_path(url, lang), "label": BOARDS[lang][board][0]} for url, board in PAGES.items() if board in boards]
         if region_meta.get("tropo"):        # config tropo.enabled
             links.append({"href": TROPO_PAGES[lang], "label": {"fr": "Prévision tropo", "nl": "Tropo-voorspelling", "en": "Tropo forecast"}[lang]})
@@ -589,6 +592,27 @@ def render_feedback(lang="fr", brand="BeMeshLink"):
                 tools=f'\n  <button type="button" class="fb-owner-tag" id="fb-lock" hidden>{html.escape(leave)}</button>')
 
 
+def render_images(lang="fr", brand="BeMeshLink"):
+    """The page that shares an image by link (images.py): one self-contained file per language."""
+    from .images import PAGES
+    pages = {code: path for path, code in PAGES.items()}
+    title, description, content = _content("images", lang, {"__PRIVACY__": PRIVACY_PAGES[lang] + "#images"})
+    # served by the national origin only (BEMESH_IMAGES)
+    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("images"), brand=brand, home=HOMES[lang],
+                scripts=_script("images", lang, "IM_MESSAGES"), links=head_links(lang, pages, title, description, brand, PORTAL[:-1]))
+
+
+def render_image(lang="fr", brand="BeMeshLink"):
+    """The page behind a link: images.py fills in __STATE__, __ID__ and __EXPIRES__ at each view. It gives no picture to the
+    previews of chat applications: their copy would outlive the image."""
+    from .images import PAGES
+    share = next(path for path, code in PAGES.items() if code == lang)
+    content = _localize_template((WEB / "image.html").read_text(encoding="utf-8"), _messages("images", lang)).replace("__SHARE__", share)
+    title = html.unescape(re.search(r"<h1[^>]*>([^<]+)</h1>", content)[1])
+    return page(lang, f"{title} · {brand}", content, pages={code: f"?lang={code}" for code in ("fr", "nl", "en")}, css=_css("images"), brand=brand,
+                home=HOMES[lang], scripts=_script("images", lang, "IM_MESSAGES"), links='<meta name="robots" content="noindex">', root="/")
+
+
 def render_community(path, boards, lang="fr", brand="BeMeshLink"):
     """The volunteers' machines and the leaderboards (compute/community.py), written in French. Their CSP allows neither
     inline code nor data: images, so the shell's styles, script and logo are files here."""
@@ -781,7 +805,7 @@ def privacy_values(lang, cfg):
             values[key] = html.escape(str(value))
     how = NODE_HOW[{**DEFAULT_CONFIG["privacy"], **(cfg.get("privacy") or {})}["self_service"] is True][lang]
     values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg),
-                  support=values["support"].replace("{{email}}", values["email"]))
+                  support=values["support"].replace("{{email}}", values["email"]), images=values["images"].replace("{{email}}", values["email"]))
     scan = {**SCAN, **(cfg.get("street_scan") or {})}
     retention = cfg.get("retention_days")
     limits = [v for v in (retention, cfg.get("ciphertext_days")) if v is not None]
@@ -803,15 +827,16 @@ def privacy_values(lang, cfg):
 
 
 def _optional_notices(lang, cfg):
-    """The parts of the privacy page about the assistant and the requests to a person (web/privacy-assistant.json,
-    web/privacy-support.json): empty while each is not really in service here."""
+    """The parts of the privacy page about the assistant, the requests to a person and the shared images
+    (web/privacy-<name>.json): empty while each is not really in service here."""
     from .support import active as support_active, settings as support_settings
     out, ask, human = {}, assistant_active(cfg), support_active(cfg)
-    for name, shown in (("assistant", ask), ("support", human)):
+    for name, shown in (("assistant", ask), ("support", human), ("images", environ.get("BEMESH_IMAGES") == "1")):
         texts = json.loads((WEB / f"privacy-{name}.json").read_text(encoding="utf-8"))[lang]
         out |= {key: text if shown else "" for key, text in texts.items()}
+    days = DAYS[lang].format(f"{support_settings(cfg)['retention_days']:g}")
+    out["images"] = out["images"].replace("{days}", days)       # a report is a request too
     if human:
-        days = DAYS[lang].format(f"{support_settings(cfg)['retention_days']:g}")
         out["support"] = out["support"].replace("{days}", days).replace("{draft}", out["support_draft"] if ask else "")
     if ask:
         out["assistant"] = out["assistant"].replace("{draft}", out["assistant_draft"] if human else "")

@@ -1,0 +1,46 @@
+<meta name="description" content="Share a photo or a screenshot by link. Its position and other metadata are removed, and it deletes itself. No account needed.">
+<main class="pg-main" id="content">
+  <h1 class="page-title">Share an image</h1>
+  <p class="pg-lead">Choose a photo or a screenshot and how long it stays. You get a link to send. No account needed.</p>
+
+  <form class="pg-card" id="im-form">
+    <label for="im-file">Your image</label>
+    <input id="im-file" type="file" accept="image/jpeg,image/png,image/webp" required aria-describedby="im-file-help">
+    <p class="pg-help" id="im-file-help">JPEG, PNG or WebP, 15 MB at most. The position, the date, the camera and every other piece of metadata are removed before the image is stored. The pixels do not change.</p>
+    <img class="im-preview" id="im-preview" alt="Preview of your image" hidden>
+    <fieldset class="im-keep">
+      <legend>Delete it after</legend>
+      <label><input type="radio" name="keep" value="3600">1 hour</label>
+      <label><input type="radio" name="keep" value="86400" checked>1 day</label>
+      <label><input type="radio" name="keep" value="604800">7 days</label>
+      <label><input type="radio" name="keep" value="2592000">30 days</label>
+    </fieldset>
+    <div class="pg-actions"><button type="submit" class="pg-btn is-primary" id="im-send">Get a link</button></div>
+    <p class="pg-state" id="im-state" role="status"></p>
+  </form>
+
+  <section class="pg-card" id="im-done" tabindex="-1" aria-labelledby="im-done-h" hidden>
+    <h2 id="im-done-h">Your link is ready</h2>
+    <label class="im-hidden" for="im-link">Link to the image</label>
+    <input id="im-link" type="url" readonly>
+    <div class="pg-actions">
+      <button type="button" class="pg-btn is-primary" id="im-copy">Copy the link</button>
+      <button type="button" class="pg-btn" id="im-share" hidden>Share…</button>
+    </div>
+    <p id="im-until"></p>
+  </section>
+
+  <section id="im-mine" hidden>
+    <h2>Your images</h2>
+    <p class="pg-help">Only this browser can delete them: it holds the keys. If you clear its data, they still go when their time is up.</p>
+    <ul class="im-list" id="im-list"></ul>
+  </section>
+
+  <h2>Good to know</h2>
+  <ul>
+    <li>Anyone who has the link sees the image, and can save a copy while it is there.</li>
+    <li>What the picture itself shows stays: a face, a house number, a licence plate.</li>
+    <li>Share only what you have the right to show, and nothing illegal. Anyone can report an image: it is hidden until we have checked it.</li>
+    <li><a href="__PRIVACY__">What we keep, and for how long</a></li>
+  </ul>
+</main>

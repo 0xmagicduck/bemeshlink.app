@@ -76,6 +76,8 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `accel.py`, `fastgrid.py`, `learnfast.py`, `forestfast.py`, `radiofast.py` | Moteurs de tableaux facultatifs (NumPy, CuPy, XGBoost, Numba) des chemins chauds ; `forestfast.py` compile sur CPU la forêt de la couche apprise, avec les sommes de `ml.GBDT.predict` bit pour bit, et `radiofast.py` les postérieurs de liens indépendants du modèle physique. `accel.backend()` renvoie `None` sans les extras et chaque appelant garde son chemin en Python pur, qui reste la référence : un moteur de tableaux doit reproduire ses chiffres (le noyau de terrain est compilé sans contraction FMA pour cette raison). `meta.compute` indique le moteur utilisé |
 | `compute/` | Pilote de calcul communautaire : file et baux (`store.py`), routes des workers et de `/admin` (`service.py`), worker multi-slots (`worker.py`), classements (`community.py`), et la carte nationale partagée en tuiles vérifiées par échantillonnage (`grid.py` pour le calcul d'une tuile, dont le code fait l'empreinte du noyau, `coordinator.py` pour le partage et les contrôles côté site, voir [COMMUNITY.md](../deploy/compute/COMMUNITY.md)) |
 | `feedback.py` | Page « Idées et bugs » (`/idees`, `/ideeen`, `/ideas`, `serve --feedback-db`), désactivée par défaut : messages, votes et commentaires sans compte dans `feedback.db` (schéma PostgreSQL `feedback`), réponses, étapes et masquage réservés au propriétaire (`BEMESH_FEEDBACK_ADMIN_TOKEN`), limites par visiteur et par jour |
+| `images.py` | Page « Partager une image » (`/partage`, `/delen`, `/share`, liens `/i/<id>`, `serve --images-db`), désactivée par défaut : une fiche par image dans `images.db` (schéma PostgreSQL `images`), l’image dans un bucket privé, servie par l’API sans cache et refusée dès l’heure de fin ; `sweep()` efface l’objet puis la fiche toutes les 30 secondes et recommence si le bucket ne répond pas ; signalement, jeton de suppression, limites par réseau |
+| `imageclean.py` | Réécrit un fichier JPEG, PNG ou WebP en ne recopiant que ce qui sert à dessiner l’image (liste blanche) : plus d’EXIF sauf l’orientation, ni XMP, IPTC, commentaire, vignette, ni données après la fin ; refuse le reste |
 | `summary.py` | Synthèse en langage clair et action suggérée pour chaque constat |
 | `health.py` | Score de santé de chaque zone : piliers par zone, emprunt des provinces à leur région (Fay–Herriot), moyenne géométrique pondérée, alerte de baisse |
 | `alerts.py` | Règles d'alerte partagées, suivis individuels par répéteur et Web Push facultatif (`alerts.json`) |
@@ -181,6 +183,7 @@ meshinsight/web/theme.*     thème partagé des pages secondaires
 meshinsight/web/api.*       page API
 meshinsight/web/belgium.*   ancien annuaire belge (directory.py), plus servi en production
 meshinsight/web/feedback.*  page « Idées et bugs » (servie par l’API)
+meshinsight/web/image*.*    page « Partager une image » et page d’un lien (servies par l’API)
 meshinsight/web/flash.*     installateur web du T-Deck (flash.html, .nl, .en), avec vendor/esptool-js-*.js
 meshinsight/web/tropo.*     prévision tropo (tropo.html, .nl, .en), qui lit tropo.json
 meshinsight/web/method.*.html   page méthodologie

@@ -6,7 +6,7 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 |---|---|
 | Site, API, collecte, calcul national | conteneur `brumesh-origin` sur le VPS |
 | Base de données | PlanetScale PostgreSQL 17, PS-80 simple, AWS Francfort, base `bemeshlink`, facturée par Cloudflare |
-| Rapports, tuiles de calcul, scans, sauvegardes | R2, juridiction UE : `bemeshlink-history`, `bemeshlink-compute`, `bemeshlink-scan`, `bemeshlink-backup` |
+| Rapports, tuiles de calcul, scans, sauvegardes | R2, juridiction UE : `bemeshlink-history`, `bemeshlink-compute`, `bemeshlink-scan`, `bemeshlink-backup` ; `bemeshlink-images` pour les images partagées, avec son propre jeton et hors des sauvegardes |
 | Entrée publique | tunnel Cloudflare `bemeshlink-vps` (conteneur `bemeshlink-cloudflared`), aucun port ouvert sauf SSH |
 | Calcul GPU | worker de confiance sur le serveur maison (RTX 2070 SUPER) |
 | BBS | reste sur le serveur maison (radio USB), par le tunnel `brumesh-home` |

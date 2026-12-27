@@ -139,6 +139,10 @@ def loop():
     if os.environ.get('BEMESH_FEEDBACK') == '1':
         # Ideas and bugs board (/idees, /ideas): its tables live in the PostgreSQL schema "feedback".
         api += ['--feedback-db', str(runtime.DATA / 'feedback.db')]
+    if os.environ.get('BEMESH_IMAGES') == '1':
+        # Images shared by link (/partage, /delen, /share): their index lives in the PostgreSQL schema "images", the
+        # files in the private bucket of BEMESH_IMAGES_S3_*.
+        api += ['--images-db', str(runtime.DATA / 'images.db')]
     # Requests a person answers in /admin (docs/support.md), in the PostgreSQL schema "support". Always given:
     # turned off, the API takes no request but still deletes the old ones on time.
     api += ['--support-db', str(runtime.DATA / 'support.db')]

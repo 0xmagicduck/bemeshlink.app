@@ -107,6 +107,26 @@ La seconde commande efface aussi les nœuds simplement masqués : retirez du fic
 
 Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l’API sert `/idees`, `/ideeen` et `/ideas`, le menu du tableau de bord y renvoie au rendu suivant, et le schéma PostgreSQL `feedback` est créé au démarrage (il entre dans le `pg_dump` nocturne). Le jeton du propriétaire est `BEMESH_FEEDBACK_ADMIN_TOKEN` (24 caractères au moins) ; à défaut, c’est `BEMESH_COMPUTE_ADMIN_SECRET`, le mot de passe de `/admin`. Sur la page, « Accès propriétaire » en bas de la liste demande ce jeton et ouvre la réponse officielle, le changement d’étape, le masquage et la suppression définitive. Pour retirer la page, remettez l’option à `0` : les tables restent en place.
 
+## Page « Partager une image »
+
+Désactivée par défaut. Elle demande un bucket à elle seule, privé, et un jeton limité à ce bucket.
+
+1. Bucket R2 `bemeshlink-images`, juridiction UE, sans domaine public ni adresse `r2.dev`. Une règle de cycle de vie y efface tout objet de plus de 31 jours : c’est un filet, l’origine efface à l’heure dite.
+2. Dans Cloudflare, R2 → « Manage API tokens », créez un jeton « Object Read & Write » limité à ce bucket. Il donne la clé et le secret S3.
+3. Ajoutez à `runtime.env` :
+
+   ```sh
+   BEMESH_IMAGES=1
+   BEMESH_IMAGES_S3_ENDPOINT=https://<compte>.eu.r2.cloudflarestorage.com
+   BEMESH_IMAGES_S3_BUCKET=bemeshlink-images
+   BEMESH_IMAGES_S3_KEY=<clé>
+   BEMESH_IMAGES_S3_SECRET=<secret>
+   ```
+
+4. Redémarrez l’origine. L’API sert `/partage`, `/delen`, `/share` et les liens `/i/…`, le schéma PostgreSQL `images` est créé, et le menu et la page vie privée suivent au rendu suivant. Le DNS et le tunnel ne changent pas.
+
+Le jeton du propriétaire est celui du tableau d’idées. Un signalement masque l’image et ouvre une demande dans `/admin` avec son lien ; sur la page de l’image, « Accès propriétaire » permet de la voir, de la remettre ou de l’effacer. Dans un navigateur qui garde ce jeton, le bouton « Supprimer l’image maintenant » apparaît sur toutes les images. Tous les signalements arrivent dans une seule demande ouverte. N’ajoutez pas ce bucket à `backup.sh` : une copie survivrait à l’image. Pour retirer la page, remettez l’option à `0` ; les images présentes ne sont alors plus effacées à l’heure dite, seulement par la règle des 31 jours : videz le bucket. Limites : 6 envois par minute et 40 images à la fois par réseau, 5 Go en tout (`meshinsight/images.py`).
+
 ## Assistant
 
 Écrivez la clé Anthropic dans `~/.local/share/brumesh-home/anthropic.key` (`sudo chown 10001 anthropic.key && sudo chmod 400 anthropic.key` : le conteneur tourne sous l’UID 10001, et un fichier qu’il ne peut pas lire laisse Merle éteint avec une ligne « cannot be read » dans le journal), puis redémarrez l’origine : Merle est allumé par défaut et n’attend que ce fichier. Pour le refuser, `"assistant": {"enabled": false}` dans `config.json`. La recherche dans la documentation charge un modèle dans le processus de l’API : comptez environ 720 Mo de mémoire en plus (853 Mo au lieu de 129 pour ce processus, 4,1 Go au lieu de 3,2 en pointe pour le conteneur pendant un calcul national). Coûts, limites et arrêt : [docs/assistant.md](../../docs/assistant.md).

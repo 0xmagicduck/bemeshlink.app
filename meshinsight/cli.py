@@ -749,6 +749,13 @@ def cmd_api(args, cfg):
             print(f"Assistant disabled: {exc}", file=sys.stderr)
     if support is not None:
         support.assistant = assistant
+    images = None
+    if args.images_db:
+        from .images import from_environment as images_from_environment
+        try:
+            images = images_from_environment(args.images_db, args.brand, (args.public_origin or "").rstrip("/"), support.file if support else None)
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Image sharing disabled: {exc}", file=sys.stderr)
     if (compute or community) and args.host not in ("127.0.0.1", "::1"):
         sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
     try:
@@ -756,7 +763,7 @@ def cmd_api(args, cfg):
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
               feedback=feedback, mynode=mynode, assistant=assistant, support=support,
-              jobs=jobs)
+              images=images, jobs=jobs)
     except KeyboardInterrupt:
         pass
 
@@ -1070,6 +1077,8 @@ def main(argv=None):
                    "MESHINSIGHT_SCAN_SECRET): sessions and queue in this database")
     p.add_argument("--feedback-db", type=Path, help="public board of ideas and bugs (/idees, /ideas) in this database; "
                    "the owner's token is BEMESH_FEEDBACK_ADMIN_TOKEN, else BEMESH_COMPUTE_ADMIN_SECRET")
+    p.add_argument("--images-db", type=Path, help="images shared by link (/partage, /delen, /share), their index in this database and the files in the "
+                   "private bucket of BEMESH_IMAGES_S3_ENDPOINT, _BUCKET, _KEY and _SECRET; same owner's token as --feedback-db")
     p.add_argument("--assistant-db", type=Path, help="answer questions with Claude (key in /etc/brumesh/anthropic.key or the file named by "
                    "MESHINSIGHT_ANTHROPIC_KEY_FILE; silent without one), budget and totals in this database")
     p.add_argument("--support-db", type=Path, help="requests to a person, answered in /admin, in this database; needs the control room "

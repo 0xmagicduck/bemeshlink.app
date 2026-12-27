@@ -12,7 +12,7 @@ Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis 
 
 Indiquez si possible :
 
-- le composant concerné (API, serveur MCP, envois de wardriving, tableau de bord, idées et bugs, calcul communautaire, déploiement) ;
+- le composant concerné (API, serveur MCP, envois de wardriving, tableau de bord, idées et bugs, images partagées, calcul communautaire, déploiement) ;
 - la version (`meta.version` dans `report.json` ou `/api/v1/meta`) ;
 - les étapes pour reproduire et l'impact constaté.
 
@@ -27,6 +27,7 @@ Sont concernés en particulier :
 - le décodage de paquets venant de sources non fiables (`decoder.py`, `sources/`) ;
 - le rendu du tableau de bord : injection HTML ou script à partir de noms de nœuds ou de champs d'annonces ;
 - la page « Idées et bugs » (`meshinsight/feedback.py`, `/idees`, `/ideas`, `/api/v1/feedback`) : écritures anonymes, votes, jeton du propriétaire ;
+- les images partagées (`meshinsight/images.py`, `meshinsight/imageclean.py`, `/partage`, `/i/`, `/api/v1/images`) : envois anonymes, métadonnée qui survivrait au nettoyage, image encore visible après son heure, jeton de suppression ;
 - le calcul communautaire (`meshinsight/compute/`) : coordinateur, API des workers, administration `/admin` ;
 - le pilote « Scan de rue » (`meshinsight/scan.py`) : URL présignées d'envoi des photos ;
 - les fichiers de déploiement : `deploy/home/` (`start.sh`, stockage PostgreSQL et Garage) et ce qu'il reprend des anciens dossiers (configuration Caddy `deploy/digitalocean/mesh.caddy`, `deploy/doks/runtime.py`, `Dockerfile`).

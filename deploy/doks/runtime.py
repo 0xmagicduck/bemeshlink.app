@@ -267,6 +267,8 @@ def write_caddy(blocks):
         pages += ['tropo.html', 'tropo.nl.html', 'tropo.en.html']
     if os.environ.get('BEMESH_FEEDBACK') == '1':  # the ideas board exists only when feedback.py is on
         pages += ['idees', 'ideeen', 'ideas']
+    if os.environ.get('BEMESH_IMAGES') == '1':    # and image sharing with images.py; the shared images themselves are never listed
+        pages += ['partage', 'delen', 'share']
     urls = ''.join(f'  <url><loc>{PORTAL}{page}</loc></url>\n' for page in pages)
     (GENERATED / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
                                            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
