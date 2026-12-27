@@ -377,6 +377,7 @@ class ServiceTests(unittest.TestCase):
         with self.images.views_now.place("198.51.100.1"):
             self.assertEqual(self.call(sent["path"] + "/image")[0], 503)
         self.assertEqual(self.call(sent["path"] + "/image")[0], 200)
+        self.images.views_now = IM.Busy(1, 1)       # the reader has it all before the server gives the place back
         with patch.object(IM, "VIEW_S", -1), self.assertRaises(http.client.HTTPException):      # too slow a reader is cut off
             self.call(sent["path"] + "/image")
         self.assertNotIn("203.0.113", (self.images.store.path).read_bytes().decode("latin-1"))      # a keyed hash, never the address
