@@ -102,7 +102,7 @@ jobs:
       - name: Home Assistant's own check of the manifest, the translations, the icons and the actions
         uses: home-assistant/actions/hassfest@master
 
-  # The dashboard page is built from frontend/ and committed (meshinsight/web/app/index.html), so
+  # The dashboard page and its 3D engine are built from frontend/ and committed (meshinsight/web/app/), so
   # pip and the Python jobs need no Node.js. This job checks the committed build matches the sources.
   frontend:
     name: frontend
@@ -122,7 +122,7 @@ jobs:
       - run: npm run build
         working-directory: frontend
       - name: The committed pages are the build of these sources
-        run: git diff --exit-code meshinsight/web/app/index.html meshinsight/web/channels.js
+        run: git diff --exit-code meshinsight/web/app meshinsight/web/channels.js
       - run: npm run size
         working-directory: frontend
 

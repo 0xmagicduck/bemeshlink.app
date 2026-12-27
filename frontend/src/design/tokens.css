@@ -94,6 +94,7 @@
 @media (forced-colors: active) {
   [aria-current="page"], [data-state="on"], [aria-pressed="true"] { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
   i, svg, [role="gridcell"] { forced-color-adjust: none; }   /* the marks are <i>: bars, keys, swatches */
+  svg { forced-color-adjust: preserve-parent-color; }        /* an icon follows the ink of its button */
 }
 
 @media (prefers-reduced-motion: reduce) {

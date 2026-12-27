@@ -108,7 +108,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 |---|---|
 | `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `locate`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
-| `render.py` | Page HTML : remplace `__DATA__`, `__TITLE__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). `render()` écrit aussi dans `vendor/`, à côté de la page, l'application avec ses traductions, les polices et les grilles lourdes (`PARTS` : la carte de couverture ; le relief, le bâti et le champ de « Puis-je me connecter ici ? » et du planificateur), chargées à la demande par `usePart()` (`frontend/src/lib/page.ts`). Leur nom suit leur contenu : le navigateur et Cloudflare les gardent un an, `publish_vendor()` retire celles de plus de deux jours. Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
+| `render.py` | Page HTML : remplace `__DATA__`, `__TITLE__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). `render()` écrit aussi dans `vendor/`, à côté de la page, l'application avec ses traductions, les polices, le moteur 3D de la carte (`depth.js`) et les grilles lourdes (`PARTS` : la carte de couverture ; le relief, le bâti et le champ de « Puis-je me connecter ici ? » et du planificateur), chargées à la demande par `usePart()` (`frontend/src/lib/page.ts`). Leur nom suit leur contenu : le navigateur et Cloudflare les gardent un an, `publish_vendor()` retire celles de plus de deux jours. Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, envois de wardriving |
 | `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), badge SVG, aperçu social PNG (`/badge/<clé>.png`, `/badge/network.png`), flux Atom des pannes |
@@ -176,9 +176,10 @@ frontend/                   application React (package.json, vite.config.ts, tsc
   src/lib/logic/            calculs en JavaScript pur, chargés aussi par Node depuis tests/js/ :
                             modèles, direct, « Suis-je entendu ? », surveillance PWA, client de wardriving
 meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jetons (__DATA__, __LATE_DATA__, __TRANSLATIONS__, __TITLE__…)
+meshinsight/web/app/depth.js     moteur de la carte en 3D (`engines/depth.js`), compilé à part et chargé quand la carte se soulève
 meshinsight/web/fr.json     traductions françaises (langue par défaut)
 meshinsight/web/nl.json     traductions néerlandaises (index.nl.html), mêmes clés que fr.json
-meshinsight/web/vendor/     MapLibre GL JS, PMTiles, sol de la carte en 3D, polices ; Leaflet pour le visualiseur du scan
+meshinsight/web/vendor/     MapLibre GL JS, PMTiles, sol et répéteur de la carte en 3D, film « Le voyage d’un message », polices ; Leaflet pour le visualiseur du scan
 meshinsight/web/sw.js, manifest*   PWA hors ligne
 meshinsight/web/theme.*     thème partagé des pages secondaires
 meshinsight/web/api.*       page API
@@ -197,7 +198,7 @@ meshinsight/web/scan.*      page mobile du pilote « Scan de rue » (servie par 
 meshinsight/web/scan-viewer.*   visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin
 ```
 
-Vite compile `frontend/` en un seul fichier HTML (JavaScript et CSS en ligne) : `meshinsight/web/app/index.html`. Ce fichier est versionné, si bien que pip et les tests Python n'ont pas besoin de Node.js. `render.py: render()` le lit, en sort le script vers `vendor/` et remplace ses jetons en une passe. La tâche CI `frontend` recompile la page et échoue si le fichier versionné diffère du résultat. `frontend/src/lib/logic/` reste en JavaScript pur (ni JSX, ni TypeScript, ni React) parce que les tests Python l'exécutent sous Node.
+Vite compile `frontend/` en un seul fichier HTML (JavaScript et CSS en ligne) : `meshinsight/web/app/index.html`, et le moteur 3D de la carte dans un script à part, `meshinsight/web/app/depth.js`. Ces deux fichiers sont versionnés, si bien que pip et les tests Python n'ont pas besoin de Node.js. `render.py: render()` lit la page, en sort le script vers `vendor/` et remplace ses jetons en une passe ; il y publie aussi `depth.js`, sous un nom qui suit son contenu. La tâche CI `frontend` recompile la page et échoue si un fichier versionné diffère du résultat. `frontend/src/lib/logic/` reste en JavaScript pur (ni JSX, ni TypeScript, ni React) parce que les tests Python l'exécutent sous Node.
 
 Pour ajouter une vue :
 
@@ -205,7 +206,7 @@ Pour ajouter une vue :
 2. ajoutez son identifiant à `VIEW_IDS` dans `src/app/route.tsx` (et à `EXPERT_ONLY` si elle n'existe qu'en mode Expert), puis enregistrez-la dans `VIEWS` (libellé, icône), `VIEW_COMPONENTS` et, pour une vue Expert, une famille de `EXPERT_FAMILIES` dans `src/app/views.tsx` ;
 3. lisez le rapport par `useReport()` (`src/lib/page.ts`). Une vue attend par défaut le rapport entier : si elle ne lit que des sections de `FIRST_SECTIONS` (`render.py`), ajoutez-la à `waitsForSections` (`views.tsx`) pour qu'elle s'affiche sans attendre, sinon ne changez rien. Un texte écrit par le serveur en trois langues se lit par `local(objet, "title")` ; une série horaire, par `hourly(report)` (`src/lib/hours.ts`), qui écarte les heures incomplètes ;
 4. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ;
-5. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html` et `meshinsight/web/channels.js`), `npm --prefix frontend run size` (350 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
+5. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/` et `meshinsight/web/channels.js`), `npm --prefix frontend run size` (350 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
 6. vérifiez la page dans un navigateur (`analyze --out site`, puis `python3 -m http.server -d site`), en thème clair et sombre, à 1 440 et 390 px.
 
 ## Déploiements

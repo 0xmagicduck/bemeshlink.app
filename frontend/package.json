@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build && vite build -c vite.channels.config.ts",
+    "build": "tsc --noEmit && vite build && vite build -c vite.depth.config.ts && vite build -c vite.channels.config.ts",
     "test": "vitest run",
     "size": "node scripts/size.mjs"
   },

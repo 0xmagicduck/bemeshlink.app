@@ -9,7 +9,6 @@ import math
 import re
 import sys
 from collections import deque
-from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import takewhile
 from time import time
@@ -791,7 +790,8 @@ def openapi(origin="/", brand="BeMeshLink"):
 
 
 # the files the pages load (render.publish_vendor), named one by one in them
-VENDOR_FILE = re.compile(r"vendor/[A-Za-z0-9_-][A-Za-z0-9._-]*\.(js|bin)")
+VENDOR_TYPES = {"js": "text/javascript; charset=utf-8", "bin": "application/octet-stream", "mp4": "video/mp4", "webp": "image/webp"}
+VENDOR_FILE = re.compile(rf"vendor/[A-Za-z0-9_-][A-Za-z0-9._-]*\.({'|'.join(VENDOR_TYPES)})")
 PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text/html; charset=utf-8",
                 "index.en.html": "text/html; charset=utf-8",
                 "privacy.html": "text/html; charset=utf-8", "privacy.nl.html": "text/html; charset=utf-8",
@@ -809,6 +809,18 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
                 "dashboard.v2.json": "application/json",
                 "history.json": "application/json",
                 "packets.json": "application/json", "insights-ai.json": "application/json"}
+
+
+def byte_range(header, size):
+    """(start, end) of the bytes a Range header asks for, end excluded; None for the whole file: no header, or one that
+    is not a single range (RFC 9110 lets a server ignore it). A start past the end is left to the caller (416)."""
+    asked = re.fullmatch(r"bytes=([0-9]*)-([0-9]*)", header or "")
+    first, last = asked.groups() if asked else ("", "")
+    if not first:
+        return (max(0, size - int(last)), size) if last else None
+    if last and int(last) < int(first):
+        return None
+    return int(first), min(size, int(last) + 1) if last else size
 
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
@@ -1308,8 +1320,18 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 body = path.read_bytes()
             except OSError:
                 raise APIError(404, "Dashboard asset unavailable") from None
-            self._send(200, body, PUBLIC_FILES.get(name) or ("text/javascript; charset=utf-8" if name.endswith(".js") else "application/octet-stream"), head)
-
+            if name in PUBLIC_FILES:
+                self._send(200, body, PUBLIC_FILES[name], head)
+                return
+            # Safari plays a video only from a server that answers ranges
+            etag, size = '"' + hashlib.sha256(body).hexdigest() + '"', len(body)
+            status, headers = 200, {"Accept-Ranges": "bytes"}
+            part = byte_range(self.headers.get("Range"), size) if self.headers.get("If-Range", etag) == etag else None
+            if part and part[0] >= size:
+                status, body, headers["Content-Range"] = 416, b"", f"bytes */{size}"
+            elif part:
+                status, body, headers["Content-Range"] = 206, body[slice(*part)], f"bytes {part[0]}-{part[1] - 1}/{size}"
+            self._send(status, body, VENDOR_TYPES[name.rpartition(".")[2]], head, headers=headers, etag=etag)
 
         def _page(self, path, params, head):
             """A shareable page, a badge or the feed (pages.py); a repeater that is not there answers a page too."""
@@ -1530,7 +1552,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         def _send(self, status, body, content_type, head, allow=None, cors=False, headers=None, etag=None):
             private = headers and headers.get("Cache-Control") == "no-store"
             etag = etag or '"' + hashlib.sha256(body).hexdigest() + '"'
-            if not private and status == HTTPStatus.OK and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
+            if not private and status in (200, 206) and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.end_headers()
@@ -1541,7 +1563,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             self.send_header("Content-Length", str(len(body)))
             if not headers or "Cache-Control" not in headers:
                 self.send_header("Cache-Control", "no-cache")
-            if status == 200 and not private:
+            if status in (200, 206) and not private:
                 self.send_header("ETag", etag)
             if allow:
                 self.send_header("Allow", allow)

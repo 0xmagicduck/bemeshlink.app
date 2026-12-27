@@ -42,6 +42,16 @@ test("the region's radio preset, the naming habit and the share of 2-byte path h
   expect(screen.getByText("set radio 869.618,62.5,8,8", { exact: false })).toBeInTheDocument();
 });
 
+test("the film sits in the first section, once the page names its files", () => {
+  document.documentElement.dataset.mapAssets = JSON.stringify({ film: "vendor/film.mp4", filmPoster: "vendor/film.webp" });
+  vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+  show(simpleReport());
+  const section = screen.getByRole("region", { name: "What is MeshCore?" });
+  expect(within(section).getByRole("figure", { name: "The journey of a message" })).toBeInTheDocument();
+  vi.unstubAllGlobals();
+  delete document.documentElement.dataset.mapAssets;
+});
+
 test("figures follow the page language", () => {
   setLanguage("fr", fr);
   document.documentElement.lang = "fr";

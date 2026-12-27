@@ -38,6 +38,7 @@ class RelayCaddyfileTest(unittest.TestCase):
         self.assertIn("dst=/srv/basemap,readonly", (DEPLOY.parent / "home" / "start.sh").read_text(encoding="utf-8"))
         self.assertIn("script-src 'self' 'unsafe-inline';", text)
         self.assertIn("worker-src 'self';", text)        # MapLibre's CSP build: a worker file, never blob:
+        self.assertIn("media-src 'self';", text)         # the film of the join view
         for path in MAP_ASSETS.values():
             self.assertTrue((WEB / path).is_file(), path)
 
@@ -49,14 +50,14 @@ class RelayCaddyfileTest(unittest.TestCase):
         for path in ("/", "/nl", "/api/v1/", "/relais/", "/tiles/"):
             self.assertNotRegex(path, slash)
 
-    def test_only_versioned_libraries_are_cached_for_good(self):
+    def test_only_versioned_files_are_cached_for_good(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
         self.assertIn('header @vendor Cache-Control "public, max-age=31536000, immutable"', text)
         # with `file`: a missing one must not answer an immutable 404
         versioned = re.compile(re.search(r"@vendor \{\s+path_regexp (\S+)\s+file\s+\}", text)[1])
-        for path in (*(p for p in MAP_ASSETS.values() if p.endswith(".js")), ESPTOOL):
+        for path in (*MAP_ASSETS.values(), ESPTOOL, "vendor/depth-1.0123456789ab.js"):
             self.assertRegex("/" + path, versioned)
-        for name in ("leaflet.js", "leaflet.css", "archivo.woff2"):   # a change keeps their name
+        for name in ("leaflet.js", "leaflet.css", "archivo.woff2", "film.mp4", "film-1.mp4.txt"):   # a change keeps their name
             self.assertNotRegex(f"/vendor/{name}", versioned)
 
     def test_the_home_snapshot_holds_nothing_the_previous_image_refuses(self):

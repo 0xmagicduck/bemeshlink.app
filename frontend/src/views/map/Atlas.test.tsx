@@ -115,3 +115,17 @@ test("the map is raised or laid flat on demand, and stays as chosen", async () =
   await userEvent.click(screen.getByRole("button", { name: "Turn the map" }));
   expect(engine.turn).toHaveBeenCalled();
 });
+
+test("when the 3D engine does not load, the switch says what is drawn and 3D can be asked for again", async () => {
+  localStorage.setItem("mi-stage", "relief");
+  const engine = { ...fakeEngine(), setDepth: vi.fn(async (on: boolean) => (on ? false : undefined)) };
+  vi.mocked(webglAvailable).mockReturnValue(true);
+  vi.mocked(createAtlas).mockReturnValue(engine as never);
+  render(<RouteProvider><AtlasStage /></RouteProvider>);
+  expect(await screen.findByRole("radio", { name: "Plan", checked: true })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Turn the map" })).toBeNull();
+  expect(localStorage.getItem("mi-stage")).toBe("relief");
+  engine.setDepth.mockClear();
+  await userEvent.click(screen.getByRole("radio", { name: "3D" }));
+  expect(engine.setDepth).toHaveBeenCalledWith(true);
+});

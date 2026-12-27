@@ -70,6 +70,8 @@
  ],
  "join": [
   "Join",
+  "A message leaves a small radio beside a phone, reaches a repeater on a roof, then another on a hill, and arrives on a second phone.",
+  "You write a message. The small radio beside your phone sends it.",
   "MeshCore lets people write to each other by radio, without internet, a phone plan or a mobile mast. A small radio paired with your phone sends the message; repeaters on roofs pass it on, from one to the next, until it arrives.",
   "It is free, needs no licence, and works because volunteers put up the repeaters. It carries short texts, not calls, photos or the web.",
   "A small LoRa radio for 868 MHz that MeshCore supports. It pairs with the app on your phone: this is where to start.",

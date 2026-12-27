@@ -10,6 +10,7 @@ import { Term } from "@/design/Term";
 import { Button } from "@/design/ui/button";
 import { Section, ViewPage } from "@/design/ViewPage";
 import { PrefixPanel } from "@/views/prefixes/Prefixes";
+import { Film } from "./Film";
 
 type Preset = { mhz: number | null; bw_khz: number; sf: number; cr: number; cr_share: number | null };
 type Radio = { bw_khz: number; sf: number; cr: number; preset?: Preset };
@@ -52,10 +53,13 @@ export function Join({ report = REPORT }: { report?: Report }) {
 
   return (
     <ViewPage title={tr("Join")} lede={tr("Three steps, from the box to your first message.")}>
-      <section aria-labelledby="what-is" className="max-w-[70ch]">
-        <h2 id="what-is" className="type-title mb-2 text-lg">{tr("What is MeshCore?")}</h2>
-        <p className="text-base text-pretty">{tr("MeshCore lets people write to each other by radio, without internet, a phone plan or a mobile mast. A small radio paired with your phone sends the message; repeaters on roofs pass it on, from one to the next, until it arrives.")}</p>
-        <p className="mt-2 text-sm text-ink-2">{tr("It is free, needs no licence, and works because volunteers put up the repeaters. It carries short texts, not calls, photos or the web.")}</p>
+      <section aria-labelledby="what-is">
+        <div className="max-w-[70ch]">
+          <h2 id="what-is" className="type-title mb-2 text-lg">{tr("What is MeshCore?")}</h2>
+          <p className="text-base text-pretty">{tr("MeshCore lets people write to each other by radio, without internet, a phone plan or a mobile mast. A small radio paired with your phone sends the message; repeaters on roofs pass it on, from one to the next, until it arrives.")}</p>
+          <p className="mt-2 text-sm text-ink-2">{tr("It is free, needs no licence, and works because volunteers put up the repeaters. It carries short texts, not calls, photos or the web.")}</p>
+        </div>
+        <Film />
       </section>
       <ol className="grid gap-8">
         {step(1, tr("Get a radio"), <>

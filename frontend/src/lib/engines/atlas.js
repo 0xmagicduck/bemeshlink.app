@@ -5,7 +5,7 @@
 import { tr, locale } from "../i18n";
 import { ago, fmt, pct } from "../format";
 import { stateOf } from "../relays";
-import { columnHeight, depthLayer, exaggeration, groundTile, heightAt, loadGround } from "./depth";
+import { STATUSES } from "../status";
 import { cssv, drawGlyph, esc, isDark, gridBytes, located, outerRings, pointerTip, reducedMotion, st, tipRow } from "./shared";
 
 const OSM = { tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], attribution: "© OpenStreetMap" };
@@ -89,7 +89,6 @@ export function maplibre() {
     if (!window.maplibregl) {
       await loadScript(assets.maplibre);
       window.maplibregl.setWorkerUrl(assets.worker);
-      window.maplibregl.addProtocol("ground", groundTile);
     }
     // the Belgian vector basemap when the server has it (scripts/build_basemap.sh), else OSM rasters
     try {
@@ -103,6 +102,11 @@ export function maplibre() {
     return "raster";
   })().catch((error) => { library = null; throw error; }));
 }
+
+let engine = null;
+/** The 3D engine (depth.js, a script of its own in vendor/), once; null where it cannot be had: the map stays flat, and the next call tries again. */
+const depthEngine = () => (engine ||= loadScript(JSON.parse(document.documentElement.dataset.mapAssets || "{}").depth).then(() => window.DEPTH)
+  .catch((error) => { console.warn("atlas:", error); engine = null; return null; }));
 
 // ---------------------------------------------------------------- the data
 // Ripple frequency follows the relays of the last hour on a log scale: the busiest repeater ripples
@@ -488,7 +492,7 @@ function rippleLayer(points, still, colour) {
  * (a replay moved or ended: the key counts what the map shows), onArea(code) (a click on a province areas() filled), onError(). Returns the handle the React stage drives.
  */
 export function createAtlas(container, { report, paused = false, onNode, onPoint, onNear, onAt, onArea, onError }) {
-  const S = { depth: false, lift: 0, home: 0, ground: null, deep: null, rising: 0, report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
+  const S = { depth: false, engine: null, lift: 0, home: 0, ground: null, deep: null, rising: 0, report, data: null, map: null, base: null, view: null, state: { view: null, mode: "simple", params: {} },
     focus: null, filter: null, hover: null, reach: null, reachLabel: null, fitted: false, paused, dead: false, turn: 0, near: false, codes: null, highlight: null, cut: null, inks: null, fills: null, labels: [] };
   const host = document.createElement("div");
   host.className = "atlas-map";
@@ -612,13 +616,15 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   function deepen() {
     const map = S.map;
     if (S.ground) {
+      window.maplibregl.addProtocol("ground", S.engine.groundTile);
       const dem = (times) => ({ type: "raster-dem", tiles: [`ground://${times}/{z}/{x}/{y}`], encoding: "terrarium", tileSize: 256, minzoom: 5, maxzoom: 9 });
       map.addSource("ground", dem(1));
       map.addSource("shade", dem(6));
       map.addLayer({ id: "shade", type: "hillshade", source: "shade", paint: { "hillshade-exaggeration": 0.4, "hillshade-shadow-color": S.inks.ink3, "hillshade-highlight-color": S.inks.land, "hillshade-accent-color": "rgba(0,0,0,0)" } }, map.getLayer("coverage") ? "coverage" : "abroad");
       map.setTerrain({ source: "ground", exaggeration: 0.001 });
     }
-    S.deep = depthLayer({ size: () => Math.min(1, Math.max(0.45, container.clientHeight / 600)), lift: () => S.lift, rise: () => (S.ground ? S.lift * exaggeration(map.getZoom()) : 0), time: () => (quiet() ? -1 : (performance.now() / 1000) % 3600), glyph: (status) => glyphCanvas(status) });
+    S.deep = S.engine.depthLayer({ size: () => Math.min(1, Math.max(0.45, container.clientHeight / 600)), lift: () => S.lift, rise: () => (S.ground ? S.lift * S.engine.exaggeration(map.getZoom()) : 0), time: () => (quiet() ? -1 : (performance.now() / 1000) % 3600),
+      colours: { arc: cssv("--green"), spark: cssv("--ink"), states: Object.fromEntries(STATUSES.map((s) => [s, cssv(st(s).color)])) }, glyph: glyphCanvas, dark: isDark() });
     map.addLayer(S.deep);
     sources();
     raise();
@@ -626,7 +632,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
   /** The ground at the height of this zoom; MapLibre reads the property at each frame. */
   function raise() {
     if (!S.map?.terrain) return;
-    S.map.terrain.exaggeration = Math.max(0.001, S.lift * exaggeration(S.map.getZoom()));
+    S.map.terrain.exaggeration = Math.max(0.001, S.lift * S.engine.exaggeration(S.map.getZoom()));
     S.map.painter.terrainFacilitator.depthDirty = true;   // else names and dots are hidden by the ground as it was
   }
   function flatten() {
@@ -637,14 +643,19 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     for (const id of ["shade", "ground"]) if (map.getSource(id)) map.removeSource(id);
     S.deep = null;
   }
-  /** Raise or flatten the map, the camera leaning over it or straightening as it does. */
+  /** Raise or flatten the map, the camera leaning over it or straightening as it does. False when the 3D engine did not load: the map is still flat. */
   async function setDepth(on) {
     if (on === S.depth) return;
     S.depth = on;
     await ready;
-    if (on) S.ground = await loadGround();
+    if (on && S.map) S.ground = (S.engine = await depthEngine()) && await S.engine.loadGround();
     const map = S.map;
     if (S.dead || !map || S.depth !== on) return;
+    if (on && !S.engine) {      // fit() may have leaned the camera already, and brought it closer
+      S.depth = false;
+      if (Math.abs(map.getZoom() - S.home - CLOSER) < 0.05) fit(false); else map.easeTo({ pitch: 0, bearing: 0, duration: 0 });
+      return false;
+    }
     for (const hand of [map.dragRotate, map.touchZoomRotate, map.keyboard]) hand[on ? "enableRotation" : "disableRotation"]?.();
     map.dragRotate[on ? "enable" : "disable"]();
     map.touchPitch[on ? "enable" : "disable"]();
@@ -671,9 +682,9 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
     if (S.fills) { S.deep.set([], []); return; }     // the provinces are the figure
     const { byPk, pos, nodes: drawn } = S.data, now = new Map(drawn.features.map((f) => [f.properties.pk, f.properties]));
     const busiest = Math.max(1, ...drawn.features.map((f) => byPk.get(f.properties.pk).relays_24h || 0));
-    const foot = (pk) => { const [lon, lat] = pos.get(pk); return { lon, lat, ground: heightAt(S.ground, lat, lon) }; };
-    const keep = singled ? new Set(singled) : null;
-    const columns = drawn.features.filter((f) => !keep || keep.has(f.properties.pk)).map(({ properties: { pk, status } }) => ({ pk, status, ...foot(pk),
+    const foot = (pk) => { const [lon, lat] = pos.get(pk); return { pk, lon, lat, ground: S.engine.heightAt(S.ground, lat, lon) }; };
+    const keep = singled ? new Set(singled) : null, { columnHeight } = S.engine;
+    const columns = drawn.features.filter((f) => !keep || keep.has(f.properties.pk)).map(({ properties: { pk, status } }) => ({ status, ...foot(pk),
       // replaying, nothing is known of the traffic of that hour: every column is as tall as another
       height: S.codes ? columnHeight(1, 8) : columnHeight(byPk.get(pk).relays_24h, busiest), head: !["up", "idle"].includes(status) || !!keep }));
     const lines = S.codes ? [] : links || busiestLinks();
@@ -708,6 +719,7 @@ export function createAtlas(container, { report, paused = false, onNode, onPoint
         container: host, style: atlasStyle((S.inks = palette()), S.report, S.data, cov, S.base), bounds: regionBounds(S.report.meta.region),
         fitBoundsOptions: { padding: padding(container) }, attributionControl: false, dragRotate: false, pitchWithRotate: false,
         touchPitch: false, maxZoom: 16, minZoom: 5, maxPitch: 72, renderWorldCopies: false, fadeDuration: 0,
+        canvasContextAttributes: { antialias: S.depth && devicePixelRatio < 2 },   // masts and cables are a pixel wide; a flat map has none to smooth
         locale: { "Map.Title": tr("Network map") },
       });
       map.touchZoomRotate.disableRotation();

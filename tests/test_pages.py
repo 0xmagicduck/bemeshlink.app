@@ -308,10 +308,10 @@ class TestServed(PagesCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def ask(self, path, method="GET"):
+    def ask(self, path, method="GET", **headers):
         link = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
         self.addCleanup(link.close)
-        link.request(method, path)
+        link.request(method, path, headers={name.replace("_", "-"): value for name, value in headers.items()})
         answer = link.getresponse()
         return answer.status, dict(answer.getheaders()), answer.read().decode("utf-8")
 
@@ -330,6 +330,30 @@ class TestServed(PagesCase):
         (folder / "vendor" / "notes.txt").write_text("x")
         for name in ("vendor/notes.txt", "vendor/../report.db", "vendor/%2e%2e/report.json", "vendor/none.js", "vendor/"):
             self.assertEqual(self.ask("/" + name)[0], 404, name)
+
+    def test_a_film_is_served_in_parts(self):
+        """Safari asks for bytes=0-1 first, and plays nothing from a server that answers the whole file."""
+        folder = self.snapshot.path.parent / "vendor"
+        folder.mkdir()
+        for name, kind in (("film-1.mp4", "video/mp4"), ("film-1.webp", "image/webp"), ("ground-1.bin", "application/octet-stream")):
+            (folder / name).write_text("0123456789")
+            status, head, body = self.ask("/vendor/" + name)
+            self.assertEqual((status, head["Content-Type"], head["Accept-Ranges"], body), (200, kind, "bytes", "0123456789"))
+        etag = self.ask("/vendor/film-1.mp4")[1]["ETag"]
+        for asked, part, body in (("bytes=0-1", "0-1", "01"), ("bytes=8-", "8-9", "89"), ("bytes=-3", "7-9", "789"), ("bytes=-99", "0-9", "0123456789"), ("bytes=5-99", "5-9", "56789")):
+            for method, sent in (("GET", body), ("HEAD", "")):
+                status, head, got = self.ask("/vendor/film-1.mp4", method, Range=asked)
+                self.assertEqual((status, head["Content-Range"], head["Content-Length"], head["ETag"], got), (206, f"bytes {part}/10", str(len(body)), etag, sent), asked)
+        for asked in ("bytes=10-", "bytes=-0"):
+            status, head, body = self.ask("/vendor/film-1.mp4", Range=asked)
+            self.assertEqual((status, head["Content-Range"], body), (416, "bytes */10", ""), asked)
+        for asked in ("bytes=0-1,4-5", "bytes=5-2", "bytes=-", "lines=0-1"):
+            self.assertEqual(self.ask("/vendor/film-1.mp4", Range=asked)[::2], (200, "0123456789"), asked)
+        # a copy already held stays good, and the parts of another film are not joined to it
+        self.assertEqual(self.ask("/vendor/film-1.mp4", If_None_Match=etag)[0], 304)
+        self.assertEqual(self.ask("/vendor/film-1.mp4", Range="bytes=0-1", If_None_Match=etag)[0], 304)
+        self.assertEqual(self.ask("/vendor/film-1.mp4", Range="bytes=0-1", If_Range=etag)[0], 206)
+        self.assertEqual(self.ask("/vendor/film-1.mp4", Range="bytes=0-1", If_Range='"old"')[0], 200)
 
     def test_over_http(self):
         status, head, body = self.ask("/relais/" + A)
