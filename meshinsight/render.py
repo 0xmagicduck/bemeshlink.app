@@ -332,6 +332,7 @@ def _shell_links(region_meta, lang):
         links += [{"href": community_path(url, lang), "label": BOARDS[lang][board][0]} for url, board in PAGES.items() if board in boards]
         if region_meta.get("tropo"):        # config tropo.enabled
             links.append({"href": TROPO_PAGES[lang], "label": {"fr": "Prévision tropo", "nl": "Tropo-voorspelling", "en": "Tropo forecast"}[lang]})
+        links.append({"href": SOLAR_PAGES[lang], "label": {"fr": "Soleil d’un nœud solaire", "nl": "Zon voor een zonnenode", "en": "Sun for a solar node"}[lang]})
         links.append({"href": FLASH_PAGES[lang],
                       "label": {"fr": "Installer sur un T-Deck", "nl": "Installeren op een T-Deck", "en": "Install on a T-Deck"}[lang]})
         if region_meta.get("node_page"):    # hide, export or erase one's own node (mynode.py), config privacy.self_service
@@ -644,6 +645,16 @@ def render_tropo(lang="fr", brand="BeMeshLink", origin=""):
     title, description, content = _content("tropo", lang)
     return page(lang, f"{title} · {brand}", content, pages=TROPO_PAGES, css=_css("tropo"), brand=brand, home=HOMES[lang] if origin else None,
                 scripts=_script("tropo", lang, "TROPO_MESSAGES"), links=head_links(lang, TROPO_PAGES, title, description, brand, origin))
+
+
+SOLAR_PAGES = {"fr": "solar.html", "nl": "solar.nl.html", "en": "solar.en.html"}
+
+
+def render_solar(lang="fr", brand="BeMeshLink", origin=""):
+    """The sun's path at the place of a solar node, over the phone's camera (solar.js): one self-contained file per language."""
+    title, description, content = _content("solar", lang)
+    return page(lang, f"{title} · {brand}", content, pages=SOLAR_PAGES, css=_css("solar"), brand=brand, home=HOMES[lang] if origin else None,
+                scripts=_script("solar", lang, "SOLAR_MESSAGES"), links=head_links(lang, SOLAR_PAGES, title, description, brand, origin))
 
 
 def render_flash(lang="fr", brand="BeMeshLink", origin=""):

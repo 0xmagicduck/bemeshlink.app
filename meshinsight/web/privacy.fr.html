@@ -65,6 +65,7 @@
   <li>Aucun outil de mesure d’audience, aucune publicité. Polices et bibliothèques sont servies par le site ; le seul code tiers est le script de détection des robots de Cloudflare (voir <a href="#storage">stockage dans le navigateur</a>).</li>
   <li>Le fond de carte est servi par le site. S’il manque, la carte charge les tuiles d’OpenStreetMap (<code>tile.openstreetmap.org</code>, Royaume-Uni) : votre navigateur leur envoie alors votre adresse IP et la zone affichée.</li>
   <li>« Puis-je me connecter ici ? » et les autres boutons « Utiliser ma position » du site calculent dans votre navigateur : la position n’est pas envoyée.</li>
+  <li>La page sur le soleil d’un nœud solaire peut utiliser la caméra, les capteurs de mouvement et la boussole de votre téléphone, si vous l’autorisez. Tout est calculé sur le téléphone : aucune image, position ou mesure des capteurs n’est envoyée ni enregistrée.</li>
   <li>« Suis-je entendu ? » envoie la clé recherchée dans l’adresse de la requête ; le serveur ne la note pas.</li>
   <li>Le firmware BeMeshLink pour T-Deck, une fois en Wi-Fi, lit les mêmes données publiques que le site (état du réseau, carte, « Suis-je entendu ? », recherche de mise à jour) et indique sa version dans les en-têtes de la requête. Il n’envoie des mesures de wardriving que si vous le réglez pour cela (voir <a href="#wardrive">wardriving</a>).</li>
 </ul>

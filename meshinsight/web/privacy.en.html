@@ -65,6 +65,7 @@
   <li>No audience measurement, no advertising. Fonts and libraries are served by the site itself; the only third-party code is Cloudflare's bot-detection script (see <a href="#storage">browser storage</a>).</li>
   <li>The basemap is served by the site. If it is missing, the map loads OpenStreetMap tiles (<code>tile.openstreetmap.org</code>, United Kingdom): your browser then sends them your IP address and the area shown.</li>
   <li>"Can I connect here?" and the website's other "Use my position" buttons compute in your browser: the position is not sent.</li>
+  <li>The page about the sun at a solar node can use the camera, the motion sensors and the compass of your phone, if you allow it. Everything is computed on the phone: no picture, position or sensor reading is sent or saved.</li>
   <li>"Am I heard?" sends the key you look up in the request address; the server does not record it.</li>
   <li>The BeMeshLink firmware for the T-Deck, once on Wi-Fi, reads the same public data as the website (network state, map, "Am I heard?", update check) and gives its version in the request headers. It only sends wardriving measurements if you set it to (see <a href="#wardrive">wardriving</a>).</li>
 </ul>

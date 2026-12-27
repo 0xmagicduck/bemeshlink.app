@@ -4,6 +4,16 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.82.0 — Où passe le soleil à l'endroit d'un nœud solaire
+
+Un nœud solaire manque d'énergie en décembre, quand le soleil reste bas et qu'un toit ou un arbre suffit à le cacher. Une page montre où il passe, et le téléphone le vérifie sur place. Aucun chiffre publié ne change.
+
+- Page « Soleil d'un nœud solaire » (`solar.html`, `solar.nl.html`, `solar.en.html`), liée depuis le menu : choix du lieu (ville, position ou coordonnées) et du jour, lever, coucher, durée du jour, diagramme de la course du soleil et tableau heure par heure.
+- Sur un téléphone, la course du soleil se dessine sur l'image de la caméra. On vise le sommet d'un obstacle avec la croix et la page dit s'il cache le soleil ce jour-là, entre quelles heures, ou si c'est trop juste pour le dire.
+- Le nord vient de la boussole, corrigée de la déclinaison magnétique, avec son incertitude affichée. On le règle en visant le soleil ou un repère de direction connue.
+- Position calculée selon les équations de la NOAA : 0,011° d'écart au plus avec JPL Horizons sur 1 913 instants de jour (Bruxelles 2026, Arlon 2027, Ostende 2030), et les mêmes levers et couchers que l'US Naval Observatory, à la minute.
+- L'image, la position et les capteurs restent sur le téléphone. La page « Vie privée » le dit.
+
 ## 2.81.0 — Partager une image par un lien
 
 Une photo envoyée à un groupe porte souvent la position de la maison. Le site peut maintenant la partager sans cela, pour un temps choisi. Aucun chiffre publié ne change.

@@ -20,6 +20,7 @@ class DoksTests(unittest.TestCase):
             caddyfile = (Path(tmp) / 'Caddyfile').read_text()
             self.assertIn('Sitemap: https://bemeshlink.app/sitemap.xml', (Path(tmp) / 'robots.txt').read_text())
             self.assertIn('<loc>https://bemeshlink.app/en</loc>', (Path(tmp) / 'sitemap.xml').read_text())
+            self.assertIn('<loc>https://bemeshlink.app/solar.nl.html</loc>', (Path(tmp) / 'sitemap.xml').read_text())
         sites = [line for line in caddyfile.splitlines() if line.startswith('http://')]
         self.assertEqual(sites, ['http://bemeshlink.app:8780 {', 'http://mqtt.bemeshlink.app:8780 {'])
         mqtt_site = caddyfile.partition(sites[1])[2]
@@ -38,7 +39,7 @@ class DoksTests(unittest.TestCase):
             self.assertRegex(options, r'(?s)^\{\n\tlog \{\s+format filter \{\s+wrap json\s+fields \{\s+request delete')
 
     def test_restart_publishes_the_map_library_with_the_page(self):
-        from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, TROPO_PAGES
+        from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
                 patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False, support=False: path.write_text(lang)):
             folder = runtime.site('be')
@@ -46,7 +47,7 @@ class DoksTests(unittest.TestCase):
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
             runtime.refresh_dashboard()
             for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(),
-                         *PRIVACY_PAGES.values()):
+                         *SOLAR_PAGES.values(), *PRIVACY_PAGES.values()):
                 self.assertTrue((folder / name).is_file(), name)
             self.assertFalse((folder / 'tropo.html').exists())
             (Path(tmp) / 'config.json').write_text('{"tropo": {"enabled": true}}')
