@@ -21,7 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observers and compute workers</a></li>
     <li><a href="#feedback">Ideas and bugs</a></li>
-{{images_toc}}    <li><a href="#bbs">BBS</a></li>
+{{images_toc}}{{repeaters_toc}}    <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Providers and transfers</a></li>
     <li><a href="#hosting">Hosting and backups</a></li>
     <li><a href="#rights">Your rights</a></li>
@@ -50,7 +50,7 @@
   <li><strong>Hide.</strong> The key goes on a list. From then on the packets of this node are no longer kept, and it leaves the site, the API, the MCP server and the live feed within one or two minutes. Other people's packets relayed by it carry the first 1 to 3 bytes of its key: it appears there as an unknown relay, without name or position.</li>
   <li><strong>Erase.</strong> {{node_erase}} The erasure covers its directory entry, its adverts and their receptions, its own receptions if it is an observer, its history, its links, what the models learned about it, the alerts that follow it, the AI texts that name it and the wardriving measurements sent in a session opened with its full key. A measurement that carries only the first 8 characters of the key does not prove whose it is: for those, see <a href="#wardrive">Wardriving</a>. The key stays on the list, the only trace kept: without it the next packet would bring the node back. <a href="#hosting">Backups</a> follow their own delay.</li>
 </ul>
-<p>Your request and its outcome are kept for 30 days. An unused code expires after 48 hours. Until then, so that nobody can fill the queue, the server keeps in memory, never written, a fingerprint of the network the request came from. Never use a code someone else sent you. As long as the radio transmits, other sites that listen to the network keep seeing it. To tell everyone less, do not advertise a position, or only an approximate one, and choose a name that does not identify you.</p>
+<p>Your request and its outcome are kept for 30 days. An unused code expires after 48 hours. Until then, so that nobody can fill the queue, the server keeps in memory, never written, a fingerprint of the network the request came from. Never use a code or a link someone else sent you. As long as the radio transmits, other sites that listen to the network keep seeing it. To tell everyone less, do not advertise a position, or only an approximate one, and choose a name that does not identify you.</p>
 
 {{channels}}<h2 id="site">Visiting the website and the API</h2>
 <dl class="pv-facts">
@@ -77,7 +77,7 @@
   <li><code>mi-heard</code>: the key you looked up in "Am I heard?";</li>
   <li><code>mi-alerts:…</code>: alerts turned on and repeaters you follow;</li>
 {{assistant_storage}}{{support_storage}}{{channels_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardriving measurements waiting to be sent, and settings;</li>
-{{images_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: display name and owner access on the ideas board;</li>
+{{images_storage}}{{repeaters_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: display name and owner access on the ideas board;</li>
   <li>the service worker cache, which keeps the site's public files for offline use.</li>
 </ul>
 <p>None of this leaves your device, except wardriving measurements when they are sent and what you send to the site yourself. To erase everything, delete the site's data in your browser. Cloudflare, which carries the traffic, adds a bot-detection script to the pages: it runs in your browser, reads technical signals from it and may set the security cookies <code>__cf_bm</code> and <code>cf_clearance</code>. Its only purpose is protecting the service against abuse and bots, which is strictly necessary and needs no consent; see <a href="https://www.cloudflare.com/cookie-policy/">Cloudflare's cookie policy</a>.</p>
@@ -123,7 +123,7 @@
 <h2 id="feedback">Ideas and bugs</h2>
 <p>On the ideas board, when it is open, titles, messages, comments and the optional name are public: do not put personal data in them. To count one vote per person and curb abuse, we keep a keyed fingerprint (HMAC) of your IP address, never the address itself. Legal basis: legitimate interest (Art. 6(1)(f) GDPR). This fingerprint is kept, on posts and comments: {{feedback_clients}}; on votes: {{feedback_votes}}. Posts stay until deleted: the publisher can hide them or delete them for good, and you can ask for it.</p>
 
-{{images}}<h2 id="bbs">BBS</h2>
+{{images}}{{repeaters}}<h2 id="bbs">BBS</h2>
 <p>The BBS (<code>bbs.bemeshlink.app</code>) publishes on the web and by radio the messages sent to it by radio, after a confirmation that warns the text becomes public. The sender is kept as the first 12 characters of their public key and is never shown. Posts: until the administrator deletes them; drafts: 1 hour; anti-duplicate fingerprints: 14 days; backups: the last 14. Logs contain no text, key or IP address. The only cookie (<code>__Host-bbs</code>) is for the administrator's login. Legal basis: consent (Art. 6(1)(a) GDPR), given by the confirmation.</p>
 
 {{assistant}}{{support}}<h2 id="recipients">Providers and transfers outside the European Union</h2>

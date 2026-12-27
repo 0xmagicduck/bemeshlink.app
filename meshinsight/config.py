@@ -51,6 +51,8 @@ DEFAULT_CONFIG = {
     # MeshCore channels read in the browser (channels.py): off; the site then gives everybody the encrypted channel
     # messages of the last days. hidden_names: authors the page leaves out of the public channels
     "channels": {"enabled": False, "days": 7.0, "hidden_names": []},
+    # the page where the owner of a repeater describes it (repeaters.py): off; the proof is the one of "privacy" below
+    "repeaters": {"enabled": False},
     # ideas and bugs board (feedback.py): days the hashed addresses are kept on posts and comments, and on votes
     "feedback": {"client_days": None, "vote_days": None},
     # compute pool (compute maintain): a worker unseen this many days loses its machine description and nickname

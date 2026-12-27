@@ -29,7 +29,7 @@ ACTIONS = ("hide", "show", "export", "erase", "claim")
 code_in(name: str) -> str | None          # the code a name carries: any case, alone or inside a longer name; "BML-REPEATER" carries none
 owns(conn, key: str, token: str) -> bool
 owner_since(conn, key: str) -> float | None
-disown(conn, key: str) -> bool
+disown(conn, key: str, token: str | None = None) -> bool
 CLAIMED_TYPES = (2, 3)                    # repeater, room; None (never heard) is accepted
 
 # repeaters.py
@@ -47,7 +47,7 @@ rows(sheet: dict, lang: str) -> list[list[str]]  # [[label, value], ...] in the 
 | `POST /api/v1/repeaters/<key>/sheet` | owner | the sheet as kept; every field empty removes it |
 | `DELETE /api/v1/repeaters/<key>` | owner | gives the repeater up: `{"ok": true}` |
 | `POST /api/v1/repeaters/<key>/report` `{text, lang}` | anyone, 5 a minute per network | hides the sheet, tells the publisher; 409 when already checked |
-| `POST /api/v1/repeaters/<key>/restore` | publisher's token | state `checked` |
+| `POST /api/v1/repeaters/<key>/restore?updated=<date>` | publisher's token | state `checked`; 409 with the current text and its date when it is not the one read |
 
 Claiming uses the existing `POST /api/v1/privacy/requests {"key", "action": "claim"}` and `GET /api/v1/privacy/requests/<id>`; the token it returns becomes the owner's token once the advert is heard.
 

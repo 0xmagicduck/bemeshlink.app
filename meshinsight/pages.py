@@ -21,18 +21,20 @@ import xml.etree.ElementTree as ET
 from functools import lru_cache
 from threading import Lock
 
+from . import database, repeaters
 from . import history as HI
 from .api import INCIDENTS_FEED as FEED
 from .api import APIError
 from .belgium import DOMAIN, REGIONS, leaves, outline
 from .render import HOMES as HOME
-from .render import _css, followed_out, head_links
+from .render import _css, _script, followed_out, head_links
 from .render import page as in_shell
 from .preview import draw, place
 from .summary import declared, important_out, silent_from, verdict
 
 RELAY = {"fr": "/relais", "nl": "/repeater", "en": "/relay"}
 STATUS = {"fr": "/statut", "nl": "/toestand", "en": "/status"}
+CLAIM = {lang: path for path, lang in repeaters.PAGES.items()}
 BADGE = "/badge"
 NETWORK = "network.png"       # /badge/network.png: the social preview of every page that is not about one repeater
 KEY = re.compile(r"[0-9a-f]{8,64}")
@@ -42,6 +44,7 @@ OUTAGES = 5              # on a repeater's page
 LISTED = 10              # open outages on the network's page
 CACHE = 512
 FRESH = "public, max-age=60, must-revalidate"      # what the site's proxy sends too
+DESCRIBED = b"<!--described-->"      # where relay() leaves room for the owner's words; a name off the air is escaped, so never this
 ATOM = "http://www.w3.org/2005/Atom"
 
 STATES = {        # status -> (colour, shape: the dashboard's own, frontend/src/lib/status.ts), then the words
@@ -123,7 +126,11 @@ T = {
            "scores": "Aujourd’hui note les répéteurs entendus, les pannes, le temps d’antenne et le trafic. Structure note les chemins de secours, la marge radio et les habitants couverts.",
            "asof": "Situation du {}.", "feedtitle": "Pannes du réseau MeshCore · {}", "e_open": "{} : silencieux depuis {}", "e_end": "{} : de retour après {} de silence", "together": "{} répéteurs se sont tus dans la même heure · {}",
            "togethertext": "{} se sont tus entre {} et {}. Un tel groupe arrive rarement par hasard : cherchez ce qu’ils ont en commun, comme l’alimentation ou un observateur.",
-           "more": "Et {} de plus sur le tableau de bord."},
+           "more": "Et {} de plus sur le tableau de bord.",
+           "mine": "Il est à vous ? Décrivez-le", "described": "Décrit par son propriétaire", "report": "Signaler cette description", "wrong": "Quel est le problème ? (facultatif)",
+           "hides": "La description est masquée tout de suite, jusqu’à notre vérification. Laissez une adresse si vous voulez une réponse.", "send": "Signaler et masquer",
+           "sent": "Merci. La description est masquée, et nous allons la vérifier.", "checked": "Nous avons déjà vérifié cette description : elle reste affichée.",
+           "unsent": "Le signalement n’est pas parti. Réessayez dans une minute."},
     "nl": {"week": "De laatste 7 dagen", "avail": "Beschikbaar: {} van de gemeten tijd.", "partly": "Beschikbaar: {} van de gemeten tijd ({} van de 168 u).", "w0": "Geen storing van meer dan 30 minuten.", "w1": "Eén storing, van {}.", "wn": "{} storingen, de langste van {}.",
            "wopen": "Ze duurt nog voort.", "wlast": "De laatste duurt nog voort.", "unknown": "Geen meting", "hours": "{} u", "for": "al {}",
            "relay": "MeshCore-repeater", "network": "Toestand van het netwerk", "silent": "Stil sinds {}", "heard": "Laatste teken van leven: {}",
@@ -139,7 +146,11 @@ T = {
            "scores": "Vandaag beoordeelt de gehoorde repeaters, de storingen, de zendtijd en het verkeer. Structuur beoordeelt de reservepaden, de radiomarge en de gedekte inwoners.",
            "asof": "Toestand op {}.", "feedtitle": "Storingen in het MeshCore-netwerk · {}", "e_open": "{}: stil sinds {}", "e_end": "{}: terug na {} stilte", "together": "{} repeaters vielen binnen hetzelfde uur stil · {}",
            "togethertext": "{} vielen stil tussen {} en {}. Zo'n groep is zelden toeval: zoek wat ze gemeen hebben, zoals de voeding of een observer.",
-           "more": "En nog {} op het dashboard."},
+           "more": "En nog {} op het dashboard.",
+           "mine": "Is hij van jou? Beschrijf hem", "described": "Beschreven door de eigenaar", "report": "Deze beschrijving melden", "wrong": "Wat is er mis mee? (optioneel)",
+           "hides": "De beschrijving wordt meteen verborgen, tot we ze hebben nagekeken. Laat een adres achter als je een antwoord wilt.", "send": "Melden en verbergen",
+           "sent": "Bedankt. De beschrijving is verborgen, en we kijken ze na.", "checked": "We hebben deze beschrijving al nagekeken: ze blijft zichtbaar.",
+           "unsent": "De melding is niet verstuurd. Probeer het over een minuut opnieuw."},
     "en": {"week": "The last 7 days", "avail": "Available {} of the time measured.", "partly": "Available {} of the time measured ({} of 168 h).", "w0": "No outage of more than 30 minutes.", "w1": "One outage, of {}.", "wn": "{} outages, the longest of {}.",
            "wopen": "It is not over.", "wlast": "The latest is not over.", "unknown": "Not measured", "hours": "{} h", "for": "for {}",
            "relay": "MeshCore repeater", "network": "Network status", "silent": "Silent since {}", "heard": "Last sign of life: {}",
@@ -155,7 +166,11 @@ T = {
            "scores": "Today rates the repeaters heard, outages, airtime and traffic. Structure rates the spare paths, the radio margin and the residents covered.",
            "asof": "As of {}.", "feedtitle": "MeshCore network outages · {}", "e_open": "{}: silent since {}", "e_end": "{}: back after {} of silence", "together": "{} repeaters went silent within the same hour · {}",
            "togethertext": "{} went silent between {} and {}. Chance rarely makes such a group: look for what they share, such as a power supply or an observer.",
-           "more": "And {} more on the dashboard."},
+           "more": "And {} more on the dashboard.",
+           "mine": "Is it yours? Describe it", "described": "Described by its owner", "report": "Report this description", "wrong": "What is wrong with it? (optional)",
+           "hides": "The description is hidden at once, until we have checked it. Leave an address if you want an answer.", "send": "Report and hide",
+           "sent": "Thank you. The description is hidden, and we will check it.", "checked": "We have already checked this description: it stays.",
+           "unsent": "The report was not sent. Try again in a minute."},
 }
 WEEKDAYS = {"fr": "lun. mar. mer. jeu. ven. sam. dim.", "nl": "ma di wo do vr za zo", "en": "Mon Tue Wed Thu Fri Sat Sun"}
 MONTHS = {"fr": "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
@@ -259,8 +274,8 @@ def cause_text(cause, lang) -> str:
 
 
 class Pages:
-    def __init__(self, snapshot, origin, brand="BeMeshLink"):
-        self.snapshot, self.origin, self.brand = snapshot, (origin or "").rstrip("/"), brand
+    def __init__(self, snapshot, origin, brand="BeMeshLink", repeaters=None):
+        self.snapshot, self.origin, self.brand, self.repeaters = snapshot, (origin or "").rstrip("/"), brand, repeaters
         self._lock, self._of, self._cache = Lock(), None, {}
 
     @staticmethod
@@ -268,8 +283,8 @@ class Pages:
         head = "/" + path.lstrip("/").split("/", 1)[0]
         return path == FEED or path in STATUS.values() or path != head and head in (*RELAY.values(), BADGE)
 
-    def respond(self, path, params) -> tuple[bytes, str]:
-        """(body, content type), or an APIError. Kept until the snapshot changes."""
+    def respond(self, path, params) -> tuple[bytes, str, str]:
+        """(body, content type, Cache-Control), or an APIError. Kept until the snapshot changes, but for the owner's words."""
         if path != FEED and not path.startswith(BADGE + "/"):
             params = {}        # a chat or a social network adds its own (fbclid, utm_source) to a shared address
         elif params.keys() - ({"area", "lang"} if path == FEED else {"lang"}):
@@ -290,13 +305,18 @@ class Pages:
         with self._lock:
             if self._of is not report:
                 self._of, self._cache = report, {}
-            if key in self._cache:
-                return self._cache[key]
-        out = self._render(report, path, params, target)
-        with self._lock:
-            if self._of is report and len(self._cache) < CACHE:
-                self._cache[key] = out
-        return out
+            out = self._cache.get(key)
+        if out is None:
+            out = self._render(report, path, params, target)
+            with self._lock:
+                if self._of is report and len(self._cache) < CACHE:
+                    self._cache[key] = out
+        body, kind = out
+        if DESCRIBED not in body:
+            return body, kind, FRESH
+        # asked at each request, and stored by nobody: a description reported or hidden is gone from the next answer
+        said = self._described(target["pk"], next(lang for lang, route in RELAY.items() if path.startswith(route + "/")))
+        return body.replace(DESCRIBED, said.encode("utf-8")), kind, "no-store" if said else FRESH
 
     def _render(self, report, path, params, target):
         page = "text/html; charset=utf-8"
@@ -346,6 +366,23 @@ class Pages:
         stamp = dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         return f'<time datetime="{stamp}">{when(ts, lang, tz)}</time>'
 
+    def _described(self, pk, lang) -> str:
+        """What its owner says of it (repeaters.py), and the way to report it."""
+        t = T[lang]
+        try:
+            rows = self.repeaters.public(pk, lang)["rows"]
+        except (OSError, *database.errors()):      # the rest of the page does not depend on it
+            return ""
+        if not rows:
+            return ""
+        lines = "".join(f"<div><dt>{esc(label)}</dt><dd>{esc(value)}</dd></div>" for label, value in rows)
+        return (f'<section id="rl-described"><h2>{t["described"]}</h2><dl class="rl-described">{lines}</dl>'
+                f'<details class="pg-fold"><summary>{t["report"]}</summary><form data-to="{repeaters.API}/{pk}/report"><label for="rl-wrong">{t["wrong"]}</label>'
+                f'<textarea id="rl-wrong" rows="3" maxlength="{repeaters.REPORT_MAX}" aria-describedby="rl-hides"></textarea><p class="pg-help" id="rl-hides">{t["hides"]}</p>'
+                f'<div class="pg-actions"><button type="submit" class="pg-btn">{t["send"]}</button></div></form></details></section>'
+                f'<p class="pg-state" id="rl-reported" role="status" tabindex="-1" data-sent="{t["sent"]}" data-checked="{t["checked"]}" data-unsent="{t["unsent"]}"></p>'
+                + _script("relay", lang))
+
     # ---------------------------------------------------------------- a repeater
     def relay(self, report, n, lang) -> bytes:
         t, tz, pk = T[lang], self.tz(report), n["pk"]
@@ -372,6 +409,9 @@ class Pages:
                     f'<div><dt>{t["relays"]}</dt><dd>{number(n["relays_24h"], lang) if n.get("relays_24h") is not None else "—"}</dd></div></dl>')
         if not measured and not week:
             body.append(f'<p class="pg-help">{t["rare"]}</p>')
+        owned = self.repeaters is not None and n.get("type") in ("repeater", "room")
+        if owned:
+            body.append(DESCRIBED.decode())
         if days := kept.get("days"):
             known = sum(share is not None for share in days)
             partial = f'<p>{t["measured"].format(known, len(days))}</p>' if 0 < known < len(days) else ""
@@ -383,6 +423,8 @@ class Pages:
             body.append(f'<h2>{t["outages"]}</h2>{outages or "<p>" + t["none"] + "</p>"}')
         page, image = f"{self.origin}{RELAY[lang]}/{pk}", f"{self.origin}{BADGE}/{pk}.svg" + ("" if lang == "fr" else f"?lang={lang}")
         code = f'<a href="{page}"><img src="{image}" alt="{esc(n["name"])}"></a>'
+        if owned:
+            body.append(f'<p class="rl-mine"><a href="{CLAIM[lang]}#key={pk}">{t["mine"]}</a></p>')
         body.append(f'<details class="pg-fold rl-badge"><summary>{t["badge"]}</summary><p><img src="{BADGE}/{pk}.svg?lang={lang}" alt="{esc(n["name"])}: {words}"></p>'
                     f'<pre>{html.escape(code)}</pre></details>')
         body.append(f'<p class="pg-help">{t["note"].format(self._time(now, lang, tz))}</p>')

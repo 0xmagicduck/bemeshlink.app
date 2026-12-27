@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from meshinsight import repeaters
 from meshinsight.belgium import DOMAIN, PORTAL, REGIONS, origin
 from meshinsight.config import load_config
 
@@ -71,6 +72,7 @@ def refresh_dashboard():
     report['meta']['region']['node_page'] = cfg['privacy']['self_service'] is True
     report['meta']['region']['tropo'] = cfg['tropo']['enabled'] is True
     report['meta']['region']['channels'] = cfg['channels']['enabled'] is True
+    report['meta']['region']['repeater_page'] = repeaters.active(cfg)
     report['meta']['region']['sky'] = cfg['sky']['enabled'] is True
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
@@ -258,6 +260,8 @@ def write_caddy(blocks):
     cfg = load_config(CONFIG)
     if cfg['privacy']['self_service'] is True:
         pages += ['noeud', 'mijn-node', 'node']
+    if repeaters.active(cfg):
+        pages += [page[1:] for page in repeaters.PAGES]
     if cfg['tropo']['enabled'] is True:
         pages += ['tropo.html', 'tropo.nl.html', 'tropo.en.html']
     if os.environ.get('BEMESH_FEEDBACK') == '1':  # the ideas board exists only when feedback.py is on

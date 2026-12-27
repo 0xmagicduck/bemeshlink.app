@@ -11,7 +11,7 @@ import time
 
 from deploy.home.artifacts import sync
 from deploy.doks import runtime
-from meshinsight import assistant
+from meshinsight import assistant, repeaters
 from meshinsight.config import enabled_sources, load_config, local_broker
 from meshinsight.database import schema_for
 from meshinsight.store import Store
@@ -142,6 +142,9 @@ def loop():
         # Images shared by link (/partage, /delen, /share): their index lives in the PostgreSQL schema "images", the
         # files in the private bucket of BEMESH_IMAGES_S3_*.
         api += ['--images-db', str(runtime.DATA / 'images.db')]
+    if repeaters.active(cfg):
+        # What the owners say of their repeaters (/mon-repeteur, /mijn-repeater, /my-repeater), in the PostgreSQL schema "repeaters".
+        api += ['--repeaters-db', str(runtime.DATA / 'repeaters.db')]
     # Requests a person answers in /admin (docs/support.md), in the PostgreSQL schema "support". Always given:
     # turned off, the API takes no request but still deletes the old ones on time.
     api += ['--support-db', str(runtime.DATA / 'support.db')]

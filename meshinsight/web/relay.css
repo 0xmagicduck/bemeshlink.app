@@ -66,6 +66,12 @@
 .pg-main .rl-list p { grid-column: 2 / -1; margin: 0; color: var(--ink-2); font-size: .96rem; }
 .rl-list div { overflow-wrap: anywhere; }
 .rl-list a { font-weight: 700; }
+/* the owner's words: read, not measured */
+.rl-described div { display: grid; gap: 0 16px; padding: 9px 0; border-bottom: 1px solid var(--grid); }
+.rl-described dt { font-weight: 650; }
+.rl-described dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+@media (min-width: 560px) { .rl-described div { grid-template-columns: 11rem minmax(0, 1fr); } }
+:is(.rl-mine, #rl-reported) { margin-top: 28px !important; }
 .rl-feed { margin-top: 28px !important; }
 .rl-badge { margin-top: 32px; border-top: 1px solid var(--grid); }
 .rl-badge img { max-width: 100%; }

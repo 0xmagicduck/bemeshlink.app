@@ -286,6 +286,24 @@
    ]
   },
   {
+   "if": "repeater",
+   "fr": [
+    "Revendiquer et décrire mon répéteur",
+    "Ouvrez « Mon répéteur » dans le menu (adresse /mon-repeteur) et cherchez votre répéteur par son nom ou sa clé publique. La page fournit un code à usage unique : donnez-le comme nom au répéteur, puis envoyez une annonce. Cette annonce signée prouve que le répéteur est à vous ; aucun compte n’est nécessaire. Remettez ensuite son nom habituel, puis indiquez ce que vous savez : matériel, antenne, gain, hauteur, puissance, alimentation, remarques. Tout le monde peut lire cette description ; elle ne change ni la couverture ni la note de santé.",
+    "/mon-repeteur"
+   ],
+   "nl": [
+    "Mijn repeater claimen en beschrijven",
+    "Open “Mijn repeater” in het menu (adres /mijn-repeater) en zoek je repeater op naam of publieke sleutel. De pagina geeft een eenmalige code: geef die als naam aan de repeater en stuur een advert. Die ondertekende advert bewijst dat de repeater van jou is; een account is niet nodig. Zet daarna zijn gewone naam terug en vul in wat je weet: hardware, antenne, antennewinst, hoogte, vermogen, voeding, opmerkingen. Iedereen kan die beschrijving lezen; ze verandert niets aan de dekking of de gezondheidsscore.",
+    "/mijn-repeater"
+   ],
+   "en": [
+    "Claim and describe my repeater",
+    "Open “My repeater” in the menu (address /my-repeater) and find your repeater by its name or public key. The page gives a one-time code: give it to the repeater as its name, then send an advert. That signed advert proves the repeater is yours; no account is needed. Then put its usual name back, and fill in what you know: hardware, antenna, gain, height, power, power supply, notes. Everyone can read this description; it changes neither the coverage nor the health score.",
+    "/my-repeater"
+   ]
+  },
+  {
    "if": "support",
    "fr": [
     "Écrire à une personne",

@@ -199,7 +199,7 @@ def cmd_analyze(args, cfg):
     hidden = {*an.hidden, *privacy.blocked(st.conn)}    # also the keys blocked while this ran
     report = privacy.scrub_analysis(an, report, hidden)
     persist(st, an, report)
-    from . import tropo
+    from . import repeaters, tropo
     air = tropo.update(st, an) if cfg["tropo"]["enabled"] is True else None
     st.close()
     report = without_gone(an, report)
@@ -207,6 +207,7 @@ def cmd_analyze(args, cfg):
     report["meta"]["region"]["tropo"] = cfg["tropo"]["enabled"] is True               # and to this one
     report["meta"]["region"]["channels"] = cfg["channels"]["enabled"] is True
     report["meta"]["region"]["sky"] = cfg["sky"]["enabled"] is True                   # the 3D map then asks for it
+    report["meta"]["region"]["repeater_page"] = repeaters.active(cfg)                 # the menu and each repeater link to it
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
@@ -555,7 +556,8 @@ def cmd_import(args, cfg):
 def _node_databases(args) -> dict:
     """Every database that can hold something about a node, beside the packet store unless told otherwise."""
     beside = lambda name, given: given or Path(args.db).with_name(name)
-    return {"states": args.state_db or [], "assistant": beside("assistant.db", None), "support": beside("support.db", None), "push": beside("push.db", args.push_db),
+    return {"states": args.state_db or [], "assistant": beside("assistant.db", None), "support": beside("support.db", None),
+            "repeaters": beside("repeaters.db", None), "push": beside("push.db", args.push_db),
             "wardrive": beside("wardrive.db", args.wardrive_db), "private": beside("private.db", args.private_db)}
 
 
@@ -601,7 +603,7 @@ def cmd_node(args, cfg):
         since = max([row[0] for row in conn.execute("SELECT since FROM blocked") if keys], default=0.0)
     if action == "export":
         for key in keys:
-            print(json.dumps(privacy.export(key, args.db, places["states"], places["wardrive"]), indent=1))
+            print(json.dumps(privacy.export(key, args.db, places["states"], places["wardrive"], repeaters=places["repeaters"]), indent=1))
         return
     erasing = action in ("erase", "run-queue") or action == "block" and args.erase
     apply = args.yes or action == "run-queue"
@@ -612,7 +614,7 @@ def cmd_node(args, cfg):
         out = {"key": key, "action": action, "applied": apply, "hidden": key in listed}
         if erasing:
             out["rows"] = privacy.erase(key, args.db, places["states"], places["push"], places["wardrive"],
-                                        places["private"], places["assistant"], places["support"], apply=apply)
+                                        places["private"], places["assistant"], places["support"], places["repeaters"], apply=apply)
             if apply:
                 with closing(privacy.connect(args.db)) as conn, conn:
                     privacy.finish(conn, key, time.time())
@@ -726,7 +728,8 @@ def cmd_api(args, cfg):
     if args.live_db:
         from .mynode import MyNode
         try:
-            mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand, (args.public_origin or "").rstrip("/"))
+            mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand, (args.public_origin or "").rstrip("/"),
+                            args.repeaters_db)
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Node self-service disabled: {exc}", file=sys.stderr)
     channels = None
@@ -772,6 +775,14 @@ def cmd_api(args, cfg):
             images = images_from_environment(args.images_db, args.brand, (args.public_origin or "").rstrip("/"), support.file if support else None)
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Image sharing disabled: {exc}", file=sys.stderr)
+    repeaters = None
+    if args.repeaters_db:
+        from .repeaters import from_environment as repeaters_from_environment
+        try:
+            repeaters = repeaters_from_environment(args.repeaters_db, args.live_db, blocklist, cfg, args.brand, (args.public_origin or "").rstrip("/"),
+                                                   support.file if support else None)
+        except (ImportError, OSError, ValueError) + database.errors() as exc:
+            print(f"Repeater descriptions disabled: {exc}", file=sys.stderr)
     if (compute or community) and args.host not in ("127.0.0.1", "::1"):
         sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
     try:
@@ -779,7 +790,7 @@ def cmd_api(args, cfg):
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
               feedback=feedback, mynode=mynode, assistant=assistant, support=support,
-              images=images, channels=channels, sky=sky, jobs=jobs)
+              images=images, channels=channels, sky=sky, repeaters=repeaters, jobs=jobs)
     except KeyboardInterrupt:
         pass
 
@@ -1014,6 +1025,8 @@ def main(argv=None):
                    "the owner's token is BEMESH_FEEDBACK_ADMIN_TOKEN, else BEMESH_COMPUTE_ADMIN_SECRET")
     p.add_argument("--images-db", type=Path, help="images shared by link (/partage, /delen, /share), their index in this database and the files in the "
                    "private bucket of BEMESH_IMAGES_S3_ENDPOINT, _BUCKET, _KEY and _SECRET; same owner's token as --feedback-db")
+    p.add_argument("--repeaters-db", type=Path, help="what the owners say of their repeaters (/mon-repeteur, /mijn-repeater, /my-repeater), in this "
+                   "database; needs repeaters.enabled and --live-db; same publisher's token as --feedback-db")
     p.add_argument("--assistant-db", type=Path, help="answer questions with Claude (key in /etc/brumesh/anthropic.key or the file named by "
                    "MESHINSIGHT_ANTHROPIC_KEY_FILE; silent without one), budget and totals in this database")
     p.add_argument("--support-db", type=Path, help="requests to a person, answered in /admin, in this database; needs the control room "

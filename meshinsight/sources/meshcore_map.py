@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from .. import belgium, decoder
+from .. import belgium, decoder, privacy
 from ..database import text
 from ..ed25519 import verify
 from .common import _num
@@ -31,7 +31,7 @@ def _entry(item: dict, link: str) -> dict | None:
     except decoder.DecodeError:
         return None
     f = pkt.fields
-    if pkt.payload_type != decoder.PT_ADVERT or f.get("adv_type") not in (2, 3) or f.get("lat") is None:
+    if pkt.payload_type != decoder.PT_ADVERT or f.get("adv_type") not in (2, 3) or f.get("lat") is None or privacy.code_in(f.get("name")):
         return None
     if f["pubkey"] != item["public_key"].lower() or any(
             abs(f[key] - (_num(item.get("adv_" + key)) or 0.0)) > MAX_POSITION_GAP for key in ("lat", "lon")):

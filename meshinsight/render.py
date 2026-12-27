@@ -345,6 +345,9 @@ def _shell_links(region_meta, lang):
         if region_meta.get("node_page"):    # hide, export or erase one's own node (mynode.py), config privacy.self_service
             from .mynode import PAGES as NODE_PAGES
             links.append({"href": NODE_PAGES[lang], "label": NODE_TITLES[lang]})
+        if region_meta.get("repeater_page"):    # claim and describe one's own repeater (repeaters.py), config repeaters.enabled
+            links.append({"href": {"fr": "/mon-repeteur", "nl": "/mijn-repeater", "en": "/my-repeater"}[lang],
+                          "label": {"fr": "Mon répéteur", "nl": "Mijn repeater", "en": "My repeater"}[lang]})
     bbs = region_meta.get("bbs_url") or ""
     if bbs.startswith("https://"):  # optional link to the separate BBS service, off unless configured
         links.append({"href": bbs, "label": "BBS"})
@@ -675,13 +678,34 @@ def node_erasure(lang, cfg):
     return html.escape(NODE_ERASE[p["erase_queue"] is True][lang].format(after=after), quote=False)
 
 
+NODE_REPEATER = {        # on the "my node" page, while the page it leads to is served
+    "fr": '<p class="pg-help nd-foot">C’est un répéteur ? <a href="/mon-repeteur">Décrivez-le</a> : son matériel, son antenne, sa hauteur.</p>',
+    "nl": '<p class="pg-help nd-foot">Is het een repeater? <a href="/mijn-repeater">Beschrijf hem</a>: zijn hardware, zijn antenne, zijn hoogte.</p>',
+    "en": '<p class="pg-help nd-foot">Is it a repeater? <a href="/my-repeater">Describe it</a>: its hardware, its antenna, its height.</p>'}
+
+
+def node_repeater(lang, cfg):
+    from .repeaters import active
+    return NODE_REPEATER[lang] if active({**DEFAULT_CONFIG, **cfg}) else ""
+
+
 def render_node(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
     """The "my node" page (mynode.py): one self-contained file per language."""
     from .mynode import PAGES
-    title, description, content = _content("node", lang, {"__ERASE__": node_erasure(lang, DEFAULT_CONFIG if cfg is None else cfg),
+    cfg = DEFAULT_CONFIG if cfg is None else cfg
+    title, description, content = _content("node", lang, {"__ERASE__": node_erasure(lang, cfg), "__REPEATER__": node_repeater(lang, cfg),
                                                           "__PRIVACY__": PRIVACY_PAGES[lang] + "#radio"})
     return page(lang, f"{title} · {brand}", content, pages=PAGES, css=_css("node"), brand=brand, home=HOMES[lang],
                 scripts=_script("node", lang, "NODE_MESSAGES"), links=head_links(lang, PAGES, title, description, brand, origin))
+
+
+def render_repeater(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
+    """The "my repeater" page (repeaters.py): one self-contained file per language."""
+    from .repeaters import PAGES
+    pages = {code: path for path, code in PAGES.items()}
+    title, description, content = _content("repeater", lang, {"__PRIVACY__": PRIVACY_PAGES[lang] + "#repeaters"})
+    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("repeater"), brand=brand, home=HOMES[lang],
+                scripts=_script("repeater", lang, "REPEATER_MESSAGES"), links=head_links(lang, pages, title, description, brand, origin))
 
 
 def render_channels(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
@@ -806,6 +830,7 @@ def privacy_values(lang, cfg):
     how = NODE_HOW[{**DEFAULT_CONFIG["privacy"], **(cfg.get("privacy") or {})}["self_service"] is True][lang]
     values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg),
                   support=values["support"].replace("{{email}}", values["email"]), images=values["images"].replace("{{email}}", values["email"]),
+                  repeaters=values["repeaters"].replace("{{email}}", values["email"]),
                   channels=values["channels"].replace("{{email}}", values["email"]))
     retention = cfg.get("retention_days")
     limits = [v for v in (retention, cfg.get("ciphertext_days")) if v is not None]
@@ -824,19 +849,22 @@ def privacy_values(lang, cfg):
 
 
 def _optional_notices(lang, cfg):
-    """The parts of the privacy page about the assistant, the requests to a person and the shared images
-    (web/privacy-<name>.json): empty while each is not really in service here."""
+    """The parts of the privacy page about the assistant, the requests to a person, the shared images and the claimed
+    repeaters (web/privacy-<name>.json): empty while each is not really in service here."""
+    from .repeaters import active as repeaters_active
     from .support import active as support_active, settings as support_settings
     out, ask, human = {}, assistant_active(cfg), support_active(cfg)
     # the channels change what the page promises about message contents: one wording or the other, never both
     channels = {**DEFAULT_CONFIG["channels"], **(cfg.get("channels") or {})}
     texts = json.loads((WEB / "privacy-channels.json").read_text(encoding="utf-8"))[lang]["on" if channels["enabled"] is True else "off"]
     out |= {key: text.replace("{days}", DAYS[lang].format(f"{channels['days']:g}")) for key, text in texts.items()}
-    for name, shown in (("assistant", ask), ("support", human), ("images", environ.get("BEMESH_IMAGES") == "1")):
+    for name, shown in (("assistant", ask), ("support", human), ("images", environ.get("BEMESH_IMAGES") == "1"),
+                        ("repeaters", repeaters_active({**DEFAULT_CONFIG, **cfg}))):
         texts = json.loads((WEB / f"privacy-{name}.json").read_text(encoding="utf-8"))[lang]
         out |= {key: text if shown else "" for key, text in texts.items()}
     days = DAYS[lang].format(f"{support_settings(cfg)['retention_days']:g}")
-    out["images"] = out["images"].replace("{days}", days)       # a report is a request too
+    for name in ("images", "repeaters"):
+        out[name] = out[name].replace("{days}", days)       # a report is a request too
     if human:
         out["support"] = out["support"].replace("{days}", days).replace("{draft}", out["support_draft"] if ask else "")
     if ask:

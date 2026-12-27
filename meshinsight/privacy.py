@@ -4,7 +4,8 @@
 is stored no more (store.ingest), leaves the analysis as an anonymous relay known by its first three bytes
 only, because other people's paths still name those (analysis.load), and is filtered out of every document
 already published (redact, scrub_site). ``privacy_requests`` holds the self-service requests: the owner of
-a key proves it by sending, once, an advert signed by that key whose name is a one-time code.
+a key proves it by sending, once, an advert signed by that key whose name is a one-time code. ``owners`` keeps
+who proved last that a repeater is theirs: the hash of the token given with the code (repeaters.py).
 
 Erasing is never automatic: the ``node`` commands do it, or the queue job when privacy.erase_queue is true.
 """
@@ -36,11 +37,15 @@ CREATE TABLE IF NOT EXISTS privacy_requests (
     code TEXT NOT NULL, token_hash TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL,
     updated REAL NOT NULL, delay_s REAL NOT NULL DEFAULT 0, erase_after REAL
 );
+CREATE TABLE IF NOT EXISTS owners (
+    pubkey TEXT PRIMARY KEY, token_hash TEXT NOT NULL, since REAL NOT NULL
+);
 """
 KEY = re.compile(r"[0-9a-f]{64}")
-CODE = re.compile(r"BML-[A-HJ-NP-Z2-9]{8}")
+CODE = re.compile(r"(?<![A-Z0-9])BML-(?=[A-Z]{0,7}[2-9])[A-HJ-NP-Z2-9]{8}(?![A-Z0-9])")      # with a digit: BML-REPEATER is a name
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-ACTIONS = ("hide", "show", "export", "erase")
+ACTIONS = ("hide", "show", "export", "erase", "claim")
+CLAIMED_TYPES = (2, 3)            # repeater, room: the others sit at somebody's home
 CODE_TTL_S = 48 * 3600.0          # an unused code
 EXPORT_TTL_S = 7 * 86400.0        # an export, once the key is proven
 KEEP_DONE_S = 30 * 86400.0        # a finished request
@@ -57,11 +62,11 @@ def key_of(text) -> str:
 
 
 def ensure(conn, schema: str = "mesh"):
-    """Create the two tables of a PostgreSQL database that predates them (SQLite stores run store.SCHEMA)."""
+    """Create the tables a PostgreSQL database predates (SQLite stores run store.SCHEMA)."""
     if not isinstance(conn, database.Postgres):
         return
-    if conn.execute("SELECT to_regclass(?) IS NOT NULL AND to_regclass(?) IS NOT NULL",
-                    (f"{schema}.blocked", f"{schema}.privacy_requests")).fetchone()[0]:
+    if conn.execute("SELECT to_regclass(?) IS NOT NULL AND to_regclass(?) IS NOT NULL AND to_regclass(?) IS NOT NULL",
+                    (f"{schema}.blocked", f"{schema}.privacy_requests", f"{schema}.owners")).fetchone()[0]:
         return
     conn.execute("BEGIN IMMEDIATE")
     for statement in filter(str.strip, database.ddl(SCHEMA).split(";")):
@@ -372,6 +377,18 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def code_in(name) -> str | None:
+    """The one-time code a radio's name carries, whatever its case and what surrounds it: it was typed on a phone."""
+    found = CODE.search((name or "").upper())
+    return found[0] if found else None
+
+
+def new_code() -> str:
+    while code_in(code := "BML-" + "".join(secrets.choice(ALPHABET) for _ in range(8))) is None:
+        pass
+    return code
+
+
 def purge(conn, now: float):
     """Forget the unused codes that expired and the requests finished KEEP_DONE_S ago, as the pages say."""
     conn.execute("DELETE FROM privacy_requests WHERE state='open' AND expires<? OR state IN ('done','cancelled') AND updated<?",
@@ -387,7 +404,7 @@ def create_request(conn, key: str, action: str, now: float, delay_s: float = 0.0
         conn.execute("DELETE FROM privacy_requests WHERE id=? AND state='open'", (old,))
     if conn.execute("SELECT COUNT(*) FROM privacy_requests WHERE state='open'").fetchone()[0] >= OPEN_ALL:
         raise OverflowError("too many open requests")
-    token, code = secrets.token_urlsafe(32), "BML-" + "".join(secrets.choice(ALPHABET) for _ in range(8))
+    token, code = secrets.token_urlsafe(32), new_code()
     request = {"id": secrets.token_hex(8), "key": key, "action": action, "state": "open", "code": code,
                "created": now, "expires": now + CODE_TTL_S, "erase_after": None}
     conn.execute("INSERT INTO privacy_requests(id, pubkey, action, state, code, token_hash, created, expires, updated, delay_s)"
@@ -401,9 +418,10 @@ def awaited(conn, key: str, code: str, now: float) -> bool:
                         (key, code, now)).fetchone() is not None
 
 
-def prove(conn, key: str, code: str, now: float) -> str | None:
+def prove(conn, key: str, code: str, now: float, adv_type: int | None = None) -> str | None:
     """Carry out the request a signed advert has just proven (the caller checked the signature): hiding and
-    showing at once, an export for its token, an erasure hidden at once and queued. Returns the action."""
+    showing at once, an export for its token, an erasure hidden at once and queued, a claim for its token until the
+    next one: whoever holds the radio today owns the page. Returns the action."""
     row = conn.execute("SELECT id, action, delay_s FROM privacy_requests WHERE pubkey=? AND code=? AND state='open' AND expires>=?",
                        (key, code, now)).fetchone()
     if row is None:
@@ -413,10 +431,31 @@ def prove(conn, key: str, code: str, now: float) -> str | None:
         unblock(conn, key, now)
     elif action in ("hide", "erase"):
         block(conn, key, "self", now)
+    refused = action == "claim" and adv_type not in (None, *CLAIMED_TYPES)      # nobody had heard it when it was asked
+    if action == "claim" and not refused:
+        conn.execute("INSERT INTO owners(pubkey, token_hash, since) SELECT pubkey, token_hash, ? FROM privacy_requests WHERE id=?"
+                     " ON CONFLICT(pubkey) DO UPDATE SET token_hash=excluded.token_hash, since=excluded.since", (now, request))
     conn.execute("UPDATE privacy_requests SET state=?, updated=?, expires=?, erase_after=? WHERE id=? AND state='open'",
-                 ("queued" if action == "erase" else "done", now, now + EXPORT_TTL_S,
+                 ("queued" if action == "erase" else "cancelled" if refused else "done", now, now + EXPORT_TTL_S,
                   now + delay if action == "erase" else None, request))
     return action
+
+
+def owns(conn, key: str, token: str) -> bool:
+    row = conn.execute("SELECT token_hash FROM owners WHERE pubkey=?", (key,)).fetchone()
+    return row is not None and hmac.compare_digest(row[0], _digest(token))
+
+
+def owner_since(conn, key: str) -> float | None:
+    row = conn.execute("SELECT since FROM owners WHERE pubkey=?", (key,)).fetchone()
+    return row and row[0]
+
+
+def disown(conn, key: str, token: str | None = None) -> bool:
+    """``token``: only the claim it opens, never one proven since."""
+    if token is None:
+        return conn.execute("DELETE FROM owners WHERE pubkey=?", (key,)).rowcount > 0
+    return conn.execute("DELETE FROM owners WHERE pubkey=? AND token_hash=?", (key, _digest(token))).rowcount > 0
 
 
 _COLUMNS = ("id", "pubkey", "action", "state", "code", "created", "expires", "updated", "erase_after")
@@ -497,6 +536,7 @@ def _erase_mesh(conn, key, apply, out):
     out["receptions_as_observer"] = conn.execute("SELECT COUNT(*) FROM observations WHERE observer=?", (key,)).fetchone()[0]
     out["directory_rows"] = sum(conn.execute(q, (key,)).fetchone()[0] for q in (
         "SELECT COUNT(*) FROM nodes WHERE pubkey=?", "SELECT COUNT(*) FROM observers WHERE id=?"))
+    out["owner"] = conn.execute("SELECT COUNT(*) FROM owners WHERE pubkey=?", (key,)).fetchone()[0]
     if not apply:
         return
     for batch, marks in _batches(hashes):
@@ -516,6 +556,7 @@ def _erase_mesh(conn, key, apply, out):
             conn.commit()
     conn.execute("DELETE FROM nodes WHERE pubkey=?", (key,))
     conn.execute("DELETE FROM observers WHERE id=?", (key,))
+    disown(conn, key)
     if has_table(conn, "observer_sources"):
         conn.execute("DELETE FROM observer_sources WHERE observer=?", (key,))
     conn.commit()
@@ -680,7 +721,16 @@ def _erase_support(conn, key, apply, out):
         conn.commit()
 
 
-def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, assistant=None, support=None, apply=False) -> dict:
+def _erase_repeaters(conn, key, apply, out):
+    """What its owner wrote (repeaters.py): serve deletes it too, within the minute, while it runs with that page on."""
+    if has_table(conn, "sheets"):
+        out["repeater_sheet"] = conn.execute("SELECT COUNT(*) FROM sheets WHERE pubkey=?", (key,)).fetchone()[0]
+        if apply:
+            conn.execute("DELETE FROM sheets WHERE pubkey=?", (key,))
+            conn.commit()
+
+
+def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, assistant=None, support=None, repeaters=None, apply=False) -> dict:
     """Delete everything kept about one key, database by database, in small transactions. Without ``apply``
     only counts it. The key must already be blocked, or the next packet would bring it back; it stays on the
     list, the one thing kept about it."""
@@ -691,7 +741,8 @@ def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, ass
         _erase_mesh(conn, key, apply, out)
         _erase_state(conn, key, apply, out)      # a single-store installation keeps its state here
     for paths, step in ((states, _erase_state), ((push,), _erase_push), ((wardrive,), _erase_wardrive),
-                        ((private,), _erase_private), ((assistant,), _erase_assistant), ((support,), _erase_support)):
+                        ((private,), _erase_private), ((assistant,), _erase_assistant), ((support,), _erase_support),
+                        ((repeaters,), _erase_repeaters)):
         for path in paths:
             conn = _open(path)
             if conn is not None:
@@ -704,7 +755,7 @@ def erase(key: str, mesh, states=(), push=None, wardrive=None, private=None, ass
 
 
 # ------------------------------------------------------------------- export
-def export(key: str, mesh, states=(), wardrive=None, now: float | None = None, limit: int | None = None) -> dict:
+def export(key: str, mesh, states=(), wardrive=None, now: float | None = None, limit: int | None = None, repeaters=None) -> dict:
     """Everything kept about one key, for the person who proved it is theirs: never a packet somebody else
     sent, except what the key's own station heard. ``limit`` caps each list (named in ``truncated``)."""
     out: dict = {"key": key, "generated": time.time() if now is None else now, "truncated": []}
@@ -734,6 +785,7 @@ def export(key: str, mesh, states=(), wardrive=None, now: float | None = None, l
         rows(conn, "block_list", "SELECT since, origin FROM blocked WHERE pubkey=?", (key,))
         rows(conn, "requests", "SELECT action, state, created, updated, erase_after FROM privacy_requests"
              " WHERE pubkey=? AND state<>'open' ORDER BY created DESC", (key,))
+        rows(conn, "owner", "SELECT since FROM owners WHERE pubkey=?", (key,))
         rows(conn, "adverts", "SELECT a.hash, a.first_seen, a.claimed_ts, a.sig_ok, a.zero_hop, p.raw_hex, p.fields_json"
              " FROM adverts a LEFT JOIN packets p ON p.hash=a.hash WHERE a.pubkey=? ORDER BY a.first_seen DESC", (key,))
         rows(conn, "receptions_of_its_adverts", "SELECT o.hash, o.observer, o.ts, o.snr, o.rssi, o.path, o.hops, o.source"
@@ -746,6 +798,10 @@ def export(key: str, mesh, states=(), wardrive=None, now: float | None = None, l
         if conn is not None:
             with closing(conn):
                 state(conn)
+    if (conn := _open(repeaters)) is not None:
+        with closing(conn):
+            if has_table(conn, "sheets"):
+                rows(conn, "repeater_sheet", "SELECT sheet, updated, state FROM sheets WHERE pubkey=?", (key,))
     if (own := _wardrive_own(wardrive, key, "export_own")) is not None:
         out["wardrive_uploads"] = own
     return out

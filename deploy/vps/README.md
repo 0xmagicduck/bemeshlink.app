@@ -17,6 +17,7 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 - La base `bemeshlink` est en `C.UTF-8`, l'ordre de tri de SQLite et de l'ancienne image Alpine. La base par défaut `postgres` est en `en_US` : ne l'utilisez pas.
 - Le rôle SQL `bemeshlink` possède tous les schémas et n'a accès qu'à cette base. Le nom de connexion est `bemeshlink.<branche>`. 50 connexions au plus.
 - Une requête coûte environ 5 ms de réseau.
+- Avec « Mon répéteur » activé, chaque affichage de la page d’un répéteur (`/relais/<clé>`) interroge la base, par quatre connexions à la fois au plus ; elle venait jusque-là de la mémoire. Après une seconde d’attente, elle s’affiche sans la description.
 
 ## Déployer
 

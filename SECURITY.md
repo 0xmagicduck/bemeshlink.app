@@ -12,7 +12,7 @@ Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis 
 
 Indiquez si possible :
 
-- le composant concerné (API, serveur MCP, envois de wardriving, tableau de bord, idées et bugs, images partagées, calcul communautaire, déploiement) ;
+- le composant concerné (API, serveur MCP, envois de wardriving, tableau de bord, idées et bugs, images partagées, « Mon répéteur », calcul communautaire, déploiement) ;
 - la version (`meta.version` dans `report.json` ou `/api/v1/meta`) ;
 - les étapes pour reproduire et l'impact constaté.
 
@@ -28,6 +28,7 @@ Sont concernés en particulier :
 - le rendu du tableau de bord : injection HTML ou script à partir de noms de nœuds ou de champs d'annonces ;
 - la page « Idées et bugs » (`meshinsight/feedback.py`, `/idees`, `/ideas`, `/api/v1/feedback`) : écritures anonymes, votes, jeton du propriétaire ;
 - les images partagées (`meshinsight/images.py`, `meshinsight/imageclean.py`, `/partage`, `/i/`, `/api/v1/images`) : envois anonymes, métadonnée qui survivrait au nettoyage, image encore visible après son heure, jeton de suppression ;
+- les preuves de propriété et « Mon répéteur » (`meshinsight/privacy.py`, `meshinsight/mynode.py`, `meshinsight/repeaters.py`, `/noeud`, `/mon-repeteur`, `/api/v1/privacy`, `/api/v1/repeaters`) : répéteur pris sans tenir la radio, jeton qui sort de l'appareil, code publié comme nom, nœud masqué qui se montre, texte d'une description exécuté ;
 - la page « Canaux » (`meshinsight/channels.py`, `frontend/src/pages/channels.js`, `/api/v1/channels`) : tout ce qui ferait sortir une clé de l'appareil, ou exécuter le texte d'un message ;
 - le calcul communautaire (`meshinsight/compute/`) : coordinateur, API des workers, administration `/admin` ;
 - les fichiers de déploiement : `deploy/home/` (`start.sh`, stockage PostgreSQL et Garage) et ce qu'il reprend des anciens dossiers (configuration Caddy `deploy/digitalocean/mesh.caddy`, `deploy/doks/runtime.py`, `Dockerfile`).

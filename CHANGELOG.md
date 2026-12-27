@@ -4,6 +4,19 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.87.0 — Revendiquer et décrire son répéteur
+
+Le propriétaire d’un répéteur peut prouver qu’il est à lui, sans compte, et dire de quoi il est fait. Aucun chiffre publié ne change.
+
+- Page « Mon répéteur » (`/mon-repeteur`, `/mijn-repeater`, `/my-repeater`), liée depuis le menu, la fiche et la page de chaque répéteur, et « Mon nœud ». On cherche son répéteur, on lui donne quelques minutes un code comme nom, on envoie une annonce : sa signature fait la preuve. On remet ensuite le nom habituel et on décrit : matériel, antenne, gain, hauteur, puissance, alimentation, remarques.
+- Un lien privé rouvre la page sur un autre appareil. La dernière preuve l’emporte : qui tient la radio aujourd’hui tient la description.
+- La description paraît dans la fiche du tableau de bord, sur la page du répéteur et sous `/api/v1/repeaters/<clé>`. Elle n’entre ni dans `report.json`, ni dans l’analyse, ni dans la note de santé.
+- « Signaler cette description » la masque tout de suite, jusqu’à la vérification de l’éditeur. Masquer ou effacer un nœud efface aussi sa description.
+- « Mon nœud » met en garde contre un lien reçu de quelqu’un, plus seulement contre un code.
+- « Mon nœud » : un code est reconnu en minuscules, avec une espace devant ou à côté de l’ancien nom, et n’est jamais publié comme nom, même ainsi. Les nouveaux codes contiennent au moins un chiffre ; un code sans chiffre, demandé avant la mise à jour, est à redemander.
+- Export et effacement (`/noeud`, commande `node`) comprennent la preuve et la description. Les trois pages Vie privée les décrivent là où la page est activée, et Merle sait expliquer comment faire.
+- Désactivé par défaut : `"repeaters": {"enabled": true}` l’active, avec `serve --repeaters-db` (voir [deploy/home/README.md](deploy/home/README.md#page--mon-répéteur-)).
+
 ## 2.86.0 — Le pilote « Scan de rue » est retiré
 
 Le pilote qui photographiait la rue en marchant disparaît en entier. Des scans de répéteurs, faits par leurs propriétaires, le remplaceront. Aucun chiffre publié ne change.
