@@ -76,6 +76,14 @@ docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.js
 
 Les chemins complets comptent : ce sont eux qui désignent les schémas PostgreSQL. `node list` montre la liste et les demandes, `node block`, `unblock` et `export` font le reste. N'envoyez un export qu'à quelqu'un qui a prouvé que la clé est la sienne.
 
+Pour retirer un message de la page Canaux (`"channels": {"enabled": true}`), prenez la référence qu'elle affiche :
+
+```bash
+docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db channel withdraw <référence>
+```
+
+Un nom ajouté à `channels.hidden_names` demande un redémarrage de l'origine.
+
 La clé `privacy` de `config.json` règle le tout : `self_service` (vrai par défaut ; faux retire la page, et le contrôle de `/noeud` dans `smoke.py` échoue alors), `erase_delay_days` (7) et `erase_queue` (**faux par défaut**). Tant que `erase_queue` est faux, une demande d'effacement masque le nœud tout de suite mais ne supprime rien : lancez vous-même `node erase … --yes` dans le mois que la page annonce. À `true`, chaque calcul national exécute les effacements dont le délai est passé.
 
 Après la restauration d'une sauvegarde, la base ignore les masquages plus récents qu'elle. Remettez-les avant de redémarrer l'origine, à partir de `blocked-nodes.txt` que `backup.sh` écrit à côté des dumps, puis effacez ce qui est revenu :

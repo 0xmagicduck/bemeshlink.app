@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_storage"}   # empty while the assistant is off
 SUPPORT = {"support_toc", "support", "support_storage"}                                 # and while nobody can answer a request
 IMAGES = {"images_toc", "images", "images_storage"}                                     # and while no image is shared
-COMPUTED = ASSISTANT | SUPPORT | IMAGES | {
+CHANNELS = {"channels_toc", "channels", "channels_storage", "channels_published", "channels_stored"}   # one wording off, one on
+COMPUTED = ASSISTANT | SUPPORT | IMAGES | CHANNELS | {
     "retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
     "compute_inactive", "private_receptions", "scan_positions", "scan_originals", "scan_results", "node_how", "node_erase",
     "sources", "source_names", "mqtt_journal"}   # set from the deployment's config
@@ -132,6 +133,23 @@ class TestPrivacyPage(unittest.TestCase):
         self.assertEqual(len(anchors), 1)
         with mock.patch.dict("os.environ", {"BEMESH_IMAGES": "1"}):          # a report is kept as long as a request
             self.assertIn("12 days after it is closed", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
+
+    def test_the_channels_change_what_the_page_promises(self):
+        cfg, anchors = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}, {}
+        promise = {"fr": "Le contenu des messages n’est jamais publié.", "nl": "De inhoud van berichten wordt nooit gepubliceerd.",
+                   "en": "Message contents are never published."}
+        for on in (False, True):
+            for lang in PRIVACY_PAGES:
+                page = render_privacy(lang, {**cfg, "channels": {"enabled": on, "days": 5.0}})
+                self.assertNotRegex(page, r"\{\w+\}\}?")
+                self.assertEqual((promise[lang] in page, '<h2 id="channels">' in page, "bemeshlink-channels" in page), (not on, on, on), lang)
+                ids = re.findall(r'id="([\w-]+)"', page)
+                self.assertEqual(anchors.setdefault(on, ids), ids, lang)
+                self.assertLessEqual(set(re.findall(r'href="#([\w-]+)"', page)), set(ids), lang)
+                if on:
+                    section = page[page.index('<h2 id="channels">'):]
+                    self.assertIn("mailto:privacy@example.org", section[:section.index("<h2", 5)])
+                    self.assertRegex(page, "5.(jours|dagen|days)")
 
     def test_the_address_is_left_readable(self):          # Cloudflare rewrites one outside these comments
         cfg = {**DEFAULT_CONFIG, "legal": {"email": "privacy@example.org"}}

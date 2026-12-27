@@ -813,7 +813,7 @@ PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, scan=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None,
-          mynode=None, assistant=None, support=None, images=None, jobs=()):
+          mynode=None, assistant=None, support=None, images=None, channels=None, jobs=()):
     """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
     from .alerts import STALE_AFTER
     from .mcp import MAX_BATCH, PROTOCOLS, process_request
@@ -1013,6 +1013,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return True
             if images is not None and images.is_route(path):
                 images.serve(self, path, head)
+                return True
+            if channels is not None and channels.is_route(path):
+                channels.serve(self, path, head)
                 return True
             return False
 

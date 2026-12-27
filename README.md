@@ -337,7 +337,7 @@ Un observateur placé là où le tableau de bord signale un « observateur le pl
 - **La référence du pilier flux** est la médiane par heure de la journée sur les 28 derniers jours. Tant qu'il n'y a pas au moins deux jours d'historique pour une même heure, la moyenne de la fenêtre la remplace.
 - **Les répéteurs sans position** ne sont résolus que par élimination, avec un a priori plus faible.
 - **Le gain hors échantillon de la couche apprise reste modeste** (environ 0,03 nat par lien) : l'effet propre de chaque nœud en explique déjà l'essentiel, et la position de beaucoup de nœuds n'est connue qu'à quelques centaines de mètres près.
-- **Les contenus chiffrés ne sont jamais déchiffrés** : seuls l'en-tête, le chemin et les champs publics (annonces, TRACE, découverte) sont exploités.
+- **Le serveur ne déchiffre jamais les contenus chiffrés** (la page [Canaux](#canaux), si elle est activée, le fait dans le navigateur du visiteur) : seuls l'en-tête, le chemin et les champs publics (annonces, TRACE, découverte) sont exploités.
 - **La page est un instantané.** Son âge s'affiche dans l'en-tête, et un bandeau apparaît au-delà de 2 h sans collecte. Un analyseur en direct montrera alors des annonces plus récentes : comparez d'abord l'heure de génération.
 - **Les compteurs de relais d'un analyseur ne sont pas comparables** : ceux d'ON8AR attribuent un saut à chaque nœud dont la clé commence par le préfixe. Un nœud bruxellois qui partage un octet avec un relais allemand très actif y affiche ainsi des centaines de relais qui ne sont pas les siens.
 
@@ -504,6 +504,24 @@ La construction reprend où elle s'est arrêtée. `analyze` cherche `belgium-lan
 La page `solar.html` aide à placer le panneau d'un nœud solaire. Elle montre la course du soleil pour un lieu de Belgique et un jour, puis la dessine sur l'image de la caméra du téléphone pour voir si un toit, un arbre ou une colline le cachera. Tout est calculé dans le navigateur (`meshinsight/web/solar.js`) : rien n'est envoyé ni enregistré.
 
 La position suit les équations de la NOAA, à 0,011° près de JPL Horizons. Sur place, c'est la boussole du téléphone qui limite : la page affiche son incertitude, tient les réponses de la boussole seule pour provisoires, et demande de régler le nord sur le soleil ou sur un repère. La déclinaison magnétique vient d'un ajustement du World Magnetic Model 2025, valable jusqu'en 2030.
+
+## Canaux
+
+La page Canaux (`/canaux`, `/kanalen`, `/channels`) permet de lire le canal Public et les canaux `#nom`, et de suivre un canal privé dont on a la clé. Elle ne fait que lire. Le serveur donne à tout le monde le même lot de messages de canal, encore chiffrés (`/api/v1/channels`) ; le navigateur ouvre ceux dont il a la clé. La clé d'un canal privé reste sur l'appareil, sous une forme que la page peut utiliser mais plus relire, jusqu'à ce qu'on oublie le canal.
+
+La page est désactivée par défaut, car elle rend lisibles des messages que personne n'avait publiés sur un site. Avant de l'activer, lisez la section « Canaux » qu'elle ajoute à la page Vie privée :
+
+```json
+"channels": { "enabled": true, "days": 7, "hidden_names": [] }
+```
+
+Relancez ensuite `analyze`, puis `python3 -m meshinsight serve --live-db data/mesh.db` : sans `--live-db`, la page reste fermée.
+
+- `days` : ancienneté des messages donnés, 31 jours au plus.
+- `hidden_names` : noms que la page n'affiche pas sur les canaux publics. La liste est lue au démarrage de `serve` : relancez-le après un changement. Un nom n'est pas vérifié et peut changer : c'est une aide, pas une garantie. Chaque navigateur reçoit l'empreinte de ces noms : qui connaît déjà un nom peut voir qu'il y figure.
+- Pour retirer un message, prenez la référence affichée à côté de lui : `python3 -m meshinsight --db data/mesh.db channel withdraw 0123456789abcdef`. Son contenu est effacé de la base, et de celle des observateurs privés s'il y en a une. Le serveur cesse de le donner en cinq minutes au plus ; une page déjà ouverte le perd dans l'heure, ou à sa prochaine ouverture. Sur un canal privé, les appareils qui l'ont déjà reçu le gardent tant que le canal est suivi. Le journal MQTT séparé, s'il tourne, s'efface de lui-même en un jour.
+
+La page n'envoie pas de notification : elle suit les canaux tant qu'elle est ouverte et rattrape son retard à l'ouverture. Avec Web Push, le serveur devrait savoir quels canaux vous suivez, ou réveiller votre téléphone à chaque message de tous les canaux, ce que les navigateurs interdisent.
 
 ## Prévision tropo
 

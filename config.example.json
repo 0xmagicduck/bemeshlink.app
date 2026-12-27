@@ -54,6 +54,7 @@
   "weights": { "liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10 },
   "street_scan": { "enabled": false, "positions_retention_days": null },
   "tropo": { "enabled": false },
+  "channels": { "enabled": false, "days": 7, "hidden_names": [] },
   "feedback": { "client_days": null, "vote_days": null },
   "compute": { "retention_days": null },
   "privacy": { "self_service": true, "erase_delay_days": 7, "erase_queue": false },

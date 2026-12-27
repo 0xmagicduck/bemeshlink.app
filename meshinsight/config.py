@@ -48,6 +48,9 @@ DEFAULT_CONFIG = {
     "street_scan": {"enabled": False},
     # tropospheric propagation forecast (tropo.py): off; asks Open-Meteo about every six hours when on
     "tropo": {"enabled": False},
+    # MeshCore channels read in the browser (channels.py): off; the site then gives everybody the encrypted channel
+    # messages of the last days. hidden_names: authors the page leaves out of the public channels
+    "channels": {"enabled": False, "days": 7.0, "hidden_names": []},
     # ideas and bugs board (feedback.py): days the hashed addresses are kept on posts and comments, and on votes
     "feedback": {"client_days": None, "vote_days": None},
     # compute pool (compute maintain): a worker unseen this many days loses its machine description and nickname
@@ -105,9 +108,19 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+def check_channels(settings):
+    """Refuses a value the page, its privacy notice and its server would not read the same way."""
+    days, names = settings["days"], settings["hidden_names"]
+    if not isinstance(days, (int, float)) or not 0 < days <= 31:
+        raise ValueError("channels.days must be a number of days, 31 at most")
+    if not isinstance(names, list) or not all(isinstance(name, str) and name.strip() for name in names):
+        raise ValueError("channels.hidden_names must be a list of names")
+
+
 def load_config(path: str | Path | None) -> dict:
     given = json.loads(Path(path).read_text(encoding="utf-8")) if path and Path(path).exists() else {}
     cfg = _merge(DEFAULT_CONFIG, given)
+    check_channels(cfg["channels"])
     # Merle is on by default, but a generic ANTHROPIC_API_KEY of the environment may only spend money when the
     # file itself says so (assistant.api_key): the merge above would lose that difference
     cfg["assistant"] = {**(cfg["assistant"] or {}), "explicit": (given.get("assistant") or {}).get("enabled") is True}

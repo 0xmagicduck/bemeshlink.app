@@ -330,6 +330,9 @@ def _shell_links(region_meta, lang):
             links.append({"href": {"fr": "/partage", "nl": "/delen", "en": "/share"}[lang],
                           "label": {"fr": "Partager une image", "nl": "Een afbeelding delen", "en": "Share an image"}[lang]})
         links += [{"href": community_path(url, lang), "label": BOARDS[lang][board][0]} for url, board in PAGES.items() if board in boards]
+        if region_meta.get("channels"):     # config channels.enabled
+            from .channels import PAGES as CHANNEL_PAGES
+            links.append({"href": CHANNEL_PAGES[lang], "label": {"fr": "Canaux", "nl": "Kanalen", "en": "Channels"}[lang]})
         if region_meta.get("tropo"):        # config tropo.enabled
             links.append({"href": TROPO_PAGES[lang], "label": {"fr": "Prévision tropo", "nl": "Tropo-voorspelling", "en": "Tropo forecast"}[lang]})
         links.append({"href": SOLAR_PAGES[lang], "label": {"fr": "Soleil d’un nœud solaire", "nl": "Zon voor een zonnenode", "en": "Sun for a solar node"}[lang]})
@@ -703,6 +706,16 @@ def render_node(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
                 scripts=_script("node", lang, "NODE_MESSAGES"), links=head_links(lang, PAGES, title, description, brand, origin))
 
 
+def render_channels(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
+    """The channels page (channels.py): one self-contained file per language. Its script is built from frontend/src/pages/channels.js."""
+    from .channels import PAGES
+    days = (DEFAULT_CONFIG if cfg is None else cfg)["channels"]["days"]
+    title, description, content = _content("channels", lang, {"__DAYS__": f"{days:g}", "__PRIVACY__": PRIVACY_PAGES[lang] + "#channels"})
+    return page(lang, f"{title} · {brand}", content, pages=PAGES, css=_css("channels"), brand=brand, home=HOMES[lang],
+                scripts=_script("channels", lang, "CHANNEL_MESSAGES"),
+                links='<meta name="robots" content="noindex">' + head_links(lang, PAGES, title, description, brand, origin))
+
+
 PRIVACY_PAGES = {"fr": "privacy.html", "nl": "privacy.nl.html", "en": "privacy.en.html"}
 PRIVACY_TITLES = {"fr": "Vie privée et mentions légales", "nl": "Privacy en wettelijke vermeldingen",
                   "en": "Privacy and legal notice"}
@@ -816,7 +829,8 @@ def privacy_values(lang, cfg):
             values[key] = html.escape(str(value))
     how = NODE_HOW[{**DEFAULT_CONFIG["privacy"], **(cfg.get("privacy") or {})}["self_service"] is True][lang]
     values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg),
-                  support=values["support"].replace("{{email}}", values["email"]), images=values["images"].replace("{{email}}", values["email"]))
+                  support=values["support"].replace("{{email}}", values["email"]), images=values["images"].replace("{{email}}", values["email"]),
+                  channels=values["channels"].replace("{{email}}", values["email"]))
     scan = {**SCAN, **(cfg.get("street_scan") or {})}
     retention = cfg.get("retention_days")
     limits = [v for v in (retention, cfg.get("ciphertext_days")) if v is not None]
@@ -842,6 +856,10 @@ def _optional_notices(lang, cfg):
     (web/privacy-<name>.json): empty while each is not really in service here."""
     from .support import active as support_active, settings as support_settings
     out, ask, human = {}, assistant_active(cfg), support_active(cfg)
+    # the channels change what the page promises about message contents: one wording or the other, never both
+    channels = {**DEFAULT_CONFIG["channels"], **(cfg.get("channels") or {})}
+    texts = json.loads((WEB / "privacy-channels.json").read_text(encoding="utf-8"))[lang]["on" if channels["enabled"] is True else "off"]
+    out |= {key: text.replace("{days}", DAYS[lang].format(f"{channels['days']:g}")) for key, text in texts.items()}
     for name, shown in (("assistant", ask), ("support", human), ("images", environ.get("BEMESH_IMAGES") == "1")):
         texts = json.loads((WEB / f"privacy-{name}.json").read_text(encoding="utf-8"))[lang]
         out |= {key: text if shown else "" for key, text in texts.items()}

@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.83.0 — Lire les canaux MeshCore
+
+Une page permet de lire les canaux publics et de suivre ses canaux privés. Elle ne fait que lire. Aucun chiffre publié ne change.
+
+- Page « Canaux » (`/canaux`, `/kanalen`, `/channels`), liée depuis le menu : le canal Public, les canaux `#nom`, et un canal privé avec sa clé (hexadécimal, base64 ou lien `meshcore://`). Rien n'est lu avant d'avoir choisi un canal, et les moteurs de recherche sont priés de ne pas l'indexer.
+- Le serveur ne déchiffre rien : il donne à tout le monde les messages de canal des 7 derniers jours, chiffrés. La clé d'un canal privé ne quitte pas l'appareil ; « Oublier ce canal » l'efface avec les messages gardés.
+- Pas de notification quand la page est fermée : elle rattrape son retard à l'ouverture.
+- `channel withdraw <référence>` retire un message et efface son contenu de la base ; `channels.hidden_names` écarte un nom des canaux publics. Masquer un nœud ne retire pas ses messages : rien ne les rattache à une clé publique.
+- Vie privée : les trois pages décrivent les canaux là où ils sont activés, et gardent l'ancienne promesse ailleurs.
+- Désactivé par défaut : `"channels": {"enabled": true}` l'active.
+
 ## 2.82.0 — Où passe le soleil à l'endroit d'un nœud solaire
 
 Un nœud solaire manque d'énergie en décembre, quand le soleil reste bas et qu'un toit ou un arbre suffit à le cacher. Une page montre où il passe, et le téléphone le vérifie sur place. Aucun chiffre publié ne change.
