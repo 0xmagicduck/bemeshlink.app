@@ -121,8 +121,8 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-      - name: The committed page is the build of these sources
-        run: git diff --exit-code meshinsight/web/app/index.html
+      - name: The committed pages are the build of these sources
+        run: git diff --exit-code meshinsight/web/app/index.html meshinsight/web/channels.js
       - run: npm run size
         working-directory: frontend
 

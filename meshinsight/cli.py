@@ -205,6 +205,7 @@ def cmd_analyze(args, cfg):
     report = without_gone(an, report)
     report["meta"]["region"]["node_page"] = cfg["privacy"]["self_service"] is True    # the menu links to it
     report["meta"]["region"]["tropo"] = cfg["tropo"]["enabled"] is True               # and to this one
+    report["meta"]["region"]["channels"] = cfg["channels"]["enabled"] is True
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
@@ -557,6 +558,15 @@ def _node_databases(args) -> dict:
             "wardrive": beside("wardrive.db", args.wardrive_db), "private": beside("private.db", args.private_db)}
 
 
+def cmd_channel(args, cfg):
+    from .channels import withdraw
+    try:
+        done = withdraw(args.db, [r.lower() for r in args.reference], _private_db(args, cfg.get("private_observers") or {}))
+    except ValueError as exc:
+        sys.exit(str(exc))
+    print(json.dumps({"withdrawn": done, "unknown_or_gone": len(args.reference) - done}))
+
+
 def cmd_node(args, cfg):
     """Hide, show, export or erase nodes by public key; everything but list and export is a dry run without --yes."""
     now, action = time.time(), args.action
@@ -728,6 +738,15 @@ def cmd_api(args, cfg):
             mynode = MyNode(args.live_db, blocklist, cfg, args.state_db or (), args.wardrive_db, args.brand, (args.public_origin or "").rstrip("/"))
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Node self-service disabled: {exc}", file=sys.stderr)
+    channels = None
+    if cfg["channels"]["enabled"] is True and not args.live_db:
+        print("Channels disabled: serve needs --live-db", file=sys.stderr)
+    elif cfg["channels"]["enabled"] is True:
+        from .channels import Channels
+        try:
+            channels = Channels(args.live_db, cfg, args.brand, (args.public_origin or "").rstrip("/"))
+        except (OSError, TypeError, ValueError) as exc:
+            print(f"Channels disabled: {exc}", file=sys.stderr)
     support = None
     if args.support_db:
         from .support import from_config as support_from_config
@@ -765,7 +784,7 @@ def cmd_api(args, cfg):
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive, scan=scan,
               live_db=args.live_db, live_mqtt_db=args.live_mqtt_db, compute=compute, community=community,
               feedback=feedback, mynode=mynode, assistant=assistant, support=support,
-              images=images, jobs=jobs)
+              images=images, channels=channels, jobs=jobs)
     except KeyboardInterrupt:
         pass
 
@@ -1040,6 +1059,10 @@ def main(argv=None):
     p.add_argument("--wardrive-db", type=Path, help="default: wardrive.db beside the store")
     p.add_argument("--private-db", type=Path, help="default: private.db beside the store")
     p.set_defaults(fn=cmd_node)
+    p = sub.add_parser("channel", help="channel messages: withdraw some by the reference the channels page shows")
+    p.add_argument("action", choices=("withdraw",))
+    p.add_argument("reference", nargs="+", help="16 hexadecimal characters each")
+    p.set_defaults(fn=cmd_channel)
     p = sub.add_parser("status", help="store statistics")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("snapshot", help="verify and archive the complete SQLite store")

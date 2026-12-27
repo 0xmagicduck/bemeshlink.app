@@ -52,7 +52,7 @@ export function parsePacket(raw) {
 // CBC decryption with a zero IV, after one more block that makes the PKCS#7 padding valid.
 export async function aesEcbDecrypt(key, data) {
   if (!data.length || data.length % 16) return null;
-  const k = await crypto.subtle.importKey("raw", key, "AES-CBC", false, ["encrypt", "decrypt"]);
+  const k = ArrayBuffer.isView(key) ? await crypto.subtle.importKey("raw", key, "AES-CBC", false, ["encrypt", "decrypt"]) : key;
   const iv = new Uint8Array(16), lastC = data.slice(-16), pad = new Uint8Array(16).fill(16);
   const tail = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv }, k, pad.map((b, j) => b ^ lastC[j]))).slice(0, 16);
   const joined = new Uint8Array(data.length + 16);

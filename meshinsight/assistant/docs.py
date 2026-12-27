@@ -105,8 +105,9 @@ def corpus(cfg=None):
     from ..support import active as support_active
     cfg = cfg or DEFAULT_CONFIG
     views = json.loads(Path(__file__).with_name("views.json").read_text(encoding="utf-8"))
-    from .. import feedback, images, mynode
+    from .. import channels, feedback, images, mynode
     secondary = {"flash": (FLASH_PAGES, True), "solar": (SOLAR_PAGES, True), "tropo": (TROPO_PAGES, cfg["tropo"]["enabled"] is True), "node": (mynode.PAGES, cfg["privacy"]["self_service"] is True),
+                 "channels": (channels.PAGES, cfg["channels"]["enabled"] is True),
                  "feedback": ({lang: path for path, lang in feedback.PAGES.items()}, environ.get("BEMESH_FEEDBACK") == "1"),
                  "images": ({lang: path for path, lang in images.PAGES.items()}, environ.get("BEMESH_IMAGES") == "1")}
     served = {None: True, "node": cfg["privacy"]["self_service"] is True, "support": support_active(cfg)}
@@ -129,7 +130,7 @@ def corpus(cfg=None):
                 out += _chunks("view", title, tr(text), "#" + view, (lang,))
         for name, (addresses, on) in secondary.items():
             if on:
-                title, lead, content = _content(name, lang, {"__ERASE__": node_erasure(lang, cfg)})
+                title, lead, content = _content(name, lang, {"__ERASE__": node_erasure(lang, cfg), "__DAYS__": f"{cfg['channels']['days']:g}"})
                 out += _chunks("page", title, lead + "\n" + _strip(re.sub(r"<(script|style)\b.*?</\1>", "", content, flags=re.S)), addresses[lang], (lang,))
         values = privacy_values(lang, cfg)
         out += _html("privacy", re.sub(r"\{\{(\w+)\}\}", lambda m, values=values: values[m[1]], read(f"privacy.{lang}.html")), PRIVACY_PAGES[lang], (lang,))

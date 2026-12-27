@@ -1,0 +1,55 @@
+<meta name="description" content="Read the public MeshCore channels, and follow your private ones: the messages are decrypted on your device, your keys never leave it.">
+<main class="pg-main pg-wide" id="content">
+  <h1 class="page-title">Channels</h1>
+  <p class="pg-lead">Read the channels of the MeshCore network from what our stations hear. Messages arrive here encrypted: your browser opens them, not the server of this site.</p>
+
+  <p class="pg-state" id="ch-storage" data-kind="warn" role="alert" hidden>This browser refused to keep some data of this page (a private window, perhaps). A channel can be missing at the next opening, or still be on this device: to erase it, use “Forget this channel”.</p>
+
+  <div class="ch-view" id="ch-view" hidden>
+    <nav aria-label="Channels you follow"><ul class="ch-list" id="ch-list"></ul></nav>
+    <section class="ch-messages" aria-labelledby="ch-title">
+      <div class="ch-head"><h2 id="ch-title" tabindex="-1"></h2><button type="button" class="pg-btn" id="ch-forget"></button></div>
+      <p class="pg-state" id="ch-state" role="status"></p>
+      <p class="pg-help ch-care"><b>Names are not verified.</b> <span>Anyone who has the key of a channel can write under any name.</span></p>
+      <p id="ch-none" hidden></p>
+      <ol id="ch-messages"></ol>
+      <button type="button" class="pg-btn" id="ch-older" hidden>Show older messages</button>
+    </section>
+  </div>
+
+  <section class="pg-card" id="ch-add" aria-labelledby="ch-add-h" hidden>
+    <h2 id="ch-add-h">Follow a channel</h2>
+    <button type="button" class="pg-btn is-primary" id="ch-public">Read the Public channel</button>
+    <form id="ch-hashtag">
+      <label for="ch-hashtag-name">A channel by its name</label>
+      <div class="ch-field"><input id="ch-hashtag-name" placeholder="#test" maxlength="40" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="ch-hashtag-help ch-hashtag-error"><button type="submit" class="pg-btn">Follow</button></div>
+      <p class="pg-help" id="ch-hashtag-help">Channels that start with # are public: their key comes from their name. Capitals count.</p>
+      <p class="pg-state" id="ch-hashtag-error" role="alert" data-kind="error"></p>
+    </form>
+    <details class="pg-fold" id="ch-private-box">
+      <summary>A private channel, with its key</summary>
+      <form id="ch-private">
+        <p>The key stays on this device: it is never sent, neither to this site nor to anyone else. Once added, this page can use it but not show it again. Keep your own copy.</p>
+        <label for="ch-key">Key of the channel</label>
+        <input class="ch-key" id="ch-key" maxlength="300" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="ch-key-help ch-private-error">
+        <p class="pg-help" id="ch-key-help">32 characters from 0 to 9 and a to f, its base64 form, or the meshcore:// link the MeshCore app shares.</p>
+        <label for="ch-name">Name, for you only</label>
+        <input id="ch-name" maxlength="32" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="ch-private-error">
+        <div class="pg-actions"><button type="submit" class="pg-btn">Follow this channel</button></div>
+        <p class="pg-state" id="ch-private-error" role="alert" data-kind="error"></p>
+      </form>
+    </details>
+  </section>
+
+  <noscript><p class="pg-state" data-kind="error">This page needs JavaScript: the messages are decrypted in your browser.</p></noscript>
+
+  <h2>How it works</h2>
+  <ul>
+    <li><b>What the site gives.</b> <span>The messages of all channels heard in the last __DAYS__ days, still encrypted, and the same for everyone: the site does not know which channels you follow.</span></li>
+    <li><b>What stays here.</b> <span>The keys of your channels, and the messages of your private channels, encrypted, until you forget the channel. No message of the public channels is kept.</span></li>
+    <li><b>What is missing.</b> <span>Only what our stations heard: a message can be absent. This page only reads; to write, use your radio.</span></li>
+    <li><b>When it is closed.</b> <span>No notification: this page follows the channels while it is open and catches up when you open it, up to __DAYS__ days back.</span></li>
+    <li><b>On an iPhone.</b> <span>Add this site to your home screen, then add your channels in that app: it does not share them with Safari, which may erase them after 7 days without a visit.</span></li>
+  </ul>
+  <p>Is one of these messages yours, or does one name you? Send its reference to the address on the privacy page: we withdraw it. <a href="__PRIVACY__">Privacy of the channels</a></p>
+</main>

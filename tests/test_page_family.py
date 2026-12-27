@@ -6,7 +6,8 @@ import unittest
 
 from meshinsight import preview
 from meshinsight.pages import T, Pages, percent
-from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, render_404, render_api, render_community, render_feedback, render_flash, render_images,
+from meshinsight.channels import PAGES as CHANNEL_PAGES
+from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, render_404, render_api, render_channels, render_community, render_feedback, render_flash, render_images,
                                 render_node, render_privacy, render_solar, render_tropo)
 from meshinsight.config import DEFAULT_CONFIG
 
@@ -19,7 +20,7 @@ def family(lang):
         "api": render_api(lang, ORIGIN), "flash": render_flash(lang, origin=ORIGIN), "ideas": render_feedback(lang), "images": render_images(lang), "tropo": render_tropo(lang, origin=ORIGIN),
         "solar": render_solar(lang, origin=ORIGIN),
         "node": render_node(lang, DEFAULT_CONFIG, origin=ORIGIN), "privacy": render_privacy(lang, DEFAULT_CONFIG, origin=ORIGIN),
-        "workers": render_community("/workers", BOARDS, lang),
+        "workers": render_community("/workers", BOARDS, lang), "channels": render_channels(lang, origin=ORIGIN),
     }
 
 
@@ -48,7 +49,7 @@ class TestFamily(unittest.TestCase):
         self.assertIn('<footer class="legal-foot"><a href="index.nl.html">', render_flash("nl"))      # a site without the clean paths
 
     def test_dutch_holds_every_string_of_the_french_page(self):
-        for name in ("api", "flash", "feedback", "images", "node", "solar", "tropo"):
+        for name in ("api", "flash", "feedback", "images", "node", "solar", "tropo", "channels"):
             french, dutch = (json.loads((WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))
             self.assertEqual(set(french), set(dutch), name)
         english, dutch = (json.loads((WEB / f"community.{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "nl"))
@@ -65,7 +66,7 @@ class TestFamily(unittest.TestCase):
             self.assertTrue("src=" in attributes and not body or "application/json" in attributes)
 
     def test_files_of_each_language_are_served(self):
-        for pages in (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES):
+        for pages in (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, CHANNEL_PAGES):
             self.assertEqual(set(pages), {"fr", "nl", "en"})
         self.assertIn("Dit adres", render_404())
 

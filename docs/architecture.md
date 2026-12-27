@@ -70,6 +70,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `coverage.py` | « Puis-je me connecter ici ? » : probabilité de joindre le maillage principal |
 | `planner.py`, `population.py` | Où placer un répéteur ou un observateur, pondéré par les habitants atteints |
 | `tropo.py` | Prévision de la propagation troposphérique sur trois jours (Open-Meteo, `"tropo": {"enabled": true}`) et liens inhabituels de plus de 60 km, archivés heure par heure dans `hourly` (portée `tropo`) ; aucun modèle ne la lit |
+| `channels.py` | Page Canaux (`"channels": {"enabled": true}`) : les messages de canal des derniers jours, encore chiffrés et les mêmes pour tous, lus dans le stockage ; le navigateur les déchiffre |
 | `prefixes.py` | Préfixes de hachage de chemin libres pour un nouveau répéteur |
 | `packets.py` | Explorateur des derniers paquets régionaux et de leur arbre résolu (`packets.json`) |
 | `wardrive.py` | Envois compatibles MeshMapper, liens rue pour la couche apprise (`device_links`), confrontation du modèle de couverture au terrain et verdict prospectif entre la physique et la couche apprise (`prospective_rows`) |
@@ -187,6 +188,7 @@ meshinsight/web/image*.*    page « Partager une image » et page d’un lien (s
 meshinsight/web/flash.*     installateur web du T-Deck (flash.html, .nl, .en), avec vendor/esptool-js-*.js
 meshinsight/web/solar.*     soleil d’un nœud solaire (solar.html, .nl, .en) : calcul, diagramme et vue par la caméra, tout dans le navigateur
 meshinsight/web/tropo.*     prévision tropo (tropo.html, .nl, .en), qui lit tropo.json
+meshinsight/web/channels.*  page Canaux ; channels.js est compilé depuis frontend/src/pages/channels.js
 meshinsight/web/method.*.html   page méthodologie
 meshinsight/web/page.*      coquille et pièces communes des pages hors tableau de bord (render.page, DESIGN.md)
 meshinsight/web/privacy.*   vie privée et mentions légales (privacy.html, .nl, .en ; /privacy), valeurs du propriétaire dans `legal` de la configuration
@@ -203,7 +205,7 @@ Pour ajouter une vue :
 2. ajoutez son identifiant à `VIEW_IDS` dans `src/app/route.tsx` (et à `EXPERT_ONLY` si elle n'existe qu'en mode Expert), puis enregistrez-la dans `VIEWS` (libellé, icône), `VIEW_COMPONENTS` et, pour une vue Expert, une famille de `EXPERT_FAMILIES` dans `src/app/views.tsx` ;
 3. lisez le rapport par `useReport()` (`src/lib/page.ts`). Une vue attend par défaut le rapport entier : si elle ne lit que des sections de `FIRST_SECTIONS` (`render.py`), ajoutez-la à `waitsForSections` (`views.tsx`) pour qu'elle s'affiche sans attendre, sinon ne changez rien. Un texte écrit par le serveur en trois langues se lit par `local(objet, "title")` ; une série horaire, par `hourly(report)` (`src/lib/hours.ts`), qui écarte les heures incomplètes ;
 4. passez chaque chaîne visible dans `tr(...)` et ajoutez sa traduction dans `meshinsight/web/fr.json` et `meshinsight/web/nl.json` ;
-5. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html`), `npm --prefix frontend run size` (350 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
+5. lancez `npm --prefix frontend test`, `npm --prefix frontend run build` (puis versionnez `meshinsight/web/app/index.html` et `meshinsight/web/channels.js`), `npm --prefix frontend run size` (350 Ko gzip au plus) et `python3 -m unittest tests.test_i18n tests.test_dashboard_view` ;
 6. vérifiez la page dans un navigateur (`analyze --out site`, puis `python3 -m http.server -d site`), en thème clair et sombre, à 1 440 et 390 px.
 
 ## Déploiements

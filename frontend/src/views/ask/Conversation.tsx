@@ -65,7 +65,7 @@ function suggestions(view: ViewId, context: Context | null, expert: boolean): Su
 // public repository, which holds the README and the changelog
 const PARTS = (): Record<string, string> => ({ reach: tr("Can I connect here?"), fragile: tr("Weak points"), stuck: tr("Where it gets stuck"), between: tr("Between provinces"), replay: tr("Replay that hour") });
 const sourceLabel = (s: Source) => PARTS()[s.label] ?? (VIEW_IDS.includes(s.label as ViewId) ? VIEWS[s.label as ViewId].label() : s.label);
-const LINK = /^(#[\w=?&-]+|(privacy|api|flash)(\.nl|\.en)?\.html(#[\w-]+)?|\/(noeud|mijn-node|node|idees|ideeen|ideas)|https:\/\/github\.com\/0xmagicduck\/bemeshlink\.app\/[^\s?]+)$/;
+const LINK = /^(#[\w=?&-]+|(privacy|api|flash)(\.nl|\.en)?\.html(#[\w-]+)?|\/(noeud|mijn-node|node|idees|ideeen|ideas|canaux|kanalen|channels)|https:\/\/github\.com\/0xmagicduck\/bemeshlink\.app\/[^\s?]+)$/;
 
 /** What the answer lets one do next. The server names an action and a repeater; the words and the addresses are the page's. */
 function Actions({ items, answer }: { items: Action[]; answer: string }) {
