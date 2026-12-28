@@ -4,6 +4,21 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.92.0 — Les demandes pour l’éditeur, sur Telegram
+
+Quand une demande au support a besoin d’une personne, un bot Telegram l’écrit à l’éditeur, qui répond de là. Éteint par défaut : le site n’en dit alors pas un mot. Aucun chiffre publié ne change.
+
+- Le bot donne le numéro, le sujet, la raison, un résumé de deux phrases par Lotte et le texte de la personne. Sur Telegram, une réponse à ce message part au visiteur comme une réponse de `/admin`, sur sa page ou par e-mail. Un bouton rend la demande à l’équipe. `/absent` coupe le son, `/dispo` le remet.
+- Vie privée, droit, sécurité, propriété à prouver, signalement, détresse, danger, mineur : Telegram n’en reçoit que le numéro, le sujet, la raison et un lien vers `/admin`, et la réponse de l’éditeur s’il l’écrit là. Si la demande ne se révèle sensible qu’après, le bot retire le texte de ses messages.
+- Le moyen de joindre la personne, les notes et la conversation avec Merle ne partent jamais sur Telegram ; Lotte ne les a pas pour son résumé. Le code retire du texte les adresses e-mail, numéros, mots de passe et clés qu’il reconnaît ; il ne voit pas un nom écrit dans une phrase.
+- Une demande supprimée vide aussi les messages du bot sur elle, dans Telegram. Une panne de Telegram ne perd aucune demande : le bot dit à son retour ce qui attend encore, une fois, et une réponse ne part jamais deux fois. Telegram jette après 24 heures ce que notre serveur n’a pas lu : une réponse écrite pendant une panne plus longue est à refaire.
+- Ce que l’éditeur écrit au bot et qui ne part pas (une photo, un message hors d’une demande) reçoit une phrase qui dit pourquoi, et s’efface de la conversation après un jour.
+- `/admin` : « Relier Telegram » donne un lien valable dix minutes, une fois. La ligne dit ensuite si Telegram répond, si le son est coupé, et quoi faire en cas de panne. « Délier » oublie le compte et vide les messages du bot.
+- Le serveur interroge Telegram : aucune adresse nouvelle n’est ouverte. La clé du bot ne paraît dans aucune erreur, et le bot n’obéit qu’au compte relié.
+- La page Vie privée nomme Telegram, dans les trois langues, dès que le réglage est à `true` : ce qu’il reçoit, ce qu’il ne reçoit pas, et pour combien de temps.
+- `serve --support-telegram`, `"support": {"telegram": true}` dans `config.json` et le fichier `telegram.key` (`MESHINSIGHT_TELEGRAM_KEY_FILE`) mettent Telegram en service. Le lanceur de `deploy/home/` passe l’option sauf en répétition. Mise en service : [deploy/home/README.md](deploy/home/README.md#le-bot-telegram). Guide de l’éditeur : [docs/support.md](docs/support.md#telegram).
+- Pour revenir à une version d’avant la 2.92, retirez d’abord `telegram` de la section `support` : elle ne connaît pas ce réglage, fermerait le support et ne publierait plus le site.
+
 ## 2.91.1 — Le filtre du support reste rapide
 
 Aucun chiffre publié ne change.

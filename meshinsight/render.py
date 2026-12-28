@@ -940,7 +940,10 @@ def _optional_notices(lang, cfg):
         if team.settings(cfg)["phone"]["number"]:       # without one, not a word about a telephone
             out |= {name: out[name] + text for name, text in json.loads((WEB / "privacy-phone.json").read_text(encoding="utf-8"))[lang].items()}
     if human:
-        out["support"] = out["support"].replace("{days}", days).replace("{draft}", out["support_draft"] if ask else "")
+        telegram = json.loads((WEB / "privacy-telegram.json").read_text(encoding="utf-8"))[lang] if support_settings(cfg)["telegram"] else {}      # off: not a word about it
+        out |= {name: out[name] + telegram.get(name, "") for name in ("support_toc", "support", "support_recipient")}
+        for mark, text in (("telegram", telegram.get("telegram", "")), ("summary", telegram.get("summary", "") if team.active(cfg) else ""), ("days", days), ("draft", out["support_draft"] if ask else "")):
+            out["support"] = out["support"].replace(f"{{{mark}}}", text)
     if ask:
         out["assistant"] = out["assistant"].replace("{draft}", out["assistant_draft"] if human else "")
     return out

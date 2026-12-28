@@ -698,7 +698,7 @@ class MailTests(unittest.TestCase):
         self.out.mode = "drop"
         self.assertEqual(self.postman.deliver(NOW), 0)
         self.out.mode = ""
-        self.assertEqual((self.postman.status()["unsure"], self.told), ([1], [("Lettre à vérifier", "help")]))
+        self.assertEqual((self.postman.status()["unsure"], self.told), ([1], [("Lettre à vérifier", "help", 1)]))
         self.answer()
         with mock.patch.object(self.postman, "_settle", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.postman.deliver(NOW + 100)
@@ -731,7 +731,7 @@ class MailTests(unittest.TestCase):
         self.out.mode = "never"
         self.assertEqual((self.postman.deliver(NOW + 60), self.postman.deliver(NOW + 9000)), (0, 0))
         self.assertEqual(self.rows("SELECT state, tries, raw, error FROM mail_out"), [("failed", 2, "", "550 5.1.1")])
-        self.assertEqual((self.told, self.postman.status()["failed"], self.out.sent), ([("Lettre non remise", "help")], [1], []))
+        self.assertEqual((self.told, self.postman.status()["failed"], self.out.sent), ([("Lettre non remise", "help", 1)], [1], []))
         self.out.mode = "spam"
         self.answer()
         self.assertEqual((self.postman.deliver(NOW + 9001), self.rows("SELECT error FROM mail_out WHERE id=2")), (0, [("554 5.7.1",)]))
@@ -792,7 +792,7 @@ class MailTests(unittest.TestCase):
         self.arrive(returned(2, "delayed"))
         self.assertEqual((self.told, self.rows("SELECT state FROM mail_out")), ([], [("sent",)]))
         self.arrive(returned(3, "failed"))
-        self.assertEqual((self.told, self.rows("SELECT state, error FROM mail_out")), ([("Lettre non remise", "help")], [("failed", "bounced")]))
+        self.assertEqual((self.told, self.rows("SELECT state, error FROM mail_out")), ([("Lettre non remise", "help", 1)], [("failed", "bounced")]))
         self.assertEqual((self.inbox(), len(self.shown)), ({2: set(), 3: set()}, 1))
         self.answer()
         self.assertEqual((self.postman.deliver(NOW + 61), self.rows("SELECT state FROM mail_out WHERE id=2")), (0, [("failed",)]))

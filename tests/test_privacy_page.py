@@ -168,6 +168,37 @@ class TestPrivacyPage(unittest.TestCase):
                         self.assertIn("Jeanne", section)
                         self.assertIn("mailto:privacy@example.org", section)
 
+    def test_telegram_is_described_only_where_the_owner_answers_from_it(self):
+        """By web/privacy-telegram.json, with a team or without one: each list of who receives a request names it, or no page has a word of it."""
+        cfg = {**load_config(None), "legal": {**DEFAULT_LEGAL, "controller": "Jeanne", "email": "privacy@example.org"}}
+        told = {"fr": ("pas chiffrée de bout en bout", "Il peut en manquer", "Votre texte, quand la demande", "remplace alors le texte", "art\\. 6\\.1\\.f",
+                       "La réponse de l’éditeur, quand il l’écrit dans Telegram", "un lien que l’éditeur seul peut ouvrir, et la réponse de l’éditeur s’il l’écrit dans Telegram", "le bot retire de ses messages le texte déjà envoyé", "n’a pas pu vous être envoyé est effacé de la conversation après un jour"),
+                "nl": ("niet end-to-end versleuteld", "Ze kan er missen", "Je tekst, als de aanvraag", "vervangt de tekst", "art\\. 6\\.1\\.f",
+                       "Het antwoord van de uitgever, als hij het in Telegram schrijft", "een link die alleen de uitgever kan openen, en het antwoord van de uitgever als hij het in Telegram schrijft", "haalt de bot de tekst die al verstuurd was uit zijn berichten", "niet naar jou verstuurd kon worden, wordt na een dag uit het gesprek gewist"),
+                "en": ("not end-to-end encrypted", "It can miss some", "Your text, when the request", "replaces the text", "Art\\. 6\\(1\\)\\(f\\)",
+                       "The publisher's answer, when it is written in Telegram", "a link that the publisher alone can open are then sent, and the publisher's answer if it is written in Telegram", "the bot removes the text already sent from its messages", "could not be sent to you is deleted from the conversation after a day")}
+        lists = "<dt>(?:Destinataires|Ontvangers|Recipients)</dt><dd>(.*?)</dd>"
+        for on, room, crew, number in ((False, True, True, "+3220000000"), (True, False, True, ""), (True, True, False, ""), (True, True, True, ""), (True, True, True, "+3220000000")):
+            anchors = []
+            with nokey.awake() if crew else contextlib.nullcontext(), mock.patch.dict("os.environ", nokey.ADMIN if room else {}):
+                for lang in PRIVACY_PAGES:
+                    page = render_privacy(lang, {**cfg, "support": {"telegram": on}, "team": {"phone": {"number": number}}}).replace("\u00a0", " ")
+                    with self.subTest(lang=lang, on=on, room=room, crew=crew, number=number):
+                        self.assertNotRegex(page, r"\{\w+\}\}?")
+                        anchors.append(re.findall(r'id="([\w-]+)"', page))
+                        self.assertLessEqual(set(re.findall(r'href="#([\w-]+)"', page)), set(anchors[-1]))
+                        self.assertEqual(("elegram" in page, 'id="support-telegram"' in page, "Telegram Messenger Inc." in page, "(EDPO)" in page), (on and room,) * 4)
+                        if not on or not room:
+                            continue
+                        section = page[page.index('<h2 id="support-telegram">'):].split("<h2", 2)[1]
+                        for said in told[lang]:
+                            self.assertRegex(section, said)
+                        self.assertIn("mailto:privacy@example.org", section)
+                        self.assertEqual(bool(re.search("agent IA|AI-agent|AI agent", section)), crew)      # nobody else writes a summary
+                        requests = page[page.index('<h2 id="support">'):page.index('<h2 id="recipients">')]
+                        self.assertEqual(["#support-telegram" in one for one in re.findall(lists, requests)], [True] * (2 if number else 1))
+            self.assertEqual(anchors[1:], anchors[:1] * 2)
+
     def test_shared_images_are_described_only_where_they_are_served(self):
         cfg, anchors = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}, set()
         for on in (False, True):

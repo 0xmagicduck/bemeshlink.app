@@ -27,6 +27,7 @@ from tests import nokey                       # noqa: E402
 from meshinsight import render as R          # noqa: E402
 from meshinsight.assistant.service import VIEWS  # noqa: E402
 from meshinsight.assistant.tools import AREAS, CATEGORIES  # noqa: E402
+from meshinsight.compute import service  # noqa: E402
 from meshinsight.images import PAGE_HEADERS  # noqa: E402
 from meshinsight.support import TITLE, Store, Support, _words  # noqa: E402
 from meshinsight.team import phone  # noqa: E402
@@ -410,6 +411,47 @@ class PageTests(unittest.TestCase):
                 self.assertEqual("le téléphone est fermé" in said["summary"], shut != "busy")
 
     @unittest.skipUnless(NODE, "Node.js is not installed")
+    def test_the_owner_links_and_unlinks_telegram(self):
+        """A word on each state of the bot, a link that is given once, and a question before the account is forgotten."""
+        with tempfile.TemporaryDirectory() as directory:
+            room = Support(Store(Path(directory) / "support.db"), {"retention_days": 90}, "a" * 43, None)
+
+            def read(telegram, *clicks, crew=None):
+                inbox = {**room.admin(), "team": crew, "telegram": telegram}
+                run = subprocess.run([NODE, str(ROOT / "tests/js/support_admin.mjs"), str(R.WEB)], input=json.dumps({"inbox": inbox, "threads": {}, "clicks": [(click, {**inbox, **answer} if answer else None) for click, answer in clicks]}),
+                                     capture_output=True, text=True, timeout=60)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                said = json.loads(run.stdout)
+                return said["telegram"], said["verdict"]
+            now = time.time()
+            bot = {"bot": "example_bot", "linked": False, "away": False, "at": now, "error": None, "code_until": None}
+            self.assertEqual(read(None), ([None], ""))          # off: nothing at all, with or without a team
+            self.assertEqual(read(None, crew={**CREW, "phone": None})[0], [None])
+            made = {"link": "https://t.me/example_bot?start=" + "c" * 22, "expires": now + 600}
+            states, verdict = read(bot, ("telegram-link", made))
+            self.assertEqual((states[0]["level"], states[0]["buttons"], states[0]["link"], verdict), ("off", ["link"], None, ""))
+            self.assertEqual((states[1]["buttons"], states[1]["link"]), ([], ["Ouvrir @example_bot dans Telegram", made["link"]]))
+            self.assertRegex(states[1]["says"], r"« Démarrer »\. Il sert une fois, jusqu’à \d\d:\d\d \(encore 10 min\)\.$")
+            states, _ = read({**bot, "code_until": now + 300})        # made before this page was opened: the server only has its hash
+            self.assertEqual((states[0]["buttons"], states[0]["link"]), (["link"], None))
+            self.assertRegex(states[0]["says"], r"^Un lien attend d’être ouvert, jusqu’à \d\d:\d\d \(encore 5 min\)\. S’il est perdu")
+            self.assertEqual(read({**bot, "code_until": now - 1})[0], read(bot)[0])
+            linked = {**bot, "linked": True, "at": now - 30}
+            states, _ = read(linked, ("telegram-unlink", None), ("telegram-no", None), ("telegram-unlink", None), ("telegram-yes", {"telegram": bot}))
+            self.assertRegex(states[0]["says"], r"^Relié au bot @example_bot, avec le son\. Telegram a répondu il y a 3\d s\.$")
+            self.assertEqual([one["buttons"] for one in states], [["unlink"], ["yes", "no"], ["unlink"], ["yes", "no"], ["link"]])
+            self.assertIn("Délier votre compte ?", states[1]["says"])
+            self.assertIn("sans son (/absent)", read({**linked, "away": True})[0][0]["says"])
+            for error, word in (("key", "@BotFather, supprimez telegram.key"), ("elsewhere", "reste plus d’une minute, quelqu’un a la clé"), ("network", "ne répond plus"), ("blocked", "Débloquez-le"), ("error", "le journal dit laquelle"), ("a word of tomorrow", "en panne (a word of tomorrow)")):
+                for one, buttons in ((bot, []), ({**bot, "bot": None, "at": None}, []), (linked, ["unlink"])):
+                    states, verdict = read({**one, "error": error})
+                    self.assertEqual((states[0]["level"], states[0]["buttons"], verdict), ("down", buttons, "Telegram est en panne"))
+                    self.assertIn(word, states[0]["says"])
+                    self.assertEqual("Telegram a répondu" in states[0]["says"], one["at"] is not None)
+                    self.assertNotIn("pas encore répondu", states[0]["says"])      # refusing a key is an answer
+            self.assertEqual(read({**bot, "bot": None, "at": None})[0][0], {"level": "off", "says": "Le serveur n’a pas encore joint Telegram.", "link": None, "buttons": []})
+
+    @unittest.skipUnless(NODE, "Node.js is not installed")
     def test_the_story_of_a_request(self):
         run = subprocess.run([NODE, str(ROOT / "tests/js/support.mjs"), str(R.WEB / "support.js")], capture_output=True, text=True, timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -455,6 +497,54 @@ class BrowserTests(unittest.TestCase):
         sent = {body["message"]: body.get("team") for body in fake.bodies if body and "message" in body}
         self.assertEqual([sent[words] for words in ("Request 6", "Wacht even")], [None, True])      # no team on the page; one that rests
         self.assertEqual([body["lang"] for body in fake.bodies if body and set(body) == {"secret", "lang"}][:5], ["fr", "nl", "nl", "fr", "fr"])      # refused once, not asked again by itself
+
+    def test_telegram_in_the_room_of_the_owner(self):
+        """The real page of /admin with its headers, over the inbox of a real store and invented words of the bot."""
+        directory = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(directory.cleanup)
+        folder = Path(directory.name)
+        shots = Path(os.environ.get("MESHINSIGHT_SCREENSHOTS") or folder)
+        shots.mkdir(parents=True, exist_ok=True)
+        store = Store(folder / "support.db")
+        for n, message in ((1, "Mon répéteur Colline ne répond plus depuis ce midi."), (2, "Je voudrais parler à une personne.")):
+            store.create(str(n) * 43, "x", {"category": "data", "message": message, "lang": "fr", "contact": "", "context": {}, "transcript": []}, time.time() - 600 * n)
+        room, said = Support(store, {"retention_days": 90}, "a" * 43, None), {"telegram": None}
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+
+            def send(self, body, kind="application/json"):
+                self.send_response(200)
+                for name, value in {**service.HEADERS, "Content-Type": kind, "Content-Length": str(len(body))}.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                path = urlsplit(self.path).path
+                if path in service.ADMIN_ASSETS:
+                    file, kind = service.ADMIN_ASSETS[path]
+                    return self.send(R.theme_css(font=False).encode() if file == "theme.css" else (R.WEB / file).read_bytes(), kind)
+                self.send(json.dumps({"/admin/support": self.inbox(), "/admin/state": {"now": time.time(), "flags": {}, "counts": [], "audit": [], "workers": [], "jobs": []},
+                                      "/admin/site": {part: {"status": "disabled"} for part in ("report", "reception", "wardrive")}}.get(path, {})).encode())
+
+            def inbox(self):
+                return {**room.admin(), "team": {**CREW, "paused": False, "shut": None, "phone": None}, **said}
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/fake":
+                    said.update(body)
+                elif body["action"] == "telegram_unlink":
+                    said["telegram"]["linked"] = False
+                self.send(json.dumps({"link": "https://t.me/example_bot?start=" + "c" * 22, "expires": time.time() + 600} if body.get("action") == "telegram_link" else self.inbox()).encode())
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        run = subprocess.run([NODE, str(ROOT / "tests/js/support_telegram.mjs"), chromium(self, folder), f"http://127.0.0.1:{server.server_port}", str(shots)], capture_output=True, text=True, timeout=300)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

@@ -63,6 +63,8 @@
     const mine = data.threads.filter(thread => thread.state === "waiting" && thread.stage === "person").length;
     globalThis.supportWaiting = mine;
     showTeam(data.team, data.now);
+    showTelegram(data.telegram, data.now);
+    if (data.telegram?.error) supportTroubles.push("Telegram est en panne");
     render();
     $("#support-counts").textContent = number(mine) + " pour vous, " + (data.team ? number(counts.waiting - mine) + " chez l’équipe, " : "")
       + plural(counts.answered, "répondue", "répondues") + ", " + plural(counts.closed, "fermée", "fermées")
@@ -142,6 +144,52 @@
     const pause = event.currentTarget.getAttribute("aria-checked") === "true";
     const data = await act(event.currentTarget, {action: pause ? "pause" : "resume"}, pause ? "Équipe en pause" : "Équipe au travail");
     if (data) showInbox(data);
+  });
+
+  /* ---------- The owner's Telegram ---------- */
+
+  const faults = {key: "Telegram refuse la clé du bot. Prenez l’actuelle chez @BotFather, supprimez telegram.key sur le serveur, écrivez-la dans un nouveau, puis recréez le conteneur.",
+    elsewhere: "Une autre machine lit ce bot, et une seule peut le faire. Supprimez telegram.key sur l’autre. Si vous n’en avez pas d’autre et que cette ligne reste plus d’une minute, quelqu’un a la clé\u00a0: changez-la chez @BotFather (/revoke).",
+    network: "Telegram ne répond plus. Le serveur réessaie tout seul.",
+    blocked: "Vous avez bloqué le bot dans Telegram. Débloquez-le dans sa conversation.",
+    error: "Une erreur chez nous arrête le bot. Le serveur réessaie tout seul, et le journal dit laquelle («\u00a0Support Telegram\u00a0»)."};
+  let invitation = null, asking = false;       // the link just made, which the server does not keep; whether "Délier" waits for a yes
+
+  function showTelegram(telegram, now) {
+    const block = $("#telegram"), focused = document.activeElement;
+    block.hidden = !telegram;
+    if (!telegram) return;
+    const {bot, linked, away, at, error, code_until: until} = telegram, name = bot ? "@" + bot : "", left = end => time(end) + " (encore " + duration(end - now) + ")";
+    if (linked && invitation) toast("Telegram relié");
+    if (linked || invitation?.expires <= now) invitation = null;
+    asking &&= linked;
+    block.dataset.level = error ? "down" : linked ? "ok" : "off";
+    const heard = at ? "Telegram a répondu " + ago(at, now) + ". " : error ? "" : "Telegram n’a pas encore répondu.";       // a refusal is an answer
+    $("#telegram-state").textContent = asking ? "Délier votre compte\u00a0? Le bot vide ses messages et ne vous écrira plus. Les demandes restent ici."
+      : error ? (faults[error] ?? "Le bot est en panne (" + error + ").") + " " + heard + "En attendant, tout est ici."
+      : linked ? "Relié" + (name && " au bot " + name) + ", " + (away ? "sans son (/absent)" : "avec le son") + ". " + heard.trim()
+      : invitation ? "Ouvrez ce lien sur un appareil où vous avez Telegram, puis touchez «\u00a0Démarrer\u00a0». Il sert une fois, jusqu’à " + left(invitation.expires) + "."
+      : until > now ? "Un lien attend d’être ouvert, jusqu’à " + left(until) + ". S’il est perdu, faites-en un autre."
+      : bot ? name + " peut vous écrire quand une demande est pour vous, et vous y répondez de là." : "Le serveur n’a pas encore joint Telegram.";
+    if (invitation) Object.assign($("#telegram-open"), {href: invitation.link, textContent: "Ouvrir " + (name || "le bot") + " dans Telegram"});
+    const shown = [[$("#telegram-no"), asking], [$("#telegram-yes"), asking], [$("#telegram-open"), invitation && !error],
+      [$("#telegram-link"), bot && !linked && !invitation && !error], [$("#telegram-unlink"), linked && !asking]];
+    for (const [one, on] of shown) one.hidden = !on;
+    if (block.contains(focused) && focused.hidden) (shown.find(([, on]) => on)?.[0] ?? $("#telegram-state")).focus();      // what had the focus is gone
+  }
+  const ask = yes => { asking = yes; showTelegram(inbox.telegram, inbox.now); };
+  $("#telegram-link").addEventListener("click", async event => {
+    invitation = await act(event.currentTarget, {action: "telegram_link"});
+    showTelegram(inbox.telegram, inbox.now);
+    if (invitation) $("#telegram-open").focus();
+  });
+  $("#telegram-unlink").addEventListener("click", () => ask(true));
+  $("#telegram-no").addEventListener("click", () => ask(false));
+  $("#telegram-yes").addEventListener("click", async event => {
+    const data = await act(event.currentTarget, {action: "telegram_unlink"}, "Telegram délié");
+    if (!data) return;
+    asking = false;
+    showInbox(data);
   });
 
   /** Said in a call without a code: no page shows its answer. */

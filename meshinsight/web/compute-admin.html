@@ -69,6 +69,17 @@
             <ul class="outlets" id="team-facts"></ul>
           </details>
         </div>
+        <div class="telegram" id="telegram" role="group" aria-labelledby="telegram-name" hidden>
+          <span class="led" aria-hidden="true"></span>
+          <p><b id="telegram-name">Telegram</b><small id="telegram-state" tabindex="-1"></small></p>
+          <div class="actions">
+            <button type="button" class="quiet" id="telegram-link">Relier Telegram</button>
+            <a class="solid" id="telegram-open" target="_blank" rel="noopener" hidden></a>
+            <button type="button" class="danger" id="telegram-unlink" hidden>Délier</button>
+            <button type="button" class="danger" id="telegram-yes" aria-describedby="telegram-state" hidden>Oui, délier</button>
+            <button type="button" class="quiet" id="telegram-no" aria-describedby="telegram-state" hidden>Annuler</button>
+          </div>
+        </div>
         <div class="desk-tools">
           <label for="support-filter">Sujet</label>
           <select id="support-filter"><option value="">Tous les sujets</option></select>

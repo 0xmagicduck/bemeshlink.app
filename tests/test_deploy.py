@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from tests import nokey  # noqa: F401
-from meshinsight import team
+from meshinsight import team, telegram
 from meshinsight.api import forwarded_client
 from meshinsight.belgium import DOMAIN, REGIONS
 from meshinsight.render import ESPTOOL, MAP_ASSETS, WEB
@@ -73,9 +73,9 @@ class RelayCaddyfileTest(unittest.TestCase):
             mounted = lambda mode: set(re.findall(r"dst=/etc/brumesh/(\w+\.key),readonly", subprocess.run(
                 ["sh", str(DEPLOY.parent / "home" / "start.sh"), mode], env=environ, capture_output=True, text=True, check=True, timeout=30).stdout))
             self.assertEqual(mounted("production"), set())
-            for path in (team.PASSWORD_FILE, team.PHONE_FILE):
+            for path in (team.PASSWORD_FILE, team.PHONE_FILE, telegram.KEY_FILE):
                 Path(folder, Path(path).name).touch()
-            self.assertEqual((mounted("production"), mounted("rehearsal")), ({"mail.key", "phone.key"}, set()))
+            self.assertEqual((mounted("production"), mounted("rehearsal")), ({"mail.key", "phone.key", "telegram.key"}, set()))
 
     def test_the_home_snapshot_holds_nothing_the_previous_image_refuses(self):
         # its restore stops on a file it does not know; refresh_dashboard writes this one again at start

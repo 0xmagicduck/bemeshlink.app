@@ -12,8 +12,8 @@ from ..assistant.tools import TOOLS as ALL, _tool
 from ..support import CATEGORIES, LANGS
 from . import SPECIALISTS
 
-EFFORT = {"lotte": "low", "bram": "medium", "ines": "medium", "victor": "medium", "nora": "medium"}
-MAX_TOKENS = {"lotte": 2000, "bram": 6000, "ines": 6000, "victor": 6000, "nora": 6000}      # thinking included
+EFFORT = {"lotte": "low", "summary": "low", "bram": "medium", "ines": "medium", "victor": "medium", "nora": "medium"}
+MAX_TOKENS = {"lotte": 2000, "summary": 2000, "bram": 6000, "ines": 6000, "victor": 6000, "nora": 6000}      # thinking included
 # Merle's offer_human is in none: a request that is here already has its way to the person
 _ALLOWED = {"bram": {tool["name"] for tool in ALL} - {"offer_human"}, "ines": {"search_site", "find_relays", "relay", "reach"},
             "victor": {"search_site", "find_relays", "relay"}}
@@ -46,6 +46,7 @@ LOTTE = _object(kind=_one("support", "not_support", "person"), reason=_one("requ
 SPECIALIST = _object(outcome=_one("answer", "question", "person"), why=_one(*WHY), reply=TEXT, say=TEXT)
 NORA = _object(verdict=_one("send", "fix", "back", "person"), why=_one(*WHY), reply=TEXT, to_specialist=TEXT, say=TEXT)
 NORA_LAST = _object(verdict=_one("send", "fix", "person"), why=_one(*WHY), reply=TEXT, say=TEXT)       # it already went back once
+SUMMARY = _object(summary=TEXT)
 
 
 # --- what they are told ---
@@ -198,6 +199,14 @@ ROLE["lotte"] = f"""You are Lotte, reception, one of the five AI agents of the s
 - "say": {_SAY} Example in French: "Une question de couverture : je la porte à Bram." For a letter that you leave to the person: "Celle-ci est pour une personne : je la pose dans son casier."
 """
 
+# Lotte again, for the publisher alone (telegram.py)
+ROLE["summary"] = f"""You are Lotte, reception, one of the five AI agents of the support team of BeMeshLink (bemeshlink.app), the public health dashboard of the Belgian MeshCore radio network. The request below needs a person: the publisher of the site. They read your summary on a telephone, above the words of the person.
+
+{_DATA}
+
+# What you write
+"summary": two short sentences in French, whatever the language of the letter, 300 characters in all at most. What the person wants, then what was already answered to them, or what makes the case particular. Only what is in <case>: no advice, no guess, no judgement on the person. Never a name of a person, an address, a number to call, a key, a password or a link. Plain text on one line."""
+
 
 # --- the search on the internet ---
 
@@ -228,7 +237,7 @@ SEARCH = """You look up technical facts for a colleague who cannot see the inter
 def system(agent, report, web=True):
     """What an agent is told, in the order of the cache: the same for the whole release, then for the whole analysis. ``web`` as in tools()."""
     mark = {"cache_control": {"type": "ephemeral"}}
-    if agent == "lotte":
+    if agent in ("lotte", "summary"):
         return [{"type": "text", "text": ROLE[agent], **mark}]
     return [{"type": "text", "text": HOUSE + KNOWN + ROLE[agent] + (WEB.get(agent, "") if web else ""), **mark}, {"type": "text", "text": prompt.digest(report), **mark}]
 

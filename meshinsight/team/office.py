@@ -23,7 +23,7 @@ from ..api import network
 from ..assistant import LANGS, models, prompt, service
 from ..assistant.store import BudgetReached, Paused, Store, day_of
 from ..assistant.tools import Tools, fold
-from ..support import Refused
+from ..support import PERSONAL, Refused
 from . import AGENTS, cast, guard, mail_off
 from .mail import NOT_READ
 from .mind import CaseLimit, Mind, Stopped, Unusable
@@ -38,6 +38,7 @@ STATE = 10                      # seconds the budget and the pause are known for
 STREAMS, EACH = 200, 6          # pages followed live: in all, by one address
 PING, PEEK, LIFE = 15, 3, 1800      # seconds: a sign of life, a look at whether the page is still there, the end of a stream
 TALK, FOUND = 8000, 40000       # characters shown to an agent: of what was said before, of what the tools gave
+SUMMARY = 500                   # characters of a summary for the owner: a longer one is not what was asked for
 
 STOPS = {"account": "Compte Anthropic à recharger", "month": "Budget du mois atteint", "day": "Budget du jour atteint"}
 POLITE = re.compile(r"(?:[ ,]+(?:svp|s'il (?:vous|te) plait|merci(?: beaucoup)?|aub|a\.u\.b|alstublieft|alsjeblieft|graag|bedankt|dank (?:u|je)(?: wel)?|please|thanks|thank you))+$")
@@ -160,6 +161,38 @@ class Team:
         finally:
             self.have("mail", None)
         return {**found, "kind": "legal" if found["reason"] == "legal" else "support" if found["kind"] != "not_support" else found["reason"]}
+
+    # --- the owner's Telegram ---
+
+    def summary(self, thread, until):
+        """Lotte's two sentences on a request, for the owner alone (telegram.py), or None: the team is closed, the budget spent, the model did not
+        answer before ``until`` (time.monotonic), or wrote what may not leave. The caller leaves out the sensitive requests."""
+        if time.monotonic() >= until:       # it would be paid for and not read
+            return None
+        told = []
+        worker = Thread(target=lambda: told.append(self._sum_up(thread)), daemon=True)      # a call to the model cannot be cut
+        worker.start()
+        worker.join(max(0, until - time.monotonic()))
+        return told[0] if told else None
+
+    def _sum_up(self, thread):
+        try:
+            case = self.book.case(thread)
+            if case is None or self._shut() or self.over(case["client"], case["by"] == "mail"):
+                return None
+            # her words go to Telegram, which never gets what was said to Merle nor what was on the screen
+            found = {**self.store.admin_thread(thread, time.time()), "transcript": [], "context": {}}
+            words = self.mind.think("summary", f"{Pass(self, case)._talk(found, _unanswered(found)[0])}\n\nSum up this request.", tools=None, schema=cast.SUMMARY, report=None,
+                                    effort=cast.EFFORT["summary"], on_tool=None, on_write=lambda: None, limit_usd=self.conf["case_usd"],
+                                    paid=lambda usd: self.paid(case["client"], case["by"] == "mail", usd)).data["summary"]
+            words = " ".join(words.encode("utf-8", "ignore").decode().split())
+            return None if len(words) > SUMMARY or guard.blocked(words) or PERSONAL.search(words) or "removed)" in guard.scrub(words) else words
+        except (BudgetReached, Paused, Stopped, Refused):
+            return None
+        except Exception as exc:
+            self.failed("summary", exc)
+            self.not_paid(exc)
+            return None
 
     # --- what support.py asks and tells ---
 

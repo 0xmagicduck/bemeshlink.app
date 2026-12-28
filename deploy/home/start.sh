@@ -52,6 +52,11 @@ if [ "$rehearsal" = 0 ] && [ -f "$config/phone.key" ]; then
     set -- "$@" --mount "type=bind,src=$config/phone.key,dst=/etc/brumesh/phone.key,readonly"
 fi
 
+# Key of the owner's Telegram bot (deploy/home/README.md), readable by the container's user only. Not in a rehearsal either: one machine at a time reads the bot
+if [ "$rehearsal" = 0 ] && [ -f "$config/telegram.key" ]; then
+    set -- "$@" --mount "type=bind,src=$config/telegram.key,dst=/etc/brumesh/telegram.key,readonly"
+fi
+
 exec docker run "$@" --name brumesh-origin --network host --read-only \
     --security-opt no-new-privileges --cap-drop ALL \
     --tmpfs /srv/brumesh:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=8g \
