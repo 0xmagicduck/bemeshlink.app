@@ -109,7 +109,7 @@ class TestModel(unittest.TestCase):
         a, b, c = (at[order.reshape(-1, 3)[:, k]] for k in range(3))
         self.assertGreater((np.cross(b - a, c - a) * a).sum(), 0)      # outside is outside
         self.assertEqual(raw[-skin:][:2], b"\xff\xd8")
-        self.assertGreaterEqual(wide, np.abs(at[:, :2]).max())
+        self.assertGreaterEqual(wide + half / 32767, np.abs(at[:, :2]).max())       # the points are rounded, the width is not
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_map_reads_the_file(self):
@@ -244,6 +244,26 @@ class TestPhotos(unittest.TestCase):
             photo.mask = photo.soft > 127
         scanprep.package(photos, said.append)
         self.assertIn("44 of 48 cut-outs agree", said[-1])
+
+    def test_close_ups_that_forgot_the_antenna(self):
+        """The first repeater scanned in the field: in a few pictures of one side the network forgot the antenna, and it kept now and
+        then a stay. Its antenna hung in the air, and the stays that it lacked made it a poor model."""
+        photos, (points, faces, _), said = photographs(), scene(0.012), []
+        stay, sides, _ = box((0.02, -0.01, 1.1), (0.9, 0.01, 1.12), (0, 0, 0))
+        for i, photo in enumerate(photos):
+            h, w = photo.soft.shape
+            if i < 6:
+                photo.mask = scanpaint.draw(photo.project(points), faces[:36], w, h)[1] >= 0
+            elif i % 2:
+                photo.mask |= scanpaint.draw(photo.project(stay), sides, w, h)[1] >= 0
+        cut, sent, held = scanprep.package(photos, said.append)
+        _, marks = scanprep.accept(mesh.run_job(sent), held, cut)
+        self.assertGreater(marks["outline"], 0.85)
+        views, lo, hi = mesh.unpack(sent)
+        corner, step, size = mesh.grid(lo, hi)
+        inside = mesh.hull(views, corner, step, np.ones(size, bool)).reshape(size) > 0
+        levels = np.nonzero(inside.any((0, 1)))[0]
+        self.assertEqual(len(levels), levels[-1] - levels[0] + 1)       # from the mast to the tip without a gap
 
     def test_photos_of_nothing_in_common(self):
         photos = photographs(range(0, 360, 30))

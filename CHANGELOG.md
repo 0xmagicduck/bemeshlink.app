@@ -4,6 +4,14 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.88.1 — Le premier vrai scan passe
+
+Le premier répéteur scanné sur le terrain était refusé deux fois malgré de bonnes photos. Aucun chiffre publié ne change.
+
+- Scan 3D : quelques gros plans où le détourage oublie l’antenne ou la fixation ne les effacent plus du modèle. Le site compare d’abord toutes les découpes, rend à chacune ce qu’elle a oublié et lui retire ce que les autres ne montrent pas : hauban, câble, pied. Les photos prises du même côté partagent une voix.
+- Le mât s’arrête sous l’équipement même quand l’antenne est plus fine que lui.
+- Sur ce scan, la ressemblance des contours passe de 0,45 à 0,85 (0,75 exigé), et reste au-dessus de 0,80 sans un quart des photos. Les deux scans d’essai gagnent un point. Les workers ne changent pas.
+
 ## 2.88.0 — Son vrai répéteur en 3D sur la carte
 
 Le propriétaire d’un répéteur peut le scanner avec son téléphone. Son modèle remplace l’équipement commun sur la carte 3D. Aucun chiffre publié ne change.

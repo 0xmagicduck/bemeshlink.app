@@ -31,6 +31,7 @@ LEAST, SIDE = 20, 1600          # photos placed in space, and the longest side o
 CROP, NETWORK = 1000, 1024      # longest side of a cut-out, and side of the network's input
 PIXELS = 40_000_000             # of all the cut-outs together: a wide repeater in 90 photos would take gigabytes to paint
 COARSE = 4                      # masks are read that many times smaller to find where the repeater stands
+FINE, SHARED, BESIDE = 256, 0.8, 20       # cells along the repeater, the voices a cell needs, and the degrees within which pictures share one
 HOLD = 8                        # one picture in HOLD judges the result
 SECTORS, ROUND = 12, 9          # the tour in slices of 30 degrees, and how many must hold a picture
 MAGIC, MOST_FACES = b"BMLOWN", 20000        # the file of a model, and what frontend/src/lib/engines/scanned.js takes
@@ -129,7 +130,7 @@ def level(photos):
 
 # ------------------------------------------------------------------------ what they all show
 @njit(cache=True, nogil=True, fastmath=True)
-def _vote(inside, seen, lo, step, soft, k, R, t):
+def _vote(inside, seen, lo, step, soft, k, R, t, voice):
     nx, ny, nz = seen.shape
     h, w = soft.shape
     for i in range(nx):
@@ -144,8 +145,8 @@ def _vote(inside, seen, lo, step, soft, k, R, t):
                 u = k[0] * (R[0, 0] * x + R[0, 1] * y + R[0, 2] * z + t[0]) / q + k[1]
                 v = k[0] * (R[1, 0] * x + R[1, 1] * y + R[1, 2] * z + t[1]) / q + k[2]
                 if 0 <= u < w - 1 and 0 <= v < h - 1:
-                    seen[i, j, n] += 1
-                    inside[i, j, n] += soft[int(v + 0.5), int(u + 0.5)] > 127
+                    seen[i, j, n] += voice
+                    inside[i, j, n] += voice * (soft[int(v + 0.5), int(u + 0.5)] > 127)
 
 
 def _agree(photos, lo, hi, cells):
@@ -158,7 +159,7 @@ def _agree(photos, lo, hi, cells):
         h, w = (n // COARSE for n in p.soft.shape)
         soft = p.soft[:h * COARSE, :w * COARSE].reshape(h, COARSE, w, COARSE).max((1, 3))
         k = np.array([p.k[0], p.k[1] + 0.5, p.k[2] + 0.5], np.float32) / COARSE - np.array([0, 0.5, 0.5], np.float32)
-        _vote(inside, seen, lo.astype(np.float32), step.astype(np.float32), ndi.maximum_filter(soft, 2 * reach + 1), k, p.R, p.t)
+        _vote(inside, seen, lo.astype(np.float32), step.astype(np.float32), ndi.maximum_filter(soft, 2 * reach + 1), k, p.R, p.t, 1)
     return inside, seen, step
 
 
@@ -188,6 +189,42 @@ def locate(photos):
     return one, grid, step, reach
 
 
+def common(photos, lo, hi):
+    """(cells, grid, step) of what four fifths of the tour show, finer than locate(). Pictures taken from the same
+    side share one voice, or ten close-ups of a panel would hide the antenna that all the others show."""
+    step = float(np.max(hi - lo)) / FINE
+    size = np.ceil((hi - lo) / step).astype(int) + 1
+    way = np.stack([p.eye for p in photos]) - (lo + hi) / 2
+    way /= np.linalg.norm(way, axis=1)[:, None]
+    voice = 1 / (way @ way.T > math.cos(math.radians(BESIDE))).sum(1)
+    voice *= len(photos) / voice.sum()
+    inside, seen = np.zeros(size, np.float32), np.zeros(size, np.float32)
+    for p, weight in zip(photos, voice):
+        _vote(inside, seen, lo.astype(np.float32), np.full(3, step, np.float32), p.mask.astype(np.uint8) * 255, p.k, p.R, p.t, np.float32(weight))
+    one = (inside >= SHARED * seen) & (seen >= max(3, len(photos) / 5))
+    label, count = ndi.label(ndi.binary_dilation(one, iterations=2), np.ones((3, 3, 3)))
+    if not count:
+        raise Redo("nothing")
+    return one & (label == 1 + np.argmax(np.bincount(label.ravel())[1:])), lo, np.full(3, step)
+
+
+def complete(photo, cells, step):
+    """Give the cut-out the parts that it forgot, and take away what the others do not show: a stay, a cable, the foot.
+    Along a flat side the cells are too large, where only the few pictures taken along it can tell: that is deep behind
+    each other and reaches little out of the cut-out. A forgotten antenna is the opposite."""
+    q, (h, w) = photo.project(cells), photo.mask.shape
+    pixels = step * photo.k[0] / max(1e-6, float(np.median(q[:, 2])))        # of one cell
+    shown = _outline(cells, photo, 0.6 * step)
+    label, count = ndi.label(shown & ~photo.mask, np.ones((3, 3)))
+    if count:
+        out = ndi.maximum(ndi.distance_transform_edt(~photo.mask), label, range(1, count + 1)) / pixels
+        x, y = np.rint(q[:, 0]).astype(int), np.rint(q[:, 1]).astype(int)
+        ok = (q[:, 2] > 0) & (x >= 0) & (y >= 0) & (x < w) & (y < h)
+        deep = np.bincount(label[y[ok], x[ok]], minlength=count + 1)[1:] / (np.bincount(label.ravel())[1:] / pixels ** 2)
+        photo.mask |= np.isin(label, 1 + np.nonzero((out > 2) & (out > deep))[0])
+    photo.mask &= _outline(cells, photo, 2.5 * step)
+
+
 def equipment(one, grid, step):
     """Height at which the scan stops: from the top down, what is wide is equipment, and the first long bare stretch
     below it is the mast, which the map draws itself. None when there is no such stretch."""
@@ -196,7 +233,7 @@ def equipment(one, grid, step):
     for i, n in enumerate(levels):
         at = np.argwhere(one[:, :, n])
         wide[i] = np.linalg.norm((at.max(0) - at.min(0) + 1) * step[:2])
-    bare = np.quantile(wide, 0.15)
+    bare = np.quantile(wide[:np.argmax(wide) + 1], 0.15)        # below the widest: an antenna may be thinner than the mast
     started, thin = None, 0
     for i in range(len(levels) - 1, -1, -1):
         if wide[i] > 1.7 * bare:
@@ -252,20 +289,24 @@ def package(photos, say=lambda text: None):
     """Three sets of views: the cut-outs, their outlines for a worker, and the cut-outs that judge the model."""
     level(photos)
     one, grid, step, reach = locate(photos)
+    at = np.argwhere(one)
+    lo, hi, rough = grid + (at.min(0) - 1.5) * step, grid + (at.max(0) + 1.5) * step, (grid + at * step).astype(np.float32)
+    for p in photos:
+        p.mask &= _outline(rough, p, 0.04 * float(np.max(hi - lo)))
+    one, grid, step = common(photos, lo, hi)
     foot = equipment(one, grid, step)
     if foot is not None:
         one &= (grid[2] + np.arange(one.shape[2]) * step[2] >= foot)[None, None]
     at = np.argwhere(one)
-    lo, hi = grid + (at.min(0) - 1.5) * step, grid + (at.max(0) + 1.5) * step
+    lo, hi = grid + (at.min(0) - 2.5) * step, grid + (at.max(0) + 2.5) * step
     cells, tall = (grid + at * step).astype(np.float32), float(np.max(hi - lo))
     for p in photos:
-        p.mask &= _outline(cells, p, 0.04 * tall)
         q = p.project(cells)
         h, w = p.mask.shape
         framed = ((q[:, 0] >= 0) & (q[:, 0] < w) & (q[:, 1] >= 0) & (q[:, 1] < h)).mean()
-        # the cells are up to two larger than what they hold: an antenna is thinner than they are, and its cut-out no worse for it
-        expected, wide = _outline(cells, p, 0.0), ndi.distance_transform_edt(~p.mask) < 2 * float(step.max()) * p.k[0] / max(1e-6, float(np.median(q[:, 2])))
-        p.match = (wide & expected).sum() / max(1, ((wide | expected) & _outline(cells, p, 0.04 * tall)).sum()) if framed > 0.6 else 0.0
+        shown = _outline(cells, p, 0.6 * step[0])
+        p.match = (p.mask & shown).sum() / max(1, ((p.mask & _outline(cells, p, 2.5 * step[0])) | shown).sum()) if framed > 0.6 else 0.0
+        complete(p, cells, step[0])
     # half a repeater still agrees by 0.7: a cut-out is held against the others too
     least = max(0.5, 0.75 * float(np.median([p.match for p in photos])))
     good = [p for p in photos if p.match > least]
