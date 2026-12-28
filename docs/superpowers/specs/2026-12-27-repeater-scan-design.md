@@ -17,8 +17,8 @@ Le modèle paraît sur la carte, sur la fiche et sur la page du répéteur. S'il
 
 1. **La preuve est la clé.** La dernière preuve l'emporte : qui tient la radio aujourd'hui tient la page. Le jeton reçu avec le code sert ensuite de clé, dans le navigateur ou dans un lien privé vers son téléphone.
 2. **Tout dépend de la preuve.** Une fiche ou un scan dont la clé n'a plus de propriétaire est effacé dans la minute. Effacer un nœud (`/noeud`) efface donc aussi le reste. Un nœud masqué ne montre rien.
-3. **Personne ne reçoit les photos.** Elles arrivent sur le serveur du site, qui retire leurs métadonnées, calcule les positions de caméra et le détourage, puis les efface. Un ordinateur bénévole reçoit seulement les pixels du répéteur découpé, sans nom, clé, date ni lieu.
-4. **Personne n'est cru sur parole.** Le résultat d'un bénévole est relu avec des bornes strictes, comparé à des photos qu'il n'a pas reçues, puis réécrit par le site. Aucun octet d'un bénévole n'est servi tel quel.
+3. **Personne ne reçoit les photos.** Elles arrivent sur le serveur du site, qui retire leurs métadonnées, calcule les positions de caméra et le détourage, puis les efface. Un ordinateur bénévole reçoit seulement des silhouettes en noir et blanc, sans nom, clé, date ni lieu. C'est le site qui pose les couleurs.
+4. **Personne n'est cru sur parole.** Un bénévole dit seulement où se trouve la surface. Le site la recalcule à cet endroit, refuse la réponse à la moindre différence, fabrique le modèle lui-même et le compare à des photos que le bénévole n'a pas reçues. Aucun octet d'un bénévole n'est servi.
 5. **Un signalement masque à la seconde** la fiche et le modèle. Le propriétaire du site peut les remettre, et un contenu vérifié ne peut plus être masqué par un signalement.
 6. **Rien de tout cela n'est une mesure.** Ni la fiche ni le scan n'entrent dans `report.json`, dans l'analyse ou dans la note de santé.
 
@@ -38,12 +38,12 @@ Pour le modèle lui-même : la forme vient des silhouettes (l'intersection des c
 |---|---|
 | `privacy.py`, `store.py` | action `claim`, table `owners`, un code reconnu même en minuscules ou entouré d'un nom |
 | `repeaters.py` | page, fiches, scans, signalements, `/api/v1/repeaters` (`serve --repeaters-db`) |
-| `scanprep.py` | sur le serveur : positions (COLMAP sur processeur), détourage (réseau ONNX), paquet anonyme, contrôle du résultat |
+| `scans.py` | où en est chaque scan, ses photos dans le seau, la tâche `scans` qui le fait avancer |
+| `scanprep.py` | sur le serveur : positions (COLMAP sur processeur), détourage (réseau ONNX), paquet anonyme, contrôle du résultat et fichier publié |
 | `repeatermesh.py`, `compute/mesh.py` | le noyau que calculent les workers, et sa file |
-| `scanfile.py` | le fichier d'un modèle, écrit par le site seul |
 | `frontend/src/lib/engines/scanned.js`, `gl.js` | le modèle sur la carte, et seul dans une page |
 
-Réglage : `"repeaters": {"enabled": false, "scans": false}` dans `config.json`. Le seau R2 et ses clés sont dans l'environnement (`BEMESH_SCAN_S3_*`), l'ancien seau du scan de rue une fois vidé.
+Réglage : `"repeaters": {"enabled": false, "scans": false}` dans `config.json`. Le seau R2 et ses clés sont dans l'environnement (`BEMESH_SCAN_S3_*`) : un seau neuf, `bemeshlink-repeaters`, hors des sauvegardes comme celui des images partagées.
 
 ## Trois livraisons
 
@@ -53,4 +53,4 @@ Réglage : `"repeaters": {"enabled": false, "scans": false}` dans `config.json`.
 
 ## Mise en service, à la main
 
-Les réglages sont éteints par défaut : fusionner ne montre rien. Ensuite, dans l'ordre : vider l'ancien seau et l'ancien schéma, réinstaller la sauvegarde sans les photos (`capture/`), poser les clés, puis allumer `repeaters.enabled` et `repeaters.scans`.
+Les réglages sont éteints par défaut : fusionner ne montre rien. Ensuite, dans l'ordre : vider l'ancien seau et l'ancien schéma, réinstaller la sauvegarde, qui ne copie plus ce que reçoivent les bénévoles, créer le nouveau seau et poser ses clés, puis allumer `repeaters.enabled` et `repeaters.scans`.

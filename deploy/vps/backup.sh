@@ -26,8 +26,9 @@ rc() { docker run --rm --network host --user "$(id -u):$(id -g)" --env-file "$co
     rclone/rclone:1 "$@"; }
 rc copyto /backup/brumesh.dump "R2:bemeshlink-backup/postgres/brumesh-$day.dump" -q
 rc copyto /backup/blocked-nodes.txt "R2:bemeshlink-backup/postgres/blocked-nodes-$day.txt" -q
+# Not what a volunteer's computer works on (compute/v1/private), which goes within hours: nor what an older copy kept of it.
 for bucket in history compute; do
-    rc sync "R2:bemeshlink-$bucket" "R2:bemeshlink-backup/mirror/$bucket" --checksum --transfers 16 -q \
+    rc sync "R2:bemeshlink-$bucket" "R2:bemeshlink-backup/mirror/$bucket" --checksum --transfers 16 -q --exclude 'compute/v1/private/**' --delete-excluded \
         --backup-dir "R2:bemeshlink-backup/deleted/$day/$bucket"
 done
 date +%s > "$work/last-success"

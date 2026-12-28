@@ -25,6 +25,13 @@ ENV MESHINSIGHT_EMBED_CACHE=/opt/fastembed
 RUN pip install --no-cache-dir 'anthropic>=2.24,<3' 'fastembed>=0.10,<1' \
     && python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', cache_dir='/opt/fastembed')" \
     && chmod -R a+rX /opt/fastembed
+# The repeaters' scans (extra "scan"): COLMAP on the processor, and the network that cuts a repeater out of its photos
+# (BiRefNet v2 lite: MIT, its backbone under the DINOv3 licence). ONNX Runtime reports to Microsoft unless told not to.
+# --chmod also sets the mode of the folder it creates: with 0644 nobody but root could enter it.
+ENV ORT_DISABLE_TELEMETRY=1 MESHINSIGHT_SCAN_NETWORK=/opt/models/birefnet-v2-lite.onnx
+RUN pip install --no-cache-dir 'pycolmap==4.2.1' 'onnxruntime>=1.20,<2' 'pillow>=11'
+ADD --checksum=sha256:76ab71c2558d9cc77f53b63724edcd2bf7a42da8eeda48abc41b3332d42e8a52 --chmod=0755 \
+    https://huggingface.co/ZhengPeng7/BiRefNet-V2_lite-DIS5K/resolve/d7cd1a5619e74af544957590039dcc3268f68eab/onnx/model.onnx /opt/models/birefnet-v2-lite.onnx
 
 FROM base AS code
 WORKDIR /app

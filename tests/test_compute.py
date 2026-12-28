@@ -24,7 +24,7 @@ from meshinsight.compute import tasks
 from meshinsight.compute.__main__ import assemble, cycle, work_units
 from meshinsight.compute.experiment import compare, save
 from meshinsight.compute.service import Service
-from meshinsight.compute.store import LEASE, MAX_ATTEMPTS, QueueError, Store
+from meshinsight.compute.store import BLOB_LEASE, LEASE, MAX_ATTEMPTS, QueueError, Store
 from meshinsight.compute import worker as worker_module
 from meshinsight.compute.worker import Worker
 from tests import test_coverage as cov_fixtures
@@ -44,7 +44,7 @@ class Artifacts:
 
     def presign(self, method, key, ttl, **kwargs):
         # inputs live for the lease; a private job's result upload for its whole runtime
-        assert (method == "GET" and 0 < ttl <= LEASE) or (method == "PUT" and ttl > LEASE)
+        assert (method == "GET" and 0 < ttl <= BLOB_LEASE) or (method == "PUT" and ttl > LEASE)
         return self.endpoint + "/" + key
 
     def delete(self, key):

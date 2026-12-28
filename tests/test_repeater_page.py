@@ -13,8 +13,11 @@ TEMPLATE, SCRIPT = ((WEB / name).read_text(encoding="utf-8") for name in ("repea
 WORDS = {lang: json.loads((WEB / f"repeater.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl")}
 
 
-def body(lang):
-    return re.sub(r"<(script|style)\b.*?</\1>", "", render_repeater(lang, DEFAULT_CONFIG), flags=re.S)
+SCANNING = {**DEFAULT_CONFIG, "repeaters": {"enabled": True, "scans": True}, "privacy": {**DEFAULT_CONFIG["privacy"], "self_service": True}}
+
+
+def body(lang, cfg=DEFAULT_CONFIG):
+    return re.sub(r"<(script|style)\b.*?</\1>", "", render_repeater(lang, cfg), flags=re.S)
 
 
 class PageTests(unittest.TestCase):
@@ -23,7 +26,7 @@ class PageTests(unittest.TestCase):
         for match in re.finditer(r'\b(?:alt|aria-label|placeholder|content)="([^"]+)"|>([^<>]+)<', TEMPLATE):
             if key := html.unescape(next(filter(None, match.groups()))).strip():
                 keys.add(key)
-        keys |= set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"\)', SCRIPT))
+        keys = keys - {"__SCANNER__"} | set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"\)', SCRIPT))
         self.assertEqual(SCRIPT.count("T(") - SCRIPT.count('T("'), 0)        # each one is seen above
         for lang, words in WORDS.items():
             self.assertEqual((sorted(keys - set(words) - {"advert"}), sorted(set(words) - keys)), ([], []), lang)
@@ -39,6 +42,18 @@ class PageTests(unittest.TestCase):
             if lang != "en":
                 for word in ("Your ", "Prove", "Give ", "Send ", "Next", "Save"):
                     self.assertNotIn(word, page)
+
+    def test_the_scanner_is_there_only_where_it_is_on(self):
+        for lang, words in {**WORDS, "en": {}}.items():
+            off, on = render_repeater(lang, DEFAULT_CONFIG), render_repeater(lang, SCANNING)
+            for part in ('id="rp-scan"', "var MODEL=", ".sc-cam"):
+                self.assertEqual((part in off, part in on), (False, True), part)
+            self.assertNotRegex(body(lang, SCANNING), r"__[A-Z_]{2,}__")
+            self.assertEqual(on.count("const REPEATER_MESSAGES"), 1)
+            if words:      # one dictionary for both scripts: a sentence they share is said the same way
+                scanner = json.loads((WEB / f"scanner.{lang}.json").read_text(encoding="utf-8"))
+                self.assertEqual({key: said for key, said in scanner.items() if words.get(key, said) != said}, {})
+                self.assertIn(json.dumps(scanner["Scan it in 3D"], ensure_ascii=False), on)
 
     def test_the_steps_are_there_and_in_order(self):
         at = [TEMPLATE.index(f'id="{part}"') for part in ("rp-mine", "rp-search", "rp-pick", "rp-proof", "rp-steps", "rp-restore", "rp-form", "rp-link")]

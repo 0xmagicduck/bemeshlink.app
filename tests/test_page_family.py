@@ -65,6 +65,12 @@ class TestFamily(unittest.TestCase):
         for attributes, body in re.findall(r"<script([^>]*)>(.*?)</script>", page, re.S):
             self.assertTrue("src=" in attributes and not body or "application/json" in attributes)
 
+    def test_the_volunteers_read_of_3d_models_only_where_owners_scan(self):
+        for lang, word in (("fr", "modèle 3D"), ("nl", "3D-model"), ("en", "3D model")):
+            shown = lambda path, scans: re.sub(r"<script.*?</script>", "", render_community(path, BOARDS, lang, scans=scans), flags=re.S).count(word)
+            self.assertEqual([shown(path, False) for path in ("/workers", "/classement-calcul", "/classement-wardriving")], [0, 0, 0], lang)
+            self.assertEqual([shown(path, True) for path in ("/workers", "/classement-calcul", "/classement-wardriving")], [2, 2, 0], lang)
+
     def test_files_of_each_language_are_served(self):
         for pages in (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, CHANNEL_PAGES):
             self.assertEqual(set(pages), {"fr", "nl", "en"})

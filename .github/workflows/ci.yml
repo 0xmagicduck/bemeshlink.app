@@ -47,6 +47,19 @@ jobs:
       - name: Pyflakes rules (unused imports, undefined names), configured in pyproject.toml
         run: pipx run ruff==0.17.8 check
 
+  scan:
+    name: 3D models of the repeaters
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # the other jobs install no extra and skip these tests
+      - run: pip install --quiet '.[scan]'
+      - run: python -m unittest tests.test_repeatermesh tests.test_compute_mesh
+
   package:
     name: package
     runs-on: ubuntu-latest
@@ -122,7 +135,7 @@ jobs:
       - run: npm run build
         working-directory: frontend
       - name: The committed pages are the build of these sources
-        run: git diff --exit-code meshinsight/web/app meshinsight/web/channels.js
+        run: git diff --exit-code meshinsight/web/app meshinsight/web/channels.js meshinsight/web/model.js
       - run: npm run size
         working-directory: frontend
 

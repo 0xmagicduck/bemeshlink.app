@@ -26,15 +26,17 @@ ROUTES = {"fr": "/relais/", "nl": "/repeater/", "en": "/relay/"}
 
 class Owners:
     """What pages.py asks of repeaters.Repeaters: public(). ``said``: {key: rows}, changed under the pages' feet."""
+    model = None
+
     def __init__(self, said):
         self.said, self.asked = said, []
 
-    def public(self, key, lang):
-        self.asked.append((key, lang))
+    def public(self, key, lang, seen=""):
+        self.asked.append((key, lang, seen) if seen else (key, lang))
         if isinstance(self.said, Exception):
             raise self.said
         rows = self.said.get(key, [])
-        return {"key": key, "claimed": bool(rows), "sheet": {"hardware": "x"} if rows else None, "rows": rows, "updated": 1.0 if rows else None}
+        return {"key": key, "claimed": bool(rows), "sheet": {"hardware": "x"} if rows else None, "rows": rows, "updated": 1.0 if rows else None, "model": self.model}
 
 
 def typed():
@@ -62,6 +64,15 @@ class PageTests(PagesCase):
             self.assertNotIn("<!--", page)
             self.assertEqual(self.owners.asked[-1], (C, lang))
 
+    def test_its_scan_is_shown_with_the_words(self):
+        self.assertNotIn('<canvas', self.get("/relais/" + C))
+        self.assertNotIn("MODEL=", self.get("/relais/" + C))
+        self.owners.model = {"url": "/api/v1/repeaters/models/" + "a" * 32, "created": 1.0}
+        for lang, words in (("fr", "Modèle 3D du répéteur"), ("nl", "3D-model van de repeater"), ("en", "3D model of the repeater")):
+            page = self.get(ROUTES[lang] + C)
+            self.assertIn(f'data-model="{self.owners.model["url"]}"><canvas tabindex="0" role="img" aria-label="{words}">', page)
+            self.assertLess(page.index("var MODEL="), page.index("MODEL.viewer("))
+
     def test_a_repeater_nobody_described_only_offers_to(self):
         page = self.get("/relais/" + B)
         self.assertIn(f'<a href="/mon-repeteur#key={B}">Il est à vous ? Décrivez-le</a>', page)
@@ -87,6 +98,10 @@ class PageTests(PagesCase):
             self.write(value)
             page = self.get("/relais/" + C)
             self.assertEqual(("Heltec" in page, "/mon-repeteur" in page), (shown, shown), kind)
+
+    def test_the_publishers_address_reaches_the_service(self):
+        self.get("/relais/" + C, seen="abc", utm_source="chat")
+        self.assertEqual(self.owners.asked[-1], (C, "fr", "abc"))
 
     def test_the_page_does_not_depend_on_the_service(self):
         self.owners.said = sqlite3.OperationalError("down")

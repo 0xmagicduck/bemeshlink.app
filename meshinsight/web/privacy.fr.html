@@ -21,7 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observateurs et calculateurs</a></li>
     <li><a href="#feedback">Idées et bugs</a></li>
-{{images_toc}}{{repeaters_toc}}    <li><a href="#bbs">BBS</a></li>
+{{images_toc}}{{repeaters_toc}}{{scans_toc}}    <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Prestataires et transferts</a></li>
     <li><a href="#hosting">Hébergement et sauvegardes</a></li>
     <li><a href="#rights">Vos droits</a></li>
@@ -77,7 +77,7 @@
   <li><code>mi-heard</code> : la clé que vous avez cherchée dans « Suis-je entendu ? » ;</li>
   <li><code>mi-alerts:…</code> : alertes activées et répéteurs suivis ;</li>
 {{assistant_storage}}{{support_storage}}{{channels_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code> : mesures de wardriving en attente d’envoi et réglages ;</li>
-{{images_storage}}{{repeaters_storage}}  <li><code>fb-name</code>, <code>fb-owner</code> : nom affiché et accès propriétaire du tableau d’idées ;</li>
+{{images_storage}}{{repeaters_storage}}{{scans_storage}}  <li><code>fb-name</code>, <code>fb-owner</code> : nom affiché et accès propriétaire du tableau d’idées ;</li>
   <li>le cache du service worker, qui garde les fichiers publics du site pour l’usage hors ligne.</li>
 </ul>
 <p>Rien de tout cela ne quitte votre appareil, sauf les mesures de wardriving au moment où elles sont envoyées et ce que vous envoyez vous-même au site. Pour tout effacer, supprimez les données du site dans votre navigateur. Cloudflare, qui transporte le trafic, ajoute aux pages un script de détection des robots : il s’exécute dans votre navigateur, y lit des signaux techniques et peut déposer les cookies de sécurité <code>__cf_bm</code> et <code>cf_clearance</code>. Son seul but est de protéger le service contre les abus et les robots, ce qui est strictement nécessaire et ne demande pas de consentement ; voir la <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">politique de cookies de Cloudflare</a> (en anglais).</p>
@@ -118,12 +118,12 @@
 <h3>Observateurs</h3>
 <p>Si vous reliez une station d’écoute à notre serveur MQTT (<code>mqtt.bemeshlink.app</code>), nous gardons votre compte (identifiant, mot de passe haché, droits), la clé, le nom et la position de la station tels que vous les envoyez, et les paquets qu’elle reçoit (voir <a href="#radio">données radio</a>). Les sessions inactives expirent après 14 jours. Le serveur MQTT note chaque connexion (identifiant du compte, identifiant client MQTT, heure) dans le journal du serveur, gardé {{log_retention}}. Le compte est gardé, sans suppression automatique, jusqu’à ce que vous demandiez sa suppression ou que l’éditeur le retire. Les stations du pilote d’observateurs privés, s’il est actif, sont gardées à part et ne sont pas publiées. Durée de leurs réceptions : {{private_receptions}}. Base légale : l’accord passé avec l’opérateur (art. 6.1.b RGPD).</p>
 <h3>Calculateurs</h3>
-<p>Un calculateur bénévole s’inscrit sans donnée personnelle. Nous gardons un alias aléatoire ou le pseudonyme choisi, les capacités de la machine (processeur, mémoire, carte graphique), son activité et ses points. Description de la machine, pseudonyme et accès d’un calculateur sans nouvelles : {{compute_inactive}}. L’adresse IP ne sert qu’à limiter les abus, en mémoire. La liste (calculateurs vus depuis moins de 30 jours) et le classement sont publics ; avec le jeton du calculateur, vous le retirez des deux depuis la page du classement. Un calculateur bénévole ne reçoit que des données publiques.</p>
+<p>Un calculateur bénévole s’inscrit sans donnée personnelle. Nous gardons un alias aléatoire ou le pseudonyme choisi, les capacités de la machine (processeur, mémoire, carte graphique), son activité et ses points. Description de la machine, pseudonyme et accès d’un calculateur sans nouvelles : {{compute_inactive}}. L’adresse IP ne sert qu’à limiter les abus, en mémoire. La liste (calculateurs vus depuis moins de 30 jours) et le classement sont publics ; avec le jeton du calculateur, vous le retirez des deux depuis la page du classement. Un calculateur bénévole ne reçoit que des données publiques.{{scans_workers}}</p>
 
 <h2 id="feedback">Idées et bugs</h2>
 <p>Sur le tableau d’idées, quand il est ouvert, les titres, messages, commentaires et le nom facultatif sont publics : n’y mettez pas de données personnelles. Pour compter un vote par personne et freiner les abus, nous gardons une empreinte à clé (HMAC) de votre adresse IP, jamais l’adresse elle-même. Base légale : intérêt légitime (art. 6.1.f RGPD). Cette empreinte est gardée, sur les messages et commentaires : {{feedback_clients}} ; sur les votes : {{feedback_votes}}. Les messages restent jusqu’à leur suppression : l’éditeur peut les masquer ou les supprimer définitivement, et vous pouvez le demander.</p>
 
-{{images}}{{repeaters}}<h2 id="bbs">BBS</h2>
+{{images}}{{repeaters}}{{scans}}<h2 id="bbs">BBS</h2>
 <p>Le BBS (<code>bbs.bemeshlink.app</code>) publie sur le web et par radio les messages qu’on lui envoie par radio, après une confirmation qui prévient que le texte devient public. L’expéditeur est gardé sous la forme des 12 premiers caractères de sa clé publique et n’est jamais affiché. Messages : jusqu’à leur suppression par l’administrateur ; brouillons : 1 heure ; empreintes anti-doublon : 14 jours ; sauvegardes : les 14 dernières. Les journaux ne contiennent ni texte, ni clé, ni adresse IP. Le seul cookie (<code>__Host-bbs</code>) sert à la connexion de l’administrateur. Base légale : consentement (art. 6.1.a RGPD), donné par la confirmation.</p>
 
 {{assistant}}{{support}}<h2 id="recipients">Prestataires et transferts hors de l’Union européenne</h2>
@@ -132,7 +132,7 @@
   <li><strong>PlanetScale, Inc.</strong> (États-Unis) : héberge la base de données à Francfort, sur des serveurs d’Amazon Web Services.</li>
   <li><strong>Contabo GmbH</strong> (Allemagne) : loue le serveur du site, situé en France.</li>
   <li><strong>Modal Labs, Inc.</strong> (États-Unis) : calcul à distance du modèle radio appris et du planificateur (historique des liaisons avec les clés des nœuds, positions, liaisons de rue issues du wardriving).</li>
-  <li><strong>Calculateurs</strong> : les machines des bénévoles ne reçoivent que des données publiques. Les travaux qui contiennent des données personnelles ne vont qu’aux machines que l’éditeur a explicitement marquées de confiance ; l’éditeur peut louer des machines de calcul chez Vast.ai ou DigitalOcean.</li>
+  <li><strong>Calculateurs</strong> : les machines des bénévoles ne reçoivent que des données publiques. Les travaux qui contiennent des données personnelles ne vont qu’aux machines que l’éditeur a explicitement marquées de confiance ; l’éditeur peut louer des machines de calcul chez Vast.ai ou DigitalOcean.{{scans_workers}}</li>
   <li><strong>Hugging Face, Inc.</strong> (États-Unis) : héberge un instantané public quotidien de la validation du modèle, tiré de <code>report.json</code>. Il contient des agrégats et la grille de couverture, sans clé de nœud. Des instantanés publiés avant le 22 décembre 2026 contiennent encore les clés d’environ 700 répéteurs, tant qu’ils n’ont pas été réécrits. L’historique est conservé.</li>
 {{assistant_recipient}}  <li><strong>GitHub, Inc.</strong> (États-Unis) : héberge le code source, les tickets et l’ancienne adresse du site, qui redirige ici, et exécute la tâche qui prépare l’instantané Hugging Face.</li>
   <li>Destinataires indépendants : la fondation OpenStreetMap (tuiles de secours), les services push des navigateurs, MeshMapper si vous l’utilisez.</li>

@@ -1,6 +1,8 @@
 """The dashboard's slim view of the report (render.dashboard_view): it keeps what the React app (frontend/src) reads and drops the rest."""
+import contextlib
 import copy
 import html
+import io
 import json
 import re
 import shutil
@@ -10,6 +12,7 @@ import unittest
 from pathlib import Path
 
 from tests import nokey  # noqa: F401
+from meshinsight.cli import main
 from meshinsight.render import FIRST_SECTIONS, KEY, MAP_ASSETS, SECTION_TRIM, SHOWN, UNREAD, WEB, dashboard_view, pack, render, split_view
 from tests.test_i18n import dashboard_sources
 
@@ -136,6 +139,10 @@ class PageOrderTest(unittest.TestCase):
             self.assertRegex(assets["depth"], r"^vendor/depth-1\.[0-9a-f]{12}\.js$")
             self.assertRegex((Path(directory) / assets["depth"]).read_text(encoding="utf-8"), r"^var DEPTH\b")   # a classic script: also from file://
             self.assertEqual({**assets, **MAP_ASSETS}, assets)
+            self.assertNotIn("models", assets)      # the owners' scans: asked for only where this site has some
+            render({**synthetic_report(), "meta": {"generated": 1.0, "window_h": 24, "region": {"name": "Belgium", "scans": True}, "sources": []}}, path, "en")
+            scans = json.loads(html.unescape(re.search(r'data-map-assets="([^"]+)"', path.read_text(encoding="utf-8"))[1]))
+            self.assertEqual(scans, {**assets, "models": "api/v1/repeaters/models"})
         places = [page.find(mark) for mark in marks]
         self.assertNotIn(-1, places)
         self.assertEqual(places, sorted(places))
@@ -145,6 +152,15 @@ class PageOrderTest(unittest.TestCase):
         self.assertTrue(first["late"])
         self.assertIn("nodes", first["view"])
         self.assertIn("delivery", late)
+
+    def test_the_3d_map_looks_for_scans_only_where_both_settings_are_on(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            folder = Path(directory)
+            for repeaters, asked in (({}, False), ({"scans": True}, False), ({"enabled": True, "scans": True}, True)):
+                (folder / "config.json").write_text(json.dumps({"repeaters": repeaters}), encoding="utf-8")
+                main(["--config", str(folder / "config.json"), "--quiet", "--db", str(folder / "mesh.db"), "analyze", "--out", str(folder)])
+                self.assertIs(json.loads((folder / "report.json").read_text(encoding="utf-8"))["meta"]["region"]["scans"], asked)
+                self.assertEqual("api/v1/repeaters/models" in (folder / "index.html").read_text(encoding="utf-8"), asked)
 
 
 if __name__ == "__main__":

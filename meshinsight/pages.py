@@ -127,7 +127,7 @@ T = {
            "asof": "Situation du {}.", "feedtitle": "Pannes du réseau MeshCore · {}", "e_open": "{} : silencieux depuis {}", "e_end": "{} : de retour après {} de silence", "together": "{} répéteurs se sont tus dans la même heure · {}",
            "togethertext": "{} se sont tus entre {} et {}. Un tel groupe arrive rarement par hasard : cherchez ce qu’ils ont en commun, comme l’alimentation ou un observateur.",
            "more": "Et {} de plus sur le tableau de bord.",
-           "mine": "Il est à vous ? Décrivez-le", "described": "Décrit par son propriétaire", "report": "Signaler cette description", "wrong": "Quel est le problème ? (facultatif)",
+           "scan": "Modèle 3D du répéteur", "turn": "Tournez-le avec un doigt, la souris ou les flèches du clavier.", "closer": "Agrandir", "farther": "Réduire", "mine": "Il est à vous ? Décrivez-le", "described": "Décrit par son propriétaire", "report": "Signaler cette description", "wrong": "Quel est le problème ? (facultatif)",
            "hides": "La description est masquée tout de suite, jusqu’à notre vérification. Laissez une adresse si vous voulez une réponse.", "send": "Signaler et masquer",
            "sent": "Merci. La description est masquée, et nous allons la vérifier.", "checked": "Nous avons déjà vérifié cette description : elle reste affichée.",
            "unsent": "Le signalement n’est pas parti. Réessayez dans une minute."},
@@ -147,7 +147,7 @@ T = {
            "asof": "Toestand op {}.", "feedtitle": "Storingen in het MeshCore-netwerk · {}", "e_open": "{}: stil sinds {}", "e_end": "{}: terug na {} stilte", "together": "{} repeaters vielen binnen hetzelfde uur stil · {}",
            "togethertext": "{} vielen stil tussen {} en {}. Zo'n groep is zelden toeval: zoek wat ze gemeen hebben, zoals de voeding of een observer.",
            "more": "En nog {} op het dashboard.",
-           "mine": "Is hij van jou? Beschrijf hem", "described": "Beschreven door de eigenaar", "report": "Deze beschrijving melden", "wrong": "Wat is er mis mee? (optioneel)",
+           "scan": "3D-model van de repeater", "turn": "Draai hem met een vinger, de muis of de pijltoetsen.", "closer": "Inzoomen", "farther": "Uitzoomen", "mine": "Is hij van jou? Beschrijf hem", "described": "Beschreven door de eigenaar", "report": "Deze beschrijving melden", "wrong": "Wat is er mis mee? (optioneel)",
            "hides": "De beschrijving wordt meteen verborgen, tot we ze hebben nagekeken. Laat een adres achter als je een antwoord wilt.", "send": "Melden en verbergen",
            "sent": "Bedankt. De beschrijving is verborgen, en we kijken ze na.", "checked": "We hebben deze beschrijving al nagekeken: ze blijft zichtbaar.",
            "unsent": "De melding is niet verstuurd. Probeer het over een minuut opnieuw."},
@@ -167,7 +167,7 @@ T = {
            "asof": "As of {}.", "feedtitle": "MeshCore network outages · {}", "e_open": "{}: silent since {}", "e_end": "{}: back after {} of silence", "together": "{} repeaters went silent within the same hour · {}",
            "togethertext": "{} went silent between {} and {}. Chance rarely makes such a group: look for what they share, such as a power supply or an observer.",
            "more": "And {} more on the dashboard.",
-           "mine": "Is it yours? Describe it", "described": "Described by its owner", "report": "Report this description", "wrong": "What is wrong with it? (optional)",
+           "scan": "3D model of the repeater", "turn": "Turn it with a finger, the mouse or the arrow keys.", "closer": "Zoom in", "farther": "Zoom out", "mine": "Is it yours? Describe it", "described": "Described by its owner", "report": "Report this description", "wrong": "What is wrong with it? (optional)",
            "hides": "The description is hidden at once, until we have checked it. Leave an address if you want an answer.", "send": "Report and hide",
            "sent": "Thank you. The description is hidden, and we will check it.", "checked": "We have already checked this description: it stays.",
            "unsent": "The report was not sent. Try again in a minute."},
@@ -285,6 +285,7 @@ class Pages:
 
     def respond(self, path, params) -> tuple[bytes, str, str]:
         """(body, content type, Cache-Control), or an APIError. Kept until the snapshot changes, but for the owner's words."""
+        seen = params.get("seen", "")
         if path != FEED and not path.startswith(BADGE + "/"):
             params = {}        # a chat or a social network adds its own (fbclid, utm_source) to a shared address
         elif params.keys() - ({"area", "lang"} if path == FEED else {"lang"}):
@@ -315,7 +316,7 @@ class Pages:
         if DESCRIBED not in body:
             return body, kind, FRESH
         # asked at each request, and stored by nobody: a description reported or hidden is gone from the next answer
-        said = self._described(target["pk"], next(lang for lang, route in RELAY.items() if path.startswith(route + "/")))
+        said = self._described(target["pk"], next(lang for lang, route in RELAY.items() if path.startswith(route + "/")), seen)
         return body.replace(DESCRIBED, said.encode("utf-8")), kind, "no-store" if said else FRESH
 
     def _render(self, report, path, params, target):
@@ -366,22 +367,25 @@ class Pages:
         stamp = dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         return f'<time datetime="{stamp}">{when(ts, lang, tz)}</time>'
 
-    def _described(self, pk, lang) -> str:
-        """What its owner says of it (repeaters.py), and the way to report it."""
+    def _described(self, pk, lang, seen="") -> str:
+        """What its owner says of it (repeaters.py), and the way to report it. ``seen``: the publisher's, who still sees it then."""
         t = T[lang]
         try:
-            rows = self.repeaters.public(pk, lang)["rows"]
+            said = self.repeaters.public(pk, lang, seen)
         except (OSError, *database.errors()):      # the rest of the page does not depend on it
             return ""
-        if not rows:
+        if not said["rows"]:
             return ""
-        lines = "".join(f"<div><dt>{esc(label)}</dt><dd>{esc(value)}</dd></div>" for label, value in rows)
-        return (f'<section id="rl-described"><h2>{t["described"]}</h2><dl class="rl-described">{lines}</dl>'
+        lines = "".join(f"<div><dt>{esc(label)}</dt><dd>{esc(value)}</dd></div>" for label, value in said["rows"])
+        scan = said["model"] and (f'<figure class="rl-scan" id="rl-scan" data-model="{said["model"]["url"]}"><canvas tabindex="0" role="img" aria-label="{t["scan"]}"></canvas>'
+                                  f'<div><button type="button" class="pg-btn" data-zoom="1.25" aria-label="{t["closer"]}">+</button>'
+                                  f'<button type="button" class="pg-btn" data-zoom="0.8" aria-label="{t["farther"]}">−</button></div><figcaption class="pg-help">{t["turn"]}</figcaption></figure>')
+        return (f'<section id="rl-described"><h2>{t["described"]}</h2>{scan or ""}<dl class="rl-described">{lines}</dl>'
                 f'<details class="pg-fold"><summary>{t["report"]}</summary><form data-to="{repeaters.API}/{pk}/report"><label for="rl-wrong">{t["wrong"]}</label>'
                 f'<textarea id="rl-wrong" rows="3" maxlength="{repeaters.REPORT_MAX}" aria-describedby="rl-hides"></textarea><p class="pg-help" id="rl-hides">{t["hides"]}</p>'
                 f'<div class="pg-actions"><button type="submit" class="pg-btn">{t["send"]}</button></div></form></details></section>'
                 f'<p class="pg-state" id="rl-reported" role="status" tabindex="-1" data-sent="{t["sent"]}" data-checked="{t["checked"]}" data-unsent="{t["unsent"]}"></p>'
-                + _script("relay", lang))
+                + (_script("model", lang) if scan else "") + _script("relay", lang))
 
     # ---------------------------------------------------------------- a repeater
     def relay(self, report, n, lang) -> bytes:

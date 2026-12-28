@@ -13,8 +13,8 @@ from urllib.parse import urlsplit
 from .. import database
 from ..render import theme_css
 from ..s3 import S3, S3Error
-from . import grid, tasks
-from .store import (CREDENTIAL, JOB_ID, PRIVATE_CATEGORIES, QueueError, Store, private_kernel,
+from . import grid, mesh, tasks
+from .store import (BLOB_LEASE, CREDENTIAL, JOB_ID, PRIVATE_CATEGORIES, QueueError, Store, private_kernel,
                     private_result_key)
 
 ADMIN = "/admin"
@@ -36,7 +36,7 @@ ADMIN_ASSETS = {
     ADMIN + "/theme.js": ("theme.js", "text/javascript"),
     ADMIN + "/archivo.woff2": ("vendor/archivo.woff2", "font/woff2"),
 }
-WORKER_OPERATIONS = {"claim", "heartbeat", "result", "fail", "enroll"}
+WORKER_OPERATIONS = {"claim", "heartbeat", "upload", "result", "fail", "enroll"}
 # `curl -fsSL https://bemeshlink.app/worker-install | sh` installs and enrolls a worker.
 INSTALL = "/worker-install"
 
@@ -246,7 +246,7 @@ class Service:
                                                                job["max_seconds"] + 60, now=now)
             # The kernels in service: a worker built from other code knows to update. Private ones
             # follow the release, so a trusted worker left on an older one gets no training or plan.
-            kernels = {grid.CATEGORY: grid.KERNEL, **{c: private_kernel(c) for c in PRIVATE_CATEGORIES}}
+            kernels = {grid.CATEGORY: grid.KERNEL, mesh.CATEGORY: mesh.KERNEL, **{c: private_kernel(c) for c in PRIVATE_CATEGORIES}}
             handler._respond(200, {"job": job, "kernels": kernels}, headers=HEADERS)
             return
         job, lease = body.get("id"), body.get("lease")
@@ -255,6 +255,16 @@ class Service:
             raise QueueError(400, "Identifiant de tâche ou bail invalide")
         if operation == "heartbeat":
             self.store.heartbeat(token, job, lease)
+        elif operation == "upload":
+            # A volunteer's URL is signed for the exact size it announces: it can store nothing larger.
+            size = body.get("size")
+            if type(size) is not int or not 0 < size <= mesh.MAX_RESULT:
+                raise QueueError(413, "Résultat hors limites")
+            self.store.held(token, job, lease)
+            url = self.artifacts.presign("PUT", private_result_key(job, lease), BLOB_LEASE + 60,
+                                         headers={"Content-Length": size}, now=self.store.clock())
+            handler._respond(200, {"url": url}, headers=HEADERS)
+            return
         elif operation == "fail":
             self.store.fail(token, job, lease)
         else:

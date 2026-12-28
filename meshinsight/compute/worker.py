@@ -7,6 +7,7 @@ inputs are content-addressed blobs kept in a disk cache, so a worker downloads t
 and then only each map's model."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -14,14 +15,14 @@ import platform
 import random
 import signal
 import sys
-from threading import Event, Lock, Thread
+from threading import Event, Lock, Semaphore, Thread
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .. import __version__
-from . import grid, tasks
+from . import grid, mesh, tasks
 from .service import WORKER
 from .store import MAX_PRIVATE, MAX_SLOTS, private_kernel
 
@@ -31,7 +32,7 @@ ALIVE = Path(os.environ.get("BEMESH_WORKER_ALIVE_FILE", "/tmp/bemesh-worker.aliv
 UPDATE = Path(os.environ.get("BEMESH_WORKER_UPDATE_FILE", "/tmp/bemesh-worker.update"))
 # Waits in seconds. A suspended or revoked token is retried slowly rather than exiting,
 # so a container restart policy cannot turn it into a tight loop and a resume needs no action.
-IDLE, BUSY, REFUSED, CLOSED, BACKOFF_MAX = 5, 0, 600, 60, 300
+IDLE, BUSY, REFUSED, CLOSED, BACKOFF_MAX, RETRY = 5, 0, 600, 60, 300, 15
 # Measured on the national map: 32 cells at a time run as fast as 256 (74 cells/s on one core)
 # with an eighth of the working memory, so a CPU slot fits in 160 MB and a 1 GB Raspberry Pi
 # runs several. Every cell is independent: the chunk never changes a value.
@@ -40,6 +41,7 @@ IDLE, BUSY, REFUSED, CLOSED, BACKOFF_MAX = 5, 0, 600, 60, 300
 CHUNK = 4
 SLOT_MB = 320                  # one CPU slot's array engine and working arrays
 BASE_MB = 320                  # the process, Numba and the shared snapshot
+MESH_MB = 1024                 # a repeater's 3D model, beside the tiles
 CACHE_MB = 1024
 
 
@@ -52,6 +54,11 @@ def retry_after(exc, default):
         return min(BACKOFF_MAX, max(1, int(exc.headers.get("Retry-After", default))))
     except (AttributeError, TypeError, ValueError):
         return default
+
+
+def refused(exc):
+    """The coordinator answered no, which asking again will not change (a 5xx is a site that restarts)."""
+    return isinstance(exc, HTTPError) and exc.code < 500
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -103,9 +110,21 @@ def gpu_profile() -> dict:
             "gpu_memory_mb": int(memory) >> 20, "cuda": f"{major}.{minor}"[:8]}
 
 
-# Trusted-only jobs: the same remote functions Modal runs, on this machine's code version.
-# (module, function), called with the job's bytes; the worker's result is what they return.
-OFFLOAD = {"learned-fit-v1": ("remote", "run_job"), "plan-sites-v1": ("remote", "run_plan_job")}
+# Jobs whose input and result are blobs: (module, function), called with the job's bytes; the worker's
+# result is what they return. The first two, trusted-only, are the remote functions Modal runs, on this
+# machine's code version; the last one goes to every worker.
+OFFLOAD = {"learned-fit-v1": ("remote", "run_job"), "plan-sites-v1": ("remote", "run_plan_job"),
+           mesh.CATEGORY: ("repeatermesh", "run_job")}
+
+
+def mesh_ready() -> bool:
+    """Whether the packages of repeatermesh.py work here: pip may have found no wheel for this machine."""
+    try:
+        import numba  # noqa: F401
+        import scipy.ndimage  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 GPU_SLOTS = 4                  # leases in flight per GPU: one computes while the others talk to the coordinator
@@ -198,6 +217,8 @@ class Worker:
                 self.caps["kernels"]["learned-fit-v1"] = private_kernel("learned-fit-v1")
             if resource == "gpu":
                 self.caps["kernels"]["plan-sites-v1"] = private_kernel("plan-sites-v1")
+        if mesh_ready():                    # on the processor, with a graphics card or not
+            self.caps["kernels"][mesh.CATEGORY] = mesh.KERNEL
         if resource == "gpu":
             self.caps.update(gpu_profile())
         self.cache = BlobCache(cache if cache is not None else os.environ.get("BEMESH_WORKER_CACHE", "/cache"))
@@ -206,6 +227,11 @@ class Worker:
         # A GPU computes one tile at a time anyway: its slots share one engine (one copy of the
         # map in video memory), and only the network round trips of the others overlap.
         self.gpu_lock = Lock()
+        # Memory, counted in slots: a tile takes one, a 3D model as many as its size leaves no room for.
+        # Without it, a model started beside a tile in every slot would have the container killed.
+        self.room = Semaphore(self.slots)
+        self.mesh_slots = min(self.slots, max(1, self.slots - (self.memory - BASE_MB - MESH_MB) // SLOT_MB))
+        self.mesh_lock = Lock()
         self.legacy = False          # a 2.47 coordinator refuses capabilities
 
     def engine_name(self):
@@ -244,18 +270,52 @@ class Worker:
         with self.http.open(request, timeout=300) as response:
             response.read(1024)
 
-    def run_private(self, job):
-        """A trusted-only job: its input checked against the announced digest, its result uploaded."""
+    def insist(self, operation, value, seconds):
+        """A request that a restart of the site must not lose: minutes of computing hang on it."""
+        until = time.monotonic() + seconds
+        while True:
+            try:
+                return self.request(operation, value)
+            except (OSError, ValueError) as exc:
+                if refused(exc) or time.monotonic() >= until:
+                    raise
+                time.sleep(RETRY)
+
+    @contextmanager
+    def mesh_room(self, cancelled):
+        """The memory of a 3D model: waits for enough tiles to end, and keeps the next ones waiting."""
+        taken = 0
+        with self.mesh_lock:            # two at once (a lease lost, then another job) would each hold half
+            try:
+                while taken < self.mesh_slots:
+                    if cancelled():
+                        raise RuntimeError("bail perdu ou arrêt demandé")
+                    taken += self.room.acquire(timeout=1)
+                yield
+            finally:
+                if taken:
+                    self.room.release(taken)
+
+    def run_blob(self, job, cancelled):
+        """A job whose input and result are blobs: the input checked against the announced digest, the
+        result uploaded. ``cancelled()`` ends a public one early (lease lost, worker stopping)."""
         from hashlib import sha256
         from importlib import import_module
         raw = self.fetch(job["input_url"], MAX_PRIVATE)
         if sha256(raw).hexdigest() != job["input_hash"]:
             raise ValueError("Objet incomplet ou modifié")
         module, function = OFFLOAD[job["category"]]
-        out = getattr(import_module(f"meshinsight.{module}"), function)(raw)
+        run = getattr(import_module(f"meshinsight.{module}"), function)
+        if job.get("public"):
+            with self.mesh_room(cancelled):
+                out = run(raw, cancelled)
+        else:
+            out = run(raw)
         if not 0 < len(out) <= MAX_PRIVATE:
             raise ValueError("Résultat hors limites")
-        self.upload(job["result_url"], out)
+        url = job.get("result_url") or self.insist(
+            "upload", {"id": job["id"], "lease": job["lease"], "size": len(out)}, job["lease_seconds"])["url"]
+        self.upload(url, out)
         return {"sha256": sha256(out).hexdigest(), "size": len(out)}
 
     def download(self, job):
@@ -295,21 +355,22 @@ class Worker:
                 log(f"carte {key[:12]} chargée en {time.monotonic() - started:.1f} s")
         return task, snap
 
-    def execute(self, job, slot):
+    def execute(self, job, slot, cancelled=lambda: False):
         """(result, points, cells) of a job."""
-        if job.get("private"):
+        if job.get("private") or job.get("public"):
             if job["category"] not in OFFLOAD:
                 raise ValueError("Tâche incompatible")
-            return self.run_private(job), 1, 0
+            return self.run_blob(job, cancelled), mesh.POINTS if job.get("public") else 1, 0
         if job["category"] == grid.CATEGORY:
             if self.backend is None:
                 raise ValueError("Moteur de tableaux indisponible")
             task, snap = self.snapshot(job)
             if self.backend.gpu:
-                with self.gpu_lock:
+                with self.room, self.gpu_lock:
                     values = snap.compute(task["rows"], self.backend, 0, self.threads)
             else:
-                values = snap.compute(task["rows"], self.backend, slot, self.threads, chunk=CHUNK)
+                with self.room:
+                    values = snap.compute(task["rows"], self.backend, slot, self.threads, chunk=CHUNK)
             if len(values) != task["cells"]:
                 raise ValueError("Découpage de la tuile différent")
             return grid.encode_values(values), grid.points(task["cells"]), task["cells"]
@@ -331,14 +392,17 @@ class Worker:
         done, lost = Event(), Event()
 
         def renew():
+            until = time.monotonic() + job["lease_seconds"]
             while not done.wait(job["lease_seconds"] / 3):
                 if stop.is_set():
                     break
                 try:
                     self.request("heartbeat", lease)
-                except (OSError, ValueError):
-                    lost.set()
-                    break
+                    until = time.monotonic() + job["lease_seconds"]
+                except (OSError, ValueError) as exc:      # a site that restarts still knows the lease
+                    if refused(exc) or time.monotonic() >= until:
+                        lost.set()
+                        break
 
         heartbeat = Thread(target=renew, daemon=True)
         heartbeat.start()
@@ -346,7 +410,7 @@ class Worker:
         try:
             if job["resource"] != self.resource:
                 raise ValueError("Tâche incompatible")
-            result, points, cells = self.execute(job, slot)
+            result, points, cells = self.execute(job, slot, lambda: lost.is_set() or stop.is_set())
         except Exception as exc:
             log(f"[{slot}] tâche {job['id'][:12]} en échec : {type(exc).__name__}: {str(exc)[:120]}")
             if not (stop.is_set() or lost.is_set()):
@@ -358,7 +422,7 @@ class Worker:
             log(f"[{slot}] tâche {job['id'][:12]} abandonnée : bail perdu")
         elif not stop.is_set():
             try:
-                self.request("result", {**lease, "result": result})
+                self.insist("result", {**lease, "result": result}, job["lease_seconds"] if job.get("public") else 0)
             except HTTPError as exc:
                 if exc.code != 409:
                     raise

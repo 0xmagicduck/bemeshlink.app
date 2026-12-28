@@ -4,6 +4,18 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.88.0 — Son vrai répéteur en 3D sur la carte
+
+Le propriétaire d’un répéteur peut le scanner avec son téléphone. Son modèle remplace l’équipement commun sur la carte 3D. Aucun chiffre publié ne change.
+
+- Scanner dans la page « Mon répéteur » : la caméra guide tout autour, montre les côtés qui manquent, écarte les photos floues et déclenche seule. On peut aussi importer des photos ou une vidéo. Les photos restent sur le téléphone jusqu’à ce que le site les ait : une coupure ou une page fermée n’en perd aucune.
+- Tout est automatique. Le site place les photos et découpe le répéteur ; l’ordinateur d’un bénévole cherche la forme ; le site la vérifie, la lisse et la peint, la compare à des photos mises de côté, puis la publie. Sinon, la page dit quoi reprendre, avec les photos des deux côtés du trou.
+- Les bénévoles ne reçoivent que des silhouettes en noir et blanc : aucune photo, ni nom, clé ou lieu. Les photos sont effacées une fois le modèle publié, ou après 48 heures (sept jours au plus si un calcul reste bloqué).
+- Carte 3D : l’équipement scanné est posé sur le mât, qui montre toujours le trafic. Sur la page du répéteur, on tourne le modèle à la main.
+- `/api/v1/repeaters/<clé>` gagne `model` (adresse et date), et `/api/v1/repeaters/models` donne la liste. Signaler une description masque aussi le modèle ; masquer, effacer ou abandonner le répéteur l’efface.
+- Workers communautaires : nouveau travail `repeater-mesh-v1`, sur le processeur, y compris sur un Raspberry Pi 4 ou 5 de 4 Go. L’installateur lui prête les 1,5 Go de mémoire nécessaires à partir de quatre cœurs et de 2,5 Go de mémoire vive. Le site recalcule tout ce qui touche à la surface et refuse une réponse qui en diffère, même d’une seule case : un bénévole ne peut rien écrire sur le répéteur d’un autre.
+- Désactivé par défaut : `"repeaters": {"enabled": true, "scans": true}` et un bucket privé l’activent (voir [deploy/home/README.md](deploy/home/README.md#scans-3d)). Installez d’abord le nouveau `deploy/vps/backup.sh`, qui ne copie plus ce que les bénévoles reçoivent. L’image de l’origine grossit de 0,4 Go.
+
 ## 2.87.0 — Revendiquer et décrire son répéteur
 
 Le propriétaire d’un répéteur peut prouver qu’il est à lui, sans compte, et dire de quoi il est fait. Aucun chiffre publié ne change.

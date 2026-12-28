@@ -38,7 +38,7 @@ class RelayCaddyfileTest(unittest.TestCase):
         self.assertIn("dst=/srv/basemap,readonly", (DEPLOY.parent / "home" / "start.sh").read_text(encoding="utf-8"))
         self.assertIn("script-src 'self' 'unsafe-inline';", text)
         self.assertIn("worker-src 'self';", text)        # MapLibre's CSP build: a worker file, never blob:
-        self.assertIn("media-src 'self';", text)         # the film of the join view
+        self.assertIn("media-src 'self' blob:;", text)   # the film of the join view, the camera of the 3D scanner
         for path in MAP_ASSETS.values():
             self.assertTrue((WEB / path).is_file(), path)
 

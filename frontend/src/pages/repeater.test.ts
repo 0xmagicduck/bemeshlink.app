@@ -54,8 +54,12 @@ test("find, prove and describe: what the site shows, what the radio gets, and a 
     await waitFor(() => expect($("rp-saved")).toHaveTextContent(words));
     expect($("rp-see").hidden).toBe(!seen);
   };
+  // the 3D scanner is told too: its model waits for the site, not for a position
+  const scanner = vi.fn();
+  document.addEventListener("rp-own", (event) => scanner((event as CustomEvent).detail));
   fireEvent.click($("rp-next"));
   await saved("It will show once the site follows this repeater", false);
+  expect(scanner).toHaveBeenLastCalledWith({ key: KEY, token: TOKEN, shown: false, placed: false });
   location.hash = "#key=" + OTHER;
   await waitFor(() => expect($("rp-since")).toHaveTextContent(OTHER.slice(0, 8)));
   await saved("Everyone can read it", true);

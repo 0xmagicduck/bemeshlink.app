@@ -32,8 +32,8 @@ if [ ! -x "$VENV/bin/python" ]; then
   "$VENV/bin/pip" install --no-cache-dir --upgrade pip
 fi
 install_deps() {  # at every start and code update, not only in a new venv: a release may add one
-  # The same pins as deploy/compute/Dockerfile's gpu stage; [ctk] brings NVRTC, so any CUDA image works.
-  "$VENV/bin/pip" install --no-cache-dir -q 'numpy>=1.26,<3' 'numba>=0.61,<0.64' 'cupy-cuda12x[ctk]>=13,<15' 'xgboost-cpu>=2.0,<4' \
+  # The same pins as deploy/compute/Dockerfile's gpu-deps stage; [ctk] brings NVRTC, so any CUDA image works.
+  "$VENV/bin/pip" install --no-cache-dir -q 'numpy>=1.26,<3' 'numba>=0.61,<0.64' 'scipy>=1.11,<2' 'cupy-cuda12x[ctk]>=13,<15' 'xgboost-cpu>=2.0,<4' \
     || echo "$(date -u +%FT%TZ) dependency install failed: the workers keep the installed ones"
 }
 install_deps

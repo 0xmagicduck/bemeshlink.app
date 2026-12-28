@@ -55,7 +55,7 @@
   "tropo": { "enabled": false },
   "sky": { "enabled": false },
   "channels": { "enabled": false, "days": 7, "hidden_names": [] },
-  "repeaters": { "enabled": false },
+  "repeaters": { "enabled": false, "scans": false },
   "feedback": { "client_days": null, "vote_days": null },
   "compute": { "retention_days": null },
   "privacy": { "self_service": true, "erase_delay_days": 7, "erase_queue": false },

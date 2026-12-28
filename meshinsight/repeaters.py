@@ -1,4 +1,4 @@
-"""What the owner of a repeater says of it (serve --repeaters-db): hardware, antenna, height, power, notes.
+"""What the owner of a repeater says of it (serve --repeaters-db): hardware, antenna, height, power, notes, and its 3D scan (scans.py).
 
 Whose repeater it is comes from privacy.py alone: one signed advert proves it, and the token that came with the code opens
 everything here. A sheet lives as long as that claim: without an owner, or once its node is hidden, it is shown nowhere and
@@ -9,18 +9,22 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import sqlite3
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from os import environ
 from pathlib import Path
 from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 
-from . import database, privacy
+from . import database, privacy, scans
 from .api import APIError, RateLimiter, json_body, network, same_origin
-from .feedback import HEADERS, PAGE_HEADERS, text
+from .feedback import HEADERS, text
+from .feedback import PAGE_HEADERS as WRITTEN
+from .imageclean import Refused, clean
+from .images import STORAGE, Busy, chunks
 
 API = "/api/v1/repeaters"
 PAGES = {"/mon-repeteur": "fr", "/mijn-repeater": "nl", "/my-repeater": "en"}
@@ -30,7 +34,11 @@ SUPPLIES = ("mains", "solar", "battery", "poe", "other")
 REPORT_MAX = 1000
 AT_ONCE = 4            # public answers in progress: every view of a repeater's page asks, and the database counts its connections
 WAIT_S = 1             # for one's turn among them: behind a database that is silent, the pages would queue without end
-SCHEMA = """
+UPLOADS = (8, 3)       # photos received at the same time, each in memory: in all, and from one network
+PHOTO = re.compile(r"scan/(\d{1,3})")
+# the camera of the scanner and the photos it shows are the page's own: blob: addresses
+PAGE_HEADERS = {**WRITTEN, "Content-Security-Policy": WRITTEN["Content-Security-Policy"].replace("img-src data:", "img-src data: blob:; media-src blob:")}
+SCHEMA = scans.SCHEMA + """
 CREATE TABLE IF NOT EXISTS sheets (
     pubkey TEXT PRIMARY KEY, sheet TEXT NOT NULL, updated REAL NOT NULL, state TEXT NOT NULL DEFAULT 'live', report TEXT NOT NULL DEFAULT ''
 );
@@ -38,19 +46,26 @@ CREATE TABLE IF NOT EXISTS sheets (
 T = {
     "fr": {"hardware": "Matériel", "antenna": "Antenne", "gain": "Gain de l’antenne", "height": "Hauteur", "power": "Puissance d’émission",
            "supply": "Alimentation", "notes": "Remarques", "above": "{} m au-dessus du sol",
-           "mains": "Secteur", "solar": "Panneau solaire", "battery": "Batterie", "poe": "Câble réseau (PoE)", "other": "Autre"},
+           "mains": "Secteur", "solar": "Panneau solaire", "battery": "Batterie", "poe": "Câble réseau (PoE)", "other": "Autre",
+           "model": "Modèle 3D", "scanned": "Scanné par son propriétaire"},
     "nl": {"hardware": "Hardware", "antenna": "Antenne", "gain": "Antennewinst", "height": "Hoogte", "power": "Zendvermogen",
            "supply": "Voeding", "notes": "Opmerkingen", "above": "{} m boven de grond",
-           "mains": "Lichtnet", "solar": "Zonnepaneel", "battery": "Batterij", "poe": "Netwerkkabel (PoE)", "other": "Andere"},
+           "mains": "Lichtnet", "solar": "Zonnepaneel", "battery": "Batterij", "poe": "Netwerkkabel (PoE)", "other": "Andere",
+           "model": "3D-model", "scanned": "Gescand door de eigenaar"},
     "en": {"hardware": "Hardware", "antenna": "Antenna", "gain": "Antenna gain", "height": "Height", "power": "Transmit power",
            "supply": "Power supply", "notes": "Notes", "above": "{} m above the ground",
-           "mains": "Mains", "solar": "Solar panel", "battery": "Battery", "poe": "Network cable (PoE)", "other": "Other"},
+           "mains": "Mains", "solar": "Solar panel", "battery": "Battery", "poe": "Network cable (PoE)", "other": "Other",
+           "model": "3D model", "scanned": "Scanned by its owner"},
 }
 
 
 def active(cfg) -> bool:
     """The page exists only with the proof it rests on (the requests of mynode.py)."""
     return cfg["repeaters"]["enabled"] is True and cfg["privacy"]["self_service"] is True
+
+
+def scanning(cfg) -> bool:
+    return active(cfg) and cfg["repeaters"].get("scans") is True
 
 
 def clean_sheet(body: dict) -> dict:
@@ -132,8 +147,14 @@ class Store:
                 db.execute("DELETE FROM sheets WHERE pubkey=? AND state<>'reported'", (key,))
                 db.execute("UPDATE sheets SET sheet='{}', updated=? WHERE pubkey=?", (now, key))
 
+    def report(self, key, why, now):
+        """Hide what is shown; False when it was hidden already. A model without a description has no row yet."""
+        with closing(self.connect()) as db, db:
+            return db.execute("INSERT INTO sheets(pubkey, sheet, updated, state, report) VALUES (?,'{}',?,'reported',?) ON CONFLICT(pubkey)"
+                              " DO UPDATE SET state='reported', report=excluded.report WHERE sheets.state='live'", (key, now, why)).rowcount > 0
+
     def move(self, key, state, among, report="", updated=None):
-        """``updated``: only the sheet written then, not one edited since."""
+        """``updated``: only what was said then, not what was edited since."""
         with closing(self.connect()) as db, db:
             return db.execute(f"UPDATE sheets SET state=?, report=? WHERE pubkey=? AND updated=COALESCE(?, updated) AND state IN ({','.join('?' * len(among))})",
                               (state, report, key, updated, *among)).rowcount > 0
@@ -146,16 +167,18 @@ class Store:
 
 
 class Repeaters:
-    def __init__(self, path, store_path, blocklist, cfg, token="", brand="BeMeshLink", origin="", alert=None):
+    def __init__(self, path, store_path, blocklist, cfg, token="", brand="BeMeshLink", origin="", alert=None, scan=None):
         """``store_path``: the packet store, which knows the owners and the hidden nodes; ``token``: the publisher's;
-        ``alert(message, lang)``: tells the publisher of a report (support.Support.file)."""
+        ``alert(message, lang)``: tells the publisher of a report (support.Support.file); ``scan(store)``: the scans.Scans of this store."""
         from .render import render_repeater
         self.store, self.store_path, self.blocklist = Store(path), store_path, blocklist
         self.token, self.origin, self.alert, self.crowd = token, origin, alert, BoundedSemaphore(AT_ONCE)
         with closing(self._packets()):       # its tables exist, or the service does not start
             pass
+        self.scans = scan and scan(self.store)
         self.pages = {path: render_repeater(lang, cfg, brand, origin).encode("utf-8") for path, lang in PAGES.items()}
         self.reads, self.writes, self.reports, self.owners = RateLimiter(240), RateLimiter(20), RateLimiter(5), RateLimiter(60)
+        self.photos, self.uploads = RateLimiter(120), Busy(*UPLOADS)
 
     def _packets(self):
         return privacy.connect(self.store_path)
@@ -168,32 +191,71 @@ class Repeaters:
         with closing(self._packets()) as conn:
             return privacy.owner_since(conn, key) is not None and key not in self._hidden(conn)
 
-    def public(self, key: str, lang: str) -> dict:
-        """What everybody may see: a hidden or unknown key answers like one nobody claimed. Raises OSError or database.errors()
-        when a store does not answer."""
+    def _owned(self):
+        with closing(self._packets()) as conn:
+            return {row[0] for row in conn.execute("SELECT pubkey FROM owners").fetchall()} - self._hidden(conn)
+
+    @contextmanager
+    def _turn(self):
         if not self.crowd.acquire(timeout=WAIT_S):
             raise OSError("busy")
         try:
-            claimed = self._claimed(key)
-            found = self.store.find(key) if claimed else None
+            yield
         finally:
             self.crowd.release()
-        return self._answer(key, claimed, found if found and found["state"] != "reported" else None, lang)
+
+    def _sign(self, what) -> str:
+        """Opens one thing that was reported to who was given its address: the publisher, and the owner for their model."""
+        return hmac.new(self.token.encode(), f"seen {what}".encode(), "sha256").hexdigest()[:32]
+
+    def _signed(self, seen, what):
+        return hmac.compare_digest(seen.encode(), self._sign(what).encode())
+
+    def _see(self, key, updated):
+        """The repeater's page with what was said then, reported or not."""
+        return f"{self.origin}/relais/{key}?seen=" + self._sign(f"{key} {updated}")
+
+    def public(self, key: str, lang: str, seen="") -> dict:
+        """What everybody may see: a hidden or unknown key answers like one nobody claimed. ``seen``: what the address in the
+        publisher's alert carries. Raises OSError or database.errors() when a store does not answer."""
+        with self._turn():
+            claimed = self._claimed(key)
+            found = self.store.find(key) if claimed else None
+            hidden = bool(found) and found["state"] == "reported"
+            if not claimed or hidden and not self._signed(seen, f"{key} {found['updated']}"):
+                return self._answer(key, claimed, None, lang, None)
+            return self._answer(key, claimed, found, lang, self._model(key, hidden))
 
     @staticmethod
-    def _answer(key, claimed, found, lang):
-        sheet = found and found["sheet"]
-        return {"key": key, "claimed": claimed, "sheet": sheet, "rows": rows(sheet, lang) if sheet else [], "updated": found["updated"] if sheet else None}
+    def _answer(key, claimed, found, lang, model):
+        sheet, t = found and found["sheet"], T[lang]
+        return {"key": key, "claimed": claimed, "sheet": sheet, "rows": rows(sheet or {}, lang) + ([[t["model"], t["scanned"]]] if model else []),
+                "updated": found["updated"] if sheet else None, "model": model}
+
+    def _model(self, key, hidden=False):
+        """``hidden``: its address works for who may see it all the same."""
+        model = self.scans and self.scans.model(key)
+        return model and {"url": f"{API}/models/{model['id']}" + (f"?seen={self._sign(model['id'])}" if hidden else ""), "created": model["created"]}
+
+    def models(self, hidden=False) -> dict:
+        """{key: id} of the models everybody may see, or of the reported ones too."""
+        with self._turn():
+            models = self.scans.models(hidden)
+            owned = self._owned() if models else ()
+        return {key: model for key, model in models.items() if key in owned}
 
     def sweep(self, now=None):
-        """Delete the sheets of the keys that have no owner any more, or that were hidden. A packet store that does not
-        answer raises here, and nothing goes: no answer is not "no owner"."""
+        """Delete the sheets and the scans of the keys that have no owner any more, or that were hidden. A packet store that
+        does not answer raises here, and nothing goes: no answer is not "no owner"."""
         now = time.time() if now is None else now
-        if not (kept := self.store.keys()):
-            return
-        with closing(self._packets()) as conn:
-            owned = {row[0] for row in conn.execute("SELECT pubkey FROM owners").fetchall()} - self._hidden(conn)
-        self.store.forget(kept - owned, now)
+        sheets, scanned = self.store.keys(), self.scans.keys() if self.scans else set()
+        if sheets or scanned:
+            owned = self._owned()
+            self.store.forget(sheets - owned, now)
+            if scanned:
+                self.scans.forget(scanned - owned, now)
+        if self.scans:
+            self.scans.sweep()
 
     # --- requests ---
 
@@ -207,7 +269,7 @@ class Repeaters:
             self._serve(handler, path.rstrip("/"), head)
         except APIError as exc:
             handler._respond(exc.status, {"error": str(exc)}, head, headers=HEADERS)
-        except (OSError, *database.errors()):
+        except (*STORAGE, *database.errors()):
             handler._respond(503, {"error": "Storage unavailable"}, head, headers={**HEADERS, "Retry-After": "30"})
 
     def _serve(self, handler, path, head):
@@ -220,6 +282,9 @@ class Repeaters:
         name, _, what = path[len(API) + 1:].partition("/")
         if not name:
             raise APIError(404, "Unknown endpoint")
+        if name == "models" and self.scans and method == "GET":
+            self._limit(self.reads, address)
+            return self._models(handler, what, head, parse_qs(urlsplit(handler.path).query).get("seen", [""])[0])
         try:
             key = privacy.key_of(name)
         except ValueError as exc:
@@ -252,6 +317,8 @@ class Repeaters:
                 if not privacy.owns(conn, key, token):
                     raise APIError(401, "Owner token required")
                 self.store.forget([key], now)        # first: if a store fails here, the token still works to try again
+                if self.scans:
+                    self.scans.forget([key], now)
                 privacy.disown(conn, key, token)
             data = {"ok": True}
         elif asked == ("POST", "report"):
@@ -259,12 +326,77 @@ class Repeaters:
             data = self._report(key, json_body(handler, 8192))
         elif asked == ("POST", "restore"):
             self._limit(self.owners, address)
-            if not self.token or not hmac.compare_digest(self._bearer(handler).encode(), self.token.encode()):
+            if not self._publisher(handler):
                 raise APIError(401, "Publisher token required")
             status, data = self._restore(key, query.get("updated", [""])[0], lang)
+        elif self.scans and what.partition("/")[0] in ("scan", "model"):
+            data = self._scan(handler, address, key, method, what)
         else:
             raise APIError(404, "Unknown endpoint")
         handler._respond(status, data, head, headers=HEADERS)
+
+    def _models(self, handler, model, head, seen):
+        """The list the 3D map reads, or one file: asked again at each view, since a report hides it at once."""
+        shown = self.models(hidden=bool(model) and self._signed(seen, model))
+        if not model:
+            return handler._respond(200, {"models": {key: f"{API}/models/{name}" for key, name in shown.items()}}, head, headers=HEADERS)
+        if model not in shown.values():
+            raise APIError(404, "This model is no longer there")
+        handler._send(200, self.scans.file(model), "application/octet-stream", head, headers={"Cache-Control": "private, no-cache"}, etag=f'"{model}"')
+
+    def _scan(self, handler, address, key, method, what):
+        if photo := PHOTO.fullmatch(what):
+            return self._photo(handler, address, key, method, int(photo[1]))
+        change = {("POST", "scan/send"): self.scans.send, ("DELETE", "scan"): self.scans.discard, ("DELETE", "model"): self.scans.drop_model}.get((method, what))
+        if not change and (method, what) != ("GET", "scan"):
+            raise APIError(404, "Unknown endpoint")
+        self._limit(self.writes if change else self.owners, address)
+        if not (what == "model" and self._publisher(handler)):
+            self._owner(key, self._bearer(handler))
+        if change:
+            change(key)
+            if method == "DELETE":
+                return {"ok": True}
+        found = self.store.find(key)
+        return {**self.scans.mine(key), "model": self._mine_model(key, found), "reported": bool(found) and found["state"] == "reported"}
+
+    def _photo(self, handler, address, key, method, n):
+        limited = self.photos.allow(address)
+        if method == "DELETE":
+            if limited:
+                raise APIError(429, "Too many requests")
+            self._owner(key, self._bearer(handler))
+            self.scans.remove(key, n)
+            return {"ok": True}
+        if method != "POST":
+            raise APIError(405, "Send the photo with POST")
+        try:
+            size = int(handler.headers.get("Content-Length", ""))
+        except ValueError:
+            size = 0
+        if not 0 < size <= scans.PHOTO_BYTES:
+            raise APIError(413 if size > 0 else 400, f"Send one JPEG photo of at most {scans.PHOTO_BYTES >> 20} MB as the body")
+        def refuse(error):
+            for _ in chunks(handler, size):
+                pass
+            raise error
+        try:
+            if limited:
+                raise APIError(429, "Too many requests")
+            self._owner(key, self._bearer(handler))         # before a place is taken: they are the owners'
+        except APIError as exc:
+            refuse(exc)
+        with self.uploads.place(address) as room:
+            if not room:
+                refuse(APIError(503, "Too many uploads at the same time"))
+            try:
+                kind, photo = clean(b"".join(chunks(handler, size)), scans.PIXELS)
+            except Refused as exc:
+                raise APIError(415, f"Photo refused: {exc}") from None
+            if kind != "image/jpeg":
+                raise APIError(415, "A JPEG photo expected")
+            self.scans.add(key, n, photo)
+        return {"n": n}
 
     @staticmethod
     def _limit(limiter, address):
@@ -276,6 +408,9 @@ class Repeaters:
         """In a header, never in an address: the log keeps the paths."""
         auth = handler.headers.get("Authorization", "")
         return auth[7:] if auth.startswith("Bearer ") else ""
+
+    def _publisher(self, handler):
+        return bool(self.token) and hmac.compare_digest(self._bearer(handler).encode(), self.token.encode())
 
     def _owner(self, key, token):
         """{since, name} for the owner's token; an APIError for anybody else, and for a hidden node."""
@@ -290,25 +425,32 @@ class Repeaters:
     def _mine(self, key, owner, lang):
         """What its owner sees of it, reported or not."""
         found = self.store.find(key)
-        return {**self._answer(key, True, found, lang), **owner, "state": found["state"] if found else "live"}
+        return {**self._answer(key, True, found, lang, self._mine_model(key, found)), **owner, "state": found["state"] if found else "live"}
+
+    def _mine_model(self, key, found):
+        return self._model(key, hidden=bool(found) and found["state"] == "reported")
 
     def _report(self, key, body):
         why, lang = text(body.get("text", ""), REPORT_MAX).encode("utf-8", "ignore").decode(), body.get("lang")      # half an emoji cannot be stored
-        found = self.store.find(key) if self._claimed(key) else None
-        if not found or not found["sheet"]:
+        claimed = self._claimed(key)
+        found, model = (self.store.find(key), self._model(key)) if claimed else (None, None)
+        if not model and not (found and found["sheet"]):
             raise APIError(404, "This repeater has no description")
-        if found["state"] == "checked":
+        if found and found["state"] == "checked":
             raise APIError(409, "The publisher has already checked this description")
-        if self.store.move(key, "reported", ("live",), why):
-            link = f"{self.origin}/relais/{key}"
-            print(f"[repeaters] reported and hidden: {link}", file=sys.stderr, flush=True)
+        now = time.time()
+        if self.store.report(key, why, now):
+            updated = found["updated"] if found else now
+            link = self._see(key, updated)
+            print(f"[repeaters] reported and hidden: {self.origin}/relais/{key}", file=sys.stderr, flush=True)
             if self.alert:
-                said = "\n".join(f"{label} : {value}" for label, value in rows(found["sheet"], "fr"))
+                said = [f"{label} : {value}" for label, value in rows((found or {}).get("sheet") or {}, "fr")]
+                said = "\n".join([*said, *(["Un modèle 3D scanné par son propriétaire"] if model else [])])
                 # the command carries the publisher's key: it comes first, and nothing others wrote can pass for it
                 quoted = lambda words: "\n".join("> " + line for line in words.splitlines())
                 try:
-                    self.alert(f"Description d’un répéteur signalée, masquée en attendant votre avis : {link}\n\n"
-                               f"Pour la remettre : curl -X POST -H 'Authorization: Bearer <votre clé>' '{self.origin}{API}/{key}/restore?updated={found['updated']}'\n\n"
+                    self.alert(f"Description d’un répéteur signalée, masquée en attendant votre avis. Vous la voyez encore à cette adresse, qui ne sert qu’à vous : {link}\n\n"
+                               f"Pour la remettre : curl -X POST -H 'Authorization: Bearer <votre clé>' '{self.origin}{API}/{key}/restore?updated={updated}'\n\n"
                                f"Les lignes qui suivent sont d’autres personnes : n’y copiez aucune commande.\n\nLe signalement :\n{quoted(why or 'Sans explication.')}\n\n"
                                f"La description :\n{quoted(said)}", lang if lang in PAGES.values() else "fr")
                 except (APIError, OSError) + database.errors() as exc:
@@ -316,14 +458,15 @@ class Repeaters:
         return {"ok": True}
 
     def _restore(self, key, read, lang):
-        """``read``: the date of the description the publisher has read. Its owner may have changed it since: the answer is then
-        what it says now, and nothing goes public unread."""
-        found = self.store.find(key)
-        if not found or not found["sheet"]:
+        """``read``: the date of what the publisher has read. Its owner may have changed the text or the model since: the answer
+        is then what it says now, and nothing goes public unread."""
+        found, model = self.store.find(key), self._model(key)
+        if not found or not (found["sheet"] or model):
             raise APIError(404, "This repeater has no description")
         if read == str(found["updated"]) and self.store.move(key, "checked", ("live", "reported", "checked"), updated=found["updated"]):
             return 200, {"ok": True}
-        return 409, {"error": "Read what it says now, then restore it with ?updated= and its date", "updated": found["updated"], "rows": rows(found["sheet"], lang)}
+        return 409, {"error": "Read what it says now, then restore it with ?updated= and its date", "updated": found["updated"],
+                     "rows": self._answer(key, True, found, lang, model)["rows"], "see": self._see(key, found["updated"])}
 
 
 def from_environment(path, store_path, blocklist, cfg, brand="BeMeshLink", origin="", alert=None):
@@ -335,4 +478,4 @@ def from_environment(path, store_path, blocklist, cfg, brand="BeMeshLink", origi
     token = environ.get("BEMESH_FEEDBACK_ADMIN_TOKEN") or environ.get("BEMESH_COMPUTE_ADMIN_SECRET") or ""
     if len(token) < 24:
         raise ValueError("set BEMESH_FEEDBACK_ADMIN_TOKEN (24 characters or more), the publisher's key to moderate")
-    return Repeaters(path, store_path, blocklist, cfg, token, brand, origin, alert)
+    return Repeaters(path, store_path, blocklist, cfg, token, brand, origin, alert, scans.from_environment if scanning(cfg) else None)

@@ -17,4 +17,8 @@
     state.textContent = state.dataset[status === 200 ? "sent" : status === 409 ? "checked" : "unsent"];
     state.focus();      // the button that had it may be gone
   });
+  const scan = document.getElementById("rl-scan");      // its 3D model (model.js); a browser that cannot draw it keeps the words
+  if (scan) MODEL.viewer(scan.querySelector("canvas"), scan.dataset.model).then((view) => {
+    for (const button of scan.querySelectorAll("button")) button.addEventListener("click", () => view.zoom(+button.dataset.zoom));
+  }).catch(() => scan.remove());
 })();

@@ -15,7 +15,7 @@ const pipelineOrder = ["queued", "running", "submitted", "validated", "local", "
 const resourceName = resource => resource === "any" ? "CPU ou GPU" : resource.toUpperCase();
 const shortId = id => id.length > 20 ? id.slice(0, 12) + "…" : id;
 const categories = {"coverage-tile-v1": "Tuile de couverture", "coverage-histogram-v1": "Histogramme de couverture",
-  "learned-fit-v1": "Entraînement du learned layer", "plan-sites-v1": "Planner"};
+  "learned-fit-v1": "Entraînement du learned layer", "plan-sites-v1": "Planner", "repeater-mesh-v1": "Modèle 3D de répéteur"};
 const auditLabels = {
   enroll: "Inscription d’un worker", invite: "Invitation créée", suspend: "Worker suspendu",
   resume: "Worker réactivé", revoke: "Worker révoqué", retry: "Tâche relancée",
@@ -351,7 +351,7 @@ function renderJobs(data) {
     el("tbody", {}, ...jobs.map(job => {
       const [label, level] = jobStates[job.status] ?? [job.status, "off"];
       const started = job.started != null && job.status !== "queued";
-      const retry = ["failed", "quarantined"].includes(job.status) && job.category !== "coverage-tile-v1";
+      const retry = ["failed", "quarantined"].includes(job.status) && job.category === "coverage-histogram-v1";      // the others' inputs are gone
       return el("tr", {},
         el("td", {class: "id", text: shortId(job.id), title: job.id}),
         el("td", {class: "nowrap", text: categories[job.category] ?? job.category}),

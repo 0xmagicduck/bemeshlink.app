@@ -191,10 +191,10 @@ def cell(lat, lon):
 
 
 class Community:
-    def __init__(self, store, boards, wardrive=None, secret=None, worker_host=None):
+    def __init__(self, store, boards, wardrive=None, secret=None, worker_host=None, scans=False):
         from ..api import RateLimiter
         self.store, self.boards, self.wardrive = store, boards, wardrive
-        self.secret, self.worker_host = secret, worker_host
+        self.secret, self.worker_host, self.scans = secret, worker_host, scans      # scans: the volunteers build 3D models too
         self.limit = RateLimiter(90)
         self.profile_limit = RateLimiter(15)
         self._cache = {}
@@ -374,7 +374,7 @@ class Community:
             if read and path in PAGES and PAGES[path] in self.boards:
                 from ..render import render_community
                 lang = parse_qs(urlsplit(handler.path).query).get("lang", ["fr"])[0]
-                body = render_community(path, self.boards, lang if lang in ("nl", "en") else "fr").encode("utf-8")
+                body = render_community(path, self.boards, lang if lang in ("nl", "en") else "fr", scans=self.scans).encode("utf-8")
                 handler._send(200, body, "text/html; charset=utf-8", head, headers=HEADERS)
                 return
             parts = path.removeprefix(API + "/").split("/")
