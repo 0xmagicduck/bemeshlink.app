@@ -114,8 +114,7 @@ class DoksTests(unittest.TestCase):
                 self.assertEqual(info['counts'], dict.fromkeys(names, 0))
                 self.assertEqual(restore(root / 'archive', root / 'restored.db'), info)
 
-    def test_the_assets_bundle_may_still_hold_the_models_of_the_removed_street_scan(self):
-        # the bundle in production is older than the code: a file it holds and the code no longer knows stops the origin
+    def test_a_file_that_the_code_does_not_know_stops_the_origin(self):
         spaces = types.ModuleType('deploy.digitalocean.spaces')      # needs boto3, which the core does not install
         spaces.client = lambda: types.SimpleNamespace(download_file=lambda bucket, key, path: shutil.copyfile(bundle, path))
         with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', SPACES_BUCKET='b'), \
@@ -128,7 +127,7 @@ class DoksTests(unittest.TestCase):
                 with tarfile.open(bundle, 'w:gz') as archive:
                     for name in names:
                         archive.addfile(tarfile.TarInfo(name))
-            pack(*artifacts.ASSETS, *artifacts.RETIRED)
+            pack(*artifacts.ASSETS)
             artifacts.sync('assets', root)
             self.assertEqual({str(p.relative_to(root)) for p in root.rglob('*') if p.is_file()}, set(artifacts.ASSETS))
             pack('models/unknown.bin')

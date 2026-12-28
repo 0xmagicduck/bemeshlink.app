@@ -56,17 +56,3 @@ vacuumdb --analyze-in-stages -d "$DSN"
 ```
 
 Remettez ensuite les nœuds masqués (« Masquer, exporter ou effacer un nœud » du [guide maison](../home/README.md)).
-
-## Effacer le pilote « Scan de rue »
-
-La 2.86 retire le code du pilote, pas ses données. À faire une seule fois, à la main, dans cet ordre, après la mise en production et son contrôle : un retour à une version antérieure a besoin de tout ce qui suit. Ne tardez pas ensuite, car la page Vie privée ne décrit déjà plus ces données.
-
-1. Installez le nouveau `backup.sh` en `/usr/local/bin/bemeshlink-backup`. L’ancien copie encore `bemeshlink-scan` et s’arrête, chaque nuit, avant `last-success` si ce bucket manque.
-2. Retirez le bloc `street_scan` de `~/.local/share/brumesh-home/config.json`, et `MESHINSIGHT_SCAN_KEY_ID`, `MESHINSIGHT_SCAN_SECRET` et `MESHINSIGHT_SCAN_ADMIN_TOKEN` de `runtime.env` (`BRUMESH_HOME_SCAN_APP` aussi, s’il est défini). Redémarrez l’origine.
-3. Supprimez le schéma `scan` de la base `bemeshlink` : `DROP SCHEMA scan CASCADE`.
-4. Videz et supprimez le bucket R2 `bemeshlink-scan`, puis `mirror/scan` dans `bemeshlink-backup`. Révoquez la clé R2 du pilote et retirez ce bucket de la clé de `backup.env`.
-5. Arrêtez les applications Modal `bemeshlink-scan-…` (`modal app list`, puis `modal app stop`).
-6. Sur le serveur maison : le bucket Garage `brumesh-arborisis-street-scan`, ses copies sous `/srv/backup` et sur le NAS, et l’image `bemeshlink-worker-recon:pilot`. Installez aussi le nouveau `deploy/home/storage/backup.sh` si l’ancien tourne encore.
-7. Renvoyez `home/assets.tar.gz` (bucket `bemeshlink-history`) sans les deux modèles EgoBlur. `RETIRED`, dans `deploy/home/artifacts.py`, peut ensuite disparaître.
-
-Les sauvegardes gardent encore ces données un moment : `deleted/<jour>/scan` 14 jours, et les dumps, verrouillés 14 jours, jusqu’à leur expiration à 60 jours.

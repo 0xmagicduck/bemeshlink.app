@@ -38,7 +38,7 @@ Le pilote qui photographiait la rue en marchant disparaît en entier. Des scans 
 - Une configuration qui contient encore un bloc `street_scan` peut le garder : il est ignoré.
 - Le menu du site national renvoie vers « Réseaux belges », comme les autres sites.
 - Vie privée : les trois pages ne parlent plus du scan ni des zones candidates.
-- L’image de l’origine n’embarque plus PyTorch ni OpenCV, et la sauvegarde ne copie plus le bucket des photos. Ce qu’il reste à effacer à la main en production est listé dans [deploy/vps/README.md](deploy/vps/README.md#effacer-le-pilote-scan-de-rue).
+- L’image de l’origine n’embarque plus PyTorch ni OpenCV, et la sauvegarde ne copie plus le bucket des photos. Les données du pilote ont été effacées de la production le 28 décembre 2026.
 
 ## 2.85.0 — Une carte vivante
 
