@@ -13,6 +13,7 @@ L'installation, le mot de passe de la boîte, l'arrêt en ligne de commande et l
 | Traiter vous-même une demande | ouvrez-la dans `/admin` et répondez, ou « Reprendre » |
 | La rendre à l'équipe | « Rendre à l'équipe » |
 | Savoir ce qui a été dépensé | la ligne sous l'interrupteur de l'équipe |
+| Être prévenu et répondre depuis votre téléphone | [reliez Telegram](#telegram) |
 
 ## Quelle demande va à l'équipe
 
@@ -70,7 +71,48 @@ L'équipe vous confie une demande, prévient le visiteur et n'y touche plus dans
 | l'équipe n'a pas de réponse sûre | rien de vérifiable, ou trois essais en erreur |
 | limite de l'équipe atteinte | dix réponses à la même demande, 1 $ pour un passage, ou la part du budget du jour d'une même personne ou du courrier ([limites](#réglages-coûts-et-limites)). « Rendre à l'équipe » passe outre |
 
-Le visiteur lit alors que sa demande est chez l'éditeur, sans délai promis. Vous recevez une notification, si vous les avez activées. Dès que vous répondez, la demande reste à vous, y compris ses messages suivants, jusqu'à « Rendre à l'équipe ». Les signalements d'images et de descriptions sont toujours pour vous.
+Le visiteur lit alors que sa demande est chez l'éditeur, sans délai promis. Vous recevez une notification, si vous les avez activées, et un message sur [Telegram](#telegram), si vous l'avez relié. Dès que vous répondez, la demande reste à vous, y compris ses messages suivants, jusqu'à « Rendre à l'équipe ». Les signalements d'images et de descriptions sont toujours pour vous.
+
+## Telegram
+
+Un bot peut vous écrire sur Telegram quand une demande est pour vous, et vous répondez de là, sans ouvrir `/admin`. Il est **éteint par défaut**, et le site n'en dit alors pas un mot. Mise en service, arrêt et journal : [deploy/home/README.md](../deploy/home/README.md#le-bot-telegram). Il marche aussi sans l'équipe : toutes les demandes sont alors pour vous.
+
+`/admin` reste la référence. Tout ce qui passe par Telegram s'y voit. Une panne de Telegram ne perd aucune demande : le bot dit à son retour ce qui attend encore. Votre réponse, elle, n'est partie que quand le bot l'a répétée. Telegram jette après 24 heures ce que le serveur n'a pas lu : après une panne plus longue de notre côté, regardez dans `/admin` et répondez de nouveau.
+
+### Ce qui arrive
+
+| Quand | Le bot écrit |
+|---|---|
+| une demande passe chez vous | son numéro, son sujet, pourquoi elle est à vous, un résumé de deux phrases par Lotte, puis le texte de la personne. La notification montre d'abord le numéro et le sujet |
+| la personne écrit encore, et la demande est toujours à vous | ses nouveaux messages |
+| le sujet est sensible | le numéro, le sujet, la raison et un lien vers `/admin`. **Pas un mot de la demande**. La notification montre d'abord la raison, à la place du sujet |
+| l'équipe est arrêtée ou sans budget | seulement les demandes déjà à vous et celles qui veulent une personne. Les autres attendent dans `/admin` ; seules les notifications du navigateur les annoncent |
+| une lettre n'est pas remise, le budget est atteint, une lettre juridique attend dans la boîte… | une ligne et le lien. Si elle nomme une demande, vous pouvez y répondre |
+| plus de cinq demandes à la fois | un seul message, qui les compte |
+
+Un sujet est sensible quand la demande est rangée sous « Vie privée ou juridique » ou « Sécurité », quand l'équipe vous l'a laissée pour une question juridique, une question de sécurité ou une propriété à prouver, quand c'est un signalement, ou quand le code reconnaît des mots de détresse, de danger ou de minorité. Il peut ne pas les reconnaître. Si une demande ne devient sensible qu'après un premier message, le bot retire de ses messages le texte déjà envoyé.
+
+Le résumé est en français, quelle que soit la langue de la demande. Il est payé par le budget de l'équipe. Lotte l'écrit d'après la demande et ce qui y a été répondu, sans la conversation avec Merle ni ce que la personne avait à l'écran. Il manque quand l'équipe est arrêtée, sans budget, ou trop lente : le message part quand même.
+
+### Ce que vous faites
+
+- **Répondre** : ouvrez la conversation et répondez *au message de la demande* (sur iPhone, glissez-le vers la gauche), pas depuis la notification : le bot n'y voit pas toujours à quelle demande vous répondez, et rien ne part. Votre texte part tel quel, comme une réponse de `/admin` : « Écrit par une personne ». L'adresse d'un lien caché sous des mots s'ajoute entre parenthèses. Un texte trop long pour un message de Telegram, que l'application coupe, part en plusieurs réponses. Le bot remplace alors votre message par le sien, « Envoyé à la personne n° 12 », pour pouvoir l'effacer un jour. Sur un sujet sensible, répondez plutôt dans `/admin` : Telegram voit ce que vous écrivez dans Telegram.
+- **Une demande laissée au téléphone** : personne n'est prévenu, une voix lit votre réponse quand l'appelant rappelle. Écrivez court, sans lien ni liste. Le bot dit alors « Réponse enregistrée pour la demande n° 12 ».
+- **Une demande venue par e-mail, [boîte éteinte](#quand-la-boîte-est-éteinte)** : votre réponse est gardée et part quand la boîte est rallumée. Le bot le dit avant et après.
+- **Rien d'autre ne part.** Une photo, un vocal, une liste, un titre ou un tableau mis en forme, un message écrit hors d'une demande, une demande supprimée entre-temps : le bot dit pourquoi en une phrase, avec le son sauf si vous êtes absent. Une correction d'un de vos messages ne part jamais : répondez de nouveau. Un message qui n'est pas parti, commandes comprises, s'efface de la conversation après un jour : copiez-le avant s'il est long.
+- **« Rendre à l'équipe »**, sous le message, fait la même chose que dans `/admin`. « Ouvrir dans /admin » montre la demande entière.
+- `/absent` coupe le son des messages, `/dispo` le remet, `/aide` redit ces phrases. Une réponse peut commencer par une barre oblique (« /dev/ttyUSB0 sous Linux ») : seul un mot isolé, ou `/absent` et `/dispo`, reste une commande.
+
+Un seul compte est relié à la fois. Le bot ne répond à personne d'autre, ni dans un groupe, et ne garde rien de ce qu'un inconnu lui écrit.
+
+### Ce que Telegram voit
+
+Telegram est un destinataire de plus : la page Vie privée le nomme dès que le réglage est à `true`. Une conversation avec un bot n'est pas chiffrée de bout en bout.
+
+- Le moyen de joindre la personne, le nom affiché de son e-mail, vos notes, la conversation avec Merle et ce qu'elle avait à l'écran ne partent jamais, pas même dans le résumé. Le code retire du texte ce qu'il retire pour les agents ([plus bas](#ce-qui-est-gardé)), et toute clé complète. **Il ne reconnaît pas un nom ni une adresse postale écrits dans une phrase.**
+- Un lien ou un @nom dans le texte cité vient de la personne, pas du bot : ne le touchez pas sans l'avoir lu.
+- Quand une demande est supprimée, par son auteur, par vous ou à son terme, le bot remplace le texte de tous ses messages sur elle, avis d'une ligne compris, par « Demande n° 12 supprimée ». Si Telegram ne répond pas, il recommence plus tard. « Délier » vide aussi ses messages.
+- La base ne garde pas une copie de plus d'une demande : seulement le numéro de votre compte, celui des messages du bot et les demandes dont ils parlent.
 
 ## La boîte mail
 
@@ -195,7 +237,7 @@ La section « Demandes des visiteurs » est en tête. Viennent d'abord celles qu
 | Fermée | par vous, par le visiteur, ou après `retention_days` jours sans message |
 
 - **Répondre** affiche le texte tel quel chez le visiteur. Sur une demande que l'équipe traite, votre réponse passe devant : ce qu'elle écrivait ne part pas.
-- **Note interne** reste chez vous. Elle n'est servie ni au visiteur, ni aux agents, ni à Merle.
+- **Note interne** reste chez vous. Elle n'est servie ni au visiteur, ni aux agents, ni à Merle, ni à Telegram.
 - **Brouillon par IA** remplit le champ, sans rien envoyer. Le code retire du texte ce qu'il retire pour les agents ([plus bas](#ce-qui-est-gardé)). Relisez le brouillon : le texte du visiteur est écrit par un inconnu et peut chercher à tromper l'IA. Les points à contrôler sont marqués « [à vérifier : …] ». Une réponse partie d'un brouillon, même modifiée, le dit au visiteur. Videz le champ pour écrire la vôtre, présentée comme « Écrit par une personne ». Le coût est celui d'une question à Merle, sur son budget.
 - **Enregistrer comme réponse connue** en tire une question et une réponse publiques, que Merle et les agents retrouvent aussitôt, dans les trois langues. C'est le meilleur moyen d'améliorer l'équipe. Une adresse, un numéro de téléphone ou une clé complète y sont refusés ; ôtez aussi les noms vous-même.
 - **Bloquer 30 jours** ferme la demande et refuse les écritures de ce réseau, ou les lettres de cette adresse. Plusieurs personnes peuvent partager un réseau.
@@ -215,15 +257,17 @@ Le déploiement remet seul l'image précédente quand le site ne répond pas bie
 
 Les versions d'avant la 2.91 ne connaissent pas le téléphone : si `config.json` contient `phone` dans la section `team`, elles refusent ce réglage et éteignent toute l'équipe. Retirez-le avant d'y revenir.
 
+**Retirez aussi `telegram` de la section `support` avant de revenir à une version d'avant la 2.92.** Elle refuse ce réglage : elle ferme le support entier, et ses analyses échouent avant de publier le site. N'ajoutez donc le réglage qu'une fois la 2.92 en place et saine.
+
 ## Réglages, coûts et limites
 
 ```json
-"support": {"enabled": true, "retention_days": 90},
+"support": {"enabled": true, "retention_days": 90, "telegram": false},
 "team": {"enabled": true, "model": "opus-latest", "daily_usd": 5, "monthly_usd": 30, "case_usd": 1, "cases": 2, "web": true,
          "mail": {"address": "", "imap": "imap.hostinger.com", "smtp": "smtp.hostinger.com", "folder": "Support"}}
 ```
 
-`cases` est le nombre de demandes traitées en même temps, `web` permet la recherche sur internet. `opus-latest` suit le modèle le plus récent, [comme pour Merle](assistant.md), mais l'équipe n'en prend un nouveau que si son prix est connu : sinon le journal demande de l'ajouter à `assistant.prices`. Une adresse vide laisse la boîte tranquille. Le tri des expéditeurs se fie au serveur de réception de Hostinger : avec une autre messagerie, aucune lettre n'est acceptée.
+`telegram` permet au [bot](#telegram) de vous écrire. `cases` est le nombre de demandes traitées en même temps, `web` permet la recherche sur internet. `opus-latest` suit le modèle le plus récent, [comme pour Merle](assistant.md), mais l'équipe n'en prend un nouveau que si son prix est connu : sinon le journal demande de l'ajouter à `assistant.prices`. Une adresse vide laisse la boîte tranquille. Le tri des expéditeurs se fie au serveur de réception de Hostinger : avec une autre messagerie, aucune lettre n'est acceptée.
 
 Une réponse a coûté 0,10 $ en médiane, de 0,02 à 0,17 $, et pris 10 à 35 secondes (27 réponses d'essai avec Claude Opus 5.6, le 28 décembre 2026). 30 $ par mois en paient donc environ 300. Avec une recherche sur internet, une réponse a coûté 0,32 $ (un seul essai). Lire une lettre qui n'est pas du support coûte moins d'un cent. Le coût au pire est réservé avant chaque appel. L'équipe s'arrête quand il ne reste plus de quoi finir une demande, donc un peu avant la limite ; les demandes attendent alors le jour ou le mois suivant, sauf si vous répondez avant. Si Anthropic refuse parce que le compte est vide, `/admin` montre aussi « le budget est atteint », et l'équipe réessaie toutes les quinze minutes.
 
@@ -235,7 +279,7 @@ Personne ne peut dépenser à soi seul le budget de tous. Chaque jour (UTC), **u
 
 Une avalanche de lettres ne ferme donc jamais la page. Par e-mail, l'adresse compte à la place du réseau. L'équipe envoie au plus 8 lettres par adresse et 60 en tout par 24 heures, accusés compris ; les suivantes attendent. Les vôtres ne sont pas limitées.
 
-Sans clé Anthropic, le bouton mène toujours au formulaire. `"support": {"enabled": false}` retire la page et le menu. Les demandes déjà reçues restent dans la base : elles sont toujours fermées puis supprimées à leur terme, et `node erase` s'y applique toujours. Pour tout effacer aussitôt, videz les tables du schéma `support`.
+Sans clé Anthropic, le bouton mène toujours au formulaire. `"support": {"enabled": false}` retire la page et le menu. Les demandes déjà reçues restent dans la base : elles sont toujours fermées puis supprimées à leur terme, et `node erase` s'y applique toujours. Pour tout effacer aussitôt, videz les tables du schéma `support`, sauf `telegram` et `telegram_out` si vous avez relié un compte : c'est d'après elles que le bot vide ses messages.
 
 ## Ce que voit le visiteur
 
@@ -254,7 +298,8 @@ Le schéma `support` contient les demandes, les messages, les étapes, les notes
 - Un réseau ou une adresse bloqués sont oubliés après 30 jours, le compte des créations après 24 heures. Celui des dépenses par personne n'est qu'en mémoire, pour la journée.
 - `node erase` remplace la clé d'un nœud par « […] » dans les demandes, les étapes et les réponses connues, et retire le répéteur du contexte.
 - Anthropic reçoit le texte de la demande, les échanges précédents et la conversation jointe, avec ce que la personne avait à l'écran (vue, répéteur, province), sans le moyen de la joindre. Le code en retire avant l'envoi les adresses e-mail, les numéros de téléphone, les mots de passe, les codes et les clés privées qu'il reconnaît. Quand un agent cherche sur internet, Anthropic peut confier la question, et elle seule, à un moteur de recherche de sa [liste de sous-traitants](https://trust.anthropic.com/subprocessors). Hostinger garde les lettres.
-- Les pages de vie privée décrivent tout cela selon ce qui est en service : l'équipe ou non, la boîte ou non, un numéro de téléphone ou non.
+- Avec un compte relié, Telegram reçoit le texte des demandes qui sont pour vous, sauf les sujets sensibles, et vos réponses ([détail](#ce-que-telegram-voit)).
+- Les pages de vie privée décrivent tout cela selon ce qui est en service : l'équipe ou non, la boîte ou non, un numéro de téléphone ou non, Telegram ou non.
 
 Si vous changez `BEMESH_COMPUTE_ADMIN_SECRET`, les lettres suivantes des demandes ouvertes n'ont plus de lien privé, et les limites et blocages repartent de zéro.
 

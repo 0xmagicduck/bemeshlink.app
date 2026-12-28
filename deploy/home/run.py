@@ -154,8 +154,9 @@ def loop():
         api += ['--assistant-db', str(runtime.DATA / 'assistant.db')]
     if not rehearsal:
         # The AI agents answer real people, by mail and telephone too: never from a rehearsal beside production, which would answer
-        # them a second time. What they lack here (key, address, password, number), the API says in its log and does without.
-        api += ['--support-team', '--support-mail', '--support-phone']
+        # them a second time. Nor does the owner's Telegram bot, which one machine at a time may read. What they lack here (key, address,
+        # password, number), the API says in its log and does without.
+        api += ['--support-team', '--support-mail', '--support-phone', '--support-telegram']
     services = []
     jobs = {}
 

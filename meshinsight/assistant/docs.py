@@ -149,7 +149,7 @@ def corpus(cfg=None):
     out = _html("method", read("method.fr.html"), "#method", ("fr",)) + _html("method", read("method.en.html"), "#method", ("en", "nl"))
     pages = json.loads(Path(__file__).with_name("pages.json").read_text(encoding="utf-8"))
     from .. import team
-    from ..support import active as support_active
+    from ..support import active as support_active, settings as support_settings
     cfg = cfg or DEFAULT_CONFIG
     views = json.loads(Path(__file__).with_name("views.json").read_text(encoding="utf-8"))
     from .. import channels, feedback, images, mynode, repeaters
@@ -190,8 +190,10 @@ def corpus(cfg=None):
         title = methods["get"]["summary"]
         out += _chunks("api", f"GET {path}", french.get(title, title), "api.html", ("fr",))
         out += _chunks("api", f"GET {path}", title, "api.en.html", ("en", "nl"))
-    def told(chunks):       # without a number, not a word of the telephone: what speaks of it calls it so
-        return [c for c in chunks if phone or "igne téléphonique" not in c["title"] + c["text"]]
+    # what this server does not have is not spoken of: each passage about it says its name
+    silent = [word for word, on in (("igne téléphonique", phone), ("Telegram", support_active(cfg) and support_settings(cfg)["telegram"])) if not on]
+    def told(chunks):
+        return [c for c in chunks if not any(word in c["title"] + c["text"] for word in silent)]
     changelog = told(_markdown("changelog", ROOT / "CHANGELOG.md"))
     latest = next((c["title"] for c in changelog if c["title"][:1].isdigit()), None)
     # the last version is asked for by the words of a visitor, not by its number

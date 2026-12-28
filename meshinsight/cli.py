@@ -728,6 +728,15 @@ def _support_team(args, cfg, support, assistant):
         _last_letter(support.team)
 
 
+def _support_telegram(support):
+    """Let the owner read and answer from Telegram what waits for them (telegram.py), with the team or without."""
+    from .telegram import Bot, bot_key
+    try:
+        support.telegram = Bot(support, bot_key())
+    except Exception as exc:        # any: /admin has it all. Never its words when they are not ours: the key could be in them
+        print(f"Support Telegram disabled: {exc if type(exc) is ValueError else type(exc).__name__}", file=sys.stderr)
+
+
 def _last_letter(team):
     """At SIGTERM, let the letter under way leave: cut in the middle of the dialogue, nobody could tell whether it arrived (team/mail.py)."""
     import signal
@@ -834,6 +843,8 @@ def cmd_api(args, cfg):
         support.assistant = assistant
     if args.support_team:
         _support_team(args, cfg, support, assistant)
+    if args.support_telegram and support is not None and support.conf["telegram"]:
+        _support_telegram(support)
     images = None
     if args.images_db:
         from .images import from_environment as images_from_environment
@@ -851,6 +862,8 @@ def cmd_api(args, cfg):
             print(f"Repeater descriptions disabled: {exc}", file=sys.stderr)
     if (compute or community) and args.host not in ("127.0.0.1", "::1"):
         sys.exit("L’API de calcul doit écouter sur la boucle locale derrière le proxy HTTPS")
+    if support is not None and support.telegram is not None:
+        support.telegram.start()
     try:
         serve(snapshot, args.host, args.port, push, args.mcp_origin, os.environ.get("MESHINSIGHT_MCP_TOKEN"),
               public_origin=args.public_origin, brand=args.brand, wardrive=wardrive,
@@ -1107,6 +1120,8 @@ def main(argv=None):
                    "file named by MESHINSIGHT_MAIL_PASSWORD_FILE)")
     p.add_argument("--support-phone", action="store_true", help="with --support-team: also the calls to team.phone.number (secret in /etc/brumesh/phone.key or the "
                    "file named by MESHINSIGHT_PHONE_KEY_FILE)")
+    p.add_argument("--support-telegram", action="store_true", help="with --support-db, when support.telegram is true: a bot tells the owner on Telegram of the requests that "
+                   "wait for them, and sends their answers (its key in /etc/brumesh/telegram.key or the file named by MESHINSIGHT_TELEGRAM_KEY_FILE). On one server only")
     p.set_defaults(fn=cmd_api)
     p = sub.add_parser("wardrive-import", help="import MeshMapper wardriving items (offline export, Custom API body, JSON lines)")
     p.add_argument("file")

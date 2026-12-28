@@ -341,6 +341,11 @@ button:disabled { cursor: progress; opacity: 0.6; }
 .team .outlets li { align-content: start; border-top: 0; padding-block: 0.375rem; }
 .team .outlets .led { align-self: start; margin-top: 0.375rem; }
 .team .outlets .actions { grid-column: 2; margin-top: 0.375rem; }
+/* the owner's Telegram: a row as the switch above it, for one account */
+.telegram { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 1rem; padding: 0.5rem 0.625rem; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.telegram p { display: grid; flex: 1 1 14rem; }
+.telegram b { font-weight: 550; }
+.telegram small { color: var(--ink-2); font-size: 0.8125rem; line-height: 1.4; }
 .desk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; }
 .desk-tools .switch { inline-size: auto; margin-inline-start: auto; }
 .desk-tools label, #support form label { color: var(--ink-2); font-size: 0.875rem; }
@@ -390,7 +395,7 @@ button:disabled { cursor: progress; opacity: 0.6; }
 .talk small { color: var(--ink-2); font-size: 0.8125rem; }
 .talk p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-button.solid {
+:is(button, a).solid {
   padding: 0.25rem 0.75rem;
   border: 1px solid var(--ink);
   border-radius: var(--radius-control);
@@ -399,12 +404,13 @@ button.solid {
   font-size: 0.8125rem;
   cursor: pointer;
 }
+a.solid { display: inline-flex; align-items: center; text-decoration: none; }
 #support summary { cursor: pointer; font-size: 0.875rem; }
 #thread-steps { margin-bottom: 0.75rem; }
 #thread-steps .log { max-block-size: none; }      /* opened to be read whole */
 #known { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 @media (max-width: 52rem) {      /* a finger's targets */
-  #support :is(button, select, input) { min-block-size: 2.75rem; }
+  #support :is(button, select, input, a.solid) { min-block-size: 2.75rem; }
   #support summary { padding-block: 0.75rem; }
   /* one thing at a time: the list, or the request opened from it */
   #support[data-open] > :not(#support-thread, #support-alarm) { display: none; }

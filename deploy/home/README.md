@@ -26,7 +26,7 @@ L’origine l’appelle sous le nom donné par `BRUMESH_HOME_MODAL_APP` dans l�
 
 Journaux de l’origine : en production, ils vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. Caddy n’écrit aucun journal d’accès et ses avertissements ne portent plus la requête du visiteur (adresse IP, URL, en-têtes) depuis la 2.72 ; les lignes d’avant restent jusqu’à l’expiration du journal, ou jusqu’à un `journalctl --vacuum-time` lancé à la main. En répétition, le conteneur tourne sans pilote de journaux.
 
-Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}`, `vapid/vapid.pem` et, s’ils existent, `anthropic.key`, `mail.key` et `phone.key` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
+Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}`, `vapid/vapid.pem` et, s’ils existent, `anthropic.key`, `mail.key`, `phone.key` et `telegram.key` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
 
 Le calcul national utilise les processeurs logiques de l’hôte et le GPU NVIDIA via NVIDIA Container Toolkit. `BRUMESH_HOME_WORKERS` fixe le nombre de processus et de fils de calcul radio. `BRUMESH_HOME_GPU=0` permet le démarrage sur un hôte sans GPU. Le planificateur part pendant les diagnostics d’observateurs vers un worker GPU de confiance s’il y en a un (`worker`). Il repart sur le serveur si aucun ne le prend. `BRUMESH_HOME_PLANNER_REMOTE=worker,modal` ajoute Modal entre les deux ; l’application Modal doit alors tourner la même version que le site, sinon elle refuse chaque tâche tout en étant facturée. `BRUMESH_HOME_PLANNER_REMOTE=` force le calcul local. `meta.compute.planner` indique le moteur distant et `meta.timings.report_observers` indique la durée des diagnostics exécutés en parallèle.
 
@@ -272,6 +272,63 @@ Retirez `phone` de `config.json` avant de remettre une image d’avant la 2.91 :
 |---|---|
 | `Support telephone disabled: …` | La ligne est fermée, et la raison suit. Avec `team.phone.number is empty`, rien n’est en panne : vous n’avez pas donné de numéro. L’équipe répond toujours par écrit. |
 | `Support telephone: a request without the signature of Telnyx was refused` | Une fois par heure au plus. Si l’appelant entend la page de secours dès la première sonnerie, jamais le menu, `telnyx_key` n’est pas la clé publique du compte : `deploy/phone/setup.py --check` l’affiche et voit l’erreur. Si les appels passent, quelqu’un a trouvé l’adresse de la ligne : [changez sa clé](../phone/README.md#ensuite-la-technique). |
+
+### Le bot Telegram
+
+Un bot peut vous prévenir sur Telegram quand une demande est pour vous, et envoyer votre réponse. Ce qu’il écrit, ce qu’il tait et comment lui répondre : [docs/support.md](../../docs/support.md#telegram). Le lanceur passe toujours `--support-telegram`, sauf en répétition, mais rien ne part tant que le réglage est à `false`.
+
+Mise en service, **une fois la version 2.92 déployée et saine** : une image plus ancienne refuse le réglage de l’étape 3, et le site ne serait plus publié si le déploiement revenait en arrière.
+
+1. Lisez « Ce que Telegram en dit », plus bas : le compte qui crée le bot en répond. Puis, dans Telegram, ouvrez [@BotFather](https://t.me/BotFather) (le vrai porte une coche bleue). Envoyez `/newbot`, donnez un nom, puis un identifiant qui finit par `bot`. N’y mettez pas votre nom : tout le monde peut trouver un bot. Il répond avec la clé. Envoyez ensuite `/setjoingroups`, choisissez le bot, puis `Disable` : personne ne pourra l’ajouter à un groupe.
+2. La clé, dans un fichier à elle seule, à côté de `mail.key`. Ces lignes ne la laissent ni à l’écran, ni dans l’historique du shell :
+
+   ```bash
+   cd ~/.local/share/brumesh-home
+   rm -f telegram.key
+   (umask 077; read -rsp 'Clé du bot : ' BOT; printf '%s' "$BOT" > telegram.key)
+   sudo chown 10001 telegram.key && sudo chmod 400 telegram.key
+   ```
+
+   Sur le VPS, la dernière ligne change : [deploy/vps/README.md](../vps/README.md#mot-de-passe-de-la-boîte-mail).
+3. Le réglage, dans `config.json`. La page Vie privée nomme Telegram dès l’analyse suivante :
+
+   ```json
+   "support": { "telegram": true }
+   ```
+
+4. Recréez le conteneur avec `start.sh` : un `docker restart` n’ajoute pas le montage de `telegram.key`. Attendez que la page Vie privée nomme Telegram avant de continuer.
+5. Ouvrez `/admin` sur votre téléphone, là où est Telegram : dans « Demandes des visiteurs », la ligne « Telegram » est apparue. « Relier Telegram » donne un lien, valable dix minutes, une fois : ouvrez-le et touchez « Démarrer ». Le premier compte qui l’ouvre est relié ; un autre lien le remplacera. Si la ligne n’y est pas, le journal dit pourquoi.
+
+**Protégez ce compte Telegram** par un mot de passe (validation en deux étapes) : qui le tient répond aux visiteurs à votre place, et la clé reste dans votre conversation avec @BotFather. Si le bot vous dit qu’un autre compte est relié et que ce n’est pas vous, quelqu’un est entré dans `/admin` : touchez « Délier », changez `BEMESH_COMPUTE_ADMIN_SECRET` dans `runtime.env`, puis recréez le conteneur avec `start.sh`. Ce que ce changement fait aux demandes ouvertes : [docs/support.md](../../docs/support.md#ce-qui-est-gardé).
+
+**Ce que Telegram en dit** : ses [règles pour les bots](https://telegram.org/tos/bot-developers), au point 5.2 (i), interdisent d’y envoyer des données personnelles de tiers sans leur accord. Le bot vous transmet le texte des visiteurs : le filtre en retire une partie, pas tout. Telegram peut estimer que c’est interdit, et fermer le bot, le compte qui l’a créé, ou les deux. Créez-le donc depuis un compte que vous pouvez perdre. Sans le bot, tout continue dans `/admin`.
+
+Une seule machine doit porter `telegram.key`, comme `mail.key` : Telegram ne laisse qu’un lecteur par bot. `MESHINSIGHT_TELEGRAM_KEY_FILE` donne un autre chemin quand l’API tourne sans `start.sh`.
+
+**Changer de bot** : « Délier » d’abord, et une minute de patience. Avec la clé d’un autre bot, le serveur ne peut plus vider les messages du premier, et le numéro de votre compte reste dans la base. Refaites ensuite les étapes 2, 4 et 5 avec la nouvelle clé. Une clé renouvelée chez @BotFather est celle du même bot : rien à délier, les étapes 2 et 4 suffisent.
+
+**Arrêter**, dans cet ordre :
+
+1. « Délier » dans `/admin` : le bot ne vous écrit plus, et vide les messages qu’il vous a envoyés. Laissez-lui une minute. C’est assez pour une pause.
+2. Pour de bon : `"telegram": false`, puis recréez le conteneur. La page Vie privée n’en parle plus après l’analyse suivante. Un bot éteint ne vide plus rien : s’il reste du texte dans sa conversation, supprimez-la vous-même dans Telegram.
+3. Révoquez la clé chez @BotFather (`/revoke`, ou `/deletebot`) et supprimez `telegram.key`. Si la clé a fui, commencez par là, puis refaites les étapes 2 et 4 avec la nouvelle.
+
+Retirez `telegram` de la section `support` avant de remettre une image d’avant la 2.92 : elle refuserait ce réglage, fermerait le support et ne publierait plus le site.
+
+| Ligne du journal | Ce qu’elle veut dire |
+|---|---|
+| `Support Telegram disabled: no bot key can be read in …` | Le réglage est à `true`, mais la clé manque, n’appartient pas à l’UID 10001, ou n’est pas une clé de @BotFather. La raison suit entre parenthèses. Tout le reste du support marche. |
+| `Support Telegram: read (key)` | Telegram refuse la clé : révoquée, ou d’un bot supprimé. |
+| `Support Telegram: read (elsewhere)` | Une autre machine lit ce bot. Une ligne seule peut venir d’une coupure du réseau : attendez une minute et regardez `/admin`. Si la panne y reste, retirez `telegram.key` à l’autre machine. Si vous n’en avez pas d’autre, la clé a fui : révoquez-la. |
+| `Support Telegram: read (network)`, `write (network)` | Telegram ne répond pas. Nouvel essai après 5 secondes, puis de moins en moins souvent, au pire toutes les 5 minutes. |
+| `Support Telegram: write (blocked)` | Vous avez bloqué le bot dans Telegram. |
+| `Support Telegram: write (error 400)` | Telegram refuse d’écrire dans cette conversation, par exemple parce qu’elle n’existe plus. Ouvrez-la dans Telegram, sinon déliez et reliez votre compte. |
+| `Support Telegram: read (…Error)`, `write (…Error)` | Une erreur de notre côté, le plus souvent la base. Le serveur réessaie de même, et rien n’est perdu. |
+| `Support Telegram: an update left aside (…)`, `the text of a message was refused`, `notice lost (…)` | Une erreur sur un seul message : votre message n’a rien fait, le bot n’a envoyé que le titre et le lien, ou un avis d’une ligne manque. Regardez dans `/admin`. |
+
+Quand Telegram demande seulement d’aller moins vite, le bot attend le temps demandé et n’écrit rien ici.
+
+`read` est ce que le bot reçoit de vous, `write` ce qu’il vous écrit. `/admin` montre la même panne. Le journal ne cite jamais ni la clé, ni une demande.
 
 ## Stockage
 

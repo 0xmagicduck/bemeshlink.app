@@ -32,7 +32,7 @@ from .feedback import text
 
 API = "/api/v1/support"
 PAGE = "/support"
-DEFAULTS = {"enabled": True, "retention_days": 90}
+DEFAULTS = {"enabled": True, "retention_days": 90, "telegram": False}       # telegram: whether the owner's bot is told of the requests (telegram.py)
 CATEGORIES = {"help": "Utiliser le site ou une radio", "data": "Données erronées", "privacy": "Vie privée ou juridique",
               "account": "Machine bénévole, clé ou accès", "security": "Sécurité", "other": "Autre ou sans sujet"}      # assistant/tools.py has the same keys
 LANGS = ("fr", "nl", "en")
@@ -132,6 +132,23 @@ CREATE TABLE IF NOT EXISTS calls (
 CREATE INDEX IF NOT EXISTS calls_thread ON calls(thread);
 CREATE TABLE IF NOT EXISTS phone_consents (id TEXT PRIMARY KEY, at REAL NOT NULL, lang TEXT NOT NULL, key TEXT NOT NULL, notice TEXT NOT NULL);
 """
+# the owner's bot (telegram.py). telegram: one row for each bot, by its number: how far its updates were read (seen, and when), the account linked to it
+# (chat) and whether it wants no sound (away), the hash of the code that links another one. telegram_out: what the bot wrote or has to, by kind: ask (a
+# request, told up to the message upto and the step), reply (the owner's answer upto, repeated), theirs (the owner's own message, to delete when it is due), say
+# and notice (words, only ours; a notice about a thread stays with it). number: of the message at Telegram, none until it is there; filled: 1 once it has its text, 2 once it is written without a
+# word of the request, 0 to be written. As in mail_out, a thread that is in threads no more means "erase that message, then this row", also after an
+# image that does not know this table: hence no reference.
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS telegram (
+    bot TEXT PRIMARY KEY, seen INTEGER NOT NULL DEFAULT 0, seen_at REAL NOT NULL DEFAULT 0, chat INTEGER, away INTEGER NOT NULL DEFAULT 0, code TEXT, expires REAL
+);
+CREATE TABLE IF NOT EXISTS telegram_out (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, bot TEXT NOT NULL, chat INTEGER NOT NULL, kind TEXT NOT NULL, thread INTEGER, number INTEGER, at REAL NOT NULL,
+    since INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, step INTEGER NOT NULL DEFAULT 0, filled INTEGER NOT NULL DEFAULT 0,
+    words TEXT NOT NULL DEFAULT '', due REAL NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS telegram_out_thread ON telegram_out(thread);
+"""
 CALLS_KEPT, CONSENTS_KEPT = 35 * 86400, 5 * 365.25 * 86400
 COLUMNS = ("id", "secret", "client", "lang", "category", "state", "contact", "context", "transcript", "created", "updated",
            "waiting", "answered", "closed", "closed_by", "push")
@@ -154,6 +171,8 @@ def settings(cfg):
     days = conf["retention_days"]
     if isinstance(days, bool) or not isinstance(days, (int, float)) or not 1 <= days < float("inf"):
         raise ValueError("support.retention_days must be 1 or more")
+    if type(conf["telegram"]) is not bool:
+        raise ValueError("support.telegram must be true or false")
     return conf
 
 
@@ -466,13 +485,17 @@ class Store:
         draft of the assistant, which the visitor is told. What the team was writing meanwhile is not sent."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            found = self._by_id(db, thread)
-            message = database.inserted_id(db, "INSERT INTO messages(thread, at, author, body, ai) VALUES (?,?,'human',?,?)", (thread, now, body, int(ai)))
-            db.execute("UPDATE threads SET state='answered', waiting=NULL, answered=COALESCE(answered, ?), closed=NULL, closed_by=NULL,"
-                       " updated=? WHERE id=?", (now, now, thread))
-            self._take(db, thread)
-            self._send(db, thread, message, "owner", now)
-            return found["push"], found["lang"]
+            return self._reply(db, thread, body, now, ai)[1:]
+
+    def _reply(self, db, thread, body, now, ai=False):
+        """The same in the caller's transaction (telegram.py): (number of the message, push subscription, language)."""
+        found = self._by_id(db, thread)
+        message = database.inserted_id(db, "INSERT INTO messages(thread, at, author, body, ai) VALUES (?,?,'human',?,?)", (thread, now, body, int(ai)))
+        db.execute("UPDATE threads SET state='answered', waiting=NULL, answered=COALESCE(answered, ?), closed=NULL, closed_by=NULL,"
+                   " updated=? WHERE id=?", (now, now, thread))
+        self._take(db, thread)
+        self._send(db, thread, message, "owner", now)
+        return message, found["push"], found["lang"]
 
     def note(self, thread, body, now):
         with closing(self.connect()) as db, db:
@@ -597,6 +620,7 @@ class Support:
         self.pages = {lang: render_support(lang, cfg, brand).encode() for lang in LANGS}
         self.assistant = None       # set by cli.cmd_api: known answers and drafts
         self.team = None            # and team/office.py: Team, which answers alone
+        self.telegram = None        # and telegram.py: Bot, by which the owner reads and answers from Telegram
         store.tell = self._tell
         self.about = float("-inf"), None        # when it was read, and what _about() gives of it
         self.creations, self.writes, self.reads, self.pushes = RateLimiter(3), RateLimiter(10), RateLimiter(60), RateLimiter(6)
@@ -621,10 +645,12 @@ class Support:
         if self.push is not None and credentials:
             Thread(target=work, daemon=True).start()
 
-    def tell_owner(self, what, category=None):
+    def tell_owner(self, what, category=None, thread=None):
+        subject = f" : {CATEGORIES[category]}" if category else ""
+        if self.telegram is not None:
+            self.telegram.heard(what, what + (f", demande n° {thread}" if thread else "") + subject, thread)
         if self.push is not None and not self.pushes.allow("owner" if category else what):      # requests in number do not hide a notice
-            self._notify(self.store.owners(), {"title": "Support", "body": f"{what} : {CATEGORIES[category]}" if category else what, "tag": "support-admin",
-                                               "view": "admin", "lang": "fr"})
+            self._notify(self.store.owners(), {"title": "Support", "body": what + subject, "tag": "support-admin", "view": "admin", "lang": "fr"})
 
     def _tell_visitor(self, credentials, lang, words):
         self._notify([credentials] if credentials else [], {"title": "BeMeshLink", "body": words[lang], "tag": "support", "view": "support", "lang": lang})
@@ -637,9 +663,11 @@ class Support:
             self._tell_visitor(thread["push"], thread["lang"], ANSWERED_BY_TEAM)
 
     def _moved(self, thread):
-        """Something was written, closed or deleted in this thread outside the team: it looks, and so do the pages that follow it."""
+        """Something was written, closed or deleted in this thread outside the team: it looks, and so do the pages that follow it, and the owner's bot."""
         if self.team is not None:
             self.team.arrived(thread)
+        if self.telegram is not None:
+            self.telegram.bell.set()
 
     def _arrived(self, secret, thread, what):
         """The team takes what a visitor wrote; the owner is told when it is theirs, or while the team is not open."""
@@ -826,7 +854,7 @@ class Support:
                 found["context"]["relay_name"] = self._name(relay)
             return found
         return {**self.store.inbox(now), "push_key": self.push and self.push.public_key, "draft": self.assistant is not None,
-                "team": self.team and self.team.admin(), "retention_days": self.conf["retention_days"], "categories": CATEGORIES, "now": now}
+                "team": self.team and self.team.admin(), "telegram": self.telegram and self.telegram.status(), "retention_days": self.conf["retention_days"], "categories": CATEGORIES, "now": now}
 
     def _name(self, ref):
         try:
@@ -874,6 +902,10 @@ class Support:
             thread = self._id(body, "id") if action in ("give", "take") else None
             self.team.act(action, thread, now)
             return thread
+        if action in ("telegram_link", "telegram_unlink"):
+            if self.telegram is None:
+                raise Refused(503, "unavailable", "Telegram n’est pas en service sur ce serveur")
+            return self.telegram.link(now) if action == "telegram_link" else self.telegram.unlink()
         if action in ("learn", "forget"):
             if action == "forget":
                 self.store.forget(self._id(body, "answer"))

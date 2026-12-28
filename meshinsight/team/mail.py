@@ -370,15 +370,15 @@ def _codes(code, said):
 
 class Postman:
     """The mailbox of a Book. ``conf``: team.settings(cfg); ``key``: the owner's secret, from which come the links and what stands for an
-    address in the limits; ``imap`` and ``smtp`` open a connection (tests); ``notify(what, category=None)`` tells the owner:
-    support.Support.tell_owner.
+    address in the limits; ``imap`` and ``smtp`` open a connection (tests); ``notify(what, category=None, thread=None)`` tells the
+    owner: support.Support.tell_owner.
 
     collect(), deliver() and tidy() each hold their own connection and may run in different threads. They deal with whatever the mail
     servers do; an error of the database goes up, and nothing is lost by it."""
 
     def __init__(self, book, conf, password, key, imap=None, smtp=None, notify=None):
         box = conf["mail"]
-        self.book, self.store, self.password, self.notify = book, book.store, password, notify or (lambda what, category=None: None)
+        self.book, self.store, self.password, self.notify = book, book.store, password, notify or (lambda *what: None)
         self.address, self.folder = box["address"].lower(), box["folder"]
         if not re.fullmatch(r"[ !#-\[\]-~]+", self.folder):
             raise ValueError("team.mail.folder must be plain ASCII, without quotes")
@@ -721,7 +721,7 @@ class Postman:
         with self._reading() as db:
             row = db.execute("SELECT category FROM threads WHERE id=?", (thread,)).fetchone()
         if row:
-            self.notify(what, row[0])
+            self.notify(what, row[0], thread)
 
     # --- out ---
 
