@@ -48,8 +48,9 @@ PRIVATE = re.compile(r"priv(?:at|[ée])|\bprv\b|secr|geheim|\bseed", re.I)
 RUN = re.compile(r"(?<![\w+/-])[\w+/-]{22,}(?:={1,2}|(?![\w+/-]))", re.A)
 LINKED = re.compile(r"(?<=support=)[\w-]{43}")      # of a private link
 KEYLIKE = re.compile(r"(?:sk|pk|rk|gh[a-z]|xox[a-z]|github_pat)[-_][\w-]{16}|AKIA\w{16}", re.A)
-# the name of a firmware or a path: words and numbers, such as com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX or Heltec_v3_repeater-v1
-NAMED = re.compile(r"(?:[a-z]+\d{0,5}|\d{1,6}[a-z]{0,3}|[a-z\d]{1,7})(?:[-_/]+(?:[a-z]+\d{0,5}|\d{1,6}[a-z]{0,3}|[a-z\d]{1,7}))+", re.I)
+# a part of the name of a firmware or of a path: words and numbers, such as com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX or Heltec_v3_repeater-v1. One part
+# at a time: "ab" reads in two ways, and repeated in one pattern, each part would double the time of the search
+NAMED = re.compile(r"[a-z]+\d{0,5}|\d{1,6}[a-z]{0,3}|[a-z\d]{1,7}", re.I)
 # after a mark, a figure or a sign is enough; after a word or a space only a figure: "is a password required?" says none
 PASSWORD = re.compile(r"\b(pass(?:word|phrase|wd)?|pwd|mot de passe|mdp|wachtwoord|api[ _-]?key|cl[ée] api)(\s*[:=]\s*(?=\S*[\d!@#$%^&*?_])|\s+(?:(?:est|is|c['’]est)\s+)?(?=\S*\d))\S{4,}", re.I)
 
@@ -110,7 +111,8 @@ PERSON = re.compile(rf"\b(?:je suis|nous sommes) {_WHO}(?:bien )?(?:(?:une?|des?
 def _secret(run):
     """Whether a long run of characters is a token or a key, and not a long name."""
     mixed = lambda part: re.search(r"[a-z]", part) and re.search(r"[A-Z]", part) and re.search(r"\d", part)
-    return bool(KEYLIKE.match(run) or run.endswith("==") or mixed(run) and not NAMED.fullmatch(run)
+    parts = re.split("[-_/]+", run)
+    return bool(KEYLIKE.match(run) or run.endswith("==") or mixed(run) and not (len(parts) > 1 and all(map(NAMED.fullmatch, parts)))
                 and (len(run) == 43 or len(run) >= 24 and any(len(p) >= 16 and mixed(p) for p in re.split("[-/]", run))))
 
 
