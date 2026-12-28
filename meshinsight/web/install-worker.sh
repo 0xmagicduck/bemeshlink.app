@@ -26,7 +26,7 @@
 # 3072 MB; the training of a trusted worker asks for 4096 MB), BEMESH_WORKER_TOKEN, BEMESH_WORKER_UPDATES=0 (no hourly update check),
 # BEMESH_REF (git ref, default main), GITHUB_TOKEN (only if the repository is private).
 # BEMESH_WORKER_PHOTOS=1 is for the owner of the site, on a machine of their own: it prepares the photos of the repeaters'
-# scans, which no volunteer ever receives. x86-64 only, 1 GB more to download, a worker of 6 GB at least.
+# scans, which no volunteer ever receives. x86-64 only, 0.5 GB more to download, a worker of 6 GB at least.
 set -eu
 
 REPO="${BEMESH_REPO:-0xmagicduck/bemeshlink.app}"
