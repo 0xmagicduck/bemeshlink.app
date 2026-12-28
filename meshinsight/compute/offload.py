@@ -23,7 +23,9 @@ def log(message):
 
 
 def run(category, payload, *, resource, needs, priority, runtime, store=None, spaces=None,
-        clock=time.monotonic, sleep=time.sleep, poll=POLL):
+        clock=time.monotonic, sleep=time.sleep, poll=POLL, job=None, wanted=lambda: True):
+    """``job``: 64 random hex digits, from a caller that notes them down first to clean up after a crash.
+    ``wanted()``: asked while waiting; the job ends as soon as nobody wants its result any more."""
     if store is None or spaces is None:
         if environ.get("BEMESH_COMPUTE_ENABLED") != "1":
             return None
@@ -34,7 +36,7 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
             log(f"file de calcul indisponible : {type(exc).__name__}")
             return None
     kernel = private_kernel(category)
-    job = key = result_key = None
+    key = result_key = None
     try:
         if len(payload) > MAX_PRIVATE:
             log(f"{category} : charge de {len(payload) >> 20} Mo, au-delà de la limite")
@@ -44,7 +46,7 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
             return None
         start = waiting = clock()         # the upload counts: the caller's own timeout includes it
         digest = sha256(payload).hexdigest()
-        job = sha256(f"{category}:{digest}:{secrets.token_hex(8)}".encode()).hexdigest()
+        job = job or secrets.token_hex(32)
         key = f"{PRIVATE_PREFIX}{job}.bin"
         spaces.put(key, payload)
         store.enqueue_private(job, category, kernel, resource, needs, priority, runtime, key, digest)
@@ -67,6 +69,9 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
                 store.close_private(job, "Non prise" if unclaimed else "Délai dépassé")
                 log(f"{category} : {'aucun worker de confiance ne l’a prise' if unclaimed else 'délai dépassé'}")
                 return None
+            if not wanted():
+                store.close_private(job, "Retirée")
+                return None
             sleep(poll)
         sink = io.BytesIO()
         spaces.get_to(result_key, sink, MAX_PRIVATE)
@@ -75,13 +80,15 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
             log(f"{category} : résultat différent de l’empreinte annoncée, ignoré")
             return None
         return raw
-    except Exception as exc:              # the analysis never depends on the workers
+    except BaseException as exc:          # the analysis never depends on the workers
         log(f"{category} : {type(exc).__name__}: {exc}")
-        if job:
+        if key:
             try:
                 store.close_private(job, "Erreur du site")
             except Exception:
                 pass
+        if not isinstance(exc, Exception):      # a deploy stops this process: nobody waits for the job any more
+            raise
         return None
     finally:
         if key:                           # nothing private stays in the Space once read

@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 import sys
+import tempfile
 from threading import Event, Thread
 from types import SimpleNamespace
 import unittest
@@ -11,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from tests import nokey  # noqa: F401
 from meshinsight.compute import mesh, tasks, worker as worker_module
 from meshinsight.compute.community import Community, migrate
-from meshinsight.compute.store import BLOB_LEASE, LEASE, QueueError, private_result_key
+from meshinsight.compute.store import BLOB_LEASE, LEASE, PHOTOS, QueueError, private_result_key
 from meshinsight.compute.worker import Worker
 from tests.test_compute import QueueFixture, call, http_servers
 
@@ -162,6 +163,20 @@ class MeshJobs(QueueFixture, unittest.TestCase):
                 worker.insist("result", {}, 300)                     # a no is a no
         self.assertGreater(BLOB_LEASE, 6 * LEASE)
 
+    def test_a_private_answer_is_announced_again_after_a_restart(self):
+        worker, answers = client(1, "t"), [HTTPError("u", 503, "", {}, None), {"ok": True}]
+        job = {"id": "c" * 64, "lease": "l", "category": PHOTOS, "resource": "cpu", "private": True, "lease_seconds": 45}
+
+        def request(operation, value):
+            answer = {"job": job} if operation == "claim" else answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        worker.request, worker.execute = request, lambda *_: ({}, 1, 0)
+        with patch.object(worker_module.time, "sleep"):
+            self.assertTrue(worker.run_once(Event()))
+        self.assertEqual(answers, [])
+
     def test_a_heartbeat_the_site_missed_is_not_a_lost_lease(self):
         job = {"id": "c" * 64, "lease": "l", "category": mesh.CATEGORY, "resource": "cpu", "public": True, "lease_seconds": 0.6}
         for beat, sent, ended in ((HTTPError("u", 502, "", {}, None), ["result"], False), (HTTPError("u", 409, "", {}, None), [], True)):
@@ -186,6 +201,31 @@ class MeshJobs(QueueFixture, unittest.TestCase):
             self.assertTrue(worker.run_once(Event()))
             self.assertEqual((calls, seen), (sent, [ended]))
 
+    def test_nothing_is_sent_once_the_lease_is_lost(self):
+        job = {"id": "c" * 64, "lease": "l", "category": PHOTOS, "private": True, "input_url": "in", "result_url": "out",
+               "input_hash": sha256(b"photos").hexdigest()}
+        for lost_meanwhile in (False, True):
+            worker, lost, sent = client(1, "t"), Event(), []
+            worker.fetch, worker.upload = lambda url, limit: b"photos", lambda url, raw: sent.append(raw)
+
+            def prepare(raw, cancelled):
+                if lost_meanwhile:
+                    lost.set()
+                return raw[::-1]
+            with patch.dict(sys.modules, {"meshinsight.scans": SimpleNamespace(prepare_job=prepare)}):
+                if lost_meanwhile:
+                    self.assertRaises(RuntimeError, worker.run_blob, job, lost.is_set)
+                else:
+                    worker.run_blob(job, lost.is_set)
+            self.assertEqual(sent, [] if lost_meanwhile else [b"sotohp"])
+
+    def test_only_an_equipped_machine_announces_the_photos(self):
+        with tempfile.NamedTemporaryFile() as network:
+            for tools, path, memory, ready in ((True, network.name, 8192, True), (False, network.name, 8192, False),
+                                               (True, "", 8192, False), (True, network.name + ".no", 8192, False), (True, network.name, 6000, False)):
+                with patch.object(worker_module, "find_spec", lambda name: tools or None), patch.dict("os.environ", MESHINSIGHT_SCAN_NETWORK=path):
+                    self.assertEqual(PHOTOS in client(1, "t", memory=memory).caps["kernels"], ready, (tools, path, memory))
+
     def test_a_machine_without_the_packages_does_not_announce_it(self):
         for missing in ("numba", "scipy"):
             with patch.dict(sys.modules, {missing: None}):
@@ -198,7 +238,7 @@ class MeshJobs(QueueFixture, unittest.TestCase):
         worker, lost, inside, leave = client(1, "t", memory=1536), Event(), Event(), Event()
 
         def model():
-            with worker.mesh_room(lost.is_set):
+            with worker.mesh_room(lost.is_set, worker.mesh_slots):
                 inside.set()
                 leave.wait(10)
 
@@ -211,7 +251,7 @@ class MeshJobs(QueueFixture, unittest.TestCase):
         leave.set()
         thread.join(10)
         lost.set()                                                   # a lost lease gives everything back
-        with worker.room, self.assertRaises(RuntimeError), worker.mesh_room(lost.is_set):
+        with worker.room, self.assertRaises(RuntimeError), worker.mesh_room(lost.is_set, worker.mesh_slots):
             pass
         self.assertTrue(all(worker.room.acquire(blocking=False) for _ in range(4)))
 

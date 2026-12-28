@@ -29,3 +29,4 @@
 !deploy/home/*.py
 !deploy/compute/
 !deploy/compute/Dockerfile
+!deploy/compute/photos.sh

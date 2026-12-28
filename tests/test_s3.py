@@ -221,6 +221,32 @@ class TestFakeSpaces(unittest.TestCase):
         self.s3.delete("a/b.json")
         self.assertIsNone(self.s3.head("a/b.json"))
 
+    def test_a_large_upload_may_last_longer_than_the_timeout(self):
+        """The photos of a scan weigh a hundred megabytes: the limit is for a bucket that stops reading, not for a slow one."""
+        got = []
+
+        class Slow(BaseHTTPRequestHandler):
+            def do_PUT(self):
+                left = int(self.headers["Content-Length"])
+                while left:
+                    left -= len(self.rfile.read(min(left, 1 << 20)))
+                    time.sleep(0.02)
+                got.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        with ThreadingHTTPServer(("127.0.0.1", 0), Slow) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                s3 = S3M.S3(f"http://127.0.0.1:{server.server_port}", BUCKET, KEY_ID, SECRET, REGION, "path", timeout=0.4)
+                s3.put("large", bytes(50 << 20))
+            finally:
+                server.shutdown()
+        self.assertEqual(got, [f"/{BUCKET}/large"])
+
     def test_the_bucket_enforces_the_signed_size_checksum_and_expiry(self):
         pic = jpeg()
         headers = {"Content-Type": "image/jpeg", "Content-Length": str(len(pic)), "x-amz-acl": "private",

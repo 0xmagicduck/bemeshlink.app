@@ -20,8 +20,11 @@ def worker_count(value: int | None = None) -> int:
         value = int(os.environ.get("MESHINSIGHT_WORKERS", "0"))
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError("workers must be a nonnegative integer (0=auto, 1=serial)")
-    if value:
-        return value
+    return value or min(4, cores())
+
+
+def cores() -> int:
+    """The processors this process may use: its affinity, within the container's quota."""
     try:
         count = len(os.sched_getaffinity(0))
     except AttributeError:
@@ -39,7 +42,7 @@ def worker_count(value: int | None = None) -> int:
                 count = min(count, max(1, math.ceil(quota / period)))
         except (OSError, ValueError):
             pass
-    return max(1, min(4, count))
+    return max(1, count)
 
 
 _FUNCTION = _STATE = None

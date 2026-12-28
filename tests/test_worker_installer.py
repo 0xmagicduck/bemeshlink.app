@@ -64,7 +64,7 @@ class WorkerInstallerTest(unittest.TestCase):
 
     def test_an_update_never_downloads_the_dependencies_again(self):
         stages = (ROOT / "deploy" / "compute" / "Dockerfile").read_text().split("\nFROM ")
-        for name, base in (("cpu", "cpu-deps"), ("gpu", "gpu-deps")):
+        for name, base in (("cpu", "cpu-tools"), ("gpu", "gpu-tools")):
             stage = next(s for s in stages if s.startswith(f"{base} AS {name}\n"))
             self.assertIn("COPY meshinsight/", stage)
             self.assertNotIn("pip install", stage)
@@ -77,7 +77,7 @@ class WorkerInstallerTest(unittest.TestCase):
         self.assertIn('[ "$uid" -eq 0 ] && { uid=10001; gid=10001; }', script)
         self.assertRegex(script, re.compile(r'rm -f "\$f"; printf .%s\\n. "\$t" > "\$f"', re.S))
 
-    def install(self, *, ncpu, mem_mb, arch="aarch64", gpu=False, extra=None):
+    def install(self, *, ncpu, mem_mb, arch="aarch64", gpu=False, extra=None, before=lambda root: None):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             bin_dir = root / "bin"
@@ -93,6 +93,7 @@ class WorkerInstallerTest(unittest.TestCase):
             (source / "deploy" / "compute" / "Dockerfile").write_text("FROM scratch\n")
             with tarfile.open(root / "src.tgz", "w:gz") as tar:
                 tar.add(source, arcname="repo-sha")
+            before(root)
             log = root / "docker.log"
             env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(root), "FAKE_LOG": str(log),
                    "FAKE_NCPU": str(ncpu), "FAKE_MEM": str(mem_mb << 20), "FAKE_ARCH": arch,
@@ -155,6 +156,49 @@ class WorkerInstallerTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("--cpus 3", self.worker(calls))
         self.assertFalse(any("--gpus all --entrypoint" in call for call in calls))
+
+    def test_only_the_owner_s_option_equips_a_machine_for_the_photos(self):
+        home = {"BEMESH_WORKER_RESOURCE": "gpu", "BEMESH_WORKER_PHOTOS": "1"}
+        for extra in (None, {"BEMESH_WORKER_PHOTOS": "0"}):
+            _, calls, files = self.install(ncpu=12, mem_mb=32768, arch="x86_64", gpu=True, extra=extra)
+            self.assertEqual([call.split("PHOTOS=")[1][0] for call in calls if call.startswith("build ")], ["0", "0"])
+            self.assertIn("--tmpfs /tmp:size=64m,", self.worker(calls))
+            self.assertNotIn("memory-swap", self.worker(calls))
+            self.assertNotIn("PHOTOS", files["install.env"])
+        done, calls, files = self.install(ncpu=12, mem_mb=65536, arch="x86_64", gpu=True, extra=home)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([call.split("PHOTOS=")[1][0] for call in calls if call.startswith("build ")], ["0", "1"])     # the first only relays
+        run = self.worker(calls, "bemeshlink-worker-gpu")
+        self.assertIn("--memory-swap 13312m --ulimit core=0", run)      # photos never reach the disk
+        self.assertIn("--tmpfs /tmp:size=1024m,noexec,nosuid,nodev", run)
+        self.assertIn("--cpus 8 --cpu-shares 2 --memory 13312m", run)
+        self.assertIn("BEMESH_WORKER_PHOTOS='1'", files["install.env"])     # an update keeps it
+        done, calls, _ = self.install(ncpu=8, mem_mb=32768, arch="x86_64", extra={"BEMESH_WORKER_PHOTOS": "1"})
+        self.assertIn("--memory 13248m", self.worker(calls))
+        self.assertIn("BEMESH_WORKER_SLOTS=8", self.worker(calls))
+        for machine, why in (({"mem_mb": 8192, "arch": "x86_64"}, "needs a worker of 6144 MB"), ({"mem_mb": 32768}, "needs an x86-64 machine")):
+            done, calls, files = self.install(ncpu=4, extra={"BEMESH_WORKER_PHOTOS": "1"}, **machine)
+            self.assertIn(why, done.stderr)
+            self.assertEqual(files, {})
+            self.assertFalse(any(call.startswith("rm ") for call in calls))     # the worker in place goes on
+
+    def test_a_token_that_root_took_over_is_read_and_not_replaced(self):
+        def after_an_update_by_root(root):
+            home = root / ".bemeshlink-worker"
+            home.mkdir()
+            (home / "token").write_text("the.first.one\n")
+            (home / "token").chmod(0)
+            (root / "bin" / "sudo").write_text('#!/bin/sh\n[ "$1" = cat ] && chmod 600 "$2"\nexec "$@"\n')
+            (root / "bin" / "sudo").chmod(0o755)
+        done, _, files = self.install(ncpu=4, mem_mb=1024, before=after_an_update_by_root)
+        self.assertEqual((done.returncode, files["token"]), (0, "the.first.one\n"), done.stderr)
+
+    def test_the_photo_tools_are_those_of_the_site(self):
+        site, tools = ((ROOT / "deploy" / path).read_text() for path in ("doks/Dockerfile", "compute/photos.sh"))
+        for part in ("'pycolmap==4.2.1' 'onnxruntime>=1.20,<2' 'pillow>=11'", "/resolve/d7cd1a5619e74af544957590039dcc3268f68eab/onnx/model.onnx",
+                     "76ab71c2558d9cc77f53b63724edcd2bf7a42da8eeda48abc41b3332d42e8a52"):
+            self.assertIn(part, site)
+            self.assertIn(part, tools)
 
     def test_unsupported_machines_are_refused_with_a_reason(self):
         done, calls, _ = self.install(ncpu=4, mem_mb=1024, arch="armv7l")

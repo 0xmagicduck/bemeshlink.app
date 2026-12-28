@@ -14,7 +14,15 @@ RUN pip install --no-cache-dir 'xgboost-cpu>=2.0,<4' || true
 RUN mkdir -p /cache && chown 10001:10001 /cache
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 BEMESH_WORKER_CACHE=/cache NUMBA_CACHE_DIR=/cache/numba
 
-FROM cpu-deps AS cpu
+# PHOTOS=1: the owner of the site equips one of their own machines for the photos of the scans (photos.sh). After CuPy's
+# layer, which nobody else has to download again.
+FROM cpu-deps AS cpu-tools
+ARG PHOTOS=0
+COPY deploy/compute/photos.sh /opt/photos.sh
+ENV ORT_DISABLE_TELEMETRY=1 MESHINSIGHT_SCAN_NETWORK=/opt/models/birefnet-v2-lite.onnx
+RUN [ "$PHOTOS" != 1 ] || sh /opt/photos.sh "$MESHINSIGHT_SCAN_NETWORK"
+
+FROM cpu-tools AS cpu
 COPY meshinsight/ meshinsight/
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "meshinsight.compute.worker"]
@@ -23,7 +31,13 @@ ENTRYPOINT ["python", "-m", "meshinsight.compute.worker"]
 FROM cpu-deps AS gpu-deps
 RUN pip install --no-cache-dir 'cupy-cuda12x[ctk]>=13,<15'
 
-FROM gpu-deps AS gpu
+FROM gpu-deps AS gpu-tools
+ARG PHOTOS=0
+COPY deploy/compute/photos.sh /opt/photos.sh
+ENV ORT_DISABLE_TELEMETRY=1 MESHINSIGHT_SCAN_NETWORK=/opt/models/birefnet-v2-lite.onnx
+RUN [ "$PHOTOS" != 1 ] || sh /opt/photos.sh "$MESHINSIGHT_SCAN_NETWORK"
+
+FROM gpu-tools AS gpu
 COPY meshinsight/ meshinsight/
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "meshinsight.compute.worker"]

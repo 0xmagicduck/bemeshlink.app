@@ -399,6 +399,18 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertEqual((job["status"], job["error"]), ("failed", "Non prise"))
         self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
 
+    def test_a_deploy_during_the_wait_leaves_nothing_behind(self):
+        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+
+        def deploy(_):
+            self.assertTrue([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
+            raise SystemExit(143)
+        with patch("sys.stderr"), self.assertRaises(SystemExit):
+            self.offload(sleep=deploy)
+        job, = self.store.dashboard()["jobs"]
+        self.assertEqual((job["status"], job["error"]), ("failed", "Erreur du site"))
+        self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
+
     def test_offload_refuses_a_result_whose_digest_differs(self):
         self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
         helper = Thread(target=self.fake_worker, args=(self.cpu1, lambda raw: b"x"), kwargs={"announce": b"y"})

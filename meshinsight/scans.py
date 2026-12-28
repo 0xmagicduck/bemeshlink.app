@@ -2,8 +2,8 @@
 the common one on the map.
 
 The photos come one by one through this server, which removes their metadata and keeps them in a private bucket. The job
-``scans`` (cli.py) does the rest without anybody: scanprep.py places the photos and cuts the repeater out, compute/mesh.py
-hands its outlines to a community worker, and the shape that comes back is checked and painted here, then compared with
+``scans`` (cli.py) does the rest without anybody: scanprep.py places the photos and cuts the repeater out, here or on a
+faster machine that the owner of the site equipped for it (``prepare_job``), never on a volunteer's. compute/mesh.py hands its outlines to a community worker, and the shape that comes back is checked and painted here, then compared with
 photos kept aside before it is published. Its owner, and only they, see how far it is and what to photograph again.
 
 An object is written in ``trash`` before it exists, and leaves it in the transaction that makes it part of something:
@@ -16,19 +16,21 @@ import secrets
 import subprocess
 import sys
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from functools import lru_cache
 from io import BytesIO
 from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
+from zipfile import ZIP_STORED, ZipFile
 
 from . import database
 from .api import APIError
-from .compute import mesh
-from .compute.store import QueueError
+from .compute import mesh, offload
+from .compute.store import PHOTOS, PHOTOS_MB, QueueError, private_kernel
 from .images import STORAGE
+from .parallel import cores
 from .s3 import S3
 
 LEAST, MOST = 24, 90                # photos of one scan; the page says the same (repeater.js)
@@ -42,6 +44,9 @@ LANDING_S = 600.0                   # an object that nothing claimed after that 
 TRIES, REST_S = 3, 600.0            # attempts at one scan when the fault is ours, and the pause between them
 WAIT_S = 2 * 3600.0                 # no worker came: this server builds the model itself
 LIMITS = {"prepare": 3000, "accept": 900, "build": 900}      # seconds; deploy/home/run.py stops the job after 6000
+AWAY = {"resource": "any", "needs": {"memory_mb": PHOTOS_MB}, "priority": 40, "runtime": 1200, "poll": 5}     # before the map: five minutes, once
+AWAY_S = 3600.0                     # when nothing can still be sent for such a job: its wait, its time, then its upload address
+SETS = ("cut", "outlines", "held")  # the files that scanprep.py makes of the photos
 CUT, HELD = -1, -2                  # parts of a scan that are not photos: the cut-outs that make the model, and those that judge it
 MODEL_BYTES = 4 << 20
 SCHEMA = """
@@ -268,6 +273,10 @@ class Scans:
                 db.execute("UPDATE scans SET state='preparing', tries=tries+1, updated=? WHERE pubkey=?", (now, row[0]))
             return row and (row[0], row[1])
 
+    def preparing(self, key, sent) -> bool:
+        """Whether its owner still waits for this one."""
+        return bool(self._read("SELECT 1 FROM scans WHERE pubkey=? AND sent=? AND state='preparing'", (key, sent)))
+
     def release(self, key, sent):
         """A deploy stopped the job: this attempt does not count."""
         with self._write() as db:
@@ -346,20 +355,47 @@ class Scans:
             db.execute("UPDATE sheets SET updated=? WHERE pubkey=? AND state='reported'", (now, key))
 
 
-def child(verb, folder: Path, *args) -> dict | None:
+def child(verb, folder: Path, *args, cancelled=lambda: False) -> dict | None:
     """Run scanprep.py beside this process: pictures from strangers, gigabytes of memory and native code stay out of it.
-    None when it died or took too long. What stops this process stops it too."""
+    None when it died, took too long or was ``cancelled()``. What stops this process stops it too."""
     keep = {name: value for name, value in environ.items() if not name.startswith(("MESHINSIGHT_", "BEMESH_", "AWS_", "MODAL_"))}
-    try:
-        ended = subprocess.run([sys.executable, "-m", "meshinsight.scanprep", verb, str(folder), *map(str, args)], env=keep, timeout=LIMITS[verb])
-    except subprocess.TimeoutExpired:
-        print(f"[scans] {verb} passed its limit of {LIMITS[verb]} s", file=sys.stderr, flush=True)
-        return None
+    keep |= {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}      # as in the site's image: one per core of the host would pass a worker's limit
+    until = time.monotonic() + LIMITS[verb]
+    with subprocess.Popen([sys.executable, "-m", "meshinsight.scanprep", verb, str(folder), *map(str, args)], env=keep) as ended:
+        try:
+            while ended.poll() is None:
+                if cancelled() or time.monotonic() > until:
+                    print(f"[scans] {verb} stopped: cancelled, or past its limit of {LIMITS[verb]} s", file=sys.stderr, flush=True)
+                    return None
+                with suppress(subprocess.TimeoutExpired):
+                    ended.wait(1)
+        finally:
+            ended.kill()
     answer = folder / "answer.json"
     if ended.returncode or not answer.exists():
         print(f"[scans] {verb} exited with status {ended.returncode}", file=sys.stderr, flush=True)
         return None
     return json.loads(answer.read_text())
+
+
+def _pack(files) -> bytes:
+    box = BytesIO()
+    with ZipFile(box, "w", ZIP_STORED) as out:          # photos and cut-outs are compressed already
+        for path in files:
+            out.write(path, path.name)
+    return box.getvalue()
+
+
+def prepare_job(raw, cancelled=lambda: False) -> bytes:
+    """``repeater-photos-v1``, on the machine of compute/worker.py: the photos in, the answer and the files of ``prepare`` out.
+    Its /tmp is in memory (web/install-worker.sh), and the folder is gone when this returns."""
+    with TemporaryDirectory(prefix="scan-") as folder:
+        folder = Path(folder)
+        with ZipFile(BytesIO(raw)) as box:
+            box.extractall(folder / "photos")
+        if child("prepare", folder, environ["MESHINSIGHT_SCAN_NETWORK"], min(8, cores()), cancelled=cancelled) is None:
+            raise RuntimeError("the photos were not prepared")
+        return _pack(path for name in ("answer.json", *SETS) if (path := folder / name).exists())
 
 
 class Maker:
@@ -390,16 +426,46 @@ class Maker:
                 (folder / "photos").mkdir()
                 for n, name, size in self.scans.photos(key):
                     (folder / "photos" / f"{n:04d}.jpg").write_bytes(self.scans.get(name, size))
-                answer = self.child("prepare", folder, self.network)
+                wanted = lambda: self.scans.preparing(key, sent)
+                answer = self.away(folder, wanted)
+                if answer is None:
+                    if not wanted():
+                        return              # its owner took it back meanwhile
+                    answer = self.child("prepare", folder, self.network)
                 if answer is None:
                     return self.scans.again(key, sent)
                 if "code" in answer:
                     return self.scans.redo(key, sent, answer)
-                sets = [(folder / name).read_bytes() for name in ("cut", "outlines", "held")]
+                sets = [(folder / name).read_bytes() for name in SETS]
             self.scans.build(key, sent, *sets)
         except (SystemExit, KeyboardInterrupt):
             self.scans.release(key, sent)
             raise
+
+    def away(self, folder, wanted) -> dict | None:
+        """``child("prepare")`` on a faster machine of the site's owner, its files in ``folder``. None when none is on, or it failed:
+        this server then does it itself. Not ``wanted()`` any more: the photos leave that machine too."""
+        if not self.scans.queue or not self.scans.queue[0].trusted_workers(private_kernel(PHOTOS)):
+            return None
+        job = secrets.token_hex(32)
+        with self.scans._write() as db:         # whatever stops here or there, sweep() deletes the photos and the answer
+            self.scans._throw(db, ["job:" + job], self.scans.clock() + AWAY_S)
+        raw = offload.run(PHOTOS, _pack(sorted((folder / "photos").iterdir())), **AWAY, job=job, wanted=wanted, store=self.scans.queue[0], spaces=self.scans.queue[1])
+        if raw is None:
+            return None
+        try:
+            with ZipFile(BytesIO(raw)) as box:
+                files = {entry.filename: box.read(entry) for entry in box.infolist() if entry.compress_type == ZIP_STORED}
+            answer = json.loads(files["answer.json"])
+            if not isinstance(answer, dict) or "code" not in answer and not all(files[name] for name in SETS):
+                raise ValueError("incomplete")
+            if "code" not in answer:
+                for name in SETS:
+                    (folder / name).write_bytes(files[name])
+            return answer
+        except Exception as exc:            # whatever is wrong with it, the photos are still here
+            print(f"[scans] not the answer to these photos: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            return None
 
     def check(self, cut, held, raw) -> dict | None:
         """{"file"} to publish, {"code"} when the photos make no good model, {"refused"} for a wrong answer; None when the check itself failed."""

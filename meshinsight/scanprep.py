@@ -1,7 +1,7 @@
-"""From the photos of a repeater to its 3D model, the part that the site keeps for itself (``scans``, cli.py).
+"""From the photos of a repeater to its 3D model, the part that volunteers never see (``scans``, cli.py).
 
-Photos never leave this server. Here they become positions (COLMAP, on the processor) and cut-outs (a neural network,
-ONNX Runtime). A community worker receives black and white outlines of them and gives back where the surface lies
+Photos stay on this server, or go to another machine of its owner (scans.py: prepare_job). They become positions (COLMAP,
+on the processor) and cut-outs (a neural network, ONNX Runtime). A community worker receives black and white outlines of them and gives back where the surface lies
 (repeatermesh.py); the site makes the shape from there and paints it with the cut-outs (scanpaint.py). One picture in eight is kept from both: the model is drawn
 from there and must look like it. Only then does the site write the file that the map reads.
 
@@ -26,7 +26,7 @@ from . import repeatermesh as mesh
 from .repeatermesh import View
 from .scanpaint import draw, skin
 
-THREADS = 4                     # of the machine's eight: the analysis runs beside (deploy/home/run.py)
+THREADS = 4                     # of the server's eight: the analysis runs beside (deploy/home/run.py)
 LEAST, SIDE = 20, 1600          # photos placed in space, and the longest side of those COLMAP and the texture use
 CROP, NETWORK = 1000, 1024      # longest side of a cut-out, and side of the network's input
 PIXELS = 40_000_000             # of all the cut-outs together: a wide repeater in 90 photos would take gigabytes to paint
@@ -440,9 +440,10 @@ def encode(points, faces, uv, texture) -> bytes:
     return zlib.compress(head + out.tobytes() + corner.astype("<u2").tobytes() + skin.getvalue(), 9)
 
 
-def main(verb, folder, network=None):
+def main(verb, folder, network=None, threads=THREADS):
     """One step of scans.py in a process of its own: the answer goes to ``folder``/answer.json, and its files beside it."""
-    folder, answer = Path(folder), {}
+    global THREADS
+    THREADS, folder, answer = int(threads), Path(folder), {}
     try:
         if verb == "prepare":
             sets = prepare(sorted((folder / "photos").iterdir()), Path(network), folder / "work", lambda text: print(f"[scans] {text}", flush=True))
