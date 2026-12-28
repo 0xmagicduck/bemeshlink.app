@@ -105,6 +105,18 @@ class GuardTests(unittest.TestCase):
                      "6E400001-B5A3-F393-E0A9-E50E24DCCA9E", "AA:BB:CC:DD:EE:FF", "845452b9 a1b2c3d4 00ff11ee 12345678", "3 nœuds (point faible) @ 20h.30"):
             self.assertEqual(guard.scrub(kept), kept)
 
+    def test_no_text_holds_the_server_while_it_is_filtered(self):
+        """A search of Python's lets no other thread run. A run whose parts read in two ways each took twice as long for each part more."""
+        for part in ("ab-", "a1_", "1a/", "12/", "aB3-_/"):
+            for times in (22, 800):         # the first took two seconds: with the second, a failure would never end
+                began = time.perf_counter()
+                self.assertIn("ab", guard.scrub(f"ab {part * times}Zz9+x"))
+                self.assertLess(time.perf_counter() - began, 0.5, (part, times))
+        for name in ("com/oltaco/Adafruit_nRF52_Bootloader_OTAFIX", "Heltec_v3_repeater-v1/firmware_T114_repeater", "heltec__v3--Repeater_ble/abcdefgh1234567"):
+            self.assertEqual(guard.scrub(name), name)
+        for token in ("Ab1defghijklmnopqrstuvwxyz", "Ab1defghijklmnopqrstuvwxyz-", "-Ab1defghijklmnopqrstuvwxyz", "name-Ab1defghijklmnopqrstuvwxyz"):
+            self.assertEqual(guard.scrub(token), "(secret removed)")
+
     def test_notes_point_at_what_is_in_no_evidence(self):
         def notes(reply, evidence='{"silent_h": 8.25, "up7_pct": 97.8}', request="Depuis quand ?"):
             return guard.notes(reply, request, evidence, REPORT, cast.HOUSE + cast.KNOWN)

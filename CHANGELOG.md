@@ -4,6 +4,12 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.91.1 — Le filtre du support reste rapide
+
+Aucun chiffre publié ne change.
+
+- Support : le filtre qui cherche les mots de passe et les clés dans une demande pouvait mettre un temps sans fin sur certains textes, et bloquer tout le serveur pendant ce temps. Il lit maintenant n’importe quel texte en quelques millièmes de seconde, et reconnaît les mêmes choses qu’avant. Les versions 2.89 à 2.91 sont concernées.
+
 ## 2.91.0 — Une ligne téléphonique d’aide MeshCore
 
 Les agents du support répondent aussi au téléphone, en français, en néerlandais et en anglais. Fermée par défaut : sans numéro, le site n’en dit pas un mot. Aucun chiffre publié ne change.
