@@ -517,14 +517,15 @@ class Person:
         return ch
 
     def calling(self, sit, ear, hold):
-        """The pose of somebody on the telephone: the handset between the ear and the mouth, in the right hand."""
-        pose = {**sit, "back": sit["back"] + [-3, -2, 3], "look": np.array([4., -3, 5]), "clav_r": np.array([4., 5]), "hand_r": ear + 0, "aim_r": np.array([.16, .82, .50]), "palm_r": np.array([-.10, .50, -.82]), "elbow_r": np.array([-.62, -.80, .10]), "curl_r": np.array([36, 40, 44, 48, 16, 3.])}
+        """The pose of somebody on the telephone: the handset between the ear and the mouth, in the right hand. The fingers cross it aslant,
+        so the wrist stays nearly straight and the elbow under the shoulder: held higher, it tears the clothes under the arm."""
+        pose = {**sit, "back": sit["back"] + [-3, -2, 3], "look": np.array([4., -3, 5]), "clav_r": np.array([4., 5]), "hand_r": ear + 0, "aim_r": np.array([.04, .95, -.23]), "palm_r": np.array([-.18, -.23, -.92]), "elbow_r": np.array([-.60, -.80, .30]), "curl_r": np.array([36, 40, 44, 48, 16, 3.])}
         return self.bring(pose, ("r", hold), lambda m: (m.p("head") + rot(m.g("head"), ear - self.rig.at("head")))[0])
 
     def lifting(self, n, sit, call, hold, contact):
         """From the desk to the ear: the hand comes from above, across the handset that lies there."""
         x, y, z = self.work["phone"]
-        grab = self.bring({**sit, "hand_r": np.array([x, y, z]), "aim_r": np.array([-.19, -.16, .97]), "palm_r": np.array([.98, .03, .19]), "elbow_r": np.array([-.75, -.6, -.35]), "curl_r": np.array([22, 26, 30, 34, 8, 5.]), "back": sit["back"] + [11, -14, 5], "look": np.array([28., -42, 1]), "clav_r": np.array([1., 15])}, ("r", hold), lambda m: np.array([x, y, z]))
+        grab = self.bring({**sit, "hand_r": np.array([x, y, z]), "aim_r": np.array([.15, -.16, .98]), "palm_r": np.array([.99, .03, -.16]), "elbow_r": np.array([-.75, -.6, -.35]), "curl_r": np.array([22, 26, 30, 34, 8, 5.]), "back": sit["back"] + [13, -16, 6], "look": np.array([28., -42, 1]), "clav_r": np.array([1., 19])}, ("r", hold), lambda m: np.array([x, y, z]))
         shut = {"curl_r": call["curl_r"]}
         over = {**grab, "hand_r": grab["hand_r"] + [.02, .075, -.03], "aim_r": np.array([-.05, -.10, .98])}
         way = {"hand_r": call["hand_r"] * .55 + grab["hand_r"] * .45 + [-.03, .02, .10], "aim_r": np.array([.25, .55, .8]), "palm_r": np.array([.75, .35, -.55]), "elbow_r": np.array([-.7, -.75, -.1]), **shut}
@@ -809,9 +810,9 @@ def clips(raw, man, work, source, seat, seed, touch, visit, ear):
     if man.get("phone", True):
         across, along = rig.hand["r"]["across"], rig.hand["r"]["along"]
         inside = rig.at("hand_r") * .30 + rig.at("middle_01_r") * .70 + np.cross(across, along) * .030
-        handset = {"turn": frame(np.array([[-.10, .50, -.82]]), np.array([[.16, .82, .50]])), "from": frame(np.array([[.16, .82, .50]]), np.array([[-.10, .50, -.82]]))}
-        q = mul(rig.hand["r"]["rest"], mul(inv(handset["from"][0]), handset["turn"][0]))      # seen from the hand: y along the handset to the ear, x where the fingers point
         call = who.calling(sit0, ear, inside)
+        handset = frame(np.array([[-.10, .50, -.82]]), np.array([[.16, .82, .50]]))      # y from the mouth to the ear, x across it
+        q = mul(rig.hand["r"]["rest"], mul(inv(frame(call["aim_r"][None], call["palm_r"][None])), handset))[0]      # seen from the hand
         n = still(6.4)
         ch = who.loop(call, n, .8)
         t = np.arange(n) / (n - 1)

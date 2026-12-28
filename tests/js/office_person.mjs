@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { inflateSync } from "node:zlib";
-const { Person, around } = await import(pathToFileURL(process.argv[2])).catch((e) => { if (e.code === "ERR_MODULE_NOT_FOUND") { console.log("three.js is not installed"); process.exit(0); } throw e; });
-const { Vector3 } = await import(new URL("frontend/node_modules/three/build/three.module.js", pathToFileURL(process.cwd() + "/")));
+const { Person, around, carried } = await import(pathToFileURL(process.argv[2])).catch((e) => { if (e.code === "ERR_MODULE_NOT_FOUND") { console.log("three.js is not installed"); process.exit(0); } throw e; });
+const { MeshStandardMaterial, Vector3 } = await import(new URL("frontend/node_modules/three/build/three.module.js", pathToFileURL(process.cwd() + "/")));
 const { GLTFLoader } = await import(new URL("frontend/node_modules/three/examples/jsm/loaders/GLTFLoader.js", pathToFileURL(process.cwd() + "/")));
 
 // light: everywhere on the floor, day and evening, more from above than from below, warmer in the evening
@@ -15,9 +15,18 @@ for (let x = -4.5; x <= 4.5; x += 1.5) for (let z = -3; z <= 3; z += 1.5) {
   assert.ok(mean(36, 0) / mean(36, 2) > mean(0, 0) / mean(0, 2), `the evening is not warmer at ${x}, ${z}`);
 }
 
+// a telephone is under the light of whoever sits there: with the room's, a cream handset turned orange at the ear in the evening
+{
+  const uniforms = {}, phone = carried(new MeshStandardMaterial(), "victor", { x: 1, z: -1 });
+  phone.onBeforeCompile({ uniforms, vertexShader: "", fragmentShader: "void main() {\n#include <lights_fragment_begin>\n}" });
+  assert.deepEqual(uniforms.around.value, around(1, -1, new Float32Array(72)));
+  assert.match(readFileSync(new URL("../office.js", pathToFileURL(process.argv[2])), "utf8"), /of Object\.entries\(room\.phones\)\) for \(const o of cased\) o\.material = carried\(/);
+}
+
+const names = JSON.parse(readFileSync(`${process.argv[3]}/../office.json`, "utf8"));
 const seat = { x: 0, z: 0, turn: 0 }, there = new Vector3(0.3, 1.5, 2);
 for (const id of ["lotte", "bram", "ines", "victor", "nora"]) {
-  const bytes = inflateSync(readFileSync(`${process.argv[3]}/office-${id}-1.bin`));
+  const bytes = inflateSync(readFileSync(`${process.argv[3]}/${names[id + ".bin"]}`));
   const person = new Person(id, await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), ""), {});
   person.people = { lotte: 1, bram: 1, ines: 1, victor: 1, nora: 1 };
   const p = { x: 0, z: 0, turn: 0, up: false, clip: "sit", speed: 0, nod: 0, talk: 0, look: null };

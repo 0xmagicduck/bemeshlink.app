@@ -21,6 +21,7 @@ CALLS = {"call_up", "call", "call_down"}                       # Nora has no tel
 SEATED = ("sit", "type", "write", "read_sit")
 LAYOUT = json.loads((ROOT / "scripts/blender/office/layout.json").read_text(encoding="utf-8"))
 WORK = LAYOUT["work"]
+NAMES = json.loads((WEB / "office.json").read_text(encoding="utf-8"))
 KINDS = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
@@ -41,7 +42,7 @@ class Person:
 
     def __init__(self, who):
         self.files = sorted((WEB / "vendor").glob(f"office-{who}-*"))
-        blob = zlib.decompress((WEB / "vendor" / f"office-{who}-1.bin").read_bytes())
+        blob = zlib.decompress((WEB / "vendor" / NAMES[who + ".bin"]).read_bytes())
         size = struct.unpack_from("<I", blob, 12)[0]
         self.doc, self.bin = json.loads(blob[20:20 + size]), blob[28 + size:]
         self.nodes = self.doc["nodes"]
@@ -222,6 +223,9 @@ class TestOfficePeople(unittest.TestCase):
                     at.append(turned(tuple(-v for v in turn_[:3]) + turn_[3:], [i - j for i, j in zip(held, head)]))
                 self.assertLess(max(math.dist(q, at[0]) for q in at), .008)              # it follows the head
                 self.assertTrue(-.13 < at[0][0] < -.07 and -.03 < at[0][1] < .10 and 0 < at[0][2] < .10, at[0])
+                for k in range(9):                              # an elbow well above the shoulder tears the sleeve and the waistcoat
+                    elbow, shoulder = (p.pose("call", p.length("call") * k / 8, bone)[0] for bone in ("lowerarm_r", "upperarm_r"))
+                    self.assertLess(elbow[1] - shoulder[1], .05)
 
     @unittest.skipUnless(NODE, "Node.js is not installed")
     def test_what_a_clip_does_not_know(self):

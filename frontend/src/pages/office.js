@@ -4,7 +4,7 @@ import { Color, ColorManagement, DirectionalLight, EquirectangularReflectionMapp
 import { Eye } from "./office/camera.js";
 import { Film } from "./office/film.js";
 import { model, picture } from "./office/load.js";
-import { Bird, Person } from "./office/person.js";
+import { Bird, Person, carried } from "./office/person.js";
 import { NEAR, Room, shared } from "./office/room.js";
 import { AGENTS, Story, floor } from "./office/story.js";
 
@@ -208,6 +208,7 @@ export function open(canvas, { assets, dark = false, calm = false, onReady, onFa
     const light = Object.fromEntries(["day", "night"].flatMap((h) => [`room-${h}`, `env-${h}`, `view-${h}`]).map((n) => [n, picture(assets[n + ".webp"], signal, { around: n.startsWith("env"), light: n.startsWith("room") })]));
     const [gltf, textures] = await Promise.all([model(assets["room.bin"], signal), pictures("room", ["day", "night"]), ...Object.values(light)]);
     room = new Room(gltf, textures);
+    for (const [id, { cased }] of Object.entries(room.phones)) for (const o of cased) o.material = carried(o.material.clone(), id, room.anchors["phone." + id]);
     for (const h of ["day", "night"]) {
       const [map, env, view] = await Promise.all([light[`room-${h}`], light[`env-${h}`], light[`view-${h}`]]);
       map.channel = 1;

@@ -3,11 +3,11 @@ presets below. One command writes the files of the site, one to two minutes per 
 
     OFFICE_ANIM=<folder> blender --background --python-exit-code 1 --python scripts/blender/office/people.py -- meshinsight/web/vendor [who ...]
 
-A person is office-<who>-1.bin (a GLB without images, deflated) and seven pictures named after its materials: body, eyes,
+A person is office-<who>-<n>.bin (a GLB without images, deflated) and seven pictures named after its materials: body, eyes,
 hair, clothes, their relief (-n) and the state of the skin (body-r: how open to the light, how rough, how thin). The skin's
 colour holds no light: person.js lights them from the state, the vertex colours of hair and eyes, and what people_light
-measured in the room. Hair is kept as lines, which person.js makes into ribbons. Files are cached for a year: a person that
-changes takes the next number in its names.
+measured in the room. Hair is kept as lines, which person.js makes into ribbons. Files are cached for a year: a file that
+changes takes the next number, in meshinsight/web/office.json before the command, which reads its names there.
 
 people_body takes a body out of MakeHuman, people_clothes dresses it, people_skin paints it, people_face makes the eyes and
 the glasses, people_hair the hair, people_open measures the light that reaches each point, people_moves computes the gestures,
@@ -217,7 +217,9 @@ def make(who, p, raw, out):
     rng = np.random.default_rng(p.get("seed", 1))
     groups, shells, paint = hair.layers(p["hair"], b, lm, clothes, len(bones), head, rng)
     lashes = parts["eyelashes"]
-    file = lambda part: os.path.join(out, f"office-{who}-{part}-1.webp")      # noqa: E731
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../meshinsight/web/office.json")) as f:
+        names = json.load(f)
+    file = lambda part: os.path.join(out, names[f"{who}-{part}.webp"])      # noqa: E731
     skin.save(file("hair"), hair.picture(p["hair"], lashes), 80)
     lashes = {**lashes, "uv": lashes["at"]}
     lashes = body.take(lashes, lashes["pos"][lashes["tri"]][..., 1].mean(1) > lm["eye_l"][1])            # the upper ones: the lower ones only look like dots
@@ -265,7 +267,7 @@ def make(who, p, raw, out):
     e = next(m for m in meshes if m["name"] == "eyes")
     more = body.merge([{k: e[k] for k in ("pos", "tri", "uv", "w", "morph", "nrm")}, {"pos": pen[0], "tri": pen[1], "uv": np.full((len(pen[1]), 3, 2), (.9, .5)), "w": pen[2], "morph": {}}])
     e.update({**more, "color": np.concatenate([e["color"], np.ones((len(pen[0]), 4))])})
-    sizes = glb.person(os.path.join(out, f"office-{who}-1.bin"), who, raw, meshes, acts, {**extras, "eyes": [round(float(x), 3) for x in (lm["eye_l"] + lm["eye_r"]) / 2], "tall": round(float(next(m for m in meshes if m["name"] == "strands")["pos"][:, 1].max()), 3)})
+    sizes = glb.person(os.path.join(out, names[f"{who}.bin"]), who, raw, meshes, acts, {**extras, "eyes": [round(float(x), 3) for x in (lm["eye_l"] + lm["eye_r"]) / 2], "tall": round(float(next(m for m in meshes if m["name"] == "strands")["pos"][:, 1].max()), 3)})
     print(who, "file", sizes, {m["name"]: m["count"] for m in meshes})
 
 

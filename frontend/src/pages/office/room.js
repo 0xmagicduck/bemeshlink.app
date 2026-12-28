@@ -141,11 +141,11 @@ function envelope() {
 // ---------------------------------------------------------------- the telephone: a base, a handset without a cord lying across it, a small light
 const PHONE = { x: -0.53, z: 0.38, turn: 2.95 };             // on a desk, from the seat: on the right, turned to who sits there
 function telephones(places) {
-  const cream = lit(new MeshStandardMaterial({ color: 0xc2b69d, roughness: 0.42 })), pad = Object.assign(document.createElement("canvas"), { width: 256, height: 168 }), g = pad.getContext("2d");
+  const cream = new MeshStandardMaterial({ color: 0xc2b69d, roughness: 0.42 }), pad = Object.assign(document.createElement("canvas"), { width: 256, height: 168 }), g = pad.getContext("2d");
   g.fillStyle = "#b5a990"; g.fillRect(0, 0, 256, 168); g.fillStyle = "#2c3532"; g.beginPath(); g.roundRect(170, 8, 78, 60, 8); g.fill();
   for (let i = 0; i < 12; i++) { const x = 8 + (i % 3) * 52, y = 8 + Math.floor(i / 3) * 39; g.fillStyle = "#8f8674"; g.beginPath(); g.roundRect(x, y + 3, 44, 30, 8); g.fill(); g.fillStyle = "#3b4043"; g.beginPath(); g.roundRect(x, y, 44, 30, 8); g.fill(); }
   const map = new CanvasTexture(pad); map.colorSpace = SRGBColorSpace;
-  const keys = lit(new MeshStandardMaterial({ map, roughness: 0.6 })), under = new MeshBasicMaterial({ color: 0, alphaMap: disc(), transparent: true, opacity: 0.55, depthWrite: false });
+  const keys = new MeshStandardMaterial({ map, roughness: 0.6 }), under = new MeshBasicMaterial({ color: 0, alphaMap: disc(), transparent: true, opacity: 0.55, depthWrite: false });
   const long = (shape, wide, bevel) => new ExtrudeGeometry(shape, { depth: wide - 2 * bevel, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 6 }).translate(0, 0, bevel - wide / 2);
   const side = new Shape(), bar = new Shape();                // the base seen from its side, the handset from its long side
   side.moveTo(-0.085, 0).lineTo(0.085, 0).lineTo(0.085, 0.016).lineTo(-0.012, 0.045).lineTo(-0.085, 0.052).closePath();
@@ -153,12 +153,12 @@ function telephones(places) {
   const base = long(side, 0.168, 0.006).rotateY(-Math.PI / 2), handset = long(bar, 0.046, 0.008).rotateY(-Math.PI / 2), face = new PlaneGeometry(0.146, 0.09).rotateX(0.29 - Math.PI / 2).translate(0, 0.0317, 0.037), foot = new PlaneGeometry(0.3, 0.3).rotateX(-Math.PI / 2).translate(0, 0.002, 0);
   const bulb = new BoxGeometry(0.018, 0.02, 0.096).translate(0.066, 0.043, -0.043);      // seen from in front and from behind
   return Object.fromEntries(places.map(([id, { at, turn }]) => {
-    const phone = new Group(), light = new Mesh(bulb, new MeshStandardMaterial({ color: 0x7a5a2c, roughness: 0.3 })), lies = new Mesh(handset, cream);
+    const phone = new Group(), light = new Mesh(bulb, new MeshStandardMaterial({ color: 0x7a5a2c, roughness: 0.3 })), lies = new Mesh(handset, cream), cased = [new Mesh(base, cream), new Mesh(face, keys), lies];
     phone.position.copy(at); phone.rotation.y = turn;
-    phone.add(new Mesh(base, cream), new Mesh(face, keys), new Mesh(foot, under), light, lies);
+    phone.add(...cased, new Mesh(foot, under), light);
     phone.children.forEach((o) => { o.castShadow = o.geometry === base || o === lies; o.receiveShadow = true; });
     lies.position.set(0, 0.05, -0.05); lies.rotation.y = Math.PI / 2;
-    return [id, { phone, light, handset: lies, rest: { position: lies.position.clone(), quaternion: lies.quaternion.clone() }, up: 0 }];
+    return [id, { phone, light, cased, handset: lies, rest: { position: lies.position.clone(), quaternion: lies.quaternion.clone() }, up: 0 }];
   }));
 }
 const HELD = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);      // in the hand of a call: y to the ear, x where the fingers point
