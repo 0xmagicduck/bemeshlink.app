@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build && vite build -c vite.depth.config.ts && vite build -c vite.channels.config.ts && vite build -c vite.model.config.ts",
+    "build": "tsc --noEmit && vite build && vite build -c vite.depth.config.ts && vite build -c vite.channels.config.ts && vite build -c vite.model.config.ts && vite build -c vite.office.config.ts",
     "test": "vitest run",
     "size": "node scripts/size.mjs"
   },
@@ -22,7 +22,8 @@
     "radix-ui": "^1.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwind-merge": "^3.7.3"
+    "tailwind-merge": "^3.7.3",
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
