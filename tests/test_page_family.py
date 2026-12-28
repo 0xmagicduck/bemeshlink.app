@@ -8,7 +8,7 @@ from meshinsight import preview
 from meshinsight.pages import T, Pages, percent
 from meshinsight.channels import PAGES as CHANNEL_PAGES
 from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, render_404, render_api, render_channels, render_community, render_feedback, render_flash, render_images,
-                                render_node, render_privacy, render_solar, render_tropo)
+                                render_node, render_privacy, render_repeater, render_solar, render_tropo)
 from meshinsight.config import DEFAULT_CONFIG
 
 ORIGIN = "https://bemeshlink.app"
@@ -19,7 +19,7 @@ def family(lang):
     return {
         "api": render_api(lang, ORIGIN), "flash": render_flash(lang, origin=ORIGIN), "ideas": render_feedback(lang), "images": render_images(lang), "tropo": render_tropo(lang, origin=ORIGIN),
         "solar": render_solar(lang, origin=ORIGIN),
-        "node": render_node(lang, DEFAULT_CONFIG, origin=ORIGIN), "privacy": render_privacy(lang, DEFAULT_CONFIG, origin=ORIGIN),
+        "node": render_node(lang, DEFAULT_CONFIG, origin=ORIGIN), "repeater": render_repeater(lang, DEFAULT_CONFIG, origin=ORIGIN), "privacy": render_privacy(lang, DEFAULT_CONFIG, origin=ORIGIN),
         "workers": render_community("/workers", BOARDS, lang), "channels": render_channels(lang, origin=ORIGIN),
     }
 
@@ -49,7 +49,7 @@ class TestFamily(unittest.TestCase):
         self.assertIn('<footer class="legal-foot"><a href="index.nl.html">', render_flash("nl"))      # a site without the clean paths
 
     def test_dutch_holds_every_string_of_the_french_page(self):
-        for name in ("api", "flash", "feedback", "images", "node", "solar", "tropo", "channels"):
+        for name in ("api", "flash", "feedback", "images", "node", "repeater", "solar", "tropo", "channels"):
             french, dutch = (json.loads((WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))
             self.assertEqual(set(french), set(dutch), name)
         english, dutch = (json.loads((WEB / f"community.{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "nl"))

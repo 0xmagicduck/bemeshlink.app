@@ -19,14 +19,14 @@ from unittest import mock
 
 from tests import nokey
 from meshinsight.api import Snapshot, serve
-from meshinsight import support
+from meshinsight import repeaters, support
 from meshinsight.assistant import DEFAULTS, active, evals, insights, models, prompt, settings, tools
 from meshinsight.assistant.cli import main as assistant_command
 from meshinsight.assistant.docs import CHUNK, Docs, corpus
 from meshinsight.assistant.live import cards
 from meshinsight.assistant.service import VIEWS, Assistant, Refused, from_config, on_screen, parse
 from meshinsight.assistant.store import BudgetReached, Paused, Store
-from meshinsight.config import load_config
+from meshinsight.config import DEFAULT_CONFIG, load_config
 from meshinsight.render import WEB, render, render_privacy
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -279,11 +279,17 @@ class TestTools(Case):
         self.assertIn("unknown place", box.run("tropo", {"place": "Atlantis"})[0])
 
     def test_the_tropo_page_is_searched_only_where_it_is_published(self):
-        from meshinsight.assistant.docs import corpus
-        from meshinsight.config import DEFAULT_CONFIG
         on = corpus({**DEFAULT_CONFIG, "tropo": {"enabled": True}})
         self.assertTrue(any(c["href"] == "tropo.nl.html" for c in on))
         self.assertFalse(any(c["href"].startswith("tropo") for c in corpus()))
+
+    def test_the_repeater_page_is_searched_only_where_it_is_served(self):
+        for on in (False, True):
+            read = corpus({**DEFAULT_CONFIG, "repeaters": {"enabled": on}})
+            for path, lang in repeaters.PAGES.items():
+                self.assertEqual(any(c["href"] == path and lang in c["langs"] for c in read), on, path)
+                self.assertEqual(any("repeaters" in c["href"] and c["source"] == "privacy" and lang in c["langs"] for c in read), on, lang)
+            self.assertFalse([c["text"] for c in read if re.search("__[A-Z_]+__", c["text"].replace("__Host-bbs", ""))])
 
     def test_every_tool_answers_or_explains(self):
         box = self.tools()

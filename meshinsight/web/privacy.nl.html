@@ -21,7 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observers en rekenaars</a></li>
     <li><a href="#feedback">Ideeën en bugs</a></li>
-{{images_toc}}    <li><a href="#bbs">BBS</a></li>
+{{images_toc}}{{repeaters_toc}}    <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Dienstverleners en doorgiften</a></li>
     <li><a href="#hosting">Hosting en back-ups</a></li>
     <li><a href="#rights">Uw rechten</a></li>
@@ -50,7 +50,7 @@
   <li><strong>Verbergen.</strong> De sleutel komt op een lijst. Vanaf dan worden de pakketten van deze node niet meer bewaard, en verdwijnt hij binnen een tot twee minuten van de site, uit de API, de MCP-server en de live feed. Pakketten van anderen die via hem gaan, dragen de eerste 1 tot 3 bytes van zijn sleutel: hij staat er als onbekend relais in, zonder naam of positie.</li>
   <li><strong>Wissen.</strong> {{node_erase}} De wissing omvat zijn fiche, zijn aankondigingen en hun ontvangsten, zijn eigen ontvangsten als hij observer is, zijn geschiedenis, zijn verbindingen, wat de modellen over hem geleerd hebben, de meldingen die hem volgen, de AI-teksten die hem noemen en de wardrivingmetingen verstuurd in een sessie die met zijn volledige sleutel geopend is. Een meting met alleen de eerste 8 tekens van de sleutel bewijst niet van wie ze komt: zie daarvoor <a href="#wardrive">Wardriving</a>. De sleutel blijft op de lijst, als enig bewaard spoor: zonder die lijst bracht het volgende pakket de node terug. De <a href="#hosting">back-ups</a> volgen hun eigen termijn.</li>
 </ul>
-<p>Uw aanvraag en het resultaat worden 30 dagen bewaard. Een ongebruikte code vervalt na 48 uur. Tot dan bewaart de server in het geheugen, zonder ze ooit weg te schrijven, een vingerafdruk van het netwerk waar de aanvraag vandaan komt, zodat niemand de wachtrij kan vullen. Gebruik nooit een code die iemand anders u gestuurd heeft. Zolang de radio uitzendt, blijven andere sites die naar het netwerk luisteren hem zien. Om iedereen minder te vertellen, kondigt u geen positie aan, of slechts een benaderende, en kiest u een naam die u niet identificeert.</p>
+<p>Uw aanvraag en het resultaat worden 30 dagen bewaard. Een ongebruikte code vervalt na 48 uur. Tot dan bewaart de server in het geheugen, zonder ze ooit weg te schrijven, een vingerafdruk van het netwerk waar de aanvraag vandaan komt, zodat niemand de wachtrij kan vullen. Gebruik nooit een code of een link die iemand anders u gestuurd heeft. Zolang de radio uitzendt, blijven andere sites die naar het netwerk luisteren hem zien. Om iedereen minder te vertellen, kondigt u geen positie aan, of slechts een benaderende, en kiest u een naam die u niet identificeert.</p>
 
 {{channels}}<h2 id="site">Bezoek aan de website en de API</h2>
 <dl class="pv-facts">
@@ -77,7 +77,7 @@
   <li><code>mi-heard</code>: de sleutel die u zocht in "Word ik gehoord?";</li>
   <li><code>mi-alerts:…</code>: ingeschakelde meldingen en gevolgde repeaters;</li>
 {{assistant_storage}}{{support_storage}}{{channels_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardrivingmetingen die nog verstuurd moeten worden, en instellingen;</li>
-{{images_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: getoonde naam en eigenaarstoegang op het ideeënbord;</li>
+{{images_storage}}{{repeaters_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: getoonde naam en eigenaarstoegang op het ideeënbord;</li>
   <li>de cache van de service worker, die de openbare bestanden van de site bewaart voor gebruik zonder verbinding.</li>
 </ul>
 <p>Niets daarvan verlaat uw toestel, behalve wardrivingmetingen op het moment dat ze verstuurd worden en wat u zelf naar de site stuurt. Om alles te wissen, verwijdert u de gegevens van de site in uw browser. Cloudflare, dat het verkeer vervoert, voegt een botdetectiescript aan de pagina's toe: het draait in uw browser, leest er technische signalen uit en kan de beveiligingscookies <code>__cf_bm</code> en <code>cf_clearance</code> plaatsen. Het enige doel is de dienst te beschermen tegen misbruik en bots, wat strikt noodzakelijk is en geen toestemming vraagt; zie het <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">cookiebeleid van Cloudflare</a> (in het Engels).</p>
@@ -123,7 +123,7 @@
 <h2 id="feedback">Ideeën en bugs</h2>
 <p>Op het ideeënbord, als het open is, zijn titels, berichten, reacties en de optionele naam openbaar: zet er geen persoonsgegevens in. Om één stem per persoon te tellen en misbruik af te remmen, bewaren we een vingerafdruk met sleutel (HMAC) van uw IP-adres, nooit het adres zelf. Rechtsgrond: gerechtvaardigd belang (art. 6.1.f AVG). Die vingerafdruk wordt bewaard, bij berichten en reacties: {{feedback_clients}}; bij stemmen: {{feedback_votes}}. Berichten blijven tot ze verwijderd worden: de uitgever kan ze verbergen of definitief verwijderen, en u kunt dat vragen.</p>
 
-{{images}}<h2 id="bbs">BBS</h2>
+{{images}}{{repeaters}}<h2 id="bbs">BBS</h2>
 <p>Het BBS (<code>bbs.bemeshlink.app</code>) publiceert op het web en via radio de berichten die het via radio ontvangt, na een bevestiging die waarschuwt dat de tekst openbaar wordt. De afzender wordt bewaard als de eerste 12 tekens van zijn publieke sleutel en wordt nooit getoond. Berichten: tot de beheerder ze verwijdert; concepten: 1 uur; vingerafdrukken tegen dubbels: 14 dagen; back-ups: de laatste 14. De logs bevatten geen tekst, sleutel of IP-adres. De enige cookie (<code>__Host-bbs</code>) dient voor de aanmelding van de beheerder. Rechtsgrond: toestemming (art. 6.1.a AVG), gegeven door de bevestiging.</p>
 
 {{assistant}}{{support}}<h2 id="recipients">Dienstverleners en doorgiften buiten de Europese Unie</h2>

@@ -371,7 +371,7 @@ function renderJobs(data) {
 /* ---------- Node rights ---------- */
 
 const privacyOrigins = {self: "Son propriétaire", owner: "Vous"};
-const privacyActions = {hide: "Masquer", show: "Montrer", export: "Exporter", erase: "Effacer"};
+const privacyActions = {hide: "Masquer", show: "Montrer", export: "Exporter", erase: "Effacer", claim: "Revendiquer"};
 const privacyStates = {open: ["Preuve attendue", "off"], queued: ["Effacement en file", "warn"],
   done: ["Terminée", "ok"], cancelled: ["Abandonnée", "off"]};
 

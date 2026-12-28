@@ -149,3 +149,38 @@ test("the sheet leads on: its page to share, its badge, the live check", () => {
   expect(href("Check who hears it, live")).toBe(`#heard?node=${HAR}`);
   expect(screen.queryByRole("link", { name: "Is it yours? Hide it or erase its data" })).toBeNull();   // only where the page exists
 });
+
+test("what its owner says of a repeater, and the link to claim it, only where the service is on", async () => {
+  const r = report(), claim = "Is it yours? Describe it", asked = `/api/v1/repeaters/${HAR}?lang=en`;
+  serve({ [asked]: { key: HAR, claimed: true, rows: [["Hardware", "Heltec V3"], ["Notes", "On the mast\nof the barn"]], updated: 1 } });
+  const { unmount } = open(`#node=${HAR}`, r);
+  expect(screen.queryByRole("link", { name: claim })).toBeNull();
+  expect(fetch).not.toHaveBeenCalledWith(asked, expect.anything());
+  unmount();
+
+  r.meta.region.repeater_page = true;
+  open(`#node=${HAR}`, r);
+  const section = (await screen.findByRole("heading", { name: "Described by its owner" })).closest("section")!;
+  expect(within(section).getAllByRole("term").map((t) => t.textContent)).toEqual(["Hardware", "Notes"]);
+  expect(within(section).getAllByRole("definition").map((d) => d.textContent)).toEqual(["Heltec V3", "On the mast\nof the barn"]);
+  expect(within(section).getByRole("link", { name: "Report this description" })).toHaveAttribute("href", `/relay/${HAR}#rl-described`);
+  expect(fetch).toHaveBeenCalledWith(asked, { cache: "no-store" });      // one reported meanwhile is hidden
+  expect(screen.getByRole("link", { name: claim })).toHaveAttribute("href", `/my-repeater#key=${HAR}`);
+});
+
+test("a repeater nobody described, one without a page of its own, and a phone's radio", async () => {
+  const r = report();
+  r.meta.region.repeater_page = true;
+  serve({ [`/api/v1/repeaters/${HAR}?lang=en`]: { key: HAR, claimed: false, sheet: null, rows: [], updated: null } });
+  const { unmount } = open(`#node=${HAR}`, r);
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/repeaters/"), expect.anything()));
+  expect(screen.getByRole("link", { name: "Is it yours? Describe it" })).toBeInTheDocument();
+  expect(screen.queryByText("Described by its owner")).toBeNull();
+  unmount();
+  for (const other of [{ type: "repeater", region: false }, { type: "chat", region: true }]) {      // without its page, nobody could report it
+    Object.assign(r.nodes.find((x) => x.pk === HAR)!, other);
+    const { unmount: close } = open(`#node=${HAR}`, r);
+    expect(screen.queryByRole("link", { name: "Is it yours? Describe it" })).toBeNull();
+    close();
+  }
+});

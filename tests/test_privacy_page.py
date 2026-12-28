@@ -1,6 +1,7 @@
 """The privacy policy and legal notice: one page per dashboard language, built with the site, linked from every
 public page, served at /privacy, and carrying no placeholder beyond the owner's config.legal keys."""
 import contextlib
+import html
 import http.client
 import io
 import json
@@ -14,17 +15,20 @@ from pathlib import Path
 from unittest import mock
 
 from tests import nokey
+from meshinsight import repeaters
 from meshinsight.api import Snapshot, serve
 from meshinsight.config import DEFAULT_CONFIG, load_config
+from meshinsight.pages import T
 from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, privacy_values, render_api, render_community,
-                                render_feedback, render_flash, render_privacy)
+                                render_feedback, render_flash, render_privacy, render_repeater)
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_storage"}   # empty while the assistant is off
 SUPPORT = {"support_toc", "support", "support_storage"}                                 # and while nobody can answer a request
 IMAGES = {"images_toc", "images", "images_storage"}                                     # and while no image is shared
+REPEATERS = {"repeaters_toc", "repeaters", "repeaters_storage"}                         # and while no repeater can be described
 CHANNELS = {"channels_toc", "channels", "channels_storage", "channels_published", "channels_stored"}   # one wording off, one on
-COMPUTED = ASSISTANT | SUPPORT | IMAGES | CHANNELS | {
+COMPUTED = ASSISTANT | SUPPORT | IMAGES | REPEATERS | CHANNELS | {
     "retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
     "compute_inactive", "private_receptions", "node_how", "node_erase",
     "sources", "source_names", "mqtt_journal"}   # set from the deployment's config
@@ -129,6 +133,23 @@ class TestPrivacyPage(unittest.TestCase):
         self.assertEqual(len(anchors), 1)
         with mock.patch.dict("os.environ", {"BEMESH_IMAGES": "1"}):          # a report is kept as long as a request
             self.assertIn("12 days after it is closed", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
+
+    def test_the_claimed_repeaters_are_described_only_where_they_are_served(self):
+        cfg, anchors = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}, set()
+        for on, proof in ((False, True), (True, False), (True, True)):
+            here = {**cfg, "repeaters": {"enabled": on}, "privacy": {**cfg["privacy"], "self_service": proof}, "support": {"retention_days": 12}}
+            for path, lang in repeaters.PAGES.items():
+                page = render_privacy(lang, here).replace("\u00a0", " ")
+                self.assertEqual(('<h2 id="repeaters">' in page, 'href="#repeaters"' in page, "rp-mine" in page, f'href="{path}"' in page), (on and proof,) * 4, lang)
+                self.assertNotRegex(page, r"\{\w+\}\}?")
+                if on and proof:
+                    anchors.add(tuple(re.findall(r'id="([\w-]+)"', page)))
+                    section = page[page.index('<h2 id="repeaters">'):page.index('<h2 id="bbs">')]
+                    self.assertIn("mailto:privacy@example.org", section)
+                    self.assertRegex(section, "12 (jours|dagen|days)")          # a report is kept as long as a request
+                    self.assertIn(html.escape(T[lang]["report"]), section)       # the words of the button
+                    self.assertIn(PRIVACY_PAGES[lang] + "#repeaters", render_repeater(lang, here))
+        self.assertEqual(len(anchors), 1)
 
     def test_the_channels_change_what_the_page_promises(self):
         cfg, anchors = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}, {}

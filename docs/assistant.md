@@ -129,7 +129,7 @@ Autres réglages, avec leurs défauts : `per_minute` 4 et `per_day` 10 questions
 
 `search_site` cherche par le sens dans deux index de la même base vectorielle :
 
-- **les documents** (1 650 passages) : méthode, README, modèle de production, aide, modes d'emploi (alertes, wardriving, observateur, « Mon nœud »), textes de chaque vue et des pages Mon nœud, Idées et Installer sur un T-Deck, façon de rejoindre, API, vie privée, journal des versions, et les réponses connues que vous enregistrez dans `/admin` ;
+- **les documents** (1 650 passages) : méthode, README, modèle de production, aide, modes d'emploi (alertes, wardriving, observateur, « Mon nœud », « Mon répéteur »), textes de chaque vue et des pages Mon nœud, Mon répéteur, Idées et Installer sur un T-Deck, façon de rejoindre, API, vie privée, journal des versions, et les réponses connues que vous enregistrez dans `/admin` ;
 - **les données du moment** (`live.py`, 737 fiches au 23 décembre 2026) : chaque répéteur, observateur et province, chaque constat, les meilleurs emplacements, et les chiffres des vues Radio, Validation, Wardriving, Paquets, Qualité, Trafic et Planificateur.
 
 Un vecteur vieillit, un chiffre ne le doit pas : le vecteur d'une fiche ne porte que ce dont elle parle (un nom, un lieu, les mots des visiteurs dans les trois langues), et ses chiffres sont lus dans l'analyse en cours au moment de la question. Une nouvelle analyse ne recalcule donc que les fiches nouvelles. L'index suit le rapport dans la minute ; avant cela, la recherche se fait par les mots. Un nœud masqué n'a pas de fiche, et son vecteur est effacé au passage suivant. Les radios de poche n'en ont jamais.

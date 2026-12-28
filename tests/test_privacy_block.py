@@ -53,9 +53,9 @@ def public(seed=SEED):
     return _compress(ED._mul(_secret(seed)[0], ED.G)).hex()
 
 
-def advert(name, seed=SEED, ts=None, lat=50.85, lon=4.38, forged=False):
+def advert(name, seed=SEED, ts=None, lat=50.85, lon=4.38, forged=False, kind=2):
     """A flood advert as the radio sends it, signed by ``seed``."""
-    app = bytes([0x92]) + struct.pack("<ii", round(lat * 1e6), round(lon * 1e6)) + name.encode()
+    app = bytes([0x90 | kind]) + struct.pack("<ii", round(lat * 1e6), round(lon * 1e6)) + name.encode()
     a, prefix = _secret(seed)
     pk = bytes.fromhex(public(seed))
     stamp = struct.pack("<I", int(time.time() if ts is None else ts))

@@ -89,6 +89,7 @@ function NodePackets({ pk }: { pk: string }) {
 }
 
 const PAGE = { fr: "/relais/", nl: "/repeater/", en: "/relay/" }, MINE = { fr: "/noeud", nl: "/mijn-node", en: "/node" };
+const CLAIM = { fr: "/mon-repeteur", nl: "/mijn-repeater", en: "/my-repeater" };
 const canShare = () => typeof navigator.share === "function";
 
 /** The page to pass on (pages.py): it opens without the dashboard and previews in a chat. */
@@ -150,6 +151,23 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="grid gap-x-4 gap-y-0.5 border-b border-grid py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)]"><dt className="font-semibold">{label}</dt><dd>{children}</dd></div>
 );
 
+/** What its owner says of it (repeaters.py), asked again at each opening: a description reported meanwhile is hidden. */
+function Described({ pk }: { pk: string }) {
+  const [rows, setRows] = useState<[string, string][]>();
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/v1/repeaters/${pk}?lang=${language()}`, { cache: "no-store" }).then((r) => r.json()).then((x) => live && setRows(x.rows)).catch(() => {});
+    return () => { live = false; };
+  }, [pk]);
+  return !!rows?.length && (
+    <section>
+      <h3 className={H3}>{tr("Described by its owner")}</h3>
+      <dl className="border-t border-grid whitespace-pre-line [overflow-wrap:anywhere]">{rows.map(([label, value]) => <Line key={label} label={label}>{value}</Line>)}</dl>
+      <a className={LINK} href={`${PAGE[language()]}${pk}#rl-described`}>{tr("Report this description")}</a>
+    </section>
+  );
+}
+
 /** The open outage: since when, why as far as anyone saw, what the mesh loses, what to do. */
 function Outage({ n, incident, now, ready, todo }: { n: Repeater; incident?: Incident; now: number; /** The outages are in the page. */ ready: boolean; todo: ReturnType<typeof ownerChecklist> }) {
   const at = incident?.last ?? fell(n, now), cut = incident?.impact.cut ?? [], lost = incident?.impact.n_cut ?? cut.length;
@@ -195,6 +213,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
   const rec = file && file !== FAILED ? file.nodes?.[pk] : undefined;
   const todo = ownerChecklist(n as never, { action: out ? incident?.action : null, clock, settings: Object.keys(check?.checks ?? {}).filter((k) => check!.checks[k][0] === "warn" && k !== "clock"), heat: rec?.heatmap, outages: n.incidents30 ?? 0 });
   const place = areaName(n.area, report.areas), local = /^http/.test(location.protocol), paged = !!n.region, phone = n.type === "chat";
+  const claimable = local && paged && !!report.meta.region.repeater_page && /repeater|room/.test(String(n.type));
   // the story of a silence already says it is rarely heard
   const tags = relayTags(n).slice(0, n.measurable === false && (isOut(n) || n.status === "uncertain") ? -1 : undefined);
   const range = (key: string, p: number) => (num(n, key) ? fmt(num(n, key), 1) + " km" : tr`never ${pct(p)}`);
@@ -247,6 +266,8 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
         </section>
       )}
 
+      {claimable && <Described pk={pk} />}
+
       <section><h3 className={H3}>{tr("Its neighbours")}</h3><Neighbours pk={pk} report={report} /></section>
 
       {sections === "ready" ? <BemeshCheck check={check} /> : <SectionsNote />}
@@ -261,6 +282,7 @@ function Record({ n, report }: { n: Repeater; report: Report }) {
           <li><a className={LINK} href={`#heard?node=${pk}`}>{tr("Check who hears it, live")}</a></li>
           {link && <li><a className={LINK} href={link} target="_blank" rel="noopener noreferrer">{tr("Open in the analyzer ↗")}</a></li>}
           {local && !!(report.meta.region as { node_page?: boolean }).node_page && <li><a className={LINK} href={`${MINE[language()]}#key=${pk}`}>{tr("Is it yours? Hide it or erase its data")}</a></li>}
+          {claimable && <li><a className={LINK} href={`${CLAIM[language()]}#key=${pk}`}>{tr("Is it yours? Describe it")}</a></li>}
         </ul>
       </section>
 

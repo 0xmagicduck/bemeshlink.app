@@ -293,13 +293,15 @@ class TestPages(PagesCase):
         self.assertIn("2 de ses 3 voisins", said(2, 3))
 
 
-class TestServed(PagesCase):
+class ServedCase(PagesCase):
+    options = {}            # what else serve() takes
+
     def setUp(self):
         super().setUp()
         servers = []
         with mock.patch.object(ThreadingHTTPServer, "serve_forever", lambda server: servers.append(server)), \
                 mock.patch.object(ThreadingHTTPServer, "__exit__", lambda *args: None):
-            api.serve(self.snapshot, "127.0.0.1", 0, public_origin=ORIGIN)
+            api.serve(self.snapshot, "127.0.0.1", 0, public_origin=ORIGIN, **self.options)
         self.server = servers[0]
         quiet = mock.patch.object(BaseHTTPRequestHandler, "log_message", lambda *args: None)
         quiet.start()
@@ -315,6 +317,8 @@ class TestServed(PagesCase):
         answer = link.getresponse()
         return answer.status, dict(answer.getheaders()), answer.read().decode("utf-8")
 
+
+class TestServed(ServedCase):
     def test_the_dashboard_starts_here_too(self):
         """Every script the page names is served beside it, and nothing else of the folder."""
         folder = self.snapshot.path.parent

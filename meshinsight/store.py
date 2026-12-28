@@ -317,7 +317,7 @@ class Store:
                  last_seen={greatest}(COALESCE(excluded.last_seen, 0), COALESCE(observers.last_seen, 0)),
                  updated=excluded.updated""",
             {
-                "id": obs["id"].lower(), "name": None if privacy.CODE.fullmatch(obs.get("name") or "") else obs.get("name"), "iata": obs.get("iata"),
+                "id": obs["id"].lower(), "name": None if privacy.code_in(obs.get("name")) else obs.get("name"), "iata": obs.get("iata"),
                 "lat": obs.get("lat"), "lon": obs.get("lon"), "last_seen": obs.get("last_seen"),
                 "noise_floor": obs.get("noise_floor"), "model": obs.get("model"),
                 "firmware": obs.get("firmware"), "radio": obs.get("radio"),
@@ -329,7 +329,7 @@ class Store:
     def seed_node(self, pubkey: str, name: str | None, adv_type: int | None, lat, lon, last_seen: float | None, source: str):
         """Insert identity hints from an external directory, never overriding our own advert decodes."""
         pk = pubkey.lower()
-        if pk in self.hidden() or privacy.CODE.fullmatch(name or ""):
+        if pk in self.hidden() or privacy.code_in(name):
             return
         row = self.conn.execute("SELECT source FROM nodes WHERE pubkey=?", (pk,)).fetchone()
         if row and row[0] == "advert":
@@ -400,13 +400,13 @@ class Store:
                  seen, newer, f["timestamp"], newer, skew, sig_ok, f["pubkey"]),
             )
 
-    def _prove(self, f: dict):
+    def _prove(self, f: dict, code: str):
         """An advert named by a one-time code (privacy.py) carries out the request it proves, if its signature
         holds. A journal fed from another store's list has no requests: the collector sees the advert too."""
         now = time.time()
-        if (self.verify_signatures and self.blocklist is None and privacy.awaited(self.conn, f["pubkey"], f["name"], now)
+        if (self.verify_signatures and self.blocklist is None and privacy.awaited(self.conn, f["pubkey"], code, now)
                 and ed_verify(bytes.fromhex(f["pubkey"]), decoder.advert_signed_message(f), bytes.fromhex(f["signature"]))):
-            privacy.prove(self.conn, f["pubkey"], f["name"], now)
+            privacy.prove(self.conn, f["pubkey"], code, now, f["adv_type"])
             self.conn.commit()
             self._hidden_due = 0.0
 
@@ -428,8 +428,8 @@ class Store:
         pkt = decoder.decode(raw_hex)
         if expected_hash and expected_hash.lower() != pkt.hash:
             raise decoder.DecodeError(f"hash mismatch {expected_hash} != {pkt.hash}")
-        if pkt.payload_type == decoder.PT_ADVERT and privacy.CODE.fullmatch(pkt.fields.get("name") or ""):
-            self._prove(pkt.fields)
+        if pkt.payload_type == decoder.PT_ADVERT and (code := privacy.code_in(pkt.fields.get("name"))):
+            self._prove(pkt.fields, code)
             return False, False     # a one-time code is nobody's name: the advert carrying it is never stored
         hidden = self.hidden()
         if hidden and (observer.lower() in hidden or privacy.names(pkt.fields, hidden)):

@@ -822,11 +822,11 @@ def byte_range(header, size):
 
 def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, public_origin=None, brand="BeMeshLink",
           wardrive=None, live_db=None, live_mqtt_db=None, compute=None, community=None, feedback=None,
-          mynode=None, assistant=None, support=None, images=None, channels=None, sky=None, jobs=()):
+          mynode=None, assistant=None, support=None, images=None, channels=None, sky=None, repeaters=None, jobs=()):
     """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
     from .alerts import STALE_AFTER
     from .mcp import MAX_BATCH, PROTOCOLS, process_request
-    from .pages import FRESH, Pages
+    from .pages import Pages
     from .render import API_PAGES, render_404, render_api
 
     regional_max_age = int(environ.get("MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS", "3600"))
@@ -855,7 +855,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     live_feeds = {name: SharedFeed(path, live_poll) for name, path in live_stores.items()}
 
     page_origin = (public_origin or "").rstrip("/")  # the national origin gets the canonical address (render_api)
-    pages, missing = Pages(snapshot, page_origin, brand), render_404(brand).encode("utf-8")
+    pages, missing = Pages(snapshot, page_origin, brand, repeaters), render_404(brand).encode("utf-8")
     docs = {page: render_api(lang, page_origin, brand).encode("utf-8") for lang, page in API_PAGES.items()}
     stopped = Event()
 
@@ -877,12 +877,14 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             except Exception as exc:
                 print(f"[compute] {type(exc).__name__}: {exc}", file=stderr, flush=True)
 
-    def sweep_images():
+    def sweep_stores():
         while not stopped.wait(30):
-            try:
-                images.sweep()
-            except Exception as exc:      # a database restart must not end the deletions until the next deploy
-                print(f"[images] {type(exc).__name__}: {exc}", file=stderr, flush=True)
+            for name, part in (("images", images), ("repeaters", repeaters)):
+                try:
+                    if part:
+                        part.sweep()
+                except Exception as exc:      # a database restart must not end the deletions until the next deploy
+                    print(f"[{name}] {type(exc).__name__}: {exc}", file=stderr, flush=True)
 
     unhidden = False        # whether the published files may still name a hidden node: /healthz says so
 
@@ -1010,6 +1012,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 return True
             if images is not None and images.is_route(path):
                 images.serve(self, path, head)
+                return True
+            if repeaters is not None and repeaters.is_route(path):
+                repeaters.serve(self, path, head)
                 return True
             if channels is not None and channels.is_route(path):
                 channels.serve(self, path, head)
@@ -1228,14 +1233,14 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         def _page(self, path, params, head):
             """A shareable page, a badge or the feed (pages.py); a repeater that is not there answers a page too."""
             try:
-                body, kind = pages.respond(path, params)
+                body, kind, fresh = pages.respond(path, params)
             except APIError as exc:
                 if exc.status != 404:
                     raise
                 self._send(404, missing, "text/html; charset=utf-8", head)
                 return
             private = {"X-Robots-Tag": "noindex"} if kind.startswith(("text/html", "image/")) and path.count("/") > 1 else {}
-            self._send(200, body, kind, head, headers={"Cache-Control": FRESH, **private})
+            self._send(200, body, kind, head, headers={"Cache-Control": fresh, **private})
 
         def _live(self, head=False):
             if not live_stores:
@@ -1464,8 +1469,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             Thread(target=publish, daemon=True).start()
         if compute:
             Thread(target=sweep_compute, daemon=True).start()
-        if images:
-            Thread(target=sweep_images, daemon=True).start()
+        if images or repeaters:
+            Thread(target=sweep_stores, daemon=True).start()
         if getattr(snapshot, "blocklist", None) is not None:
             Thread(target=hide, daemon=True).start()
         Thread(target=forget_addresses, daemon=True).start()

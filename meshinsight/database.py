@@ -28,6 +28,7 @@ def schema_for(path, *, required=True):
         ("data", "assistant.db"): "assistant",
         ("data", "support.db"): "support",
         ("data", "images.db"): "images",
+        ("data", "repeaters.db"): "repeaters",
     }
     if parts in schemas:
         return schemas[parts]

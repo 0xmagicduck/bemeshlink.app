@@ -1,6 +1,6 @@
 """The "my node" page and its API (serve): the owner of a node hides, shows, exports or erases it, proving the
-key with one advert signed by the radio (privacy.py), without an account. The publisher's side of the same
-list (/admin/privacy) is served by the control room (compute/service.py)."""
+key with one advert signed by the radio (privacy.py), without an account. A repeater is claimed the same way
+(repeaters.py). The publisher's side of the same list (/admin/privacy) is served by the control room (compute/service.py)."""
 from __future__ import annotations
 
 import hmac
@@ -14,6 +14,7 @@ from threading import Lock
 from . import database, privacy
 from .api import APIError, RateLimiter, network
 from .feedback import HEADERS, PAGE_HEADERS, Feedback
+from .repeaters import active as repeaters_active
 
 API = "/api/v1/privacy"
 PAGES = {"fr": "/noeud", "nl": "/mijn-node", "en": "/node"}
@@ -23,9 +24,10 @@ EXPORT_ROWS = 50_000        # each list of a downloaded export; the publisher's 
 
 
 class MyNode:
-    def __init__(self, path, blocklist, cfg, states=(), wardrive_db=None, brand="BeMeshLink", origin=""):
+    def __init__(self, path, blocklist, cfg, states=(), wardrive_db=None, brand="BeMeshLink", origin="", repeaters_db=None):
         from .render import render_node
         self.path, self.blocklist, self.states, self.wardrive_db = Path(path), blocklist, tuple(states), wardrive_db
+        self.repeaters_db, self.claims = repeaters_db, repeaters_active(cfg)
         self.settings = cfg["privacy"]
         self.delay = float(self.settings["erase_delay_days"]) * 86400
         if not 0 <= self.delay < float("inf"):
@@ -74,11 +76,16 @@ class MyNode:
                 key = privacy.key_of(body.get("key", ""))
             except ValueError as exc:
                 raise APIError(400, str(exc)) from None
-            if body.get("action") not in privacy.ACTIONS:
+            if body.get("action") not in privacy.ACTIONS or body["action"] == "claim" and not self.claims:
                 raise APIError(400, "Invalid action")
             who = hmac.digest(self.secret, client.encode(), "sha256")
             with self.lock, closing(self.connect()) as conn, conn:
                 conn.execute("BEGIN IMMEDIATE")
+                # a hidden node answers like one never heard, which its own advert will describe (privacy.prove)
+                if body["action"] == "claim" and conn.execute(
+                        "SELECT 1 FROM nodes WHERE pubkey=? AND adv_type NOT IN (?,?) AND pubkey NOT IN (SELECT pubkey FROM blocked)",
+                        (key, *privacy.CLAIMED_TYPES)).fetchone():
+                    raise APIError(400, "Only a repeater or a room server can be claimed")
                 self.asked = {i: seen for i, seen in self.asked.items() if now - seen[1] < privacy.CODE_TTL_S}
                 mine = [i for i, seen in self.asked.items() if seen[0] == who]      # oldest first
                 try:
@@ -103,7 +110,7 @@ class MyNode:
                 raise APIError(403, "This export has not been proven by the node, or it has expired")
             if self.exports.allow(client):
                 raise APIError(429, "Too many requests")
-            doc = privacy.export(request["key"], self.path, self.states, self.wardrive_db, now, EXPORT_ROWS)
+            doc = privacy.export(request["key"], self.path, self.states, self.wardrive_db, now, EXPORT_ROWS, self.repeaters_db)
             handler._send(200, json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
                           "application/json; charset=utf-8", head,
                           headers={**HEADERS, "Content-Disposition": f'attachment; filename="node-{request["key"][:8]}.json"'})

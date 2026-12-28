@@ -21,7 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observateurs et calculateurs</a></li>
     <li><a href="#feedback">Idées et bugs</a></li>
-{{images_toc}}    <li><a href="#bbs">BBS</a></li>
+{{images_toc}}{{repeaters_toc}}    <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Prestataires et transferts</a></li>
     <li><a href="#hosting">Hébergement et sauvegardes</a></li>
     <li><a href="#rights">Vos droits</a></li>
@@ -50,7 +50,7 @@
   <li><strong>Masquer.</strong> La clé entre sur une liste. Dès lors, les paquets de ce nœud ne sont plus conservés, et il disparaît du site, de l’API, du serveur MCP et du flux en direct en une à deux minutes. Les paquets des autres qui passent par lui en gardent les 1 à 3 premiers octets de clé : il y figure comme relais inconnu, sans nom ni position.</li>
   <li><strong>Effacer.</strong> {{node_erase}} L’effacement porte sur sa fiche, ses annonces et leurs réceptions, ses réceptions s’il est observateur, son historique, ses liaisons, ce que les modèles ont appris de lui, les alertes qui le suivent, les textes par IA qui le nomment et les mesures de wardriving envoyées dans une session ouverte avec sa clé complète. Une mesure qui ne porte que les 8 premiers caractères de la clé ne prouve pas de qui elle vient : pour celles-là, voir <a href="#wardrive">Wardriving</a>. La clé reste sur la liste, seule trace conservée : sans elle, le paquet suivant ramènerait le nœud. Les <a href="#hosting">sauvegardes</a> suivent leur propre délai.</li>
 </ul>
-<p>Votre demande et son résultat sont gardés 30 jours. Un code non utilisé expire après 48 heures. D’ici là, pour que personne ne puisse remplir la file, le serveur garde en mémoire, sans jamais l’écrire, une empreinte du réseau d’où vient la demande. N’utilisez jamais un code qu’un autre vous a envoyé. Tant que la radio émet, les autres sites qui écoutent le réseau continuent de la voir. Pour en dire moins à tous, n’annoncez pas de position, ou une position approximative, et choisissez un nom qui ne vous identifie pas.</p>
+<p>Votre demande et son résultat sont gardés 30 jours. Un code non utilisé expire après 48 heures. D’ici là, pour que personne ne puisse remplir la file, le serveur garde en mémoire, sans jamais l’écrire, une empreinte du réseau d’où vient la demande. N’utilisez jamais un code ou un lien qu’un autre vous a envoyé. Tant que la radio émet, les autres sites qui écoutent le réseau continuent de la voir. Pour en dire moins à tous, n’annoncez pas de position, ou une position approximative, et choisissez un nom qui ne vous identifie pas.</p>
 
 {{channels}}<h2 id="site">Visite du site et de l’API</h2>
 <dl class="pv-facts">
@@ -77,7 +77,7 @@
   <li><code>mi-heard</code> : la clé que vous avez cherchée dans « Suis-je entendu ? » ;</li>
   <li><code>mi-alerts:…</code> : alertes activées et répéteurs suivis ;</li>
 {{assistant_storage}}{{support_storage}}{{channels_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code> : mesures de wardriving en attente d’envoi et réglages ;</li>
-{{images_storage}}  <li><code>fb-name</code>, <code>fb-owner</code> : nom affiché et accès propriétaire du tableau d’idées ;</li>
+{{images_storage}}{{repeaters_storage}}  <li><code>fb-name</code>, <code>fb-owner</code> : nom affiché et accès propriétaire du tableau d’idées ;</li>
   <li>le cache du service worker, qui garde les fichiers publics du site pour l’usage hors ligne.</li>
 </ul>
 <p>Rien de tout cela ne quitte votre appareil, sauf les mesures de wardriving au moment où elles sont envoyées et ce que vous envoyez vous-même au site. Pour tout effacer, supprimez les données du site dans votre navigateur. Cloudflare, qui transporte le trafic, ajoute aux pages un script de détection des robots : il s’exécute dans votre navigateur, y lit des signaux techniques et peut déposer les cookies de sécurité <code>__cf_bm</code> et <code>cf_clearance</code>. Son seul but est de protéger le service contre les abus et les robots, ce qui est strictement nécessaire et ne demande pas de consentement ; voir la <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">politique de cookies de Cloudflare</a> (en anglais).</p>
@@ -123,7 +123,7 @@
 <h2 id="feedback">Idées et bugs</h2>
 <p>Sur le tableau d’idées, quand il est ouvert, les titres, messages, commentaires et le nom facultatif sont publics : n’y mettez pas de données personnelles. Pour compter un vote par personne et freiner les abus, nous gardons une empreinte à clé (HMAC) de votre adresse IP, jamais l’adresse elle-même. Base légale : intérêt légitime (art. 6.1.f RGPD). Cette empreinte est gardée, sur les messages et commentaires : {{feedback_clients}} ; sur les votes : {{feedback_votes}}. Les messages restent jusqu’à leur suppression : l’éditeur peut les masquer ou les supprimer définitivement, et vous pouvez le demander.</p>
 
-{{images}}<h2 id="bbs">BBS</h2>
+{{images}}{{repeaters}}<h2 id="bbs">BBS</h2>
 <p>Le BBS (<code>bbs.bemeshlink.app</code>) publie sur le web et par radio les messages qu’on lui envoie par radio, après une confirmation qui prévient que le texte devient public. L’expéditeur est gardé sous la forme des 12 premiers caractères de sa clé publique et n’est jamais affiché. Messages : jusqu’à leur suppression par l’administrateur ; brouillons : 1 heure ; empreintes anti-doublon : 14 jours ; sauvegardes : les 14 dernières. Les journaux ne contiennent ni texte, ni clé, ni adresse IP. Le seul cookie (<code>__Host-bbs</code>) sert à la connexion de l’administrateur. Base légale : consentement (art. 6.1.a RGPD), donné par la confirmation.</p>
 
 {{assistant}}{{support}}<h2 id="recipients">Prestataires et transferts hors de l’Union européenne</h2>

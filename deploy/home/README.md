@@ -73,7 +73,7 @@ docker exec brumesh-origin python -m meshinsight --config /etc/brumesh/config.js
     node erase <clé publique> --state-db /srv/brumesh/regions/be/data/state.db --yes
 ```
 
-Les chemins complets comptent : ce sont eux qui désignent les schémas PostgreSQL. `node list` montre la liste et les demandes, `node block`, `unblock` et `export` font le reste. N'envoyez un export qu'à quelqu'un qui a prouvé que la clé est la sienne.
+Les chemins complets comptent : ce sont eux qui désignent les schémas PostgreSQL. `node list` montre la liste et les demandes, `node block`, `unblock` et `export` font le reste. N'envoyez un export qu'à quelqu'un qui a prouvé que la clé est la sienne. Pour un répéteur [décrit par son propriétaire](#page--mon-répéteur-), `node export` donne aussi la date de la preuve et la description, et `node erase` les efface.
 
 Pour retirer un message de la page Canaux (`"channels": {"enabled": true}`), prenez la référence qu'elle affiche :
 
@@ -139,6 +139,27 @@ Désactivée par défaut. Elle demande un bucket à elle seule, privé, et un je
 4. Redémarrez l’origine. L’API sert `/partage`, `/delen`, `/share` et les liens `/i/…`, le schéma PostgreSQL `images` est créé, et le menu et la page vie privée suivent au rendu suivant. Le DNS et le tunnel ne changent pas.
 
 Le jeton du propriétaire est celui du tableau d’idées. Un signalement masque l’image et ouvre une demande dans `/admin` avec son lien ; sur la page de l’image, « Accès propriétaire » permet de la voir, de la remettre ou de l’effacer. Dans un navigateur qui garde ce jeton, le bouton « Supprimer l’image maintenant » apparaît sur toutes les images. Tous les signalements arrivent dans une seule demande ouverte. N’ajoutez pas ce bucket à `backup.sh` : une copie survivrait à l’image. Pour retirer la page, remettez l’option à `0` ; les images présentes ne sont alors plus effacées à l’heure dite, seulement par la règle des 31 jours : videz le bucket. Limites : 6 envois par minute et 40 images à la fois par réseau, 5 Go en tout (`meshinsight/images.py`).
+
+## Page « Mon répéteur »
+
+Désactivée par défaut. Le propriétaire d’un répéteur le prouve par une annonce signée, comme sur `/noeud`, puis le décrit. Il n’y a ni bucket ni secret à créer.
+
+1. Ajoutez `"repeaters": { "enabled": true }` à `config.json`. `privacy.self_service` doit rester vrai : la preuve passe par lui. La clé de l’éditeur est celle du tableau d’idées (`BEMESH_FEEDBACK_ADMIN_TOKEN` ou, à défaut, `BEMESH_COMPUTE_ADMIN_SECRET`, 24 caractères au moins).
+2. Redémarrez l’origine. L’API sert `/mon-repeteur`, `/mijn-repeater` et `/my-repeater`, le menu, les fiches, la page vie privée et le plan du site suivent, et le schéma PostgreSQL `repeaters` est créé (il entre dans la sauvegarde nocturne). S’il manque quelque chose, le journal dit « Repeater descriptions disabled » et le reste du site démarre.
+
+La table `mesh.owners` garde la clé, l’empreinte du jeton et la date de la dernière preuve ; `repeaters.sheets` garde les descriptions. La table des propriétaires commande : sans elle, ou si le nœud est masqué, une description n’est plus montrée et l’origine l’efface dans la minute.
+
+Un signalement masque la description et ouvre une demande dans `/admin`, avec son texte et la commande qui la remet :
+
+```bash
+curl -X POST -H 'Authorization: Bearer <clé de l’éditeur>' 'https://bemeshlink.app/api/v1/repeaters/<clé publique>/restore?updated=<date>'
+```
+
+La date est celle du texte que vous avez lu. Si le propriétaire l’a modifié depuis, ou sans date, la commande ne remet rien : elle répond 409 avec le texte actuel (`rows`) et sa date (`updated`). Lisez-le, puis relancez-la avec cette date. Le signalement et la description sont cités derrière « > » : la seule commande à copier est celle du début.
+
+Une description remise ne peut plus être masquée par un signalement, jusqu’à sa prochaine modification. Sans réponse de votre part, elle reste masquée. Son propriétaire peut la corriger, mais elle ne revient pas pour autant ; il ne la publie à nouveau qu’en abandonnant le répéteur puis en le prouvant encore. Rien ne l’en empêche pour de bon : même masqué par vous (`node block`), un nœud se remontre par une annonce signée sur `/noeud`. Pour effacer une description sans toucher au nœud : `DELETE FROM repeaters.sheets WHERE pubkey = '<clé publique>'`.
+
+Pour retirer la page, remettez `false` et redémarrez l’origine. Plus rien ne s’affiche, mais les descriptions et les preuves restent en base et ne sont plus effacées quand un nœud est masqué : pour tout effacer, `DROP SCHEMA repeaters CASCADE` et `DELETE FROM mesh.owners`.
 
 ## Assistant
 

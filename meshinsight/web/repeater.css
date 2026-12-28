@@ -1,0 +1,41 @@
+/* My repeater, on top of page.css: find it, prove it one step at a time, then describe it. */
+.rp-list { padding: 0 !important; list-style: none; }
+.rp-list a { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; padding: 10px 0; border-bottom: 1px solid var(--grid); font-weight: 700; }
+.rp-key { color: var(--ink-2); font: 400 .9rem/1.5 var(--key); }
+
+#rp-search input { margin-top: 6px; }
+#rp-pick { margin-top: 24px; }
+.rp-choice { margin: 0; padding: 0; border: 0; }
+.rp-choice legend { margin-bottom: 8px; padding: 0; }
+.rp-choice label { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 12px; border: 1px solid var(--grid); font-weight: 400; cursor: pointer; }
+.rp-choice label + label { margin-top: -1px; }
+.rp-choice label:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.rp-choice label:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.rp-choice label:only-child { border-radius: var(--radius); }
+.rp-choice label:hover { background: var(--page); }
+.rp-choice label:has(:checked) { z-index: 1; border-color: var(--ink); background: var(--page); }
+.rp-choice input { margin: 0; }
+.rp-choice span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; overflow-wrap: anywhere; }
+#rp-more:empty, #rp-until:empty, #rp-why:empty { display: none; }
+#rp-note { margin-top: 16px; }
+
+.rp-now { margin-top: 14px; font-size: 1.1rem; }
+.rp-do { display: none; }
+[data-step="now"] > .rp-do { display: block; }
+.pg-steps > li:focus { outline: none; }
+.pg-steps > li:not([data-step="now"], [data-step="done"]) > b { color: var(--ink-2); font-weight: 650; }
+.pg-steps .rp-cmd { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 10px 0; }
+.rp-cmd code { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-2);
+  font-size: clamp(1rem, 4.4vw, 1.15rem); font-weight: 700; user-select: all; }
+.pg-steps .rp-do .pg-actions { margin-top: 16px; }
+.pg-card .rp-care { margin-top: 26px; font-weight: 400; }
+
+.rp-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); align-items: start; gap: 16px 18px; margin: 16px 0; }
+.pg-main .rp-fields p { margin: 0; }
+#rp-form :is(input, select, textarea) { width: 100%; margin-top: 4px; }
+#rp-form span { display: block; margin-top: 4px; }
+#rp-saved { margin-top: 14px; }
+.rp-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#rp-link { margin-top: 14px; font: 400 16px/1.4 var(--key); text-overflow: ellipsis; }      /* under 16 px an iPhone zooms the page on focus */
+#rp-leave { margin-top: 24px; }
+.rp-foot { margin-top: 28px !important; }
