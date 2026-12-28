@@ -178,7 +178,7 @@ Désactivés par défaut, en plus de la page. Le propriétaire photographie son 
 
 4. `"repeaters": { "enabled": true, "scans": true }` dans `config.json`, puis recréez le conteneur avec `start.sh` ou `deploy.yml` : un simple `docker restart` ne relit pas `runtime.env`. L’image contient déjà les paquets et le réseau qui découpe le répéteur (`MESHINSIGHT_SCAN_NETWORK`). S’il manque quelque chose, toute la page « Mon répéteur » reste éteinte, avec la raison dans le journal.
 
-La tâche `scans` passe chaque minute : elle reprend ce que les workers ont rendu, puis prépare un seul scan. Sur 12 fils d’exécution, 64 photos demandent 8 minutes et 3,2 Go de mémoire. La tâche ne prend que le processeur que le site laisse libre et, si la mémoire manque, c’est elle que le noyau arrête, pas le site. Un scan interrompu par un déploiement repart sans que cela compte comme un essai.
+La tâche `scans` passe chaque minute : elle reprend ce que les workers ont rendu, puis prépare un seul scan. Sur le VPS de production, 64 photos demandent 18 minutes et 3,9 Go de mémoire (8 minutes sur le serveur maison). La tâche ne prend que le processeur que le site laisse libre et, si la mémoire manque, c’est elle que le noyau arrête, pas le site. Un scan interrompu par un déploiement repart sans que cela compte comme un essai.
 
 Avec le calcul communautaire (`BEMESH_COMPUTE_ENABLED=1`), les bénévoles calculent les formes à partir de silhouettes en noir et blanc : moins d’une minute de processeur chacune, sans carte graphique, à partir de la version 2.88 du worker. L’origine vérifie la forme, la lisse et la peint, en une dizaine de secondes. Sans lui, ou si personne ne vient en deux heures, l’origine les construit elle-même.
 
