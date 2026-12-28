@@ -84,10 +84,29 @@ Fermer le pilote communautaire, mettre les files en pause et arrêter les worker
 
 ## Workers de confiance : training et planner
 
-Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : historique des liens et positions (`learned-fit-v1`, `plan-sites-v1`). À réserver à vos propres machines.
+Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : historique des liens et positions (`learned-fit-v1`, `plan-sites-v1`). À réserver à vos propres machines. Les photos des scans demandent en plus une option à l'installation ([plus bas](#préparer-les-photos-des-scans)).
 
 - **Training et planner** : tout worker avec NumPy et XGBoost (dans les images depuis la 2.53.2) annonce `learned-fit-v1`, un worker GPU aussi `plan-sites-v1`. Activer côté site avec `learned.remote: "worker,modal"` dans la configuration et `MESHINSIGHT_PLANNER_REMOTE=worker,modal`.
 - **Nettoyage** : le site supprime l'entrée et le résultat d'une tâche privée dès qu'il les a lus. Un site arrêté en pleine attente, ou un worker qui termine après la fin de son bail, laisse des objets sous `compute/v1/private/` : ajouter au Space du pilote une règle de cycle de vie qui y efface les objets après 2 jours. Les modèles 3D ci-dessous passent par le même dossier : un scan qui attend plus longtemps y perdrait son entrée.
+
+### Préparer les photos des scans
+
+Placer les photos d'un scan et découper le répéteur (`repeater-photos-v1`) prend un quart d'heure au VPS. Une machine à vous peut le faire plus vite. Ce sont les photos de quelqu'un : **n'équipez qu'un ordinateur à vous, chez vous**, jamais une machine louée ni celle d'un bénévole. La page « Vie privée » le promet.
+
+1. Sur cette machine (Linux x86-64), relancez l'installateur avec l'option. La première ligne reprend les options déjà choisies, sinon l'installateur repart de ses valeurs par défaut :
+
+   ```sh
+   (set -a; [ -r ~/.bemeshlink-worker/install.env ] && . ~/.bemeshlink-worker/install.env
+    BEMESH_WORKER_PHOTOS=1; curl -fsSL https://bemeshlink.app/worker-install | sh)
+   ```
+
+   Les mises à jour gardent l'option. Pour l'enlever, refaites les deux lignes avec `BEMESH_WORKER_PHOTOS=0`.
+2. Dans `/admin`, vérifiez que le worker est « de confiance », ou marquez-le : sa ligne dit aussi « équipé pour les photos ». Il faut les deux : une machine de confiance qui n'est pas équipée ne reçoit pas de photos, une machine équipée qui n'est pas de confiance non plus.
+
+- **Ce que l'option change** : 0,5 Go de plus dans l'image (COLMAP, ONNX Runtime et le réseau de découpe), 6 144 Mo de mémoire au moins pour le worker (12 Go conseillés, pour un entraînement en même temps), un `/tmp` de 1 Go en mémoire, ni fichier d'échange ni copie de la mémoire après un plantage : aucune photo ne va sur le disque. Le calcul se fait sur le processeur, avec huit cœurs au plus (`BEMESH_WORKER_GPU_CPUS` pour un worker GPU) ; la carte graphique continue les tuiles.
+- **Ce qui part** : les photos sans leurs métadonnées, numérotées, sans la clé, le nom ni le lieu du répéteur. Le dossier de travail est effacé à la fin.
+- **Ce qui reste** : rien. Le site supprime les photos et la réponse du bucket de calcul dès qu'il a lu celle-ci, dès qu'un déploiement l'arrête, ou quelques secondes après que le propriétaire a effacé son scan. S'il meurt sans avoir pu le faire, il les supprime dans l'heure. Une machine qui a perdu son bail s'arrête et n'envoie plus rien, et la tâche n'est pas confiée une deuxième fois : le site la fait.
+- **Vérifier** : `/admin` montre la tâche « Photos d'un scan 3D », et le journal du worker la durée.
 
 ## Modèles 3D des répéteurs
 

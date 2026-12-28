@@ -114,7 +114,10 @@ def lease_time(job):
     return BLOB_LEASE if job["public"] and job["runtime"] is not None else LEASE
 
 
-PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1")
+# The photos of a repeater's scan (scans.py: prepare_job), and the memory their machine must lend. Being trusted is not
+# enough: a worker announces it only once its owner equipped it (web/install-worker.sh, BEMESH_WORKER_PHOTOS=1).
+PHOTOS, PHOTOS_MB = "repeater-photos-v1", 6144
+PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1", PHOTOS)
 
 
 def private_kernel(category):
@@ -352,7 +355,7 @@ class Store:
 
     def expire(self, conn, now):
         changed = 0
-        for row in conn.execute("SELECT id,round_attempts,attempts FROM jobs WHERE status='running' AND expires<=?", (now,)):
+        for row in conn.execute("SELECT id,category,round_attempts,attempts FROM jobs WHERE status='running' AND expires<=?", (now,)):
             self.release(conn, row, now, "Bail expiré")
             changed += 1
         if changed:
@@ -360,7 +363,8 @@ class Store:
 
     @staticmethod
     def release(conn, job, now, reason):
-        retry = job["round_attempts"] < MAX_ATTEMPTS and job["attempts"] < MAX_TOTAL_ATTEMPTS
+        # Photos go out once: a second lease would hide where the first one put its answer, and nobody would delete it.
+        retry = job["category"] != PHOTOS and job["round_attempts"] < MAX_ATTEMPTS and job["attempts"] < MAX_TOTAL_ATTEMPTS
         conn.execute("UPDATE jobs SET status=?,ended=?,queued=?,expires=NULL,error=? WHERE id=?",
                      ("queued" if retry else "failed", None if retry else now, now, reason, job["id"]))
 
@@ -610,7 +614,7 @@ class Store:
     def private_state(self, job):
         with self.connect(write=True) as conn:
             self.expire(conn, self.clock())
-            row = conn.execute("SELECT status,kernel,result_key,result_hash,error FROM jobs WHERE id=? AND runtime IS NOT NULL",
+            row = conn.execute("SELECT status,kernel,lease,result_key,result_hash,error FROM jobs WHERE id=? AND runtime IS NOT NULL",
                                (job,)).fetchone()
             return dict(row) if row else None
 

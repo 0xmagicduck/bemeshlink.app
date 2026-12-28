@@ -4,6 +4,18 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.90.0 — Les photos d’un scan 3D préparées par une machine du site
+
+Préparer les photos d’un scan prenait un quart d’heure au serveur. Une autre machine de l’éditeur peut maintenant le faire, plus vite. Aucun chiffre publié ne change.
+
+- Le site confie les photos à un worker **de confiance et équipé pour cela** (`BEMESH_WORKER_PHOTOS=1` à l’installation). S’il est éteint ou échoue, le site les prépare lui-même, comme avant.
+- Les bénévoles ne reçoivent toujours que des silhouettes en noir et blanc. La page « Vie privée » dit maintenant que les photos peuvent passer par un autre ordinateur du site.
+- Rien ne reste d’une photo sur cette machine : elle travaille en mémoire, sans fichier d’échange. Le site supprime les photos du stockage de calcul dès qu’il a la réponse, que le propriétaire efface son scan ou qu’un déploiement l’arrête, et dans l’heure s’il s’arrête sans prévenir.
+- Workers : une tâche privée dont le bail est perdu n’envoie plus son résultat, et un résultat déjà envoyé survit à un redémarrage du site. Un déploiement pendant un entraînement ou une recherche d’emplacements ferme la tâche au lieu de la laisser tourner pour rien.
+- Installateur : relancé à la main après une mise à jour faite par `root`, il reprend le jeton du worker au lieu d’en demander un nouveau, qui perdait son classement et sa confiance.
+- Stockage : un gros envoi n’est plus coupé après 20 secondes tant qu’il avance.
+- Mise en service : [deploy/compute/README.md](deploy/compute/README.md#préparer-les-photos-des-scans).
+
 ## 2.89.0 — Une équipe de support IA, dans un bureau en 3D
 
 Cinq agents IA répondent aux demandes des visiteurs, sur le site et par e-mail. Chacun peut suivre la sienne, de bureau en bureau, sur la nouvelle page « Support ». Aucun chiffre publié ne change.

@@ -25,6 +25,8 @@
 # for the CPU worker), BEMESH_WORKER_GPU_CPUS and BEMESH_WORKER_GPU_MEMORY_MB (the GPU worker: 2 cores and
 # 3072 MB; the training of a trusted worker asks for 4096 MB), BEMESH_WORKER_TOKEN, BEMESH_WORKER_UPDATES=0 (no hourly update check),
 # BEMESH_REF (git ref, default main), GITHUB_TOKEN (only if the repository is private).
+# BEMESH_WORKER_PHOTOS=1 is for the owner of the site, on a machine of their own: it prepares the photos of the repeaters'
+# scans, which no volunteer ever receives. x86-64 only, 0.5 GB more to download, a worker of 6 GB at least.
 set -eu
 
 REPO="${BEMESH_REPO:-0xmagicduck/bemeshlink.app}"
@@ -80,6 +82,11 @@ case "${1:-}" in
 esac
 
 case "$RESOURCE" in auto|cpu|gpu) ;; *) die "BEMESH_WORKER_RESOURCE must be auto, cpu or gpu" ;; esac
+PHOTOS="${BEMESH_WORKER_PHOTOS:-0}"
+photos_mb=0; tmp_mb=64; gpu_cores=2
+# The photos stay in memory: /tmp grows to hold them, and run_worker forbids the swap and core dumps.
+# 6 GB for them (compute/store.py: PHOTOS_MB), and 4 GB for a training beside them.
+case "$PHOTOS" in 0) ;; 1) photos_mb=10240; tmp_mb=1024; gpu_cores=8 ;; *) die "BEMESH_WORKER_PHOTOS must be 0 or 1" ;; esac
 # Map tiles need NumPy, which has no wheels for 32-bit ARM: a Raspberry Pi needs a 64-bit OS.
 arch="$(uname -m)"
 case "$arch" in
@@ -87,6 +94,7 @@ case "$arch" in
   armv6l|armv7l|armhf) die "32-bit OS ($arch): install a 64-bit system (Raspberry Pi OS 64-bit, Ubuntu arm64) to compute map tiles" ;;
   *) die "unsupported architecture $arch (amd64 or arm64 needed)" ;;
 esac
+case "$PHOTOS$arch" in 1aarch64|1arm64) die "BEMESH_WORKER_PHOTOS=1 needs an x86-64 machine (no COLMAP package for $arch)" ;; esac
 model=""   # the shell reports a failed < before 2>/dev/null applies, hence the test
 [ -r /proc/device-tree/model ] && model="$(tr -d '\000' </proc/device-tree/model 2>/dev/null || true)"
 if ! command -v docker >/dev/null; then
@@ -118,7 +126,8 @@ token_file() { if [ "$1" = gpu ]; then echo "$HOME_DIR/token-gpu"; else echo "$H
 enroll() {
   t=""
   if [ "$1" = cpu ] && [ -n "${BEMESH_WORKER_TOKEN:-}" ]; then t="$BEMESH_WORKER_TOKEN"; fi
-  if [ -z "$t" ] && [ -r "$(token_file "$1")" ]; then t="$(cat "$(token_file "$1")")"; fi
+  f="$(token_file "$1")"      # root's when the hourly update ran as root: enrolling again would lose the ranking and the trust
+  if [ -z "$t" ] && [ -e "$f" ]; then t="$(cat "$f" 2>/dev/null || sudo_cmd cat "$f")" || die "cannot read $f: run this as root"; fi
   if [ -z "$t" ]; then
     echo "Joining the community ($1)..." >&2
     t="$(curl -fsS --max-time 15 -X POST -H 'Content-Type: application/json' -d "{\"resource\":\"$1\"}" \
@@ -141,7 +150,8 @@ curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
   "https://api.github.com/repos/$REPO/tarball/$REF" -o "$tmp/src.tgz" || die "download failed (private repo? set GITHUB_TOKEN)"
 rm -rf "$src"; mkdir -p "$src"; tar -xzf "$tmp/src.tgz" -C "$src" --strip-components=1 </dev/null
 echo "Building the worker image (the first time takes a few minutes on a Raspberry Pi)..."
-$DOCKER build -q --target cpu -f "$src/deploy/compute/Dockerfile" -t bemeshlink-worker:cpu "$src" </dev/null >/dev/null \
+cpu_photos="$PHOTOS"; [ "$RESOURCE" = gpu ] && cpu_photos=0      # then this image only relays
+$DOCKER build -q --target cpu --build-arg PHOTOS="$cpu_photos" -f "$src/deploy/compute/Dockerfile" -t bemeshlink-worker:cpu "$src" </dev/null >/dev/null \
   || die "image build failed"
 
 # GPU: an NVIDIA card that Docker can pass through (NVIDIA Container Toolkit, or Docker Desktop on WSL).
@@ -157,13 +167,14 @@ fi
 [ "$RESOURCE" = gpu ] && [ "$gpu" = 0 ] && die "no NVIDIA GPU usable by Docker"
 if [ "$gpu" = 1 ]; then
   echo "Building the GPU image..."
-  $DOCKER build -q --target gpu -f "$src/deploy/compute/Dockerfile" -t bemeshlink-worker:gpu "$src" </dev/null >/dev/null \
+  $DOCKER build -q --target gpu --build-arg PHOTOS="$PHOTOS" -f "$src/deploy/compute/Dockerfile" -t bemeshlink-worker:gpu "$src" </dev/null >/dev/null \
     || die "GPU image build failed"
 fi
 rm -rf "$src"
 
-gpu_cpus="${BEMESH_WORKER_GPU_CPUS:-2}"
-gpu_memory="${BEMESH_WORKER_GPU_MEMORY_MB:-3072}"
+[ "$gpu_cores" -le "$ncpu" ] || gpu_cores="$ncpu"
+gpu_cpus="${BEMESH_WORKER_GPU_CPUS:-$gpu_cores}"
+gpu_memory="${BEMESH_WORKER_GPU_MEMORY_MB:-$((3072 + photos_mb))}"
 case "$gpu_cpus$gpu_memory" in *[!0-9]*) die "BEMESH_WORKER_GPU_CPUS and BEMESH_WORKER_GPU_MEMORY_MB must be whole numbers" ;; esac
 
 # Sizing. The CPU worker takes every core (a GPU keeps one to feed it) at the lowest priority,
@@ -174,12 +185,16 @@ if [ "$gpu" = 1 ] && [ -z "${BEMESH_WORKER_CPUS:-}" ] && [ "$cpus" -gt 1 ]; then
 if [ "$cpus" -lt 1 ] || [ "$cpus" -gt "$ncpu" ]; then cpus="$ncpu"; fi
 memory="${BEMESH_WORKER_MEMORY_MB:-$((mem_mb * 65 / 100))}"
 case "$memory" in ''|*[!0-9]*) die "BEMESH_WORKER_MEMORY_MB must be a number of MB" ;; esac
-want=$((BASE_MB + SLOT_MB * cpus + 128))
+want=$((BASE_MB + SLOT_MB * cpus + 128 + photos_mb))
 [ "$memory" -gt "$want" ] && memory="$want"
 [ "$memory" -ge $((BASE_MB + SLOT_MB)) ] || memory=$((BASE_MB + SLOT_MB))
 slots=$(((memory - BASE_MB) / SLOT_MB))
 [ "$slots" -gt "$cpus" ] && slots="$cpus"
 [ "$slots" -ge 1 ] || slots=1
+
+for m in $([ "$RESOURCE" = gpu ] || echo "$memory") $([ "$gpu" = 0 ] || echo "$gpu_memory"); do
+  [ "$PHOTOS" = 0 ] || [ "$m" -ge 6144 ] || die "BEMESH_WORKER_PHOTOS=1 needs a worker of 6144 MB, this one has $m MB"
+done
 
 # The worker never runs as root: root installs (cloud-init, sudo) use the image's UID 10001.
 uid="$(id -u)"; gid="$(id -g)"
@@ -202,6 +217,7 @@ done
   [ -n "${BEMESH_WORKER_MEMORY_MB:-}" ] && printf "BEMESH_WORKER_MEMORY_MB='%s'\n" "$BEMESH_WORKER_MEMORY_MB"
   [ -n "${BEMESH_WORKER_GPU_CPUS:-}" ] && printf "BEMESH_WORKER_GPU_CPUS='%s'\n" "$BEMESH_WORKER_GPU_CPUS"
   [ -n "${BEMESH_WORKER_GPU_MEMORY_MB:-}" ] && printf "BEMESH_WORKER_GPU_MEMORY_MB='%s'\n" "$BEMESH_WORKER_GPU_MEMORY_MB"
+  [ "$PHOTOS" = 1 ] && printf "BEMESH_WORKER_PHOTOS='1'\n"
   true
 } > "$HOME_DIR/install.env"
 
@@ -227,12 +243,13 @@ run_worker() {  # name class image cpus memory_mb slots [docker options...]
   # The cache volume (terrain and model blobs, Numba code) survives updates and belongs to the worker's user.
   # volume-nocopy: Docker gives an empty volume the owner of the image's /cache again at every start, undoing the chown.
   $DOCKER volume create "$name-cache" >/dev/null
+  [ "$PHOTOS" = 1 ] && set -- "$@" --memory-swap "${m}m" --ulimit core=0
   $DOCKER run --rm --user 0 --entrypoint chown --network none -v "$name-cache:/cache" "$image" -R "$uid:$gid" /cache \
     </dev/null >/dev/null
   # --cpu-shares 2 is the lowest weight: the worker yields to everything else (its process also runs SCHED_IDLE).
   # shellcheck disable=SC2086
   $DOCKER run -d --name "$name" $harden "$@" --user "$uid:$gid" --stop-timeout 10 \
-    --tmpfs /tmp:size=64m,noexec,nosuid,nodev --cpus "$c" --cpu-shares 2 --memory "${m}m" --pids-limit 128 \
+    --tmpfs /tmp:size=${tmp_mb}m,noexec,nosuid,nodev --cpus "$c" --cpu-shares 2 --memory "${m}m" --pids-limit 128 \
     --mount "type=volume,src=$name-cache,dst=/cache,volume-nocopy" \
     --health-cmd "python -m meshinsight.compute.worker --healthcheck" --health-interval 60s --health-retries 3 \
     -e BEMESH_WORKER_ORIGIN="$ORIGIN" -e BEMESH_WORKER_RESOURCE="$class" -e BEMESH_WORKER_SLOTS="$n" \

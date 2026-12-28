@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import time
 from datetime import datetime, timezone
 from http.client import HTTPConnection, HTTPSConnection
@@ -124,7 +125,8 @@ class S3:
                                  f"SignedHeaders={signed}, Signature={sig}")
         conn = self._connect()
         try:
-            conn.request(method, _enc(self.path(key), slash=True), body=body or None,
+            # A file goes in blocks, each with the whole timeout; http.client would give it once to all the bytes.
+            conn.request(method, _enc(self.path(key), slash=True), body=io.BytesIO(body) if body else None,
                          headers={k: v for k, v in hdrs.items() if k != "host"} | {"Host": self.host()})
             resp = conn.getresponse()
             rh = {k.lower(): v for k, v in resp.getheaders()}

@@ -27,6 +27,7 @@
   "Entraînement du modèle radio": "Radio model training",
   "Recherche d’emplacements": "Search for repeater sites",
   "Modèles 3D des répéteurs": "3D models of repeaters",
+  "Photos des scans 3D (machines du site)": "Photos of 3D scans (the site’s machines)",
   "Ce que calcule et reçoit une machine": "What a machine computes and receives",
   "Pour la carte de couverture : le relief, les répéteurs et le modèle radio, des données publiques.": "For the coverage map: the terrain, the repeaters and the radio model, all public data.",
   "Pour le modèle 3D d’un répéteur : ses silhouettes en noir et blanc, tirées des photos de son propriétaire. La machine ne reçoit ni les photos, ni le nom, ni le lieu.": "For the 3D model of a repeater: its black and white outlines, taken from its owner’s photos. The machine receives neither the photos, nor the name, nor the place.",

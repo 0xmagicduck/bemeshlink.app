@@ -2,9 +2,12 @@
 Whatever stops on the way, nothing is published by mistake and nothing stays behind."""
 import contextlib
 import io
+import json
 import sys
 import tempfile
+import time
 import unittest
+import zipfile
 from hashlib import sha256
 from pathlib import Path
 from unittest import mock
@@ -13,7 +16,7 @@ from tests import nokey  # noqa: F401
 from meshinsight import scans as SC
 from meshinsight.api import APIError
 from meshinsight.compute import mesh
-from meshinsight.compute.store import Store as Queue, private_result_key
+from meshinsight.compute.store import PHOTOS, QueueError, Store as Queue, private_kernel, private_result_key
 from meshinsight.repeaters import Store
 from meshinsight.s3 import S3Error
 from tests.test_compute import Artifacts
@@ -42,7 +45,7 @@ class Bucket(Artifacts):
         stream.write(self.objects[key][:limit])
 
 
-class ScansTests(unittest.TestCase):
+class Site(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -55,7 +58,8 @@ class ScansTests(unittest.TestCase):
         self.scans = SC.Scans(Store(Path(temp.name) / "repeaters.db"), self.bucket, (self.queue, self.space), clock)
         self.answers, self.asked = {}, []
         self.maker = SC.Maker(self.scans, "network.onnx", self.child)
-        quiet = contextlib.redirect_stderr(io.StringIO())
+        self.log = io.StringIO()
+        quiet = contextlib.redirect_stderr(self.log)
         quiet.__enter__()
         self.addCleanup(quiet.__exit__, None, None, None)
 
@@ -114,6 +118,8 @@ class ScansTests(unittest.TestCase):
         if not photos:
             self.assertEqual(self.space.objects, {})
 
+
+class ScansTests(Site):
     def test_from_the_photos_to_the_map(self):
         self.send()
         self.assertEqual(self.state(), ("sent", None))
@@ -374,24 +380,195 @@ class ScansTests(unittest.TestCase):
         self.assertEqual((self.scans.mine(KEY)["ahead"], self.scans.mine(OTHER)["ahead"]), (0, 1))
 
 
+class AwayTests(Site):
+    """The photos prepared on another machine of the site's owner, which works while the job waits for it."""
+    CAPS = {"slots": 4, "memory_mb": 12288, "kernels": {PHOTOS: private_kernel(PHOTOS)}}
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.queue.enroll("gpu")["token"]
+        self.queue.control("trust", self.home.split(".")[0], None)
+        self.queue.claim(self.home, self.CAPS)                      # seen, and equipped
+        self.taken = []
+        self.step = self.home_works
+        for patch in (mock.patch.dict(SC.AWAY, sleep=lambda _: self.step()), mock.patch.object(SC, "child", self.home_child),
+                      mock.patch.dict(SC.environ, MESHINSIGHT_SCAN_NETWORK="network of the image")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def home_child(self, verb, folder, *args, cancelled):
+        self.assertEqual((verb, args[0], args[1] in range(1, 9)), ("prepare", "network of the image", True))
+        answer = self.child(verb, folder)
+        self.asked[-1] = "home"
+        if answer is not None:
+            (folder / "answer.json").write_text(json.dumps(answer))
+        return answer
+
+    def home_works(self, change=lambda out: out):
+        for token in self.workers:                                  # a volunteer's machine, even one that claims to be equipped
+            self.assertIsNone(self.queue.claim(token, {**self.CAPS, "kernels": {**CAPS["kernels"], **self.CAPS["kernels"]}}))
+        job = self.queue.claim(self.home, self.CAPS)
+        self.taken.append(job)
+        try:
+            out = change(SC.prepare_job(self.space.objects[job["input_key"]]))
+        except RuntimeError:
+            return self.queue.fail(self.home, job["id"], job["lease"])
+        self.space.put(private_result_key(job["id"], job["lease"]), out)
+        self.queue.submit(self.home, job["id"], job["lease"], {"sha256": sha256(out).hexdigest(), "size": len(out)}, self.space.put)
+
+    def clean(self, photos=0, models=0):
+        self.now += SC.AWAY_S
+        super().clean(photos, models)
+
+    def prepared(self, *asked):
+        """The photos are on their way to a volunteer as outlines, and nothing else of them is left in the workers' bucket."""
+        self.assertEqual((self.state(), self.asked), (("building", None), list(asked)))
+        self.assertEqual([raw[:8] for raw in self.space.objects.values()], [b"outlines"])
+        self.work(self.workers[0], b"good")
+        self.maker.run()
+        self.assertEqual((self.state(), self.model()), (("live", None), b"BMLOWN good"))
+        self.clean(models=1)
+
+    def test_the_machine_at_home_does_it(self):
+        self.send()
+        self.maker.run()
+        self.prepared("home")
+
+    def test_photos_that_do_not_fit_together(self):
+        self.answers["prepare"] = {"code": "few", "placed": 3}
+        self.send()
+        self.maker.run()
+        self.assertEqual((self.state(), self.asked), (("redo", "few"), ["home"]))
+        self.assertEqual(self.space.objects, {})
+
+    def test_this_server_does_it_when_home_cannot(self):
+        def box(**files):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED if files.pop("squeezed", 0) else zipfile.ZIP_STORED) as made:
+                for name, data in files.items():
+                    made.writestr(name.replace("_json", ".json"), data)
+            return out.getvalue()
+        good = dict(answer_json="{}", cut="c", outlines="o", held="h")
+        for wrong in (b"not a zip", box(cut="c"), box(**{**good, "answer_json": "[1"}), box(**{**good, "answer_json": "3"}), box(answer_json="{}", cut="c"),
+                      box(**good, squeezed=1), box(**{**good, "outlines": ""}), box(**{**good, "answer_json": '"code"'})):
+            with self.subTest(wrong=wrong):
+                self.step = lambda: self.home_works(lambda out: wrong)
+                self.asked.clear()
+                self.queue.claim(self.home, self.CAPS)              # still on
+                self.send()
+                self.maker.run()
+                self.prepared("home", "prepare")
+                self.now += 86400
+
+    def test_a_machine_that_fails_or_goes_away(self):
+        self.answers["prepare"] = lambda: None if len(self.asked) <= 1 else {}
+        self.send()
+        self.maker.run()
+        self.answers.clear()
+        self.assertEqual(self.asked, ["home", "prepare"])
+        self.assertEqual(self.space.objects.keys() & {job["input_key"] for job in self.taken}, set())
+        ticks = iter(range(0, 10_000, 30))
+        self.queue.claim(self.home, self.CAPS)
+        self.step = lambda: None                                    # seen a minute ago, off since
+        self.asked.clear()
+        self.send(OTHER)
+        with mock.patch.dict(SC.AWAY, clock=lambda: next(ticks)):
+            self.maker.run()
+        self.assertEqual((self.state(OTHER), self.asked), (("building", None), ["prepare"]))
+
+    def test_an_answer_left_without_a_word_is_deleted_too(self):
+        """The machine stored its answer and the message about it was lost: another lease would hide where it is."""
+        def works_and_says_nothing():
+            job = self.queue.claim(self.home, self.CAPS)
+            self.assertIsNotNone(job)
+            self.space.put(private_result_key(job["id"], job["lease"]), SC.prepare_job(self.space.objects[job["input_key"]]))
+            self.now += 46
+            self.step = self.home_works                             # a second time, if they are offered again
+        self.step = works_and_says_nothing
+        self.send()
+        self.maker.run()
+        self.assertEqual((self.state(), self.asked), (("building", None), ["home", "prepare"]))
+        self.assertEqual(len(self.space.objects), 2)
+        self.now += SC.AWAY_S
+        self.scans.sweep()
+        self.prepared("home", "prepare")
+
+    def test_taken_back_while_home_works(self):
+        def still_waiting():
+            self.asked.append("waiting")
+            raise RuntimeError
+        for back in (self.scans.discard, lambda key: self.scans.forget([key], self.now)):
+            def works():
+                self.taken.append(self.queue.claim(self.home, self.CAPS))
+                back(KEY)
+                self.step = still_waiting
+            self.step = works
+            self.asked.clear()
+            self.queue.claim(self.home, self.CAPS)
+            self.send()
+            self.maker.run()
+            self.assertEqual((self.space.objects, self.asked, self.state()), ({}, [], ("open", None)))      # and not done here for nobody
+            with self.assertRaises(QueueError):
+                self.queue.heartbeat(self.home, self.taken[-1]["id"], self.taken[-1]["lease"])              # it stops there as well
+            self.clean()
+            self.now += 86400
+
+    def test_a_deploy_while_home_works(self):
+        def stop():
+            self.assertEqual(len(self.space.objects), 1)
+            raise SystemExit(143)
+        self.step = stop
+        self.send()
+        for _ in range(SC.TRIES + 1):
+            with self.assertRaises(SystemExit):
+                self.maker.run()
+            self.assertEqual((self.state(), self.space.objects), (("sent", None), {}))
+        self.step = self.home_works
+        self.maker.run()
+        self.prepared("home")
+
+    def test_a_death_without_a_word_leaves_no_photo(self):
+        def die():
+            job = self.queue.claim(self.home, self.CAPS)
+            self.space.put(private_result_key(job["id"], job["lease"]), b"sent, and nobody was told")
+            raise KeyboardInterrupt
+        self.step = die
+        self.send()
+        with mock.patch.object(self.space, "delete", side_effect=OSError), mock.patch.object(self.queue, "close_private", side_effect=OSError), \
+                self.assertRaises(KeyboardInterrupt):
+            self.maker.run()
+        self.assertEqual(len(self.space.objects), 2)
+        self.now += SC.AWAY_S
+        self.scans.sweep()
+        self.assertEqual(self.space.objects, {})
+
+
 class ChildTests(unittest.TestCase):
     """The process that opens the pictures: it holds no password, and its death is an answer."""
 
-    def run_child(self, code, limit=20):
+    def run_child(self, code, limit=20, **more_options):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(SC.LIMITS, prepare=limit), contextlib.redirect_stderr(io.StringIO()):
             folder = Path(folder)
             (folder / "stand_in").write_text(f"import json, os, sys\nfrom pathlib import Path\n{code}")
-            run = SC.subprocess.run
-            with mock.patch.object(SC.subprocess, "run", lambda command, **more: run([sys.executable, str(folder / "stand_in"), *command[3:]], **more)), \
+            run = SC.subprocess.Popen
+            with mock.patch.object(SC.subprocess, "Popen", lambda command, **more: run([sys.executable, str(folder / "stand_in"), *command[3:]], **more)), \
                     mock.patch.dict(SC.environ, {"BEMESH_SCAN_S3_SECRET": "x", "MESHINSIGHT_POSTGRES_DSN": "x", "AWS_SECRET_ACCESS_KEY": "x"}):
-                return SC.child("prepare", folder, "network.onnx")
+                return SC.child("prepare", folder, "network.onnx", **more_options)
 
     def test_its_answers(self):
         self.assertEqual(self.run_child("Path(sys.argv[2], 'answer.json').write_text(json.dumps([sys.argv[1], sys.argv[3]]))"), ["prepare", "network.onnx"])
         self.assertEqual(self.run_child("Path(sys.argv[2], 'answer.json').write_text(json.dumps([n for n in os.environ if 'SECRET' in n or 'DSN' in n]))"), [])
         self.assertIsNone(self.run_child("os.kill(os.getpid(), 9)"))
         self.assertIsNone(self.run_child("pass"))
+        began = time.monotonic()
         self.assertIsNone(self.run_child("import time; time.sleep(30)", limit=0.5))
+        self.assertIsNone(self.run_child("import time; time.sleep(30)", cancelled=lambda: True))
+
+        def deploy():
+            raise SystemExit(143)
+        with self.assertRaises(SystemExit):
+            self.run_child("import time; time.sleep(30)", cancelled=deploy)
+        self.assertLess(time.monotonic() - began, 15)               # none of them was left to end by itself
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ from hashlib import sha256
 import io
 from pathlib import Path
 
-from .store import PRIVATE_PREFIX
+from .store import PRIVATE_PREFIX, private_result_key
 
 CATEGORY = "repeater-mesh-v1"
 # Its own hash, not the release: a job may wait through several releases, and only a change of the code
@@ -72,9 +72,9 @@ def settle(store, spaces, job: str, ok: bool, reason: str | None = None) -> str:
 
 
 def drop(store, spaces, job: str, reason: str):
-    """The owner took the scan back, or nobody could build it in time."""
+    """The owner took the scan back, or nobody could build it in time. Also what the last worker sent without the time to say so."""
     state = store.private_state(job)
     store.close_private(job, reason)
-    for key in (f"{PRIVATE_PREFIX}{job}.bin", state and state["result_key"]):
+    for key in (f"{PRIVATE_PREFIX}{job}.bin", state and state["lease"] and private_result_key(job, state["lease"])):
         if key:
             spaces.delete(key)

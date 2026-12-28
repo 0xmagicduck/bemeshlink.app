@@ -15,7 +15,7 @@ const pipelineOrder = ["queued", "running", "submitted", "validated", "local", "
 const resourceName = resource => resource === "any" ? "CPU ou GPU" : resource.toUpperCase();
 const shortId = id => id.length > 20 ? id.slice(0, 12) + "…" : id;
 const categories = {"coverage-tile-v1": "Tuile de couverture", "coverage-histogram-v1": "Histogramme de couverture",
-  "learned-fit-v1": "Entraînement du learned layer", "plan-sites-v1": "Planner", "repeater-mesh-v1": "Modèle 3D de répéteur"};
+  "learned-fit-v1": "Entraînement du learned layer", "plan-sites-v1": "Planner", "repeater-photos-v1": "Photos d’un scan 3D", "repeater-mesh-v1": "Modèle 3D de répéteur"};
 const auditLabels = {
   enroll: "Inscription d’un worker", invite: "Invitation créée", suspend: "Worker suspendu",
   resume: "Worker réactivé", revoke: "Worker révoqué", retry: "Tâche relancée",
@@ -233,12 +233,12 @@ function renderRack(data) {
         ? control(el("button", {type: "button", class: "quiet", text: "Repasser en bénévole",
             "aria-label": "Repasser " + name + " en bénévole"}),
           {action: "distrust", target: worker.id,
-            confirm: name + " ne recevra plus de tâche privée (training, planner). Ses tâches privées en cours repartent en file."},
+            confirm: name + " ne recevra plus de tâche privée (training, planner, photos des scans 3D). Ses tâches privées en cours repartent en file."},
           name + " repassé en bénévole")
         : control(el("button", {type: "button", class: "quiet", text: "Marquer de confiance",
             "aria-label": "Marquer " + name + " de confiance"}),
           {action: "trust", target: worker.id,
-            confirm: name + " recevra les tâches privées : historique des liens et positions. À réserver à vos propres machines."},
+            confirm: name + " recevra les tâches privées : historique des liens et positions, et les photos des scans 3D si elle est équipée pour cela. À réserver à vos propres machines."},
           name + " marqué de confiance"),
       control(el("button", {type: "button", class: "danger", text: "Révoquer", "aria-label": "Révoquer " + name}),
         {action: "revoke", target: worker.id,
@@ -252,7 +252,7 @@ function renderRack(data) {
         el("span", {text: [worker.resource.toUpperCase(), caps?.cores && caps.cores + " cœurs", memory,
           caps?.gpu_name && caps.gpu_name + (caps.gpu_memory_mb ? " " + Math.round(caps.gpu_memory_mb / 1024) + " Go" : "")]
           .filter(Boolean).join(", ")}),
-        el("small", {text: [worker.trust === "trusted" ? "De confiance" : "Bénévole", caps?.engine, caps?.arch,
+        el("small", {text: [worker.trust === "trusted" ? "De confiance" : "Bénévole", caps?.kernels?.["repeater-photos-v1"] && "équipé pour les photos", caps?.engine, caps?.arch,
           caps?.version && "v" + caps.version].filter(Boolean).join(", ")})),
       bay,
       el("div", {class: "meter"},

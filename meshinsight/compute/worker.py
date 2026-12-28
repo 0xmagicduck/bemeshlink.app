@@ -8,6 +8,7 @@ and then only each map's model."""
 from __future__ import annotations
 
 from contextlib import contextmanager
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .. import __version__
 from . import grid, mesh, tasks
 from .service import WORKER
-from .store import MAX_PRIVATE, MAX_SLOTS, private_kernel
+from .store import MAX_PRIVATE, MAX_SLOTS, PHOTOS, PHOTOS_MB, private_kernel
 
 USER_AGENT = f"BeMeshLink-worker/{__version__}"
 ALIVE = Path(os.environ.get("BEMESH_WORKER_ALIVE_FILE", "/tmp/bemesh-worker.alive"))
@@ -112,9 +113,9 @@ def gpu_profile() -> dict:
 
 # Jobs whose input and result are blobs: (module, function), called with the job's bytes; the worker's
 # result is what they return. The first two, trusted-only, are the remote functions Modal runs, on this
-# machine's code version; the last one goes to every worker.
+# machine's code version; the photos go to a trusted machine equipped for them, the last one to every worker.
 OFFLOAD = {"learned-fit-v1": ("remote", "run_job"), "plan-sites-v1": ("remote", "run_plan_job"),
-           mesh.CATEGORY: ("repeatermesh", "run_job")}
+           PHOTOS: ("scans", "prepare_job"), mesh.CATEGORY: ("repeatermesh", "run_job")}
 
 
 def mesh_ready() -> bool:
@@ -125,6 +126,11 @@ def mesh_ready() -> bool:
     except ImportError:
         return False
     return True
+
+
+def photos_ready() -> bool:
+    """Whether the owner of this machine equipped it for the photos of the scans (deploy/compute/photos.sh)."""
+    return all(map(find_spec, ("pycolmap", "onnxruntime", "PIL"))) and Path(os.environ.get("MESHINSIGHT_SCAN_NETWORK", "")).is_file()
 
 
 GPU_SLOTS = 4                  # leases in flight per GPU: one computes while the others talk to the coordinator
@@ -219,6 +225,8 @@ class Worker:
                 self.caps["kernels"]["plan-sites-v1"] = private_kernel("plan-sites-v1")
         if mesh_ready():                    # on the processor, with a graphics card or not
             self.caps["kernels"][mesh.CATEGORY] = mesh.KERNEL
+        if self.memory >= PHOTOS_MB and photos_ready():
+            self.caps["kernels"][PHOTOS] = private_kernel(PHOTOS)
         if resource == "gpu":
             self.caps.update(gpu_profile())
         self.cache = BlobCache(cache if cache is not None else os.environ.get("BEMESH_WORKER_CACHE", "/cache"))
@@ -230,7 +238,8 @@ class Worker:
         # Memory, counted in slots: a tile takes one, a 3D model as many as its size leaves no room for.
         # Without it, a model started beside a tile in every slot would have the container killed.
         self.room = Semaphore(self.slots)
-        self.mesh_slots = min(self.slots, max(1, self.slots - (self.memory - BASE_MB - MESH_MB) // SLOT_MB))
+        self.mesh_slots, self.photo_slots = (
+            min(self.slots, max(1, self.slots - (self.memory - BASE_MB - mb) // SLOT_MB)) for mb in (MESH_MB, PHOTOS_MB))
         self.mesh_lock = Lock()
         self.legacy = False          # a 2.47 coordinator refuses capabilities
 
@@ -282,12 +291,12 @@ class Worker:
                 time.sleep(RETRY)
 
     @contextmanager
-    def mesh_room(self, cancelled):
-        """The memory of a 3D model: waits for enough tiles to end, and keeps the next ones waiting."""
+    def mesh_room(self, cancelled, slots):
+        """The memory of a 3D model, or of its photos: waits for enough tiles to end, and keeps the next ones waiting."""
         taken = 0
         with self.mesh_lock:            # two at once (a lease lost, then another job) would each hold half
             try:
-                while taken < self.mesh_slots:
+                while taken < slots:
                     if cancelled():
                         raise RuntimeError("bail perdu ou arrêt demandé")
                     taken += self.room.acquire(timeout=1)
@@ -298,7 +307,8 @@ class Worker:
 
     def run_blob(self, job, cancelled):
         """A job whose input and result are blobs: the input checked against the announced digest, the
-        result uploaded. ``cancelled()`` ends a public one early (lease lost, worker stopping)."""
+        result uploaded. ``cancelled()`` ends a scan's early (lease lost, worker stopping); no result
+        leaves after that, since nobody would come to delete it."""
         from hashlib import sha256
         from importlib import import_module
         raw = self.fetch(job["input_url"], MAX_PRIVATE)
@@ -306,11 +316,13 @@ class Worker:
             raise ValueError("Objet incomplet ou modifié")
         module, function = OFFLOAD[job["category"]]
         run = getattr(import_module(f"meshinsight.{module}"), function)
-        if job.get("public"):
-            with self.mesh_room(cancelled):
+        if job.get("public") or job["category"] == PHOTOS:
+            with self.mesh_room(cancelled, self.mesh_slots if job.get("public") else self.photo_slots):
                 out = run(raw, cancelled)
         else:
             out = run(raw)
+        if cancelled():
+            raise RuntimeError("bail perdu ou arrêt demandé")
         if not 0 < len(out) <= MAX_PRIVATE:
             raise ValueError("Résultat hors limites")
         url = job.get("result_url") or self.insist(
@@ -422,7 +434,7 @@ class Worker:
             log(f"[{slot}] tâche {job['id'][:12]} abandonnée : bail perdu")
         elif not stop.is_set():
             try:
-                self.insist("result", {**lease, "result": result}, job["lease_seconds"] if job.get("public") else 0)
+                self.insist("result", {**lease, "result": result}, job["lease_seconds"] if job.get("public") or job.get("private") else 0)
             except HTTPError as exc:
                 if exc.code != 409:
                     raise
