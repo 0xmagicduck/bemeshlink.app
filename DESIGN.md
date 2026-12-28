@@ -143,6 +143,7 @@ Les pages d'un répéteur et de l'état du réseau s'ouvrent depuis une conversa
 - **Rien n'est joué pour faire joli.** Quelqu'un travaille quand une demande est chez lui ; sinon il est à son bureau, libre. Une étape qui attend dit pourquoi. Revoir le trajet s'annonce comme une rediffusion, avec les vraies heures.
 - **Les noms sont au-dessus des têtes**, celui du plus proche d'abord ; un nom qui couvrirait un autre visage disparaît.
 - **La lumière suit le thème** : le jour en clair, le soir en sombre, lampes allumées. Elle est calculée dans Blender pour la pièce, et en direct pour les personnes.
+- **Le téléphone n'existe que s'il y a une ligne.** Le bloc « Par téléphone » vient alors après le formulaire : numéro, prix, public et 112 avant tout bouton. Le code est la seule grande chose du bloc, dans un cadre d'encre et sans jaune ; un lecteur d'écran l'entend chiffre par chiffre. Pendant l'appel, la page dit qui est en ligne et rien de ce qui s'y dit ; l'agent garde le combiné à l'oreille jusqu'à ce que l'appel passe à un autre ou finisse.
 - **Elle se met en pause** par un bouton, d'elle-même hors de l'écran, et change de plan sans mouvement avec la réduction des animations.
 
 Tout se refait avec les scripts de `scripts/blender/office/` (Blender 5.2 LTS), à partir d'éléments CC0 nommés dans `CREDITS.md`. Une nouvelle version d'un fichier prend un nouveau numéro.

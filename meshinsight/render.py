@@ -33,6 +33,7 @@ MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/
 OFFICE = {name: f"vendor/{file}" for name, file in json.loads((WEB / "office.json").read_text(encoding="utf-8")).items()
           if (WEB / "vendor" / file).is_file()}
 OFFICE_SCRIPT = WEB / "app" / "office.js"    # built from frontend/src/pages/office
+PHONE = sorted(f"vendor/{file.name}" for file in (WEB / "vendor").glob("phone-*.mp3"))      # what the gate of the telephone plays (team/phone.py)
 
 
 def theme_css(font: bool = True) -> str:
@@ -747,8 +748,18 @@ def render_channels(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
 SUPPORT_PAGES = {code: f"/support?lang={code}" for code in ("fr", "nl", "en")}
 
 
+def support_phone(lang, cfg):
+    """The telephone on the support page (team/phone.py), empty without its number."""
+    from . import team
+    if not (team.active(cfg) and team.settings(cfg)["phone"]["number"]):
+        return ""
+    return _localize_template((WEB / "support-phone.html").read_text(encoding="utf-8"), _messages("support-phone", lang)).replace("__PRIVACY__", f"/{PRIVACY_PAGES[lang]}#support")
+
+
 def render_support(lang="fr", cfg=None, brand="BeMeshLink"):
     """The support page (support.py serves it): the request, its steps in words, and the office where the team handles it."""
+    phone = support_phone(lang, DEFAULT_CONFIG if cfg is None else cfg)
+    also = ["support-phone"] if phone else []
     script = "/" + _hashed("office", OFFICE_SCRIPT.read_text(encoding="utf-8")) if OFFICE_SCRIPT.is_file() else None
     files = {name: "/" + path for name, path in OFFICE.items()}
     # what a visitor had on screen, under the names the dashboard gives it (assistant/views.json: written from its sources)
@@ -756,11 +767,11 @@ def render_support(lang="fr", cfg=None, brand="BeMeshLink"):
     views = {view: texts[0] for view, texts in json.loads((WEB.parent / "assistant" / "views.json").read_text(encoding="utf-8")).items()}
     places = {**{view: words.get(name, name) for view, name in {**views, "help": "Help & method"}.items()}, "ask": MERLE, **{code: area[lang] for code, area in REGIONS.items()}}
     title, description, content = _content("support", lang, {
-        "__PRIVACY__": f"/{PRIVACY_PAGES[lang]}#support", "__PLACES__": html.escape(json.dumps(places)), "__OFFICE__": html.escape(json.dumps({"script": script, "assets": files})),
+        "__PHONE__": phone, "__PRIVACY__": f"/{PRIVACY_PAGES[lang]}#support", "__PLACES__": html.escape(json.dumps(places)), "__OFFICE__": html.escape(json.dumps({"script": script, "assets": files})),
         "__STILLS__": ";".join(f"--{when}:url({files[name]})" for when in ("day", "night") if (name := f"still-{when}.webp") in files)})
     # served by the national origin only
-    return page(lang, f"{title} · {brand}", content, pages=SUPPORT_PAGES, css=_css("support"), brand=brand, home=HOMES[lang], root="/",
-                scripts=_script("support", lang, "SUPPORT_MESSAGES"),
+    return page(lang, f"{title} · {brand}", content, pages=SUPPORT_PAGES, css=_css("support", *also), brand=brand, home=HOMES[lang], root="/",
+                scripts=_script("support", lang, "SUPPORT_MESSAGES", also),
                 links='<meta name="robots" content="noindex">' + head_links(lang, SUPPORT_PAGES, title, description, brand, PORTAL[:-1]))
 
 
@@ -926,6 +937,8 @@ def _optional_notices(lang, cfg):
             out["support"] = out["support"].replace("{mail}", _mailto(mail))
             if mail == contact:
                 out["support_rights"] += words["support_rights_mail"]
+        if team.settings(cfg)["phone"]["number"]:       # without one, not a word about a telephone
+            out |= {name: out[name] + text for name, text in json.loads((WEB / "privacy-phone.json").read_text(encoding="utf-8"))[lang].items()}
     if human:
         out["support"] = out["support"].replace("{days}", days).replace("{draft}", out["support_draft"] if ask else "")
     if ask:

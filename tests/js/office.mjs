@@ -139,9 +139,9 @@ assert.equal(given.letters.at(-1), "out:null");
 
 // the telephone: it rings, somebody takes the call and hands it over, the bird helps, what was said is a letter on Lotte's desk
 {
-  const call = [step("lotte", "ring"), step("lotte", "talk"), step("bram", "talk"), step("bram", "ask", { what: "coverage" }), step("bram", "hangup"), step("lotte", "read"), step("lotte", "pass", { to: "bram" })], story = new Story(ground), seen = [];
+  const call = [step("lotte", "ring"), step("lotte", "talk"), step("bram", "talk"), step("bram", "ask", { what: "coverage" }), step("bram", "search"), step("bram", "hangup"), step("lotte", "read"), step("lotte", "pass", { to: "bram" })], story = new Story(ground), seen = [];
   story.tempo = 1.2; call.forEach((s) => story.push(s));
-  while (story.moving) { story.tick(1 / 60); const now = `${story.call.at}:${story.call.who}:${story.letter.who}`; if (seen.at(-1) !== now) seen.push(now); if (story.call.at === "talk") assert.ok(story.call.off || story.people[story.call.who].clip === "call_down"); if (story.step.action === "ask") assert.equal(story.letter.at, null); }
+  while (story.moving) { story.tick(1 / 60); const now = `${story.call.at}:${story.call.who}:${story.letter.who}`; if (seen.at(-1) !== now) seen.push(now); if (story.call.at === "talk") assert.ok(story.call.off || story.people[story.call.who].clip === "call_down"); if (["ask", "search"].includes(story.step.action)) assert.deepEqual([story.letter.at, story.call.off, story.people.bram.clip], [null, true, "call"], "the caller is still on the line"); }
   assert.deepEqual(seen, ["ring:lotte:null", "talk:lotte:null", "ring:bram:null", "talk:bram:null", "null:null:lotte", "null:null:bram"]);
   assert.equal(`${story.letter.at}:${story.letter.who}`, "desk:bram");
   for (let n = 1; n <= call.length; n++) { const at = new Story(ground); at.show(call.slice(0, n)); assert.equal(state(at), state(run(call.slice(0, n)).story), `after ${call[n - 1].action}`); }

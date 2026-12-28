@@ -18,9 +18,9 @@ await new Promise((ok) => { ws.onopen = ok; });
 const send = (method, params = {}, sessionId) => new Promise((ok, ko) => { const id = nextId++; pending.set(id, { ok, ko }); ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); });
 export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-/** A visitor of their own: storage, theme, language. `before` runs in the page before its script. `gl` "real" is the machine's own WebGL. */
-export async function visitor({ theme = "light", size = [1440, 900], gl = true, calm = false, before = "", headers } = {}) {
-  const { browserContextId } = await send("Target.createBrowserContext");
+/** A visitor of their own: storage, theme, language. `before` runs in the page before its script. `gl` "real" is the machine's own WebGL. `beside`: another tab of that visitor. */
+export async function visitor({ theme = "light", size = [1440, 900], gl = true, calm = false, before = "", headers, beside } = {}) {
+  const { browserContextId } = beside ?? await send("Target.createBrowserContext");
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const page = (method, params) => send(method, params, sessionId);
@@ -66,7 +66,7 @@ export async function visitor({ theme = "light", size = [1440, 900], gl = true, 
     await resize(...size);
   };
   await resize(...size);
-  return { page, run, until, go, type, press, click, shot, resize, sound, close: () => send("Target.disposeBrowserContext", { browserContextId }) };
+  return { browserContextId, page, run, until, go, type, press, click, shot, resize, sound, close: () => send("Target.disposeBrowserContext", { browserContextId }) };
 }
 export const text = (id) => `document.getElementById("${id}").textContent`;
 export const view = `document.getElementById("content").dataset.view`;

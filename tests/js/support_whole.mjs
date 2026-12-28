@@ -14,6 +14,7 @@ const someone = (host, more = {}) => visitor({ gl: "real", before: LISTEN, heade
 const live = `document.getElementById("su-stage").dataset.live === ""`;
 const at = (who) => `document.querySelector('.su-route:last-of-type li[data-step="now"] b, .su-route li[data-step="now"] b')?.textContent.startsWith("${who}")`;
 const count = (from) => `document.querySelectorAll('.su-said[data-from="${from}"]').length`;
+const PHONE = /t[eé]l[eé]phone|telefo|\bappel|oproep|\b112\b/i;
 const story = text("su-story"), standing = text("su-state");
 const ask = async (v, words) => { await v.type("su-message", words); await v.click("su-send"); await v.until(`${view} === "request"`); };
 const secret = (v) => v.run(`JSON.parse(localStorage.getItem("mi-support")).threads[0].secret`);
@@ -28,6 +29,10 @@ await scene("two visitors at once", async () => {
   await wannes.go("/support?lang=nl");
   await idle.go("/support?lang=fr");
   for (const v of [alphonse, wannes, idle]) await v.until(live, "the real office opens", 60);
+  // no line: nobody hears about a telephone, neither from the page nor from the API
+  for (const v of [alphonse, wannes]) assert.doesNotMatch(await v.run("document.body.innerText"), PHONE);
+  assert.deepEqual(await idle.run(`Promise.all([fetch("/api/v1/support").then((r) => r.text()), fetch("/api/v1/support/phone", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.status)])
+    .then(([about, status]) => [about.includes("phone"), status])`), [false, 404]);
   await idle.shot("whole-idle-fr-dark");
   await stage("hold", { who: "bram" });
   await Promise.all([ask(alphonse, "Bonjour, je suis Alphonse et mon répéteur Colline ne répond plus."), ask(wannes, "Dag, ik ben Wannes en mijn repeater zwijgt.")]);
@@ -100,6 +105,7 @@ await scene("a person please", async () => {
   await alphonse.click("su-person");
   await alphonse.until(`${standing}.includes("Une personne répondra")`);
   await owner.go("/admin#support", `!document.getElementById("support")?.hidden && ${first}`);
+  assert.doesNotMatch(await owner.run("document.body.innerText"), PHONE);
   await owner.until(`${first}?.querySelector(".whose")?.textContent === "Pour vous\u00a0: la personne veut un humain"`, "first in the list");
   await owner.click("support-queue");
   await owner.run(`${first}.click()`);

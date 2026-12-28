@@ -699,6 +699,10 @@ Un pilote expérimental reste éteint tant qu’on ne l’allume pas :
 
 Merle, l’assistant du site, répond aux questions sur le réseau avec Claude Opus (API d’Anthropic), à partir des chiffres publiés, et l’accueil peut montrer un résumé écrit par IA. Il est allumé par défaut mais n’appelle rien sans une clé sur le serveur, et un budget maximal par jour et par mois le borne : voir [docs/assistant.md](docs/assistant.md). Avec la même clé, cinq agents IA répondent aux demandes de la page `/support` et, si on leur donne une boîte, aux e-mails ; ils lisent les documents du site et ceux de MeshCore, et deux d’entre eux peuvent poser une question à internet (`"team": {"web": false}` l’empêche) ; ce qu’ils ne doivent pas régler va à l’éditeur, dans `/admin`. Sans eux, c’est lui qui répond à tout : voir [docs/support.md](docs/support.md).
 
+### Ligne téléphonique
+
+L’équipe peut aussi répondre au téléphone. La ligne est fermée par défaut ; il lui faut `serve --support-phone`, un numéro dans `team.phone.number` et une clé dans le fichier que nomme `MESHINSIGHT_PHONE_KEY_FILE` (`/etc/brumesh/phone.key` par défaut). Ce qu’elle dit, décide et garde : [docs/support.md](docs/support.md#le-téléphone). Fournisseurs, réglages et essais : [deploy/phone/README.md](deploy/phone/README.md).
+
 ## BBS : tableau d’affichage MeshCore
 
 Le BBS (2.55.0, dossier `bbs/`) est un service séparé de l’analyse : un tableau d’affichage en texte, lisible sur le web (terminal rétro en français, clavier et mobile) et par message direct MeshCore depuis une radio Heltec V3 dédiée en firmware Companion USB. Il ne partage avec BeMeshLink ni base, ni cookies, ni identifiants, et il tourne dans son propre conteneur Docker avec sa base SQLite, ses secrets et ses sauvegardes vérifiées (voir [deploy/bbs/README.md](deploy/bbs/README.md)).
@@ -730,6 +734,7 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | three.js 0.188.0 | `meshinsight/web/app/office.js` | © les auteurs de three.js, licence MIT (`meshinsight/web/vendor/three-LICENSE.txt`) |
 | Documentation de MeshCore (FAQ et commandes), lue par Merle et par l’équipe de support | `meshinsight/assistant/meshcore/` | © Scott Powell / rippleradios.com, [MeshCore](https://github.com/meshcore-dev/MeshCore), licence MIT (`LICENSE` à côté) |
 | Bureau en 3D de la page Support | `meshinsight/web/vendor/office-*` | CC0 : Poly Haven et ambientCG (pièce), MakeHuman et Mesh2Motion (personnes), détail dans [CREDITS.md](scripts/blender/office/CREDITS.md) ; le reste est fait par nos scripts. Carte au mur : Statbel |
+| Messages enregistrés de la ligne téléphonique | `meshinsight/web/vendor/phone-*.mp3` | Voix de synthèse ElevenLabs, faites avec un abonnement payant qui permet l'usage commercial (`deploy/phone/record.py`) |
 | Polices Archivo, B612 Mono | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |

@@ -291,6 +291,14 @@ class TestTools(Case):
                 self.assertEqual(any("repeaters" in c["href"] and c["source"] == "privacy" and lang in c["langs"] for c in read), on, lang)
             self.assertFalse([c["text"] for c in read if re.search("__[A-Z_]+__", c["text"].replace("__Host-bbs", ""))])
 
+    def test_the_telephone_is_found_only_with_a_number(self):
+        with nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN):
+            for number in ("", "+3220000000"):
+                found = {(c["source"], c["langs"]) for c in corpus({**DEFAULT_CONFIG, "team": {"phone": {"number": number}}})
+                         if re.search("[Tt]éléphonique|support-phone|Telnyx|ElevenLabs|^(Appeler le support|Naar support bellen|Call support)", c["title"] + c["text"])}
+                every = {(source, docs.ALL) for source in ("readme", "changelog")} | {(source, (lang,)) for source in ("howto", "privacy") for lang in docs.ALL}
+                self.assertEqual(found - {("news", docs.ALL)} if number else found, every if number else set())
+
     def test_every_tool_answers_or_explains(self):
         box = self.tools()
         for name, arguments in (("area_state", {"area": "be"}), ("area_state", {"area": "be-bru"}), ("incidents", {"area": "be", "state": "down"}),

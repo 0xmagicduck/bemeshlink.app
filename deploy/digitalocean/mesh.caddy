@@ -58,7 +58,7 @@
 		header @manifest Content-Type "application/manifest+json"
 		# Only what carries its version in its name, and only a file that exists, as above.
 		@vendor {
-			path_regexp ^/vendor/[^/]+-\d+\.([^/]+\.js|bin|mp4|webp)$
+			path_regexp ^/vendor/[^/]+-\d+\.([^/]+\.js|bin|mp3|mp4|webp)$
 			file
 		}
 		header @vendor Cache-Control "public, max-age=31536000, immutable"

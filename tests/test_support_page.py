@@ -23,11 +23,13 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from tests import nokey                       # noqa: E402
 from meshinsight import render as R          # noqa: E402
 from meshinsight.assistant.service import VIEWS  # noqa: E402
 from meshinsight.assistant.tools import AREAS, CATEGORIES  # noqa: E402
 from meshinsight.images import PAGE_HEADERS  # noqa: E402
 from meshinsight.support import TITLE, Store, Support, _words  # noqa: E402
+from meshinsight.team import phone  # noqa: E402
 
 NODE = shutil.which("node")
 CHROMIUM = next((path for path in ("/usr/lib/chromium/chromium", shutil.which("chromium"), shutil.which("google-chrome")) if path and Path(path).exists()), None)
@@ -35,6 +37,12 @@ SECRET = "S" * 43
 ANSWER = {"fr": "Le répéteur Colline est en panne depuis 14 h.\n\nSon dernier signe de vie date de 14:02 ; quatre voisins l’entendaient encore à midi. Sa fiche : https://bemeshlink.app/statut\n\nVérifiez d’abord son alimentation.",
           "nl": "De repeater Colline ligt sinds 14 uur uit.\n\nHij gaf om 14:02 voor het laatst een teken van leven. Zijn fiche: https://bemeshlink.app/toestand\n\nKijk eerst zijn voeding na."}
 SAY = {"fr": ("Une question de panne : c’est pour toi, Bram.", "Tout est vérifié, je le poste."), "nl": ("Een vraag over een storing: voor jou, Bram.", "Alles klopt, ik doe het op de bus.")}
+
+
+def rendered(number="", enabled=True):
+    """The page in each language, on a server that has a team."""
+    with nokey.awake(), patch.dict("os.environ", nokey.ADMIN):
+        return {lang: R.render_support(lang, {"team": {"enabled": enabled, "phone": {"number": number}}}) for lang in ("fr", "nl", "en")}
 
 
 def journey(start, lang="fr", pace=9.0, by="site"):
@@ -53,7 +61,8 @@ class Fake:
         self.folder, self.pace, self.threads, self.paths, self.bodies = Path(folder), pace, {}, [], []
         self.about = {"typical_h": 0.1, "retention_days": 90, "accepting": True, "team": {"open": True, "busy": ["ines"], "mail": "support@example.org"} if team else None}
         self.refuse, self.streams, self.changed = {}, True, threading.Condition()
-        self.pages = {lang: R.render_support(lang).encode() for lang in ("fr", "nl", "en")}
+        self.codes, self.waiting, self.slow = [], [], 0       # the secret of each code asked for, in order; of those not typed yet; seconds before a request is read
+        self.pages = {line: rendered("+3220000000" if line else "") for line in (False, True)}
 
     def thread(self, secret, lang="fr", message="Le répéteur Colline ne répond plus depuis ce midi. Est-ce une panne ?", ago=7200.0, stage="team", state="waiting", category="data", steps=(), more=(), **sent):
         start = time.time() - ago
@@ -71,11 +80,37 @@ class Fake:
             change()
             self.changed.notify_all()
 
-    def work(self, secret):
-        """Handle the request as the team would."""
+    def call(self, acts):
+        """What the caller who typed the last code does, one word after the other: ring, talk (to Lotte) or an agent's name, letter (a request,
+        and the end), nothing (the end), erase."""
+        now = time.time()
+
+        def step(agent, action):
+            thread["steps"].append({"id": len(thread["steps"]) + 1, "at": now, "agent": agent, "action": action})
+            self.about["team"]["busy"] = [agent] if action == "talk" else []
+        for act in acts:
+            secret = self.codes[-1]
+            self.waiting = [one for one in self.waiting if one != secret]
+            thread = self.threads.get(secret) or self.thread(secret, message="(Appel téléphonique.)", ago=0, category="help")
+            if act == "erase":
+                self.tell(lambda: self.threads.pop(secret))
+            elif act in ("letter", "nothing"):
+                step(thread["steps"][-1]["agent"], "hangup")
+                if act == "letter":
+                    thread["messages"].append({"id": 2, "from": "visitor", "at": now, "text": "Le répéteur Colline ne répond plus depuis midi."})
+                    threading.Thread(target=self.work, args=(secret, 2), daemon=True).start()
+                else:
+                    step("lotte", "close")
+                    thread.update(state="closed", stage="done", closed_by="agent", expires=now + 90 * 86400)
+            else:
+                step({"ring": "lotte", "talk": "lotte"}.get(act, act), "ring" if act == "ring" else "talk")
+        self.tell(lambda: None)
+
+    def work(self, secret, skip=0):
+        """Handle the request as the team would. ``skip``: the steps that a call already was."""
         thread = self.threads[secret]
-        first = thread["steps"][-1]["id"] if thread["steps"] else 0
-        for step in journey(0, thread["lang"]):
+        first = thread["steps"][-1]["id"] - skip if thread["steps"] else 0
+        for step in journey(0, thread["lang"])[skip:]:
             time.sleep(self.pace)
             if secret not in self.threads or thread["state"] == "closed":
                 return
@@ -118,9 +153,10 @@ class Fake:
                 fake.bodies.append(body)
                 if url.path == "/support":
                     lang = parse_qs(url.query).get("lang", ["fr"])[0]
-                    return self.send(200, fake.pages[lang], "text/html; charset=utf-8", PAGE_HEADERS)
+                    return self.send(200, fake.pages[bool((fake.about["team"] or {}).get("phone"))][lang].encode(), "text/html; charset=utf-8", PAGE_HEADERS)
                 if url.path == "/fake":
                     fake.about.update(body.pop("about", {}))
+                    fake.call(body.pop("call", []))
                     vars(fake).update(body)
                     return self.send(200, {})
                 file = fake.folder / url.path.lstrip("/")
@@ -141,11 +177,18 @@ class Fake:
                         if fake.threads[body["secret"]]["stage"] == "team":
                             threading.Thread(target=fake.work, args=(body["secret"],), daemon=True).start()
                     return self.send(200, fake.threads[body["secret"]])
+                if part == "/phone" and fake.about["team"].get("phone"):
+                    if body["secret"] in fake.threads:
+                        return self.send(409, {"error": "exists", "code": "exists"})
+                    fake.codes.append(body["secret"])
+                    fake.waiting = [*fake.waiting, body["secret"]]
+                    return self.send(200, {"number": fake.about["team"]["phone"]["number"], "code": f"{482912 + len(fake.codes)}", "expires": time.time() + phone.CODE_S})
+                time.sleep(fake.slow)
                 thread = fake.threads.get(secret)
                 if thread is None:
-                    return self.send(404, {"error": "Unknown request", "code": "unknown"})
+                    return self.send(404, {"error": "Unknown request", "code": "waiting" if secret in fake.waiting else "unknown"})
                 if part == "/thread/live":
-                    return self.live(thread, int(parse_qs(url.query)["after"][0])) if fake.streams else self.send(503, {"code": "busy"})
+                    return self.live(secret, thread, int(parse_qs(url.query)["after"][0])) if fake.streams else self.send(503, {"code": "busy"})
                 if method == "DELETE":
                     del fake.threads[secret]
                     return self.send(200, {"ok": True})
@@ -167,7 +210,7 @@ class Fake:
                         threading.Thread(target=fake.work, args=(secret,), daemon=True).start()
                 self.send(200, thread)
 
-            def live(self, thread, after):
+            def live(self, secret, thread, after):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.end_headers()
@@ -176,15 +219,16 @@ class Fake:
                     self.wfile.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode())
                 try:
                     event("hello", {"after": after, "busy": fake.about["team"]["busy"]})
-                    state = thread["state"], thread["stage"]
-                    while fake.streams:
+                    standing = lambda: (thread["state"], thread["stage"], len(thread["messages"]))
+                    state = standing() if thread["stage"] == "team" else None      # as office.py: Team.live
+                    while fake.streams and secret in fake.threads:
                         fresh = [step for step in thread["steps"] if step["id"] > after]
                         for step in fresh:
                             event("step", step)
                             event("office", {"busy": fake.about["team"]["busy"]})
                             after = step["id"]
-                        if (thread["state"], thread["stage"]) != state:
-                            state = thread["state"], thread["stage"]
+                        if standing() != state:
+                            state = standing()
                             event("thread", {})
                         self.wfile.write(b": ping\n\n")
                         with fake.changed:
@@ -208,18 +252,43 @@ def stub(folder, still=None):
     return patch.multiple(R, OFFICE=assets, OFFICE_SCRIPT=script)
 
 
+# what team.admin() says of a team at rest, without a mailbox or a telephone
+CREW = {"paused": True, "shut": "pause", "busy": [], "cases": {}, "errors": [], "model": "m", "mail": None, "mail_off": None, **dict.fromkeys(("usd_today", "usd_month"), 0), **dict.fromkeys(("daily_usd", "monthly_usd", "case_usd"), 1)}
+
+
 class PageTests(unittest.TestCase):
     def test_every_string_is_translated_and_no_key_is_dead(self):
-        template, script = ((R.WEB / f"support.{kind}").read_text(encoding="utf-8") for kind in ("html", "js"))
+        template, section, script = ((R.WEB / name).read_text(encoding="utf-8") for name in ("support.html", "support-phone.html", "support.js"))
+        template = template.replace("__PHONE__", section)
         keys = {html.unescape(key) for match in re.finditer(r'\b(?:alt|aria-label|title|placeholder|content)="([^"]+)"|>([^<>]+)<', template)
                 if (key := next(filter(None, match.groups())).strip())}
         keys |= set(re.findall(r'\bT\("((?:[^"\\]|\\.)*)"\)', script))
         for lang in ("fr", "nl"):
-            messages = json.loads((R.WEB / f"support.{lang}.json").read_text(encoding="utf-8"))
-            self.assertEqual((sorted(keys - set(messages)), sorted(set(messages) - keys)), ([], []), lang)
+            page, line = (json.loads((R.WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) for name in ("support", "support-phone"))
+            messages = page | line
+            self.assertEqual((sorted(keys - set(messages)), sorted(set(messages) - keys), set(page) & set(line)), ([], [], set()), lang)
             for key, said in messages.items():
                 self.assertEqual(sorted(re.findall(r"\{\w+\}", key)), sorted(re.findall(r"\{\w+\}", said)), key)
-        self.assertNotIn("—", json.dumps([template, script, *(json.loads((R.WEB / f"support.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))], ensure_ascii=False))
+            self.assertNotIn("—", json.dumps([template, script, messages], ensure_ascii=False))
+
+    def test_the_telephone_is_on_the_page_only_with_a_number(self):
+        for number, enabled in (("", True), ("+3220000000", False), ("+3220000000", True)):
+            for lang, page in rendered(number, enabled).items():
+                on = bool(number) and enabled
+                self.assertEqual([page.count(mark) for mark in ('id="su-phone"', f'href="/{R.PRIVACY_PAGES[lang]}#support-phone"', ".su-digits b {")], [on] * 3, (lang, number, enabled))
+                for key, said in ({} if lang == "en" else json.loads((R.WEB / f"support-phone.{lang}.json").read_text(encoding="utf-8"))).items():
+                    self.assertEqual(R._script_json(said) in page or html.escape(said) in page, on, (key, number, enabled))
+        self.assertIn(f"const CODE_S = {phone.CODE_S};", (R.WEB / "support.js").read_text(encoding="utf-8"))
+
+    def test_an_erased_call_is_told_as_on_the_line(self):
+        script = (R.WEB / "support.js").read_text(encoding="utf-8")
+        ended, = re.findall(r'"#ended"\) state\(.+T\("(.+)"\)', script)
+        for lang in ("fr", "nl", "en"):
+            told = ended if lang == "en" else json.loads((R.WEB / f"support.{lang}.json").read_text(encoding="utf-8"))[ended]
+            supplier, delay = phone.ERASED[lang].split(". ")[-2], {"fr": "d’ici un jour", "nl": "binnen een dag", "en": "within a day"}[lang]
+            self.assertTrue(supplier.endswith(delay) and told.endswith(f"{delay}."), told)
+            # who hung up before key 1 reached no supplier
+            self.assertIn({"fr": "Si vous avez parlé,", "nl": "Als je iets zei,", "en": "If you did speak,"}[lang], told)
 
     def test_the_owner_reads_what_merle_was_asked_in_the_same_words(self):
         page, room = ((R.WEB / name).read_text(encoding="utf-8") for name in ("support.js", "support-admin.js"))
@@ -301,14 +370,44 @@ class PageTests(unittest.TestCase):
                 with closing(store.connect()) as db, db:
                     store._step(db, n, "lotte", "arrive", 5.0, by=by)
             room, box = Support(store, {"retention_days": 90}, "a" * 43, None), {"address": "mail@example.org", "trouble": {}, "checked": 5.0, "waiting": 0, "unread": 2, "unsure": [], "failed": [], "left": {}}
-            team = {"paused": True, "shut": "pause", "busy": [], "cases": {}, "errors": [], "model": "m", **dict.fromkeys(("usd_today", "usd_month"), 0), **dict.fromkeys(("daily_usd", "monthly_usd", "case_usd"), 1)}
-            for crew, off in ((None, True), ({**team, "mail": None, "mail_off": None}, True), ({**team, "mail": box}, False)):
-                page = {"inbox": {**room.admin(), "team": crew}, "threads": {n: room.admin(n) for n in (1, 2)}}
-                run = subprocess.run([NODE, str(ROOT / "tests/js/support_admin.mjs"), str(R.WEB)], input=json.dumps(page), capture_output=True, text=True, timeout=60)
-                self.assertEqual(run.returncode, 0, run.stderr)
-                said = json.loads(run.stdout)
+            for crew, off in ((None, True), ({**CREW, "phone": None}, True), ({**CREW, "mail": box}, False)):
+                said = self.owner(room, crew)
                 self.assertEqual({n: "Boîte mail" in one["facts"] for n, one in said["threads"].items()}, {"1": False, "2": off})
+                self.assertNotRegex(json.dumps(said, ensure_ascii=False), "(?i)téléphone|appel")
             self.assertIn("2 lettres attendent l’équipe", said["facts"][1])
+
+    def owner(self, room, crew):
+        """What the owner reads in /admin."""
+        page = {"inbox": {**room.admin(), "team": crew}, "threads": {n: room.admin(n) for n in (1, 2)}}
+        run = subprocess.run([NODE, str(ROOT / "tests/js/support_admin.mjs"), str(R.WEB)], input=json.dumps(page), capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    @unittest.skipUnless(NODE, "Node.js is not installed")
+    def test_the_owner_reads_the_line_and_what_came_by_telephone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory) / "support.db")
+            for n in (1, 2):
+                store.create(str(n) * 43, "x", {"category": "help", "message": "Bonjour", "lang": "fr", "contact": "", "context": {}, "transcript": []}, 5.0)
+            with closing(store.connect()) as db, db:
+                for at, (agent, action, more) in enumerate((("lotte", "ring", {}), ("lotte", "talk", {}), ("lotte", "talk", {}), ("bram", "talk", {}), ("bram", "hangup", {}), ("nora", "sent", {"by": "site"}))):
+                    store._step(db, 1, agent, action, 5.0 + at, **more)
+                for agent, action, by in (("lotte", "arrive", "phone"), ("nora", "sent", "site")):
+                    store._step(db, 2, agent, action, 5.0, by=by)
+            room = Support(store, {"retention_days": 90}, "a" * 43, None)
+            line = {"number": "+3220000000", "open": True, "shut": None, "minutes": 62.4, "calls_today": 1, "model": None, "monthly_minutes": 600, "max_minutes": 10, "daily_calls": 6}
+            said = self.owner(room, {**CREW, "paused": False, "shut": None, "phone": line})
+            self.assertEqual(said["facts"][2:], ["|Téléphone +3220000000 : ouvert|62,4 sur 600 minutes ce mois-ci, 1 appel en 24 heures, 10 minutes au plus par appel"])
+            self.assertEqual(said["threads"]["1"]["steps"], ["Le téléphone de Lotte sonne", "Lotte est en ligne", "Lotte est en ligne", "Bram prend l’appel", "Bram raccroche", "La réponse est sur le site"])
+            self.assertEqual(said["threads"]["2"]["steps"], ["La demande arrive par téléphone", "La réponse s’écoute en rappelant"])
+            for n, contact in (("1", "Aucun"), ("2", "Aucun : la réponse s’écoute en rappelant, avec le numéro de dossier")):
+                facts = said["threads"][n]["facts"]
+                self.assertRegex(facts[facts.index("Reçue") + 1], ", par téléphone$")
+                self.assertEqual(facts[facts.index("Contact") + 1], contact)
+            for shut, words in (("busy", "en communication"), ("minutes", "fermé, les minutes du mois sont épuisées"), ("budget", "fermé, sa part du budget est dépensée"), ("a reason of tomorrow", "fermé")):
+                said = self.owner(room, {**CREW, "shut": None, "phone": {**line, "open": False, "shut": shut, "model": "claude"}})
+                self.assertRegex(said["facts"][2], rf"^\|Téléphone \+3220000000 : {words}\|.+ par appel\. Modèle : claude$")
+                self.assertEqual("le téléphone est fermé" in said["summary"], shut != "busy")
 
     @unittest.skipUnless(NODE, "Node.js is not installed")
     def test_the_story_of_a_request(self):
@@ -353,8 +452,9 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual({key: made[key] for key in made if key != "secret"},
                          {"team": True, "category": "data", "message": "Colline est muet depuis midi.", "lang": "fr", "contact": "@alpha", "context": {"view": "repeaters", "area": "be-wlg", "relay": "845452b9"},
                           "transcript": [{"role": "user", "text": "Colline est en panne ?"}, {"role": "assistant", "text": "Oui, 845452b9 est muet."}]})
-        sent = {body["message"]: body.get("team") for body in fake.bodies if body and "secret" in body}
+        sent = {body["message"]: body.get("team") for body in fake.bodies if body and "message" in body}
         self.assertEqual([sent[words] for words in ("Request 6", "Wacht even")], [None, True])      # no team on the page; one that rests
+        self.assertEqual([body["lang"] for body in fake.bodies if body and set(body) == {"secret", "lang"}][:5], ["fr", "nl", "nl", "fr", "fr"])      # refused once, not asked again by itself
 
 
 if __name__ == "__main__":

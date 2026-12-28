@@ -118,6 +118,21 @@ CREATE INDEX IF NOT EXISTS mail_out_thread ON mail_out(thread);
 CREATE TABLE IF NOT EXISTS mail_state (address TEXT PRIMARY KEY, uidvalidity INTEGER NOT NULL, uid INTEGER NOT NULL, at REAL NOT NULL);
 INSERT INTO cases(thread, stage, due) SELECT id, 'person', 0 FROM threads WHERE id NOT IN (SELECT thread FROM cases) ON CONFLICT(thread) DO NOTHING;
 """
+# the telephone's part (team/phone.py), where a case has one more stage, "call": its caller is on the line. No number is in clear: the keys and
+# the clients are keyed hashes. calls: state menu, notice, talk or done; what was said (words) is emptied when it is done; recall: of the
+# 10-digit number that reads the answer, kept as long as its request, without anything of the call (Store.age). phone_consents: that key 1 was
+# pressed, on which notice; nothing in it leads to a person.
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS phone_codes (code TEXT PRIMARY KEY, secret TEXT NOT NULL, client TEXT NOT NULL, lang TEXT NOT NULL, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS calls (
+    call TEXT PRIMARY KEY, at REAL NOT NULL, client TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'menu', lang TEXT NOT NULL DEFAULT '',
+    thread INTEGER REFERENCES threads(id) ON DELETE SET NULL, tries INTEGER NOT NULL DEFAULT 0, consent TEXT, talked REAL,
+    seconds INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0, agent TEXT NOT NULL DEFAULT 'lotte', words TEXT NOT NULL DEFAULT '{}', recall TEXT
+);
+CREATE INDEX IF NOT EXISTS calls_thread ON calls(thread);
+CREATE TABLE IF NOT EXISTS phone_consents (id TEXT PRIMARY KEY, at REAL NOT NULL, lang TEXT NOT NULL, key TEXT NOT NULL, notice TEXT NOT NULL);
+"""
+CALLS_KEPT, CONSENTS_KEPT = 35 * 86400, 5 * 365.25 * 86400
 COLUMNS = ("id", "secret", "client", "lang", "category", "state", "contact", "context", "transcript", "created", "updated",
            "waiting", "answered", "closed", "closed_by", "push")
 THREAD = f"SELECT {', '.join(COLUMNS)} FROM threads WHERE "
@@ -378,6 +393,7 @@ class Store:
             db.execute(f"DELETE FROM {table} WHERE thread=?", (thread,))
         db.execute("DELETE FROM mail_out WHERE thread=? AND state='queued'", (thread,))      # nobody waits for it any more
         db.execute("UPDATE mail_out SET raw='', rcpt='' WHERE thread=?", (thread,))
+        db.execute("UPDATE calls SET thread=NULL, recall=NULL, words='{}' WHERE thread=?", (thread,))
         db.execute("DELETE FROM threads WHERE id=?", (thread,))
 
     @staticmethod
@@ -475,7 +491,7 @@ class Store:
                 self._delete(db, thread)
             elif action in ("block", "unblock"):
                 db.execute("DELETE FROM blocked WHERE client=?", (client,))
-                if action == "block":
+                if action == "block" and client:        # empty: its fingerprint has gone (age)
                     db.execute("INSERT INTO blocked(client, until) VALUES (?,?)", (client, now + BLOCK_S))
 
     def counts(self):
@@ -561,6 +577,14 @@ class Store:
             db.execute("DELETE FROM mail_in WHERE thread IS NULL AND at<=?", (min(since, now - 7 * 86400),))
             db.execute("DELETE FROM blocked WHERE until<=?", (now,))
             db.execute("DELETE FROM made WHERE at<=?", (now - 86400,))
+            db.execute("DELETE FROM phone_codes WHERE expires<=?", (now,))
+            old = (now - CALLS_KEPT,)       # the fingerprint of a telephone number goes then, wherever its call put it
+            db.execute("UPDATE threads SET client='' WHERE EXISTS (SELECT 1 FROM calls WHERE calls.thread=threads.id AND calls.client=threads.client AND calls.at<=?)", old)
+            db.execute("DELETE FROM blocked WHERE client IN (SELECT client FROM calls GROUP BY client HAVING MAX(at)<=?)", old)
+            db.execute("DELETE FROM calls WHERE at<=? AND (recall IS NULL OR thread IS NULL)", old)
+            # the hash of the file number still reads the answer: of the call itself nothing stays, nor what leads to it or to its consent
+            db.execute("UPDATE calls SET call=recall, at=0, client='', lang='', tries=0, consent=NULL, talked=NULL, seconds=0, turns=0, agent='' WHERE at<=?", old)
+            db.execute("DELETE FROM phone_consents WHERE at<=?", (now - CONSENTS_KEPT,))
 
 
 class Support:
@@ -686,14 +710,23 @@ class Support:
 
     def _serve(self, handler, part):
         now, address, method = time.time(), network(handler._client()), handler.command
-        if part not in ("", "/thread", "/thread/close", "/thread/push", "/thread/live"):
+        if part.startswith("/phone/call/"):     # its end is a secret, and the log keeps the paths, of a line that is closed too
+            handler.path = f"{API}/phone/call/-?{urlsplit(handler.path).query}"
+        phone = getattr(self.team, "phone", None)
+        if phone and part.startswith("/phone/"):      # its suppliers: their own secrets, and one address for every caller
+            phone.serve(handler, part[6:])
+            return None
+        if part not in ("", "/thread", "/thread/close", "/thread/push", "/thread/live", *(["/phone"] if phone else [])):
             raise Refused(404, "unknown", "Unknown endpoint")
         if method in ("GET", "HEAD"):
             if part == "":      # not counted: it costs less than the page, and a whole club may be behind one address
                 return self._about(now)
             self._allow(self.reads, address)
             if part == "/thread":
-                return self._shown(self.store.read(self._secret(handler)))
+                secret = self._secret(handler)
+                if phone and phone.waits(secret, now):      # asked first: a code typed meanwhile has made its thread
+                    raise Refused(404, "waiting", "The code of this call was not typed yet")
+                return self._shown(self.store.read(secret))
             if part == "/thread/live" and method == "GET":
                 self._live(handler)
                 return None
@@ -702,7 +735,7 @@ class Support:
             raise Refused(405, "invalid", "Method not supported")
         if not same_origin(handler):
             raise Refused(403, "origin")
-        self._allow(self.creations if part == "" else self.writes, address)
+        self._allow(self.creations if part in ("", "/phone") else self.writes, address)
         if method == "DELETE":
             self._moved(self.store.delete(self._secret(handler)))
             return {"ok": True}
@@ -714,6 +747,8 @@ class Support:
             if new:
                 self._arrived(body["secret"], thread, "Nouvelle demande")
             return self._shown(thread)
+        if part == "/phone":
+            return phone.code(body, client, now)
         secret = self._secret(handler)
         if part == "/thread":
             self._only(body, {"text"})

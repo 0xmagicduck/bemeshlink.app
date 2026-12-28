@@ -1,0 +1,55 @@
+{
+ "version": 1,
+ "all": ["menu", "nokey", "busy", "closed"],
+ "one": ["notice", "rights", "thanks", "nokey", "closed", "badcode", "notready", "nofile"],
+ "menu": {
+  "fr": "BeMeshLink, aide technique MeshCore, bonjour ! Pour le français, tapez un, ou votre code.",
+  "nl": "Voor Nederlands, druk twee, of je code.",
+  "en": "For English, press three, or your code."
+ },
+ "notice": {
+  "fr": "Des intelligences artificielles vous répondent, au nom de BeMeshLink. ElevenLabs met l’appel par écrit ; aucun son n’est gardé. Pour accepter, tapez un. Pour vos droits, ou un autre moyen, zéro.",
+  "nl": "Hier antwoorden AI’s, geen mensen, namens BeMeshLink. ElevenLabs zet het gesprek om in tekst, zonder geluid te bewaren. Akkoord? Druk één. Je rechten of iets anders? Druk nul.",
+  "en": "Artificial intelligence answers you here, on behalf of BeMeshLink. ElevenLabs turns the call into text; no sound is kept. To accept, press one. For your rights, or another way, zero."
+ },
+ "rights": {
+  "fr": "La personne qui publie BeMeshLink est responsable de vos données ; son nom est sur la page Vie privée du site. Si vous acceptez, Telnyx achemine l’appel, ElevenLabs le met par écrit et Anthropic prépare les réponses, en partie aux États-Unis, et seulement pour vous répondre. ElevenLabs garde ce texte un jour. Nous gardons une empreinte de votre numéro, trente-cinq jours, et la demande que vous nous laissez, jusqu’à quatre-vingt-dix jours après sa clôture. Vous pouvez à tout moment vous opposer, changer d’avis, ou demander une copie, une correction ou l’effacement. Cette ligne est pour les adultes. Ne donnez ni mot de passe, ni information sur votre santé. Pour un autre moyen, ou pour le texte complet : la page Support, ou mail, arobase, bemeshlink point app. Vous pouvez y demander une personne. Pour accepter, tapez un. Pour réécouter, tapez zéro. Sinon, raccrochez.",
+  "nl": "De persoon die BeMeshLink uitgeeft, is verantwoordelijk voor je gegevens; de naam staat op de pagina Privacy van de site. Ga je akkoord, dan verbindt Telnyx de oproep, zet ElevenLabs die om in tekst en bereidt Anthropic de antwoorden voor, deels in de Verenigde Staten, en alleen om je te antwoorden. ElevenLabs bewaart die tekst één dag. Wij bewaren een vingerafdruk van je nummer, vijfendertig dagen, en de aanvraag die je bij ons achterlaat, tot negentig dagen na het afsluiten. Je kan altijd bezwaar maken, van gedacht veranderen, of een kopie, een verbetering of het wissen vragen. Deze lijn is voor volwassenen. Geef geen wachtwoord en niets over je gezondheid door. Liever op een andere manier, of wil je de volledige tekst? De pagina Support, of mail, apenstaartje, bemeshlink punt app. Je kan er een mens vragen. Akkoord? Druk één. Opnieuw luisteren? Druk nul. Anders hang je op.",
+  "en": "The person who publishes BeMeshLink is responsible for your data; the name is on the site’s Privacy page. If you accept, Telnyx carries the call, ElevenLabs turns it into text and Anthropic prepares the answers, partly in the United States, and only to answer you. ElevenLabs keeps that text for one day. We keep a fingerprint of your number for thirty-five days, and the request you leave with us, up to ninety days after it is closed. You can object, change your mind, or ask for a copy, a correction or deletion at any time. This line is for adults. Do not give a password, or anything about your health. For another way, or for the full text: the Support page, or mail, at, bemeshlink dot app. You can ask for a person there. To accept, press one. To hear this again, press zero. Otherwise, hang up."
+ },
+ "thanks": {
+  "fr": "Merci. En cas d’urgence, raccrochez et appelez le cent douze. Pour qu’une personne vous réponde plus tard, dites « humain ». Ne quittez pas.",
+  "nl": "Dank je. Bij een noodgeval: hang op en bel honderd en twaalf. Wil je later antwoord van een mens, zeg dan “mens”. Blijf even aan de lijn.",
+  "en": "Thank you. In an emergency, hang up and call one one two. If you want a person to answer you later, say “human”. Please hold."
+ },
+ "nokey": {
+  "fr": "Sans touche de votre part, l’appel s’arrête ici. Rien n’a été écouté. Vous pouvez nous écrire : sur bemeshlink point app, page Support, ou à mail, arobase, bemeshlink point app. Au revoir.",
+  "nl": "Ik kreeg geen toets van je, dus de oproep stopt hier. Er is niets beluisterd. Je kan ons schrijven: op bemeshlink punt app, pagina Support, of naar mail, apenstaartje, bemeshlink punt app. Tot ziens.",
+  "en": "No key was pressed, so the call ends here. Nothing was listened to. You can write to us: at bemeshlink dot app, on the Support page, or to mail, at, bemeshlink dot app. Goodbye."
+ },
+ "busy": {
+  "fr": "La ligne est occupée par un autre appel. Si quelqu’un est en danger, raccrochez et appelez le cent douze. Sinon, rappelez dans quelques minutes, ou écrivez-nous sur bemeshlink point app, page Support.",
+  "nl": "De lijn is bezet door een andere oproep. Is er iemand in gevaar, hang dan op en bel honderd en twaalf. Bel anders over enkele minuten terug, of schrijf ons op bemeshlink punt app, pagina Support.",
+  "en": "The line is busy with another call. If anyone is in danger, hang up and call one one two. Otherwise, call back in a few minutes, or write to us at bemeshlink dot app, on the Support page."
+ },
+ "closed": {
+  "fr": "La ligne d’aide de BeMeshLink ne peut pas répondre pour le moment. Si quelqu’un est en danger, raccrochez et appelez le cent douze. Sinon, rappelez plus tard, ou écrivez-nous : sur bemeshlink point app, page Support, ou à mail, arobase, bemeshlink point app. Au revoir.",
+  "nl": "De hulplijn van BeMeshLink kan nu niet antwoorden. Is er iemand in gevaar, hang dan op en bel honderd en twaalf. Bel anders later terug, of schrijf ons: op bemeshlink punt app, pagina Support, of naar mail, apenstaartje, bemeshlink punt app. Tot ziens.",
+  "en": "The BeMeshLink help line cannot answer right now. If anyone is in danger, hang up and call one one two. Otherwise, call back later, or write to us: at bemeshlink dot app, on the Support page, or to mail, at, bemeshlink dot app. Goodbye."
+ },
+ "badcode": {
+  "fr": "Ce code n’est pas valable, ou il a expiré. La page Support peut vous en donner un nouveau.",
+  "nl": "Deze code klopt niet, of hij is verlopen. De pagina Support kan je een nieuwe geven.",
+  "en": "This code is not valid, or it has expired. The Support page can give you a new one."
+ },
+ "notready": {
+  "fr": "Votre demande est bien arrivée, mais la réponse n’est pas encore prête. Rappelez plus tard, avec le même numéro.",
+  "nl": "Je aanvraag is goed aangekomen, maar het antwoord is nog niet klaar. Bel later terug, met hetzelfde nummer.",
+  "en": "Your request has arrived, but the answer is not ready yet. Call back later, with the same number."
+ },
+ "nofile": {
+  "fr": "Je ne trouve pas de demande avec ce numéro. Vérifiez ses dix chiffres.",
+  "nl": "Ik vind geen aanvraag met dit nummer. Kijk de tien cijfers nog eens na.",
+  "en": "I cannot find a request with this number. Check its ten digits."
+ }
+}

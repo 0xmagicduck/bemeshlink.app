@@ -171,5 +171,18 @@
  "This browser refuses to keep anything. Copy the private link before you leave this page.": "Ce navigateur refuse de garder quoi que ce soit. Copiez le lien privé avant de quitter cette page.",
  "This private link is not complete. Copy it again, whole, from where you found it.": "Ce lien privé n’est pas complet. Copiez-le de nouveau, en entier, là où vous l’avez trouvé.",
  "This request no longer exists. It was deleted, by you, by the site or because its time was over.": "Cette demande n’existe plus. Elle a été supprimée, par vous, par le site ou parce que son délai était passé.",
- "The request was deleted.": "La demande a été supprimée."
+ "The request was deleted.": "La demande a été supprimée.",
+ "hears the telephone ring": "entend le téléphone sonner",
+ "heard the telephone ring": "a entendu le téléphone sonner",
+ "is on the telephone with you": "est au téléphone avec vous",
+ "was on the telephone with you": "a été au téléphone avec vous",
+ "takes over the call": "prend le relais au téléphone",
+ "took over the call": "a pris le relais au téléphone",
+ "hangs up": "raccroche",
+ "hung up": "a raccroché",
+ "The request arrived by telephone.": "La demande est arrivée par téléphone.",
+ "The call is over. No request was left.": "L’appel est terminé. Aucune demande n’a été laissée.",
+ "Telephone call": "Appel téléphonique",
+ "The call is under way. If you leave a request, it will appear here once you hang up.": "L’appel est en cours. Si vous laissez une demande, elle s’affichera ici quand vous aurez raccroché.",
+ "This call was erased, or ended before you spoke. We keep nothing of what you said. If you did speak, our voice supplier erases its copy within a day.": "Cet appel a été effacé, ou s’est terminé avant que vous parliez. Nous ne gardons rien de vos paroles. Si vous avez parlé, notre fournisseur vocal efface sa copie d’ici un jour."
 }

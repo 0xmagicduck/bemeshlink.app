@@ -21,6 +21,8 @@ from meshinsight.config import DEFAULT_CONFIG, load_config
 from meshinsight.pages import T
 from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, privacy_values, render_api, render_community,
                                 render_feedback, render_flash, render_privacy, render_repeater)
+from meshinsight.support import CALLS_KEPT, CONSENTS_KEPT
+from meshinsight.team import phone
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_storage"}   # empty while the assistant is off
@@ -145,6 +147,26 @@ class TestPrivacyPage(unittest.TestCase):
                         self.assertIn("mailto:privacy@example.org", section)
                         self.assertEqual(page.count("mailto:"), page.count('<!--email_off--><a href="mailto:'), lang)
                         self.assertIn("mi-support-draft", page)
+
+    def test_the_telephone_is_described_only_with_a_number(self):
+        """By web/privacy-phone.json, which adds to what the team's section says, with the periods that the code keeps."""
+        kept = f"{CALLS_KEPT // 86400} (jours|dagen|days).*{CONSENTS_KEPT / 86400 / 365.25:g} (ans|jaar|years).*{phone.CODE_S // 60} minu.* 1 (jour|dag|day)[ :.].*90 (jours|dagen|days)"
+        cfg = {**load_config(None), "legal": {**DEFAULT_LEGAL, "controller": "Jeanne", "email": "privacy@example.org"}}
+        with nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN):
+            for enabled, number in ((True, ""), (False, "+3220000000"), (True, "+3220000000")):
+                on, anchors = enabled and bool(number), {}
+                for lang in PRIVACY_PAGES:
+                    page = render_privacy(lang, {**cfg, "team": {"enabled": enabled, "phone": {"number": number}}}).replace("\u00a0", " ")
+                    self.assertNotRegex(page, r"\{\w+\}\}?")
+                    self.assertEqual([word in page for word in ("ElevenLabs", "Telnyx", 'id="support-phone"', "<code>mi-support-code</code>")], [on] * 4, (lang, enabled, number))
+                    ids = re.findall(r'id="([\w-]+)"', page)
+                    self.assertEqual(anchors.setdefault(on, ids), ids, lang)
+                    self.assertLessEqual(set(re.findall(r'href="#([\w-]+)"', page)), set(ids), lang)
+                    if on:
+                        section = page[page.index('<h2 id="support-phone">'):].split("<h2", 2)[1]
+                        self.assertRegex(section, kept)
+                        self.assertIn("Jeanne", section)
+                        self.assertIn("mailto:privacy@example.org", section)
 
     def test_shared_images_are_described_only_where_they_are_served(self):
         cfg, anchors = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}, set()

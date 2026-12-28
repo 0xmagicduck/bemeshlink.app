@@ -1,7 +1,8 @@
 """What a model may read of a visitor's text, and what may leave in the team's name: checked by code, whatever a model says.
 
 Pure functions. ``scrub`` takes out what no agent needs (addresses, numbers, secrets); ``question`` is what may be asked to the internet;
-``notes`` tells Nora what in a reply is not in its evidence; ``plain`` makes it the text that is sent; ``blocked`` has the last word on that text.
+``notes`` tells Nora what in a reply is not in its evidence; ``plain`` makes it the text that is sent, ``aloud`` the words that are spoken;
+``blocked`` has the last word on that text.
 """
 from __future__ import annotations
 
@@ -283,3 +284,29 @@ def plain(reply, report, lang):
     text = re.sub(r"(?m)^#{1,4} +|\*\*|`", "", text)
     text = _apart(re.sub(r"(?m)^\* ", "- ", re.sub(r" *— *", ", ", text)))
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+# a sign inside a command, a name or an address; and units, as they are said after a figure
+SIGNS = {"fr": ("point", "virgule"), "nl": ("punt", "komma"), "en": ("dot", "comma")}
+UNITS = {"fr": {"MHz": "mégahertz", "kHz": "kilohertz", "dBm": "D B M", "dB": "décibels", "km": "kilomètres", "%": "pour cent", "h": "heures", "min": "minutes"},
+         "nl": {"MHz": "megahertz", "kHz": "kilohertz", "dBm": "D B M", "dB": "decibel", "km": "kilometer", "%": "procent", "h": "uur", "u": "uur", "min": "minuten"},
+         "en": {"MHz": "megahertz", "kHz": "kilohertz", "dBm": "D B M", "dB": "decibels", "km": "kilometres", "%": "percent", "h": "hours", "min": "minutes"}}
+
+
+def aloud(reply, report, lang):
+    """A text as a voice says it: repeaters by their name, no address but the name of its site, no markup, units and commands in words."""
+    names, (dot, comma) = {n["pk"][:8]: clean(n.get("name")) for n in report.get("nodes") or ()}, SIGNS[lang]
+    spell = lambda text: text.replace(".", f" {dot} ").replace(",", f" {comma} ")
+    text = REF.sub(lambda found: names.get(found[1], "") if not blocked(names.get(found[1], "")) else "", printable(reply))
+    text = re.sub(r" ?\((?:https?://|www\.)[^\s()]*\)", "", text)
+    text = LINK.sub(lambda found: spell(re.sub(r"^(?:https?://)?(?:www\.)?", "", found[0]).split("/")[0].rstrip(".")) + ("." if found[0].endswith(".") else ""), text)
+    text = re.sub(r"(?<![\d.,])\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?){3}(?!,?\d)", lambda found: spell(found[0]), text)       # the four values of "set radio"
+    text = COMMAND.sub(lambda found: spell(found[1] or found[2]), text)
+    text = re.sub(r"(?m)^\s*(?:[-*•]|#{1,4}|\d{1,2}[.)]) +", "", text)
+    text = re.sub(r"[*_`<>#\[\]]", " ", NAME.sub(lambda found: found[0].replace("-", " "), text))
+    if lang != "en":        # a frequency has its comma, a thousand no point; any other point is one of a version, or of an hour in Dutch
+        text = re.sub(r"(?<=\d)(?<!\b86\d)\.(?=\d{3}(?!\d))", "", re.sub(r"(?<=\d)\.(?=\d+[ \u00a0\u202f]?[Mk]Hz)", ",", text))
+        text = re.sub(r"(?<=\d)\.(?=\d)(?!\d\d uur)", f" {dot} ", text)
+    text = re.sub(rf"(?<=\d)[ \u00a0\u202f]?({'|'.join(UNITS[lang])})(?!\w)", lambda found: " " + UNITS[lang][found[1]], re.sub(r"\b(SF|CR)(\d)", r"\1 \2", text))
+    text = "".join(c for c in re.sub(r" *— *", ", ", text) if unicodedata.category(c) != "So" and c != "\ufe0f")      # the emoji of a radio's name
+    return re.sub(r" (?=[,.])|(?<=[?!])\.", "", " ".join(text.split()))

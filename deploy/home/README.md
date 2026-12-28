@@ -26,7 +26,7 @@ L’origine l’appelle sous le nom donné par `BRUMESH_HOME_MODAL_APP` dans l�
 
 Journaux de l’origine : en production, ils vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. Caddy n’écrit aucun journal d’accès et ses avertissements ne portent plus la requête du visiteur (adresse IP, URL, en-têtes) depuis la 2.72 ; les lignes d’avant restent jusqu’à l’expiration du journal, ou jusqu’à un `journalctl --vacuum-time` lancé à la main. En répétition, le conteneur tourne sans pilote de journaux.
 
-Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}`, `vapid/vapid.pem` et, s’ils existent, `anthropic.key` et `mail.key` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
+Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}`, `vapid/vapid.pem` et, s’ils existent, `anthropic.key`, `mail.key` et `phone.key` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
 
 Le calcul national utilise les processeurs logiques de l’hôte et le GPU NVIDIA via NVIDIA Container Toolkit. `BRUMESH_HOME_WORKERS` fixe le nombre de processus et de fils de calcul radio. `BRUMESH_HOME_GPU=0` permet le démarrage sur un hôte sans GPU. Le planificateur part pendant les diagnostics d’observateurs vers un worker GPU de confiance s’il y en a un (`worker`). Il repart sur le serveur si aucun ne le prend. `BRUMESH_HOME_PLANNER_REMOTE=worker,modal` ajoute Modal entre les deux ; l’application Modal doit alors tourner la même version que le site, sinon elle refuse chaque tâche tout en étant facturée. `BRUMESH_HOME_PLANNER_REMOTE=` force le calcul local. `meta.compute.planner` indique le moteur distant et `meta.timings.report_observers` indique la durée des diagnostics exécutés en parallèle.
 
@@ -229,7 +229,7 @@ Une seule machine doit porter `mail.key` : deux origines répondraient deux fois
 
 **Arrêter.** Du plus rapide au plus complet :
 
-- l’interrupteur « L’équipe IA répond aux demandes » de `/admin`. La pause agit en dix secondes au plus et survit aux redémarrages. Les demandes attendent, et vos propres réponses partent toujours ;
+- l’interrupteur « L’équipe IA répond aux demandes » de `/admin`. La pause agit en dix secondes au plus et survit aux redémarrages. Les demandes attendent, le téléphone est fermé, et vos propres réponses partent toujours ;
 - la même pause sans `/admin` (`resume` pour reprendre ; la commande parle de l’assistant, car elle sert aussi à Merle, dont la base est `assistant.db`) :
 
   ```sh
@@ -243,7 +243,7 @@ Une seule machine doit porter `mail.key` : deux origines répondraient deux fois
 - répondez aux demandes venues par e-mail depuis votre messagerie : l’adresse est le « Contact » de la demande dans `/admin` ;
 - videz vous-même le dossier `Support` et les copies envoyées des demandes supprimées ou fermées : la page Vie privée promet qu’elles partent avec la demande.
 
-**Dans le journal** : `journalctl CONTAINER_TAG=brumesh-origin | grep 'Support'`. Aucune ligne au démarrage veut dire que tout est en service.
+**Dans le journal** : `journalctl CONTAINER_TAG=brumesh-origin | grep 'Support'`. Aucune ligne au démarrage veut dire que tout est en service ; `Support telephone disabled: team.phone.number is empty` dit seulement que vous n’avez pas ouvert de [ligne téléphonique](#la-ligne-téléphonique).
 
 | Ligne | Ce qu’elle veut dire |
 |---|---|
@@ -255,6 +255,23 @@ Une seule machine doit porter `mail.key` : deux origines répondraient deux fois
 | `Support team: case: …` | Une erreur pendant une demande. Elle est reprise deux fois, puis elle est à vous. Le journal ne cite jamais une demande. |
 
 À l’arrêt du conteneur, une lettre en cours d’envoi a dix secondes pour finir de partir ; les autres partent au démarrage suivant. Si elle est coupée, elle ne repart pas seule : `/admin` la range dans « Lettres à vérifier ». Une demande coupée reprend au démarrage suivant.
+
+### La ligne téléphonique
+
+Les agents peuvent aussi répondre au téléphone, avec Telnyx pour le numéro et ElevenLabs pour l’oreille et la voix. Le lanceur passe toujours `--support-phone`, sauf en répétition, mais la ligne reste fermée tant qu’il manque un de ces trois points :
+
+- `"number"` dans la section `phone` de `team`, dans `config.json`. Sans lui, le site ne dit pas un mot du téléphone ;
+- `"telnyx_key"` au même endroit : la clé publique de Telnyx, qui prouve que ses requêtes viennent de lui ;
+- `phone.key`, la clé de la ligne, à côté de `mail.key` et avec le même propriétaire. `start.sh` la monte dans `/etc/brumesh/phone.key` ; `MESHINSIGHT_PHONE_KEY_FILE` donne un autre chemin quand l’API tourne sans lui.
+
+Une seule machine doit porter `phone.key`, comme `mail.key`. Ce qu’il faut faire avant de l’ouvrir, dans l’ordre, les filtres de Cloudflare, les appels d’essai et l’arrêt d’urgence : [deploy/phone/README.md](../phone/README.md). Ce que la ligne dit et garde : [docs/support.md](../../docs/support.md#le-téléphone).
+
+Retirez `phone` de `config.json` avant de remettre une image d’avant la 2.91 : elle refuserait ce réglage et éteindrait toute l’équipe.
+
+| Ligne du journal | Ce qu’elle veut dire |
+|---|---|
+| `Support telephone disabled: …` | La ligne est fermée, et la raison suit. Avec `team.phone.number is empty`, rien n’est en panne : vous n’avez pas donné de numéro. L’équipe répond toujours par écrit. |
+| `Support telephone: a request without the signature of Telnyx was refused` | Une fois par heure au plus. Si l’appelant entend la page de secours dès la première sonnerie, jamais le menu, `telnyx_key` n’est pas la clé publique du compte : `deploy/phone/setup.py --check` l’affiche et voit l’erreur. Si les appels passent, quelqu’un a trouvé l’adresse de la ligne : [changez sa clé](../phone/README.md#ensuite-la-technique). |
 
 ## Stockage
 

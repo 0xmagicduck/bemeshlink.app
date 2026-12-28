@@ -41,7 +41,7 @@ class DoksTests(unittest.TestCase):
             self.assertRegex(options, r'(?s)^\{\n\tlog \{\s+format filter \{\s+wrap json\s+fields \{\s+request delete')
 
     def test_restart_publishes_the_map_library_with_the_page(self):
-        from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES
+        from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PHONE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES
         rendered = []
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
                 patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False, support=False: rendered.append(report) or path.write_text(lang)):
@@ -49,7 +49,7 @@ class DoksTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
             runtime.refresh_dashboard()
-            for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), *OFFICE.values(),
+            for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), *OFFICE.values(), *PHONE,
                          'vendor/three-LICENSE.txt', ESPTOOL, *FLASH_PAGES.values(),
                          *SOLAR_PAGES.values(), *PRIVACY_PAGES.values()):
                 self.assertTrue((folder / name).is_file(), name)

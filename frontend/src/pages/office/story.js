@@ -381,7 +381,7 @@ export class Story {
     const p = this.people[step.agent], { action } = step;
     if (this.bird.at !== "perch" && action !== "ask") this.side.push(this.fly("perch"));
     for (const other of Object.values(this.people)) if (other.task && (other !== p || !CLIP[action])) { other.task = other.look = null; if (!other.up && other.id !== this.call.who) this.play(other, "sit"); }
-    if (this.call.who && !["ring", "talk", "ask", "wait", "hangup"].includes(action)) yield* this.rest();
+    if (this.call.who && !["ring", "talk", "ask", "search", "wait", "hangup"].includes(action)) yield* this.rest();
     if (action === "arrive") {
       if (this.letter.at) { this.move(null); yield* this.pause(0.6); }
       if (!this.focus) yield* this.stay(1.4);               // the room, before what happens in it

@@ -121,7 +121,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
 | `assistant/` | Questions en langage courant (`POST /api/v1/ask`, Merle, vue « Demander à Merle ») et résumés par IA (`insights-ai.json`), allumés par défaut et muets sans clé : outils sur le `Snapshot`, recherche dans la documentation du site et dans celle de MeshCore (`meshcore/`, copies), cache de prompt, budget. Voir [assistant.md](assistant.md) |
 | `support.py` | Demandes des visiteurs : page `/support`, `/api/v1/support`, boîte de réception de `/admin` (`web/support-admin.js`), base à part. Sans l'équipe, l'éditeur répond à tout. Voir [support.md](support.md) |
-| `team/` | L'équipe IA qui répond à ces demandes (`serve --support-team`, `--support-mail`). `cast.py` : les agents, leurs consignes et les textes fixes ; `office.py` : le trajet d'une demande, ses limites, le flux en direct ; `mind.py` : l'appel au modèle, et l'appel à part qui cherche sur internet ; `guard.py` : ce qu'on retire avant le modèle, ce qu'on refuse d'envoyer ou de chercher ; `store.py` : le travail et ses étapes, dans la base de `support.py` ; `mail.py` : la boîte (IMAP, SMTP), qui n'envoie jamais deux fois ; `evals.py` : l'essai payant des consignes |
+| `team/` | L'équipe IA qui répond à ces demandes (`serve --support-team`, `--support-mail`, `--support-phone`). `cast.py` : les agents, leurs consignes et les textes fixes ; `office.py` : le trajet d'une demande, ses limites, le flux en direct ; `mind.py` : l'appel au modèle, et l'appel à part qui cherche sur internet ; `guard.py` : ce qu'on retire avant le modèle, ce qu'on refuse d'envoyer ou de chercher ; `store.py` : le travail et ses étapes, dans la base de `support.py` ; `mail.py` : la boîte (IMAP, SMTP), qui n'envoie jamais deux fois ; `phone.py` : la ligne téléphonique, fermée sans numéro (le menu à touches en TeXML pour Telnyx, puis chaque phrase pour ElevenLabs, dont ce serveur est le modèle), dans la même base et avec les mêmes contrôles ; `evals.py` : l'essai payant des consignes |
 
 ### Données embarquées
 
@@ -199,7 +199,7 @@ meshinsight/web/channels.*  page Canaux ; channels.js est compilé depuis fronte
 meshinsight/web/model.js    un répéteur scanné, seul dans une page (`MODEL.viewer`), compilé depuis frontend/src/pages/model.js
 meshinsight/web/method.*.html   page méthodologie
 meshinsight/web/page.*      coquille et pièces communes des pages hors tableau de bord (render.page, DESIGN.md)
-meshinsight/web/support*.*  page « Support » (servie par l’API) : `support.*` ; `support-admin.js` est la boîte de réception de `/admin`
+meshinsight/web/support*.*  page « Support » (servie par l’API) : `support.*` ; `support-phone.*` y ajoute le téléphone, seulement avec un numéro ; `support-admin.js` est la boîte de réception de `/admin` ; `vendor/phone-*.mp3` sont les messages enregistrés de la ligne téléphonique, faits par deploy/phone/record.py
 meshinsight/web/app/office.js   le bureau en 3D de cette page (`OFFICE.open`), compilé avec three.js depuis frontend/src/pages/office.js et office/ : `room.js` (pièce, lumière), `person.js` (corps, gestes, regard), `story.js` (les étapes jouées), `camera.js`, `film.js` (rendu) ; ses fichiers sont `vendor/office-*`, faits par scripts/blender/office/
 meshinsight/web/privacy.*   vie privée et mentions légales (privacy.html, .nl, .en ; /privacy), valeurs du propriétaire dans `legal` de la configuration
 meshinsight/web/node.*      page « Mon nœud » (servie par l’API)
@@ -220,6 +220,8 @@ Pour ajouter une vue :
 ## Déploiements
 
 La production tourne sur un VPS (`deploy/vps/`, voir [son guide](../deploy/vps/README.md)), avec le lanceur de `deploy/home/`. Chaque push sur `main` lance `.github/workflows/deploy.yml`, qui rejoue les tests, reconstruit l'image, redémarre l'origine et vérifie le site. L'historique vit dans PostgreSQL chez PlanetScale et dans R2 (Cloudflare), avec une sauvegarde chaque nuit dans un bucket R2 verrouillé.
+
+La ligne téléphonique du support passe par deux fournisseurs, Telnyx et ElevenLabs, réglés depuis l'ordinateur du propriétaire par `deploy/phone/` (voir [son guide](../deploy/phone/README.md)) : rien de ce dossier ne tourne sur le serveur ni n'entre dans l'image.
 
 GitHub Pages ne publie plus qu'une redirection vers la carte nationale (`.github/workflows/pages.yml`, `deploy/doks/pages/`).
 

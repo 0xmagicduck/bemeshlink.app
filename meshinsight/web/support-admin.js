@@ -20,6 +20,8 @@
   const leftovers = [["de votre correspondance", ["reply", "handled", "own"]], ["automatiques ou de listes", ["auto", "bulk", "list", "robot", "bounce", "report"]],
     ["d’un expéditeur non vérifié", ["unverified"]], ["juridiques", ["legal"]], ["sans rapport", ["unrelated"]], ["indésirables", ["unwanted"]], ["en copie", ["copy"]],
     ["au-delà des limites", ["many", "blocked", "too_many", "full"]]];
+  // why no call is taken (team/phone.py)
+  const shuts = {busy: "en communication", pause: "fermé, l’équipe est en pause", budget: "fermé, sa part du budget est dépensée", minutes: "fermé, les minutes du mois sont épuisées", error: "fermé, la base de données ne répond pas"};
   const box = $("#thread-text");
   const written = new Map();  // thread id → text not sent yet
   const drafted = new Set();  // threads whose text started as an AI draft, edited or not: the visitor is told
@@ -98,7 +100,7 @@
     $("#team").hidden = !team;
     globalThis.supportTroubles = [];
     if (!team) return;
-    const {mail, cases} = team, queue = (cases.new ?? 0) + (cases.waiting ?? 0);
+    const {mail, phone, cases} = team, queue = (cases.new ?? 0) + (cases.waiting ?? 0);
     const queued = queue ? " " + plural(queue, "demande attend.", "demandes attendent.") : "";
     $("#team-switch").setAttribute("aria-checked", String(!team.paused));
     $("#team-state").textContent = ({pause: "En pause\u00a0: rien ne part.", budget: "Arrêtée\u00a0: le budget est atteint.", error: "Arrêtée\u00a0: la base de données ne répond pas."}[team.shut]
@@ -127,6 +129,10 @@
         })));
       }
     } else add("Boîte mail", "off", "Éteinte\u00a0: l’équipe ne répond qu’aux demandes du site." + (team.mail_off ? " Raison\u00a0: " + team.mail_off : ""));
+    if (phone) add("Téléphone " + phone.number + "\u00a0: " + (phone.open ? "ouvert" : shuts[phone.shut] ?? "fermé"), phone.open ? "ok" : phone.shut === "busy" ? "busy" : "warn",
+      number(phone.minutes) + " sur " + number(phone.monthly_minutes) + " minutes ce mois-ci, " + plural(phone.calls_today, "appel", "appels") + " en 24 heures, " + number(phone.max_minutes) + " minutes au plus par appel"
+        + (phone.model ? ". Modèle\u00a0: " + phone.model : ""));
+    if (phone && !phone.open && phone.shut !== "busy" && !team.shut) supportTroubles.push("le téléphone est fermé");
     if (team.errors.length) add("Erreurs depuis le démarrage", "warn", team.errors.map(error => error.what + ", " + number(error.n) + " fois, la dernière " + ago(error.at, now)).join(". "));
     $("#team-summary").textContent = supportTroubles.length ? "À voir\u00a0: " + supportTroubles.join(", ")
       : dollars(team.usd_month) + " sur " + dollars(team.monthly_usd) + " ce mois-ci, " + (mail ? "boîte mail relevée " + (mail.checked ? ago(mail.checked, now) : "bientôt") : "boîte mail éteinte");
@@ -138,8 +144,10 @@
     if (data) showInbox(data);
   });
 
+  /** Said in a call without a code: no page shows its answer. */
+  const unseen = steps => steps.some(step => step.action === "arrive" && step.by === "phone");
   // What a step says; `who` is its agent, or "Vous".
-  const channel = step => step.by === "mail" ? "par e-mail" : "sur le site";
+  const channel = step => step.by === "mail" ? "par e-mail" : step.by === "phone" ? "par téléphone" : "sur le site";
   const tales = {
     arrive: (who, step) => "La demande arrive " + channel(step),
     collect: who => who + " la relève",
@@ -151,10 +159,13 @@
     write: who => who + " écrit",
     check: who => who + " relit",
     send: who => who === "Vous" ? "Vous répondez" : who + " envoie la réponse",
-    sent: (who, step) => step.by === "mail" ? "La réponse est partie par e-mail" : "La réponse est sur le site",
+    sent: (who, step, steps) => step.by === "mail" ? "La réponse est partie par e-mail" : unseen(steps) ? "La réponse s’écoute en rappelant" : "La réponse est sur le site",
     wait: (who, step) => "En attente\u00a0: " + (delays[step.why] ?? step.why),
     hold: (who, step) => who === "Vous" ? "Vous la reprenez" : "Pour vous\u00a0: " + (reasons[step.why] ?? step.why),
     close: () => "Demande fermée",
+    ring: who => "Le téléphone de " + who + " sonne",
+    talk: (who, step, steps) => who + ((steps.slice(0, steps.indexOf(step)).findLast(one => one.action === "talk") ?? step).agent === step.agent ? " est en ligne" : " prend l’appel"),
+    hangup: who => who + " raccroche",
   };
 
   /* ---------- One request ---------- */
@@ -163,6 +174,7 @@
     el("small", {text: (agent ? (agents[agent] ?? agent) + ", IA" : authors[from]) + (ai ? ", à partir d’un brouillon par IA" : "") + (at ? ", " + full(at) : "")}), el("p", {text}));
 
   const byMail = thread => thread.steps.some(step => step.action === "arrive" && step.by === "mail");
+  const byPhone = thread => unseen(thread.steps) || thread.steps.some(step => step.action === "ring");
   /** Whether a reply is only on the page of the request until the mailbox is on again. */
   const held = thread => byMail(thread) && !inbox.team?.mail;
 
@@ -176,9 +188,9 @@
     const [label, level] = standing(thread), {steps} = thread, theirs = Boolean(inbox.team) && thread.stage === "team", left = steps.findLast(step => step.action === "hold");
     $("#thread-title").replaceChildren(named(thread) + " ", el("span", {class: "state"}, led(level), label));
     const {view, relay, relay_name: name, area} = thread.context;
-    const facts = [["Reçue", full(thread.created) + (byMail(thread) ? ", par e-mail" : "")],
+    const facts = [["Reçue", full(thread.created) + (byMail(thread) ? ", par e-mail" : byPhone(thread) ? ", par téléphone" : "")],
       inbox.team && thread.state === "waiting" && ["Chez", theirs ? "L’équipe" : "Vous" + (left && left.agent !== "owner" ? "\u00a0: " + (reasons[left.why] ?? left.why) : "")],
-      ["Langue", languages[thread.lang]], ["Contact", thread.contact || "Aucun"],
+      ["Langue", languages[thread.lang]], ["Contact", thread.contact || (unseen(steps) ? "Aucun\u00a0: la réponse s’écoute en rappelant, avec le numéro de dossier" : "Aucun")],
       held(thread) && ["Boîte mail", "Éteinte\u00a0: une réponse écrite ici ne part par e-mail qu’à son retour. Pour répondre tout de suite, écrivez à ce contact depuis votre messagerie."],
       ["À l’écran", [view && "vue " + view, relay && "répéteur " + (name ? name + " (" + relay + ")" : relay), area && "zone " + area].filter(Boolean).join(", ") || "Non transmis"],
       thread.closed && ["Fermée", full(thread.closed) + ", " + (closers[thread.closed_by] ?? "")],
@@ -186,7 +198,7 @@
     $("#thread-facts").replaceChildren(...facts.flatMap(([term, text]) => [el("dt", {text: term}), el("dd", {text})]));
     $("#thread-steps").hidden = !steps.length;
     $("#thread-steps summary").textContent = "Parcours dans l’équipe (" + plural(steps.length, "étape", "étapes") + ")";
-    $("#thread-steps .log").replaceChildren(...byDay(steps, step => [(tales[step.action] ?? (() => step.action))(agents[step.agent] ?? "Vous", step), step.say && el("span", {class: "target", text: "«\u00a0" + step.say + "\u00a0»"})].filter(Boolean)));
+    $("#thread-steps .log").replaceChildren(...byDay(steps, step => [(tales[step.action] ?? (() => step.action))(agents[step.agent] ?? "Vous", step, steps), step.say && el("span", {class: "target", text: "«\u00a0" + step.say + "\u00a0»"})].filter(Boolean)));
     $("#thread-theirs").hidden = !theirs;
     $("#thread-give").hidden = !inbox.team || thread.state === "closed" || thread.stage !== "person";
     $("#thread-take").hidden = !inbox.team || thread.state === "closed" || thread.stage === "person";

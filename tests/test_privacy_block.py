@@ -517,9 +517,14 @@ class TestEraseAndExport(PrivacyCase):
                 "context": {"view": "map", "relay": KEY[:8]}, "transcript": [{"role": "user", "text": f"et {KEY} ?"}]}
         kept.create("s" * 43, "client", said, 1.0)
         kept.learn(None, "fr", "Une question", f"Une réponse sur {KEY}", 1.0)
+        with closing(kept.connect()) as db, db:         # a call under way (team/phone.py)
+            db.execute("INSERT INTO calls(call, at, client, state, words) VALUES ('c', 1, 'x', 'talk', ?)", (json.dumps({"letter": f"Mon nœud {KEY}"}),))
         with mock.patch("time.sleep"):
             rows = json.loads(self.cli("node", "erase", KEY, "--yes"))["rows"]
-        self.assertEqual(rows["support"], 5)
+        self.assertEqual(rows["support"], 6)
+        with closing(kept.connect()) as db, db:
+            words, = db.execute("SELECT words FROM calls").fetchone()
+        self.assertEqual(json.loads(words), {"letter": "Mon nœud […]"})
         left = json.dumps([kept.read("s" * 43), kept.answers()], ensure_ascii=False)
         self.assertNotIn(KEY[:8], left.lower())
         self.assertIn("Mon nœud […] est faux", left)

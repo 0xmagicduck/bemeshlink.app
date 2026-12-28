@@ -4,6 +4,22 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.91.0 — Une ligne téléphonique d’aide MeshCore
+
+Les agents du support répondent aussi au téléphone, en français, en néerlandais et en anglais. Fermée par défaut : sans numéro, le site n’en dit pas un mot. Aucun chiffre publié ne change.
+
+- Lotte décroche et passe l’appel à Bram (réseau et radio), Inès (site et appli) ou Victor (vie privée et accès). Ils cherchent dans les mêmes documents et les mêmes chiffres que l’équipe écrite, et le code contrôle chaque phrase avant qu’elle soit dite. Aucune personne ne prend l’appel, et la ligne ne rappelle jamais.
+- Rien n’est écouté avant l’accord de l’appelant : un message enregistré dit que des IA répondent et ce que devient l’appel, puis attend la touche 1. La touche 0 donne les droits et un autre moyen.
+- Ce que les agents ne peuvent pas régler devient une demande : ils la relisent, l’appelant dit oui, et l’équipe la traite par écrit. Il entend la réponse en rappelant avec son numéro de dossier, ou la lit sur la page Support s’il y a pris un code à 6 chiffres. Cette page montre alors l’appel en direct.
+- Quand elle reconnaît un danger ou une détresse, la ligne donne le bon numéro (112, 0800 32 123 ou 1813) avant toute autre phrase, même quand elle ferme pendant l’appel, et ne propose pas de noter une demande. Tout ce qu’elle dit parce qu’aucune IA n’a répondu commence par le 112, et les messages « fermé » et « occupé » le donnent. Elle ne peut pas appeler les secours elle-même.
+- Aucun son n’est gardé, et le numéro de l’appelant n’est pas écrit chez nous : seulement une empreinte, 35 jours. Ses paroles sont effacées à la fin de l’appel. On efface un appel en le disant, puis en répondant oui, et une demande d’avant avec son numéro de dossier et la touche 9, même quand le budget a fermé la ligne.
+- Limites : un appel à la fois, 6 minutes par appel, 200 minutes par mois pour la ligne ; 8 appels par jour et 40 minutes en 30 jours par personne. Le téléphone prend au plus 40 % du budget de l’équipe : au-delà, il ferme seul.
+- Fournisseurs : Telnyx pour le numéro et les appels, ElevenLabs pour entendre et parler, Anthropic pour répondre. La page Vie privée les nomme dès qu’un numéro est réglé. `node erase` couvre l’appel en cours.
+- `/admin` : l’état de la ligne, ses minutes, et les demandes venues par téléphone.
+- API : `/api/v1/support` gagne `team.phone` (absent sans ligne), `POST /api/v1/support/phone` donne un code, `GET /api/v1/support/thread` répond `waiting` (404) tant que ce code attend, et un parcours peut contenir les étapes `ring`, `talk` et `hangup`.
+- `serve --support-phone`, `team.phone` dans `config.json` et le fichier `phone.key` (`MESHINSIGHT_PHONE_KEY_FILE`) la mettent en service. Le lanceur de `deploy/home/` passe l’option sauf en répétition. Ce qu’il faut faire avant de l’ouvrir, essais et coûts : [deploy/phone/README.md](deploy/phone/README.md). Guide de l’éditeur : [docs/support.md](docs/support.md#le-téléphone).
+- Pour revenir à une version d’avant la 2.91, retirez d’abord `phone` de la section `team` : elle ne connaît pas ce réglage et éteindrait toute l’équipe.
+
 ## 2.90.0 — Les photos d’un scan 3D préparées par une machine du site
 
 Préparer les photos d’un scan prenait un quart d’heure au serveur. Une autre machine de l’éditeur peut maintenant le faire, plus vite. Aucun chiffre publié ne change.

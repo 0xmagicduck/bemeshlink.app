@@ -81,7 +81,8 @@ vec3 falls_ = reaches( facing, high ) * low * lampless + glows( normal ) * under
 float rim = pow( 1.0 - saturate( dot( normal, eyeward ) ), 4.0 );
 reflectedLight.directDiffuse += sun * own * saturate( ( dot( normal, towards ) + 0.12 ) / 1.2544 ) * RECIPROCAL_PI * material.diffuseContribution;
 reflectedLight.indirectDiffuse += falls_ * RECIPROCAL_PI * ( material.diffuseContribution + 0.035 * rim * material.roughness );
-reflectedLight.directSpecular += ( sun * own + lamp * 0.6 ) * saturate( dot( normal, towards ) ) * BRDF_GGX( towards, eyeward, normal, material );
+// against the light, threads shade one another: the sun leaves no white streak on them
+reflectedLight.directSpecular += ( sun * own * 0.25 + lamp * 0.6 ) * saturate( dot( normal, towards ) ) * BRDF_GGX( towards, eyeward, normal, material );
 reflectedLight.indirectSpecular += getIBLRadiance( eyeward, normal, material.roughness ) * fit * low * lampless * 0.6 * EnvironmentBRDF( normal, eyeward, material.specularColor, material.specularF90, material.roughness );
 `;
 const EYE = HERE + MIRROR + /* glsl */`
@@ -130,6 +131,8 @@ function worn(material, how, { desk, light, screen }) {
   material.customProgramCacheKey = () => "worn " + how;
   return material;
 }
+/** The same light on a thing of somebody's desk that goes to their ear: it keeps its colour next to the hand and the face. */
+export const carried = (material, id, { x, z }) => worn(material, "cloth", { desk: { value: { x, y: z, z: 0, w: 0 } }, light: { value: around(x, z, new Float32Array(HOURS * SIDES * 3)) }, screen: { value: AGENTS.length + AGENTS.indexOf(id) } });
 
 /** Hair is kept as lines, a tenth of the bytes: here each line becomes a ribbon that carries one lock of the picture. The colour of a point says how much
     light is left there, the tint of the lock, its width and which lock it is. */
