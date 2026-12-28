@@ -20,7 +20,7 @@ from unittest import mock
 from tests import nokey
 from meshinsight.api import Snapshot, serve
 from meshinsight import repeaters, support
-from meshinsight.assistant import DEFAULTS, active, evals, insights, models, prompt, settings, tools
+from meshinsight.assistant import DEFAULTS, active, docs, evals, insights, models, prompt, settings, tools
 from meshinsight.assistant.cli import main as assistant_command
 from meshinsight.assistant.docs import CHUNK, Docs, corpus
 from meshinsight.assistant.live import cards
@@ -76,8 +76,8 @@ def usage(**more):
 
 
 class APIStatus(Exception):
-    def __init__(self, status):
-        super().__init__(f"status {status}")
+    def __init__(self, status, message=""):
+        super().__init__(message or f"status {status}")
         self.status_code = status
 
 
@@ -475,6 +475,30 @@ class TestDocs(Case):
         found = Docs().search("nouveautés du site", "fr")[0]
         self.assertEqual(found["source"], "news")
 
+    def test_meshcore_s_documents_keep_their_code_and_lead_to_their_heading(self):
+        text = "# 1. Not *much*\n- [CLI](#x)\nSee [`set x`](cli.md) for `{a|b}` and `<hex>`.\n```\n# no heading\nset radio <freq>\n```\n---\n#### 4.1.2. Q: Why?\nBecause.\n"
+        self.assertEqual([(head, " ".join(docs._prose(body).split())) for head, body in docs._sections(text)],
+                         [("1. Not much", "See `set x` for `{a|b}` and `<hex>`. # no heading set radio <freq>"), ("4.1.2. Q: Why?", "Because.")])
+        ours = [c for c in DOCS.chunks if c["source"] == "meshcore"]
+        self.assertEqual({c["href"].partition("#")[0] for c in ours}, {f"https://docs.meshcore.io/{name}/" for name in docs.MESHCORE})
+        # as read on the page itself, on 28 December 2026
+        self.assertIn("https://docs.meshcore.io/faq/#11-q-what-is-meshcore", {c["href"] for c in ours})
+        self.assertIn("https://docs.meshcore.io/cli_commands/#change-this-nodes-admin-password", {c["href"] for c in ours})
+        self.assertTrue(any("`region default {name|<null>}`" in c["text"] for c in ours))
+        self.assertIn("MIT License", (ROOT / "meshinsight/assistant/meshcore/LICENSE").read_text(encoding="utf-8"))
+        self.assertTrue([c for c in DOCS.chunks if c["title"] == "Home Assistant : Installer"])
+
+    def test_a_section_of_meshcore_is_given_whole_and_once(self):
+        found = DOCS.search("How do I update my repeater over the air with the RAK4631 DFU app", "en")
+        self.assertEqual(found[0]["source"], "meshcore")
+        whole = [c["whole"] for c in found if "whole" in c]
+        self.assertEqual((len(whole), [text for text in whole if len(text) > docs.WHOLE]), (len(set(whole)), []))
+        told = json.loads(tools.Tools(Snapshot(self.dir / "report.json"), DOCS, "en").run("search_site", {"query": "How do I update my repeater over the air with the RAK4631 DFU app"})[0])
+        first = told["passages"][0]
+        self.assertEqual((first["text"], first["address"]), (found[0]["whole"], found[0]["href"]))
+        self.assertGreater(len(first["text"]), docs.CHUNK)
+        self.assertEqual(docs.Docs([{**c, "langs": ("fr",)} for c in DOCS.chunks if c["source"] == "meshcore"]).search("mettre à jour par radio", "fr")[0]["source"], "meshcore")
+
     def test_a_card_is_found_by_its_vector_and_told_from_the_report(self):
         class Embed:
             name, seen = "fake", 0
@@ -558,6 +582,8 @@ class TestMoney(Case):
         two = models.bill(usage(iterations=[usage(model="claude-opus-5-5", iterations=None), usage(model="claude-opus-5", iterations=None)]), "x", conf)
         self.assertEqual([b["model"] for b in two], ["claude-opus-5-5", "claude-opus-5"])
         self.assertEqual(models.price("claude-opus-9", conf), models.PRUDENT)
+        searched, = models.bill(usage(server_tool_use=NS(web_search_requests=2)), "claude-opus-5-5", conf)
+        self.assertAlmostEqual(searched["usd"] - line["usd"], 0.02)
         self.assertEqual(models.price("claude-opus-9", settings({"assistant": {"prices": {"claude-opus-9": {"input": 3}}}}))["input"], 3)
 
     def test_the_budget_is_held_before_the_call_and_settled_after(self):
@@ -678,6 +704,7 @@ class TestModels(Case):
         new = resolver.current(NOW)
         resolver.worked(new, NOW)
         self.assertIsNone(resolver.rejected(new, APIStatus(400), NOW + 8 * 86400))
+        self.assertIsNone(resolver.rejected(new, APIStatus(400, "Your credit balance is too low"), NOW + 86400))      # the account's fault, not the model's
         self.assertEqual(resolver.rejected(new, APIStatus(400), NOW + 86400)["id"], "claude-opus-5-5")
         self.assertIsNone(resolver.rejected(models.START_INFO, APIStatus(400), NOW + 86400))
 
@@ -868,11 +895,18 @@ class TestHelp(Case):
         self.assertFalse([t for t in found() if "zolderantenne" in t])
         self.assertEqual(len(assistant.docs.chunks), len(DOCS.chunks))
 
-    def test_a_person_is_named_in_the_documents_only_where_one_answers(self):
+    def test_the_documents_say_who_answers_a_request_here(self):
+        def told(**team):
+            return " ".join(c["text"] for c in corpus({**load_config(None), "team": team}) if c["source"] == "howto" and c["href"].startswith("/support?lang="))
         with nokey.awake():
             alone = [c for c in corpus() if c["source"] == "howto"]
-        self.assertFalse([c for c in alone if "#support" in c["href"]])
-        self.assertTrue([c for c in DOCS.chunks if c["source"] == "howto" and "#support" in c["href"]])
+            self.assertEqual(told(enabled=True), "")
+            with mock.patch.dict("os.environ", nokey.ADMIN):
+                person, agents = told(enabled=False), told(enabled=True)
+        for words in ("Une personne lit la demande", "Een mens leest de aanvraag", "A person reads the request"):
+            self.assertEqual((words in person, words in agents), (True, False))
+        for words in ("Aucune personne ne lit leur réponse", "Niemand leest hun antwoord", "No person reads their answer"):
+            self.assertEqual((words in person, words in agents), (False, True))
         self.assertEqual({c["langs"] for c in alone}, {("fr",), ("nl",), ("en",)})
 
 

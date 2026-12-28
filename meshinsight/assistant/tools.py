@@ -73,18 +73,18 @@ TOOLS = [
           place={"type": "string", "description": "A Belgian municipality, a postcode or 'latitude,longitude'; 'be' for the whole country"}),
     _tool("compare", "Score, pillars and areas now against an earlier moment, and availability figures of the week.",
           period={"type": "string", "enum": ["1h", "6h", "24h", "72h", "7d"]}),
-    _tool("search_site", "Search the whole site by meaning. passages: its documents (method and model, glossary, what each view and page explains, joining and "
-          "radio settings, API, privacy policy, changelog). live: its current data as cards with today's figures: repeaters, observers, areas, findings, best sites, "
-          "and the figures of the Radio, Validation, Wardriving, Packets, Quality and Planner views. Use it for 'how does it work', 'what does X mean', "
-          "for an observer, and for any figure the other tools do not give.",
+    _tool("search_site", "Search the whole site by meaning. passages: its documents (method, glossary, every view and page, joining, radio settings, Home Assistant, API, "
+          "privacy, changelog) and, with source meshcore, MeshCore's own documentation (app, firmware, radios; MeshCore CLI = repeater or room, companion CLI = the carried "
+          "radio): for Belgian radio settings and regions the site's win. live: its current data as cards with today's figures: repeaters, "
+          "observers, areas, findings, best sites, and the figures of the Radio, Validation, Wardriving, Packets, Quality and Planner views.",
           query={"type": "string", "description": "What to look for, in the user's language"}),
-    _tool("offer_human", "Show the visitor a form, filled with your draft, to send a request to the people who run the site. Sends nothing by itself. "
-          "Use it when the visitor asks for a person, when the tools did not settle a question about the network or the site, or when only the owner can act.",
+    _tool("offer_human", "Show the visitor your draft of a request to support, for them to read, correct and send. Sends nothing by itself. "
+          "Use it when the visitor asks for support or a person, when the tools did not settle a question about the network or the site, or when only the owner can act.",
           category={"type": "string", "enum": ["help", "data", "privacy", "account", "security", "other"],
                     "description": "help = using the site or a radio; data = wrong or missing data about the network; privacy = personal data or legal "
                                    "request; account = volunteer machine, upload key or access; security = a vulnerability or abuse"},
           summary={"type": "string", "description": "The request in the visitor's own voice (first person) and language, two to four sentences: what they "
-                                                    "want, what was already tried. Only facts of this conversation, no personal data they did not write"}),
+                                                    "want (a person, if they asked for one), what was already tried. Only facts of this conversation, no personal data they did not write"}),
 ]
 # a status line per tool, shown while it runs (frontend/src/views/ask translates the keys)
 NAMES = tuple(tool["name"] for tool in TOOLS)
@@ -184,7 +184,7 @@ def pace(node, window):
 
 class Tools:
     """The tools over one report. ``sources`` collects the links the page shows under the answer, ``handoff`` the request
-    drafted for a person; ``human``: somebody can answer it on this server."""
+    drafted for support; ``human``: requests are answered on this server."""
 
     def __init__(self, snapshot, docs=None, lang="en", human=False, live=None):
         """``live``: the index of the cards of this report (live.py)."""
@@ -570,12 +570,12 @@ class Tools:
 
     def do_offer_human(self, category, summary):
         if not self.human:
-            raise ValueError("no form on this server: give the contact address of the privacy page")
+            raise ValueError("no support on this server: give the contact address of the privacy page")
         summary = printable(str(summary)).strip()[:MAX_SUMMARY]
         if category not in CATEGORIES or not summary:
             raise ValueError("a known category and a summary are needed")
         self.handoff = {"category": category, "summary": summary}
-        return {"form": "shown below your answer", "sent": False}
+        return {"draft": "shown below your answer", "sent": False}
 
     def _card(self, c):
         """A card as the model reads it: found by its vector, told from the report of the moment."""
@@ -598,4 +598,5 @@ class Tools:
         for c in live[:2]:
             if c["match"] >= 0.8:
                 self.cite(c["href"], c["title"] if c["kind"] == "repeater" else c["href"][1:].partition("?")[0])
-        return redact({"passages": [{"source": c["source"], "title": c["title"], "text": c["text"]} for c in found], "live": [self._card(c) for c in live]}, self.snapshot.hidden())
+        passages = [{"source": c["source"], "title": c["title"], "text": c.get("whole") or c["text"], **({"address": c["href"]} if c["source"] == "meshcore" else {})} for c in found]
+        return redact({"passages": passages, "live": [self._card(c) for c in live]}, self.snapshot.hidden())

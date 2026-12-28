@@ -100,27 +100,26 @@ Une vue tient dans `views/<vue>/` et se compose de ces pièces ; une couleur, un
 
 ### Merle
 
-Merle est l'assistant : un merle noir au bec jaune, le noir et le jaune de la marque. La dalle noire du logo est coupée par sa diagonale à 45° : l'oiseau est noir sur le jaune, l'anneau de l'œil et le bec sont jaunes sur le noir. En anglais, « chirp » désigne à la fois le cri d'un oiseau et le signal de la radio LoRa. Le dessin vient de [Figma](https://www.figma.com/design/B6lqzwWlSoBtYwKcaDKkSI) ; dans le code, une seule tête prend cinq poses, qui se distinguent sans la couleur ni le mouvement, à partir de 24 px. Le dessin est toujours doublé par un mot à côté de lui ; il n'annonce jamais rien seul.
+Merle est l'assistant : un merle noir au bec jaune, le noir et le jaune de la marque. La dalle noire du logo est coupée par sa diagonale à 45° : l'oiseau est noir sur le jaune, l'anneau de l'œil et le bec sont jaunes sur le noir. En anglais, « chirp » désigne à la fois le cri d'un oiseau et le signal de la radio LoRa. Le dessin vient de [Figma](https://www.figma.com/design/B6lqzwWlSoBtYwKcaDKkSI) ; dans le code, une seule tête prend quatre poses, qui se distinguent sans la couleur ni le mouvement, à partir de 24 px. Le dessin est toujours doublé par un mot à côté de lui ; il n'annonce jamais rien seul.
 
 | État | Dessin | Mouvement |
 | --- | --- | --- |
 | Au repos | tête droite, œil ouvert, bec fermé | aucun |
 | Cherche | tête levée, anneau de l'œil interrompu | la tête se baisse et se relève en 1,6 s |
 | Répond | bec grand ouvert | le bec s'ouvre et se ferme en 0,5 s |
-| Une personne suit la demande | œil fermé, pastille jaune avec une silhouette | aucun |
 | Indisponible | tête basse, œil fermé, tout en gris | aucun |
 
 Ces deux mouvements portent une donnée (une réponse est en route) et s'arrêtent avec elle. Avec la réduction des animations, les mêmes dessins restent immobiles.
 
-Merle parle à la première personne et dit ce que les chiffres montrent : « Je regarde les pannes… », pas « Lecture des pannes ». Il vouvoie en français et tutoie en néerlandais. Il se présente comme l'IA du site, sans emoji, et ne plaisante jamais sur une panne. Quand il ne répond pas, le texte est celui du site, à la troisième personne : il dit que le reste fonctionne et mène à une personne.
+Merle parle à la première personne et dit ce que les chiffres montrent : « Je regarde les pannes… », pas « Lecture des pannes ». Il vouvoie en français et tutoie en néerlandais. Il se présente comme l'IA du site, sans emoji, et ne plaisante jamais sur une panne. Quand il ne répond pas, le texte est celui du site, à la troisième personne : il dit que le reste fonctionne et mène au support.
 
-Sur ordinateur, la bulle (`views/merle/Bubble.tsx`) est un bouton de 52 px au coin de chaque vue ; sur téléphone, où elle couvrait les listes, le même bouton est dans le bandeau, à côté de la recherche. Il est partout sauf « Demander à Merle » qui dessine la même conversation en pleine page. Elle ne s'ouvre jamais seule, se masque depuis son menu et revient par celui du site. Tant qu'elle est là, elle pose `--bubble` sur la page : la légende et le crédit de la carte, la colonne de droite des pages lui laissent la place. Sans assistant, elle porte une bouée et ouvre le formulaire : le visage de Merle n'apparaît jamais là où il ne répond pas, et le formulaire s'intitule « Aide », pas « Merle ». Dans une demande déjà envoyée, il a l'œil fermé et porte la pastille. Sur ordinateur, le panneau prend la place de la bulle, au coin de la page, qui reste utilisable ; sur téléphone il prend tout l'écran et suit le clavier.
+Sur ordinateur, la bulle (`views/merle/Bubble.tsx`) est un bouton de 52 px au coin de chaque vue ; sur téléphone, où elle couvrait les listes, le même bouton est dans le bandeau, à côté de la recherche. Il est partout sauf « Demander à Merle » qui dessine la même conversation en pleine page. Elle ne s'ouvre jamais seule, se masque depuis son menu et revient par celui du site. Tant qu'elle est là, elle pose `--bubble` sur la page : la légende et le crédit de la carte, la colonne de droite des pages lui laissent la place. Sans assistant, elle porte une bouée et mène à la page Support : le visage de Merle n'apparaît jamais là où il ne répond pas. Un point sur la bulle dit qu'une réponse du support n'a pas été lue. Sur ordinateur, le panneau prend la place de la bulle, au coin de la page, qui reste utilisable ; sur téléphone il prend tout l'écran et suit le clavier.
 
-Une personne se reconnaît d'un coup d'œil : plaque à filet d'encre, silhouette sur le jaune, « Écrit par une personne », ou « Préparé avec l’IA, relu et envoyé par une personne » quand elle est partie d’un brouillon. Merle n'a ni plaque ni pastille. « Parler à une personne » reste sous le champ dans tous les états. Rien ne part vers une personne sans la plaque « Ce qui sera envoyé », dessinée à partir de l'objet même qui part.
+« Écrire au support » reste sous le champ dans tous les états. Le brouillon que Merle prépare se lit et s'envoie sur la page Support ; rien n'en part avant.
 
 ## Les pages à côté du tableau de bord
 
-API, vie privée, installateur du T-Deck, soleil d’un nœud solaire, idées et bugs, partage d’image, « Mon nœud », « Mon répéteur », répéteur, état du réseau, calculateurs, classements et page introuvable sont une seule famille, écrite en Python et sans React. `/admin` a sa propre feuille (`web/compute-admin.css`) mais prend les mêmes jetons, la même police et une forme par niveau ; une demande de sécurité y passe en tête, et un téléphone montre la liste ou la demande, jamais les deux. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.
+API, support, vie privée, installateur du T-Deck, soleil d’un nœud solaire, idées et bugs, partage d’image, « Mon nœud », « Mon répéteur », répéteur, état du réseau, calculateurs, classements et page introuvable sont une seule famille, écrite en Python et sans React. `/admin` a sa propre feuille (`web/compute-admin.css`) mais prend les mêmes jetons, la même police et une forme par niveau ; une demande de sécurité y passe en tête, et un téléphone montre la liste ou la demande, jamais les deux. `web/page.html` est leur coquille (bandeau noir, contenu, pied de page), `web/page.css` leurs pièces, `render.page()` les assemble ; une page n'ajoute que ce qu'elle est seule à avoir.
 
 | Élément | Classe | Règle |
 | --- | --- | --- |
@@ -133,6 +132,20 @@ API, vie privée, installateur du T-Deck, soleil d’un nœud solaire, idées et
 Les pages d'un répéteur et de l'état du réseau s'ouvrent depuis une conversation, souvent sur un téléphone : elles n'embarquent que les lettres latines d'Archivo, une graisse pour les titres et 400 à 750 pour le texte (33 Ko au lieu de 90). Leur aperçu social est une image dessinée à la demande par `preview.py` (la carte, l'état, la phrase de la page) ; `scripts/build_preview.py` en refait le fond et les lettres après un changement de marque.
 
 `/statut` montre la carte avant les listes : un point calme pour un répéteur en service, sa forme pour ce qui est tombé ou incertain, le contour du pays à l'encre et les provinces en filets. La carte, les chiffres et la table des provinces comptent les mêmes répéteurs suivis que l'accueil, et leurs totaux tombent juste : en service, en panne, incertains. La page d'un répéteur le situe sur la même carte, posé sur le jaune. « Décrit par son propriétaire » y est toujours un titre à part : ce sont ses mots, pas une mesure, et « Signaler cette description » les suit.
+
+### La page Support et son bureau
+
+`/support` est la vitrine du site et une page de service : on y vient poser une question ou lire une réponse. Le texte est à gauche, le bureau à droite, du bandeau au bas de l'écran ; sur tablette et téléphone, le bureau vient d'abord, avec « Lire la réponse » juste dessous quand elle est là.
+
+- **La page est entière sans la 3D.** Chaque étape est écrite ; la scène n'en montre pas une de plus. Une image fixe tient sa place le temps qu'elle charge, sans WebGL 2, ou en économie de données.
+- **Le jaune est la lettre**, dans la scène, dans le trajet et sur le bouton qui l'envoie. Rien d'autre n'en porte sur cette page : « Lire la réponse » est blanc.
+- **Une IA ne passe jamais pour une personne.** Les visages sont réalistes : le chapeau le dit donc en premier, chaque nom porte « IA », et chaque réponse aussi, avec « Aucune personne ne l'a relu ». Une réponse de l'éditeur se reconnaît à son filet d'encre et à « Écrit par une personne ».
+- **Rien n'est joué pour faire joli.** Quelqu'un travaille quand une demande est chez lui ; sinon il est à son bureau, libre. Une étape qui attend dit pourquoi. Revoir le trajet s'annonce comme une rediffusion, avec les vraies heures.
+- **Les noms sont au-dessus des têtes**, celui du plus proche d'abord ; un nom qui couvrirait un autre visage disparaît.
+- **La lumière suit le thème** : le jour en clair, le soir en sombre, lampes allumées. Elle est calculée dans Blender pour la pièce, et en direct pour les personnes.
+- **Elle se met en pause** par un bouton, d'elle-même hors de l'écran, et change de plan sans mouvement avec la réduction des animations.
+
+Tout se refait avec les scripts de `scripts/blender/office/` (Blender 5.2 LTS), à partir d'éléments CC0 nommés dans `CREDITS.md`. Une nouvelle version d'un fichier prend un nouveau numéro.
 
 ## Mots
 
@@ -155,6 +168,7 @@ Un mot par chose, le même partout : tableau de bord, pages à partager, alertes
 | état du réseau | toestand van het netwerk | network status |
 | pseudo · classement | bijnaam · ranglijst | nickname · leaderboard |
 | calculateur bénévole | vrijwillige rekenaar | volunteer worker |
+| support ; une demande ; l'équipe (les agents IA) ; une personne ou l'éditeur | support ; een aanvraag ; het team ; een mens, de uitgever | support ; a request ; the team ; a person, the publisher |
 | prouver, puis décrire un répéteur ; la description (la « fiche » est le détail du tableau de bord) | bewijzen, beschrijven ; de beschrijving | prove, describe ; the description |
 
 Le néerlandais est celui de Belgique et dit « je » au lecteur ; seule la page Vie privée, un texte juridique, garde « u ». Le français dit « vous ». « Pas de mesure » n'est ni « zéro » ni « en panne », et une cause inconnue se dit telle quelle, sans alarme.

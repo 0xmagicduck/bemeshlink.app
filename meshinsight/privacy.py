@@ -702,16 +702,27 @@ def _erase_assistant(conn, key, apply, out):
 
 
 def _erase_support(conn, key, apply, out):
-    """The requests to a person (support.py): the message is its writer's and stays, without the key."""
+    """The requests, on the site or by mail (support.py): the message is its writer's and stays, without the key. The copies in
+    the mailbox itself are out of reach: they leave with their request."""
     if not has_table(conn, "threads"):
         return
     whole, hidden, n = re.compile(key, re.I), "[…]", 0
-    for table, columns in (("threads", ("contact", "transcript")), ("messages", ("body",)), ("answers", ("question", "answer"))):
+    for table, row_id, columns in (("threads", "id", ("contact", "transcript")), ("messages", "id", ("body",)), ("answers", "id", ("question", "answer")),
+                                   ("steps", "id", ("detail",)), ("letters", "thread", ("name", "subject"))):
+        if not has_table(conn, table):      # a database older than the support team
+            continue
         for column in columns:
-            for row, value in conn.execute(f"SELECT id, {column} FROM {table} WHERE LOWER({column}) LIKE ?", (f"%{key}%",)).fetchall():
+            for row, value in conn.execute(f"SELECT {row_id}, {column} FROM {table} WHERE LOWER({column}) LIKE ?", (f"%{key}%",)).fetchall():
                 n += 1
                 if apply:
-                    conn.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (whole.sub(hidden, value), row))
+                    conn.execute(f"UPDATE {table} SET {column}=? WHERE {row_id}=?", (whole.sub(hidden, value), row))
+    # a letter not sent yet is quoted-printable: a line may end in the middle of the key
+    folded = re.compile("(?:=\r?\n)?".join(key), re.I)
+    for row, raw in conn.execute("SELECT id, raw FROM mail_out WHERE raw<>''").fetchall() if has_table(conn, "mail_out") else ():
+        if folded.search(raw):
+            n += 1
+            if apply:
+                conn.execute("UPDATE mail_out SET raw=? WHERE id=?", (folded.sub("[...]", raw), row))
     for row, value in conn.execute("SELECT id, context FROM threads WHERE context LIKE ?", (f'%"{key[:8]}"%',)).fetchall():
         n += 1
         if apply:

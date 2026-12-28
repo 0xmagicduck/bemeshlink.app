@@ -8,7 +8,7 @@ Seule la dernière version de `main` est maintenue. C'est elle qui tourne en pro
 
 **N'ouvrez pas d'issue publique pour une faille de sécurité.**
 
-Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis **Report a vulnerability**. Si ce bouton n'est pas disponible, écrivez à [mail@bemeshlink.app](mailto:mail@bemeshlink.app) ou contactez le mainteneur en privé via son profil GitHub ([0xmagicduck](https://github.com/0xmagicduck)), sans détail technique dans le premier message.
+Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis **Report a vulnerability**. Si ce bouton n'est pas disponible, écrivez à [mail@bemeshlink.app](mailto:mail@bemeshlink.app) ou contactez le mainteneur en privé via son profil GitHub ([0xmagicduck](https://github.com/0xmagicduck)), sans détail technique dans le premier message. Des agents IA lisent le formulaire du site avant une personne, et cette boîte aussi une fois qu'elle leur est confiée (la page [Vie privée](https://bemeshlink.app/privacy#support) du site le dit), avec un modèle d'Anthropic : ils accusent réception, puis transmettent à l'éditeur tout ce qui touche à la sécurité, sans y répondre.
 
 Indiquez si possible :
 
@@ -31,6 +31,7 @@ Sont concernés en particulier :
 - les preuves de propriété et « Mon répéteur » (`meshinsight/privacy.py`, `meshinsight/mynode.py`, `meshinsight/repeaters.py`, `/noeud`, `/mon-repeteur`, `/api/v1/privacy`, `/api/v1/repeaters`) : répéteur pris sans tenir la radio, jeton qui sort de l'appareil, code publié comme nom, nœud masqué qui se montre, texte d'une description exécuté ;
 - les scans 3D (`meshinsight/scans.py`, `meshinsight/scanprep.py`, `/api/v1/repeaters/<clé>/scan`, `/api/v1/repeaters/models`) : photo ou décor qui sortirait du serveur, photo piégée qui ferait plus que sa propre reconstruction, modèle falsifié par un worker et publié, modèle signalé ou masqué encore servi ;
 - la page « Canaux » (`meshinsight/channels.py`, `frontend/src/pages/channels.js`, `/api/v1/channels`) : tout ce qui ferait sortir une clé de l'appareil, ou exécuter le texte d'un message ;
+- le support (`meshinsight/support.py`, `meshinsight/team/`, `/support`, `/api/v1/support`) : demande lue sans son secret, texte d'un visiteur ou d'une lettre qui fait agir un agent, lui fait révéler une autre demande, envoyer un message à quelqu'un d'autre ou faire sortir des données par une recherche sur internet, expéditeur falsifié accepté, donnée personnelle transmise au modèle malgré le filtre ;
 - le calcul communautaire (`meshinsight/compute/`) : coordinateur, API des workers, administration `/admin` ;
 - les fichiers de déploiement : `deploy/home/` (`start.sh`, stockage PostgreSQL et Garage) et ce qu'il reprend des anciens dossiers (configuration Caddy `deploy/digitalocean/mesh.caddy`, `deploy/doks/runtime.py`, `Dockerfile`).
 

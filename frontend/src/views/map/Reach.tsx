@@ -13,6 +13,7 @@ import { cn } from "@/design/cn";
 import { HAS_SUPPORT, usePart, useSections } from "@/lib/page";
 import { SectionsNote } from "@/design/SectionsNote";
 import { Note } from "@/design/States";
+import { supportPage } from "@/views/support/threads";
 import { useAtlas } from "./Atlas";
 
 type Model = { devices: Record<string, { db: number }>; nodes: { pk: string; lat: number; lon: number }[] };
@@ -148,7 +149,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
             <p>{adviceText(r.advice)}</p>
             {r.advice === "repeater" && <p>{site ? <a className="underline" href={`#planner?site=${site}`}>{tr`See the best site for a repeater in ${areaName(site, report.areas)}`}</a>
               : <>{tr("No site studied near this point would join the mesh with one repeater: it takes several, or a very high spot.")}{" "}
-                <a className="underline" href="#join?part=repeater">{tr("How to install a repeater")}</a>{HAS_SUPPORT && <> · <a className="underline" href="#support">{tr("Write to a person")}</a></>}</>}</p>}
+                <a className="underline" href="#join?part=repeater">{tr("How to install a repeater")}</a>{HAS_SUPPORT && <> · <a className="underline" href={supportPage("#new")}>{tr("Write to support")}</a></>}</>}</p>}
             {r.clutter && model && (
               <p className="text-xs text-ink-2">
                 {tr`Around this point, buildings and trees cover ${pct(r.clutter.cover)} of the ground, ${fmt(r.clutter.height, 0)} m tall on average: ${fmtS(r.offsetDb[device], 0)} dB for this device against a rooftop node (${fmtS(model.devices[device].db, 0)} dB in a typical place).`}

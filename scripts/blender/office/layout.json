@@ -1,0 +1,41 @@
+{
+ "_": "Where things are in the office. Metres, glTF axes: x to the right, y up, z towards the visitor's eye; turn = degrees about y, 0 faces +z, 90 faces +x. room.py builds from it, people.py takes the heights of the furniture from it, the scene reads the anchors back from the room's file.",
+ "room": {"x": [-5.0, 5.0], "z": [-3.5, 3.9], "height": 3.4, "open_side": "z = 3.9 (the wall behind the eye lights the room but is not drawn)"},
+ "middle": [0.0, 1.45, 0.4],
+ "work": {"seat": 0.47, "desk": 0.74, "keys": [0.0, 0.76, 0.44], "letter": [0.27, 0.745, 0.42], "_": "from a seat anchor: chair and desk tops, middle of the keyboard, where a letter is read and written"},
+ "seat": {
+  "lotte": {"at": [-3.0, 0, 0.35], "turn": 20},
+  "ines": {"at": [0.05, 0, 0.75], "turn": -6},
+  "nora": {"at": [3.05, 0, 0.35], "turn": -20},
+  "bram": {"at": [-1.55, 0, -2.05], "turn": 10},
+  "victor": {"at": [1.6, 0, -2.05], "turn": -10}
+ },
+ "_stand": "From the seat: x, z, turn, the way node it joins. stand: beside the chair, free floor, where the walk to or from the desk starts. visit: at the side of the desk, facing its owner, to hand a letter over.",
+ "stand": {"lotte": [0.65, -0.25, 0, 2], "ines": [-0.65, -0.25, 0, 3], "nora": [-0.65, -0.25, 0, 4], "bram": [0.82, -0.32, 0, 12], "victor": [-0.82, -0.32, 0, 13]},
+ "visit": {"lotte": [1.12, 0.55, -116, 7], "ines": [-1.15, 0.3, 105, 7], "nora": [-1.12, 0.55, 116, 8], "bram": [1.12, 0.55, -116, 12], "victor": [-1.12, 0.55, 116, 13]},
+ "spots": {
+  "mailbox.in": {"at": [-4.75, 1.33, -1.5], "turn": 90},
+  "stand.mailbox": {"at": [-4.25, 0, -1.5], "turn": -90, "way": 1},
+  "mailbox.out": {"at": [4.73, 1.28, -1.5], "turn": -90},
+  "stand.out": {"at": [4.25, 0, -1.5], "turn": 90, "way": 5},
+  "tray.owner": {"at": [-3.55, 0.96, -3.24], "turn": 0},
+  "stand.owner": {"at": [-3.55, 0, -2.62], "turn": 180, "way": 1},
+  "perch": {"at": [0.05, 1.55, -2.72], "turn": 0}
+ },
+ "way": {"1": [-4.1, -0.72], "2": [-1.95, -0.5], "3": [0.0, -0.6], "4": [1.95, -0.5], "5": [4.1, -0.72], "6": [-4.1, 1.9], "7": [-1.5, 0.95], "8": [1.55, 0.95], "9": [4.1, 1.9], "10": [-1.5, 2.3], "11": [1.55, 2.3], "12": [-0.25, -1.75], "13": [0.35, -1.75]},
+ "links": [[1, 2], [2, 3], [3, 4], [4, 5], [1, 6], [5, 9], [6, 10], [10, 11], [11, 9], [10, 7], [7, 2], [11, 8], [8, 4], [3, 12], [3, 13]],
+ "door": {"z": [-3.16, -2.26]},
+ "clock": [1.05, 2.42],
+ "pendants": {"lotte": [0.0, 0.62, 2.18], "ines": [0.05, 0.62, 2.22], "nora": [0.0, 0.62, 2.18], "bram": [0.0, 0.6, 2.2], "victor": [0.0, 0.6, 2.2]},
+ "cam": {
+  "home": {"eye": [0.12, 1.8, 7.1], "look": [0.0, 1.16, -0.6], "fov": 42},
+  "mailbox": {"eye": [-2.0, 1.72, 0.35], "look": [-4.75, 1.18, -1.65], "fov": 40},
+  "out": {"eye": [2.2, 1.72, 0.2], "look": [4.8, 1.15, -1.6], "fov": 40},
+  "owner": {"eye": [-2.3, 1.75, -0.2], "look": [-3.6, 1.2, -3.2], "fov": 40},
+  "lotte": {"seat": "lotte", "eye": [0.85, 1.55, 2.55], "look": [0.0, 1.0, 0.25], "fov": 32},
+  "ines": {"seat": "ines", "eye": [0.85, 1.55, 2.55], "look": [0.0, 1.0, 0.25], "fov": 32},
+  "nora": {"seat": "nora", "eye": [-0.85, 1.55, 2.55], "look": [0.0, 1.0, 0.25], "fov": 32},
+  "bram": {"seat": "bram", "eye": [0.6, 1.6, 2.6], "look": [0.0, 1.0, 0.2], "fov": 32},
+  "victor": {"seat": "victor", "eye": [-0.6, 1.6, 2.6], "look": [0.0, 1.0, 0.2], "fov": 32}
+ }
+}

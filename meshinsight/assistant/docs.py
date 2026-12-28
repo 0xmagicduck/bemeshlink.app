@@ -1,11 +1,11 @@
 """Search in the whole site: its documents (method, glossary, how-tos, the texts of every view and page, API, privacy, README,
-model notes, changelog), the answers the owner wrote to visitors and approved (support.py), and in a second index the cards
-of its current data (live.py).
+model notes, changelog), MeshCore's own (the folder meshcore/, unchanged copies with their licence), the answers the owner wrote
+to visitors and approved (support.py), and in a second index the cards of its current data (live.py).
 
 Hybrid of BM25 (pure Python, always there) and embedding similarity (the optional fastembed runtime, a small
 multilingual model run on this machine), merged by reciprocal rank. Only the vectors are stored, in the project's
 database, keyed by the hash of what they embed: a new version or analysis embeds what changed only.
-The search is exact, in memory: about 2500 chunks today, and still a few milliseconds at tens of thousands.
+The search is exact, in memory: about 2300 chunks today, and still a few milliseconds at tens of thousands.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import json
 import math
 import re
 import sys
+import unicodedata
 from array import array
 from collections import Counter
 from hashlib import sha256
@@ -27,15 +28,26 @@ from .tools import fold
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CHUNK = 480         # characters: about the 128 tokens the embedding model reads
+WHOLE = 2500        # characters of a section of MeshCore's documents that is given whole: a procedure without its first steps is no help
 ALL = ("fr", "nl", "en")
-WEIGHT = {"changelog": 0.5, "api": 0.8, "model": 0.8, "view": 0.9}      # seldom what the reader asks
+WEIGHT = {"changelog": 0.5, "api": 0.8, "model": 0.8, "view": 0.9, "meshcore": 0.75}      # seldom what the reader asks, or written for the whole world
 FRENCH_ONLY = {"readme": 0.6, "model": 0.6}                # for a reader of another language
 NEWS = "Nouveautés du site, dernière version · Nieuw op de site, laatste versie · What is new on the site, last version"
 REPOSITORY = "https://github.com/0xmagicduck/bemeshlink.app/blob/main/"
-# Dutch writes as one word what the texts say in two, or in English (the method has no Dutch version)
-DUTCH = {"gezondheidsscore": "score health", "netwerkscore": "score health", "dekkingskaart": "dekking kaart coverage map", "berekend": "computed",
-         "berekening": "computed", "betrouwbaarheid": "reliability", "veerkracht": "resilience", "dekking": "coverage", "uitgevallen": "down",
-         "bereik": "range coverage", "verkeer": "traffic", "stilte": "silence"}
+# docs/ of github.com/meshcore-dev/MeshCore at commit 0ec908371c9e (10 December 2026), without what is for developers
+MESHCORE = {"faq": "MeshCore FAQ", "cli_commands": "MeshCore CLI", "companion_cli": "MeshCore companion CLI"}
+# Dutch writes as one word what the texts say in two, or in English (the method has no Dutch version); MeshCore's documents are in English only
+ENGLISH = {"nl": {"gezondheidsscore": "score health", "netwerkscore": "score health", "dekkingskaart": "dekking kaart coverage map", "berekend": "computed",
+                  "berekening": "computed", "betrouwbaarheid": "reliability", "veerkracht": "resilience", "dekking": "coverage", "uitgevallen": "down",
+                  "bereik": "range coverage", "verkeer": "traffic", "stilte": "silence", "bijwerken": "update", "updaten": "update", "draadloos": "over the air OTA",
+                  "via de radio": "over the air OTA", "klok": "clock", "zendkracht": "transmit power", "zendvermogen": "transmit power", "doof": "deaf"},
+           "fr": {"mettre à jour": "update", "mise à jour": "update", "sans fil": "over the air OTA", "par radio": "over the air OTA", "horloge": "clock", "l’heure": "clock",
+                  "l'heure": "clock", "puissance": "transmit power", "sourd": "deaf"}}
+
+
+LINKED = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+CODE = re.compile(r"(^[ \t]*```.*?^[ \t]*```|`[^`\n]+`)", re.M | re.S)
+FENCE = re.compile(r"^[ \t]*```.*$", re.M)
 
 
 def _split(text):
@@ -65,18 +77,52 @@ def _anchor(title):
     return "#" + re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
 
 
-def _markdown(source, path):
+def _slug(title):
+    """The anchor docs.meshcore.io gives a heading (python-markdown)."""
+    title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    return re.sub(r"[-\s]+", "-", re.sub(r"[^\w\s-]", "", title).strip().lower())
+
+
+def _sections(text):
+    """[heading, body] of each part of a Markdown text. A line of code that begins with # is no heading."""
+    out, code = [], False
+    for line in text.splitlines(keepends=True):
+        code ^= line.lstrip().startswith("```")
+        if not code and re.match(r"#{1,4} ", line):
+            out.append([re.sub(r"[`*]|^#+ |\n", "", LINKED.sub(r"\1", line)), ""])
+        elif out:
+            out[-1][1] += line
+    return out
+
+
+def _prose(body):
+    """Without the marks of Markdown, but with every character of the code: a command is copied as it is written."""
+    out = []
+    for i, part in enumerate(CODE.split(LINKED.sub(r"\1", re.sub(r"(?m)^\s*- \[[^\]]*\]\(#.*$", "", body)))):        # without the table of contents
+        out.append(FENCE.sub("", part) if i % 2 else re.sub(r"(?m)^[ \t|:-]*-{3}[ \t|:-]*$|[*|]|^#+ ", " ", part))
+    return "".join(out)
+
+
+def _read(path):
     try:
-        text = path.read_text(encoding="utf-8")
+        return _sections(path.read_text(encoding="utf-8"))
     except OSError:
         return []       # an installed package ships neither README nor changelog
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+
+
+def _markdown(source, path, name=""):
+    """``name``: of the document, where its headings do not say what they are about."""
+    return [chunk for head, body in _read(path)
+            for chunk in _chunks(source, name + head, _prose(body), REPOSITORY + path.relative_to(ROOT).as_posix() + _anchor(head), ALL)]
+
+
+def _meshcore():
     out = []
-    for part in re.split(r"^(?=#{1,4} )", text, flags=re.M):
-        head, _, body = part.partition("\n")
-        if head.startswith("#") and body.strip():
-            out += _chunks(source, head.lstrip("# ").replace("`", ""), re.sub(r"[*`|]|^#+ ", " ", body, flags=re.M),
-                           REPOSITORY + path.relative_to(ROOT).as_posix() + _anchor(head.lstrip("#")), ALL)
+    for name, title in MESHCORE.items():
+        for head, body in _read(Path(__file__).with_name("meshcore") / f"{name}.md"):
+            chunks = _chunks("meshcore", f"{title}: {re.sub(r'^[0-9.]+ (Q: )?', '', head)}", _prose(body), f"https://docs.meshcore.io/{name}/#{_slug(head)}", ALL)
+            whole = re.sub(r"[ \t]+", " ", _prose(body)).strip()
+            out += [{**chunk, "whole": whole} for chunk in chunks] if len(whole) <= WHOLE else chunks
     return out
 
 
@@ -102,6 +148,7 @@ def corpus(cfg=None):
         return (WEB / name).read_text(encoding="utf-8")
     out = _html("method", read("method.fr.html"), "#method", ("fr",)) + _html("method", read("method.en.html"), "#method", ("en", "nl"))
     pages = json.loads(Path(__file__).with_name("pages.json").read_text(encoding="utf-8"))
+    from .. import team
     from ..support import active as support_active
     cfg = cfg or DEFAULT_CONFIG
     views = json.loads(Path(__file__).with_name("views.json").read_text(encoding="utf-8"))
@@ -111,7 +158,8 @@ def corpus(cfg=None):
                  "feedback": ({lang: path for path, lang in feedback.PAGES.items()}, environ.get("BEMESH_FEEDBACK") == "1"),
                  "images": ({lang: path for path, lang in images.PAGES.items()}, environ.get("BEMESH_IMAGES") == "1"),
                  "repeater": ({lang: path for path, lang in repeaters.PAGES.items()}, repeaters.active(cfg))}
-    served = {None: True, "node": cfg["privacy"]["self_service"] is True, "repeater": repeaters.active(cfg), "support": support_active(cfg)}
+    served = {None: True, "node": cfg["privacy"]["self_service"] is True, "repeater": repeaters.active(cfg),
+              "support": support_active(cfg) and not team.active(cfg), "team": team.active(cfg)}      # who answers there
     for lang in LANGUAGES:
         words = {} if lang == "en" else json.loads(read(f"{lang}.json"))
         def tr(text, words=words):
@@ -145,7 +193,8 @@ def corpus(cfg=None):
     latest = next((c["title"] for c in changelog if c["title"][:1].isdigit()), None)
     # the last version is asked for by the words of a visitor, not by its number
     out += [{**c, "source": "news", "hash": sha256(f"{NEWS}\n{c['text']}".encode()).hexdigest(), "title": NEWS} for c in changelog if c["title"] == latest][:4]
-    return out + _markdown("readme", ROOT / "README.md") + _markdown("model", ROOT / "docs" / "modele-production.md") + changelog
+    return (out + _markdown("readme", ROOT / "README.md") + _markdown("readme", ROOT / "docs" / "home-assistant.md", "Home Assistant : ")
+            + _markdown("model", ROOT / "docs" / "modele-production.md") + _meshcore() + changelog)
 
 
 def answer_chunks(rows):
@@ -232,8 +281,7 @@ class Docs:
     def search(self, query, lang="en", limit=5, near=0.0):
         """The best passages; ``match`` is how well the words of one match, against the best of them. ``near``: the least
         similarity that counts for the vectors."""
-        if lang == "nl":
-            query += "".join(" " + DUTCH[w] for w in re.findall(r"\w+", query.casefold()) if w in DUTCH)
+        query += "".join(" " + english for said, english in ENGLISH.get(lang, {}).items() if re.search(rf"\b{said}\b", query, re.I))
         rankings = [self._bm25(query)]
         if self.embed is not None:
             try:
@@ -246,6 +294,9 @@ class Docs:
             for rank, i in enumerate(sorted(allowed, key=lambda i: (-scores[i], i))[:40]):
                 source = self.chunks[i]["source"]
                 merged[i] += WEIGHT.get(source, 1.0 if lang == "fr" else FRENCH_ONLY.get(source, 1.0)) / (20 + rank)
-        found = [i for i, _ in sorted(merged.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
+        first = {}      # a section that is given whole counts once
+        for i, _ in sorted(merged.items(), key=lambda kv: (-kv[1], kv[0])):
+            first.setdefault(self.chunks[i].get("whole", i), i)
+        found = list(first.values())[:limit]
         best = max((rankings[0][i] for i in found), default=0) or 1.0
         return [{**self.chunks[i], "match": rankings[0][i] / best} for i in found]

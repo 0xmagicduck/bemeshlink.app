@@ -1474,6 +1474,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
         if getattr(snapshot, "blocklist", None) is not None:
             Thread(target=hide, daemon=True).start()
         Thread(target=forget_addresses, daemon=True).start()
+        if support is not None and support.team is not None:
+            support.team.start(stopped)
         if jobs:
             Thread(target=housekeeping, daemon=True).start()
         try:

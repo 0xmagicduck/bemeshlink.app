@@ -104,6 +104,8 @@ const at = (path) => "https://mesh.test/" + path;
   const W = worker();
   W.network = async (url) => answer(url);
   ok(W.get("vendor/message-journey-1.mp4", "no-cors").reply === undefined && !W.requests.length, "the worker leaves the film to the browser");
+  for (const file of ["office-room-1.bin", "office-still-day-1.webp", "office-1.111111111111.js"])
+    ok(W.get("vendor/" + file, "no-cors").reply === undefined && !W.requests.length, `the worker leaves the support page's office to the browser: ${file}`);
   await W.get("vendor/message-journey-1.webp", "no-cors").settled();
   ok(W.store.has(at("vendor/message-journey-1.webp")), "the poster is kept");
 }
@@ -153,16 +155,18 @@ const at = (path) => "https://mesh.test/" + path;
   await W.event("notificationclick", { notification: { close() {}, data: { lang: "en", view: "regions" } } })();
   ok(W.opened[0] === at("index.en.html#regions"), "no tab in that language: a new one");
 }
-{ // an answer to a request opens the request; a new request opens the owner's inbox, and never reloads one already open
+{ // an answer opens the support page, a new request the owner's inbox; neither reloads one already open
   const W = worker();
   const click = (view, lang = "fr") => W.event("notificationclick", { notification: { close() {}, data: { lang, view } } })();
   await click("support", "nl");
   await click("admin");
-  ok(JSON.stringify(W.opened) === JSON.stringify([at("index.nl.html#support"), at("admin#support")]), `opened ${W.opened}`);
+  ok(JSON.stringify(W.opened) === JSON.stringify([at("support?lang=nl"), at("admin#support")]), `opened ${W.opened}`);
   let focused = 0;
-  W.tabs = [{ url: at("") }, { url: at("admin"), navigate: async () => { throw new Error("a reply being written is lost"); }, focus: async () => { focused += 1; } }];
+  const tab = (path) => ({ url: at(path), navigate: async () => { throw new Error("a reply being written is lost"); }, focus: async () => { focused += 1; } });
+  W.tabs = [{ url: at("") }, tab("admin"), tab("support?lang=fr#request-1")];
   await click("admin");
-  ok(focused === 1 && W.opened.length === 2, "the open inbox comes to the front");
+  await click("support");
+  ok(focused === 2 && W.opened.length === 2, "the open one comes to the front");
 }
 
 if (failures.length) { console.error(failures.map((f) => "FAIL " + f).join("\n")); process.exit(1); }

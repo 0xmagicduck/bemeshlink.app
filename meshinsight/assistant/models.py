@@ -7,6 +7,7 @@ what it accepts is never assumed.
 """
 from __future__ import annotations
 
+import re
 import sys
 import time
 from threading import Lock
@@ -26,6 +27,8 @@ PRICES = {
     "claude-opus-5": _OPUS_5,
     "claude-opus-4-8": _OPUS_5,
 }
+SEARCH = 0.01                   # USD of a web search that Anthropic runs, beside the tokens it brings
+FOUND = 15000                   # tokens that one search brings, at most (9,000 to 12,000 measured), read again at each turn of the server
 # a newer Opus whose price is not known yet is counted at the highest price an Opus ever had
 FALLBACKS = ("claude-opus-5-6", "claude-opus-5-5", "claude-opus-5")    # take the "fallbacks" parameter, if the Models API does not say
 PRUDENT = {"input": 15.0, "output": 75.0, "cache_read": 1.5, "write_5m": 18.75, "write_1h": 30.0}
@@ -56,6 +59,7 @@ def bill(usage, model, conf, factor=1.0):
                   "write_1h": hour, "cache_read": getattr(part, "cache_read_input_tokens", 0) or 0}
         name = getattr(part, "model", None) or model
         entries.append({"model": name, **tokens, "usd": _cost(tokens, name, conf, factor)})
+    entries[-1]["usd"] += SEARCH * (getattr(getattr(usage, "server_tool_use", None), "web_search_requests", 0) or 0)
     return entries
 
 
@@ -75,6 +79,13 @@ def overloaded(exc):
     return getattr(exc, "status_code", None) in (429, 529) or getattr(exc, "type", None) in ("overloaded_error", "rate_limit_error")
 
 
+def unpaid(exc):
+    """Whether the account behind the key is what is wrong, no credit left or its own limit reached: said with a status 402, or with the 400 of a
+    bad request, which only its message tells apart."""
+    status = getattr(exc, "status_code", None)
+    return status == 402 or status == 400 and re.search(r"credit balance|usage limits?|spend limit|billing", str(exc), re.I) is not None
+
+
 def what(exc):
     """An API error for the log and the owner; never its message, which could quote a visitor's question."""
     return " ".join(str(part) for part in (type(exc).__name__, getattr(exc, "type", None), getattr(exc, "status_code", None),
@@ -92,6 +103,12 @@ def worst_cost(size, max_tokens, model, conf, factor=1.0):
     worst = {"input": 0, "output": max_tokens, "write_5m": 0, "write_1h": size * 1.5, "cache_read": 0}
     fallback = _cost(worst, "claude-opus-5", conf) if factor == 1.0 else 0
     return _cost(worst, model, conf, factor) + fallback
+
+
+def searching(body, model, conf):
+    """The most that the web searches allowed by a request add to its cost."""
+    n = sum(tool.get("max_uses", 0) for tool in body.get("tools", ()) if tool["name"] == "web_search")
+    return n * SEARCH + _cost({"input": FOUND * n * (n + 1) / 2, "output": 0, "write_5m": 0, "write_1h": 0, "cache_read": 0}, model, conf)
 
 
 def _supported(value, *names):
@@ -141,8 +158,9 @@ class Resolver:
     """The model of the next question. State "model": {model, good, previous, promoted, checked,
     rejected: {id: {until, tries, error}}}; state "pinned": {info, until}."""
 
-    def __init__(self, client, store, conf):
-        self.client, self.store, self.conf, self.lock = client, store, conf, Lock()
+    def __init__(self, client, store, conf, known=False):
+        """``known``: adopt only a model whose price is known. Counted at PRUDENT, a call of the team would leave no room for its tools."""
+        self.client, self.store, self.conf, self.known, self.lock = client, store, conf, known, Lock()
 
     def _state(self):
         return self.store.get("model") or {"model": START_INFO, "good": START_INFO, "checked": 0, "rejected": {}}
@@ -188,6 +206,10 @@ class Resolver:
         opus = [m for m in self.client.beta.models.list(betas=[FALLBACK_BETA])
                 if m.id.startswith(FAMILY) and getattr(m, "lifecycle", "active") != "retired"
                 and state["rejected"].get(m.id, {}).get("until", 0) <= now]
+        if self.known:
+            if skipped := [m.id for m in opus if not priced(m.id, self.conf)]:
+                _log(f"price of {', '.join(skipped)} unknown: not adopted until assistant.prices gives it")
+            opus = [m for m in opus if m.id not in skipped]
         return describe(max(opus, key=lambda m: m.created_at)) if opus else None
 
     def worked(self, info, now=None):
@@ -202,7 +224,9 @@ class Resolver:
             self.store.put("model", state)
 
     def rejected(self, info, error, now=None):
-        """The model refused the shape of our request: the last one that worked, or None when it is this one."""
+        """The model refused the shape of our request: the last one that worked, or None when it is this one, or when the account is at fault."""
+        if unpaid(error):
+            return None
         now = time.time() if now is None else now
         with self.lock:
             state = self._state()

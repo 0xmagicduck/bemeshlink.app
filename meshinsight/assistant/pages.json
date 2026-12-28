@@ -306,19 +306,37 @@
   {
    "if": "support",
    "fr": [
-    "Écrire à une personne",
-    "Ouvrez la bulle en bas de l’écran, puis « Parler à une personne ». Vous choisissez un sujet, écrivez votre message et voyez tout ce qui sera envoyé avant de confirmer. La réponse revient dans la bulle, sur ce navigateur ou par le lien privé de la demande : le site n’envoie pas d’e-mail et ne promet aucun délai. Vous pouvez fermer ou supprimer la demande à tout moment.",
-    "#support"
+    "Écrire au support",
+    "Ouvrez « Support » dans le menu (adresse /support) ou, sous une réponse de Merle, « Écrire au support ». Vous choisissez un sujet et écrivez votre message ; rien ne part avant que vous n’appuyiez sur « Envoyer la demande ». Une personne lit la demande et y répond sur cette même page, dans ce navigateur ou par le lien privé de la demande : pas d’e-mail, et aucun délai promis. Vous pouvez fermer ou supprimer la demande à tout moment.",
+    "/support?lang=fr"
    ],
    "nl": [
-    "Schrijven naar de mensen achter de site",
-    "Open de chatknop onderaan het scherm en kies “Met iemand praten”. Je kiest een onderwerp, schrijft je bericht en ziet alles wat verstuurd wordt voor je bevestigt. Het antwoord komt terug in het chatvenster, in deze browser of via de privélink van de aanvraag: de site stuurt geen e-mails en belooft geen termijn. Je kan de aanvraag altijd afsluiten of verwijderen.",
-    "#support"
+    "Naar support schrijven",
+    "Open “Support” in het menu (adres /support) of, onder een antwoord van Merle, “Schrijf naar support”. Je kiest een onderwerp en schrijft je bericht; er vertrekt niets voor je op “Aanvraag versturen” drukt. Een mens leest de aanvraag en antwoordt op diezelfde pagina, in deze browser of via de privélink van de aanvraag: geen e-mail, en geen beloofde termijn. Je kan de aanvraag altijd afsluiten of verwijderen.",
+    "/support?lang=nl"
    ],
    "en": [
-    "Write to a person",
-    "Open the bubble at the bottom of the screen, then “Talk to a person”. You pick a subject, write your message and see everything that will be sent before you confirm. The reply comes back in the bubble, in this browser or through the private link of the request: the site sends no e-mail and promises no delay. You can close or delete the request at any time.",
-    "#support"
+    "Write to support",
+    "Open “Support” in the menu (address /support) or, under an answer of Merle, “Write to support”. You pick a subject and write your message; nothing leaves before you press “Send the request”. A person reads the request and answers on that same page, in this browser or through the private link of the request: no e-mail, and no promised delay. You can close or delete the request at any time.",
+    "/support?lang=en"
+   ]
+  },
+  {
+   "if": "team",
+   "fr": [
+    "Écrire au support",
+    "Ouvrez « Support » dans le menu (adresse /support) ou, sous une réponse de Merle, « Écrire au support ». Vous choisissez un sujet et écrivez votre message ; rien ne part avant que vous n’appuyiez sur « Envoyer la demande ». Cinq agents IA répondent pour l’éditeur du site : Lotte à l’accueil, Bram pour le réseau et la radio, Inès pour le site et l’application, Victor pour la vie privée et les accès, Nora à la relecture. Aucune personne ne lit leur réponse avant son envoi. Pour qu’une personne vous réponde, appuyez sur « Demander une personne » dans votre demande ; les questions juridiques et de sécurité lui reviennent toujours. La réponse arrive sur cette même page, dans ce navigateur ou par le lien privé de la demande, sans délai promis. Vous pouvez fermer ou supprimer la demande à tout moment.",
+    "/support?lang=fr"
+   ],
+   "nl": [
+    "Naar support schrijven",
+    "Open “Support” in het menu (adres /support) of, onder een antwoord van Merle, “Schrijf naar support”. Je kiest een onderwerp en schrijft je bericht; er vertrekt niets voor je op “Aanvraag versturen” drukt. Vijf AI-agents antwoorden voor de uitgever van de site: Lotte aan het onthaal, Bram voor het netwerk en de radio, Inès voor de site en de app, Victor voor privacy en toegang, Nora als eindlezer. Niemand leest hun antwoord voor het vertrekt. Wil je dat een mens antwoordt, druk dan op “Een mens vragen” in je aanvraag; juridische vragen en veiligheidsmeldingen gaan altijd naar een mens. Het antwoord komt op diezelfde pagina, in deze browser of via de privélink van de aanvraag, zonder beloofde termijn. Je kan de aanvraag altijd afsluiten of verwijderen.",
+    "/support?lang=nl"
+   ],
+   "en": [
+    "Write to support",
+    "Open “Support” in the menu (address /support) or, under an answer of Merle, “Write to support”. You pick a subject and write your message; nothing leaves before you press “Send the request”. Five AI agents answer for the publisher of the site: Lotte at reception, Bram for the network and radio, Inès for the site and the app, Victor for privacy and access, Nora who proofreads. No person reads their answer before it is sent. To have a person answer you, press “Ask for a person” in your request; legal and security matters always go to one. The answer comes on that same page, in this browser or through the private link of the request, with no promised delay. You can close or delete the request at any time.",
+    "/support?lang=en"
    ]
   }
  ]

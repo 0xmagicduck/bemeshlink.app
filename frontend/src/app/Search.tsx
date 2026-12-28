@@ -8,7 +8,8 @@ import { Dialog } from "radix-ui";
 import { Search as SearchIcon, X } from "lucide-react";
 import { REPORT, HAS_AREAS, HAS_ASK, HAS_SUPPORT, MERLE } from "@/lib/page";
 import { send } from "@/views/ask/session";
-import { nodePage, privacyPage, toChat } from "@/views/merle/panel";
+import { supportPage } from "@/views/support/threads";
+import { nodePage, privacyPage } from "@/views/merle/panel";
 import { tr } from "@/lib/i18n";
 import { nodeOf, type Report } from "@/lib/report";
 import { areaName, holds, plain, searchKey, stateOf, type Repeater } from "@/lib/relays";
@@ -38,7 +39,7 @@ function entries(report: Report, mode: string): Entry[] {
   const links: Entry[] = [
     ...((report.meta.region as { node_page?: boolean }).node_page ? [{ kind: "link" as const, id: nodePage(), name: tr("My node"), sub: tr("Hide it, export or erase its data"), also: tr("hide delete erase remove export my node repeater data") }] : []),
     { kind: "link", id: privacyPage(), name: tr("Privacy"), sub: tr("What this site keeps, and your rights"), also: tr("personal data gdpr cookies legal notice") },
-    ...(HAS_SUPPORT ? [{ kind: "link" as const, id: "#support", name: tr("Write to a person"), sub: tr("A question, a mistake, a problem"), also: tr("contact help support email human message") }] : []),
+    ...(HAS_SUPPORT ? [{ kind: "link" as const, id: supportPage(), name: tr("Support"), sub: tr("A question, a mistake, a problem"), also: tr("contact help support email human message") }] : []),
   ];
   return [...views, ...links, ...areas, ...nodes, ...observers, ...packets];
 }
@@ -130,7 +131,7 @@ export function Search({ report = REPORT }: { report?: Report }) {
                 </Command.Item>
               ))}
               {HAS_ASK && query.trim().length > 2 && (
-                <Command.Item value="ask" onSelect={() => { setOpen(false); toChat(); send(query); navigate("ask"); }}
+                <Command.Item value="ask" onSelect={() => { setOpen(false); send(query); navigate("ask"); }}
                   className="flex min-h-11 cursor-pointer flex-col justify-center rounded px-3 py-1.5 data-[selected=true]:bg-surface-2">
                   <b className="font-semibold">{tr`Ask: ${query.trim()}`}</b>
                   <span className="text-xs text-ink-2">{tr`${MERLE} answers from this site’s figures`}</span>

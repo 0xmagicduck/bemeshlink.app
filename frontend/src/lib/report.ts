@@ -110,7 +110,7 @@ export interface Shell {
   compute: string;
   parts?: Record<string, string>;   // heavy grids in files beside the page (lib/page.ts: usePart)
   ask?: string;       // the assistant's name, when it answers on this server
-  support?: boolean;  // a person can be written to on this server
+  support?: boolean;  // this server has the page /support
 }
 
 /** The JSON of a <script type="application/json"> element; the fallback when absent or unfilled. */

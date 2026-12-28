@@ -9,7 +9,7 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-from tests import nokey  # noqa: F401
+from tests import nokey
 from deploy.doks import modal_prune, runtime
 from deploy.doks.bootstrap import state
 from meshinsight.archive import restore, snapshot
@@ -41,20 +41,24 @@ class DoksTests(unittest.TestCase):
             self.assertRegex(options, r'(?s)^\{\n\tlog \{\s+format filter \{\s+wrap json\s+fields \{\s+request delete')
 
     def test_restart_publishes_the_map_library_with_the_page(self):
-        from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES
+        from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES
+        rendered = []
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
-                patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False, support=False: path.write_text(lang)):
+                patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False, support=False: rendered.append(report) or path.write_text(lang)):
             folder = runtime.site('be')
             folder.mkdir(parents=True)
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
             runtime.refresh_dashboard()
-            for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), ESPTOOL, *FLASH_PAGES.values(),
+            for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), *OFFICE.values(),
+                         'vendor/three-LICENSE.txt', ESPTOOL, *FLASH_PAGES.values(),
                          *SOLAR_PAGES.values(), *PRIVACY_PAGES.values()):
                 self.assertTrue((folder / name).is_file(), name)
             self.assertFalse((folder / 'tropo.html').exists())
             (Path(tmp) / 'config.json').write_text('{"tropo": {"enabled": true}}')
-            with patch.object(runtime, 'CONFIG', Path(tmp) / 'config.json'):
+            self.assertIs(rendered[-1]['meta']['region']['support_page'], False)
+            with patch.object(runtime, 'CONFIG', Path(tmp) / 'config.json'), patch.dict('os.environ', nokey.ADMIN):
                 runtime.refresh_dashboard()
+            self.assertIs(rendered[-1]['meta']['region']['support_page'], True)      # the menu links to /support where someone answers
             for page in TROPO_PAGES.values():
                 self.assertTrue((folder / page).is_file(), page)
 

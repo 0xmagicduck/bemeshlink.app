@@ -39,6 +39,8 @@ const save = () => keep(KEY, turns.get().length || hidden.get()
   ? { v: 1, at: Date.now(), turns: turns.get().slice(-TURNS), ...(hidden.get() && { hidden: true }) } : null);
 
 if (!first.turns.length) save();      // too old or unreadable: do not keep it either
+// back from /support, which takes the conversation away once it stands in a request
+addEventListener("pageshow", (e) => { if (e.persisted) turns.set(restore().turns); });
 
 /** Split a stream of Server-Sent Events: the complete ones and what is left of the last. */
 export function events(buffer: string): [{ event: string; data: any }[], string] {
@@ -140,5 +142,4 @@ export const decline = () => last({ handoff: undefined });
 
 export const setHidden = (on: boolean) => { hidden.set(on); save(); };
 export const useTurns = turns.use, useDraft = draft.use, useHidden = hidden.use;
-export const turnsNow = turns.get;
 export const running = RUNNING;

@@ -121,7 +121,6 @@ const menuLinks = (shell: ShellData) => [
   { href: "#join", label: tr("Join the mesh") },
   { href: "#help", label: tr("Help and glossary") },
   { href: "#method", label: tr("Method") },
-  ...(HAS_SUPPORT ? [{ href: "#support", label: tr("Write to a person") }] : []),
   { href: shell.networkLink.href, label: shell.networkLink.label },
   ...shell.links,
 ];

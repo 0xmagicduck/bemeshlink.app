@@ -5,8 +5,11 @@ from collections.abc import Mapping
 import os
 from pathlib import Path
 import re
+import select
 import sqlite3
 import sys
+from threading import BoundedSemaphore, Lock
+import time
 
 
 def schema_for(path, *, required=True):
@@ -182,6 +185,50 @@ class Postgres:
                 raise
         else:
             self.rollback()
+
+
+class Pool:
+    """The connections of a store that many requests use at once: ``most`` of them, each kept ``keep`` seconds for the next call.
+
+    The database takes 50 for the whole site, and a new one costs the production server ten times what is asked of it."""
+
+    def __init__(self, schema, most=8, wait=10, keep=60):
+        self.schema, self.wait, self.keep = schema, wait, keep
+        self.room, self.lock, self.free = BoundedSemaphore(most), Lock(), []       # free: (since, connection), the latest last
+
+    def connect(self):
+        """A Postgres that close() gives back. Never two in one thread: they could wait for each other."""
+        if not self.room.acquire(timeout=self.wait):
+            raise sqlite3.OperationalError("every connection is in use")      # one of errors()
+        try:
+            db = self._kept() or Postgres(self.schema)
+        except BaseException:
+            self.room.release()
+            raise
+        db.close = lambda: self._back(db)
+        return db
+
+    def _kept(self):
+        with self.lock:
+            while self.free and time.monotonic() - self.free[0][0] > self.keep:
+                self.free.pop(0)[1].db.close()
+            while self.free:
+                db = self.free.pop()[1]
+                line = select.poll()
+                line.register(db.db, select.POLLIN)
+                if not line.poll(0):        # the server says something to an idle connection when it closes it
+                    return db
+                db.db.close()
+
+    def _back(self, db):
+        try:
+            if db.in_transaction or db.db.closed or db.db.info.transaction_status:      # 0: idle
+                db.db.close()
+            else:
+                with self.lock:
+                    self.free.append((time.monotonic(), db))
+        finally:
+            self.room.release()
 
 
 def errors():

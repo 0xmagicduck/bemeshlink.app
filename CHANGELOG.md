@@ -4,6 +4,26 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.89.0 — Une équipe de support IA, dans un bureau en 3D
+
+Cinq agents IA répondent aux demandes des visiteurs, sur le site et par e-mail. Chacun peut suivre la sienne, de bureau en bureau, sur la nouvelle page « Support ». Aucun chiffre publié ne change.
+
+- **Dès cette version, l’équipe répond seule sur un serveur lancé par `deploy/home/`, si `/admin` est configuré et si Merle a sa clé** : aucune réponse n’est relue avant de partir. Ailleurs, il faut `serve --support-team`. Pour garder les demandes pour vous, mettez `"team": {"enabled": false}` avant de déployer. L’interrupteur de `/admin` l’arrête aussi, en dix secondes au plus : la page dit alors que les demandes attendent son retour, sauf si vous répondez avant.
+- **Les demandes déjà reçues restent à vous**, comme celles écrites pendant que l’équipe est éteinte ou depuis une page d’avant cette version : leur auteur a lu qu’une personne répondrait. « Rendre à l’équipe » en confie une aux agents.
+- Lotte trie, Bram (réseau et radio), Inès (site et appli) ou Victor (vie privée et accès) cherche et écrit, Nora vérifie et envoie. Merle leur donne les chiffres du réseau. Aucun ne peut agir sur un nœud, un compte ou une autre demande.
+- Merle et l’équipe lisent aussi la documentation de MeshCore : la FAQ, les commandes d’un répéteur et celles d’une radio compagnon, livrées avec le site (licence MIT). Ils répondent donc sur l’application, le firmware et les radios. Pour les réglages belges, les textes du site l’emportent.
+- Quand aucun document ne répond, Bram et Inès peuvent poser une question technique à internet, par Anthropic. Elle part seule, sans la lettre, et le code la refuse s’il y reconnaît une adresse, un numéro ou une clé. La réponse dit que cela vient d’internet et nomme le site. `"team": {"web": false}` l’empêche.
+- Une question juridique, une faille de sécurité, une propriété à prouver, une réponse incertaine ou quelqu’un qui veut une personne : la demande est pour l’éditeur, en tête de `/admin`, avec une notification.
+- Chaque réponse dit d’abord qu’une IA l’a écrite et envoyée sans relecture, au nom de qui, et comment joindre une personne.
+- Page « Support » (`/support`, en trois langues), liée depuis le menu, la recherche, la carte et Merle. Elle remplace le formulaire et les demandes du tableau de bord ; les anciens liens privés et les anciennes notifications y mènent. Tout y est en texte : les étapes, la réponse, un message de plus, fermer, supprimer, revoir le trajet. Le navigateur garde les clés de 30 demandes au lieu de 5. Le sujet est facultatif : sans lui, la demande porte ses premiers mots. Le lien d’un e-mail ouvre la page dans la langue de la lettre.
+- Le bureau est une scène en 3D, de jour en thème clair et le soir en thème sombre : cinq personnes à leur table, une boîte aux lettres, un merle sur son perchoir. La lettre jaune passe de main en main au fil des vraies étapes. Elle ne se charge que sur cette page, avec WebGL 2, et attend qu’on la demande en économie de données ; sinon une image fixe la remplace. Avec la réduction des animations, elle change de plan sans bouger. three.js (MIT) arrive pour elle seule.
+- La boîte mail est facultative (`team.mail.address` et un fichier `mail.key`) et reste celle de l’éditeur : l’équipe ne prend que les lettres qu’un expéditeur authentifié lui adresse directement, les range dans le dossier `Support` et laisse tout le reste non lu. Une lettre part une seule fois, même après une coupure.
+- Budget à part de celui de Merle : 5 $ par jour et 30 $ par mois par défaut, 1 $ au plus par passage d’une demande. Une même personne n’en prend pas plus de 15 % par jour, et le courrier pas plus de la moitié : personne ne peut arrêter l’équipe pour tous les autres. La part est vérifiée avant chaque passage : le dernier peut la dépasser de son propre coût.
+- `/admin` : ce qui est pour vous et ce qui est chez l’équipe, le parcours de chaque demande, « Rendre à l’équipe » et « Reprendre », la dépense, l’état de la boîte, les lettres non remises ou à vérifier.
+- API : `/api/v1/support` gagne `team`, `/api/v1/support/thread` gagne `title`, `steps` et `stage`, un message peut venir de `agent`, et `/api/v1/support/thread/live` donne les étapes en direct.
+- Vie privée : les trois pages disent qui lit et qui répond selon ce qui est en service, et nomment Anthropic et Hostinger. `node erase` couvre les étapes et les lettres. Une demande supprimée retire aussi ses lettres de la boîte.
+- Guide de l’éditeur : [docs/support.md](docs/support.md). Mise en service : [deploy/home/README.md](deploy/home/README.md#léquipe-ia-et-la-boîte-mail).
+
 ## 2.88.1 — Le premier vrai scan passe
 
 Le premier répéteur scanné sur le terrain était refusé deux fois malgré de bonnes photos. Aucun chiffre publié ne change.

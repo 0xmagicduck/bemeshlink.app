@@ -75,7 +75,14 @@ jobs:
           /tmp/venv/bin/pip install --quiet .
           cd /tmp
           /tmp/venv/bin/meshinsight --help > /dev/null
-          /tmp/venv/bin/python -c "from meshinsight import render, __version__; assert all((render.WEB / f).is_file() for f in render.MAP_ASSETS.values()) and (render.WEB / 'app' / 'index.html').is_file(); print('meshinsight', __version__)"
+          /tmp/venv/bin/python -c "
+          import json
+          from meshinsight import __version__, render
+          office = json.loads((render.WEB / 'office.json').read_text())
+          assert all((render.WEB / f).is_file() for f in (*render.MAP_ASSETS.values(), 'app/index.html', 'app/office.js', 'vendor/three-LICENSE.txt'))
+          assert len(render.OFFICE) == len(office), 'an office file is missing from the package'
+          render.render_support()
+          print('meshinsight', __version__)"
       - name: Versions agree
         run: |
           init=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('meshinsight/__init__.py').read())[1])")
@@ -132,6 +139,8 @@ jobs:
         working-directory: frontend
       - run: npm test
         working-directory: frontend
+      - name: The office of the support page, in the tests that need three.js
+        run: python3 -m unittest tests.test_office_people tests.test_office_scene
       - run: npm run build
         working-directory: frontend
       - name: The committed pages are the build of these sources
