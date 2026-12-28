@@ -79,20 +79,19 @@ test("watching a repeater asks for notifications, follows it and lists it in My 
 
 test("the subscription made for a request's answers never turns mesh alerts on, and outlives them", async () => {
   const { startPwa } = await import("./pwa");
-  let sub: any = null;
-  const unsubscribe = vi.fn(async () => { sub = null; });
-  const pushManager = { getSubscription: async () => sub, subscribe: async () => (sub = { toJSON: () => ({ endpoint: "https://push.example/1", keys: {} }), unsubscribe }) };
+  // as the page /support leaves it (support.js: subscribe)
+  const unsubscribe = vi.fn(), sub = { toJSON: () => ({ endpoint: "https://push.example/1", keys: {} }), unsubscribe };
+  const pushManager = { getSubscription: async () => sub };
+  localStorage.setItem("mi-alerts:/", JSON.stringify({ support: true, enabled: false }));
   vi.stubGlobal("isSecureContext", true);
   Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { register: async () => ({ pushManager, showNotification() {} }) } });
   vi.stubGlobal("Notification", { permission: "granted", requestPermission: async () => "granted" });
   const fetch = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, json: async () => ({ public_key: "k" }) }));
   vi.stubGlobal("fetch", fetch);
-  const load = async () => { resetPwa(); const app = startPwa(); await waitFor(() => expect(app.get().push).toBe(true)); return app; };
+  const load = async () => { resetPwa(); const app = startPwa(); await waitFor(() => expect(app.get().alerts).toBe(true)); return app; };
   const registered = () => fetch.mock.calls.filter(([url, init]) => String(url).endsWith("/subscriptions") && init!.method === "POST").length;
 
-  let app = await load();
-  expect(await app.pushSubscription()).toMatchObject({ endpoint: "https://push.example/1" });
-  app = await load();
+  const app = await load();
   expect(app.get().enabled).toBe(false);
   expect(registered()).toBe(0);
   await app.toggleAlerts();

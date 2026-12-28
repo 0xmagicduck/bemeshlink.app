@@ -43,7 +43,7 @@ class FakeServer:
                                                 Identifier=str)
 
     def connect(self, *_args, **_kw):
-        connection = types.SimpleNamespace(closed=False, statements=[])
+        connection = types.SimpleNamespace(closed=False, statements=[], fileno=lambda: self.line.fileno(), info=types.SimpleNamespace(transaction_status=0))
 
         def execute(query, params=None):
             if connection.closed:
@@ -81,6 +81,34 @@ class TestDatabaseReconnect(unittest.TestCase):
         db.execute("SELECT 1 FROM receptions WHERE snr IS ? AND path IS NOT NULL", (-4.25,))
         self.assertEqual(server.opened[0].statements[-1],
                          "SELECT 1 FROM receptions WHERE snr IS NOT DISTINCT FROM %s AND path IS NOT NULL")
+
+    def test_a_store_that_many_ask_at_once_keeps_a_few_connections(self):
+        server, _ = self.open()
+        server.opened.clear()
+        server.line, far = socket.socketpair()
+        self.addCleanup(server.line.close)
+        self.addCleanup(far.close)
+        pool = database.Pool("support", most=2, wait=0.05)
+
+        def used(fail=False):
+            with contextlib.suppress(ZeroDivisionError), contextlib.closing(pool.connect()) as db, db:
+                db.execute("INSERT INTO t VALUES (?)", (1,))
+                return 1 / (not fail)
+        for fail in (False, True, False):
+            used(fail)
+        self.assertEqual((len(server.opened), server.opened[0].statements[-1]), (1, "COMMIT"))
+        with contextlib.closing(pool.connect()), contextlib.closing(pool.connect()), self.assertRaises(sqlite3.OperationalError):
+            pool.connect()
+        with patch.object(server.module, "connect", side_effect=OSError), patch.object(pool, "free", []):
+            for _ in range(3):      # the place of one that could not be opened is free again
+                with self.assertRaises(OSError):
+                    pool.connect()
+        with patch("time.monotonic", return_value=time.monotonic() + 61):
+            used()
+        self.assertEqual([one.closed for one in server.opened], [True, True, False])
+        far.close()         # the server restarts while nobody asks
+        used()
+        self.assertEqual([one.closed for one in server.opened], [True, True, True, False])
 
     def test_the_analysis_store_never_does(self):
         server, db = self.open()

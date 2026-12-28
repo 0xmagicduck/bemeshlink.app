@@ -334,6 +334,13 @@ button:disabled { cursor: progress; opacity: 0.6; }
 /* ---------- Requests to a person ---------- */
 #support [hidden] { display: none; }
 #support .alarm { margin: 0 0 0.75rem; }
+/* the team of AI agents: a switch that stops it, then what it spends, its mailbox and its errors */
+.team { margin-bottom: 1rem; }
+.team details { margin-top: 0.75rem; }
+.team .outlets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); column-gap: 1.5rem; margin-top: 0.75rem; }
+.team .outlets li { align-content: start; border-top: 0; padding-block: 0.375rem; }
+.team .outlets .led { align-self: start; margin-top: 0.375rem; }
+.team .outlets .actions { grid-column: 2; margin-top: 0.375rem; }
 .desk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; }
 .desk-tools .switch { inline-size: auto; margin-inline-start: auto; }
 .desk-tools label, #support form label { color: var(--ink-2); font-size: 0.875rem; }
@@ -365,18 +372,20 @@ button:disabled { cursor: progress; opacity: 0.6; }
 }
 .requests .open:hover, .requests .open[aria-current] { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .requests .open small { color: var(--ink-2); font-size: 0.8125rem; }
-.requests .open .about { grid-column: 2 / -1; }
+.requests .open :is(.about, .whose) { grid-column: 2 / -1; }
+.requests .open .whose { color: var(--ink); }
+.requests .open b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }      /* the first words of a request without a subject */
 .requests .open .preview { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a security report is read first: on top, named, on the brand's yellow */
 .requests [data-urgent] { border-inline-start: 4px solid var(--sun); padding-inline-start: 0.375rem; background: var(--floor); }
-.requests [data-urgent] b::after { content: "à lire d’abord"; margin-inline-start: 0.5rem; padding: 0.0625rem 0.375rem; border-radius: 2px; background: var(--sun); color: var(--on-sun); font-size: 0.75rem; font-weight: 600; }
+.requests [data-urgent] b::before { content: "à lire d’abord"; margin-inline-end: 0.5rem; padding: 0.0625rem 0.375rem; border-radius: 2px; background: var(--sun); color: var(--on-sun); font-size: 0.75rem; font-weight: 600; }
 .request { margin-block: 1rem; padding-top: 1rem; border-top: 2px solid var(--ink-2); }
 .request h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin: 0; font-size: 1rem; font-weight: 600; }
 .request dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0 0 0.75rem; font-size: 0.875rem; }
 .request dt { color: var(--ink-2); }
 .request dd { margin: 0; overflow-wrap: anywhere; }
 .talk li { margin-top: 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius-control); }
-.talk li:is([data-from="human"], [data-from="assistant"]) { margin-inline-start: 2rem; background: var(--floor); }
+.talk li:is([data-from="human"], [data-from="agent"], [data-from="assistant"]) { margin-inline-start: 2rem; background: var(--floor); }
 .talk li[data-from="note"] { border-style: dashed; background: color-mix(in srgb, var(--warn) 12%, var(--panel)); }
 .talk small { color: var(--ink-2); font-size: 0.8125rem; }
 .talk p { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -391,6 +400,8 @@ button.solid {
   cursor: pointer;
 }
 #support summary { cursor: pointer; font-size: 0.875rem; }
+#thread-steps { margin-bottom: 0.75rem; }
+#thread-steps .log { max-block-size: none; }      /* opened to be read whole */
 #known { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 @media (max-width: 52rem) {      /* a finger's targets */
   #support :is(button, select, input) { min-block-size: 2.75rem; }

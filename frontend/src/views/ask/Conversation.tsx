@@ -1,7 +1,7 @@
 // The conversation with Merle, the same in the bubble's panel and in the Ask view: the questions stand as titles over
-// their answers, then the field, the chip that says what is sent with a question, and the way to a person.
+// their answers, then the field, the chip that says what is sent with a question, and the way to support.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { UserRound, X } from "lucide-react";
+import { LifeBuoy, X } from "lucide-react";
 import { HAS_SUPPORT, REPORT, SHELL, useReport } from "@/lib/page";
 import { locale, tr } from "@/lib/i18n";
 import { nameOf } from "@/lib/report";
@@ -14,8 +14,8 @@ import { Button } from "@/design/ui/button";
 import { Note } from "@/design/States";
 import { Field } from "@/views/merle/Field";
 import { MerleMark } from "@/views/merle/MerleMark";
-import { assistant, contextLabel, nodePage, patchPanel, privacyPage, toForm, useContextNow, usePanel } from "@/views/merle/panel";
-import { categoryName } from "@/views/support/threads";
+import { assistant, contextLabel, nodePage, patchPanel, privacyPage, useContextNow, usePanel } from "@/views/merle/panel";
+import { categoryName, supportPage } from "@/views/support/threads";
 import { MAX_QUESTION, decline, rate, reset, retry, running, send, setDraft, stop, useDraft, useTurns, type Action, type Context, type Source, type Turn } from "./session";
 import { Prose, byRef, plain } from "./Prose";
 
@@ -23,7 +23,7 @@ const doing = (tool?: string) => ({
   area_state: tr("I am reading the scores"), incidents: tr("I am looking at the outages"), find_relays: tr("I am looking for the repeaters"),
   relay: tr("I am reading a repeater’s record"), weak_points: tr("I am looking for weak points"), traffic: tr("I am looking at the traffic"),
   hour: tr("I am going back to that hour"), between_areas: tr("I am looking at what the provinces hear"), reach: tr("I am computing the coverage there"), compare: tr("I am comparing with earlier"), search_site: tr("I am searching the whole site"),
-  offer_human: tr("I am preparing a message for a person"),
+  offer_human: tr("I am preparing a message to support"),
   wait: tr("Someone is asking the same thing: I am waiting for that answer"),
 } as Record<string, string>)[tool || ""] || tr("I am thinking");
 
@@ -36,7 +36,7 @@ const problem = (code?: string) => ({
   too_long: tr("This question is too long."), network: tr("The connection was lost. Try again."),
 } as Record<string, string>)[code || ""] || tr`${assistant()} is not available right now. The rest of the site works as usual.`;
 
-/** Merle cannot answer for now, whatever the question: a person is then the main way on. */
+/** Merle cannot answer for now, whatever the question: support is then the main way on. */
 export const isOff = (t?: Turn) => t?.state === "error" && !["busy", "rate", "refusal", "too_long", "network"].includes(t.code || "");
 
 /** The words of the live region: the step, then that the answer is there; never the text as it comes. */
@@ -61,11 +61,11 @@ function suggestions(view: ViewId, context: Context | null, expert: boolean): Su
   return all.filter((s, i) => all.findIndex((o) => o.text === s.text) === i);
 }
 
-// the server gives a view's id, or the title of a page of the documentation; a link leads nowhere but this site and its
-// public repository, which holds the README and the changelog
+// the server gives a view's id, or the title of a page of the documentation; a link leads nowhere but this site, its
+// public repository, which holds the README and the changelog, and MeshCore's documentation
 const PARTS = (): Record<string, string> => ({ reach: tr("Can I connect here?"), fragile: tr("Weak points"), stuck: tr("Where it gets stuck"), between: tr("Between provinces"), replay: tr("Replay that hour") });
 const sourceLabel = (s: Source) => PARTS()[s.label] ?? (VIEW_IDS.includes(s.label as ViewId) ? VIEWS[s.label as ViewId].label() : s.label);
-const LINK = /^(#[\w=?&-]+|(privacy|api|flash)(\.nl|\.en)?\.html(#[\w-]+)?|\/(noeud|mijn-node|node|idees|ideeen|ideas|canaux|kanalen|channels)|https:\/\/github\.com\/0xmagicduck\/bemeshlink\.app\/[^\s?]+)$/;
+const LINK = /^(#[\w=?&-]+|(privacy|api|flash)(\.nl|\.en)?\.html(#[\w-]+)?|\/(noeud|mijn-node|node|idees|ideeen|ideas|canaux|kanalen|channels|support)(\?lang=\w\w)?|https:\/\/github\.com\/0xmagicduck\/bemeshlink\.app\/[^\s?]+|https:\/\/docs\.meshcore\.io\/[\w-]+\/(#[\w-]+)?)$/;
 
 /** What the answer lets one do next. The server names an action and a repeater; the words and the addresses are the page's. */
 function Actions({ items, answer }: { items: Action[]; answer: string }) {
@@ -89,21 +89,21 @@ function Actions({ items, answer }: { items: Action[]; answer: string }) {
 }
 
 const TAP = "max-lg:h-11";      // a finger's target
-const Human = ({ main, onClick }: { main?: boolean; onClick?(): void }) => (
-  <Button type="button" size="sm" className={TAP} variant={main ? "solid" : "plain"} onClick={onClick ?? (() => toForm())}><UserRound size={14} aria-hidden />{tr("Talk to a person")}</Button>
+const Support = ({ main }: { main?: boolean }) => (
+  <Button asChild size="sm" className={TAP} variant={main ? "solid" : "plain"}><a href={supportPage("#new")}><LifeBuoy size={14} aria-hidden />{tr("Write to support")}</a></Button>
 );
 
-/** The message Merle proposes to pass on: a draft, that nothing has sent. */
+/** The message Merle proposes to pass on: a draft, that nothing has sent. The support page finds it in this browser (session.ts). */
 function Handoff({ turn }: { turn: Turn }) {
   const { category, summary } = turn.handoff!;
   return (
-    <section aria-label={tr("Pass this on to a person?")} className="rounded border border-ink bg-surface p-3.5">
-      <h3 className="type-title flex items-center gap-2 text-sm"><UserRound size={15} aria-hidden />{tr("Pass this on to a person?")}</h3>
+    <section aria-label={tr("Pass this on to support?")} className="rounded border border-ink bg-surface p-3.5">
+      <h3 className="type-title flex items-center gap-2 text-sm"><LifeBuoy size={15} aria-hidden />{tr("Pass this on to support?")}</h3>
       <p className="mt-2 border-t border-grid pt-2 text-xs text-ink-2">{categoryName(category)}</p>
       <p className="mt-0.5 text-sm whitespace-pre-line">{summary}</p>
       <p className="mt-2 border-t border-grid pt-2 text-xs text-ink-2">{tr`${assistant()} wrote a draft. Nothing is sent until you have read and confirmed it.`}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" className={TAP} variant="solid" onClick={() => toForm({ category, message: summary })}>{tr("Read before sending")}</Button>
+        <Button asChild size="sm" className={TAP} variant="solid"><a href={supportPage("#draft")}>{tr("Read before sending")}</a></Button>
         <Button size="sm" className={TAP} variant="quiet" onClick={decline}>{tr("No thanks")}</Button>
       </div>
     </section>
@@ -128,14 +128,14 @@ function Answer({ turn, last, panel, focus, next }: { turn: Turn; last: boolean;
         {turn.state === "waiting" && (
           <p className="flex items-center gap-2.5 text-sm text-ink-2"><MerleMark mood="thinking" size={24} />{doing(turn.tools.at(-1))}…</p>
         )}
-        {turn.state === "error" && <Note>{problem(turn.code)}{HAS_SUPPORT && isOff(turn) && " " + tr("You can still write to a person.")}</Note>}
+        {turn.state === "error" && <Note>{problem(turn.code)}{HAS_SUPPORT && isOff(turn) && " " + tr("You can still write to support.")}</Note>}
         {turn.state === "stopped" && <p className="text-sm text-ink-2">{tr("Stopped.")}</p>}
         {turn.cut && <p className="text-sm text-ink-2">{tr("This answer was cut short: ask for one part of it.")}</p>}
         {turn.state === "done" && <Actions items={turn.actions} answer={turn.answer} />}
         {turn.state === "done" && turn.handoff && HAS_SUPPORT && <Handoff turn={turn} />}
         {over && last && (
           <div className="flex flex-wrap gap-2">
-            {HAS_SUPPORT && isOff(turn) && <Human main />}
+            {HAS_SUPPORT && isOff(turn) && <Support main />}
             <Button size="sm" className={TAP} onClick={() => { retry(); focus(); }}>{tr("Try again")}</Button>
           </div>
         )}
@@ -157,7 +157,7 @@ function Answer({ turn, last, panel, focus, next }: { turn: Turn; last: boolean;
                   {v === "good" ? tr("Useful") : tr("Not useful")}</Button>
               ))}
               {last && turn.rated && <span>{tr("Thank you.")}</span>}
-              {last && turn.rated === "bad" && HAS_SUPPORT && !turn.handoff && <Human />}
+              {last && turn.rated === "bad" && HAS_SUPPORT && !turn.handoff && <Support />}
             </div>
           </div>
         )}
@@ -218,7 +218,7 @@ export function Conversation({ panel }: { panel: boolean }) {
         <Field field={field} label={tr("Your question")} placeholder={started ? tr("Ask something else") : undefined} send={tr("Ask")} value={draft} max={MAX_QUESTION} note="ask-note"
           onChange={setDraft} onSend={() => submit(draft)} onStop={busy && (() => { stop(); focus(); })} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 empty:hidden">
-          {HAS_SUPPORT && !(last && isOff(last)) && <Human />}
+          {HAS_SUPPORT && !(last && isOff(last)) && <Support />}
           {started && <Button type="button" variant="quiet" size="sm" className={cn(TAP, "first:-ml-2.5")} onClick={() => { reset(); focus(); }}>{tr("Clear the conversation")}</Button>}
         </div>
         <p id="ask-note" className="mt-2 text-xs text-ink-2">

@@ -4,6 +4,7 @@
 !CHANGELOG.md
 !docs/
 !docs/modele-production.md
+!docs/home-assistant.md
 !pyproject.toml
 !meshinsight/
 !meshinsight/**

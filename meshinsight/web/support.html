@@ -1,0 +1,111 @@
+<meta name="description" content="Ask the support team of BeMeshLink about the site, a repeater or your radio.">
+<main class="pg-main su" id="content" data-team="open" data-places="__PLACES__">
+  <header class="su-head">
+    <h1 class="page-title">Support</h1>
+    <p class="pg-lead" data-when="open">Five AI agents, made for this site, read the requests and answer them on behalf of its publisher. No person reads their answers before they are sent, and they can be wrong. You can ask for a person at any time.</p>
+    <p class="pg-lead" data-when="off">The team of AI agents is stopped for now. Requests wait: the agents read and answer them when they are back, unless a person answers first. You can ask for a person at any time. No delay is promised.</p>
+    <p class="pg-lead" data-when="person">A person reads the requests and answers them here. No delay is promised.</p>
+  </header>
+
+  <section class="su-stage" id="su-stage" aria-label="The office" data-office="__OFFICE__" style="__STILLS__">
+    <div class="su-scene" id="su-scene" role="img" aria-label="The support office in 3D: five AI agents at their desks, a letterbox by the door, a blackbird on its perch. Everything that happens there is also written on this page."></div>
+    <div class="su-caption">
+      <p id="su-now" role="status"></p>
+      <div class="su-controls">
+        <button type="button" class="pg-btn su-jump" id="su-jump" hidden>Read the answer</button>
+        <button type="button" class="pg-btn" id="su-replay" hidden></button>
+        <button type="button" class="pg-btn" id="su-pause" hidden></button>
+      </div>
+    </div>
+  </section>
+
+  <div class="su-body">
+    <noscript><p class="pg-state" data-kind="warn">This page needs JavaScript. Without it, write to the address given on the privacy page.</p></noscript>
+    <p class="pg-state" id="su-notice" role="alert"></p>
+
+    <section id="su-list" aria-labelledby="su-list-h" hidden>
+      <h2 id="su-list-h" tabindex="-1">Your requests</h2>
+      <ul class="su-rows" id="su-rows"></ul>
+      <div class="pg-actions"><a class="pg-btn" href="#new">New request</a></div>
+      <p class="pg-help su-kept">They are kept in this browser. Whoever uses it can read them.</p>
+    </section>
+
+    <section id="su-write" aria-labelledby="su-write-h" hidden>
+      <p class="su-back" id="su-write-back" hidden><a href="#requests">Your requests</a></p>
+      <h2 id="su-write-h" tabindex="-1">New request</h2>
+      <form id="su-form" novalidate>
+        <div class="su-field">
+          <label for="su-category">Subject (optional)</label>
+          <select id="su-category" name="category">
+            <option value="">Choose a subject</option>
+            <option value="help">Using the site or my radio</option>
+            <option value="data">Wrong data</option>
+            <option value="privacy">Privacy or legal</option>
+            <option value="account">Volunteer machine, key or access</option>
+            <option value="security">Security</option>
+            <option value="other">Something else</option>
+          </select>
+        </div>
+        <div class="su-field">
+          <label for="su-message">Your message</label>
+          <p class="pg-help" id="su-message-help">Say what you see, where, and what you expected. Leave out passwords, private keys and other people’s data.</p>
+          <p class="pg-help" id="su-drafted" hidden>Merle wrote this draft. Nothing is sent until you have read it and pressed the button.</p>
+          <textarea id="su-message" name="message" rows="6" maxlength="2000" required aria-describedby="su-message-help su-message-error"></textarea>
+          <p class="su-error" id="su-message-error"></p>
+        </div>
+        <div class="su-field" id="su-attached" hidden>
+          <label class="su-check"><input type="checkbox" id="su-attach">Include my conversation with Merle</label>
+          <div class="su-talk" id="su-talk" role="region" aria-label="Your conversation with Merle" tabindex="0"></div>
+        </div>
+        <div class="su-field">
+          <label for="su-contact">Another way to reach you (optional)</label>
+          <p class="pg-help" id="su-contact-help">Only the person who runs the site sees it. The answer comes back to this page.</p>
+          <input id="su-contact" name="contact" type="text" maxlength="120" autocomplete="off" aria-describedby="su-contact-help">
+        </div>
+        <input class="su-trap" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="pg-actions"><button type="submit" class="pg-btn su-send" id="su-send">Send the request</button></div>
+        <p class="pg-state" id="su-form-state" role="alert"></p>
+      </form>
+      <p class="pg-help" data-when="open off">Your message goes to Anthropic, whose Claude models run the agents. The way to reach you does not. <a href="__PRIVACY__">What we keep, and for how long</a></p>
+      <p class="pg-help" data-when="person">The person who answers may ask an AI for a draft, without the way to reach you. <a href="__PRIVACY__">What we keep, and for how long</a></p>
+      <p class="pg-help" id="su-mail" hidden></p>
+    </section>
+
+    <section id="su-request" aria-labelledby="su-request-h" hidden>
+      <p class="su-back" id="su-request-back"></p>
+      <h2 id="su-request-h" tabindex="-1"></h2>
+      <p class="pg-state" id="su-state" role="status"></p>
+      <ol id="su-story"></ol>
+      <form id="su-reply" novalidate hidden>
+        <label for="su-more">Add a message</label>
+        <textarea id="su-more" name="text" rows="3" maxlength="2000" aria-describedby="su-more-error"></textarea>
+        <p class="su-error" id="su-more-error"></p>
+        <div class="pg-actions">
+          <button type="submit" class="pg-btn su-send">Send</button>
+          <button type="button" class="pg-btn" id="su-person">Ask for a person</button>
+        </div>
+      </form>
+      <p class="pg-state" id="su-said" role="status"></p>
+      <div class="su-tools" id="su-tools">
+        <button type="button" class="su-link" id="su-notify" aria-pressed="false" hidden></button>
+        <button type="button" class="su-link" id="su-copy">Copy the private link</button>
+        <button type="button" class="su-link" id="su-close">Close the request</button>
+        <button type="button" class="su-link" id="su-delete" aria-expanded="false" aria-controls="su-sure">Delete</button>
+      </div>
+      <div class="pg-card" id="su-sure" role="group" aria-labelledby="su-sure-h" hidden>
+        <p id="su-sure-h">The request and its answers will be erased for you and for the site. This cannot be undone.</p>
+        <div class="pg-actions">
+          <button type="button" class="pg-btn" id="su-erase">Delete the request</button>
+          <button type="button" class="pg-btn" id="su-keep">Keep it</button>
+        </div>
+      </div>
+      <p class="pg-help su-kept">This browser keeps the key to this request. The private link opens it elsewhere: whoever has it can read and answer.</p>
+    </section>
+
+    <section aria-labelledby="su-team-h" id="su-team" hidden>
+      <h2 id="su-team-h">Who answers</h2>
+      <ul class="su-rows" id="su-people"></ul>
+      <p class="pg-help">These agents are programs. Their faces are drawn and no real person is behind the names. None of them can change a node, an account or another request.</p>
+    </section>
+  </div>
+</main>

@@ -152,6 +152,10 @@ def loop():
         # Questions answered by Claude (docs/assistant.md): budget and totals live in the PostgreSQL schema "assistant".
         # Without a key the API leaves it out by itself.
         api += ['--assistant-db', str(runtime.DATA / 'assistant.db')]
+    if not rehearsal:
+        # The AI agents answer real people, by mail too: never from a rehearsal beside production, which would answer them a
+        # second time. What they lack here (key, address, password), the API says in its log and does without.
+        api += ['--support-team', '--support-mail']
     services = []
     jobs = {}
 

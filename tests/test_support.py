@@ -25,6 +25,7 @@ from meshinsight.assistant.tools import CATEGORIES
 from meshinsight.cli import main
 from meshinsight.compute.service import Service
 from meshinsight.config import load_config
+from meshinsight.team.store import Book
 
 ROOT = Path(__file__).resolve().parent.parent
 DAY = 86400
@@ -68,6 +69,15 @@ class StoreTests(unittest.TestCase):
         st.manage(1, "close", 700.0)
         self.assertEqual(st.read(mine)["closed_by"], "human")
         self.assertEqual([m["from"] for m in st.read(mine)["messages"]], ["visitor", "visitor", "human", "visitor", "human"])
+
+    def test_a_request_is_named_by_its_first_words_on_one_line(self):
+        letter = "Mon répéteur\n\nDag, ik ben Jan.\nMijn repeater op de heuvel zwijgt sinds gisteren, wat kan ik doen?"
+        for n, (body, title) in enumerate(((letter, "Mon répéteur · Dag, ik ben Jan. Mijn repeater op de heuvel…"), ("Bonjour,\n\nÇa marche ?", "Bonjour, Ça marche ?"), ("x" * 90, "x" * 60 + "…")), 1):
+            self.assertEqual(self.store.create(secret(n), f"net{n}", {**SAID, "category": "other", "message": body}, 100.0)[0]["title"], title)
+            self.assertEqual(self.store.admin_thread(n, 101.0)["title"], title)
+        self.store.write(secret(1), "net1", "Encore\n\nmoi", 110.0)
+        row = next(row for row in self.store.inbox(120.0)["threads"] if row["id"] == 1)
+        self.assertEqual((row["title"], row["preview"]), (" · ".join(letter.split("\n\n")).replace("\n", " "), "Encore · moi"))
 
     def test_the_same_secret_twice_is_the_same_request_and_is_kept_nowhere(self):
         self.store.create(secret(1), "net", SAID, 100.0)
@@ -263,7 +273,7 @@ class RouteTests(unittest.TestCase):
 
     def test_a_visitor_writes_reads_is_answered_closes_and_deletes(self):
         status, info = self.call("GET", S.API)
-        self.assertEqual((status, info), (200, {"typical_h": None, "retention_days": 90, "accepting": True}))
+        self.assertEqual((status, info), (200, {"typical_h": None, "retention_days": 90, "accepting": True, "team": None}))
         status, thread = self.ask(contact="jean@example.org", context={"view": "map", "relay": KEY}, transcript=[{"role": "user", "text": "a"}, {"role": "assistant", "text": "b"}])
         self.assertEqual(status, 200)
         self.assertEqual(thread["sent"], {"contact": "jean@example.org", "context": {"view": "map", "relay": KEY[:8]},
@@ -285,7 +295,7 @@ class RouteTests(unittest.TestCase):
     def test_what_is_not_a_request_is_refused(self):
         for more in ({"category": "love"}, {"lang": "de"}, {"message": "  "}, {"message": 3}, {"secret": "short"}, {"website": "http://spam"}, {"extra": 1},
                      {"context": {"view": "admin"}}, {"transcript": [{"role": "system", "text": "x"}]}, {"transcript": [{"role": "user", "text": "x", "tool": 1}]},
-                     {"transcript": [{"role": "user", "text": "x"}] * 13}, {"category": ["help"]}):
+                     {"transcript": [{"role": "user", "text": "x"}] * 13}, {"category": ["help"]}, {"team": 1}, {"team": None}):
             status, body = self.ask(**more)
             self.assertEqual((status, body["code"]), (400, "invalid"), more)
         for more in ({"message": "x" * 2001}, {"contact": "x" * 121}):
@@ -307,6 +317,18 @@ class RouteTests(unittest.TestCase):
         codes = [self.ask(n)[0] for n in range(5)]
         self.assertEqual((codes[:3], codes[4]), ([200] * 3, 429))
         self.assertIn("Retry-After", self.headers)
+
+    def test_the_pages_that_are_open_read_the_database_once_for_all(self):
+        _, _, office = self.team()
+        with mock.patch.object(self.support.store, "accepting", wraps=self.support.store.accepting) as read, mock.patch.object(S.time, "monotonic", return_value=1000.0) as clock:
+            for busy in ([], ["bram"], []) * 30:            # more than one address may ask of anything else in a minute
+                office["busy"] = busy
+                status, about = self.call("GET", S.API)
+                self.assertEqual((status, about["team"]["busy"]), (200, busy))      # who is at work is never an old answer
+            self.assertEqual(read.call_count, 1)
+            clock.return_value += S.ABOUT
+            with mock.patch.object(S, "OPEN_ALL", 0):
+                self.assertEqual((self.call("GET", S.API)[1]["accepting"], read.call_count), (False, 2))
 
     def test_the_inbox_needs_the_password_and_the_header(self):
         self.ask()
@@ -407,6 +429,104 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.admin({**good, "answer": 99})[0], 404)
         self.assertEqual(self.admin({"action": "forget", "answer": row["id"]})[1]["answers"], [])
 
+    def test_without_a_team_a_person_has_every_request_and_there_is_nothing_to_follow(self):
+        thread = self.ask()[1]
+        self.assertEqual((thread["stage"], thread["steps"]), ("person", []))
+        self.admin({"action": "reply", "id": 1, "draft": False, "text": "ok"})
+        for thread in (self.call("GET", S.API + "/thread", bearer=secret(1))[1], self.admin(path="/1")[1]):
+            self.assertEqual((thread["stage"], thread["steps"]), ("person", []))
+        self.assertEqual(self.call("POST", S.API + "/thread/close", {}, secret(1))[1]["stage"], "done")
+        self.assertIsNone(self.admin()[1]["team"])
+        self.assertEqual(self.call("GET", S.API + "/thread/live", bearer=secret(1))[0], 503)
+        self.assertEqual([self.admin({"action": action, "id": 1})[0] for action in ("give", "take", "pause", "resume")], [503] * 4)
+
+    def team(self):
+        """A team that only takes note; the work itself is in tests/test_team.py."""
+        said, office = [], {"open": True, "busy": [], "mail": None}
+        self.support.team = NS(presence=lambda: office, admin=lambda: {"paused": False}, arrived=lambda thread: said.append(("arrived", thread)),
+                               act=lambda action, thread=None, now=None: said.append((action, thread)),
+                               live=lambda handler, thread, after: (said.append(("live", thread, after)), handler._send(200, b"event: hello", "text/event-stream", False)))
+        return Book(self.support.store), said, office
+
+    def test_the_team_is_told_of_all_that_moves_and_the_owner_of_what_is_theirs(self):
+        self.admin({"action": "subscribe", "subscription": subscription("owner")})
+        book, said, office = self.team()
+        self.assertEqual((self.call("GET", S.API)[1]["team"], self.admin()[1]["team"]), (office, {"paused": False}))
+        self.assertEqual(self.ask(team=True)[1]["stage"], "team")
+        self.ask(team=True)                                                     # the same, after a lost answer
+        self.call("POST", S.API + "/thread", {"text": "Encore"}, secret(1))
+        self.assertEqual((said, self.push.sent), ([("arrived", 1)] * 2, []))
+        book.adopt(time.time())
+        book.hold(1, "legal", time.time())
+        self.assertEqual(self.told(1)[1]["body"], "Demande pour vous : Utiliser le site ou une radio")
+        self.assertEqual(self.admin()[1]["threads"][0]["why"], "legal")
+        self.call("POST", S.API + "/thread", {"text": "Toujours là ?"}, secret(1))
+        self.assertEqual(self.told(2)[1]["body"], "Nouveau message : Utiliser le site ou une radio")
+        office["open"] = False
+        self.ask(2, team=True)
+        self.assertEqual(self.told(3)[1]["body"], "Nouvelle demande : Utiliser le site ou une radio")
+        office["open"] = True
+        self.assertEqual(self.ask(3)[1]["stage"], "person")                     # an old page, still open, that says that a person answers
+        self.assertEqual((self.told(4)[1]["body"], book.adopt(time.time())), ("Nouvelle demande : Utiliser le site ou une radio", 1))
+        del said[:]
+        self.admin({"action": "note", "id": 1, "text": "une note"})             # its visitor sees nothing of it
+        for action, more in (("reply", {"draft": False, "text": "ok"}), ("give", {}), ("take", {}), ("pause", {}), ("resume", {}), ("delete", {})):
+            self.assertEqual(self.admin({"action": action, "id": 1, **more})[0], 200, action)
+        self.assertEqual(said, [("arrived", 1), ("give", 1), ("take", 1), ("pause", None), ("resume", None), ("arrived", 1)])
+        self.call("POST", S.API + "/thread/close", {}, secret(2))
+        self.call("DELETE", S.API + "/thread", bearer=secret(2))
+        self.assertEqual(said[-2:], [("arrived", 2)] * 2)
+
+    def test_requests_in_number_do_not_hide_a_notice_on_the_team(self):
+        self.admin({"action": "subscribe", "subscription": subscription("owner")})
+        for _ in range(9):
+            self.support.tell_owner("Demande pour vous", "help")
+        self.told(6)
+        self.support.tell_owner("Budget atteint")
+        self.assertEqual(self.told(7)[1]["body"], "Budget atteint")
+
+    def test_a_visitor_is_told_that_the_team_answered_never_that_a_person_did(self):
+        book, _, _ = self.team()
+        for n, lang in enumerate(S.LANGS, 1):
+            self.ask(n, lang=lang, team=True)
+            self.call("POST", S.API + "/thread/push", subscription("visitor"), secret(n))
+            book.adopt(time.time())
+            book.next(time.time())
+            book.answer(n, "bram", "réponse secrète", time.time(), upto=99)
+            payload = self.told(n)[1]
+            self.assertEqual((payload["view"], payload["lang"], payload["body"]), ("support", lang, S.ANSWERED_BY_TEAM[lang]))
+            self.assertRegex(payload["body"], r"\b(IA|AI)\b")
+        message = self.call("GET", S.API + "/thread", bearer=secret(1))[1]["messages"][-1]
+        self.assertEqual((message["from"], message["agent"]), ("agent", "bram"))
+
+    def test_a_draft_is_asked_without_what_the_privacy_page_says_is_removed(self):
+        talks = []
+        self.support.assistant = NS(draft=lambda talk, category, lang: talks.append(talk) or {"text": "ok", "model": "m"})
+        self.ask(message="Appelez-moi au 0475 12 34 56 ou écrivez à voisine@example.be.", transcript=[{"role": "user", "text": "mot de passe: Hunter22!"}])
+        self.assertEqual(self.admin({"action": "draft", "id": 1}), (200, {"draft": "ok", "model": "m"}))
+        self.assertEqual(talks, ["Visitor: Appelez-moi au (number removed) ou écrivez à (address removed).\n\nEarlier conversation with the assistant:\nVisitor: mot de passe: (removed)"])
+
+    def test_a_visitor_follows_a_request_with_its_secret(self):
+        _, said, _ = self.team()
+        self.ask()
+        live = S.API + "/thread/live"
+        self.assertEqual(self.call("GET", live, bearer=secret(1)), (200, b"event: hello"))
+        self.assertEqual(self.call("GET", live + "?after=12", bearer=secret(1))[0], 200)
+        self.assertEqual([m for m in said if m[0] == "live"], [("live", 1, 0), ("live", 1, 12)])
+        for bearer in (secret(2), "short", None):
+            self.assertEqual(self.call("GET", live, bearer=bearer), (404, {"error": "Unknown request", "code": "unknown"}))
+        self.assertEqual([self.call("GET", f"{live}?after={after}", bearer=secret(1))[0] for after in ("-1", "x", "1" * 16)], [400] * 3)
+        self.assertEqual([self.call(method, live, body, secret(1))[0] for method, body in (("HEAD", None), ("POST", {}), ("DELETE", None))], [405] * 3)
+
+    def test_the_page_speaks_the_visitors_language(self):
+        for path, asks, lang in (("/support", None, "fr"), ("/support/", "nl-BE,nl;q=0.9", "nl"), ("/support?lang=en", "nl", "en"), ("/support?lang=de", "de,en;q=0.5", "en")):
+            status, page = self.call("GET", path, **({"Accept-Language": asks} if asks else {}))
+            self.assertEqual((status, re.search(rb'<html lang="(\w+)"', page)[1].decode()), (200, lang), path)
+        self.assertEqual((self.headers["X-Robots-Tag"], self.headers["Referrer-Policy"], self.headers["Cache-Control"]), ("noindex", "no-referrer", "no-store"))
+        self.assertIn("frame-ancestors 'none'", self.headers["Content-Security-Policy"])
+        self.assertEqual(self.call("HEAD", "/support"), (200, b""))
+        self.assertEqual(self.call("POST", "/support", {})[0], 405)
+
     def test_housekeeping_follows_the_configuration(self):
         self.ask()
         self.support.conf["retention_days"] = 1
@@ -492,6 +612,26 @@ class SurroundingsTests(unittest.TestCase):
     def test_the_inbox_script_parses(self):
         run = subprocess.run(["node", "--check", str(ROOT / "meshinsight/web/support-admin.js")], capture_output=True, text=True, timeout=60)
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    @unittest.skipUnless(which("node"), "Node.js is not installed")
+    def test_the_owner_reads_first_words_plain_steps_and_why_the_mailbox_is_off(self):
+        step = {"id": 1, "at": 5, "agent": "bram", "to": None, "what": None, "say": None, "why": None, "by": None}
+        steps = [{**step, "action": "web", "what": "search_web"}, {**step, "action": "ask", "what": "find_relays"}, {**step, "action": "ask", "what": "a_tool_of_tomorrow"}]
+        row = {"id": 1, "category": "other", "title": "Bonjour, mon répéteur", "preview": "Merci !", "state": "answered", "stage": "done", "why": None, "lang": "fr", "created": 5, "updated": 5,
+               "waiting": None, "contact": False, "messages": 2}
+        thread = {**row, "steps": steps, "context": {}, "transcript": [], "messages": [], "closed": None, "closed_by": None, "blocked": False}
+        team = {"paused": False, "shut": None, "busy": [], "cases": {}, "errors": [], "model": "m", **dict.fromkeys(("usd_today", "usd_month"), 0), **dict.fromkeys(("daily_usd", "monthly_usd", "case_usd"), 1),
+                "mail": None, "mail_off": "team.mail.address est vide dans config.json."}
+        for reason in (team["mail_off"], None):
+            inbox = {"now": 9, "threads": [row, {**row, "id": 2, "category": "data"}], "counts": {"waiting": 0, "answered": 2, "closed": 0}, "categories": S.CATEGORIES, "answers": [], "typical_h": None,
+                     "push_key": None, "owners": [], "draft": False, "team": {**team, "mail_off": reason}}
+            run = subprocess.run(["node", str(ROOT / "tests/js/support_admin.mjs"), str(ROOT / "meshinsight/web")], input=json.dumps({"inbox": inbox, "threads": {"1": thread, "2": thread}}),
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            page = json.loads(run.stdout)
+            self.assertEqual(page["facts"][1], "|Boîte mail|Éteinte : l’équipe ne répond qu’aux demandes du site." + (f" Raison : {reason}" if reason else ""))
+        self.assertEqual((page["names"], page["threads"]["1"]["title"]), (["Bonjour, mon répéteur", "Données erronées"], "Bonjour, mon répéteur Répondue"))
+        self.assertEqual(page["threads"]["1"]["steps"], ["Bram cherche sur internet", "Bram demande à Merle les répéteurs", "Bram demande à Merle les données du réseau"])
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .api import INCIDENTS_FEED, MCP_PATH, PREFIX, openapi
 from .assistant import NAME as MERLE, active as assistant_active
-from .belgium import PORTAL
+from .belgium import PORTAL, REGIONS
 from .config import DEFAULT_CONFIG, enabled_sources, local_broker, source_label
 from .summary import declared, important_out, silent_from, verdict
 
@@ -28,6 +28,11 @@ MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/
               "scenery": "vendor/scenery-1.bin", "festive": "vendor/festive-1.bin", "movers": "vendor/movers-1.bin", "landmarks": "vendor/landmarks-1.bin",
               "film": "vendor/message-journey-1.mp4", "filmTall": "vendor/message-journey-tall-1.mp4",
               "filmPoster": "vendor/message-journey-1.webp", "filmTallPoster": "vendor/message-journey-tall-1.webp"}
+# The office of the support page (render_support), published beside the same way. A file that is missing is left out: the
+# page then stays a still picture and its text.
+OFFICE = {name: f"vendor/{file}" for name, file in json.loads((WEB / "office.json").read_text(encoding="utf-8")).items()
+          if (WEB / "vendor" / file).is_file()}
+OFFICE_SCRIPT = WEB / "app" / "office.js"    # built from frontend/src/pages/office
 
 
 def theme_css(font: bool = True) -> str:
@@ -286,10 +291,14 @@ VENDOR_KEPT_S = 2 * 86400   # a page opened before the last analysis still finds
 HASHED = re.compile(r"-1\.[0-9a-f]{12}\.js")
 
 
+def _hashed(name: str, script: str) -> str:
+    return f"vendor/{name}-1.{hashlib.sha256(script.encode()).hexdigest()[:12]}.js"
+
+
 def _vendor(folder: Path, name: str, script: str) -> str:
     """Write a script to vendor/ under a name that follows its content, so that browsers and the edge keep it for good
     (mesh.caddy: @vendor). Returns its address."""
-    path = f"vendor/{name}-1.{hashlib.sha256(script.encode()).hexdigest()[:12]}.js"
+    path = _hashed(name, script)
     (folder / "vendor").mkdir(exist_ok=True)
     (folder / path).write_text(script, encoding="utf-8")
     return path
@@ -322,9 +331,11 @@ def community_path(path, lang):
 
 
 def _shell_links(region_meta, lang):
-    """Menu links that depend on the deployment: the ideas board, the community leaderboards, the BBS."""
+    """Menu links that depend on the deployment: support, the ideas board, the community leaderboards, the BBS."""
     links = []
     if region_meta.get("code") == "be":
+        if region_meta.get("support_page"):     # the requests are open on this deployment (support.active)
+            links.append({"href": SUPPORT_PAGES[lang], "label": "Support"})
         from .compute.community import PAGES, enabled
         boards = enabled()
         if environ.get("BEMESH_FEEDBACK") == "1":   # the ideas and bugs board (feedback.py), served by the same origin
@@ -403,7 +414,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         "sources": sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang],
         "compute": str(m.get("compute_s", "")),
         **({"ask": MERLE} if ask else {}),           # the assistant (assistant/) answers on this server: its name shows its view
-        **({"support": True} if support else {}),    # a person answers (support.py): show the form
+        **({"support": True} if support else {}),    # the requests are open (support.py): show the way to /support
     }
     first, late, parts = split_view(pack(dashboard_view(report)))
     folder = Path(path).parent
@@ -411,6 +422,8 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
     app = _vendor(folder, f"app-{lang}", f'globalThis.TRANSLATIONS={_script_json(messages)};(()=>{{"use strict";{APP.search(out)[1]}\n}})()')
     fonts = _vendor(folder, "fonts", f'document.head.append(Object.assign(document.createElement("style"),{{textContent:{json.dumps(fonts_css())}}}))')
     depth = _vendor(folder, "depth", (WEB / "app" / "depth.js").read_text(encoding="utf-8"))   # the 3D map, loaded when it is raised
+    if OFFICE_SCRIPT.is_file():     # the support page, rendered by the server (support.py), names it
+        _vendor(folder, "office", OFFICE_SCRIPT.read_text(encoding="utf-8"))
     out = APP.sub(lambda _: f'<script async src="{app}"></script>', out, count=1)
     assets = {
         "__TITLE__": html.escape(title),
@@ -730,6 +743,27 @@ def render_channels(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
                 links='<meta name="robots" content="noindex">' + head_links(lang, PAGES, title, description, brand, origin))
 
 
+# each language names itself: /support alone follows the browser's
+SUPPORT_PAGES = {code: f"/support?lang={code}" for code in ("fr", "nl", "en")}
+
+
+def render_support(lang="fr", cfg=None, brand="BeMeshLink"):
+    """The support page (support.py serves it): the request, its steps in words, and the office where the team handles it."""
+    script = "/" + _hashed("office", OFFICE_SCRIPT.read_text(encoding="utf-8")) if OFFICE_SCRIPT.is_file() else None
+    files = {name: "/" + path for name, path in OFFICE.items()}
+    # what a visitor had on screen, under the names the dashboard gives it (assistant/views.json: written from its sources)
+    words = {} if lang == "en" else json.loads((WEB / f"{lang}.json").read_text(encoding="utf-8"))
+    views = {view: texts[0] for view, texts in json.loads((WEB.parent / "assistant" / "views.json").read_text(encoding="utf-8")).items()}
+    places = {**{view: words.get(name, name) for view, name in {**views, "help": "Help & method"}.items()}, "ask": MERLE, **{code: area[lang] for code, area in REGIONS.items()}}
+    title, description, content = _content("support", lang, {
+        "__PRIVACY__": f"/{PRIVACY_PAGES[lang]}#support", "__PLACES__": html.escape(json.dumps(places)), "__OFFICE__": html.escape(json.dumps({"script": script, "assets": files})),
+        "__STILLS__": ";".join(f"--{when}:url({files[name]})" for when in ("day", "night") if (name := f"still-{when}.webp") in files)})
+    # served by the national origin only
+    return page(lang, f"{title} · {brand}", content, pages=SUPPORT_PAGES, css=_css("support"), brand=brand, home=HOMES[lang], root="/",
+                scripts=_script("support", lang, "SUPPORT_MESSAGES"),
+                links='<meta name="robots" content="noindex">' + head_links(lang, SUPPORT_PAGES, title, description, brand, PORTAL[:-1]))
+
+
 PRIVACY_PAGES = {"fr": "privacy.html", "nl": "privacy.nl.html", "en": "privacy.en.html"}
 PRIVACY_TITLES = {"fr": "Vie privée et mentions légales", "nl": "Privacy en wettelijke vermeldingen",
                   "en": "Privacy and legal notice"}
@@ -835,15 +869,13 @@ def privacy_values(lang, cfg):
         elif not value:
             values[key] = f'<mark class="todo">{TODO[lang]} legal.{key}</mark>'
         elif key == "email":
-            # Cloudflare would swap the address for a script, unreadable without JavaScript
-            values[key] = f'<!--email_off--><a href="mailto:{html.escape(value, quote=True)}">{html.escape(value)}</a><!--/email_off-->'
+            values[key] = _mailto(value)
         else:
             values[key] = html.escape(str(value))
     how = NODE_HOW[{**DEFAULT_CONFIG["privacy"], **(cfg.get("privacy") or {})}["self_service"] is True][lang]
     values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg),
-                  support=values["support"].replace("{{email}}", values["email"]), images=values["images"].replace("{{email}}", values["email"]),
-                  repeaters=values["repeaters"].replace("{{email}}", values["email"]),
-                  channels=values["channels"].replace("{{email}}", values["email"]))
+                  **{name: values[name].replace("{{email}}", values["email"]).replace("{{controller}}", values["controller"])
+                     for name in ("support", "images", "repeaters", "channels")})
     retention = cfg.get("retention_days")
     limits = [v for v in (retention, cfg.get("ciphertext_days")) if v is not None]
     values.update(retention_observations=days(retention),
@@ -860,9 +892,15 @@ def privacy_values(lang, cfg):
     return values
 
 
+def _mailto(address):
+    # Cloudflare would swap the address for a script, unreadable without JavaScript
+    return f'<!--email_off--><a href="mailto:{html.escape(address, quote=True)}">{html.escape(address)}</a><!--/email_off-->'
+
+
 def _optional_notices(lang, cfg):
-    """The parts of the privacy page about the assistant, the requests to a person, the shared images and the claimed
+    """The parts of the privacy page about the assistant, the requests to support, the shared images and the claimed
     repeaters (web/privacy-<name>.json): empty while each is not really in service here."""
+    from . import team
     from .repeaters import active as repeaters_active, scanning
     from .support import active as support_active, settings as support_settings
     out, ask, human = {}, assistant_active(cfg), support_active(cfg)
@@ -877,6 +915,17 @@ def _optional_notices(lang, cfg):
     days = DAYS[lang].format(f"{support_settings(cfg)['retention_days']:g}")
     for name in ("images", "repeaters"):
         out[name] = out[name].replace("{days}", days)       # a report is a request too
+    out |= dict.fromkeys(("support_recipient", "support_rights"), "")
+    if team.active(cfg):        # who answers changes nearly every sentence: another section, then what the mailbox adds to it
+        words = json.loads((WEB / "privacy-team.json").read_text(encoding="utf-8"))[lang]
+        mail, contact = team.mail_address(cfg), (cfg.get("legal") or {}).get("email")
+        out |= {name: words[name] for name in ("support", "support_rights", "assistant_recipient")}
+        out["support"] = out["support"].replace("{mail}", words["support_mail"] if mail else "").replace("{address}", "" if mail == contact else words["support_address"])
+        if mail:
+            out["support_recipient"] = words["support_recipient"].replace("{mail}", _mailto(mail))
+            out["support"] = out["support"].replace("{mail}", _mailto(mail))
+            if mail == contact:
+                out["support_rights"] += words["support_rights_mail"]
     if human:
         out["support"] = out["support"].replace("{days}", days).replace("{draft}", out["support_draft"] if ask else "")
     if ask:

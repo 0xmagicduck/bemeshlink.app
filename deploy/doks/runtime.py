@@ -50,7 +50,7 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
+    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
                                     render_flash, render_privacy, render_solar, render_tropo)
     from meshinsight import assistant, support
     from meshinsight.database import exists
@@ -75,12 +75,13 @@ def refresh_dashboard():
     report['meta']['region']['repeater_page'] = repeaters.active(cfg)
     report['meta']['region']['scans'] = repeaters.scanning(cfg)
     report['meta']['region']['sky'] = cfg['sky']['enabled'] is True
+    ask, human = assistant.active(cfg), support.active(cfg)
+    report['meta']['region']['support_page'] = human
     with TemporaryDirectory(dir=folder) as temp:
         stage = Path(temp)
         view = dashboard_view(report)
         for name, slim in (('dashboard.v2.json', pack(view)), ('dashboard.json', view)):
             (stage / name).write_text(json.dumps(slim, separators=(',', ':')), encoding='utf-8')
-        ask, human = assistant.active(cfg), support.active(cfg)
         render(report, stage / 'index.html', ask=ask, support=human)
         render(report, stage / 'index.nl.html', lang='nl', ask=ask, support=human)
         render(report, stage / 'index.en.html', lang='en', ask=ask, support=human)
@@ -98,7 +99,7 @@ def refresh_dashboard():
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         (stage / 'vendor').mkdir(exist_ok=True)
         icons = ('app-192.png', 'app-512.png')
-        for name in (*icons, *MAP_ASSETS.values(), ESPTOOL):
+        for name in (*icons, *MAP_ASSETS.values(), *OFFICE.values(), 'vendor/three-LICENSE.txt', ESPTOOL):
             shutil.copyfile(WEB / name, stage / name)
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot

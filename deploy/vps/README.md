@@ -15,7 +15,7 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 
 - Connexion directe sur le port 5432, en TLS vérifié (`sslmode=verify-full`, avec les autorités du système copiées dans `pg-ca.crt`). Le port 6432 (PgBouncer, mode transaction) ne convient pas : l'application règle `search_path` par session et crée des vues temporaires. Hyperdrive ne sert qu'aux Workers Cloudflare, pas à un programme Python.
 - La base `bemeshlink` est en `C.UTF-8`, l'ordre de tri de SQLite et de l'ancienne image Alpine. La base par défaut `postgres` est en `en_US` : ne l'utilisez pas.
-- Le rôle SQL `bemeshlink` possède tous les schémas et n'a accès qu'à cette base. Le nom de connexion est `bemeshlink.<branche>`. 50 connexions au plus.
+- Le rôle SQL `bemeshlink` possède tous les schémas et n'a accès qu'à cette base. Le nom de connexion est `bemeshlink.<branche>`. 50 connexions au plus. Le support en garde 8 au plus, réutilisées pendant une minute.
 - Une requête coûte environ 5 ms de réseau.
 - Avec « Mon répéteur » activé, chaque affichage de la page d’un répéteur (`/relais/<clé>`) interroge la base, par quatre connexions à la fois au plus ; elle venait jusque-là de la mémoire. Après une seconde d’attente, elle s’affiche sans la description.
 
@@ -29,6 +29,17 @@ docker stop -t 60 brumesh-origin; docker rm -f brumesh-origin
 BRUMESH_HOME_GPU=0 BRUMESH_HOME_IMAGE="bemeshlink-home:$(git rev-parse HEAD)" sh deploy/home/start.sh
 python3 deploy/doks/smoke.py --home
 ```
+
+## Mot de passe de la boîte mail
+
+L’équipe IA et sa mise en service sont décrites dans le [guide maison](../home/README.md#léquipe-ia-et-la-boîte-mail). Seul change le propriétaire de `mail.key` : `ops` n’a pas `sudo` sans mot de passe, mais il a Docker. Origine en marche, dans `~/.local/share/brumesh-home` :
+
+```sh
+docker run --rm --network none --user 0 -v "$PWD/mail.key:/k" --entrypoint sh \
+    "$(docker inspect -f '{{.Image}}' brumesh-origin)" -c 'chown 10001:10001 /k && chmod 400 /k'
+```
+
+`ops` ne peut alors plus lire ni modifier le fichier, seulement le supprimer pour en écrire un autre.
 
 ## Worker GPU à la maison
 
@@ -47,6 +58,8 @@ Marquez-le ensuite « de confiance » dans `/admin`. Il prend le planificateur, 
 - `mirror/`, la copie des buckets `history` et `compute`, et `deleted/`, ce que le miroir a remplacé ou retiré (14 jours).
 
 `~/.local/share/brumesh-home/backup.env` (mode 0600) contient la connexion `rclone` nommée `R2`. Sa clé écrit dans le bucket de sauvegarde et ne fait que lire les autres. `~/backup/last-success` contient l'heure de la dernière sauvegarde réussie. PlanetScale garde en plus ses propres sauvegardes.
+
+`config.json`, `runtime.env`, `anthropic.key` et `mail.key` ne sont dans aucune sauvegarde : gardez les secrets dans votre gestionnaire de mots de passe. Les demandes et les lettres sont dans le schéma `support`, donc dans le `pg_dump` : une demande supprimée du site y reste jusqu’à 60 jours.
 
 Restaurer dans une base vide, origine arrêtée :
 

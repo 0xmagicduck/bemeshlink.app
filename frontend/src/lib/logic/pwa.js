@@ -39,7 +39,7 @@ export function meshNotices(active, seen, watch, states) {
  */
 export function createPwa(app) {
   const { tr } = app;
-  let state = { supported: false, alerts: false, enabled: false, install: false, busy: false, push: false,
+  let state = { supported: false, alerts: false, enabled: false, install: false, busy: false,
     states: /** @type {Record<string, [string, number]>} */ ({}), watch: /** @type {string[]} */ ([]) };
   const listeners = new Set();
   const set = (patch) => { state = { ...state, ...patch }; for (const fn of listeners) fn(); };
@@ -59,7 +59,6 @@ export function createPwa(app) {
     isWatched: (pk) => (getSettings().watch || []).includes(pk),
     // without a service worker (no HTTPS, old browser) nothing is offered: these stay no-ops
     install() {}, toggleAlerts() {}, toggleWatch: async (pk) => { void pk; }, loadStates: async () => {},
-    pushSubscription: async () => /** @type {PushSubscriptionJSON | null} */ (null),
   };
   state.watch = getSettings().watch || [];
   if (!globalThis.isSecureContext || !("serviceWorker" in navigator)) return handle;
@@ -159,10 +158,10 @@ export function createPwa(app) {
   registration.then(async (reg) => {
     if (!("Notification" in globalThis)) return;
     const sub = await reg.pushManager?.getSubscription();
-    // the browser has one subscription for the whole site: one made for answers to a request (support) is not mesh alerts
+    // the browser has one subscription for the whole site: one made by /support for the answers to a request (support.js: subscribe) is not mesh alerts
     remote = Boolean(sub) && (Boolean(getSettings().enabled) || !getSettings().support);
     enabled = Notification.permission === "granted" && (remote || Boolean(getSettings().enabled));
-    set({ alerts: true, enabled, push: Boolean(reg.pushManager) });
+    set({ alerts: true, enabled });
     if (remote) changeSubscription(sub, false).catch(() => {});
     else if (enabled) checkAlerts();
     setInterval(checkAlerts, 60_000);
@@ -210,22 +209,6 @@ export function createPwa(app) {
     feedback(tr("Mesh alerts disabled."));
     set({ enabled });
   }
-  // for the answers to a request (views/support/Thread.tsx): the browser's subscription, without turning mesh alerts on
-  handle.pushSubscription = async () => {
-    try {
-      const reg = await registration;
-      if (!reg.pushManager || await Notification.requestPermission() !== "granted") return null;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        const reply = await fetch("api/v1/push", { cache: "no-store" });
-        const config = reply.ok ? await reply.json() : {};
-        if (!config.public_key) return null;
-        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: config.public_key });
-      }
-      saveSettings({ support: true, enabled });
-      return sub.toJSON();
-    } catch { return null; }
-  };
   handle.toggleAlerts = async () => {
     set({ busy: true });
     try {

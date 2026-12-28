@@ -1,6 +1,6 @@
 # Merle : questions au réseau, aide et résumés par IA
 
-**Merle** est l'assistant du site. Il répond en français, néerlandais ou anglais, dans la bulle de chaque page et dans la vue **Demander**, aux questions sur l'état du réseau et sur l'usage du site. Quand il ne suffit pas, il prépare un message pour une personne ([support.md](support.md)). Le modèle est Claude Opus, appelé par l'API d'Anthropic ; les faits viennent d'outils en lecture seule sur le dernier `report.json`. Un résumé du jour et une analyse d'incident paraissent aussi sur l'accueil. Merle est allumé par défaut, mais il lui faut une clé sur la machine et l'extra `assistant`. Sans l'un des deux, ni la route, ni la bulle, ni la vue, ni le texte de la page de vie privée n'existent, et rien ne part.
+**Merle** est l'assistant du site. Il répond en français, néerlandais ou anglais, dans la bulle de chaque page et dans la vue **Demander**, aux questions sur l'état du réseau et sur l'usage du site. Quand il ne suffit pas, il prépare une demande au support ([support.md](support.md)). Le modèle est Claude Opus, appelé par l'API d'Anthropic ; les faits viennent d'outils en lecture seule sur le dernier `report.json`. Un résumé du jour et une analyse d'incident paraissent aussi sur l'accueil. Merle est allumé par défaut, mais il lui faut une clé sur la machine et l'extra `assistant`. Sans l'un des deux, ni la route, ni la bulle, ni la vue, ni le texte de la page de vie privée n'existent, et rien ne part.
 
 ## Mise en route
 
@@ -37,7 +37,7 @@ En local : `pip install '.[assistant]'`, la clé dans un fichier nommé par `MES
 
 Sur le serveur maison, `--report` vaut `/srv/brumesh/regions/be/site/report.json`. Sans ce chemin, les textes par IA restent sur l'accueil jusqu'à l'analyse suivante.
 
-Sans Merle, écrire à une personne reste possible : les deux services sont indépendants.
+Sans Merle, on peut toujours écrire au support. L'équipe IA qui y répond se sert de sa clé et de ses outils : sans la clé, elle s'arrête et les demandes sont pour vous. La pause de Merle, elle, ne l'arrête pas.
 
 ## Sa personnalité
 
@@ -53,7 +53,7 @@ Sous la réponse, au plus trois boutons (fiche, panne du répéteur, carte, aler
 
 ## Passer la main
 
-L'outil `offer_human` affiche un formulaire rempli d'un brouillon : un sujet et quelques phrases à la première personne. Il n'envoie rien. Merle l'appelle quand on demande quelqu'un, quand le site et ses documents ne suffisent pas, ou quand seul le responsable peut agir. Sur un serveur où personne ne peut répondre, l'outil renvoie à l'adresse de la page de vie privée. La suite est dans [support.md](support.md).
+L'outil `offer_human` montre sous la réponse un brouillon de demande : un sujet et quelques phrases à la première personne. Un lien l'ouvre sur la page `/support`, où le visiteur le relit, le change et l'envoie, avec la conversation s'il le veut. Merle n'envoie rien. Il appelle l'outil quand on demande quelqu'un, quand le site et ses documents ne suffisent pas, ou quand seul l'éditeur peut agir. Si l'équipe IA est en service, ses documents le lui disent : il ne promet donc pas qu'une personne répondra, et un visiteur qui veut une personne le lit dans le brouillon, que l'équipe transmet. Sur un serveur où personne ne peut répondre, l'outil renvoie à l'adresse de la page de vie privée. La suite est dans [support.md](support.md).
 
 Dans `/admin`, « Brouillon par IA » demande à Merle une réponse à une demande. L'appel passe par le même budget et la même pause que les questions. Le texte du visiteur est transmis comme une donnée, sans le moyen de le joindre ni les notes internes, et le brouillon n'est jamais envoyé seul.
 
@@ -82,10 +82,10 @@ Le pied de chaque réponse nomme le modèle qui l'a écrite.
 
 Le cache d'Anthropic compare des préfixes : ce qui bouge le moins vient d'abord.
 
-| Bloc | Jetons (estimés) | Cache |
+| Bloc | Jetons | Cache |
 |---|---:|---|
-| Outils, puis consignes, vocabulaire et méthode | 7 310 | 1 heure ; identique pour tous, dans les trois langues |
-| Résumé de l'analyse courante | 1 422 | 5 minutes ; mêmes octets jusqu'à l'analyse suivante |
+| Outils, puis consignes, vocabulaire et méthode | 8 317 | 1 heure ; identique pour tous, dans les trois langues |
+| Résumé de l'analyse courante | 2 121 | 5 minutes ; mêmes octets jusqu'à l'analyse suivante |
 | Conversation et résultats d'outils | variable | 5 minutes, repère sur le dernier bloc |
 
 Aucune heure de requête ni identifiant n'entre dans les deux premiers blocs : un test compare leurs octets d'une requête à l'autre. La même question, sans historique, dans la même langue et sur la même analyse est servie depuis la mémoire du serveur, sans appel ; deux visiteurs qui la posent en même temps n'en paient qu'un. Les questions proposées en profitent le plus.
@@ -94,20 +94,20 @@ Aucune heure de requête ni identifiant n'entre dans les deux premiers blocs : u
 
 Prix d'Opus 5.6 et 5.5, en dollars par million de jetons : entrée 4, sortie 20, lecture du cache 0,20, écriture 5 (5 min) ou 8 (1 h).
 
-Les tailles sont **estimées** (octets divisés par 3, sur un rapport national recalculé depuis la base de production), pas mesurées par l'API. Question type : 120 jetons, un tour d'outil (900 jetons de résultat), 120 puis 380 jetons de sortie, réflexion comprise.
+Les tailles des deux premiers blocs sont comptées par l'API (Opus 5.6, rapport national du 28 décembre 2026). Le reste est **estimé**, pour une question type : 120 jetons, un tour d'outil (900 jetons de résultat), 120 puis 380 jetons de sortie, réflexion comprise.
 
 | Cas | Calcul (jetons × prix, en millionièmes de dollar) | Par question |
 |---|---|---:|
-| Tout en cache | (8 379 × 0,2 + 120 × 5 + 120 × 20) + (8 499 × 0,2 + 960 × 5 + 380 × 20) | 0,019 $ |
-| Nouvelle analyse ou 5 min de silence | idem, avec 6 957 × 0,2 + 1 422 × 5 au premier appel | 0,026 $ |
-| Après une heure sans question | idem, avec 6 957 × 8 + 1 422 × 5 au premier appel | 0,080 $ |
-| Sans cache | (8 499 × 4 + 120 × 20) + (9 459 × 4 + 380 × 20) | 0,082 $ |
+| Tout en cache | (10 438 × 0,2 + 120 × 5 + 120 × 20) + (10 558 × 0,2 + 960 × 5 + 380 × 20) | 0,020 $ |
+| Nouvelle analyse ou 5 min de silence | idem, avec 8 317 × 0,2 + 2 121 × 5 au premier appel | 0,030 $ |
+| Après une heure sans question | idem, avec 8 317 × 8 + 2 121 × 5 au premier appel | 0,095 $ |
+| Sans cache | (10 558 × 4 + 120 × 20) + (11 518 × 4 + 380 × 20) | 0,098 $ |
 | Réponse déjà en mémoire | aucun appel | 0 $ |
 
 | Trafic | Avec cache | Sans cache |
 |---|---:|---:|
-| 100 questions par jour | 100 × 30 × 0,026 + 3 reprises à froid par jour ≈ **82 $ par mois** | 245 $ |
-| 1 000 questions par jour | 1 000 × 30 × 0,019 ≈ **565 $ par mois** | 2 455 $ |
+| 100 questions par jour | 100 × 30 × 0,030 + 3 reprises à froid par jour ≈ **95 $ par mois** | 295 $ |
+| 1 000 questions par jour | 1 000 × 30 × 0,020 ≈ **590 $ par mois** | 2 950 $ |
 
 Les répétitions servies par la mémoire réduisent ces montants. Une question qui demande trois tours d'outils coûte environ le double, et un brouillon dans `/admin` autant qu'une question. Les résumés ajoutent au plus 6 $ par mois : environ 0,06 $ par analyse d'incident, trois par jour au plus, et 0,03 $ pour le résumé du jour passé par l'API Batch, à moitié prix.
 
@@ -129,16 +129,18 @@ Autres réglages, avec leurs défauts : `per_minute` 4 et `per_day` 10 questions
 
 `search_site` cherche par le sens dans deux index de la même base vectorielle :
 
-- **les documents** (1 650 passages) : méthode, README, modèle de production, aide, modes d'emploi (alertes, wardriving, observateur, « Mon nœud », « Mon répéteur »), textes de chaque vue et des pages Mon nœud, Mon répéteur, Idées et Installer sur un T-Deck, façon de rejoindre, API, vie privée, journal des versions, et les réponses connues que vous enregistrez dans `/admin` ;
+- **les documents** (2 300 passages) : méthode, README, guide de l'intégration Home Assistant, modèle de production, aide, modes d'emploi (alertes, wardriving, observateur, « Mon nœud », « Mon répéteur »), textes de chaque vue et des pages Mon nœud, Mon répéteur, Idées et Installer sur un T-Deck, façon de rejoindre, API, vie privée, journal des versions, les réponses connues que vous enregistrez dans `/admin`, et trois documents de MeshCore ;
 - **les données du moment** (`live.py`, 737 fiches au 23 décembre 2026) : chaque répéteur, observateur et province, chaque constat, les meilleurs emplacements, et les chiffres des vues Radio, Validation, Wardriving, Paquets, Qualité, Trafic et Planificateur.
+
+**La documentation de MeshCore** répond sur l'application, le firmware et les commandes : la FAQ, les commandes d'un répéteur ou d'une room, et celles d'une radio compagnon. Ce sont des copies sans changement, dans `meshinsight/assistant/meshcore/` avec leur licence MIT, prises au commit `0ec908371c9e` (10 décembre 2026) du dépôt [MeshCore](https://github.com/meshcore-dev/MeshCore). Pour les mettre à jour, remplacez les fichiers et notez le commit dans `docs.py`. Elles sont en anglais et parlent du monde entier : elles pèsent donc un peu moins que les textes du site, et les consignes disent que ceux-ci l'emportent pour les réglages belges. Une section courte (2 500 caractères au plus) est donnée entière, une seule fois, avec son adresse sur docs.meshcore.io : une procédure coupée ne sert à rien.
 
 Un vecteur vieillit, un chiffre ne le doit pas : le vecteur d'une fiche ne porte que ce dont elle parle (un nom, un lieu, les mots des visiteurs dans les trois langues), et ses chiffres sont lus dans l'analyse en cours au moment de la question. Une nouvelle analyse ne recalcule donc que les fiches nouvelles. L'index suit le rapport dans la minute ; avant cela, la recherche se fait par les mots. Un nœud masqué n'a pas de fiche, et son vecteur est effacé au passage suivant. Les radios de poche n'en ont jamais.
 
-Les textes des vues sont dans `views.json`, écrit par `python3 scripts/build_site_texts.py` ; un test échoue s'il n'est plus à jour. La page de vie privée est lue telle que le site la publie, avec vos coordonnées et vos durées. Les textes sont découpés par section, avec un lien (vers le dépôt public pour le README et le journal) ; une empreinte par passage évite de recalculer ceux qui n'ont pas changé.
+Les textes des vues sont dans `views.json`, écrit par `python3 scripts/build_site_texts.py` ; un test échoue s'il n'est plus à jour. La page de vie privée est lue telle que le site la publie, avec vos coordonnées et vos durées. Les textes sont découpés par section, avec un lien (vers le dépôt public pour le README et le journal, vers docs.meshcore.io pour MeshCore) ; une empreinte par passage évite de recalculer ceux qui n'ont pas changé.
 
 La recherche fusionne BM25, en Python pur, et des vecteurs calculés sur place par `paraphrase-multilingual-MiniLM-L12-v2` (fastembed, Apache 2.0, 384 dimensions, 0,22 Go, Python 3.11 ou plus). Sans l'extra, BM25 répond seul. Aucun texte ne part ailleurs pour cette étape. `assistant index --download` prépare le modèle et l'index ; l'image `home` contient déjà le modèle.
 
-Les vecteurs sont des `float32` dans la base du projet, SQLite ou PostgreSQL, et la recherche est exacte, en mémoire : 2 387 passages et fiches, 3,7 Mo, 20 ms pour les deux index avec NumPy (34 s puis 7 s de calcul la première fois). pgvector n'apporterait qu'un service de plus. La question se posera vers 100 000 passages (150 Mo en mémoire), ou 10 000 sans NumPy ; ces deux seuils sont des ordres de grandeur, non mesurés.
+Les vecteurs sont des `float32` dans la base du projet, SQLite ou PostgreSQL, et la recherche est exacte, en mémoire : 3 030 passages et fiches, 4,7 Mo, 40 ms pour les deux index avec NumPy (57 s puis 7 s de calcul la première fois). pgvector n'apporterait qu'un service de plus. La question se posera vers 100 000 passages (150 Mo en mémoire), ou 10 000 sans NumPy ; ces deux seuils sont des ordres de grandeur, non mesurés.
 
 ## Résumés et analyses
 
@@ -149,7 +151,7 @@ Après chaque analyse, la boucle du serveur lance `assistant insights`. Le résu
 - Les noms de répéteurs et d'observateurs sont écrits par n'importe qui, par radio. Ils arrivent au modèle comme des données, courts, sans caractères de contrôle. Les outils ne font que lire le `Snapshot` public : une injection réussie ne donne accès à rien de plus que le site. Un nœud retiré du `Snapshot` n'atteint pas le modèle.
 - Le contexte d'écran n'accepte que des valeurs de listes fermées ; aucun texte libre n'y passe.
 - L'historique vient du navigateur : il est réduit à du texte, plafonné, sans rôle système ni bloc d'outil.
-- La réponse est dessinée comme du texte, sans HTML. Les liens viennent du serveur et ne mènent qu'aux pages du site et à son dépôt public.
+- La réponse est dessinée comme du texte, sans HTML. Les liens viennent du serveur et ne mènent qu'aux pages du site, à son dépôt public et à la documentation de MeshCore.
 - La clé du cache de réponses est la question entière, sans les caractères invisibles : un visiteur ne peut pas écrire la réponse qu'un autre recevra.
 - Le message d'une erreur de l'API n'est ni gardé ni journalisé : il pourrait citer une question.
 - La page de vie privée ajoute sa section sur Anthropic quand Merle est vraiment en service.

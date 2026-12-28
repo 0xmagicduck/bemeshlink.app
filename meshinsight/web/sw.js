@@ -1,7 +1,7 @@
 /* Each installation has its own cache, including on hosted project subpaths. */
 const root = new URL(self.registration.scope);
 const prefix = `brumesh:${root.pathname}:`;
-const cacheName = prefix + "v13";
+const cacheName = prefix + "v14";
 // the pages (~0.5 MB each) are not precached: the fetch handler keeps the one actually opened
 const shell = ["manifest.webmanifest", "manifest.nl.webmanifest", "manifest.en.webmanifest", "app-192.png", "app-512.png", "alerts.json"];
 const data = ["dashboard.v2.json", "dashboard.json", "report.json", "history.json", "packets.json"];
@@ -65,8 +65,9 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || path === null) return;
   const page = request.mode === "navigate" ? pageOf(new URL(request.url)) : null;
   // the map library (vendor/) is cached once fetched, so the map opens offline too; basemap tiles are not
-  // nor is the film: megabytes for an ornament, and a player asks for parts, which a cache cannot store
-  if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !data.includes(path) || path.endsWith(".mp4")) return;
+  // nor are the film (megabytes for an ornament, and a player asks for parts, which a cache cannot store) and the office of
+  // the support page (megabytes too, for a page that says nothing offline): the browser's own cache holds them
+  if (!page && !shell.includes(path) && !path.startsWith("vendor/") && !data.includes(path) || path.endsWith(".mp4") || path.startsWith("vendor/office-")) return;
   const key = asset(page || path);
   const kept = async () => (await caches.open(cacheName)).match(key);
   if (HASHED.test(path)) {   // its content never changes under that name: the copy is the answer
@@ -116,17 +117,18 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const { lang, view, node } = event.notification.data || {};
-  if (view === "admin") {   // the owner's inbox (support-admin.js): an open one may hold a reply being written, so it stays as it is
+  const room = { admin: "admin#support", support: "support?lang=" + (lang || "fr") }[view];
+  if (room) {   // the owner's inbox and the support page: an open one may hold a reply being written, so it stays as it is
     event.waitUntil((async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const room = windows.find((client) => pathOf(new URL(client.url)) === "admin");
-      await (room ? room.focus() : self.clients.openWindow(asset("admin#support")));
+      const open = windows.find((client) => pathOf(new URL(client.url)) === view);
+      await (open ? open.focus() : self.clients.openWindow(asset(room)));
     })());
     return;
   }
   const page = ({ en: "index.en.html", nl: "index.nl.html" })[lang] || "index.html";
   const target = new URL(page, root);
-  target.hash = node ? "node=" + encodeURIComponent(node) : ["repeaters", "regions", "support"].includes(view) ? view : "overview";
+  target.hash = node ? "node=" + encodeURIComponent(node) : ["repeaters", "regions"].includes(view) ? view : "overview";
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const existing = windows.find((client) => pageOf(new URL(client.url)) === page);

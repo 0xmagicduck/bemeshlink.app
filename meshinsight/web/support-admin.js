@@ -1,11 +1,25 @@
-// The inbox of /admin: requests of the visitors (support.py). Uses the helpers of compute-admin.js, loaded before it.
+// The inbox of /admin: requests of the visitors (support.py), and the AI agents who answer them (team/), where there are some.
+// Uses the helpers of compute-admin.js, loaded before it.
 // Everything a visitor wrote goes through textContent; nothing here ever builds HTML from text.
 {
   const POLL_MS = 15000;      // a slower clock than the workers': /admin allows 90 requests a minute
   const languages = {fr: "Français", nl: "Néerlandais", en: "Anglais"};
-  const authors = {visitor: "Visiteur", human: "Vous", note: "Note interne"};
-  const closers = {visitor: "par le visiteur", human: "par vous", time: "après un long silence"};
-  const states = {waiting: ["Attend une réponse", "warn"], answered: ["Répondue", "ok"], closed: ["Fermée", "off"]};
+  const agents = {lotte: "Lotte", bram: "Bram", ines: "Inès", victor: "Victor", nora: "Nora"};
+  const authors = {visitor: "Visiteur", human: "Vous", note: "Note interne", user: "Visiteur", assistant: "Merle"};
+  const closers = {visitor: "par le visiteur", human: "par vous", agent: "par l’équipe", time: "après un long silence"};
+  const states = {waiting: ["Attend votre réponse", "warn"], team: ["Chez l’équipe", "busy"], answered: ["Répondue", "ok"], closed: ["Fermée", "off"]};
+  // why the team left a request to the owner, and why one waits for the team
+  const reasons = {person: "la personne veut un humain", legal: "question juridique", security: "question de sécurité", proof: "propriété à prouver",
+    unsure: "l’équipe n’a pas de réponse sûre", limit: "limite de l’équipe atteinte"};
+  const delays = {busy: "tous les agents sont pris", budget: "budget atteint", error: "erreur, nouvel essai plus tard", pause: "équipe en pause"};
+  // what an agent asks Merle for, in the words of the public page (support.js: ASKED)
+  const asked = {area_state: "les scores", incidents: "les pannes", hour: "une heure passée", find_relays: "les répéteurs", relay: "la fiche d’un répéteur",
+    weak_points: "les points faibles", between_areas: "ce que les provinces entendent les unes des autres", traffic: "le trafic", reach: "la couverture d’un lieu",
+    tropo: "la prévision tropo", compare: "les chiffres d’avant"};
+  // why a letter stayed in the mailbox (team/mail.py), several to a line
+  const leftovers = [["de votre correspondance", ["reply", "handled", "own"]], ["automatiques ou de listes", ["auto", "bulk", "list", "robot", "bounce", "report"]],
+    ["d’un expéditeur non vérifié", ["unverified"]], ["juridiques", ["legal"]], ["sans rapport", ["unrelated"]], ["indésirables", ["unwanted"]], ["en copie", ["copy"]],
+    ["au-delà des limites", ["many", "blocked", "too_many", "full"]]];
   const box = $("#thread-text");
   const written = new Map();  // thread id → text not sent yet
   const drafted = new Set();  // threads whose text started as an AI draft, edited or not: the visitor is told
@@ -15,7 +29,10 @@
     $("#support-alarm").hidden = !message;
     $("#support-alarm").textContent = message || "";
   };
-  const state = name => el("span", {class: "state"}, led(states[name][1]), states[name][0]);
+  const standing = thread => states[thread.state === "waiting" && thread.stage === "team" ? "team" : thread.state];
+  /** The name of a request: its subject or, when none was chosen, its first words. */
+  const named = thread => thread.category === "other" ? thread.title : inbox.categories[thread.category];
+  const dollars = value => new Intl.NumberFormat("fr-BE", {style: "currency", currency: "USD", currencyDisplay: "narrowSymbol"}).format(value);
 
   /* One action on the server, with its button held meanwhile. Returns the answer, or null when refused. */
   async function act(button, payload, done) {
@@ -26,10 +43,11 @@
       if (done) toast(done);
       return answer;
     } catch (error) {
-      complain("Action refusée : " + error.message);
+      complain("Action refusée\u00a0: " + error.message);
       return null;
     } finally {
       button.disabled = false;
+      if (document.activeElement === document.body) button.focus();      // it lost the focus while it was held
     }
   }
 
@@ -40,10 +58,13 @@
     if (!data.threads) return;
     inbox = data;
     const {counts, categories, answers} = data;
-    globalThis.supportWaiting = counts.waiting;
+    const mine = data.threads.filter(thread => thread.state === "waiting" && thread.stage === "person").length;
+    globalThis.supportWaiting = mine;
+    showTeam(data.team, data.now);
     render();
-    $("#support-counts").textContent = plural(counts.waiting, "en attente", "en attente") + ", " + plural(counts.answered, "répondue", "répondues")
-      + ", " + plural(counts.closed, "fermée", "fermées") + (data.typical_h == null ? "" : ". Première réponse en " + duration(data.typical_h * 3600) + " d’habitude");
+    $("#support-counts").textContent = number(mine) + " pour vous, " + (data.team ? number(counts.waiting - mine) + " chez l’équipe, " : "")
+      + plural(counts.answered, "répondue", "répondues") + ", " + plural(counts.closed, "fermée", "fermées")
+      + (data.typical_h == null ? "" : ". Votre première réponse en " + duration(data.typical_h * 3600) + " d’habitude");
     const filter = $("#support-filter");
     if (filter.options.length === 1) filter.append(...Object.entries(categories).map(([value, text]) => el("option", {value, text})));
     $("#support-push").hidden = !data.push_key || !("serviceWorker" in navigator) || !("PushManager" in globalThis);
@@ -51,15 +72,16 @@
     $("#thread-draft").hidden = !data.draft;
 
     const focused = document.activeElement?.dataset?.thread;
-    // a security report waits above the rest, whatever its date; the others keep the server's order
-    const urgent = thread => thread.category === "security" && thread.state !== "closed";
+    // a security report that waits for the owner comes first, whatever its date; the others keep the server's order: the owner's, then the team's
+    const urgent = thread => thread.state === "waiting" && thread.stage === "person" && (thread.category === "security" || thread.why === "security");
     const rows = data.threads.filter(thread => !filter.value || thread.category === filter.value).sort((a, b) => urgent(b) - urgent(a));
     $("#support-queue").replaceChildren(...(rows.length ? rows.map(thread => {
       const button = el("button", {type: "button", class: "open", "data-thread": thread.id, "aria-current": open?.id === thread.id && "true"},
-        led(states[thread.state][1]),
-        el("b", {text: categories[thread.category]}),
-        el("small", {text: thread.waiting ? "attend depuis " + duration(data.now - thread.waiting) : states[thread.state][0].toLowerCase() + " " + ago(thread.updated, data.now)}),
-        el("span", {class: "preview", text: thread.preview ?? ""}),
+        led(standing(thread)[1]),
+        el("b", {text: named(thread)}),
+        el("small", {text: thread.waiting ? "attend depuis " + duration(data.now - thread.waiting) : standing(thread)[0].toLowerCase() + " " + ago(thread.updated, data.now)}),
+        data.team && thread.state === "waiting" ? el("small", {class: "whose", text: thread.stage === "team" ? "Chez l’équipe" : "Pour vous" + (reasons[thread.why] ? "\u00a0: " + reasons[thread.why] : "")}) : null,
+        thread.preview === named(thread) ? null : el("span", {class: "preview", text: thread.preview}),
         el("small", {class: "about", text: languages[thread.lang] + ", " + plural(thread.messages, "message", "messages") + (thread.contact ? ", laisse un contact" : "")}));
       button.addEventListener("click", () => select(thread.id));
       return el("li", {"data-urgent": urgent(thread) && "true"}, button);
@@ -70,10 +92,79 @@
     if (!$("#known-list").contains(document.activeElement)) showKnown(answers);
   }
 
+  /* ---------- The team ---------- */
+
+  function showTeam(team, now) {
+    $("#team").hidden = !team;
+    globalThis.supportTroubles = [];
+    if (!team) return;
+    const {mail, cases} = team, queue = (cases.new ?? 0) + (cases.waiting ?? 0);
+    const queued = queue ? " " + plural(queue, "demande attend.", "demandes attendent.") : "";
+    $("#team-switch").setAttribute("aria-checked", String(!team.paused));
+    $("#team-state").textContent = ({pause: "En pause\u00a0: rien ne part.", budget: "Arrêtée\u00a0: le budget est atteint.", error: "Arrêtée\u00a0: la base de données ne répond pas."}[team.shut]
+      ?? (team.busy.length ? "Au travail\u00a0: " + team.busy.map(agent => agents[agent]).join(", ") + "." : "En service, personne au travail.")) + queued;
+    const facts = [], add = (name, level, detail, ...more) => facts.push(el("li", {"data-level": level}, led(level), el("b", {text: name}), el("small", {text: detail}), ...more));
+    const near = team.usd_today >= .8 * team.daily_usd || team.usd_month >= .8 * team.monthly_usd;
+    add("Dépense", team.shut === "budget" || near ? "warn" : "ok", dollars(team.usd_today) + " sur " + dollars(team.daily_usd) + " aujourd’hui, " + dollars(team.usd_month) + " sur "
+      + dollars(team.monthly_usd) + " ce mois-ci, " + dollars(team.case_usd) + " au plus par passage. Modèle\u00a0: " + team.model);
+    if (team.shut) supportTroubles.push({pause: "l’équipe IA est en pause", budget: "le budget de l’équipe IA est atteint"}[team.shut] ?? "l’équipe IA est arrêtée");
+    if (mail) {
+      const troubles = Object.entries(mail.trouble).map(([server, what]) => (server === "imap" ? "la réception " : "l’envoi ") + (what === "password" ? "refuse le mot de passe" : "ne répond pas"));
+      const known = leftovers.flatMap(([, codes]) => codes), sum = codes => codes.reduce((n, code) => n + (mail.left[code] ?? 0), 0);
+      const left = [...leftovers, ["illisibles ou inclassables", Object.keys(mail.left).filter(code => !known.includes(code))]].map(([label, codes]) => [sum(codes), label]).filter(([n]) => n);
+      add("Boîte " + mail.address, troubles.length ? "down" : "ok", (troubles.length ? "Panne\u00a0: " + troubles.join(", ") + ". " : "") + (mail.checked ? "Relevée " + ago(mail.checked, now) : "Pas encore relevée")
+        + (mail.waiting ? ", " + plural(mail.waiting, "lettre à envoyer", "lettres à envoyer") : "") + (mail.unread ? ", " + plural(mail.unread, "lettre attend l’équipe", "lettres attendent l’équipe") : "") + ". "
+        + (left.length ? "Laissés pour vous, non lus\u00a0: " + left.map(([n, label]) => label + " (" + number(n) + ")").join(", ") + "." : "Aucun message laissé pour vous."));
+      if (troubles.length) supportTroubles.push("la boîte mail du support est en panne");
+      for (const [name, threads, detail] of [["Lettres non remises", mail.failed, "La personne n’a pas reçu la réponse."],
+        ["Lettres à vérifier", mail.unsure, "Coupées pendant l’envoi\u00a0: personne ne sait si elles sont arrivées. Elles ne repartent pas seules."]]) {
+        if (!threads.length) continue;
+        supportTroubles.push(name.toLowerCase());
+        add(name, "warn", detail, el("div", {class: "actions"}, ...threads.map(thread => {
+          const button = el("button", {type: "button", class: "quiet", text: "Demande " + thread});
+          button.addEventListener("click", () => select(thread));
+          return button;
+        })));
+      }
+    } else add("Boîte mail", "off", "Éteinte\u00a0: l’équipe ne répond qu’aux demandes du site." + (team.mail_off ? " Raison\u00a0: " + team.mail_off : ""));
+    if (team.errors.length) add("Erreurs depuis le démarrage", "warn", team.errors.map(error => error.what + ", " + number(error.n) + " fois, la dernière " + ago(error.at, now)).join(". "));
+    $("#team-summary").textContent = supportTroubles.length ? "À voir\u00a0: " + supportTroubles.join(", ")
+      : dollars(team.usd_month) + " sur " + dollars(team.monthly_usd) + " ce mois-ci, " + (mail ? "boîte mail relevée " + (mail.checked ? ago(mail.checked, now) : "bientôt") : "boîte mail éteinte");
+    if (!$("#team-facts").contains(document.activeElement)) $("#team-facts").replaceChildren(...facts);
+  }
+  $("#team-switch").addEventListener("click", async event => {
+    const pause = event.currentTarget.getAttribute("aria-checked") === "true";
+    const data = await act(event.currentTarget, {action: pause ? "pause" : "resume"}, pause ? "Équipe en pause" : "Équipe au travail");
+    if (data) showInbox(data);
+  });
+
+  // What a step says; `who` is its agent, or "Vous".
+  const channel = step => step.by === "mail" ? "par e-mail" : "sur le site";
+  const tales = {
+    arrive: (who, step) => "La demande arrive " + channel(step),
+    collect: who => who + " la relève",
+    read: who => who + " lit",
+    pass: (who, step) => step.agent === "owner" ? "Vous la rendez à l’équipe" : who + (step.to === "owner" ? " vous la confie" : " la passe à " + (agents[step.to] ?? step.to)),
+    search: who => who + " cherche dans la documentation",
+    web: who => who + " cherche sur internet",
+    ask: (who, step) => who + " demande à Merle " + (asked[step.what] ?? "les données du réseau"),
+    write: who => who + " écrit",
+    check: who => who + " relit",
+    send: who => who === "Vous" ? "Vous répondez" : who + " envoie la réponse",
+    sent: (who, step) => step.by === "mail" ? "La réponse est partie par e-mail" : "La réponse est sur le site",
+    wait: (who, step) => "En attente\u00a0: " + (delays[step.why] ?? step.why),
+    hold: (who, step) => who === "Vous" ? "Vous la reprenez" : "Pour vous\u00a0: " + (reasons[step.why] ?? step.why),
+    close: () => "Demande fermée",
+  };
+
   /* ---------- One request ---------- */
 
-  const message = (from, at, text, ai) => el("li", {"data-from": from},
-    el("small", {text: (authors[from] ?? (from === "user" ? "Visiteur" : "Merle")) + (ai ? ", à partir d’un brouillon par IA" : "") + (at ? ", " + full(at) : "")}), el("p", {text}));
+  const message = (from, at, text, ai, agent) => el("li", {"data-from": from},
+    el("small", {text: (agent ? (agents[agent] ?? agent) + ", IA" : authors[from]) + (ai ? ", à partir d’un brouillon par IA" : "") + (at ? ", " + full(at) : "")}), el("p", {text}));
+
+  const byMail = thread => thread.steps.some(step => step.action === "arrive" && step.by === "mail");
+  /** Whether a reply is only on the page of the request until the mailbox is on again. */
+  const held = thread => byMail(thread) && !inbox.team?.mail;
 
   // The text area is never touched here, and messages are only appended: a reply being written survives the polls.
   function showThread(thread) {
@@ -82,13 +173,23 @@
     open = thread;
     $("#support-thread").hidden = false;
     $("#support").dataset.open = "";      // a phone shows the request in place of the list
-    $("#thread-title").replaceChildren(inbox.categories[thread.category] + " ", state(thread.state));
+    const [label, level] = standing(thread), {steps} = thread, theirs = Boolean(inbox.team) && thread.stage === "team", left = steps.findLast(step => step.action === "hold");
+    $("#thread-title").replaceChildren(named(thread) + " ", el("span", {class: "state"}, led(level), label));
     const {view, relay, relay_name: name, area} = thread.context;
-    const facts = [["Reçue", full(thread.created)], ["Langue", languages[thread.lang]], ["Contact", thread.contact || "Aucun"],
+    const facts = [["Reçue", full(thread.created) + (byMail(thread) ? ", par e-mail" : "")],
+      inbox.team && thread.state === "waiting" && ["Chez", theirs ? "L’équipe" : "Vous" + (left && left.agent !== "owner" ? "\u00a0: " + (reasons[left.why] ?? left.why) : "")],
+      ["Langue", languages[thread.lang]], ["Contact", thread.contact || "Aucun"],
+      held(thread) && ["Boîte mail", "Éteinte\u00a0: une réponse écrite ici ne part par e-mail qu’à son retour. Pour répondre tout de suite, écrivez à ce contact depuis votre messagerie."],
       ["À l’écran", [view && "vue " + view, relay && "répéteur " + (name ? name + " (" + relay + ")" : relay), area && "zone " + area].filter(Boolean).join(", ") || "Non transmis"],
       thread.closed && ["Fermée", full(thread.closed) + ", " + (closers[thread.closed_by] ?? "")],
-      thread.blocked && ["Réseau", "Bloqué : il ne peut plus écrire"]].filter(Boolean);
+      thread.blocked && ["Réseau", "Bloqué\u00a0: il ne peut plus écrire"]].filter(Boolean);
     $("#thread-facts").replaceChildren(...facts.flatMap(([term, text]) => [el("dt", {text: term}), el("dd", {text})]));
+    $("#thread-steps").hidden = !steps.length;
+    $("#thread-steps summary").textContent = "Parcours dans l’équipe (" + plural(steps.length, "étape", "étapes") + ")";
+    $("#thread-steps .log").replaceChildren(...byDay(steps, step => [(tales[step.action] ?? (() => step.action))(agents[step.agent] ?? "Vous", step), step.say && el("span", {class: "target", text: "«\u00a0" + step.say + "\u00a0»"})].filter(Boolean)));
+    $("#thread-theirs").hidden = !theirs;
+    $("#thread-give").hidden = !inbox.team || thread.state === "closed" || thread.stage !== "person";
+    $("#thread-take").hidden = !inbox.team || thread.state === "closed" || thread.stage === "person";
     $("#thread-close").hidden = thread.state === "closed";
     $("#thread-block").textContent = thread.blocked ? "Débloquer le réseau" : "Bloquer 30 jours";
     const list = $("#thread-messages");
@@ -97,12 +198,12 @@
       box.value = written.get(thread.id) ?? "";
       $("#thread-ai").hidden = !drafted.has(thread.id);
       $("#thread-talk").hidden = !thread.transcript.length;
-      $("#thread-talk").open = false;
+      $("#thread-talk").open = $("#thread-steps").open = false;
       $("#thread-talk .talk").replaceChildren(...thread.transcript.map(turn => message(turn.role, null, turn.text)));
     }
     const last = Number(list.lastElementChild?.dataset.id ?? 0);
     for (const one of thread.messages.filter(one => one.id > last)) {
-      const item = message(one.from, one.at, one.text, one.ai);
+      const item = message(one.from, one.at, one.text, one.ai, one.agent);
       item.dataset.id = one.id;
       list.append(item);
     }
@@ -122,19 +223,20 @@
       $("#thread-title").focus();
       await poll();
     } catch (error) {
-      complain("Demande illisible : " + error.message);
+      complain("Demande illisible\u00a0: " + error.message);
     }
   }
 
   async function done(answer) {
     if (answer?.id === open?.id && answer?.messages) showThread(answer);
     if (answer) await poll();
+    if (document.activeElement === document.body) $("#thread-title").focus({preventScroll: true});      // the button used is gone
   }
 
   $("#thread-form").addEventListener("submit", async event => {
     event.preventDefault();
     const button = event.submitter, id = open.id, text = box.value;
-    const answer = await act(button, {action: button.value, id, text, draft: drafted.has(id)}, button.value === "note" ? "Note gardée" : "Réponse envoyée");
+    const answer = await act(button, {action: button.value, id, text, draft: drafted.has(id)}, button.value === "note" ? "Note gardée" : held(open) ? "Réponse gardée, l’e-mail attend la boîte" : "Réponse envoyée");
     if (!answer) return;
     written.delete(id);
     if (open?.id === id && box.value === text) { box.value = ""; $("#thread-ai").hidden = true; }
@@ -162,6 +264,8 @@
     $("#thread-ai").hidden = false;
     box.focus();
   });
+  $("#thread-give").addEventListener("click", async event => done(await act(event.currentTarget, {action: "give", id: open.id}, "Demande rendue à l’équipe")));
+  $("#thread-take").addEventListener("click", async event => done(await act(event.currentTarget, {action: "take", id: open.id}, "La demande est à vous")));
   $("#thread-close").addEventListener("click", async event => done(await act(event.currentTarget, {action: "close", id: open.id}, "Demande fermée")));
   $("#thread-block").addEventListener("click", async event => {
     const {id, blocked} = open;
@@ -215,7 +319,7 @@
 
   $("#thread-learn").addEventListener("click", () => {
     if (($("#known-question").value || $("#known-text").value) && !window.confirm("Remplacer la réponse connue en cours d’écriture ?")) return;
-    const reply = open.messages.findLast(one => one.from === "human");
+    const reply = open.messages.findLast(one => one.from === "human" || one.from === "agent");
     edit({lang: open.lang, answer: (reply?.text ?? "").slice(0, 1500)});
     $("#known").open = true;
     $("#known-question").focus();
@@ -254,7 +358,7 @@
       endpoint = subscription?.endpoint ?? null;
       if (data) showInbox(data);
     } catch (error) {
-      complain("Notifications indisponibles : " + error.message);
+      complain("Notifications indisponibles\u00a0: " + error.message);
     }
   });
 
@@ -264,7 +368,7 @@
     const data = await call("support");
     showInbox(data);
     const listed = open && data.threads?.find(thread => thread.id === open.id);
-    if (listed && listed.updated !== open.updated) {
+    if (listed && (listed.updated !== open.updated || listed.stage !== open.stage || listed.stage === "team")) {      // the team moves on without a new date
       const thread = await call("support/" + listed.id);
       if (open?.id === thread.id) showThread(thread);
     }
@@ -276,7 +380,7 @@
     endpoint = (await registration?.pushManager?.getSubscription().catch(() => null))?.endpoint ?? null;
     for (;;) {
       await poll().then(() => { if ($("#support-alarm").textContent.startsWith("Actualisation")) complain(null); },
-        error => complain("Actualisation impossible : " + error.message));
+        error => complain("Actualisation impossible\u00a0: " + error.message));
       if (location.hash === "#support" && !globalThis.supportShown) { globalThis.supportShown = true; $("#support").scrollIntoView(); }
       await new Promise(resolve => setTimeout(resolve, POLL_MS));
     }

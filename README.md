@@ -695,9 +695,9 @@ Un pilote expérimental reste éteint tant qu’on ne l’allume pas :
 
 - **Observateurs privés** (`privobs.py`, [docs/observateurs-prives.md](docs/observateurs-prives.md)) : un broker MQTT privé alimente une base séparée (`private-ingest`), puis `private-compare` mesure ce que ces observateurs changent face à ON8AR seul, sur des blocs mis de côté.
 
-## Assistant
+## Assistant et support
 
-Merle, l’assistant du site, répond aux questions sur le réseau avec Claude Opus (API d’Anthropic), à partir des chiffres publiés, et l’accueil peut montrer un résumé écrit par IA. Il est allumé par défaut mais n’appelle rien sans une clé sur le serveur, et un budget maximal par jour et par mois le borne : voir [docs/assistant.md](docs/assistant.md). Un visiteur peut aussi écrire à une personne, qui répond dans `/admin` : voir [docs/support.md](docs/support.md).
+Merle, l’assistant du site, répond aux questions sur le réseau avec Claude Opus (API d’Anthropic), à partir des chiffres publiés, et l’accueil peut montrer un résumé écrit par IA. Il est allumé par défaut mais n’appelle rien sans une clé sur le serveur, et un budget maximal par jour et par mois le borne : voir [docs/assistant.md](docs/assistant.md). Avec la même clé, cinq agents IA répondent aux demandes de la page `/support` et, si on leur donne une boîte, aux e-mails ; ils lisent les documents du site et ceux de MeshCore, et deux d’entre eux peuvent poser une question à internet (`"team": {"web": false}` l’empêche) ; ce qu’ils ne doivent pas régler va à l’éditeur, dans `/admin`. Sans eux, c’est lui qui répond à tout : voir [docs/support.md](docs/support.md).
 
 ## BBS : tableau d’affichage MeshCore
 
@@ -727,6 +727,9 @@ Les éléments tiers embarqués gardent leur propre licence et leur attribution 
 | PMTiles 4.5.0 | `meshinsight/web/vendor/pmtiles-4.5.0.js` | © Protomaps, licence BSD-3-Clause (`pmtiles-LICENSE.txt`) |
 | Sol de la carte en 3D | `meshinsight/web/vendor/belgium-ground-1.bin` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen ; SPW, Relief de la Wallonie 2021-2022 ; Copernicus EU-DEM v1.1 |
 | Éoliennes, moulins, églises, phares et beffrois de la carte en 3D | `meshinsight/web/vendor/landmarks-1.bin` | © les contributeurs d'OpenStreetMap, ODbL |
+| three.js 0.188.0 | `meshinsight/web/app/office.js` | © les auteurs de three.js, licence MIT (`meshinsight/web/vendor/three-LICENSE.txt`) |
+| Documentation de MeshCore (FAQ et commandes), lue par Merle et par l’équipe de support | `meshinsight/assistant/meshcore/` | © Scott Powell / rippleradios.com, [MeshCore](https://github.com/meshcore-dev/MeshCore), licence MIT (`LICENSE` à côté) |
+| Bureau en 3D de la page Support | `meshinsight/web/vendor/office-*` | CC0 : Poly Haven et ambientCG (pièce), MakeHuman et Mesh2Motion (personnes), détail dans [CREDITS.md](scripts/blender/office/CREDITS.md) ; le reste est fait par nos scripts. Carte au mur : Statbel |
 | Polices Archivo, B612 Mono | `meshinsight/web/vendor/*.woff2` | SIL Open Font License 1.1 (`*-OFL.txt`) |
 | Relief de Bruxelles | `meshinsight/brussels-eudem.json` | Copernicus EU-DEM v1.1, programme Copernicus de l'Union européenne, via Open Topo Data |
 | Bâti et végétation | `meshinsight/brussels-clutter.json` | Digitaal Hoogtemodel Vlaanderen II, Digitaal Vlaanderen |

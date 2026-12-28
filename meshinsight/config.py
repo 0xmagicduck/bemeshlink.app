@@ -69,6 +69,9 @@ DEFAULT_CONFIG = {
     # requests answered by a person in /admin (support.py): on, served only where /admin has its password;
     # retention_days counts from the closing of a request, or from its last message
     "support": {"enabled": True, "retention_days": 90},
+    # the five AI agents who answer those requests alone (team/): on, in service only with serve --support-team; "web": two of them may ask
+    # the internet through Anthropic; see team.DEFAULTS for the budget and the mailbox, whose password is never here
+    "team": {"enabled": True, "web": True},
     # privacy policy and legal notice (render.render_privacy): what only the site's owner knows, filled in once.
     # An empty value shows a visible "to be completed" marker on the page instead of inventing it.
     "legal": {

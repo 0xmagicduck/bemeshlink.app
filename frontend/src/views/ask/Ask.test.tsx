@@ -54,12 +54,14 @@ test("a question streams its steps, its answer, its sources and its model; a rep
   expect(screen.queryByText(/Let me look|8454/)).toBeNull();
   await s.write(sse(["text", { t: "52b9]].\n- <img src=x onerror=alert(1)>" }],
     ["sources", { items: [{ href: "#repeaters", label: "repeaters" }, { href: "javascript:alert(1)", label: "bad" }, { href: "//evil.example", label: "worse" },
-      { href: "https://github.com/0xmagicduck/bemeshlink.app/blob/main/README.md#le-score", label: "Le score" }, { href: "https://github.com/evil/x", label: "other" }] }],
+      { href: "https://github.com/0xmagicduck/bemeshlink.app/blob/main/README.md#le-score", label: "Le score" }, { href: "https://github.com/evil/x", label: "other" },
+      { href: "https://docs.meshcore.io/faq/#37-q-x", label: "MeshCore" }, { href: "https://docs.meshcore.io.evil.example/faq/", label: "fake" }] }],
     ["done", { model: "claude-opus-5-5", generated: 1766400000, cached: false, cut: false }]));
   await s.end();
   expect(document.querySelector("img")).toBeNull();
   expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
-  expect(within(screen.getByRole("list", { name: "Sources" })).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["#repeaters", "https://github.com/0xmagicduck/bemeshlink.app/blob/main/README.md#le-score"]);
+  expect(within(screen.getByRole("list", { name: "Sources" })).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["#repeaters", "https://github.com/0xmagicduck/bemeshlink.app/blob/main/README.md#le-score",
+    "https://docs.meshcore.io/faq/#37-q-x"]);
   expect(screen.getByText(/Written by claude-opus-5-5 from the figures of/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /<b>BE-LGE<\/b>/ }));
   expect(location.hash).toBe(`#node=${PK}`);

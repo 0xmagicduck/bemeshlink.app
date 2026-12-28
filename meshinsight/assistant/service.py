@@ -110,7 +110,8 @@ class Meter:
     def call(self, client, info, body, options):
         """Stream one request; yields the SDK's events and returns the final message."""
         size = models.estimate_tokens(json.dumps(body, ensure_ascii=False, default=_plain))
-        held = models.worst_cost(size, options["max_tokens"], info["id"], self.conf)
+        searches = models.searching(body, info["id"], self.conf)
+        held = models.worst_cost(size, options["max_tokens"], info["id"], self.conf) + searches
         rid = self.store.reserve(held, self.conf, time.time(), self.share)
         bills, started = [], None
         try:
@@ -124,7 +125,7 @@ class Meter:
         except BaseException as exc:    # GeneratorExit too: a visitor who leaves does not make the call free
             if started is not None:     # cut on the way: the input is known, count the whole output
                 bills = models.bill(started.usage, info["id"], self.conf)
-                bills[-1]["usd"] += options["max_tokens"] * models.price(info["id"], self.conf)["output"] / 1e6
+                bills[-1]["usd"] += options["max_tokens"] * models.price(info["id"], self.conf)["output"] / 1e6 + searches
             elif not models.refused(exc):
                 bills = models.unknown_bill(info["id"], held)
                 self.tally = None       # a lost connection is not the visitor's spending

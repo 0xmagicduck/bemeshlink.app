@@ -24,7 +24,7 @@ from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links,
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_storage"}   # empty while the assistant is off
-SUPPORT = {"support_toc", "support", "support_storage"}                                 # and while nobody can answer a request
+SUPPORT = {"support_toc", "support", "support_storage", "support_recipient", "support_rights"}      # and while nobody can answer a request
 IMAGES = {"images_toc", "images", "images_storage"}                                     # and while no image is shared
 REPEATERS = {"repeaters_toc", "repeaters", "repeaters_storage"}                         # and while no repeater can be described
 SCANS = {"scans_toc", "scans", "scans_storage", "scans_workers"}                        # nor scanned
@@ -119,6 +119,32 @@ class TestPrivacyPage(unittest.TestCase):
                     self.assertLessEqual(set(re.findall(r'href="#([\w-]+)"', page)), set(ids), lang)
         with mock.patch.dict("os.environ", nokey.ADMIN):
             self.assertIn("12 days", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
+
+    def test_who_answers_a_request_follows_the_team_and_its_mailbox(self):
+        """By web/privacy-team.json: an AI answers alone, and reads the mailbox, only where that is so."""
+        alone = {"fr": "Aucune personne ne lit la réponse avant son envoi", "nl": "Niemand leest het antwoord voor het vertrekt", "en": "No person reads the answer before it is sent"}
+        legal = {**DEFAULT_LEGAL, "controller": "Jeanne", "email": "privacy@example.org"}
+        with tempfile.TemporaryDirectory() as tmp, nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN):
+            password = Path(tmp) / "mail.key"
+            password.write_text("nothing")
+            for enabled, address, file in ((False, "team@example.org", password), (True, "", password), (True, "team@example.org", Path(tmp) / "none"),
+                                           (True, "team@example.org", password), (True, "privacy@example.org", password)):
+                on = enabled and address and file == password
+                cfg = {**load_config(None), "legal": legal, "team": {"enabled": enabled, "mail": {"address": address}}}
+                with mock.patch.dict("os.environ", MESHINSIGHT_MAIL_PASSWORD_FILE=str(file)):
+                    for lang in PRIVACY_PAGES:
+                        page = render_privacy(lang, cfg).replace("\u00a0", " ")
+                        self.assertNotRegex(page, r"\{\w+\}\}?")
+                        section, rights = (page[page.index(f'<h2 id="{name}">'):].split("<h2", 2)[1] for name in ("support", "rights"))
+                        self.assertEqual((alone[lang] in section, "Jeanne" in section, bool(re.search("une IA|een AI|an AI", rights))), (enabled,) * 3, (lang, enabled))
+                        for said in ("les demandes attendent|wachten de aanvragen|the requests wait", "aviez à l’écran\\.|op het scherm had\\.|had on screen\\."):      # stopped is not off; what else the agents get
+                            self.assertEqual(bool(re.search(said, section)), enabled, (lang, said))
+                        self.assertEqual("Hostinger" in page, bool(on), (lang, address))
+                        self.assertEqual(bool(re.search("(?:sur|op|on the) internet", section)) and "https://trust.anthropic.com/subprocessors" in section, enabled, lang)
+                        self.assertEqual("mailto:team@example.org" in section, bool(on) and address == "team@example.org", (lang, address))
+                        self.assertIn("mailto:privacy@example.org", section)
+                        self.assertEqual(page.count("mailto:"), page.count('<!--email_off--><a href="mailto:'), lang)
+                        self.assertIn("mi-support-draft", page)
 
     def test_shared_images_are_described_only_where_they_are_served(self):
         cfg, anchors = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}, set()

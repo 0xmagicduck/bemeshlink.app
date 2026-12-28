@@ -42,6 +42,11 @@ if [ -f "$config/anthropic.key" ]; then
     set -- "$@" --mount "type=bind,src=$config/anthropic.key,dst=/etc/brumesh/anthropic.key,readonly"
 fi
 
+# Password of the support mailbox (deploy/home/README.md), readable by the container's user only. Not in a rehearsal: production reads that mailbox
+if [ "$rehearsal" = 0 ] && [ -f "$config/mail.key" ]; then
+    set -- "$@" --mount "type=bind,src=$config/mail.key,dst=/etc/brumesh/mail.key,readonly"
+fi
+
 exec docker run "$@" --name brumesh-origin --network host --read-only \
     --security-opt no-new-privileges --cap-drop ALL \
     --tmpfs /srv/brumesh:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=8g \

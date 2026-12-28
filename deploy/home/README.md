@@ -26,7 +26,7 @@ L’origine l’appelle sous le nom donné par `BRUMESH_HOME_MODAL_APP` dans l�
 
 Journaux de l’origine : en production, ils vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. Caddy n’écrit aucun journal d’accès et ses avertissements ne portent plus la requête du visiteur (adresse IP, URL, en-têtes) depuis la 2.72 ; les lignes d’avant restent jusqu’à l’expiration du journal, ou jusqu’à un `journalctl --vacuum-time` lancé à la main. En répétition, le conteneur tourne sans pilote de journaux.
 
-Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}` et `vapid/vapid.pem` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
+Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}`, `vapid/vapid.pem` et, s’ils existent, `anthropic.key` et `mail.key` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
 
 Le calcul national utilise les processeurs logiques de l’hôte et le GPU NVIDIA via NVIDIA Container Toolkit. `BRUMESH_HOME_WORKERS` fixe le nombre de processus et de fils de calcul radio. `BRUMESH_HOME_GPU=0` permet le démarrage sur un hôte sans GPU. Le planificateur part pendant les diagnostics d’observateurs vers un worker GPU de confiance s’il y en a un (`worker`). Il repart sur le serveur si aucun ne le prend. `BRUMESH_HOME_PLANNER_REMOTE=worker,modal` ajoute Modal entre les deux ; l’application Modal doit alors tourner la même version que le site, sinon elle refuse chaque tâche tout en étant facturée. `BRUMESH_HOME_PLANNER_REMOTE=` force le calcul local. `meta.compute.planner` indique le moteur distant et `meta.timings.report_observers` indique la durée des diagnostics exécutés en parallèle.
 
@@ -192,7 +192,67 @@ N’ajoutez pas ce bucket à `backup.sh` : une copie survivrait à la photo et a
 
 ## Demandes des visiteurs
 
-Rien à régler : là où `/admin` est configuré, les visiteurs peuvent écrire à une personne et vous répondez dans `/admin`. Les demandes sont dans le schéma `support` de PostgreSQL, sauvegardé avec le reste. Fonctionnement et arrêt : [docs/support.md](../../docs/support.md).
+Rien à régler : là où `/admin` est configuré, les visiteurs peuvent écrire au support, et ce qui est pour vous attend dans `/admin`. Les demandes sont dans le schéma `support` de PostgreSQL, sauvegardé avec le reste. Fonctionnement et arrêt : [docs/support.md](../../docs/support.md).
+
+### L’équipe IA et la boîte mail
+
+Avec la clé de Merle, cinq agents IA répondent seuls aux demandes, sans relecture humaine, et la page `/support` les montre au travail. Le lanceur les met toujours en service, sauf en répétition. **Dès la première version qui les contient, ils répondent aux demandes du site.** Pour ne pas les allumer, écrivez `"team": {"enabled": false}` dans `config.json` avant de déployer. Ils ne lisent et n’écrivent des e-mails qu’avec une adresse et un mot de passe.
+
+Première mise en service de la boîte mail, dans cet ordre :
+
+1. Le mot de passe de la boîte, dans un fichier à lui seul. Ces lignes ne le laissent ni à l’écran, ni dans l’historique du shell :
+
+   ```bash
+   cd ~/.local/share/brumesh-home
+   (umask 077; read -rsp 'Mot de passe de la boîte mail : ' MAIL; printf '%s' "$MAIL" > mail.key)
+   sudo chown 10001 mail.key && sudo chmod 400 mail.key
+   ```
+
+   Sur le VPS, la dernière ligne change : [deploy/vps/README.md](../vps/README.md#mot-de-passe-de-la-boîte-mail).
+2. L’adresse, dans `config.json`. Les limites de dépense se changent au même endroit :
+
+   ```json
+   "team": { "enabled": true, "web": true, "daily_usd": 5.0, "monthly_usd": 30.0, "mail": { "address": "mail@bemeshlink.app", "folder": "Support" } }
+   ```
+
+   `"web": false` empêche les agents de chercher sur internet ([docs/support.md](../../docs/support.md#doù-viennent-les-réponses)).
+3. Déployez, ou recréez le conteneur avec `start.sh` : un `docker restart` n’ajoute pas le montage de `mail.key`.
+4. Dans `/admin`, « Demandes des visiteurs », ouvrez la ligne sous l’interrupteur de l’équipe : la boîte doit être « Relevée il y a … ». Écrivez-lui ensuite depuis une autre adresse.
+
+Les messages déjà dans la boîte à la première mise en service ne sont jamais lus. Ensuite, l’équipe ne prend que ce qu’une personne lui adresse et le range dans le dossier `Support`. Le reste, dont les lettres juridiques, attend non lu dans la boîte de réception ; `/admin` en donne le compte et la raison.
+
+Si la boîte n’a pas été relevée pendant un temps (arrêt, panne, mot de passe refusé), l’équipe lit à son retour ce qui est arrivé entre-temps. Au-delà de trois jours, elle n’y touche pas : tout ce qui est arrivé est pour vous, et une notification vous le dit. Une pause ou un budget épuisé ne comptent pas : la boîte est toujours relevée, et les nouvelles lettres attendent l’équipe. Si vous changez d’adresse, la nouvelle boîte repart de zéro ; effacez à la main les dossiers `Support` et les copies envoyées de l’ancienne.
+
+Une seule machine doit porter `mail.key` : deux origines répondraient deux fois à la même lettre. Effacez-le de l’ancienne quand la production déménage. Pour changer le mot de passe, supprimez le fichier, refaites l’étape 1, puis l’étape 3.
+
+**Arrêter.** Du plus rapide au plus complet :
+
+- l’interrupteur « L’équipe IA répond aux demandes » de `/admin`. La pause agit en dix secondes au plus et survit aux redémarrages. Les demandes attendent, et vos propres réponses partent toujours ;
+- la même pause sans `/admin` (`resume` pour reprendre ; la commande parle de l’assistant, car elle sert aussi à Merle, dont la base est `assistant.db`) :
+
+  ```sh
+  docker exec brumesh-origin python -m meshinsight assistant pause --assistant-db /srv/brumesh/data/support.db
+  ```
+
+- `"team": {"enabled": false}` dans `config.json`, puis recréez le conteneur : toutes les demandes sont pour vous, comme avant l’équipe, et la boîte mail n’est plus lue. Sans `mail.key` ou sans adresse, seule la boîte mail s’arrête.
+
+**Quand la boîte est éteinte**, une réponse à quelqu’un qui a écrit par e-mail, la vôtre ou celle d’un agent, ne part pas : elle attend, et part quand la boîte est rallumée. D’ici là, son lien privé la montre déjà à la personne, si l’accusé est arrivé. De même, les lettres d’une demande supprimée restent dans la boîte jusqu’à son retour. Si vous l’éteignez pour de bon :
+
+- répondez aux demandes venues par e-mail depuis votre messagerie : l’adresse est le « Contact » de la demande dans `/admin` ;
+- videz vous-même le dossier `Support` et les copies envoyées des demandes supprimées ou fermées : la page Vie privée promet qu’elles partent avec la demande.
+
+**Dans le journal** : `journalctl CONTAINER_TAG=brumesh-origin | grep 'Support'`. Aucune ligne au démarrage veut dire que tout est en service.
+
+| Ligne | Ce qu’elle veut dire |
+|---|---|
+| `Support team disabled: …` | L’équipe est éteinte, les demandes vous attendent dans `/admin`. La raison suit : `team.enabled`, clé de Merle, réglage inconnu, ou base de données absente au démarrage. Dans ce dernier cas, redémarrez l’origine une fois la base revenue. |
+| `Support mailbox disabled: …` | L’équipe ne travaille que pour le site : adresse ou mot de passe manquant. Les réponses par e-mail attendent (« Quand la boîte est éteinte », plus haut). |
+| `… mail.key exists but cannot be read` | Le fichier n’appartient pas à l’UID 10001. |
+| `Support mail: imap password`, `smtp connection` | Le serveur de la boîte refuse le mot de passe (nouvel essai après une heure) ou ne répond pas (après 15 minutes au plus). |
+| `Support mail: a letter left unread (…)` | Une lettre a fait échouer le programme. Elle reste non lue dans la boîte de réception, pour vous, et les suivantes passent. |
+| `Support team: case: …` | Une erreur pendant une demande. Elle est reprise deux fois, puis elle est à vous. Le journal ne cite jamais une demande. |
+
+À l’arrêt du conteneur, une lettre en cours d’envoi a dix secondes pour finir de partir ; les autres partent au démarrage suivant. Si elle est coupée, elle ne repart pas seule : `/admin` la range dans « Lettres à vérifier ». Une demande coupée reprend au démarrage suivant.
 
 ## Stockage
 

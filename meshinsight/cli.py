@@ -19,7 +19,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import enabled_sources, load_config
 from .geo import haversine_km
-from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
+from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
                      render_flash, render_privacy, render_solar, render_tropo)
 from .store import Store
 
@@ -200,7 +200,7 @@ def cmd_analyze(args, cfg):
     hidden = {*an.hidden, *privacy.blocked(st.conn)}    # also the keys blocked while this ran
     report = privacy.scrub_analysis(an, report, hidden)
     persist(st, an, report)
-    from . import repeaters, tropo
+    from . import assistant, repeaters, support, tropo
     air = tropo.update(st, an) if cfg["tropo"]["enabled"] is True else None
     st.close()
     report = without_gone(an, report)
@@ -210,6 +210,8 @@ def cmd_analyze(args, cfg):
     report["meta"]["region"]["sky"] = cfg["sky"]["enabled"] is True                   # the 3D map then asks for it
     report["meta"]["region"]["repeater_page"] = repeaters.active(cfg)                 # the menu and each repeater link to it
     report["meta"]["region"]["scans"] = repeaters.scanning(cfg)                       # the 3D map asks for the owners' models
+    ask, human = assistant.active(cfg), support.active(cfg)
+    report["meta"]["region"]["support_page"] = human                                  # the menu links to /support
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
@@ -224,8 +226,6 @@ def cmd_analyze(args, cfg):
         view = dashboard_view(report)
         for name, slim in (("dashboard.v2.json", pack(view)), ("dashboard.json", view)):
             (stage / name).write_text(json.dumps(slim, default=list, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-        from . import assistant, support
-        ask, human = assistant.active(cfg), support.active(cfg)
         render(report, stage / "index.html", ask=ask, support=human)
         render(report, stage / "index.nl.html", lang="nl", ask=ask, support=human)
         render(report, stage / "index.en.html", lang="en", ask=ask, support=human)
@@ -265,7 +265,7 @@ def cmd_analyze(args, cfg):
                 (stage / name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             else:
                 shutil.copyfile(WEB / name, stage / name)
-        for name in (*MAP_ASSETS.values(), ESPTOOL):
+        for name in (*MAP_ASSETS.values(), *OFFICE.values(), "vendor/three-LICENSE.txt", ESPTOOL):      # the licence: the office's script names it
             shutil.copyfile(WEB / name, stage / name)
         publish_vendor(stage, out)
         for name in (*pwa, *FLASH_PAGES.values(), *SOLAR_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
@@ -690,6 +690,51 @@ def cmd_push_keys(args, cfg):
     print(f"MESHINSIGHT_VAPID_PUBLIC={public}")
 
 
+def _support_team(args, cfg, support, assistant):
+    """Give the requests to the agents who answer them alone (team/). Without them, whatever the reason, the requests wait for the owner in /admin."""
+    try:
+        from . import team
+        from .team.mail import Postman
+        from .team.office import Team
+        from .team.store import Book
+        conf, postman = team.settings(cfg), None
+        if conf["enabled"] is not True:
+            raise ValueError("team.enabled is not true")
+        if support is None or assistant is None:
+            raise ValueError("it needs the requests (--support-db, /admin) and Merle (--assistant-db, a key)")
+        book = Book(support.store)
+        if args.support_mail:
+            try:
+                if not conf["mail"]["address"]:
+                    raise ValueError("team.mail.address is empty")
+                if not (password := team.mail_password()):
+                    raise ValueError(f"no password in {os.environ.get('MESHINSIGHT_MAIL_PASSWORD_FILE') or team.PASSWORD_FILE}")
+                postman = Postman(book, conf, password, os.environ["BEMESH_COMPUTE_ADMIN_SECRET"], notify=support.tell_owner)
+            except ValueError as exc:
+                print(f"Support mailbox disabled: {exc}", file=sys.stderr)
+        support.team = Team(support, assistant, conf, postman)
+    except Exception as exc:        # any: the site matters more
+        if support is not None:
+            support.store.book = None       # else its requests would say that a team has them
+        print(f"Support team disabled: {exc if isinstance(exc, ValueError) else repr(exc)}", file=sys.stderr)
+        return
+    if postman:
+        _last_letter(support.team)
+
+
+def _last_letter(team):
+    """At SIGTERM, let the letter under way leave: cut in the middle of the dialogue, nobody could tell whether it arrived (team/mail.py)."""
+    import signal
+
+    def stop(signum, _frame):
+        signal.signal(signum, signal.SIG_IGN)       # the launcher sends a second one
+        team.stopped.set()
+        team.postman.delivering.acquire(timeout=10)
+        signal.signal(signum, signal.SIG_DFL)
+        signal.raise_signal(signum)
+    signal.signal(signal.SIGTERM, stop)
+
+
 def cmd_api(args, cfg):
     from .api import Snapshot, serve
     # the hidden nodes are listed in the packet store the live feed reads
@@ -762,7 +807,7 @@ def cmd_api(args, cfg):
     if args.support_db:
         from .support import from_config as support_from_config
         try:
-            support = support_from_config(snapshot, args.support_db, cfg, push)
+            support = support_from_config(snapshot, args.support_db, cfg, push, args.brand)
         except (ImportError, OSError, ValueError) + database.errors() as exc:
             print(f"Support disabled: {exc}", file=sys.stderr)
     jobs = [part.housekeeping for part in (wardrive, feedback, support) if part]
@@ -781,6 +826,8 @@ def cmd_api(args, cfg):
             print(f"Assistant disabled: {exc}", file=sys.stderr)
     if support is not None:
         support.assistant = assistant
+    if args.support_team:
+        _support_team(args, cfg, support, assistant)
     images = None
     if args.images_db:
         from .images import from_environment as images_from_environment
@@ -1048,6 +1095,10 @@ def main(argv=None):
                    "MESHINSIGHT_ANTHROPIC_KEY_FILE; silent without one), budget and totals in this database")
     p.add_argument("--support-db", type=Path, help="requests to a person, answered in /admin, in this database; needs the control room "
                    "(BEMESH_COMPUTE_ENABLED, BEMESH_COMPUTE_ADMIN_SECRET)")
+    p.add_argument("--support-team", action="store_true", help="let the AI agents (config section \"team\") answer those requests alone; needs --support-db and "
+                   "--assistant-db with its key. On one server only: two would answer the same request")
+    p.add_argument("--support-mail", action="store_true", help="with --support-team: also the letters of team.mail.address (password in /etc/brumesh/mail.key or the "
+                   "file named by MESHINSIGHT_MAIL_PASSWORD_FILE)")
     p.set_defaults(fn=cmd_api)
     p = sub.add_parser("wardrive-import", help="import MeshMapper wardriving items (offline export, Custom API body, JSON lines)")
     p.add_argument("file")

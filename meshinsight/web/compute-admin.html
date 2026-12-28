@@ -60,6 +60,15 @@
           <p id="support-counts"></p>
         </div>
         <p class="alarm" id="support-alarm" role="alert" hidden></p>
+        <div class="team" id="team" hidden>
+          <button type="button" class="switch" id="team-switch" role="switch" aria-checked="true">
+            <span>L’équipe IA répond aux demandes<small id="team-state"></small></span><span class="toggle"></span>
+          </button>
+          <details>
+            <summary id="team-summary"></summary>
+            <ul class="outlets" id="team-facts"></ul>
+          </details>
+        </div>
         <div class="desk-tools">
           <label for="support-filter">Sujet</label>
           <select id="support-filter"><option value="">Tous les sujets</option></select>
@@ -75,6 +84,10 @@
             <button type="button" class="quiet" id="thread-hide">← Retour aux demandes</button>
           </div>
           <dl id="thread-facts"></dl>
+          <details id="thread-steps">
+            <summary></summary>
+            <ol class="log"></ol>
+          </details>
           <details id="thread-talk">
             <summary>Conversation avec Merle, transmise par le navigateur du visiteur (non vérifiée)</summary>
             <ol class="talk"></ol>
@@ -83,6 +96,7 @@
           <form id="thread-form">
             <label for="thread-text">Votre message</label>
             <p class="note" id="thread-ai" hidden>Brouillon écrit par IA : relisez-le avant d’envoyer. Même modifiée, la réponse sera présentée au visiteur comme préparée avec l’IA ; videz le champ pour écrire la vôtre.</p>
+            <p class="note" id="thread-theirs" hidden>L’équipe a cette demande. Si vous répondez, ce qu’elle écrit ne part pas et la demande devient la vôtre.</p>
             <textarea id="thread-text" rows="6" maxlength="4000" required></textarea>
             <div class="actions">
               <button type="submit" class="solid" value="reply">Répondre</button>
@@ -91,6 +105,8 @@
             </div>
           </form>
           <div class="actions">
+            <button type="button" class="quiet" id="thread-give">Rendre à l’équipe</button>
+            <button type="button" class="quiet" id="thread-take">Reprendre</button>
             <button type="button" class="quiet" id="thread-close">Fermer la demande</button>
             <button type="button" class="quiet" id="thread-learn">Enregistrer comme réponse connue</button>
             <button type="button" class="danger" id="thread-block"></button>

@@ -442,10 +442,11 @@ $("#privacy-form").addEventListener("submit", async event => {
 
 /* ---------- Journal ---------- */
 
-function renderAudit(entries) {
+// Entries by day, each at its time; `line` gives what follows the time. support-admin.js uses it too.
+function byDay(entries, line) {
   const items = [];
   let current = null;
-  for (const entry of entries.slice(0, 60)) {
+  for (const entry of entries) {
     const label = day(entry.at);
     if (label !== current) {
       current = label;
@@ -453,8 +454,13 @@ function renderAudit(entries) {
     }
     items.push(el("li", {},
       el("time", {datetime: new Date(entry.at * 1000).toISOString(), title: full(entry.at), text: time(entry.at)}),
-      el("span", {}, auditLabels[entry.action] ?? entry.action, el("span", {class: "target", text: entry.target}))));
+      el("span", {}, ...line(entry))));
   }
+  return items;
+}
+
+function renderAudit(entries) {
+  const items = byDay(entries.slice(0, 60), entry => [auditLabels[entry.action] ?? entry.action, el("span", {class: "target", text: entry.target})]);
   $("#audit").replaceChildren(...(items.length ? items : [el("li", {class: "empty", text: "Aucune action enregistrée."})]));
 }
 
@@ -479,7 +485,11 @@ function renderVerdict(serviceRows, fleet, data) {
   }
   if (globalThis.supportWaiting) {      // set by support-admin.js
     if (level === "ok") level = "warn";
-    issues.push(plural(supportWaiting, "demande attend une réponse", "demandes attendent une réponse"));
+    issues.push(plural(supportWaiting, "demande attend votre réponse", "demandes attendent votre réponse"));
+  }
+  if (globalThis.supportTroubles?.length) {      // of the team, set there too
+    if (level === "ok") level = "warn";
+    issues.push(...supportTroubles);
   }
   $("#verdict").dataset.level = level;
   $("#verdict-title").textContent = level === "ok" ? "Tout fonctionne."

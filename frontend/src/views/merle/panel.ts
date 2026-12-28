@@ -1,42 +1,28 @@
-// Where the bubble's panel stands: open or not, on the conversation, the form to a person or a request. In memory only.
+// Where the bubble's panel stands: open or not, and what its questions are about. In memory only.
 import { useSyncExternalStore } from "react";
 import { store } from "@/lib/store";
-import { HAS_ASK, HAS_SUPPORT, MERLE, REPORT, SHELL } from "@/lib/page";
-import { language, tr } from "@/lib/i18n";
+import { HAS_SUPPORT, MERLE, REPORT, SHELL } from "@/lib/page";
+import { language } from "@/lib/i18n";
 import { nameOf, placeName } from "@/lib/report";
 import { useRoute } from "@/app/route";
 import { VIEWS } from "@/app/views";
 import type { Context } from "@/views/ask/session";
-import { SECRET, current, refresh, type Category } from "@/views/support/threads";
-import { notify } from "@/app/notice";
+import { supportPage } from "@/views/support/threads";
 
-export type Form = { category: Category; message: string; contact: string; transcript: boolean; context: boolean };
 export type Panel = {
-  open: boolean; screen: "chat" | "form" | "thread"; thread?: string; form: Form | null;
+  open: boolean;
   pinned?: { relay?: string; area?: string }; dropped: boolean;      // what the chip shows beyond the view, and whether it was removed
 };
 
-const panel = store<Panel>({ open: false, screen: HAS_ASK ? "chat" : "form", form: null, dropped: false });
+const panel = store<Panel>({ open: false, dropped: false });
 export const usePanel = panel.use;
 export const patchPanel = (patch: Partial<Panel>) => panel.set({ ...panel.get(), ...patch });
 export const openPanel = (patch: Partial<Panel> = {}) => patchPanel({ open: true, ...patch });
 
-export const EMPTY: Form = { category: "help", message: "", contact: "", transcript: true, context: true };
-/** The form to a person, with a draft when there is one; what was typed before is never lost to an empty one. */
-export const toForm = (draft?: Partial<Form>) => patchPanel({ screen: "form", form: draft ? { ...EMPTY, contact: panel.get().form?.contact ?? "", ...draft } : panel.get().form ?? EMPTY });
-export const toThread = (secret: string) => patchPanel({ screen: "thread", thread: secret });
-export const toChat = () => patchPanel({ screen: "chat" });
-
-/** `#support=<secret>`, the private link, and `#support`: leave the address bar at once for `back`, then open the panel. */
-export function takeLink(back: string) {
+/** `#support` and `#support=<secret>`: the requests stood in this page until 2.89, and their links and notifications live on. */
+export function takeLink() {
   const link = /^#support(?:(?:=|%3D)(.*))?$/i.exec(location.hash);
-  if (!link) return;
-  history.replaceState(null, "", back);
-  if (!HAS_SUPPORT) return;
-  const secret = link[1] ?? current();
-  if (secret && !SECRET.test(secret)) return notify(tr("This private link is not complete."));
-  if (secret) { toThread(secret); refresh(secret, true); } else toForm();
-  openPanel();
+  if (link && HAS_SUPPORT) location.replace(supportPage(link[1] ? "#support=" + link[1] : ""));
 }
 
 /** What the visitor has on screen and may send with a question; null on the home or once they removed it. */

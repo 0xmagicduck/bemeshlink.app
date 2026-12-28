@@ -1,10 +1,12 @@
-"""Requests to a person (serve --support-db): a visitor writes from the dashboard, the owner answers in /admin.
+"""Requests to the people who run the site (serve --support-db): a visitor writes from the page /support, the owner
+answers in /admin, or the team of AI agents answers alone where it is in service (team/).
 
 No account: the visitor's browser makes a secret, sends it once, and shows it again to read the thread. Only its
-SHA-256 is stored, there is no public identifier to guess, and every failed lookup gets the same answer. The
-assistant never writes here: the only way from a thread to the model is the owner's click on "draft". The threads
-live in a database of their own, read by neither the report, the API, MCP nor the exports. docs/support.md is the
-owner's guide.
+SHA-256 is stored, there is no public identifier to guess, and every failed lookup gets the same answer. Without a
+team no model writes here: the only way from a thread to Merle is the owner's click on "draft". With one, each
+thread has a case (who has it) and steps (what was done with it, which its visitor reads); team/store.py moves them.
+The threads live in a database of their own, read by neither the report, the API, MCP nor the exports.
+docs/support.md is the owner's guide.
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ from os import environ
 from pathlib import Path
 from statistics import median
 from threading import Thread
+from urllib.parse import parse_qs, urlsplit
 
 from . import database
 from .alerts import _subscription
@@ -28,9 +31,10 @@ from .api import APIError, RateLimiter, json_body, network, same_origin
 from .feedback import text
 
 API = "/api/v1/support"
+PAGE = "/support"
 DEFAULTS = {"enabled": True, "retention_days": 90}
 CATEGORIES = {"help": "Utiliser le site ou une radio", "data": "Données erronées", "privacy": "Vie privée ou juridique",
-              "account": "Machine bénévole, clé ou accès", "security": "Sécurité", "other": "Autre chose"}      # assistant/tools.py has the same keys
+              "account": "Machine bénévole, clé ou accès", "security": "Sécurité", "other": "Autre ou sans sujet"}      # assistant/tools.py has the same keys
 LANGS = ("fr", "nl", "en")
 STATES = ("waiting", "answered", "closed")
 SECRET = re.compile(r"[A-Za-z0-9_-]{43}")       # 32 random bytes in base64url
@@ -39,13 +43,19 @@ MESSAGE, CONTACT, REPLY, TURNS, QUESTION, ANSWER = 2000, 120, 4000, 12, 200, 150
 OPEN, DAILY = 3, 5                  # threads of one network: open, and made in 24 h
 OPEN_ALL, DAILY_ALL = 200, 100      # and of the whole site
 REPORTS = "site-reports"            # the client of the thread that gathers the reports made elsewhere on the site
+BY_MAIL = "mail-"                   # begins the client of what came by mail (team/mail.py)
 IN_A_ROW, IN_ALL = 10, 100          # visitor messages of a thread: without a reply, and in all
 BLOCK_S = 30 * 86400
 CLOSED_LISTED = 50
 NO_DRAFT = {"budget": "Le budget de Merle est épuisé", "paused": "Merle est en pause", "busy": "Merle répond déjà à trop de questions"}
 TYPICAL = 5                         # answered threads below which no typical delay is shown
+SAY = 160                           # characters of what an agent says in a step
+TITLE, PREVIEW = 60, 140            # characters of the first words of a request, its title when no subject was chosen; of a message in the owner's list
+ABOUT = 10                          # seconds the figures that every open page asks for are kept
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 ANSWERED = {"fr": "Une personne a répondu à votre demande.", "nl": "Iemand heeft je aanvraag beantwoord.", "en": "Someone answered your request."}
+ANSWERED_BY_TEAM = {"fr": "L’équipe de support IA a répondu à votre demande.", "nl": "Het AI-supportteam heeft je aanvraag beantwoord.",
+                    "en": "The AI support team answered your request."}
 # what a known answer must not hold: an e-mail address, a phone number, a full public key
 PERSONAL = re.compile(r"[^\s@]+@[^\s@]+\.\w|(?<![\w.,])(?:\+|00|0)\d(?:[\s./()-]{0,2}\d){7,12}(?!\w)|(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", re.I)
 SCHEMA = """
@@ -66,6 +76,47 @@ CREATE TABLE IF NOT EXISTS owners (endpoint TEXT PRIMARY KEY, credentials TEXT N
 CREATE TABLE IF NOT EXISTS answers (
     id INTEGER PRIMARY KEY, lang TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, updated REAL NOT NULL
 );
+"""
+# the team's part (team/store.py). An image rolled back deletes threads without knowing these tables: hence the cascades.
+# cases: stage new, work, waiting (until due), person or done; tries: times taken up since it came; answers: by the team; why: of a case
+# that waits or that the person has. Each thread has its own from the start (Store._create); one without, from before the team or from an image
+# rolled back, was written to a person and stays the owner's.
+# letters: who wrote a request that came by mail; message_id and refs: of the last letter received, which the next one answers.
+# mail_in: every message looked at, support or not (then without a thread). key: hash of its sender and Message-ID; at: the "now" given to
+# Store._create or _write with it, by which adopt() knows that a message came by mail; filed: moved to the team's folder.
+# mail_state: how far INBOX was read, by address of the mailbox; at: when it was last looked at.
+# mail_out: state queued, sending, sent, failed or unsure; cause: what it carries, UNIQUE so that it leaves once ("<thread>:ack",
+# "<thread>:<message>": alone, a message's number may be given again); client: keyed hash of rcpt, for the limits; copied: in the folder;
+# raw: the letter, empty once it is over, and in a queued one that was asked for while there was no mailbox to write it.
+# Of a deleted thread there stay its rows of mail_in and mail_out, without text nor address: a thread number that is in threads
+# no more means "remove these messages from the mailbox, then this row".
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS cases (
+    thread INTEGER NOT NULL UNIQUE REFERENCES threads(id) ON DELETE CASCADE, stage TEXT NOT NULL, due REAL NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0, answers INTEGER NOT NULL DEFAULT 0, why TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS steps (
+    id INTEGER PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE, at REAL NOT NULL,
+    agent TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS steps_thread ON steps(thread, id);
+CREATE TABLE IF NOT EXISTS letters (
+    thread INTEGER NOT NULL UNIQUE REFERENCES threads(id) ON DELETE CASCADE, key TEXT NOT NULL, address TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL DEFAULT '', message_id TEXT NOT NULL DEFAULT '', refs TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS mail_in (
+    key TEXT PRIMARY KEY, at REAL NOT NULL, uidvalidity INTEGER NOT NULL, uid INTEGER NOT NULL, thread INTEGER,
+    message_id TEXT NOT NULL DEFAULT '', refs TEXT NOT NULL DEFAULT '', verdict TEXT NOT NULL DEFAULT '', filed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS mail_in_thread ON mail_in(thread);
+CREATE TABLE IF NOT EXISTS mail_out (
+    id INTEGER PRIMARY KEY, thread INTEGER NOT NULL, cause TEXT NOT NULL UNIQUE, message_id TEXT NOT NULL UNIQUE,
+    rcpt TEXT NOT NULL, client TEXT NOT NULL DEFAULT '', raw TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued',
+    tries INTEGER NOT NULL DEFAULT 0, due REAL NOT NULL, at REAL NOT NULL, error TEXT NOT NULL DEFAULT '', copied INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS mail_out_thread ON mail_out(thread);
+CREATE TABLE IF NOT EXISTS mail_state (address TEXT PRIMARY KEY, uidvalidity INTEGER NOT NULL, uid INTEGER NOT NULL, at REAL NOT NULL);
+INSERT INTO cases(thread, stage, due) SELECT id, 'person', 0 FROM threads WHERE id NOT IN (SELECT thread FROM cases) ON CONFLICT(thread) DO NOTHING;
 """
 COLUMNS = ("id", "secret", "client", "lang", "category", "state", "contact", "context", "transcript", "created", "updated",
            "waiting", "answered", "closed", "closed_by", "push")
@@ -112,6 +163,12 @@ def _text(value, limit, line=False, empty=False):
     return value
 
 
+def _words(body, limit):
+    """The first words of a text, on one line. What a blank line sets apart without a full stop, as the subject of a letter, stays apart."""
+    words = " ".join(re.sub(r"(?<=\w)[^\S\n]*\n\s*\n\s*", " · ", body).split())
+    return words if len(words) <= limit else (words[:limit].rpartition(" ")[0] or words[:limit]).rstrip(" ,;:·") + "…"
+
+
 def _transcript(value):
     if not isinstance(value, list) or len(value) > TURNS:
         raise Refused(400, "invalid")
@@ -124,9 +181,19 @@ def _transcript(value):
 
 
 class Store:
+    book = None         # team/store.py: Book, where a team works
+    tell = None         # Support._tell, called by Book once a case is on hold for the person ("hold") or answered ("answer")
+
+    @property
+    def settled(self):
+        """The two states OPEN and OPEN_ALL do not count. The owner closes what is over; nobody does after a team, whose answered
+        threads would soon leave no room for new ones."""
+        return ("closed", "answered" if self.book else "closed")
+
     def __init__(self, path):
         self.path = Path(path)
         self.schema = database.schema_for(path)
+        self.pool = self.schema and database.Pool(self.schema)
         if self.schema:
             import psycopg
             with psycopg.connect(environ["MESHINSIGHT_POSTGRES_DSN"], connect_timeout=10) as db:
@@ -139,15 +206,47 @@ class Store:
                 db.executescript(SCHEMA)
 
     def connect(self):
-        return database.Postgres(self.schema) if self.schema else sqlite3.connect(self.path, timeout=10)
+        return self.pool.connect() if self.schema else sqlite3.connect(self.path, timeout=10)
 
     # --- one thread ---
 
     @staticmethod
     def _messages(db, thread, notes=False):
+        """``from``: visitor, human or note, or agent, with its name in ``agent``; ``ai``: a person's, from an AI draft."""
         rows = db.execute("SELECT id, author, at, body, ai FROM messages WHERE thread=? AND (author<>'note' OR ?=1) ORDER BY id",
                           (thread, int(notes))).fetchall()
-        return [{**dict(zip(("id", "from", "at", "text"), row)), **({"ai": True} if row[4] else {})} for row in rows]
+        out = []
+        for message, author, at, body, ai in rows:
+            author, _, agent = author.partition(":")
+            out.append({"id": message, "from": author, "at": at, "text": body, **({"agent": agent} if agent else {}), **({"ai": True} if ai else {})})
+        return out
+
+    @staticmethod
+    def _step(db, thread, agent, action, now, **detail):
+        """Add a step to a thread's story, and give it as the visitor reads it; ``say`` is cut to 160 characters."""
+        if detail.get("say"):
+            say = text(detail["say"], len(detail["say"]), line=True).encode("utf-8", "ignore").decode()
+            detail["say"] = say if len(say) <= SAY else say[:SAY - 1] + "…"
+        detail = {key: value for key, value in detail.items() if value}
+        step = database.inserted_id(db, "INSERT INTO steps(thread, at, agent, action, detail) VALUES (?,?,?,?,?)",
+                                    (thread, now, agent, action, json.dumps(detail, ensure_ascii=False)))
+        return {"id": step, "at": now, "agent": agent, "action": action, **detail}
+
+    @staticmethod
+    def _steps(db, thread, after=0):
+        rows = db.execute("SELECT id, at, agent, action, detail FROM steps WHERE thread=? AND id>? ORDER BY id", (thread, after)).fetchall()
+        return [{**dict(zip(("id", "at", "agent", "action"), row)), **json.loads(row[4])} for row in rows]
+
+    def _stage(self, state, client, case):
+        """Who has a request: the ``team``, a ``person``, or nobody any more (``done``). ``case``: the stage of its case, if any."""
+        if state == "closed" or (state, case) == ("answered", "done"):
+            return "done"
+        return "team" if self.book and client != REPORTS and case not in (None, "person") else "person"
+
+    def _story(self, db, thread):
+        """How far a request is, for its visitor and for the owner."""
+        case, = db.execute("SELECT stage FROM cases WHERE thread=?", (thread["id"],)).fetchone() or (None,)
+        return {"stage": self._stage(thread["state"], thread["client"], case), "steps": self._steps(db, thread["id"])}
 
     @staticmethod
     def _by_secret(db, secret):
@@ -168,7 +267,8 @@ class Store:
     def _seen(self, db, thread):
         """What the visitor may read: never a note, the network, nor the identifier."""
         out = {key: thread[key] for key in ("state", "category", "lang", "created", "updated", "closed_by", "closed")}
-        return {**out, "notify": thread["push"] is not None, "messages": self._messages(db, thread["id"]),
+        messages = self._messages(db, thread["id"])
+        return {**out, **self._story(db, thread), "notify": thread["push"] is not None, "title": _words(messages[0]["text"], TITLE), "messages": messages,
                 "sent": {"contact": thread["contact"], "context": json.loads(thread["context"]), "transcript": json.loads(thread["transcript"])}}
 
     @staticmethod
@@ -180,30 +280,53 @@ class Store:
         with closing(self.connect()) as db, db:
             return self._seen(db, self._by_secret(db, secret))
 
+    def number(self, secret):
+        """The number of a thread, for the server's own use: its visitor never sees it."""
+        with closing(self.connect()) as db, db:
+            return self._by_secret(db, secret)["id"]
+
     def create(self, secret, client, values, now):
         """(thread, whether it is new). The same secret sent twice, after a lost answer, is the same thread."""
-        digest = hashlib.sha256(secret.encode()).hexdigest()
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT 1 FROM threads WHERE secret=?", (digest,)).fetchone():
-                return self._seen(db, self._by_secret(db, secret)), False
-            self._refuse_blocked(db, client, now)
-            day = now - 86400
-            mine, everyone, mine_today, all_today = db.execute(
-                "SELECT (SELECT COUNT(*) FROM threads WHERE client=? AND state<>'closed'), (SELECT COUNT(*) FROM threads WHERE state<>'closed'),"
-                " (SELECT COUNT(*) FROM made WHERE client=? AND at>?), (SELECT COUNT(*) FROM made WHERE at>?)", (client, client, day, day)).fetchone()
-            if mine >= OPEN or mine_today >= DAILY:
-                raise Refused(429, "too_many")
-            if everyone >= OPEN_ALL or all_today >= DAILY_ALL:
-                raise Refused(503, "full")
-            thread = database.inserted_id(
-                db, "INSERT INTO threads(secret, client, lang, category, contact, context, transcript, created, updated, waiting)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (digest, client, values["lang"], values["category"], values["contact"], json.dumps(values["context"]),
-                 json.dumps(values["transcript"], ensure_ascii=False), now, now, now))
-            db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'visitor',?)", (thread, now, values["message"]))
-            db.execute("INSERT INTO made(client, at) VALUES (?,?)", (client, now))     # counted even once deleted
-            return self._seen(db, self._by_id(db, thread)), True
+            thread, new = self._create(db, secret, client, values, now)
+            return self._seen(db, self._by_id(db, thread)), new
+
+    def _create(self, db, secret, client, values, now):
+        """The same in the caller's transaction (team/mail.py): (number of the thread, whether it is new). Its case is written with it: the team's
+        when it came by mail or from a page that showed the team (``values["team"]``), else the owner's, whom its visitor wrote to. The letters
+        have half of the room, counted apart: one person has as many addresses as they like, and must not close the page with them."""
+        digest = hashlib.sha256(secret.encode()).hexdigest()
+        if row := db.execute("SELECT id FROM threads WHERE secret=?", (digest,)).fetchone():
+            return row[0], False
+        self._refuse_blocked(db, client, now)
+        day, by_mail = now - 86400, client.startswith(BY_MAIL)
+        mine, mine_today, all_today = db.execute(
+            "SELECT (SELECT COUNT(*) FROM threads WHERE client=? AND state NOT IN (?,?)), (SELECT COUNT(*) FROM made WHERE client=? AND at>?),"
+            f" (SELECT COUNT(*) FROM made WHERE client {'LIKE' if by_mail else 'NOT LIKE'} ? AND at>?)",
+            (client, *self.settled, client, day, BY_MAIL + "%", day)).fetchone()
+        if mine >= OPEN or mine_today >= DAILY:
+            raise Refused(429, "too_many")
+        if self._open(db, by_mail) >= OPEN_ALL // (1 + by_mail) or all_today >= DAILY_ALL // (1 + by_mail):
+            raise Refused(503, "full")
+        thread = database.inserted_id(
+            db, "INSERT INTO threads(secret, client, lang, category, contact, context, transcript, created, updated, waiting)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (digest, client, values["lang"], values["category"], values["contact"], json.dumps(values["context"]),
+             json.dumps(values["transcript"], ensure_ascii=False), now, now, now))
+        db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'visitor',?)", (thread, now, values["message"]))
+        db.execute("INSERT INTO made(client, at) VALUES (?,?)", (client, now))     # counted even once deleted
+        db.execute("INSERT INTO cases(thread, stage, due) VALUES (?,?,0)", (thread, "done" if self.book and (by_mail or values.get("team")) else "person"))
+        return thread, True
+
+    def _open(self, db, by_mail=False):
+        """How many requests wait for the site, or by mail."""
+        return db.execute(f"SELECT COUNT(*) FROM threads WHERE client {'LIKE' if by_mail else 'NOT LIKE'} ? AND state NOT IN (?,?)", (BY_MAIL + "%", *self.settled)).fetchone()[0]
+
+    def accepting(self):
+        """Whether the site takes a new request."""
+        with closing(self.connect()) as db, db:
+            return self._open(db) < OPEN_ALL
 
     def report(self, body, lang, now):
         """A report made elsewhere on the site joins the open thread of reports, or opens one. Nobody holds its secret: only the owner
@@ -222,27 +345,73 @@ class Store:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             thread = self._by_secret(db, secret)
-            self._refuse_blocked(db, client, now)
-            if thread["state"] == "closed":
-                raise Refused(409, "closed")
-            total, row = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN id > (SELECT COALESCE(MAX(id), 0) FROM messages WHERE thread=? AND author='human')"
-                " THEN 1 ELSE 0 END), 0) FROM messages WHERE thread=? AND author='visitor'", (thread["id"], thread["id"])).fetchone()
-            if total >= IN_ALL or row >= IN_A_ROW:
-                raise Refused(429, "too_many")
-            db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'visitor',?)", (thread["id"], now, body))
-            db.execute("UPDATE threads SET state='waiting', waiting=COALESCE(waiting, ?), updated=? WHERE id=?", (now, now, thread["id"]))
+            self._write(db, thread, client, body, now)
             return self._seen(db, self._by_id(db, thread["id"]))
 
-    @staticmethod
-    def _close(db, thread, by, now):
-        db.execute("UPDATE threads SET state='closed', closed=?, closed_by=?, waiting=NULL, updated=? WHERE id=? AND state<>'closed'",
-                   (now, by, now, thread))
+    def _write(self, db, thread, client, body, now):
+        """The same in the caller's transaction (team/mail.py). ``thread``: from _by_id or _by_secret."""
+        self._refuse_blocked(db, client, now)
+        if thread["state"] == "closed":
+            raise Refused(409, "closed")
+        total, row = db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN id > (SELECT COALESCE(MAX(id), 0) FROM messages WHERE thread=?"
+            " AND author NOT IN ('visitor', 'note')) THEN 1 ELSE 0 END), 0) FROM messages WHERE thread=? AND author='visitor'",
+            (thread["id"], thread["id"])).fetchone()
+        if total >= IN_ALL or row >= IN_A_ROW:
+            raise Refused(429, "too_many")
+        db.execute("INSERT INTO messages(thread, at, author, body) VALUES (?,?,'visitor',?)", (thread["id"], now, body))
+        db.execute("UPDATE threads SET state='waiting', waiting=COALESCE(waiting, ?), updated=? WHERE id=?", (now, now, thread["id"]))
+        if not self.book:
+            self._take(db, thread["id"])        # its page says that a person answers
+
+    def _close(self, db, thread, by, now, agent="lotte"):
+        """``by``: visitor, human, agent or time; ``agent``: who files the letter, unless it is the owner."""
+        if db.execute("UPDATE threads SET state='closed', closed=?, closed_by=?, waiting=NULL, updated=? WHERE id=? AND state<>'closed'",
+                      (now, by, now, thread)).rowcount:
+            db.execute("UPDATE cases SET stage='done' WHERE thread=?", (thread,))
+            if self._begun(db, thread):
+                self._step(db, thread, "owner" if by == "human" else agent, "close", now)
 
     @staticmethod
     def _delete(db, thread):
-        db.execute("DELETE FROM messages WHERE thread=?", (thread,))
+        for table in ("steps", "cases", "letters", "messages"):
+            db.execute(f"DELETE FROM {table} WHERE thread=?", (thread,))
+        db.execute("DELETE FROM mail_out WHERE thread=? AND state='queued'", (thread,))      # nobody waits for it any more
+        db.execute("UPDATE mail_out SET raw='', rcpt='' WHERE thread=?", (thread,))
         db.execute("DELETE FROM threads WHERE id=?", (thread,))
+
+    @staticmethod
+    def _begun(db, thread):
+        """Whether the thread has a story: one that the team never saw gets no steps."""
+        return db.execute("SELECT 1 FROM steps WHERE thread=? LIMIT 1", (thread,)).fetchone() is not None
+
+    def _carry(self, db, thread, message, kind, now):
+        """Queue the letter that carries a message (``kind``: agent or human) to a person who wrote by mail. Whether there is one. While the
+        mailbox is off it is a row without a text, which team/mail.py writes and sends once the mailbox is back."""
+        letter = db.execute("SELECT address, key FROM letters WHERE thread=?", (thread,)).fetchone()
+        if not letter:
+            return False
+        if postman := self.book and self.book.postman:
+            postman.queue(db, thread, message, kind, now)
+        else:
+            cause = f"{thread}:{message}"
+            db.execute("INSERT INTO mail_out(thread, cause, message_id, rcpt, client, raw, due, at) VALUES (?,?,?,?,?,'',?,?) ON CONFLICT(cause) DO NOTHING",
+                       (thread, cause, cause, *letter, now, now))
+        return True
+
+    def _send(self, db, thread, message, agent, now, say=None):
+        """An answer leaves. On the site it is there at once; of a letter, team/mail.py writes ``sent`` once the mail server took it."""
+        by = "mail" if self._carry(db, thread, message, "human" if agent == "owner" else "agent", now) else "site"
+        if self._begun(db, thread):
+            self._step(db, thread, agent, "send", now, by=by, say=say)
+            if by == "site":
+                self._step(db, thread, agent, "sent", now, by=by)
+
+    @staticmethod
+    def _take(db, thread):
+        """The thread is the person's, until Book.give."""
+        db.execute("INSERT INTO cases(thread, stage, due) VALUES (?, 'person', 0)"
+                   " ON CONFLICT(thread) DO UPDATE SET stage='person', why=''", (thread,))
 
     def close(self, secret, now):
         with closing(self.connect()) as db, db:
@@ -254,7 +423,9 @@ class Store:
     def delete(self, secret):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            self._delete(db, self._by_secret(db, secret)["id"])
+            thread = self._by_secret(db, secret)["id"]
+            self._delete(db, thread)
+            return thread
 
     def notify(self, secret, credentials):
         with closing(self.connect()) as db, db:
@@ -268,20 +439,23 @@ class Store:
         with closing(self.connect()) as db, db:
             found = self._by_id(db, thread)
             blocked = db.execute("SELECT 1 FROM blocked WHERE client=? AND until>?", (found["client"], now)).fetchone()
-            return {**{key: value for key, value in found.items() if key not in ("secret", "client", "push")},
+            messages = self._messages(db, thread, True)
+            return {**{key: value for key, value in found.items() if key not in ("secret", "client", "push")}, **self._story(db, found),
                     "context": json.loads(found["context"]), "transcript": json.loads(found["transcript"]),
-                    "messages": self._messages(db, thread, True), "blocked": blocked is not None}
+                    "title": _words(messages[0]["text"], TITLE), "messages": messages, "blocked": blocked is not None}
 
     def reply(self, thread, body, now, ai=False):
         """The visitor's push subscription and language, to tell them; a reply opens a closed thread again. One writer at
         a time, as everywhere a thread is read then written: its visitor may be deleting it. ``ai``: written from a
-        draft of the assistant, which the visitor is told."""
+        draft of the assistant, which the visitor is told. What the team was writing meanwhile is not sent."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             found = self._by_id(db, thread)
-            db.execute("INSERT INTO messages(thread, at, author, body, ai) VALUES (?,?,'human',?,?)", (thread, now, body, int(ai)))
+            message = database.inserted_id(db, "INSERT INTO messages(thread, at, author, body, ai) VALUES (?,?,'human',?,?)", (thread, now, body, int(ai)))
             db.execute("UPDATE threads SET state='answered', waiting=NULL, answered=COALESCE(answered, ?), closed=NULL, closed_by=NULL,"
                        " updated=? WHERE id=?", (now, now, thread))
+            self._take(db, thread)
+            self._send(db, thread, message, "owner", now)
             return found["push"], found["lang"]
 
     def note(self, thread, body, now):
@@ -309,23 +483,34 @@ class Store:
             return dict.fromkeys(STATES, 0) | dict(tuple(r) for r in db.execute("SELECT state, COUNT(*) FROM threads GROUP BY state").fetchall())
 
     def inbox(self, now):
+        """What waits for the person comes first, with ``why`` the team left it."""
         with closing(self.connect()) as db, db:
             rows = []
             for state, order, limit in (("waiting", "waiting, id", OPEN_ALL * 2), ("answered", "updated DESC, id", OPEN_ALL * 2),
                                         ("closed", "closed DESC, id", CLOSED_LISTED)):
                 rows += db.execute("SELECT t.id, t.category, t.state, t.lang, t.created, t.updated, t.waiting, t.contact<>'',"
                                    " (SELECT COUNT(*) FROM messages m WHERE m.thread=t.id AND m.author<>'note'),"
-                                   " (SELECT substr(body, 1, 140) FROM messages WHERE id=(SELECT MAX(id) FROM messages m WHERE m.thread=t.id AND m.author='visitor'))"
-                                   f" FROM threads t WHERE t.state=? ORDER BY {order} LIMIT ?", (state, limit)).fetchall()
+                                   " (SELECT substr(body, 1, 200) FROM messages WHERE id=(SELECT MAX(id) FROM messages m WHERE m.thread=t.id AND m.author='visitor')),"
+                                   " (SELECT substr(body, 1, 200) FROM messages WHERE id=(SELECT MIN(id) FROM messages m WHERE m.thread=t.id)),"
+                                   " t.client, c.stage, c.why"
+                                   f" FROM threads t LEFT JOIN cases c ON c.thread=t.id WHERE t.state=? ORDER BY {order} LIMIT ?", (state, limit)).fetchall()
             owners = [r[0] for r in db.execute("SELECT endpoint FROM owners").fetchall()]
-        threads = [dict(zip(("id", "category", "state", "lang", "created", "updated", "waiting", "contact", "messages", "preview"), row)) for row in rows]
-        return {"threads": [{**t, "contact": bool(t["contact"])} for t in threads], "counts": self.counts(), "owners": owners,
+        threads = []
+        for *row, preview, first, client, case, why in rows:
+            thread = {**dict(zip(("id", "category", "state", "lang", "created", "updated", "waiting", "contact", "messages"), row)),
+                      "preview": _words(preview, PREVIEW), "title": _words(first, PREVIEW)}
+            stage = self._stage(thread["state"], client, case)
+            threads.append({**thread, "contact": bool(thread["contact"]), "stage": stage, "why": stage == "person" and why or None})
+        threads.sort(key=lambda t: (STATES.index(t["state"]), t["state"] == "waiting" and t["stage"] != "person"))
+        return {"threads": threads, "counts": self.counts(), "owners": owners,
                 "answers": self.answers(), "typical_h": self.typical_h(now)}
 
     def typical_h(self, now):
-        """The usual wait for a first reply, over 90 days; None while too few were answered to speak of one."""
+        """The usual wait for a person's first reply, over 90 days; None while too few were answered to speak of one. The team's
+        answers are not in it (``answered`` is a person's), nor the requests it had answered before the person did."""
         with closing(self.connect()) as db, db:
-            waits = [row[0] for row in db.execute("SELECT answered-created FROM threads WHERE answered>?", (now - 90 * 86400,)).fetchall()]
+            waits = [row[0] for row in db.execute("SELECT t.answered-t.created FROM threads t LEFT JOIN cases c ON c.thread=t.id"
+                                                  " WHERE t.answered>? AND COALESCE(c.answers, 0)=0", (now - 90 * 86400,)).fetchall()]
         return round(median(waits) / 3600, 1) if len(waits) >= TYPICAL else None
 
     # --- known answers, notifications, retention ---
@@ -370,17 +555,26 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             for row in db.execute("SELECT id FROM threads WHERE state='closed' AND closed<=?", (since,)).fetchall():
                 self._delete(db, row[0])
-            db.execute("UPDATE threads SET state='closed', closed=?, closed_by='time', waiting=NULL WHERE state<>'closed' AND updated<=?", (now, since))
+            for row in db.execute("SELECT id FROM threads WHERE state<>'closed' AND updated<=?", (since,)).fetchall():
+                self._close(db, row[0], "time", now)
+            # what was not support left only a hash: kept a week at least, in which the mailbox may be read again from its start
+            db.execute("DELETE FROM mail_in WHERE thread IS NULL AND at<=?", (min(since, now - 7 * 86400),))
             db.execute("DELETE FROM blocked WHERE until<=?", (now,))
             db.execute("DELETE FROM made WHERE at<=?", (now - 86400,))
 
 
 class Support:
-    def __init__(self, store, conf, key, snapshot, push=None):
-        """``key``: the owner's secret, from which visitors get a keyed hash; ``push``: alerts.Push of this server."""
+    def __init__(self, store, conf, key, snapshot, push=None, cfg=None, brand="BeMeshLink"):
+        """``key``: the owner's secret, from which visitors get a keyed hash; ``push``: alerts.Push of this server; ``cfg`` and
+        ``brand``: of the site, for its page."""
+        from .render import render_support
         self.store, self.conf, self.snapshot, self.push = store, conf, snapshot, push
         self.key = hashlib.sha256(b"bemesh-support-client-v1\0" + key.encode()).digest()
+        self.pages = {lang: render_support(lang, cfg, brand).encode() for lang in LANGS}
         self.assistant = None       # set by cli.cmd_api: known answers and drafts
+        self.team = None            # and team/office.py: Team, which answers alone
+        store.tell = self._tell
+        self.about = float("-inf"), None        # when it was read, and what _about() gives of it
         self.creations, self.writes, self.reads, self.pushes = RateLimiter(3), RateLimiter(10), RateLimiter(60), RateLimiter(6)
 
     def housekeeping(self):
@@ -403,28 +597,64 @@ class Support:
         if self.push is not None and credentials:
             Thread(target=work, daemon=True).start()
 
-    def _tell_owner(self, what, category):
-        if self.push is not None and not self.pushes.allow("owner"):
-            self._notify(self.store.owners(), {"title": "Support", "body": f"{what} : {CATEGORIES[category]}", "tag": "support-admin",
+    def tell_owner(self, what, category=None):
+        if self.push is not None and not self.pushes.allow("owner" if category else what):      # requests in number do not hide a notice
+            self._notify(self.store.owners(), {"title": "Support", "body": f"{what} : {CATEGORIES[category]}" if category else what, "tag": "support-admin",
                                                "view": "admin", "lang": "fr"})
+
+    def _tell_visitor(self, credentials, lang, words):
+        self._notify([credentials] if credentials else [], {"title": "BeMeshLink", "body": words[lang], "tag": "support", "view": "support", "lang": lang})
+
+    def _tell(self, what, thread):
+        """From the team (team/store.py), once it is written: a request is on hold for the person, or answered."""
+        if what == "hold":
+            self.tell_owner("Demande pour vous", thread["category"])
+        else:
+            self._tell_visitor(thread["push"], thread["lang"], ANSWERED_BY_TEAM)
+
+    def _moved(self, thread):
+        """Something was written, closed or deleted in this thread outside the team: it looks, and so do the pages that follow it."""
+        if self.team is not None:
+            self.team.arrived(thread)
+
+    def _arrived(self, secret, thread, what):
+        """The team takes what a visitor wrote; the owner is told when it is theirs, or while the team is not open."""
+        if self.team is None or thread["stage"] == "person" or not self.team.presence()["open"]:
+            self.tell_owner(what, thread["category"])
+        if self.team is not None:
+            self.team.arrived(self.store.number(secret))
 
     def file(self, message, lang):
         """A report made elsewhere on the site (images.py)."""
         self.store.report(message, lang, time.time())
-        self._tell_owner("Signalement", "security")
+        self.tell_owner("Signalement", "security")
 
     # --- visitors ---
 
     @staticmethod
     def is_route(path):
         path = path.rstrip("/")
-        return path == API or path.startswith(API + "/")
+        return path in (API, PAGE) or path.startswith(API + "/")
+
+    def _page(self, handler, head):
+        from .images import PAGE_HEADERS
+        if handler.command not in ("GET", "HEAD"):
+            handler._respond(405, {"error": "Only GET and HEAD are supported"}, allow="GET, HEAD")
+            return
+        asked = parse_qs(urlsplit(handler.path).query).get("lang", [""])[0]
+        spoken = [part.strip()[:2].lower() for part in (asked + "," + handler.headers.get("Accept-Language", "")).split(",")]
+        page = self.pages[next((lang for lang in spoken if lang in self.pages), "fr")]
+        handler._send(200, page, "text/html; charset=utf-8", head, headers={**PAGE_HEADERS, "X-Robots-Tag": "noindex"})
 
     def serve(self, handler, path, head=False):
-        headers = dict(HEADERS)
+        path, headers = path.rstrip("/"), dict(HEADERS)
+        if path == PAGE:
+            self._page(handler, head)
+            return
         try:
-            data = self._serve(handler, path.rstrip("/")[len(API):])
-            handler._respond(200, data, head, headers=headers)
+            data = self._serve(handler, path[len(API):])
+            if data is not None:
+                handler._respond(200, data, head, headers=headers)
             return
         except Refused as exc:
             status, code, message = exc.status, exc.code, str(exc)
@@ -445,26 +675,36 @@ class Support:
         closed = thread.pop("closed")
         return {**thread, "expires": closed and closed + self.conf["retention_days"] * 86400}
 
+    def _about(self, now):
+        """What every open page asks for every ten seconds: read once for all of them. Who asks meanwhile gets the figures of before."""
+        at, about = self.about
+        if about is None or time.monotonic() - at >= ABOUT:
+            self.about = time.monotonic(), about
+            about = {"typical_h": self.store.typical_h(now), "retention_days": self.conf["retention_days"], "accepting": self.store.accepting()}
+            self.about = time.monotonic(), about
+        return {**about, "team": self.team and self.team.presence()}
+
     def _serve(self, handler, part):
         now, address, method = time.time(), network(handler._client()), handler.command
-        if part not in ("", "/thread", "/thread/close", "/thread/push"):
+        if part not in ("", "/thread", "/thread/close", "/thread/push", "/thread/live"):
             raise Refused(404, "unknown", "Unknown endpoint")
         if method in ("GET", "HEAD"):
+            if part == "":      # not counted: it costs less than the page, and a whole club may be behind one address
+                return self._about(now)
             self._allow(self.reads, address)
-            if part == "":
-                counts = self.store.counts()
-                return {"typical_h": self.store.typical_h(now), "retention_days": self.conf["retention_days"],
-                        "accepting": counts["waiting"] + counts["answered"] < OPEN_ALL}
             if part == "/thread":
                 return self._shown(self.store.read(self._secret(handler)))
+            if part == "/thread/live" and method == "GET":
+                self._live(handler)
+                return None
             raise Refused(405, "invalid", "Only POST is supported")
-        if method != "POST" and (method, part) != ("DELETE", "/thread"):
+        if part == "/thread/live" or method != "POST" and (method, part) != ("DELETE", "/thread"):
             raise Refused(405, "invalid", "Method not supported")
         if not same_origin(handler):
             raise Refused(403, "origin")
         self._allow(self.creations if part == "" else self.writes, address)
         if method == "DELETE":
-            self.store.delete(self._secret(handler))
+            self._moved(self.store.delete(self._secret(handler)))
             return {"ok": True}
         body = json_body(handler, MAX_BODY)
         client = hmac.digest(self.key, address.encode(), "sha256").hex()[:32]
@@ -472,16 +712,18 @@ class Support:
             values = self._request(body)
             thread, new = self.store.create(body["secret"], client, values, now)
             if new:
-                self._tell_owner("Nouvelle demande", values["category"])
+                self._arrived(body["secret"], thread, "Nouvelle demande")
             return self._shown(thread)
         secret = self._secret(handler)
         if part == "/thread":
             self._only(body, {"text"})
             thread = self.store.write(secret, client, _text(body.get("text"), MESSAGE), now)
-            self._tell_owner("Nouveau message", thread["category"])
+            self._arrived(secret, thread, "Nouveau message")
         elif part == "/thread/close":
             self._only(body, set())
             thread = self.store.close(secret, now)
+            if self.team is not None:
+                self._moved(self.store.number(secret))
         elif body == {"off": True}:
             thread = self.store.notify(secret, None)
         elif self.push is None:
@@ -489,6 +731,17 @@ class Support:
         else:
             thread = self.store.notify(secret, _subscription(body)[1])
         return self._shown(thread)
+
+    def _live(self, handler):
+        """The steps of a thread as they are made. The team writes the whole answer, and once its headers are out also deals with
+        whatever goes wrong: nothing here may add to a stream."""
+        thread = self.store.number(self._secret(handler))
+        after = parse_qs(urlsplit(handler.path).query).get("after", ["0"])[0]
+        if not re.fullmatch("[0-9]{1,15}", after):
+            raise Refused(400, "invalid")
+        if self.team is None:
+            raise Refused(503, "unavailable", "No team on this server")
+        self.team.live(handler, thread, int(after))
 
     @staticmethod
     def _only(body, keys):
@@ -505,13 +758,13 @@ class Support:
 
     def _request(self, body):
         from .assistant.service import on_screen
-        self._only(body, {"secret", "category", "message", "lang", "contact", "context", "transcript", "website"})
+        self._only(body, {"secret", "category", "message", "lang", "contact", "context", "transcript", "website", "team"})
         if (body.get("website") or not isinstance(body.get("secret"), str) or not SECRET.fullmatch(body["secret"])     # website: no person sees that field
-                or body.get("category") not in tuple(CATEGORIES) or body.get("lang") not in LANGS):
+                or body.get("category") not in tuple(CATEGORIES) or body.get("lang") not in LANGS or type(body.get("team", False)) is not bool):
             raise Refused(400, "invalid")
         values = {"category": body["category"], "lang": body["lang"], "message": _text(body.get("message"), MESSAGE),
                   "contact": _text(body.get("contact", ""), CONTACT, line=True, empty=True), "transcript": _transcript(body.get("transcript", [])),
-                  "context": {}}
+                  "context": {}, "team": body.get("team", False)}       # whether the page said that the team answers: an old one still open says that a person does
         if body.get("context"):
             try:
                 report = self.snapshot.read()
@@ -538,7 +791,7 @@ class Support:
                 found["context"]["relay_name"] = self._name(relay)
             return found
         return {**self.store.inbox(now), "push_key": self.push and self.push.public_key, "draft": self.assistant is not None,
-                "retention_days": self.conf["retention_days"], "categories": CATEGORIES, "now": now}
+                "team": self.team and self.team.admin(), "retention_days": self.conf["retention_days"], "categories": CATEGORIES, "now": now}
 
     def _name(self, ref):
         try:
@@ -570,15 +823,22 @@ class Support:
                 if type(body.get("draft")) is not bool:      # never guessed: the visitor reads who wrote the answer
                     raise Refused(400, "invalid", "Rechargez la page : elle doit dire si la réponse part d’un brouillon par IA")
                 credentials, lang = self.store.reply(thread, self._written(body, "text", REPLY), now, body["draft"])
-                self._notify([credentials] if credentials else [], {"title": "BeMeshLink", "body": ANSWERED[lang], "tag": "support",
-                                                                    "view": "support", "lang": lang})
+                self._tell_visitor(credentials, lang, ANSWERED)
             elif action == "note":
                 self.store.note(thread, self._written(body, "text", REPLY), now)
             elif action == "draft":
                 return self._draft(thread, now)
             else:
                 self.store.manage(thread, action, now)
+            if action != "note":
+                self._moved(thread)
             return None if action == "delete" else thread
+        if action in ("pause", "resume", "give", "take"):
+            if self.team is None:
+                raise Refused(503, "unavailable", "L’équipe n’est pas en service sur ce serveur")
+            thread = self._id(body, "id") if action in ("give", "take") else None
+            self.team.act(action, thread, now)
+            return thread
         if action in ("learn", "forget"):
             if action == "forget":
                 self.store.forget(self._id(body, "answer"))
@@ -601,13 +861,14 @@ class Support:
         raise Refused(400, "invalid", "Action inconnue")
 
     def _draft(self, thread, now):
-        """What the visitor wrote and what was answered, without the contact detail nor the notes. Only our labels
-        start a line: a visitor cannot write a reply the owner never sent."""
+        """What the visitor wrote and what was answered, without the contact detail nor the notes, scrubbed as for the team: the privacy page
+        promises it. Only our labels start a line: a visitor cannot write a reply the owner never sent."""
         if self.assistant is None:
             raise Refused(503, "unavailable", "L’assistant n’est pas actif sur ce serveur")
+        from .team.guard import scrub
         found = self.store.admin_thread(thread, now)
-        said = "\n\n".join(("Visitor: " if m["from"] == "visitor" else "Reply already sent: ") + m["text"].replace("\n", "\n  ") for m in found["messages"] if m["from"] != "note")
-        before = "\n\n".join(("Visitor: " if t["role"] == "user" else "Assistant: ") + t["text"].replace("\n", "\n  ") for t in found["transcript"])
+        said = "\n\n".join(("Visitor: " if m["from"] == "visitor" else "Reply already sent: ") + scrub(m["text"]).replace("\n", "\n  ") for m in found["messages"] if m["from"] != "note")
+        before = "\n\n".join(("Visitor: " if t["role"] == "user" else "Assistant: ") + scrub(t["text"]).replace("\n", "\n  ") for t in found["transcript"])
         talk = said[-6000:] + (f"\n\nEarlier conversation with the assistant:\n{before}" if before else "")
         from .assistant.service import Refused as NoAnswer
         try:
@@ -617,7 +878,7 @@ class Support:
         return {"draft": draft["text"], "model": draft["model"]}
 
 
-def from_config(snapshot, path, cfg, push=None):
+def from_config(snapshot, path, cfg, push=None, brand="BeMeshLink"):
     """The requests behind ``serve --support-db``; None when they are turned off or nobody could answer them."""
     from .compute.service import admin_configured
     conf = settings(cfg)
@@ -626,7 +887,7 @@ def from_config(snapshot, path, cfg, push=None):
     if not admin_configured():
         print("Support disabled: /admin is not configured on this server, nobody could answer", file=sys.stderr, flush=True)
         return None
-    return Support(Store(path), conf, environ["BEMESH_COMPUTE_ADMIN_SECRET"], snapshot, push)
+    return Support(Store(path), conf, environ["BEMESH_COMPUTE_ADMIN_SECRET"], snapshot, push, cfg, brand)
 
 
 def retention(path, cfg):
