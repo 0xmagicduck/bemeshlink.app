@@ -722,11 +722,18 @@ def _erase_support(conn, key, apply, out):
 
 
 def _erase_repeaters(conn, key, apply, out):
-    """What its owner wrote (repeaters.py): serve deletes it too, within the minute, while it runs with that page on."""
+    """What its owner wrote and photographed (repeaters.py, scans.py): serve deletes it too, within the minute, while it
+    runs with that page on. The pictures and the 3D model are in a bucket only it can open: it empties the ``trash``."""
     if has_table(conn, "sheets"):
         out["repeater_sheet"] = conn.execute("SELECT COUNT(*) FROM sheets WHERE pubkey=?", (key,)).fetchone()[0]
         if apply:
             conn.execute("DELETE FROM sheets WHERE pubkey=?", (key,))
+            conn.commit()
+    if has_table(conn, "scans"):
+        from .scans import wipe
+        out["repeater_scan"] = sum(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE pubkey=?", (key,)).fetchone()[0] for table in ("scans", "parts", "models"))
+        if apply:
+            wipe(conn, key, time.time())
             conn.commit()
 
 
@@ -802,6 +809,10 @@ def export(key: str, mesh, states=(), wardrive=None, now: float | None = None, l
         with closing(conn):
             if has_table(conn, "sheets"):
                 rows(conn, "repeater_sheet", "SELECT sheet, updated, state FROM sheets WHERE pubkey=?", (key,))
+            if has_table(conn, "scans"):
+                rows(conn, "repeater_scan", "SELECT state, updated, note, (SELECT COUNT(*) FROM parts p WHERE p.pubkey=s.pubkey AND p.part>=0) AS photos"
+                     " FROM scans s WHERE pubkey=?", (key,))
+                rows(conn, "repeater_model", "SELECT id, created, size FROM models WHERE pubkey=?", (key,))
     if (own := _wardrive_own(wardrive, key, "export_own")) is not None:
         out["wardrive_uploads"] = own
     return out

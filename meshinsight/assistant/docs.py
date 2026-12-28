@@ -22,7 +22,7 @@ from pathlib import Path
 from threading import Lock
 
 from ..config import DEFAULT_CONFIG
-from ..render import FLASH_PAGES, LANGUAGES, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, _content, node_erasure, node_repeater, privacy_values
+from ..render import FLASH_PAGES, LANGUAGES, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, _content, node_erasure, node_repeater, privacy_values, repeater_scanner
 from .tools import fold
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -131,7 +131,7 @@ def corpus(cfg=None):
                 out += _chunks("view", title, tr(text), "#" + view, (lang,))
         for name, (addresses, on) in secondary.items():
             if on:
-                title, lead, content = _content(name, lang, {"__ERASE__": node_erasure(lang, cfg), "__REPEATER__": node_repeater(lang, cfg), "__DAYS__": f"{cfg['channels']['days']:g}"})
+                title, lead, content = _content(name, lang, {"__ERASE__": node_erasure(lang, cfg), "__REPEATER__": node_repeater(lang, cfg), "__SCANNER__": repeater_scanner(lang, cfg), "__DAYS__": f"{cfg['channels']['days']:g}"})
                 out += _chunks("page", title, lead + "\n" + _strip(re.sub(r"<(script|style)\b.*?</\1>", "", content, flags=re.S)), addresses[lang], (lang,))
         values = privacy_values(lang, cfg)
         out += _html("privacy", re.sub(r"\{\{(\w+)\}\}", lambda m, values=values: values[m[1]], read(f"privacy.{lang}.html")), PRIVACY_PAGES[lang], (lang,))

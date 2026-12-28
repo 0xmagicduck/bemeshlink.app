@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -208,6 +209,7 @@ def cmd_analyze(args, cfg):
     report["meta"]["region"]["channels"] = cfg["channels"]["enabled"] is True
     report["meta"]["region"]["sky"] = cfg["sky"]["enabled"] is True                   # the 3D map then asks for it
     report["meta"]["region"]["repeater_page"] = repeaters.active(cfg)                 # the menu and each repeater link to it
+    report["meta"]["region"]["scans"] = repeaters.scanning(cfg)                       # the 3D map asks for the owners' models
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from .alerts import alert_snapshot
@@ -570,6 +572,16 @@ def cmd_channel(args, cfg):
     print(json.dumps({"withdrawn": done, "unknown_or_gone": len(args.reference) - done}))
 
 
+def cmd_scans(args, cfg):
+    """One run of the job that turns the owners' photos into 3D models (scans.py); once a minute, never two at the same time."""
+    from . import repeaters, scans
+    network = os.environ.get("MESHINSIGHT_SCAN_NETWORK")
+    if not repeaters.scanning(cfg) or not network:
+        sys.exit("set repeaters.enabled, repeaters.scans, privacy.self_service, and MESHINSIGHT_SCAN_NETWORK, the network that cuts the repeaters out")
+    signal.signal(signal.SIGTERM, lambda signum, _: sys.exit(128 + signum))       # a deploy: the scan under way is given back
+    scans.Maker(scans.from_environment(repeaters.Store(args.repeaters_db)), network).run()
+
+
 def cmd_node(args, cfg):
     """Hide, show, export or erase nodes by public key; everything but list and export is a dry run without --yes."""
     now, action = time.time(), args.action
@@ -705,6 +717,7 @@ def cmd_api(args, cfg):
             sys.exit(f"Web Push setup failed: {exc}")
     from .compute.service import from_environment as compute_from_environment, store_from_env
     from .compute.community import Community, enabled
+    from .repeaters import scanning
     compute = compute_from_environment()
     boards = enabled()
     if boards & {"workers", "compute"} and compute is None:
@@ -713,7 +726,7 @@ def cmd_api(args, cfg):
     if boards:
         community = Community(store_from_env(), boards, wardrive,
                               os.environ.get("BEMESH_WARDRIVE_SCORE_SECRET", "").encode(),
-                              compute.worker_host if compute else None)
+                              compute.worker_host if compute else None, scanning(cfg))
     feedback = None
     if args.feedback_db:
         from .feedback import from_environment as feedback_from_environment
@@ -927,6 +940,10 @@ def main(argv=None):
     p = sub.add_parser("map-sync", help="read the public MeshCore map once (its entry in sources enabled): repeaters "
                        "announced there that no observer identified")
     p.set_defaults(fn=cmd_map_sync)
+    p = sub.add_parser("scans", help="build the 3D models of the repeaters from their owners' photos: what is waiting, then stop "
+                       "(needs repeaters.scans, the extra [scan], MESHINSIGHT_SCAN_NETWORK and the bucket of BEMESH_SCAN_S3_*)")
+    p.add_argument("--repeaters-db", type=Path, required=True, help="the database given to serve")
+    p.set_defaults(fn=cmd_scans)
     p = sub.add_parser("companion", help="use your own companion radio as an observer (needs meshcore)")
     p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB0")
     p.add_argument("--host", help="TCP companion host")

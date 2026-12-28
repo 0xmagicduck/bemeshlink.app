@@ -422,7 +422,8 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         "__ICON__": icon_uri(),
         "__METHOD__": (WEB / ("method.fr.html" if french else "method.en.html")).read_text(encoding="utf-8"),
         "__MANIFEST__": LANGUAGES[lang][2],
-        "__MAP_ASSETS__": html.escape(json.dumps({**MAP_ASSETS, "depth": depth})),
+        # the last one is no file: the list of the repeaters their owner scanned, which the 3D map asks for once close
+        "__MAP_ASSETS__": html.escape(json.dumps({**MAP_ASSETS, "depth": depth, **({"models": "api/v1/repeaters/models"} if region_meta.get("scans") else {})})),
         # the titles' 8 KB with the first paint, or the headline is drawn again when the whole face arrives
         "__HEAD_STYLES__": f'<link rel="preload" as="script" fetchpriority="high" href="{app}">\n<style>{TITLE_FACE}{theme_css(font=False)}</style>',
         "__THEME_JS__": (WEB / "theme.js").read_text(encoding="utf-8"),
@@ -505,10 +506,10 @@ def _content(name, lang, values=None):
     return html.unescape(title), html.unescape(head[1]), out[head.end():]
 
 
-def _script(name, lang, messages=None):
-    """The page's script, after its translations in the constant named ``messages``."""
+def _script(name, lang, messages=None, also=()):
+    """The page's script, after its translations in the constant named ``messages``; ``also``: the parts it shares them with."""
     js = (WEB / f"{name}.js").read_text(encoding="utf-8").replace("</script", "<\\/script")
-    said = f"<script>const {messages} = {_script_json(_messages(name, lang))}, PAGE_LANG = \"{lang}\";</script>\n" if messages else ""
+    said = f"<script>const {messages} = {_script_json({k: v for part in (name, *also) for k, v in _messages(part, lang).items()})}, PAGE_LANG = \"{lang}\";</script>\n" if messages else ""
     return f"{said}<script>{js}</script>"
 
 
@@ -598,15 +599,18 @@ def render_image(lang="fr", brand="BeMeshLink"):
                 home=HOMES[lang], scripts=_script("images", lang, "IM_MESSAGES"), links='<meta name="robots" content="noindex">', root="/")
 
 
-def render_community(path, boards, lang="fr", brand="BeMeshLink"):
+def render_community(path, boards, lang="fr", brand="BeMeshLink", scans=False):
     """The volunteers' machines and the leaderboards (compute/community.py), written in French. Their CSP allows neither
-    inline code nor data: images, so the shell's styles, script and logo are files here."""
+    inline code nor data: images, so the shell's styles, script and logo are files here. ``scans``: they build 3D models too."""
     from .compute.community import PAGES
     messages = json.loads((WEB / f"community.{lang}.json").read_text(encoding="utf-8")) if lang != "fr" else {}
     title, lead = BOARDS[lang][PAGES[path]]
     ways = "".join(f'<a href="{community_path(url, lang)}"{CURRENT if url == path else ""}>{BOARDS[lang][board][0]}</a>'
                    for url, board in PAGES.items() if board in boards)
-    content = _localize_template((WEB / "community.html").read_text(encoding="utf-8"), messages)
+    content = (WEB / "community.html").read_text(encoding="utf-8")
+    if not scans or PAGES[path] == "wardrive":
+        content = re.sub(r"<!--scans-->.*?<!--/scans-->", "", content, flags=re.S)
+    content = _localize_template(content, messages)
     values = {"__BOARD__": PAGES[path], "__HEADING__": title, "__LEAD__": html.escape(lead), "__BOARDS__": ways}
     pages = {code: community_path(path, code) for code in ("fr", "nl", "en")}
     out = page(lang, f"{title} · {brand}", re.sub(r"__[A-Z_]+__", lambda m: values[m[0]], content), pages=pages, css=("", ""), brand=brand,
@@ -699,13 +703,21 @@ def render_node(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
                 scripts=_script("node", lang, "NODE_MESSAGES"), links=head_links(lang, PAGES, title, description, brand, origin))
 
 
+def repeater_scanner(lang, cfg):
+    """The 3D scanner of the "my repeater" page (scans.py), empty while it is off."""
+    from .repeaters import scanning
+    return _localize_template((WEB / "scanner.html").read_text(encoding="utf-8"), _messages("scanner", lang)) if scanning(cfg) else ""
+
+
 def render_repeater(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
-    """The "my repeater" page (repeaters.py): one self-contained file per language."""
+    """The "my repeater" page (repeaters.py): one self-contained file per language, with the 3D scanner where it is on."""
     from .repeaters import PAGES
-    pages = {code: path for path, code in PAGES.items()}
-    title, description, content = _content("repeater", lang, {"__PRIVACY__": PRIVACY_PAGES[lang] + "#repeaters"})
-    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("repeater"), brand=brand, home=HOMES[lang],
-                scripts=_script("repeater", lang, "REPEATER_MESSAGES"), links=head_links(lang, pages, title, description, brand, origin))
+    pages, scanner = {code: path for path, code in PAGES.items()}, repeater_scanner(lang, DEFAULT_CONFIG if cfg is None else cfg)
+    title, description, content = _content("repeater", lang, {"__PRIVACY__": PRIVACY_PAGES[lang] + "#repeaters", "__SCANNER__": scanner})
+    also = ["scanner"] if scanner else []
+    scripts = _script("repeater", lang, "REPEATER_MESSAGES", also) + "".join(_script(name, lang) for name in (*also, "model") if scanner)
+    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("repeater", *also), brand=brand, home=HOMES[lang],
+                scripts=scripts, links=head_links(lang, pages, title, description, brand, origin))
 
 
 def render_channels(lang="fr", cfg=None, brand="BeMeshLink", origin=""):
@@ -851,7 +863,7 @@ def privacy_values(lang, cfg):
 def _optional_notices(lang, cfg):
     """The parts of the privacy page about the assistant, the requests to a person, the shared images and the claimed
     repeaters (web/privacy-<name>.json): empty while each is not really in service here."""
-    from .repeaters import active as repeaters_active
+    from .repeaters import active as repeaters_active, scanning
     from .support import active as support_active, settings as support_settings
     out, ask, human = {}, assistant_active(cfg), support_active(cfg)
     # the channels change what the page promises about message contents: one wording or the other, never both
@@ -859,7 +871,7 @@ def _optional_notices(lang, cfg):
     texts = json.loads((WEB / "privacy-channels.json").read_text(encoding="utf-8"))[lang]["on" if channels["enabled"] is True else "off"]
     out |= {key: text.replace("{days}", DAYS[lang].format(f"{channels['days']:g}")) for key, text in texts.items()}
     for name, shown in (("assistant", ask), ("support", human), ("images", environ.get("BEMESH_IMAGES") == "1"),
-                        ("repeaters", repeaters_active({**DEFAULT_CONFIG, **cfg}))):
+                        ("repeaters", repeaters_active({**DEFAULT_CONFIG, **cfg})), ("scans", scanning({**DEFAULT_CONFIG, **cfg}))):
         texts = json.loads((WEB / f"privacy-{name}.json").read_text(encoding="utf-8"))[lang]
         out |= {key: text if shown else "" for key, text in texts.items()}
     days = DAYS[lang].format(f"{support_settings(cfg)['retention_days']:g}")

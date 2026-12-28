@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import nokey
-from meshinsight import repeaters
+from meshinsight import repeaters, scans
 from meshinsight.api import Snapshot, serve
 from meshinsight.config import DEFAULT_CONFIG, load_config
 from meshinsight.pages import T
@@ -27,8 +27,9 @@ ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_sto
 SUPPORT = {"support_toc", "support", "support_storage"}                                 # and while nobody can answer a request
 IMAGES = {"images_toc", "images", "images_storage"}                                     # and while no image is shared
 REPEATERS = {"repeaters_toc", "repeaters", "repeaters_storage"}                         # and while no repeater can be described
+SCANS = {"scans_toc", "scans", "scans_storage", "scans_workers"}                        # nor scanned
 CHANNELS = {"channels_toc", "channels", "channels_storage", "channels_published", "channels_stored"}   # one wording off, one on
-COMPUTED = ASSISTANT | SUPPORT | IMAGES | REPEATERS | CHANNELS | {
+COMPUTED = ASSISTANT | SUPPORT | IMAGES | REPEATERS | SCANS | CHANNELS | {
     "retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
     "compute_inactive", "private_receptions", "node_how", "node_erase",
     "sources", "source_names", "mqtt_journal"}   # set from the deployment's config
@@ -150,6 +151,22 @@ class TestPrivacyPage(unittest.TestCase):
                     self.assertIn(html.escape(T[lang]["report"]), section)       # the words of the button
                     self.assertIn(PRIVACY_PAGES[lang] + "#repeaters", render_repeater(lang, here))
         self.assertEqual(len(anchors), 1)
+
+    def test_the_scans_are_described_only_where_they_are_made(self):
+        cfg = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}
+        for enabled, on in ((True, False), (False, True), (True, True)):
+            for lang in PRIVACY_PAGES:
+                page = render_privacy(lang, {**cfg, "repeaters": {"enabled": enabled, "scans": on}})
+                found = ('<h2 id="scans">' in page, "<code>rp-scan</code>" in page, page.count('href="#scans"'))
+                self.assertEqual(found, (True, True, 3) if enabled and on else (False, False, 0), lang)       # the list, and each time what the volunteers receive
+                if enabled and on:
+                    said = page[page.index('<h2 id="scans">'):page.index('<h2 id="bbs">')]
+                    for number in (scans.LEAST, scans.MOST, scans.KEEP_S / 3600, scans.NOTE_S / 86400):
+                        self.assertIn(f"{number:g}", said)
+                    self.assertIn("Cloudflare", said)           # who keeps the photos meanwhile
+                promise = {"fr": "ne (?:reçoit|reçoivent) que des données publiques", "nl": "krijg(?:t|en) alleen openbare gegevens", "en": "only receives? public data"}[lang]
+                told = re.findall(rf".*{promise}.*", page)
+                self.assertEqual((len(told), {'href="#scans"' in line for line in told}), (2, {enabled and on}), lang)
 
     def test_the_channels_change_what_the_page_promises(self):
         cfg, anchors = {**load_config(None), "legal": {**DEFAULT_LEGAL, "email": "privacy@example.org"}}, {}

@@ -19,7 +19,7 @@
   let timer = 0;                // the next look at the proof
   let request = "";             // the one the steps on screen are about
   let now = 1, sent = 0;        // the step, and when the owner said the advert was sent
-  let held = null;              // the repeater on screen: {key, token, safe, shown}: safe, when the browser keeps it; shown, when the site has its page
+  let held = null;              // the repeater on screen: {key, token, safe, shown, placed}: safe, when the browser keeps it; shown, when the site has its page; placed, when it knows where it stands
 
   function say(id, kind, text) {
     $(id).dataset.kind = kind;
@@ -31,6 +31,8 @@
   function show(id) {
     const hidden = $(id).hidden;
     for (const part of ["rp-find", "rp-proof", "rp-own"]) $(part).hidden = part !== id;
+    // the 3D scanner (scanner.js), where the site has one, works on the repeater on screen
+    document.dispatchEvent(new CustomEvent("rp-own", { detail: id === "rp-own" ? { key: held.key, token: held.token, shown: held.shown, placed: held.placed } : null }));
     return hidden;
   }
 
@@ -229,15 +231,16 @@
     find(key, "error", T("This repeater was proven again elsewhere, or its data was erased. If it is yours, prove it again."));
   }
 
-  /** Whether the site shows this repeater, and so its description. Without an answer, as if it did. */
-  const shown = (key) => call("/api/v1/nodes?" + new URLSearchParams({ q: key, region: true, limit: 1 })).then(({ data }) => data.total > 0, () => true);
+  /** Whether the site shows this repeater, and so its description, and whether it knows where it stands. Without an answer, as if it did. */
+  const known = (key) => call("/api/v1/nodes?" + new URLSearchParams({ q: key, region: true, limit: 1 }))
+    .then(({ data }) => ({ shown: data.total > 0, placed: data.items[0]?.lat != null }), () => ({ shown: true, placed: true }));
 
   async function open(key, token) {
     const at = location.hash;
     let own;
     try {
       own = await hold(key, token);
-      held.shown = await shown(key);
+      Object.assign(held, await known(key));
     } catch (error) {
       if (location.hash !== at) return;
       if (error.status === 401) return lost(key, token);
@@ -313,6 +316,7 @@
   $("rp-drop").addEventListener("click", act("rp-drop", "rp-dropped", async () => {
     await call(`${API}/${held.key}`, held.token, undefined, "DELETE");
     forget(held.key, held.token);
+    document.dispatchEvent(new CustomEvent("rp-given-up", { detail: held.key }));        // what the 3D scanner keeps here goes too
     history.replaceState(null, "", location.pathname);
     find("", "done", T("You gave this repeater up."));
   }));

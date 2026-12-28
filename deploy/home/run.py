@@ -21,10 +21,10 @@ RUN = (sys.executable, 'deploy/doks/runtime.py')
 RETRY_S = (5, 300)            # first and longest pause before a collector that stopped is started again
 STEADY_S = 600                # a collector that ran this long starts over from the first pause
 STOP_S = 40                   # everything must be down before `docker stop -t 60` kills the container
-PERIODS = {'national': 1800, 'compute': 900, 'map': 86400}
-FIRST = {'national': 60, 'compute': 180, 'map': 600}
+PERIODS = {'national': 1800, 'compute': 900, 'map': 86400, 'scans': 60}
+FIRST = {'national': 60, 'compute': 180, 'map': 600, 'scans': 120}
 # A stuck run holds its place in the cycle for good, so every job has a time limit.
-LIMITS = {'national': 2700, 'compute': 900, 'map': 900}
+LIMITS = {'national': 2700, 'compute': 900, 'map': 900, 'scans': 6000}
 
 
 class Service:
@@ -182,6 +182,8 @@ def loop():
             names.append('compute')
         if enabled_sources(cfg, 'meshcore_map'):
             names.append('map')
+        if repeaters.scanning(cfg):
+            names.append('scans')
         tick = time.monotonic()
         due = {name: tick + FIRST[name] for name in names}
         while True:
@@ -208,6 +210,13 @@ def job(name):
     if name == 'map':
         subprocess.run([*runtime.MESH, '--db', str(runtime.DATA / 'mesh.db'), 'map-sync'], check=True)
         return
+    if name == 'scans':
+        # Minutes of every core and gigabytes for one repeater (meshinsight/scans.py): it takes what the site leaves,
+        # and is the first to go when memory runs out. What it starts inherits both.
+        os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))
+        Path('/proc/self/oom_score_adj').write_text('1000')
+        # In the place of this process: a deploy then lets it give the scan back before it stops.
+        os.execv(sys.executable, [*runtime.MESH, 'scans', '--repeaters-db', str(runtime.DATA / 'repeaters.db')])
     if name == 'national':
         # Self-service erasures that are due, only when the config turns privacy.erase_queue on. Before the
         # analysis: the report and the snapshot it uploads are then made without them.

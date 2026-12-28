@@ -108,9 +108,11 @@
       </form>
     </section>
 
+    __SCANNER__
+
     <section class="pg-card" aria-labelledby="rp-link-h">
       <h2 id="rp-link-h">Continue on your phone</h2>
-      <p>This private link opens this page on another device, without a new proof. Keep it: it also brings you back if this browser forgets your repeater. Whoever has it can change the description.</p>
+      <p id="rp-link-does">This private link opens this page on another device, without a new proof. Keep it: it also brings you back if this browser forgets your repeater. Whoever has it can change the description.</p>
       <p class="pg-state" id="rp-forgets" data-kind="warn" hidden>This browser keeps nothing: copy the link before you leave this page.</p>
       <label class="rp-hidden" for="rp-link">Private link</label>
       <input id="rp-link" type="url" readonly>
@@ -122,7 +124,7 @@
 
     <details class="pg-fold" id="rp-leave">
       <summary>Give this repeater up</summary>
-      <p>The description is deleted, and the private link no longer works. The repeater stays on the site. To describe it again, prove it again.</p>
+      <p id="rp-leave-does">The description is deleted, and the private link no longer works. The repeater stays on the site. To describe it again, prove it again.</p>
       <div class="pg-actions"><button type="button" class="pg-btn" id="rp-drop">Give it up now</button></div>
       <p class="pg-state" id="rp-dropped" role="status"></p>
     </details>

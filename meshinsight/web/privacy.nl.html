@@ -21,7 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observers en rekenaars</a></li>
     <li><a href="#feedback">Ideeën en bugs</a></li>
-{{images_toc}}{{repeaters_toc}}    <li><a href="#bbs">BBS</a></li>
+{{images_toc}}{{repeaters_toc}}{{scans_toc}}    <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Dienstverleners en doorgiften</a></li>
     <li><a href="#hosting">Hosting en back-ups</a></li>
     <li><a href="#rights">Uw rechten</a></li>
@@ -77,7 +77,7 @@
   <li><code>mi-heard</code>: de sleutel die u zocht in "Word ik gehoord?";</li>
   <li><code>mi-alerts:…</code>: ingeschakelde meldingen en gevolgde repeaters;</li>
 {{assistant_storage}}{{support_storage}}{{channels_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardrivingmetingen die nog verstuurd moeten worden, en instellingen;</li>
-{{images_storage}}{{repeaters_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: getoonde naam en eigenaarstoegang op het ideeënbord;</li>
+{{images_storage}}{{repeaters_storage}}{{scans_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: getoonde naam en eigenaarstoegang op het ideeënbord;</li>
   <li>de cache van de service worker, die de openbare bestanden van de site bewaart voor gebruik zonder verbinding.</li>
 </ul>
 <p>Niets daarvan verlaat uw toestel, behalve wardrivingmetingen op het moment dat ze verstuurd worden en wat u zelf naar de site stuurt. Om alles te wissen, verwijdert u de gegevens van de site in uw browser. Cloudflare, dat het verkeer vervoert, voegt een botdetectiescript aan de pagina's toe: het draait in uw browser, leest er technische signalen uit en kan de beveiligingscookies <code>__cf_bm</code> en <code>cf_clearance</code> plaatsen. Het enige doel is de dienst te beschermen tegen misbruik en bots, wat strikt noodzakelijk is en geen toestemming vraagt; zie het <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">cookiebeleid van Cloudflare</a> (in het Engels).</p>
@@ -118,12 +118,12 @@
 <h3>Observers</h3>
 <p>Als u een luisterstation verbindt met onze MQTT-server (<code>mqtt.bemeshlink.app</code>), bewaren we uw account (gebruikersnaam, gehasht wachtwoord, rechten), de sleutel, naam en positie van het station zoals u ze doorstuurt, en de pakketten die het ontvangt (zie <a href="#radio">radiogegevens</a>). Inactieve sessies vervallen na 14 dagen. De MQTT-server noteert elke verbinding (gebruikersnaam, client-ID, tijdstip) in het journaal van de server, dat {{log_retention}} bewaard wordt. Het account wordt bewaard, zonder automatische verwijdering, tot u om verwijdering vraagt of de uitgever het verwijdert. Stations van de proef met private observers, als die actief is, worden apart bewaard en niet gepubliceerd. Termijn voor hun ontvangsten: {{private_receptions}}. Rechtsgrond: de afspraak met de operator (art. 6.1.b AVG).</p>
 <h3>Rekenaars</h3>
-<p>Een vrijwillige rekenaar schrijft zich in zonder persoonsgegevens. We bewaren een willekeurige alias of het gekozen pseudoniem, de mogelijkheden van de machine (processor, geheugen, grafische kaart), haar activiteit en haar punten. Beschrijving van de machine, pseudoniem en toegang van een rekenaar zonder teken van leven: {{compute_inactive}}. Het IP-adres dient alleen, in het geheugen, om misbruik te beperken. De lijst (rekenaars gezien in de laatste 30 dagen) en het klassement zijn openbaar; met het token van de rekenaar haalt u hem uit beide weg vanuit de pagina van het klassement. Een vrijwillige rekenaar krijgt alleen openbare gegevens.</p>
+<p>Een vrijwillige rekenaar schrijft zich in zonder persoonsgegevens. We bewaren een willekeurige alias of het gekozen pseudoniem, de mogelijkheden van de machine (processor, geheugen, grafische kaart), haar activiteit en haar punten. Beschrijving van de machine, pseudoniem en toegang van een rekenaar zonder teken van leven: {{compute_inactive}}. Het IP-adres dient alleen, in het geheugen, om misbruik te beperken. De lijst (rekenaars gezien in de laatste 30 dagen) en het klassement zijn openbaar; met het token van de rekenaar haalt u hem uit beide weg vanuit de pagina van het klassement. Een vrijwillige rekenaar krijgt alleen openbare gegevens.{{scans_workers}}</p>
 
 <h2 id="feedback">Ideeën en bugs</h2>
 <p>Op het ideeënbord, als het open is, zijn titels, berichten, reacties en de optionele naam openbaar: zet er geen persoonsgegevens in. Om één stem per persoon te tellen en misbruik af te remmen, bewaren we een vingerafdruk met sleutel (HMAC) van uw IP-adres, nooit het adres zelf. Rechtsgrond: gerechtvaardigd belang (art. 6.1.f AVG). Die vingerafdruk wordt bewaard, bij berichten en reacties: {{feedback_clients}}; bij stemmen: {{feedback_votes}}. Berichten blijven tot ze verwijderd worden: de uitgever kan ze verbergen of definitief verwijderen, en u kunt dat vragen.</p>
 
-{{images}}{{repeaters}}<h2 id="bbs">BBS</h2>
+{{images}}{{repeaters}}{{scans}}<h2 id="bbs">BBS</h2>
 <p>Het BBS (<code>bbs.bemeshlink.app</code>) publiceert op het web en via radio de berichten die het via radio ontvangt, na een bevestiging die waarschuwt dat de tekst openbaar wordt. De afzender wordt bewaard als de eerste 12 tekens van zijn publieke sleutel en wordt nooit getoond. Berichten: tot de beheerder ze verwijdert; concepten: 1 uur; vingerafdrukken tegen dubbels: 14 dagen; back-ups: de laatste 14. De logs bevatten geen tekst, sleutel of IP-adres. De enige cookie (<code>__Host-bbs</code>) dient voor de aanmelding van de beheerder. Rechtsgrond: toestemming (art. 6.1.a AVG), gegeven door de bevestiging.</p>
 
 {{assistant}}{{support}}<h2 id="recipients">Dienstverleners en doorgiften buiten de Europese Unie</h2>
@@ -132,7 +132,7 @@
   <li><strong>PlanetScale, Inc.</strong> (Verenigde Staten): host de database in Frankfurt, op servers van Amazon Web Services.</li>
   <li><strong>Contabo GmbH</strong> (Duitsland): verhuurt de server van de site, die in Frankrijk staat.</li>
   <li><strong>Modal Labs, Inc.</strong> (Verenigde Staten): rekenwerk op afstand voor het aangeleerde radiomodel en de planner (verbindingsgeschiedenis met sleutels van nodes, posities, straatverbindingen uit wardriving).</li>
-  <li><strong>Rekenaars</strong>: machines van vrijwilligers krijgen alleen openbare gegevens. Taken met persoonsgegevens gaan alleen naar machines die de uitgever uitdrukkelijk als vertrouwd heeft aangeduid; de uitgever kan rekenmachines huren bij Vast.ai of DigitalOcean.</li>
+  <li><strong>Rekenaars</strong>: machines van vrijwilligers krijgen alleen openbare gegevens. Taken met persoonsgegevens gaan alleen naar machines die de uitgever uitdrukkelijk als vertrouwd heeft aangeduid; de uitgever kan rekenmachines huren bij Vast.ai of DigitalOcean.{{scans_workers}}</li>
   <li><strong>Hugging Face, Inc.</strong> (Verenigde Staten): host een dagelijkse openbare momentopname van de modelvalidatie, genomen uit <code>report.json</code>. Ze bevat totalen en het dekkingsraster, zonder sleutels van nodes. Momentopnamen van vóór 22 december 2026 bevatten nog de sleutels van ongeveer 700 repeaters, zolang ze niet herschreven zijn. De geschiedenis blijft bewaard.</li>
 {{assistant_recipient}}  <li><strong>GitHub, Inc.</strong> (Verenigde Staten): host de broncode, de tickets en het vroegere adres van de site, dat hierheen doorverwijst, en voert de taak uit die de momentopname voor Hugging Face voorbereidt.</li>
   <li>Onafhankelijke ontvangers: de OpenStreetMap Foundation (reservetegels), de pushdiensten van browsers, MeshMapper als u het gebruikt.</li>

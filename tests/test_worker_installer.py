@@ -62,6 +62,16 @@ class WorkerInstallerTest(unittest.TestCase):
                         "HTTPS_PROXY: http://egress:3128", "--healthcheck", "cpu_shares: 2", "/cache"):
             self.assertIn(setting, compose)
 
+    def test_an_update_never_downloads_the_dependencies_again(self):
+        stages = (ROOT / "deploy" / "compute" / "Dockerfile").read_text().split("\nFROM ")
+        for name, base in (("cpu", "cpu-deps"), ("gpu", "gpu-deps")):
+            stage = next(s for s in stages if s.startswith(f"{base} AS {name}\n"))
+            self.assertIn("COPY meshinsight/", stage)
+            self.assertNotIn("pip install", stage)
+        for stage in stages:                       # no code under a dependency layer
+            if "pip install" in stage:
+                self.assertNotIn("COPY meshinsight/", stage.split("pip install")[0])
+
     def test_never_runs_the_worker_as_root_and_rewrites_its_token(self):
         script = INSTALLER.read_text()
         self.assertIn('[ "$uid" -eq 0 ] && { uid=10001; gid=10001; }', script)
@@ -114,7 +124,7 @@ class WorkerInstallerTest(unittest.TestCase):
         self.assertIn("BEMESH_WORKER_RESOURCE='auto'", files["install.env"])
         self.assertIn("--needs-update", files["update.sh"])
         done, calls, _ = self.install(ncpu=4, mem_mb=8192)              # Raspberry Pi 5, 8 GB
-        self.assertIn("--memory 1728m", self.worker(calls))
+        self.assertIn("--memory 1728m", self.worker(calls))             # enough for a repeater's 3D model (compute/mesh.py)
         self.assertIn("BEMESH_WORKER_SLOTS=4", self.worker(calls))
 
     def test_an_update_forgets_the_retired_storage_host(self):

@@ -139,6 +139,8 @@ class S3:
                 if max_bytes is not None and got > max_bytes:
                     raise S3Error(413, "object larger than expected")
                 sink.write(chunk)
+            if got != int(rh.get("content-length", got)):       # http.client says nothing of a connection that broke
+                raise S3Error(502, "the answer was cut short")
             return resp.status, rh, b""
         finally:
             conn.close()

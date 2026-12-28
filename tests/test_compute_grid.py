@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from meshinsight import accel
-from meshinsight.compute import coordinator, grid, store as queue
+from meshinsight.compute import coordinator, grid, mesh, store as queue
 from meshinsight.compute.community import Community, migrate as migrate_community
 from meshinsight.compute.store import QueueError, Store
 from meshinsight.compute.worker import BlobCache, Worker, default_slots
@@ -699,10 +699,11 @@ class CommunityMap(unittest.TestCase):
                     bare = Worker(f"http://127.0.0.1:{port}", self.honest, "gpu", loopback=True, slots=2, cache=cache)
                 self.assertNotIn("learned-fit-v1", bare.caps["kernels"])
                 with patch("meshinsight.compute.worker.engine_for", return_value=CPU), \
+                        patch("meshinsight.compute.worker.mesh_ready", return_value=True), \
                         patch("meshinsight.learnfast.available", return_value=True):
                     worker = Worker(f"http://127.0.0.1:{port}", self.honest, "gpu", loopback=True, slots=2, cache=cache)
                 from meshinsight import __version__
-                self.assertEqual(worker.caps["kernels"], {grid.CATEGORY: grid.KERNEL,
+                self.assertEqual(worker.caps["kernels"], {grid.CATEGORY: grid.KERNEL, mesh.CATEGORY: mesh.KERNEL,
                                                           "learned-fit-v1": "learned-fit-v1@" + __version__,
                                                           "plan-sites-v1": "plan-sites-v1@" + __version__})
                 for slot in (0, 1, 0):

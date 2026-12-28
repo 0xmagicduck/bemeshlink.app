@@ -26,7 +26,7 @@ vastai create instance <id de l'offre> --template_hash <hash> --bid_price 0.15  
 
 Au démarrage, `onstart.sh` effectue les opérations suivantes :
 
-1. Il installe NumPy, Numba et CuPy (avec les bibliothèques CUDA) dans un virtualenv.
+1. Il installe NumPy, Numba, SciPy et CuPy (avec les bibliothèques CUDA) dans un virtualenv.
 2. Il télécharge le code.
 3. Il inscrit un worker GPU par carte, avec un jeton par carte conservé dans `/workspace/bemeshlink`. Une instance redémarrée garde ainsi son classement.
 4. Il les lance sous un utilisateur sans privilèges.

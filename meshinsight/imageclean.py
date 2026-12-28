@@ -21,11 +21,11 @@ class Refused(ValueError):
     """Not an image this module can clean."""
 
 
-def clean(data: bytes) -> tuple[str, bytes]:
-    """(media type, the same picture without its metadata). The type comes from the content alone."""
+def clean(data: bytes, pixels=MAX_PIXELS) -> tuple[str, bytes]:
+    """(media type, the same picture without its metadata). The type comes from the content alone. ``pixels``: the most a JPEG may have."""
     try:
         if data[:3] == b"\xff\xd8\xff":
-            return "image/jpeg", _jpeg(data)
+            return "image/jpeg", _jpeg(data, pixels)
         if data[:8] == PNG:
             return "image/png", _png(data)
         if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
@@ -35,8 +35,8 @@ def clean(data: bytes) -> tuple[str, bytes]:
     raise Refused("not a JPEG, PNG or WebP image")
 
 
-def _check_size(width, height):
-    if not 0 < width * height <= MAX_PIXELS:
+def _check_size(width, height, pixels=MAX_PIXELS):
+    if not 0 < width * height <= pixels:
         raise Refused("image dimensions out of range")
 
 
@@ -110,6 +110,7 @@ def _icc(profile: bytes) -> bytes:
 # the first marker that is no part of the compressed picture. Not \xff+: a long run of them would be read again from each byte
 SCAN_END = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 FRAMES = (0xC0, 0xC1, 0xC2)                                # baseline, extended, progressive: what browsers draw
+MAX_DRAWN = 100                                            # a progressive picture has ten; each makes a reader walk all of it again
 TABLES = (0xC4, 0xDB, 0xDD)                                # Huffman, quantisation, restart interval
 
 
@@ -117,8 +118,8 @@ def _segment(marker: int, body: bytes) -> bytes:
     return struct.pack(">BBH", 0xFF, marker, len(body) + 2) + body
 
 
-def _jpeg(data: bytes) -> bytes:
-    at, picture, density, colours, orientation, profile, frame, drawn = 2, bytearray(), None, None, None, {}, False, False
+def _jpeg(data: bytes, pixels) -> bytes:
+    at, picture, density, colours, orientation, profile, frame, drawn = 2, bytearray(), None, None, None, {}, False, 0
     while True:
         if data[at] != 0xFF:
             raise Refused("unexpected bytes between two JPEG segments")
@@ -142,7 +143,7 @@ def _jpeg(data: bytes) -> bytes:
             colours = body[11:12]                                      # how the components are coded: needed for the right colours
         elif marker in FRAMES:
             height, width = struct.unpack_from(">HH", body, 1)
-            _check_size(width, height)
+            _check_size(width, height, pixels)
             if frame:
                 raise Refused("two pictures in one JPEG")
             frame = True
@@ -154,7 +155,9 @@ def _jpeg(data: bytes) -> bytes:
             if not frame or not end:
                 raise Refused("truncated image")
             picture += _segment(marker, body) + data[at:end.start()]
-            at, drawn = end.start(), True
+            at, drawn = end.start(), drawn + 1
+            if drawn > MAX_DRAWN:
+                raise Refused("too many scans in this JPEG")
         elif not (0xE0 <= marker <= 0xEF or marker == 0xFE):           # an application's block or a comment: left behind
             raise Refused("unsupported JPEG")
     if not drawn:

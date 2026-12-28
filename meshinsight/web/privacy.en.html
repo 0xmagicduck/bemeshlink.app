@@ -21,7 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observers and compute workers</a></li>
     <li><a href="#feedback">Ideas and bugs</a></li>
-{{images_toc}}{{repeaters_toc}}    <li><a href="#bbs">BBS</a></li>
+{{images_toc}}{{repeaters_toc}}{{scans_toc}}    <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Providers and transfers</a></li>
     <li><a href="#hosting">Hosting and backups</a></li>
     <li><a href="#rights">Your rights</a></li>
@@ -77,7 +77,7 @@
   <li><code>mi-heard</code>: the key you looked up in "Am I heard?";</li>
   <li><code>mi-alerts:…</code>: alerts turned on and repeaters you follow;</li>
 {{assistant_storage}}{{support_storage}}{{channels_storage}}  <li><code>mi-wd-queue</code>, <code>mi-wd-smart</code>, <code>mi-wd-squares</code>: wardriving measurements waiting to be sent, and settings;</li>
-{{images_storage}}{{repeaters_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: display name and owner access on the ideas board;</li>
+{{images_storage}}{{repeaters_storage}}{{scans_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: display name and owner access on the ideas board;</li>
   <li>the service worker cache, which keeps the site's public files for offline use.</li>
 </ul>
 <p>None of this leaves your device, except wardriving measurements when they are sent and what you send to the site yourself. To erase everything, delete the site's data in your browser. Cloudflare, which carries the traffic, adds a bot-detection script to the pages: it runs in your browser, reads technical signals from it and may set the security cookies <code>__cf_bm</code> and <code>cf_clearance</code>. Its only purpose is protecting the service against abuse and bots, which is strictly necessary and needs no consent; see <a href="https://www.cloudflare.com/cookie-policy/">Cloudflare's cookie policy</a>.</p>
@@ -118,12 +118,12 @@
 <h3>Observers</h3>
 <p>If you connect a listening station to our MQTT server (<code>mqtt.bemeshlink.app</code>), we keep your account (username, hashed password, permissions), the station's key, name and position as you send them, and the packets it receives (see <a href="#radio">radio data</a>). Idle sessions expire after 14 days. The MQTT server logs each connection (username, client ID, time) in the server journal, kept {{log_retention}}. The account is kept, without automatic deletion, until you ask for its deletion or the publisher removes it. Stations of the private observers pilot, when it is active, are kept apart and are not published. Period for their receptions: {{private_receptions}}. Legal basis: the agreement with the operator (Art. 6(1)(b) GDPR).</p>
 <h3>Compute workers</h3>
-<p>A volunteer worker enrolls without personal data. We keep a random alias or the chosen nickname, the machine's capabilities (processor, memory, graphics card), its activity and its points. Machine description, nickname and access of a worker we no longer hear from: {{compute_inactive}}. The IP address is only used, in memory, to limit abuse. The list (workers seen in the last 30 days) and the leaderboard are public; with the worker's token, you remove it from both on the leaderboard page. A volunteer worker only receives public data.</p>
+<p>A volunteer worker enrolls without personal data. We keep a random alias or the chosen nickname, the machine's capabilities (processor, memory, graphics card), its activity and its points. Machine description, nickname and access of a worker we no longer hear from: {{compute_inactive}}. The IP address is only used, in memory, to limit abuse. The list (workers seen in the last 30 days) and the leaderboard are public; with the worker's token, you remove it from both on the leaderboard page. A volunteer worker only receives public data.{{scans_workers}}</p>
 
 <h2 id="feedback">Ideas and bugs</h2>
 <p>On the ideas board, when it is open, titles, messages, comments and the optional name are public: do not put personal data in them. To count one vote per person and curb abuse, we keep a keyed fingerprint (HMAC) of your IP address, never the address itself. Legal basis: legitimate interest (Art. 6(1)(f) GDPR). This fingerprint is kept, on posts and comments: {{feedback_clients}}; on votes: {{feedback_votes}}. Posts stay until deleted: the publisher can hide them or delete them for good, and you can ask for it.</p>
 
-{{images}}{{repeaters}}<h2 id="bbs">BBS</h2>
+{{images}}{{repeaters}}{{scans}}<h2 id="bbs">BBS</h2>
 <p>The BBS (<code>bbs.bemeshlink.app</code>) publishes on the web and by radio the messages sent to it by radio, after a confirmation that warns the text becomes public. The sender is kept as the first 12 characters of their public key and is never shown. Posts: until the administrator deletes them; drafts: 1 hour; anti-duplicate fingerprints: 14 days; backups: the last 14. Logs contain no text, key or IP address. The only cookie (<code>__Host-bbs</code>) is for the administrator's login. Legal basis: consent (Art. 6(1)(a) GDPR), given by the confirmation.</p>
 
 {{assistant}}{{support}}<h2 id="recipients">Providers and transfers outside the European Union</h2>
@@ -132,7 +132,7 @@
   <li><strong>PlanetScale, Inc.</strong> (United States): hosts the database in Frankfurt, on Amazon Web Services servers.</li>
   <li><strong>Contabo GmbH</strong> (Germany): rents out the site's server, located in France.</li>
   <li><strong>Modal Labs, Inc.</strong> (United States): remote computation of the learned radio model and the planner (link history with node keys, positions, street links from wardriving).</li>
-  <li><strong>Compute workers</strong>: volunteers' machines only receive public data. Jobs that contain personal data only go to machines the publisher has explicitly marked as trusted; the publisher may rent compute machines from Vast.ai or DigitalOcean.</li>
+  <li><strong>Compute workers</strong>: volunteers' machines only receive public data. Jobs that contain personal data only go to machines the publisher has explicitly marked as trusted; the publisher may rent compute machines from Vast.ai or DigitalOcean.{{scans_workers}}</li>
   <li><strong>Hugging Face, Inc.</strong> (United States): hosts a daily public snapshot of the model validation, taken from <code>report.json</code>. It holds aggregates and the coverage grid, without any node key. Snapshots published before 22 December 2026 still contain the keys of about 700 repeaters, until they are rewritten. The history is kept.</li>
 {{assistant_recipient}}  <li><strong>GitHub, Inc.</strong> (United States): hosts the source code, the issues and the site's former address, which redirects here, and runs the job that prepares the Hugging Face snapshot.</li>
   <li>Independent recipients: the OpenStreetMap Foundation (fallback tiles), browsers' push services, MeshMapper if you use it.</li>

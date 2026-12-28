@@ -7,6 +7,8 @@ holds the same triangles, though not always in the same order:
 A solar repeater as people build them: a galvanised mast on a plate, a panel facing south, a box, a fibreglass antenna.
 Metres; x is east, y is north, z is up. On the map the mast grows with the traffic: what is above CUT moves up as it is,
 and only the shaft that crosses CUT stretches.
+A repeater scanned by its owner keeps the bare mast alone: depth.js (readRepeater) finds it as what is under CUT, the STATE band, and
+the ZINC within SHAFT of the axis, so nothing else of ZINC may come that close.
 
 The file, deflated (zlib), little endian:
     8 bytes    "BMLREP" and the version, 1, as uint16

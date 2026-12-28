@@ -27,6 +27,7 @@ class FakeSpaces:
         self.objects, self.log = {}, []
         self.lock = threading.Lock()
         self.fail_get = 0               # answer 500 to that many GETs
+        self.cut = False                # the connection breaks before the end of a GET
         self.head_delay = 0.0
         fake = self
 
@@ -128,7 +129,8 @@ class FakeSpaces:
                 obj = fake.objects.get(self._key())
                 if obj is None:
                     return self._reply(404, b"NoSuchKey")
-                self._reply(200, obj[0], {"Content-Type": obj[1] or "binary/octet-stream"})
+                self._reply(200, obj[0][:-1] if fake.cut else obj[0], {"Content-Type": obj[1] or "binary/octet-stream", "Content-Length": str(len(obj[0]))})
+                self.close_connection = True
 
             def do_DELETE(self):
                 why = self._verify(b"")
@@ -213,6 +215,9 @@ class TestFakeSpaces(unittest.TestCase):
         self.assertEqual((self.s3.get_to("a/b.json", sink, 2), sink.getvalue()), (2, b"{}"))
         with self.assertRaises(S3M.S3Error):
             self.s3.get_to("a/b.json", io.BytesIO(), 1)
+        self.fake.cut = True            # half a photo is not a photo
+        with self.assertRaisesRegex(S3M.S3Error, "cut short"):
+            self.s3.get_to("a/b.json", io.BytesIO(), 2)
         self.s3.delete("a/b.json")
         self.assertIsNone(self.s3.head("a/b.json"))
 

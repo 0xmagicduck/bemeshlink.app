@@ -157,9 +157,34 @@ curl -X POST -H 'Authorization: Bearer <clé de l’éditeur>' 'https://bemeshli
 
 La date est celle du texte que vous avez lu. Si le propriétaire l’a modifié depuis, ou sans date, la commande ne remet rien : elle répond 409 avec le texte actuel (`rows`) et sa date (`updated`). Lisez-le, puis relancez-la avec cette date. Le signalement et la description sont cités derrière « > » : la seule commande à copier est celle du début.
 
-Une description remise ne peut plus être masquée par un signalement, jusqu’à sa prochaine modification. Sans réponse de votre part, elle reste masquée. Son propriétaire peut la corriger, mais elle ne revient pas pour autant ; il ne la publie à nouveau qu’en abandonnant le répéteur puis en le prouvant encore. Rien ne l’en empêche pour de bon : même masqué par vous (`node block`), un nœud se remontre par une annonce signée sur `/noeud`. Pour effacer une description sans toucher au nœud : `DELETE FROM repeaters.sheets WHERE pubkey = '<clé publique>'`.
+Une description remise ne peut plus être masquée par un signalement, jusqu’à sa prochaine modification. Sans réponse de votre part, elle reste masquée. Son propriétaire peut la corriger, mais elle ne revient pas pour autant ; il ne la publie à nouveau qu’en abandonnant le répéteur puis en le prouvant encore. Rien ne l’en empêche pour de bon : même masqué par vous (`node block`), un nœud se remontre par une annonce signée sur `/noeud`. Pour effacer une description sans toucher au nœud : `UPDATE repeaters.sheets SET sheet = '{}' WHERE pubkey = '<clé publique>'`. Ne supprimez pas la ligne : elle garde aussi le signalement, et un modèle 3D masqué reviendrait sur la carte.
 
 Pour retirer la page, remettez `false` et redémarrez l’origine. Plus rien ne s’affiche, mais les descriptions et les preuves restent en base et ne sont plus effacées quand un nœud est masqué : pour tout effacer, `DROP SCHEMA repeaters CASCADE` et `DELETE FROM mesh.owners`.
+
+### Scans 3D
+
+Désactivés par défaut, en plus de la page. Le propriétaire photographie son répéteur, et son modèle 3D remplace l’équipement commun sur la carte. Personne n’a rien à valider : un modèle qui ne ressemble pas aux photos n’est pas publié, et un signalement masque un modèle comme il masque une description. Il faut un bucket à eux seuls, privé, et un jeton limité à ce bucket.
+
+1. Installez d’abord le nouveau `deploy/vps/backup.sh` en `/usr/local/bin/bemeshlink-backup` : l’ancien copierait ce que les bénévoles reçoivent.
+2. Bucket R2 `bemeshlink-repeaters`, juridiction UE, sans domaine public ni adresse `r2.dev`. Une règle de cycle de vie efface les objets de plus de 10 jours **dont le nom commence par `capture/`** : c’est un filet pour les photos. Sans ce préfixe, elle effacerait aussi les modèles publiés (`models/`).
+3. Un jeton « Object Read & Write » limité à ce bucket, puis dans `runtime.env` :
+
+   ```sh
+   BEMESH_SCAN_S3_ENDPOINT=https://<compte>.eu.r2.cloudflarestorage.com
+   BEMESH_SCAN_S3_BUCKET=bemeshlink-repeaters
+   BEMESH_SCAN_S3_KEY=<clé>
+   BEMESH_SCAN_S3_SECRET=<secret>
+   ```
+
+4. `"repeaters": { "enabled": true, "scans": true }` dans `config.json`, puis recréez le conteneur avec `start.sh` ou `deploy.yml` : un simple `docker restart` ne relit pas `runtime.env`. L’image contient déjà les paquets et le réseau qui découpe le répéteur (`MESHINSIGHT_SCAN_NETWORK`). S’il manque quelque chose, toute la page « Mon répéteur » reste éteinte, avec la raison dans le journal.
+
+La tâche `scans` passe chaque minute : elle reprend ce que les workers ont rendu, puis prépare un seul scan. Sur 12 fils d’exécution, 64 photos demandent 8 minutes et 3,2 Go de mémoire. La tâche ne prend que le processeur que le site laisse libre et, si la mémoire manque, c’est elle que le noyau arrête, pas le site. Un scan interrompu par un déploiement repart sans que cela compte comme un essai.
+
+Avec le calcul communautaire (`BEMESH_COMPUTE_ENABLED=1`), les bénévoles calculent les formes à partir de silhouettes en noir et blanc : moins d’une minute de processeur chacune, sans carte graphique, à partir de la version 2.88 du worker. L’origine vérifie la forme, la lisse et la peint, en une dizaine de secondes. Sans lui, ou si personne ne vient en deux heures, l’origine les construit elle-même.
+
+Le message d’un signalement porte une adresse signée, `/relais/<clé>?seen=…` : vous y voyez le modèle et la description masqués, dans l’état signalé. La réponse 409 donne celle de l’état actuel (`see`). Ne la partagez pas. La commande qui remet une description remet aussi son modèle ; pour effacer un modèle, `curl -X DELETE` sur `/api/v1/repeaters/<clé publique>/model`, avec la même clé d’éditeur.
+
+N’ajoutez pas ce bucket à `backup.sh` : une copie survivrait à la photo et au modèle effacés. Un modèle perdu se refait avec de nouvelles photos. Limites : 90 photos de 4 Mo par scan, 6 envois par jour et par répéteur, 6 Go en tout (`meshinsight/scans.py`). Pour arrêter, remettez `"scans": false`, puis videz le bucket et le dossier `compute/v1/private/` du bucket de calcul : plus rien ne les efface alors. Videz aussi les tables (`TRUNCATE repeaters.scans, repeaters.parts, repeaters.models, repeaters.trash`), sinon le site annoncerait des modèles disparus une fois les scans rallumés.
 
 ## Assistant
 

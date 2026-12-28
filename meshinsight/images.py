@@ -168,6 +168,17 @@ class _Out:
         self.handler.wfile.write(chunk)
 
 
+def chunks(handler, size):
+    """The body of an upload. Read it to the end even to refuse it: an answer sent before that never reaches a browser."""
+    until = time.monotonic() + UPLOAD_S
+    while size > 0:
+        chunk = handler.rfile.read1(min(size, 1 << 16))
+        if not chunk or time.monotonic() > until:
+            raise APIError(408, "The image did not arrive whole")
+        size -= len(chunk)
+        yield chunk
+
+
 class Images:
     def __init__(self, store, bucket, token, brand="BeMeshLink", origin="", alert=None):
         """``token``: the owner's; ``alert(message, lang)``: tells the owner of a report (support.Support.file)."""
@@ -320,16 +331,6 @@ class Images:
             print(f"[images] the bucket answered {status} for a stored image", file=sys.stderr, flush=True)
             raise APIError(503, "Storage unavailable")
 
-    @staticmethod
-    def _chunks(handler, size):
-        until = time.monotonic() + UPLOAD_S
-        while size > 0:
-            chunk = handler.rfile.read1(min(size, 1 << 16))
-            if not chunk or time.monotonic() > until:
-                raise APIError(408, "The image did not arrive whole")
-            size -= len(chunk)
-            yield chunk
-
     def _upload(self, handler, address):
         try:
             size = int(handler.headers.get("Content-Length", ""))
@@ -343,10 +344,10 @@ class Images:
         limited = self.writes.allow(address)
         with self.uploads.place(address) as room:
             if limited or not room:
-                for _ in self._chunks(handler, size):       # an answer sent before the end of the body never reaches a browser
+                for _ in chunks(handler, size):
                     pass
                 raise APIError(429, "Too many requests") if limited else APIError(503, "Too many uploads at the same time")
-            data = b"".join(self._chunks(handler, size))
+            data = b"".join(chunks(handler, size))
             try:
                 kind, data = clean(data)
             except Refused as exc:

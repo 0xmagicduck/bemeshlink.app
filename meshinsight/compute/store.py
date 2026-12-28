@@ -105,6 +105,15 @@ def private_result_key(job, lease):
     return f"{PRIVATE_PREFIX}{job}.{tasks.digest(lease.encode())[:16]}.result"
 
 
+# A public job with a blob input (compute/mesh.py: the repeaters' 3D models): any worker, one at a
+# time, with a lease that outlives a restart of the site (every deploy) instead of 45 s.
+BLOB_LEASE = 300
+
+
+def lease_time(job):
+    return BLOB_LEASE if job["public"] and job["runtime"] is not None else LEASE
+
+
 PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1")
 
 
@@ -427,31 +436,33 @@ class Store:
             rows = conn.execute("SELECT * FROM jobs WHERE status='queued' AND (resource=? OR resource='any')"
                                 f" AND (public=1 OR ?=1) AND (kernel='' OR kernel IN ({marks}))"
                                 " AND (exclude IS NULL OR exclude<>?)"
+                                " AND NOT (public=1 AND runtime IS NOT NULL AND EXISTS (SELECT 1 FROM jobs b WHERE b.worker=?"
+                                " AND b.status='running' AND b.public=1 AND b.runtime IS NOT NULL))"
                                 # A tile this worker would return after the map is done is lost work
                                 # (a CPU slot needs ~300 s a tile, the GPU map ~250 s, 2026-12-12). In
                                 # SQL, so that late or dead tiles never fill the batch.
                                 " AND (deadline IS NULL OR deadline>=?+100*cost/?)"
                                 " ORDER BY priority DESC,seq,queued,id LIMIT ?",
-                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels, worker["id"],
+                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels, worker["id"], worker["id"],
                                  now, worker["rate"] or SLOT_RATE[worker["resource"]], CLAIM_BATCH)).fetchall()
             job = next((row for row in rows if self.fits(json.loads(row["needs"]) if row["needs"] else None, caps)), None)
             if job is None:
                 return None
-            lease = secrets.token_urlsafe(32)
+            lease, ttl = secrets.token_urlsafe(32), lease_time(job)
             conn.execute("UPDATE jobs SET status='running', worker=?, lease=?, expires=?, started=?,"
                          " attempts=attempts+1,round_attempts=round_attempts+1 WHERE id=?",
-                         (worker["id"], lease, now + LEASE, now, job["id"]))
+                         (worker["id"], lease, now + ttl, now, job["id"]))
             conn.execute("UPDATE workers SET hour=?,claims=? WHERE id=?", (hour, claims + 1, worker["id"]))
             self.activity(conn, worker["id"], now, "occupied")
             self.snapshot_queue(conn, now)
             out = {"id": job["id"], "lease": lease, "category": job["category"], "resource": worker["resource"],
-                   "input_hash": job["input_hash"], "input_key": job["input_key"], "lease_seconds": LEASE,
-                   "expires": now + LEASE}
+                   "input_hash": job["input_hash"], "input_key": job["input_key"], "lease_seconds": ttl,
+                   "expires": now + ttl}
             if job["spec"]:
                 out["task"] = json.loads(job["spec"])
                 out["max_seconds"] = TILE_RUNTIME
             elif job["runtime"] is not None:
-                out["private"], out["max_seconds"] = True, job["runtime"]
+                out["public" if job["public"] else "private"], out["max_seconds"] = True, job["runtime"]
             return out
 
     @staticmethod
@@ -470,7 +481,7 @@ class Store:
             now = self.clock()
             job = self.owned(conn, worker, job_id, lease, now)
             runtime = job["runtime"] or (TILE_RUNTIME if job["spec"] else MAX_RUNTIME)
-            deadline = min(now + LEASE, job["started"] + runtime)
+            deadline = min(now + lease_time(job), job["started"] + runtime)
             conn.execute("UPDATE jobs SET expires=? WHERE id=?", (deadline, job_id))
             self.activity(conn, worker["id"], now, "occupied")
 
@@ -523,10 +534,16 @@ class Store:
             now = self.clock()
             job = self.owned(conn, worker, job_id, lease, now, finished=True)
             if job["status"] != "running":
-                if ok and job["status"] == "validated" and job["result_hash"] == result["sha256"]:
+                if ok and job["status"] in ("validated", "submitted") and job["result_hash"] == result["sha256"]:
                     return
                 raise QueueError(409, "Résultat déjà reçu")
-            if ok:      # points for the time spent, on the scale of a tile (~15 points for 10-60 s)
+            if job["public"]:       # a volunteer's: compute/mesh.py checks it before anything else reads it
+                if ok:
+                    conn.execute("UPDATE jobs SET status='submitted',ended=?,expires=NULL,result_key=?,result_hash=? WHERE id=?",
+                                 (now, private_result_key(job_id, lease), result["sha256"], job_id))
+                else:
+                    self.refuse(conn, job, now, "Résultat mal formé")
+            elif ok:    # points for the time spent, on the scale of a tile (~15 points for 10-60 s)
                 conn.execute("UPDATE jobs SET status='validated',ended=?,expires=NULL,result_key=?,result_hash=?,"
                              "cost=? WHERE id=?", (now, private_result_key(job_id, lease), result["sha256"],
                                                    max(1, round((now - job["started"]) / 10)), job_id))
@@ -539,23 +556,61 @@ class Store:
         if not ok:
             raise QueueError(422, "Résultat en quarantaine")
 
-    def enqueue_private(self, job, category, kernel, resource, needs, priority, runtime, input_key, input_hash):
-        """A trusted-only job whose input the site already put at ``input_key``."""
+    def refuse(self, conn, job, now, reason):
+        """A worker failed at a public blob job, or its result was refused: another worker's turn. After a
+        second one the job ends, and the site does the work itself."""
+        if job["exclude"]:
+            conn.execute("UPDATE jobs SET status='failed',ended=?,expires=NULL,error=? WHERE id=?", (now, reason, job["id"]))
+        else:
+            conn.execute("UPDATE jobs SET exclude=? WHERE id=?", (job["worker"], job["id"]))
+            self.release(conn, job, now, reason)
+
+    def settle_blob(self, job_id, ok, reason=None):
+        """The site's verdict on a submitted public blob job: credited (its cost, set when queued), or
+        another worker's turn. No strike: a wrong answer changes nothing on the site."""
+        with self.connect(write=True) as conn:
+            now = self.clock()
+            job = conn.execute("SELECT * FROM jobs WHERE id=? AND status='submitted' AND public=1 AND runtime IS NOT NULL",
+                               (job_id,)).fetchone()
+            if job is None:
+                return
+            if ok:
+                conn.execute("UPDATE jobs SET status='validated',error=NULL WHERE id=?", (job_id,))
+            else:
+                self.refuse(conn, job, now, reason)
+            self.snapshot_queue(conn, now)
+
+    def follow_kernel(self, category, kernel):
+        """Queued jobs follow the code in service: no updated worker runs the kernel they were queued with."""
+        with self.connect(write=True) as conn:
+            conn.execute("UPDATE jobs SET kernel=? WHERE category=? AND status='queued' AND kernel<>?", (kernel, category, kernel))
+
+    def held(self, token, job_id, lease):
+        """Refuses (409) unless this worker holds this public blob job's lease."""
+        with self.connect() as conn:
+            job = self.owned(conn, self.authenticate(conn, token), job_id, lease, self.clock())
+        if not job["public"] or job["runtime"] is None:
+            raise QueueError(409, "Cette tâche n’envoie pas d’objet")
+
+    def enqueue_private(self, job, category, kernel, resource, needs, priority, runtime, input_key, input_hash,
+                        public=False, cost=1):
+        """A job whose input the site already put at ``input_key``: for trusted workers, or for every
+        worker (``public``), then worth ``cost`` points once its result is accepted."""
         if resource not in ("cpu", "gpu", "any") or not JOB_ID.fullmatch(job) or not input_key.startswith(PRIVATE_PREFIX):
             raise ValueError("Tâche privée invalide")
         with self.connect(write=True) as conn:
             now = self.clock()
             conn.execute("INSERT INTO jobs(id,category,resource,public,input_key,input_hash,expected,status,created,queued,"
-                         "kernel,needs,priority,runtime) VALUES (?,?,?,0,?,?,'','queued',?,?,?,?,?,?)",
-                         (job, category, resource, input_key, input_hash, now, now, kernel,
-                          json.dumps(needs) if needs else None, priority, runtime))
+                         "kernel,needs,priority,runtime,cost) VALUES (?,?,?,?,?,?,'','queued',?,?,?,?,?,?,?)",
+                         (job, category, resource, int(public), input_key, input_hash, now, now, kernel,
+                          json.dumps(needs) if needs else None, priority, runtime, cost))
             self.snapshot_queue(conn, now)
         return job
 
     def private_state(self, job):
         with self.connect(write=True) as conn:
             self.expire(conn, self.clock())
-            row = conn.execute("SELECT status,result_key,result_hash,error FROM jobs WHERE id=? AND runtime IS NOT NULL",
+            row = conn.execute("SELECT status,kernel,result_key,result_hash,error FROM jobs WHERE id=? AND runtime IS NOT NULL",
                                (job,)).fetchone()
             return dict(row) if row else None
 
@@ -563,7 +618,8 @@ class Store:
         with self.connect(write=True) as conn:
             now = self.clock()
             conn.execute("UPDATE jobs SET status='failed',ended=?,expires=NULL,error=? WHERE id=?"
-                         " AND status IN ('queued','running') AND runtime IS NOT NULL", (now, reason, job))
+                         " AND (status IN ('queued','running') OR status='submitted' AND public=1) AND runtime IS NOT NULL",
+                         (now, reason, job))
             self.snapshot_queue(conn, now)
 
     def trusted_workers(self, kernel):
@@ -907,6 +963,7 @@ class Store:
             conn.execute("UPDATE jobs SET status='failed',ended=?,expires=NULL,payload=NULL,error='Carte abandonnée'"
                          " WHERE kernel<>'' AND status IN ('queued','running','submitted','local','crosscheck')"
                          " AND created<?-COALESCE(runtime,0)"
+                         " AND (runtime IS NULL OR public=0)"      # compute/mesh.py's caller decides how long a 3D model waits
                          " AND (ended IS NULL OR status='crosscheck')", (now, now - STALE))
             cursor = conn.execute("DELETE FROM jobs WHERE kernel<>'' AND status IN ('local','failed') AND ended<?",
                                   (now - older,))
@@ -935,7 +992,10 @@ class Store:
             worker = self.authenticate(conn, token)
             now = self.clock()
             job = self.owned(conn, worker, job_id, lease, now)
-            self.release(conn, job, now, "Échec de calcul signalé par le worker")
+            if job["public"] and job["runtime"] is not None:
+                self.refuse(conn, job, now, "Échec de calcul signalé par le worker")
+            else:
+                self.release(conn, job, now, "Échec de calcul signalé par le worker")
             self.activity(conn, worker["id"], now, "online")
             self.snapshot_queue(conn, now)
 
@@ -996,7 +1056,7 @@ class Store:
         with self.connect(write=True) as conn:
             now = self.clock()
             stale = [row["id"] for row in conn.execute(
-                "SELECT id FROM jobs WHERE status='queued' AND created<?", (now - older,)) if row["id"] not in keep]
+                "SELECT id FROM jobs WHERE status='queued' AND category=? AND created<?", (tasks.CATEGORY, now - older)) if row["id"] not in keep]
             for job in stale:
                 conn.execute("UPDATE jobs SET status='failed',ended=?,error='Instantané remplacé' WHERE id=?", (now, job))
             if stale:

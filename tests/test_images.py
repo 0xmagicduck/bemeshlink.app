@@ -148,6 +148,9 @@ class CleanTests(unittest.TestCase):
         with self.assertRaises(Refused):
             clean(frame + b"\xff\xda\0\x02" + b"\xff" * (4 << 20))
         self.assertEqual(clean(frame + b"\xff\xda\0\x02" + b"\xff" * (4 << 20) + b"\0\xff\xd9")[0], "image/jpeg")
+        self.assertEqual(clean(frame + b"\xff\xda\0\x02\x11" * 100 + b"\xff\xd9")[0], "image/jpeg")
+        with self.assertRaisesRegex(Refused, "too many scans"):         # each has whoever draws it walk the whole picture again
+            clean(frame + b"\xff\xda\0\x02\x11" * 101 + b"\xff\xd9")
         size = 3 << 20
         names = (b"rXYZ", b"gXYZ", b"bXYZ", b"wtpt", b"chad", b"rTRC", b"gTRC", b"bTRC", b"A2B0", b"A2B1", b"B2A0", b"B2A1")
         table = b"".join(struct.pack(">4sII", name, 400, size - 400 - n) for n, name in enumerate(names))

@@ -1,0 +1,126 @@
+<section class="pg-card" id="rp-scan" aria-labelledby="sc-h" hidden>
+  <h2 id="sc-h" tabindex="-1">Scan it in 3D</h2>
+  <p class="pg-state" id="sc-state" role="status"></p>
+
+  <ol class="pg-steps" id="sc-steps" hidden>
+    <li><b>Waiting for its turn</b><p id="sc-ahead"></p></li>
+    <li><b>The site puts the photos in place</b><p>It finds where each one was taken, then cuts the repeater out.</p></li>
+    <li><b>A volunteer’s computer builds the model</b><p>The site then compares it with your photos, and puts it on the map.</p></li>
+  </ol>
+  <p id="sc-later" hidden>It takes from a quarter of an hour to a few hours. You can close this page and come back later: nothing is left for you to do.</p>
+
+  <div id="sc-redo" hidden>
+    <p id="sc-todo"></p>
+    <div class="sc-pair" id="sc-pair" hidden><img alt="Photo on one side of the gap"><img alt="Photo on the other side of the gap"></div>
+    <div id="sc-ask">
+      <p id="sc-moved"><b>Has the repeater moved since?</b> <span>If it has, the old photos no longer fit: a new tour erases them.</span></p>
+      <div class="pg-actions">
+        <button type="button" class="pg-btn is-primary" id="sc-more">No: add photos</button>
+        <button type="button" class="pg-btn is-primary" id="sc-resend">Send again</button>
+        <button type="button" class="pg-btn" id="sc-fresh">Start a new tour</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="sc-model" hidden>
+    <div class="sc-view" id="sc-view"></div>
+    <p class="pg-state" id="sc-view-state" role="status"></p>
+    <div class="sc-turn" id="sc-turn"><p class="pg-help">Turn it with a finger, the mouse or the arrow keys.</p>
+      <button type="button" class="pg-btn" id="sc-further" aria-label="Further">−</button><button type="button" class="pg-btn" id="sc-closer" aria-label="Closer">+</button></div>
+    <p class="pg-help" id="sc-made"></p>
+    <div class="pg-actions">
+      <a class="pg-btn is-primary" id="sc-map" href="/">See it on the map</a>
+      <button type="button" class="pg-btn" id="sc-anew">Take new photos</button>
+    </div>
+    <details class="pg-fold"><summary>Delete the model</summary>
+      <p>The common model takes its place on the map. To have your own again, a new tour is needed.</p>
+      <div class="pg-actions"><button type="button" class="pg-btn" id="sc-remove">Delete the model now</button></div>
+    </details>
+  </div>
+
+  <div id="sc-brief" hidden>
+    <p>Photograph your repeater all the way round: its real shape takes the place of the common model on the 3D map.</p>
+    <ul class="sc-rules">
+      <li><b>About 5 minutes,</b> <span>and about 30 MB to send.</span></li>
+      <li><b>Soft light:</b> <span>in the shade or under clouds, without hard shadows.</span></li>
+      <li><b>Nothing moves:</b> <span>neither the repeater nor what stands around it, until the tour is over.</span></li>
+      <li><b>Large in the picture:</b> <span>with its antenna, it fills about half of it.</span></li>
+      <li><b>Room around it:</b> <span>you must be able to go at least three quarters of the way round. Against a wall, it cannot work.</span></li>
+    </ul>
+  </div>
+
+  <div id="sc-taken" hidden>
+    <h3 id="sc-count" tabindex="-1"></h3>
+    <p class="pg-help" id="sc-need"></p>
+    <progress id="sc-bar" value="0" aria-label="Photos sent"></progress>
+    <p class="pg-state" id="sc-sending" role="status"></p>
+    <p class="pg-state" id="sc-bad"></p>
+    <p class="pg-state" id="sc-gap"></p>
+    <div class="pg-actions"><button type="button" class="pg-btn is-primary" id="sc-send">Make the 3D model</button></div>
+    <details class="pg-fold"><summary>See or delete the photos</summary><ul class="sc-strip" id="sc-strip"></ul></details>
+  </div>
+
+  <div id="sc-job" hidden>
+    <p class="pg-state" data-kind="wait" id="sc-job-text"></p>
+    <progress id="sc-job-bar" value="0" aria-labelledby="sc-job-text"></progress>
+    <video id="sc-reel" muted playsinline hidden aria-hidden="true"></video>
+    <div class="pg-actions"><button type="button" class="pg-btn" id="sc-stop">Stop here</button></div>
+  </div>
+  <p class="pg-state" id="sc-brought" role="status"></p>
+
+  <div id="sc-ways" hidden>
+    <fieldset class="rp-choice sc-place">
+      <legend>Where is it?</legend>
+      <label><input type="radio" name="sc-place" value="down" checked><span>I can walk around it</span></label>
+      <label><input type="radio" name="sc-place" value="up"><span>It stays on its mast</span></label>
+    </fieldset>
+    <p class="pg-help" id="sc-mast"><span>Stay on the ground, or use a drone where that is allowed. Never climb for a scan.</span> <span>From the ground, take the photos with your phone’s own camera app, always zoomed in by the same amount, then import them here.</span></p>
+    <div class="pg-actions" id="sc-first">
+      <button type="button" class="pg-btn" id="sc-shoot">Take photos now</button>
+      <button type="button" class="pg-btn" id="sc-import">Import photos or a video</button>
+      <button type="button" class="pg-btn" id="sc-phone">Continue on your phone</button>
+    </div>
+    <input type="file" id="sc-file" accept="image/*,video/*" multiple hidden>
+    <p class="pg-help" id="sc-asks">Your phone may ask for access to the motion sensors, then to the camera: accept both, they guide you.</p>
+    <p class="pg-help">To import: 30 to 60 photos, one at each step, all the way round. Or one slow tour on video, of about a minute: an iPhone prepares it for a while before anything shows here.</p>
+    <p class="pg-state" id="sc-forgets" data-kind="warn" hidden>This browser keeps nothing: do not close this page before all the photos are sent.</p>
+    <p class="pg-help">The photos are never published. They are erased once the model is made, or 48 hours after your last change, seven days at most if a computation is stuck. The volunteer’s computer receives black and white outlines, never a photo.</p>
+  </div>
+
+  <p class="pg-help" id="sc-keeps" hidden>The current model stays on the map until the new one replaces it.</p>
+  <details class="pg-fold" id="sc-again" hidden><summary id="sc-again-h"></summary>
+    <p>All the photos of this scan are erased, here and on the server.</p>
+    <div class="pg-actions"><button type="button" class="pg-btn" id="sc-erase">Erase the photos now</button></div>
+  </details>
+</section>
+
+<dialog class="sc-cam" id="sc-cam" aria-label="Photos of the repeater">
+  <header>
+    <p><b id="sc-n"></b><span id="sc-seen"></span><span id="sc-blind" hidden></span></p>
+    <svg id="sc-chart" viewBox="0 0 200 200" aria-hidden="true" hidden><g id="sc-cells"></g><circle id="sc-me" cx="100" cy="163" r="9"/></svg>
+  </header>
+  <div class="sc-stage" id="sc-stage">
+    <video id="sc-video" playsinline muted></video>
+    <img id="sc-ghost" alt="" hidden>
+    <div class="sc-frame" id="sc-frame"><i></i></div>
+    <div class="sc-roll" id="sc-roll" hidden><ul class="sc-strip" id="sc-roll-list"></ul></div>
+  </div>
+  <footer>
+    <p class="sc-say" id="sc-say" aria-hidden="true"><svg id="sc-arrow" viewBox="0 0 24 24" hidden><path d="M21 12H4m7-8-8 8 8 8"/></svg><span id="sc-words"></span></p>
+    <p class="rp-hidden" id="sc-heard" role="status"></p>
+    <div id="sc-anchor" hidden>
+      <p class="sc-say" id="sc-match">Stand where this photo was taken, until the two pictures match.</p>
+      <div class="pg-actions"><button type="button" class="pg-btn is-primary" id="sc-there" aria-describedby="sc-match">I am there</button><button type="button" class="pg-btn" id="sc-elsewhere" aria-describedby="sc-cost">Start from here</button></div>
+      <p id="sc-cost">“Start from here” keeps your photos, but the drawing of the sides already done starts again from nothing.</p>
+    </div>
+    <div class="sc-keys" id="sc-keys">
+      <button type="button" class="sc-last" id="sc-roll-open" aria-expanded="false" aria-controls="sc-roll" aria-label="See the photos" hidden><img id="sc-last" alt=""></button>
+      <button type="button" class="sc-shutter" id="sc-shutter" aria-label="Take a photo"></button>
+      <button type="button" class="pg-btn" id="sc-done">Done</button>
+      <div class="sc-low">
+        <label class="sc-auto"><input type="checkbox" id="sc-auto" checked> <span>Automatic</span></label>
+        <button type="button" class="pg-btn" id="sc-skip" hidden>I cannot go there</button>
+      </div>
+    </div>
+  </footer>
+</dialog>
