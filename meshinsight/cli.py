@@ -19,7 +19,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import enabled_sources, load_config
 from .geo import haversine_km
-from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
+from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PHONE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
                      render_flash, render_privacy, render_solar, render_tropo)
 from .store import Store
 
@@ -265,7 +265,7 @@ def cmd_analyze(args, cfg):
                 (stage / name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             else:
                 shutil.copyfile(WEB / name, stage / name)
-        for name in (*MAP_ASSETS.values(), *OFFICE.values(), "vendor/three-LICENSE.txt", ESPTOOL):      # the licence: the office's script names it
+        for name in (*MAP_ASSETS.values(), *OFFICE.values(), "vendor/three-LICENSE.txt", ESPTOOL, *PHONE):      # the licence: the office's script names it
             shutil.copyfile(WEB / name, stage / name)
         publish_vendor(stage, out)
         for name in (*pwa, *FLASH_PAGES.values(), *SOLAR_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
@@ -713,9 +713,15 @@ def _support_team(args, cfg, support, assistant):
             except ValueError as exc:
                 print(f"Support mailbox disabled: {exc}", file=sys.stderr)
         support.team = Team(support, assistant, conf, postman)
+        if args.support_phone:
+            try:
+                from .team.phone import Phone
+                support.team.phone = Phone(support.team, team.phone_key())
+            except Exception as exc:        # any: the team works without it
+                print(f"Support telephone disabled: {exc if isinstance(exc, ValueError) else repr(exc)}", file=sys.stderr)
     except Exception as exc:        # any: the site matters more
         if support is not None:
-            support.store.book = None       # else its requests would say that a team has them
+            support.team = support.store.book = None        # else its requests would say that a team has them
         print(f"Support team disabled: {exc if isinstance(exc, ValueError) else repr(exc)}", file=sys.stderr)
         return
     if postman:
@@ -1099,6 +1105,8 @@ def main(argv=None):
                    "--assistant-db with its key. On one server only: two would answer the same request")
     p.add_argument("--support-mail", action="store_true", help="with --support-team: also the letters of team.mail.address (password in /etc/brumesh/mail.key or the "
                    "file named by MESHINSIGHT_MAIL_PASSWORD_FILE)")
+    p.add_argument("--support-phone", action="store_true", help="with --support-team: also the calls to team.phone.number (secret in /etc/brumesh/phone.key or the "
+                   "file named by MESHINSIGHT_PHONE_KEY_FILE)")
     p.set_defaults(fn=cmd_api)
     p = sub.add_parser("wardrive-import", help="import MeshMapper wardriving items (offline export, Custom API body, JSON lines)")
     p.add_argument("file")

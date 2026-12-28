@@ -1,8 +1,12 @@
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 from tests import nokey  # noqa: F401
+from meshinsight import team
 from meshinsight.api import forwarded_client
 from meshinsight.belgium import DOMAIN, REGIONS
 from meshinsight.render import ESPTOOL, MAP_ASSETS, WEB
@@ -59,6 +63,19 @@ class RelayCaddyfileTest(unittest.TestCase):
             self.assertRegex("/" + path, versioned)
         for name in ("leaflet.js", "leaflet.css", "archivo.woff2", "film.mp4", "film-1.mp4.txt"):   # a change keeps their name
             self.assertNotRegex(f"/vendor/{name}", versioned)
+
+    def test_a_secret_file_is_mounted_in_production_only_and_only_where_it_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            docker = Path(folder, "docker")
+            docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+            docker.chmod(0o755)
+            environ = {**os.environ, "PATH": f"{folder}:{os.environ['PATH']}", "BRUMESH_HOME_CONFIG": folder, "BRUMESH_HOME_IMAGE": "image"}
+            mounted = lambda mode: set(re.findall(r"dst=/etc/brumesh/(\w+\.key),readonly", subprocess.run(
+                ["sh", str(DEPLOY.parent / "home" / "start.sh"), mode], env=environ, capture_output=True, text=True, check=True, timeout=30).stdout))
+            self.assertEqual(mounted("production"), set())
+            for path in (team.PASSWORD_FILE, team.PHONE_FILE):
+                Path(folder, Path(path).name).touch()
+            self.assertEqual((mounted("production"), mounted("rehearsal")), ({"mail.key", "phone.key"}, set()))
 
     def test_the_home_snapshot_holds_nothing_the_previous_image_refuses(self):
         # its restore stops on a file it does not know; refresh_dashboard writes this one again at start

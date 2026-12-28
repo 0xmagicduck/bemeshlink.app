@@ -79,6 +79,7 @@ class Team:
             self.book.postman = postman
         self.mind = Mind(assistant, conf, Store(self.store.path))
         self.mind.failed = self.failed
+        self.phone = None       # phone.Phone, where there is a line
         self.stopped, self.running = Event(), False
         self.changed, self.rung = Condition(), 0        # rung: how many times there may have been something to do
         self.busy, self.streams = {}, []                # request -> the agent who has it; the pages that follow one
@@ -91,7 +92,8 @@ class Team:
         """Go to work, until ``stopped`` (threading.Event) is set."""
         self.stopped = self.mind.stopped = stopped
         self.running = True
-        for turn, bell in [(self._work, True)] * self.conf["cases"] + ([(self._collect, False), (self._deliver, True)] if self.postman else []):
+        for turn, bell in ([(self._work, True)] * self.conf["cases"] + ([(self._collect, False), (self._deliver, True)] if self.postman else [])
+                           + ([(self.phone.sweep, False)] if self.phone else [])):
             Thread(target=self._forever, args=(turn, bell), daemon=True).start()
 
     def _forever(self, turn, bell):
@@ -168,14 +170,15 @@ class Team:
             adopted, stage = self.book.adopt(now), (self.book.case(thread) or {}).get("stage")
             if stage in ("new", "waiting") and self._shut() and _person_asked(self.store.admin_thread(thread, now)):
                 self.book.hold(thread, "person", now)       # does not wait for agents who are not at work
-            elif stage == "new" and adopted and len(self.busy.keys() - {"mail"}) >= self.conf["cases"]:
+            elif stage == "new" and adopted and len(self.busy.keys() - {"mail", "call"}) >= self.conf["cases"]:
                 self.book.step(thread, "lotte", "wait", now, why="busy")
         except Exception as exc:
             self.failed("arrival", exc)
         self.ring(thread, "step", "thread", work=True)
 
     def presence(self):
-        return {"open": self._shut() is None, "busy": self._at_work(), "mail": self.postman.address if self.postman else None}
+        return {"open": self._shut() is None, "busy": self._at_work(), "mail": self.postman.address if self.postman else None,
+                **({"phone": self.phone.status()} if self.phone else {})}
 
     def _shut(self):
         """Why no request is taken up now ("pause", "budget", "error"), or None."""
@@ -258,7 +261,8 @@ class Team:
             errors = sorted(({"what": what, "n": n, "at": at} for what, (n, at) in self.errors.items()), key=lambda e: -e["at"])[:10]
         return {"open": self._shut() is None, "shut": self._shut(), "paused": bool(self.mind.store.get("paused")), "busy": self._at_work(), "model": model,
                 "usd_today": round(day, 3), "usd_month": round(month, 2), **{name: self.conf[name] for name in ("daily_usd", "monthly_usd", "case_usd")},
-                "cases": cases, "errors": errors, "mail": self.postman.status() if self.postman else None, "mail_off": None if self.postman else mail_off(self.conf)}
+                "cases": cases, "errors": errors, "mail": self.postman.status() if self.postman else None, "mail_off": None if self.postman else mail_off(self.conf),
+                "phone": self.phone and self.phone.admin()}
 
     def failed(self, where, exc):
         """An error for the log and the owner: its type and its place, never its message, which could quote a request."""

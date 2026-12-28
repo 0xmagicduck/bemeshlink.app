@@ -7,6 +7,7 @@ The tables are in the support database, made and explained by support.py: SCHEMA
     waiting  as new, but not before due (budget, pause, an error, a newer message)
     person   the owner's, until give()
     done     answered or closed          ──a new message, then adopt()──> new
+    call     its caller is on the line, until phone.py hangs up: new, person, closed or deleted
 
 support.py writes it with the request: ``person``, or ``done`` when the request is for the team, which adopt() then takes as any other message.
 ``office.py`` calls adopt() then next() at start-up and each time it is told that something arrived; nothing is lost when that call is.
@@ -92,12 +93,13 @@ class Book:
     @staticmethod
     def _case(db, thread):
         row = db.execute("SELECT thread, stage, due, tries, answers, why, (SELECT client FROM threads t WHERE t.id=c.thread),"
-                         " (SELECT COUNT(*) FROM letters l WHERE l.thread=c.thread) FROM cases c WHERE thread=?", (thread,)).fetchone()
-        return row and {**dict(zip(("thread", "stage", "due", "tries", "answers", "why", "client"), row)), "by": "mail" if row[7] else "site"}
+                         " (SELECT COUNT(*) FROM letters l WHERE l.thread=c.thread), (SELECT COUNT(*) FROM calls k WHERE k.thread=c.thread)"
+                         " FROM cases c WHERE thread=?", (thread,)).fetchone()
+        return row and {**dict(zip(("thread", "stage", "due", "tries", "answers", "why", "client"), row)), "by": "mail" if row[7] else "phone" if row[8] else "site"}
 
     def case(self, thread):
-        """{thread, stage, due, tries, answers, why, client, by}, or None: deleted. ``answers``: sent by the team since the start,
-        or since the owner gave the thread; ``client``: the hash of who opened it; ``by``: "mail" when the request came by mail."""
+        """{thread, stage, due, tries, answers, why, client, by}, or None: deleted. ``answers``: sent by the team since the start, or since the
+        owner gave the thread; ``client``: the hash of who opened it; ``by``: "mail" when the request came by mail, "phone" when it was said in a call."""
         with closing(self.store.connect()) as db, db:
             return self._case(db, thread)
 

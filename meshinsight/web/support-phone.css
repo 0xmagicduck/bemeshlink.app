@@ -1,0 +1,10 @@
+/* by telephone: the code of a call, as large as it is read from one device and typed on another */
+#su-phone a[href^="tel:"] { padding-block: 10px; font-weight: 700; white-space: nowrap; }
+#su-phone > .pg-help { margin-top: 14px; }
+.su-code:empty { display: none; }
+.su-code:has(.su-digits) { margin-top: 16px; padding: 14px 16px 16px; border: 1px solid var(--ink); border-radius: var(--radius); background: var(--surface); }
+.su-code p { margin: 8px 0 0; }
+#su-phone[data-shut] .su-next { display: none; }      /* nobody is told to call a line that takes no call */
+.su .su-digits { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0; }
+.su-digits b { font-size: 2.3rem; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: .04em; white-space: nowrap; }
+.su-aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

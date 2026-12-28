@@ -1,7 +1,9 @@
 """The support team whole, in headless Chromium: the real ``serve --support-team --support-mail``, the page with its real office, and /admin,
-with a scripted Claude and the mailbox of test_team_mail.py. Opt-in: MESHINSIGHT_BROWSER_TESTS=1; MESHINSIGHT_SCREENSHOTS keeps the pictures,
-MESHINSIGHT_TEST_POSTGRES takes the DSN of a scratch database, whose schemas "support" and "assistant" are emptied. It takes four minutes and a
+with a scripted Claude and the mailbox of test_team_mail.py; then the same with ``--support-phone``, and a call whose Telnyx and ElevenLabs are
+played here. Opt-in: MESHINSIGHT_BROWSER_TESTS=1; MESHINSIGHT_SCREENSHOTS keeps the pictures,
+MESHINSIGHT_TEST_POSTGRES takes the DSN of a scratch database, whose schemas "support" and "assistant" are emptied. It takes five minutes and a
 graphics chip: without one the page keeps its picture and never opens the office."""
+import base64
 import json
 import os
 import re
@@ -19,6 +21,7 @@ from pathlib import Path
 from socketserver import StreamRequestHandler, ThreadingTCPServer
 from types import SimpleNamespace as NS
 from unittest import mock
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -28,6 +31,7 @@ from tests.test_assistant import Fake  # noqa: E402
 from tests.test_support_page import CHROMIUM, NODE, chromium  # noqa: E402
 from tests.test_team import LOOK, bram, last, lotte, nora  # noqa: E402
 from tests.test_team_mail import OWN, PASSWORD, Imap, Server, Smtp, message  # noqa: E402
+from tests.test_team_phone import CALLER, CHAT, END, GATE, KEY, NUMBER, PUBLIC, form, sign  # noqa: E402
 from meshinsight import cli  # noqa: E402
 from meshinsight.assistant import models  # noqa: E402
 from meshinsight.assistant.store import Store  # noqa: E402
@@ -47,8 +51,11 @@ class Claude(Fake):
 
     def stream(self, **request):
         asked = request["output_config"]["format"]["schema"]["properties"]
-        who = "lotte" if "specialist" in asked else "bram" if "outcome" in asked else "nora"
         told = json.dumps(request["messages"], default=vars, ensure_ascii=False)
+        if "bye" in asked:      # on the line: Lotte passes the call to Bram, who looks, then proposes a letter
+            return Fake(LOOK if "You are Bram" in told and "tool_result" not in told else form("Voici ce que je propose.", letter="Bonjour, je suis Alphonse et mon répéteur Colline ne répond plus.")
+                        if "You are Bram" in told else form("Bram connaît les pannes.", to="bram")).stream(**request)
+        who = "lotte" if "specialist" in asked else "bram" if "outcome" in asked else "nora"
         name = re.findall(r"(?:je suis|ik ben) (\w+)", told)
         name, lang = name[0] if name else "vous", "nl" if "ik ben" in told else "fr"
         sort, reply, check = (words.format(name) for words in SAID[lang])
@@ -66,7 +73,7 @@ def child(work, port, imap, smtp, pace):
     import smtplib
     from meshinsight.compute.service import Service
     from meshinsight.team import office
-    os.environ.update(nokey.ADMIN, MESHINSIGHT_MAIL_PASSWORD_FILE=str(work / "mail.key"))
+    os.environ.update(nokey.ADMIN, MESHINSIGHT_MAIL_PASSWORD_FILE=str(work / "mail.key"), MESHINSIGHT_PHONE_KEY_FILE=str(work / "phone.key"))
     room = NS(sweep=lambda: None, dashboard=lambda: {"now": time.time(), "flags": {}, "counts": [], "audit": [], "workers": [], "jobs": [], "versions": {}})
     office.MAIL = office.IDLE = office.AGAIN = 1
     imaplib.IMAP4_SSL = lambda *_, **__: imaplib.IMAP4("127.0.0.1", imap, timeout=5)
@@ -74,7 +81,7 @@ def child(work, port, imap, smtp, pace):
     with mock.patch("meshinsight.compute.service.from_environment", lambda: Service(room, None, "workers.test", "a" * 43)), mock.patch("meshinsight.compute.community.enabled", set), \
             mock.patch("meshinsight.assistant.service.make_client", lambda *_: Claude(work, pace)), nokey.awake():
         cli.main(["--config", str(work / "config.json"), "serve", "--report", str(work / "site/report.json"), "--port", str(port), "--support-db", str(work / "data/support.db"),
-                  "--assistant-db", str(work / "data/assistant.db"), "--support-team", "--support-mail"])
+                  "--assistant-db", str(work / "data/assistant.db"), "--support-team", "--support-mail", *(["--support-phone"] if (work / "phone.key").exists() else [])])
 
 
 class Wire(StreamRequestHandler):
@@ -122,12 +129,16 @@ class Wire(StreamRequestHandler):
 class Stage:
     """The server, its mailbox and its budget, in the hands of the test and of its script in the browser."""
 
-    def __init__(self, test, pace=0.7):
+    def __init__(self, test, pace=0.7, phone=False):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         test.addCleanup(folder.cleanup)
         self.work, self.pace, self.seen, self.serving = Path(folder.name), pace, defaultdict(list), None
         cli.main(["--quiet", "--db", str(self.work / "mesh.db"), "analyze", "--out", str(self.work / "site")])
-        (self.work / "config.json").write_text(json.dumps({"team": {"mail": {"address": OWN}}}), encoding="utf-8")
+        line = {"phone": {"number": NUMBER, "telnyx_key": base64.b64encode(PUBLIC).decode()}} if phone else {}
+        (self.work / "config.json").write_text(json.dumps({"team": {"mail": {"address": OWN}, **line}}), encoding="utf-8")
+        if phone:
+            (self.work / "phone.key").write_text(KEY, encoding="utf-8")
+        self.talk = []
         (self.work / "mail.key").write_text(PASSWORD, encoding="utf-8")
         self.box, self.out = Server(test, Imap), Server(test, Smtp)
         self.box.folders, self.box.validity, self.box.old, self.box.ancient = {"INBOX": {}, "INBOX.Sent": {}, "INBOX.Junk": {}}, 77, False, ()
@@ -190,6 +201,29 @@ class Stage:
         """What the team spent today, more or less."""
         Store(self.work / "data/support.db").settle("none", "nora", models.unknown_bill("claude-opus-5-6", usd), time.time())
 
+    # --- what Telnyx and ElevenLabs send during a call: their routes are tested in test_team_phone.py ---
+
+    def gate(self, at="", **more):
+        """Telnyx tells that the call began, that a key was pressed or that it is over: what the caller then hears."""
+        raw, stamp = urlencode({"CallSid": "c1", "From": CALLER, "To": NUMBER, "CallStatus": "in-progress", **more}).encode(), str(int(time.time()))
+        return self.outside(f"{GATE}?at={at}" if at else GATE, raw, **{"Content-Type": "application/x-www-form-urlencoded", "telnyx-timestamp": stamp,
+                            "telnyx-signature-ed25519": base64.b64encode(sign(stamp.encode() + b"|" + raw)).decode()})
+
+    def hangup(self, **more):
+        return self.gate(**END, **more)
+
+    def hears(self, words):
+        """ElevenLabs wrote down what the caller said: what the agents answer."""
+        self.talk.append({"role": "user", "content": words})
+        stream = self.outside(CHAT, json.dumps({"model": "team", "stream": True, "messages": self.talk}).encode(), **{"Content-Type": "application/json", "Authorization": f"Bearer {KEY}"})
+        said = "".join(json.loads(line[6:])["choices"][0]["delta"].get("content", "") for line in stream.split("\n\n")[:-2])
+        self.talk.append({"role": "assistant", "content": said})
+        return said
+
+    def outside(self, path, body, **headers):
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", body, headers), timeout=30) as answer:
+            return answer.read().decode()
+
     def received(self, network):
         return b"".join(self.seen[network]).decode("utf-8", "replace")
 
@@ -201,10 +235,16 @@ class Stage:
 @unittest.skipUnless(os.environ.get("MESHINSIGHT_BROWSER_TESTS") == "1" and NODE and CHROMIUM, "set MESHINSIGHT_BROWSER_TESTS=1 with Chromium and Node.js")
 class WholeTests(unittest.TestCase):
     def test_from_a_visitor_and_a_letter_to_their_answers(self):
-        stage = Stage(self)
+        self.play("support_whole.mjs")
+
+    def test_a_call_from_its_code_to_the_answer_on_the_page(self):
+        self.play("support_call.mjs", phone=True)
+
+    def play(self, script, **conf):
+        stage = Stage(self, **conf)
         shots = Path(os.environ.get("MESHINSIGHT_SCREENSHOTS") or stage.work / "shots")
         shots.mkdir(parents=True, exist_ok=True)
-        run = subprocess.run([NODE, str(ROOT / "tests/js/support_whole.mjs"), chromium(self, stage.work), stage.origin, str(shots)], capture_output=True, text=True, timeout=600)
+        run = subprocess.run([NODE, str(ROOT / "tests/js" / script), chromium(self, stage.work), stage.origin, str(shots)], capture_output=True, text=True, timeout=600)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr + stage.said())
         self.assertNotRegex(stage.said(), "Traceback|Support team|Alphonse|Wannes")       # neither an error nor a word of a request
 

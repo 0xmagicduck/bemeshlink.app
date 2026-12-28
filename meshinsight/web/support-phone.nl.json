@@ -1,0 +1,17 @@
+{
+ "By telephone": "Per telefoon",
+ "For adults, at the price of a call to a Belgian landline. This is not an emergency line: in danger, call 112.": "Voor volwassenen, aan de prijs van een oproep naar een Belgisch vast nummer. Dit is geen noodnummer: bel bij gevaar 112.",
+ "The line is busy or closed right now. Write to us here, or call later.": "De lijn is nu bezet of gesloten. Schrijf ons hier, of bel later.",
+ "To follow the call here and find the answer on this page, get a code before you call.": "Wil je het gesprek hier volgen en het antwoord op deze pagina terugvinden, vraag dan een code voor je belt.",
+ "If you would rather write, or want a person to answer, use the form on this page: it gives the same help.": "Schrijf je liever, of wil je dat een mens antwoordt? Gebruik het formulier op deze pagina: het geeft dezelfde hulp.",
+ "What we keep of a call, and for how long": "Wat we van een oproep bewaren, en hoelang",
+ "The line is busy with another call. Try again in a few minutes, or write to us here.": "De lijn is bezet door een andere oproep. Probeer het over enkele minuten opnieuw, of schrijf ons hier.",
+ "The line is closed for now. Write to us here, or call later.": "De lijn is voorlopig gesloten. Schrijf ons hier, of bel later.",
+ "Call {number}: AI agents of the team answer, in French, Dutch or English. With your agreement, the call is turned into text; the sound is not kept.": "Bel {number}: AI-agents van het team antwoorden, in het Nederlands, Frans of Engels. Met je akkoord wordt het gesprek omgezet in tekst; het geluid wordt niet bewaard.",
+ "Get a new code": "Een nieuwe code vragen",
+ "Get a code": "Een code vragen",
+ "This code has been used or has expired.": "Deze code is al gebruikt of verlopen.",
+ "This page is waiting for your call.": "Deze pagina wacht op je oproep.",
+ "Your code: {code}": "Je code: {code}",
+ "Call {number} and type this code as soon as the menu begins. It works once, until {time}.": "Bel {number} en toets deze code in zodra het menu begint. Hij werkt één keer, tot {time}."
+}

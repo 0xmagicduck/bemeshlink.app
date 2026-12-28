@@ -171,5 +171,18 @@
  "This browser refuses to keep anything. Copy the private link before you leave this page.": "Deze browser weigert iets te bewaren. Kopieer de privélink voor je deze pagina verlaat.",
  "This private link is not complete. Copy it again, whole, from where you found it.": "Deze privélink is niet volledig. Kopieer hem opnieuw, helemaal, waar je hem vond.",
  "This request no longer exists. It was deleted, by you, by the site or because its time was over.": "Deze aanvraag bestaat niet meer. Ze is verwijderd, door jou, door de site of omdat de termijn voorbij was.",
- "The request was deleted.": "De aanvraag is verwijderd."
+ "The request was deleted.": "De aanvraag is verwijderd.",
+ "hears the telephone ring": "hoort de telefoon rinkelen",
+ "heard the telephone ring": "heeft de telefoon horen rinkelen",
+ "is on the telephone with you": "is met jou aan de telefoon",
+ "was on the telephone with you": "was met jou aan de telefoon",
+ "takes over the call": "neemt het gesprek over",
+ "took over the call": "heeft het gesprek overgenomen",
+ "hangs up": "hangt op",
+ "hung up": "heeft opgehangen",
+ "The request arrived by telephone.": "De aanvraag kwam binnen per telefoon.",
+ "The call is over. No request was left.": "Het gesprek is voorbij. Er is geen aanvraag achtergelaten.",
+ "Telephone call": "Telefoongesprek",
+ "The call is under way. If you leave a request, it will appear here once you hang up.": "Het gesprek is bezig. Laat je een aanvraag achter, dan verschijnt die hier zodra je ophangt.",
+ "This call was erased, or ended before you spoke. We keep nothing of what you said. If you did speak, our voice supplier erases its copy within a day.": "Dit gesprek is gewist, of stopte voor je iets zei. Van wat je zei, bewaren we niets. Als je iets zei, wist onze stemleverancier zijn kopie binnen een dag."
 }

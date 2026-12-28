@@ -2,7 +2,8 @@
 
 Code holds the route, the limits and the sending; each agent is one call to Claude with its own instructions. Everything they
 do is a row in the support database (store.py), then a step the visitor sees on /support. ``cast.py`` has their
-instructions, ``mind.py`` the budget and the calls, ``guard.py`` what may not leave, ``office.py`` the work, ``mail.py`` the mailbox.
+instructions, ``mind.py`` the budget and the calls, ``guard.py`` what may not leave, ``office.py`` the work, ``mail.py`` the mailbox,
+``phone.py`` the telephone.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from .. import assistant, support
 AGENTS = {"lotte": "Lotte", "bram": "Bram", "ines": "Inès", "victor": "Victor", "nora": "Nora"}      # how each is written, by id
 SPECIALISTS = ("bram", "ines", "victor")
 PASSWORD_FILE = "/etc/brumesh/mail.key"
+PHONE_FILE = "/etc/brumesh/phone.key"
 
 # config.json, section "team"
 DEFAULTS = {
@@ -33,7 +35,16 @@ DEFAULTS = {
         "smtp": "smtp.hostinger.com",
         "folder": "Support",       # where its requests and their answers are filed
     },
+    "phone": {
+        "number": "",              # +32…, on which the team answers; empty: no telephone
+        "telnyx_key": "",          # public key of the Telnyx account, in base64, which signs its requests
+        "model": "",               # as "model"; empty: the team's
+        "max_minutes": 6,          # of a call
+        "monthly_minutes": 200,    # of all calls
+        "daily_calls": 8,          # of one caller; all those who hide their number are one
+    },
 }
+NUMBER = re.compile(r"\+[1-9]\d{7,14}")
 ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 
 
@@ -42,8 +53,12 @@ def settings(cfg):
     box = given.get("mail") or {}
     if not isinstance(box, dict):
         raise ValueError("team.mail must be an object")
-    conf = {**DEFAULTS, **given, "mail": {**DEFAULTS["mail"], **box}}
-    unknown = set(conf) - set(DEFAULTS) | {f"mail.{name}" for name in set(box) - set(DEFAULTS["mail"])}
+    line = given.get("phone") or {}
+    if not isinstance(line, dict):
+        raise ValueError("team.phone must be an object")
+    conf = {**DEFAULTS, **given, "mail": {**DEFAULTS["mail"], **box}, "phone": {**DEFAULTS["phone"], **line}}
+    unknown = (set(conf) - set(DEFAULTS) | {f"mail.{name}" for name in set(box) - set(DEFAULTS["mail"])}
+               | {f"phone.{name}" for name in set(line) - set(DEFAULTS["phone"])})
     if unknown:
         raise ValueError(f"unknown team setting: {', '.join(sorted(unknown))}")
     for name in ("daily_usd", "monthly_usd", "case_usd", "cases"):
@@ -55,6 +70,11 @@ def settings(cfg):
         raise ValueError("team.mail: address, imap, smtp and folder must be text")
     if conf["mail"]["address"] and not ADDRESS.fullmatch(conf["mail"]["address"]):
         raise ValueError("team.mail.address must be a plain address, such as mail@example.org")
+    line = conf["phone"]
+    if not all(type(line[name]) is type(value) and (isinstance(value, str) or line[name] > 0) for name, value in DEFAULTS["phone"].items()) or line["max_minutes"] < 2:
+        raise ValueError("team.phone: number, telnyx_key and model must be text, the limits positive whole numbers, max_minutes 2 or more")
+    if line["number"] and not NUMBER.fullmatch(line["number"]):
+        raise ValueError("team.phone.number must be written as +3221234567")
     return conf
 
 
@@ -83,6 +103,14 @@ def mail_password():
 def _unreadable(path, reason):
     """Said once per process: the owner did put a password there."""
     print(f"Support team: the password file {path} exists but cannot be read ({reason}), the mailbox stays off", file=sys.stderr, flush=True)
+
+
+def phone_key():
+    """What ElevenLabs shows when it calls our server, from the host; phone.py derives the two other secrets of the line from it."""
+    try:
+        return Path(os.environ.get("MESHINSIGHT_PHONE_KEY_FILE") or PHONE_FILE).read_text(encoding="utf-8").strip() or None
+    except (OSError, UnicodeDecodeError):       # cli.py says that the line stays closed
+        return None
 
 
 def mail_address(cfg):

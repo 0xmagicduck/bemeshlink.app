@@ -1,0 +1,17 @@
+{
+ "By telephone": "Par téléphone",
+ "For adults, at the price of a call to a Belgian landline. This is not an emergency line: in danger, call 112.": "Pour les adultes, au prix d’un appel vers un fixe belge. Ce n’est pas un numéro d’urgence : en cas de danger, appelez le 112.",
+ "The line is busy or closed right now. Write to us here, or call later.": "La ligne est occupée ou fermée pour le moment. Écrivez-nous ici, ou appelez plus tard.",
+ "To follow the call here and find the answer on this page, get a code before you call.": "Pour suivre l’appel ici et retrouver la réponse sur cette page, demandez un code avant d’appeler.",
+ "If you would rather write, or want a person to answer, use the form on this page: it gives the same help.": "Si vous préférez écrire, ou qu’une personne vous réponde, utilisez le formulaire de cette page : il donne la même aide.",
+ "What we keep of a call, and for how long": "Ce que nous gardons d’un appel, et combien de temps",
+ "The line is busy with another call. Try again in a few minutes, or write to us here.": "La ligne est occupée par un autre appel. Réessayez dans quelques minutes, ou écrivez-nous ici.",
+ "The line is closed for now. Write to us here, or call later.": "La ligne est fermée pour le moment. Écrivez-nous ici, ou appelez plus tard.",
+ "Call {number}: AI agents of the team answer, in French, Dutch or English. With your agreement, the call is turned into text; the sound is not kept.": "Appelez le {number} : des agents IA de l’équipe répondent, en français, en néerlandais ou en anglais. Avec votre accord, l’appel est mis par écrit ; le son n’est pas gardé.",
+ "Get a new code": "Demander un nouveau code",
+ "Get a code": "Demander un code",
+ "This code has been used or has expired.": "Ce code a déjà servi ou a expiré.",
+ "This page is waiting for your call.": "Cette page attend votre appel.",
+ "Your code: {code}": "Votre code : {code}",
+ "Call {number} and type this code as soon as the menu begins. It works once, until {time}.": "Appelez le {number} et tapez ce code dès que le menu commence. Il sert une seule fois, jusqu’à {time}."
+}

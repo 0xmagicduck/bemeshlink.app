@@ -338,6 +338,24 @@
     "Open “Support” in the menu (address /support) or, under an answer of Merle, “Write to support”. You pick a subject and write your message; nothing leaves before you press “Send the request”. Five AI agents answer for the publisher of the site: Lotte at reception, Bram for the network and radio, Inès for the site and the app, Victor for privacy and access, Nora who proofreads. No person reads their answer before it is sent. To have a person answer you, press “Ask for a person” in your request; legal and security matters always go to one. The answer comes on that same page, in this browser or through the private link of the request, with no promised delay. You can close or delete the request at any time.",
     "/support?lang=en"
    ]
+  },
+  {
+   "if": "phone",
+   "fr": [
+    "Appeler le support",
+    "Le numéro est sur la page Support (adresse /support). Des agents IA de l’équipe répondent, en français, en néerlandais ou en anglais, au prix d’un appel vers un fixe belge ; aucune personne ne décroche. Un message enregistré dit d’abord ce que devient l’appel : tapez 1 pour accepter, 0 pour vos droits ou un autre moyen. L’appel est alors mis par écrit, et le son n’est pas gardé. Ce que les agents ne peuvent pas régler pendant l’appel devient une demande, qu’ils vous relisent. La réponse est sur la page Support si vous y avez pris un code à 6 chiffres et l’avez tapé au début de l’appel ; sinon, rappelez le lendemain ou plus tard et tapez le numéro de dossier à 10 chiffres que l’agent vous a donné. Nous ne rappelons jamais. La ligne est pour les adultes et ne remplace pas le 112.",
+    "/support?lang=fr"
+   ],
+   "nl": [
+    "Naar support bellen",
+    "Het nummer staat op de pagina Support (adres /support). AI-agents van het team antwoorden, in het Nederlands, Frans of Engels, aan de prijs van een oproep naar een Belgisch vast nummer; er neemt geen mens op. Een opgenomen bericht zegt eerst wat er met de oproep gebeurt: druk 1 om akkoord te gaan, 0 voor je rechten of een andere manier. Het gesprek wordt dan omgezet in tekst, en het geluid wordt niet bewaard. Wat de agents tijdens het gesprek niet kunnen oplossen, wordt een aanvraag, die ze je voorlezen. Het antwoord staat op de pagina Support als je daar een code van 6 cijfers vroeg en die bij het begin van de oproep intoetste; bel anders de volgende dag of later terug en toets het dossiernummer van 10 cijfers in dat de agent je gaf. Wij bellen nooit terug. De lijn is voor volwassenen en vervangt 112 niet.",
+    "/support?lang=nl"
+   ],
+   "en": [
+    "Call support",
+    "The number is on the Support page (address /support). AI agents of the team answer, in French, Dutch or English, at the price of a call to a Belgian landline; no person picks up. A recorded message first says what becomes of the call: press 1 to accept, 0 for your rights or another way. The call is then turned into text, and the sound is not kept. What the agents cannot settle during the call becomes a request, which they read back to you. The answer is on the Support page if you took a 6-digit code there and typed it at the start of the call; otherwise call back the next day or later and type the 10-digit file number that the agent gave you. We never call back. The line is for adults and does not replace 112.",
+    "/support?lang=en"
+   ]
   }
  ]
 }

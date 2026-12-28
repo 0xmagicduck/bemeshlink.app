@@ -35,34 +35,46 @@ const Support = (() => {
     write: [T("is writing the answer"), T("wrote an answer")],
     check: [T("is checking the facts, the figures and the links"), T("checked the facts, the figures and the links")],
     send: [T("is posting the answer"), T("posted the answer")],
+    ring: [T("hears the telephone ring"), T("heard the telephone ring")],
+    talk: [T("is on the telephone with you"), T("was on the telephone with you")],
+    take: [T("takes over the call"), T("took over the call")],
+    hangup: [T("hangs up"), T("hung up")],
   };
   // what happens to the request, whoever holds it; "" for a reason this page does not know
   const FACTS = {
-    arrive: {"": T("The request arrived from the site."), mail: T("The request arrived by e-mail.")},
+    arrive: {"": T("The request arrived from the site."), mail: T("The request arrived by e-mail."), phone: T("The request arrived by telephone.")},
     sent: {"": T("The answer is on this page."), mail: T("The answer left by e-mail.")},
     wait: {"": T("The team is on other requests. Yours waits its turn."), budget: T("The team has used up its budget for now. The request waits."),
       error: T("Something failed. The team will try again."), pause: T("The team is stopped for now. The request waits, and a person can answer it.")},
     hold: {person: T("A person was asked for, and will answer."), legal: T("A person decides on legal and privacy requests."), security: T("A person handles security reports."),
       proof: T("The team could not check who owns the node. A person will look."), unsure: T("The team was not sure of its answer. A person will look."),
       limit: T("The team has reached one of its limits. A person takes over."), "": T("A person will answer. No delay is promised.")},
-    close: {"": T("The request is filed.")},
+    close: {"": T("The request is filed."), call: T("The call is over. No request was left.")},
   };
   /** A step in words: a verb phrase about `who`, or a whole sentence. Empty for a step this page does not know. */
   function words({agent, action, by, to, what, why}, done) {
     const fact = Object.hasOwn(FACTS, action) && FACTS[action], reason = by || why;
     if (fact) return {text: Object.hasOwn(fact, reason) ? fact[reason] : fact[""]};
-    const act = action !== "pass" ? action : to === "owner" ? "person" : to === "nora" ? "submit" : agent === "nora" ? "back" : "pass";
+    const act = action === "talk" && why ? why : action !== "pass" ? action : to === "owner" ? "person" : to === "nora" ? "submit" : agent === "nora" ? "back" : "pass";
     return Object.hasOwn(ACTS, act) ? {who: agent, text: fill(ACTS[act][done ? 1 : 0], {to: name(to), what: Array.isArray(what) ? list(what) : asked(what)})} : {text: ""};
   }
+  /** The steps, with what only those around them tell: another agent takes over a call (`why` "take"), or it ends without a request ("call"). */
+  const told = (steps, messages) => steps.map((step, i) => {
+    const before = steps.slice(0, i).findLast((one) => one.action === step.action), last = steps[i - 1];
+    if (step.action === "talk" && before && before.agent !== step.agent) return {...step, why: "take"};
+    return step.action === "close" && last?.action === "hangup" && !messages.some((one) => one.from === "visitor" && one.at >= last.at) ? {...step, why: "call"} : step;
+  });
+  /** Whether somebody is on the telephone: what they ask for is not written yet. */
+  const calling = (steps) => ["ring", "talk"].includes(steps.findLast(({action}) => ["ring", "talk", "hangup"].includes(action))?.action);
   const sentence = (step) => { const {who, text} = words(step); return who ? `${name(who)} ${text}.` : text; };
 
-  /** A request in order: each message, and after the visitor's the steps it set off. */
+  /** A request in order: each message, and after the visitor's the steps it set off. What a call leaves is written as it ends: after that call. */
   function story(messages, steps) {
     const rest = [...steps], parts = [];
     messages.forEach((message, i) => {
       parts.push({key: "m" + message.id, message});
       if (message.from !== "visitor") return;
-      const next = messages.slice(i + 1).find((m) => m.from === "visitor"), end = next ? rest.findIndex((step) => step.at >= next.at) : -1;
+      const next = messages.slice(i + 1).find((m) => m.from === "visitor"), end = next ? rest.findIndex((step) => step.at >= next.at && step.action !== "hangup") : -1;
       const mine = rest.splice(0, end < 0 ? rest.length : end);
       if (mine.length) parts.push({key: "s" + message.id, steps: mine});
     });
@@ -102,23 +114,24 @@ const Support = (() => {
   const took = (seconds) => (seconds < 60 ? fill(T("{n} s"), {n: Math.max(1, Math.round(seconds))}) : seconds < 3600 ? fill(T("{n} min"), {n: Math.round(seconds / 60)})
     : fill(T("{n} h"), {n: Math.round(seconds / 3600)}));
 
-  return {T, fill, LOCALE, list, TEAM, ROLES, name, words, sentence, story, stops, events, linked, took};
+  return {T, fill, LOCALE, list, TEAM, ROLES, name, words, told, calling, sentence, story, stops, events, linked, took};
 })();
 
 if (globalThis.document) (() => {
   "use strict";
-  const {T, fill, LOCALE, list, TEAM, ROLES, name, words, sentence, story, stops, events, linked, took} = Support;
+  const {T, fill, LOCALE, list, TEAM, ROLES, name, words, told, calling, sentence, story, stops, events, linked, took} = Support;
   const $ = (id) => document.getElementById(id);
   const make = (tag, props, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
-  const API = "/api/v1/support", KEY = "mi-support", DRAFT = "mi-support-draft", MERLE = "mi-merle", SECRET = /^[\w-]{43}$/;
+  const API = "/api/v1/support", KEY = "mi-support", DRAFT = "mi-support-draft", CODE = "mi-support-code", MERLE = "mi-merle", SECRET = /^[\w-]{43}$/;
   const MESSAGE = 2000, LINES = 12, MERLE_KEPT_MS = 7 * 86400_000;      // support.py and the dashboard say the same
-  const KEPT = 30, LIST_MS = 60_000;      // the list reads each of them, and support.py allows a network 60 reads a minute
+  const KEPT = 30, LIST_MS = 60_000, CODE_MS = 4000;      // the list reads each of them, and support.py allows a network 60 reads a minute
+  const CODE_S = 600;      // team/phone.py says the same
   const main = $("content"), title = document.title;
   const at = (ts, options) => new Date(ts * 1000).toLocaleString(LOCALE, options);
   const clock = (ts) => at(ts, {hour: "2-digit", minute: "2-digit"});
   const when = (ts) => at(ts, {dateStyle: "medium", timeStyle: "short"}), day = (ts) => at(ts, {dateStyle: "long"});
-  /** The name of a request: its subject or, when none was chosen, its first words (support.py). */
-  const named = ({category, title: words}) => (category !== "other" && [...$("su-category").options].find((option) => option.value === category)?.text) || words || T("Your request");
+  /** The name of a request: its subject or, when none was chosen, its first words (support.py). Nobody chooses the subject of a call. */
+  const named = ({category, title: words, steps}) => (steps?.some(({action}) => action === "ring") ? T("Telephone call") : category !== "other" && [...$("su-category").options].find((option) => option.value === category)?.text) || words || T("Your request");
   const calm = matchMedia("(prefers-reduced-motion: reduce)"), wide = matchMedia("(min-width: 1000px)");
 
   const REFUSED = {
@@ -285,9 +298,10 @@ if (globalThis.document) (() => {
   calm.addEventListener("change", () => office?.calm(calm.matches));
   new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; }).observe(scene);
 
-  /** Play the last journey again, at the scene's pace or, without it, at a reader's. */
+  /** Play the last journey again, at the scene's pace or, without it, at a reader's. The call that began it is a part of it. */
   function replay() {
-    const mine = {played: !!office, steps: story(open.thread.messages, open.thread.steps).findLast((part) => part.steps).steps.filter(sentence)};
+    const [last, before] = story(open.thread.messages, open.thread.steps).flatMap((part) => (part.steps ? [part.steps] : [])).reverse();
+    const mine = {played: !!office, steps: [...(before?.at(-1).action === "hangup" ? before : []), ...last].filter(sentence)};
     replaying = mine;
     const step = (one) => { if (replaying !== mine) return; mine.now = one.id; tell(one, true); drawStory(); };
     const end = () => { if (replaying === mine) stop(!mine.played); };
@@ -312,11 +326,15 @@ if (globalThis.document) (() => {
     $("su-people").replaceChildren(...(team ? TEAM : []).map((id) => make("li", {}, make("b", {textContent: name(id)}), make("span", {textContent: ROLES[id]}),
       make("i", {textContent: team.busy.includes(id) ? T("at work") : ""}))), make("li", {}, make("b", {textContent: name("merle")}), make("span", {textContent: ROLES.merle})));
     $("su-mail").hidden = !team?.mail;
-    if (team?.mail) {
-      const [before, after] = T("You can also write to {mail}. The same team reads it.").split("{mail}");
-      $("su-mail").replaceChildren(before, make("a", {href: "mailto:" + team.mail, textContent: team.mail}), after);
-    }
+    if (team?.mail) link($("su-mail"), T("You can also write to {mail}. The same team reads it."), "mailto:" + team.mail, team.mail);
+    drawPhone();
     caption();
+  }
+  /** A sentence with a link where its {…} is. Written once: the team is drawn every ten seconds, and the link may have the focus. */
+  function link(node, words, href, textContent) {
+    if (node.querySelector("a")?.getAttribute("href") === href) return;
+    const [before, after] = words.split(/\{\w+\}/);
+    node.replaceChildren(before, make("a", {href, textContent}), after);
   }
   function presence(busy) {
     if (!about?.team || !Array.isArray(busy)) return;
@@ -335,6 +353,77 @@ if (globalThis.document) (() => {
     if (open?.thread && stopped() !== before) drawRequest();
     if (about.accepting === false && main.dataset.view === "write") state($("su-form-state"), "warn", REFUSED.full);
   }
+
+  /* ---------------------------------------------------------------- by telephone, where there is a line */
+  const spaced = (number) => number.replace(/^(\+32)([2349])(\d{3})(\d\d)(\d\d)$/, "$1\u00a0$2\u00a0$3\u00a0$4\u00a0$5");
+  const SHUT = {busy: T("The line is busy with another call. Try again in a few minutes, or write to us here."), closed: T("The line is closed for now. Write to us here, or call later.")};
+  // {secret, code, lang, expires}: the code of a call to come, and what will read its request once it was typed; {code: ""}: it is worth nothing any more
+  let dial = read(local, CODE);
+  if (!SECRET.test(dial?.secret)) dial = null;
+  function keepDial(one) {
+    if (one?.secret || read(local, CODE)?.code === dial?.code) write(local, CODE, one?.secret ? one : null);      // the code kept may be another tab's
+    dial = one;
+  }
+  const late = (one) => one.expires * 1000 < Date.now();
+  function drawPhone() {
+    const section = $("su-phone"), line = about?.team?.phone;
+    if (!section) return;      // a page without a number (render.py: support_phone)
+    section.hidden = !line || main.dataset.view !== "write";
+    if (!line) return;
+    const box = $("su-code"), button = $("su-code-get"), focused = document.activeElement, stale = box.dataset.of !== dial?.code;
+    if (!line.open && focused === button || (!line.open || stale) && box.contains(focused)) $("su-phone-h").focus({preventScroll: true});
+    link($("su-phone-call"), T("Call {number}: AI agents of the team answer, in French, Dutch or English. With your agreement, the call is turned into text; the sound is not kept."), "tel:" + line.number, spaced(line.number));
+    state($("su-phone-shut"), "warn", line.open ? "" : T("The line is busy or closed right now. Write to us here, or call later."));
+    section.toggleAttribute("data-shut", !line.open);
+    $("su-code-help").hidden = !line.open || !!dial;
+    if (!line.open) state($("su-code-state"), "", "");      // the line says it now
+    button.hidden = !line.open;
+    button.textContent = dial ? T("Get a new code") : T("Get a code");
+    if (line.open && !section.hidden && dial?.code && dial.lang !== PAGE_LANG && !late(dial)) return void getCode();      // the line answers in the language of the code
+    if (!stale) return;      // the same words again would be read aloud again
+    if (!dial) { delete box.dataset.of; return box.replaceChildren(); }
+    box.dataset.of = dial.code;
+    if (!dial.code) return box.replaceChildren(make("p", {className: "pg-state", textContent: T("This code has been used or has expired.")}));
+    const seen = make("p", {className: "su-digits"}), how = make("p"), waits = make("p", {className: "pg-state", textContent: T("This page is waiting for your call.")});
+    const said = (code) => fill(T("Your code: {code}"), {code});
+    seen.setAttribute("aria-hidden", "true");
+    waits.dataset.kind = "wait";
+    link(how, fill(T("Call {number} and type this code as soon as the menu begins. It works once, until {time}."), {number: "{number}", time: clock(dial.expires)}), "tel:" + line.number, spaced(line.number));
+    const [before, after] = said("\n").split("\n");
+    seen.append(before, make("b", {textContent: dial.code.replace(/(?=...$)/, "\u00a0")}), after);
+    box.replaceChildren(seen, make("p", {className: "su-aloud", textContent: said([...dial.code].join(", ")) + "."}), make("div", {className: "su-next"}, how, waits));
+  }
+  /** Whether the code was typed: its request is there from then on. "unknown" is a code that is too old, or that a call used and left nothing while this page
+      slept: the server says "waiting" of one that can still be typed. */
+  async function look() {
+    const mine = dial, {code, data} = await call("/thread", {secret: mine.secret});
+    if (dial !== mine) return;
+    if (!code) {
+      keepDial(null);
+      add(mine.secret, {at: data.created, category: "other"});
+      location.hash = hashOf({at: data.created});
+    } else if (code === "unknown") { keepDial({code: ""}); drawPhone(); }
+  }
+  let asking = false;
+  /** A code for the next call. With the same secret as before: the code of before is worth nothing any more. */
+  async function getCode() {
+    if (asking) return;
+    asking = true;
+    const secret = dial?.secret || draw(), {code, data} = await call("/phone", {method: "POST", body: {secret, lang: PAGE_LANG}});
+    asking = false;
+    if (code === "exists") return dial && look();      // the code of before was typed meanwhile
+    state($("su-code-state"), code && "error", code && (SHUT[code] || undone(code)));
+    if (!code) keepDial({secret, code: data.code, lang: PAGE_LANG, expires: Date.now() / 1000 + CODE_S});      // by the clock of this device, which may be wrong
+    else if (dial) dial = {...dial, lang: PAGE_LANG};      // the code of before still works: it is not asked again by itself
+    drawPhone();
+  }
+  $("su-code-get")?.addEventListener("click", getCode);
+  addEventListener("storage", ({key}) => {      // another tab, maybe in another language, took a code with the same secret: only that one works
+    const kept = key === CODE && read(local, CODE);
+    if (!dial?.secret || kept?.secret !== dial.secret || kept.code === dial.code) return;
+    dial = {...kept, lang: PAGE_LANG};      // not asked again here, or the two tabs would take turns for ever
+    drawPhone();
+  });
 
   /* ---------------------------------------------------------------- one request */
   const SIDES = {visitor: T("You"), human: T("A person")};
@@ -366,7 +455,7 @@ if (globalThis.document) (() => {
 
   /** The steps of one journey, by desk. The yellow letter stands where the request is, and slides when it moves. */
   function drawRoute(node, mine, live) {
-    const again = replaying?.steps.some((step) => mine.includes(step)) && replaying, reached = again ? again.now : live ? mine.at(-1).id : null;
+    const again = mine.some((step) => step.id === replaying?.now) && replaying, reached = again ? again.now : live ? mine.at(-1).id : null;
     const desks = stops(mine), told = reached === null ? desks : stops(mine.filter((step) => step.id <= reached)), here = reached === null ? -1 : told.length - 1;
     const summary = node.querySelector("summary"), route = node.querySelector("ol"), details = node.querySelector("details");
     const people = [...new Set(desks.map((desk) => desk.who).filter((who) => who !== "door"))].map((who) => (who === "owner" ? T("a person") : name(who)));
@@ -408,9 +497,11 @@ if (globalThis.document) (() => {
   const answers = (thread) => thread.messages.filter((message) => message.from !== "visitor");
   function standing(thread) {
     const last = answers(thread).at(-1), step = thread.steps.at(-1);
+    if (thread.state === "closed" && step?.why === "call") return ["", sentence(step)];
     if (thread.state === "closed") return ["", ({visitor: T("You closed this request."), time: T("Closed after a long silence.")}[thread.closed_by] || T("This request is closed."))
       + (thread.expires ? " " + fill(T("It will be deleted on {date}."), {date: day(thread.expires)}) : "")];
     if (thread.state === "answered") return ["done", last?.from === "human" ? T("A person has answered.") : T("The team has answered.")];
+    if (calling(thread.steps)) return ["wait", T("The call is under way. If you leave a request, it will appear here once you hang up.")];
     if (thread.stage === "team" && step?.action === "wait") return ["wait", sentence(step)];
     if (thread.stage === "team") return stopped() ? ["wait", T("The team is stopped for now. The request waits, and a person can answer it.")] : ["wait", T("The team is working on your request.")];
     return ["wait", T("A person will answer. No delay is promised.")];
@@ -425,7 +516,7 @@ if (globalThis.document) (() => {
     state($("su-state"), ...(away ? ["warn", AWAY] : standing(thread)));
     drawStory();
     $("su-jump").hidden = thread.state !== "answered";
-    $("su-reply").hidden = closed;
+    $("su-reply").hidden = closed || calling(thread.steps);
     $("su-person").hidden = thread.stage !== "team" && thread.stage !== "done";
     $("su-close").hidden = closed;
     const button = $("su-notify");
@@ -443,8 +534,8 @@ if (globalThis.document) (() => {
   function take(data) {
     const before = open.thread, last = before?.steps.at(-1)?.id || 0;
     away = false;
-    open.thread = {...data, steps: data.steps || []};
-    edit(open.secret, {at: data.created, category: data.category});
+    open.thread = {...data, steps: told(data.steps || [], data.messages)};
+    edit(open.secret, {at: data.created, category: data.steps?.some(({action}) => action === "ring") ? "other" : data.category});
     if (!before) history.replaceState(null, "", hashOf({at: data.created}));
     drawTeam();
     drawRequest();
@@ -460,7 +551,7 @@ if (globalThis.document) (() => {
     if (open !== mine) return;
     if (code === "unknown") {
       forget(mine.secret);
-      location.replace("#gone");
+      location.replace(mine.thread && calling(steps()) ? "#ended" : "#gone");
       return;
     }
     if (!code) return take(data);
@@ -500,7 +591,10 @@ if (globalThis.document) (() => {
         rest = left;
         for (const {event, data} of found) {
           if (event === "hello" || event === "office") { began = true; presence(data.busy); if (away) await load(mine); }
-          if (event === "step" && data.id > (steps().at(-1)?.id || 0)) { open.thread.steps.push(data); drawRequest(); play([data]); }
+          if (event === "step" && data.id > (steps().at(-1)?.id || 0)) {
+            if (data.action === "hangup") await load(mine);      // alone, it does not say what the call leaves
+            else { open.thread.steps = told([...steps(), data], open.thread.messages); drawRequest(); play([data]); }
+          }
           if (event === "thread") await load(mine);
           if (open !== mine || !working()) { quit.abort(); return began; }
         }
@@ -508,7 +602,7 @@ if (globalThis.document) (() => {
     } catch { /* cut: the caller reads the request again, then listens again */ } finally { clearTimeout(timer); quit.abort(); }
     return began;
   }
-  document.addEventListener("visibilitychange", () => { if (document.hidden) return; document.title = title; if (open?.thread) drawRequest(); loadAbout(); wake(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) return; document.title = title; if (open?.thread) drawRequest(); if (dial?.secret) look(); loadAbout(); wake(); });
   addEventListener("online", () => wake());
 
   /* ---------------------------------------------------------------- what the visitor does with it */
@@ -718,11 +812,14 @@ if (globalThis.document) (() => {
     }
     if (hash === "#gone") state($("su-notice"), "warn", T("This request no longer exists. It was deleted, by you, by the site or because its time was over."));
     if (hash === "#erased") state($("su-notice"), "done", T("The request was deleted."));
+    if (hash === "#ended") state($("su-notice"), "done", T("This call was erased, or ended before you spoke. We keep nothing of what you said. If you did speak, our voice supplier erases its copy within a day."));
   }
   addEventListener("hashchange", go);
   for (const link of document.querySelectorAll(".pg-band nav a")) link.addEventListener("click", () => { link.hash = location.hash; });      // the same request in the other language
   setInterval(() => { if (!document.hidden) loadAbout(); }, 10_000);      // the server answers it from memory
   setInterval(() => { if (!document.hidden && main.dataset.view === "list") drawList(); }, LIST_MS);
+  setInterval(() => { if (dial?.secret) look(); }, CODE_MS);
   go();
+  if (dial) look();
   loadAbout();
 })();

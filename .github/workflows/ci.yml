@@ -81,6 +81,7 @@ jobs:
           office = json.loads((render.WEB / 'office.json').read_text())
           assert all((render.WEB / f).is_file() for f in (*render.MAP_ASSETS.values(), 'app/index.html', 'app/office.js', 'vendor/three-LICENSE.txt'))
           assert len(render.OFFICE) == len(office), 'an office file is missing from the package'
+          assert len(render.PHONE) == 28, 'a recording of the telephone line is missing from the package'
           render.render_support()
           print('meshinsight', __version__)"
       - name: Versions agree

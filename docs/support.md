@@ -1,6 +1,6 @@
 # Support : l'équipe IA, la boîte mail et ce qui vous revient
 
-Un visiteur écrit sur la page `/support` ou à l'adresse e-mail du site. Cinq agents IA lisent sa demande et y répondent seuls : **aucune réponse n'est relue avant de partir.** Ce qu'ils ne peuvent ou ne doivent pas régler vous attend dans `/admin`. Sans l'équipe (elle est éteinte, ou Merle n'a pas de clé), toutes les demandes du site sont pour vous, et la boîte mail n'est pas lue.
+Un visiteur écrit sur la page `/support` ou à l'adresse e-mail du site. Cinq agents IA lisent sa demande et y répondent seuls : **aucune réponse n'est relue par une personne avant de partir.** Si vous leur donnez un numéro, ils répondent aussi [au téléphone](#le-téléphone). Ce qu'ils ne peuvent ou ne doivent pas régler vous attend dans `/admin`. Sans l'équipe (elle est éteinte, ou Merle n'a pas de clé), toutes les demandes du site sont pour vous, et la boîte mail n'est pas lue.
 
 L'installation, le mot de passe de la boîte, l'arrêt en ligne de commande et le journal sont dans [deploy/home/README.md](../deploy/home/README.md#léquipe-ia-et-la-boîte-mail). Le code est décrit dans [architecture.md](architecture.md), et les choix de départ dans le [dossier de conception](superpowers/specs/2026-12-28-support-team-design.md).
 
@@ -19,7 +19,8 @@ L'installation, le mot de passe de la boîte, l'arrêt en ligne de commande et l
 Une demande est à l'équipe si son auteur a lu que des agents y répondraient :
 
 - celle qu'il envoie depuis une page qui annonçait l'équipe, au travail ou en pause ;
-- une lettre que l'équipe a prise dans la boîte mail.
+- une lettre que l'équipe a prise dans la boîte mail ;
+- celle que l'appelant a approuvée au téléphone : un message enregistré lui a dit que des IA répondent.
 
 Toutes les autres sont à vous : celles d'avant la première mise en service, celles écrites pendant que l'équipe est éteinte dans `config.json`, et celles d'une ancienne page restée ouverte. Leur auteur a lu qu'une personne répondrait. « Rendre à l'équipe » en confie une aux agents.
 
@@ -112,6 +113,76 @@ Une lettre n'est jamais envoyée deux fois, même quand on ignore ce qu'elle est
 
 Une demande quitte ces deux listes quand vous la fermez.
 
+## Le téléphone
+
+Un numéro belge mène aux mêmes agents, sans Nora : Lotte décroche, puis passe l'appel à Bram, Inès ou Victor. C'est une ligne d'aide technique sur MeshCore, le site et le réseau belge, en français, en néerlandais et en anglais. Elle est **fermée tant que `team.phone.number` est vide** : le site ne parle alors d'aucun téléphone. Ce qu'il faut faire avant de l'ouvrir, dans l'ordre, les appels d'essai et les coûts sont dans [deploy/phone/README.md](../deploy/phone/README.md#mise-en-service).
+
+### Ce qu'entend l'appelant
+
+1. **Le menu**, au clavier : 1 français, 2 néerlandais, 3 anglais. Il peut aussi taper le code à 6 chiffres que donne la page `/support` et qui sert une fois, pendant dix minutes, ou le numéro de dossier à 10 chiffres d'un appel d'avant.
+2. **L'annonce** : des IA répondent, ElevenLabs met l'appel par écrit, aucun son n'est gardé. La touche 1 accepte, la touche 0 donne ses droits. Sans touche, l'appel s'arrête et rien n'a été écouté.
+3. **La conversation**, six minutes au plus. Chaque phrase vient de notre serveur, et le code la contrôle avant qu'elle soit dite : elle n'est pas prononcée s'il y reconnaît un chiffre absent des preuves, une promesse ou un numéro inconnu. Personne ne relit, pas même Nora : ce que le code ne reconnaît pas ne tient qu'aux consignes. Pendant que notre serveur redémarre, un modèle Claude d'ElevenLabs prend sa place, avec pour seule consigne de faire répéter la question quelques secondes plus tard.
+4. **La demande**, si les agents ne peuvent pas régler la question. L'agent la relit, l'appelant dit oui, et l'équipe la traite par écrit après l'appel. Sans un oui clair, il la relit et dit le mot à dire ; rien n'est noté dans le doute. Si le temps ou le budget finit avant, la ligne dit que la demande n'est pas notée, ou redonne le numéro de dossier de celle qui l'est.
+
+L'appelant retrouve la réponse sur sa page s'il a tapé un code, sinon en rappelant avec son numéro de dossier. Personne ne rappelle jamais.
+
+### Ce que le code décide seul
+
+| L'appelant | La ligne |
+|---|---|
+| parle d'un danger ou d'une détresse | dit d'abord d'appeler le 112, ou le 0800 32 123 (1813 en néerlandais), et ne propose pas de noter une demande. Elle ne peut pas appeler elle-même. Si aucun mot n'est reconnu, c'est l'agent qui juge ; et toute phrase dite parce qu'aucune IA n'a répondu commence par le 112 |
+| dit « humain » | explique que personne ne décroche, demande de quoi il s'agit, et vous confie la demande qu'il approuve |
+| demande si c'est une IA | répond oui |
+| dit qu'il est mineur | efface ce qu'il a dit et raccroche ; l'agent le signale quand les mots ne suffisent pas. Si elle vient de lui dire d'appeler le 112 ou une ligne d'écoute, elle ne raccroche pas : elle le redit |
+| dit « effacez cet appel » | demande « Voulez-vous que j'efface tout cet appel ? ». Après un oui, efface ses paroles et sa demande, puis raccroche. Sans un oui clair, rien n'est effacé, et la ligne le dit |
+| dit « annulez ma demande » | demande de confirmer. Après un oui, retire la demande de cet appel, qui continue |
+| tape 9 après son numéro de dossier, puis encore 9 | efface cette demande |
+
+« Mes données » seul ne raccroche pas : Victor demande de quoi il s'agit, car c'est souvent un nœud.
+
+### Ce qui vous revient
+
+- Une demande laissée au téléphone est dans `/admin` avec les autres, avec la mention « par téléphone ». Répondez-y comme aux autres : votre texte est lu à l'appelant quand il rappelle. Écrivez donc court, sans lien ni liste. Répondez avant de fermer : le numéro d'une demande fermée sans réponse n'est plus trouvé.
+- Vous ne voyez pas le numéro de l'appelant, et le texte de l'appel n'est pas dans `/admin`.
+- La ligne sous l'interrupteur de l'équipe dit si le téléphone est ouvert, sinon pourquoi, et combien de minutes ont servi ce mois-ci. Si elle ne parle pas de téléphone alors que vous avez réglé un numéro, la raison est dans le [journal](../deploy/home/README.md#la-ligne-téléphonique).
+
+### Quand la ligne ne répond pas
+
+| Raison dans `/admin` | Ce qui la rouvre |
+|---|---|
+| en communication | la fin de l'appel : une seule personne à la fois |
+| l'équipe est en pause | l'interrupteur |
+| sa part du budget est dépensée | le lendemain ou le mois suivant. Le téléphone ne prend pas plus de 40 % du budget de l'équipe ; au-delà, il ferme seul et le reste continue |
+| les minutes du mois sont épuisées | le mois suivant, ou `monthly_minutes` |
+| la base de données ne répond pas | rien à faire : la ligne revient avec elle |
+
+Si c'est le modèle qui ne répond pas, la ligne **reste ouverte** : elle le compte dans les erreurs de `/admin`, relit la question à l'appelant et propose de la noter comme demande écrite.
+
+Quand elle est fermée, l'appelant entend un message enregistré qui donne le 112, puis l'envoie vers la page Support ou l'e-mail. Un numéro de dossier donne encore sa réponse, et permet encore d'effacer sa demande, sauf en pause, pendant l'appel d'un autre ou sans la base de données.
+
+Une personne ne peut pas occuper la ligne : 8 appels par jour et 40 minutes en 30 jours au plus. Un appel qui n'a entendu que « occupé » ou « fermé » ne compte pas. Les numéros masqués comptent ensemble pour une seule personne. « Bloquer 30 jours », sur une demande laissée au téléphone, refuse aussi les appels de ce numéro, au plus 35 jours après son dernier appel : ensuite nous n'avons plus son empreinte. Si l'appel avait commencé par un code, c'est le réseau de la page qui est bloqué.
+
+### Régler
+
+```json
+"phone": {"number": "", "telnyx_key": "", "model": "", "max_minutes": 6, "monthly_minutes": 200, "daily_calls": 8}
+```
+
+`model` vide : celui de l'équipe. Il faut aussi `serve --support-phone` et le fichier `phone.key`. Pour fermer tout de suite, l'interrupteur de l'équipe, qui arrête aussi le courrier et la page ; pour fermer le téléphone seul, `"number": ""` puis recréez le conteneur, ou désactivez l'application « support-line » chez Telnyx.
+
+### Ce qui est gardé d'un appel
+
+| Qui | Quoi | Combien de temps |
+|---|---|---|
+| Nous | les paroles | le temps de l'appel |
+| | la demande approuvée, et l'empreinte de son numéro de dossier | comme une demande écrite |
+| | l'empreinte du numéro, l'heure, la durée, la langue ; l'empreinte et l'heure même si l'appelant n'a pas accepté | 35 jours |
+| | la preuve de l'accord, sans numéro | 5 ans, comme le demande le contrat d'ElevenLabs |
+| ElevenLabs | le texte de l'appel, jamais le son | 1 jour. Vous pouvez le lire dans son tableau de bord : c'est le seul endroit |
+| Telnyx | le relevé des appels ; la facturation | 90 jours ; 7 ans |
+
+Effacer un appel laisse l'empreinte du numéro et la preuve de l'accord : la ligne le dit. Si vous changez `support.retention_days`, le message enregistré de la touche 0, qui dit quatre-vingt-dix jours, devient faux : [refaites-le](../deploy/phone/README.md#changer-un-message-enregistré).
+
 ## La boîte de réception de `/admin`
 
 La section « Demandes des visiteurs » est en tête. Viennent d'abord celles qui attendent, les vôtres avant celles de l'équipe, puis les répondues, puis les 50 dernières fermées.
@@ -134,13 +205,15 @@ L'interrupteur « Notifications sur ce navigateur » vous prévient de ce qui es
 
 ## Arrêter l'équipe
 
-L'interrupteur de `/admin` agit en dix secondes au plus et survit aux redémarrages. Les demandes attendent. La page le dit : les agents les lisent et y répondent à leur retour, sauf si vous répondez avant. Vos propres réponses partent toujours, par e-mail aussi. À la reprise, l'équipe traite ce qui attend. Un budget épuisé a le même effet, jusqu'au jour ou au mois suivant.
+L'interrupteur de `/admin` agit en dix secondes au plus et survit aux redémarrages. Les demandes attendent, et le téléphone est fermé. La page le dit : les agents les lisent et y répondent à leur retour, sauf si vous répondez avant. Vos propres réponses partent toujours, par e-mail aussi. À la reprise, l'équipe traite ce qui attend. Un budget épuisé a le même effet, jusqu'au jour ou au mois suivant.
 
 Pour l'éteindre tout à fait, mettez `"team": {"enabled": false}` dans `config.json` et recréez le conteneur : toutes les demandes sont pour vous, la page dit qu'une personne répond, et les textes du site ne parlent plus d'agents. Rallumée, l'équipe reprend les siennes, si vous n'y avez pas répondu ; celles où quelqu'un a écrit entre-temps vous restent. La pause de Merle n'arrête pas l'équipe, et l'inverse non plus : ils ont la même clé, mais chacun son budget.
 
 ### Revenir à une version d'avant la 2.89
 
 Le déploiement remet seul l'image précédente quand le site ne répond pas bien après la mise à jour. L'ancien site lit la base, mais ne connaît pas les agents : leurs réponses y sont signées « Vous » chez le visiteur et « Merle » dans `/admin`, et les liens `/support` des lettres et des notifications donnent une erreur 404. Relisez alors dans `/admin` les demandes auxquelles l'équipe a répondu. Tout redevient normal à la mise à jour suivante, et les demandes écrites entre-temps restent à vous.
+
+Les versions d'avant la 2.91 ne connaissent pas le téléphone : si `config.json` contient `phone` dans la section `team`, elles refusent ce réglage et éteignent toute l'équipe. Retirez-le avant d'y revenir.
 
 ## Réglages, coûts et limites
 
@@ -154,7 +227,7 @@ Le déploiement remet seul l'image précédente quand le site ne répond pas bie
 
 Une réponse a coûté 0,10 $ en médiane, de 0,02 à 0,17 $, et pris 10 à 35 secondes (27 réponses d'essai avec Claude Opus 5.6, le 28 décembre 2026). 30 $ par mois en paient donc environ 300. Avec une recherche sur internet, une réponse a coûté 0,32 $ (un seul essai). Lire une lettre qui n'est pas du support coûte moins d'un cent. Le coût au pire est réservé avant chaque appel. L'équipe s'arrête quand il ne reste plus de quoi finir une demande, donc un peu avant la limite ; les demandes attendent alors le jour ou le mois suivant, sauf si vous répondez avant. Si Anthropic refuse parce que le compte est vide, `/admin` montre aussi « le budget est atteint », et l'équipe réessaie toutes les quinze minutes.
 
-Personne ne peut dépenser à soi seul le budget de tous. Chaque jour (UTC), **une même personne coûte au plus 15 % du budget du jour** (0,75 $ sur 5 $), et tout le courrier au plus la moitié, travail interrompu compris. La part est vérifiée avant chaque passage : le dernier peut la dépasser de son propre coût. Au-delà, l'équipe ne lui répond plus ce jour-là : sa demande est à vous, avec la raison « limite de l'équipe atteinte », et une nouvelle lettre reste dans la boîte de réception. Un redémarrage remet ce compte à zéro.
+Personne ne peut dépenser à soi seul le budget de tous. Chaque jour (UTC), **une même personne coûte au plus 15 % du budget du jour** (0,75 $ sur 5 $), et tout le courrier au plus la moitié, travail interrompu compris. Le téléphone a sa propre limite, [40 % du jour et du mois](#quand-la-ligne-ne-répond-pas) ; une demande laissée pendant un appel compte ensuite comme une demande écrite. La part est vérifiée avant chaque passage : le dernier peut la dépasser de son propre coût. Au-delà, l'équipe ne lui répond plus ce jour-là : sa demande est à vous, avec la raison « limite de l'équipe atteinte », et une nouvelle lettre reste dans la boîte de réception. Un redémarrage remet ce compte à zéro.
 
 | Par réseau (IPv4, ou /56 en IPv6) | Par demande | Pour le site | Pour le courrier, à part |
 |---|---|---|---|
@@ -175,13 +248,13 @@ Chaque réponse nomme l'agent et dit qu'une IA l'a écrite et envoyée sans rele
 
 ## Ce qui est gardé
 
-Le schéma `support` contient les demandes, les messages, les étapes, les notes, les réponses connues, vos abonnements aux notifications, et une empreinte à clé du réseau ou de l'adresse, jamais le réseau lui-même. Pour une demande venue par e-mail s'y ajoutent l'adresse, le nom et l'objet, qu'il faut pour répondre. D'une lettre laissée dans la boîte, il ne garde qu'une empreinte, la date et la raison. Rien n'en sort vers le rapport, l'API, MCP ou les exports, sauf les réponses connues dans la recherche de Merle.
+Le schéma `support` contient les demandes, les messages, les étapes, les notes, les réponses connues, vos abonnements aux notifications, et une empreinte à clé du réseau ou de l'adresse, jamais le réseau lui-même. Pour une demande venue par e-mail s'y ajoutent l'adresse, le nom et l'objet, qu'il faut pour répondre. D'une lettre laissée dans la boîte, il ne garde qu'une empreinte, la date et la raison ; d'un appel, une empreinte du numéro et ses heures ([détail](#ce-qui-est-gardé-dun-appel)). Rien n'en sort vers le rapport, l'API, MCP ou les exports, sauf les réponses connues dans la recherche de Merle.
 
 - Une demande se ferme après `retention_days` jours sans message, puis est supprimée `retention_days` jours plus tard, avec ses messages et ses étapes. Ses lettres et leurs copies envoyées quittent alors aussi la boîte, pour de bon, même rangées dans un autre dossier ; [boîte éteinte](#quand-la-boîte-est-éteinte), elles partent à son retour. Les sauvegardes la gardent jusqu'à 60 jours de plus.
 - Un réseau ou une adresse bloqués sont oubliés après 30 jours, le compte des créations après 24 heures. Celui des dépenses par personne n'est qu'en mémoire, pour la journée.
 - `node erase` remplace la clé d'un nœud par « […] » dans les demandes, les étapes et les réponses connues, et retire le répéteur du contexte.
 - Anthropic reçoit le texte de la demande, les échanges précédents et la conversation jointe, avec ce que la personne avait à l'écran (vue, répéteur, province), sans le moyen de la joindre. Le code en retire avant l'envoi les adresses e-mail, les numéros de téléphone, les mots de passe, les codes et les clés privées qu'il reconnaît. Quand un agent cherche sur internet, Anthropic peut confier la question, et elle seule, à un moteur de recherche de sa [liste de sous-traitants](https://trust.anthropic.com/subprocessors). Hostinger garde les lettres.
-- Les pages de vie privée décrivent tout cela selon ce qui est en service : l'équipe ou non, la boîte ou non.
+- Les pages de vie privée décrivent tout cela selon ce qui est en service : l'équipe ou non, la boîte ou non, un numéro de téléphone ou non.
 
 Si vous changez `BEMESH_COMPUTE_ADMIN_SECRET`, les lettres suivantes des demandes ouvertes n'ont plus de lien privé, et les limites et blocages repartent de zéro.
 

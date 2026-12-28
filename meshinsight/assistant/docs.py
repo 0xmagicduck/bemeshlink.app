@@ -158,8 +158,9 @@ def corpus(cfg=None):
                  "feedback": ({lang: path for path, lang in feedback.PAGES.items()}, environ.get("BEMESH_FEEDBACK") == "1"),
                  "images": ({lang: path for path, lang in images.PAGES.items()}, environ.get("BEMESH_IMAGES") == "1"),
                  "repeater": ({lang: path for path, lang in repeaters.PAGES.items()}, repeaters.active(cfg))}
+    phone = team.active(cfg) and team.settings(cfg)["phone"]["number"]
     served = {None: True, "node": cfg["privacy"]["self_service"] is True, "repeater": repeaters.active(cfg),
-              "support": support_active(cfg) and not team.active(cfg), "team": team.active(cfg)}      # who answers there
+              "support": support_active(cfg) and not team.active(cfg), "team": team.active(cfg), "phone": bool(phone)}      # who answers there
     for lang in LANGUAGES:
         words = {} if lang == "en" else json.loads(read(f"{lang}.json"))
         def tr(text, words=words):
@@ -189,11 +190,13 @@ def corpus(cfg=None):
         title = methods["get"]["summary"]
         out += _chunks("api", f"GET {path}", french.get(title, title), "api.html", ("fr",))
         out += _chunks("api", f"GET {path}", title, "api.en.html", ("en", "nl"))
-    changelog = _markdown("changelog", ROOT / "CHANGELOG.md")
+    def told(chunks):       # without a number, not a word of the telephone: what speaks of it calls it so
+        return [c for c in chunks if phone or "igne téléphonique" not in c["title"] + c["text"]]
+    changelog = told(_markdown("changelog", ROOT / "CHANGELOG.md"))
     latest = next((c["title"] for c in changelog if c["title"][:1].isdigit()), None)
     # the last version is asked for by the words of a visitor, not by its number
     out += [{**c, "source": "news", "hash": sha256(f"{NEWS}\n{c['text']}".encode()).hexdigest(), "title": NEWS} for c in changelog if c["title"] == latest][:4]
-    return (out + _markdown("readme", ROOT / "README.md") + _markdown("readme", ROOT / "docs" / "home-assistant.md", "Home Assistant : ")
+    return (out + told(_markdown("readme", ROOT / "README.md")) + _markdown("readme", ROOT / "docs" / "home-assistant.md", "Home Assistant : ")
             + _markdown("model", ROOT / "docs" / "modele-production.md") + _meshcore() + changelog)
 
 

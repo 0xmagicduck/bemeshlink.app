@@ -2,14 +2,19 @@
 drawn with the standard library that never breaks on a name off the air."""
 import json
 import re
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from deploy.doks import runtime
 from meshinsight import preview
 from meshinsight.pages import T, Pages, percent
 from meshinsight.channels import PAGES as CHANNEL_PAGES
 from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, SUPPORT_PAGES, TROPO_PAGES, WEB, render_404, render_api, render_channels, render_community, render_feedback, render_flash, render_images,
                                 render_node, render_privacy, render_repeater, render_solar, render_support, render_tropo)
 from meshinsight.config import DEFAULT_CONFIG
+from tests import nokey
 
 ORIGIN = "https://bemeshlink.app"
 BOARDS = {"workers", "compute", "wardrive"}
@@ -50,7 +55,7 @@ class TestFamily(unittest.TestCase):
         self.assertIn('<footer class="legal-foot"><a href="index.nl.html">', render_flash("nl"))      # a site without the clean paths
 
     def test_dutch_holds_every_string_of_the_french_page(self):
-        for name in ("api", "flash", "feedback", "images", "node", "repeater", "solar", "tropo", "channels", "support"):
+        for name in ("api", "flash", "feedback", "images", "node", "repeater", "solar", "tropo", "channels", "support", "support-phone"):
             french, dutch = (json.loads((WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))
             self.assertEqual(set(french), set(dutch), name)
         english, dutch = (json.loads((WEB / f"community.{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "nl"))
@@ -71,6 +76,20 @@ class TestFamily(unittest.TestCase):
             shown = lambda path, scans: re.sub(r"<script.*?</script>", "", render_community(path, BOARDS, lang, scans=scans), flags=re.S).count(word)
             self.assertEqual([shown(path, False) for path in ("/workers", "/classement-calcul", "/classement-wardriving")], [0, 0, 0], lang)
             self.assertEqual([shown(path, True) for path in ("/workers", "/classement-calcul", "/classement-wardriving")], [2, 2, 0], lang)
+
+    def test_no_page_says_a_word_of_a_telephone_line_without_its_number(self):
+        """Nor the files for search engines. Only the script of the Support page has the words of a call, for the requests that one left."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(runtime, "GENERATED", Path(folder)):
+            runtime.caddy(tunnel=True)
+            said = {name: (Path(folder) / name).read_text(encoding="utf-8") for name in ("robots.txt", "sitemap.xml")}
+        with nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN):
+            for lang in PRIVACY_PAGES:
+                for name, page in {**family(lang), "support": render_support(lang, DEFAULT_CONFIG)}.items():
+                    said[name, lang] = re.sub("<script.*?</script>", "", page, flags=re.S)
+        self.assertIn("cinq agents IA", said["privacy", "fr"])      # the team is on: only its telephone is not
+        for name, text in said.items():
+            with self.subTest(name):
+                self.assertEqual(re.findall(r"(?i)telnyx|elevenlabs|\bsu(?:pport)?-phone|t[ée]l[ée]phoni|(?:par|per|by) t[ée]l[ée](?:ph|f)o|hulplijn|help line|ligne d.aide", text), [])
 
     def test_files_of_each_language_are_served(self):
         for pages in (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, SUPPORT_PAGES, TROPO_PAGES, CHANNEL_PAGES):

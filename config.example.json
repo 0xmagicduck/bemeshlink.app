@@ -61,7 +61,7 @@
   "privacy": { "self_service": true, "erase_delay_days": 7, "erase_queue": false },
   "assistant": { "model": "opus-latest", "daily_usd": 3.0, "monthly_usd": 40.0 },
   "support": { "enabled": true, "retention_days": 90 },
-  "team": { "enabled": true, "web": true, "daily_usd": 5.0, "monthly_usd": 30.0, "mail": { "address": "", "folder": "Support" } },
+  "team": { "enabled": true, "web": true, "daily_usd": 5.0, "monthly_usd": 30.0, "mail": { "address": "", "folder": "Support" }, "phone": { "number": "", "telnyx_key": "" } },
   "legal": {
     "controller": null,
     "email": null,

@@ -50,7 +50,7 @@ def initialize():
 
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
-    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
+    from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PHONE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
                                     render_flash, render_privacy, render_solar, render_tropo)
     from meshinsight import assistant, support
     from meshinsight.database import exists
@@ -99,7 +99,7 @@ def refresh_dashboard():
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         (stage / 'vendor').mkdir(exist_ok=True)
         icons = ('app-192.png', 'app-512.png')
-        for name in (*icons, *MAP_ASSETS.values(), *OFFICE.values(), 'vendor/three-LICENSE.txt', ESPTOOL):
+        for name in (*icons, *MAP_ASSETS.values(), *OFFICE.values(), 'vendor/three-LICENSE.txt', ESPTOOL, *PHONE):
             shutil.copyfile(WEB / name, stage / name)
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot

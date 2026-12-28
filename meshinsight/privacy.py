@@ -702,13 +702,13 @@ def _erase_assistant(conn, key, apply, out):
 
 
 def _erase_support(conn, key, apply, out):
-    """The requests, on the site or by mail (support.py): the message is its writer's and stays, without the key. The copies in
-    the mailbox itself are out of reach: they leave with their request."""
+    """The requests, on the site, by mail or by telephone (support.py): the message is its writer's and stays, without the key. The
+    copies in the mailbox itself are out of reach: they leave with their request."""
     if not has_table(conn, "threads"):
         return
     whole, hidden, n = re.compile(key, re.I), "[…]", 0
     for table, row_id, columns in (("threads", "id", ("contact", "transcript")), ("messages", "id", ("body",)), ("answers", "id", ("question", "answer")),
-                                   ("steps", "id", ("detail",)), ("letters", "thread", ("name", "subject"))):
+                                   ("steps", "id", ("detail",)), ("letters", "thread", ("name", "subject")), ("calls", "call", ("words",))):
         if not has_table(conn, table):      # a database older than the support team
             continue
         for column in columns:

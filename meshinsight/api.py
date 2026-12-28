@@ -787,7 +787,7 @@ def openapi(origin="/", brand="BeMeshLink"):
 
 
 # the files the pages load (render.publish_vendor), named one by one in them
-VENDOR_TYPES = {"js": "text/javascript; charset=utf-8", "bin": "application/octet-stream", "mp4": "video/mp4", "webp": "image/webp"}
+VENDOR_TYPES = {"js": "text/javascript; charset=utf-8", "bin": "application/octet-stream", "mp3": "audio/mpeg", "mp4": "video/mp4", "webp": "image/webp"}
 VENDOR_FILE = re.compile(rf"vendor/[A-Za-z0-9_-][A-Za-z0-9._-]*\.({'|'.join(VENDOR_TYPES)})")
 PUBLIC_FILES = {"index.html": "text/html; charset=utf-8", "index.nl.html": "text/html; charset=utf-8",
                 "index.en.html": "text/html; charset=utf-8",

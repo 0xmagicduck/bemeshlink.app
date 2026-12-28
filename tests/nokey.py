@@ -8,7 +8,7 @@ from unittest import mock
 
 ADMIN = {"BEMESH_COMPUTE_ENABLED": "1", "BEMESH_COMPUTE_ADMIN_SECRET": "a" * 43}      # a control room, for the tests that need one
 
-os.environ["MESHINSIGHT_ANTHROPIC_KEY_FILE"] = os.environ["MESHINSIGHT_MAIL_PASSWORD_FILE"] = os.devnull
+os.environ["MESHINSIGHT_ANTHROPIC_KEY_FILE"] = os.environ["MESHINSIGHT_MAIL_PASSWORD_FILE"] = os.environ["MESHINSIGHT_PHONE_KEY_FILE"] = os.devnull
 for name in ("ANTHROPIC_API_KEY", *ADMIN):
     os.environ.pop(name, None)
 
