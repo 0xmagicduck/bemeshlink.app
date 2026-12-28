@@ -379,7 +379,6 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
     alternates = "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">'
                          for code, (_, page, _) in LANGUAGES.items() if code != lang)
     if region_meta.get("code") == "be":
-        network_link, network_label = ("scan.html" if french else "scan.en.html"), "Street scan"
         # Absolute URLs matching the clean paths Caddy serves (/, /nl, /en), self-reference and x-default included.
         urls = {"fr": PORTAL, "nl": PORTAL + "nl", "en": PORTAL + "en", "x-default": PORTAL}
         canonical = (f'<link rel="canonical" href="{urls[lang]}">\n'
@@ -395,7 +394,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
     shell = {
         "lang": lang, "brand": brand, "region": region, "links": _shell_links(region_meta, lang),
         "languages": _languages(lang), "apiPage": API_PAGES[lang],
-        "networkLink": {"href": network_link, "label": messages.get(network_label, network_label) + (" (Engels)" if dutch and network_link == "scan.en.html" else "")},
+        "networkLink": {"href": network_link, "label": messages.get(network_label, network_label)},
         "generated": gen if m.get("last_reception", m["generated"]) is not None else "—",
         "generatedIso": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "window": f"{m['window_h']:g}",
         "sources": sources or {"fr": "base locale", "nl": "lokale opslag", "en": "local store"}[lang],
@@ -561,32 +560,6 @@ def render_api(lang="fr", origin="", brand="BeMeshLink"):
     return page(lang, f"{title} · {brand}", content, pages=API_PAGES, css=_css("api"), brand=brand, scripts=_script("api", lang),
                 home=HOMES[lang] if national else None,
                 links=head_links(lang, API_PAGES, title, description, brand, national))
-
-
-def render_scan_viewer(brand="BeMeshLink"):
-    """The private viewer of the walks (French only: one operator), one self-contained file."""
-    assets = {
-        "__TITLE__": html.escape(f"Scans de rue · visualiseur · {brand}"),
-        "__BRAND__": html.escape(brand),
-        "__ICON__": icon_uri(),
-        "__THEME_CSS__": "".join(_css()),
-        "__LEAFLET_CSS__": (WEB / "vendor" / "leaflet.css").read_text(encoding="utf-8"),
-        "__LEAFLET_JS__": (WEB / "vendor" / "leaflet.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
-        "__JS__": (WEB / "scan-viewer.js").read_text(encoding="utf-8").replace("</script", "<\\/script"),
-    }
-    template = (WEB / "scan-viewer.html").read_text(encoding="utf-8")
-    return re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), template)
-
-
-def render_scan(lang="fr", brand="BeMeshLink"):
-    """The street scan page (pilot): one self-contained file, French or English."""
-    pages = {"fr": "scan.html", "en": "scan.en.html"}
-    title, description, content = _content("scan", lang)
-    scripts = (f'<script id="scan-i18n" type="application/json">{_script_json(_messages("scan", lang))}</script>\n'
-               '<script>\n(function () {\n  "use strict";\n'
-               + (WEB / "scan.js").read_text(encoding="utf-8").replace("</script", "<\\/script") + "\n})();\n</script>")
-    return page(lang, f"{title} · {brand}", content, pages=pages, css=_css("scan"), brand=brand, home=HOMES[lang], scripts=scripts,
-                links='<meta name="robots" content="noindex">' + head_links(lang, pages, title, description, brand))
 
 
 def render_feedback(lang="fr", brand="BeMeshLink"):
@@ -810,11 +783,9 @@ def source_values(lang, cfg):
 def privacy_values(lang, cfg):
     """{{key}} values of web/privacy.<lang>.html: the owner's config.legal entries (a visible marker while
     empty, never an invented value) and the retention periods this deployment's config actually sets."""
-    from .scan import DEFAULTS as SCAN
-
     from .store import Store
 
-    def days(value):   # None: no purge; 0 really deletes at once (Store.prune, scanwork)
+    def days(value):   # None: no purge; 0 really deletes at once (Store.prune)
         return html.escape(FOREVER[lang] if value is None else DAYS[lang].format(f"{value:g}"))
 
     values = _optional_notices(lang, cfg)
@@ -836,7 +807,6 @@ def privacy_values(lang, cfg):
     values.update(node_how=how.replace("{{email}}", values["email"]).replace(" :", "\u00a0:"), node_erase=node_erasure(lang, cfg),
                   support=values["support"].replace("{{email}}", values["email"]), images=values["images"].replace("{{email}}", values["email"]),
                   channels=values["channels"].replace("{{email}}", values["email"]))
-    scan = {**SCAN, **(cfg.get("street_scan") or {})}
     retention = cfg.get("retention_days")
     limits = [v for v in (retention, cfg.get("ciphertext_days")) if v is not None]
     values.update(retention_observations=days(retention),
@@ -849,9 +819,6 @@ def privacy_values(lang, cfg):
                   feedback_votes=days((cfg.get("feedback") or {}).get("vote_days")),
                   compute_inactive=days((cfg.get("compute") or {}).get("retention_days")),
                   private_receptions=days((cfg.get("private_observers") or {}).get("retention_days")),
-                  scan_positions=days(scan["positions_retention_days"]),
-                  scan_originals=days(scan["retention_days"]),
-                  scan_results=days(scan["results_retention_days"] or None),   # 0: scanwork never purges results
                   **source_values(lang, cfg))
     return values
 

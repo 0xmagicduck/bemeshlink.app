@@ -1,5 +1,5 @@
 """A small S3 client for DigitalOcean Spaces, standard library only: Signature V4 for presigned
-URLs (the phone uploads straight to the bucket) and for the server's own HEAD, GET, PUT and DELETE.
+URLs (a client uploads straight to the bucket) and for the server's own HEAD, GET, PUT and DELETE.
 
 Spaces signs with the datacenter slug as region (``ams3``) and accepts virtual-hosted
 (``bucket.ams3.digitaloceanspaces.com``) and path-style addressing. The server never lists the
@@ -8,7 +8,6 @@ its own database and cleaned up from there.
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import time
@@ -56,11 +55,6 @@ def signature(secret: str, date: str, region: str, canonical: str) -> str:
     scope = f"{date[:8]}/{region}/s3/aws4_request"
     to_sign = "\n".join([ALGORITHM, date, scope, hashlib.sha256(canonical.encode()).hexdigest()])
     return hmac.new(signing_key(secret, date[:8], region), to_sign.encode(), hashlib.sha256).hexdigest()
-
-
-def b64_sha256(hex_digest: str) -> str:
-    """The x-amz-checksum-sha256 form (base64) of a hex SHA-256."""
-    return base64.b64encode(bytes.fromhex(hex_digest)).decode("ascii")
 
 
 class S3:

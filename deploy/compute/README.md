@@ -4,7 +4,7 @@
 
 Le serveur maison conserve la collecte, l’analyse, l’entraînement, le calcul de la couverture, l’assemblage et la publication nationale. Le pilote distribue le contrôle d’intégrité d’une grille nationale par histogrammes de tuiles. Le coordinateur recalcule chaque histogramme et vérifie l’agrégat contre le même instantané. Le contrôle se fait après la publication du rapport local et son échec laisse ce rapport disponible.
 
-Procrastinate fournit les files, les verrous, la concurrence et les signaux de vie. Sa reprise des tâches abandonnées demande une tâche périodique, et son worker standard passe par PostgreSQL. Une passerelle resterait nécessaire pour les jetons, les baux par tentative et la vérification des résultats. Le pilote réutilise le connecteur PostgreSQL et la transaction à verrou consultatif des scans avec un schéma indépendant. SQLite sert aux répétitions mono-hôte. Les transactions de réservation et de validation sont courtes, et les transferts HTTP ont lieu hors transaction. [Documentation Procrastinate sur les reprises](https://github.com/procrastinate-org/procrastinate/blob/main/docs/howto/production/retry_stalled_jobs.md)
+Procrastinate fournit les files, les verrous, la concurrence et les signaux de vie. Sa reprise des tâches abandonnées demande une tâche périodique, et son worker standard passe par PostgreSQL. Une passerelle resterait nécessaire pour les jetons, les baux par tentative et la vérification des résultats. Le pilote réutilise le connecteur PostgreSQL et une transaction à verrou consultatif avec un schéma indépendant. SQLite sert aux répétitions mono-hôte. Les transactions de réservation et de validation sont courtes, et les transferts HTTP ont lieu hors transaction. [Documentation Procrastinate sur les reprises](https://github.com/procrastinate-org/procrastinate/blob/main/docs/howto/production/retry_stalled_jobs.md)
 
 ### Préparer le coordinateur maison
 
@@ -82,17 +82,9 @@ En répétition sur la machine maison et le VPS existant, relever l’attente m�
 
 Fermer le pilote communautaire, mettre les files en pause et arrêter les workers. Mettre `BEMESH_COMPUTE_ENABLED=0`, redémarrer l’origine avec sa configuration ordinaire et retirer la route du tunnel dédiée aux workers. Les tables et les objets restent disponibles pour vérification ou réactivation. Après export et décision de purge, le schéma PostgreSQL à retirer est `bemesh_compute`, les objets sont sous `compute/v1/` dans le Space dédié. Les chemins de rapport et de collecte suivent leur cycle habituel.
 
-## Workers de confiance : training, planner et scans de rue
+## Workers de confiance : training et planner
 
-Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : historique des liens et positions (`learned-fit-v1`, `plan-sites-v1`), copies floutées des scans de rue (`street-recon-v1`). À réserver à vos propres machines.
+Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : historique des liens et positions (`learned-fit-v1`, `plan-sites-v1`). À réserver à vos propres machines.
 
 - **Training et planner** : tout worker avec NumPy et XGBoost (dans les images depuis la 2.53.2) annonce `learned-fit-v1`, un worker GPU aussi `plan-sites-v1`. Activer côté site avec `learned.remote: "worker,modal"` dans la configuration et `MESHINSIGHT_PLANNER_REMOTE=worker,modal`.
-- **Scans de rue** : construire l'image de reconstruction (CUDA 12.4, torch 2.5.1, gsplat 1.5.3 compilé pour les cartes 7.5 à 9.0, pycolmap ; la première construction prend une dizaine de minutes) et la lancer sur une machine avec au moins 20 Go de mémoire GPU :
-
-```sh
-docker build --target recon -f deploy/compute/Dockerfile -t bemeshlink-worker-recon:pilot .
-docker compose -f deploy/compute/compose.yaml -f deploy/compute/compose.recon.yaml up -d
-```
-
-  Côté site, remplacer `"--remote", "modal"` par `"--remote", "worker,modal", "--offload-python", "/opt/brumesh/python3", "--offload-root", "/opt/brumesh/current"` dans `street_scan.reconstruct_cmd`, donner au service `brumesh-scan-worker` les variables du coordinateur (`BEMESH_COMPUTE_*`, DSN PostgreSQL) et relever `reconstruct_timeout_s` à 9000 (worker ~60 min, Modal ~55 min, puis la carte maison).
 - **Nettoyage** : le site supprime l'entrée et le résultat d'une tâche privée dès qu'il les a lus. Un site arrêté en pleine attente, ou un worker qui termine après la fin de son bail, laisse des objets sous `compute/v1/private/` : ajouter au Space du pilote une règle de cycle de vie qui y efface les objets après 2 jours.

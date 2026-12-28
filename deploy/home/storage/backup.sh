@@ -34,7 +34,7 @@ env=$(mktemp); trap 'rm -f "$env"' EXIT
     echo RCLONE_CONFIG_G_FORCE_PATH_STYLE=true
     sed -n 's/^Key ID: */RCLONE_CONFIG_G_ACCESS_KEY_ID=/p; s/^Secret key: */RCLONE_CONFIG_G_SECRET_ACCESS_KEY=/p' "$storage/key-backup.txt"
 } > "$env"
-for bucket in brumesh-arborisis-history bemeshlink-compute-ams3 brumesh-arborisis-street-scan; do
+for bucket in brumesh-arborisis-history bemeshlink-compute-ams3; do
     docker run --rm --network host --env-file "$env" -v "$local/garage:/backup" rclone/rclone:1 \
         sync "g:$bucket" "/backup/$bucket" --checksum --transfers 8 -q \
         --backup-dir "/backup/.deleted/$day/$bucket"

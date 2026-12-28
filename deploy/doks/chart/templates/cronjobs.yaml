@@ -3,9 +3,6 @@
   (dict "name" "national" "schedule" "18,48 * * * *" "deadline" 7000 "cpu" "2" "memory" "2Gi" "limit" "5Gi" "secret" "brumesh-modal")
   (dict "name" "archive" "schedule" "32 0,6,12,18 * * *" "deadline" 2700 "cpu" "200m" "memory" "128Mi" "limit" "768Mi" "secret" "brumesh-spaces")
   (dict "name" "check" "schedule" "*/5 * * * *" "deadline" 60 "cpu" "25m" "memory" "32Mi" "limit" "128Mi") -}}
-{{- if .Values.streetScan -}}
-{{- $tasks = append $tasks (dict "name" "scan-cleanup" "schedule" "12,42 * * * *" "deadline" 1200 "cpu" "30m" "memory" "64Mi" "limit" "256Mi" "secret" "brumesh-scan") -}}
-{{- end -}}
 {{- range $task := $tasks }}
 ---
 apiVersion: batch/v1

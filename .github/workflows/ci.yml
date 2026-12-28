@@ -138,9 +138,9 @@ jobs:
         run: |
           sh deploy/doks/install-tools.sh "$RUNNER_TEMP/brumesh-bin" helm
           "$RUNNER_TEMP/brumesh-bin/helm" lint deploy/doks/chart --values deploy/doks/production.yaml \
-            --set image=brumesh/runtime:test --set scanImage=brumesh/scan:test
+            --set image=brumesh/runtime:test
           "$RUNNER_TEMP/brumesh-bin/helm" template brumesh deploy/doks/chart --values deploy/doks/production.yaml \
-            --set image=brumesh/runtime:test --set scanImage=brumesh/scan:test > "$RUNNER_TEMP/brumesh.yaml"
+            --set image=brumesh/runtime:test > "$RUNNER_TEMP/brumesh.yaml"
       - name: Verify container entry point
         run: |
           docker build --target runtime -f deploy/doks/Dockerfile -t brumesh/runtime:test .

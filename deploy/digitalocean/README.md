@@ -1,6 +1,6 @@
 # BruMesh Insight sur DigitalOcean
 
-> Historique : la production n’utilise plus DigitalOcean depuis la 2.56.1 ; elle tourne sur le serveur maison, voir [deploy/home/README.md](../home/README.md). Le Droplet, Terraform et les unités systemd décrits ici ne servent plus. Restent utilisés : `mesh.caddy`, `regions.py`, `spaces.py` et `check.py` (copiés dans l’image de l’origine), les applications Modal `modal_learned.py` et `modal_scan.py`, et les fichiers du pilote de scan (`scan-cors.xml`, `scan-lifecycle.xml`, `scan-config.example.json`).
+> Historique : la production n’utilise plus DigitalOcean depuis la 2.56.1 ; elle tourne sur le serveur maison, voir [deploy/home/README.md](../home/README.md). Le Droplet, Terraform et les unités systemd décrits ici ne servent plus. Restent utilisés : `mesh.caddy`, `regions.py`, `spaces.py` et `check.py` (copiés dans l’image de l’origine), et l’application Modal `modal_learned.py`.
 
 La migration de l’origine maison vers DOKS et sa procédure de bascule sont décrites dans le [guide Kubernetes](../doks/README.md).
 
@@ -89,8 +89,6 @@ Pour entraîner la couche apprise sur [Modal](https://modal.com) plutôt que sur
 1. Créez un jeton Modal, de préférence celui d'un utilisateur de service, et écrivez-le dans `/etc/brumesh/modal.env` (root, 0600 : systemd le lit avant de changer d'utilisateur), sous la forme `MODAL_TOKEN_ID=…` puis `MODAL_TOKEN_SECRET=…`.
 2. Réinstallez la version. Quand ce fichier existe, `install.sh` installe `modal` dans `/opt/brumesh/gpu-venv` et déploie `deploy/digitalocean/modal_learned.py` (application `brumesh-learned`, 8 cœurs) avec le code de la version : la fonction refuse les travaux d'une autre version. Un déploiement raté renvoie seulement l'entraînement sur le serveur.
 3. Ajoutez `"learned": {"remote": "modal"}` à `/etc/brumesh/config.json`. La collecte et les instances régionales chargent le jeton (`EnvironmentFile=-/etc/brumesh/modal.env`).
-
-Quand le pilote « Scan de rue » est configuré (`/etc/brumesh/scan.env`), `install.sh` déploie aussi `deploy/digitalocean/modal_scan.py` (application `brumesh-scan`, une L40S et 8 cœurs ; `BRUMESH_SCAN_GPU` pour une autre carte). Le premier déploiement compile gsplat dans l'image, en une dizaine de minutes. Ensuite, `reconstruct_cmd` avec `--remote modal` y envoie les copies floutées de chaque marche. Les originaux restent sur le serveur. Voir [docs/scan-de-rue.md](../../docs/scan-de-rue.md#reconstruction-sur-modal-229). Une marche coûte environ 0,20 $ au profil `hd`.
 
 Le bloc `learned.remote` de `report.json` donne la durée de l'appel et le moteur distant. Un échec laisse une ligne `[learned] remote training …` dans le journal de l'unité. Les données d'entraînement quittent alors le serveur pour Modal, y compris les positions des découvertes MeshMapper. Les quatorze instances, à un entraînement par jour, représentent environ 4 $ par mois sur 8 cœurs.
 
@@ -188,7 +186,3 @@ journalctl -fu brumesh-private-ingest.service
 ```
 
 Pour retirer un observateur : `sh deploy/digitalocean/private-broker.sh remove obs-<id>`.
-
-## Pilote « Scan de rue »
-
-Désactivé par défaut. La configuration du bucket (privé, non versionné, sans CDN), la clé à accès limité, le CORS (`scan-cors.xml`), le cycle de vie (`scan-lifecycle.xml`), le bloc de configuration (`scan-config.example.json`), le fichier de clés (`scan.env.example`) et la procédure du premier scan sont décrits dans [docs/scan-de-rue.md](../../docs/scan-de-rue.md). `install.sh` installe les unités `brumesh-scan-worker.service` et `brumesh-scan-cleanup.timer` sans les activer. Elles ne démarrent que si `/etc/brumesh/scan.env` existe.

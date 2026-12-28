@@ -13,14 +13,7 @@ RUN cp --no-preserve=xattr /tmp/caddy-distribution /usr/local/bin/caddy && rm /t
 RUN pip install --no-cache-dir 'paho-mqtt>=1.6' 'pywebpush>=2' 'modal>=1.0' 'psycopg[binary]>=3.2' \
     'numpy>=1.26,<3' 'scipy>=1.11,<2' 'xgboost-cpu>=2,<4' 'boto3>=1.38,<2'
 
-FROM base AS scan-deps
-RUN apt-get update && apt-get install -y --no-install-recommends git \
-    && pip install --no-cache-dir torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir 'opencv-python-headless>=4.7,<5' pillow \
-    && pip install --no-cache-dir --no-deps 'egoblur @ git+https://github.com/facebookresearch/EgoBlur@28133e56a98e11fcce591dcd1d502a45b09d8fab' \
-    && apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
-
-FROM scan-deps AS home-deps
+FROM base AS home-deps
 # GPU=0 leaves out CuPy and its CUDA libraries (several GB): the VPS has no GPU, its workers at home do.
 ARG GPU=1
 RUN pip install --no-cache-dir 'numba>=0.61,<0.64' \
@@ -46,13 +39,6 @@ COPY deploy/home/ ./deploy/home/
 COPY deploy/doks/chart/files/mosquitto.conf ./deploy/doks/chart/files/mosquitto.conf
 
 FROM base AS runtime
-WORKDIR /app
-COPY --from=code /app /app
-ENV PYTHONPATH=/app
-USER 10001:10001
-ENTRYPOINT ["/usr/bin/tini", "--", "python", "deploy/doks/runtime.py"]
-
-FROM scan-deps AS scan
 WORKDIR /app
 COPY --from=code /app /app
 ENV PYTHONPATH=/app

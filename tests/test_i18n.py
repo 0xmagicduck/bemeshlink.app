@@ -19,8 +19,8 @@ DUTCH = json.loads((WEB / "nl.json").read_text(encoding="utf-8"))
 
 # Values translated outside literal markup and tr calls.
 DYNAMIC_KEYS = {
-    # navigation chosen by the renderer for the national map (render.py)
-    "Belgian networks", "Street scan",
+    # navigation chosen by the renderer (render.py)
+    "Belgian networks",
     # score pillar names (analysis.py)
     "Repeater liveness", "Repeater reliability", "Topology resilience", "RF link margin", "Resident coverage",
     "Traffic continuity", "Airtime & congestion",

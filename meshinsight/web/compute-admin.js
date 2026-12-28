@@ -15,7 +15,7 @@ const pipelineOrder = ["queued", "running", "submitted", "validated", "local", "
 const resourceName = resource => resource === "any" ? "CPU ou GPU" : resource.toUpperCase();
 const shortId = id => id.length > 20 ? id.slice(0, 12) + "…" : id;
 const categories = {"coverage-tile-v1": "Tuile de couverture", "coverage-histogram-v1": "Histogramme de couverture",
-  "learned-fit-v1": "Entraînement du learned layer", "plan-sites-v1": "Planner", "street-recon-v1": "Reconstruction de scan"};
+  "learned-fit-v1": "Entraînement du learned layer", "plan-sites-v1": "Planner"};
 const auditLabels = {
   enroll: "Inscription d’un worker", invite: "Invitation créée", suspend: "Worker suspendu",
   resume: "Worker réactivé", revoke: "Worker révoqué", retry: "Tâche relancée",
@@ -119,7 +119,7 @@ function services(site, now) {
   const state = section => section.status === "disabled" ? ["off", "Désactivé sur ce serveur"]
     : section.status === "unavailable" ? ["down", "Ne répond pas"] : null;
 
-  const {report, reception, wardrive, scans} = site;
+  const {report, reception, wardrive} = site;
   const reportState = state(report);
   if (reportState) add("Rapport publié", ...reportState);
   else {
@@ -163,21 +163,7 @@ function services(site, now) {
         + "), dernier " + ago(Math.max(...channels.map(row => row.latest)), now)
       : "Aucun relevé reçu");
   }
-
-  const scanState = state(scans);
-  if (scanState) add("Scans de rue", ...scanState);
-  else {
-    const counts = scans.counts ?? [];
-    const failed = counts.find(row => row.state === "failed")?.count ?? 0;
-    add("Scans de rue", failed ? "warn" : counts.length ? "ok" : "off",
-      counts.length ? counts.map(row => number(row.count) + " " + scanStateLabel(row.state)).join(", ") : "Aucun scan");
-  }
   return rows;
-}
-
-function scanStateLabel(state) {
-  return {received: "reçus", queued: "en attente", processing: "en traitement", done: "terminés",
-    rescan: "à refaire", failed: "en échec"}[state] ?? state;
 }
 
 function renderServices(rows) {
@@ -247,12 +233,12 @@ function renderRack(data) {
         ? control(el("button", {type: "button", class: "quiet", text: "Repasser en bénévole",
             "aria-label": "Repasser " + name + " en bénévole"}),
           {action: "distrust", target: worker.id,
-            confirm: name + " ne recevra plus de tâche privée (training, planner, scans de rue). Ses tâches privées en cours repartent en file."},
+            confirm: name + " ne recevra plus de tâche privée (training, planner). Ses tâches privées en cours repartent en file."},
           name + " repassé en bénévole")
         : control(el("button", {type: "button", class: "quiet", text: "Marquer de confiance",
             "aria-label": "Marquer " + name + " de confiance"}),
           {action: "trust", target: worker.id,
-            confirm: name + " recevra les tâches privées : historique des liens, positions et photos floutées des scans de rue. À réserver à vos propres machines."},
+            confirm: name + " recevra les tâches privées : historique des liens et positions. À réserver à vos propres machines."},
           name + " marqué de confiance"),
       control(el("button", {type: "button", class: "danger", text: "Révoquer", "aria-label": "Révoquer " + name}),
         {action: "revoke", target: worker.id,

@@ -335,13 +335,11 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertIn('<link rel="alternate" hreflang="fr" href="api.html">', english)
         self.assertIn('aria-label="FR – Français">FR</a>', english)
 
-    def test_national_dashboard_links_to_scans_and_its_canonical_address(self):
+    def test_national_dashboard_links_to_the_networks_and_its_canonical_address(self):
         value = report()
         value["meta"]["sources"] = []
         value["meta"]["region"].update(code="be", name="Belgium", name_fr="Belgique", name_nl="België", brand="Mesh Belgique")
-        for lang, suffix, page_name, label in (("fr", "", "scan.html", "Scan de rue"),
-                                                ("nl", "nl", "scan.en.html", "Straatscan (Engels)"),
-                                                ("en", "en", "scan.en.html", "Street scan")):
+        for lang, suffix, label in (("fr", "", "Réseaux belges"), ("nl", "nl", "Belgische netwerken"), ("en", "en", "Belgian networks")):
             path = self.directory / f"{lang}.html"
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
@@ -349,7 +347,7 @@ class TestPublishedAccess(unittest.TestCase):
             self.assertIn(f'<meta property="og:url" content="https://bemeshlink.app/{suffix}">', page)
             for code, path_suffix in (("fr", ""), ("nl", "nl"), ("en", "en"), ("x-default", "")):
                 self.assertIn(f'<link rel="alternate" hreflang="{code}" href="https://bemeshlink.app/{path_suffix}">', page)
-            self.assertEqual(shell_of(page)["networkLink"], {"href": page_name, "label": label})
+            self.assertEqual(shell_of(page)["networkLink"], {"href": "https://bemeshlink.app/", "label": label})
             if lang == "nl":
                 self.assertIn("<title>Mesh Belgique · Kaart en gezondheid van het MeshCore-netwerk · België</title>", page)
 

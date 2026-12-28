@@ -21,8 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observers and compute workers</a></li>
     <li><a href="#feedback">Ideas and bugs</a></li>
-{{images_toc}}    <li><a href="#scan">Street scan</a></li>
-    <li><a href="#bbs">BBS</a></li>
+{{images_toc}}    <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Providers and transfers</a></li>
     <li><a href="#hosting">Hosting and backups</a></li>
     <li><a href="#rights">Your rights</a></li>
@@ -111,7 +110,7 @@
   <dt>Purpose</dt><dd>Checking and calibrating the coverage map, training the radio model, ranking contributors.</dd>
   <dt>Legal basis</dt><dd>Legitimate interest (Art. 6(1)(f) GDPR), for a contribution you choose to send.</dd>
   <dt>Retention</dt><dd>Measurements and sessions: {{wardrive_uploads}}. Analyses only use the last 30 to 90 days. With an individual upload key, you download or erase everything you sent yourself, from the dashboard's Wardriving view. A shared key does not prove which measurements are yours: write to us with your radio's public key.</dd>
-  <dt>Published</dt><dd>No route, no time, no name: cells of about 300 m with the number of measurements (10 at most) and answers, and candidate areas (at least two contributors over two days). A cell may come from a single person; it is only published from the next morning. The leaderboard shows a pseudonym (chosen or randomly assigned) and points; with an individual key, you leave it from its page or the Wardriving view; with a shared key, write to us with your alias.</dd>
+  <dt>Published</dt><dd>No route, no time, no name: cells of about 300 m with the number of measurements (10 at most) and answers. A cell may come from a single person; it is only published from the next morning. The leaderboard shows a pseudonym (chosen or randomly assigned) and points; with an individual key, you leave it from its page or the Wardriving view; with a shared key, write to us with your alias.</dd>
 </dl>
 <p>From the dashboard, each measurement is also a short message your radio sends on the public <code>#brumesh-wardrive</code> channel: it carries your radio's name and anyone in range can read it.</p>
 
@@ -124,24 +123,15 @@
 <h2 id="feedback">Ideas and bugs</h2>
 <p>On the ideas board, when it is open, titles, messages, comments and the optional name are public: do not put personal data in them. To count one vote per person and curb abuse, we keep a keyed fingerprint (HMAC) of your IP address, never the address itself. Legal basis: legitimate interest (Art. 6(1)(f) GDPR). This fingerprint is kept, on posts and comments: {{feedback_clients}}; on votes: {{feedback_votes}}. Posts stay until deleted: the publisher can hide them or delete them for good, and you can ask for it.</p>
 
-{{images}}<h2 id="scan">Street scan (pilot)</h2>
-<p>When this pilot is open, a volunteer photographs the street while walking, to compare the coverage map with the real buildings.</p>
-<dl class="pv-facts">
-  <dt>Data</dt><dd>The pictures (which may show passers-by, number plates, house fronts), re-encoded without EXIF metadata; for each picture, the position, accuracy, time, heading and speed; the browser version; a fingerprint of the IP address that changes every day.</dd>
-  <dt>Legal basis</dt><dd>Your consent, given before you start (Art. 6(1)(a) GDPR). For people in the pictures: legitimate interest (Art. 6(1)(f) GDPR), with automatic blurring of faces and plates before any processing outside the server (blurring can miss some).</dd>
-  <dt>Retention</dt><dd>Original pictures: {{scan_originals}}. Blurred copies, 3D scenes and results: {{scan_results}}. Event log: 90 days. Per-picture positions and browser version: {{scan_positions}}.</dd>
-  <dt>Recipients</dt><dd>No picture is published; the publisher views them in a private viewer. Blurred copies and their positions may be sent to Modal or to a trusted compute worker for the 3D reconstruction. The server asks the Flemish Region's geographic services (<code>geo.api.vlaanderen.be</code>) for the LiDAR data of the rectangle walked.</dd>
-</dl>
-
-<h2 id="bbs">BBS</h2>
+{{images}}<h2 id="bbs">BBS</h2>
 <p>The BBS (<code>bbs.bemeshlink.app</code>) publishes on the web and by radio the messages sent to it by radio, after a confirmation that warns the text becomes public. The sender is kept as the first 12 characters of their public key and is never shown. Posts: until the administrator deletes them; drafts: 1 hour; anti-duplicate fingerprints: 14 days; backups: the last 14. Logs contain no text, key or IP address. The only cookie (<code>__Host-bbs</code>) is for the administrator's login. Legal basis: consent (Art. 6(1)(a) GDPR), given by the confirmation.</p>
 
 {{assistant}}{{support}}<h2 id="recipients">Providers and transfers outside the European Union</h2>
 <ul>
-  <li><strong>Cloudflare, Inc.</strong> (United States): carries all traffic of the website, the API, the app and the MQTT server through a tunnel, and terminates HTTPS encryption there. It therefore sees IP addresses and full request addresses. It also stores the scan pictures, the reports and the backups, within the European Union.</li>
+  <li><strong>Cloudflare, Inc.</strong> (United States): carries all traffic of the website, the API, the app and the MQTT server through a tunnel, and terminates HTTPS encryption there. It therefore sees IP addresses and full request addresses. It also stores the reports and the backups, within the European Union.</li>
   <li><strong>PlanetScale, Inc.</strong> (United States): hosts the database in Frankfurt, on Amazon Web Services servers.</li>
   <li><strong>Contabo GmbH</strong> (Germany): rents out the site's server, located in France.</li>
-  <li><strong>Modal Labs, Inc.</strong> (United States): remote computation of the learned radio model and the planner (link history with node keys, positions, street links from wardriving) and 3D reconstruction of scans (blurred copies and positions).</li>
+  <li><strong>Modal Labs, Inc.</strong> (United States): remote computation of the learned radio model and the planner (link history with node keys, positions, street links from wardriving).</li>
   <li><strong>Compute workers</strong>: volunteers' machines only receive public data. Jobs that contain personal data only go to machines the publisher has explicitly marked as trusted; the publisher may rent compute machines from Vast.ai or DigitalOcean.</li>
   <li><strong>Hugging Face, Inc.</strong> (United States): hosts a daily public snapshot of the model validation, taken from <code>report.json</code>. It holds aggregates and the coverage grid, without any node key. Snapshots published before 22 December 2026 still contain the keys of about 700 repeaters, until they are rewritten. The history is kept.</li>
 {{assistant_recipient}}  <li><strong>GitHub, Inc.</strong> (United States): hosts the source code, the issues and the site's former address, which redirects here, and runs the job that prepares the Hugging Face snapshot.</li>
@@ -150,7 +140,7 @@
 <p>Safeguards for transfers outside the European Union: {{transfers}}.</p>
 
 <h2 id="hosting">Hosting, security and backups</h2>
-<p>The website and the API run on a server rented from Contabo, in France; the BBS runs on a server of the publisher in Belgium. The database is hosted by PlanetScale in Frankfurt (Germany), over encrypted connections. Pictures, reports and backups are in Cloudflare's R2 storage, restricted to the European Union. Nightly backups are deleted after 60 days: erased data leaves the backups at most 60 days later.</p>
+<p>The website and the API run on a server rented from Contabo, in France; the BBS runs on a server of the publisher in Belgium. The database is hosted by PlanetScale in Frankfurt (Germany), over encrypted connections. Reports and backups are in Cloudflare's R2 storage, restricted to the European Union. Nightly backups are deleted after 60 days: erased data leaves the backups at most 60 days later.</p>
 
 <h2 id="rights">Your rights</h2>
 <p>You can ask for access to your data, its rectification, its erasure, the restriction of its processing and its portability, and object to processing based on legitimate interest. You can withdraw a consent at any time, without effect on what was done before. Write to {{email}}; for radio data, give the public key concerned and see the limits explained under <a href="#radio">radio data</a>. We answer within one month. No automated decision with legal effects is made about you.</p>

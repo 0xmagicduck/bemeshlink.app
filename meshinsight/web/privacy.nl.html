@@ -21,8 +21,7 @@
     <li><a href="#wardrive">Wardriving</a></li>
     <li><a href="#contributors">Observers en rekenaars</a></li>
     <li><a href="#feedback">Ideeën en bugs</a></li>
-{{images_toc}}    <li><a href="#scan">Straatscan</a></li>
-    <li><a href="#bbs">BBS</a></li>
+{{images_toc}}    <li><a href="#bbs">BBS</a></li>
 {{assistant_toc}}{{support_toc}}    <li><a href="#recipients">Dienstverleners en doorgiften</a></li>
     <li><a href="#hosting">Hosting en back-ups</a></li>
     <li><a href="#rights">Uw rechten</a></li>
@@ -111,7 +110,7 @@
   <dt>Doel</dt><dd>De dekkingskaart controleren en kalibreren, het radiomodel trainen, een klassement van bijdragers opstellen.</dd>
   <dt>Rechtsgrond</dt><dd>Gerechtvaardigd belang (art. 6.1.f AVG), voor een bijdrage die u zelf verstuurt.</dd>
   <dt>Bewaartermijn</dt><dd>Metingen en sessies: {{wardrive_uploads}}. De analyses gebruiken alleen de laatste 30 tot 90 dagen. Met een individuele uploadsleutel downloadt of wist u zelf alles wat u verstuurde, vanuit de weergave Wardriving van het dashboard. Een gedeelde sleutel bewijst niet welke metingen van u zijn: schrijf ons met de publieke sleutel van uw radio.</dd>
-  <dt>Gepubliceerd</dt><dd>Geen traject, geen tijdstip, geen naam: vakken van ongeveer 300 m met het aantal metingen (hoogstens 10) en antwoorden, en kandidaatzones (minstens twee bijdragers over twee dagen). Een vak kan van één persoon komen; het wordt pas vanaf de volgende ochtend gepubliceerd. Het klassement toont een pseudoniem (gekozen of willekeurig toegekend) en punten; met een individuele sleutel verlaat u het vanuit zijn pagina of de weergave Wardriving; met een gedeelde sleutel schrijft u ons met uw alias.</dd>
+  <dt>Gepubliceerd</dt><dd>Geen traject, geen tijdstip, geen naam: vakken van ongeveer 300 m met het aantal metingen (hoogstens 10) en antwoorden. Een vak kan van één persoon komen; het wordt pas vanaf de volgende ochtend gepubliceerd. Het klassement toont een pseudoniem (gekozen of willekeurig toegekend) en punten; met een individuele sleutel verlaat u het vanuit zijn pagina of de weergave Wardriving; met een gedeelde sleutel schrijft u ons met uw alias.</dd>
 </dl>
 <p>Vanuit het dashboard is elke meting ook een kort bericht dat uw radio uitzendt op het openbare kanaal <code>#brumesh-wardrive</code>: het bevat de naam van uw radio en iedereen binnen bereik kan het lezen.</p>
 
@@ -124,24 +123,15 @@
 <h2 id="feedback">Ideeën en bugs</h2>
 <p>Op het ideeënbord, als het open is, zijn titels, berichten, reacties en de optionele naam openbaar: zet er geen persoonsgegevens in. Om één stem per persoon te tellen en misbruik af te remmen, bewaren we een vingerafdruk met sleutel (HMAC) van uw IP-adres, nooit het adres zelf. Rechtsgrond: gerechtvaardigd belang (art. 6.1.f AVG). Die vingerafdruk wordt bewaard, bij berichten en reacties: {{feedback_clients}}; bij stemmen: {{feedback_votes}}. Berichten blijven tot ze verwijderd worden: de uitgever kan ze verbergen of definitief verwijderen, en u kunt dat vragen.</p>
 
-{{images}}<h2 id="scan">Straatscan (proef)</h2>
-<p>Als deze proef open is, fotografeert een vrijwilliger al wandelend de straat om de dekkingskaart te vergelijken met de echte gebouwen.</p>
-<dl class="pv-facts">
-  <dt>Gegevens</dt><dd>De foto's (waarop voorbijgangers, nummerplaten, gevels kunnen staan), opnieuw gecodeerd zonder EXIF-metadata; per foto de positie, nauwkeurigheid, tijd, richting en snelheid; de browserversie; een vingerafdruk van het IP-adres die elke dag verandert.</dd>
-  <dt>Rechtsgrond</dt><dd>Uw toestemming, gegeven voor het vertrek (art. 6.1.a AVG). Voor zichtbare personen: gerechtvaardigd belang (art. 6.1.f AVG), met automatische vervaging van gezichten en nummerplaten vóór elke verwerking buiten de server (de vervaging kan er missen).</dd>
-  <dt>Bewaartermijn</dt><dd>Originele foto's: {{scan_originals}}. Vervaagde kopieën, 3D-scènes en resultaten: {{scan_results}}. Gebeurtenissenlog: 90 dagen. Posities per foto en browserversie: {{scan_positions}}.</dd>
-  <dt>Ontvangers</dt><dd>Er wordt geen foto gepubliceerd; de uitgever bekijkt ze in een privéweergave. Vervaagde kopieën en hun posities kunnen naar Modal of naar een vertrouwde rekenaar gaan voor de 3D-reconstructie. De server vraagt de geografische diensten van het Vlaamse Gewest (<code>geo.api.vlaanderen.be</code>) om de LiDAR-gegevens van de afgelegde rechthoek.</dd>
-</dl>
-
-<h2 id="bbs">BBS</h2>
+{{images}}<h2 id="bbs">BBS</h2>
 <p>Het BBS (<code>bbs.bemeshlink.app</code>) publiceert op het web en via radio de berichten die het via radio ontvangt, na een bevestiging die waarschuwt dat de tekst openbaar wordt. De afzender wordt bewaard als de eerste 12 tekens van zijn publieke sleutel en wordt nooit getoond. Berichten: tot de beheerder ze verwijdert; concepten: 1 uur; vingerafdrukken tegen dubbels: 14 dagen; back-ups: de laatste 14. De logs bevatten geen tekst, sleutel of IP-adres. De enige cookie (<code>__Host-bbs</code>) dient voor de aanmelding van de beheerder. Rechtsgrond: toestemming (art. 6.1.a AVG), gegeven door de bevestiging.</p>
 
 {{assistant}}{{support}}<h2 id="recipients">Dienstverleners en doorgiften buiten de Europese Unie</h2>
 <ul>
-  <li><strong>Cloudflare, Inc.</strong> (Verenigde Staten): geeft al het verkeer van de website, de API, de app en de MQTT-server door via een tunnel en beëindigt daar de HTTPS-versleuteling. Het ziet dus IP-adressen en volledige adressen van verzoeken. Het bewaart ook de foto's van de scans, de rapporten en de back-ups, binnen de Europese Unie.</li>
+  <li><strong>Cloudflare, Inc.</strong> (Verenigde Staten): geeft al het verkeer van de website, de API, de app en de MQTT-server door via een tunnel en beëindigt daar de HTTPS-versleuteling. Het ziet dus IP-adressen en volledige adressen van verzoeken. Het bewaart ook de rapporten en de back-ups, binnen de Europese Unie.</li>
   <li><strong>PlanetScale, Inc.</strong> (Verenigde Staten): host de database in Frankfurt, op servers van Amazon Web Services.</li>
   <li><strong>Contabo GmbH</strong> (Duitsland): verhuurt de server van de site, die in Frankrijk staat.</li>
-  <li><strong>Modal Labs, Inc.</strong> (Verenigde Staten): rekenwerk op afstand voor het aangeleerde radiomodel en de planner (verbindingsgeschiedenis met sleutels van nodes, posities, straatverbindingen uit wardriving) en 3D-reconstructie van scans (vervaagde kopieën en posities).</li>
+  <li><strong>Modal Labs, Inc.</strong> (Verenigde Staten): rekenwerk op afstand voor het aangeleerde radiomodel en de planner (verbindingsgeschiedenis met sleutels van nodes, posities, straatverbindingen uit wardriving).</li>
   <li><strong>Rekenaars</strong>: machines van vrijwilligers krijgen alleen openbare gegevens. Taken met persoonsgegevens gaan alleen naar machines die de uitgever uitdrukkelijk als vertrouwd heeft aangeduid; de uitgever kan rekenmachines huren bij Vast.ai of DigitalOcean.</li>
   <li><strong>Hugging Face, Inc.</strong> (Verenigde Staten): host een dagelijkse openbare momentopname van de modelvalidatie, genomen uit <code>report.json</code>. Ze bevat totalen en het dekkingsraster, zonder sleutels van nodes. Momentopnamen van vóór 22 december 2026 bevatten nog de sleutels van ongeveer 700 repeaters, zolang ze niet herschreven zijn. De geschiedenis blijft bewaard.</li>
 {{assistant_recipient}}  <li><strong>GitHub, Inc.</strong> (Verenigde Staten): host de broncode, de tickets en het vroegere adres van de site, dat hierheen doorverwijst, en voert de taak uit die de momentopname voor Hugging Face voorbereidt.</li>
@@ -150,7 +140,7 @@
 <p>Waarborgen voor doorgiften buiten de Europese Unie: {{transfers}}.</p>
 
 <h2 id="hosting">Hosting, beveiliging en back-ups</h2>
-<p>De website en de API draaien op een server die bij Contabo gehuurd wordt, in Frankrijk; het BBS draait op een server van de uitgever in België. De database staat bij PlanetScale in Frankfurt (Duitsland) en de verbindingen ermee zijn versleuteld. De foto's, de rapporten en de back-ups staan in de R2-opslag van Cloudflare, beperkt tot de Europese Unie. De nachtelijke back-ups worden na 60 dagen gewist: gewiste gegevens verdwijnen uiterlijk 60 dagen later uit de back-ups.</p>
+<p>De website en de API draaien op een server die bij Contabo gehuurd wordt, in Frankrijk; het BBS draait op een server van de uitgever in België. De database staat bij PlanetScale in Frankfurt (Duitsland) en de verbindingen ermee zijn versleuteld. De rapporten en de back-ups staan in de R2-opslag van Cloudflare, beperkt tot de Europese Unie. De nachtelijke back-ups worden na 60 dagen gewist: gewiste gegevens verdwijnen uiterlijk 60 dagen later uit de back-ups.</p>
 
 <h2 id="rights">Uw rechten</h2>
 <p>U kunt inzage in uw gegevens vragen, rectificatie, wissing, beperking van de verwerking en overdraagbaarheid, en bezwaar maken tegen een verwerking op basis van gerechtvaardigd belang. U kunt een toestemming op elk moment intrekken, zonder gevolg voor wat ervoor gebeurde. Schrijf naar {{email}}; vermeld voor radiogegevens de betrokken publieke sleutel en zie de grenzen die onder <a href="#radio">radiogegevens</a> uitgelegd worden. We antwoorden binnen een maand. Er wordt geen geautomatiseerd besluit met rechtsgevolgen over u genomen.</p>

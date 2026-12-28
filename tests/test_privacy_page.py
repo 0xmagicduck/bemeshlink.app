@@ -17,7 +17,7 @@ from tests import nokey
 from meshinsight.api import Snapshot, serve
 from meshinsight.config import DEFAULT_CONFIG, load_config
 from meshinsight.render import (DEFAULT_LEGAL, PRIVACY_PAGES, WEB, _shell_links, privacy_values, render_api, render_community,
-                                render_feedback, render_flash, render_privacy, render_scan)
+                                render_feedback, render_flash, render_privacy)
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSISTANT = {"assistant_toc", "assistant", "assistant_recipient", "assistant_storage"}   # empty while the assistant is off
@@ -26,7 +26,7 @@ IMAGES = {"images_toc", "images", "images_storage"}                             
 CHANNELS = {"channels_toc", "channels", "channels_storage", "channels_published", "channels_stored"}   # one wording off, one on
 COMPUTED = ASSISTANT | SUPPORT | IMAGES | CHANNELS | {
     "retention_observations", "retention_adverts", "retention_ciphertext", "wardrive_uploads", "feedback_clients", "feedback_votes",
-    "compute_inactive", "private_receptions", "scan_positions", "scan_originals", "scan_results", "node_how", "node_erase",
+    "compute_inactive", "private_receptions", "node_how", "node_erase",
     "sources", "source_names", "mqtt_journal"}   # set from the deployment's config
 
 
@@ -64,31 +64,27 @@ class TestPrivacyPage(unittest.TestCase):
         cfg["legal"].update(controller="Jeanne <Test>", company_number="BE 0123.456.789", email="privacy@example.org", address="Rue X 1, 1000 Bruxelles",
                             log_retention="30 jours", transfers="clauses types")
         cfg["retention_days"] = None
-        cfg["street_scan"] = {"retention_days": 3, "results_retention_days": 90.0}
         out = render_privacy("fr", cfg)
         self.assertNotIn('class="todo"', out)
         self.assertIn("Jeanne &lt;Test&gt;", out)
         self.assertIn('<a href="mailto:privacy@example.org">privacy@example.org</a>', out)
         self.assertIn("sans limite de durée", out)
-        self.assertIn("3 jours", out)
-        self.assertIn("90 jours", out)
         self.assertIn("Annonces (le paquet", out)
         self.assertIn("BE 0123.456.789", out)
         default = render_privacy("fr", DEFAULT_CONFIG)
         self.assertIn("Réceptions et paquets bruts : 7 jours", default)
         self.assertIn("vérification de sa signature et l’heure de l’horloge) : 60 jours", default)
-        cfg.update(retention_days=0, street_scan={"retention_days": 0, "results_retention_days": 0})
-        zero = privacy_values("en", cfg)   # 0 deletes at once (prune, scanwork); only results keep 0 = never purged
-        self.assertEqual((zero["retention_observations"], zero["scan_originals"]), ("0 days", "0 days"))
+        cfg["retention_days"] = 0
+        zero = privacy_values("en", cfg)   # 0 deletes at once (prune)
+        self.assertEqual(zero["retention_observations"], "0 days")
         self.assertEqual(zero["retention_adverts"], "60 days")
-        self.assertIn("without a time limit", zero["scan_results"])
 
     def test_no_period_is_promised_before_the_configuration_sets_it(self):
         aged = {"ciphertext_days": 30, "wardrive": {"retention_days": 125}, "feedback": {"client_days": 2, "vote_days": 91},
-                "compute": {"retention_days": 365}, "private_observers": {"retention_days": 181}, "street_scan": {"positions_retention_days": 182}}
+                "compute": {"retention_days": 365}, "private_observers": {"retention_days": 181}}
         for lang, word in (("fr", "jours"), ("nl", "dagen"), ("en", "days")):
             unset, page = render_privacy(lang, {**DEFAULT_CONFIG, "retention_days": None}), render_privacy(lang, {**DEFAULT_CONFIG, "retention_days": None, **aged})
-            for days in (30, 125, 2, 91, 365, 181, 182):
+            for days in (30, 125, 2, 91, 365, 181):
                 self.assertIn(f": {days} {word}", page.replace("\u00a0", " "), (lang, days))
                 if days != 30:
                     self.assertNotIn(f" {days} {word}", unset.replace("\u00a0", " "), (lang, days))
@@ -129,7 +125,7 @@ class TestPrivacyPage(unittest.TestCase):
                     self.assertNotIn("{{", page)
                     if on:
                         anchors.add(tuple(re.findall(r'id="([\w-]+)"', page)))
-                        self.assertIn("mailto:privacy@example.org", page[page.index('<h2 id="images">'):page.index('<h2 id="scan">')])
+                        self.assertIn("mailto:privacy@example.org", page[page.index('<h2 id="images">'):page.index('<h2 id="bbs">')])
         self.assertEqual(len(anchors), 1)
         with mock.patch.dict("os.environ", {"BEMESH_IMAGES": "1"}):          # a report is kept as long as a request
             self.assertIn("12 days after it is closed", render_privacy("en", {**cfg, "support": {"retention_days": 12}}).replace("\u00a0", " "))
@@ -159,9 +155,9 @@ class TestPrivacyPage(unittest.TestCase):
             self.assertEqual(page.count("mailto:"), page.count("</a><!--/email_off-->"), lang)
 
     def test_every_public_page_links_to_it(self):
-        for page in (render_flash("fr"), render_api("fr"), render_feedback("fr"), render_scan("fr")):
+        for page in (render_flash("fr"), render_api("fr"), render_feedback("fr")):
             self.assertIn('<a href="privacy.html#legal">Mentions légales</a>', page)
-        for page in (render_flash("en"), render_api("en"), render_feedback("en"), render_scan("en")):
+        for page in (render_flash("en"), render_api("en"), render_feedback("en")):
             self.assertIn('<a href="privacy.en.html#legal">Legal notice</a>', page)
         for lang, page in PRIVACY_PAGES.items():
             links = _shell_links({"code": "be"}, lang) + _shell_links({}, lang)

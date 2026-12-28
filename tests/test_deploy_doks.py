@@ -1,7 +1,10 @@
-import json
 from pathlib import Path
+import shutil
 import sqlite3
+import sys
+import tarfile
 import tempfile
+import types
 import unittest
 from contextlib import closing
 from unittest.mock import patch
@@ -9,7 +12,6 @@ from unittest.mock import patch
 from tests import nokey  # noqa: F401
 from deploy.doks import modal_prune, runtime
 from deploy.doks.bootstrap import state
-from meshinsight import recon
 from meshinsight.archive import restore, snapshot
 
 
@@ -56,6 +58,14 @@ class DoksTests(unittest.TestCase):
             for page in TROPO_PAGES.values():
                 self.assertTrue((folder / page).is_file(), page)
 
+    def test_serve_accepts_the_options_the_launcher_gives_it(self):
+        # one that serve no longer knows ends the API at each start, and the container with it
+        from meshinsight import cli
+        for code, port in runtime.PORTS.items():
+            with patch.object(cli, 'cmd_api') as serve:
+                cli.main(runtime.api_args(code, port)[3:])
+            self.assertEqual(serve.call_args[0][0].port, port)
+
     def test_modal_prune_keeps_recent_releases_of_each_family(self):
         def app(i, name, created, state='deployed'):
             return {'app_id': f'ap-{i}', 'description': name, 'state': state, 'created_at': created}
@@ -64,21 +74,20 @@ class DoksTests(unittest.TestCase):
                 app(3, 'brumesh-learned-cccccccccccc', '2026-12-03 10:00:00+00:00'),
                 app(4, 'brumesh-learned-dddddddddddd', '2026-12-04 10:00:00+00:00', 'stopped'),
                 app(5, 'brumesh-learned', '2026-11-01 10:00:00+00:00'),
-                app(6, 'brumesh-scan-aaaaaaaaaaaa', '2026-12-01 10:00:00+00:00'),
-                app(7, 'brumesh-scan-cccccccccccc', '2026-12-03 10:00:00+00:00')]
+                app(6, 'brumesh-planner-aaaaaaaaaaaa', '2026-12-01 10:00:00+00:00'),
+                app(7, 'brumesh-planner-cccccccccccc', '2026-12-03 10:00:00+00:00')]
         # A rollback redeploys an older commit: it stays even when it is not the newest.
-        self.assertEqual(modal_prune.stale(apps, ['brumesh-learned-aaaaaaaaaaaa', 'brumesh-scan-aaaaaaaaaaaa'], 2),
+        self.assertEqual(modal_prune.stale(apps, ['brumesh-learned-aaaaaaaaaaaa', 'brumesh-planner-aaaaaaaaaaaa'], 2),
                          ['ap-2'])
         self.assertEqual(modal_prune.stale(apps, ['brumesh-learned-cccccccccccc'], 1), ['ap-2', 'ap-1'])
         with self.assertRaises(ValueError):
             modal_prune.stale(apps, ['brumesh-learned-dddddddddddd'], 2)
 
-    def test_state_transfer_keeps_committed_wal_and_ignores_scan_cache(self):
+    def test_state_transfer_keeps_committed_wal_and_ignores_caches(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / 'data').mkdir()
-            (root / 'scan/cache').mkdir(parents=True)
-            (root / 'scan/cache/model').touch()
+            (root / 'data/cupy-cache').mkdir(parents=True)
+            (root / 'data/cupy-cache/model').touch()
             (root / 'mqtt').mkdir()
             (root / 'mqtt/mosquitto.db').write_bytes(b'mosquitto persistence\x00')
             with closing(sqlite3.connect(root / 'data/mesh.db')) as db:
@@ -90,12 +99,11 @@ class DoksTests(unittest.TestCase):
             state.stage(root / 'state.tar.gz', root / 'restore')
             with closing(sqlite3.connect(root / 'restore/data/mesh.db')) as db:
                 self.assertEqual(db.execute('SELECT value FROM test').fetchall(), [('réception',)])
-            self.assertFalse((root / 'restore/scan/cache/model').exists())
+            self.assertFalse((root / 'restore/data/cupy-cache/model').exists())
             self.assertEqual((root / 'restore/mqtt/mosquitto.db').read_bytes(), b'mosquitto persistence\x00')
 
     def test_auxiliary_archives_restore_each_supported_database(self):
-        for names in (('subscriptions',), ('receptions', 'heartbeats', 'observers', 'counters'),
-                      ('meta', 'scans', 'images', 'events', 'artifacts')):
+        for names in (('subscriptions',), ('receptions', 'heartbeats', 'observers', 'counters')):
             with self.subTest(tables=names), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 with closing(sqlite3.connect(root / 'source.db')) as db:
@@ -106,16 +114,23 @@ class DoksTests(unittest.TestCase):
                 self.assertEqual(info['counts'], dict.fromkeys(names, 0))
                 self.assertEqual(restore(root / 'archive', root / 'restored.db'), info)
 
-    def test_scan_required_modal_failure_never_runs_local_reconstruction(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            positions, output = root / 'positions.json', root / 'result.json'
-            positions.write_text(json.dumps([{'idx': i} for i in range(8)]))
-            privacy = {'images': [{'name': f'{i:04d}.jpg', 'ok': True} for i in range(8)]}
-            with patch.object(recon, 'blur', return_value=privacy), patch.object(recon, 'remote', return_value=None), \
-                    patch.object(recon, 'reconstruct') as local:
-                result = recon.main(['--remote', 'modal', '--require-remote', '--blur-device', 'cpu',
-                                     '--blur-python', '/opt/python', '--models', tmp, tmp, str(positions), str(output)])
-            local.assert_not_called()
-            self.assertEqual(result, 0)
-            self.assertEqual(json.loads(output.read_text())['status'], 'remote-failed')
+    def test_the_assets_bundle_may_still_hold_the_models_of_the_removed_street_scan(self):
+        # the bundle in production is older than the code: a file it holds and the code no longer knows stops the origin
+        spaces = types.ModuleType('deploy.digitalocean.spaces')      # needs boto3, which the core does not install
+        spaces.client = lambda: types.SimpleNamespace(download_file=lambda bucket, key, path: shutil.copyfile(bundle, path))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', SPACES_BUCKET='b'), \
+                patch.dict(sys.modules, {'deploy.digitalocean.spaces': spaces}):
+            sys.modules.pop('deploy.home.artifacts', None)      # patch.dict puts it back
+            from deploy.home import artifacts
+            bundle, root = Path(tmp) / 'assets.tar.gz', Path(tmp) / 'root'
+
+            def pack(*names):
+                with tarfile.open(bundle, 'w:gz') as archive:
+                    for name in names:
+                        archive.addfile(tarfile.TarInfo(name))
+            pack(*artifacts.ASSETS, *artifacts.RETIRED)
+            artifacts.sync('assets', root)
+            self.assertEqual({str(p.relative_to(root)) for p in root.rglob('*') if p.is_file()}, set(artifacts.ASSETS))
+            pack('models/unknown.bin')
+            with self.assertRaises(ValueError):
+                artifacts.sync('assets', root)

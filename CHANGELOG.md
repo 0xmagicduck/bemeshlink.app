@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.86.0 — Le pilote « Scan de rue » est retiré
+
+Le pilote qui photographiait la rue en marchant disparaît en entier. Des scans de répéteurs, faits par leurs propriétaires, le remplaceront. Aucun chiffre publié ne change.
+
+- Retirés : les pages `scan.html`, `scan.en.html` et `scan-viewer.html`, l’API `/api/v1/scan`, les commandes `scan-*`, les options `--scan-db`, `--scan-admin` et `--region-code` de `serve`, la reconstruction 3D, le floutage et leur image de worker. Les anciennes adresses répondent 404.
+- `report.json` et `/api/v1/wardrive` perdent le champ facultatif `wardrive.candidates`, qui n’a jamais été activé par défaut. `schema_version` ne change pas.
+- Une configuration qui contient encore un bloc `street_scan` peut le garder : il est ignoré.
+- Le menu du site national renvoie vers « Réseaux belges », comme les autres sites.
+- Vie privée : les trois pages ne parlent plus du scan ni des zones candidates.
+- L’image de l’origine n’embarque plus PyTorch ni OpenCV, et la sauvegarde ne copie plus le bucket des photos. Ce qu’il reste à effacer à la main en production est listé dans [deploy/vps/README.md](deploy/vps/README.md#effacer-le-pilote-scan-de-rue).
+
 ## 2.85.0 — Une carte vivante
 
 La carte en 3D devient un paysage, à l’heure et au temps qu’il fait. Aucun chiffre publié ne change, et le plan à plat non plus.
@@ -769,7 +780,7 @@ Les chiffres de disponibilité d'avant et d'après ne se comparent pas ; `uptime
 
 ### Ajouté
 
-- **Scan de rue : reconstruction 3D sur une carte Modal** ([docs/scan-de-rue.md](docs/scan-de-rue.md#reconstruction-sur-modal-229)). `recon.py --remote modal` floute toujours à la maison, puis envoie seulement les copies floutées et leurs positions à l’application `brumesh-scan` (`deploy/digitalocean/modal_scan.py`, L40S de 48 Go). La scène y est entraînée au profil `hd` : photos à leur taille, 30 000 pas, jusqu’à 3 M gaussiennes, au lieu de 960 px, 15 000 pas et 1,5 M sur la carte de 8 Go. Si l’appel échoue, la marche est reconstruite sur place, au profil `local`. Avec `reconstruct_locks_gpu`, le verrou GPU n’est tenu que pendant le travail local, et les cartes de couverture gardent le GPU pendant le calcul distant. Sur la première marche réelle : 295 s, 2,17 M gaussiennes et un arrière-plan nettement plus net, pour environ 0,20 $ (le profil `local` prend 94 s sur Modal, contre 6 min à la maison). `install.sh` déploie l’application à chaque version quand le pilote et le jeton Modal sont présents.
+- **Scan de rue : reconstruction 3D sur une carte Modal** (`docs/scan-de-rue.md`). `recon.py --remote modal` floute toujours à la maison, puis envoie seulement les copies floutées et leurs positions à l’application `brumesh-scan` (`deploy/digitalocean/modal_scan.py`, L40S de 48 Go). La scène y est entraînée au profil `hd` : photos à leur taille, 30 000 pas, jusqu’à 3 M gaussiennes, au lieu de 960 px, 15 000 pas et 1,5 M sur la carte de 8 Go. Si l’appel échoue, la marche est reconstruite sur place, au profil `local`. Avec `reconstruct_locks_gpu`, le verrou GPU n’est tenu que pendant le travail local, et les cartes de couverture gardent le GPU pendant le calcul distant. Sur la première marche réelle : 295 s, 2,17 M gaussiennes et un arrière-plan nettement plus net, pour environ 0,20 $ (le profil `local` prend 94 s sur Modal, contre 6 min à la maison). `install.sh` déploie l’application à chaque version quand le pilote et le jeton Modal sont présents.
 
 ### Modifié
 

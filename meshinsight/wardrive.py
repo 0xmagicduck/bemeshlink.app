@@ -107,15 +107,6 @@ DEFAULTS = {
     "tx_ambiguity": 0.25,       # a TX echo's prefix goes to its likeliest repeater only when the next scores under this share
     "street_days": 90,          # days of uploads the street links are built from (the evaluation keeps ``days``)
     "street_half_life_days": 30.0,  # recency weight of a street attempt: halves every this many days (None: flat)
-    # candidate street segments for the street scan pilot (on with street_scan.enabled): squares
-    # where repeated handheld pings contradict the model, published only with enough people and days
-    "candidates": False,
-    "candidate_cell_m": 150.0,
-    "candidate_min_attempts": 8,
-    "candidate_min_contributors": 2,
-    "candidate_min_days": 2,
-    "candidate_min_gap": 0.3,   # |answered share - predicted share|
-    "candidate_min_z": 2.5,     # and that far from the prediction in binomial standard deviations
 }
 PROVINCE_TARGETS = 2             # survey targets each province gets before the national ranking
 SNR_BINS_KM = (0.5, 1.0, 2.0, 5.0)
@@ -1478,8 +1469,6 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
                             "rows": [[*(round(v, 5) for v in P.ll(i * cs, j * cs)), min(c[0], CELL_PINGS),
                                       c[1] if c[0] <= CELL_PINGS else round(CELL_PINGS * c[1] / c[0]), round(c[2] / c[0], 3), round(c[3] / c[0], 3)]
                                      for (i, j), c in sorted(cells.items())]}
-        if o["candidates"]:
-            section["candidates"] = candidates(pings, base_preds, P, o)
     section["calibration"] = calibration
     section["field"] = _field(pings, o, P, calibration, hand_eff, scores, q5, fit_classes, was_on("field"), switches)
     section["served"] = {}
@@ -1637,45 +1626,6 @@ def prospective_rows(phys, full, state: dict | None, *, trained, now: float, shi
     new_state = {"version": PROSPECTIVE_VERSION, "rows": rows,
                  "shift": {k: round(float(v), 3) for k, v in shifts.items()}}
     return out, new_state
-
-
-def candidates(pings, preds, P, o) -> dict:
-    """Squares where handheld pings, answered or not, keep contradicting the model's prediction:
-    where a street scan could tell why. A square is published only with at least
-    ``candidate_min_contributors`` people and ``candidate_min_days`` days in it (its centre,
-    rounded, and counts; never a time, a track or a contributor), so no single route shows.
-    Uploads through one shared public key count as one contributor."""
-    cs = float(o["candidate_cell_m"]) / 1000
-    cells = defaultdict(list)
-    for g, (y, p, _) in zip(pings, preds):
-        if g.ext:
-            continue
-        x, yy = P.xy(g.lat, g.lon)
-        cells[(round(x / cs), round(yy / cs))].append((g, y, p))
-    rows, withheld = [], 0
-    for (i, j), items in cells.items():
-        n = len(items)
-        if n < o["candidate_min_attempts"]:
-            continue
-        k = sum(y for _, y, _ in items)
-        mean = sum(p for _, _, p in items)
-        var = sum(p * (1 - p) for _, _, p in items)
-        z = (k - mean) / math.sqrt(var) if var > 0 else 0.0
-        gap = k / n - mean / n
-        if abs(z) < o["candidate_min_z"] or abs(gap) < o["candidate_min_gap"]:
-            continue
-        if (len({g.who for g, _, _ in items}) < o["candidate_min_contributors"]
-                or len({g.day for g, _, _ in items}) < o["candidate_min_days"]):
-            withheld += 1
-            continue
-        lat, lon = P.ll(i * cs, j * cs)
-        rows.append({"lat": round(lat, 4), "lon": round(lon, 4), "attempts": n, "answered": k, "unanswered": n - k,
-                     "measured_share": round(k / n, 2), "predicted_share": round(mean / n, 2),
-                     "direction": "worse" if gap < 0 else "better", "z": round(z, 1)})
-    rows.sort(key=lambda r: -abs(r["z"]))
-    return {"cell_m": o["candidate_cell_m"], "min_attempts": o["candidate_min_attempts"],
-            "min_contributors": o["candidate_min_contributors"], "min_days": o["candidate_min_days"],
-            "withheld": withheld, "rows": rows}
 
 
 def survey(grid: dict, population, measured, P, province=None, *, cell_km: float = 1.0, top: int = 30,

@@ -6,7 +6,7 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 |---|---|
 | Site, API, collecte, calcul national | conteneur `brumesh-origin` sur le VPS |
 | Base de données | PlanetScale PostgreSQL 17, PS-80 simple, AWS Francfort, base `bemeshlink`, facturée par Cloudflare |
-| Rapports, tuiles de calcul, scans, sauvegardes | R2, juridiction UE : `bemeshlink-history`, `bemeshlink-compute`, `bemeshlink-scan`, `bemeshlink-backup` ; `bemeshlink-images` pour les images partagées, avec son propre jeton et hors des sauvegardes |
+| Rapports, tuiles de calcul, sauvegardes | R2, juridiction UE : `bemeshlink-history`, `bemeshlink-compute`, `bemeshlink-backup` ; `bemeshlink-images` pour les images partagées, avec son propre jeton et hors des sauvegardes |
 | Entrée publique | tunnel Cloudflare `bemeshlink-vps` (conteneur `bemeshlink-cloudflared`), aucun port ouvert sauf SSH |
 | Calcul GPU | worker de confiance sur le serveur maison (RTX 2070 SUPER) |
 | BBS | reste sur le serveur maison (radio USB), par le tunnel `brumesh-home` |
@@ -43,7 +43,7 @@ Marquez-le ensuite « de confiance » dans `/admin`. Il prend le planificateur, 
 `backup.sh`, installé en `/usr/local/bin/bemeshlink-backup` avec `bemeshlink-backup.timer` (03:30), écrit dans `bemeshlink-backup` :
 
 - `postgres/brumesh-AAAAMMJJ-HHMM.dump`, un `pg_dump` relu avant l'envoi, et `postgres/blocked-nodes-….txt`. Verrou R2 de 14 jours : même la clé du serveur ne peut pas les effacer. Expiration à 60 jours ;
-- `mirror/`, la copie des trois autres buckets, et `deleted/`, ce que le miroir a remplacé ou retiré (14 jours).
+- `mirror/`, la copie des buckets `history` et `compute`, et `deleted/`, ce que le miroir a remplacé ou retiré (14 jours).
 
 `~/.local/share/brumesh-home/backup.env` (mode 0600) contient la connexion `rclone` nommée `R2`. Sa clé écrit dans le bucket de sauvegarde et ne fait que lire les autres. `~/backup/last-success` contient l'heure de la dernière sauvegarde réussie. PlanetScale garde en plus ses propres sauvegardes.
 
@@ -55,3 +55,17 @@ vacuumdb --analyze-in-stages -d "$DSN"
 ```
 
 Remettez ensuite les nœuds masqués (« Masquer, exporter ou effacer un nœud » du [guide maison](../home/README.md)).
+
+## Effacer le pilote « Scan de rue »
+
+La 2.86 retire le code du pilote, pas ses données. À faire une seule fois, à la main, dans cet ordre, après la mise en production et son contrôle : un retour à une version antérieure a besoin de tout ce qui suit. Ne tardez pas ensuite, car la page Vie privée ne décrit déjà plus ces données.
+
+1. Installez le nouveau `backup.sh` en `/usr/local/bin/bemeshlink-backup`. L’ancien copie encore `bemeshlink-scan` et s’arrête, chaque nuit, avant `last-success` si ce bucket manque.
+2. Retirez le bloc `street_scan` de `~/.local/share/brumesh-home/config.json`, et `MESHINSIGHT_SCAN_KEY_ID`, `MESHINSIGHT_SCAN_SECRET` et `MESHINSIGHT_SCAN_ADMIN_TOKEN` de `runtime.env` (`BRUMESH_HOME_SCAN_APP` aussi, s’il est défini). Redémarrez l’origine.
+3. Supprimez le schéma `scan` de la base `bemeshlink` : `DROP SCHEMA scan CASCADE`.
+4. Videz et supprimez le bucket R2 `bemeshlink-scan`, puis `mirror/scan` dans `bemeshlink-backup`. Révoquez la clé R2 du pilote et retirez ce bucket de la clé de `backup.env`.
+5. Arrêtez les applications Modal `bemeshlink-scan-…` (`modal app list`, puis `modal app stop`).
+6. Sur le serveur maison : le bucket Garage `brumesh-arborisis-street-scan`, ses copies sous `/srv/backup` et sur le NAS, et l’image `bemeshlink-worker-recon:pilot`. Installez aussi le nouveau `deploy/home/storage/backup.sh` si l’ancien tourne encore.
+7. Renvoyez `home/assets.tar.gz` (bucket `bemeshlink-history`) sans les deux modèles EgoBlur. `RETIRED`, dans `deploy/home/artifacts.py`, peut ensuite disparaître.
+
+Les sauvegardes gardent encore ces données un moment : `deleted/<jour>/scan` 14 jours, et les dumps, verrouillés 14 jours, jusqu’à leur expiration à 60 jours.

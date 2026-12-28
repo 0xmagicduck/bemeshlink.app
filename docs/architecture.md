@@ -90,8 +90,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `wardrive_dataset.py` | Instantanés d'entraînement privés et versionnés des pings de wardriving tentés |
 | `privacy.py`, `mynode.py` | Droits sur un nœud : liste des clés masquées appliquée à la collecte, à l'analyse, à l'API et au direct, export et effacement d'une clé (commande `node`), et page « Mon nœud » (`/noeud`, `/mijn-node`, `/node`) où une annonce signée portant un code à usage unique prouve la clé. `privacy.erase_queue` est désactivé par défaut : rien n'est supprimé tout seul |
 | `privobs.py` | Pilote « Observateurs privés », désactivé par défaut : publication MQTT du collecteur Companion ou du firmware observateur MQTT, `private.db` séparée, rapprochement paquet / émission / réception, comparaison avec ON8AR sur des blocs mis de côté (voir [observateurs-prives.md](observateurs-prives.md)) |
-| `scan.py`, `scanwork.py`, `s3.py` | Pilote « Scan de rue », désactivé par défaut : sessions, URL présignées vers un Space privé, file SQLite (`scan.db`), worker et rétention (voir [scan-de-rue.md](scan-de-rue.md)) |
-| `recon.py`, `blur.py` | Reconstruction 3D d’une marche, hors du cœur et dans leurs propres environnements GPU : floutage EgoBlur Gen2, COLMAP, Gaussian splatting, recalage GPS ; lancés par le worker via `reconstruct_cmd`. Avec `--remote modal`, seul le floutage reste local : la reconstruction tourne au profil `hd` sur une carte Modal (`deploy/digitalocean/modal_scan.py`), avec repli local |
+| `s3.py` | Client S3 en bibliothèque standard (signature V4, URL présignées), pour les images partagées et le calcul communautaire |
 
 ### Géographie et terrain
 
@@ -107,7 +106,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 
 | Module | Rôle |
 |---|---|
-| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `locate`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`, `scan-worker`, `scan-cleanup`, `scan-requeue`, `scan-status`, `scan-plan`, `scan-holdout`) |
+| `cli.py` | Toutes les sous-commandes (`collect`, `backfill`, `analyze`, `run`, `serve`, `mcp`, `status`, `snapshot`, `restore`, `terrain`, `clutter`, `memory-rebuild`, `locate`, `learn-history`, `wardrive-import`, `wardrive-export`, `push-keys`, `mqtt`, `live`, `companion`, `import`, `private-ingest`, `private-compare`) |
 | `config.py` | Valeurs par défaut (Bruxelles), surchargées par `--config` |
 | `render.py` | Page HTML : remplace `__DATA__`, `__TITLE__`… dans la page compilée `web/app/index.html`. `dashboard_view(report)` réduit le rapport à ce que lit le tableau de bord, `pack()` en retire les répétitions (table des clés publiques, listes d'objets en colonnes ; `frontend/src/lib/logic/pack.js` fait l'inverse) et `split_view()` le coupe en deux : `__DATA__` (`FIRST_SECTIONS`, avant l'application) et `__LATE_DATA__` (le reste, après elle). `render()` écrit aussi dans `vendor/`, à côté de la page, l'application avec ses traductions, les polices, le moteur 3D de la carte (`depth.js`) et les grilles lourdes (`PARTS` : la carte de couverture ; le relief, le bâti et le champ de « Puis-je me connecter ici ? » et du planificateur), chargées à la demande par `usePart()` (`frontend/src/lib/page.ts`). Leur nom suit leur contenu : le navigateur et Cloudflare les gardent un an, `publish_vendor()` retire celles de plus de deux jours. Publié aussi en `dashboard.v2.json` (compact) et `dashboard.json` (tel quel, pour les onglets ouverts avant ce format) |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
@@ -180,7 +179,7 @@ meshinsight/web/app/index.html   page compilée et versionnée, gabarit à jeton
 meshinsight/web/app/depth.js     moteur de la carte en 3D (`engines/raised.js` : relief et répéteurs dans `depth.js`, décor vivant dans `living.js`, `sky.js` et `tiles.js`), compilé à part et chargé quand la carte se soulève
 meshinsight/web/fr.json     traductions françaises (langue par défaut)
 meshinsight/web/nl.json     traductions néerlandaises (index.nl.html), mêmes clés que fr.json
-meshinsight/web/vendor/     MapLibre GL JS, PMTiles, sol, répéteur, décor, fêtes et monuments de la carte en 3D, film « Le voyage d’un message », polices ; Leaflet pour le visualiseur du scan
+meshinsight/web/vendor/     MapLibre GL JS, PMTiles, sol, répéteur, décor, fêtes et monuments de la carte en 3D, film « Le voyage d’un message », polices ; Leaflet pour le répertoire belge (`directory.py`)
 meshinsight/web/sw.js, manifest*   PWA hors ligne
 meshinsight/web/theme.*     thème partagé des pages secondaires
 meshinsight/web/api.*       page API
@@ -195,8 +194,6 @@ meshinsight/web/method.*.html   page méthodologie
 meshinsight/web/page.*      coquille et pièces communes des pages hors tableau de bord (render.page, DESIGN.md)
 meshinsight/web/privacy.*   vie privée et mentions légales (privacy.html, .nl, .en ; /privacy), valeurs du propriétaire dans `legal` de la configuration
 meshinsight/web/node.*      page « Mon nœud » (servie par l’API)
-meshinsight/web/scan.*      page mobile du pilote « Scan de rue » (servie par l’API)
-meshinsight/web/scan-viewer.*   visualiseur privé des marches (carte, vue 3D WebGL2), brumesh seulement, jeton admin
 ```
 
 Vite compile `frontend/` en un seul fichier HTML (JavaScript et CSS en ligne) : `meshinsight/web/app/index.html`, et le moteur 3D de la carte dans un script à part, `meshinsight/web/app/depth.js`. Ces deux fichiers sont versionnés, si bien que pip et les tests Python n'ont pas besoin de Node.js. `render.py: render()` lit la page, en sort le script vers `vendor/` et remplace ses jetons en une passe ; il y publie aussi `depth.js`, sous un nom qui suit son contenu. La tâche CI `frontend` recompile la page et échoue si un fichier versionné diffère du résultat. `frontend/src/lib/logic/` reste en JavaScript pur (ni JSX, ni TypeScript, ni React) parce que les tests Python l'exécutent sous Node.
