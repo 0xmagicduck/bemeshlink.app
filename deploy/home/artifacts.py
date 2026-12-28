@@ -16,9 +16,6 @@ PUBLIC = ('index.html', 'index.nl.html', 'index.en.html', 'report.json', 'dashbo
           'manifest.webmanifest', 'manifest.nl.webmanifest', 'manifest.en.webmanifest', 'sw.js', 'app-192.png', 'app-512.png')
 ASSETS = ('data/belgium-landscape.json.gz', 'data/brussels-clutter.json', 'data/archived.json',
           'mqtt/mosquitto.db')
-# The models of the street scan pilot, removed in 2.86: the assets bundle in production still holds them, and an
-# unexpected file stops the origin. This set can go once the bundle was uploaded again without them.
-RETIRED = {'models/egoblur/ego_blur_face_gen2.jit', 'models/egoblur/ego_blur_lp_gen2.jit'}
 
 
 def sync(group, source=ROOT, *, upload=False):
@@ -40,8 +37,6 @@ def sync(group, source=ROOT, *, upload=False):
             with tarfile.open(bundle, 'r:gz') as archive:
                 found = set()
                 for member in archive:
-                    if member.name in RETIRED:
-                        continue
                     if member.name not in paths or not member.isfile() or member.name in found:
                         raise ValueError(f'Unexpected file in {key}: {member.name}')
                     found.add(member.name)
