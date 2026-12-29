@@ -54,6 +54,8 @@ ENTRYPOINT ["/usr/bin/tini", "--", "python", "deploy/doks/runtime.py"]
 
 FROM home-deps AS home
 WORKDIR /app
+# Opens the tunnel of the machine that leads (deploy/home/lease.py)
+COPY --from=cloudflare/cloudflared:2026.12.0 /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 COPY --from=code /app /app
 ENV PYTHONPATH=/app
 USER 10001:10001

@@ -26,7 +26,7 @@ L’origine l’appelle sous le nom donné par `BRUMESH_HOME_MODAL_APP` dans l�
 
 Journaux de l’origine : en production, ils vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. Caddy n’écrit aucun journal d’accès et ses avertissements ne portent plus la requête du visiteur (adresse IP, URL, en-têtes) depuis la 2.72 ; les lignes d’avant restent jusqu’à l’expiration du journal, ou jusqu’à un `journalctl --vacuum-time` lancé à la main. En répétition, le conteneur tourne sans pilote de journaux.
 
-Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}`, `vapid/vapid.pem` et, s’ils existent, `anthropic.key`, `mail.key`, `phone.key` et `telegram.key` sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
+Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}`, `vapid/vapid.pem` et, s’ils existent, `anthropic.key`, `mail.key`, `phone.key`, `telegram.key` et `tunnel.key` ([deux machines](../vps/README.md#deux-machines)) sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
 
 Le calcul national utilise les processeurs logiques de l’hôte et le GPU NVIDIA via NVIDIA Container Toolkit. `BRUMESH_HOME_WORKERS` fixe le nombre de processus et de fils de calcul radio. `BRUMESH_HOME_GPU=0` permet le démarrage sur un hôte sans GPU. Le planificateur part pendant les diagnostics d’observateurs vers un worker GPU de confiance s’il y en a un (`worker`). Il repart sur le serveur si aucun ne le prend. `BRUMESH_HOME_PLANNER_REMOTE=worker,modal` ajoute Modal entre les deux ; l’application Modal doit alors tourner la même version que le site, sinon elle refuse chaque tâche tout en étant facturée. `BRUMESH_HOME_PLANNER_REMOTE=` force le calcul local. Trois étapes de l’analyse (vérification des positions, modèle radio, vérification du wardriving) partent de même vers un worker de confiance d’au moins 5 120 Mio et 4 cœurs, sans carte graphique ([louer un VPS](../compute/README.md#louer-un-vps-pour-soulager-le-site)). `BRUMESH_HOME_STAGES_REMOTE=` les garde sur le serveur. `meta.compute.stages` nomme celles faites ailleurs, `meta.compute.planner` indique le moteur distant et `meta.timings.report_observers` indique la durée des diagnostics exécutés en parallèle.
 
@@ -227,7 +227,7 @@ Les messages déjà dans la boîte à la première mise en service ne sont jamai
 
 Si la boîte n’a pas été relevée pendant un temps (arrêt, panne, mot de passe refusé), l’équipe lit à son retour ce qui est arrivé entre-temps. Au-delà de trois jours, elle n’y touche pas : tout ce qui est arrivé est pour vous, et une notification vous le dit. Une pause ou un budget épuisé ne comptent pas : la boîte est toujours relevée, et les nouvelles lettres attendent l’équipe. Si vous changez d’adresse, la nouvelle boîte repart de zéro ; effacez à la main les dossiers `Support` et les copies envoyées de l’ancienne.
 
-Une seule machine doit porter `mail.key` : deux origines répondraient deux fois à la même lettre. Effacez-le de l’ancienne quand la production déménage. Pour changer le mot de passe, supprimez le fichier, refaites l’étape 1, puis l’étape 3.
+Deux origines sur deux bases répondraient deux fois à la même lettre : effacez `mail.key` de l’ancienne machine quand la production déménage. Avec [deux machines](../vps/README.md#deux-machines) sur la même base, les deux portent les clés, car une seule travaille à la fois. Pour changer le mot de passe, supprimez le fichier, refaites l’étape 1, puis l’étape 3.
 
 #### La boîte chez Google Workspace
 
@@ -287,7 +287,7 @@ Les agents peuvent aussi répondre au téléphone, avec Telnyx pour le numéro e
 - `"telnyx_key"` au même endroit : la clé publique de Telnyx, qui prouve que ses requêtes viennent de lui ;
 - `phone.key`, la clé de la ligne, à côté de `mail.key` et avec le même propriétaire. `start.sh` la monte dans `/etc/brumesh/phone.key` ; `MESHINSIGHT_PHONE_KEY_FILE` donne un autre chemin quand l’API tourne sans lui.
 
-Une seule machine doit porter `phone.key`, comme `mail.key`. Ce qu’il faut faire avant de l’ouvrir, dans l’ordre, les filtres de Cloudflare, les appels d’essai et l’arrêt d’urgence : [deploy/phone/README.md](../phone/README.md). Ce que la ligne dit et garde : [docs/support.md](../../docs/support.md#le-téléphone).
+`phone.key` suit la même règle que `mail.key`. Ce qu’il faut faire avant de l’ouvrir, dans l’ordre, les filtres de Cloudflare, les appels d’essai et l’arrêt d’urgence : [deploy/phone/README.md](../phone/README.md). Ce que la ligne dit et garde : [docs/support.md](../../docs/support.md#le-téléphone).
 
 Retirez `phone` de `config.json` avant de remettre une image d’avant la 2.91 : elle refuserait ce réglage et éteindrait toute l’équipe.
 
@@ -330,7 +330,7 @@ Mise en service, **une fois la version 2.92 déployée et saine** : une image pl
 
 **Ce que Telegram en dit** : ses [règles pour les bots](https://telegram.org/tos/bot-developers), au point 5.2 (i), interdisent d’y envoyer des données personnelles de tiers sans leur accord. Le bot vous transmet le texte des visiteurs : le filtre en retire une partie, pas tout. Telegram peut estimer que c’est interdit, et fermer le bot, le compte qui l’a créé, ou les deux. Créez-le donc depuis un compte que vous pouvez perdre. Sans le bot, tout continue dans `/admin`.
 
-Une seule machine doit porter `telegram.key`, comme `mail.key` : Telegram ne laisse qu’un lecteur par bot. `MESHINSIGHT_TELEGRAM_KEY_FILE` donne un autre chemin quand l’API tourne sans `start.sh`.
+`telegram.key` suit la même règle que `mail.key` : Telegram ne laisse qu’un lecteur par bot. `MESHINSIGHT_TELEGRAM_KEY_FILE` donne un autre chemin quand l’API tourne sans `start.sh`.
 
 **Changer de bot** : « Délier » d’abord, et une minute de patience. Avec la clé d’un autre bot, le serveur ne peut plus vider les messages du premier, et le numéro de votre compte reste dans la base. Refaites ensuite les étapes 2, 4 et 5 avec la nouvelle clé. Une clé renouvelée chez @BotFather est celle du même bot : rien à délier, les étapes 2 et 4 suffisent.
 

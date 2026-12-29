@@ -1,4 +1,4 @@
-"""Run the BruMesh origin on a compute host with RAM-backed runtime files."""
+"""Run the BruMesh origin on a compute host with RAM-backed runtime files, on one machine at a time (lease.py)."""
 from __future__ import annotations
 
 import os
@@ -10,6 +10,7 @@ import sys
 import time
 
 from deploy.home.artifacts import sync
+from deploy.home.lease import AFTER_GIVE_S, TUNNEL, Lease, holder
 from deploy.doks import runtime
 from meshinsight import assistant, repeaters
 from meshinsight.config import enabled_sources, load_config, local_broker
@@ -98,15 +99,15 @@ def shut_down(services, jobs):
         signal_job(child, signal.SIGKILL)
 
 
-def wait_for_broker(process):
+def wait_for_port(process, port, name):
     until = time.monotonic() + 10
     while process.poll() is None and time.monotonic() < until:
         try:
-            with socket.create_connection(('127.0.0.1', 1883), timeout=0.25):
+            with socket.create_connection(('127.0.0.1', port), timeout=0.25):
                 return
         except OSError:
             time.sleep(0.25)
-    raise RuntimeError('The local MQTT broker did not start')
+    raise RuntimeError(f'{name} did not start')
 
 
 def loop():
@@ -117,8 +118,27 @@ def loop():
     runtime.initialize()
     runtime.caddy(tunnel=True)
     sync('be')
+    if os.environ.get('BRUMESH_REHEARSAL') == '1':
+        return origin()
+    lease = Lease()
+    if lease.wait():
+        try:
+            sync('be')              # the last report of the machine that led
+        except Exception as exc:    # the one of this machine's own start is there
+            print(f'Older report kept: {type(exc).__name__}: {exc}', flush=True)
+    try:
+        origin(lease)
+    except Exception:               # not SystemExit: after a deploy's `docker stop` this machine is back before the lease ends
+        if lease.give() and TUNNEL.is_file():
+            print('origin: gave the site away after an error', flush=True)      # deploy.yml looks for it
+            time.sleep(AFTER_GIVE_S)
+        raise
+
+
+def origin(lease=None):
+    """The site itself; without a lease, a rehearsal."""
+    rehearsal = lease is None
     runtime.refresh_dashboard()
-    rehearsal = os.environ.get('BRUMESH_REHEARSAL') == '1'
     cfg = load_config(runtime.CONFIG)
     mqtt_db = None
     # With our broker enabled as a source, the live process stores its receptions: a journal beside it
@@ -166,12 +186,15 @@ def loop():
 
     try:
         launch('api', api, fatal=True)
-        launch('caddy', ('caddy', 'run', '--config', '/generated/Caddyfile', '--adapter', 'caddyfile'), fatal=True)
+        caddy = launch('caddy', ('caddy', 'run', '--config', '/generated/Caddyfile', '--adapter', 'caddyfile'), fatal=True)
+        if not rehearsal and TUNNEL.is_file():
+            wait_for_port(caddy, 8780, 'Caddy')
+            launch('tunnel', ('cloudflared', 'tunnel', '--no-autoupdate', '--grace-period', '5s', 'run', '--token-file', str(TUNNEL)))
         if not rehearsal:
             sync('assets')
             broker = runtime.ROOT / 'mqtt/mosquitto.conf'
             broker.write_text(Path('deploy/doks/chart/files/mosquitto.conf').read_text())
-            wait_for_broker(launch('mosquitto', ('mosquitto', '-c', str(broker)), fatal=True))
+            wait_for_port(launch('mosquitto', ('mosquitto', '-c', str(broker)), fatal=True), 1883, 'The local MQTT broker')
             if (cfg.get('private_observers') or {}).get('enabled'):
                 launch('ingest', (*RUN, 'ingest'))
             launch('live', (*RUN, 'live'))
@@ -192,6 +215,8 @@ def loop():
         tick = time.monotonic()
         due = {name: tick + FIRST[name] for name in names}
         while True:
+            if lease and lease.lost:
+                raise RuntimeError('Another machine is the origin now')
             now = time.monotonic()
             for service in services:
                 service.watch(now)
@@ -231,6 +256,9 @@ def job(name):
             print(f'Node erasures failed ({erased.returncode}): retried at the next national run', flush=True)
     subprocess.run([*RUN, name], check=True)
     if name == 'national':
+        leader = holder()
+        if leader and leader[0] != socket.gethostname():
+            raise SystemExit(f'Report not kept: {leader[0]} is the origin now')     # its report is newer
         sync('be', upload=True)
         if assistant.active(load_config(runtime.CONFIG)):
             # a failing AI brief must not fail the analysis it comments

@@ -4,6 +4,7 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import re
 import signal
 import socket
@@ -360,6 +361,37 @@ class TestOriginSupervisor(unittest.TestCase):
         run.shut_down([service, run.Service("ingest", ("x",))], {"national": (job, 0)})
         self.assertEqual((service.child.returncode, job.returncode), (-signal.SIGTERM, -signal.SIGTERM))
 
+    def lead(self, stood_by, tunnel, ends):
+        """loop() on a lease that is had at once, the site ending with ``ends``: what happened, in order."""
+        run, did = self.run_module, []
+        lease = Mock(wait=lambda: did.append("wait") or stood_by, give=lambda: did.append("give") or True)
+
+        def origin(got):
+            self.assertIs(got, lease)
+            did.append("origin")
+            raise ends
+        with patch.object(run, "schema_for", return_value="mesh"), patch.object(run.os, "statvfs", side_effect=[Mock(f_fsid=1), Mock(f_fsid=2)]), \
+                patch.object(run, "runtime"), patch.object(run, "sync", side_effect=lambda group: did.append("sync")), \
+                patch.object(run, "Lease", return_value=lease), patch.object(run, "TUNNEL", Mock(is_file=lambda: tunnel)), \
+                patch.object(run, "origin", origin), patch.object(run.time, "sleep", side_effect=did.append), patch.dict(os.environ, BRUMESH_REHEARSAL="0"):
+            with self.assertRaises(type(ends)):
+                run.loop()
+        return did
+
+    def test_a_deploy_keeps_the_lease_and_a_failure_gives_it_to_the_other_machine(self):
+        self.assertEqual(self.lead(False, True, SystemExit(143)), ["sync", "wait", "origin"])
+        self.assertEqual(self.lead(False, False, RuntimeError("api exited")), ["sync", "wait", "origin", "give"])
+        # the other machine asks first; its report was read again before the site opened
+        self.assertEqual(self.lead(True, True, RuntimeError("api exited")),
+                         ["sync", "wait", "sync", "origin", "give", self.run_module.AFTER_GIVE_S])
+
+    def test_a_machine_that_no_longer_leads_does_not_publish_its_report(self):
+        run = self.run_module
+        with patch.object(run.subprocess, "run", return_value=Mock(returncode=0)), patch.object(run, "sync") as sync, \
+                patch.object(run, "holder", return_value=("another", 3.0)), self.assertRaisesRegex(SystemExit, "another"):
+            run.job("national")
+        sync.assert_not_called()
+
     def test_every_job_has_a_period_a_first_run_and_a_limit(self):
         run = self.run_module
         self.assertEqual(run.PERIODS.keys(), run.FIRST.keys())
@@ -371,12 +403,13 @@ class TestDeployRollsBack(unittest.TestCase):
         text = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
         steps = re.split(r"\n      - ", text[text.index("Build the home image"):])
         order = [next(i for i, step in enumerate(steps) if mark in step)
-                 for mark in ("PREVIOUS_IMAGE=", "docker stop -t 60", "Check the national site", "if: failure()", "Drop old images")]
+                 for mark in ("PREVIOUS_IMAGE=", "docker stop -t 60", "Wait for this machine", "Check the national site", "if: failure()", "Drop old images")]
         self.assertEqual(order, sorted(order))
-        rollback = steps[order[3]]
+        rollback = steps[order[4]]
         self.assertIn('BRUMESH_HOME_IMAGE="$PREVIOUS_IMAGE" sh deploy/home/start.sh', rollback)
         self.assertIn("smoke.py --home --previous", rollback)     # the image before 2.72 has no /noeud
-        self.assertNotIn("--previous", steps[order[2]])
+        self.assertNotIn("--previous", steps[order[3]])
+        self.assertIn("! docker logs brumesh-origin 2>&1 | grep '^origin: gave the site away'", steps[order[3]])       # the public check may have been answered by the other machine
         self.assertNotIn("continue-on-error", text)          # the job stays red
 
 
