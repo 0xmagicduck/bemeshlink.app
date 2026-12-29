@@ -1,7 +1,7 @@
 """Give the support team its calendar, its notes and its register in Google Workspace.
 
 Run by the owner on their own computer, never on the server (README.md, in French, as what this prints). It opens Google's consent page in the
-browser, asks for three narrow rights (SCOPES), makes what is missing and writes google.key, the file that the server reads. A second time it
+browser, asks for four narrow rights (SCOPES; the last one may be refused), makes what is missing and writes google.key, the file that the server reads. A second time it
 renews the access and keeps what it had made. --check tries every part and leaves nothing behind; --doc adds a document of notes. No secret is printed.
 """
 from __future__ import annotations
@@ -27,7 +27,9 @@ from meshinsight.team import google     # noqa: E402
 CONSENT = "https://accounts.google.com/o/oauth2/v2/auth"
 SCOPES = ("https://www.googleapis.com/auth/calendar.app.created",       # the calendars this app made, not the others
           "https://www.googleapis.com/auth/calendar.freebusy",          # when the account is busy, not with what
-          "https://www.googleapis.com/auth/drive.file")                 # the files this app made, not the others
+          "https://www.googleapis.com/auth/drive.file",                 # the files this app made, not the others
+          google.OWNED)         # the events of the account's own calendars: for the owner's secretariat alone (config.json: support.secretary)
+NEEDED = SCOPES[:3]
 UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 CALENDAR, FOLDER, REGISTER = "BeMeshLink – équipe", "BeMeshLink – support", "Registre des demandes"
 NOTES = "Notes pour l’équipe"
@@ -52,7 +54,7 @@ def client(path):
 
 
 def consent(number, secret, browse=webbrowser.open, wait=300):
-    """The refresh token of whoever says yes in the browser (RFC 8252, with PKCE)."""
+    """What whoever says yes in the browser gives (RFC 8252, with PKCE): the refresh token, and to what it is good."""
     state, verifier, got = secrets.token_urlsafe(24), secrets.token_urlsafe(48), {}
 
     class Back(BaseHTTPRequestHandler):
@@ -85,11 +87,14 @@ def consent(number, secret, browse=webbrowser.open, wait=300):
                                    "redirect_uri": back}).encode()
     work = suite({})
     found = json.loads(work._open(urllib.request.Request(work._at(google.TOKEN), body)))
-    if missing := set(SCOPES) - set(found.get("scope", "").split()):
-        raise SystemExit(f"Il manque {len(missing)} des trois autorisations : recommencez et cochez toutes les cases.")
+    given = set(found.get("scope", "").split())
+    if missing := set(NEEDED) - given:
+        raise SystemExit(f"Il manque {len(missing)} des trois autorisations de l’équipe : recommencez et cochez toutes les cases.")
+    if google.OWNED not in given:
+        print("  – sans la case des événements de vos agendas, le secrétariat ne lit ni ne change votre agenda principal")
     if not found.get("refresh_token"):
         raise SystemExit("Google n’a pas donné d’accès durable : recommencez.")
-    return found["refresh_token"]
+    return {"refresh_token": found["refresh_token"], "scope": " ".join(sorted(given))}
 
 
 def write(path, key):
@@ -142,7 +147,8 @@ def check(key, now):
     """Whether every part works, said one by one."""
     work, good = suite(key), True
     for name, part in (("notes", lambda: work._read_notes(now)), ("agenda et heures occupées", lambda: work._read_calendar(now)), ("appel vidéo", lambda: video(work, now)),
-                       ("registre", lambda: work.call("GET", f"{google.SHEETS}/spreadsheets/{key['register']}/values/A1"))):
+                       ("registre", lambda: work.call("GET", f"{google.SHEETS}/spreadsheets/{key['register']}/values/A1")),
+                       *([("agenda principal", lambda: work.agenda(now, now + 86400))] if work.owned else [])):
         try:
             part()
             print(f"  ✓ {name}")
@@ -177,7 +183,7 @@ def main(argv=None):
             number, secret = key["client_id"], key["client_secret"]
         else:
             raise SystemExit("Il faut --client, le fichier JSON téléchargé de Google Cloud.")
-        key |= {"client_id": number, "client_secret": secret, "refresh_token": consent(number, secret)}
+        key |= {"client_id": number, "client_secret": secret, **consent(number, secret)}
         write(args.key, key)
         make(args.key, key)
         print(f"Vérification :\n{'Prêt : ' if check(key, time.time()) else 'Pas encore prêt : '}{args.key}")

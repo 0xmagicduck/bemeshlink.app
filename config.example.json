@@ -60,7 +60,7 @@
   "compute": { "retention_days": null },
   "privacy": { "self_service": true, "erase_delay_days": 7, "erase_queue": false },
   "assistant": { "model": "opus-latest", "daily_usd": 3.0, "monthly_usd": 40.0 },
-  "support": { "enabled": true, "retention_days": 90, "telegram": false },
+  "support": { "enabled": true, "retention_days": 90, "telegram": false, "secretary": false },
   "team": { "enabled": true, "web": true, "daily_usd": 5.0, "monthly_usd": 30.0, "mail": { "address": "", "folder": "Support" }, "phone": { "number": "", "telnyx_key": "" }, "google": { "enabled": false, "hours": {}, "minutes": 30 } },
   "legal": {
     "controller": null,

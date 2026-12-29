@@ -49,6 +49,7 @@ SORTED = 10                         # letters of one address the team reads in 2
 NESTED = 30                         # times a message may hold the word "boundary": the time to read one is its lines times its levels
 PATIENCE, AWAY = 600, 3 * 86400     # seconds a letter waits for the team before the owner hears of it, and without a look at INBOX before all is theirs
 FALLS = 3                           # times the connection may fall on the same message
+LISTED = 15                         # letters of the owner that their secretariat is shown at once
 PER_ADDRESS, PER_DAY = 8, 60        # letters of the agents in 24 h, acknowledgements included; the owner's have no limit
 RETRY, TRIES = (60, 300, 900, 3600), 26     # seconds before each new try of a letter put off by the server; about a day in all
 TIMEOUT, LAST_ANSWER, STUCK = 30, 600, 700  # RFC 5321 4.5.3.2.6 gives a server ten minutes to accept a letter
@@ -346,7 +347,8 @@ def compose(own, to, subject, words, message_id, parent, refs, now, automatic):
     letter["From"], letter["To"] = Address("BeMeshLink", addr_spec=own), Address(addr_spec=to)
     letter["Subject"] = _header(subject)
     letter["Date"], letter["Message-ID"] = format_datetime(datetime.fromtimestamp(now, timezone.utc)), message_id
-    letter["In-Reply-To"], letter["References"] = parent, " ".join([*(known for known in refs.split() if known != parent), parent])
+    if parent:
+        letter["In-Reply-To"], letter["References"] = parent, " ".join([*(known for known in refs.split() if known != parent), parent])
     if automatic:       # RFC 3834: no machine should answer it. The owner's own letters are a person's. X-AI-Generated follows no standard
         letter["Auto-Submitted"], letter["X-Auto-Response-Suppress"], letter["X-AI-Generated"] = "auto-replied", "All", "true"
     letter.set_content(words, cte="quoted-printable")
@@ -479,6 +481,10 @@ class Postman:
         if self.google and (trash is None or sent not in known or not any(rb"\all" in flags for flags, _ in known.values())):
             raise imaplib.IMAP4.error("a folder is hidden")       # by the owner, in the settings of Gmail: a letter could not be erased
         box.trash = f'"{trash}"' if self.google else None
+        def place(flag, *names):        # of the owner's letters (letters): by what it is for, else by its name
+            return next((f'"{name}"' for name, (flags, _) in known.items() if flag in flags), None) or next(
+                (f'"{name}"' for name, (_, mark) in known.items() if name.lower() in names or mark and name.lower().rpartition(mark)[2] in names), None)
+        box.all, box.bin, box.archive = place(rb"\all") if self.google else '"INBOX"', place(rb"\trash", "trash"), place(rb"\archive", "archive", "archives")
         mark = "" if self.google else known.get(sent, ((), "."))[1]
         above = sent.rpartition(mark)[0] if mark else ""
         own = f"{above}{mark}{self.folder}" if above else self.folder
@@ -643,9 +649,9 @@ class Postman:
         return self.store._open(db, True) >= OPEN_ALL // 2 or today >= DAILY_ALL // 2
 
     @staticmethod
-    def _fetch(box, uid):
+    def _fetch(box, uid, size=HEAD):
         """(the start of a message, its flags); (None, …) for one that is gone. PEEK: it stays unread."""
-        data = _ok(box.uid("FETCH", str(uid), f"(UID FLAGS BODY.PEEK[]<0.{HEAD}>)"))
+        data = _ok(box.uid("FETCH", str(uid), f"(UID FLAGS BODY.PEEK[]<0.{size}>)"))
         for part, after in zip(data, [*data[1:], b""]):
             if isinstance(part, tuple) and b"BODY[" in part[0]:
                 return part[1], set(imaplib.ParseFlags(part[0] + (after if isinstance(after, bytes) else b"")))
@@ -801,11 +807,8 @@ class Postman:
             except (smtplib.SMTPException, OSError) as exc:
                 self._lost("smtp", exc, now)
             finally:
-                try:
-                    if smtp:
-                        smtp.quit()     # what left is settled: how this ends changes nothing
-                except (smtplib.SMTPException, OSError):
-                    pass
+                if smtp:
+                    _hang_up_smtp(smtp)
             self._copy(now)
         return sent
 
@@ -832,17 +835,20 @@ class Postman:
                 count[row["client"]] += 1
             yield row
 
-    def _hand(self, smtp, row, now):
+    def _hand(self, smtp, row, now, claim=None):
         """Give a letter to the server: (its state, the server's codes, whether the connection still stands). Command by command, as send_message()
-        raises the same error before the letter is out of our hands and after."""
+        raises the same error before the letter is out of our hands and after. ``claim()``, for a letter that is not in mail_out: whether it is still to leave."""
         state = "queued"
         try:
             for command, value in ((smtp.mail, self.address), (smtp.rcpt, row["rcpt"])):
                 code, said = command(value)
                 if code // 100 != 2:
                     return "failed" if code // 100 == 5 else "queued", _codes(code, said), code != 421
-            with self.book._writing() as db:
-                row["claimed"] = db.execute("UPDATE mail_out SET state='sending', at=? WHERE id=? AND state='queued'", (now, row["id"])).rowcount == 1
+            if claim:
+                row["claimed"] = claim()
+            else:
+                with self.book._writing() as db:
+                    row["claimed"] = db.execute("UPDATE mail_out SET state='sending', at=? WHERE id=? AND state='queued'", (now, row["id"])).rowcount == 1
             if not row["claimed"]:      # another process has it, or the request was just deleted
                 return None, "", True
             state = "unsure"
@@ -897,6 +903,113 @@ class Postman:
         finally:
             if box:
                 _hang_up(box)
+
+    # --- the owner's own letters, for their secretariat (secretary.py): no agent of the visitors comes here, and nothing is ever erased ---
+
+    @contextmanager
+    def _mine(self, writing=False):
+        """A connection on the owner's letters: at Gmail all but the trash and the spam, elsewhere INBOX."""
+        box = self._login()
+        try:
+            _ok(box.select(box.all, readonly=not writing))
+            box.validity = int(box.response("UIDVALIDITY")[1][0])
+            yield box
+        finally:
+            _hang_up(box)
+
+    def _seen(self, box, ref, size):
+        """(number in the folder, start of the letter, flags) of a letter by the ``ref`` of letters(). LookupError: it is not there any more."""
+        validity, _, uid = ref.partition("-")
+        raw, flags = self._fetch(box, int(uid), size) if (validity, uid.isdecimal()) == (str(box.validity), True) else (None, set())
+        if raw is None:
+            raise LookupError("cette lettre n’est plus là")
+        return int(uid), raw, flags
+
+    def _about(self, ref, raw, flags):
+        top = headers(raw)
+        name, address = writer(top)
+        back = [one.lower() for _, one in getaddresses([value for key, value in top if key == "reply-to"])]
+        ids = MESSAGE_ID.findall(one(top, "message-id"))
+        return {"ref": ref, "name": _header(name)[:80], "address": address, "back": back[0] if len(back) == 1 else address, "to": _header(one(top, "to")), "subject": _header(one(top, "subject")),
+                "date": one(top, "date")[:60], "unread": b"\\Seen" not in flags, "answered": b"\\Answered" in flags, "id": ids[0] if len(ids) == 1 else None,
+                "refs": " ".join(MESSAGE_ID.findall(one(top, "references"))[-18:])}
+
+    def _requested(self, found):
+        """Whether a letter is of a request, received or sent: it goes with it, and whoever may read the request reads it there."""
+        with self._reading() as db:
+            return db.execute("SELECT 1 FROM mail_in WHERE message_id=? AND thread IS NOT NULL UNION ALL SELECT 1 FROM mail_out WHERE message_id=?", (found["id"] or "-",) * 2).fetchone() is not None
+
+    def letters(self, which, words, now):
+        """The owner's last letters, newest first: the "unread" ones, those of INBOX for two weeks ("recent"), or what is found for ``words`` ("search"). Not those of a request."""
+        if which == "search":
+            query = f"CHARSET UTF-8 {'X-GM-RAW' if self.google else 'TEXT'}"      # shortcut: the words are one phrase anywhere but at Gmail, one search a word when the mailbox moves
+        elif self.google:
+            query = f'X-GM-RAW "in:inbox {"is:unread" if which == "unread" else "newer_than:14d"}"'
+        else:
+            query = "UNSEEN" if which == "unread" else f"SINCE {imaplib.Time2Internaldate(now - 14 * DAY)[1:12]}"
+        with self._mine() as box:
+            if which == "search":
+                box.literal = " ".join(words.split()).encode()      # apart from the command, which no word can then end
+            out = []
+            for uid in _find(box, query)[:-LISTED - 1:-1]:
+                raw, flags = self._fetch(box, uid, 16384)
+                if raw is not None:
+                    found = self._about(f"{box.validity}-{uid}", raw, flags)
+                    if self._requested(found):
+                        continue
+                    if self.google and found["id"] and not found["answered"]:       # whoever answers on Gmail's page may leave no flag
+                        found["answered"] = bool(_find(box, f'FROM "{self.address}" HEADER In-Reply-To "{found["id"]}"'))
+                    out.append(found)
+            return out
+
+    def opened(self, refs):
+        """Some of them, each with its ``text`` and how many ``files`` are attached. They stay unread."""
+        with self._mine() as box:
+            found = [(ref, *self._seen(box, ref, HEAD)[1:]) for ref in refs]
+        out = []
+        for ref, raw, flags in found:
+            if self._requested(top := self._about(ref, raw, flags)):
+                raise LookupError("cette lettre est dans une demande")
+            try:
+                said, files = content(raw)
+            except Exception:       # a message made to break its reader
+                said, files = "[…]", 0
+            said = re.sub(r" ?\n ?", "\n", re.sub(r"[^\S\n]+", " ", re.sub(r"\r\n?", "\n", said)))
+            out.append({**top, "text": _clean(re.sub(r"\n{3,}", "\n\n", said))[:READ], "files": files})
+        return out
+
+    def arrange(self, refs, how, claim):
+        """Mark letters "read" or "unread", "archive" them or put them in the "trash": False when ``claim()`` says that it is not to do any more."""
+        with self._mine(writing=True) as box:
+            uids = ",".join(str(self._seen(box, ref, 1)[0]) for ref in refs)
+            place = {"trash": box.bin, "archive": None if self.google else box.archive}.get(how)
+            if how in ("trash", "archive") and not (self.google and how == "archive") and not (place and b"MOVE" in box.can):
+                raise LookupError("cette boîte n’a pas de dossier pour cela")
+            if not claim():
+                return False
+            if how in ("read", "unread"):
+                _ok(box.uid("STORE", uids, "+FLAGS.SILENT" if how == "read" else "-FLAGS.SILENT", r"(\Seen)"))
+            elif place:
+                _ok(box.uid("MOVE", uids, place))
+            else:       # at Gmail a letter is archived when it has not the label of INBOX any more
+                _ok(box.uid("STORE", uids, "-X-GM-LABELS", r"(\Inbox)"))
+            return True
+
+    def post(self, to, raw, now, claim):
+        """Hand over a letter of the owner's, once: (its state, the server's codes), as _hand(). An error raised before ``claim()`` was asked means that nothing left."""
+        smtp = self._mailer()
+        try:
+            return self._hand(smtp, {"rcpt": to, "raw": raw}, now, claim)[:2]
+        finally:
+            _hang_up_smtp(smtp)
+
+    def keep(self, raw, ref, now):
+        """What a mail program does once a letter left: a copy with the sent mail, and a mark on the one that it answers."""
+        with self._mine(writing=True) as box:
+            if ref:
+                _ok(box.uid("STORE", str(self._seen(box, ref, 1)[0]), "+FLAGS.SILENT", r"(\Answered)"))
+            if not self.google:
+                _ok(box.append(box.sent, r"(\Seen)", imaplib.Time2Internaldate(now), raw.encode()))
 
     # --- what must go, and what the owner sees ---
 
@@ -962,6 +1075,13 @@ class Postman:
         return {"address": self.address, "trouble": {server: trouble[0] for server, trouble in self.trouble.items()}, "checked": self.checked,
                 "waiting": waiting, "unread": len(self.waits), **{state: [thread for kind, thread in rows if kind == state] for state in ("unsure", "failed")},
                 "left": dict(tuple(row) for row in left)}
+
+
+def _hang_up_smtp(smtp):
+    try:
+        smtp.quit()     # what left is settled: how this ends changes nothing
+    except (smtplib.SMTPException, OSError):
+        pass
 
 
 def _hang_up(box):

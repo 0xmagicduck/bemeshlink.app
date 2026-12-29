@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.99.0 — Un secrétariat pour l’éditeur, dans Telegram
+
+L’éditeur du site peut écrire à son bot Telegram en dehors d’une demande. Son secrétariat, un agent IA, lui répond là, sur le réseau, les demandes, son agenda, ses lettres et ses rappels. Le secrétariat est éteint par défaut (`support.secretary`), et le site n’en dit alors rien.
+
+- Le secrétariat ne fait rien sur la parole du modèle. Une lettre, un événement ou un classement est montré en entier avec deux boutons, et c’est le code qui l’exécute, une fois, tel qu’il a été montré. Le bouton vaut 30 minutes. Une coupure au mauvais moment donne « vérifiez », jamais un second envoi. Aucune lettre n’est effacée : au plus, elle va à la corbeille.
+- Ce que lit le secrétariat est écrit par des inconnus : il ne cherche donc pas sur internet, ses réponses ne portent pas de lien venu d’une lettre, et une adresse que l’éditeur n’a pas écrite lui-même est signalée. Le texte d’une demande sensible n’y va pas, ni celui de ses lettres.
+- Les agents qui répondent aux visiteurs n’ont aucun de ces outils et ne voient rien de cette conversation, gardée 7 jours. `/oublie` l’efface.
+- Le secrétariat ne dépense pas plus de 30 % du budget de l’équipe.
+- `deploy/google/setup.py` demande un quatrième droit, facultatif, pour l’agenda principal. Un ancien `google.key` marche comme avant : le secrétariat dit alors quand l’éditeur est occupé, et la commande à lancer.
+- La page Vie privée décrit le secrétariat dans les trois langues quand il est en service. Guide et mise en service : [docs/support.md](docs/support.md#le-secrétariat).
+
 ## 2.98.0 — L’analyse partagée entre les machines
 
 Le site travaille pendant que les autres machines calculent, au lieu de les attendre. Le rapport est le même, quelles que soient les machines qui le calculent.

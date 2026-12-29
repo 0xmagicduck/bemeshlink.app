@@ -711,6 +711,10 @@ L’équipe peut lire des notes et un agenda que l’éditeur écrit dans Google
 
 Un bot peut écrire à l’éditeur sur Telegram quand une demande a besoin d’une personne, et envoyer la réponse qu’il écrit là. Il est éteint par défaut ; il lui faut `serve --support-telegram`, `"support": {"telegram": true}` et la clé du bot dans le fichier que nomme `MESHINSIGHT_TELEGRAM_KEY_FILE` (`/etc/brumesh/telegram.key` par défaut). Ce que Telegram voit, et comment répondre : [docs/support.md](docs/support.md#telegram). Mise en service : [deploy/home/README.md](deploy/home/README.md#le-bot-telegram).
 
+### Secrétariat de l’éditeur dans Telegram
+
+Avec `"support": {"telegram": true, "secretary": true}`, ce bot est aussi le secrétariat de l’éditeur : il répond à ses questions sur le réseau, les demandes, son agenda et ses lettres, et ne fait rien sans qu’il touche un bouton. Éteint par défaut : voir [Le secrétariat](docs/support.md#le-secrétariat).
+
 ## BBS : tableau d’affichage MeshCore
 
 Le BBS (2.55.0, dossier `bbs/`) est un service séparé de l’analyse : un tableau d’affichage en texte, lisible sur le web (terminal rétro en français, clavier et mobile) et par message direct MeshCore depuis une radio Heltec V3 dédiée en firmware Companion USB. Il ne partage avec BeMeshLink ni base, ni cookies, ni identifiants, et il tourne dans son propre conteneur Docker avec sa base SQLite, ses secrets et ses sauvegardes vérifiées (voir [deploy/bbs/README.md](deploy/bbs/README.md)).

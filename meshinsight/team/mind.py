@@ -114,10 +114,14 @@ class Mind:
         finally:
             paid(sum(bills))
 
+    def _told(self, agent, report, tools):
+        """(what every call of a run says first, the tokens of one answer)."""
+        return {"system": cast.system(agent, report, self.web, self.suite), **({"tools": cast.tools(agent, self.web)} if tools else {})}, cast.MAX_TOKENS[agent]
+
     def _run(self, info, agent, brief, tools, schema, report, effort, on_tool, on_write, limit, bills, asked):
-        body = {"system": cast.system(agent, report, self.web, self.suite), **({"tools": cast.tools(agent, self.web)} if tools else {})}
+        body, room = self._told(agent, report, tools)
         messages = [{"role": "user", "content": [{"type": "text", "text": brief}]}]
-        evidence, room, broken, began = [], cast.MAX_TOKENS[agent], False, time.monotonic()
+        evidence, broken, began = [], False, time.monotonic()
         rate = models.price(info["id"], self.conf)
         for turn in range(ROUNDS + 2):          # one more than needed: an answer without its form is asked for again
             request = {**body, "messages": prompt.mark_tail(messages) if tools else messages}

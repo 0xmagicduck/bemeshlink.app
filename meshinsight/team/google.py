@@ -29,6 +29,7 @@ from ..support import CATEGORIES
 
 KEY_FILE = "/etc/brumesh/google.key"
 NEEDED = ("client_id", "client_secret", "refresh_token", "calendar", "folder", "register")
+OWNED = "https://www.googleapis.com/auth/calendar.events.owned"        # the events of the calendars that the account owns: for the secretariat alone, and a key may be without it
 TOKEN = "https://oauth2.googleapis.com/token"
 CALENDAR, DRIVE, SHEETS = "https://www.googleapis.com/calendar/v3", "https://www.googleapis.com/drive/v3", "https://sheets.googleapis.com/v4"
 TIMEOUT, SWEEP = 15, 300        # seconds: for one call, between two looks at what changed
@@ -145,13 +146,15 @@ class Suite:
                 self.token = token, time.monotonic() + found.get("expires_in", 3600) - 120
             return token
 
-    def call(self, method, url, body=None, **query):
-        """What Google answers, as bytes. ``body``: what is sent as JSON, or bytes, sent as plain text."""
+    def call(self, method, url, body=None, match=None, **query):
+        """What Google answers, as bytes. ``body``: what is sent as JSON, or bytes, sent as plain text; ``match``: the version of the event that may be changed."""
         address = self._at(url) + (f"?{urllib.parse.urlencode(query)}" if query else "")
         plain = isinstance(body, bytes)
         for fresh in (False, True):
             request = urllib.request.Request(address, body if plain or body is None else json.dumps(body).encode(), method=method)
             request.add_header("Authorization", f"Bearer {self._bearer(fresh)}")
+            if match is not None:
+                request.add_header("If-Match", match)
             if body is not None:
                 request.add_header("Content-Type", "text/plain; charset=utf-8" if plain else "application/json")
             try:
@@ -215,9 +218,9 @@ class Suite:
         if self.hours:
             self.busy, self.looked = self._busy(now), now
 
-    def _busy(self, now):
+    def _busy(self, now, until=None):
         calendars = "primary", self.key["calendar"]
-        found = self._json("POST", f"{CALENDAR}/freeBusy", {"timeMin": _iso(now), "timeMax": _iso(now + (AHEAD + 2) * 86400), "items": [{"id": one} for one in calendars]})["calendars"]
+        found = self._json("POST", f"{CALENDAR}/freeBusy", {"timeMin": _iso(now), "timeMax": _iso(until or now + (AHEAD + 2) * 86400), "items": [{"id": one} for one in calendars]})["calendars"]
         # the main calendar comes under its own name, or under the one it was asked by
         if len(found) < len(calendars) or any(one.get("errors") for one in found.values()):
             raise Trouble("error")
@@ -335,6 +338,45 @@ class Suite:
     def cancel(self, thread, now):
         with closing(self.store.connect()) as db, db:
             db.execute("UPDATE appointments SET state='gone' WHERE thread=? AND state='booked' AND stop>?", (thread, now))
+
+    # --- the main calendar of the owner, for their secretariat (secretary.py): no agent of the visitors comes here ---
+
+    @property
+    def owned(self):
+        """Whether the owner gave the right to their main calendar (setup.py writes what they said yes to)."""
+        return OWNED in self.key.get("scope", "").split()
+
+    def agenda(self, start, stop):
+        """(the events between two moments, of the main calendar when the right is there and of the team's; when the account is busy)."""
+        out = []
+        for name, url in (("main", self._main()), ("team", self._calendar()))[not self.owned:]:
+            found = self._json("GET", url, timeMin=_iso(start), timeMax=_iso(stop), singleEvents="true", orderBy="startTime", maxResults=100)
+            out += [{"calendar": name, **self.event(one)} for one in found.get("items", []) if one.get("status") != "cancelled"]
+        return sorted(out, key=lambda one: one["start"]), self._busy(start, stop)
+
+    @staticmethod
+    def _main(event=None):
+        return f"{CALENDAR}/calendars/primary/events" + (f"/{urllib.parse.quote(event, safe='')}" if event else "")
+
+    def event(self, found):
+        """What the secretariat needs of an event: as Google gives it, or by its number in the main calendar."""
+        found = self._json("GET", self._main(found)) if isinstance(found, str) else found
+        start, stop = (_seconds(side.get("dateTime") or side["date"], self.tz) for side in (found["start"], found["end"]))
+        return {"id": found["id"], "etag": found.get("etag"), "title": found.get("summary", ""), "start": start, "stop": stop, "whole": "date" in found["start"], "place": found.get("location", ""),
+                "guests": [one.get("email", "") for one in found.get("attendees", []) if not one.get("self")], "repeats": "recurringEventId" in found}
+
+    def change(self, how, event, etag, body, guests):
+        """Create, move or delete an event of the main calendar. The number of a new one is ours, so that it is made once; another one is changed only in the
+        version that was shown. Google writes to the ``guests``, if there are."""
+        tell = {"sendUpdates": "all" if guests else "none"}
+        if how == "create":
+            try:
+                self.call("POST", self._main(), {"id": event, **body}, **tell)
+            except Trouble as exc:
+                if exc.status_code != 409:      # it is there already
+                    raise
+        else:
+            self.call("PATCH" if how == "move" else "DELETE", self._main(event), body, etag, **tell)
 
     def status(self, now):
         """For /admin: no word of a request nor of the notes."""

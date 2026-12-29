@@ -330,6 +330,8 @@ Mise en service, **une fois la version 2.92 déployée et saine** : une image pl
 
 **Ce que Telegram en dit** : ses [règles pour les bots](https://telegram.org/tos/bot-developers), au point 5.2 (i), interdisent d’y envoyer des données personnelles de tiers sans leur accord. Le bot vous transmet le texte des visiteurs : le filtre en retire une partie, pas tout. Telegram peut estimer que c’est interdit, et fermer le bot, le compte qui l’a créé, ou les deux. Créez-le donc depuis un compte que vous pouvez perdre. Sans le bot, tout continue dans `/admin`.
 
+**Le secrétariat** : le même bot peut répondre à vos propres questions et préparer vos lettres et vos rendez-vous. Il a son réglage, `support.secretary`, et sa mise en service : [docs/support.md](../../docs/support.md#le-secrétariat).
+
 `telegram.key` suit la même règle que `mail.key` : Telegram ne laisse qu’un lecteur par bot. `MESHINSIGHT_TELEGRAM_KEY_FILE` donne un autre chemin quand l’API tourne sans `start.sh`.
 
 **Changer de bot** : « Délier » d’abord, et une minute de patience. Avec la clé d’un autre bot, le serveur ne peut plus vider les messages du premier, et le numéro de votre compte reste dans la base. Refaites ensuite les étapes 2, 4 et 5 avec la nouvelle clé. Une clé renouvelée chez @BotFather est celle du même bot : rien à délier, les étapes 2 et 4 suffisent.
@@ -340,7 +342,7 @@ Mise en service, **une fois la version 2.92 déployée et saine** : une image pl
 2. Pour de bon : `"telegram": false`, puis recréez le conteneur. La page Vie privée n’en parle plus après l’analyse suivante. Un bot éteint ne vide plus rien : s’il reste du texte dans sa conversation, supprimez-la vous-même dans Telegram.
 3. Révoquez la clé chez @BotFather (`/revoke`, ou `/deletebot`) et supprimez `telegram.key`. Si la clé a fui, commencez par là, puis refaites les étapes 2 et 4 avec la nouvelle.
 
-Retirez `telegram` de la section `support` avant de remettre une image d’avant la 2.92 : elle refuserait ce réglage, fermerait le support et ne publierait plus le site.
+Retirez `telegram` de la section `support` avant de remettre une image d’avant la 2.92 : elle refuserait ce réglage, fermerait le support et ne publierait plus le site. De même pour `secretary` avant la 2.99.
 
 | Ligne du journal | Ce qu’elle veut dire |
 |---|---|
@@ -351,6 +353,8 @@ Retirez `telegram` de la section `support` avant de remettre une image d’avant
 | `Support Telegram: write (blocked)` | Vous avez bloqué le bot dans Telegram. |
 | `Support Telegram: write (error 400)` | Telegram refuse d’écrire dans cette conversation, par exemple parce qu’elle n’existe plus. Ouvrez-la dans Telegram, sinon déliez et reliez votre compte. |
 | `Support Telegram: read (…Error)`, `write (…Error)` | Une erreur de notre côté, le plus souvent la base. Le serveur réessaie de même, et rien n’est perdu. |
+| `Support secretariat disabled: it needs the team …` | `support.secretary` est à `true`, mais l'équipe ne tourne pas : pas de clé Anthropic, ou `team.enabled` à `false`. Le reste du bot marche. |
+| `Support Telegram: think (…Error)`, `act (…Error)`, `secretariat (…Error)` | Une erreur dans le secrétariat, le plus souvent la base. Il réessaie seul. Les demandes sont annoncées quand même. |
 | `Support Telegram: an update left aside (…)`, `the text of a message was refused`, `notice lost (…)` | Une erreur sur un seul message : votre message n’a rien fait, le bot n’a envoyé que le titre et le lien, ou un avis d’une ligne manque. Regardez dans `/admin`. |
 
 Quand Telegram demande seulement d’aller moins vite, le bot attend le temps demandé et n’écrit rien ici.
