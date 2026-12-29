@@ -160,19 +160,19 @@ Pour répondre à un visiteur, rien ne change : répondez *au message de sa dema
 
 ### Rien ne se fait sans votre doigt
 
-- Une lettre, un événement ou un classement arrive dans un message à part, **en entier** : destinataire, objet et texte, ou titre, jour et heure. Deux boutons sont dessous. Lisez, puis touchez. Le code exécute exactement ce qui est affiché, une seule fois, quoi que le modèle ait écrit avant ou après.
+- Une lettre, un événement ou un classement arrive dans un message à part, **en entier** : destinataire, objet et texte, ou titre, jour et heure. Deux boutons sont dessous. Lisez, puis touchez. La notification dit seulement « Proposition à vérifier », ou « Réponse du secrétariat » : le texte suit aussitôt, pour que `/oublie` puisse l'effacer. Le code exécute exactement ce qui est affiché, une seule fois, quoi que le modèle ait écrit avant ou après.
 - **« Vous n'avez pas écrit cette adresse vous-même »** : l'adresse vient d'une lettre ou du modèle. Vérifiez-la avant d'envoyer. De même si l'adresse de réponse n'est pas celle de l'expéditeur.
 - Le bouton vaut 30 minutes. Une nouvelle proposition remplace celles que vous n'avez pas touchées : pour corriger, dites ce qui ne va pas.
 - D'un événement qui se répète, il ne déplace ou ne supprime qu'une fois, et le message le dit. Pour toute la série, allez dans votre agenda.
 - Un événement avec des invités leur fait envoyer un message par Google, à la création, au déplacement et à la suppression.
 - Une lettre n'est jamais effacée pour de bon : au plus, elle va à la corbeille.
-- Si la connexion coupe pendant l'envoi, le bot écrit de vérifier, et ne recommence jamais seul.
+- Si la connexion coupe pendant l'envoi, le bot écrit que la lettre est peut-être partie, et ne recommence jamais seul. Vérifiez auprès de la personne : hors de Gmail, une lettre partie ainsi n'a pas de copie dans vos messages envoyés.
 - **Un nouveau rappel** se note sans bouton : le bot écrit son numéro, son jour et son heure. Il en faut un si le secrétariat vient de lire autre chose pour la même réponse (une lettre, l'agenda, une demande, les chiffres du réseau) : ce texte aurait pu dicter le rappel. Annuler un rappel (« annule le rappel 12 ») demande toujours le bouton. `/absent` coupe aussi le bruit des rappels.
 
 ### Ce qu'il ne fait pas
 
-- Il ne cherche pas sur internet, et n'ouvre ni lien, ni pièce jointe. Une lettre peut contenir des ordres pour lui : au pire, il vous propose une action, que vous refusez. Ses réponses ne rendent pas cliquable un lien venu d'ailleurs.
-- Il ne donne pas le texte d'une [demande sensible](#ce-qui-arrive), qui reste dans `/admin`. Les lettres d'une demande ne sont pas dans ses listes : demandez-lui la demande. Une lettre où le code reconnaît une détresse, un danger ou un mineur reste à lire dans la boîte.
+- Il ne cherche pas sur internet, et n'ouvre ni lien, ni pièce jointe. Une lettre peut contenir des ordres pour lui : au pire, il vous propose une action, que vous refusez. Ses réponses ne rendent cliquables ni un lien venu d'ailleurs, ni un nom de compte Telegram.
+- Il ne donne pas le texte d'une [demande sensible](#ce-qui-arrive), qui reste dans `/admin`. Les lettres d'une demande ne sont pas dans ses listes : demandez-lui la demande. Des autres destinataires d'une lettre, il ne sait que le nombre. Une lettre où le code reconnaît une détresse, un danger ou un mineur reste à lire dans la boîte.
 - Il ne répond pas aux visiteurs, et ne change ni le site, ni un réglage, ni un nœud.
 - Il n'écrit ni dans vos notes, ni dans le registre. Les agents des visiteurs n'ont aucun de ces outils et ne voient rien de cette conversation.
 - Une lettre fait 3 000 caractères au plus, pour tenir dans un message. D'une lettre reçue, il lit 8 000 caractères et dit s'il en manque. Il voit 15 lettres et 31 jours d'agenda à la fois, et garde 50 rappels, un an à l'avance au plus. Hors de Gmail, il ne voit que la boîte de réception, et cherche vos mots comme une phrase exacte.

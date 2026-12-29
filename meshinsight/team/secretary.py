@@ -76,9 +76,10 @@ BUTTON = {"letter": ("Envoyer", "Envoyée."), "create": ("Créer", "Créé."), "
           "remind": ("Noter", "Noté."), "cancel": ("Supprimer", "Supprimé.")}
 PRESSED = {"go": "C’est déjà en cours", "doing": "C’est déjà en cours", "done": "C’est déjà fait", "failed": "Cela n’a pas marché : redemandez", "unsure": "Vérifiez d’abord si c’est fait",
            "cancelled": "C’est annulé", "expired": "Ce bouton a expiré : redemandez", "replaced": "Une autre proposition a remplacé celle-ci"}
-UNSURE = {"letter": "La connexion a coupé pendant l’envoi : vérifiez dans vos messages envoyés avant de la refaire.", "event": "Google n’a pas confirmé : vérifiez dans votre agenda.",
+UNSURE = {"letter": "La connexion a coupé pendant l’envoi : elle est peut-être partie, même sans copie dans vos messages envoyés. Avant de la refaire, vérifiez auprès de la personne.", "event": "Google n’a pas confirmé : vérifiez dans votre agenda.",
           "file": "La boîte mail n’a pas confirmé : vérifiez où est la lettre.", "remind": "Demandez-moi vos rappels pour vérifier.", "cancel": "Demandez-moi vos rappels pour vérifier."}
 OVER = {"cancelled": "Annulé.", "expired": "Expiré : rien n’a été fait.", "replaced": "Remplacé par une autre proposition : rien n’a été fait."}
+FIRST = {"say": "Réponse du secrétariat", "act": "Proposition à vérifier", "remind": "Rappel"}        # what a message holds until its number is known (Secretary.tell)
 FILING = {"read": "Marquer comme lu", "unread": "Marquer comme non lu", "archive": "Archiver", "trash": "Mettre à la corbeille"}
 
 _TEXT = {"type": ["string", "null"]}
@@ -151,15 +152,24 @@ class No(Exception):
     """What a tool answers when it cannot: in English, for the model."""
 
 
+# a host as Telegram reads it (TDLib, MessageEntity.cpp: match_urls), for which nearly any sign is a letter: a browser reads evil™.com as eviltm.com
+_SIGN = r"A-Za-z0-9_\xc0-\u167f\u1681-\u1fff\u2010-\u2015\u2070-\u2fff\u3001-\U0010ffff"
+_HOST = (rf"(?-i:(?:[{_SIGN}~-]+\.)+(?:xn--[A-Za-z0-9-]+|(?:(?![0-9_])[{_SIGN}]){{2,24}})(?!\.?[{_SIGN}]|@)(?::\d+(?![\w.]))?(?:[/?#][^\s<>«»\"')\]]*)?)"
+         r"|\d{1,3}(?:\.\d{1,3}){3,}(?:[:/?#][^\s<>«»\"')\]]*)?")
+_LIVE = re.compile(rf"{guard.MAIL.pattern}(?:(?:[/?#:]|\.(?=[{_SIGN}]))[^\s<>«»\"')\]]+)?|{guard.URL.pattern}|{_HOST}|(?<!\w)@(?=\w)", re.I)
+
+
 def _dead(text):
-    """A text of the model for Telegram, without what a tap would open: a letter may have dictated an address, and in it what somebody wants to know. The sites
-    that the team may name stay, and an address alone: with a path behind it, a browser goes to its site."""
+    """A text of the model for Telegram, without what a tap would open: a letter may have dictated an address, and in it what somebody wants to know, or the name of
+    an account. The sites that the team may name stay, and an address alone: with a path behind it, a browser goes to its site."""
     def tame(found):
         link = found[0]
-        if mail.ADDRESS.fullmatch(link.lower()) or not guard.MAIL.match(link) and not guard._outside(link.rstrip(".,;:!?")) or link.lower() in guard.NAMES:
+        # not with a mention in it, nor with a sign that ends it for Telegram: another may begin behind
+        if not re.search(r"(?<!\w)@|[\u2000-\u200f\u2016-\u206f]", link) and (mail.ADDRESS.fullmatch(link.lower()) or link.lower() in guard.NAMES or not guard.MAIL.match(link)
+                                                                               and not guard._outside(link.rstrip(".,;:!?")) and not (guard.APP_LINK.match(link) and "." in link)):
             return link
-        return link.replace("://", "[:]//").replace(".", "[.]")
-    return re.sub(rf"{guard.MAIL.pattern}(?:[/?#:][^\s<>«»\"')\]]+)?|{guard.LINK.pattern}", tame, _bare(printable(text)), flags=re.I)
+        return re.sub(r"(?<!\w)@", "@\u2060", link).replace("://", "[:]//").replace(".", "[.]")
+    return re.sub("(tg|ton)://", r"\1[:]//", _LIVE.sub(tame, _bare(printable(text))), flags=re.I)      # these begin behind any letter
 
 
 def _line(text, most=200):
@@ -260,8 +270,8 @@ class _Tools:
                     free.append(f"{datetime.fromtimestamp(at, self.tz):%Y-%m-%d %H:%M} to {datetime.fromtimestamp(begins, self.tz):%H:%M}")
                 at = max(at, ends)
             day += timedelta(1)
-        out = {"events": [{"ref": one["id"], "calendar": one["calendar"], "title": _said(_line(one["title"])), "when": self._span(one["start"], one["stop"], one["whole"]),
-                           "place": _said(_line(one["place"])), "guests": len(one["guests"])} for one in events], f"free_between_{FREE[0]}_and_{FREE[1]}": free}
+        out = {"events": [{"ref": one["id"], "calendar": one["calendar"], "title": _line(_said(one["title"])), "when": self._span(one["start"], one["stop"], one["whole"]),
+                           "place": _line(_said(one["place"])), "guests": len(one["guests"])} for one in events], f"free_between_{FREE[0]}_and_{FREE[1]}": free}
         if not suite.owned:
             self._note(RIGHT)
             out["missing"] = "The events of the main calendar cannot be read yet, only when it is busy. The code tells the owner what to run."
@@ -286,12 +296,14 @@ class _Tools:
             title, place, guests = _line(title), _line(place), [one.strip().lower() for one in guests]
             if not title or not all(map(mail.ADDRESS.fullmatch, guests)) or len(guests) > 20:
                 raise No("It needs a title, and guests as e-mail addresses.")
+            called = title
             act |= {"id": f"bml{uuid.uuid4().hex}", "title": title, "place": place, "guests": guests, "new": sorted(set(guests) - self.said)}
         else:
             known = suite.event(event or "")
             if known["series"]:
                 raise No("This is a whole series: only one of its times can be changed here, by the ref that agenda gave.")
-            act |= {"id": known["id"], "etag": known["etag"], "title": _line(known["title"]) or "(sans titre)", "guests": known["guests"], "repeats": known["repeats"],
+            called = known["title"] or "(sans titre)"
+            act |= {"id": known["id"], "etag": known["etag"], "title": _line(called), "guests": known["guests"], "repeats": known["repeats"],
                     "was": self._span(known["start"], known["stop"], known["whole"])}
         if do != "delete":
             (begins, whole), (ends, days) = self._moment(start or ""), self._moment(end or "")
@@ -303,7 +315,7 @@ class _Tools:
             if do == "create":
                 act["body"] = {side: {key: value for key, value in at.items() if value} for side, at in act["body"].items()}
                 act["body"] |= {"summary": title, **({"location": place} if place else {}), **({"attendees": [{"email": one} for one in guests]} if guests else {})}
-        return self._prepare(act, f"{ {'create': 'Créer', 'move': 'Déplacer', 'delete': 'Supprimer'}[do] } : {_dead(_said(act['title']))}, {act.get('span') or act['was']}")
+        return self._prepare(act, f"{ {'create': 'Créer', 'move': 'Déplacer', 'delete': 'Supprimer'}[do] } : {_dead(_line(_said(called)))}, {act.get('span') or act['was']}")
 
     def _prepare(self, act, title):
         if len(self.acts) >= 5:
@@ -334,7 +346,7 @@ class _Tools:
 
     def letter(self, ref):
         one = self._open(ref)
-        return {"from": _said(one["name"]), "address": one["address"], "to": _said(_line(one["to"])), "subject": _said(one["subject"]), "date": _line(one["date"]), "attachments_not_read": one["files"], "rest_not_read": one["cut"],
+        return {"from": _said(one["name"]), "address": one["address"], "recipients": one["to"], "subject": _said(one["subject"]), "date": _line(one["date"]), "attachments_not_read": one["files"], "rest_not_read": one["cut"],
                 "written_by_a_stranger": _close(_said(one["text"]))}
 
     def prepare_letter(self, ref, to, subject, text):
@@ -501,7 +513,7 @@ class Secretary:
             if tools and tools.acts:
                 db.execute("UPDATE desk SET state='replaced' WHERE bot=? AND chat=? AND kind='act' AND state IN ('new', 'shown')", (self.bot.id, chat))
             under = "".join(f"\n\n{note}" for note in notes)
-            self._add(db, chat, "say", now, words=_cut(_cut(words, max(200, LIMIT - _units(under))) + under, LIMIT))
+            self._add(db, chat, "say", now, state="new", words=_cut(_cut(words, max(200, LIMIT - _units(under))) + under, LIMIT))
             for title, act in tools.acts if tools else ():
                 self._add(db, chat, "act", now, words=title, state="new", payload=json.dumps(act, ensure_ascii=False))
         self.bot.bell.set()
@@ -562,8 +574,8 @@ class Secretary:
                 db.execute("UPDATE desk SET state='expired' WHERE bot=? AND kind='act' AND state='shown' AND due<=?", (self.bot.id, now))
                 db.execute(f"UPDATE desk SET payload='' WHERE bot=? AND kind='act' AND COALESCE(number, 0)=0 AND state NOT IN {FROZEN}", (self.bot.id,))
         with self.bot._reading() as db:
-            rows = db.execute("SELECT id, kind, words, state, payload, due, number, result FROM desk WHERE bot=? AND chat=? AND (kind='say' AND number IS NULL OR kind='remind' AND due<=?"
-                              f" OR kind='act' AND (state='new' OR payload<>'' AND state NOT IN {FROZEN})) ORDER BY id", (self.bot.id, chat, now)).fetchall()
+            rows = db.execute("SELECT id, kind, words, state, payload, due, number, result FROM desk WHERE bot=? AND chat=? AND (kind IN ('say', 'act') AND state='new' OR kind='remind' AND due<=?"
+                              f" OR kind='act' AND payload<>'' AND state NOT IN {FROZEN}) ORDER BY id", (self.bot.id, chat, now)).fetchall()
         for row, kind, words, state, payload, due, number, result in rows:
             act = json.loads(payload) if payload else None
             if kind == "act" and state != "new":
@@ -582,21 +594,30 @@ class Secretary:
                 told = _write(*shown(act), ("italic", f"\n\nRien ne se fait sans le bouton, qui vaut {PRESS_S // 60} minutes."))
                 buttons = [{"text": BUTTON[act["how"] if act["do"] == "event" else act["do"]][0], "callback_data": f"go:{row}"}, {"text": "Annuler", "callback_data": f"no:{row}"}]
             try:
-                number = self.bot._post(chat, told, away, buttons)
+                if number is None:      # the text comes once the number is written: a message whose number is lost stays for good, whatever is forgotten
+                    number = self.bot._post(chat, _write((None, FIRST[kind])), away)
+                    with self.bot._writing() as db:
+                        if not db.execute("UPDATE desk SET number=?, at=CASE WHEN kind='remind' THEN ? ELSE at END WHERE id=? AND number IS NULL", (number, now, row)).rowcount:      # forgotten meanwhile
+                            self.bot._queue(db, chat, "theirs", now, number=number)
+                            self.bot.bell.set()
+                            continue
+                self.bot._edit(chat, number, told, buttons)
+                ok = True
             except Trouble as exc:
                 if exc.status != 400:
                     raise
-                print("Support Telegram: a message of the secretariat was refused", file=sys.stderr, flush=True)
-                number = 0
+                ok = "message is not modified" in exc.said      # it was there already: only the answer was lost
+                if not ok:
+                    print("Support Telegram: a message of the secretariat was refused", file=sys.stderr, flush=True)
             with self.bot._writing() as db:
                 # replaced while it was on the way: it keeps its state, and loses its buttons at the next look
-                kept = db.execute("UPDATE desk SET number=?, words=?, kind=?, at=CASE WHEN kind='remind' THEN ? ELSE at END, due=?, state=CASE WHEN state='new' THEN ? ELSE state END WHERE id=?",
-                                  (number, words, "act" if kind == "act" else "say", now, now + PRESS_S if kind == "act" else 0, "shown" if number else "failed", row)).rowcount
-                if kind == "act" and not number:
-                    self._add(db, chat, "say", now, words=f"{words}. Telegram n’a pas pu montrer cette proposition : rien n’a été fait.")
-                    self.bot.bell.set()
-                if not kept and number:     # forgotten meanwhile
-                    self.bot._queue(db, chat, "theirs", now, number=number)
+                db.execute("UPDATE desk SET number=?, words=?, kind=?, due=?, payload=CASE WHEN ?=1 THEN payload ELSE '' END, state=CASE WHEN kind<>'act' OR state='new' THEN ? ELSE state END WHERE id=?",
+                           (number if ok else 0, words, "act" if kind == "act" else "say", now + PRESS_S if kind == "act" else 0, int(ok), "shown" if ok else "failed", row))
+                if not ok:
+                    if number:
+                        self.bot._queue(db, chat, "theirs", now, number=number)
+                    if kind == "act":
+                        self._add(db, chat, "say", now, state="new", words=f"{words}. Telegram n’a pas pu montrer cette proposition : rien n’a été fait.")
                     self.bot.bell.set()
 
     # --- what was pressed ---
@@ -642,7 +663,7 @@ class Secretary:
             if found:       # else forgotten, or the account changed
                 db.execute("UPDATE desk SET state=?, result=? WHERE id=?", (state, result, row))
                 if state != "done":     # a message that changes makes no sound
-                    self._add(db, found[0], "say", now, words=f"{found[1]}. {result}")
+                    self._add(db, found[0], "say", now, state="new", words=f"{found[1]}. {result}")
         self.bot.bell.set()
 
     def _do_letter(self, act, claim, now):

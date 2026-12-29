@@ -222,6 +222,11 @@ def _parts(message):
             yield from _parts(part)
 
 
+def _written(part):
+    """Whether a part is words of the letter, and no attachment."""
+    return part.get_content_type() in ("text/plain", "text/html") and part.get_content_disposition() != "attachment" and not part.get_filename()
+
+
 def content(raw):
     """(text, number of attachments), the attachments unopened. A message cut at HEAD is read as far as it goes."""
     if raw.lower().count(b"boundary") > NESTED:     # the bare word: "boundary=" has other spellings
@@ -229,7 +234,7 @@ def content(raw):
     texts, files = {}, 0
     for part in islice(_parts(email.message_from_bytes(raw)), 50):
         kind = part.get_content_type()
-        if kind in ("text/plain", "text/html") and part.get_content_disposition() != "attachment" and not part.get_filename():
+        if _written(part):
             texts.setdefault(kind, part)
         elif not kind.startswith("multipart/") and not kind.endswith("-signature"):
             files += 1
@@ -277,6 +282,11 @@ def _clean(value, line=False):
     return _text(value, len(value), line=line, empty=True)
 
 
+def _short(text, most):
+    """The start of a text, without the word that the limit cuts: half an address has not the form of one any more, and nothing would take it out."""
+    return text if len(text) <= most else (text[:most].rsplit(None, 1) or [""])[0]
+
+
 def _header(value):
     """A header in words, on one line: an encoded one may hold a line break, and a second header after it. Nothing is left in it to decode a
     second time, which the standard library does when it writes the header of the answer."""
@@ -284,7 +294,7 @@ def _header(value):
         value = str(email.header.make_header(email.header.decode_header(value[:2000])))
     except (LookupError, ValueError, email.errors.MessageError):
         pass
-    return _clean(re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", value), line=True).replace("=?", "= ?")[:200]
+    return _short(_clean(re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", value), line=True).replace("=?", "= ?"), 200)
 
 
 def read(raw, flags, own, google=False):
@@ -930,7 +940,7 @@ class Postman:
         name, address = writer(top)
         back = [one.lower() for _, one in getaddresses([value for key, value in top if key == "reply-to"])]
         ids = MESSAGE_ID.findall(one(top, "message-id"))
-        return {"ref": ref, "name": _header(name)[:80], "address": address, "back": back[0] if len(back) == 1 else address, "to": _header(one(top, "to")), "subject": _header(one(top, "subject")),
+        return {"ref": ref, "name": _short(_header(name), 80), "address": address, "back": back[0] if len(back) == 1 else address, "to": len(getaddresses([value for key, value in top if key == "to"])), "subject": _header(one(top, "subject")),
                 "date": one(top, "date")[:60], "unread": b"\\Seen" not in flags, "answered": b"\\Answered" in flags, "id": ids[0] if len(ids) == 1 else None,
                 "refs": " ".join(MESSAGE_ID.findall(one(top, "references"))[-18:])}
 
@@ -972,11 +982,14 @@ class Postman:
                 raise LookupError("cette lettre est dans une demande")
             try:
                 said, files = content(raw)
+                # fetched in part: it is the text that lacks its end, or an attachment behind it
+                cut = len(raw) >= HEAD and (not said.strip() or _written([*islice(_parts(email.message_from_bytes(raw)), 50)][-1]))
+                said = _short(said, len(said) - cut)
             except Exception:       # a message made to break its reader
-                said, files = "[…]", 0
+                said, files, cut = "[…]", 0, True
             said = re.sub(r" ?\n ?", "\n", re.sub(r"[^\S\n]+", " ", re.sub(r"\r\n?", "\n", said)))
             said = _clean(re.sub(r"\n{3,}", "\n\n", said))
-            out.append({**top, "text": said[:READ], "cut": len(said) > READ or len(raw) >= HEAD, "files": files})
+            out.append({**top, "text": _short(said, READ), "cut": cut or len(said) > READ, "files": files})
         return out
 
     def arrange(self, refs, how, claim):
