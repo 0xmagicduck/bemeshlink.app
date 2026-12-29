@@ -1,0 +1,38 @@
+{
+  "fr": {
+    "support_toc": "    <li><a href=\"#support-google\">Agenda et registre chez Google</a></li>\n",
+    "support": "<h2 id=\"support-google\">Agenda et registre chez Google</h2>\n<p>L’équipe du support tient dans Google Workspace un registre des demandes. Elle y lit aussi des notes et un agenda écrits par l’éditeur du site.{booking}</p>\n<dl class=\"pv-facts\">\n  <dt>Ce que Google reçoit</dt><dd>Pour chaque demande : son numéro, la date de réception, la voie par laquelle elle est arrivée, son sujet, sa langue, son état, qui s’en occupe, le nombre de réponses de l’équipe et la date du dernier mouvement.{booked}</dd>\n  <dt>Ce que Google ne reçoit pas par là</dt><dd>Le texte de votre demande et des réponses, votre nom, votre adresse et tout autre moyen de vous joindre.</dd>\n  <dt>Finalité et base légale</dt><dd>Suivre les demandes{purpose} : intérêt légitime (art. 6.1.f RGPD).</dd>\n  <dt>Durée</dt><dd>La ligne du registre{kept} disparaît avec la demande, en quelques minutes. L’historique des versions de la feuille peut la garder plus longtemps, sans rien qui vous nomme.{bin}</dd>\n  <dt>Destinataire</dt><dd>Google (voir <a href=\"#recipients\">prestataires</a>).</dd>\n</dl>\n<p><strong>Vous pouvez vous opposer à ce traitement à tout moment</strong> : écrivez à {{email}}, ou supprimez votre demande.</p>\n",
+    "support_recipient": "  <li><strong>Google Cloud EMEA Limited</strong> (Irlande), pour l’agenda et le registre : héberge dans Google Workspace le <a href=\"#support-google\">registre des demandes</a>{meet}. Son <a href=\"https://cloud.google.com/terms/data-processing-addendum\" hreflang=\"en\">accord de traitement des données</a> encadre les transferts vers ses sous-traitants hors de l’Union européenne.</li>\n",
+    "google": " ; Google, pour le registre des demandes (<a href=\"#support-google\">ce qu’il reçoit</a>)",
+    "booking": " Vous pouvez demander un rendez-vous par appel vidéo avec l’éditeur : l’équipe le prend pour vous, seulement à l’heure que vous avez choisie.",
+    "booked": " Pour un rendez-vous : le numéro de la demande, le jour et l’heure. Pendant l’appel, sur Google Meet : votre image et votre voix si vous les activez, le nom que vous y tapez ou celui de votre compte Google, et votre adresse IP. Nous n’enregistrons pas l’appel.",
+    "purpose": " et tenir les rendez-vous que vous demandez",
+    "kept": " et le rendez-vous à venir",
+    "bin": " Un rendez-vous retiré reste jusqu’à 30 jours dans la corbeille de l’agenda.",
+    "meet": ", les rendez-vous et leurs appels vidéo"
+  },
+  "nl": {
+    "support_toc": "    <li><a href=\"#support-google\">Agenda en register bij Google</a></li>\n",
+    "support": "<h2 id=\"support-google\">Agenda en register bij Google</h2>\n<p>Het supportteam houdt in Google Workspace een register van de aanvragen bij. Het leest er ook notities en een agenda die de uitgever van de site schrijft.{booking}</p>\n<dl class=\"pv-facts\">\n  <dt>Wat Google krijgt</dt><dd>Voor elke aanvraag: het nummer, de datum van ontvangst, de weg waarlangs ze binnenkwam, het onderwerp, de taal, de toestand, wie ze behandelt, het aantal antwoorden van het team en de datum van de laatste wijziging.{booked}</dd>\n  <dt>Wat Google langs die weg niet krijgt</dt><dd>De tekst van je aanvraag en van de antwoorden, je naam, je adres en elke andere manier om je te bereiken.</dd>\n  <dt>Doel en rechtsgrond</dt><dd>De aanvragen opvolgen{purpose}: gerechtvaardigd belang (art. 6.1.f AVG).</dd>\n  <dt>Bewaartermijn</dt><dd>De regel in het register{kept} verdwijnt met de aanvraag, binnen enkele minuten. De versiegeschiedenis van het werkblad kan de regel langer bewaren, zonder iets dat jou noemt.{bin}</dd>\n  <dt>Ontvanger</dt><dd>Google (zie <a href=\"#recipients\">dienstverleners</a>).</dd>\n</dl>\n<p><strong>Je kan altijd bezwaar maken tegen deze verwerking</strong>: schrijf naar {{email}}, of verwijder je aanvraag.</p>\n",
+    "support_recipient": "  <li><strong>Google Cloud EMEA Limited</strong> (Ierland), voor de agenda en het register: host in Google Workspace van het <a href=\"#support-google\">register van de aanvragen</a>{meet}. De <a href=\"https://cloud.google.com/terms/data-processing-addendum\" hreflang=\"en\">verwerkersovereenkomst</a> regelt de doorgifte aan subverwerkers buiten de Europese Unie.</li>\n",
+    "google": "; Google, voor het register van de aanvragen (<a href=\"#support-google\">wat het krijgt</a>)",
+    "booking": " Je kan een afspraak via een videogesprek met de uitgever vragen: het team legt die voor je vast, alleen op het uur dat jij koos.",
+    "booked": " Voor een afspraak: het nummer van de aanvraag, de dag en het uur. Tijdens het gesprek, op Google Meet: je beeld en je stem als je ze aanzet, de naam die je er intikt of die van je Google-account, en je IP-adres. We nemen het gesprek niet op.",
+    "purpose": " en de afspraken nakomen die je vraagt",
+    "kept": " en de komende afspraak",
+    "bin": " Een geschrapte afspraak blijft tot 30 dagen in de prullenbak van de agenda.",
+    "meet": ", de afspraken en hun videogesprekken"
+  },
+  "en": {
+    "support_toc": "    <li><a href=\"#support-google\">Calendar and register at Google</a></li>\n",
+    "support": "<h2 id=\"support-google\">Calendar and register at Google</h2>\n<p>The support team keeps a register of the requests in Google Workspace. It also reads notes and a calendar there, written by the publisher of the site.{booking}</p>\n<dl class=\"pv-facts\">\n  <dt>What Google receives</dt><dd>For each request: its number, the date it was received, the way it came in, its subject, its language, its state, who handles it, the number of replies from the team and the date of the last change.{booked}</dd>\n  <dt>What Google does not receive this way</dt><dd>The text of your request and of the replies, your name, your address and any other way to reach you.</dd>\n  <dt>Purpose and legal basis</dt><dd>Following up the requests{purpose}: legitimate interest (Art. 6(1)(f) GDPR).</dd>\n  <dt>Retention</dt><dd>The line in the register{kept} goes with the request, within a few minutes. The version history of the sheet may keep the line longer, with nothing that names you.{bin}</dd>\n  <dt>Recipient</dt><dd>Google (see <a href=\"#recipients\">providers</a>).</dd>\n</dl>\n<p><strong>You can object to this processing at any time</strong>: write to {{email}}, or delete your request.</p>\n",
+    "support_recipient": "  <li><strong>Google Cloud EMEA Limited</strong> (Ireland), for the calendar and the register: hosts in Google Workspace the <a href=\"#support-google\">register of the requests</a>{meet}. Its <a href=\"https://cloud.google.com/terms/data-processing-addendum\">data processing addendum</a> governs transfers to sub-processors outside the European Union.</li>\n",
+    "google": "; Google, for the register of the requests (<a href=\"#support-google\">what it receives</a>)",
+    "booking": " You can ask for an appointment by video call with the publisher: the team makes it for you, only at the time you chose.",
+    "booked": " For an appointment: the number of the request, the day and the hour. During the call, on Google Meet: your image and your voice if you turn them on, the name you type there or that of your Google account, and your IP address. We do not record the call.",
+    "purpose": " and keeping the appointments you ask for",
+    "kept": " and the appointment to come",
+    "bin": " An appointment that is taken out stays in the bin of the calendar for up to 30 days.",
+    "meet": ", the appointments and their video calls"
+  }
+}

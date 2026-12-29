@@ -90,6 +90,7 @@ class Mind:
         self.conf = {**assistant.conf, **{name: conf[name] for name in ("model", "daily_usd", "monthly_usd")}}
         self.models = models.Resolver(self.client, store, self.conf, known=True)
         self.web = conf["web"]
+        self.suite = ()                 # what of Google Workspace the agents are told of (cast.SUITE), once office.py has it
         self.stopped = Event()          # the server's own, once office.py has it
         self.failed = lambda where, exc: None           # office.py's: tells the owner
 
@@ -114,7 +115,7 @@ class Mind:
             paid(sum(bills))
 
     def _run(self, info, agent, brief, tools, schema, report, effort, on_tool, on_write, limit, bills, asked):
-        body = {"system": cast.system(agent, report, self.web), **({"tools": cast.tools(agent, self.web)} if tools else {})}
+        body = {"system": cast.system(agent, report, self.web, self.suite), **({"tools": cast.tools(agent, self.web)} if tools else {})}
         messages = [{"role": "user", "content": [{"type": "text", "text": brief}]}]
         evidence, room, broken, began = [], cast.MAX_TOKENS[agent], False, time.monotonic()
         rate = models.price(info["id"], self.conf)

@@ -3,7 +3,7 @@
 Code holds the route, the limits and the sending; each agent is one call to Claude with its own instructions. Everything they
 do is a row in the support database (store.py), then a step the visitor sees on /support. ``cast.py`` has their
 instructions, ``mind.py`` the budget and the calls, ``guard.py`` what may not leave, ``office.py`` the work, ``mail.py`` the mailbox,
-``phone.py`` the telephone.
+``phone.py`` the telephone, ``google.py`` the publisher's notes, calendar and register in Google Workspace.
 """
 from __future__ import annotations
 
@@ -43,6 +43,11 @@ DEFAULTS = {
         "monthly_minutes": 200,    # of all calls
         "daily_calls": 8,          # of one caller; all those who hide their number are one
     },
+    "google": {
+        "enabled": False,          # the notes, the calendar and the register that deploy/google/setup.py made
+        "hours": {},               # when the owner takes appointments: {"tue": "18:00-20:00"}; empty: never
+        "minutes": 30,             # of an appointment
+    },
 }
 NUMBER = re.compile(r"\+[1-9]\d{7,14}")
 ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
@@ -56,9 +61,12 @@ def settings(cfg):
     line = given.get("phone") or {}
     if not isinstance(line, dict):
         raise ValueError("team.phone must be an object")
-    conf = {**DEFAULTS, **given, "mail": {**DEFAULTS["mail"], **box}, "phone": {**DEFAULTS["phone"], **line}}
+    suite = given.get("google") or {}
+    if not isinstance(suite, dict):
+        raise ValueError("team.google must be an object")
+    conf = {**DEFAULTS, **given, "mail": {**DEFAULTS["mail"], **box}, "phone": {**DEFAULTS["phone"], **line}, "google": {**DEFAULTS["google"], **suite}}
     unknown = (set(conf) - set(DEFAULTS) | {f"mail.{name}" for name in set(box) - set(DEFAULTS["mail"])}
-               | {f"phone.{name}" for name in set(line) - set(DEFAULTS["phone"])})
+               | {f"phone.{name}" for name in set(line) - set(DEFAULTS["phone"])} | {f"google.{name}" for name in set(suite) - set(DEFAULTS["google"])})
     if unknown:
         raise ValueError(f"unknown team setting: {', '.join(sorted(unknown))}")
     for name in ("daily_usd", "monthly_usd", "case_usd", "cases"):
@@ -75,6 +83,11 @@ def settings(cfg):
         raise ValueError("team.phone: number, telnyx_key and model must be text, the limits positive whole numbers, max_minutes 2 or more")
     if line["number"] and not NUMBER.fullmatch(line["number"]):
         raise ValueError("team.phone.number must be written as +3221234567")
+    suite = conf["google"]
+    if type(suite["enabled"]) is not bool or type(suite["minutes"]) is not int or not 10 <= suite["minutes"] <= 240 or not isinstance(suite["hours"], dict):
+        raise ValueError("team.google: enabled must be true or false, minutes a whole number from 10 to 240, hours an object")
+    from .google import ranges
+    ranges(suite["hours"])
     return conf
 
 
@@ -120,6 +133,15 @@ def mail_address(cfg):
     except ValueError:
         return None
     return address if address and mail_password() else None
+
+
+def workspace(cfg):
+    """The section team.google where the pages have to speak of it, or None. As for the telephone, the configuration alone decides."""
+    try:
+        conf = settings(cfg)["google"]
+    except ValueError:
+        return None
+    return conf if conf["enabled"] else None
 
 
 def mail_off(conf):

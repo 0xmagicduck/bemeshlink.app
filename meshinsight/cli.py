@@ -719,6 +719,12 @@ def _support_team(args, cfg, support, assistant):
                 support.team.phone = Phone(support.team, team.phone_key())
             except Exception as exc:        # any: the team works without it
                 print(f"Support telephone disabled: {exc if isinstance(exc, ValueError) else repr(exc)}", file=sys.stderr)
+        if args.support_google and conf["google"]["enabled"]:
+            try:
+                from .team import google
+                support.team.lend(google.Suite(support.store, conf["google"], google.key()))
+            except Exception as exc:        # any: the team works without it. Never its words when they are not ours
+                print(f"Support Google disabled: {exc if type(exc) is ValueError else type(exc).__name__}", file=sys.stderr)
     except Exception as exc:        # any: the site matters more
         if support is not None:
             support.team = support.store.book = None        # else its requests would say that a team has them
@@ -1120,6 +1126,8 @@ def main(argv=None):
                    "file named by MESHINSIGHT_MAIL_PASSWORD_FILE)")
     p.add_argument("--support-phone", action="store_true", help="with --support-team: also the calls to team.phone.number (secret in /etc/brumesh/phone.key or the "
                    "file named by MESHINSIGHT_PHONE_KEY_FILE)")
+    p.add_argument("--support-google", action="store_true", help="with --support-team, when team.google.enabled is true: the notes, the calendar and the register of the "
+                   "owner in Google Workspace (their key in /etc/brumesh/google.key or the file named by MESHINSIGHT_GOOGLE_KEY_FILE)")
     p.add_argument("--support-telegram", action="store_true", help="with --support-db, when support.telegram is true: a bot tells the owner on Telegram of the requests that "
                    "wait for them, and sends their answers (its key in /etc/brumesh/telegram.key or the file named by MESHINSIGHT_TELEGRAM_KEY_FILE). On one server only")
     p.set_defaults(fn=cmd_api)

@@ -928,6 +928,7 @@ def _optional_notices(lang, cfg):
     for name in ("images", "repeaters"):
         out[name] = out[name].replace("{days}", days)       # a report is a request too
     out |= dict.fromkeys(("support_recipient", "support_rights"), "")
+    at_google, suite = "", None
     if team.active(cfg):        # who answers changes nearly every sentence: another section, then what the mailbox adds to it
         words = json.loads((WEB / "privacy-team.json").read_text(encoding="utf-8"))[lang]
         mail, contact = team.mail_address(cfg), (cfg.get("legal") or {}).get("email")
@@ -941,10 +942,15 @@ def _optional_notices(lang, cfg):
                 out["support_rights"] += words["support_rights_mail"]
         if team.settings(cfg)["phone"]["number"]:       # without one, not a word about a telephone
             out |= {name: out[name] + text for name, text in json.loads((WEB / "privacy-phone.json").read_text(encoding="utf-8"))[lang].items()}
+        if suite := team.workspace(cfg):
+            words = json.loads((WEB / "privacy-google.json").read_text(encoding="utf-8"))[lang]
+            at_google = words["google"]
+            for name in ("support_toc", "support", "support_recipient"):
+                out[name] += re.sub(r"\{(booking|booked|purpose|kept|bin|meet)\}", lambda m: words[m[1]] if suite["hours"] else "", words[name])
     if human:
         telegram = json.loads((WEB / "privacy-telegram.json").read_text(encoding="utf-8"))[lang] if support_settings(cfg)["telegram"] else {}      # off: not a word about it
         out |= {name: out[name] + telegram.get(name, "") for name in ("support_toc", "support", "support_recipient")}
-        for mark, text in (("telegram", telegram.get("telegram", "")), ("summary", telegram.get("summary", "") if team.active(cfg) else ""), ("days", days), ("draft", out["support_draft"] if ask else "")):
+        for mark, text in (("telegram", telegram.get("telegram", "") + at_google), ("meeting", telegram.get("meeting", "") if suite and suite["hours"] else ""), ("summary", telegram.get("summary", "") if team.active(cfg) else ""), ("days", days), ("draft", out["support_draft"] if ask else "")):
             out["support"] = out["support"].replace(f"{{{mark}}}", text)
     if ask:
         out["assistant"] = out["assistant"].replace("{draft}", out["assistant_draft"] if human else "")
