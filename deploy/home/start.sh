@@ -63,6 +63,12 @@ if [ "$rehearsal" = 0 ] && [ -f "$config/telegram.key" ]; then
     set -- "$@" --mount "type=bind,src=$config/telegram.key,dst=/etc/brumesh/telegram.key,readonly"
 fi
 
+# Token of the Cloudflare Tunnel, readable by the container's user only: this container then opens the tunnel itself, which a second machine needs
+# (deploy/home/lease.py). Not in a rehearsal: it would take production's visitors
+if [ "$rehearsal" = 0 ] && [ -f "$config/tunnel.key" ]; then
+    set -- "$@" --mount "type=bind,src=$config/tunnel.key,dst=/etc/brumesh/tunnel.key,readonly"
+fi
+
 exec docker run "$@" --name brumesh-origin --network host --read-only \
     --security-opt no-new-privileges --cap-drop ALL \
     --tmpfs /srv/brumesh:uid=10001,gid=10001,mode=0700,nosuid,nodev,size=8g \

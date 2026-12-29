@@ -217,7 +217,7 @@ class LauncherTests(unittest.TestCase):
             from deploy.home import run
         with mock.patch.dict("os.environ", BRUMESH_REHEARSAL=rehearsal), mock.patch.object(run.subprocess, "Popen", side_effect=SystemExit) as start, \
                 mock.patch.object(run.os, "statvfs", lambda path: NS(f_fsid=str(path))), mock.patch.object(run, "load_config", lambda _: load_config(None)), \
-                mock.patch.multiple(run, schema_for=mock.DEFAULT, sync=mock.DEFAULT), \
+                mock.patch.multiple(run, schema_for=mock.DEFAULT, sync=mock.DEFAULT, Lease=mock.DEFAULT), \
                 mock.patch.multiple(run.runtime, initialize=mock.DEFAULT, caddy=mock.DEFAULT, refresh_dashboard=mock.DEFAULT), self.assertRaises(SystemExit):
             run.loop()
         return start.call_args_list[0][0][0]

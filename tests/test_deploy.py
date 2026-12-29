@@ -74,9 +74,9 @@ class RelayCaddyfileTest(unittest.TestCase):
             mounted = lambda mode: set(re.findall(r"dst=/etc/brumesh/(\w+\.key),readonly", subprocess.run(
                 ["sh", str(DEPLOY.parent / "home" / "start.sh"), mode], env=environ, capture_output=True, text=True, check=True, timeout=30).stdout))
             self.assertEqual(mounted("production"), set())
-            for path in (team.PASSWORD_FILE, team.PHONE_FILE, google.KEY_FILE, telegram.KEY_FILE):
+            for path in (team.PASSWORD_FILE, team.PHONE_FILE, google.KEY_FILE, telegram.KEY_FILE, "tunnel.key"):
                 Path(folder, Path(path).name).touch()
-            self.assertEqual((mounted("production"), mounted("rehearsal")), ({"mail.key", "phone.key", "google.key", "telegram.key"}, set()))
+            self.assertEqual((mounted("production"), mounted("rehearsal")), ({"mail.key", "phone.key", "google.key", "telegram.key", "tunnel.key"}, set()))
 
     def test_the_home_snapshot_holds_nothing_the_previous_image_refuses(self):
         # its restore stops on a file it does not know; refresh_dashboard writes this one again at start

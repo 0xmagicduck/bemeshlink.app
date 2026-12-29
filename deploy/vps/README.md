@@ -7,7 +7,7 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 | Site, API, collecte, calcul national | conteneur `brumesh-origin` sur le VPS |
 | Base de données | PlanetScale PostgreSQL 17, PS-80 simple, AWS Francfort, base `bemeshlink`, facturée par Cloudflare |
 | Rapports, tuiles de calcul, sauvegardes | R2, juridiction UE : `bemeshlink-history`, `bemeshlink-compute`, `bemeshlink-backup` ; `bemeshlink-images` pour les images partagées et `bemeshlink-repeaters` pour les scans 3D des répéteurs, chacun avec son propre jeton et hors des sauvegardes |
-| Entrée publique | tunnel Cloudflare `bemeshlink-vps` (conteneur `bemeshlink-cloudflared`), aucun port ouvert sauf SSH |
+| Entrée publique | tunnel Cloudflare `bemeshlink-vps` (conteneur `bemeshlink-cloudflared`, ou l’origine elle-même avec [deux machines](#deux-machines)), aucun port ouvert sauf SSH |
 | Calcul GPU | worker de confiance sur le serveur maison (RTX 2070 SUPER) |
 | BBS | reste sur le serveur maison (radio USB), par le tunnel `brumesh-home` |
 
@@ -29,6 +29,94 @@ docker stop -t 60 brumesh-origin; docker rm -f brumesh-origin
 BRUMESH_HOME_GPU=0 BRUMESH_HOME_IMAGE="bemeshlink-home:$(git rev-parse HEAD)" sh deploy/home/start.sh
 python3 deploy/doks/smoke.py --home
 ```
+
+## Deux machines
+
+Une seconde machine peut attendre à côté et reprendre tout le site si la première meurt : pages, API, collecte, support, Telegram et analyse. Une seule travaille à la fois. Elle tient pour cela un bail dans la base (`deploy/home/lease.py`), qu’elle renouvelle toutes les 10 secondes ; l’autre prend sa place après 90 secondes sans renouvellement.
+
+| Événement | Ce qui se passe |
+|---|---|
+| Machine morte ou figée | L’autre prend le relais après 90 à 100 secondes, plus son démarrage. Mesurez-le avec les essais ci-dessous |
+| L’API, Caddy ou le broker s’arrête | La machine rend le bail, l’autre le prend dans les 10 secondes |
+| Déploiement | La machine garde le bail et revient, comme avant |
+| Base arrêtée | Rien ne bouge : les pages restent en ligne |
+
+Pendant un relais, les pages répondent par une erreur, les paquets envoyés à notre broker sont perdus (la collecte CoreScope se rattrape) et l’analyse en cours est refaite. Il n’y a pas de retour automatique vers la première machine.
+
+Ce que cela ne couvre pas : une panne de PlanetScale, de R2 ou de Cloudflare ; une machine qui atteint la base mais plus Cloudflare (arrêtez-la, l’autre prend le relais) ; une machine coupée de la base seule, qui sert encore une partie des visites jusqu’à ce qu’elle la retrouve.
+
+### Préparer la première machine
+
+À faire une fois que **deux** déploiements ont eu lieu avec le bail : l’image d’avant, qu’un retour en arrière remettrait, l’ignore. Le conteneur de l’origine ouvre ensuite le tunnel lui-même. En `ops`, dans `~/.local/share/brumesh-home` :
+
+```sh
+img=$(docker inspect -f '{{.Config.Image}}' brumesh-origin)
+docker run --rm --network none --user 0 -v "$PWD:/c" --entrypoint sh "$img" \
+    -c 'cp /c/tunnel.token /c/tunnel.key && chown 10001:10001 /c/tunnel.key && chmod 400 /c/tunnel.key'
+```
+
+Relancez le workflow `deploy` (Actions, « Run workflow »). Quand `docker logs brumesh-origin 2>&1 | grep 'Registered tunnel'` répond, retirez l’ancien connecteur. **Il doit être arrêté avant que la seconde machine démarre** : après un relais, il enverrait des visiteurs vers une machine sans site.
+
+```sh
+docker update --restart=no bemeshlink-cloudflared && docker stop bemeshlink-cloudflared
+```
+
+### Installer la seconde
+
+Un VPS de même taille, Ubuntu 24.04, au nom d’hôte différent (`hostname`) : c’est lui qui distingue les machines. En root :
+
+```sh
+curl -fsSL https://get.docker.com | sh
+adduser --uid UID --disabled-password --gecos '' ops && usermod -aG docker ops
+install -d -m 700 -o ops -g ops /home/ops/.ssh
+install -m 600 -o ops -g ops ~/.ssh/authorized_keys /home/ops/.ssh/
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nMaxRetentionSec=30day\n' > /etc/systemd/journald.conf.d/retention.conf
+systemctl restart systemd-journald
+```
+
+`UID` est ce que répond `id -u ops` sur la première : la copie ci-dessous garde les propriétaires. La durée du journal est celle que la page de confidentialité annonce (`legal.log_retention`).
+
+Fermez tous les ports entrants sauf SSH. Puis, depuis votre ordinateur, copiez la configuration avec ses propriétaires ; rien ne s’écrit sur votre ordinateur :
+
+```sh
+ssh ops@VPS2 'mkdir -p -m 700 ~/.local/share/brumesh-home'
+ssh ops@VPS1 'docker run --rm --network none -v ~/.local/share/brumesh-home:/c:ro alpine tar -C /c -cf - .' |
+  ssh ops@VPS2 'docker run --rm -i --network none -v ~/.local/share/brumesh-home:/c alpine tar -C /c -xpf -'
+```
+
+**Refaites cette copie après chaque changement** de `config.json`, de `runtime.env`, d’une clé, du fond de carte ou du firmware, puis relancez le workflow `deploy` : un `docker restart` ne relit pas `runtime.env` et n’ajoute pas une nouvelle clé. Sinon elle reprendrait le site avec les anciens réglages.
+
+Installez sur la seconde un runner GitHub (Settings, Actions, Runners, « New self-hosted runner ») avec l’étiquette `bemeshlink-vps-2`, puis déclarez les deux machines, celle qui porte le site d’habitude en premier :
+
+```sh
+gh variable set ORIGINS --body '["bemeshlink-vps","bemeshlink-vps-2"]'
+gh workflow run deploy.yml --ref main
+```
+
+Installez-y aussi `backup.sh` et son minuteur, **sans l’activer** : une seule machine sauvegarde.
+
+### Vérifier et essayer
+
+- `docker logs --tail 5 brumesh-origin` sur la seconde : `origin: standing by, "…" leads`.
+- `docker exec brumesh-origin python -m deploy.home.lease`, sur l’une ou l’autre, nomme celle qui porte le site.
+- **Passer la main** : `docker stop -t 60 brumesh-origin` sur la première, attendez que l’autre dise `leading`, puis `docker start brumesh-origin`. Elle revient en attente.
+- **Mort réelle** : éteignez la première depuis le panneau de l’hébergeur. À faire une fois, à une heure calme : un simple `docker kill` ferme les connexions proprement, une vraie panne non.
+
+Après chaque essai : `python3 deploy/doks/smoke.py --home`, `/admin`, un message Telegram, et un nouveau rapport dans l’heure.
+
+### Quand la première est vraiment morte
+
+1. Le site est déjà passé sur la seconde.
+2. `gh variable set ORIGINS --body '["bemeshlink-vps-2"]'` : un déploiement attendrait sans fin un runner éteint.
+3. Activez les sauvegardes sur la seconde : `systemctl enable --now bemeshlink-backup.timer`.
+4. Si la première revient, elle se met en attente. Si un réglage a changé entre-temps, faites d’abord la copie dans l’autre sens, de VPS2 vers VPS1. Remettez `ORIGINS`, et la sauvegarde sur une seule des deux.
+
+**Toute opération « origine arrêtée »** (restauration, `VACUUM (FULL)`) demande d’arrêter les deux machines, celle qui attend d’abord : sinon elle reprendrait le site 90 secondes plus tard, en pleine opération.
+
+**Revenir à une machine** : `docker rm -f brumesh-origin` sur la seconde, puis `gh variable delete ORIGINS`. Sans `tunnel.key`, une machine refuse de prendre la place d’une autre encore en vie.
+
+La seconde machine peut aussi calculer pour le site, avec un worker réglé à la main (`BEMESH_WORKER_CPUS`, `BEMESH_WORKER_MEMORY_MB`) et jamais `BEMESH_WORKER_DEDICATED=1`, qui ne laisserait pas la place de reprendre le site.
 
 ## Mot de passe de la boîte mail
 
@@ -59,9 +147,9 @@ Marquez-le ensuite « de confiance » dans `/admin`. Il prend le planificateur, 
 
 `~/.local/share/brumesh-home/backup.env` (mode 0600) contient la connexion `rclone` nommée `R2`. Sa clé écrit dans le bucket de sauvegarde et ne fait que lire les autres. `~/backup/last-success` contient l'heure de la dernière sauvegarde réussie. PlanetScale garde en plus ses propres sauvegardes.
 
-`config.json`, `runtime.env`, `anthropic.key`, `mail.key`, `phone.key`, `google.key` et `telegram.key` ne sont dans aucune sauvegarde : gardez les secrets dans votre gestionnaire de mots de passe. Les demandes et les lettres sont dans le schéma `support`, donc dans le `pg_dump` : une demande supprimée du site y reste jusqu’à 60 jours.
+`config.json`, `runtime.env`, `anthropic.key`, `mail.key`, `phone.key`, `google.key`, `telegram.key` et `tunnel.key` ne sont dans aucune sauvegarde : gardez les secrets dans votre gestionnaire de mots de passe. Les demandes et les lettres sont dans le schéma `support`, donc dans le `pg_dump` : une demande supprimée du site y reste jusqu’à 60 jours.
 
-Restaurer dans une base vide, origine arrêtée :
+Restaurer dans une base vide, origine arrêtée, sur les deux machines s’il y en a deux et celle qui attend d’abord :
 
 ```sh
 pg_restore -d "$DSN" --no-owner --no-privileges --no-comments --exit-on-error --jobs=6 brumesh-AAAAMMJJ-HHMM.dump
