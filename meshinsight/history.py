@@ -296,6 +296,18 @@ def compare_weeks(weeks: dict, areas: dict, now: float, breaks: list, first: flo
     return out
 
 
+def build_apart(schema: str, *args, **kwargs) -> dict:
+    """build() in a process of its own, on its own connection to the PostgreSQL ``schema``."""
+    import signal
+    from . import database
+    signal.alarm(300)       # a connection that went silent would hold the analysis: it then builds this itself
+    conn = database.Postgres(schema, readonly=True)
+    try:
+        return build(conn, *args, **kwargs)
+    finally:
+        conn.close()
+
+
 def build(conn, nodes: dict, now: float, *, current: dict | None = None, tz_name: str = TZ, days: int = DAYS,
           hours: dict | None = None, last: dict | None = None, detect: dict | None = None,
           areas: dict | None = None, sure=()) -> dict:

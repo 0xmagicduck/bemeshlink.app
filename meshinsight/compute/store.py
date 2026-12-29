@@ -117,7 +117,8 @@ def lease_time(job):
 # The photos of a repeater's scan (scans.py: prepare_job), and the memory their machine must lend. Being trusted is not
 # enough: a worker announces it only once its owner equipped it (web/install-worker.sh, BEMESH_WORKER_PHOTOS=1).
 PHOTOS, PHOTOS_MB = "repeater-photos-v1", 6144
-PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1", "analysis-stage-v1", PHOTOS)
+STAGE = "analysis-stage-v1"       # a stage of the analysis, or one part of it for each machine
+PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1", STAGE, PHOTOS)
 
 
 def private_kernel(category):
@@ -364,7 +365,8 @@ class Store:
     @staticmethod
     def release(conn, job, now, reason):
         # Photos go out once: a second lease would hide where the first one put its answer, and nobody would delete it.
-        retry = job["category"] != PHOTOS and job["round_attempts"] < MAX_ATTEMPTS and job["attempts"] < MAX_TOTAL_ATTEMPTS
+        # So does a stage: the site, free by then, does it sooner than a second worker.
+        retry = job["category"] not in (PHOTOS, STAGE) and job["round_attempts"] < MAX_ATTEMPTS and job["attempts"] < MAX_TOTAL_ATTEMPTS
         conn.execute("UPDATE jobs SET status=?,ended=?,queued=?,expires=NULL,error=? WHERE id=?",
                      ("queued" if retry else "failed", None if retry else now, now, reason, job["id"]))
 
@@ -442,12 +444,15 @@ class Store:
                                 " AND (exclude IS NULL OR exclude<>?)"
                                 " AND NOT (public=1 AND runtime IS NOT NULL AND EXISTS (SELECT 1 FROM jobs b WHERE b.worker=?"
                                 " AND b.status='running' AND b.public=1 AND b.runtime IS NOT NULL))"
+                                # the parts of a stage go to as many machines, whatever their slots
+                                f" AND NOT (category='{STAGE}' AND EXISTS (SELECT 1 FROM jobs s WHERE s.worker=?"
+                                f" AND s.status='running' AND s.category='{STAGE}'))"
                                 # A tile this worker would return after the map is done is lost work
                                 # (a CPU slot needs ~300 s a tile, the GPU map ~250 s, 2026-12-12). In
                                 # SQL, so that late or dead tiles never fill the batch.
                                 " AND (deadline IS NULL OR deadline>=?+100*cost/?)"
                                 " ORDER BY priority DESC,seq,queued,id LIMIT ?",
-                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels, worker["id"], worker["id"],
+                                (worker["resource"], int(worker["trust"] == "trusted"), *kernels, worker["id"], worker["id"], worker["id"],
                                  now, worker["rate"] or SLOT_RATE[worker["resource"]], CLAIM_BATCH)).fetchall()
             job = next((row for row in rows if self.fits(json.loads(row["needs"]) if row["needs"] else None, caps)), None)
             if job is None:
@@ -627,11 +632,14 @@ class Store:
                          (now, reason, job))
             self.snapshot_queue(conn, now)
 
-    def trusted_workers(self, kernel, needs=None, resource="any"):
-        """Trusted workers seen lately of this resource that announce this kernel and hold the job (a private job's possible takers)."""
+    def trusted_workers(self, kernel, needs=None, resource="any", free=False):
+        """Trusted workers seen lately of this resource that announce this kernel and hold the job (a private job's possible takers).
+        ``free``: only those that would take a stage at once, seen this minute (an idle one asks every few seconds) and without another."""
         with self.connect() as conn:
             rows = conn.execute("SELECT resource,caps FROM workers WHERE status='active' AND trust='trusted' AND seen>?"
-                                " AND caps IS NOT NULL", (self.clock() - RECENT,)).fetchall()
+                                " AND caps IS NOT NULL" + (f" AND NOT EXISTS (SELECT 1 FROM jobs s WHERE s.worker=workers.id"
+                                f" AND s.status='running' AND s.category='{STAGE}')" if free else ""),
+                                (self.clock() - (60 if free else RECENT),)).fetchall()
         workers = [json.loads(row["caps"]) for row in rows if resource in ("any", row["resource"])]
         return sum(kernel in (caps.get("kernels") or {}).values() and self.fits(needs, caps) for caps in workers)
 

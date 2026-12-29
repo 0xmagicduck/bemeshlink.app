@@ -4,6 +4,17 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.98.0 — L’analyse partagée entre les machines
+
+Le site travaille pendant que les autres machines calculent, au lieu de les attendre. Le rapport est le même, quelles que soient les machines qui le calculent.
+
+- La vérification des positions est coupée en parts égales, une par worker CPU de confiance et une pour le site. Une machine ne prend qu’une part à la fois. Le site calcule lui-même une part perdue ; `meta.compute.stages.localization` donne leur nombre (`parts`) et celui des perdues (`lost`).
+- La carte de couverture se calcule pendant que le planificateur tourne sur un worker GPU ou sur Modal.
+- Les diagnostics d’observateurs se font pendant que la vérification du wardriving tourne sur un worker. Sans worker, ils se font après la carte de couverture.
+- Sur PostgreSQL, l’historique de disponibilité se calcule dans un processus à part dès que les positions sont connues, sur une connexion de plus.
+- Le planificateur distant calcule à la fréquence du réseau (869,618 MHz) comme celui du site, et non plus à 868 MHz : quelques chiffres des emplacements proposés et de la carte bougent à la dernière décimale (0,01 dB au plus par liaison).
+- Une étape confiée à un worker n’est plus proposée à un autre après un échec : le site la fait aussitôt.
+
 ## 2.97.0 — Des VPS loués pour soulager le site
 
 Un serveur loué sans carte graphique peut prendre trois étapes de l’analyse : la vérification des positions, le modèle radio et celle du wardriving. Aucun chiffre publié ne change.

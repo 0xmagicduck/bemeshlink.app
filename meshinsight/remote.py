@@ -17,8 +17,9 @@ the deployed app runs another meshinsight version. The caller then trains locall
 without Modal.
 
 ``stage`` sends three stages of the analysis itself (STAGES: the placement check, the radio model,
-the wardriving check) to a trusted worker of our own, by the same rules: pickle out, JSON back, and
-None whenever the site must compute the stage itself."""
+the wardriving check) to trusted workers of our own, by the same rules: pickle out, JSON back, and
+None whenever the site must compute the stage itself. The placement check, repeater by repeater, is
+shared between every such worker and the site."""
 from __future__ import annotations
 
 import json
@@ -26,6 +27,7 @@ import os
 import pickle
 import sys
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 from . import __version__
 
@@ -109,7 +111,7 @@ def plan_job(args: dict) -> bytes:
     data = {**args, "model": {k: args["model"].get(k) for k in (*MODEL_FIELDS, "ok", "sigma_tx")},
             "adj": {k: sorted(v) for k, v in args["adj"].items()},
             "region_alive": sorted(args["region_alive"]),
-            "terrain": args["terrain"].data if args["terrain"] is not None else None,
+            "terrain": {**args["terrain"].data, "mhz": args["terrain"].mhz} if args["terrain"] is not None else None,
             "population": ({**args["population"].meta(), "scale": 1.0, "points": args["population"].points}
                            if args["population"] is not None else None)}
     data.pop("workers", None)
@@ -203,13 +205,53 @@ def _whole_fit(flat: dict) -> dict:
     return model
 
 
-def stage(name: str, args: tuple, kwargs: dict) -> tuple[dict, dict] | None:
-    """(the stage's result, where it ran) from a trusted worker, or None: the caller then runs it itself."""
+def stage(name: str, args: tuple, kwargs: dict, meanwhile=None) -> tuple[dict, dict | None] | None:
+    """(the stage's result, where it ran) from a trusted worker, or None: the caller then runs it itself.
+    ``meanwhile()`` runs here while the worker computes; what it raises costs the caller nothing but its result."""
+    if name == "localization":
+        return _place(*args)
+    payload = stage_job(name, args, kwargs)      # before meanwhile() can touch the arguments
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        away = pool.submit(_ask, name, payload)
+        if meanwhile is not None:
+            try:
+                meanwhile()
+            except Exception as exc:
+                print(f"[{name}] work beside this stage failed: {exc!r}", file=sys.stderr)
+        return away.result()
+
+
+def _place(model, targets: dict) -> tuple[dict, dict | None]:
+    """placement.locate_all shared between this machine and every free trusted worker, a part each; this one also
+    computes the parts that do not come back."""
+    import time
+    from .compute import offload
+    from .placement import locate_all
+    started = time.monotonic()
+    keys = sorted(targets)
+    away = min(offload.takers("analysis-stage-v1", STAGE_NEEDS, "cpu"), max(0, len(keys) - 1))
+    if not away:
+        return locate_all(model, targets), None
+    # interleaved: neighbours in the list cost alike
+    mine, *parts = ({pk: targets[pk] for pk in keys[i::away + 1]} for i in range(away + 1))
+    payloads = [stage_job("localization", (model, part), {}) for part in parts]      # before the fits fill the model
+    with ThreadPoolExecutor(max_workers=away) as pool:
+        asked = [pool.submit(_ask, "localization", payload) for payload in payloads]
+        found, lost = locate_all(model, mine), 0
+        for part, answer in zip(parts, asked):
+            got = answer.result()
+            lost += got is None
+            found.update(locate_all(model, part) if got is None else got[0])
+    return ({pk: found[pk] for pk in keys if pk in found},
+            {"provider": "worker", "seconds": round(time.monotonic() - started, 2), "parts": away + 1, "lost": lost})
+
+
+def _ask(name: str, payload: bytes) -> tuple[dict, dict] | None:
+    """One stage job on a trusted worker. In a thread of its own: it touches nothing of the analysis."""
     import time
     from .compute import offload
     started = time.monotonic()
-    raw = offload.run("analysis-stage-v1", stage_job(name, args, kwargs), resource="cpu", needs=STAGE_NEEDS,
-                      priority=25, runtime=STAGE_RUNTIME)
+    raw = offload.run("analysis-stage-v1", payload, resource="cpu", needs=STAGE_NEEDS, priority=25, runtime=STAGE_RUNTIME)
     if raw is None:
         return None
     try:
@@ -232,7 +274,8 @@ def _plan_worker(args: dict) -> tuple[dict, dict] | None:
     import time
     from .compute import offload
     started = time.monotonic()
-    raw = offload.run("plan-sites-v1", plan_job(args), resource="gpu", needs=None, priority=20, runtime=180)
+    # before the coverage tiles (30), which come at the same time and share the card
+    raw = offload.run("plan-sites-v1", plan_job(args), resource="gpu", needs=None, priority=35, runtime=300)
     if raw is None:
         return None
     try:

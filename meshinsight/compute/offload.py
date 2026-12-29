@@ -22,19 +22,37 @@ def log(message):
     print(f"[offload] {message}", file=sys.stderr, flush=True)
 
 
+def _open():
+    """(store, private Space) of the queue, or None: switched off or out of reach."""
+    if environ.get("BEMESH_COMPUTE_ENABLED") != "1":
+        return None
+    try:
+        from .service import spaces_from_env, store_from_env
+        return store_from_env(), spaces_from_env()
+    except Exception as exc:
+        log(f"file de calcul indisponible : {type(exc).__name__}")
+        return None
+
+
+def takers(category, needs, resource):
+    """How many trusted workers could each take one job of ``category`` now."""
+    queue = _open()
+    try:
+        return queue[0].trusted_workers(private_kernel(category), needs, resource, free=True) if queue else 0
+    except Exception as exc:
+        log(f"{category} : {type(exc).__name__}: {exc}")
+        return 0
+
+
 def run(category, payload, *, resource, needs, priority, runtime, store=None, spaces=None,
         clock=time.monotonic, sleep=time.sleep, poll=POLL, job=None, wanted=lambda: True):
     """``job``: 64 random hex digits, from a caller that notes them down first to clean up after a crash.
     ``wanted()``: asked while waiting; the job ends as soon as nobody wants its result any more."""
     if store is None or spaces is None:
-        if environ.get("BEMESH_COMPUTE_ENABLED") != "1":
+        queue = _open()
+        if queue is None:
             return None
-        try:
-            from .service import spaces_from_env, store_from_env
-            store, spaces = store_from_env(), spaces_from_env()
-        except Exception as exc:
-            log(f"file de calcul indisponible : {type(exc).__name__}")
-            return None
+        store, spaces = queue
     kernel = private_kernel(category)
     key = result_key = None
     try:
