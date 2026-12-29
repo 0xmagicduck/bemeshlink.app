@@ -39,7 +39,7 @@ docker run --rm --network none --user 0 -v "$PWD/mail.key:/k" --entrypoint sh \
     "$(docker inspect -f '{{.Image}}' brumesh-origin)" -c 'chown 10001:10001 /k && chmod 400 /k'
 ```
 
-`ops` ne peut alors plus lire ni modifier le fichier, seulement le supprimer pour en écrire un autre. Faites de même pour `phone.key`, la clé de la [ligne téléphonique](../home/README.md#la-ligne-téléphonique), en remplaçant `mail.key` par `phone.key`, et pour `telegram.key`, la clé du [bot Telegram](../home/README.md#le-bot-telegram).
+`ops` ne peut alors plus lire ni modifier le fichier, seulement le supprimer pour en écrire un autre. Faites de même pour `phone.key`, la clé de la [ligne téléphonique](../home/README.md#la-ligne-téléphonique), en remplaçant `mail.key` par `phone.key`, pour `google.key`, l’accès à [Google Workspace](../google/README.md), et pour `telegram.key`, la clé du [bot Telegram](../home/README.md#le-bot-telegram).
 
 ## Worker GPU à la maison
 
@@ -59,7 +59,7 @@ Marquez-le ensuite « de confiance » dans `/admin`. Il prend le planificateur, 
 
 `~/.local/share/brumesh-home/backup.env` (mode 0600) contient la connexion `rclone` nommée `R2`. Sa clé écrit dans le bucket de sauvegarde et ne fait que lire les autres. `~/backup/last-success` contient l'heure de la dernière sauvegarde réussie. PlanetScale garde en plus ses propres sauvegardes.
 
-`config.json`, `runtime.env`, `anthropic.key`, `mail.key`, `phone.key` et `telegram.key` ne sont dans aucune sauvegarde : gardez les secrets dans votre gestionnaire de mots de passe. Les demandes et les lettres sont dans le schéma `support`, donc dans le `pg_dump` : une demande supprimée du site y reste jusqu’à 60 jours.
+`config.json`, `runtime.env`, `anthropic.key`, `mail.key`, `phone.key`, `google.key` et `telegram.key` ne sont dans aucune sauvegarde : gardez les secrets dans votre gestionnaire de mots de passe. Les demandes et les lettres sont dans le schéma `support`, donc dans le `pg_dump` : une demande supprimée du site y reste jusqu’à 60 jours.
 
 Restaurer dans une base vide, origine arrêtée :
 

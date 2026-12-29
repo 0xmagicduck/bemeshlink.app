@@ -703,6 +703,10 @@ Merle, l’assistant du site, répond aux questions sur le réseau avec Claude O
 
 L’équipe peut aussi répondre au téléphone. La ligne est fermée par défaut ; il lui faut `serve --support-phone`, un numéro dans `team.phone.number` et une clé dans le fichier que nomme `MESHINSIGHT_PHONE_KEY_FILE` (`/etc/brumesh/phone.key` par défaut). Ce qu’elle dit, décide et garde : [docs/support.md](docs/support.md#le-téléphone). Fournisseurs, réglages et essais : [deploy/phone/README.md](deploy/phone/README.md).
 
+### Agenda, notes et registre dans Google Workspace
+
+L’équipe peut lire des notes et un agenda que l’éditeur écrit dans Google Workspace, tenir un registre des demandes, et prendre un rendez-vous avec l’éditeur. C’est éteint par défaut ; il lui faut `serve --support-google`, `"team": {"google": {"enabled": true}}` et le fichier que nomme `MESHINSIGHT_GOOGLE_KEY_FILE` (`/etc/brumesh/google.key` par défaut). Ce que les agents en font : [docs/support.md](docs/support.md#google-workspace). Mise en service : [deploy/google/README.md](deploy/google/README.md).
+
 ### Bot Telegram de l’éditeur
 
 Un bot peut écrire à l’éditeur sur Telegram quand une demande a besoin d’une personne, et envoyer la réponse qu’il écrit là. Il est éteint par défaut ; il lui faut `serve --support-telegram`, `"support": {"telegram": true}` et la clé du bot dans le fichier que nomme `MESHINSIGHT_TELEGRAM_KEY_FILE` (`/etc/brumesh/telegram.key` par défaut). Ce que Telegram voit, et comment répondre : [docs/support.md](docs/support.md#telegram). Mise en service : [deploy/home/README.md](deploy/home/README.md#le-bot-telegram).

@@ -149,6 +149,14 @@ CREATE TABLE IF NOT EXISTS telegram_out (
 );
 CREATE INDEX IF NOT EXISTS telegram_out_thread ON telegram_out(thread);
 """
+# the publisher's appointments (team/google.py): state held (in the calendar, its answer has still to leave), booked, or gone, to be taken out of the
+# calendar. As in mail_out, a thread that is in threads no more means the same as gone: hence no reference.
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS appointments (
+    event TEXT PRIMARY KEY, thread INTEGER NOT NULL, start REAL NOT NULL, stop REAL NOT NULL, at REAL NOT NULL, state TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS appointments_thread ON appointments(thread);
+"""
 CALLS_KEPT, CONSENTS_KEPT = 35 * 86400, 5 * 365.25 * 86400
 COLUMNS = ("id", "secret", "client", "lang", "category", "state", "contact", "context", "transcript", "created", "updated",
            "waiting", "answered", "closed", "closed_by", "push")

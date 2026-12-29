@@ -24,7 +24,7 @@ from ..assistant import LANGS, models, prompt, service
 from ..assistant.store import BudgetReached, Paused, Store, day_of
 from ..assistant.tools import Tools, fold
 from ..support import PERSONAL, Refused
-from . import AGENTS, cast, guard, mail_off
+from . import AGENTS, cast, google, guard, mail_off
 from .mail import NOT_READ
 from .mind import CaseLimit, Mind, Stopped, Unusable
 from .store import OPEN, TRIES, Book
@@ -81,6 +81,7 @@ class Team:
         self.mind = Mind(assistant, conf, Store(self.store.path))
         self.mind.failed = self.failed
         self.phone = None       # phone.Phone, where there is a line
+        self.suite = None       # google.Suite, given by lend()
         self.stopped, self.running = Event(), False
         self.changed, self.rung = Condition(), 0        # rung: how many times there may have been something to do
         self.busy, self.streams = {}, []                # request -> the agent who has it; the pages that follow one
@@ -89,12 +90,16 @@ class Team:
         self.spent = {}
         self.unpaid = float("-inf")     # until when Anthropic is not asked again (UNPAID)
 
+    def lend(self, suite):
+        """Give the agents the publisher's Google Workspace (google.Suite)."""
+        self.suite, self.mind.suite = suite, ("notes", *(["appointments"] if suite.hours else []))
+
     def start(self, stopped):
         """Go to work, until ``stopped`` (threading.Event) is set."""
         self.stopped = self.mind.stopped = stopped
         self.running = True
         for turn, bell in ([(self._work, True)] * self.conf["cases"] + ([(self._collect, False), (self._deliver, True)] if self.postman else [])
-                           + ([(self.phone.sweep, False)] if self.phone else [])):
+                           + ([(self.phone.sweep, False)] if self.phone else []) + ([(self.suite.sweep, False)] if self.suite else [])):
             Thread(target=self._forever, args=(turn, bell), daemon=True).start()
 
     def _forever(self, turn, bell):
@@ -295,7 +300,7 @@ class Team:
         return {"open": self._shut() is None, "shut": self._shut(), "paused": bool(self.mind.store.get("paused")), "busy": self._at_work(), "model": model,
                 "usd_today": round(day, 3), "usd_month": round(month, 2), **{name: self.conf[name] for name in ("daily_usd", "monthly_usd", "case_usd")},
                 "cases": cases, "errors": errors, "mail": self.postman.status() if self.postman else None, "mail_off": None if self.postman else mail_off(self.conf),
-                "phone": self.phone and self.phone.admin()}
+                "phone": self.phone and self.phone.admin(), "google": self.suite and self.suite.status(now)}
 
     def failed(self, where, exc):
         """An error for the log and the owner: its type and its place, never its message, which could quote a request."""
@@ -412,6 +417,7 @@ class Pass:
     def __init__(self, team, case):
         self.team, self.case, self.thread, self.usd = team, case, case["thread"], 0.0
         self.agent, self.lang, self.report, self.upto, self.last = "lotte", "fr", None, None, None      # upto: the last message of the visitor that was read
+        self.slot = None        # what the answer does with the calendar: the start of an appointment, google.CANCEL, or None
 
     def run(self):
         try:
@@ -545,14 +551,20 @@ class Pass:
         now = datetime.fromtimestamp(time.time(), history.zone(history.TZ)).strftime("%A %Y-%m-%d %H:%M")
         first = "The first answer to this request: greet." if not self.case["answers"] else "The team already answered this request: no greeting."
         end = f"\n\nIt is {now} in Belgium. {first} Write in {LANGS[self.lang]}.{prompt._menu(self.lang)}"
-        evidence, sent_back = "", ""
+        suite = self.team.suite
+        told, free = suite.brief(self.thread, self.lang, time.time()) if suite else ("", {})
+        evidence, sent_back, end = "", "", f"\n\n{told}{end}" if told else end
         while True:
             self._sit(sorted_["specialist"], "read")
-            thought = self._think(f"{talk}\n\n<note from=\"Lotte\">{_close(sorted_['brief'])}</note>{sent_back}{end}", cast.SPECIALIST, tools)
+            thought = self._think(f"{talk}\n\n<note from=\"Lotte\">{_close(sorted_['brief'])}</note>{sent_back}{end}", cast.SPECIALIST_BOOKS if suite and suite.hours else cast.SPECIALIST, tools)
             evidence = "\n".join(filter(None, (evidence, thought.evidence)))
             draft = thought.data
             if draft["outcome"] == "person" or not draft["reply"].strip():
                 raise Held("unsure" if draft["why"] == "none" else draft["why"])
+            slot = draft.get("slot", "").strip()
+            if slot and slot not in free:
+                raise Held("person")
+            self.slot = free.get(slot)
             self.step("pass", to="nora", say=draft["say"])
             verdict, body = self._check(talk, AGENTS[self.agent], draft, evidence, end, last=bool(sent_back))
             if body is not None:
@@ -565,11 +577,12 @@ class Pass:
         """Nora's decision, and the text to send, or None when the letter goes back. ``last``: it already did."""
         reply, refused = draft["reply"], []
         doubts = guard.notes(reply, talk + end, evidence, self.report, cast.HOUSE + cast.KNOWN)
+        slot = f' slot="{draft["slot"].strip()}"' if self.slot else ""
         for _ in range(2):
             self._sit("nora", "check")
             told = "".join(f"\n- {doubt}" for doubt in doubts) or " none"
             brief = (f"{talk}\n\n<evidence>\n{_close(_cut(evidence, FOUND)) or 'No tool was used.'}\n</evidence>\n\n"
-                     f"<proposal from=\"{author}\" outcome=\"{draft['outcome']}\">\n{_close(reply)}\n</proposal>\n\nDoubts raised by code:{told}")
+                     f"<proposal from=\"{author}\" outcome=\"{draft['outcome']}\"{slot}>\n{_close(reply)}\n</proposal>\n\nDoubts raised by code:{told}")
             if refused:
                 brief += "\nThe code refuses to send this text because " + "; ".join(refused) + ". Put it right with \"fix\", or choose \"person\"."
             found = self._think(brief + end, cast.NORA_LAST if last or refused else cast.NORA).data
@@ -588,6 +601,33 @@ class Pass:
     def _send(self, body, say=None):
         if self.team.mind.store.get("paused"):      # since the last call began: "nothing leaves" is what the owner reads
             raise Paused
+        if self.slot:
+            return self._meet(body, say)
+        self._leave(body, say)
+
+    def _meet(self, body, say):
+        """Send the answer that takes, moves or cancels an appointment: the calendar first, since its link is in it."""
+        suite, now = self.team.suite, time.time()
+        if self.slot == google.CANCEL:
+            self._leave(f"{body}\n\n{cast.CANCELLED[self.lang]}", say)
+            self._surely(lambda: suite.cancel(self.thread, now))
+            return self.team.support.tell_owner("Rendez-vous annulé", thread=self.thread)
+        self._still()
+        try:
+            event, link = suite.book(self.thread, self.slot, now)
+        except (google.Taken, google.Trouble) as exc:       # the person asked for it all the same: the publisher sees to it
+            self.team.failed("appointment", exc)
+            raise Held("person") from None
+        day = google.when(self.slot, self.lang, suite.tz)
+        try:
+            self._leave(f"{body}\n\n{cast.BOOKED[self.lang].format(when=day, minutes=suite.minutes, link=link)}", say)
+        except BaseException:
+            suite.drop(event)
+            raise
+        self._surely(lambda: suite.keep(event, self.thread, now))
+        self.team.support.tell_owner(f"Rendez-vous pris, {google.when(self.slot, 'fr', suite.tz)}", thread=self.thread)
+
+    def _leave(self, body, say):
         if self.team.book.answer(self.thread, self.agent, body, time.time(), upto=self.upto, say=None if guard.blocked(say or "") else say) is None:
             raise Moved
 

@@ -296,6 +296,10 @@ Retirez `phone` de `config.json` avant de remettre une image d’avant la 2.91 :
 | `Support telephone disabled: …` | La ligne est fermée, et la raison suit. Avec `team.phone.number is empty`, rien n’est en panne : vous n’avez pas donné de numéro. L’équipe répond toujours par écrit. |
 | `Support telephone: a request without the signature of Telnyx was refused` | Une fois par heure au plus. Si l’appelant entend la page de secours dès la première sonnerie, jamais le menu, `telnyx_key` n’est pas la clé publique du compte : `deploy/phone/setup.py --check` l’affiche et voit l’erreur. Si les appels passent, quelqu’un a trouvé l’adresse de la ligne : [changez sa clé](../phone/README.md#ensuite-la-technique). |
 
+### Google Workspace
+
+L’équipe peut lire vos notes et votre agenda, tenir un registre et prendre vos rendez-vous. Tout se prépare avec [deploy/google/README.md](../google/README.md). Le lanceur passe toujours `--support-google`, sauf en répétition, mais rien ne part tant que `team.google.enabled` est à `false`. Le fichier `google.key` va à côté de `mail.key`, avec le même propriétaire.
+
 ### Le bot Telegram
 
 Un bot peut vous prévenir sur Telegram quand une demande est pour vous, et envoyer votre réponse. Ce qu’il écrit, ce qu’il tait et comment lui répondre : [docs/support.md](../../docs/support.md#telegram). Le lanceur passe toujours `--support-telegram`, sauf en répétition, mais rien ne part tant que le réglage est à `false`.

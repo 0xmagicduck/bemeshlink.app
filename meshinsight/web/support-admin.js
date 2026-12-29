@@ -102,7 +102,7 @@
     $("#team").hidden = !team;
     globalThis.supportTroubles = [];
     if (!team) return;
-    const {mail, phone, cases} = team, queue = (cases.new ?? 0) + (cases.waiting ?? 0);
+    const {mail, phone, google, cases} = team, queue = (cases.new ?? 0) + (cases.waiting ?? 0);
     const queued = queue ? " " + plural(queue, "demande attend.", "demandes attendent.") : "";
     $("#team-switch").setAttribute("aria-checked", String(!team.paused));
     $("#team-state").textContent = ({pause: "En pause\u00a0: rien ne part.", budget: "Arrêtée\u00a0: le budget est atteint.", error: "Arrêtée\u00a0: la base de données ne répond pas."}[team.shut]
@@ -135,6 +135,19 @@
       number(phone.minutes) + " sur " + number(phone.monthly_minutes) + " minutes ce mois-ci, " + plural(phone.calls_today, "appel", "appels") + " en 24 heures, " + number(phone.max_minutes) + " minutes au plus par appel"
         + (phone.model ? ". Modèle\u00a0: " + phone.model : ""));
     if (phone && !phone.open && phone.shut !== "busy" && !team.shut) supportTroubles.push("le téléphone est fermé");
+    if (google) {
+      const parts = {notes: "les notes", calendar: "l’agenda", register: "le registre", appointments: "les rendez-vous à retirer"}, down = Object.entries(google.trouble);
+      add("Google Workspace", down.length ? "down" : google.cut ? "warn" : google.at ? "ok" : "busy", (down.length ? "Panne\u00a0: " + down.map(([part, why]) => parts[part] + " ("
+        + ({key: "accès refusé, relancez deploy/google/setup.py", network: "Google ne répond pas", busy: "trop de demandes, nouvel essai bientôt"}[why] ?? "refus de Google") + ")").join(", ") + ". " : "")
+        + (google.at ? "Lu " + ago(google.at, now) : "Pas encore lu") + ". " + plural(google.docs, "document de notes", "documents de notes") + (google.cut ? ", trop longs\u00a0: les agents n’en lisent que le début" : "") + ". "
+        + (!google.bookable ? "Aucun rendez-vous possible\u00a0: team.google.hours est vide." : google.appointments.length ? "Rendez-vous\u00a0:" : "Aucun rendez-vous prévu."),
+        el("div", {class: "actions"}, ...google.appointments.map(({thread, start}) => {
+          const button = el("button", {type: "button", class: "quiet", text: full(start) + ", demande " + thread});
+          button.addEventListener("click", () => select(thread));
+          return button;
+        })));
+      if (down.length) supportTroubles.push("Google Workspace est en panne");
+    }
     if (team.errors.length) add("Erreurs depuis le démarrage", "warn", team.errors.map(error => error.what + ", " + number(error.n) + " fois, la dernière " + ago(error.at, now)).join(". "));
     $("#team-summary").textContent = supportTroubles.length ? "À voir\u00a0: " + supportTroubles.join(", ")
       : dollars(team.usd_month) + " sur " + dollars(team.monthly_usd) + " ce mois-ci, " + (mail ? "boîte mail relevée " + (mail.checked ? ago(mail.checked, now) : "bientôt") : "boîte mail éteinte");

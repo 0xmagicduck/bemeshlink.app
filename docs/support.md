@@ -73,6 +73,35 @@ L'équipe vous confie une demande, prévient le visiteur et n'y touche plus dans
 
 Le visiteur lit alors que sa demande est chez l'éditeur, sans délai promis. Vous recevez une notification, si vous les avez activées, et un message sur [Telegram](#telegram), si vous l'avez relié. Dès que vous répondez, la demande reste à vous, y compris ses messages suivants, jusqu'à « Rendre à l'équipe ». Les signalements d'images et de descriptions sont toujours pour vous.
 
+## Google Workspace
+
+L'équipe peut travailler avec un dossier, un agenda et une feuille de votre compte Google. C'est **éteint par défaut**, et le site n'en dit alors pas un mot. Mise en service : [deploy/google/README.md](../deploy/google/README.md).
+
+| Où | Vous | L'équipe |
+|---|---|---|
+| Dossier « BeMeshLink – support », vos Google Docs | y écrivez ce qu'elle doit savoir : une panne connue, une date, une réponse à donner | les relit toutes les cinq minutes, et les croit avant les documents du site. 12 000 caractères en tout, 20 documents |
+| Agenda « BeMeshLink – équipe » | y mettez ce que vous annoncez : atelier, maintenance, réunion | connaît les 60 prochains jours et y inscrit les rendez-vous |
+| Feuille « Registre des demandes » | la lisez, la filtrez, en faites un graphique | la réécrit : une ligne par demande, sans un mot de la demande ni de son auteur. Ce que vous y tapez est perdu |
+
+**Tout ce que vous écrivez dans ces notes et cet agenda peut être répété à un visiteur.** N'y mettez ni nom, ni adresse, ni secret. L'équipe ne voit que les documents faits par `setup.py --doc` : Google lui cache les autres, même dans le même dossier.
+
+### Les rendez-vous
+
+Avec des heures dans `team.google.hours`, un agent peut proposer un appel vidéo à qui veut parler à une personne, ou dont la question ne se règle pas par écrit.
+
+1. Il propose deux ou trois heures libres : dans vos heures, ni prises dans l'agenda de l'équipe ni dans le vôtre, au moins 24 heures et au plus 14 jours à l'avance. Une absence compte si elle est réglée sur « Occupé » : Google met une journée entière sur « Disponible ».
+2. La personne en choisit une dans sa réponse. Nora vérifie qu'elle l'a bien choisie. Le code regarde encore une fois si l'heure est libre, crée l'appel et écrit le jour et le lien sous la réponse.
+3. Vous recevez une notification, « Rendez-vous pris », et l'événement est dans l'agenda, avec le numéro de la demande. Son texte est dans `/admin`.
+4. La personne le déplace ou l'annule en répondant à la demande.
+
+Si l'heure vient d'être prise, ou si Google ne répond pas, rien n'est réservé et la demande est pour vous. Une personne a un rendez-vous à la fois, et il y en a cinq au plus à venir. Les agents du téléphone n'en prennent pas.
+
+Pour refuser un rendez-vous, répondez dans la demande, puis supprimez l'événement. Supprimer l'événement seul ne prévient personne, et l'équipe croit encore au rendez-vous. À l'heure dite, ouvrez le lien avec le compte de l'équipe : la personne attend que vous la laissiez entrer.
+
+### Ce que Google laisse faire
+
+Le serveur a trois droits, et Google refuse tout le reste, quoi qu'on fasse dire à un agent : les agendas créés par `setup.py`, les heures où le compte est occupé (sans savoir à quoi), les fichiers créés par `setup.py`. Vos autres agendas, vos fichiers et vos contacts lui sont fermés. La boîte mail a son propre mot de passe, à part. Aucun agent n'appelle Google : ils lisent un texte et choisissent une heure dans une liste, le code fait le reste.
+
 ## Telegram
 
 Un bot peut vous écrire sur Telegram quand une demande est pour vous, et vous répondez de là, sans ouvrir `/admin`. Il est **éteint par défaut**, et le site n'en dit alors pas un mot. Mise en service, arrêt et journal : [deploy/home/README.md](../deploy/home/README.md#le-bot-telegram). Il marche aussi sans l'équipe : toutes les demandes sont alors pour vous.
@@ -259,6 +288,8 @@ Le déploiement remet seul l'image précédente quand le site ne répond pas bie
 
 Les versions d'avant la 2.91 ne connaissent pas le téléphone : si `config.json` contient `phone` dans la section `team`, elles refusent ce réglage et éteignent toute l'équipe. Retirez-le avant d'y revenir.
 
+De même, retirez `google` de la section `team` avant de revenir à une version d'avant la 2.94.
+
 **Retirez aussi `telegram` de la section `support` avant de revenir à une version d'avant la 2.92.** Elle refuse ce réglage : elle ferme le support entier, et ses analyses échouent avant de publier le site. N'ajoutez donc le réglage qu'une fois la 2.92 en place et saine.
 
 ## Réglages, coûts et limites
@@ -266,8 +297,11 @@ Les versions d'avant la 2.91 ne connaissent pas le téléphone : si `config.json
 ```json
 "support": {"enabled": true, "retention_days": 90, "telegram": false},
 "team": {"enabled": true, "model": "opus-latest", "daily_usd": 5, "monthly_usd": 30, "case_usd": 1, "cases": 2, "web": true,
-         "mail": {"address": "", "imap": "imap.hostinger.com", "smtp": "smtp.hostinger.com", "folder": "Support"}}
+         "mail": {"address": "", "imap": "imap.hostinger.com", "smtp": "smtp.hostinger.com", "folder": "Support"},
+         "google": {"enabled": false, "hours": {}, "minutes": 30}}
 ```
+
+`google` met en service [Google Workspace](#google-workspace). `hours` donne vos heures de rendez-vous, en heure belge, par exemple `{"tue": "18:00-20:00", "sat": "10:00-12:00, 14:00-16:00"}` ; vide, l'équipe n'en prend pas. `minutes` est la durée d'un rendez-vous, de 10 à 240.
 
 `telegram` permet au [bot](#telegram) de vous écrire. `cases` est le nombre de demandes traitées en même temps, `web` permet la recherche sur internet. `opus-latest` suit le modèle le plus récent, [comme pour Merle](assistant.md), mais l'équipe n'en prend un nouveau que si son prix est connu : sinon le journal demande de l'ajouter à `assistant.prices`. Une adresse vide laisse la boîte tranquille. Le tri des expéditeurs se fie au serveur de réception de Hostinger ou de Gmail, selon `imap` : avec une autre messagerie, aucune lettre n'est acceptée.
 
@@ -300,8 +334,9 @@ Le schéma `support` contient les demandes, les messages, les étapes, les notes
 - Un réseau ou une adresse bloqués sont oubliés après 30 jours, le compte des créations après 24 heures. Celui des dépenses par personne n'est qu'en mémoire, pour la journée.
 - `node erase` remplace la clé d'un nœud par « […] » dans les demandes, les étapes et les réponses connues, et retire le répéteur du contexte.
 - Anthropic reçoit le texte de la demande, les échanges précédents et la conversation jointe, avec ce que la personne avait à l'écran (vue, répéteur, province), sans le moyen de la joindre. Le code en retire avant l'envoi les adresses e-mail, les numéros de téléphone, les mots de passe, les codes et les clés privées qu'il reconnaît. Quand un agent cherche sur internet, Anthropic peut confier la question, et elle seule, à un moteur de recherche de sa [liste de sous-traitants](https://trust.anthropic.com/subprocessors). L'hébergeur de la boîte, Hostinger ou Google, garde les lettres.
+- Avec [Google Workspace](#google-workspace), Google reçoit une ligne par demande (numéro, dates, voie, sujet, langue, état, nombre de réponses) et les rendez-vous (numéro, jour, heure). La ligne et le rendez-vous partent avec la demande. L'historique des versions de la feuille et la corbeille de l'agenda les gardent plus longtemps.
 - Avec un compte relié, Telegram reçoit le texte des demandes qui sont pour vous, sauf les sujets sensibles, et vos réponses ([détail](#ce-que-telegram-voit)).
-- Les pages de vie privée décrivent tout cela selon ce qui est en service : l'équipe ou non, la boîte ou non, un numéro de téléphone ou non, Telegram ou non.
+- Les pages de vie privée décrivent tout cela selon ce qui est en service : l'équipe ou non, la boîte ou non, un numéro de téléphone ou non, Google Workspace ou non, Telegram ou non.
 
 Si vous changez `BEMESH_COMPUTE_ADMIN_SECRET`, les lettres suivantes des demandes ouvertes n'ont plus de lien privé, et les limites et blocages repartent de zéro.
 

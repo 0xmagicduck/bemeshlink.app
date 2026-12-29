@@ -4,6 +4,19 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.94.0 — L’équipe IA dans Google Workspace
+
+L’équipe IA lit les notes et l’agenda que vous lui écrivez dans Google Workspace, et peut prendre un rendez-vous avec l’éditeur. Éteint par défaut : le site n’en dit alors pas un mot. Aucun chiffre publié ne change.
+
+- **Rendez-vous avec l’éditeur**, par appel vidéo Google Meet, aux heures de `team.google.hours`. Un agent propose des heures libres. Le code ne réserve que l’heure que la personne a choisie, écrit lui-même le jour et le lien sous la réponse, et retire le rendez-vous si la réponse ne part pas. La personne le déplace ou l’annule en répondant.
+- **Notes** : l’équipe connaît le contenu des Google Docs d’un dossier, et peut le répéter à tout visiteur. De même pour les événements de son agenda.
+- **Registre** : une feuille Google Sheets donne une ligne par demande (numéro, dates, sujet, état), sans un mot de la demande ni de son auteur. Une demande supprimée en sort.
+- Google borne lui-même l’accès : le serveur n’a que trois droits étroits, sur ce que ce programme a créé et sur les heures où vous êtes occupé. Il ne peut ouvrir ni vos autres fichiers, ni vos autres agendas. Aucun agent n’appelle Google : ils lisent, et le code agit.
+- `/admin` montre ce qui est lu, les rendez-vous à venir et les pannes. Une panne de Google n’arrête pas l’équipe.
+- La page Vie privée dit, dans les trois langues, ce que Google reçoit, dès que le réglage est à `true`.
+- `serve --support-google`, `"team": {"google": {"enabled": true}}` et le fichier `google.key`, que `deploy/google/setup.py` fabrique. Mise en service : [deploy/google/README.md](deploy/google/README.md).
+- Pour revenir à une version d’avant la 2.94, retirez d’abord `google` de la section `team` : elle ne connaît pas ce réglage et éteindrait l’équipe.
+
 ## 2.93.0 — La boîte du support chez Google Workspace
 
 L’équipe IA peut relever une boîte Gmail de Google Workspace, comme celle de Hostinger. Aucun chiffre publié ne change.

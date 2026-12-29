@@ -52,6 +52,12 @@ if [ "$rehearsal" = 0 ] && [ -f "$config/phone.key" ]; then
     set -- "$@" --mount "type=bind,src=$config/phone.key,dst=/etc/brumesh/phone.key,readonly"
 fi
 
+# Access to the notes, the calendar and the register of the support team in Google Workspace (deploy/google/README.md), readable by the container's user only.
+# Not in a rehearsal either: production writes them
+if [ "$rehearsal" = 0 ] && [ -f "$config/google.key" ]; then
+    set -- "$@" --mount "type=bind,src=$config/google.key,dst=/etc/brumesh/google.key,readonly"
+fi
+
 # Key of the owner's Telegram bot (deploy/home/README.md), readable by the container's user only. Not in a rehearsal either: one machine at a time reads the bot
 if [ "$rehearsal" = 0 ] && [ -f "$config/telegram.key" ]; then
     set -- "$@" --mount "type=bind,src=$config/telegram.key,dst=/etc/brumesh/telegram.key,readonly"
