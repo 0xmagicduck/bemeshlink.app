@@ -69,6 +69,7 @@ RAW_GRID_CELLS = 20_000        # up to this many cells the grid is plain base64,
 MAP_STEPS_KM = (0.1, 0.125, 0.2, 0.25, 0.4, 0.5, 1.0, 2.0, 2.5, 4.0, 5.0, 10.0)
 # the finest map each engine draws: (cells at most, step at least, quadrature nodes)
 MAP_PROFILE = {"gpu": (1_500_000, 0.1, 5), "cpu": (400_000, 0.25, 3), "python": (20_000, None, 3)}
+CENTRE_CELLS = 38              # Reach.centre_learned: steps in the region's radius, 4 km apart on Belgium's 152 km
 MAX_DISTANCE_KM = 60.0         # the API refuses points farther than this, and outside the region, from its centre
 ADVICE = ("street_good", "street_likely", "window", "roof", "repeater")
 
@@ -100,6 +101,12 @@ def advice(by_device: dict) -> str:
     if by_device["roof"] >= 0.5:
         return "roof"
     return "repeater"
+
+
+def centre_step_km(radius_km: float) -> float:
+    """The lattice of Reach.centre_learned: a mean over some 4,500 points, 2 km apart at the least. On the national
+    mesh a lattice of 2 km costs four times as much for the same shift, to 0.001 dB."""
+    return max(2.0, radius_km / CENTRE_CELLS)
 
 
 class Reach:
@@ -140,9 +147,9 @@ class Reach:
         """Beyond this distance no link reaches P_FLOOR, even at the best quadrature node."""
         return range_km(self.model, dev_db + z_max * sigma + self.max_eff, 0.0, P_FLOOR)
 
-    def centre_learned(self, radius_km: float, step_km: float = 2.0) -> float:
+    def centre_learned(self, radius_km: float, step_km: float | None = None) -> float:
         """Centre the learned residual of street links on the region: the mean residual of every
-        link from a lattice of points (``step_km``) to the repeaters a street device could reach
+        link from a lattice of points (``step_km``, centre_step_km's by default) to the repeaters a street device could reach
         from there, negated, becomes the layer's device shift (and is applied here). Returns it."""
         if not self.learned.applied:
             return 0.0
@@ -151,6 +158,7 @@ class Reach:
             # residual of a street link is identified, and centring it would erase what they taught
             self.learned.shift = 0.0
             return 0.0
+        step_km = step_km or centre_step_km(radius_km)
         B = accel.backend()
         if B is not None:
             from .fastgrid import ArrayReach

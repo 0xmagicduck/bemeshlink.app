@@ -838,6 +838,16 @@ class TestFieldGate(unittest.TestCase):
         self.assertEqual(corrected.probability(51.2, 4.35)[0], self.reach.probability(51.2, 4.35)[0])
         self.assertNotIn("sim", json.dumps(out))
 
+    def test_the_centring_lattice_follows_the_size_of_the_region(self):
+        from meshinsight.coverage import centre_step_km
+        self.assertEqual([centre_step_km(r) for r in (10.0, 76.0, 152.0)], [2.0, 2.0, 4.0])
+        pts = {pk: list(n[:4]) for pk, n in self.nodes.items()}
+        def shift(radius, *step):
+            return Reach(self.MODEL, pts, set(pts), self.center, sigma_db=3.0, table={"street": (-20.0, 1.5, 6.0)},
+                         learned={**LEARNED, "trees": {**TREES, "base": 4.0}}).centre_learned(radius, *step)
+        self.assertEqual(shift(10.0), shift(10.0, 2.0))
+        self.assertEqual(shift(152.0), shift(152.0, 4.0))
+
     def test_centring_takes_the_level_out(self):
         pts = {pk: list(n[:4]) for pk, n in self.nodes.items()}
         R2 = Reach(self.MODEL, pts, set(pts), self.center, sigma_db=3.0, table={"street": (-20.0, 1.5, 6.0)},
