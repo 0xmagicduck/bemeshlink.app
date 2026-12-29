@@ -191,6 +191,11 @@ class WorkerInstallerTest(unittest.TestCase):
         self.assertIn("BEMESH_WORKER_SLOTS=4", run)
         self.assertIn("BEMESH_WORKER_DEDICATED='1'", files["install.env"])      # an update keeps it
         self.assertNotIn("too few", done.stderr)
+        # the standby machine keeps room for the site (deploy/vps/README.md): a limit set by hand holds, and still takes the stages
+        done, calls, _ = self.install(ncpu=8, mem_mb=24031, arch="x86_64",
+                                      extra={"BEMESH_WORKER_DEDICATED": "1", "BEMESH_WORKER_MEMORY_MB": "8192"})
+        self.assertIn("--memory 8192m", self.worker(calls))
+        self.assertNotIn("too few", done.stderr)
         from meshinsight.remote import STAGE_NEEDS
         self.assertGreaterEqual(6916, STAGE_NEEDS["memory_mb"])
         self.assertIn(f'-lt {STAGE_NEEDS["memory_mb"]} ] || [ "$cpus" -lt {STAGE_NEEDS["cores"]} ]', INSTALLER.read_text())
