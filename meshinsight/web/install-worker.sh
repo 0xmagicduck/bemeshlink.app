@@ -24,6 +24,8 @@
 # (auto: CPU plus GPU when present | cpu | gpu), BEMESH_WORKER_CPUS and BEMESH_WORKER_MEMORY_MB (caps
 # for the CPU worker), BEMESH_WORKER_GPU_CPUS and BEMESH_WORKER_GPU_MEMORY_MB (the GPU worker: 2 cores and
 # 3072 MB; the training of a trusted worker asks for 4096 MB), BEMESH_WORKER_TOKEN, BEMESH_WORKER_UPDATES=0 (no hourly update check),
+# BEMESH_WORKER_DEDICATED=1 (a server rented for this alone: all its memory but 1 GB, every core for a private job, an update
+# check every 5 minutes: after a release, a trusted worker gets no private job before its own update),
 # BEMESH_REF (git ref, default main), GITHUB_TOKEN (only if the repository is private).
 # BEMESH_WORKER_PHOTOS=1 is for the owner of the site, on a machine of their own: it prepares the photos of the repeaters'
 # scans, which no volunteer ever receives. x86-64 only, 0.5 GB more to download, a worker of 6 GB at least.
@@ -87,6 +89,10 @@ photos_mb=0; tmp_mb=64; gpu_cores=2
 # The photos stay in memory: /tmp grows to hold them, and run_worker forbids the swap and core dumps.
 # 6 GB for them (compute/store.py: PHOTOS_MB), and 4 GB for a training beside them.
 case "$PHOTOS" in 0) ;; 1) photos_mb=10240; tmp_mb=1024; gpu_cores=8 ;; *) die "BEMESH_WORKER_PHOTOS must be 0 or 1" ;; esac
+DEDICATED="${BEMESH_WORKER_DEDICATED:-0}"
+case "$DEDICATED" in 0|1) ;; *) die "BEMESH_WORKER_DEDICATED must be 0 or 1" ;; esac
+[ "$DEDICATED$PHOTOS" != 11 ] || die "BEMESH_WORKER_PHOTOS=1 is for a machine of your own at home, never for a rented one"
+[ "$DEDICATED$RESOURCE" != 1gpu ] || die "BEMESH_WORKER_DEDICATED=1 lends the processor: leave BEMESH_WORKER_RESOURCE out, a card is found by itself"
 # Map tiles need NumPy, which has no wheels for 32-bit ARM: a Raspberry Pi needs a 64-bit OS.
 arch="$(uname -m)"
 case "$arch" in
@@ -184,10 +190,17 @@ case "$cpus" in ''|*[!0-9]*) die "BEMESH_WORKER_CPUS must be a whole number of c
 if [ "$gpu" = 1 ] && [ -z "${BEMESH_WORKER_CPUS:-}" ] && [ "$cpus" -gt 1 ]; then cpus=$((cpus - 1)); fi
 if [ "$cpus" -lt 1 ] || [ "$cpus" -gt "$ncpu" ]; then cpus="$ncpu"; fi
 memory="${BEMESH_WORKER_MEMORY_MB:-$((mem_mb * 65 / 100))}"
+if [ "$DEDICATED" = 1 ] && [ -z "${BEMESH_WORKER_MEMORY_MB:-}" ]; then
+  memory=$((mem_mb - 1024 - gpu * gpu_memory)); [ "$memory" -ge 0 ] || memory=0
+fi
 case "$memory" in ''|*[!0-9]*) die "BEMESH_WORKER_MEMORY_MB must be a number of MB" ;; esac
 want=$((BASE_MB + SLOT_MB * cpus + 128 + photos_mb))
-[ "$memory" -gt "$want" ] && memory="$want"
+[ "$DEDICATED" = 0 ] && [ "$memory" -gt "$want" ] && memory="$want"
 [ "$memory" -ge $((BASE_MB + SLOT_MB)) ] || memory=$((BASE_MB + SLOT_MB))
+if [ "$DEDICATED" = 1 ] && { [ "$memory" -lt 5120 ] || [ "$cpus" -lt 4 ]; }; then
+  echo "This server lends $memory MB and $cpus core(s), too few for the stages of the analysis:" \
+    "they need 5120 MB and 4 cores (remote.py: STAGE_NEEDS), an 8 GB server." >&2
+fi
 slots=$(((memory - BASE_MB) / SLOT_MB))
 [ "$slots" -gt "$cpus" ] && slots="$cpus"
 [ "$slots" -ge 1 ] || slots=1
@@ -218,6 +231,7 @@ done
   [ -n "${BEMESH_WORKER_GPU_CPUS:-}" ] && printf "BEMESH_WORKER_GPU_CPUS='%s'\n" "$BEMESH_WORKER_GPU_CPUS"
   [ -n "${BEMESH_WORKER_GPU_MEMORY_MB:-}" ] && printf "BEMESH_WORKER_GPU_MEMORY_MB='%s'\n" "$BEMESH_WORKER_GPU_MEMORY_MB"
   [ "$PHOTOS" = 1 ] && printf "BEMESH_WORKER_PHOTOS='1'\n"
+  [ "$DEDICATED" = 1 ] && printf "BEMESH_WORKER_DEDICATED='1'\n"
   true
 } > "$HOME_DIR/install.env"
 
@@ -244,6 +258,7 @@ run_worker() {  # name class image cpus memory_mb slots [docker options...]
   # volume-nocopy: Docker gives an empty volume the owner of the image's /cache again at every start, undoing the chown.
   $DOCKER volume create "$name-cache" >/dev/null
   [ "$PHOTOS" = 1 ] && set -- "$@" --memory-swap "${m}m" --ulimit core=0
+  [ "$DEDICATED" = 1 ] && set -- "$@" -e MESHINSIGHT_WORKERS="$c"      # parallel.py stops at four by itself
   $DOCKER run --rm --user 0 --entrypoint chown --network none -v "$name-cache:/cache" "$image" -R "$uid:$gid" /cache \
     </dev/null >/dev/null
   # --cpu-shares 2 is the lowest weight: the worker yields to everything else (its process also runs SCHED_IDLE).
@@ -267,7 +282,7 @@ if [ "$gpu" = 1 ]; then
   summary="${summary:+$summary; }GPU: $(nvidia-smi -L 2>/dev/null | head -n 1 | cut -d'(' -f1)"
 fi
 
-# Hourly: rebuild when a worker reports that the coordinator moved to new code, or stopped.
+# Hourly, every 5 minutes on a dedicated server: rebuild when a worker reports that the coordinator moved to new code, or stopped.
 updater="$HOME_DIR/update.sh"
 {
   echo '#!/bin/sh'
@@ -286,20 +301,23 @@ updater="$HOME_DIR/update.sh"
 } > "$updater"
 chmod 0700 "$updater"
 updates="off"
+every="hourly"; timer="OnUnitActiveSec=1h\nRandomizedDelaySec=15min"
+[ "$DEDICATED" = 1 ] && { every="every 5 minutes"; timer="OnUnitActiveSec=5min"; }
 if [ "${BEMESH_WORKER_UPDATES:-1}" != 0 ]; then
   if [ -d /run/systemd/system ] && { [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; }; then
     printf '[Unit]\nDescription=BeMeshLink worker update check\nAfter=docker.service\n\n[Service]\nType=oneshot\nExecStart=/bin/sh %s\n' \
       "$updater" | sudo_cmd tee /etc/systemd/system/bemeshlink-worker-update.service >/dev/null
-    printf '[Unit]\nDescription=Hourly BeMeshLink worker update check\n\n[Timer]\nOnBootSec=10min\nOnUnitActiveSec=1h\nRandomizedDelaySec=15min\n\n[Install]\nWantedBy=timers.target\n' \
+    printf '[Unit]\nDescription=BeMeshLink worker update timer\n\n[Timer]\nOnBootSec=10min\n'"$timer"'\n\n[Install]\nWantedBy=timers.target\n' \
       | sudo_cmd tee /etc/systemd/system/bemeshlink-worker-update.timer >/dev/null
     if sudo_cmd systemctl daemon-reload && sudo_cmd systemctl enable --now bemeshlink-worker-update.timer >/dev/null 2>&1; then
-      updates="hourly (systemd)"
+      updates="$every (systemd)"
     fi
   elif command -v crontab >/dev/null 2>&1; then
     minute=$(( $(od -An -N1 -tu1 /dev/urandom | tr -d ' ') % 60 ))
+    [ "$DEDICATED" = 1 ] && minute="*/5"
     if { crontab -l 2>/dev/null | grep -v bemeshlink-worker-update || true
          echo "$minute * * * * /bin/sh $updater # bemeshlink-worker-update"; } | crontab -; then
-      updates="hourly (cron)"
+      updates="$every (cron)"
     fi
   fi
 fi

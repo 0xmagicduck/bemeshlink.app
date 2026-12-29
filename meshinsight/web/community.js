@@ -10,7 +10,7 @@ const states = {
   submitted: "À vérifier", local: "Calculées par le site",
 };
 const categories = {"coverage-histogram-v1": "Contrôle de la couverture", "coverage-tile-v1": "Carte de couverture nationale",
-  "learned-fit-v1": "Entraînement du modèle radio", "plan-sites-v1": "Recherche d’emplacements",
+  "learned-fit-v1": "Entraînement du modèle radio", "plan-sites-v1": "Recherche d’emplacements", "analysis-stage-v1": "Étapes de l’analyse nationale",
   "repeater-photos-v1": "Photos des scans 3D (machines du site)", "repeater-mesh-v1": "Modèles 3D des répéteurs"};
 const order = ["validated", "local", "submitted", "running", "queued", "quarantined", "failed"];
 const rules = {

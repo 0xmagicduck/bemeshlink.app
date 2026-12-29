@@ -255,6 +255,34 @@ class MeshJobs(QueueFixture, unittest.TestCase):
             pass
         self.assertTrue(all(worker.room.acquire(blocking=False) for _ in range(4)))
 
+    def test_a_private_job_holds_its_memory_and_the_claims_say_what_is_left(self):
+        from hashlib import sha256
+        worker, asked, during = client(1, "t", memory=6144, slots=4), [], []
+        worker.request = lambda operation, value: asked.append(value["capabilities"]["memory_mb"]) or {"job": None}
+        worker.fetch, worker.upload = lambda url, limit: b"in", lambda url, raw: None
+
+        def run(raw):
+            worker.claim()                                       # another slot asks meanwhile
+            free = 0
+            while worker.room.acquire(blocking=False):
+                free += 1
+            if free:
+                worker.room.release(free)
+            during.append(free)
+            return b"out"
+        job = {"category": "analysis-stage-v1", "private": True, "input_url": "in", "result_url": "out",
+               "input_hash": sha256(b"in").hexdigest(), "needs": {"memory_mb": 5376}}
+        with patch("meshinsight.remote.run_stage_job", run):
+            worker.run_blob(job, lambda: False)
+        worker.claim()
+        self.assertEqual(asked, [768, 6144])
+        self.assertEqual(during, [1])                            # 448 MB left: room for one tile, not three
+        # the planner declares no memory: it starts beside a job that holds every slot
+        self.assertTrue(all(worker.room.acquire(blocking=False) for _ in range(4)))
+        with patch("meshinsight.remote.run_plan_job", run):
+            worker.run_blob({**job, "category": "plan-sites-v1", "needs": {}}, lambda: len(during) < 2)
+        self.assertEqual(during, [1, 0])
+
 
 if __name__ == "__main__":
     unittest.main()

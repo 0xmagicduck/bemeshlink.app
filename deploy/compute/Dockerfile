@@ -23,6 +23,9 @@ ENV ORT_DISABLE_TELEMETRY=1 MESHINSIGHT_SCAN_NETWORK=/opt/models/birefnet-v2-lit
 RUN [ "$PHOTOS" != 1 ] || sh /opt/photos.sh "$MESHINSIGHT_SCAN_NETWORK"
 
 FROM cpu-tools AS cpu
+# As on the site: a stage of the analysis runs up to eight processes, whose BLAS threads (one per core each) would pass the
+# container's 128, for no gain in speed.
+ENV OPENBLAS_NUM_THREADS=1
 COPY meshinsight/ meshinsight/
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "meshinsight.compute.worker"]
@@ -38,6 +41,7 @@ ENV ORT_DISABLE_TELEMETRY=1 MESHINSIGHT_SCAN_NETWORK=/opt/models/birefnet-v2-lit
 RUN [ "$PHOTOS" != 1 ] || sh /opt/photos.sh "$MESHINSIGHT_SCAN_NETWORK"
 
 FROM gpu-tools AS gpu
+ENV OPENBLAS_NUM_THREADS=1
 COPY meshinsight/ meshinsight/
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "meshinsight.compute.worker"]

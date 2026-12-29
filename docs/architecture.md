@@ -62,7 +62,7 @@ Ce document sert de carte pour s'orienter dans le code. Les choix de modélisati
 | `placement.py` | Zone où se trouve un répéteur, à partir des liens entre répéteurs, des observateurs et du wardriving |
 | `radio.py` | Calibration des récepteurs, tentatives entre répéteurs lues dans les arbres de diffusion, modèle de lien censuré et hiérarchique |
 | `learn.py`, `ml.py` | Couche apprise : arbres boostés en Python pur sur la vraisemblance des liens (ombrage Student-t des liens entendus, `scale_nodes`), puis un second étage sur les liens rue des discoveries et des échos `TX` MeshMapper (`street_stage`), avec un effet de rue par répéteur (`street_levels`). Voir [le modèle de production](modele-production.md) |
-| `remote.py` | Entraînement de la couche apprise dans un conteneur Modal (`"learned": {"remote": "modal"}`, application `deploy/digitalocean/modal_learned.py`), sur place si l'appel échoue |
+| `remote.py` | Entraînement de la couche apprise dans un conteneur Modal (`"learned": {"remote": "modal"}`, application `deploy/digitalocean/modal_learned.py`), sur place si l'appel échoue. Trois étapes de l'analyse (`STAGES` : positions, modèle radio, wardriving) sur un worker de confiance, avec le même repli (`stage()`) |
 | `graph.py` | Brandes, Tarjan (articulations, ponts et composantes biconnexes), connectivité et redondance entre relais, k-core et impact d’isolement |
 | `clock.py` | Santé des horloges, à partir des horodatages signés des annonces (dérive, redémarrages) |
 | `history.py` | Disponibilité par répéteur sur 7 et 30 jours, pannes, MTBF, MTTR |

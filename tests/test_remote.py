@@ -1,5 +1,7 @@
 """The learned layer's remote training (remote.py): the job round trip, the version check, a fake
 Modal client, and the analysis falling back to the local training."""
+import math
+import random
 import sys
 import json
 import tempfile
@@ -307,6 +309,108 @@ class ProviderChain(unittest.TestCase):
         with patch.object(remote, "plan_job", return_value=b"job"), patch.object(offload, "run", return_value=None), \
                 patch("sys.stderr"):
             self.assertIsNone(remote.plan({}, provider="worker"))
+
+
+class Stages(unittest.TestCase):
+    """The long stages of the analysis on a trusted worker: the site reads back exactly what it would compute."""
+    SAMPLE = {"id": 1, "contact": "D873B1F2", "contributor": "alice", "lat": 50.9, "lon": 4.4}
+
+    def trip(self, name, *args, **kwargs):
+        """(the result computed here, the one a worker sends back)"""
+        from importlib import import_module
+        from unittest.mock import patch
+        from meshinsight.compute import offload
+        module, function = remote.STAGES[name]
+        here = getattr(import_module(f"meshinsight.{module}"), function)(*args, **kwargs)
+        with patch.object(offload, "run", side_effect=lambda category, raw, **kw: remote.run_stage_job(raw)) as run:
+            there, compute = remote.stage(name, args, kwargs)
+        self.assertEqual(run.call_args.args[0], "analysis-stage-v1")
+        self.assertEqual(compute["provider"], "worker")
+        return here, there
+
+    def test_placement(self):
+        from meshinsight import placement as PM
+        from meshinsight.planner import Proj
+        from tests.test_placement import CENTRE, evidence, mesh
+        at, names, counts = mesh()
+        places = {pk: Proj(*CENTRE).ll(*xy) for pk, xy in at.items()}
+        here, there = self.trip("localization", PM.Model(evidence(at, counts), places), {pk: places[pk] for pk in names.values()})
+        self.assertTrue(here)
+        self.assertEqual(here, there)
+
+    def test_wardrive(self):
+        from functools import partial
+        from meshinsight import localization as LOC
+        from tests.test_fastgrid import scene
+        from tests.test_wardrive import NOW as NOW_WD, TestModelCheck
+        case = TestModelCheck()
+        case.setUp()
+        pings = case.pings(-27.0, 300)
+        block = LOC.street_block(case.reach.P, pings[0]["lat"], pings[0]["lon"])
+        here, there = self.trip("wardrive", pings, model=case.MODEL, reach=case.reach, nodes=case.nodes, base_db=-20.0,
+                                spread_db=6.0, center=case.center, radius_km=15, band=(869.618, 62.5, 8), now=NOW_WD,
+                                exclude=partial(LOC.trained_on, case.reach.P, {block}), live=set(case.nodes),
+                                reach_learned=scene(learned=True)[0])
+        self.assertTrue(here["ok"])
+        self.assertTrue(here["learned"]["held_out"])
+        self.assertGreater(here["counts"]["location_training_excluded"], 0)
+        self.assertEqual(here, there)
+
+    def test_radio(self):
+        """The fit's design does not cross: the site builds it again, for the refits that leave a receiver out."""
+        from meshinsight import radio as RM
+        rng, links = random.Random(37), []
+        for i in range(120):
+            d = rng.uniform(1, 25)
+            y = [rng.gauss(23 - 28 * math.log10(d), 2) for _ in range(5 + i % 9)] if i % 4 else []
+            counted = i % 3 != 0 or not y
+            links.append({"tx": f"tx{i // 12}", "rx": f"rx{i % 12}", "d": d, "y": y, "rc": [12.0] * (i % 3 if y else 0),
+                          "succ": len(y) + i % 3 if counted and y else 0 if counted else None,
+                          "att": len(y) + i % 40 + 3 if counted else None})
+        here, there = self.trip("radio", links, -10.0, boot=5, keep_state=True, workers=1)
+        self.assertTrue(here["ok"])
+        rx = max(here["rx_n"], key=here["rx_n"].get)
+        self.assertEqual(RM.refit_without_rx(here, rx), RM.refit_without_rx(there, rx))
+        self.assertEqual(RM.export_state(here), RM.export_state(there))
+        ours, theirs = here.pop("_state"), there.pop("_state")
+        self.assertEqual(here, there)
+        self.assertEqual({k: v for k, v in ours.items() if k != "design"}, {k: v for k, v in theirs.items() if k != "design"})
+        self.assertEqual(vars(ours["design"]), vars(theirs["design"]))
+        short, back = self.trip("radio", links[:2], -10.0, keep_state=True)
+        self.assertEqual((short["ok"], short), (False, back))
+
+    def test_a_contributor_s_name_stays_home_when_the_radio_says_enough(self):
+        import pickle
+        job = remote.stage_job("wardrive", ([self.SAMPLE, {**self.SAMPLE, "contact": None}],), {})
+        named, alone = pickle.loads(zlib.decompress(job))["args"][0]
+        self.assertEqual((named["contact"], named["contributor"], alone["contributor"]), ("D873B1F2", "", "alice"))
+        self.assertEqual(self.SAMPLE["contributor"], "alice")
+
+    def test_no_answer_or_a_bad_one_leaves_the_stage_to_the_site(self):
+        from unittest.mock import patch
+        from meshinsight.analysis import Analyzer
+        from meshinsight.compute import offload
+        stale = zlib.compress(json.dumps({"version": "0.0.1", "result": {"ok": True}}).encode())
+        shapeless = zlib.compress(json.dumps({"version": __version__, "result": [1]}).encode())
+        halved = zlib.compress(json.dumps({"version": __version__, "result": {"ok": True, "links": 3}}).encode())
+        for answer in (None, b"not zlib", stale, shapeless, halved):
+            an = Analyzer.__new__(Analyzer)
+            an.compute = {}
+            with patch.object(offload, "run", return_value=answer) as run, patch("sys.stderr"), \
+                    patch.dict("os.environ", MESHINSIGHT_STAGES_REMOTE="worker"):
+                self.assertEqual(an._stage("radio", lambda *a, **k: ("here", a, k), 1, two=2), ("here", (1,), {"two": 2}))
+                self.assertEqual(an._stage("wardrive", lambda samples: "here too", []), "here too")
+            run.assert_called_once()        # the next stage does not wait for the same worker again
+            self.assertEqual(an.compute, {})
+        an = Analyzer.__new__(Analyzer)
+        with patch.object(offload, "run") as run, patch.dict("os.environ", clear=True):
+            self.assertEqual(an._stage("radio", lambda: "here"), "here")
+        run.assert_not_called()             # off unless the setting names the workers
+
+    def test_another_version_is_refused(self):
+        import pickle
+        old = zlib.compress(pickle.dumps({"version": "0.0.1", "stage": "radio", "args": (), "kwargs": {}}))
+        self.assertNotIn("result", json.loads(zlib.decompress(remote.run_stage_job(old))))
 
 
 if __name__ == "__main__":

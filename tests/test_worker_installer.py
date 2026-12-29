@@ -182,6 +182,56 @@ class WorkerInstallerTest(unittest.TestCase):
             self.assertEqual(files, {})
             self.assertFalse(any(call.startswith("rm ") for call in calls))     # the worker in place goes on
 
+    def test_a_rented_server_lends_itself_whole(self):
+        done, calls, files = self.install(ncpu=4, mem_mb=7940, arch="x86_64", extra={"BEMESH_WORKER_DEDICATED": "1"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        run = self.worker(calls)
+        self.assertIn("--cpus 4 --cpu-shares 2 --memory 6916m", run)
+        self.assertIn("MESHINSIGHT_WORKERS=4", run)
+        self.assertIn("BEMESH_WORKER_SLOTS=4", run)
+        self.assertIn("BEMESH_WORKER_DEDICATED='1'", files["install.env"])      # an update keeps it
+        self.assertNotIn("too few", done.stderr)
+        from meshinsight.remote import STAGE_NEEDS
+        self.assertGreaterEqual(6916, STAGE_NEEDS["memory_mb"])
+        self.assertIn(f'-lt {STAGE_NEEDS["memory_mb"]} ] || [ "$cpus" -lt {STAGE_NEEDS["cores"]} ]', INSTALLER.read_text())
+        for ncpu, mem_mb, gpu in ((2, 3900, False), (2, 7940, False), (8, 3900, True), (1, 900, False)):
+            done, calls, _ = self.install(ncpu=ncpu, mem_mb=mem_mb, arch="x86_64", gpu=gpu, extra={"BEMESH_WORKER_DEDICATED": "1"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("too few", done.stderr)
+        # the stages run on the processor: a card's worker alone would never get one
+        done, calls, _ = self.install(ncpu=8, mem_mb=32768, arch="x86_64", gpu=True,
+                                      extra={"BEMESH_WORKER_DEDICATED": "1", "BEMESH_WORKER_RESOURCE": "gpu"})
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(calls, [])
+        done, calls, _ = self.install(ncpu=12, mem_mb=32768, arch="x86_64", gpu=True, extra={"BEMESH_WORKER_DEDICATED": "1"})
+        self.assertIn(f"--memory {32768 - 1024 - 3072}m", self.worker(calls))     # beside the card's worker
+        done, calls, _ = self.install(ncpu=4, mem_mb=7940, arch="x86_64")
+        self.assertIn("--memory 1728m", self.worker(calls))                       # a volunteer lends no more than before
+        self.assertNotIn("MESHINSIGHT_WORKERS", self.worker(calls))
+        # the page about privacy promises that no scan photo goes to a rented machine
+        done, calls, _ = self.install(ncpu=16, mem_mb=65536, arch="x86_64", extra={"BEMESH_WORKER_DEDICATED": "1", "BEMESH_WORKER_PHOTOS": "1"})
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(calls, [])
+
+    def test_a_rented_server_checks_for_updates_every_five_minutes(self):
+        crontab = '#!/bin/sh\n[ "$1" = -l ] || cat > "$HOME/.bemeshlink-worker/crontab"\n'
+        def with_cron(root):
+            (root / "bin" / "crontab").write_text(crontab)
+            (root / "bin" / "crontab").chmod(0o755)
+            (root / "bin" / "sudo").write_text("#!/bin/sh\nexit 1\n")            # no systemd timer: this test never touches the machine
+            (root / "bin" / "sudo").chmod(0o755)
+            (root / "bin" / "id").write_text("#!/bin/sh\necho 1000\n")
+            (root / "bin" / "id").chmod(0o755)
+        for dedicated, line in (("1", "*/5 * * * * "), ("0", None)):
+            done, _, files = self.install(ncpu=4, mem_mb=7940, arch="x86_64", before=with_cron,
+                                          extra={"BEMESH_WORKER_DEDICATED": dedicated, "BEMESH_WORKER_UPDATES": "1"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            if line:
+                self.assertTrue(files["crontab"].startswith(line), files["crontab"])
+                self.assertIn("every 5 minutes (cron)", done.stdout)
+            else:
+                self.assertRegex(files["crontab"], r"^\d+ \* \* \* \* ")
+
     def test_a_token_that_root_took_over_is_read_and_not_replaced(self):
         def after_an_update_by_root(root):
             home = root / ".bemeshlink-worker"

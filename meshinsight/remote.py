@@ -14,7 +14,11 @@ remote training cannot be used: the ``modal`` package or its token is missing, t
 the deployed app runs another meshinsight version. The caller then trains locally, as before.
 
 ``run_job`` is the remote side, the body of the Modal function: it lives here so that tests run it
-without Modal."""
+without Modal.
+
+``stage`` sends three stages of the analysis itself (STAGES: the placement check, the radio model,
+the wardriving check) to a trusted worker of our own, by the same rules: pickle out, JSON back, and
+None whenever the site must compute the stage itself."""
 from __future__ import annotations
 
 import json
@@ -67,7 +71,7 @@ def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider
         if name == "worker":
             from .compute import offload
             raw = offload.run("learned-fit-v1", job(base, links, locs, geo, cfg, device, pos_sd), resource="any",
-                              needs={"memory_mb": 4096}, priority=10, runtime=3600)
+                              needs={"memory_mb": 4096}, priority=10, runtime=1200)
             try:
                 out = read_result(raw) if raw is not None else None
             except Exception as exc:      # a malformed result hands over to the next provider
@@ -140,11 +144,87 @@ def plan(args: dict, provider: str = "modal") -> tuple[dict, dict] | None:
     return None
 
 
+# The long stages of the analysis that a trusted worker can run, on its processor: a card's single
+# precision would move the figures. (module, function)
+STAGES = {"localization": ("placement", "locate_all"), "radio": ("radio", "fit"), "wardrive": ("wardrive", "check")}
+# Measured in the worker's container on the national data: 1.7 GB to place the repeaters on four cores and 2.9 on
+# eight, 0.2 for the radio, 1.5 to check 900 pings and 4.0 for the 4,000 it reads at most (wardrive.py: max_pings).
+STAGE_NEEDS = {"memory_mb": 5120, "cores": 4}
+# The longest took 440 s on the site's eight cores. Past this the site does it itself, and has the time to: replayed on 58
+# analyses of production, none passes the 45 minutes of deploy/home/run.py, however slow the worker is.
+STAGE_RUNTIME = 600
+
+
+def stage_job(name: str, args: tuple, kwargs: dict) -> bytes:
+    """A stage's arguments. The worker sizes its own threads, and a wardriver's name stays here when the
+    radio's prefix, by which wardrive.evaluate groups the pings, already tells them apart."""
+    if name == "wardrive":
+        args = ([{**s, "contributor": ""} if s.get("contact") else s for s in args[0]], *args[1:])
+    data = {"version": __version__, "stage": name, "args": args, "kwargs": {k: v for k, v in kwargs.items() if k != "workers"}}
+    return zlib.compress(pickle.dumps(data, protocol=pickle.HIGHEST_PROTOCOL), 6)
+
+
+def run_stage_job(payload: bytes) -> bytes:
+    """The worker's side: the stage's function on its arguments, the result as compressed JSON."""
+    from importlib import import_module
+    from . import accel
+    data = pickle.loads(zlib.decompress(payload))
+    out = {"version": __version__}
+    if data.get("version") != __version__:
+        out["error"] = f"version {data.get('version')} != {__version__}"
+    else:
+        module, function = STAGES[data["stage"]]
+        result = getattr(import_module(f".{module}", __package__), function)(*data["args"], **data["kwargs"])
+        backend = accel.backend()
+        out["compute"] = backend.describe() if backend is not None else {"backend": "python"}
+        out["result"] = _flat_fit(result) if data["stage"] == "radio" else result
+    return zlib.compress(json.dumps(out, separators=(",", ":")).encode(), 6)
+
+
+def _flat_fit(model: dict) -> dict:
+    """radio.fit's model as JSON holds it: its design and its posteriors, keyed by link, as one row per link."""
+    if "_state" not in model:
+        return model
+    state, eta = model["_state"], model["eta"]
+    d = state["design"]
+    links = [[t, r, x, loss, *eta[t, r], w, seen]
+             for t, r, x, loss, w, seen in zip(d.tx, d.rx, d.xc, d.losses, state["w"], state["measured"])]
+    return {**{k: v for k, v in model.items() if k not in ("_state", "eta")}, "links": links, "priors": [d.s2e, d.s2b]}
+
+
+def _whole_fit(flat: dict) -> dict:
+    from .radio import _Design
+    if not flat["ok"]:
+        return flat
+    model = {k: v for k, v in flat.items() if k not in ("links", "priors")}
+    tx, rx, xc, losses, eta, sd, blocked, w, seen = (list(column) for column in zip(*flat["links"]))
+    model["eta"] = dict(zip(zip(tx, rx), zip(eta, sd, blocked)))
+    model["_state"] = {"design": _Design(tx, rx, xc, losses, *flat["priors"]), "eta": eta, "w": w, "measured": seen}
+    return model
+
+
+def stage(name: str, args: tuple, kwargs: dict) -> tuple[dict, dict] | None:
+    """(the stage's result, where it ran) from a trusted worker, or None: the caller then runs it itself."""
+    import time
+    from .compute import offload
+    started = time.monotonic()
+    raw = offload.run("analysis-stage-v1", stage_job(name, args, kwargs), resource="cpu", needs=STAGE_NEEDS,
+                      priority=25, runtime=STAGE_RUNTIME)
+    if raw is None:
+        return None
+    try:
+        result, compute = _plan_result(raw, "worker", started)
+        return _whole_fit(result) if name == "radio" else result, compute
+    except Exception as exc:
+        print(f"[{name}] worker result refused: {exc!r}", file=sys.stderr)
+        return None
+
+
 def _plan_result(raw: bytes, provider: str, started: float) -> tuple[dict, dict]:
     import time
     out = json.loads(zlib.decompress(raw))
     if out.get("version") != __version__ or not isinstance(out.get("result"), dict):
-        raise RuntimeError(out.get("error") or "invalid planner response")
+        raise RuntimeError(out.get("error") or "invalid response")
     return out["result"], {"provider": provider, "seconds": round(time.monotonic() - started, 2), **out["compute"]}
 
 

@@ -34,10 +34,9 @@ from __future__ import annotations
 import hashlib
 import importlib
 import math
-import os
 from collections import Counter, defaultdict
 
-from .parallel import ordered_map
+from .parallel import cores, ordered_map
 
 KX, KY = 111.32, 110.574        # km per degree
 MIN_KM = 0.3                    # nearer than this, distance says nothing more
@@ -581,5 +580,5 @@ def locate_all(model: Model, targets: dict, workers: int | None = None) -> dict[
     keys = sorted(targets)
     for fold in range(FOLDS):               # fitted once here, not once per process
         model.fit(fold)
-    found = ordered_map(_locate_one, (model, targets), keys, workers=workers or min(8, os.cpu_count() or 1), chunksize=8)
+    found = ordered_map(_locate_one, (model, targets), keys, workers=workers or min(8, cores()), chunksize=8)
     return {pk: f for pk, f in zip(keys, found) if f}

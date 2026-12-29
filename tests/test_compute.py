@@ -284,6 +284,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
         from meshinsight.compute.store import private_result_key
         self.assertTrue(claimed["result_url"].endswith(private_result_key(job, claimed["lease"])))
         self.assertEqual(self.store.trusted_workers(KERNEL_V), 1)
+        self.assertEqual([self.store.trusted_workers(KERNEL_V, None, r) for r in ("cpu", "gpu")], [1, 0])
         for _ in range(10):                                               # 300 s of renewals: past the tile cap
             self.now += 30
             self.store.heartbeat(self.cpu1, job, claimed["lease"])
@@ -382,7 +383,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
                            runtime=3600, store=self.store, spaces=self.artifacts, poll=0.01, **kwargs)
 
     def test_offload_round_trip_through_a_trusted_worker(self):
-        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})     # seen, announces it
+        self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})     # seen, announces it
         helper = Thread(target=self.fake_worker, args=(self.cpu1, lambda raw: raw.upper()))
         helper.start()
         self.assertEqual(self.offload(), b"PAYLOAD")
@@ -392,7 +393,11 @@ class QueueTests(QueueFixture, unittest.TestCase):
     def test_offload_gives_up_when_nobody_can_take_it(self):
         self.assertIsNone(self.offload())                                  # no trusted worker: nothing queued
         self.assertEqual(self.store.dashboard()["jobs"], [])
-        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        small = {"slots": 1, "memory_mb": 2048, "kernels": {"learned-fit-v1": KERNEL_V}}
+        self.store.claim(self.cpu1, small)
+        self.assertIsNone(self.offload())                                  # too small for it: no minute lost waiting
+        self.assertEqual(self.store.dashboard()["jobs"], [])
+        self.store.claim(self.cpu1, {**small, "memory_mb": 8192})
         ticks = iter(range(0, 10_000, 30))
         self.assertIsNone(self.offload(clock=lambda: next(ticks), sleep=lambda _: None))
         job, = self.store.dashboard()["jobs"]
@@ -400,7 +405,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
 
     def test_a_deploy_during_the_wait_leaves_nothing_behind(self):
-        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
 
         def deploy(_):
             self.assertTrue([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
@@ -412,7 +417,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertFalse([k for k in self.artifacts.objects if k.startswith("compute/v1/private/")])
 
     def test_offload_refuses_a_result_whose_digest_differs(self):
-        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
         helper = Thread(target=self.fake_worker, args=(self.cpu1, lambda raw: b"x"), kwargs={"announce": b"y"})
         helper.start()
         with patch("sys.stderr"):
@@ -434,7 +439,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertTrue(second["result_url"].endswith(self.store.private_state(job)["result_key"]))
 
     def test_offload_gives_up_when_a_lost_job_is_not_taken_again(self):
-        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
         clock = {"t": 0.0}
 
         def sleep(_):
@@ -473,7 +478,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertEqual(caught.exception.status, 404)
 
     def test_offload_deadline_counts_the_upload(self):
-        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
         clock = {"t": 0.0}
         artifacts = self.artifacts
 
@@ -494,7 +499,7 @@ class QueueTests(QueueFixture, unittest.TestCase):
 
     def test_offload_refuses_a_payload_above_the_limit(self):
         from meshinsight.compute import offload
-        self.store.claim(self.cpu1, {"slots": 1, "kernels": {"learned-fit-v1": KERNEL_V}})
+        self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
         with patch.object(offload, "MAX_PRIVATE", 4), patch("sys.stderr"):
             self.assertIsNone(self.offload())                     # b"payload": 7 bytes
         self.assertEqual(self.store.dashboard()["jobs"], [])

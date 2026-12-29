@@ -657,8 +657,12 @@ class CommunityMap(unittest.TestCase):
         self.assertEqual(self.store.capacity(grid.KERNEL), 0.0)
         self.store.claim(self.honest, {"slots": 3, "kernels": {grid.CATEGORY: grid.KERNEL}})
         self.assertEqual(self.store.capacity(grid.KERNEL), 3 * SLOT_RATE["gpu"])
-        self.store.claim(self.store.enroll("cpu")["token"], self.caps)      # a CPU worker never takes map tiles
+        cpu = self.store.enroll("cpu")
+        self.store.claim(cpu["token"], self.caps)               # a processor counts once a tile measured it, at its own pace
+        self.assertEqual(self.store.volunteers(grid.KERNEL), 2)
         self.assertEqual(self.store.capacity(grid.KERNEL), 3 * SLOT_RATE["gpu"])
+        with patch.object(self.store, "rates", return_value={cpu["worker"]: 80.0}):
+            self.assertEqual(self.store.capacity(grid.KERNEL), 3 * SLOT_RATE["gpu"] + 80.0 * self.caps["slots"])
         self.assertEqual(self.store.capacity("0" * 24), 0.0)
         expected = self.reach.grid(RADIUS, STEP, quad=QUAD, backend=CPU, workers=1)
         gated = coordinator.Distributor(self.store, self.spaces, tile_cells=40, min_share=1000.0)
@@ -705,6 +709,7 @@ class CommunityMap(unittest.TestCase):
                 from meshinsight import __version__
                 self.assertEqual(worker.caps["kernels"], {grid.CATEGORY: grid.KERNEL, mesh.CATEGORY: mesh.KERNEL,
                                                           "learned-fit-v1": "learned-fit-v1@" + __version__,
+                                                          "analysis-stage-v1": "analysis-stage-v1@" + __version__,
                                                           "plan-sites-v1": "plan-sites-v1@" + __version__})
                 for slot in (0, 1, 0):
                     self.assertTrue(worker.run_once(Event(), slot))

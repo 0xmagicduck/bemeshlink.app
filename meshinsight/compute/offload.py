@@ -1,4 +1,4 @@
-"""The site's side of a trusted-only job (the learned layer's training, the planner): the payload
+"""The site's side of a trusted-only job (the learned layer's training, the planner, a stage of the analysis): the payload
 Modal would receive goes to the private compute Space, a trusted worker runs it (worker.py,
 ``run_private``) and uploads its result there. ``run`` returns the result's bytes, checked against
 the digest the worker announced, or None whenever no trusted worker can take it in time: the
@@ -41,8 +41,8 @@ def run(category, payload, *, resource, needs, priority, runtime, store=None, sp
         if len(payload) > MAX_PRIVATE:
             log(f"{category} : charge de {len(payload) >> 20} Mo, au-delà de la limite")
             return None
-        if store.trusted_workers(kernel) == 0:
-            log(f"{category} : aucun worker de confiance n’annonce {kernel}")
+        if store.trusted_workers(kernel, needs, resource) == 0:
+            log(f"{category} : aucun worker de confiance n’annonce {kernel}" + (f" avec {needs}" if needs else ""))
             return None
         start = waiting = clock()         # the upload counts: the caller's own timeout includes it
         digest = sha256(payload).hexdigest()
