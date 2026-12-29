@@ -116,7 +116,13 @@ Après chaque essai : `python3 deploy/doks/smoke.py --home`, `/admin`, un messag
 
 **Revenir à une machine** : `docker rm -f brumesh-origin` sur la seconde, puis `gh variable delete ORIGINS`. Sans `tunnel.key`, une machine refuse de prendre la place d’une autre encore en vie.
 
-La seconde machine peut aussi calculer pour le site, avec un worker réglé à la main (`BEMESH_WORKER_CPUS`, `BEMESH_WORKER_MEMORY_MB`) et jamais `BEMESH_WORKER_DEDICATED=1`, qui ne laisserait pas la place de reprendre le site.
+La seconde machine peut aussi calculer pour le site. Installez-y le worker avec une limite de mémoire écrite à la main, qui laisse au site la place de reprendre :
+
+```sh
+curl -fsSL https://bemeshlink.app/worker-install | BEMESH_WORKER_DEDICATED=1 BEMESH_WORKER_MEMORY_MB=8192 sh
+```
+
+Puis marquez-le de confiance dans `/admin`. Sans `BEMESH_WORKER_MEMORY_MB`, il prendrait toute la mémoire sauf 1 Gio. Sans `BEMESH_WORKER_DEDICATED=1`, l’installateur le plafonnerait à 3 Go sur 8 cœurs, trop peu pour les étapes de l’analyse. Ses processus ont la priorité la plus basse : le site passe devant.
 
 ## Mot de passe de la boîte mail
 
