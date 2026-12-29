@@ -141,7 +141,7 @@ Telegram est un destinataire de plus : la page Vie privée le nomme dès que le 
 
 - Le moyen de joindre la personne, le nom affiché de son e-mail, vos notes, la conversation avec Merle et ce qu'elle avait à l'écran ne partent jamais, pas même dans le résumé. Le code retire du texte ce qu'il retire pour les agents ([plus bas](#ce-qui-est-gardé)), et toute clé complète. **Il ne reconnaît pas un nom ni une adresse postale écrits dans une phrase.**
 - Un lien ou un @nom dans le texte cité vient de la personne, pas du bot : ne le touchez pas sans l'avoir lu.
-- Quand une demande est supprimée, par son auteur, par vous ou à son terme, le bot remplace le texte de tous ses messages sur elle, avis d'une ligne compris, par « Demande n° 12 supprimée ». Si Telegram ne répond pas, il recommence plus tard. « Délier » vide aussi ses messages.
+- Quand une demande est supprimée, par son auteur, par vous ou à son terme, le bot remplace le texte de tous ses messages sur elle, avis d'une ligne compris, par « Demande n° 12 supprimée ». Si Telegram ne répond pas, il recommence plus tard. « Délier » vide aussi ses messages sur les demandes. Le reste, comme ce que dit le [secrétariat](#le-secrétariat), s'efface s'il a moins de 48 heures ; pour ce qui est plus ancien, supprimez la conversation.
 - La base ne garde pas une copie de plus d'une demande : seulement le numéro de votre compte, celui des messages du bot et les demandes dont ils parlent.
 
 ## Le secrétariat
@@ -163,19 +163,20 @@ Pour répondre à un visiteur, rien ne change : répondez *au message de sa dema
 - Une lettre, un événement ou un classement arrive dans un message à part, **en entier** : destinataire, objet et texte, ou titre, jour et heure. Deux boutons sont dessous. Lisez, puis touchez. Le code exécute exactement ce qui est affiché, une seule fois, quoi que le modèle ait écrit avant ou après.
 - **« Vous n'avez pas écrit cette adresse vous-même »** : l'adresse vient d'une lettre ou du modèle. Vérifiez-la avant d'envoyer. De même si l'adresse de réponse n'est pas celle de l'expéditeur.
 - Le bouton vaut 30 minutes. Une nouvelle proposition remplace celles que vous n'avez pas touchées : pour corriger, dites ce qui ne va pas.
+- D'un événement qui se répète, il ne déplace ou ne supprime qu'une fois, et le message le dit. Pour toute la série, allez dans votre agenda.
 - Un événement avec des invités leur fait envoyer un message par Google, à la création, au déplacement et à la suppression.
 - Une lettre n'est jamais effacée pour de bon : au plus, elle va à la corbeille.
 - Si la connexion coupe pendant l'envoi, le bot écrit de vérifier, et ne recommence jamais seul.
-- Un rappel n'a pas besoin de bouton. Le bot écrit son numéro, son jour et son heure ; dites « annule le rappel 12 » pour l'ôter. `/absent` coupe aussi son bruit.
+- **Un nouveau rappel** se note sans bouton : le bot écrit son numéro, son jour et son heure. Il en faut un si le secrétariat vient de lire autre chose pour la même réponse (une lettre, l'agenda, une demande, les chiffres du réseau) : ce texte aurait pu dicter le rappel. Annuler un rappel (« annule le rappel 12 ») demande toujours le bouton. `/absent` coupe aussi le bruit des rappels.
 
 ### Ce qu'il ne fait pas
 
 - Il ne cherche pas sur internet, et n'ouvre ni lien, ni pièce jointe. Une lettre peut contenir des ordres pour lui : au pire, il vous propose une action, que vous refusez. Ses réponses ne rendent pas cliquable un lien venu d'ailleurs.
-- Il ne donne pas le texte d'une [demande sensible](#ce-qui-arrive), qui reste dans `/admin`. Les lettres d'une demande ne sont pas dans ses listes : demandez-lui la demande.
+- Il ne donne pas le texte d'une [demande sensible](#ce-qui-arrive), qui reste dans `/admin`. Les lettres d'une demande ne sont pas dans ses listes : demandez-lui la demande. Une lettre où le code reconnaît une détresse, un danger ou un mineur reste à lire dans la boîte.
 - Il ne répond pas aux visiteurs, et ne change ni le site, ni un réglage, ni un nœud.
 - Il n'écrit ni dans vos notes, ni dans le registre. Les agents des visiteurs n'ont aucun de ces outils et ne voient rien de cette conversation.
-- Une lettre fait 3 000 caractères au plus, pour tenir dans un message. Il voit 15 lettres et 31 jours d'agenda à la fois, et garde 50 rappels, un an à l'avance au plus. Hors de Gmail, il ne voit que la boîte de réception, et cherche vos mots comme une phrase exacte.
-- Il ne lit pas un message corrigé, un vocal ni une photo : écrivez de nouveau.
+- Une lettre fait 3 000 caractères au plus, pour tenir dans un message. D'une lettre reçue, il lit 8 000 caractères et dit s'il en manque. Il voit 15 lettres et 31 jours d'agenda à la fois, et garde 50 rappels, un an à l'avance au plus. Hors de Gmail, il ne voit que la boîte de réception, et cherche vos mots comme une phrase exacte.
+- Il ne lit pas un message corrigé, un vocal ni une photo : écrivez de nouveau. Un message transféré non plus : quelqu'un d'autre l'a écrit. Si vous collez le texte d'un autre, il le prend pour le vôtre.
 
 ### Ce que cela coûte
 
@@ -192,7 +193,7 @@ La même clé et le même budget que l'équipe, **30 % au plus par jour et par m
 | Anthropic | votre message, la conversation récente, et ce qu'il a lu pour répondre : lettres, événements, demandes, après le [filtre](#ce-qui-est-gardé) | [comme pour l'équipe](assistant.md) |
 | Google | les événements et leurs invités | votre agenda |
 
-**`/oublie` efface la conversation** du serveur, et de Telegram pour les 48 dernières heures : un bot ne peut pas effacer plus loin. Le reste, supprimez-le vous-même dans Telegram. Les rappels restent, et une action déjà touchée se termine. Relier un autre compte efface tout, rappels compris. Quand un visiteur supprime sa demande, ce que le secrétariat vous en a dit reste jusqu'à 7 jours chez nous, et dans Telegram jusqu'à ce que vous l'effaciez : la page Vie privée le dit.
+**`/oublie` efface la conversation** du serveur, et de Telegram pour les 48 dernières heures : un bot ne peut pas effacer plus loin. Le reste, supprimez-le vous-même dans Telegram. Les rappels restent, et une action déjà touchée se termine. « Délier », ou relier un autre compte, fait de même et efface aussi les rappels. Quand un visiteur supprime sa demande, ce que le secrétariat vous en a dit reste jusqu'à 7 jours chez nous, et dans Telegram jusqu'à ce que vous l'effaciez : la page Vie privée le dit.
 
 ### Mise en service
 
@@ -215,7 +216,7 @@ L'essai, dans cet ordre :
 - Laissez une proposition 30 minutes : le message dit « Expiré ».
 - `/oublie`.
 
-Pour arrêter : `"secretary": false`, puis recréez le conteneur. Envoyez `/oublie` d'abord : éteint, le bot n'efface plus la conversation dans Telegram. Les rappels en attente ne partent plus.
+Pour arrêter : `"secretary": false`, puis recréez le conteneur. Envoyez `/oublie` d'abord : éteint, le bot n'efface plus la conversation dans Telegram. Les rappels en attente ne partent plus, et quittent le serveur 7 jours après leur jour.
 
 ## La boîte mail
 

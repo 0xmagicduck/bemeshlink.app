@@ -208,7 +208,7 @@ class Team:
             adopted, stage = self.book.adopt(now), (self.book.case(thread) or {}).get("stage")
             if stage in ("new", "waiting") and self._shut() and _person_asked(self.store.admin_thread(thread, now)):
                 self.book.hold(thread, "person", now)       # does not wait for agents who are not at work
-            elif stage == "new" and adopted and len(self.busy.keys() - {"mail", "call"}) >= self.conf["cases"]:
+            elif stage == "new" and adopted and len(self.busy.keys() - {"mail", "call", "desk"}) >= self.conf["cases"]:
                 self.book.step(thread, "lotte", "wait", now, why="busy")
         except Exception as exc:
             self.failed("arrival", exc)

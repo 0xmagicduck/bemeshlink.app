@@ -474,7 +474,9 @@ class Bot:
         word = command and command[1].lower()
         if command and thread is not None and word not in ("absent", "dispo") and command[0] != text.strip():
             command = None      # "/dev/ttyUSB0 sous Linux" is an answer to the request
-        if edited:
+        if self.secretary and thread is None and not edited and (message.get("forward_origin") or message.get("via_bot")):
+            say = self.secretary.FORWARDED      # somebody else's words, not even a command
+        elif edited:
             say = self.secretary.AGAIN if self.secretary and self.secretary.said(db, chat, message["message_id"]) else SAY["edited"]
         elif command and self.secretary and word == "oublie":
             self._forget(db, "kind<>'remind' AND state NOT IN ('go', 'doing') AND chat=?", chat, now)

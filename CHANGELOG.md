@@ -8,7 +8,7 @@ Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (m
 
 L’éditeur du site peut écrire à son bot Telegram en dehors d’une demande. Son secrétariat, un agent IA, lui répond là, sur le réseau, les demandes, son agenda, ses lettres et ses rappels. Le secrétariat est éteint par défaut (`support.secretary`), et le site n’en dit alors rien.
 
-- Le secrétariat ne fait rien sur la parole du modèle. Une lettre, un événement ou un classement est montré en entier avec deux boutons, et c’est le code qui l’exécute, une fois, tel qu’il a été montré. Le bouton vaut 30 minutes. Une coupure au mauvais moment donne « vérifiez », jamais un second envoi. Aucune lettre n’est effacée : au plus, elle va à la corbeille.
+- Le secrétariat ne fait rien sur la parole du modèle. Une lettre, un événement ou un classement est montré en entier avec deux boutons, et c’est le code qui l’exécute, une fois, tel qu’il a été montré. Le bouton vaut 30 minutes. Une coupure au mauvais moment donne « vérifiez », jamais un second envoi. Aucune lettre n’est effacée : au plus, elle va à la corbeille. Seul un nouveau rappel se note sans bouton, sauf si le secrétariat vient de lire autre chose, qui aurait pu le dicter.
 - Ce que lit le secrétariat est écrit par des inconnus : il ne cherche donc pas sur internet, ses réponses ne portent pas de lien venu d’une lettre, et une adresse que l’éditeur n’a pas écrite lui-même est signalée. Le texte d’une demande sensible n’y va pas, ni celui de ses lettres.
 - Les agents qui répondent aux visiteurs n’ont aucun de ces outils et ne voient rien de cette conversation, gardée 7 jours. `/oublie` l’efface.
 - Le secrétariat ne dépense pas plus de 30 % du budget de l’équipe.

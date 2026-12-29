@@ -629,7 +629,9 @@ class Store:
             # the hash of the file number still reads the answer: of the call itself nothing stays, nor what leads to it or to its consent
             db.execute("UPDATE calls SET call=recall, at=0, client='', lang='', tries=0, consent=NULL, talked=NULL, seconds=0, turns=0, agent='' WHERE at<=?", old)
             db.execute("DELETE FROM phone_consents WHERE at<=?", (now - CONSENTS_KEPT,))
-            db.execute("DELETE FROM desk WHERE at<=? AND kind<>'remind'", (now - DESK_KEPT,))
+            db.execute("DELETE FROM desk WHERE at<=? AND kind<>'remind' OR kind='remind' AND due<=?", (now - DESK_KEPT,) * 2)
+            # what the secretariat ends itself in half an hour, unless it was switched off
+            db.execute("UPDATE desk SET state='expired', payload='' WHERE kind='act' AND state IN ('new', 'shown') AND at<=?", (now - 86400,))
 
 
 class Support:

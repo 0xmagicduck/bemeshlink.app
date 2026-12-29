@@ -440,7 +440,7 @@ class PageTests(unittest.TestCase):
             states, _ = read(linked, ("telegram-unlink", None), ("telegram-no", None), ("telegram-unlink", None), ("telegram-yes", {"telegram": bot}))
             self.assertRegex(states[0]["says"], r"^Relié au bot @example_bot, avec le son\. Telegram a répondu il y a 3\d s\.$")
             self.assertEqual([one["buttons"] for one in states], [["unlink"], ["yes", "no"], ["unlink"], ["yes", "no"], ["link"]])
-            self.assertIn("Délier votre compte ?", states[1]["says"])
+            self.assertRegex(states[1]["says"], "Délier votre compte.*plus de 48 heures.*supprimez la conversation")        # what a bot may not erase any more
             self.assertIn("sans son (/absent)", read({**linked, "away": True})[0][0]["says"])
             for error, word in (("key", "@BotFather, supprimez telegram.key"), ("elsewhere", "reste plus d’une minute, quelqu’un a la clé"), ("network", "ne répond plus"), ("blocked", "Débloquez-le"), ("error", "le journal dit laquelle"), ("a word of tomorrow", "en panne (a word of tomorrow)")):
                 for one, buttons in ((bot, []), ({**bot, "bot": None, "at": None}, []), (linked, ["unlink"])):

@@ -363,7 +363,7 @@ class Suite:
         found = self._json("GET", self._main(found)) if isinstance(found, str) else found
         start, stop = (_seconds(side.get("dateTime") or side["date"], self.tz) for side in (found["start"], found["end"]))
         return {"id": found["id"], "etag": found.get("etag"), "title": found.get("summary", ""), "start": start, "stop": stop, "whole": "date" in found["start"], "place": found.get("location", ""),
-                "guests": [one.get("email", "") for one in found.get("attendees", []) if not one.get("self")], "repeats": "recurringEventId" in found}
+                "guests": [one.get("email", "") for one in found.get("attendees", []) if not one.get("self")], "repeats": "recurringEventId" in found, "series": "recurrence" in found}
 
     def change(self, how, event, etag, body, guests):
         """Create, move or delete an event of the main calendar. The number of a new one is ours, so that it is made once; another one is changed only in the

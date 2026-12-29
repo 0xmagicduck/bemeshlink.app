@@ -483,7 +483,7 @@ class Postman:
         box.trash = f'"{trash}"' if self.google else None
         def place(flag, *names):        # of the owner's letters (letters): by what it is for, else by its name
             return next((f'"{name}"' for name, (flags, _) in known.items() if flag in flags), None) or next(
-                (f'"{name}"' for name, (_, mark) in known.items() if name.lower() in names or mark and name.lower().rpartition(mark)[2] in names), None)
+                (f'"{name}"' for name, (_, mark) in known.items() if name.lower().removeprefix(f"inbox{mark}") in names), None)
         box.all, box.bin, box.archive = place(rb"\all") if self.google else '"INBOX"', place(rb"\trash", "trash"), place(rb"\archive", "archive", "archives")
         mark = "" if self.google else known.get(sent, ((), "."))[1]
         above = sent.rpartition(mark)[0] if mark else ""
@@ -975,7 +975,8 @@ class Postman:
             except Exception:       # a message made to break its reader
                 said, files = "[…]", 0
             said = re.sub(r" ?\n ?", "\n", re.sub(r"[^\S\n]+", " ", re.sub(r"\r\n?", "\n", said)))
-            out.append({**top, "text": _clean(re.sub(r"\n{3,}", "\n\n", said))[:READ], "files": files})
+            said = _clean(re.sub(r"\n{3,}", "\n\n", said))
+            out.append({**top, "text": said[:READ], "cut": len(said) > READ or len(raw) >= HEAD, "files": files})
         return out
 
     def arrange(self, refs, how, claim):
@@ -1004,12 +1005,15 @@ class Postman:
             _hang_up_smtp(smtp)
 
     def keep(self, raw, ref, now):
-        """What a mail program does once a letter left: a copy with the sent mail, and a mark on the one that it answers."""
+        """What a mail program does once a letter left: a copy with the sent mail, and a mark on the one that it answers. An error means that there is no copy."""
         with self._mine(writing=True) as box:
-            if ref:
-                _ok(box.uid("STORE", str(self._seen(box, ref, 1)[0]), "+FLAGS.SILENT", r"(\Answered)"))
             if not self.google:
                 _ok(box.append(box.sent, r"(\Seen)", imaplib.Time2Internaldate(now), raw.encode()))
+            try:
+                if ref:
+                    _ok(box.uid("STORE", str(self._seen(box, ref, 1)[0]), "+FLAGS.SILENT", r"(\Answered)"))
+            except (LookupError, imaplib.IMAP4.error, OSError):     # filed since, or the connection: only the mark is missing
+                pass
 
     # --- what must go, and what the owner sees ---
 
