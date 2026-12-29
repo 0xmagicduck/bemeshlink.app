@@ -63,6 +63,7 @@ def check_region(code, region, ip, home=False, previous=False):
             check(host, '/privacy', ip, contents=b'id="legal"')   # the policy URL the Play listing gives
             if not previous:    # new in 2.72 and 2.89: the image before, which a rollback restores, answers 404
                 check(host, '/noeud', ip, contents=b'id="nd-form"')   # node rights (config privacy.self_service)
+                check(host, '/.well-known/ai-catalog.json', ip, contents=b'"specVersion"')   # new in 2.100
                 check(host, '/support', ip, contents=b'id="su-form"')   # requests (config support.enabled, where /admin is configured)
         return None
     except (ValueError, subprocess.CalledProcessError) as error:

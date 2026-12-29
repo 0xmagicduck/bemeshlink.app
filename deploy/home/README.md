@@ -116,6 +116,30 @@ Pour l'éteindre, remettez `false` et redémarrez l'origine.
 4. Renseignez `MESHINSIGHT_MQTT_USER` et `MESHINSIGHT_MQTT_PASSWORD` dans le fichier privé `runtime.env`, puis redémarrez l’origine avec la nouvelle image. Le journal en direct affiche les réceptions CoreScope ainsi qu’un jour de réceptions MQTT. Les analyses s’appuient sur le flux CoreScope, sauf si notre broker est activé comme source : dans `config.json`, passez à `true` le champ `enabled` de l’entrée `mqtt` `127.0.0.1:1883` de `config.example.json`. Les réceptions MQTT entrent alors dans la base avec celles de CoreScope, sans double compte, et le journal séparé ne démarre plus.
 5. Contrôlez l’abonnement et la première réception depuis l’onglet **Paquets**. Une réception MQTT affiche la source **MQTT**. L’adresse `https://mqtt.bemeshlink.app/` répond 404 et `/mqtt` attend une mise à niveau WebSocket.
 
+## Être trouvé par les agents (DNS)
+
+Le site publie seul ses catalogues pour agents ([README](../../README.md#être-trouvé-par-les-agents-ia)). DNS-AID, un brouillon de l’IETF, y ajoute une annonce dans le DNS. Dans la zone `bemeshlink.app` (Cloudflare → DNS → Enregistrements), créez ces cinq enregistrements, TTL 1 heure, une fois que `https://bemeshlink.app/.well-known/ai-catalog.json` répond :
+
+| Type | Nom | Priorité | Cible | Valeur |
+|---|---|---|---|---|
+| SVCB | `@` | 1 | `.` | `alpn="h2,h3" proto=mcp path=/api/v1/mcp` |
+| TXT | `@` | | | `"txtvers=1" "proto=mcp" "path=/api/v1/mcp"` |
+| SVCB | `_mcp._agents` | 0 | `bemeshlink.app` | (vide) |
+| SVCB | `_index._agents` | 1 | `bemeshlink.app` | `alpn="h2,h3" well-known=ai-catalog.json` |
+| TXT | `_index._agents` | | | `"txtvers=1" "well-known=ai-catalog.json"` |
+
+- `proto`, `path` et `well-known` n’ont pas encore de numéro à l’IANA. Si Cloudflare refuse ces noms, ne gardez que `alpn="h2,h3"` : les enregistrements TXT disent le reste. N’inventez pas de `keyNNNNN`, personne ne saurait le lire.
+- Le TXT de `@` est un enregistrement de plus : ne touchez pas à celui du SPF, le courrier en dépend.
+- Il n’y a pas d’agent A2A, donc pas de `_a2a._agents`. DNSSEC est déjà actif sur la zone.
+
+Vérifiez ce qui est vraiment servi, surtout le premier, car `bemeshlink.app` passe par le proxy de Cloudflare :
+
+```sh
+for name in bemeshlink.app _mcp._agents.bemeshlink.app _index._agents.bemeshlink.app; do
+  curl -s -H 'accept: application/dns-json' "https://cloudflare-dns.com/dns-query?name=$name&type=SVCB"; echo
+done
+```
+
 ## Page « Idées et bugs »
 
 Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l’API sert `/idees`, `/ideeen` et `/ideas`, le menu du tableau de bord y renvoie au rendu suivant, et le schéma PostgreSQL `feedback` est créé au démarrage (il entre dans le `pg_dump` nocturne). Le jeton du propriétaire est `BEMESH_FEEDBACK_ADMIN_TOKEN` (24 caractères au moins) ; à défaut, c’est `BEMESH_COMPUTE_ADMIN_SECRET`, le mot de passe de `/admin`. Sur la page, « Accès propriétaire » en bas de la liste demande ce jeton et ouvre la réponse officielle, le changement d’étape, le masquage et la suppression définitive. Pour retirer la page, remettez l’option à `0` : les tables restent en place.

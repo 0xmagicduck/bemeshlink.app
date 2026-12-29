@@ -405,6 +405,21 @@ Le module `meshinsight` doit être installé dans cet interpréteur ou importabl
 
 Les clients distants peuvent utiliser `https://<hôte>/api/v1/mcp` en transport **Streamable HTTP** sur une instance servie par Python. Si `MESHINSIGHT_MCP_TOKEN` est défini, le client doit envoyer `Authorization: Bearer <jeton>`. Pour un client qui envoie un en-tête `Origin`, configurez son origine avec `serve --mcp-origin https://client.example.org`. Le serveur est sans état : la réponse à `initialize` porte un en-tête `Mcp-Session-Id` que le client peut renvoyer sans y être tenu, et la version négociée dans `MCP-Protocol-Version`. Les POST MCP sont limités par client (`MESHINSIGHT_MCP_RATE_PER_MINUTE`, 180 par minute par défaut).
 
+### Être trouvé par les agents IA
+
+Le site national se décrit aux agents, à des adresses convenues que `meshinsight/discovery.py` écrit à partir des constantes de l’API et du MCP :
+
+| Adresse | Contenu |
+|---|---|
+| `/.well-known/api-catalog` | Catalogue d’API (RFC 9727) : l’API et le serveur MCP, leur spécification, leur documentation et leur état |
+| `/.well-known/ai-catalog.json` | Catalogue IA (ARD) : la fiche du serveur MCP, l’API et le guide pour agents |
+| `/api/v1/mcp/server-card` | Fiche du serveur MCP (SEP-2127) |
+| `/.well-known/agent-skills/index.json` | Index des guides pour agents, avec l’empreinte de chacun. Un guide est un dossier de `meshinsight/web/skills/` |
+
+L’accueil y mène par un en-tête `Link`, et `robots.txt` par une ligne `Agentmap`. `robots.txt` porte aussi les [Content Signals](https://contentsignals.org/) du site : la recherche et les réponses d’IA sont permises, l’entraînement ne l’est pas. Une instance à une autre adresse ne sert aucun de ces documents.
+
+Le tableau de bord offre aussi quatre outils [WebMCP](https://webmachinelearning.github.io/webmcp/) à l’agent du navigateur (`frontend/src/app/webmcp.ts`) : `get_mesh_status`, `find_repeaters`, `check_reach` et `open_view`. Ils lisent le rapport déjà dans la page. La plupart de ces formats sont des brouillons : relisez leur texte avant de les changer.
+
 ### Home Assistant
 
 L’intégration `custom_components/bemeshlink` amène dans Home Assistant la santé du réseau, vos répéteurs, les pannes et la prévision tropo, à partir de cette même API. Elle s’installe par HACS : ajoutez ce dépôt comme dépôt personnalisé de type **Intégration**. Voir [docs/home-assistant.md](docs/home-assistant.md).

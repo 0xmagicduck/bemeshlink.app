@@ -119,6 +119,7 @@ def caddy(tunnel=False):
     national, brussels = PORTS['be'], PORTS['be-bru']
     hosts = ', '.join(f"{area['host']}.{DOMAIN}" for code, area in REGIONS.items() if code not in PORTS)
     if tunnel:
+        from meshinsight import discovery
         from meshinsight.sources.mqtt import DEFAULT_HOST
 
         global_options = ("{\n" + CADDY_LOG + "\tadmin off\n\tauto_https off\n\tdefault_bind 127.0.0.1\n"
@@ -166,6 +167,17 @@ def caddy(tunnel=False):
 """
         blocks = [global_options, shared, f'''http://{DOMAIN}:8780 {{
 {compute_routes}
+    # What agents read to find the API and the MCP server (meshinsight/discovery.py), and the home's pointer to it.
+    # ">": the header is set last, or the answer would carry the site's own Cache-Control beside this one.
+    @discovery path {' '.join(discovery.documents())}
+    handle @discovery {{
+        header >Cache-Control "{discovery.MAX_AGE}"
+        reverse_proxy 127.0.0.1:{national} {{
+            header_up X-Forwarded-For {{client_ip}}
+        }}
+    }}
+    @home path / /nl /en
+    header @home Link `{discovery.LINK}`
     @seo path /robots.txt /sitemap.xml
     handle @seo {{
         root * {GENERATED}
@@ -256,8 +268,9 @@ http://{DEFAULT_HOST}:8780 {{
 
 
 def write_caddy(blocks):
+    from meshinsight.discovery import ROBOTS
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
-    (GENERATED / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {PORTAL}sitemap.xml\n')
+    (GENERATED / 'robots.txt').write_text(ROBOTS)
     pages = ['', 'nl', 'en', 'api.html', 'api.nl.html', 'api.en.html', 'solar.html', 'solar.nl.html', 'solar.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
     cfg = load_config(CONFIG)
     if cfg['privacy']['self_service'] is True:
