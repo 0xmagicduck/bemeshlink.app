@@ -646,13 +646,14 @@ class ArrayReach:
             out[k] = R.field.apply(float(out[k]), float(lat[k]), float(lon[k]))
         return out
 
-    def centre_learned(self, radius_km: float, step_km: float = 2.0) -> float:
+    def centre_learned(self, radius_km: float, step_km: float | None = None) -> float:
         """Reach.centre_learned on arrays: the mean learned residual of street links over the region."""
-        from .coverage import GH
+        from .coverage import GH, centre_step_km
         import math as _m
         B, xp, R = self.B, self.xp, self.R
         if not R.learned.applied:
             return 0.0
+        step_km = step_km or centre_step_km(radius_km)
         R.learned.shift = 0.0
         height = R.table["street"][1]
         cut = R._cut(R.table["street"][0], GH[5][-1][0], _m.hypot(R.sigma, R.table["street"][2]))

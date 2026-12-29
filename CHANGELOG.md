@@ -4,6 +4,11 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.96.0 — Un calage de la couche apprise quatre fois plus rapide
+
+- Le calage du niveau des liaisons de rue de la couche apprise se mesure sur des points espacés de 4 km au lieu de 2 pour la Belgique, soit environ 4 500 points. Une petite région garde 2 km.
+- Mesuré sur des données proches de la production : le décalage passe de 2,392 à 2,393 dB, et la vérification du wardriving de 119 à 40 secondes. De tous ses chiffres, un seul bouge : le score de Brier de la couche apprise, de 0,1854 à 0,1853.
+
 ## 2.94.0 — L’équipe IA dans Google Workspace
 
 L’équipe IA lit les notes et l’agenda que vous lui écrivez dans Google Workspace, et peut prendre un rendez-vous avec l’éditeur. Éteint par défaut : le site n’en dit alors pas un mot. Aucun chiffre publié ne change.
