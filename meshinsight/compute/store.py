@@ -90,12 +90,12 @@ KEEP_CHECKS = 200
 CAPACITY = {"cpu": 8192, "gpu": 2048}
 MAX_SLOTS = 32
 SLOT_RATE = {"cpu": 10.0, "gpu": 1000.0}   # cells/s a slot is assumed to compute before it has tiles
-# Claim order: the map in progress first (planner 20, training 10); the claim reads
+# Claim order: the map in progress first (a stage of the analysis 25, planner 20, training 10); the claim reads
 # CLAIM_BATCH queued jobs in that order and gives the first the worker can hold.
 TILE_PRIORITY = 30
 CLAIM_BATCH = 20
 NEEDS = ("memory_mb", "gpu_memory_mb", "cores")
-# Trusted-only jobs (training, planner): their input and result stay in the private compute Space.
+# Trusted-only jobs (training, planner, stages of the analysis): their input and result stay in the private compute Space.
 MAX_PRIVATE = 512 << 20      # bytes of one job's input, or of its result
 PRIVATE_PREFIX = "compute/v1/private/"
 
@@ -117,7 +117,7 @@ def lease_time(job):
 # The photos of a repeater's scan (scans.py: prepare_job), and the memory their machine must lend. Being trusted is not
 # enough: a worker announces it only once its owner equipped it (web/install-worker.sh, BEMESH_WORKER_PHOTOS=1).
 PHOTOS, PHOTOS_MB = "repeater-photos-v1", 6144
-PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1", PHOTOS)
+PRIVATE_CATEGORIES = ("learned-fit-v1", "plan-sites-v1", "analysis-stage-v1", PHOTOS)
 
 
 def private_kernel(category):
@@ -467,6 +467,7 @@ class Store:
                 out["max_seconds"] = TILE_RUNTIME
             elif job["runtime"] is not None:
                 out["public" if job["public"] else "private"], out["max_seconds"] = True, job["runtime"]
+                out["needs"] = json.loads(job["needs"]) if job["needs"] else {}
             return out
 
     @staticmethod
@@ -626,12 +627,13 @@ class Store:
                          (now, reason, job))
             self.snapshot_queue(conn, now)
 
-    def trusted_workers(self, kernel):
-        """Trusted workers seen lately that announce this kernel (a private job's possible takers)."""
+    def trusted_workers(self, kernel, needs=None, resource="any"):
+        """Trusted workers seen lately of this resource that announce this kernel and hold the job (a private job's possible takers)."""
         with self.connect() as conn:
-            rows = conn.execute("SELECT caps FROM workers WHERE status='active' AND trust='trusted' AND seen>?"
+            rows = conn.execute("SELECT resource,caps FROM workers WHERE status='active' AND trust='trusted' AND seen>?"
                                 " AND caps IS NOT NULL", (self.clock() - RECENT,)).fetchall()
-        return sum(kernel in (json.loads(row["caps"]).get("kernels") or {}).values() for row in rows)
+        workers = [json.loads(row["caps"]) for row in rows if resource in ("any", row["resource"])]
+        return sum(kernel in (caps.get("kernels") or {}).values() and self.fits(needs, caps) for caps in workers)
 
     def submit(self, token, job_id, lease, result, put):
         with self.connect() as conn:
@@ -672,30 +674,30 @@ class Store:
 
     # ------------------------------------------------------------------ community map (grid.py)
     def volunteers(self, kernel):
-        """Active workers seen lately that run this tile kernel."""
+        """Active workers seen lately that run this tile kernel, on a card or a processor."""
         with self.connect() as conn:
-            rows = conn.execute("SELECT caps FROM workers WHERE status='active' AND seen>? AND caps IS NOT NULL"
-                                " AND resource<>'cpu'",
+            rows = conn.execute("SELECT caps FROM workers WHERE status='active' AND seen>? AND caps IS NOT NULL",
                                 (self.clock() - RECENT,)).fetchall()
         return sum(kernel in (json.loads(row["caps"]).get("kernels") or {}).values() for row in rows)
 
     def capacity(self, kernel, history=3600):
         """Cells a second the active workers of this kernel can compute: each worker's slots times
         the median rate of its validated tiles of the last hour (lease to submission, so slow
-        rather than fast), or SLOT_RATE without any. An hour, not a day: a worker measured while
+        rather than fast), or SLOT_RATE without any. A processor counts only once measured: they go from
+        a Raspberry Pi to a server, and the claim keeps the slow ones off a short map. An hour, not a day: a worker measured while
         the coordinator was slow would otherwise stay below the sharing threshold, never get a
         tile, and never be measured again."""
         now = self.clock()
         with self.connect() as conn:
             workers = conn.execute("SELECT id,resource,caps FROM workers WHERE status='active' AND seen>?"
-                                   " AND caps IS NOT NULL AND resource<>'cpu'", (now - RECENT,)).fetchall()
+                                   " AND caps IS NOT NULL", (now - RECENT,)).fetchall()
             rates = self.rates(conn, now - history)
         total = 0.0
         for row in workers:
             caps = json.loads(row["caps"])
             if kernel not in (caps.get("kernels") or {}).values():
                 continue
-            rate = rates.get(row["id"]) or SLOT_RATE.get(row["resource"], SLOT_RATE["cpu"])
+            rate = rates.get(row["id"]) or (SLOT_RATE["gpu"] if row["resource"] == "gpu" else 0.0)
             total += max(1, min(MAX_SLOTS, int(caps.get("slots") or 1))) * rate
         return total
 

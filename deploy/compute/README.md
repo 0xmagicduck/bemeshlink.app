@@ -84,10 +84,29 @@ Fermer le pilote communautaire, mettre les files en pause et arrêter les worker
 
 ## Workers de confiance : training et planner
 
-Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : historique des liens et positions (`learned-fit-v1`, `plan-sites-v1`). À réserver à vos propres machines. Les photos des scans demandent en plus une option à l'installation ([plus bas](#préparer-les-photos-des-scans)).
+Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches privées, dont les entrées restent dans le Space privé du pilote : historique des liens et positions (`learned-fit-v1`, `plan-sites-v1`), et mesures de wardriving avec leur position, leur heure et le début de la clé de la radio ou, à défaut, le nom lié à la clé d'envoi (`analysis-stage-v1`). À réserver aux machines que vous possédez ou louez vous-même. Les photos des scans demandent en plus une option à l'installation ([plus bas](#préparer-les-photos-des-scans)).
 
 - **Training et planner** : tout worker avec NumPy et XGBoost (dans les images depuis la 2.53.2) annonce `learned-fit-v1`, un worker GPU aussi `plan-sites-v1`. Activer côté site avec `learned.remote: "worker,modal"` dans la configuration et `MESHINSIGHT_PLANNER_REMOTE=worker,modal`.
+- **Étapes de l'analyse** (`analysis-stage-v1`, depuis la 2.97.0) : la vérification des positions (`localization`), le modèle radio (`radio`) et celle du wardriving (`wardrive`). Tout worker CPU de confiance qui prête au moins 5 120 Mio et 4 cœurs les reçoit. Un worker GPU, non : ses calculs en simple précision changeraient un peu les chiffres. Activer côté site avec `MESHINSIGHT_STAGES_REMOTE=worker` (le lanceur de production le fait). Sans worker, après un échec ou une réponse mal formée, le site calcule l'étape lui-même, avec le même résultat.
 - **Nettoyage** : le site supprime l'entrée et le résultat d'une tâche privée dès qu'il les a lus. Un site arrêté en pleine attente, ou un worker qui termine après la fin de son bail, laisse des objets sous `compute/v1/private/` : ajouter au Space du pilote une règle de cycle de vie qui y efface les objets après 2 jours. Les modèles 3D ci-dessous passent par le même dossier : un scan qui attend plus longtemps y perdrait son entrée.
+
+### Louer un VPS pour soulager le site
+
+Un VPS sans carte graphique peut prendre les étapes de l'analyse et l'entraînement de la couche apprise. Le site attend la réponse de chaque étape : son processeur est libre pendant ce temps, mais **l'analyse ne finit plus tôt que si la machine louée calcule plus vite que lui**. Les cartes et le planificateur, eux, demandent toujours une carte graphique.
+
+1. **Choisir.** Au moins 4 vCPU et 8 Go de mémoire, sur Linux x86-64 avec Docker, dans l'Union européenne. Huit cœurs dédiés valent mieux que des cœurs partagés. Une machine de 4 Go ne ferait que des tuiles de carte. La page « Vie privée » nomme Contabo, Vast.ai et DigitalOcean : pour un autre hébergeur, l'ajouter d'abord dans `privacy.fr.html`, `privacy.nl.html` et `privacy.en.html`.
+2. **Installer**, sur ce VPS neuf et jamais sur celui du site :
+
+   ```sh
+   curl -fsSL https://bemeshlink.app/worker-install | BEMESH_WORKER_DEDICATED=1 sh
+   ```
+
+   `BEMESH_WORKER_DEDICATED=1` prête toute la machine sauf 1 Gio de mémoire, donne tous les cœurs à une tâche privée et cherche une mise à jour toutes les 5 minutes : après une publication, un worker de confiance ne reçoit rien tant qu'il n'a pas la version du site.
+3. **Marquer de confiance** dans `/admin`. Avant ce clic, la machine n'a que le travail d'un bénévole.
+4. **Vérifier** à l'analyse suivante : `/admin` montre des tâches « Étape de l'analyse », et `meta.compute.stages` dans `report.json` nomme les étapes faites ailleurs. Comparer `meta.timings` avant et après : si l'analyse s'allonge, la machine est trop lente. La repasser en bénévole suffit pour revenir en arrière.
+5. **Rendre la machine** : `curl -fsSL https://bemeshlink.app/worker-install | sh -s -- --uninstall`, puis « Révoquer » dans `/admin`, puis effacer le disque chez l'hébergeur.
+
+Le site attend les réponses de cette machine et les vérifie dans leur forme, pas dans leurs chiffres : une machine de confiance qui mentirait avec des valeurs plausibles ne serait pas démasquée.
 
 ### Préparer les photos des scans
 

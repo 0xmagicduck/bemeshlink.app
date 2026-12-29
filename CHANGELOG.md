@@ -4,6 +4,18 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.97.0 — Des VPS loués pour soulager le site
+
+Un serveur loué sans carte graphique peut prendre trois étapes de l’analyse : la vérification des positions, le modèle radio et celle du wardriving. Aucun chiffre publié ne change.
+
+- Le site les confie à un worker CPU que l’éditeur a marqué de confiance, avec au moins 5 120 Mio et 4 cœurs (`analysis-stage-v1`). Un bénévole ne les reçoit jamais. Sans worker, après un échec ou une réponse mal formée, le site les calcule lui-même, avec le même résultat.
+- `MESHINSIGHT_STAGES_REMOTE=worker` les active ; le lanceur de production le met, et `BRUMESH_HOME_STAGES_REMOTE=` les garde sur le serveur. `meta.compute.stages` nomme les étapes faites ailleurs.
+- `BEMESH_WORKER_DEDICATED=1` à l’installation prête un serveur loué en entier : toute sa mémoire sauf 1 Gio, tous ses cœurs pour une tâche privée, une mise à jour cherchée toutes les 5 minutes. Guide : [deploy/compute/README.md](deploy/compute/README.md#louer-un-vps-pour-soulager-le-site).
+- Un worker garde de la mémoire pour une tâche privée : il n’accepte plus à côté une tuile qui l’aurait fait tuer. Une tâche privée n’attend plus un worker trop petit pour elle.
+- Le partage de la carte nationale compte aussi les workers sans carte graphique, dans le seuil `BEMESH_COMPUTE_MIN_SHARE` et le délai des tuiles, une fois leur vitesse mesurée.
+- L’entraînement de la couche apprise sur un worker est abandonné après 20 minutes au lieu d’une heure, pour tenir dans les 45 minutes de l’analyse.
+- La page Vie privée dit, dans les trois langues, ce que ces machines reçoivent, et nomme Contabo parmi les hébergeurs.
+
 ## 2.96.0 — Un calage de la couche apprise quatre fois plus rapide
 
 - Le calage du niveau des liaisons de rue de la couche apprise se mesure sur des points espacés de 4 km au lieu de 2 pour la Belgique, soit environ 4 500 points. Une petite région garde 2 km.

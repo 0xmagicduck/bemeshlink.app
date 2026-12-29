@@ -151,6 +151,12 @@ def street_block(project, lat: float, lon: float) -> tuple[int, int]:
     return math.floor(x / STREET_BLOCK_KM), math.floor(y / STREET_BLOCK_KM)
 
 
+def trained_on(project, blocks: set, sample: dict) -> bool:
+    """Whether the sample lies in one of the blocks that placed a repeater. A function of this module, so
+    that wardrive.check can take it to another machine (remote.py)."""
+    return street_block(project, sample["lat"], sample["lon"]) in blocks
+
+
 def street_observations(samples, nodes, project) -> dict:
     """Pool positively identified DISC and RX receptions by receiver and half-kilometre cell."""
     unique = _unique_prefixes(nodes, (4, 6, 8))

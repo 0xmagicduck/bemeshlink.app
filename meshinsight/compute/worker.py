@@ -112,10 +112,10 @@ def gpu_profile() -> dict:
 
 
 # Jobs whose input and result are blobs: (module, function), called with the job's bytes; the worker's
-# result is what they return. The first two, trusted-only, are the remote functions Modal runs, on this
-# machine's code version; the photos go to a trusted machine equipped for them, the last one to every worker.
+# result is what they return. The first two, trusted-only, are the remote functions Modal runs, and the third
+# the long stages of the analysis, on this machine's code version; the photos go to a trusted machine equipped for them, the last one to every worker.
 OFFLOAD = {"learned-fit-v1": ("remote", "run_job"), "plan-sites-v1": ("remote", "run_plan_job"),
-           PHOTOS: ("scans", "prepare_job"), mesh.CATEGORY: ("repeatermesh", "run_job")}
+           "analysis-stage-v1": ("remote", "run_stage_job"), PHOTOS: ("scans", "prepare_job"), mesh.CATEGORY: ("repeatermesh", "run_job")}
 
 
 def mesh_ready() -> bool:
@@ -218,6 +218,7 @@ class Worker:
                      "cores": cores, "memory_mb": self.memory, "engine": self.engine_name(),
                      "kernels": {grid.CATEGORY: grid.KERNEL} if self.backend is not None else {}}
         if self.backend is not None:        # without NumPy training would take hours; the planner wants a GPU
+            self.caps["kernels"]["analysis-stage-v1"] = private_kernel("analysis-stage-v1")
             from .. import learnfast
             if learnfast.available():       # XGBoost: the pure Python trees would outlast the job's hour
                 self.caps["kernels"]["learned-fit-v1"] = private_kernel("learned-fit-v1")
@@ -238,10 +239,14 @@ class Worker:
         # Memory, counted in slots: a tile takes one, a 3D model as many as its size leaves no room for.
         # Without it, a model started beside a tile in every slot would have the container killed.
         self.room = Semaphore(self.slots)
-        self.mesh_slots, self.photo_slots = (
-            min(self.slots, max(1, self.slots - (self.memory - BASE_MB - mb) // SLOT_MB)) for mb in (MESH_MB, PHOTOS_MB))
+        self.mesh_slots, self.photo_slots = self.slots_for(MESH_MB), self.slots_for(PHOTOS_MB)
         self.mesh_lock = Lock()
+        self.held = 0                # MB of the blob jobs in progress: the claims announce what is left
         self.legacy = False          # a 2.47 coordinator refuses capabilities
+
+    def slots_for(self, mb):
+        """The slots of tiles that a job of ``mb`` leaves no memory for."""
+        return min(self.slots, max(1, self.slots - (self.memory - BASE_MB - mb) // SLOT_MB))
 
     def engine_name(self):
         if self.backend is None:
@@ -292,18 +297,18 @@ class Worker:
 
     @contextmanager
     def mesh_room(self, cancelled, slots):
-        """The memory of a 3D model, or of its photos: waits for enough tiles to end, and keeps the next ones waiting."""
+        """The memory of a job that is not a tile: waits for enough tiles to end, and keeps the next ones waiting."""
         taken = 0
-        with self.mesh_lock:            # two at once (a lease lost, then another job) would each hold half
-            try:
+        try:
+            with self.mesh_lock:        # two waiting at once would each hold half
                 while taken < slots:
                     if cancelled():
                         raise RuntimeError("bail perdu ou arrêt demandé")
                     taken += self.room.acquire(timeout=1)
-                yield
-            finally:
-                if taken:
-                    self.room.release(taken)
+            yield
+        finally:
+            if taken:
+                self.room.release(taken)
 
     def run_blob(self, job, cancelled):
         """A job whose input and result are blobs: the input checked against the announced digest, the
@@ -316,11 +321,20 @@ class Worker:
             raise ValueError("Objet incomplet ou modifié")
         module, function = OFFLOAD[job["category"]]
         run = getattr(import_module(f"meshinsight.{module}"), function)
-        if job.get("public") or job["category"] == PHOTOS:
-            with self.mesh_room(cancelled, self.mesh_slots if job.get("public") else self.photo_slots):
-                out = run(raw, cancelled)
-        else:
-            out = run(raw)
+        needs = (job.get("needs") or {}).get("memory_mb", 0)
+        with self.lock:
+            self.held += needs
+        try:
+            if job.get("public") or job["category"] == PHOTOS:
+                with self.mesh_room(cancelled, self.mesh_slots if job.get("public") else self.photo_slots):
+                    out = run(raw, cancelled)
+            else:
+                # the planner declares no memory: it must not wait for a job that the site has given up on
+                with self.mesh_room(cancelled, self.slots_for(needs) if needs else 0):
+                    out = run(raw)
+        finally:
+            with self.lock:
+                self.held -= needs
         if cancelled():
             raise RuntimeError("bail perdu ou arrêt demandé")
         if not 0 < len(out) <= MAX_PRIVATE:
@@ -339,7 +353,7 @@ class Worker:
     def claim(self):
         if not self.legacy:
             try:
-                return self.request("claim", {"capabilities": self.caps})
+                return self.request("claim", {"capabilities": {**self.caps, "memory_mb": max(0, self.memory - self.held)}})
             except HTTPError as exc:
                 if exc.code != 400:
                     raise

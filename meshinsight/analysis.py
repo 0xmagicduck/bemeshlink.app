@@ -15,6 +15,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from .belgium import contains as belgian_region_contains
 from .belgium import outline as belgian_outline
@@ -592,7 +593,7 @@ class Analyzer:
         if model is None:
             return
         targets = {pk: n.loc for pk, n in self.nodes.items() if n.adv_type == 2 and pk not in stations}
-        found = PM.locate_all(model, {pk: loc for pk, loc in targets.items() if LOC.valid_location(loc)})
+        found = self._stage("localization", PM.locate_all, model, {pk: loc for pk, loc in targets.items() if LOC.valid_location(loc)})
         for pk, sources in model.evidence.sources(model.index, model.cells).items():
             if pk not in targets:
                 continue
@@ -1608,8 +1609,8 @@ class Analyzer:
             exponents = anchor.get("exponents") or []
             if 0 <= self.now - anchor["t"] < self.RADIO_ANCHOR_S:
                 init = anchor.get("state")
-        model = RM.fit(links, c, sigma_tx=float(rc.get("sigma_tx_db", 8.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)), boot=30,
-                       init=init, keep_state=True, bw_khz=self.bw, workers=self.cfg.get("workers"))
+        model = self._stage("radio", RM.fit, links, c, sigma_tx=float(rc.get("sigma_tx_db", 8.0)), sigma_rx=float(rc.get("sigma_rx_db", 6.0)),
+                            boot=30, init=init, keep_state=True, bw_khz=self.bw, workers=self.cfg.get("workers"))
         if model.get("compute"):
             self.compute["radio"] = model["compute"]
         if model.get("ok") and not model["converged"]:
@@ -2156,13 +2157,12 @@ class Analyzer:
         if learned is not None:
             reach_learned = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain,
                                       table=table, clutter=self.clutter, clutter_ref=ref, learned=learned)
-            reach_learned.centre_learned(self.region_radius)
         reach_folds = self._fold_reaches(learned, model, pts, main, table, ref) if reach_learned is not None else None
         band = (self.band["mhz"], self.band["bw_khz"], self.band["sf"]) if self.band else None
         exclude = None
         if self._location_training_blocks:
-            exclude = lambda s: LOC.street_block(reach.P, s["lat"], s["lon"]) in self._location_training_blocks
-        out = WD.evaluate(samples, model=model, reach=reach, reach_learned=reach_learned, reach_folds=reach_folds,
+            exclude = partial(LOC.trained_on, reach.P, self._location_training_blocks)
+        out = self._stage("wardrive", WD.check, samples, model=model, reach=reach, reach_learned=reach_learned, reach_folds=reach_folds,
                           nodes={pk: (n["lat"], n["lon"], n["tx"], n["rx"], n["name"]) for pk, n in nodes.items()},
                           base_db=table["street"][0], spread_db=table["street"][2], center=self.region_center,
                           radius_km=self.region_radius, band=band, now=self.now, cfg=self.cfg.get("wardrive", {}),
@@ -2189,7 +2189,6 @@ class Analyzer:
                   "street_effects": v.get("street_effects") or {}}
             r = COV.Reach(model, pts, main, self.region_center, sigma_db=self._site_sigma(), terrain=self.terrain, table=table,
                           clutter=self.clutter, clutter_ref=ref, learned=lf)
-            r.centre_learned(self.region_radius)
             out[int(f)] = r
         return out
 
@@ -2399,6 +2398,21 @@ class Analyzer:
         if log:
             print(f"[analysis] {name} {self.timings[name]:.2f}s", file=sys.stderr, flush=True)
         return out
+
+    _stages_stay = False
+
+    def _stage(self, name, fn, *args, **kwargs):
+        """``fn(*args, **kwargs)``, on a trusted worker with MESHINSIGHT_STAGES_REMOTE=worker (remote.py), here
+        otherwise and whenever no worker gives a result: then the next stages stay too, for one worker that
+        hangs must not cost its ten minutes three times. ``meta.compute.stages`` names those that left."""
+        if os.environ.get("MESHINSIGHT_STAGES_REMOTE") == "worker" and not self._stages_stay:
+            from . import remote
+            got = remote.stage(name, args, kwargs)
+            if got is not None:
+                out, self.compute.setdefault("stages", {})[name] = got
+                return out
+            self._stages_stay = True
+        return fn(*args, **kwargs)
 
     def run(self) -> dict:
         t_start = time.monotonic()

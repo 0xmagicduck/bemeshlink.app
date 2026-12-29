@@ -1549,6 +1549,15 @@ def evaluate(samples: list[dict], *, model: dict, reach, nodes: dict, base_db: f
     return section
 
 
+def check(samples: list[dict], *, radius_km: float, reach_learned=None, reach_folds: dict | None = None, **kw) -> dict:
+    """evaluate, once the learned layers are centred on the region (coverage.Reach.centre_learned): most of
+    the stage while no street link trained them, so the two go to another machine together (remote.py)."""
+    for reach in (reach_learned, *(reach_folds or {}).values()):
+        if reach is not None:
+            reach.centre_learned(radius_km)
+    return evaluate(samples, radius_km=radius_km, reach_learned=reach_learned, reach_folds=reach_folds, **kw)
+
+
 PROSPECTIVE_VERSION = 2         # 2: rows recorded from success-only uploads are dropped
 
 
