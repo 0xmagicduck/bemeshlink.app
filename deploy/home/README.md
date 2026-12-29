@@ -202,7 +202,7 @@ Avec la clé de Merle, cinq agents IA répondent seuls aux demandes, sans relect
 
 Première mise en service de la boîte mail, dans cet ordre :
 
-1. Le mot de passe de la boîte, dans un fichier à lui seul. Ces lignes ne le laissent ni à l’écran, ni dans l’historique du shell :
+1. Le mot de passe de la boîte, dans un fichier à lui seul. Avec Gmail, c’est un [mot de passe d’application](#la-boîte-chez-google-workspace), sans ses espaces. Ces lignes ne le laissent ni à l’écran, ni dans l’historique du shell :
 
    ```bash
    cd ~/.local/share/brumesh-home
@@ -214,8 +214,10 @@ Première mise en service de la boîte mail, dans cet ordre :
 2. L’adresse, dans `config.json`. Les limites de dépense se changent au même endroit :
 
    ```json
-   "team": { "enabled": true, "web": true, "daily_usd": 5.0, "monthly_usd": 30.0, "mail": { "address": "mail@bemeshlink.app", "folder": "Support" } }
+   "team": { "enabled": true, "web": true, "daily_usd": 5.0, "monthly_usd": 30.0, "mail": { "address": "support@bemeshlink.app", "imap": "imap.gmail.com", "smtp": "smtp.gmail.com", "folder": "Support" } }
    ```
+
+   Sans `imap` ni `smtp`, la boîte est chez Hostinger. Les deux vont ensemble, et seuls Hostinger et Gmail sont reconnus : ailleurs, le code ne sait pas qui a vérifié l’expéditeur, et laisse toutes les lettres.
 
    `"web": false` empêche les agents de chercher sur internet ([docs/support.md](../../docs/support.md#doù-viennent-les-réponses)).
 3. Déployez, ou recréez le conteneur avec `start.sh` : un `docker restart` n’ajoute pas le montage de `mail.key`.
@@ -226,6 +228,27 @@ Les messages déjà dans la boîte à la première mise en service ne sont jamai
 Si la boîte n’a pas été relevée pendant un temps (arrêt, panne, mot de passe refusé), l’équipe lit à son retour ce qui est arrivé entre-temps. Au-delà de trois jours, elle n’y touche pas : tout ce qui est arrivé est pour vous, et une notification vous le dit. Une pause ou un budget épuisé ne comptent pas : la boîte est toujours relevée, et les nouvelles lettres attendent l’équipe. Si vous changez d’adresse, la nouvelle boîte repart de zéro ; effacez à la main les dossiers `Support` et les copies envoyées de l’ancienne.
 
 Une seule machine doit porter `mail.key` : deux origines répondraient deux fois à la même lettre. Effacez-le de l’ancienne quand la production déménage. Pour changer le mot de passe, supprimez le fichier, refaites l’étape 1, puis l’étape 3.
+
+#### La boîte chez Google Workspace
+
+Dans la console d’administration (admin.google.com), puis dans le compte de la boîte :
+
+1. Applications → Google Workspace → Gmail → Accès des utilisateurs finaux → « Accès POP et IMAP » : activez IMAP pour tous, avec « Autoriser n’importe quel client de messagerie ». La restriction aux clients OAuth refuserait notre serveur. Google annonce jusqu’à 24 heures d’attente, souvent bien moins.
+2. Dans le compte de la boîte, activez la validation en deux étapes, puis créez un mot de passe d’application sur [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). C’est lui qui va dans `mail.key`. Il ouvre toute la boîte : ne le mettez nulle part ailleurs. Changer le mot de passe du compte le révoque, et la boîte s’arrête alors jusqu’au suivant.
+3. Dans Gmail, Paramètres → Libellés : laissez « Afficher dans IMAP » coché pour « Messages envoyés », « Corbeille » et « Tous les messages ». Sans la corbeille, rien ne peut être effacé, et l’équipe refuse la boîte.
+4. Dans le DNS (Cloudflare) : l’enregistrement MX `smtp.google.com`, le SPF avec `include:_spf.google.com`, et le DKIM que donne Applications → Google Workspace → Gmail → « Authentifier les e-mails ». Vérifiez dans la console que l’authentification est démarrée.
+
+**Venir de Hostinger.** L’ordre compte, car dès que le MX change, l’ancienne boîte ne reçoit plus rien :
+
+1. Avant le MX, déployez une image 2.93 ou plus récente. Une plus ancienne laisserait sans réponse toutes les lettres arrivées chez Google.
+2. Donnez à la nouvelle boîte, en alias, chaque ancienne adresse encore publiée. Une lettre reçue par un alias est pour vous : l’équipe ne répond qu’à ce qui est écrit à l’adresse de `config.json`.
+3. Remplacez `mail.key`, changez `config.json`, puis recréez le conteneur. Avec une nouvelle adresse, l’équipe commence après la dernière lettre déjà là : répondez vous-même à ce qui est arrivé avant. À la même adresse, elle relit les trois derniers jours.
+4. Copiez les anciens messages, si vous y tenez, avec l’importation de données de la console (serveur `imap.hostinger.com`). L’équipe ne prend pas une vieille lettre pour une nouvelle : elle ne croit que ce que Google a reçu lui-même.
+5. Supprimez l’ancienne boîte dès que la copie est faite. Une demande supprimée après le changement n’y est plus effacée, alors que la page Vie privée le promet.
+
+**L’essai**, depuis une adresse extérieure : écrivez à l’équipe, attendez l’accusé et la réponse, répondez dans le même fil, puis supprimez la demande dans `/admin`. Une heure plus tard au plus, la recherche « dans : tous, y compris spam et corbeille » de Gmail ne doit plus trouver aucune de ces lettres, ni reçues ni envoyées.
+
+Un administrateur de Google Workspace peut encore restaurer pendant quelques semaines ce qui a été effacé d’une boîte.
 
 **Arrêter.** Du plus rapide au plus complet :
 
@@ -250,7 +273,7 @@ Une seule machine doit porter `mail.key` : deux origines répondraient deux fois
 | `Support team disabled: …` | L’équipe est éteinte, les demandes vous attendent dans `/admin`. La raison suit : `team.enabled`, clé de Merle, réglage inconnu, ou base de données absente au démarrage. Dans ce dernier cas, redémarrez l’origine une fois la base revenue. |
 | `Support mailbox disabled: …` | L’équipe ne travaille que pour le site : adresse ou mot de passe manquant. Les réponses par e-mail attendent (« Quand la boîte est éteinte », plus haut). |
 | `… mail.key exists but cannot be read` | Le fichier n’appartient pas à l’UID 10001. |
-| `Support mail: imap password`, `smtp connection` | Le serveur de la boîte refuse le mot de passe (nouvel essai après une heure) ou ne répond pas (après 15 minutes au plus). |
+| `Support mail: imap password`, `smtp connection` | Le serveur de la boîte refuse le mot de passe (nouvel essai après une heure) ou ne répond pas (après 15 minutes au plus). Avec Gmail, `imap connection` peut aussi dire qu’un libellé est caché : [étape 3](#la-boîte-chez-google-workspace). |
 | `Support mail: a letter left unread (…)` | Une lettre a fait échouer le programme. Elle reste non lue dans la boîte de réception, pour vous, et les suivantes passent. |
 | `Support team: case: …` | Une erreur pendant une demande. Elle est reprise deux fois, puis elle est à vous. Le journal ne cite jamais une demande. |
 

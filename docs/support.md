@@ -118,6 +118,8 @@ Telegram est un destinataire de plus : la page Vie privée le nomme dès que le 
 
 La boîte est aussi la vôtre. La règle est donc : **dans le doute, l'équipe n'y touche pas.** Un message laissé reste dans la boîte de réception, non lu et sans réponse.
 
+Elle peut être chez Hostinger ou chez [Google Workspace](../deploy/home/README.md#la-boîte-chez-google-workspace) (`imap.gmail.com` et `smtp.gmail.com`). La page Vie privée nomme celui des deux qui l'héberge.
+
 ### Ce qui reste à vous, sans appel au modèle
 
 - une lettre déjà ouverte, marquée d'un drapeau, supprimée ou répondue par vous ;
@@ -134,7 +136,7 @@ Tout ce qui était dans la boîte avant la première mise en service reste à vo
 
 Les autres lettres partent chez Anthropic, sans nom, adresse ni en-têtes. Lotte dit si c'est du support. Sinon la lettre reste où elle est, non lue, et rien de son texte n'est gardé. **Une lettre juridique reste aussi dans la boîte de réception** et vous vaut une notification : répondez-y depuis votre messagerie.
 
-Une vraie demande est rangée dans le dossier `Support` et apparaît dans `/admin`. La personne reçoit un accusé avec son lien privé, puis la réponse, dans le même fil. Pendant une pause ou un budget épuisé, les nouvelles lettres attendent dans la boîte de réception, et une notification vous le dit après dix minutes. L'accusé et les réponses ont leur copie dans le dossier des messages envoyés, comme les vôtres. Les pièces jointes ne sont jamais ouvertes : la réponse le dit. Au-delà de 2 000 caractères, une lettre est coupée, et les agents le savent.
+Une vraie demande est rangée dans le dossier `Support` (un libellé, dans Gmail) et apparaît dans `/admin`. La personne reçoit un accusé avec son lien privé, puis la réponse, dans le même fil. Pendant une pause ou un budget épuisé, les nouvelles lettres attendent dans la boîte de réception, et une notification vous le dit après dix minutes. L'accusé et les réponses ont leur copie dans le dossier des messages envoyés, comme les vôtres. Les pièces jointes ne sont jamais ouvertes : la réponse le dit. Au-delà de 2 000 caractères, une lettre est coupée, et les agents le savent.
 
 Votre réponse à une demande venue par e-mail part de `/admin`, sans la mention d'IA, ou avec « Préparé avec l'IA, relu et envoyé par une personne » si elle vient d'un brouillon.
 

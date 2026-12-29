@@ -914,6 +914,7 @@ def _optional_notices(lang, cfg):
     from . import team
     from .repeaters import active as repeaters_active, scanning
     from .support import active as support_active, settings as support_settings
+    from .team.mail import GMAIL
     out, ask, human = {}, assistant_active(cfg), support_active(cfg)
     # the channels change what the page promises about message contents: one wording or the other, never both
     channels = {**DEFAULT_CONFIG["channels"], **(cfg.get("channels") or {})}
@@ -933,7 +934,8 @@ def _optional_notices(lang, cfg):
         out |= {name: words[name] for name in ("support", "support_rights", "assistant_recipient")}
         out["support"] = out["support"].replace("{mail}", words["support_mail"] if mail else "").replace("{address}", "" if mail == contact else words["support_address"])
         if mail:
-            out["support_recipient"] = words["support_recipient"].replace("{mail}", _mailto(mail))
+            host = "support_recipient_google" if team.settings(cfg)["mail"]["imap"].lower() == GMAIL else "support_recipient"
+            out["support_recipient"] = words[host].replace("{mail}", _mailto(mail))
             out["support"] = out["support"].replace("{mail}", _mailto(mail))
             if mail == contact:
                 out["support_rights"] += words["support_rights_mail"]

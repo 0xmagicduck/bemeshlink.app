@@ -9,7 +9,7 @@ cannot sort yet waits in INBOX while the others go on.
 
 A letter leaves at most once. It is written whole in ``mail_out`` with the answer it carries (Book.answer), marked ``sending`` before
 the server gets its text, and never sent again when nobody knows how that ended (``unsure``). The tables are explained in support.py.
-Written for Hostinger; the facts about its servers date from December 2026.
+Written for Hostinger and for Gmail (Google Workspace), which it tells apart by team.mail.imap; the facts about their servers date from December 2026.
 """
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ from ..api import PUBLIC_ORIGIN
 from ..support import BY_MAIL, CATEGORIES, DAILY_ALL, LANGS, MESSAGE, OPEN_ALL, Refused, _text
 
 RECEIVER = "hostinger.io"           # its receiving servers, whose word on a sender is taken; at another host no letter is ever accepted
+GMAIL, GOOGLE = "imap.gmail.com", "mx.google.com"      # the same at Google: where the mailbox is, and who receives its letters
 HEAD, READ, AT_ONCE = 262144, 8000, 20      # bytes fetched of a message, characters shown to the team, messages looked at in one go
 SORTED = 10                         # letters of one address the team reads in 24 h: each costs a call to the model
 NESTED = 30                         # times a message may hold the word "boundary": the time to read one is its lines times its levels
@@ -115,20 +116,33 @@ def _aligned(a, b):
     return bool(a and b) and (a == b or a.endswith("." + b) or b.endswith("." + a))
 
 
-def verdict(top, sender):
-    """Whether the receiving server vouches for the domain of ``sender``: pass, fail or none (RFC 8601, RFC 9989). Only the header it put
-    itself counts: above the first Received, and under that server's own name. The sender writes everything below."""
-    results = server = ""
-    for name, value in top:
-        if name == "received":
-            by = re.search(r"\bby ([A-Za-z0-9.-]+)", _bare(value[:4000]))
-            server = by[1].lower() if by else ""
-            break
+def _by(received):
+    by = re.search(r"\bby ([A-Za-z0-9.-]+)", _bare(received[:4000]))
+    return by[1].lower() if by else ""
+
+
+def _checks(top, google):
+    """(what the receiving server found out about the sender, the name of that server), from the header it put itself. The sender writes everything
+    below it: at Hostinger it is above the first Received, at Google right under the one of its door, above which are only its own."""
+    results = ""
+    for at, (name, value) in enumerate(top):
+        if google and name == "received" and _by(value) == GOOGLE:
+            below = next((pair for pair in top[at + 1:] if pair[0] in ("received", "authentication-results")), ("", ""))
+            # what an earlier server says it found is told in a comment, for all the mail of Microsoft: it is not Google's own word
+            return re.sub(r"(^|;)\s*arc=\w+ \([^()]*\)", r"\1", below[1]) if below[0] != "received" else "", GOOGLE
+        if name == "received" and not google:
+            return results, _by(value) if _by(value).endswith("." + RECEIVER) else ""
         if name == "authentication-results" and not results:
             results = value
+    return "", ""
+
+
+def verdict(top, sender, google=False):
+    """Whether the receiving server vouches for the domain of ``sender``: pass, fail or none (RFC 8601, RFC 9989)."""
+    results, server = _checks(top, google)
     ident, _, rest = _bare(results[:4000]).partition(";")
     ident = ident.strip().lower()
-    if not ident or ident != server or not ident.endswith("." + RECEIVER) or len(results) > 4000:
+    if not ident or ident != server or len(results) > 4000:
         return "none"
     if len(re.findall(r"\bdmarc\s*=", results, re.I)) > 1:      # one of them came inside an address
         return "fail"
@@ -270,7 +284,7 @@ def _header(value):
     return _clean(re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", value), line=True).replace("=?", "= ?")[:200]
 
 
-def read(raw, flags, own):
+def read(raw, flags, own, google=False):
     """A message as a Letter without key nor uid, or the reason to leave it alone, in one word."""
     top = headers(raw)
     name, address = writer(top)
@@ -278,7 +292,7 @@ def read(raw, flags, own):
         return "sender"
     if why := automatic(top, address, own.rpartition("@")[2]):
         return why
-    if verdict(top, address) != "pass":
+    if verdict(top, address, google) != "pass":
         return "unverified"
     if own not in (to.lower() for _, to in getaddresses([value for name, value in top if name == "to"])):
         return "copy"
@@ -383,6 +397,7 @@ class Postman:
         if not re.fullmatch(r"[ !#-\[\]-~]+", self.folder):
             raise ValueError("team.mail.folder must be plain ASCII, without quotes")
         self.domain = self.address.rpartition("@")[2]
+        self.google = box["imap"].lower() == GMAIL
         self.key = hashlib.sha256(b"bemesh-support-mail-v1\0" + key.encode()).digest()
         # neither library checks a certificate unless told to; local_hostname would name this machine in every letter
         self.imap = imap or (lambda: imaplib.IMAP4_SSL(box["imap"], ssl_context=ssl.create_default_context(), timeout=TIMEOUT))
@@ -440,7 +455,7 @@ class Postman:
             raise
         except (imaplib.IMAP4.error, UnicodeEncodeError) as exc:
             _hang_up(box)
-            if box.state != "NONAUTH" or re.search(r"\[(?:UNAVAILABLE|LIMIT|INUSE|SERVERBUG)", str(exc)):
+            if box.state != "NONAUTH" or re.search(r"\[(?:UNAVAILABLE|LIMIT|INUSE|SERVERBUG)|Too many", str(exc)):
                 raise
             raise Denied from None
         except BaseException:
@@ -450,14 +465,19 @@ class Postman:
 
     def _folders(self, box):
         """``box.sent`` and ``box.own``, the team's folder, both made when missing; ``box.names``, all those that open. The team's goes beside the
-        folder of sent mail: at Hostinger that is under INBOX, and nothing can be made elsewhere."""
+        folder of sent mail: at Hostinger that is under INBOX, and nothing can be made elsewhere. At Gmail, where nothing can be made beside it, it
+        goes at the top; ``box.trash``, None elsewhere, is the only folder that Gmail erases from."""
         known = {}
         for line in _ok(box.list()):
             if isinstance(line, bytes) and (found := re.match(rb'\(([^)]*)\) (?:"([^"]*)"|NIL) "?(.*?)"?$', line)):
                 known[found[3].decode("ascii", "replace")] = found[1].lower().split(), (found[2] or b"").decode()
         sent = next((name for name, (flags, _) in known.items() if rb"\sent" in flags), None) or next(
             (name for name, (_, mark) in known.items() if name.lower() in ("sent", f"inbox{mark}sent")), "INBOX.Sent")
-        mark = known.get(sent, ((), "."))[1]
+        trash = next((name for name, (flags, _) in known.items() if rb"\trash" in flags), None)
+        if self.google and (trash is None or sent not in known):
+            raise imaplib.IMAP4.error("a folder is hidden")       # by the owner, in the settings of Gmail: a letter could not be erased
+        box.trash = f'"{trash}"' if self.google else None
+        mark = "" if self.google else known.get(sent, ((), "."))[1]
         above = sent.rpartition(mark)[0] if mark else ""
         own = f"{above}{mark}{self.folder}" if above else self.folder
         box.sent, box.own = f'"{sent}"', f'"{own}"'
@@ -571,7 +591,7 @@ class Postman:
         """Whether a message was taken; None when the team cannot say yet, as it already did in this round when ``asleep``."""
         raw, flags = self._fetch(self.box, uid)
         try:
-            letter = read(raw, flags, self.address) if raw else "gone"
+            letter = read(raw, flags, self.address, self.google) if raw else "gone"
         except Exception:       # a message made to break its reader must not stop the ones behind it
             letter = "unreadable"
         if letter == "report":
@@ -866,7 +886,7 @@ class Postman:
             box = self._login()
             _ok(box.select(box.sent, readonly=True))
             for letter, message_id, raw, at in rows:
-                if not _find(box, f'HEADER Message-ID "{message_id}"'):
+                if not self.google and not _find(box, f'HEADER Message-ID "{message_id}"'):       # Gmail files itself what it sends
                     _ok(box.append(box.sent, r"(\Seen)", imaplib.Time2Internaldate(at), raw.encode()))
                 with self.book._writing() as db:
                     db.execute("UPDATE mail_out SET copied=1, raw='' WHERE id=?", (letter,))
@@ -904,15 +924,20 @@ class Postman:
     def _erase(self, box, folder, message_id, key):
         """Take a letter out of ``folder`` or, when it is not there, of wherever the owner moved it or renamed the folder to. A stranger chooses the
         Message-ID of theirs: outside the team's folder only the one with the same ``key`` goes, never a letter of the owner's with that number."""
+        def there(name):
+            uids = _find(box, f'HEADER Message-ID "{message_id}"')
+            return [uid for uid in uids if self._is(self._fetch(box, uid)[0], message_id, key)] if name != folder and key else uids
         for name in [folder, *(name for name in box.names if name != folder)]:
             if name == folder:
                 _ok(box.select(name))
             elif box.select(name)[0] != "OK":       # one of the owner's that does not open
                 continue
-            uids = _find(box, f'HEADER Message-ID "{message_id}"')
-            if name != folder and key:
-                uids = [uid for uid in uids if self._is(self._fetch(box, uid)[0], message_id, key)]
-            if uids:
+            if uids := there(name):
+                if box.trash not in (None, name):       # elsewhere Gmail only takes the label off, and the letter stays in All Mail
+                    _ok(box.uid("MOVE", ",".join(map(str, uids)), box.trash))
+                    _ok(box.select(box.trash))
+                    if not (uids := there(box.trash)):
+                        raise imaplib.IMAP4.error("not in the trash yet")       # looked for again in an hour, there too
                 _drop(box, uids)
                 return
 
