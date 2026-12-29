@@ -178,7 +178,7 @@
     asking &&= linked;
     block.dataset.level = error ? "down" : linked ? "ok" : "off";
     const heard = at ? "Telegram a répondu " + ago(at, now) + ". " : error ? "" : "Telegram n’a pas encore répondu.";       // a refusal is an answer
-    $("#telegram-state").textContent = asking ? "Délier votre compte\u00a0? Le bot vide ses messages et ne vous écrira plus. Les demandes restent ici."
+    $("#telegram-state").textContent = asking ? "Délier votre compte\u00a0? Le bot vide ses messages et ne vous écrira plus. Ce qu’il vous a dit hors d’une demande il y a plus de 48 heures reste dans Telegram\u00a0: supprimez la conversation. Les demandes restent ici."
       : error ? (faults[error] ?? "Le bot est en panne (" + error + ").") + " " + heard + "En attendant, tout est ici."
       : linked ? "Relié" + (name && " au bot " + name) + ", " + (away ? "sans son (/absent)" : "avec le son") + ". " + heard.trim()
       : invitation ? "Ouvrez ce lien sur un appareil où vous avez Telegram, puis touchez «\u00a0Démarrer\u00a0». Il sert une fois, jusqu’à " + left(invitation.expires) + "."

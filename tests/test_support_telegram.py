@@ -119,7 +119,7 @@ class Telegram:
         assert preview == {"is_disabled": True}
         assert text.strip() and units(text) <= 4096, units(text)
         for one in entities:
-            assert set(one) == {"type", "offset", "length"} and one["type"] in ("bold", "italic", "blockquote")
+            assert set(one) == {"type", "offset", "length"} and one["type"] in ("bold", "italic", "blockquote", "code", "pre")
             assert 0 <= one["offset"] and 0 < one["length"] and one["offset"] + one["length"] <= units(text)
             part(text, one)     # raises when a character is cut in two
 
@@ -259,6 +259,12 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(S.Refused) as refused:
             support.admin(body={"action": "telegram_link"})
         self.assertEqual(refused.exception.status, 503)
+
+    def test_the_secretariat_needs_its_setting_and_the_team(self):
+        support, log, _ = self.serve("--support-telegram", telegram=True, secretary=True)
+        self.assertEqual((support.telegram.secretary, log), (None, "Support secretariat disabled: it needs the team (--support-team, a key of Anthropic)\n"))
+        support, log, _ = self.serve("--support-telegram", telegram=True)
+        self.assertEqual((support.telegram.secretary, log), (None, ""))
 
     def test_a_key_that_cannot_be_read_is_one_line_in_the_log_without_a_character_of_it(self):
         for text, why in ((None, "FileNotFoundError"), ("", "not a key of @BotFather"), ("SECRET-half-of-a-key", "not a key of @BotFather"), (TOKEN + " SECRET", "not a key of @BotFather")):

@@ -32,7 +32,8 @@ from .feedback import text
 
 API = "/api/v1/support"
 PAGE = "/support"
-DEFAULTS = {"enabled": True, "retention_days": 90, "telegram": False}       # telegram: whether the owner's bot is told of the requests (telegram.py)
+DEFAULTS = {"enabled": True, "retention_days": 90, "telegram": False,        # telegram: whether the owner's bot is told of the requests (telegram.py)
+            "secretary": False}     # and whether the team answers there what the owner asks for themselves (team/secretary.py)
 CATEGORIES = {"help": "Utiliser le site ou une radio", "data": "Données erronées", "privacy": "Vie privée ou juridique",
               "account": "Machine bénévole, clé ou accès", "security": "Sécurité", "other": "Autre ou sans sujet"}      # assistant/tools.py has the same keys
 LANGS = ("fr", "nl", "en")
@@ -157,7 +158,18 @@ CREATE TABLE IF NOT EXISTS appointments (
 );
 CREATE INDEX IF NOT EXISTS appointments_thread ON appointments(thread);
 """
+# what the owner and the secretariat say to each other in Telegram (team/secretary.py), by kind: ask (the owner's message; state new until it is answered), say
+# (the answer), act (what waits for the owner's press: words, its title; payload, exactly what was shown, emptied once it is over; state new, shown until due,
+# go once pressed, doing from before the effect, then done, failed, unsure, cancelled, expired or replaced; result, how it ended) and remind (words, to say when
+# it is due; then it is a say). number: of the message at Telegram, 0 for one that it refused.
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS desk (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, bot TEXT NOT NULL, chat INTEGER NOT NULL, kind TEXT NOT NULL, at REAL NOT NULL, words TEXT NOT NULL DEFAULT '', number INTEGER,
+    state TEXT NOT NULL DEFAULT '', due REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT ''
+);
+"""
 CALLS_KEPT, CONSENTS_KEPT = 35 * 86400, 5 * 365.25 * 86400
+DESK_KEPT = 7 * 86400
 COLUMNS = ("id", "secret", "client", "lang", "category", "state", "contact", "context", "transcript", "created", "updated",
            "waiting", "answered", "closed", "closed_by", "push")
 THREAD = f"SELECT {', '.join(COLUMNS)} FROM threads WHERE "
@@ -179,8 +191,9 @@ def settings(cfg):
     days = conf["retention_days"]
     if isinstance(days, bool) or not isinstance(days, (int, float)) or not 1 <= days < float("inf"):
         raise ValueError("support.retention_days must be 1 or more")
-    if type(conf["telegram"]) is not bool:
-        raise ValueError("support.telegram must be true or false")
+    for name in ("telegram", "secretary"):
+        if type(conf[name]) is not bool:
+            raise ValueError(f"support.{name} must be true or false")
     return conf
 
 
@@ -616,6 +629,9 @@ class Store:
             # the hash of the file number still reads the answer: of the call itself nothing stays, nor what leads to it or to its consent
             db.execute("UPDATE calls SET call=recall, at=0, client='', lang='', tries=0, consent=NULL, talked=NULL, seconds=0, turns=0, agent='' WHERE at<=?", old)
             db.execute("DELETE FROM phone_consents WHERE at<=?", (now - CONSENTS_KEPT,))
+            db.execute("DELETE FROM desk WHERE at<=? AND kind<>'remind' OR kind='remind' AND due<=?", (now - DESK_KEPT,) * 2)
+            # what the secretariat ends itself in half an hour, unless it was switched off
+            db.execute("UPDATE desk SET state='expired', payload='' WHERE kind='act' AND state IN ('new', 'shown') AND at<=?", (now - 86400,))
 
 
 class Support:

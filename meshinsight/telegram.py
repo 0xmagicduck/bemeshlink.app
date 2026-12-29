@@ -8,6 +8,8 @@ A message of the bot is posted with its title alone, and gets its text once its 
 (a crash, an answer that never came) then holds nothing of a request, since nobody could ever erase it. The bot belongs to one account, known by
 its number, linked with a code from /admin; to anybody else it says nothing, and nothing of what they write is kept. The tables are explained in
 support.py: SCHEMA. The key is in the address of each call to Telegram, so no error of urllib leaves ``Bot._call``.
+
+With ``support.secretary``, what the owner writes outside of a request goes to their secretariat (team/secretary.py), which answers in two threads of its own.
 """
 from __future__ import annotations
 
@@ -214,7 +216,8 @@ class Bot:
         self.support, self.store, self._key, self.origin = support, support.store, key, origin
         self.id, self.name = key.partition(":")[0], None        # the number is no secret; the name is Telegram's to say
         self.at, self.trouble = None, {}        # last good answer; what is wrong, by thread
-        self.stopped, self.bell, self.woken = Event(), Event(), {"read": Event(), "write": Event()}
+        self.stopped, self.bell, self.woken = Event(), Event(), {"read": Event(), "write": Event(), "think": Event(), "act": Event()}
+        self.secretary = None       # team/secretary.py: Secretary, where the owner may ask the team something for themselves
         self.bell.set()
         # kept while the process lives: the summary of a message whose text did not leave yet; of the requests whose text is in Telegram, what was read (_withdraw)
         self.sums, self.looked = {}, {}
@@ -223,7 +226,7 @@ class Bot:
 
     def start(self):
         """Go to work, in threads that die with the process: nothing waits for Telegram's answer to stop."""
-        for what, turn in (("read", self._ear), ("write", self._mouth)):
+        for what, turn in (("read", self._ear), ("write", self._mouth), *((("think", self.secretary.think), ("act", self.secretary.act)) if self.secretary else ())):
             Thread(target=self._forever, args=(what, turn), daemon=True).start()
 
     def _forever(self, what, turn):
@@ -359,7 +362,13 @@ class Bot:
         """``chat`` is the owner's account from now on; None: nobody's."""
         db.execute("UPDATE telegram SET chat=?, away=0, code=NULL, expires=NULL WHERE bot=?", (chat, self.id))
         db.execute("DELETE FROM telegram_out WHERE bot=? AND kind='notice' AND number IS NULL", (self.id,))
+        self._forget(db, "chat<>?", chat or 0, time.time())
         db.execute("UPDATE telegram_out SET due=0 WHERE bot=? AND kind='theirs' AND chat<>?", (self.id, chat or 0))        # the bot may be put out in a minute
+
+    def _forget(self, db, where, chat, now):
+        """Erase what was said with the secretariat (support.py: desk), and have what a bot may still delete deleted (_erase)."""
+        db.execute(f"INSERT INTO telegram_out(bot, chat, kind, number, at) SELECT bot, chat, 'theirs', number, at FROM desk WHERE bot=? AND {where} AND number>0 AND at>?", (self.id, chat, now - THEIRS_S))
+        db.execute(f"DELETE FROM desk WHERE bot=? AND {where}", (self.id, chat))
 
     def heard(self, what, said, thread=None):
         """The owner is told something (support.Support.tell_owner). Of a request that waits, it only means: look now. The rest is one line of ours, without a
@@ -425,13 +434,15 @@ class Bot:
             after()
 
     def _pressed(self, press, update, now):
-        """The only button that comes back to us: what to show, or None for anybody else than the owner."""
+        """A button that comes back to us, "give" or one of the secretariat: what to show, or None for anybody else than the owner."""
         place = press.get("message") or {}
         with self._reading() as db:
             state = self._state(db)
             if state["chat"] is None or _writer({**place, "from": press.get("from")}) != state["chat"] or update["update_id"] <= state["seen"] and now - state["seen_at"] < FRESH:
                 return None
             thread = self._about(db, state["chat"], place.get("message_id"))
+        if (data := str(press.get("data"))).startswith(("go:", "no:")):
+            return self.secretary.pressed(state["chat"], place.get("message_id"), data, now) if self.secretary else "Ce bouton n’est plus valable"
         if thread is None:
             return "Cette demande n’existe plus"
         try:
@@ -463,13 +474,22 @@ class Bot:
         word = command and command[1].lower()
         if command and thread is not None and word not in ("absent", "dispo") and command[0] != text.strip():
             command = None      # "/dev/ttyUSB0 sous Linux" is an answer to the request
-        if edited:
-            say = SAY["edited"]
+        if self.secretary and thread is None and not edited and (message.get("forward_origin") or message.get("via_bot")):
+            say = self.secretary.FORWARDED      # somebody else's words, not even a command
+        elif edited:
+            say = self.secretary.AGAIN if self.secretary and self.secretary.said(db, chat, message["message_id"]) else SAY["edited"]
+        elif command and self.secretary and word == "oublie":
+            self._forget(db, "kind<>'remind' AND state NOT IN ('go', 'doing') AND chat=?", chat, now)
+            say = self.secretary.FORGOTTEN
+        elif command and self.secretary and word in ("aide", "start"):
+            say = HELP + self.secretary.HELP
         elif command:
             say = SAY[word] if word in ("absent", "dispo") else HELP if thread is None or word in ("aide", "start") else SAY["command"]
             if word in ("absent", "dispo"):
                 db.execute("UPDATE telegram SET away=? WHERE bot=?", (int(word == "absent"), self.id))
         elif thread is None:
+            if self.secretary and (after := self.secretary.heard(db, chat, message, now)):
+                return after
             say = SAY["alone"]
         elif text is None:
             say = SAY["form" if "rich_message" in message else "text"]
@@ -535,6 +555,13 @@ class Bot:
                     number = self._post(state["chat"], told["title"], state["away"], told["buttons"])
                     with self._writing() as db:
                         self._queue(db, state["chat"], "ask", now, number=number, **one)
+        if self.secretary:      # before the summaries, which may take a while
+            try:
+                self.secretary.tell(state["chat"], state["away"], now)
+            except (Trouble, *database.errors()):
+                raise
+            except Exception as exc:        # a fault there must not keep a request from being told
+                print(f"Support Telegram: secretariat ({type(exc).__name__})", file=sys.stderr, flush=True)
         self._withdraw(state["chat"])
         self._fill(state["chat"], now)
 

@@ -192,6 +192,7 @@ def corpus(cfg=None):
         out += _chunks("api", f"GET {path}", title, "api.en.html", ("en", "nl"))
     # what this server does not have is not spoken of: each passage about it says its name
     silent = [word for word, on in (("igne téléphonique", phone), ("Telegram", support_active(cfg) and support_settings(cfg)["telegram"]),
+                                  ("ecrétariat", support_active(cfg) and support_settings(cfg)["telegram"] and support_settings(cfg)["secretary"] and team.active(cfg)),
                                   *((word, team.active(cfg) and team.workspace(cfg)) for word in ("endez-vous avec l’éditeur", "quipe IA dans Google Workspace"))) if not on]
     def told(chunks):
         return [c for c in chunks if not any(word in c["title"] + c["text"] for word in silent)]

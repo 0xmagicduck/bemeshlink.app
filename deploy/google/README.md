@@ -17,7 +17,7 @@ L'équipe IA du support y lit vos notes et votre agenda, y tient un registre des
    python3 deploy/google/setup.py --client ~/Téléchargements/client_secret_….json --key ~/cles/google.key
    ```
 
-   Choisissez dans le navigateur le compte de l'équipe, et cochez les trois cases. **C'est l'agenda principal de ce compte qui dit quand vous êtes occupé** : si vos rendez-vous personnels sont ailleurs, bloquez vos absences dans celui-ci et réglez-les sur « Occupé ». Google met un événement d'une journée entière sur « Disponible », et l'équipe proposerait alors ces heures. Le programme essaie ensuite chaque partie, dont un appel vidéo qu'il supprime, et finit par « Prêt ». Sinon, il dit ce qui manque : relancez la même commande, elle reprend où elle s'est arrêtée.
+   Choisissez dans le navigateur le compte de l'équipe, et cochez les cases. Les trois premières sont pour l'équipe : l'agenda qu'elle crée, vos heures occupées, les fichiers qu'elle crée. La quatrième, sur les événements des agendas dont vous êtes propriétaire, n'est utile qu'à votre [secrétariat](#votre-agenda-principal-pour-le-secrétariat) : sans lui, laissez-la vide. **C'est l'agenda principal de ce compte qui dit quand vous êtes occupé** : si vos rendez-vous personnels sont ailleurs, bloquez vos absences dans celui-ci et réglez-les sur « Occupé ». Google met un événement d'une journée entière sur « Disponible », et l'équipe proposerait alors ces heures. Le programme essaie ensuite chaque partie, dont un appel vidéo qu'il supprime, et finit par « Prêt ». Sinon, il dit ce qui manque : relancez la même commande, elle reprend où elle s'est arrêtée.
 5. **Le serveur.** Copiez `google.key` à côté de `mail.key`, dans `~/.local/share/brumesh-home`, et donnez-lui le même propriétaire ([sur le VPS](../vps/README.md#mot-de-passe-de-la-boîte-mail)). Dans la section `team` de `config.json`, avec vos heures :
 
    ```json
@@ -28,6 +28,21 @@ L'équipe IA du support y lit vos notes et votre agenda, y tient un registre des
 6. **L'essai.** Attendez que la page Vie privée ait sa partie « Agenda et registre chez Google », au redémarrage. Dans `/admin`, la ligne « Google Workspace » doit dire « Lu il y a … ». Écrivez dans le document de notes une phrase inventée, posez la question cinq minutes plus tard sur `/support`. Demandez ensuite un rendez-vous, choisissez une heure, ouvrez le lien, déplacez-le, annulez-le, et regardez l'agenda à chaque étape. Supprimez enfin la demande : sa ligne quitte la feuille en cinq minutes.
 
 Supprimez le fichier JSON de l'étape 3 après l'essai, et gardez `google.key` dans votre gestionnaire de mots de passe : aucune sauvegarde ne le contient.
+
+## Votre agenda principal, pour le secrétariat
+
+Le [secrétariat](../../docs/support.md#le-secrétariat) de Telegram peut lire et changer votre agenda principal. Il lui faut un droit que les clés d'avant la 2.99 n'ont pas. Une ancienne clé marche comme avant : il sait alors quand vous êtes occupé, sans savoir à quoi.
+
+1. Sur votre ordinateur, dans une copie du dépôt à jour (2.99 ou plus) :
+
+   ```sh
+   python3 deploy/google/setup.py --key ~/cles/google.key
+   ```
+
+2. Choisissez le même compte, et cochez **toutes** les cases. L'agenda de l'équipe, les notes et la feuille sont repris. La vérification doit dire « ✓ agenda principal ».
+3. Remplacez `google.key` sur le serveur (et sur la machine de secours, s'il y en a une), avec le même propriétaire, puis recréez le conteneur avec `start.sh`.
+
+Google appelle ce droit [`calendar.events.owned`](https://developers.google.com/workspace/calendar/api/auth) : les événements des agendas dont le compte est propriétaire, sans les agendas partagés par d'autres, ni les réglages. Google n'a pas de droit plus étroit pour lire et changer l'agenda principal. Le serveur ne s'en sert que si `support.secretary` est à `true`.
 
 ## Chaque jour
 

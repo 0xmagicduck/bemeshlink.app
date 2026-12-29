@@ -138,25 +138,37 @@ class Imap(socketserver.StreamRequestHandler):
             found = sorted({uid for uid in uids if uid >= int(span[1])} | set(uids[-1:]))      # the last one, always
         elif named := re.fullmatch(r'HEADER Message-ID "([^"]+)"', query):
             found = [uid for uid in uids if named[1].lower() in M.one(M.headers(self.folder[uid][1]), "message-id").lower()]
+        elif query == "UNSEEN":
+            found = [uid for uid in uids if r"\Seen" not in self.folder[uid][0]]
+        elif answer := re.fullmatch(r'FROM "([^"]+)" HEADER In-Reply-To "([^"]+)"', query):
+            found = [uid for uid in uids if answer[1] in M.one(top := M.headers(self.folder[uid][1]), "from") and answer[2] in M.one(top, "in-reply-to")]
+        elif words := re.fullmatch(r"CHARSET UTF-8 (?:TEXT|X-GM-RAW) \{(\d+)\}", query):
+            self.say("+ go")
+            asked = self.rfile.read(int(words[1]) + 2)[:-2]
+            found = [uid for uid in uids if asked.lower() in self.folder[uid][1].lower()]
+        elif query in ('X-GM-RAW "in:inbox is:unread"', 'X-GM-RAW "in:inbox newer_than:14d"'):
+            found = [uid for uid in uids if r"\Inbox" in self.folder[uid][0] and ("unread" not in query or r"\Seen" not in self.folder[uid][0])]
         else:
             assert re.fullmatch(r"SINCE \d\d-[A-Z][a-z]{2}-\d{4}", query), query
             found = [uid for uid in uids if uid not in self.server.ancient]
         self.say("* SEARCH" + "".join(f" {uid}" for uid in found))
 
     def uid_fetch(self, rest):
-        uid = int(re.fullmatch(r"(\d+) \(UID FLAGS BODY\.PEEK\[\]<0\.262144>\)", rest)[1])
+        uid, size = map(int, re.fullmatch(r"(\d+) \(UID FLAGS BODY\.PEEK\[\]<0\.(262144|16384|1)>\)", rest).groups())
         if uid in self.folder:
             flags, raw = self.folder[uid]
-            raw = raw[:262144]
+            raw = raw[:size]
             self.say(f"* 1 FETCH (UID {uid} FLAGS ({' '.join(sorted(flags))}) BODY[]<0> {{{len(raw)}}}", raw, ")", "* 9 EXISTS")
 
     def uid_store(self, rest):
-        uids, flag = re.fullmatch(r"([\d,]+) \+FLAGS\.SILENT \((\\\w+)\)", rest).groups()
+        uids, sign, flag = re.fullmatch(r"([\d,]+) (\+|-)(?:FLAGS\.SILENT|X-GM-LABELS) \((\\\w+)\)", rest).groups()
         for uid in map(int, uids.split(",")):
-            self.folder[uid][0].add(flag)
+            (self.folder[uid][0].add if sign == "+" else self.folder[uid][0].discard)(flag)
 
     def uid_copy(self, rest, keep=True):
         uid, name = rest.split(" ", 1)
+        if "," in uid:
+            return [self.uid_copy(f"{one} {name}", keep) for one in uid.split(",")] and None
         folder = self.server.folders[name.strip('"')]
         if int(uid) in self.folder:
             folder[max(folder, default=0) + 1] = [set(self.folder[int(uid)][0]), self.folder[int(uid)][1]]

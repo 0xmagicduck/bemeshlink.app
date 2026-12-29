@@ -44,6 +44,7 @@ class Google:
     def __init__(self, test):
         self.asked, self.events, self.busy, self.docs, self.sheet, self.fail = [], {}, [], {"d1": ("1", "Notes", "Maintenance le 12 janvier.")}, {}, {}
         self.made, self.meets, self.tokens, self.scope = [], True, 0, " ".join(setup.SCOPES)
+        self.main, self.match = {}, None        # the events of the main calendar, which only the secretariat reads
         world = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -52,11 +53,14 @@ class Google:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 path, query = urllib.parse.unquote(url.path), dict(urllib.parse.parse_qsl(url.query))
                 world.asked.append((self.command, path, query, body.decode(), self.headers.get("Authorization")))
+                world.match = self.headers.get("If-Match")
                 status, said = next(((status, said) for part, (status, said) in world.fail.items() if part in f"{self.command} {path}"), (None, None))
                 if status is None:
                     status, said = 200, world.reply(self.command, path, query, body)
                     if said is None:
                         status, said = 404, {}
+                    elif type(said) is int:
+                        status, said = said, {}
                 data = said if isinstance(said, bytes) else json.dumps(said).encode()
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(data)))
@@ -83,6 +87,8 @@ class Google:
         if path == "/calendar/v3/calendars":
             self.made.append("calendar")
             return {"id": "made@group.calendar"}
+        if "/calendars/primary/events" in path:
+            return self.mine(method, path.partition("/events")[2][1:], query, json.loads(body) if body else {})
         if path.endswith("/events"):
             if method == "GET":
                 return {"items": list(self.events.values())}
@@ -107,6 +113,29 @@ class Google:
                 self.sheet = json.loads(body)["values"]
             return {}
         return None
+
+    def mine(self, method, number, query, body):
+        """The main calendar: an event changes only in the version that is asked for, and a number serves once."""
+        if method != "GET":
+            assert query["sendUpdates"] in ("all", "none"), query
+        if not number:
+            if method == "GET":
+                return {"items": [event for event in self.main.values() if google._seconds(event["start"].get("dateTime") or event["start"]["date"], BRUSSELS) < google._seconds(query["timeMax"], BRUSSELS)]}
+            assert re.fullmatch(r"[a-v0-9]{5,1024}", body["id"])
+            if body["id"] in self.main:
+                return 409
+            self.main[body["id"]] = {**body, "etag": '"1"'}
+            return self.main[body["id"]]
+        found = self.main.get(number)
+        if found is None or method == "GET":
+            return found
+        if self.match != found["etag"]:
+            return 412
+        if method == "DELETE":
+            del self.main[number]
+            return b""
+        found.update(body, etag=f'"{int(found["etag"].strip(chr(34))) + 1}"')
+        return found
 
     def calls(self, part):
         return [call for call in self.asked if part in f"{call[0]} {call[1]}"]
@@ -479,7 +508,7 @@ class SetupTests(unittest.TestCase):
         code, said = self.run_("--client", self.client)
         self.assertEqual((code, self.google.made), (0, ["calendar", "folder", "document", "document", "spreadsheet"]))
         key = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual((set(key), key["refresh_token"], self.path.stat().st_mode & 0o777), ({*google.NEEDED, "notes"}, "fresh", 0o600))
+        self.assertEqual((set(key), key["refresh_token"], self.path.stat().st_mode & 0o777), ({*google.NEEDED, "notes", "scope"}, "fresh", 0o600))
         self.assertNotRegex(said, "fresh|not-a-secret|yes")
         self.assertIn("Prêt", said)
         self.assertEqual(self.google.events, {})        # the trial of the video call is gone
@@ -499,6 +528,10 @@ class SetupTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Il manque 2"):
             self.run_("--client", self.client)
         self.assertFalse(self.path.exists())
+        self.google.scope = " ".join(setup.NEEDED)          # the owner may refuse the right to their main calendar, and the team works
+        self.assertIn("le secrétariat ne lit ni ne change votre agenda principal", self.run_("--client", self.client)[1])
+        self.assertNotIn(google.OWNED, json.loads(self.path.read_text(encoding="utf-8"))["scope"])
+        self.path.unlink()
         for args in (("--check",), (), ("--client", str(self.path))):
             with self.assertRaises(SystemExit):
                 self.run_(*args)

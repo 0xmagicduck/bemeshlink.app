@@ -741,6 +741,15 @@ def _support_telegram(support):
         support.telegram = Bot(support, bot_key())
     except Exception as exc:        # any: /admin has it all. Never its words when they are not ours: the key could be in them
         print(f"Support Telegram disabled: {exc if type(exc) is ValueError else type(exc).__name__}", file=sys.stderr)
+        return
+    if support.conf["secretary"]:
+        try:
+            from .team.secretary import Secretary
+            if support.team is None:
+                raise ValueError("it needs the team (--support-team, a key of Anthropic)")
+            support.telegram.secretary = Secretary(support.telegram, support.team)
+        except Exception as exc:        # any: the bot works without it
+            print(f"Support secretariat disabled: {exc if type(exc) is ValueError else type(exc).__name__}", file=sys.stderr)
 
 
 def _last_letter(team):
