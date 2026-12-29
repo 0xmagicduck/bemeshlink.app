@@ -32,7 +32,7 @@ python3 deploy/doks/smoke.py --home
 
 ## Mot de passe de la boîte mail
 
-L’équipe IA et sa mise en service sont décrites dans le [guide maison](../home/README.md#léquipe-ia-et-la-boîte-mail). Seul change le propriétaire de `mail.key` : `ops` n’a pas `sudo` sans mot de passe, mais il a Docker. Origine en marche, dans `~/.local/share/brumesh-home` :
+L’équipe IA et sa mise en service sont décrites dans le [guide maison](../home/README.md#léquipe-ia-et-la-boîte-mail), et le mot de passe à prendre chez Google [au même endroit](../home/README.md#la-boîte-chez-google-workspace). Seul change le propriétaire de `mail.key` : `ops` n’a pas `sudo` sans mot de passe, mais il a Docker. Origine en marche, dans `~/.local/share/brumesh-home` :
 
 ```sh
 docker run --rm --network none --user 0 -v "$PWD/mail.key:/k" --entrypoint sh \

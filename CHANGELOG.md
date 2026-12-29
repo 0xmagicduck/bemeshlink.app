@@ -4,6 +4,16 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.93.0 — La boîte du support chez Google Workspace
+
+L’équipe IA peut relever une boîte Gmail de Google Workspace, comme celle de Hostinger. Aucun chiffre publié ne change.
+
+- `"imap": "imap.gmail.com"` et `"smtp": "smtp.gmail.com"` dans `team.mail`, avec un mot de passe d’application dans `mail.key`. Sans ces réglages, la boîte reste chez Hostinger, et rien ne change.
+- Les versions d’avant ne croient que les serveurs de Hostinger sur l’identité d’un expéditeur : chez Google, elles laissaient toutes les lettres sans réponse. Celle-ci lit ce que Google a vérifié, et seulement ce que Google a reçu lui-même : une vieille lettre copiée dans la boîte n’est pas prise pour une nouvelle.
+- Une demande supprimée efface ses lettres de Gmail aussi, en passant par la corbeille : ailleurs, Gmail ne fait que retirer le libellé et garde la lettre dans « Tous les messages ». Si la corbeille ou « Tous les messages » est caché des clients de messagerie, l’équipe refuse la boîte plutôt que de promettre un effacement qu’elle ne peut pas faire.
+- La page Vie privée nomme Google Cloud EMEA Limited à la place de Hostinger, dans les trois langues, dès que la boîte est chez Google.
+- Mise en service, et ordre à suivre pour venir de Hostinger : [deploy/home/README.md](deploy/home/README.md#la-boîte-chez-google-workspace).
+
 ## 2.92.0 — Les demandes pour l’éditeur, sur Telegram
 
 Quand une demande au support a besoin d’une personne, un bot Telegram l’écrit à l’éditeur, qui répond de là. Éteint par défaut : le site n’en dit alors pas un mot. Aucun chiffre publié ne change.

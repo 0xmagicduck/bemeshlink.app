@@ -118,6 +118,8 @@ Telegram est un destinataire de plus : la page Vie privée le nomme dès que le 
 
 La boîte est aussi la vôtre. La règle est donc : **dans le doute, l'équipe n'y touche pas.** Un message laissé reste dans la boîte de réception, non lu et sans réponse.
 
+Elle peut être chez Hostinger ou chez [Google Workspace](../deploy/home/README.md#la-boîte-chez-google-workspace) (`imap.gmail.com` et `smtp.gmail.com`). La page Vie privée nomme celui des deux qui l'héberge.
+
 ### Ce qui reste à vous, sans appel au modèle
 
 - une lettre déjà ouverte, marquée d'un drapeau, supprimée ou répondue par vous ;
@@ -134,7 +136,7 @@ Tout ce qui était dans la boîte avant la première mise en service reste à vo
 
 Les autres lettres partent chez Anthropic, sans nom, adresse ni en-têtes. Lotte dit si c'est du support. Sinon la lettre reste où elle est, non lue, et rien de son texte n'est gardé. **Une lettre juridique reste aussi dans la boîte de réception** et vous vaut une notification : répondez-y depuis votre messagerie.
 
-Une vraie demande est rangée dans le dossier `Support` et apparaît dans `/admin`. La personne reçoit un accusé avec son lien privé, puis la réponse, dans le même fil. Pendant une pause ou un budget épuisé, les nouvelles lettres attendent dans la boîte de réception, et une notification vous le dit après dix minutes. L'accusé et les réponses ont leur copie dans le dossier des messages envoyés, comme les vôtres. Les pièces jointes ne sont jamais ouvertes : la réponse le dit. Au-delà de 2 000 caractères, une lettre est coupée, et les agents le savent.
+Une vraie demande est rangée dans le dossier `Support` (un libellé, dans Gmail) et apparaît dans `/admin`. La personne reçoit un accusé avec son lien privé, puis la réponse, dans le même fil. Pendant une pause ou un budget épuisé, les nouvelles lettres attendent dans la boîte de réception, et une notification vous le dit après dix minutes. L'accusé et les réponses ont leur copie dans le dossier des messages envoyés, comme les vôtres. Les pièces jointes ne sont jamais ouvertes : la réponse le dit. Au-delà de 2 000 caractères, une lettre est coupée, et les agents le savent.
 
 Votre réponse à une demande venue par e-mail part de `/admin`, sans la mention d'IA, ou avec « Préparé avec l'IA, relu et envoyé par une personne » si elle vient d'un brouillon.
 
@@ -267,7 +269,7 @@ Les versions d'avant la 2.91 ne connaissent pas le téléphone : si `config.json
          "mail": {"address": "", "imap": "imap.hostinger.com", "smtp": "smtp.hostinger.com", "folder": "Support"}}
 ```
 
-`telegram` permet au [bot](#telegram) de vous écrire. `cases` est le nombre de demandes traitées en même temps, `web` permet la recherche sur internet. `opus-latest` suit le modèle le plus récent, [comme pour Merle](assistant.md), mais l'équipe n'en prend un nouveau que si son prix est connu : sinon le journal demande de l'ajouter à `assistant.prices`. Une adresse vide laisse la boîte tranquille. Le tri des expéditeurs se fie au serveur de réception de Hostinger : avec une autre messagerie, aucune lettre n'est acceptée.
+`telegram` permet au [bot](#telegram) de vous écrire. `cases` est le nombre de demandes traitées en même temps, `web` permet la recherche sur internet. `opus-latest` suit le modèle le plus récent, [comme pour Merle](assistant.md), mais l'équipe n'en prend un nouveau que si son prix est connu : sinon le journal demande de l'ajouter à `assistant.prices`. Une adresse vide laisse la boîte tranquille. Le tri des expéditeurs se fie au serveur de réception de Hostinger ou de Gmail, selon `imap` : avec une autre messagerie, aucune lettre n'est acceptée.
 
 Une réponse a coûté 0,10 $ en médiane, de 0,02 à 0,17 $, et pris 10 à 35 secondes (27 réponses d'essai avec Claude Opus 5.6, le 28 décembre 2026). 30 $ par mois en paient donc environ 300. Avec une recherche sur internet, une réponse a coûté 0,32 $ (un seul essai). Lire une lettre qui n'est pas du support coûte moins d'un cent. Le coût au pire est réservé avant chaque appel. L'équipe s'arrête quand il ne reste plus de quoi finir une demande, donc un peu avant la limite ; les demandes attendent alors le jour ou le mois suivant, sauf si vous répondez avant. Si Anthropic refuse parce que le compte est vide, `/admin` montre aussi « le budget est atteint », et l'équipe réessaie toutes les quinze minutes.
 
@@ -297,7 +299,7 @@ Le schéma `support` contient les demandes, les messages, les étapes, les notes
 - Une demande se ferme après `retention_days` jours sans message, puis est supprimée `retention_days` jours plus tard, avec ses messages et ses étapes. Ses lettres et leurs copies envoyées quittent alors aussi la boîte, pour de bon, même rangées dans un autre dossier ; [boîte éteinte](#quand-la-boîte-est-éteinte), elles partent à son retour. Les sauvegardes la gardent jusqu'à 60 jours de plus.
 - Un réseau ou une adresse bloqués sont oubliés après 30 jours, le compte des créations après 24 heures. Celui des dépenses par personne n'est qu'en mémoire, pour la journée.
 - `node erase` remplace la clé d'un nœud par « […] » dans les demandes, les étapes et les réponses connues, et retire le répéteur du contexte.
-- Anthropic reçoit le texte de la demande, les échanges précédents et la conversation jointe, avec ce que la personne avait à l'écran (vue, répéteur, province), sans le moyen de la joindre. Le code en retire avant l'envoi les adresses e-mail, les numéros de téléphone, les mots de passe, les codes et les clés privées qu'il reconnaît. Quand un agent cherche sur internet, Anthropic peut confier la question, et elle seule, à un moteur de recherche de sa [liste de sous-traitants](https://trust.anthropic.com/subprocessors). Hostinger garde les lettres.
+- Anthropic reçoit le texte de la demande, les échanges précédents et la conversation jointe, avec ce que la personne avait à l'écran (vue, répéteur, province), sans le moyen de la joindre. Le code en retire avant l'envoi les adresses e-mail, les numéros de téléphone, les mots de passe, les codes et les clés privées qu'il reconnaît. Quand un agent cherche sur internet, Anthropic peut confier la question, et elle seule, à un moteur de recherche de sa [liste de sous-traitants](https://trust.anthropic.com/subprocessors). L'hébergeur de la boîte, Hostinger ou Google, garde les lettres.
 - Avec un compte relié, Telegram reçoit le texte des demandes qui sont pour vous, sauf les sujets sensibles, et vos réponses ([détail](#ce-que-telegram-voit)).
 - Les pages de vie privée décrivent tout cela selon ce qui est en service : l'équipe ou non, la boîte ou non, un numéro de téléphone ou non, Telegram ou non.
 

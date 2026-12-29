@@ -44,6 +44,18 @@ def message(n=1, text="Bonjour, mon répéteur ne s'affiche plus sur la carte.",
     return top.encode() + (text.encode() if body is None else body)
 
 
+def at_google(n=1, text="Bonjour, mon répéteur ne s'affiche plus sur la carte.", *, checked=PASS, to=OWN, extra="", **more):
+    """The same as Gmail files it: its own hops first, then its door, and under it what it found out about the sender."""
+    _, _, rest = message(n, text, to=to, extra=extra, **more).partition(b"From: ")
+    top = (f"Delivered-To: {OWN}\r\nReceived: by 2002:a05:6402:1a2b:b0:123:4567:89ab with SMTP id x1csp1;\r\n        Mon, 28 Dec 2026 02:00:00 -0800 (PST)\r\n"
+           "X-Received: by 2002:a17:906:1234:b0:aa6 with SMTP id a1;\r\n        Mon, 28 Dec 2026 02:00:00 -0800 (PST)\r\n"
+           "ARC-Authentication-Results: i=1; mx.google.com;\r\n       dmarc=pass header.from=evil.example\r\n"
+           f"Return-Path: <{JEAN}>\r\nReceived: from mx.example.be (mx.example.be. [192.0.2.1])\r\n        by mx.google.com with ESMTPS id a1\r\n        for <{OWN}>\r\n"
+           f"        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);\r\n        Mon, 28 Dec 2026 02:00:00 -0800 (PST)\r\nReceived-SPF: pass (google.com: ok)\r\n"
+           f"Authentication-Results: mx.google.com;\r\n       {checked}\r\n")
+    return top.encode() + b"From: " + rest
+
+
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = daemon_threads = True
 
@@ -158,6 +170,39 @@ class Imap(socketserver.StreamRequestHandler):
         for uid in map(int, uids.split(",")):
             if r"\Deleted" in self.folder[uid][0]:
                 del self.folder[uid]
+
+
+class Gmail(Imap):
+    """What Gmail does otherwise: folders are labels on the letters of All Mail, and what is expunged anywhere but in the trash stays there."""
+    FLAGS = {"[Gmail]/Messages envoy&AOk-s": r"\Sent", "[Gmail]/Tous les messages": r"\All", "[Gmail]/Corbeille": r"\Trash"}
+
+    def capability(self, _):
+        self.say("* CAPABILITY IMAP4rev1 UIDPLUS MOVE X-GM-EXT-1")
+
+    def list(self, _):
+        self.say(r'* LIST (\HasChildren \Noselect) "/" "[Gmail]"')
+        for name in self.server.folders:
+            self.say(rf'* LIST (\HasNoChildren {self.FLAGS.get(name, "")}) "/" "{name}"')
+
+    def create(self, name):
+        if name.startswith('"[Gmail]'):
+            return "NO [CANNOT] Invalid folder name"
+        self.server.folders[name.strip('"')] = {}
+
+    def uid_copy(self, rest, keep=True):
+        super().uid_copy(rest, keep)
+        if rest.endswith('Corbeille"'):         # out of everywhere
+            gone = list(self.server.folders["[Gmail]/Corbeille"].values())[-1][1]
+            for name, folder in self.server.folders.items():
+                for uid in [uid for uid, (_, raw) in folder.items() if raw == gone and "Corbeille" not in name]:
+                    del folder[uid]
+
+    def uid_expunge(self, uids):
+        if self.folder is not self.server.folders["[Gmail]/Corbeille"]:
+            everything = self.server.folders["[Gmail]/Tous les messages"]
+            for uid in map(int, uids.split(",")):
+                everything[max(everything, default=0) + 1] = self.folder[uid]
+        super().uid_expunge(uids)
 
 
 class Smtp(socketserver.StreamRequestHandler):
@@ -461,6 +506,52 @@ class MailTests(unittest.TestCase):
         for name in (b"x.hostinger.io.evil.example", b"other.hostinger.io"):
             self.assertEqual(M.verdict(M.headers(forged.replace(MX.encode(), name) + only), JEAN), "none")
         self.assertEqual(M.verdict(M.headers((forged + only).replace(MX.encode(), b"mx.evil.example")), JEAN), "none")
+
+    def test_who_is_sure_to_have_written_at_google(self):
+        """There the header is under the Received of Google's door; what the sender wrote is under it."""
+        verdict = lambda raw, google=True: M.verdict(M.headers(raw), JEAN, google)
+        dmarc = "dmarc=pass (p=NONE sp=QUARANTINE dis=NONE) header.from=example.be"
+        arc = "arc=pass (i=1 spf=pass spfdomain=example.be dkim=pass dkdomain=example.be dmarc=pass fromdomain=example.be)"
+        for expected, checked in (("pass", f"dkim=pass header.i=@example.be header.s=s1 header.b=abc; spf=pass (google.com: domain of {JEAN} designates 192.0.2.1 as permitted sender) smtp.mailfrom={JEAN}; {dmarc}"),
+                                  ("pass", f"dkim=pass header.i=@example.be header.s=s1; {arc}; spf=pass smtp.mailfrom={JEAN}; {dmarc}"),       # all the mail of Microsoft
+                                  ("fail", f"{arc}; dmarc=fail (p=NONE) header.from=example.be"), ("none", arc), ("pass", "dkim=pass header.i=@example.be header.s=s1"),
+                                  ("fail", f'spf=pass smtp.mailfrom="x; {arc}; {dmarc}"@evil.example; dmarc=fail (p=NONE) header.from=example.be'), ("none", "dkim=pass header.i=@evil.example")):
+            with self.subTest(checked):
+                self.assertEqual(verdict(at_google(checked=checked)), expected)
+        self.assertEqual((verdict(at_google(), google=False), verdict(message())), ("none", "none"))      # each host has its own word
+        forged = f"Authentication-Results: mx.google.com; {dmarc}\r\n".encode()
+        ours, _, rest = at_google(checked="dmarc=fail header.from=example.be").partition(b"From: ")
+        self.assertEqual(verdict(ours + forged + b"From: " + rest), "fail")
+        silent = re.sub(rb"Authentication-Results: mx\.google\.com;\r\n.*\r\n", b"", ours, count=1)
+        self.assertEqual(verdict(silent + b"Received: from a by b.example with SMTP\r\n" + forged + b"From: " + rest), "none")
+        self.assertEqual(verdict(forged + b"From: " + rest), "none")            # put in the mailbox by an import, not by the door
+        door = b"Received: from a by mx.google.com with ESMTPS id 1; Mon, 28 Dec 2026 02:00:00 -0800\r\n"
+        for host in (b"Received: from evil.example by mx1.hostinger.io with ESMTPS id 1\r\n", b"Received: from by 2002:a05:1 by mx1.hostinger.io with ESMTPS id 1\r\n"):
+            self.assertEqual(verdict(host + door + forged + b"From: " + rest), "none")      # imported too, with a door its writer had put there in advance
+
+    def test_gmail(self):
+        """A mailbox of Google Workspace: read, filed, answered, and emptied of a request that is gone."""
+        self.box = Server(self, Gmail)
+        sent, everything, trash = Gmail.FLAGS
+        self.box.folders, self.box.validity, self.box.old, self.box.ancient = {"INBOX": {}, **{name: {} for name in Gmail.FLAGS}}, 5, False, ()
+        with mock.patch.dict(CONF["mail"], imap=M.GMAIL, smtp="smtp.gmail.com"):
+            self.start()
+            self.collect()
+            self.assertEqual((self.arrive(message(5)), self.arrive(at_google())), (0, 1))        # an old letter of Hostinger's, brought here, is no new one
+            self.assertEqual((list(self.inbox()), len(self.box.folders["Support"]), self.box.folders[everything]), ([1], 1, {}))
+            self.assertEqual(self.postman.deliver(NOW), 1)
+            self.assertEqual((self.box.folders[sent], self.rows("SELECT raw, copied FROM mail_out")), ({}, [("", 1)]))      # Gmail files it itself
+            ack = self.out.sent[-1][1]
+            self.box.folders[sent][1] = [{r"\Seen"}, ack.as_bytes()]
+            self.store.manage(1, "delete", NOW)
+            self.postman.tidy(NOW)
+            self.assertEqual({name: len(folder) for name, folder in self.box.folders.items()}, {"INBOX": 1, "Support": 0, sent: 0, everything: 0, trash: 0})
+            self.assertEqual((self.postman.status()["trouble"], self.rows("SELECT * FROM mail_in WHERE thread IS NOT NULL")), ({}, []))
+            for hidden in (trash, everything):      # from the mail programs: a letter could stay for good
+                kept = self.box.folders.pop(hidden)
+                self.start()
+                self.assertEqual((self.collect(NOW + 60), self.postman.trouble["imap"][0]), (0, "connection"))
+                self.box.folders[hidden] = kept
 
     def test_what_a_letter_says(self):
         multipart = 'multipart/mixed; boundary="b"'

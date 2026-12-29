@@ -148,6 +148,16 @@ class TestPrivacyPage(unittest.TestCase):
                         self.assertEqual(page.count("mailto:"), page.count('<!--email_off--><a href="mailto:'), lang)
                         self.assertIn("mi-support-draft", page)
 
+    def test_the_host_of_the_mailbox_is_named(self):
+        with tempfile.TemporaryDirectory() as tmp, nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN):
+            password = Path(tmp) / "mail.key"
+            password.write_text("nothing")
+            with mock.patch.dict("os.environ", MESHINSIGHT_MAIL_PASSWORD_FILE=str(password)):
+                for box, google in (({}, False), ({"imap": "imap.gmail.com", "smtp": "smtp.gmail.com"}, True)):
+                    for lang in PRIVACY_PAGES:
+                        page = render_privacy(lang, {**load_config(None), "team": {"mail": {"address": "team@example.org", **box}}})
+                        self.assertEqual(("Hostinger" in page, "Google Cloud EMEA Limited" in page), (not google, google), lang)
+
     def test_the_telephone_is_described_only_with_a_number(self):
         """By web/privacy-phone.json, which adds to what the team's section says, with the periods that the code keeps."""
         kept = f"{CALLS_KEPT // 86400} (jours|dagen|days).*{CONSENTS_KEPT / 86400 / 365.25:g} (ans|jaar|years).*{phone.CODE_S // 60} minu.* 1 (jour|dag|day)[ :.].*90 (jours|dagen|days)"
