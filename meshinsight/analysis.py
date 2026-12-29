@@ -8,13 +8,14 @@ from .resolve import solve_job
 import bisect
 import json
 import math
+import multiprocessing
 import os
 import re
 import statistics
 import sys
 import time
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import partial
 
 from .belgium import contains as belgian_region_contains
@@ -2083,11 +2084,11 @@ class Analyzer:
             cfg["companion_offset_db"] = cal["offset_db"]
         return cfg
 
-    def wardrive_section(self, topo):
+    def wardrive_section(self, topo, meanwhile=None):
         """Wardriving pings (MeshMapper uploads, wardrive.py) against "Can I connect here?": the
         prediction at each ping, the street offset fitted on them, SNR residuals per repeater."""
         try:
-            out = self._wardrive_check(topo)
+            out = self._wardrive_check(topo, meanwhile)
         except Exception as exc:     # field data must never take the dashboard down
             print(f"[wardrive] evaluation failed: {exc!r}", file=sys.stderr)
             out = {"ok": False, "reason": "error"}
@@ -2133,7 +2134,7 @@ class Analyzer:
                 daily[int(r[0] // 86400)] = r
         return {"columns": self.HISTORY_COLUMNS, "rows": [daily[k] for k in sorted(daily)] + recent}
 
-    def _wardrive_check(self, topo):
+    def _wardrive_check(self, topo, meanwhile=None):
         path = self.cfg.get("wardrive_db")
         model = self.radio["model"]
         if not path:
@@ -2170,7 +2171,7 @@ class Analyzer:
                           trained=((self.learned or {}).get("pings_until") or self.learned.get("trained")) if learned is not None else None,
                           prospective=self.store.get_state("wardrive_prospective"),
                           live=set(topo["live_adj"]) | topo["region_alive"],
-                          served=(self.store.get_state("wardrive_history") or {}).get("served"))
+                          served=(self.store.get_state("wardrive_history") or {}).get("served"), meanwhile=meanwhile)
         state = out.pop("_prospective_state", None)
         if state is not None:
             self.persist_out["wardrive_prospective"] = state
@@ -2192,10 +2193,48 @@ class Analyzer:
             out[int(f)] = r
         return out
 
-    def planner(self, live, topo, provider=None):
+    def planner(self, live, topo):
         model = self.radio["model"]
         if not model.get("ok"):
             return {"ok": False, "reason": model.get("reason", "radio model unavailable")}
+        return self._planned(PL.plan(**self._planner_args(live, topo)), topo)
+
+    def _planned(self, plan, topo):
+        if plan.get("ok"):
+            # The planner's own graph also hangs repeaters on links seen once or twice: what hangs on
+            # one repeater is what the resilience section says.
+            plan["base"]["exposed"], plan["exposed"] = len(topo["exposed"]), sorted(topo["exposed"])
+        return plan
+
+    def _planner_beside_coverage(self, live, topo, provider):
+        """The planner on ``provider`` ("worker", "modal" or "worker,modal") while this machine draws the coverage
+        map, which reads of a plan only what is known before (planner.header). Then self.plan holds the whole plan."""
+        from . import remote
+        args = self._planner_args(live, topo)
+        head = PL.header(args["model"], args["nodes"], args["terrain"])
+        self.plan = {"ok": True, **head}
+        self._publish_positions()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            away = pool.submit(self._timed, "planner", remote.plan, args, provider)
+            self.coverage = self._timed("coverage", self.coverage_section, topo)
+            plan, compute = away.result() or (None, None)
+        if plan is None:                     # on the main thread: two compiled parallel loops at once abort the process
+            plan = self._timed("planner", lambda: PL.plan(**args))
+        else:
+            self.compute["planner"] = compute
+        if plan.get("ok"):
+            plan.update(head)                # the positions the map was drawn with, already the public ones
+        self.plan = self._planned(plan, topo)
+
+    def _publish_positions(self):
+        # planned with the analysis positions; from here on public ones, for the map must not betray an
+        # estimate, volunteers compute its tiles, and the point check reads the same nodes
+        for pk, row in (self.plan.get("nodes") or {}).items():
+            if self.public_loc(pk) != self.loc_of(pk):
+                row[:2] = self.public_loc(pk)
+
+    def _planner_args(self, live, topo) -> dict:
+        model = self.radio["model"]
         nodes = self._planner_nodes(topo)
         obs_rx = _median([model["rx"][o] for o in self.radio["cal"] if o in model["rx"]], 0.0)
         obs_count = {pk: live[pk]["observers"] for pk in topo["region_alive"] if pk in live}
@@ -2207,7 +2246,7 @@ class Analyzer:
         field = (self.wardrive or {}).get("field") or {}
         street = {"device": list(table["street"]), "clutter": self.clutter.data if self.clutter else None, "clutter_ref": ref,
                   "field": field if field.get("applied") else None}
-        args = dict(model={**{k: model.get(k) for k in (*PL.MODEL_FIELDS, "ok")}, "sigma_tx": self._site_sigma()},
+        return dict(model={**{k: model.get(k) for k in (*PL.MODEL_FIELDS, "ok")}, "sigma_tx": self._site_sigma()},
                     nodes=nodes, adj=topo["live_adj"], region_alive=topo["region_alive"], center=self.region_center,
                     radius_km=self.region_radius, cfg=self._street_cfg(), obs_count=obs_count, observer_rx=obs_rx,
                     terrain=self.terrain, population=population,
@@ -2216,18 +2255,6 @@ class Analyzer:
                                      *((u, v) for u, vs in topo["week_adj"].items() for v in vs
                                        if u < v and v not in topo["live_adj"].get(u, ()))}),
                     workers=self.cfg.get("workers"), street=street)
-        plan = None
-        if provider:      # "worker", "modal" or "worker,modal" (MESHINSIGHT_PLANNER_REMOTE)
-            from . import remote
-            result = remote.plan(args, provider)
-            if result is not None:
-                plan, self.compute["planner"] = result
-        plan = plan or PL.plan(**args)
-        if plan.get("ok"):
-            # The planner's own graph also hangs repeaters on links seen once or twice: what hangs on
-            # one repeater is what the resilience section says.
-            plan["base"]["exposed"], plan["exposed"] = len(topo["exposed"]), sorted(topo["exposed"])
-        return plan
 
     def _evidence_links(self, topo) -> list[tuple[str, str]]:
         """Relay links seen too rarely for the topology (EDGE_MIN_W) but that the radio model finds
@@ -2401,15 +2428,19 @@ class Analyzer:
 
     _stages_stay = False
 
-    def _stage(self, name, fn, *args, **kwargs):
+    def _stage(self, name, fn, *args, meanwhile=None, **kwargs):
         """``fn(*args, **kwargs)``, on a trusted worker with MESHINSIGHT_STAGES_REMOTE=worker (remote.py), here
         otherwise and whenever no worker gives a result: then the next stages stay too, for one worker that
-        hangs must not cost its ten minutes three times. ``meta.compute.stages`` names those that left."""
+        hangs must not cost its ten minutes three times. ``meta.compute.stages`` names those that left.
+        ``meanwhile()``: other work for this machine while it waits, called only then."""
         if os.environ.get("MESHINSIGHT_STAGES_REMOTE") == "worker" and not self._stages_stay:
             from . import remote
-            got = remote.stage(name, args, kwargs)
+            got = remote.stage(name, args, kwargs, meanwhile)
             if got is not None:
-                out, self.compute.setdefault("stages", {})[name] = got
+                out, where = got
+                if where:
+                    self.compute.setdefault("stages", {})[name] = where
+                    self._stages_stay = where.get("lost", 0) > 0
                 return out
             self._stages_stay = True
         return fn(*args, **kwargs)
@@ -2430,30 +2461,29 @@ class Analyzer:
         self._topo, self.live = topo, live
         self.gone = self.gone_relays({**topo["outside"], **live})
         self.misplaced = self._timed("positions", self.position_status, topo)
+        history = self.history_apart(live)
         model, links = self._timed("signal", self.signal_model)
         self._timed("radio", self.radio_model)
         self._timed("link_history", self.link_history)
         self.learned = self._timed("learned", self.learned_model)
-        self.wardrive = self._timed("wardrive", self.wardrive_section, topo)
-        planner_provider = os.environ.get("MESHINSIGHT_PLANNER_REMOTE")
         importance = self._report_importance(topo, live)
-        observers = None
+        observers = []       # its one value, once a remote stage left this machine the time for it
+
+        def observe():
+            observers.append(self._timed("report_observers", self.observer_analysis, live, topo, model, importance))
+        self.wardrive = self._timed("wardrive", self.wardrive_section, topo, observe)
+        planner_provider = os.environ.get("MESHINSIGHT_PLANNER_REMOTE")
         if planner_provider and self.radio["model"].get("ok"):
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                plan = pool.submit(self._timed, "planner", self.planner, live, topo, planner_provider)
-                observers = self._timed("report_observers", self.observer_analysis, live, topo, model, importance)
-                self.plan = plan.result()
+            self._planner_beside_coverage(live, topo, planner_provider)
         else:
             self.plan = self._timed("planner", self.planner, live, topo)
-        # planned with the analysis positions; from here on public ones, for the map must not betray an
-        # estimate, volunteers compute its tiles, and the point check reads the same nodes
-        for pk, row in (self.plan.get("nodes") or {}).items():
-            if self.public_loc(pk) != self.loc_of(pk):
-                row[:2] = self.public_loc(pk)
-        self.coverage = self._timed("coverage", self.coverage_section, topo)
+            self._publish_positions()
+            self.coverage = self._timed("coverage", self.coverage_section, topo)
         self.wardrive_survey()
-        report = self._timed("report", self.build_report, live, topo, model, links, importance, observers)
-        self._timed("history", self.history_section, report, live)
+        if not observers:
+            observe()
+        report = self._timed("report", self.build_report, live, topo, model, links, importance, observers[0])
+        self._timed("history", self.history_section, report, live, history)
         self._timed("health", self.health_section, report, live, topo, model, importance)
         report["prefixes"] = self._timed("prefixes", self.prefixes_section, report)
         self.packets_file = self._timed("packets", PK.export, self)
@@ -2471,18 +2501,44 @@ class Analyzer:
         report["meta"]["compute"] = {**self.compute, **(B.describe() if B is not None else {})}
         return report
 
-    def history_section(self, report, live):
+    def _history_args(self, live) -> tuple[tuple, dict]:
+        """What history.build reads of this run, which the positions complete: it only stores itself after the report."""
+        region = sorted(self.region_relays)
+        names = {pk: (self.nodes[pk].name if pk in self.nodes else None) or pk[:8] for pk in region}
+        return (names, self.data_now), dict(
+            current={pk: live[pk]["status"] for pk in region}, tz_name=self.cfg.get("timezone", HI.TZ),
+            hours={pk: {hr for hr, v in hrs.items() if v >= HI.EVIDENCE} for pk, hrs in self.life_hours().items()},
+            sure=self.identified, last={pk: live[pk]["last"] for pk in region}, detect={pk: live[pk]["detect_h"] for pk in region},
+            areas={pk: belgian_province(*loc) if (loc := self.model_loc_of(pk)) else None for pk in region})
+
+    def history_apart(self, live):
+        """history.build under way in another process, while the analysis goes on; None on SQLite, which
+        a small mesh reads in no time."""
+        if self.store is None or not self.store.schema:
+            return None
+        args, kwargs = self._history_args(live)
+        pool = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"))
+        try:
+            return pool.submit(HI.build_apart, self.store.schema, *args, **kwargs)
+        except OSError as exc:                  # no room for a process: history_section builds it
+            print(f"[history] no other process: {exc!r}", file=sys.stderr)
+            return None
+        finally:
+            pool.shutdown(wait=False)
+
+    def history_section(self, report, live, apart=None):
         """Availability per regional repeater from the stored runs plus this one, which persist()
         only stores after the report (history.py):
         summary fields on each node, report.uptime, and the history.json payload."""
-        region = {n["pk"]: n["name"] for n in report["nodes"] if n["region"]}
-        current = {n["pk"]: n["status"] for n in report["nodes"] if n["region"]}
-        h = HI.build(self.store.conn, region, report["meta"]["generated"], current=current,
-                     tz_name=self.cfg.get("timezone", HI.TZ),
-                     hours={pk: {hr for hr, v in hrs.items() if v >= HI.EVIDENCE} for pk, hrs in self.life_hours().items()},
-                     sure=self.identified,
-                     last={pk: live[pk]["last"] for pk in region}, detect={pk: live[pk]["detect_h"] for pk in region},
-                     areas={n["pk"]: n["area"] for n in report["nodes"] if n["region"]})
+        h = None
+        if apart is not None:
+            try:
+                h = apart.result()
+            except Exception as exc:
+                print(f"[history] built here instead: {exc!r}", file=sys.stderr)
+        if h is None:
+            args, kwargs = self._history_args(live)
+            h = HI.build(self.store.conn, *args, **kwargs)
         for n in report["nodes"]:
             n.update(h["report"].get(n["pk"], {}))
         report["insights"] = self.outage_insights(report["nodes"]) + report["insights"]

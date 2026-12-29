@@ -282,6 +282,16 @@ def score_of(parts) -> float:
     return W_EXPOSED * parts[0] + W_MAIN * parts[1] + W_DEG2 * parts[2]
 
 
+def header(model: dict, nodes: dict[str, dict], terrain: Terrain | None) -> dict:
+    """What the coverage map reads of a plan, all known before anything is planned."""
+    return {
+        # whole metres: the grid's centimetres are noise next to the 30 m EU-DEM accuracy, and halve the report
+        "terrain": {**terrain.data, "elevation_m": [round(z) for z in terrain.values], "mhz": terrain.mhz} if terrain else None,
+        "model": {k: model.get(k) for k in MODEL_FIELDS},
+        "nodes": {pk: [round(n["lat"], 5), round(n["lon"], 5), round(n["tx"], 2), round(n["rx"], 2), int(bool(n.get("region")))] for pk, n in nodes.items()},
+    }
+
+
 def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive: set[str],
          center: tuple[float, float], radius_km: float, cfg: dict | None = None,
          obs_count: dict[str, int] | None = None, observer_rx: float = 0.0, terrain: Terrain | None = None,
@@ -783,10 +793,7 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
                         people_share_50=round(sum(people[ci] for ci in region_cells if base[ci] >= 0.5) / tot, 3) if tot else None)
     return {
         "ok": True, "assumptions": o, "version": 3,
-        # whole metres: the grid's centimetres are noise next to the 30 m EU-DEM accuracy, and halve the report
-        "terrain": {**terrain.data, "elevation_m": [round(z) for z in terrain.values], "mhz": terrain.mhz} if terrain else None,
-        "model": {k: model.get(k) for k in MODEL_FIELDS},
-        "sigma_db": sigma, "unit": unit, "weights": {"exposed": W_EXPOSED, "main": W_MAIN, "second": W_DEG2},
+        **header(model, nodes, terrain), "sigma_db": sigma, "unit": unit, "weights": {"exposed": W_EXPOSED, "main": W_MAIN, "second": W_DEG2},
         "population": population.meta() if people is not None else None,
         "blind": {pk: c for pk, c in blind.items()},
         "grid": {"step_km": step, "lat0": P.lat0, "lon0": P.lon0, "kx": P.kx, "ky": P.ky},
@@ -797,7 +804,6 @@ def plan(model: dict, nodes: dict[str, dict], adj: dict[str, set], region_alive:
         "residents_basis": None if people is None else "cells" if residents is None else "points",
         "evidence_edges": sorted(ev),
         "sites": sites, "greedy": greedy, "upgrades": upgrades[:15], "observer_sites": obs_sites,
-        "nodes": {pk: [round(n["lat"], 5), round(n["lon"], 5), round(n["tx"], 2), round(n["rx"], 2), int(bool(n.get("region")))] for pk, n in nodes.items()},
         "region_alive": sorted(region_alive),
         "main": sorted(mesh0.main),
         "normalizers": {"resilience": rmax, "coverage": cmax},

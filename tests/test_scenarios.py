@@ -12,7 +12,7 @@ from unittest import mock
 
 from tests import nokey  # noqa: F401
 from meshinsight.analysis import Analyzer, persist
-from meshinsight import health, radio
+from meshinsight import health, history, radio
 from meshinsight.geo import haversine_km
 from meshinsight.config import DEFAULT_CONFIG
 from meshinsight.render import render
@@ -105,6 +105,66 @@ class TestScenarios(unittest.TestCase):
         an = Analyzer(st, cfg(), now=T_END)
         rep = an.run()
         return st, an, rep, {n["name"][-1]: n for n in rep["nodes"] if n["name"].startswith("BE-BRU-")}
+
+    def test_the_report_is_the_same_whoever_computes_its_stages(self):
+        """The placement, radio, wardriving and planner stages on other machines, one of which loses its part."""
+        from unittest.mock import patch
+        from meshinsight import remote
+        from meshinsight.compute import offload
+        remote_side = {"plan-sites-v1": remote.run_plan_job, "analysis-stage-v1": remote.run_stage_job}
+        sent, lose = [], []
+
+        def worker(category, payload, **kw):
+            sent.append(category)
+            return None if len(sent) in lose else remote_side[category](payload)
+
+        def report(where, **env):
+            path = os.path.join(where, "m.db")
+            st = make_store(path)
+            self.addCleanup(st.close)
+            with patch.dict(os.environ, env), patch.object(offload, "run", side_effect=worker), \
+                    patch.object(offload, "takers", return_value=2), patch("sys.stderr"):
+                an = Analyzer(st, {**cfg(), "terrain_file": os.path.join(os.path.dirname(health.__file__), "brussels-eudem.json")}, now=T_END)
+                an.load = lambda load=an.load: (load(), setattr(an.terrain, "mhz", 869.618))     # as load() does once the band is known
+                rep = an.run()
+            for k in ("timings", "compute", "compute_s"):
+                rep["meta"].pop(k)
+            return an, json.loads(json.dumps(rep)), json.loads(json.dumps(an.history_file))
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        homes = [tempfile.mkdtemp(dir=folder) for _ in range(3)]
+        _, *here = report(homes[0])
+        self.assertEqual(sent, [])
+
+        def check(an, topo, meanwhile):      # no field data here: only what this machine does while a worker checks it
+            meanwhile()
+            return {"ok": False, "reason": "not-configured"}
+        with patch.object(Analyzer, "_wardrive_check", check):
+            an, *shared = report(homes[1], MESHINSIGHT_STAGES_REMOTE="worker", MESHINSIGHT_PLANNER_REMOTE="worker")
+        self.assertEqual(sent, ["analysis-stage-v1"] * 3 + ["plan-sites-v1"])      # two parts of the placement, the radio
+        self.assertEqual((an.compute["stages"]["localization"]["parts"], an.compute["stages"]["localization"]["lost"]), (3, 0))
+        self.assertEqual(here, shared)
+        sent.clear()
+        lose[:] = 2, 3                                  # a part of the placement, and the planner
+        an, *patched = report(homes[2], MESHINSIGHT_STAGES_REMOTE="worker", MESHINSIGHT_PLANNER_REMOTE="worker")
+        self.assertEqual(sent, ["analysis-stage-v1"] * 2 + ["plan-sites-v1"])      # the radio stayed
+        self.assertEqual((an.compute["stages"]["localization"]["lost"], an.compute.get("planner")), (1, None))
+        self.assertEqual(here, patched)
+
+    def test_the_history_of_another_process_or_its_failure_changes_nothing(self):
+        from concurrent.futures import Future
+        _, an, rep, _ = self.run_case()
+        self.assertIsNone(an.history_apart(an.live))                # SQLite: read in place
+        here, args = an.history_file, an._history_args(an.live)
+        with mock.patch.object(an.store, "schema", "mesh"), mock.patch("sys.stderr"), \
+                mock.patch("meshinsight.analysis.ProcessPoolExecutor.submit", side_effect=BlockingIOError):
+            self.assertIsNone(an.history_apart(an.live))            # no room for a process
+        for outcome in (history.build(an.store.conn, *args[0], **args[1]), OSError("no connection left")):
+            apart = Future()
+            (apart.set_exception if isinstance(outcome, Exception) else apart.set_result)(outcome)
+            with mock.patch("sys.stderr"):
+                an.history_section(copy.deepcopy(rep), an.live, apart)
+            self.assertEqual(an.history_file, here)
 
     def test_healthy(self):
         st, an, rep, n = self.run_case()

@@ -322,7 +322,8 @@ class Stages(unittest.TestCase):
         from meshinsight.compute import offload
         module, function = remote.STAGES[name]
         here = getattr(import_module(f"meshinsight.{module}"), function)(*args, **kwargs)
-        with patch.object(offload, "run", side_effect=lambda category, raw, **kw: remote.run_stage_job(raw)) as run:
+        with patch.object(offload, "run", side_effect=lambda category, raw, **kw: remote.run_stage_job(raw)) as run, \
+                patch.object(offload, "takers", return_value=2):
             there, compute = remote.stage(name, args, kwargs)
         self.assertEqual(run.call_args.args[0], "analysis-stage-v1")
         self.assertEqual(compute["provider"], "worker")
@@ -406,6 +407,36 @@ class Stages(unittest.TestCase):
         with patch.object(offload, "run") as run, patch.dict("os.environ", clear=True):
             self.assertEqual(an._stage("radio", lambda: "here"), "here")
         run.assert_not_called()             # off unless the setting names the workers
+
+    def test_the_site_works_while_a_worker_computes(self):
+        """What fails beside a stage costs neither its result nor the next stages."""
+        from unittest.mock import patch
+        from meshinsight.analysis import Analyzer
+        from meshinsight.compute import offload
+        done = zlib.compress(json.dumps({"version": __version__, "result": {"ok": True}, "compute": {"backend": "cpu"}}).encode())
+        for beside in (lambda: calls.append(1), lambda: calls.append(1 / 0)):
+            calls, an = [], Analyzer.__new__(Analyzer)
+            an.compute = {}
+            with patch.object(offload, "run", return_value=done), patch("sys.stderr"), \
+                    patch.dict("os.environ", MESHINSIGHT_STAGES_REMOTE="worker"):
+                self.assertEqual(an._stage("wardrive", self.fail, [], meanwhile=beside), {"ok": True})
+            self.assertFalse(an._stages_stay)
+        with patch.dict("os.environ", clear=True):       # nobody to wait for: the caller does it in its turn
+            self.assertEqual(an._stage("wardrive", lambda samples: "here", [], meanwhile=self.fail), "here")
+
+    def test_without_a_free_worker_the_site_places_everything_and_the_next_stages_may_leave(self):
+        from unittest.mock import patch
+        from meshinsight import placement as PM
+        from meshinsight.analysis import Analyzer
+        from meshinsight.compute import offload
+        an = Analyzer.__new__(Analyzer)
+        an.compute = {}
+        with patch.object(PM, "locate_all", return_value={"a": 1}) as here, patch.object(offload, "takers", return_value=0), \
+                patch.object(offload, "run") as run, patch.dict("os.environ", MESHINSIGHT_STAGES_REMOTE="worker"):
+            self.assertEqual(an._stage("localization", self.fail, "model", {"a": None, "b": None}), {"a": 1})
+        here.assert_called_once_with("model", {"a": None, "b": None})
+        run.assert_not_called()
+        self.assertEqual((an.compute, an._stages_stay), ({}, False))
 
     def test_another_version_is_refused(self):
         import pickle

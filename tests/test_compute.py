@@ -293,6 +293,20 @@ class QueueTests(QueueFixture, unittest.TestCase):
         self.assertEqual((state["status"], state["result_hash"], state["result_key"]),
                          ("validated", "a" * 64, private_result_key(job, claimed["lease"])))
 
+    def test_the_parts_of_a_stage_go_to_as_many_machines_and_out_only_once(self):
+        from meshinsight.compute.store import STAGE
+        first, second = self.private("one", category=STAGE), self.private("two", category=STAGE)
+        caps = {"slots": 4, "memory_mb": 24576, "kernels": {STAGE: KERNEL_V}}
+        mine = self.store.claim(self.cpu1, caps)
+        self.assertIsNone(self.store.claim(self.cpu1, caps))         # its other slots leave the second part
+        self.assertEqual([self.store.trusted_workers(KERNEL_V, None, "cpu", free) for free in (False, True)], [1, 0])
+        other = self.store.claim(self.cpu2, caps)
+        self.assertEqual({mine["id"], other["id"]}, {first, second})
+        self.store.fail(self.cpu1, mine["id"], mine["lease"])
+        self.assertEqual(self.store.private_state(mine["id"])["status"], "failed")
+        third = self.private("three", category=STAGE)
+        self.assertEqual(self.store.claim(self.cpu1, caps)["id"], third)
+
     def test_private_result_with_a_bad_shape_is_quarantined(self):
         job = self.private()
         claimed = self.store.claim(self.cpu1, {"slots": 1, "memory_mb": 8192, "kernels": {"learned-fit-v1": KERNEL_V}})
