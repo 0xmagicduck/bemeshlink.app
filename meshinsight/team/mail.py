@@ -130,6 +130,8 @@ def _checks(top, google):
             below = next((pair for pair in top[at + 1:] if pair[0] in ("received", "authentication-results")), ("", ""))
             # what an earlier server says it found is told in a comment, for all the mail of Microsoft: it is not Google's own word
             return re.sub(r"(^|;)\s*arc=\w+ \([^()]*\)", r"\1", below[1]) if below[0] != "received" else "", GOOGLE
+        if google and name == "received" and not re.match(r"by (?:[0-9a-f]{1,4}:|10\.)", value):
+            return "", ""       # it did not come in by Google's door but by an import: any door further down is the sender's own work
         if name == "received" and not google:
             return results, _by(value) if _by(value).endswith("." + RECEIVER) else ""
         if name == "authentication-results" and not results:
@@ -474,7 +476,7 @@ class Postman:
         sent = next((name for name, (flags, _) in known.items() if rb"\sent" in flags), None) or next(
             (name for name, (_, mark) in known.items() if name.lower() in ("sent", f"inbox{mark}sent")), "INBOX.Sent")
         trash = next((name for name, (flags, _) in known.items() if rb"\trash" in flags), None)
-        if self.google and (trash is None or sent not in known):
+        if self.google and (trash is None or sent not in known or not any(rb"\all" in flags for flags, _ in known.values())):
             raise imaplib.IMAP4.error("a folder is hidden")       # by the owner, in the settings of Gmail: a letter could not be erased
         box.trash = f'"{trash}"' if self.google else None
         mark = "" if self.google else known.get(sent, ((), "."))[1]

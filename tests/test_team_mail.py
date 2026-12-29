@@ -525,6 +525,9 @@ class MailTests(unittest.TestCase):
         silent = re.sub(rb"Authentication-Results: mx\.google\.com;\r\n.*\r\n", b"", ours, count=1)
         self.assertEqual(verdict(silent + b"Received: from a by b.example with SMTP\r\n" + forged + b"From: " + rest), "none")
         self.assertEqual(verdict(forged + b"From: " + rest), "none")            # put in the mailbox by an import, not by the door
+        door = b"Received: from a by mx.google.com with ESMTPS id 1; Mon, 28 Dec 2026 02:00:00 -0800\r\n"
+        for host in (b"Received: from evil.example by mx1.hostinger.io with ESMTPS id 1\r\n", b"Received: from by 2002:a05:1 by mx1.hostinger.io with ESMTPS id 1\r\n"):
+            self.assertEqual(verdict(host + door + forged + b"From: " + rest), "none")      # imported too, with a door its writer had put there in advance
 
     def test_gmail(self):
         """A mailbox of Google Workspace: read, filed, answered, and emptied of a request that is gone."""
@@ -544,9 +547,11 @@ class MailTests(unittest.TestCase):
             self.postman.tidy(NOW)
             self.assertEqual({name: len(folder) for name, folder in self.box.folders.items()}, {"INBOX": 1, "Support": 0, sent: 0, everything: 0, trash: 0})
             self.assertEqual((self.postman.status()["trouble"], self.rows("SELECT * FROM mail_in WHERE thread IS NOT NULL")), ({}, []))
-            del self.box.folders[trash]         # hidden from the mail programs: nothing could be erased
-            self.start()
-            self.assertEqual((self.collect(NOW + 60), self.postman.trouble["imap"][0]), (0, "connection"))
+            for hidden in (trash, everything):      # from the mail programs: a letter could stay for good
+                kept = self.box.folders.pop(hidden)
+                self.start()
+                self.assertEqual((self.collect(NOW + 60), self.postman.trouble["imap"][0]), (0, "connection"))
+                self.box.folders[hidden] = kept
 
     def test_what_a_letter_says(self):
         multipart = 'multipart/mixed; boundary="b"'
