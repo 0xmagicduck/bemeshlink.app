@@ -16,9 +16,9 @@ import { Note } from "@/design/States";
 import { supportPage } from "@/views/support/threads";
 import { useAtlas } from "./Atlas";
 
-type Model = { devices: Record<string, { db: number }>; nodes: { pk: string; lat: number; lon: number }[] };
+export type Model = { devices: Record<string, { db: number }>; nodes: { pk: string; lat: number; lon: number }[] };
 type Best = { pk: string; p: number; km: number; dir: string };
-type Result = {
+export type Result = {
   p: number; km: number; best: Best[]; byDevice: Record<string, number>; advice: string;
   clutter?: { cover: number; height: number } | null; offsetDb: Record<string, number>;
 };
@@ -28,7 +28,7 @@ const towards = (d: string) => ({
   N: tr("to the north"), NE: tr("to the north-east"), E: tr("to the east"), SE: tr("to the south-east"),
   S: tr("to the south"), SW: tr("to the south-west"), W: tr("to the west"), NW: tr("to the north-west"),
 } as Record<string, string>)[d] || d;
-const adviceText = (k: string) => ({
+export const adviceText = (k: string) => ({
   street_good: tr("A handheld radio should work here, even in the street."),
   street_likely: tr("A handheld radio should usually work here. Indoors or behind tall buildings, move to a window."),
   window: tr("In the street it is uncertain. At a window or on a balcony facing the repeaters below, it should work."),
@@ -45,6 +45,12 @@ function inOutline(rings: [number, number][][], lat: number, lon: number) {
     if ((yi > lat) !== (yj > lat) && lon < xi + ((lat - yi) * (xj - xi)) / (yj - yi)) odd = !odd;
   }
   return odd;
+}
+
+/** Whether a point, `km` from the region's centre, is off the map this report covers. */
+export function outsideRegion(report: Report, point: [number, number], km: number) {
+  const region = report.meta.region as { outline?: [number, number][][]; radius_km?: number };
+  return region.outline ? !inOutline(region.outline, ...point) : km > (region.radius_km || 0) + 3;
 }
 
 // `place`: the index of a town in cities(), "me" for the position, "" for a point of the map
@@ -102,9 +108,8 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
   }
   const pick = (dev: string) => { setDevice(dev); if (shown) check(...shown.point, dev, shown.place); };
 
-  const region = report.meta.region as { outline?: [number, number][][]; radius_km?: number };
   const r = shown?.r;
-  const outside = shown && r && (region.outline ? !inOutline(region.outline, ...shown.point) : r.km > (region.radius_km || 0) + 3);
+  const outside = shown && r && outsideRegion(report, shown.point, r.km);
   // the province of the point, when one more repeater there would join the mesh (planner.py)
   const site = shown && (report as { planner?: { provinces?: { area: string }[] } }).planner?.provinces?.find((p) => {
     const o = (report.areas?.[p.area] as { outline?: [number, number][][] } | undefined)?.outline; return o && inOutline(o, ...shown.point); })?.area;
@@ -142,7 +147,7 @@ export function ReachCard({ report, focus }: { report: Report; focus: boolean })
               <span className="type-title text-2xl leading-none tabular-nums">{pct(r.p)}</span>
               <div className="grid">
                 <b>{verdict(r.p)}</b>
-                <span className="text-xs text-ink-2">{deviceLabel(device)}{region.outline ? "" : ` · ${tr`${fmt(r.km, 1)} km from the centre`}`}</span>
+                <span className="text-xs text-ink-2">{deviceLabel(device)}{report.meta.region.outline ? "" : ` · ${tr`${fmt(r.km, 1)} km from the centre`}`}</span>
               </div>
             </div>
             <span aria-hidden className="block h-1.5 bg-[var(--rule)]"><span className="block h-full" style={{ width: `${Math.round(100 * r.p)}%`, background: `var(${r.p >= 0.5 ? "--green" : "--ink-2"})` }} /></span>

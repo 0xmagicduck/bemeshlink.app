@@ -825,6 +825,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
           mynode=None, assistant=None, support=None, images=None, channels=None, sky=None, repeaters=None, jobs=()):
     """``jobs``: housekeeping calls, run hourly beside the server (retention the configuration turned on)."""
     from .alerts import STALE_AFTER
+    from .discovery import documents
     from .mcp import MAX_BATCH, PROTOCOLS, process_request
     from .pages import Pages
     from .render import API_PAGES, render_404, render_api
@@ -857,6 +858,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
     page_origin = (public_origin or "").rstrip("/")  # the national origin gets the canonical address (render_api)
     pages, missing = Pages(snapshot, page_origin, brand, repeaters), render_404(brand).encode("utf-8")
     docs = {page: render_api(lang, page_origin, brand).encode("utf-8") for lang, page in API_PAGES.items()}
+    found = documents() if page_origin == PUBLIC_ORIGIN else {}      # what agents look for: their addresses are the national site's
     stopped = Event()
 
     def publish():
@@ -1028,6 +1030,8 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             path = urlsplit(self.path).path
             if path.rstrip("/") == WARDRIVE_PATH or path.startswith(MESHMAPPER_PATH):
                 self._send(204, b"", "text/plain", True, "POST, OPTIONS", cors=True)
+            elif path in found:
+                self._send(204, b"", "text/plain", True, "GET, HEAD, OPTIONS", headers=found[path][2])
             else:
                 self._respond(405, {"error": "Only GET and HEAD are supported"}, allow="GET, HEAD")
 
@@ -1377,6 +1381,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                         "reception": "ok" if silence is not None and silence <= STALE_AFTER else "stale",
                         "hidden_nodes": "failed" if unhidden else "ok",
                     }, head)
+                elif path in found:
+                    body, kind, headers = found[path]
+                    self._send(200, body, kind, head, headers=headers)
                 elif path == MCP_PATH:
                     self._mcp(head)
                 elif path == LIVE_PATH:
@@ -1442,6 +1449,9 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
             if not private and status in (200, 206) and self.command in ("GET", "HEAD") and self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
+                for k, v in (headers or {}).items():
+                    if k.startswith("Access-Control-"):      # a browser checks them on this answer too
+                        self.send_header(k, v)
                 self.end_headers()
                 return
             self.send_response(status)

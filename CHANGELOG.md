@@ -4,6 +4,16 @@ Les changements notables de `meshinsight` sont consignés ici, du plus récent a
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.100.0 — Le site se présente aux agents IA
+
+Un agent qui arrive sur le site trouve seul l’API, le serveur MCP et la façon de s’en servir. Rien ne change pour les visiteurs ni dans les chiffres.
+
+- L’accueil (`/`, `/nl`, `/en`) envoie un en-tête `Link` vers le catalogue d’API (`/.well-known/api-catalog`, RFC 9727), le catalogue IA (`/.well-known/ai-catalog.json`), la spécification OpenAPI et la page API.
+- Le serveur MCP a sa fiche (`/api/v1/mcp/server-card`), et un guide pour agents est publié sous `/.well-known/agent-skills/`, avec son empreinte. Ces documents sont écrits à partir des constantes de l’API et du MCP (`meshinsight/discovery.py`), et seul le site national les sert.
+- `robots.txt` dit ce que les IA peuvent faire du site : chercher et répondre, oui ; entraîner un modèle, non. Le rapport nomme et situe des nœuds, et un modèle entraîné ne pourrait pas en oublier un.
+- Dans un navigateur qui a WebMCP, le tableau de bord offre quatre outils à l’agent du visiteur : l’état du réseau, la recherche d’un répéteur ou des pannes, la couverture d’un point et l’ouverture d’une vue. La couverture se calcule dans le navigateur, comme sur la carte : la position n’est pas envoyée.
+- Les enregistrements DNS à publier (DNS-AID) sont dans [deploy/home/README.md](deploy/home/README.md#être-trouvé-par-les-agents-dns).
+
 ## 2.99.0 — Un secrétariat pour l’éditeur, dans Telegram
 
 L’éditeur du site peut écrire à son bot Telegram en dehors d’une demande. Son secrétariat, un agent IA, lui répond là, sur le réseau, les demandes, son agenda, ses lettres et ses rappels. Le secrétariat est éteint par défaut (`support.secretary`), et le site n’en dit alors rien.
