@@ -46,7 +46,7 @@ STORAGE = (S3Error, OSError, HTTPException)
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 PAGE_HEADERS = {
     **HEADERS,
-    # script-src 'self': behind Cloudflare the edge adds its bot-detection script from the same origin
+    # script-src 'self': Cloudflare, when its bot detection is on (off since December 2026), adds a script from the same origin
     "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:;"
                                " img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 }

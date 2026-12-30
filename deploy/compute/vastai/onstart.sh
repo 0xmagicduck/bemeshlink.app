@@ -75,7 +75,7 @@ origin, resource, path = sys.argv[1:]
 request = urllib.request.Request(f"{origin}/api/compute/v1/enroll", method="POST",
                                  data=json.dumps({"resource": resource}).encode(),
                                  headers={"Content-Type": "application/json",
-                                          # Cloudflare refuses Python's default User-Agent (403)
+                                          # Cloudflare can refuse Python's default User-Agent (403)
                                           "User-Agent": "BeMeshLink-worker (vast.ai)"})
 token = json.load(urllib.request.urlopen(request, timeout=15))["token"]
 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

@@ -32,9 +32,9 @@ La zone `bemeshlink.app` est en offre Pro. Ces réglages s’écartent de ceux d
 | Always Online | coupé | Une vieille copie d’une page montrerait des nœuds masqués ou effacés |
 | Minimum TLS Version | 1.2 | TLS 1.0 et 1.1 sont abandonnés |
 | JavaScript Detections | coupé | Ajoute un script aux pages, et aucune règle ne s’en sert. La page Vie privée dit qu’il n’y en a pas |
-| Règle de configuration « Programs » | Browser Integrity Check coupé pour l’API, le MCP, les workers, le MQTT, le wardriving et les micrologiciels | Il refusait par un `403` tout programme Python qui garde son nom d’origine |
+| Règle de configuration « Programs » | Browser Integrity Check coupé pour l’API, le MCP, `report.json`, les badges, l’API des workers, le MQTT, le wardriving et les micrologiciels | Il refusait par un `403` tout programme Python qui garde son `User-Agent` par défaut. Il le fait encore pour les pages |
 | Règle de sécurité « Phone line », en premier | Skip, sans journal | [Ligne téléphonique](../phone/README.md) |
-| Cloudflare Managed Ruleset | en marche, réglages d’origine, sauf sur les formulaires, les envois de fichiers et les programmes | Arrête les attaques connues sur les pages et l’API. Un texte libre ou une photo peut ressembler à une attaque : ces adresses sont écartées par l’expression de la règle |
+| Cloudflare Managed Ruleset | en marche, réglages d’origine, sauf sur les formulaires, les envois de fichiers et les programmes | Arrête les attaques connues sur les pages et l’API. Un texte libre ou une photo peut ressembler à une attaque : ces adresses sont écartées ([liste](#adresses-écartées-du-pare-feu)) |
 | Cloudflare Access, application « BeMeshLink admin » | `/admin` et `/admin/*`, une seule adresse e-mail admise, session de sept jours | Une connexion au compte Cloudflare, avant le mot de passe de `/admin` |
 
 À ne jamais activer :
@@ -42,11 +42,19 @@ La zone `bemeshlink.app` est en offre Pro. Ces réglages s’écartent de ceux d
 - « Remove visitor IP headers » et Pseudo IPv4 « Overwrite Headers » : l’origine perdrait l’adresse des visiteurs, et tous partageraient la même limite de requêtes ;
 - le cache sur `/tiles/` : `belgium.pmtiles` pèse 675 Mo, plus que les 512 Mo que Pro sait garder, et chaque lecture partielle pourrait tirer le fichier entier par le tunnel.
 
-**Une requête légitime est bloquée.** Security, Analytics, Events donne la règle en cause : coupez cette règle-là, pas tout le pare-feu. Une nouvelle route qui reçoit du texte libre ou un fichier s’ajoute à l’expression de la règle « Cloudflare Managed Ruleset ».
+**Une requête légitime est bloquée.** Security, Analytics, Events donne la règle en cause : coupez cette règle-là, pas tout le pare-feu. Une nouvelle route qui reçoit du texte libre ou un fichier s’ajoute aux [adresses écartées](#adresses-écartées-du-pare-feu).
 
 **`/admin` ne se met plus à jour.** Sa connexion Cloudflare a expiré : rechargez la page. Si Access lui-même tombe en panne, supprimez l’application dans Zero Trust, Access, Applications : le mot de passe de `/admin` reste.
 
 Une règle qui bloque les adresses « contenant `.php` » couperait MeshMapper, qui écrit sous `/wardrive-api.php/`.
+
+### Adresses écartées du pare-feu
+
+L’expression de la règle « Cloudflare Managed Ruleset » écarte :
+
+- les noms `workers.bemeshlink.app` et `mqtt.bemeshlink.app` ;
+- sur `bbs.bemeshlink.app`, ce qui commence par `/api/admin/` ;
+- sur `bemeshlink.app`, `/mqtt` et ce qui commence par `/api/v1/mcp`, `/api/v1/ask`, `/api/v1/support`, `/api/v1/feedback`, `/api/v1/images`, `/api/v1/repeaters`, `/api/v1/privacy`, `/api/v1/push/`, `/api/v1/wardrive`, `/wardrive-api.php/`, `/admin/support` ou `/vendor/phone-`.
 
 ## Déployer
 
