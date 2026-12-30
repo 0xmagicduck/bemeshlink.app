@@ -1,0 +1,34 @@
+# The status page and its own Cloudflare tunnel: no port is opened. See README.md.
+name: bemeshlink-status
+
+x-small: &small
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 128m
+  memswap_limit: 128m
+  cpus: 0.5
+  logging: {driver: json-file, options: {max-size: 5m, max-file: "3"}}
+
+services:
+  status:
+    <<: *small
+    image: bemeshlink-status
+    build: {context: ../.., dockerfile: deploy/status/Dockerfile}
+    cpus: 2        # a tighter limit throttles the burst of each round, and the page then shows slowness that is ours
+    pids_limit: 128
+    init: true      # Python as process 1 would ignore the stop signal
+    ports: ["127.0.0.1:8795:8795"]      # for a look through SSH
+    volumes: [data:/data]
+  tunnel:
+    <<: *small
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [public]
+    command: tunnel --no-autoupdate run --token-file /run/secrets/tunnel
+    user: "${STATUS_UID:-1001}"      # the owner of tunnel.token, which nobody else may read
+    volumes: ["${HOME}/.config/bemeshlink-status/tunnel.token:/run/secrets/tunnel:ro"]
+    depends_on: [status]
+
+volumes:
+  data:

@@ -1,0 +1,11 @@
+**
+!status/
+!status/**
+!meshinsight/
+!meshinsight/web/
+!meshinsight/web/favicon.svg
+!meshinsight/web/vendor/
+!meshinsight/web/vendor/archivo-text.woff2
+!meshinsight/web/vendor/archivo-titles.woff2
+!meshinsight/web/vendor/archivo-OFL.txt
+**/__pycache__/

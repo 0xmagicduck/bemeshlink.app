@@ -53,8 +53,10 @@ class TestFamily(unittest.TestCase):
                 with self.subTest(page=name, lang=lang):
                     self.assertIn(f'<a class="pg-home" href="{home}"', page)
                     self.assertIn(f'<footer class="legal-foot"><a href="{home}">', page)
+                    self.assertIn(f'<a href="https://status.bemeshlink.app{home}">', page)
         self.assertIn('<footer class="legal-foot"><a href="index.nl.html">', render_flash("nl"))      # a site without the clean paths
         self.assertNotIn("rejoindre", render_flash("fr"))      # nor the Belgian settings
+        self.assertNotIn("status.bemeshlink.app", render_flash("fr"))      # nor the state of the national services
 
     def test_dutch_holds_every_string_of_the_french_page(self):
         for name in ("api", "flash", "guide", "feedback", "images", "node", "repeater", "solar", "tropo", "channels", "support", "support-phone"):

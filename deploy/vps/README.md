@@ -13,6 +13,7 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 | `www.bemeshlink.app` | redirection 301 vers `bemeshlink.app`, faite par Cloudflare sans passer par le VPS : une règle de redirection et un enregistrement AAAA `100::` derrière le proxy |
 | Calcul GPU | [worker de confiance](#worker-gpu-à-la-maison) sur le serveur maison (RTX 2070 SUPER) |
 | BBS | reste sur le serveur maison (radio USB), par le tunnel `brumesh-home` ([guide](../bbs/README.md)) |
+| Page de statut des services | second VPS, par son propre tunnel `bemeshlink-status` ([guide](../status/README.md)) |
 
 ## Base de données
 

@@ -4,6 +4,10 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.102.1 — Un lien vers l’état des services
+
+- **Pied de page.** L’accueil et les pages du site mènent à [status.bemeshlink.app](https://status.bemeshlink.app), qui dit si les services de BeMeshLink fonctionnent. « État du réseau » reste la page des répéteurs.
+
 ## 2.102.0 — Des réponses MCP courtes
 
 Un assistant relié au serveur MCP recevait jusqu’à 960 Ko pour une seule question. Claude Code refuse au-delà de 25 000 jetons. Les chiffres et l’API HTTP ne changent pas.

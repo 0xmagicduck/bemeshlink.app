@@ -377,7 +377,8 @@ def _about_links(region_meta, lang):
     if region_meta.get("code") != "be":
         return []
     named = {f"/{STATUS_PAGES[lang]}", f"/{GUIDE_PAGES[lang]}", TROPO_PAGES[lang], SOLAR_PAGES[lang], FLASH_PAGES[lang]}
-    return [link for link in _shell_links(region_meta, lang) if link["href"] in named] + [{"href": API_PAGES[lang], "label": SHELL[lang]["api"]}]
+    return [link for link in _shell_links(region_meta, lang) if link["href"] in named] + [
+        {"href": API_PAGES[lang], "label": SHELL[lang]["api"]}, {"href": SERVICES_PAGES[lang], "label": SHELL[lang]["services"]}]
 
 
 ABOUT = ("What this site shows",
@@ -490,10 +491,11 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
 
 # Pages beside the dashboard: web/page.html is the shell (band, languages, footer), web/page.css the family's type, buttons,
 # fields, steps and states. A page brings its content (web/<name>.html) and what only it needs (web/<name>.css, .js).
-SHELL = {"fr": {"skip": "Aller au contenu", "home": "Carte du réseau", "status": "État du réseau", "guide": "Débuter avec MeshCore", "api": "API et MCP", "languages": "Langue"},
-         "nl": {"skip": "Naar de inhoud", "home": "Netwerkkaart", "status": "Toestand van het netwerk", "guide": "Beginnen met MeshCore", "api": "API en MCP", "languages": "Taal"},
-         "en": {"skip": "Skip to content", "home": "Network map", "status": "Network status", "guide": "Get started with MeshCore", "api": "API & MCP", "languages": "Language"}}
+SHELL = {"fr": {"skip": "Aller au contenu", "home": "Carte du réseau", "status": "État du réseau", "services": "État des services", "guide": "Débuter avec MeshCore", "api": "API et MCP", "languages": "Langue"},
+         "nl": {"skip": "Naar de inhoud", "home": "Netwerkkaart", "status": "Toestand van het netwerk", "services": "Toestand van de diensten", "guide": "Beginnen met MeshCore", "api": "API en MCP", "languages": "Taal"},
+         "en": {"skip": "Skip to content", "home": "Network map", "status": "Network status", "services": "Service status", "guide": "Get started with MeshCore", "api": "API & MCP", "languages": "Language"}}
 STATUS_PAGES = {"fr": "statut", "nl": "toestand", "en": "status"}
+SERVICES_PAGES = {"fr": "https://status.bemeshlink.app/", "nl": "https://status.bemeshlink.app/nl", "en": "https://status.bemeshlink.app/en"}     # status/, on another machine
 GUIDE_PAGES = {"fr": "rejoindre", "nl": "meedoen", "en": "join"}      # how to join, served by pages.py like the status page
 API_PAGES = {"fr": "api.html", "nl": "api.nl.html", "en": "api.en.html"}
 OG_LOCALES = {"fr": "fr_BE", "nl": "nl_BE", "en": "en_GB"}
@@ -864,10 +866,12 @@ def legal_links(lang):
 def legal_footer(lang, root, home):
     """The footer every page beside the dashboard carries: the way back, then the legal notices."""
     words = SHELL[lang]
-    guide = f'<a href="{GUIDE_PAGES[lang]}">{words["guide"]}</a>' if home in (PORTAL, *HOMES.values()) else ""     # Belgian settings: on the national site only
+    national = home in (PORTAL, *HOMES.values())     # Belgian settings and services: on the national site only
+    guide = f'<a href="{GUIDE_PAGES[lang]}">{words["guide"]}</a>' if national else ""
+    services = f'<a href="{SERVICES_PAGES[lang]}">{words["services"]}</a>' if national else ""
     links = (f'<a href="{STATUS_PAGES[lang]}">{words["status"]}</a>{guide}<a href="{API_PAGES[lang]}">{html.escape(words["api"])}</a>'
              + legal_links(lang)).replace('href="', f'href="{root}')
-    return f'<footer class="legal-foot"><a href="{home}">{words["home"]}</a>{links}</footer>'
+    return f'<footer class="legal-foot"><a href="{home}">{words["home"]}</a>{links}{services}</footer>'
 
 
 # The privacy page's account of where the packets come from, built from the enabled sources of the config.

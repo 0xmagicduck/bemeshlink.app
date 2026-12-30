@@ -55,6 +55,7 @@ Des documents datés : ils disent ce qui a été mesuré ce jour-là, et ne suiv
 | [Support et équipe IA](support.md) | Ce que l'équipe traite seule, ce qui revient à l'éditeur |
 | [Google Workspace](../deploy/google/README.md) · [Ligne téléphonique](../deploy/phone/README.md) | La mise en service de ces deux accès de l'équipe |
 | [BBS MeshCore](../deploy/bbs/README.md) | Le tableau d'affichage, service à part |
+| [Page de statut des services](../deploy/status/README.md) | Ce que mesure status.bemeshlink.app, son installation sur le second VPS |
 | [Observateurs privés](observateurs-prives.md) | Le pilote qui compare vos observateurs à ON8AR |
 
 Anciens déploiements, gardés pour l'histoire et pour les fichiers que l'image utilise encore : [DigitalOcean](../deploy/digitalocean/README.md), [Kubernetes](../deploy/doks/README.md).
