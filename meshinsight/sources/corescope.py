@@ -89,7 +89,7 @@ class CoreScopeSource:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json",
                                                    "Accept-Encoding": "gzip"})
         if self.api_key:
-            req.add_unredirected_header("X-API-Key", self.api_key)      # never handed to another host
+            req.add_unredirected_header("Authorization", f"Bearer {self.api_key}")      # never handed to another host
         last = None
         for attempt in range(self.attempts):
             self._wait_turn()

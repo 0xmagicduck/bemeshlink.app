@@ -4,6 +4,10 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.103.1 — La clé d’ON8AR dans l’en-tête attendu
+
+- **Clé.** La clé d’une source CoreScope (`api_key_env`) part dans `Authorization: Bearer`, comme le demande l’opérateur d’ON8AR, et non plus dans `X-API-Key`. Rien à changer dans la configuration.
+
 ## 2.103.0 — ON8AR : quinze fois moins de requêtes, une clé et une mention
 
 Les paquets viennent d’[analyzer.on8ar.eu](https://analyzer.on8ar.eu), dont l’opérateur paie seul le serveur. La collecte l’interrogeait toutes les 10 secondes : en une semaine, 31 034 relevés, et chaque paquet téléchargé 7 fois (1 218 765 paquets lus pour 175 606 nouveaux). Elle suit maintenant ses conditions ([installation](docs/installation.md#les-conditions-don8ar)).
